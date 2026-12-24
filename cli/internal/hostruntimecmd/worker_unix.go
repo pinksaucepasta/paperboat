@@ -79,9 +79,9 @@ func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, 
 	if handover != nil {
 		// A failure before commit closes this connection and leaves the old generation serving.
 		defer handover.Close()
-		if err := os.Setenv(hostruntime.TakeoverEnv, "1"); err != nil {
-			return err
-		}
+	}
+	if err := setTakeover(handover != nil); err != nil {
+		return err
 	}
 	if err := listeners.announceInherited(); err != nil {
 		return err

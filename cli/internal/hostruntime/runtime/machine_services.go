@@ -224,18 +224,18 @@ func (s *runtimeObservationSender) applyMachineServicesPolicy(body []byte) {
 		s.noteMachineServicesLimit(limitMessage)
 	}
 	policy := response.Data.Policy
-	if decodeErr != nil || policy.Generation < 1 || len(policy.ExplicitPorts) > machineservices.MaximumExplicitServices {
+	if decodeErr != nil || !validMachineServicesPolicy(policy) {
 		policy = api.MachineServicesPolicy{}
-	}
-	for _, port := range policy.ExplicitPorts {
-		if port.Port < 1 || port.Port > 65535 || (port.AddressFamily != "ipv4" && port.AddressFamily != "ipv6") {
-			policy = api.MachineServicesPolicy{}
-			break
-		}
 	}
 	s.machineServicesMu.Lock()
 	s.machineServicesPolicy = policy
 	s.machineServicesMu.Unlock()
+}
+
+func validMachineServicesPolicy(policy api.MachineServicesPolicy) bool {
+	return policy.Generation >= 1 && len(policy.ExplicitPorts) <= machineservices.MaximumExplicitServices && !slices.ContainsFunc(policy.ExplicitPorts, func(port api.MachineServicePort) bool {
+		return port.Port < 1 || port.Port > 65535 || (port.AddressFamily != "ipv4" && port.AddressFamily != "ipv6")
+	})
 }
 
 // MachineServicesNoticeFile (under the runtime state root) holds the server's last service-limit refusal

@@ -99,7 +99,7 @@ type HostDependencies struct {
 	RuntimeObservationService Service
 	RuntimeAttachmentService  Service
 	// Retire is called once when the next worker took over, before this one finishes its accepted work.
-	Retire func()
+	Retire func(context.Context)
 	// EngineTunnels serves the machine's tunnels on its runtime carriers (PLAN 3a step 4).
 	EngineTunnels          Service
 	ManagedEnvironment     envinject.EnvironmentSource
@@ -150,7 +150,7 @@ type Host struct {
 	updateGate          hostdproto.UpdateGateHandler
 	terminals           interface{ DrainBrowserTerminals(context.Context) error }
 	localProxy          interface{ StopAccepting(context.Context) error }
-	retire              func()
+	retire              func(context.Context)
 }
 
 func (h *Host) UpdateGate() hostdproto.UpdateGateHandler {
@@ -973,7 +973,7 @@ func (h *Host) BindControlPlane(ctx context.Context) error { return h.http.Bind(
 // Shutdown while the next generation already serves the same socket.
 func (h *Host) DrainLocal(ctx context.Context) error {
 	if h.retire != nil {
-		h.retire()
+		h.retire(ctx)
 	}
 	var proxyErr error
 	if h.localProxy != nil { // the next generation takes the browser proxy's port and system setting over

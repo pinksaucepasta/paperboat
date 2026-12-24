@@ -1,8 +1,10 @@
 package runtime
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -30,6 +32,12 @@ const (
 	machineServicesHandoverFile   = "machine-services-handover.json"
 	machineServicesHandoverSchema = "paperboat.machine-services-handover/v1"
 	machineServicesHandoverLimit  = 64 << 10
+	// machineServicesLead is how far a worker that takes over raises the generation: both workers announce until the old
+	// one retires, and whatever the old one still counts up stays below, so the server refuses it.
+	machineServicesLead = 1 << 20
+	// machineServicesSuccessorWait is how long a refused worker leaves the announcement to its successor. A worker that is
+	// not retired by then has none (the takeover failed after the new worker announced) and speaks for the machine again.
+	machineServicesSuccessorWait = 30 * time.Second
 )
 
 type machineServicesHandover struct {
@@ -53,13 +61,14 @@ func (s *runtimeObservationSender) takeOverMachineServices(path string, takeover
 		handed, err := readMachineServicesHandover(path)
 		if err == nil && handed.MachineID == s.machineID && handed.InstallationGeneration == s.installationGeneration && handed.OSBootID == s.osBootID {
 			s.machineServicesHanded = handed
-			s.machineServicesGeneration, s.machineServicesPolicy = handed.Generation, handed.Policy
+			s.machineServicesGeneration, s.machineServicesPolicy = handed.Generation+machineServicesLead, handed.Policy
 			s.machineServicesPorts, s.machineServicesUDPPorts = handed.Ports, handed.UDPPorts
 			return
 		}
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			slog.Warn("private connections of the last version end: its port announcement could not be read", "error", err)
 		}
+		return // the running generation's file: it serves on when this takeover fails
 	}
 	_ = os.Remove(path)
 }
@@ -69,10 +78,16 @@ func readMachineServicesHandover(path string) (machineServicesHandover, error) {
 	if err != nil {
 		return machineServicesHandover{}, err
 	}
-	if !info.Mode().IsRegular() || info.Size() > machineServicesHandoverLimit {
-		return machineServicesHandover{}, errors.New("not a regular file of the expected size")
+	file, err := os.Open(path)
+	if err != nil {
+		return machineServicesHandover{}, err
 	}
-	data, err := os.ReadFile(path)
+	defer file.Close()
+	// What was opened is what was looked at: no link, not replaced in between.
+	if opened, err := file.Stat(); err != nil || !info.Mode().IsRegular() || !os.SameFile(info, opened) {
+		return machineServicesHandover{}, errors.Join(errors.New("not a regular file"), err)
+	}
+	data, err := io.ReadAll(io.LimitReader(file, machineServicesHandoverLimit))
 	if err != nil {
 		return machineServicesHandover{}, err
 	}
@@ -80,23 +95,29 @@ func readMachineServicesHandover(path string) (machineServicesHandover, error) {
 	if err := json.Unmarshal(data, &handed); err != nil {
 		return machineServicesHandover{}, err
 	}
-	if handed.Schema != machineServicesHandoverSchema || handed.BootID == "" || handed.StartedAt.IsZero() || handed.Generation == 0 {
+	if handed.Schema != machineServicesHandoverSchema || handed.MachineID == "" || handed.InstallationGeneration == 0 || handed.OSBootID == "" ||
+		handed.BootID == "" || handed.StartedAt.IsZero() || handed.Generation == 0 || !validMachineServicesPolicy(handed.Policy) {
 		return machineServicesHandover{}, errors.New("not a port announcement")
 	}
 	return handed, nil
 }
 
-// recordMachineServicesHandover keeps the announcement the server just took for the next worker.
-func (s *runtimeObservationSender) recordMachineServicesHandover() {
-	if s.machineServicesHandoverPath == "" {
+// recordMachineServicesHandover keeps the announcement the server just took for the next worker; nil is one it refused.
+func (s *runtimeObservationSender) recordMachineServicesHandover(accepted *api.MachineServicesSnapshot) {
+	if s.machineServicesHandoverPath == "" || s.retired.Load() { // the file is the next worker's now
 		return
 	}
-	started := s.machineServicesStartedAt()
 	s.machineServicesMu.Lock()
 	defer s.machineServicesMu.Unlock()
-	data, err := json.Marshal(machineServicesHandover{Schema: machineServicesHandoverSchema, MachineID: s.machineID, InstallationGeneration: s.installationGeneration,
-		OSBootID: s.osBootID, BootID: s.machineServicesBootID(), StartedAt: started, Generation: s.machineServicesGeneration,
-		Ports: s.machineServicesPorts, UDPPorts: s.machineServicesUDPPorts, Policy: s.machineServicesPolicy})
+	s.machineServicesConflictAt = time.Time{}
+	if accepted == nil {
+		_ = os.Remove(s.machineServicesHandoverPath)
+		s.machineServicesRecorded = nil
+		return
+	}
+	data, err := json.Marshal(machineServicesHandover{Schema: machineServicesHandoverSchema, MachineID: s.machineID, InstallationGeneration: accepted.InstallationGeneration,
+		OSBootID: s.osBootID, BootID: accepted.BootID, StartedAt: accepted.StartedAt, Generation: accepted.Generation,
+		Ports: accepted.Services, UDPPorts: accepted.UDPServices, Policy: s.machineServicesPolicy})
 	if err == nil && slices.Equal(data, s.machineServicesRecorded) {
 		return
 	}
@@ -128,25 +149,38 @@ func (s *runtimeObservationSender) machineServicesStartedAt() time.Time {
 	return s.startedOnServerClock()
 }
 
-// machineServicesConflict follows a refused stale announcement: another worker of this machine announced meanwhile, during
-// a handover. The policy and ports stay, so no open connection ends on it, and the next announcement is a newer one.
-func (s *runtimeObservationSender) machineServicesConflict() {
+// machineServicesConflictCode is the server's refusal of an announcement older than the one it has.
+const machineServicesConflictCode = "machine_services_conflict"
+
+// machineServicesConflict follows that refusal: the worker that takes over announced meanwhile. The policy and ports stay,
+// so no open connection ends on it, and the successor is not overwritten (machineServicesSuccessorWait).
+func (s *runtimeObservationSender) machineServicesConflict(now time.Time) {
 	s.machineServicesMu.Lock()
 	defer s.machineServicesMu.Unlock()
-	s.machineServicesGeneration++
+	if s.machineServicesConflictAt.IsZero() {
+		s.machineServicesConflictAt = now
+		return
+	}
+	if now.Sub(s.machineServicesConflictAt) >= machineServicesSuccessorWait {
+		s.machineServicesGeneration += 2 * machineServicesLead // above the failed successor's
+	}
 }
 
 // Retire ends this worker's observations once the next worker took over: that one speaks for the machine now. The private
 // connections this one still serves are then judged by the server alone, which knows the successor's announcement.
-func (s *runtimeObservationService) Retire() {
+func (s *runtimeObservationService) Retire(ctx context.Context) {
 	s.sender.retired.Store(true)
 	s.mu.Lock()
 	cancel, done := s.cancel, s.done
 	s.cancel, s.done = nil, nil
 	s.mu.Unlock()
-	if cancel != nil {
-		cancel()
-		<-done
+	if cancel == nil {
+		return
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-ctx.Done():
 	}
 }
 
