@@ -66,6 +66,7 @@ class SettingsScreen extends StatelessWidget {
         models.cert,
         models.vpn,
         models.files,
+        models.reportsAllowed,
       ]),
       builder: (context, _) {
         final settings = models.settings;
@@ -151,11 +152,16 @@ class SettingsScreen extends StatelessWidget {
                   horizontal: Space.x4,
                 ),
                 title: const Text('Send error reports'),
-                subtitle: const Text(
-                  'Crash and error reports help fix problems. They never hold your files or terminal text.',
+                // Signed in, only an account on another server makes the core say no.
+                subtitle: Text(
+                  models.reportsAllowed.value || account == null
+                      ? 'Crash and error reports help fix problems. They never hold your files or terminal text.'
+                      : 'Your server isn’t run by Paperboat, so nothing is sent to us.',
                 ),
-                value: settings.errorReports,
-                onChanged: settings.setErrorReports,
+                value: models.sendsReports,
+                onChanged: models.reportsAllowed.value
+                    ? settings.setErrorReports
+                    : null,
               ),
               NavRow(
                 icon: Icons.info_outline,

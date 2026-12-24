@@ -176,6 +176,7 @@ class FakeCore implements Core {
     signedIn: true,
     account: ada,
     vpn: VpnState.off,
+    reportsAllowed: true,
   );
   Future<MachineList> Function() onMachines = () async =>
       MachineList([nas, laptop]);
