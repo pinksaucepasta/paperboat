@@ -125,10 +125,10 @@ func maintenanceOff(ctx context.Context, store *db.DB, directory string, stdout 
 
 func maintenanceStatus(ctx context.Context, store *db.DB, directory string, stdout io.Writer) error {
 	var out strings.Builder
-	file, err := maintenance.ReadFile(directory)
+	file, fileErr := maintenance.ReadFile(directory)
 	switch {
-	case err != nil:
-		fmt.Fprintf(&out, "This machine is in maintenance: it has a maintenance file, or a state directory, that cannot be read (%v).\n", err)
+	case fileErr != nil:
+		fmt.Fprintf(&out, "This machine is in maintenance: it has a maintenance file, or a state directory, that cannot be read (%v).\n", fileErr)
 	case file != nil:
 		fmt.Fprintf(&out, "This machine is in maintenance by its own file since %s. End it here with: paperboat-server maintenance off\n", file.Since.Format(time.RFC3339))
 	}
@@ -141,6 +141,8 @@ func maintenanceStatus(ctx context.Context, store *db.DB, directory string, stdo
 		if message := (sharedmaintenance.Notice{Text: status.Text, ExpectedEnd: status.ExpectedEnd}).Message(time.Now().UTC()); message != "" {
 			fmt.Fprintf(&out, "People read: %s\n", message)
 		}
+	case file != nil || fileErr != nil:
+		fmt.Fprintln(&out, "The switch for every server is off.")
 	default:
 		fmt.Fprintln(&out, "Maintenance is off.")
 	}
@@ -151,5 +153,5 @@ func maintenanceStatus(ctx context.Context, store *db.DB, directory string, stdo
 		fmt.Fprintf(&out, "By their own file: %s. End it on each of them.\n", strings.Join(status.ServersOnFiles, ", "))
 	}
 	_, printErr := io.WriteString(stdout, out.String())
-	return errors.Join(err, printErr)
+	return errors.Join(fileErr, err, printErr)
 }

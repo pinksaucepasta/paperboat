@@ -16,7 +16,7 @@ const (
 
 	inspectorCapability = "inspector.v1"
 	callDeadlineMS      = 20000
-	callMaxInFlight     = 4
+	callMaxInFlight     = 16 // as many as the page has Inbox ranges in flight (console/lib/inbox-download.ts)
 	callRequestMax      = 64 << 10
 )
 
