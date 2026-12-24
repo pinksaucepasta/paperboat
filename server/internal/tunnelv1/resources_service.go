@@ -15,6 +15,7 @@ import (
 	"io"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -815,7 +816,10 @@ func normalizeRoutePatch(input RoutePatchRequest) (normalizedRoutePatch, error) 
 		if input.WildcardSuffix != nil {
 			wildcard = *input.WildcardSuffix
 		}
-		value, host, suffix, err := normalizeRouteMatch(matchType, hostname, wildcard)
+		value, host, suffix, err := "managed", sql.NullString{}, sql.NullString{}, error(nil)
+		if hostname != "" || matchType != "managed_exact" && matchType != "managed" { // as on create, the server names the tunnel's own address
+			value, host, suffix, err = normalizeRouteMatch(matchType, hostname, wildcard)
+		}
 		if err != nil {
 			return result, err
 		}
@@ -994,8 +998,10 @@ func normalizePathPrefix(value *string) (sql.NullString, error) {
 	if *value == "" {
 		return sql.NullString{}, nil
 	}
-	if len(*value) > 512 || !strings.HasPrefix(*value, "/") || strings.ContainsAny(*value, "\r\n\x00") {
-		return sql.NullString{}, fmt.Errorf("%w: path_prefix is invalid", ErrInvalidInput)
+	// The edge's rule (edge/internal/route normalizeRequestPath): what it refuses here can never be served.
+	if len(*value) > 512 || !strings.HasPrefix(*value, "/") || strings.ContainsAny(*value, "\r\n\x00?#") || strings.Contains(*value, "//") ||
+		slices.ContainsFunc(strings.Split(*value, "/"), func(segment string) bool { return segment == "." || segment == ".." }) {
+		return sql.NullString{}, ErrPathPrefix
 	}
 	return nullableString(*value), nil
 }

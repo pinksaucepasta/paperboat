@@ -42,6 +42,8 @@ var (
 	ErrOperationInProgress  = tunnelstore.ErrTunnelLeaseOperationInProgress
 	ErrHostnameModeConflict = tunnelstore.ErrHostnameModeConflict
 	ErrRouteConflict        = errors.New("route conflicts with an existing route")
+	ErrForeignHostname      = errors.New("this address is not the tunnel's own. Leave host_match.hostname out for the tunnel's address, or use host_match type exact with a hostname under one of your verified domains")
+	ErrPathPrefix           = errors.New("path_prefix must start with / and be at most 512 characters, without an empty, . or .. segment, ? or #")
 	ErrDomainConflict       = errors.New("domain binding conflicts with an existing binding")
 	// ErrDomainQuarantined (always with ErrDomainConflict): the domain was removed recently and is held
 	// before it can be bound again.

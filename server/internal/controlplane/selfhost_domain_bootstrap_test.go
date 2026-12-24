@@ -69,7 +69,6 @@ func TestScopedTunnelDomainBootstrapOnPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec(`UPDATE paperboat.tunnel_routes SET match_type='managed' WHERE id=$1`, f.routeID)
 	f.insertEngine(t, database)
 	service := &EdgeService{store: database, clock: func() time.Time { return f.now }}
 	read := func() []dbsqlc.ListTunnelEdgeRouteAssignmentsForNodeV1Row {
@@ -152,7 +151,7 @@ func TestScopedTunnelDomainBootstrapOnPostgres(t *testing.T) {
 	}
 	// A TLS route is never rewritten to the customer's name (the edge requires its managed name for passthrough):
 	// the verified domain reaches the edge only as a domain binding.
-	exec(`UPDATE paperboat.tunnel_routes SET protocol='tls',origin_scheme='tcp',public_tcp_listener_id='listener_tls_443',public_tcp_port=443,tls_verification='not_applicable',preserve_host=false,match_hostname=$2,wildcard_suffix=NULL,path_prefix=NULL,host_override=NULL WHERE id=$1`, f.routeID, "managed-"+f.suffix+".example.test")
+	exec(`UPDATE paperboat.tunnel_routes SET protocol='tls',origin_scheme='tcp',public_tcp_listener_id='listener_tls_443',public_tcp_port=443,tls_verification='not_applicable',preserve_host=false,match_type='managed',match_hostname=(SELECT substring(stable_endpoint from 9) FROM paperboat.tunnels WHERE id=tunnel_id),wildcard_suffix=NULL,path_prefix=NULL,host_override=NULL WHERE id=$1`, f.routeID)
 	exec(`UPDATE paperboat.tunnel_domains SET hostname=$2,match_type='exact',certificate_strategy='none',certificate_state='not_applicable' WHERE id=$1`, domain, hostname)
 	rows = read()
 	if len(rows) != 1 || rows[0].ScopedDomainHostname != "" || rows[0].MatchType != "managed" {

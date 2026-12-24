@@ -92,7 +92,9 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 		if tunnel.DesiredState == DesiredDeleted {
 			return ErrTerminalState
 		}
-		input.Hostname = serverOwnedHostname(tunnel, input)
+		if err := nameRouteTx(ctx, tx, tunnel, input.Protocol, &input); err != nil {
+			return err
+		}
 		candidate := routeCandidate(input)
 		if err := rejectManagedHTTPForSelfhostOnly(ctx, tx, input.AccountID, candidate.Protocol, candidate.MatchType, input.RouteID); err != nil {
 			return err
@@ -126,7 +128,7 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 		conflict, err := q.HasConflictingTunnelRouteV1(ctx, dbsqlc.HasConflictingTunnelRouteV1Params{
 			TunnelID: input.TunnelID, ExcludeID: input.RouteID, MatchType: candidate.MatchType,
 			Protocol:   candidate.Protocol,
-			PathPrefix: candidate.PathPrefix, MatchHostname: candidate.MatchHostname, WildcardSuffix: candidate.WildcardSuffix,
+			PathPrefix: candidate.PathPrefix, MatchHostname: candidate.MatchHostname, WildcardSuffix: candidate.WildcardSuffix, Priority: candidate.Priority,
 		})
 		if err != nil {
 			return translate(err)
@@ -252,6 +254,15 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 		if current.Generation != input.ExpectedGeneration {
 			return ErrGenerationConflict
 		}
+		if input.MatchTypeSet {
+			protocol := current.Protocol
+			if input.ProtocolSet {
+				protocol = input.Protocol
+			}
+			if err := nameRouteTx(ctx, tx, tunnel, protocol, &input); err != nil {
+				return err
+			}
+		}
 		candidate := routeCandidateFromRecord(current, input)
 		if err := rejectManagedHTTPForSelfhostOnly(ctx, tx, input.AccountID, candidate.Protocol, candidate.MatchType, current.ID); err != nil {
 			return err
@@ -271,7 +282,7 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 			conflict, conflictErr := q.HasConflictingTunnelRouteV1(ctx, dbsqlc.HasConflictingTunnelRouteV1Params{
 				TunnelID: input.TunnelID, ExcludeID: current.ID, MatchType: candidate.MatchType,
 				Protocol:   candidate.Protocol,
-				PathPrefix: candidate.PathPrefix, MatchHostname: candidate.MatchHostname, WildcardSuffix: candidate.WildcardSuffix,
+				PathPrefix: candidate.PathPrefix, MatchHostname: candidate.MatchHostname, WildcardSuffix: candidate.WildcardSuffix, Priority: candidate.Priority,
 			})
 			if conflictErr != nil {
 				return translate(conflictErr)
@@ -603,17 +614,37 @@ func routeCandidateFromRecord(current dbsqlc.TunnelRoute, input RouteRecord) dbs
 	return candidate
 }
 
-// serverOwnedHostname gives a managed route the tunnel's authoritative endpoint host. The tunnel endpoint a client
-// reads may be a customer hostname (or none, for a TCP-only tunnel on self-hosted edges), so it cannot know the
-// managed name the edge keys the route on. An HTTP route may name it itself.
-func serverOwnedHostname(tunnel dbsqlc.Tunnel, input RouteRecord) sql.NullString {
-	if input.MatchType != "managed" || input.Protocol == "http" && input.Hostname.Valid {
-		return input.Hostname
+// nameRouteTx settles which name the written route answers at. A managed route is always at the tunnel's own address,
+// which the server fills in: a client may read a customer hostname (or none) as the tunnel's address and cannot know the
+// name the edge keys the route on. An exact or wildcard name must be under a verified domain of the tunnel's workspace;
+// it is served once it is bound to this tunnel (paperboat.tunnel_has_name).
+func nameRouteTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, protocol string, input *RouteRecord) error {
+	switch input.MatchType {
+	case "managed":
+		endpoint, err := url.Parse(tunnel.StableEndpoint)
+		if err != nil {
+			return fmt.Errorf("address of tunnel %s: %w", tunnel.ID, err)
+		}
+		own := strings.ToLower(endpoint.Hostname())
+		if wanted := input.Hostname.String; protocol == "http" && wanted != "" && wanted != own {
+			// While an address change runs the tunnel answers at both names; the route follows it when it settles.
+			var incoming bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.tunnel_has_name($1,$2) WHERE NOT custom)`, tunnel.ID, wanted).Scan(&incoming); err != nil {
+				return err
+			}
+			if !incoming {
+				return ErrForeignHostname
+			}
+		}
+		input.Hostname, input.HostnameSet = nullableString(own), true
+	case "exact":
+		_, err := workspacedomain.Covering(ctx, tx, input.AccountID, tunnel.OwnerTeamID, input.Hostname.String)
+		return err
+	case "one_label_wildcard":
+		_, err := workspacedomain.Covering(ctx, tx, input.AccountID, tunnel.OwnerTeamID, "*."+input.WildcardSuffix.String)
+		return err
 	}
-	if endpoint, err := url.Parse(tunnel.StableEndpoint); err == nil && endpoint.Hostname() != "" {
-		return nullableString(strings.ToLower(endpoint.Hostname()))
-	}
-	return input.Hostname
+	return nil
 }
 
 // validateEffectiveRouteCandidate validates the merged post-mutation route,
@@ -904,6 +935,19 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		}
 		if err := claimableHostnameTx(ctx, q, input.Hostname, workspaceDomain.ID, input.Now); err != nil {
 			return err
+		}
+		if route.Protocol == "http" {
+			match := dbsqlc.HasConflictingTunnelRouteV1Params{TunnelID: input.TunnelID, ExcludeID: route.ID, Protocol: route.Protocol, PathPrefix: route.PathPrefix, Priority: route.Priority, MatchType: "exact", MatchHostname: nullableString(input.Hostname)}
+			if suffix, wildcard := strings.CutPrefix(input.Hostname, "*."); wildcard {
+				match.MatchType, match.MatchHostname, match.WildcardSuffix = "one_label_wildcard", sql.NullString{}, nullableString(suffix)
+			}
+			conflict, err := q.HasConflictingTunnelRouteV1(ctx, match)
+			if err != nil {
+				return translate(err)
+			}
+			if conflict {
+				return ErrRouteConflict
+			}
 		}
 		targets, err := publicationdns.ResolveTargetsTx(ctx, tx, input.TunnelID, tunnel.StableEndpoint)
 		if err != nil {

@@ -48,6 +48,7 @@ WITH private_routes AS (
   WHERE x.edge_node_id = $2 AND x.edge_process_epoch = $3
     AND x.desired = 'active' AND x.observed_ready AND v.effective_access_mode = 'private'
     AND t.desired_state = 'active' AND t.deleted_at IS NULL AND r.desired_state = 'active' AND r.deleted_at IS NULL
+    AND EXISTS (SELECT 1 FROM tunnel_has_name(t.id, COALESCE(r.match_hostname, '*.' || r.wildcard_suffix, substring(t.stable_endpoint from 9))))
     AND (l.tunnel_id IS NULL OR (l.end_reason IS NULL AND l.lease_deadline > $1))
     AND ra.expires_at > $1
     AND (((n.state='ready' AND n.ready) OR (n.state='draining' AND n.drain_deadline>$1)) AND (n.drain_deadline IS NULL OR n.drain_deadline>$1))
@@ -195,6 +196,7 @@ WITH private_routes AS (
   WHERE t.account_id = $3
     AND x.desired = 'active' AND x.observed_ready AND v.effective_access_mode = 'private'
     AND t.desired_state = 'active' AND t.deleted_at IS NULL AND r.desired_state = 'active' AND r.deleted_at IS NULL
+    AND EXISTS (SELECT 1 FROM tunnel_has_name(t.id, COALESCE(r.match_hostname, '*.' || r.wildcard_suffix, substring(t.stable_endpoint from 9))))
     AND (l.tunnel_id IS NULL OR (l.end_reason IS NULL AND l.lease_deadline > $2))
     AND ra.expires_at > $2
     AND (((n.state='ready' AND n.ready) OR (n.state='draining' AND n.drain_deadline>$2)) AND (n.drain_deadline IS NULL OR n.drain_deadline>$2))

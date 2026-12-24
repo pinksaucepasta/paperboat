@@ -52,6 +52,7 @@ SELECT names.key COLLATE "C", x.edge_node_id` + endpointCols + `
   UNION ALL
   -- a one-label wildcard route is held under its wildcard key (wildcard_suffix holds the suffix without "*.")
   SELECT '*.'||tr.wildcard_suffix WHERE tr.match_type='one_label_wildcard' AND r.protocol NOT IN ('tcp','udp')
+   AND EXISTS(SELECT 1 FROM paperboat.tunnel_has_name(tr.tunnel_id,'*.'||tr.wildcard_suffix))
   UNION ALL
   -- the custom domains the route is also served under (ingressprojection engineTunnelIngressSQL's second publication);
   -- a wildcard domain's hostname is already its "*.suffix" key; a TLS-passthrough route serves exact domains only

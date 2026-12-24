@@ -611,6 +611,7 @@ func TestSQLRepositoryTRK07ConfigChainScopeAndConflictsOnPostgres(t *testing.T) 
 	}
 
 	routeID := "rte_trk07_chain_" + fixture.suffix
+	testutil.VerifiedWorkspaceDomain(t, fixture.database.SQL(), accountID, "", strings.ReplaceAll("api-"+fixture.suffix+".example.test", "_", "-"))
 	route := trk07RouteInput(fixture, accountID, hostID, tunnelID, routeID, "api", "api-"+fixture.suffix+".example.test")
 	pathPrefix := "/v1"
 	serverName, caReference, mtlsReference := "backend.example.test", testOriginCA, "keychain://paperboat/mtls/"+fixture.suffix
@@ -766,6 +767,7 @@ ORDER BY generation`, tunnelID)
 	// managed/exact as one hostname class. Exactly one of these concurrent
 	// creates may commit; the loser must receive the typed conflict error.
 	raceHostname := "race-" + fixture.suffix + ".example.test"
+	testutil.VerifiedWorkspaceDomain(t, fixture.database.SQL(), accountID, "", strings.ReplaceAll(raceHostname, "_", "-"))
 	inputs := []RouteRecord{
 		trk07RouteInput(fixture, accountID, hostID, tunnelID, "rte_trk07_race_a_"+fixture.suffix, "race-a", raceHostname),
 		trk07RouteInput(fixture, accountID, hostID, tunnelID, "rte_trk07_race_b_"+fixture.suffix, "race-b", raceHostname),
@@ -1045,13 +1047,14 @@ func TestDomainMutationOperationTimestampsOnPostgres(t *testing.T) {
 	tunnel := "tun_domain_clock_" + fixture.suffix
 	fixture.createTunnel(t, account, host, tunnel, "domain-clock")
 	route := "rte_domain_clock_" + fixture.suffix
-	if _, err := fixture.repository.CreateResourceRoute(ctx, trk07RouteInput(fixture, account, host, tunnel, route, "web", "app.example.test")); err != nil {
+	clock := "clock-" + strings.ReplaceAll(fixture.suffix, "_", "-") + ".example.test"
+	testutil.VerifiedWorkspaceDomain(t, fixture.database.SQL(), account, "", clock)
+	if _, err := fixture.repository.CreateResourceRoute(ctx, trk07RouteInput(fixture, account, host, tunnel, route, "web", "app."+clock)); err != nil {
 		t.Fatal(err)
 	}
-	testutil.VerifiedWorkspaceDomain(t, fixture.database.SQL(), account, "", "clock-"+fixture.suffix+".example.test")
 	input := DomainRecord{OperationID: "op_domain_clock_" + fixture.suffix, AuditEventID: "aud_domain_clock_" + fixture.suffix,
 		AccountID: account, TunnelID: tunnel, DomainID: "dom_clock_" + fixture.suffix, RouteID: route,
-		Hostname: "app.clock-" + fixture.suffix + ".example.test", MatchType: "exact", ChallengeReference: "dns-challenge://clock", DNSTarget: "target.example.test",
+		Hostname: "app." + clock, MatchType: "exact", ChallengeReference: "dns-challenge://clock", DNSTarget: "target.example.test",
 		IdempotencyKey: "domain-clock:" + fixture.suffix, RequestHash: sha256.Sum256([]byte("domain-clock:" + fixture.suffix)), ActorID: account,
 		AuditActorID: host, ActorType: "host", RequestID: "req_clock_" + fixture.suffix, CorrelationID: "corr_clock_" + fixture.suffix,
 		SourceMachineID: host, Now: fixture.now.Add(-time.Minute)}

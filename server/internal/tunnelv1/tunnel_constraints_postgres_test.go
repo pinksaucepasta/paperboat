@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 
@@ -63,6 +64,7 @@ func TestTunnelConstraintsOnPostgres(t *testing.T) {
 	}
 
 	route := func(id, hostname string) RouteRecord {
+		testutil.VerifiedWorkspaceDomain(t, f.database.SQL(), account, "", strings.ReplaceAll(hostname, "_", "-"))
 		return trk07RouteInput(f, account, host, tunnel, id+"_"+f.suffix, "api", hostname)
 	}
 	if _, err := f.repository.CreateResourceRoute(ctx, route("rte_first", "first-"+f.suffix+".example.test")); err != nil {

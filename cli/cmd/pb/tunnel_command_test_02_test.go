@@ -356,6 +356,68 @@ func TestPublicTLSRouteMayLeaveTheHostnameToTheServer(t *testing.T) {
 	}
 }
 
+// A website route at a hostname of one's own is served there only once the hostname is bound to the route, so adding or
+// moving the route binds it too; a name the tunnel already holds through another route needs no second binding.
+func TestRouteAtADomainIsBoundToIt(t *testing.T) {
+	for name, test := range map[string]struct {
+		args []string
+		held bool
+	}{
+		"add":                         {args: []string{"route", "add", "tun_1", "--name", "web", "--to", "http://127.0.0.1:3000", "--domain", "APP.example.test"}},
+		"update":                      {args: []string{"route", "update", "tun_1", "route_1", "--domain", "app.example.test"}},
+		"add a path on the same name": {args: []string{"route", "add", "tun_1", "--name", "api", "--path", "/api", "--to", "http://127.0.0.1:3001", "--domain", "app.example.test"}, held: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			binds := 0
+			route := validCommandRoute("route_1", "web")
+			deps := tunnelCommandFixture(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method + " " + r.URL.Path {
+				case "GET /v1/tunnels/tun_1/routes":
+					_ = json.NewEncoder(w).Encode(map[string]any{"data": api.TunnelRoutePage{Items: []api.TunnelRoute{route}}})
+				case "POST /v1/tunnels/tun_1/routes", "PATCH /v1/tunnels/tun_1/routes/route_1":
+					var input api.TunnelRouteInput
+					if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.HostMatch.Type != "exact" || input.HostMatch.Hostname != "app.example.test" || binds != 0 {
+						t.Errorf("route = %+v, %v after %d bindings", input.HostMatch, err, binds)
+					}
+					changed := route
+					changed.HostMatch, changed.PathPrefix = input.HostMatch, input.PathPrefix
+					w.Header().Set("ETag", changed.ETag)
+					_ = json.NewEncoder(w).Encode(map[string]any{"data": api.TunnelRouteMutation{Route: changed, Operation: validCommandOperation("route", route.ID), Changed: true}})
+				case "POST /v1/tunnels/tun_1/domains":
+					var input api.TunnelDomainInput
+					if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.Hostname != "app.example.test" || input.RouteID != "route_1" {
+						t.Errorf("binding = %+v, %v", input, err)
+					}
+					binds++
+					if test.held {
+						w.Header().Set("Content-Type", "application/json")
+						w.WriteHeader(http.StatusConflict)
+						_, _ = io.WriteString(w, `{"error":{"code":"domain_conflict","message":"domain is already bound"}}`)
+						return
+					}
+					domain := validCommandDomain("domain_1", input.Hostname)
+					w.Header().Set("ETag", domain.ETag)
+					_ = json.NewEncoder(w).Encode(map[string]any{"data": api.TunnelDomainMutation{Domain: domain, Operation: validCommandOperation("domain_binding", domain.ID), Changed: true}})
+				case "GET /v1/tunnels/tun_1/domains":
+					_ = json.NewEncoder(w).Encode(map[string]any{"data": api.TunnelDomainPage{Items: []api.TunnelDomain{validCommandDomain("domain_1", "app.example.test")}}})
+				default:
+					t.Errorf("request=%s %s", r.Method, r.URL.Path)
+				}
+			})
+			var output bytes.Buffer
+			command := tunnelCobraCommandV1()
+			command.SetOut(&output)
+			command.SetArgs(test.args)
+			if err := command.ExecuteContext(deps.context(t.Context())); err != nil {
+				t.Fatal(err)
+			}
+			if binds != 1 || !strings.Contains(output.String(), "At: https://app.example.test") {
+				t.Fatalf("%d bindings, output:\n%s", binds, output.String())
+			}
+		})
+	}
+}
+
 func TestTunnelCreateResolvesCanonicalOperationOnlyResponse(t *testing.T) {
 	var requests []string
 	deps := tunnelCommandFixture(t, func(w http.ResponseWriter, r *http.Request) {
