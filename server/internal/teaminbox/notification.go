@@ -70,11 +70,11 @@ var receiptDelays = [...]time.Duration{5 * time.Minute, 30 * time.Minute, 3 * ti
 
 func (w *ReceiptWorker) DeliverOne(ctx context.Context) error {
 	now := w.service.now().UTC()
-	var requestID, recipient, team, email string
+	var requestID, recipient, email string
 	var fileCount, attempts int
 	var queuedAt time.Time
 	err := w.service.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		return tx.QueryRow(ctx, `WITH candidate AS (SELECT o.request_id FROM team_inbox_receipt_outbox o WHERE o.attempts<5 AND o.next_attempt_at<=$1 AND (o.status IN ('pending','failed') OR o.status='delivering' AND o.updated_at<$1-interval '5 minutes') ORDER BY o.next_attempt_at,o.request_id FOR UPDATE SKIP LOCKED LIMIT 1), claimed AS (UPDATE team_inbox_receipt_outbox o SET status='delivering',attempts=attempts+1,updated_at=$1 FROM candidate WHERE o.request_id=candidate.request_id RETURNING o.request_id,o.recipient_account,o.attempts,o.created_at) SELECT claimed.request_id,claimed.recipient_account,r.team_id,claimed.attempts,claimed.created_at,u.primary_email,coalesce(r.file_count,0) FROM claimed JOIN users u ON u.id=claimed.recipient_account JOIN team_inbox_requests r ON r.request_id=claimed.request_id`, now).Scan(&requestID, &recipient, &team, &attempts, &queuedAt, &email, &fileCount)
+		return tx.QueryRow(ctx, `WITH candidate AS (SELECT o.request_id FROM team_inbox_receipt_outbox o WHERE o.attempts<5 AND o.next_attempt_at<=$1 AND (o.status IN ('pending','failed') OR o.status='delivering' AND o.updated_at<$1-interval '5 minutes') ORDER BY o.next_attempt_at,o.request_id FOR UPDATE SKIP LOCKED LIMIT 1), claimed AS (UPDATE team_inbox_receipt_outbox o SET status='delivering',attempts=attempts+1,updated_at=$1 FROM candidate WHERE o.request_id=candidate.request_id RETURNING o.request_id,o.recipient_account,o.attempts,o.created_at) SELECT claimed.request_id,claimed.recipient_account,claimed.attempts,claimed.created_at,u.primary_email,coalesce(r.file_count,0) FROM claimed JOIN users u ON u.id=claimed.recipient_account JOIN team_inbox_requests r ON r.request_id=claimed.request_id`, now).Scan(&requestID, &recipient, &attempts, &queuedAt, &email, &fileCount)
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -84,14 +84,11 @@ func (w *ReceiptWorker) DeliverOne(ctx context.Context) error {
 	}
 	_ = recipient
 	message := ReceiptMessage{IdempotencyKey: requestID, Date: queuedAt, To: email, Subject: "Files received in your Paperboat Inbox", Text: fmt.Sprintf("Paperboat received %d file(s) from an authorized teammate. Open your Paperboat Inbox to view them.", fileCount)}
-	sender, sendErr := w.service.teamSMTPSender(ctx, team)
-	if sendErr == nil && sender == nil {
-		sender = w.sender
-	}
 	var providerID string
-	mailOff := sendErr == nil && sender == nil // a normal state, not a failure: the files are in the inbox
-	if sender != nil {
-		providerID, sendErr = sender.SendReceipt(ctx, message)
+	var sendErr error
+	mailOff := w.sender == nil // a normal state, not a failure: the files are in the inbox
+	if !mailOff {
+		providerID, sendErr = w.sender.SendReceipt(ctx, message)
 	}
 	// The answer is noted even when the server is told to stop meanwhile: a receipt noted as unsent goes out twice.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
