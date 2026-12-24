@@ -1,5 +1,6 @@
 "use client"
 
+import { HoverTip } from "@/components/hover-tip"
 import { HardDrivesIcon, PencilSimpleIcon, PlusIcon } from "@phosphor-icons/react"
 import { useRouter } from "next/navigation"
 import { managesWorkspace, useApiQuery, useWorkspace } from "@/lib/api"
@@ -67,6 +68,11 @@ export function RegionPage({ id }: { id?: string }) {
           <div className="flex min-w-0 flex-col gap-1" data-region={id}>
             <div className="flex min-w-0 items-center gap-1">
               <PageTitle>{region ? region.name : <Skeleton className="my-1 h-6 w-40" />}</PageTitle>
+              {state && (
+                <span data-region-status={regionStateLabel[state]}>
+                  <HoverTip label={regionStateLabel[state]} content={<StatusDot online={state === "ready"} warn={state === "degraded"} />} />
+                </span>
+              )}
               {region && manage && (
                 <Button
                   variant="ghost"
@@ -81,12 +87,7 @@ export function RegionPage({ id }: { id?: string }) {
             </div>
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               {state ? (
-                <>
-                  <StatusDot online={state === "ready"} warn={state === "degraded"} />
-                  <span data-region-status>{regionStateLabel[state]}</span>
-                  <span aria-hidden>·</span>
-                  <span className="font-mono text-xs">{id}</span>
-                </>
+                <span className="font-mono text-xs">{id}</span>
               ) : (
                 <Skeleton className="my-0.5 h-4 w-32" />
               )}

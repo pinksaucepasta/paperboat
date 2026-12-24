@@ -1,5 +1,6 @@
 "use client"
 
+import { HoverTip } from "@/components/hover-tip"
 import { ArrowsClockwiseIcon, CaretRightIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useDeferredValue, useState } from "react"
@@ -297,12 +298,18 @@ function MachineTable(props: {
                 className="group relative transition-colors hover:bg-surface [&>td]:h-14 [&>td]:px-3"
               >
                 <td>
+                  <span className="flex min-w-0 items-center gap-2">
                   <Link
                     href={`/machines/${encodeURIComponent(environment.machine_id)}/config`}
-                    className="block truncate-x font-medium trim-cap after:absolute after:inset-0"
+                    className="truncate-x min-w-0 font-medium trim-cap after:absolute after:inset-0"
                   >
                     {environment.alias}
                   </Link>
+                    <HoverTip
+                      label={state.label}
+                      content={<StatusDot online={state.ok} warn={state.attention} bad={state.danger} />}
+                    />
+                  </span>
                 </td>
                 <td className="hidden truncate text-muted-foreground md:table-cell" title={environment.repository_name}>
                   {environment.repository_name}
@@ -320,16 +327,14 @@ function MachineTable(props: {
                   {environment.repository_name && environment.managed_path_count}
                 </td>
                 <td>
-                  <span
-                    className={`flex items-center gap-2 ${state.danger ? "text-destructive" : "text-muted-foreground"}`}
-                  >
-                    <StatusDot
-                      online={state.ok}
-                      warn={state.attention}
-                      className={state.danger ? "bg-destructive" : undefined}
-                    />
-                    <span className="truncate">{state.label}</span>
-                  </span>
+                  {!["In sync", "Syncing", "Offline", "Off"].includes(state.label) && (
+                    <span
+                      className={`block truncate ${state.danger ? "text-destructive" : "text-muted-foreground"}`}
+                      title={state.label}
+                    >
+                      {state.label}
+                    </span>
+                  )}
                 </td>
                 <td className="hidden whitespace-nowrap text-muted-foreground sm:table-cell">
                   {environment.last_successful_sync_at ? (

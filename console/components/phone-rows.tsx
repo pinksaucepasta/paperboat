@@ -70,9 +70,8 @@ export function PhoneRow({ phone }: { phone: PhoneMachine }) {
               <PhoneDot phone={phone} letters="mixed" className="relative z-10" />
             </div>
           </td>
-          <td className="hidden text-muted-foreground md:table-cell">
-            {phone.online ? "Connected" : phone.last_seen_at && <>Last seen <Time iso={phone.last_seen_at} relative /></>}
-          </td>
+          {/* A phone has no address. */}
+          <td className="hidden md:table-cell" />
           {/* A phone has no IP. */}
           <td className="hidden min-[1400px]:table-cell" />
           <td className="hidden text-muted-foreground xl:table-cell">

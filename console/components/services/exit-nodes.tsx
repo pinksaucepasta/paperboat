@@ -1,5 +1,6 @@
 "use client"
 
+import { HoverTip } from "@/components/hover-tip"
 import { ArrowRightIcon } from "@phosphor-icons/react"
 import { useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
@@ -67,11 +68,11 @@ export function ExitNodePanel({ machine, onStopped }: { machine: Machine; onStop
   return (
     <>
       <SheetHeader className="gap-1 border-b border-divider p-6 pr-14">
-        <SheetTitle className="truncate text-base">{machine.alias}</SheetTitle>
-        <p className="flex h-[1lh] items-center gap-2 text-sm text-muted-foreground">
-          <span className="trim-cap">Exit node · {machine.online ? "Online" : "Offline"}</span>
-          <StatusDot online={machine.online} />
-        </p>
+        <SheetTitle className="flex min-w-0 items-center gap-2 text-base">
+          <span className="truncate">{machine.alias}</span>
+          <HoverTip label={machine.online ? "Online" : "Offline"} content={<StatusDot online={machine.online} />} />
+        </SheetTitle>
+        <p className="text-sm text-muted-foreground">Exit node</p>
       </SheetHeader>
       <div className="flex flex-col gap-8 overflow-y-auto p-6 text-sm">
         <PanelSection
