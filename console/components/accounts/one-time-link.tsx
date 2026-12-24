@@ -27,7 +27,7 @@ function useLinkToken(): string | undefined {
 
 // `first_admin` and `admin` links open on the admin panel.
 const headings: Record<string, { title: string; action: string }> = {
-  first_admin: { title: "Make the first admin", action: "Create account" },
+  first_admin: { title: "Create the first admin", action: "Create account" },
   reset: { title: "Choose a new password", action: "Set password" },
   invitation: { title: "You are invited", action: "Join" },
   confirm_email: { title: "Confirm your email", action: "Confirm" },

@@ -63,12 +63,12 @@ export default function TeamsPage() {
                 <Name
                   href={teamHref(t.id)}
                   title={teamName(t)}
-                  below={t.name ? personName(t.owner) : t.owner.email}
                   wrong={t.suspended ? "down" : undefined}
                   mark={t.suspended && <span className="trim-cap text-xs text-destructive">{t.banned_at ? "Banned" : "Paused"}</span>}
                 />
               ),
             },
+            { header: "Owner", className: "hidden w-56 md:table-cell", cell: (t) => (t.name ? personName(t.owner) : t.owner.email) },
             ...(sells ? [{ header: "Plan", className: "hidden w-36 sm:table-cell", cell: (t: Team) => (paymentFailed(t.billing_state) ? <span className="text-destructive">Payment failed</span> : planName(t.plan)) }] : []),
             { header: "Members", className: "w-28", cell: (t) => t.members },
             { header: "Machines", className: "hidden w-28 md:table-cell", cell: (t) => t.machines },

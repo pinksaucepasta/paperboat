@@ -37,17 +37,18 @@ export function MachinesList({ filters, owned, empty = "No machines." }: { filte
         {
           header: "Machine",
           cell: (m) => (
-            <Name href={machineHref(m.id)} title={m.alias} wrong={m.ready ? undefined : "off"} below={owned ? undefined : m.team_id ? <Owner person={m.owner} team={{ id: m.team_id, name: m.team_name }} /> : personName(m.owner)} />
+            <Name href={machineHref(m.id)} title={m.alias} wrong={m.ready ? undefined : "off"} />
           ),
         },
+        ...(owned ? [] : [{ header: "Owner", className: "hidden w-56 sm:table-cell", cell: (m: Machine) => (m.team_id ? <Owner person={m.owner} team={{ id: m.team_id, name: m.team_name }} /> : personName(m.owner)) }]),
         { header: "System", className: "hidden w-52 md:table-cell", cell: systemOf },
         {
           header: "Version",
           className: "hidden w-48 lg:table-cell",
           cell: (m) => (
             <>
-              <div className="truncate tabular-nums">{m.version || "Unknown"}</div>
-              {(m.too_old || m.update_state) && <div className="truncate text-xs text-destructive">{m.update_state ? (m.update_state === "rolled_back" ? "Update undone" : "Update failed") : "Too old, must update"}</div>}
+              <span className="tabular-nums">{m.version || "Unknown"}</span>
+              {(m.too_old || m.update_state) && <span className="ml-2 text-xs text-destructive">{m.update_state ? (m.update_state === "rolled_back" ? "Update undone" : "Update failed") : "Too old, must update"}</span>}
             </>
           ),
         },

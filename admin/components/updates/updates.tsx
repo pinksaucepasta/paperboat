@@ -111,7 +111,7 @@ function RunPanel({ run, version, admin }: { run: Run; version: string; admin: b
       title={title}
       action={
         admin && (
-          <span className="flex flex-wrap justify-end gap-2">
+          <span data-full className="grid w-full grid-flow-col auto-cols-fr gap-2 sm:flex sm:w-auto">
             {run.can_continue && (
               <Button size="lg" variant="outline" onClick={() => setAsked({ title: "Continue with the others", path: `${runPath}/continue` })}>
                 Continue with the others

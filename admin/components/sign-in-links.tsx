@@ -141,7 +141,7 @@ export function OneTimeLink() {
       </Frame>
     )
   return (
-    <Frame title={info.kind === "first_admin" ? "Make the first admin" : "Admin sign-in"}>
+    <Frame title={info.kind === "first_admin" ? "Create the first admin" : "Admin sign-in"}>
       <form
         className="flex flex-col gap-4"
         onSubmit={(event) => {

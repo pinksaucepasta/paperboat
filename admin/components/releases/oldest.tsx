@@ -31,7 +31,7 @@ function ChangeDialog({ part, policy, ...control }: { part: Part; policy: Policy
     <ActionDialog
       {...control}
       title={`Oldest allowed ${part.name}`}
-      description={none ? "Every version is allowed again." : `${part.effect} They see the reason.`}
+      description={`${part.below}. ${none ? "Every version is allowed again." : `${part.effect} They see the reason.`}`}
       target="client-update-policy"
       destructive={!none}
       reason
@@ -67,10 +67,10 @@ export function OldestAllowed() {
           empty=""
           actions={admin ? (r) => [{ key: "change", label: "Change", dialog: (c) => <ChangeDialog {...c} part={r.part} policy={r.policy} /> }] : undefined}
           columns={[
-            { header: "Part", cell: (r) => <Name title={r.part.name} below={r.part.below} /> },
+            { header: "Part", cell: (r) => <Name title={r.part.name} /> },
             { header: "Oldest allowed", className: "w-40", cell: (r) => <span className={r.policy.minimum_version ? "text-foreground tabular-nums" : undefined}>{r.policy.minimum_version || "Any"}</span> },
             { header: "Newest", className: "hidden w-40 sm:table-cell", cell: (r) => r.policy.latest_version || "None yet" },
-            { header: "Reason", className: "hidden w-1/4 lg:table-cell", cell: (r) => <span className="line-clamp-2 whitespace-normal">{r.policy.reason}</span> },
+            { header: "Reason", className: "hidden w-1/4 lg:table-cell", cell: (r) => r.policy.reason },
             { header: "Since", className: "hidden w-36 md:table-cell", cell: (r) => (r.policy.enforce_at && r.policy.minimum_version ? <Time iso={r.policy.enforce_at} relative /> : "") },
           ]}
         />

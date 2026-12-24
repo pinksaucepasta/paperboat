@@ -28,7 +28,7 @@ export function SectionHeading({ title, id, info, action, className }: Heading &
     if (window.location.hash === `#${anchor}`) row.current?.scrollIntoView()
   }, [anchor])
   return (
-    <div ref={row} id={anchor} className="flex min-h-8 scroll-mt-20 items-center gap-1.5">
+    <div ref={row} id={anchor} className="flex min-h-8 scroll-mt-20 flex-wrap items-center gap-1.5">
       <h2 id={id} className={cn("flex items-center gap-1.5 text-sm font-medium", className)}>
         <span className="trim-cap">{title}</span>
         {info && (
@@ -38,7 +38,8 @@ export function SectionHeading({ title, id, info, action, className }: Heading &
           </InfoTip>
         )}
       </h2>
-      {action && <div className="ml-auto">{action}</div>}
+      {/* `data-full` asks for a row of its own on a phone. */}
+      {action && <div className="ml-auto max-sm:has-data-full:w-full">{action}</div>}
     </div>
   )
 }

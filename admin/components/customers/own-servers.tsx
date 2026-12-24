@@ -23,15 +23,16 @@ export function OwnServers({ scope, id }: { scope: Scope; id: string }) {
       rowKey={(i) => i.installation_id}
       empty="They run no nodes of their own."
       columns={[
-        { header: "Node", cell: (i) => <Name title={i.name || i.endpoint_host} below={i.name ? i.endpoint_host : undefined} wrong={i.ready ? undefined : "down"} /> },
+        { header: "Node", cell: (i) => <Name title={i.name || i.endpoint_host} wrong={i.ready ? undefined : "down"} /> },
+        { header: "Address", className: "hidden w-64 lg:table-cell", cell: (i) => i.endpoint_host },
         { header: "Region", className: "hidden w-40 md:table-cell", cell: (i) => i.region },
         {
           header: "Version",
           className: "hidden w-44 sm:table-cell",
           cell: (i) => (
             <>
-              <div className="truncate tabular-nums">{i.version || "Unknown"}</div>
-              {(i.update_required || i.update_available) && <div className="truncate text-xs text-destructive">{i.update_required ? "Must update" : `${i.update_available} is out`}</div>}
+              <span className="tabular-nums">{i.version || "Unknown"}</span>
+              {(i.update_required || i.update_available) && <span className="ml-2 text-xs text-destructive">{i.update_required ? "Must update" : `${i.update_available} is out`}</span>}
             </>
           ),
         },

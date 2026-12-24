@@ -73,11 +73,11 @@ export default function RegionPage() {
                     header: "Node",
                     cell: (s) => {
                       const state = stateOf(s)
-                      const below = [s.city, s.name === s.host ? "" : s.host].filter(Boolean).join(" · ")
                       const wrong = state === "down" ? "down" : state === "out" || state === "emptying" || state === "off" ? "off" : undefined
-                      return <Name title={s.name} below={below || undefined} wrong={wrong} onOpen={s.server ? () => setOpen(s.server!.server_id) : undefined} />
+                      return <Name title={s.name} wrong={wrong} onOpen={s.server ? () => setOpen(s.server!.server_id) : undefined} />
                     },
                   },
+                  { header: "Where", className: "hidden w-64 xl:table-cell", cell: (s) => [s.city, s.name === s.host ? "" : s.host].filter(Boolean).join(", ") },
                   {
                     header: "State",
                     className: "w-40",
@@ -93,8 +93,8 @@ export default function RegionPage() {
                       const { version, note, bad } = updateOf(s)
                       return (
                         <>
-                          <div className="truncate tabular-nums">{version || "Unknown"}</div>
-                          {note && <div className={bad ? "truncate text-xs text-destructive" : "truncate text-xs"}>{note}</div>}
+                          <span className="tabular-nums">{version || "Unknown"}</span>
+                          {note && <span className={bad ? "ml-2 text-xs text-destructive" : "ml-2 text-xs"}>{note}</span>}
                         </>
                       )
                     },

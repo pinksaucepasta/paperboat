@@ -5,9 +5,9 @@ import { ActionDialog } from "@/components/action-dialog"
 import { CommandBlock } from "@/components/command-block"
 import { Name, Table } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
-import { OneLine } from "@/components/one-line"
 import { Facts, Panel } from "@/components/page"
 import { StatusDot } from "@/components/status-dot"
+import { HoverTip } from "@/components/hover-tip"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -21,7 +21,8 @@ type Part = Machine["parts"][number]
 type Servers = Data<"/v1/admin/main-servers">
 type Elsewhere = Servers["elsewhere"][number]
 
-const runs = (parts: Part[]) => parts.map((part) => partNames[part].toLowerCase()).join(", ")
+// "Server, console, admin panel": a capital to start with, the rest as in a sentence.
+const runs = (parts: Part[]) => parts.map((part, index) => (index ? partNames[part].toLowerCase() : partNames[part])).join(", ")
 const elsewhereNames = { database: "Database", storage: "File storage" }
 
 /** Every machine that runs a part of this installation, as its pbh reports it. */
@@ -77,12 +78,12 @@ function ElsewhereList({ items }: { items: Elsewhere[] }) {
     <ul className="flex flex-col" data-elsewhere>
       {items.map((each) => (
         <li key={each.kind} className="flex min-h-12 items-center gap-3 border-b border-divider text-sm">
-          <StatusDot online={each.reachable} className={each.reachable ? undefined : "bg-destructive"} />
-          <span className="shrink-0 font-medium">{elsewhereNames[each.kind]} elsewhere</span>
-          <OneLine className="flex-1 text-muted-foreground">
+          <StatusDot online={each.reachable} bad={!each.reachable} />
+          <span className="shrink-0 font-medium">{elsewhereNames[each.kind]}</span>
+          <HoverTip label={each.address} className="-my-1.5 min-w-0 text-muted-foreground" content={<span className="truncate">{each.address}</span>} />
+          {!each.reachable && <span className="shrink-0 text-destructive">Not reachable</span>}
+          <span className="ml-auto truncate text-muted-foreground max-lg:hidden">
             {[
-              each.reachable ? "Reachable" : "Not reachable",
-              each.address,
               each.answer_ms !== undefined && `${Math.round(each.answer_ms)} ms`,
               each.version,
               each.size_bytes !== undefined && formatBytes(each.size_bytes),
@@ -91,7 +92,7 @@ function ElsewhereList({ items }: { items: Elsewhere[] }) {
             ]
               .filter(Boolean)
               .join(", ")}
-          </OneLine>
+          </span>
         </li>
       ))}
     </ul>
@@ -160,12 +161,16 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
   )
 }
 
+/** What a line adds. A node is added under Regions; the database is there before the server. */
+const offered: Part[] = ["console", "admin", "watcher"]
+
 type Code = { command: string; expires_at: string }
 
 /** Choose what the machine runs, get the one line, run it there. */
 function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const [parts, setParts] = useState<Part[]>([])
   const [code, setCode] = useState<Code>()
+  const pages = parts.filter((part) => part === "console" || part === "admin")
   if (code)
     return (
       <Dialog open={open} onOpenChange={onOpenChange}>
@@ -177,6 +182,13 @@ function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open
           <p className="text-sm text-muted-foreground">
             It works once, until <Time iso={code.expires_at} />.
           </p>
+          {pages.length > 0 && (
+            <p className="text-sm text-muted-foreground">
+              Moving it from the server’s machine? It stays there until the new machine is ready. Then take{" "}
+              <span className="font-mono text-code">{pages.join(",")}</span> out of PAPERBOAT_PARTS there and run{" "}
+              <span className="font-mono text-code">pbh apply</span>.
+            </p>
+          )}
         </DialogContent>
       </Dialog>
     )
@@ -186,14 +198,14 @@ function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open
       onOpenChange={onOpenChange}
       title="Add a machine"
       target="main-servers"
-      submitLabel="Make the line"
+      submitLabel="Get install line"
       keepOpen
       valid={parts.length > 0}
       run={async (h) => setCode(await operatorAction<Code>("POST", "/v1/admin/main-servers/join-codes", h, { parts }))}
     >
       <fieldset className="flex flex-col gap-2 text-sm">
         <legend className="mb-2 font-medium">What it runs</legend>
-        {(Object.keys(partNames) as Part[]).map((part) => (
+        {offered.map((part) => (
           <label key={part} className="flex items-center gap-2">
             <Checkbox checked={parts.includes(part)} onCheckedChange={(on) => setParts(on === true ? [...parts, part] : parts.filter((each) => each !== part))} />
             {partNames[part]}

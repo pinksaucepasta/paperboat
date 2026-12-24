@@ -714,6 +714,25 @@ try {
   })
   // ---- a server someone runs themselves
   p = await signedIn("admin-selfhost")
+  await step("on a phone the two picked times stack and the stopped update's two buttons share a row", async () => {
+    try {
+      for (const width of [390, 360]) {
+        await p.setViewportSize({ width, height: 800 })
+        const still = () => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
+        await open("/audit?when=custom")
+        const [from, to] = [await p.getByLabel("From", { exact: true }).boundingBox(), await p.getByLabel("To", { exact: true }).boundingBox()]
+        expect(to.y > from.y && from.width === to.width && from.x + from.width <= width && (await still()), JSON.stringify({ width, from, to }))
+        await shot(`audit-pick-${width}`)
+        await open("/releases")
+        const named = (name) => main().getByRole("button", { name }).boundingBox()
+        const [on, again] = [await named("Continue with the others"), await named("Try again")]
+        expect(on.y === again.y && Math.abs(on.width - again.width) < 1 && (await still()), JSON.stringify({ width, on, again }))
+        await shot(`update-stopped-${width}`)
+      }
+    } finally {
+      await p.setViewportSize({ width: 1440, height: 1000 })
+    }
+  })
   await step("a machine says whether backups are on and which folder to copy; what pbh does not run is looked after by others", async () => {
     const list = selfhostReads["/v1/admin/main-servers"]
     const before = structuredClone(list)

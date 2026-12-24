@@ -83,20 +83,21 @@ export default function AnnouncementsPage() {
             empty={place || state ? "No announcements match." : "Nothing announced yet."}
             actions={actionsFor}
             columns={[
-              { header: "Announcement", cell: (r) => <Name title={r.title} below={r.below} /> },
+              { header: "Announcement", cell: (r) => <Name title={r.title} /> },
+              { header: "Text", className: "hidden w-1/4 xl:table-cell", cell: (r) => r.below },
               { header: "Where", className: "hidden w-24 sm:table-cell", cell: (r) => places[r.place] },
               { header: "Who gets it", className: "hidden w-44 md:table-cell", cell: (r) => <AudienceName {...r.audience} /> },
               { header: "Reached", className: "hidden w-32 lg:table-cell", cell: (r) => r.reached },
               {
                 header: "State",
-                className: "w-32",
+                className: "w-32 sm:w-52",
                 cell: (r) => (
                   <>
-                    <div className={r.state === "live" ? "text-foreground" : undefined}>{states[r.state]}</div>
+                    <span className={r.state === "live" ? "text-foreground" : undefined}>{states[r.state]}</span>
                     {r.state === "live" && r.until && (
-                      <div className="truncate text-xs">
+                      <span className="ml-2 text-xs max-sm:hidden">
                         until <Time iso={r.until} relative />
-                      </div>
+                      </span>
                     )}
                   </>
                 ),
