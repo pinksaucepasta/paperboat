@@ -63,13 +63,15 @@ export type Selfhost = {
   useJoin: (joinId: string) => Join | undefined
   /** What stops or takes over when `server` no longer runs a role; undefined: nothing to ask about. */
   useOutage: (server: Server, servers: Server[]) => (role: Role) => string | undefined
-  createJoin: (input: { region: string; id: string; name: string }) => Promise<Join>
+  createJoin: (input: { region: string; node_id: string; name: string }) => Promise<Join>
   change: (server: Server, change: { id?: string; name?: string; tunnels?: boolean; relay?: boolean }) => Promise<unknown>
   checkPorts: (server: Server) => Promise<unknown>
   update: (server: Server) => Promise<unknown>
   refresh: () => Promise<unknown>
 }
 
+/** A node ID as it is typed, behind the region part of the address. */
+export const validNodeId = (prefix: string, id: string) => !id.startsWith("-") && validRegionId(`${prefix}-${id}`)
 export const validRegionId = (id: string) => /^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$/.test(id)
 
 /** An update the server is still running (it reports each step). */

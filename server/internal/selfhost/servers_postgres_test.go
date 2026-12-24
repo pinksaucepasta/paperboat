@@ -35,7 +35,7 @@ func (f *enrollFixture) region(name, id string) {
 
 func (f *enrollFixture) token(id string) (Join, string) {
 	f.t.Helper()
-	join, token, err := f.service.CreateJoin(f.t.Context(), f.owner, Scope{}, "eu", id, "Frankfurt "+id, false)
+	join, token, err := f.service.CreateJoin(f.t.Context(), f.owner, Scope{}, "eu", strings.TrimPrefix(id, "eu-"), "Frankfurt "+id, false)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestAnInstallLineIsRefusedWithWhatToDo(t *testing.T) {
 	if _, err = f.service.CreateRegion(t.Context(), admin, scope, "Europe", "eu"); err != nil {
 		t.Fatal(err)
 	}
-	if _, token, err = f.service.CreateJoin(t.Context(), admin, scope, "eu", "eu-1", "Frankfurt", false); err != nil {
+	if _, token, err = f.service.CreateJoin(t.Context(), admin, scope, "eu", "1", "Frankfurt", false); err != nil {
 		t.Fatal(err)
 	}
 	f.exec(`UPDATE paperboat.team_members SET role='member' WHERE team_id=$1 AND account_id=$2`, team, admin)
@@ -192,13 +192,13 @@ func TestServerIDsAreUniqueAndCanChange(t *testing.T) {
 	late := newServer(t, "eu")
 	err := f.join(late, second)
 	wantJoinError(t, err, "join_refused")
-	if !strings.Contains(err.Error(), `"eu-1" is taken`) || f.installationCount(late) != 0 {
+	if !strings.Contains(err.Error(), `"eu-1" already`) || f.installationCount(late) != 0 {
 		t.Fatalf("a taken ID: %v", err)
 	}
-	if _, _, err = f.service.CreateJoin(t.Context(), f.owner, Scope{}, "eu", "eu-1", "Other", false); !errors.Is(err, ErrServerExists) {
+	if _, _, err = f.service.CreateJoin(t.Context(), f.owner, Scope{}, "eu", "1", "Other", false); !errors.Is(err, ErrServerExists) {
 		t.Fatalf("a new line for a taken ID: %v", err)
 	}
-	for _, bad := range [][2]string{{"EU", "x"}, {"1eu", "x"}, {"eu-", "x"}, {"", "x"}, {"eu-9", " "}, {"eu-9", strings.Repeat("n", 81)}} {
+	for _, bad := range [][2]string{{"Fra", "x"}, {"-9", "x"}, {"9-", "x"}, {"", "x"}, {"eu", "x"}, {"eu-9", "x"}, {strings.Repeat("9", 38), "x"}, {"9", " "}, {"9", strings.Repeat("n", 81)}} {
 		if _, _, err = f.service.CreateJoin(t.Context(), f.owner, Scope{}, "eu", bad[0], bad[1], false); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("%q: %v", bad, err)
 		}

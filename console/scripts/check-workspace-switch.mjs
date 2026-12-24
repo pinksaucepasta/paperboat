@@ -22,7 +22,7 @@ const extra = {
   recipes: () => ({ recipes: [named("RecipeView", { id: "rec1", name: "ci", created_at: at, updated_at: at, expires_at: later })] }),
   "api-tokens": () => ({ total: 1, active_total: 1, ended_total: 0, api_tokens: [named("ApiToken", { id: "tok1", name: "runner", created_by: "acc_0", created_at: at, expires_at: later })] }),
   "env-vaults": () => ({ vaults: [named("EnvVault", { id: "v1", name: "deploy", recipes: [] })] }),
-  "selfhost/regions": () => [{ id: "home-lab", name: "Home lab", machines: 1, ready: 1 }],
+  "selfhost/regions": () => [{ id: "home-lab", name: "Home lab", node_prefix: "home-lab", machines: 1, ready: 1 }],
 }
 /** The workspace a request names in its query or path. Nothing named: Personal, like the server. */
 const workspaceOf = (url) =>

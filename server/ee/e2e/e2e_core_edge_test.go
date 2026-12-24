@@ -184,7 +184,7 @@ func (e *e2eCore) claimEdge() error {
 	if _, err := e.operator(http.MethodPost, "/v1/admin/regions/e2e/create", `{"revision":0,"display_name":"E2E"}`, "e2e"); err != nil {
 		return err
 	}
-	raw, err := e.operator(http.MethodPost, "/v1/admin/selfhost/joins", `{"region":"e2e","id":"e2e-1","name":"e2e-edge"}`, "e2e")
+	raw, err := e.operator(http.MethodPost, "/v1/admin/selfhost/joins", `{"region":"e2e","node_id":"1","name":"e2e-edge"}`, "e2e")
 	if err != nil {
 		return err
 	}

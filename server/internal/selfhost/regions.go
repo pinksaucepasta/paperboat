@@ -56,6 +56,9 @@ type Region struct {
 	ID string `json:"id"`
 	// Name is the display name, or the slug while the region is implicit and unnamed.
 	Name string `json:"name"`
+	// NodePrefix is what stands before "-" and the node ID in the ID of a node added here: the region's ID, never its name, which
+	// an account the node is shared with must not learn.
+	NodePrefix string `json:"node_prefix"`
 	// Machines is the number of distinct machines of the scope enrolled in the region; a machine that runs both a
 	// relay and an edge (two components, two nodes) counts once.
 	Machines int `json:"machines"`
@@ -158,6 +161,7 @@ func listRegions(ctx context.Context, q queryer, scope Scope) (out []Region, ret
 		if err = rows.Scan(&r.ID, &r.Name, &r.Machines, &r.Ready); err != nil {
 			return nil, err
 		}
+		r.NodePrefix = NodePrefix(r.ID, "")
 		out = append(out, r)
 	}
 	return out, rows.Err()
@@ -208,6 +212,22 @@ func regionSlugBase(name string) string {
 		slug = slug[:regionSlugMax]
 	}
 	return strings.TrimRight(slug, "-")
+}
+
+const nodePrefixMax = 24 // leaves 15 characters for the node ID
+
+var beginsWithLetter = regexp.MustCompile(`^[^A-Za-z0-9]*[A-Za-z]`)
+
+// NodePrefix is the region part of a node's address in region id, before "-" and the node ID: the region's display name as regionSlugBase
+// writes it (India is india), or the region's ID when the name is empty, in another alphabet or begins with a digit.
+func NodePrefix(id, name string) string {
+	plain := norm.NFKD.String(name)
+	other := strings.ContainsFunc(plain, func(r rune) bool { return r > unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsNumber(r)) })
+	if other || !beginsWithLetter.MatchString(plain) {
+		name = id
+	}
+	prefix := regionSlugBase(name)
+	return strings.TrimRight(prefix[:min(len(prefix), nodePrefixMax)], "-")
 }
 
 // uniqueRegionSlug is base, or base-2, base-3 ... the first not in taken.
@@ -365,7 +385,7 @@ func (s *Service) CreateRegion(ctx context.Context, actor string, scope Scope, n
 		if _, err = tx.ExecContext(ctx, `INSERT INTO paperboat.selfhost_regions(scope_kind,scope_id,slug,display_name) VALUES($1,$2,$3,$4)`, scope.Kind, scope.ID, slug, name); err != nil {
 			return regionConflict(err, name)
 		}
-		out = Region{ID: slug, Name: name}
+		out = Region{ID: slug, Name: name, NodePrefix: NodePrefix(slug, "")}
 		return nil
 	})
 	return out, err
@@ -443,7 +463,7 @@ ON CONFLICT(scope_kind,scope_id,slug) DO UPDATE SET display_name=excluded.displa
 			return r, nil
 		}
 	}
-	return Region{ID: id, Name: name}, nil
+	return Region{ID: id, Name: name, NodePrefix: NodePrefix(id, "")}, nil
 }
 
 // DeleteRegion removes the stored region id. It refuses while a server of the scope is enrolled in it or a workspace's

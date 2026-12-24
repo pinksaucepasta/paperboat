@@ -671,7 +671,7 @@ func validComponent(c Component) bool {
 // regions never share a name.
 func (s *Service) checkReserveRegions(ctx context.Context, tx *sql.Tx, scope Scope, i Inspection, join *joining) error {
 	if join != nil {
-		err := s.joinRegion(ctx, tx, scope, join.region)
+		_, err := s.joinRegion(ctx, tx, scope, join.region)
 		if errors.Is(err, ErrRegionNotFound) {
 			err = errJoinRegion.forScope(scope.Kind)
 		}

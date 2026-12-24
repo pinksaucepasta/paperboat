@@ -120,7 +120,7 @@ const block = (i: number): S["OperatorBlock"] => ({
   revision: 2,
 })
 
-const region = (id: string, display_name: string, over: Partial<S["OperatorRegion"]> = {}): S["OperatorRegion"] => ({ id, display_name, enabled: true, revision: 3, updated_at: ago(day), servers: 2, down: 0, machines: 412, bytes_month: 3.1e12, load_percent: 34, ...over })
+const region = (id: string, display_name: string, over: Partial<S["OperatorRegion"]> = {}): S["OperatorRegion"] => ({ id, display_name, node_prefix: display_name.toLowerCase().replaceAll(" ", "-"), enabled: true, revision: 3, updated_at: ago(day), servers: 2, down: 0, machines: 412, bytes_month: 3.1e12, load_percent: 34, ...over })
 const node = (over: Partial<S["OperatorNode"]> & Pick<S["OperatorNode"], "id" | "endpoint_host" | "roles">): S["OperatorNode"] => ({
   region_id: "eu",
   edge_pool: "eu",
@@ -245,7 +245,7 @@ function worldOf(size: "many" | "one" | "none") {
         ]
       : [],
     join: undefined as S["SelfhostJoin"] | undefined,
-    joining: { region: "", id: "", name: "" },
+    joining: { region: "", node_id: "", name: "" },
     mainServers: [
       { id: "srv_1", region: "hel", state: "active", version: "2026.12.20.1", commit: "4f1c2ab", started_at: ago(3 * day), last_seen_at: ago(4000), healthy: true, public_address: "203.0.113.10" },
       ...(size === "many" ? [{ id: "srv_2", region: "hel", state: "draining", version: "2026.12.11.2", commit: "11ab2cd", started_at: ago(12 * day), last_seen_at: ago(4000), healthy: true, public_address: "203.0.113.11" } as const] : []),

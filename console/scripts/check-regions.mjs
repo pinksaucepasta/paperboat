@@ -45,7 +45,7 @@ const ready = (v) => [v.tunnels, v.relay].every((r) => !r.on || r.ready)
 const regionList = () =>
   state.regions.map((region) => {
     const own = state.servers.filter((v) => v.region === region.id)
-    return { id: region.id, name: region.name, machines: own.length, ready: own.filter(ready).length }
+    return { id: region.id, name: region.name, node_prefix: region.id, machines: own.length, ready: own.filter(ready).length }
   })
 
 const json = (response, status, body) => {
@@ -81,7 +81,7 @@ const api = createServer(async (request, response) => {
     if (taken) return fail(response, 409, "region_exists", `A region called “${taken.name}” already exists.`)
     const region = { id: body.id, name: String(body.name).trim() }
     state.regions.push(region)
-    return ok(response, { ...region, machines: 0, ready: 0 }, 201)
+    return ok(response, { ...region, node_prefix: region.id, machines: 0, ready: 0 }, 201)
   }
   const regionPath = path.match(/^selfhost\/regions\/([^/]+)$/)
   if (method === "PATCH" && regionPath) {
@@ -105,7 +105,7 @@ const api = createServer(async (request, response) => {
   if (method === "POST" && path === "selfhost/joins") {
     const body = await read(request)
     state.posts.join.push(body)
-    if (body.id === "taken") return fail(response, 409, "server_exists", "“Old box” already has the ID taken. Type another one.")
+    if (body.node_id === "taken") return fail(response, 409, "server_exists", "“Old box” already has the ID taken. Type another one.")
     state.join = { join_id: "join1", expires_at: new Date(Date.now() + 3_600_000).toISOString() }
     return ok(response, { ...state.join, command: "curl -fsSL https://get.example.test/selfhost | PAPERBOAT_JOIN=pbj_0123456789abcdefghijklmnopqrstuvwxyzABCDEF sh -s -- --api https://api.example.test" }, 201)
   }
@@ -242,17 +242,17 @@ try {
   check("add server: every port with needed or optional", ports.join() === "TCP 7277 Yes,TCP 443 Yes,UDP 443 Optional,TCP 80 Optional,TCP 7272 Yes,UDP 7273 Yes,TCP 10000-59999 Optional,UDP 10000-59999 Optional,TCP 7274 Yes,UDP 7274 Yes,UDP 7275 Yes", ports.join())
   const ufw = await text(dialog.locator("code").first())
   check("add server: one ufw line for all of them", ufw.startsWith("sudo ufw allow") && /proto tcp to any port 7277,.*proto udp to any port 443,/.test(ufw), ufw)
-  check("add server: a name and an ID are suggested", (await dialog.getByLabel("ID", { exact: true }).inputValue()) === "home-lab-1", await dialog.getByLabel("Name").inputValue())
+  check("add server: a name and a node ID are suggested behind the region", (await dialog.getByLabel("Node ID").inputValue()) === "1" && (await dialog.getByText("home-lab-", { exact: true }).count()) === 1, await dialog.getByLabel("Name").inputValue())
   await dialog.getByLabel("Name").fill("Frankfurt")
   await screen("4-add-server")
-  await dialog.getByLabel("ID", { exact: true }).fill("taken")
+  await dialog.getByLabel("Node ID").fill("taken")
   await dialog.getByRole("button", { name: "Get install command" }).click()
   await dialog.getByText("“Old box” already has the ID taken.").waitFor(slow)
   check("add server: a taken ID is said in the dialog", true)
-  await dialog.getByLabel("ID", { exact: true }).fill("fra-1")
+  await dialog.getByLabel("Node ID").fill("fra-1")
   await dialog.getByRole("button", { name: "Get install command" }).click()
   await dialog.getByRole("heading", { name: "Run this command on Frankfurt" }).waitFor(slow)
-  check("add server: region, ID and name are sent", JSON.stringify(state.posts.join.at(-1)) === JSON.stringify({ region: "home-lab", id: "fra-1", name: "Frankfurt" }), JSON.stringify(state.posts.join.at(-1)))
+  check("add server: region, node ID and name are sent", JSON.stringify(state.posts.join.at(-1)) === JSON.stringify({ region: "home-lab", node_id: "fra-1", name: "Frankfurt" }), JSON.stringify(state.posts.join.at(-1)))
   const line = await text(dialog.locator("code").first())
   check("add server: exactly one line, which installs and adds it", (await dialog.locator("code").count()) === 1 && /curl .* PAPERBOAT_JOIN=pbj_/.test(line), line)
   check("add server: nothing to paste back", (await dialog.locator("input").count()) === 0)

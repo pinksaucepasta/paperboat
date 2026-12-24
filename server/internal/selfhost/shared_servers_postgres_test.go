@@ -695,7 +695,7 @@ func TestANodeNobodyHasIsCheckedLikeANewOne(t *testing.T) {
 	_, good := f.token("eu-3")
 	f.add("eu-2", "93.184.216.36")
 	f.region("Asia", "asia")
-	_, elsewhere, err := f.service.CreateJoin(ctx, f.bob, Scope{}, "asia", "asia-1", "Tokyo", false)
+	_, elsewhere, err := f.service.CreateJoin(ctx, f.bob, Scope{}, "asia", "1", "Tokyo", false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -115,7 +115,7 @@ const write = <T>(path: string, method: string, body?: unknown) =>
   })
 
 /** Makes the install line for a new server. It is shown once: the server keeps only a hash of its token. */
-export const createJoin = (scope: ReturnType<typeof scopeOf>, server: { region: string; id: string; name: string }) =>
+export const createJoin = (scope: ReturnType<typeof scopeOf>, server: { region: string; node_id: string; name: string }) =>
   write<Join>(`selfhost/joins?${scopeQuery(scope)}`, "POST", server)
 
 type Scope = ReturnType<typeof scopeOf>

@@ -43,7 +43,7 @@ export function RegionPage({ id }: { id?: string }) {
   // The two lists come one after the other: a server can name a region the first does not have yet.
   const region: Region | undefined =
     regions.data?.find((item) => item.id === id) ??
-    (id && servers.length ? { id, name: id, machines: servers.length, ready: 0 } : undefined)
+    (id && servers.length ? { id, name: id, node_prefix: id, machines: servers.length, ready: 0 } : undefined)
   const loading = regions.isPending || all.isPending
   const state = region && regionState(region)
   const add = manage && (

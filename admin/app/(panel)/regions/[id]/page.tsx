@@ -119,7 +119,7 @@ export default function RegionPage() {
               />
             )}
           </Panel>
-          {adding && region && <AddServerDialog source={source} region={{ id, name: region.display_name }} servers={added.data ?? []} onClose={() => setAdding(false)} />}
+          {adding && region && <AddServerDialog source={source} region={{ id, name: region.display_name, node_prefix: region.node_prefix }} servers={added.data ?? []} onClose={() => setAdding(false)} />}
           <Sheet open={Boolean(selected)} onOpenChange={(next) => !next && setOpen("")}>
             <SheetContent className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl">
               {selected?.server && <NodePanel key={selected.key} row={selected} servers={added.data ?? []} />}
