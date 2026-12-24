@@ -4878,7 +4878,6 @@ operationrevocation
 operations_per_account
 operations_per_token
 operator
-operator-setup-token
 operator_account
 operator_accounts
 operator_audit_unavailable
@@ -5109,6 +5108,7 @@ paperboat_admin_origin
 paperboat_approved_winget
 paperboat_audit_log_days
 paperboat_billing_stripe_tax
+paperboat_browser_login_origin
 paperboat_certificates_challenge
 paperboat_certificates_enabled
 paperboat_checkout_operation
