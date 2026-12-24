@@ -17,7 +17,7 @@ diagnose() {
   for c in $(docker ps -aq); do docker inspect -f '--- {{.Name}} {{.State.Status}}' "$c"; done || true
   sudo journalctl --no-pager -t paperboat-server -t paperboat-proxy -n 60 | cut -c1-400 || true
 }
-trap 'rc=$?; [ $rc -eq 0 ] || diagnose; docker rm -f pb-test-postgres pb-test-registry pb-test-ca pb-test-dns >/dev/null 2>&1 || true; jobs -p | xargs -r kill 2>/dev/null || true; exit $rc' EXIT
+trap 'rc=$?; [ $rc -eq 0 ] || diagnose; [ -z "${usual:-}" ] || printf "nameserver %s\n" ${usual//;/} | sudo tee /etc/resolv.conf >/dev/null; docker rm -f pb-test-postgres pb-test-registry pb-test-ca pb-test-dns >/dev/null 2>&1 || true; jobs -p | xargs -r kill 2>/dev/null || true; exit $rc' EXIT
 answers() { # over HTTPS on this machine's port 443, with the certificate checked
   local ca=$state/server/internal-ca.crt
   sudo test -f "$ca" || ca=/etc/ssl/certs/ca-certificates.crt # with --tls acme, as every visitor
@@ -104,6 +104,7 @@ command -v nft >/dev/null || sudo apt-get install -y -q nftables >/dev/null
 docker build -q -t "$image:1" "$work/$v1" >/dev/null
 docker build -q -t "$image:2" --label second=image "$work/$v1" >/dev/null # another image, so another digest
 docker build -q -t "$image:$v3" "$work/$v3" >/dev/null
+for tag in 1 2 "$v3"; do trusting "$image:$tag" "$image:$tag"; done # it asks that authority for the certificates
 printf 'FROM %s\nRUN mv /usr/local/bin/paperboat-server /usr/local/bin/real && printf "#!/bin/sh\\n[ \\$1 = serve ] && { echo this version does not start; exit 1; }\\nexec /usr/local/bin/real \\"\\$@\\"\\n" >/usr/local/bin/paperboat-server && chmod 755 /usr/local/bin/paperboat-server\n' "$image:$v3" |
   docker build -q -t "$image:$v2" - >/dev/null
 for _ in $(seq 30); do curl -fsS -u reader:registry-token -o /dev/null https://127.0.0.1:5000/v2/ && break; sleep 1; done
@@ -436,7 +437,7 @@ all_open() { # every name leads here and has a certificate that everybody trusts
 }
 sudo nft -f - <<<'table inet pb_test { chain input { type filter hook input priority -300; tcp dport 80 drop; }; }' # certificates need no port
 change() { { echo "server $here"; cat; echo send; } | docker exec -i pb-test-dns nsupdate -y "hmac-sha256:paperboat:$dns_key"; }
-zone() { docker exec pb-test-dns dig -y "hmac-sha256:paperboat:$dns_key" "@$here" "$domain" axfr | awk '/^[^;]/ { print $1 }' | grep -vE "^(ns\.|www\.)?$domain\.$" | sort -u || true; } # without the owner's records
+zone() { docker exec pb-test-dns dig -y "hmac-sha256:paperboat:$dns_key" "@$here" "$domain" axfr | awk '{ print $1 }' | grep "\.$domain\.$" | grep -vE "^(ns|www)\." | sort -u || true; } # without the owner's records
 zone | sed 's/^/update delete /' | change # what the installation before made
 [ -z "$(zone)" ] || fail "the zone still holds $(zone)"
 docker rm -f pb-test-postgres >/dev/null
