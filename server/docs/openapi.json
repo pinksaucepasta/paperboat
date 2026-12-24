@@ -24031,6 +24031,11 @@
               }
             }
           },
+          "storage_folder": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "On the machine that runs the file storage: the folder to copy to back the files up."
+          },
           "backup": {
             "type": "object",
             "additionalProperties": false,
@@ -65919,7 +65924,7 @@
             "schema": {
               "type": "string",
               "maxLength": 256,
-              "description": "Account, team, machine or anything else an event names, by its id, address, e-mail or name; for an account also what it did."
+              "description": "A request id, an exact event type, or an account, team, machine or anything else an event names, by its id, address, e-mail or name; for an account also what it did."
             }
           },
           {
@@ -73549,7 +73554,7 @@
             "schema": {
               "type": "string",
               "maxLength": 256,
-              "description": "Account, team, machine or anything else an event names, by its id, address, e-mail or name; for an account also what it did."
+              "description": "A request id, an exact event type, or an account, team, machine or anything else an event names, by its id, address, e-mail or name; for an account also what it did."
             }
           },
           {

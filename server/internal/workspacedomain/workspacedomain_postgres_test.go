@@ -422,6 +422,69 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 	}
 }
 
+// Adding and removing a domain is in the log of the workspace that has it, once, with who did it and the hostname.
+func TestDomainAddAndRemoveAreAuditedOnPostgres(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	owner, stranger, team := "usr_wsa_owner_"+suffix, "usr_wsa_stranger_"+suffix, "wsa-team-"+suffix[len(suffix)-8:]
+	for _, account := range []string{owner, stranger} {
+		if _, err := database.SQL().ExecContext(ctx, `INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, account); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := database.SQL().ExecContext(ctx, `INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.SQL().ExecContext(ctx, `INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, team, owner); err != nil {
+		t.Fatal(err)
+	}
+	service := New(database, Config{ChallengeZone: "challenges.example.test", RoutingBase: "tunnels.example.test"})
+	personal := workspace.WithContext(ctx, workspace.Scope{ID: "personal"})
+	teamCtx := workspace.WithContext(ctx, workspace.Scope{ID: team, TeamID: team})
+	host, teamHost := "audit-"+suffix+".example.com", "audit-team-"+suffix+".example.com"
+	add := func(ctx context.Context, account, hostname string) string {
+		t.Helper()
+		view, err := service.Add(ctx, account, account, hostname, PurposeTunnels)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return view.ID
+	}
+	id := add(teamCtx, owner, teamHost)
+	add(teamCtx, owner, teamHost) // it is there already
+	if err := service.Remove(teamCtx, owner, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Remove(teamCtx, owner, id); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("removing it again = %v, want ErrNotFound", err)
+	}
+	add(personal, owner, host)
+	add(personal, stranger, host) // nobody verified it, so it changes hands
+	rows, err := database.SQL().QueryContext(ctx, `SELECT event_type||' '||activity_workspace_id||' '||coalesce(actor_user_id,'')||' '||(reason IS NOT NULL AND reason<>'')
+ FROM paperboat.audit_events WHERE resource_type='workspace_domain' AND activity_target_name IN ($1,$2) ORDER BY created_at,event_type DESC`, host, teamHost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, line)
+	}
+	want := []string{
+		"domain.added team:" + team + " " + owner + " false", "domain.removed team:" + team + " " + owner + " false",
+		"domain.added personal:" + owner + " " + owner + " false",
+		"domain.removed personal:" + owner + "  true", "domain.added personal:" + stranger + " " + stranger + " false",
+	}
+	if err := rows.Err(); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("domain events, %v:\n%s\nwant\n%s", err, strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
 type fakeIssuer struct {
 	domain    tunnelcert.Domain
 	names     []string

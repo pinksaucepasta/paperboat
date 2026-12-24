@@ -1,9 +1,6 @@
 "use client"
 
-import { ProhibitIcon } from "@phosphor-icons/react"
-import Link from "next/link"
-import { Button } from "@/components/button"
-import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { NotOnThisServer } from "@/components/not-on-this-server"
 import { useFeatures } from "@/lib/features"
 
 /**
@@ -12,24 +9,6 @@ import { useFeatures } from "@/lib/features"
  */
 export function NeedsFeature({ name, children }: { name: string; children: React.ReactNode }) {
   const features = useFeatures()
-  if (features && !features.includes(name)) return <NotOnThisServer />
+  if (features && !features.includes(name)) return <NotOnThisServer href="/" home="Machines" />
   return children
-}
-
-export function NotOnThisServer() {
-  return (
-    <Empty className="py-16">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <ProhibitIcon />
-        </EmptyMedia>
-        <EmptyTitle>This server does not have this</EmptyTitle>
-      </EmptyHeader>
-      <EmptyContent>
-        <Button size="lg" variant="outline" nativeButton={false} render={<Link href="/" />}>
-          Go to Machines
-        </Button>
-      </EmptyContent>
-    </Empty>
-  )
 }

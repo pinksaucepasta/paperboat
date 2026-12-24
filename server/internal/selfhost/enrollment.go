@@ -541,7 +541,9 @@ FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON
 			if c.Capability == "tunnel" {
 				// The key of a claim that was not finished in time was ended (CreateJoin); it goes on under its name, which the node may have already.
 				if e = tx.QueryRowContext(ctx, `UPDATE paperboat.control_usage_verification_keys SET revoked_at=NULL WHERE edge_node_id=$1 AND public_key=$2 AND (revoked_at IS NULL OR NOT $3) RETURNING key_id`,
-					r.NodeID, mustPublicKey(c.UsagePublicKey), complete).Scan(&r.UsageKeyID); e != nil {
+					r.NodeID, mustPublicKey(c.UsagePublicKey), complete).Scan(&r.UsageKeyID); e == sql.ErrNoRows {
+					return nil, "", ErrRevoked // the node was removed: it joins again as a new one, after pbh uninstall
+				} else if e != nil {
 					return nil, "", e
 				}
 			}

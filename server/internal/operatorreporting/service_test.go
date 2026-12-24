@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestIssuesOfTheConfiguredProjectsOnly(t *testing.T) {
@@ -85,5 +86,26 @@ func TestIssuesOfTheConfiguredProjectsOnly(t *testing.T) {
 	}
 	if New(Config{}) != nil {
 		t.Error("a tracker without an address")
+	}
+}
+
+// The tracker is another machine: a request to it is given up on, not waited for.
+func TestATrackerThatDoesNotAnswerIsGivenUpOn(t *testing.T) {
+	release := make(chan struct{})
+	server := httptest.NewTLSServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer server.Close()
+	defer close(release)
+	s := New(Config{BaseURL: server.URL + "/", Organization: "org", Projects: []string{"native"}, Token: "test-token"})
+	if s.client.Timeout <= 0 || s.client.Timeout > requestTimeout {
+		t.Fatalf("client timeout %s", s.client.Timeout)
+	}
+	s.client.Transport, s.client.Timeout = server.Client().Transport, 100*time.Millisecond
+	if _, err := s.ListIssues(t.Context(), "", 10); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("a tracker that does not answer: %v", err)
 	}
 }
