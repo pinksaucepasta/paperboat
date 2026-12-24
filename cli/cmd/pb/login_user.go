@@ -41,7 +41,7 @@ func becomeLoginUserUnlessAdmin(args []string) error {
 		if _, err := readInstall(); errors.Is(err, statedir.ErrNotInstalled) {
 			if path, ok := rootBeforeInstallRefused(args); ok {
 				return localArgumentError(fmt.Sprintf("Paperboat is not installed on this computer yet, so `sudo pb %s` would run as root. "+
-					"Run `pb %s` without sudo, or install first with `sudo pb install`.", path, path))
+					"Run `pb %s` without sudo, or install first with `pb install`.", path, path))
 			}
 		}
 	}

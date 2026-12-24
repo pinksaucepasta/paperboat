@@ -77,7 +77,7 @@ func lookupChildAccount(record statedir.Install) (childAccount, error) {
 		return childAccount{}, err
 	}
 	if record.UID >= 0 && uint64(record.UID) != uid {
-		return childAccount{}, paperboatdRefusal(fmt.Sprintf("the login user %s now has uid %d, not the recorded %d: an administrator can run sudo pb set --user %s", record.LoginUser, uid, record.UID, record.LoginUser))
+		return childAccount{}, paperboatdRefusal(fmt.Sprintf("the login user %s now has uid %d, not the recorded %d: an administrator can run pb set --user %s", record.LoginUser, uid, record.UID, record.LoginUser))
 	}
 	groups := []uint32{uint32(gid)}
 	if ids, err := account.GroupIds(); err == nil {

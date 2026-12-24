@@ -47,9 +47,9 @@ func OtherAccountMessage(loginUser string) string {
 	if loginUser == "" {
 		loginUser = "another account"
 	}
-	change := "sudo pb set --user"
+	change := "pb set --user" // it asks for administrator rights itself
 	if runtime.GOOS == "windows" {
-		change = "pb set --user from an elevated terminal"
+		change += " from an elevated terminal"
 	}
 	return "Paperboat on this computer is used by " + loginUser + ". An administrator can change that with " + change + "."
 }

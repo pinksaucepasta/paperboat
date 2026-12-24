@@ -78,7 +78,7 @@ func notInstalledRoot(t *testing.T) {
 func TestSudoBeforeInstallIsRefused(t *testing.T) {
 	notInstalledRoot(t)
 	err := becomeLoginUserUnlessAdmin([]string{"auth", "status"})
-	if err == nil || !strings.Contains(err.Error(), "`pb auth status` without sudo") || !strings.Contains(err.Error(), "`sudo pb install`") {
+	if err == nil || !strings.Contains(err.Error(), "`pb auth status` without sudo") || !strings.Contains(err.Error(), "first with `pb install`") {
 		t.Fatalf("sudo pb status before install: %v", err)
 	}
 	if err := becomeLoginUserUnlessAdmin([]string{"machine"}); err == nil || !strings.Contains(err.Error(), "`sudo pb machine`") {
