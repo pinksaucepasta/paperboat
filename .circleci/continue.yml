@@ -203,6 +203,7 @@ workflows:
       - ci: {name: e2e-edge-moves, job: e2e, run: "^TestE2EEdgeMoves$"} # a workspace's own edge whose IP address changes
       - ci: {name: e2e-shared-node, job: e2e, run: "^TestE2ETwoAccountsOneNode$"} # two accounts on one own node: domains, certificates, web, TCP and UDP
       - ci: {name: e2e-core-edition, job: e2e, run: "^TestE2ECoreEdition$"} # the server without server/ee: machines, terminals, tunnels, a team of two, and no plan
+      - ci: {name: e2e-update-streams, job: e2e, run: "^TestE2EUpdateStreams$"} # terminal, pb ssh and pb exec stay open through two updates in a row, relayed
       - ci: {name: e2e-multi, job: e2e-multi} # tools/e2e/run.sh: install one-liner in containers, 3 server instances
       - ci:
           name: skip-audit
@@ -211,7 +212,7 @@ workflows:
           events: true
           requires: [shared, cli-lint, cli-shard-1, cli-shard-2, cli-shard-3, cli-shard-4, cli-shard-5, relay, edge, helper, server-lint, server-shard-1, server-shard-2, server-shard-3, server-shard-4]
       - gate:
-          requires: [shared, cli-lint, cli-shard-1, cli-shard-2, cli-shard-3, cli-shard-4, cli-shard-5, relay, edge, helper, server-lint, server-shard-1, server-shard-2, server-shard-3, server-shard-4, console, admin, core-web, smoke, policy, e2e-shard-1, e2e-shard-2, e2e-shard-3, e2e-shard-4, e2e-shard-5, e2e-services, e2e-team-services, e2e-private-udp, e2e-scoped-token, e2e-edge-moves, e2e-shared-node, e2e-core-edition, e2e-multi, skip-audit]
+          requires: [shared, cli-lint, cli-shard-1, cli-shard-2, cli-shard-3, cli-shard-4, cli-shard-5, relay, edge, helper, server-lint, server-shard-1, server-shard-2, server-shard-3, server-shard-4, console, admin, core-web, smoke, policy, e2e-shard-1, e2e-shard-2, e2e-shard-3, e2e-shard-4, e2e-shard-5, e2e-services, e2e-team-services, e2e-private-udp, e2e-scoped-token, e2e-edge-moves, e2e-shared-node, e2e-core-edition, e2e-update-streams, e2e-multi, skip-audit]
   skip:
     when:
       and:
