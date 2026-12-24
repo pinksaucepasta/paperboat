@@ -84,5 +84,5 @@ pb tunnel create [name] [port|url] [flags]
 
 ### SEE ALSO
 
-* [pb tunnel](pb_tunnel.md)	 - Share a port on an address that stays the same
+* [pb tunnel](pb_tunnel.md)	 - Share a local app, and manage every link you made
 

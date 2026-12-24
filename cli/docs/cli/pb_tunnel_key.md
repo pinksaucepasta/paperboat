@@ -43,7 +43,7 @@ pb tunnel key [flags]
 
 ### SEE ALSO
 
-* [pb tunnel](pb_tunnel.md)	 - Share a port on an address that stays the same
+* [pb tunnel](pb_tunnel.md)	 - Share a local app, and manage every link you made
 * [pb tunnel key create](pb_tunnel_key_create.md)	 - Create an access key and show it once
 * [pb tunnel key delete](pb_tunnel_key_delete.md)	 - Delete an access key, by name or ID
 * [pb tunnel key list](pb_tunnel_key_list.md)	 - List access keys
