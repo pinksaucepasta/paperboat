@@ -27,8 +27,8 @@ type Props<R> = {
   confirmName?: string
   destructive?: boolean
   submitLabel: string
-  /** The fields; the caller keeps their state. */
-  children?: React.ReactNode
+  /** The fields; the caller keeps their state. A function gets the last failure, for a code field. */
+  children?: React.ReactNode | ((error?: Error) => React.ReactNode)
   /** False keeps the submit button off. */
   valid?: boolean
   wide?: boolean
@@ -142,7 +142,7 @@ function Body<R>({ busy, setBusy, hold, close, ...props }: BodyProps<R>) {
         className="flex flex-col gap-4"
         data-action-dialog
       >
-        {props.children}
+        {typeof props.children === "function" ? props.children(error) : props.children}
         {props.reason && <TextField label={props.reason === "sent" ? (mailOff ? "Reason (shown to them)" : "Reason (sent to them)") : "Reason"} value={reason} onChange={setReason} maxLength={500} hint={props.reason === "sent" ? undefined : "Kept in the audit log."} />}
         {props.reason === "sent" && <TextField label="Internal note" optional value={note} onChange={setNote} maxLength={500} hint="Only operators see it, in the audit log." />}
         {mail && mailOff && <p className="text-sm">This server sends no mail, so tell them yourself.</p>}

@@ -21,7 +21,6 @@ import {
   teamAction,
   teamInvitationsQuery,
   teamLive,
-  teamPageLink,
   teamQuery,
   type Team,
   type TeamInvitation,
@@ -31,8 +30,8 @@ import {
 import { setWorkspace } from "@/lib/workspace"
 import { cn } from "@/lib/utils"
 import { InfoTip } from "@/components/info-tip"
-import { CopyButton, useCopy } from "@/components/copy-button"
-import { InviteDialog } from "@/components/team/invite-dialog"
+import { CopyButton } from "@/components/copy-button"
+import { InvitationLinks, InviteDialog } from "@/components/team/invite-dialog"
 import { TeamSecurity } from "@/components/team/team-security"
 import { TeamStorage } from "@/components/team/team-storage"
 import { RowMenus, type Entry } from "@/components/row-menus"
@@ -638,6 +637,8 @@ function InvitationsTable({
   me: Me
 }) {
   const refresh = useRefreshTeam(team.team_id)
+  const mailOff = useQuery(clientConfigQuery).data?.features.includes("mail") === false
+  const [link, setLink] = useState<{ email: string; url: string }>()
   const revoke = useMutation({
     mutationFn: (id: string) => cancelInvitation(team, id),
     onSuccess: refresh,
@@ -645,87 +646,78 @@ function InvitationsTable({
   })
   const resend = useMutation({
     mutationFn: (id: string) => resendInvitation(team, id),
-    onSuccess: refresh,
-    onError: (error) => errorToast("The invitation wasn’t sent again", error),
+    onSuccess: async ({ email = "", url }) => {
+      if (url) setLink({ email, url })
+      await refresh()
+    },
+    onError: (error) => errorToast(mailOff ? "No new link was made" : "The invitation wasn’t sent again", error),
   })
-  const mailOff = useQuery(clientConfigQuery).data?.features.includes("mail") === false
   return (
-    <ListTable>
-      <colgroup>
-        <col />
-        <col className="hidden w-28 sm:table-column" />
-        <col className="hidden w-28 md:table-column" />
-        <col className="hidden w-28 md:table-column" />
-        <col className="w-44" />
-      </colgroup>
-      <ListHead>
-          <th>Email</th>
-          <th className="hidden sm:table-cell">Role</th>
-          <th className="hidden md:table-cell">Invited by</th>
-          <th className="hidden md:table-cell">Expires</th>
-          <th aria-label="Actions" />
-        </ListHead>
-      <tbody className="divide-y divide-divider">
-        {invitations.map((invitation) => {
-          const by =
-            invitation.created_by === me.id
-              ? "You"
-              : (names.get(invitation.created_by) ?? invitation.created_by_email ?? "—")
-          return (
-            <tr key={invitation.invitation_id} className="hover:bg-surface [&>td]:h-14 [&>td]:px-3 [&>td]:py-2">
-              <td>
-                <Person email={invitation.email} />
-                <span className="block text-xs text-muted-foreground sm:hidden">
+    <>
+      <ListTable>
+        <colgroup>
+          <col />
+          <col className="hidden w-28 sm:table-column" />
+          <col className="hidden w-28 md:table-column" />
+          <col className="hidden w-28 md:table-column" />
+          <col className="w-44" />
+        </colgroup>
+        <ListHead>
+            <th>Email</th>
+            <th className="hidden sm:table-cell">Role</th>
+            <th className="hidden md:table-cell">Invited by</th>
+            <th className="hidden md:table-cell">Expires</th>
+            <th aria-label="Actions" />
+          </ListHead>
+        <tbody className="divide-y divide-divider">
+          {invitations.map((invitation) => {
+            const by =
+              invitation.created_by === me.id
+                ? "You"
+                : (names.get(invitation.created_by) ?? invitation.created_by_email ?? "—")
+            return (
+              <tr key={invitation.invitation_id} className="hover:bg-surface [&>td]:h-14 [&>td]:px-3 [&>td]:py-2">
+                <td>
+                  <Person email={invitation.email} />
+                  <span className="block text-xs text-muted-foreground sm:hidden">
+                    {roleLabels[invitation.role] ?? invitation.role}
+                  </span>
+                  {teamLive.mail && <Delivery invitation={invitation} />}
+                </td>
+                <td className="hidden text-muted-foreground sm:table-cell">
                   {roleLabels[invitation.role] ?? invitation.role}
-                </span>
-                {teamLive.mail && <Delivery invitation={invitation} />}
-              </td>
-              <td className="hidden text-muted-foreground sm:table-cell">
-                {roleLabels[invitation.role] ?? invitation.role}
-              </td>
-              <td className="hidden truncate text-muted-foreground md:table-cell">{by}</td>
-              <td className="hidden text-muted-foreground md:table-cell">
-                <Time iso={invitation.expires_at} relative />
-              </td>
-              <td className="text-right">
-                {mailOff ? (
-                  <CopyInviteLink />
-                ) : (
+                </td>
+                <td className="hidden truncate text-muted-foreground md:table-cell">{by}</td>
+                <td className="hidden text-muted-foreground md:table-cell">
+                  <Time iso={invitation.expires_at} relative />
+                </td>
+                <td className="text-right">
                   <Button
                     variant="ghost"
                     disabled={!teamLive.mail || resend.isPending}
-                    title={teamLive.mail ? "Send the email again; the invitation gets 30 more days" : notLiveTitle}
+                    title={!teamLive.mail ? notLiveTitle : mailOff ? "The old link stops working; the invitation gets 30 more days" : "Send the email again; the invitation gets 30 more days"}
                     onClick={() => resend.mutate(invitation.invitation_id)}
                   >
-                    Resend
+                    {mailOff ? "New link" : "Resend"}
                   </Button>
-                )}
-                <Button
-                  variant="ghost"
-                  disabled={revoke.isPending}
-                  onClick={() => revoke.mutate(invitation.invitation_id)}
-                >
-                  Revoke
-                </Button>
-              </td>
-            </tr>
-          )
-        })}
-      </tbody>
-      {invitations.length === 0 && (
-        <caption className="caption-bottom py-12 text-sm text-muted-foreground">No pending invitations</caption>
-      )}
-    </ListTable>
-  )
-}
-
-/** In place of Resend on a server that sends no email. */
-function CopyInviteLink() {
-  const { copied, copy } = useCopy(teamPageLink())
-  return (
-    <Button variant="ghost" onClick={copy}>
-      {copied ? "Copied" : "Copy link"}
-    </Button>
+                  <Button
+                    variant="ghost"
+                    disabled={revoke.isPending}
+                    onClick={() => revoke.mutate(invitation.invitation_id)}
+                  >
+                    Revoke
+                  </Button>
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+        {invitations.length === 0 && (
+          <caption className="caption-bottom py-12 text-sm text-muted-foreground">No pending invitations</caption>
+        )}
+      </ListTable>
+      {link && <InvitationLinks made={[link]} onDone={() => setLink(undefined)} />}
+    </>
   )
 }
 

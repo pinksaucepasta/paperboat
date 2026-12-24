@@ -1725,6 +1725,7 @@ export const server = createServer((request, response) => {
     const path = decodeURIComponent(url.pathname.replace(/^\/v1\//, ""))
     const scenario = request.headers.cookie?.match(/pb-dev-session=([a-z]+)/)?.[1] ?? "rows"
     const selfhosted = request.headers.cookie?.includes("pb-stub=selfhost")
+    const mail = !request.headers.cookie?.includes("pb-stub=selfhost-nomail")
     const send = (status, body, headers = {}) => {
       response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...headers })
       // The billing role exists only where plans are sold.
@@ -1733,12 +1734,13 @@ export const server = createServer((request, response) => {
     }
     const wrote = request.method !== "GET"
     if (selfhosted) {
-      const own = selfhost(request.method, path, raw ? JSON.parse(raw) : {})
+      const own = selfhost(request.method, path, raw ? JSON.parse(raw) : {}, mail)
+      if (own?.refused) return send(own.refused, { error: { code: own.code, message: own.message } })
       if (own !== undefined) return send(200, complete(schemaOf(path, request.method.toLowerCase()), { data: own }))
       // What such a server does not sell it does not have.
       if (path.startsWith("billing/")) return send(404, { error: { code: "not_on_this_server", message: "This server does not have this." } })
       if (path === "client-configuration")
-        return send(200, complete(schemaOf(path), { data: { ...answer(path, url, scenario, wrote), features: selfhostFeatures } }))
+        return send(200, complete(schemaOf(path), { data: { ...answer(path, url, scenario, wrote), features: mail ? selfhostFeatures : selfhostFeatures.filter((name) => name !== "mail") } }))
     }
     if (scenario === "slow" && !essential.test(path)) return
     if (scenario === "failing" && !essential.test(path))

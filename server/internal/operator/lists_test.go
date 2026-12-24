@@ -109,6 +109,9 @@ SELECT 10000+n,p,'tun_adm_ports','account:adm',CASE n WHEN 34999 THEN now() WHEN
 	if err != nil || v.(AccountPage).Total != 1 || v.(AccountPage).Accounts[0].ID != activeID {
 		t.Fatalf("search by id: %+v err=%v", v, err)
 	}
+	if v, err = service.Read(ctx, actor, "accounts", filter("q", "usr_adm_", "state", "password_only"), "", 10); err != nil || v.(AccountPage).Total != 0 {
+		t.Fatalf("nobody here has a password: %+v err=%v", v, err)
+	}
 	v, err = service.Read(ctx, actor, "accounts", filter("q", "usr_adm_", "state", "banned"), "", 10)
 	if err != nil || len(v.(AccountPage).Accounts) < 1 {
 		t.Fatalf("status filter: %+v err=%v", v, err)
