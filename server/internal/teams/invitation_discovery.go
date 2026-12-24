@@ -42,18 +42,17 @@ func (s *Service) InvitationInventory(ctx context.Context, account, team, q, sta
 // invitationSSO refuses a member the invitations of a team, named or that of invitation id, until their SSO sign-in in it
 // (ErrSSORequired). The inventory leaves them out, and keeps the invitations to the account itself.
 func (s *Service) invitationSSO(ctx context.Context, account, team, id string) error {
-	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		var member string
-		err := tx.QueryRow(ctx, `SELECT m.team_id FROM team_members m JOIN teams t USING(team_id) WHERE m.account_id=$1 AND m.active AND t.deleted_at IS NULL
- AND m.team_id=coalesce(nullif($2,''),(SELECT team_id FROM team_invitations WHERE invitation_id=$3))`, account, team, id).Scan(&member)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		return SSOGuardTx(ctx, tx, member, account)
-	})
+	var member string
+	var required bool
+	err := s.db.Pool().QueryRow(ctx, `SELECT m.team_id,t.sso_required FROM paperboat.team_members m JOIN paperboat.teams t USING(team_id) WHERE m.account_id=$1 AND m.active AND t.deleted_at IS NULL
+ AND m.team_id=coalesce(nullif($2,''),(SELECT team_id FROM paperboat.team_invitations WHERE invitation_id=$3))`, account, team, id).Scan(&member, &required)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil || !required {
+		return err
+	}
+	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return SSOGuardTx(ctx, tx, member, account) })
 }
 func (s *Service) Invitation(ctx context.Context, account, id string) (InvitationSummary, error) {
 	items, _, err := s.invitationInventory(ctx, account, "", id, "", "", "", "", 1, 0)
