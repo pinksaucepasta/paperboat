@@ -1,10 +1,11 @@
 package derpquic
 
 import (
-	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 	"tailscale.com/types/key"
 )
 
@@ -77,5 +78,77 @@ func TestTeamMemberAndSharedHostForwardThroughTheRelay(t *testing.T) {
 	other.Memberships = team("accept", "terminal")
 	if allowedAdmitted(gm.withIndex(), other.withIndex()) {
 		t.Fatal("a host accepting only terminal was paired with a member dialing exec and managed_ssh")
+	}
+}
+
+// A team's saved policy moves the generation of its members' rights, and the shared host has its new grant before the
+// member: the relay refuses the pair and tells the member, and only the member, that its grant is outdated. It did not, and
+// a member's open terminal hung until something else made the member's computer ask (16 to 21 s). Whose right is gone, or
+// was never there, is told nothing.
+func TestTheRelayTellsWhoseGrantIsOutdated(t *testing.T) {
+	right := func(direction string, generation uint64) []Scope {
+		return []Scope{{ResourceKind: "machine_access", ResourceID: "host_endpoint", ResourceGeneration: generation, Capability: "exec", Direction: direction, Port: 443}}
+	}
+	for _, c := range []struct {
+		name         string
+		member, host []Scope
+		told         [2]bool // the member, the host
+	}{
+		{"the member is behind", right("dial", 7), right("accept", 8), [2]bool{true, false}},
+		{"the host is behind", right("dial", 8), right("accept", 7), [2]bool{false, true}},
+		{"both are current", right("dial", 8), right("accept", 8), [2]bool{false, false}},
+		{"both dial", right("dial", 7), right("dial", 8), [2]bool{false, false}},
+	} {
+		for _, carrier := range []string{"quic", "wss", "mesh"} {
+			t.Run(c.name+" "+carrier, func(t *testing.T) {
+				f := newFixture(t)
+				fh, hostAddress := f, ""
+				var s *Server
+				var address string
+				if carrier == "mesh" {
+					a, b := meshPair(t, true)
+					f, fh, address, hostAddress = a.f, b.f, a.addr, b.addr
+				} else {
+					s, address, _ = f.start("127.0.0.1:0")
+					hostAddress = address
+				}
+				km, kh := key.NewNode().Public(), key.NewNode().Public()
+				cm, ch := certificate(t), certificate(t)
+				gm, gh := f.grant(km, cm, "member_cli"), fh.grant(kh, ch, "shared_host")
+				gh.AccountID = "host_owner"
+				gm.Memberships, gh.Memberships = c.member, c.host
+				gm.Memberships[0].ExpiresAt, gh.Memberships[0].ExpiresAt = gm.ExpiresAt, gh.ExpiresAt
+				var told [2]atomic.Bool
+				h := fh.client(hostAddress, ch, gh)
+				h.config.Outdated = func() { told[1].Store(true) }
+				connect(t, h)
+				var m Carrier
+				if carrier == "wss" {
+					w, _ := f.wss(s, cm, gm, nil)
+					w.config.Outdated = func() { told[0].Store(true) }
+					connectWSS(t, w)
+					m = w
+				} else {
+					q := f.client(address, cm, gm)
+					q.config.Outdated = func() { told[0].Store(true) }
+					connect(t, q)
+					m = q
+				}
+				packet := []byte("both sides keep sending")
+				send := func() {
+					_ = m.Send(kh, packet)
+					_ = h.Send(km, packet)
+				}
+				if c.told != [2]bool{} {
+					eventually(t, func() bool { send(); return told[0].Load() || told[1].Load() })
+				}
+				for end := time.Now().Add(3 * outdatedEvery); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+					send()
+				}
+				if got := [2]bool{told[0].Load(), told[1].Load()}; got != c.told {
+					t.Fatalf("told the member and the host %v, want %v", got, c.told)
+				}
+			})
+		}
 	}
 }

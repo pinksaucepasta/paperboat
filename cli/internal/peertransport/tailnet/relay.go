@@ -624,11 +624,12 @@ func (a *Authority) regionalCarrierFactory(config *tls.Config, namespace [32]byt
 				a.claimSessions(r.RegionID)
 			}
 		}
-		client := derpquic.NewClient(derpquic.ClientConfig{Address: net.JoinHostPort(node.DialHost(), strconv.Itoa(int(node.EndpointQUICPort))), TLS: nodeTLS.Clone(), Credential: credential, RenewCredential: renew, Namespace: namespace, GenerationDisco: disco, Connected: connected})
+		outdated := func() { a.grantOutdated(node.NodeID, time.Now()) }
+		client := derpquic.NewClient(derpquic.ClientConfig{Address: net.JoinHostPort(node.DialHost(), strconv.Itoa(int(node.EndpointQUICPort))), TLS: nodeTLS.Clone(), Credential: credential, RenewCredential: renew, Namespace: namespace, GenerationDisco: disco, Connected: connected, Outdated: outdated})
 		var carrier magicsock.DERPCarrier = client
 		if node.EndpointTCPPort != 0 && contains(node.Transports, "derp_wss") {
 			u := (&url.URL{Scheme: "wss", Host: net.JoinHostPort(node.EndpointHost, strconv.Itoa(int(node.EndpointTCPPort))), Path: "/derp"}).String()
-			wss := derpquic.WSSClientConfig{URL: u, DialAddress: net.JoinHostPort(node.DialHost(), strconv.Itoa(int(node.EndpointTCPPort))), TLS: nodeTLS.Clone(), Proxy: relayWSSProxy, Credential: credential, RenewCredential: renew, Namespace: namespace, GenerationDisco: disco, Connected: connected}
+			wss := derpquic.WSSClientConfig{URL: u, DialAddress: net.JoinHostPort(node.DialHost(), strconv.Itoa(int(node.EndpointTCPPort))), TLS: nodeTLS.Clone(), Proxy: relayWSSProxy, Credential: credential, RenewCredential: renew, Namespace: namespace, GenerationDisco: disco, Connected: connected, Outdated: outdated}
 			wss.Tunnel = relayTunnel(node)
 			if node.TLSSPKISHA256 != "" && node.EndpointTCPPort != 443 {
 				wss.PublicPort = 443 // a workspace's own relay has no tunnel URL, but answers on its public port too

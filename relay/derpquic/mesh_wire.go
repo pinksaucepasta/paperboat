@@ -199,6 +199,9 @@ func (s *Server) authorizedRemoteLocked(rs *remoteSource, q *peerConn, control b
 	if rs.paired.peer != q || rs.paired.theirs != q.grant.signedHash {
 		rs.paired = pairMemo{peer: q, theirs: q.grant.signedHash, allowed: allowedAdmitted(rs.grant, q.grant)}
 	}
+	if !rs.paired.allowed {
+		s.tellOutdatedLocked(q, rs.grant, now) // the remote one is told by its own relay, from what q sends
+	}
 	return rs.paired.allowed || control && controlAdmitted(rs.grant, q.grant)
 }
 

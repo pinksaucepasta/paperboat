@@ -41,6 +41,7 @@ type WSSClientConfig struct {
 	Namespace       [32]byte
 	GenerationDisco key.DiscoPublic
 	Connected       func() // ClientConfig.Connected
+	Outdated        func() // ClientConfig.Outdated
 	Proxy           func(*http.Request) (*url.URL, error)
 	// Tunnel, when set, opens the relay's carrier tunnel (shared/carriertunnel) through the edge's public HTTPS: tried
 	// after the direct dial fails for a reason other than a relay decision. The same pinned TLS, upgrade and frames
@@ -509,6 +510,10 @@ func (c *WSSClient) read(cc *wssClientConn) {
 			case cc.receive <- p:
 			case <-cc.ctx.Done():
 				return
+			}
+		case frameOutdated:
+			if c.config.Outdated != nil {
+				c.config.Outdated()
 			}
 		case framePong:
 			if len(b) != 8 {
