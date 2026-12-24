@@ -30,6 +30,15 @@ type doctorDeps struct {
 	listen func(nonce string) (port int, stop func(), err error)
 	// ingress is the control plane's verdict on the endpoint host, with a reason when it is not verified.
 	ingress func(ctx context.Context, host string) (containers.IngressState, error)
+	// ownServer: the control plane runs on this machine, so its probes never pass the provider's firewall.
+	ownServer bool
+}
+
+func (d doctorDeps) open(name string) string {
+	if d.ownServer {
+		return name + " is open on this machine"
+	}
+	return name + " is reachable from the control plane"
 }
 
 func doctor(ctx context.Context, args []string, out io.Writer) error {
@@ -84,6 +93,7 @@ func doctor(ctx context.Context, args []string, out io.Writer) error {
 		ingress: func(ctx context.Context, host string) (containers.IngressState, error) {
 			return containers.CheckIngress(ctx, *dir, host)
 		},
+		ownServer: server,
 	}, out); err != nil {
 		return err
 	}
@@ -162,7 +172,7 @@ func runDoctor(ctx context.Context, c selfhost.Config, d doctorDeps, out io.Writ
 			report(false, "", "the control plane could not check "+name+" ("+shown(err)+"); check the node is claimed and the service runs, then rerun pbh doctor")
 			continue
 		}
-		report(result.Reachable, name+" is reachable from the control plane", reachabilityAdvice(name, result.Detail, rules))
+		report(result.Reachable, d.open(name), reachabilityAdvice(name, result.Detail, rules))
 	}
 	listeners(ctx, c, d, true, out, report)
 	state, err := d.ingress(ctx, c.EndpointHost)
@@ -170,6 +180,9 @@ func runDoctor(ctx context.Context, c selfhost.Config, d doctorDeps, out io.Writ
 		report(false, "", "could not read the endpoint host status from the control plane ("+shown(err)+"); check the node is claimed and the service runs, then rerun pbh doctor")
 	} else {
 		report(state.Verified, "the control plane verified "+c.EndpointHost+" reaches this node", ingressAdvice(c.EndpointHost, state.Reason))
+	}
+	if d.ownServer {
+		fmt.Fprintln(out, cloudFirewall(c, true))
 	}
 	if problems > 0 {
 		return commandError(fmt.Sprintf("%d problem(s) found; fix them and rerun pbh doctor", problems))
@@ -195,7 +208,7 @@ func listeners(ctx context.Context, c selfhost.Config, d doctorDeps, canProbe bo
 				report(false, "", "the control plane could not check "+name+" ("+shown(err)+"); check the node is claimed and the service runs, then rerun pbh doctor")
 				continue
 			}
-			report(result.Reachable, name+" is reachable from the control plane", nodePortAdvice(name, p.transport, p.port, component.Capability, result.Detail))
+			report(result.Reachable, d.open(name), nodePortAdvice(name, p.transport, p.port, component.Capability, result.Detail))
 		}
 	}
 }

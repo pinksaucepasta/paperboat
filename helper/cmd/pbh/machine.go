@@ -180,6 +180,9 @@ func setUpNode(ctx context.Context, in machineInstall, m containers.Machine, out
 	if err := setupHostNetwork(ctx, execCommander, defaultHostPaths(in.dir), out, c); err != nil {
 		return err
 	}
+	if !containers.ServerInstalled(in.dir) { // on the server's machine it is the last line of pbh apply
+		fmt.Fprintln(out, cloudFirewall(c, false))
+	}
 	return completeJoin(ctx, func(ctx context.Context, _, code string) error { return m.ClaimNode(ctx, in.dir, code) }, in.dir,
 		"The node of this machine is added. The admin panel shows it under Main servers.", out)
 }
