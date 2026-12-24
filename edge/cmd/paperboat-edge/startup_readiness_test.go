@@ -44,7 +44,7 @@ type readinessControl struct {
 }
 
 func readyGated(path string) bool {
-	return path == runtimewire.EdgePullPath || path == runtimewire.EdgeObservePath || path == runtimewire.EdgeEndpointPullPath ||
+	return path == runtimewire.EdgePullPath || path == runtimewire.EdgeObservePath || path == runtimewire.EdgeTunnelChangesPath ||
 		path == control.PrivateAccessCarrierAdmissionsPath || path == control.PrivateAccessGrantAuthorizePath ||
 		path == nodemesh.PeersPath || path == nodemesh.HoldersPath || strings.HasPrefix(path, "/v1/edge/browser-access/")
 }
@@ -98,8 +98,8 @@ func (c *readinessControl) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answer(fmt.Sprintf(`{"schema":%q,"complete":true,"admissions":[]}`, runtimewire.Schema))
 	case runtimewire.EdgeObservePath:
 		w.WriteHeader(http.StatusNoContent)
-	case runtimewire.EdgeEndpointPullPath:
-		answer(fmt.Sprintf(`{"schema":%q,"complete":true,"carriers":[],"cursor":"c1"}`, runtimewire.Schema))
+	case runtimewire.EdgeTunnelChangesPath:
+		answer(fmt.Sprintf(`{"schema":%q,"cursor":"c1","everything":false,"route_ids":[]}`, runtimewire.Schema))
 	case control.PrivateAccessCarrierAdmissionsPath:
 		answer(`{"schema":"paperboat.tunnel/v1","kind":"private_access_carrier_snapshot","complete":true,"admissions":[]}`)
 	case nodemesh.PeersPath:
@@ -308,7 +308,7 @@ func startEdgeAgainst(t *testing.T, fake *readinessControl, starting func(config
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		fake.mu.Lock()
-		done := fake.readyPull[runtimewire.EdgePullPath] && fake.readyPull[runtimewire.EdgeEndpointPullPath] && fake.readyPull[control.PrivateAccessCarrierAdmissionsPath]
+		done := fake.readyPull[runtimewire.EdgePullPath] && fake.readyPull[runtimewire.EdgeTunnelChangesPath] && fake.readyPull[control.PrivateAccessCarrierAdmissionsPath]
 		refusals, pulls := append([]string(nil), fake.refusals...), fmt.Sprint(fake.readyPull)
 		fake.mu.Unlock()
 		if len(refusals) != 0 {

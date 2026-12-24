@@ -136,11 +136,7 @@ func TestEdgeHandoverHelperProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	endpoints, err := edgehttp.NewRuntimeRouteRegistry(edgehttp.RuntimeRouteRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: handoverEpoch})
-	if err != nil {
-		t.Fatal(err)
-	}
-	worker := &edgeruntime.RuntimeCarrierWorker{Source: source, Expected: expected, Routes: routes, Endpoints: endpoints, Interval: 5 * time.Minute, Timeout: time.Second}
+	worker := &edgeruntime.RuntimeCarrierWorker{Source: source, Expected: expected, Routes: routes, Interval: 5 * time.Minute, Timeout: time.Second}
 	if err := worker.Start(ctx); err != nil {
 		t.Fatal(err)
 	}

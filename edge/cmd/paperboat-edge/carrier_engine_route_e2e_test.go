@@ -41,11 +41,14 @@ const sharedTestdata = "../../../shared/runtimeattachment/testdata"
 func TestEngineRouteGoesReadyThroughTheRealEdgeCarrier(t *testing.T) {
 	// Routes after the carrier connected, and routes already admitted when it connects (staging
 	// 2026-10-26: that carrier took the connector path and its public streams got the preface).
-	t.Run("routes after connect", func(t *testing.T) { engineRouteThroughRealEdge(t, false) })
-	t.Run("routes before connect", func(t *testing.T) { engineRouteThroughRealEdge(t, true) })
+	t.Run("routes after connect", func(t *testing.T) { engineRouteThroughRealEdge(t, false, false) })
+	t.Run("routes before connect", func(t *testing.T) { engineRouteThroughRealEdge(t, true, false) })
+	// Prod 2026-11-17: the runtime admission arrived after the carrier connected, which stayed a plain replica, so its
+	// public streams carried the preface (502 unexpected EOF until the worker restarted).
+	t.Run("runtime admission after connect", func(t *testing.T) { engineRouteThroughRealEdge(t, true, true) })
 }
 
-func engineRouteThroughRealEdge(t *testing.T, routesFirst bool) {
+func engineRouteThroughRealEdge(t *testing.T, routesFirst, runtimeLate bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	golden, err := os.ReadFile(filepath.Join(sharedTestdata, "engine_route_snapshot.json"))
@@ -103,15 +106,20 @@ func engineRouteThroughRealEdge(t *testing.T, routesFirst bool) {
 	defer runtimeExpected.Close()
 	keyDigest := sha256.Sum256(public)
 	now := time.Now().UTC()
-	if err := runtimeExpected.Replace([]datacarrier.ExpectedAdmission{{
-		Schema: runtimewire.Schema, EdgeNodeID: node, EdgeProcessEpoch: epoch, Identity: identity,
-		InstallationGeneration: 1, ConfigGeneration: identity.Generation, ConfigContentHash: assignment.ConfigContentHash,
-		RouteID: "route_runtime_e2e", RouteKind: runtimewire.RouteKind, Hostname: "machine.runtime.example.test",
-		RouteRevision: 1, AttachmentGeneration: 1, Endpoint: "https://machine.runtime.example.test", ExpiresAt: now.Add(5 * time.Minute),
-		EdgeCarrierServerSPKISHA256: "sha256:" + strings.Repeat("0", 64), EdgeCarrierServerCertificateChainPEM: "test-certificate-chain",
-		MachineIdentityPublicKey: assignment.MachineIdentityPublicKey, MachineIdentityThumbprint: "sha256:" + base64.RawURLEncoding.EncodeToString(keyDigest[:]), Admitted: true,
-	}}, now); err != nil {
-		t.Fatalf("runtime admission: %v", err)
+	publishRuntime := func() {
+		if err := runtimeExpected.Replace([]datacarrier.ExpectedAdmission{{
+			Schema: runtimewire.Schema, EdgeNodeID: node, EdgeProcessEpoch: epoch, Identity: identity,
+			InstallationGeneration: 1, ConfigGeneration: identity.Generation, ConfigContentHash: assignment.ConfigContentHash,
+			RouteID: "route_runtime_e2e", RouteKind: runtimewire.RouteKind, Hostname: "machine.runtime.example.test",
+			RouteRevision: 1, AttachmentGeneration: 1, Endpoint: "https://machine.runtime.example.test", ExpiresAt: now.Add(5 * time.Minute),
+			EdgeCarrierServerSPKISHA256: "sha256:" + strings.Repeat("0", 64), EdgeCarrierServerCertificateChainPEM: "test-certificate-chain",
+			MachineIdentityPublicKey: assignment.MachineIdentityPublicKey, MachineIdentityThumbprint: "sha256:" + base64.RawURLEncoding.EncodeToString(keyDigest[:]), Admitted: true,
+		}}, now); err != nil {
+			t.Fatalf("runtime admission: %v", err)
+		}
+	}
+	if !runtimeLate {
+		publishRuntime()
 	}
 	runtimeRoutes, err := edgehttp.NewRuntimeRouteRegistry(edgehttp.RuntimeRouteRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: epoch})
 	if err != nil {
@@ -156,6 +164,9 @@ func engineRouteThroughRealEdge(t *testing.T, routesFirst bool) {
 		install()
 	}
 	agent := dialEngineAgent(t, ctx, tcpAddress, public, private, identity, epoch)
+	if runtimeLate {
+		publishRuntime()
+	}
 	waitDynamicCondition(t, ctx, func() bool { _, ok := runtimeRoutes.Lookup("machine.runtime.example.test"); return ok })
 	if !routesFirst {
 		install()
@@ -184,33 +195,58 @@ func engineRouteThroughRealEdge(t *testing.T, routesFirst bool) {
 	// A public request stream reaches the agent as plain HTTP: no ingress decision preface, which
 	// the engine agent has no authority to check (staging 2026-10-26: every request was 502,
 	// truncated_stream, while readiness passed).
-	request := make(chan []byte, 1)
-	go func() {
-		stream, _, err := agent.AcceptStream(ctx)
-		if err != nil {
-			return
-		}
-		defer stream.Close()
-		head := make([]byte, 4)
-		if _, err := io.ReadFull(stream, head); err == nil {
-			request <- head
-		}
-	}()
-	stream, err := routes.OpenRouteStream(ctx, rules[0], "request_engine_e2e")
+	canonical, err := route.NewGenerationRegistryWithOptions(route.GenerationRegistryOptions{})
 	if err != nil {
-		t.Fatalf("public stream on the engine route: %v", err)
-	}
-	defer stream.Close()
-	if _, err := io.WriteString(stream, "GET / HTTP/1.1\r\nHost: "+rules[0].Hostname+"\r\n\r\n"); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case head := <-request:
-		if string(head) != "GET " {
-			t.Fatalf("the agent's request stream starts with %q, not the request", head)
+	defer canonical.Close()
+	if err := canonical.ApplyGeneration(ctx, 1, rules, func(context.Context, []route.RouteRule) error { return nil }, 0); err != nil {
+		t.Fatal(err)
+	}
+	carriers, err := edgehttp.NewDataCarrierRouteTransport(edgehttp.DataCarrierRouteTransportConfig{Registry: routes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gateway, err := edgehttp.NewGatewayWithTransports(edgehttp.Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: canonical}, "127.0.0.1:1", carriers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The carrier becomes an engine replica a moment after its runtime admission, so a late one may take a second request.
+	for {
+		head := make(chan string, 1)
+		go func() {
+			stream, _, err := agent.AcceptStream(ctx)
+			if err != nil {
+				return
+			}
+			defer stream.Close()
+			first := make([]byte, 4)
+			if _, err := io.ReadFull(stream, first); err == nil {
+				head <- string(first)
+			}
+			_, _ = io.WriteString(stream, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+			_, _ = io.Copy(io.Discard, stream)
+		}()
+		visit := httptest.NewRequest(http.MethodGet, "https://"+rules[0].Hostname+"/", nil).WithContext(ctx)
+		visit.Host = rules[0].Hostname
+		recorder := httptest.NewRecorder()
+		gateway.ServeHTTP(recorder, visit)
+		select {
+		case got := <-head:
+			if got == "GET " {
+				if recorder.Code != http.StatusOK {
+					t.Fatalf("public request on the engine route: %d %q", recorder.Code, recorder.Body.String())
+				}
+			} else if runtimeLate && ctx.Err() == nil {
+				time.Sleep(20 * time.Millisecond)
+				continue
+			} else {
+				t.Fatalf("the agent's request stream starts with %q, not the request", got)
+			}
+		case <-ctx.Done():
+			t.Fatal("no request stream reached the agent")
 		}
-	case <-ctx.Done():
-		t.Fatal("no request stream reached the agent")
+		break
 	}
 	if dir := os.Getenv("PAPERBOAT_UPDATE_GOLDEN"); dir != "" && !routesFirst {
 		encoded, _ := json.MarshalIndent(map[string]string{"kind": open.Kind, "route_id": open.RouteID}, "", "  ")
