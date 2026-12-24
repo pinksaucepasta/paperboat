@@ -17,7 +17,7 @@ diagnose() {
   for c in $(docker ps -aq); do docker inspect -f '--- {{.Name}} {{.State.Status}}' "$c"; done || true
   sudo journalctl --no-pager -t paperboat-server -t paperboat-proxy -n 60 | cut -c1-400 || true
 }
-trap 'rc=$?; [ $rc -eq 0 ] || diagnose; docker rm -f pb-test-postgres pb-test-registry pb-test-ca pb-test-dns >/dev/null 2>&1 || true; jobs -p | xargs -r kill 2>/dev/null || true; exit $rc' EXIT
+trap 'rc=$?; [ $rc -eq 0 ] || diagnose; docker rm -f pb-test-postgres pb-test-registry pb-test-ca pb-test-dns >/dev/null 2>&1 || true; [ ! -e "$work/resolv.conf" ] || sudo cp --remove-destination "$work/resolv.conf" /etc/resolv.conf; jobs -p | xargs -r kill 2>/dev/null || true; exit $rc' EXIT
 answers() { # over HTTPS on this machine's port 443, with the certificate checked
   local ca=$state/server/internal-ca.crt
   sudo test -f "$ca" || ca=/etc/ssl/certs/ca-certificates.crt # with --tls acme, as every visitor
@@ -66,6 +66,7 @@ until_record() { # NAME ADDRESS WHAT
   fail "$3: $1.$domain is '$(record "$1.$domain")', not '$2'"
 }
 for _ in $(seq 30); do [ "$(record "www.$domain")" = 198.51.100.9 ] && break; sleep 1; done
+cp /etc/resolv.conf "$work/" # put back at the end, when this name server is gone
 sudo rm -f /etc/resolv.conf
 echo "nameserver $here" | sudo tee /etc/resolv.conf >/dev/null
 getent hosts github.com >/dev/null || fail "the name server does not answer for others: $(docker logs pb-test-dns 2>&1 | tail -20)"
