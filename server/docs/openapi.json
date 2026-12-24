@@ -74890,9 +74890,9 @@
         }
       }
     },
-    "/v1/admin/updates/{run_id}/retry": {
+    "/v1/admin/updates/runs/{run_id}/retry": {
       "post": {
-        "operationId": "post_v1_admin_updates_run_id_retry",
+        "operationId": "post_v1_admin_updates_runs_run_id_retry",
         "summary": "Try the failed step again",
         "description": "Error codes: update_running.",
         "security": [
@@ -74974,9 +74974,9 @@
         }
       }
     },
-    "/v1/admin/updates/{run_id}/continue": {
+    "/v1/admin/updates/runs/{run_id}/continue": {
       "post": {
-        "operationId": "post_v1_admin_updates_run_id_continue",
+        "operationId": "post_v1_admin_updates_runs_run_id_continue",
         "summary": "Go on with the other regions",
         "description": "Error codes: update_running.",
         "security": [
@@ -78714,7 +78714,7 @@
         "operationId": "selfhost_installation_node",
         "summary": "pbh: have the node of this machine claimed for everyone",
         "security": [],
-        "description": "The server connects to the machine at address with its claim code. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature. join_unreachable passes once the port is open.",
+        "description": "The server connects to the machine at the address it joined with, with its claim code. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature. join_unreachable passes once the port is open.",
         "requestBody": {
           "required": true,
           "content": {
@@ -78722,14 +78722,9 @@
               "schema": {
                 "type": "object",
                 "required": [
-                  "address",
                   "code"
                 ],
                 "properties": {
-                  "address": {
-                    "type": "string",
-                    "maxLength": 300
-                  },
                   "code": {
                     "type": "string",
                     "maxLength": 92,

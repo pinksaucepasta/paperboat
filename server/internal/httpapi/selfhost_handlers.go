@@ -179,6 +179,11 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 		selfhostError(w, r, selfhost.ErrInvalid)
 		return
 	}
+	// An operator's paths name whose servers they are about; a parameter that is ignored would show ours as somebody else's.
+	if operator && (q.Has("scope_kind") || q.Has("scope_id")) {
+		selfhostError(w, r, selfhost.ErrInvalid)
+		return
+	}
 	// The lists of installations check their own parameters (selfhostInventoryOptions).
 	isInventory := r.Method == "GET" && (strings.HasSuffix(r.URL.Path, "/installations") || strings.HasSuffix(r.URL.Path, "/servers"))
 	if !isInventory {
