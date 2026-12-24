@@ -79,7 +79,7 @@ func TestUpdateStopsWaitingDuringTheCheckWhenThePersonLeaves(t *testing.T) {
 		if request.Op == adminapi.OpStatus {
 			return adminapi.Response{OK: true, Result: json.RawMessage(`{"version":"2","host_ready":true}`)}, nil
 		}
-		if strings.Contains(progress.String(), "Everything works again.") {
+		if strings.Contains(progress.String(), "The new version runs.") {
 			cancel()
 		}
 		return adminapi.Response{OK: true, Result: json.RawMessage(`{"version":"2","pending":{"from":"1","to":"2"}}`)}, nil
@@ -92,8 +92,8 @@ func TestUpdateStopsWaitingDuringTheCheckWhenThePersonLeaves(t *testing.T) {
 
 	err := finishUpdate(command, adminapi.OpUpdateNow, adminapi.Response{Result: json.RawMessage(`{"result":"restarting","from":"1","to":"2","at":"2026-12-24T09:59:00Z"}`)})
 
-	want := "Updating Paperboat from 1 to 2... Connections come back in a few seconds. Terminals keep running.\n" +
-		"Everything works again. Checking the new version for a minute... You can close this. If it fails, Paperboat goes back to 1 by itself.\n"
+	want := "Updating Paperboat from 1 to 2... Terminals keep running. Private access and connections from this computer are interrupted for a while.\n" +
+		"The new version runs. Checking it for a minute... You can close this. If it fails, Paperboat goes back to 1 by itself.\n"
 	if err != nil || progress.String() != want || !strings.Contains(out.String(), "its check goes on") {
 		t.Fatalf("err=%v progress=%q out=%q", err, progress.String(), out.String())
 	}

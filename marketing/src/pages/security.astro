@@ -492,7 +492,7 @@ const faq = [
           </p>
           <p>
             Each update checks the signature, the SHA-256 of the binary, and that it is not older than the installed one. That is rollback
-            and freeze protection. The service replaces itself: open terminals survive, and connections drop for a few seconds. If the new service does not start, the update rolls back automatically.
+            and freeze protection. The service replaces itself: terminals, SSH sessions and commands into the machine keep running, private access through it stops until the new service is up, and connections opened from it are interrupted. If the new service does not start, the update rolls back automatically.
           </p>
           <p>
             The first install through <code>install.sh</code> verifies an SSH signature (<code>ssh-keygen -Y verify</code> against an

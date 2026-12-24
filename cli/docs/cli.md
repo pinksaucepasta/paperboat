@@ -290,10 +290,12 @@ not start is rolled back ("the previous version was restored and nothing was cha
 stage the update ... Nothing was changed" (free space on the disk that holds the Paperboat
 installation and run it again).
 
-Ordinary updates replace the feature worker while the process owner keeps shells
-and commands alive. Connections briefly interrupt and reconnect. A rare update
-that replaces the process owner announces a bounded deadline; running terminals
-and commands end at that restart. Manual approval warns about this interruption.
+Terminals, SSH sessions, commands and open tunnel downloads into this computer
+keep running during an update. New requests to its public tunnels fail for a
+moment. Private access and the exit node through it stop until Paperboat is back,
+which can take a while. Connections you opened from this computer are
+interrupted: `pb` terminals and commands pause, while `pb ssh` and open private
+connections end.
 `pb update settings --auto=false` cancels automatic installation while it is still
 pending. A terminal client retries an unexpected transport loss up to its configured retry
 limit (six attempts by default), with delays backing off to at most 30 seconds. It
