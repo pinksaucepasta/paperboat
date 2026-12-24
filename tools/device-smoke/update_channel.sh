@@ -44,6 +44,12 @@ link() { # link VERSION: the e2e channel's flags for a build of that version
   echo "$HOSTFLAG -X github.com/pinksaucepasta/paperboat/shared/tufroot.e2eRoot=$ROOT_B64 -X $INFO.Distribution=official -X $INFO.Version=$1 -X $INFO.Commit=$COMMIT -X $INFO.ProtocolVersion=1 -X $INFO.DefaultServerURL=$RELEASE_URL -X $INFO.DefaultReleaseURL=$RELEASE_URL"
 }
 
+# name_version VERSION: the channel is also the server, and pb goes only to the version its server names.
+name_version() {
+  mkdir -p "$WORK/serve/v1/client"
+  printf '{"data":{"schema":"paperboat.client-update-policy/v1","revision":0,"minimum_version":"","reason":"","server_version":"%s"}}' "$1" >"$WORK/serve/v1/client/update-policy"
+}
+
 # publish VERSION BINARY REVISION: signs BINARY as the newest release (placeholders for the platforms this host is not).
 publish() {
   local version=$1 binary=$2 revision=$3 art=$WORK/artifacts/$1 dl=$WORK/serve/$REPOSITORY/releases/download/$1
@@ -109,6 +115,7 @@ EOF
   build "$WORK/bin/pb-bad" ./cmd/pb e2etest,pbe2efault "$(link "$BAD") -X github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd.e2eHostdFaultMode=$FAULT"
   PAPERBOAT_TUF_CI=1 "$WORK/bin/paperboat-tuf" init -repository "$WORK/serve/tuf" -trusted-root "$WORK/keys/root.json"
   publish "$GOOD" "$WORK/bin/pb-good" 1
+  name_version "$GOOD"
   cat >"$WORK/serve.py" <<'PY'
 import functools, http.server, ssl, sys
 work, port = sys.argv[1], int(sys.argv[2])
@@ -133,6 +140,7 @@ PY
 publish-bad)
   WORK=${2:?WORK}; SRC=; . "$WORK/env"
   publish "$BAD" "$WORK/bin/pb-bad" 2
+  name_version "$BAD"
   echo "published $BAD"
   ;;
 stop)

@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/shared/clientupdate"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 )
@@ -125,11 +126,18 @@ func TestJoinTakesTheNamedVersionUpAndDown(t *testing.T) {
 		h := setup(t, from)
 		h.source.release.DataFormat = releaseindex.DataFormat
 		h.deps.Server = func() string { return "" }
+		// Signed out or with a host child that does not answer, the updater sees no machine: neither means "belongs nowhere".
+		h.deps.MachineID = func(context.Context) (string, error) { return "", nil }
+		h.deps.Belongs = func(context.Context) (bool, error) { return true, nil }
 		if _, err := New(h.deps).Join(context.Background(), newVersion); !errors.Is(err, ErrBelongsToServer) {
 			t.Fatalf("a computer that belongs to a server: %v", err)
 		}
+		h.deps.Belongs = func(context.Context) (bool, error) { return false, errors.New("the host child is not ready") }
+		if _, err := New(h.deps).Join(context.Background(), newVersion); !errors.Is(err, ErrBelongingUnknown) {
+			t.Fatalf("a host child that does not answer: %v", err)
+		}
 		h.untouched()
-		h.deps.MachineID = func(context.Context) (string, error) { return "", nil }
+		h.deps.Belongs = func(context.Context) (bool, error) { return false, nil }
 		if _, err := New(h.deps).Join(context.Background(), "dev-1234"); !errors.Is(err, ErrInvalidRelease) {
 			t.Fatalf("not a release: %v", err)
 		}
@@ -256,4 +264,32 @@ func TestAServerThatNamesNoVersion(t *testing.T) {
 		t.Fatalf("outcome = %+v", outcome)
 	}
 	h.untouched()
+}
+
+// After the date only the open transfers stop counting; a host that refuses or is unhealthy still stops the update.
+func TestOverdueIgnoresOnlyTheDrainTimeout(t *testing.T) {
+	past := time.Now().Add(-time.Hour)
+	for name, test := range map[string]struct {
+		gate    *fakeGate
+		updated bool
+	}{
+		"transfers still open": {&fakeGate{drainSlow: true}, true},
+		"the drain is refused": {&fakeGate{refuse: hostdproto.UpdateGateDrain}, false},
+		"unhealthy":            {&fakeGate{refuse: hostdproto.UpdateGateCandidate}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := setup(t, oldVersion)
+			h.names(clientupdate.Policy{ServerVersion: newVersion, MinimumVersion: newVersion, EnforceAt: &past})
+			h.deps.Gate = test.gate.call
+			result, err := New(h.deps).automaticCheck(context.Background())
+			if result.Updated != test.updated || (err == nil) != test.updated {
+				t.Fatalf("result %+v, %v", result, err)
+			}
+			if test.updated {
+				h.waitExit()
+			} else if h.read(h.binary) != "old binary" || exists(updatePath(pendingName)) {
+				t.Fatal("the installed pb was touched")
+			}
+		})
+	}
 }
