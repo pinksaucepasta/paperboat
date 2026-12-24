@@ -136,6 +136,7 @@ func main() {
 	api.Set("inspectorRequest", js.FuncOf(apiInspectorRequest))
 	api.Set("recordingControl", js.FuncOf(apiRecordingControl))
 	api.Set("recordingRead", js.FuncOf(apiRecordingRead))
+	api.Set("history", js.FuncOf(apiHistory))
 	api.Set("machineRequest", js.FuncOf(apiMachineRequest))
 	api.Set("machineRead", js.FuncOf(apiMachineRead))
 	api.Set("leave", js.FuncOf(apiLeave))

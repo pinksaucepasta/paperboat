@@ -121,6 +121,12 @@ func TestArchiveNotesSizeAndModesPerChunkAndCopiesWithoutAllocating(t *testing.T
 	if chunk := a.chunks[0]; chunk.Columns != 90 || chunk.Rows != 20 || chunk.Modes != "\x1b[?1049h" {
 		t.Fatalf("chunk %+v", chunk)
 	}
+	a.append(3, []byte("two"), archiveSize, TerminalModes{})
+	a.append(6, []byte("three"), pty.Dimensions{Columns: 90, Rows: 20}, TerminalModes{})
+	if len(a.chunks) != 2 || a.chunks[1].Columns != 80 || a.chunks[1].End != 6 {
+		t.Fatalf("a size change does not end the chunk: %+v", a.chunks)
+	}
+	a.clear()
 	at, data := uint64(3), []byte("0123456789")
 	a.append(at, data, archiveSize, TerminalModes{}) // the buffer is allocated once
 	at += 10

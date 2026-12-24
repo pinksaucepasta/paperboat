@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"testing"
 	"time"
 
@@ -47,7 +48,7 @@ func TestHistoryIsForTheOwnerAndStopsAtItsBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var page HistoryPage
+	var page protocol.TerminalHistoryPage
 	deadline := time.Now().Add(20 * time.Second)
 	for {
 		page, err = m.History(created.ID, owner)

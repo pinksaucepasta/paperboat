@@ -8,6 +8,7 @@ import (
 	xterm "github.com/gitpod-io/xterm-go"
 	"github.com/klauspost/compress/zstd"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 )
 
@@ -27,28 +28,6 @@ const (
 	HistoryPageBytes           = 256 << 10
 	HistoryStructuredPageBytes = 40 << 10
 )
-
-// HistoryChunk is output [Start, End) as a zstd frame, both channels in order: a size change is the in-band
-// ESC [ 8 ; rows ; columns t. Columns, Rows and Modes are what applied where it starts.
-type HistoryChunk struct {
-	Start   uint64 `json:"start"`
-	End     uint64 `json:"end"`
-	Columns uint16 `json:"columns"`
-	Rows    uint16 `json:"rows"`
-	Modes   string `json:"modes,omitempty"`
-	Data    []byte `json:"data"`
-}
-
-// HistoryPage answers one "history" request. Chunks are oldest first and end where the page asked; NextBefore asks
-// for the page before them and is 0 when there is nothing older. The first page (no before_sequence) also names the
-// boundary it was taken at and Screen, a zstd frame of the visible screen there without any scrollback: a window that
-// replayed the chunks paints it over its own visible rows, and no line is doubled or lost.
-type HistoryPage struct {
-	Boundary   uint64         `json:"boundary,omitempty"`
-	Screen     []byte         `json:"screen,omitempty"`
-	Chunks     []HistoryChunk `json:"chunks"`
-	NextBefore uint64         `json:"next_before"`
-}
 
 // HistoryRequest names the attachment asking; a generation of 0 is an attachment that is not bound to one.
 type HistoryRequest struct {
@@ -84,7 +63,7 @@ type terminalArchive struct {
 	rows    uint16
 	modes   TerminalModes
 	// Guarded by budget.mu.
-	chunks []HistoryChunk
+	chunks []protocol.TerminalHistoryChunk
 	bytes  int
 }
 
@@ -96,6 +75,9 @@ func (a *terminalArchive) append(start uint64, data []byte, size pty.Dimensions,
 	if start != a.start+uint64(len(a.pending)) { // a gap (the first output, or after a clear): nothing older joins on
 		a.clear()
 		a.start = start
+	}
+	if len(a.pending) > 0 && (size.Columns != a.columns || size.Rows != a.rows) { // a chunk is replayed at one size
+		a.seal()
 	}
 	for len(data) > 0 {
 		if a.pending == nil {
@@ -119,7 +101,7 @@ func (a *terminalArchive) seal() {
 		return
 	}
 	a.scratch = archiveEncoder.EncodeAll(a.pending, a.scratch[:0])
-	chunk := HistoryChunk{Start: a.start, End: a.start + uint64(len(a.pending)), Columns: a.columns, Rows: a.rows, Modes: a.modes.ResumeSequence(), Data: bytes.Clone(a.scratch)}
+	chunk := protocol.TerminalHistoryChunk{Start: a.start, End: a.start + uint64(len(a.pending)), Columns: a.columns, Rows: a.rows, Modes: a.modes.ResumeSequence(), Data: bytes.Clone(a.scratch)}
 	a.start, a.pending = chunk.End, a.pending[:0]
 
 	b := a.budget
@@ -145,7 +127,7 @@ func (a *terminalArchive) seal() {
 
 func (b *archiveBudget) dropOldestLocked(a *terminalArchive) {
 	cost := len(a.chunks[0].Data) + archiveChunkCost
-	a.chunks[0] = HistoryChunk{} // the slice's backing array must not keep its bytes
+	a.chunks[0] = protocol.TerminalHistoryChunk{} // the slice's backing array must not keep its bytes
 	a.chunks = a.chunks[1:]
 	a.bytes -= cost
 	b.total -= cost
@@ -168,7 +150,7 @@ func (a *terminalArchive) clear() {
 }
 
 // page returns the newest chunks ending at or before `before`, at most maxBytes of them compressed.
-func (a *terminalArchive) page(before uint64, maxBytes int) ([]HistoryChunk, uint64) {
+func (a *terminalArchive) page(before uint64, maxBytes int) ([]protocol.TerminalHistoryChunk, uint64) {
 	a.budget.mu.Lock()
 	defer a.budget.mu.Unlock()
 	last := len(a.chunks)
@@ -187,43 +169,43 @@ func (a *terminalArchive) page(before uint64, maxBytes int) ([]HistoryChunk, uin
 			next = a.chunks[first].Start
 		}
 	}
-	return append([]HistoryChunk{}, a.chunks[first:last]...), next
+	return append([]protocol.TerminalHistoryChunk{}, a.chunks[first:last]...), next
 }
 
 // History answers a window of the terminal's owner; a shared role, another attachment or a gone generation is refused.
-func (m *Manager) History(sessionID string, request HistoryRequest) (HistoryPage, error) {
+func (m *Manager) History(sessionID string, request HistoryRequest) (protocol.TerminalHistoryPage, error) {
 	session, err := m.get(sessionID)
 	if err != nil {
-		return HistoryPage{}, err
+		return protocol.TerminalHistoryPage{}, err
 	}
 	session.opMu.Lock()
 	defer session.opMu.Unlock()
 	_, generation := session.lifecycle.Snapshot()
 	if request.Generation != 0 && request.Generation != generation {
-		return HistoryPage{}, &StaleGenerationError{CurrentGeneration: generation}
+		return protocol.TerminalHistoryPage{}, &StaleGenerationError{CurrentGeneration: generation}
 	}
 	participant, ok := session.participants[request.AttachmentID]
 	_, latest, _ := session.history.Bounds()
 	if !ok || participant.Role != "owner" || participant.AccountID != request.AccountID || participant.ClientID != request.ClientID ||
 		request.Before > latest || request.MaxBytes < HistoryStructuredPageBytes || request.MaxBytes > HistoryPageBytes {
-		return HistoryPage{}, ErrInvalidInput
+		return protocol.TerminalHistoryPage{}, ErrInvalidInput
 	}
 	if state, _, err := session.fanout.Status(request.AttachmentID); err != nil || state != Attached {
-		return HistoryPage{}, ErrInvalidInput
+		return protocol.TerminalHistoryPage{}, ErrInvalidInput
 	}
-	page := HistoryPage{}
+	page := protocol.TerminalHistoryPage{}
 	before, room := request.Before, request.MaxBytes
 	if before == 0 {
 		if session.screen == nil {
-			return HistoryPage{}, ErrInvalidInput
+			return protocol.TerminalHistoryPage{}, ErrInvalidInput
 		}
 		screen, err := session.visibleScreen()
 		if err != nil {
-			return HistoryPage{}, err
+			return protocol.TerminalHistoryPage{}, err
 		}
 		page.Screen = archiveEncoder.EncodeAll(screen, nil)
 		if len(page.Screen) > room {
-			return HistoryPage{}, ErrResourceLimit
+			return protocol.TerminalHistoryPage{}, ErrResourceLimit
 		}
 		// What is between the last chunk and here becomes a chunk, so every page ends on a chunk boundary.
 		session.archive.seal()

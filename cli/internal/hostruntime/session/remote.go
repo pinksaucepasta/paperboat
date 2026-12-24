@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/history"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
 	"sync"
@@ -131,8 +132,8 @@ func (m *RemoteManager) BrowserScreenAttachment(sessionID, attachmentID, account
 	}{sessionID, attachmentID, accountID, clientID, expectedGeneration}, &out)
 	return out.V0, out.V1, err
 }
-func (m *RemoteManager) History(sessionID string, request HistoryRequest) (HistoryPage, error) {
-	var out struct{ V0 HistoryPage }
+func (m *RemoteManager) History(sessionID string, request HistoryRequest) (protocol.TerminalHistoryPage, error) {
+	var out struct{ V0 protocol.TerminalHistoryPage }
 	err := m.invoke(context.Background(), "History", struct {
 		Sessionid string
 		Request   HistoryRequest

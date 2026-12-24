@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/history"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
 	"io"
@@ -169,7 +170,7 @@ func ServeRemoteCall(ctx context.Context, m Service, op string, body json.RawMes
 		if err != nil {
 			return nil, err
 		}
-		return json.Marshal(struct{ V0 HistoryPage }{v0})
+		return json.Marshal(struct{ V0 protocol.TerminalHistoryPage }{v0})
 	case "BrowserReplayAttachment":
 		var args struct {
 			Sessionid          string
