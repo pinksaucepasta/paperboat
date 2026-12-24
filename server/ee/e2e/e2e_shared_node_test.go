@@ -71,6 +71,17 @@ func TestE2ETwoAccountsOneNode(t *testing.T) {
 		_, err = lisa.api(http.MethodPost, "/v1/selfhost/shared-servers", map[string]any{"code": made["code"]})
 		return err
 	})
+	e.step("the node was reached from outside", func() error {
+		return waitFor(2*time.Minute, func() error {
+			var reached bool
+			err := database.SQL().QueryRowContext(t.Context(), `SELECT coalesce(bool_and(n.public_ingress_verified_at IS NOT NULL),false) FROM paperboat.selfhost_installations i
+ JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.server_id=$1 AND i.capability='tunnel'`, server).Scan(&reached)
+			if err == nil && !reached {
+				err = errors.New("its public address is not verified")
+			}
+			return err
+		})
+	})
 	for _, u := range both {
 		e.step(u.account+" uses its region, under its own domain", func() error {
 			if err := waitFor(2*time.Minute, func() error {
