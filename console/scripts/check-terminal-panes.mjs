@@ -26,6 +26,7 @@ function worker() {
     connection.sequence += data.length
     send(connection, { type: "output", channel, data, start_sequence, next_sequence: String(connection.sequence) })
   }
+  const prompt = "\x1b[32mana@homelab\x1b[0m:\x1b[34m~/src/api\x1b[0m$ "
   let last = 0
   const send = (connection, event) =>
     self.postMessage({ type: "events", callbackID: connection.callback, batch: { id: ++connection.batch, events: [{ connection_id: connection.id, ...event }] } })
@@ -36,7 +37,7 @@ function worker() {
     connect: ([, config], callback) => {
       const connection = { id: `connection_${++last}`, terminal: config.terminal_session_id, callback, batch: 0, sequence: 0, size: "" }
       connections.set(connection.id, connection)
-      const screen = new TextEncoder().encode(`ready ${connection.terminal}\r\n\x1b[32mana@homelab\x1b[0m:\x1b[34m~/src/api\x1b[0m$ go test ./...\r\nok  \tapi/auth\t0.412s\r\nok  \tapi/store\t1.038s\r\n\x1b[32mana@homelab\x1b[0m:\x1b[34m~/src/api\x1b[0m$ `)
+      const screen = new TextEncoder().encode(`ready ${connection.terminal}\r\n${prompt}go test ./...\r\nok  \tapi/auth\t0.412s\r\nok  \tapi/store\t1.038s\r\n${prompt}`)
       setTimeout(() => send(connection, { type: "attached", role: "owner", columns: 80, rows: 24, screen, screen_sequence: "0" }), 20)
       const payload = { event: "participants", session_id: connection.terminal, participants: [], title: "", started_in: "/home/ana", current_directory: "/home/ana/src/api", foreground_process: "bash" }
       setTimeout(() => send(connection, { type: "event", capability: "terminal.v1", payload }), 40)
@@ -49,6 +50,7 @@ function worker() {
       if (size === connection.size) return
       connection.size = size
       output(connection, `\x1b[8;${size}t`)
+      output(connection, `\r\x1b[K${prompt}`, 1) // as a shell does on every resize
     },
     sendInput: ([id, data]) => told.postMessage({ terminal: connections.get(id).terminal, kind: "input", value: new TextDecoder().decode(data) }),
     fileRequest: ([id]) => {
