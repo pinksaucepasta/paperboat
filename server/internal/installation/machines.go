@@ -37,6 +37,8 @@ type Machines struct {
 	Now   func() time.Time
 	// The names tunnels get, which a node must know before it starts.
 	TunnelDomain, RuntimeDomain string
+	// ClientAddressKey is what a console or admin panel signs its visitors' addresses with (config ConsoleClientIPKey).
+	ClientAddressKey string
 }
 
 const (
@@ -146,10 +148,12 @@ func lockMachines(ctx context.Context, tx *sql.Tx) error {
 
 func single(parts []string) []string { return slices.DeleteFunc(slices.Clone(parts), many) }
 
-// onlyHere refuses parts that have one place and already run somewhere.
+// onlyHere refuses parts that have one place and already run somewhere. A page may leave the server's machine: it runs on both until
+// the new one serves it (Pages).
 func onlyHere(ctx context.Context, tx *sql.Tx, parts []string) error {
 	var taken bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.installation_machines WHERE parts && $1::text[])`, single(parts)).Scan(&taken); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.installation_machines WHERE parts && $1::text[] OR parts && $2::text[] AND 'server'<>ALL(parts))`,
+		withoutPages(single(parts)), pagesOf(parts)).Scan(&taken); err != nil {
 		return err
 	}
 	if taken {
@@ -208,6 +212,8 @@ type Joined struct {
 	MachineID string   `json:"machine_id,omitempty"`
 	Parts     []string `json:"parts"`
 	Node      *Node    `json:"node,omitempty"`
+	// ClientAddressKey is for a machine that got a console or admin panel, which signs its visitors' addresses with it.
+	ClientAddressKey string `json:"client_address_key,omitempty"`
 }
 
 type Node struct {
@@ -249,6 +255,11 @@ func (m *Machines) Join(ctx context.Context, r *http.Request, body []byte, in Jo
 		}
 		code, err := m.code(ctx, tx, in.Code)
 		again := code.user == id
+		whole := code.operator == "" && slices.Contains(code.parts, string(installation.Server)) // set up as one, or restored
+		standby := pagesOf(code.parts)
+		if whole {
+			standby = []string{}
+		}
 		switch {
 		case err != nil:
 			return err
@@ -256,8 +267,10 @@ func (m *Machines) Join(ctx context.Context, r *http.Request, body []byte, in Jo
 			return errCodeUsed
 		case again: // its parts are its own already
 		case code.operator == "":
-			if err = m.removeReplacedServer(ctx, tx, id, code.parts); err == nil {
+			if err = m.removeReplacedServer(ctx, tx, id, code.parts); err == nil && whole {
 				err = takeOver(ctx, tx, id, code.parts)
+			} else if err == nil {
+				err = takeOver(ctx, tx, id, withoutPages(code.parts))
 			}
 		default:
 			err = onlyHere(ctx, tx, code.parts)
@@ -270,14 +283,18 @@ func (m *Machines) Join(ctx context.Context, r *http.Request, body []byte, in Jo
 		}
 		// A machine that is in already gets the new parts beside those it has.
 		var now []byte
-		if err := tx.QueryRowContext(ctx, `INSERT INTO paperboat.installation_machines(machine_id,name,parts,public_key,address,version) VALUES($1,$2,$3,$4,$5,$6)
+		if err := tx.QueryRowContext(ctx, `INSERT INTO paperboat.installation_machines(machine_id,name,parts,public_key,address,version,standby) VALUES($1,$2,$3,$4,$5,$6,$7)
  ON CONFLICT (machine_id) DO UPDATE SET name=excluded.name,address=excluded.address,version=excluded.version,
-  parts=ARRAY(SELECT DISTINCT unnest(installation_machines.parts||excluded.parts) ORDER BY 1) RETURNING to_json(parts)`,
-			id, in.Name, code.parts, []byte(key), in.Address, in.Version).Scan(&now); err != nil {
+  parts=ARRAY(SELECT DISTINCT unnest(installation_machines.parts||excluded.parts) ORDER BY 1),
+  standby=installation_machines.standby||ARRAY(SELECT p FROM unnest(excluded.standby) p WHERE p<>ALL(installation_machines.parts)) RETURNING to_json(parts)`,
+			id, in.Name, code.parts, []byte(key), in.Address, in.Version, standby).Scan(&now); err != nil {
 			return err
 		}
 		if err := json.Unmarshal(now, &out.Parts); err != nil {
 			return err
+		}
+		if code.operator != "" && len(standby) > 0 {
+			out.ClientAddressKey = m.ClientAddressKey
 		}
 		if out.Node, err = m.node(ctx, tx, id, out.Parts); err != nil || again {
 			return err
