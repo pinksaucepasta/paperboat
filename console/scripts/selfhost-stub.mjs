@@ -22,8 +22,10 @@ const server = {
 const added = { ...server, server_id: "srv_added", id: "hetzner-1", name: "hetzner-1", address: "203.0.113.40" }
 const signedIn = { state: "signed_in" }
 
-/** By method and path (after /v1/). A password sign-in's answer follows its email, to reach every step. */
-export function selfhost(method, path, body) {
+const invited = (email) => ({ invitation_id: "inv_new", team_id: "acme", account_id: "", role: "member", generation: 8, email, expires_at: ahead(30 * day), url: `https://app.boat.example.test/link#token=${"k4Qd92mfXq7ph3ta".repeat(2)}` })
+
+/** By method and path (after /v1/). Without mail (cookie pb-stub=selfhost-nomail) an invitation comes with its link. A password sign-in's answer follows its email, to reach every step. */
+export function selfhost(method, path, body, mail = true) {
   const gets = {
     "auth/options": { password: true, registrations: "everyone", providers: [{ provider_id: "company", name: "Pocket ID" }], mail: true },
     "auth/methods": {
@@ -49,6 +51,9 @@ export function selfhost(method, path, body) {
     "selfhost/servers": [server, added],
   }
   if (method === "GET") return gets[path]
+  if (!mail && path === "teams/acme/invitations") return invited(body.email)
+  if (!mail && path === "teams/acme/invitations/inv_1/resend")
+    return { ...invited("farah@example.test"), state: "pending", created_by: "acc_1", display_name: "Acme", created_by_email: "ben@example.test", created_by_name: "Ben Osei", created_at: ago(2 * day), last_sent_at: null, delivery_state: "unconfigured" }
   if (path === "auth/password/sign-in")
     return { state: body.email?.startsWith("factor") ? "second_factor" : body.email?.startsWith("setup") ? "second_factor_setup" : "signed_in" }
   if (path === "auth/links/inspect") return { kind: "invitation", expires_at: ahead(day), email: "lisa@example.test", team_name: "Acme", needs_name: true, needs_password: true }

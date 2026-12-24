@@ -15287,6 +15287,11 @@ export interface components {
             created_by_email: string;
             /** @description What they are called; empty when they gave no name. */
             created_by_name: string;
+            /**
+             * Format: uri
+             * @description Only in the answer to a resend on a server without mail: the link to send by hand. Shown once.
+             */
+            url?: string;
             /** Format: date-time */
             created_at: string;
             /**

@@ -15486,6 +15486,11 @@
             "type": "string",
             "description": "What they are called; empty when they gave no name."
           },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Only in the answer to a resend on a server without mail: the link to send by hand. Shown once."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"

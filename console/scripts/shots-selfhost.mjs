@@ -25,7 +25,8 @@ const all = (...steps) => async (p) => {
   for (const step of steps) await step(p)
 }
 
-/** Name, path, what to do before the picture, and whether nobody is signed in. */
+const linkOf = (name) => (p) => p.getByRole("dialog", { name }).getByRole("button", { name: "Done" }).waitFor()
+/** Name, path, what to do before the picture, whether nobody is signed in, the workspace, and the stub (a server without mail). */
 const pages = [
   ["login", "/login", undefined, true],
   ["login-signup", "/login", press("Create account"), true],
@@ -47,6 +48,8 @@ const pages = [
   ["overview", "/", (p) => p.locator("[data-paperboat-card]").waitFor()],
   ["usage", "/usage"],
   ["team", "/team", undefined, false, "acme"],
+  ["invite-links", "/team", all(inDialog("Invite members"), async (p) => { await p.getByLabel("Email addresses").fill("ana@example.test, sam.with.a.long.address@engineering.example.test"); await press("Create 2 invitations")(p); await linkOf("Invitation links")(p) }), false, "acme", "selfhost-nomail"],
+  ["invite-new-link", "/team", async (p) => { await p.getByRole("tab", { name: /^Invitations/ }).or(p.getByRole("button", { name: /^Invitations/ })).first().click(); await press("New link")(p); await linkOf("Invitation link")(p) }, false, "acme", "selfhost-nomail"],
   ["team-storage", "/team?team=acme&tab=storage", undefined, false, "acme"],
   ["team-create", "/team", inDialog("Create team")],
   ["billing-gone", "/billing"],
@@ -65,13 +68,13 @@ const looks = [
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM })
 let bad = 0
 for (const [look, options] of looks) {
-  for (const [title, path, act, signedOut, workspace] of pages) {
+  for (const [title, path, act, signedOut, workspace, stub = "selfhost"] of pages) {
     const name = `${title}-${look}`
     if (!name.includes(wanted)) continue
     const context = await browser.newContext({ ...options, reducedMotion: "reduce", timezoneId: process.env.TZ })
     context.setDefaultTimeout(15_000)
     const cookies = [
-      { name: "pb-stub", value: "selfhost", url: origin },
+      { name: "pb-stub", value: stub, url: origin },
       ...(signedOut ? [] : [{ name: "pb-dev-session", value: "rows", url: origin }, { name: "pb-workspace", value: workspace ?? "personal", url: origin }]),
     ]
     await context.addCookies(cookies)
