@@ -391,3 +391,71 @@ func TestDurableNewerCarrierTakesNewRequestsWhileOpenStreamsFinish(t *testing.T)
 		t.Fatalf("the open stream on the old carrier: %q %v", got, err)
 	}
 }
+
+// pb update, 2026-12-24: the next worker's carrier connects before its machine serves the route and ends every stream
+// until then. Requests stay on the old worker's carrier until the next one confirmed the route; with the old one gone they
+// wait for that confirmation.
+func TestDurableRequestsWaitForTheNextWorkerToConfirmTheRoute(t *testing.T) {
+	rule := replicaRule()
+	rule.AccessMode = "public"
+	registry, err := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer registry.Close()
+	old, _ := testEdgeLeaseCarrierPair(t, replicaIdentity(rule.HostID, rule.ConnectorID, rule.ConnectorSessionID, 3))
+	if err := registry.AttachReplica(old, "key", "thumb", replicaState(rule, 3, rule.AssignmentID, "region_01", 20*time.Millisecond, 4)); err != nil {
+		t.Fatal(err)
+	}
+	nextRule := rule
+	nextRule.ConnectorSessionID, nextRule.AssignmentGeneration = "session_next", rule.AssignmentGeneration+1
+	next, nextClient := testEdgeLeaseCarrierPair(t, replicaIdentity(rule.HostID, rule.ConnectorID, "session_next", 3))
+	if err := registry.AttachReplica(next, "key", "thumb", replicaState(nextRule, 3, rule.AssignmentID, "region_01", time.Millisecond, 4)); err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := registry.entriesFor(rule, "request_before"); err != nil || len(entries) != 1 || entries[0].server != old {
+		t.Fatalf("carriers before the confirmation = %d (%v), want only the old worker's", len(entries), err)
+	}
+
+	_ = old.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	for registry.Len() != 1 {
+		select {
+		case <-ctx.Done():
+			t.Fatal("the closed carrier stays registered")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	opened := make(chan error, 1)
+	go func() {
+		stream, _, err := registry.openWithTimeout(ctx, ctx, rule, "request_waiting", "", nil)
+		if stream != nil {
+			_ = stream.Close()
+		}
+		opened <- err
+	}()
+	select {
+	case err := <-opened:
+		t.Fatalf("the request did not wait for the confirmation: %v", err)
+	case <-time.After(3 * carrierReattachPoll):
+	}
+	go func() {
+		for {
+			stream, open, err := nextClient.AcceptStream(ctx)
+			if err != nil {
+				return
+			}
+			if open.Kind == "connector_ready" {
+				_, _ = stream.Write([]byte{1})
+			}
+			_ = stream.Close()
+		}
+	}()
+	if err := registry.ProbeRoutes(ctx, []route.RouteRule{nextRule}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-opened; err != nil {
+		t.Fatalf("the waiting request after the confirmation: %v", err)
+	}
+}

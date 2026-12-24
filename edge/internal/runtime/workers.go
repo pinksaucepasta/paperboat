@@ -1573,9 +1573,9 @@ func isCanonicalAssignment(assignment control.RouteAssignment) bool {
 // succeeds the caller replaces the registry with activeAssignments only.
 func canonicalPendingAdmissionAssignments(candidate, previous, desired []control.RouteAssignment) []control.RouteAssignment {
 	result := append([]control.RouteAssignment(nil), candidate...)
-	selected := make(map[string]struct{}, len(result))
+	selected := make(map[string]control.RouteAssignment, len(result))
 	for _, assignment := range result {
-		selected[assignment.AssignmentID] = struct{}{}
+		selected[assignment.AssignmentID] = assignment
 	}
 	desiredState := make(map[string]string, len(desired))
 	for _, assignment := range desired {
@@ -1592,7 +1592,7 @@ func canonicalPendingAdmissionAssignments(candidate, previous, desired []control
 		if assignment.AssignmentID == "" {
 			continue
 		}
-		if _, exists := selected[assignment.AssignmentID]; exists {
+		if next, exists := selected[assignment.AssignmentID]; exists && !replacedWorker(assignment, next) {
 			continue
 		}
 		// An assignment omitted from the complete snapshot, or already marked
@@ -1605,9 +1605,17 @@ func canonicalPendingAdmissionAssignments(candidate, previous, desired []control
 			continue
 		}
 		result = append(result, assignment)
-		selected[assignment.AssignmentID] = struct{}{}
 	}
 	return result
+}
+
+// replacedWorker reports whether next is previous's assignment moved to another worker of the same machine (pb update):
+// a tunnel's assignment keeps its id then, and only the carrier's session tells the two apart.
+func replacedWorker(previous, next control.RouteAssignment) bool {
+	return previous.AccountID == next.AccountID && previous.HostID == next.HostID && previous.TunnelID == next.TunnelID &&
+		previous.MachineIdentityPublicKey == next.MachineIdentityPublicKey &&
+		previous.AccessMode == next.AccessMode && previous.ViewerPolicyGeneration == next.ViewerPolicyGeneration &&
+		previous.ConnectorSessionID != next.ConnectorSessionID
 }
 
 // CanonicalDurableAdmissions builds the carrier admissions of the canonical route assignments.
