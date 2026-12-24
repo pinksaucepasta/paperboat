@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { ApiError } from "@/lib/api"
-import { inboxDownload, type Sink } from "@/lib/inbox-download"
+import { inboxDownload, pipedInboxFile, rangesInFlight, type Sink } from "@/lib/inbox-download"
 import type { BrowserTerminalAPI, MachineRequest } from "@/lib/terminal/browser-terminal-wasm"
 import { ChannelClosed, machineChannels } from "@/lib/terminal/machine-channel"
 
@@ -31,7 +31,7 @@ function fixture(size: number, fail: (offset: number) => Error | undefined | voi
   }
   const progress: number[] = []
   const download = inboxDownload({ machineId: "machine_1", workspace: "personal", file: { id: "0123456789abcdef", name: "report.pdf", size } }, (bytes) => progress.push(bytes), steps)
-  return { state, progress, download }
+  return { state, progress, download, steps }
 }
 
 const intact = async (blob: Blob, size: number) => {
@@ -47,8 +47,55 @@ test("a file arrives whole and in order, a few ranges at a time, all of the cont
   expect(name).toBe("report.pdf")
   expect(state.asks.map((ask) => ask.offset / MiB)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
   expect(state.asks.map((ask) => ask.etag)).toEqual([undefined, ...Array(9).fill("v1")])
-  expect(state.most).toBe(4)
+  expect(state.most).toBeGreaterThan(1)
   expect(progress.at(-1)).toBe(size)
+})
+
+test("about a second of the line is in flight, whatever its speed and length", () => {
+  expect(rangesInFlight(4 * MiB, 350)).toBe(12)
+  expect(rangesInFlight(16 * MiB, 350)).toBe(16)
+  expect(rangesInFlight(2 * MiB, 16_000)).toBe(2) // 1 Mbit/s
+  expect(rangesInFlight(MiB, 0)).toBe(16)
+})
+
+test("a piped file is read as it is sent on: in order, only a few ranges ahead, again from where the receiver stands", async () => {
+  const size = 40 * MiB + 5
+  const { state, steps } = fixture(size)
+  const file = pipedInboxFile({ machineId: "m", workspace: "personal", file: { id: "f", name: "report.pdf", size }, etag: "v1", sha256: "s" }, steps)
+  const check = (data: Uint8Array, from: number) => data[0] === from % 251 && data.at(-1) === (from + data.length - 1) % 251
+  let at = 0
+  for (; at < 3 * MiB; at += MiB) expect(check(await file.read(at), at)).toBe(true)
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(state.asks.length).toBeLessThanOrEqual(3 + 17) // the receiver stands still: 16 ranges and one handed over, not the file
+  // The receiver kept less than it was given.
+  for (at = MiB + 100; at < size; ) {
+    const data = await file.read(at)
+    expect(data.length).toBe(Math.min(MiB, size - at))
+    expect(check(data, at)).toBe(true)
+    at += data.length
+  }
+  expect(at).toBe(size)
+  file.cancel()
+
+  state.etag = "v2"
+  await expect(file.read(0)).rejects.toMatchObject({ code: "inbox_file_changed" })
+  expect(file.failure()).toBeInstanceOf(ApiError)
+})
+
+test("a piped file whose pieces are given away goes on at the right place after a lost connection", async () => {
+  const size = 24 * MiB + 5
+  const lost = new Set([20])
+  const { state, steps } = fixture(size, (offset) => (lost.delete(offset / MiB) ? new ChannelClosed("lost") : undefined))
+  const file = pipedInboxFile({ machineId: "m", workspace: "personal", file: { id: "f", name: "report.pdf", size }, etag: "v1", sha256: "s" }, steps)
+  for (let at = 0; at < size; ) {
+    const data = await file.read(at).then((data) => structuredClone(data, { transfer: [data.buffer] }))
+    expect([data[0], data.at(-1)]).toEqual([at % 251, (at + data.length - 1) % 251])
+    at += data.length
+  }
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  expect(lost.size).toBe(0)
+  expect(file.failure()).toBeUndefined()
+  expect(state.waits).toEqual([1000])
 })
 
 test("an empty file is a file", async () => {
@@ -58,9 +105,9 @@ test("an empty file is a file", async () => {
 })
 
 test("a lost connection continues from what was stored, and progress starts the waits over", async () => {
-  const lost = new Set([3, 9])
-  const { state, download } = fixture(12 * MiB, (offset) => (lost.delete(offset / MiB) ? new ChannelClosed("lost") : undefined))
-  expect(await intact((await download.run()).blob, 12 * MiB)).toBe(true)
+  const lost = new Set([3, 25]) // further apart than what is in flight
+  const { state, download } = fixture(28 * MiB, (offset) => (lost.delete(offset / MiB) ? new ChannelClosed("lost") : undefined))
+  expect(await intact((await download.run()).blob, 28 * MiB)).toBe(true)
   expect(state.waits).toEqual([1000, 1000])
   expect(state.asks.filter((ask) => ask.offset === 0)).toHaveLength(1)
   expect(state.discarded).toBe(0)
@@ -91,7 +138,7 @@ test("canceling stops it and drops what was stored", async () => {
   const { state, download } = fixture(50 * MiB, (offset) => void (offset === 5 * MiB && download.cancel()))
   await expect(download.run()).rejects.toMatchObject({ name: "AbortError" })
   expect(state.discarded).toBe(1)
-  expect(state.asks.length).toBeLessThan(12)
+  expect(state.asks.length).toBeLessThan(25)
 })
 
 /** Channels over a fake worker: which connections were opened and left. */

@@ -17,7 +17,7 @@ import (
 )
 
 // machineChannel answers the console's end-to-end encrypted channel to this machine (shared/machinechannel): its Inbox
-// is listed, read in ranges and deleted from here, and its terminals say what they show, so no name and no byte passes the server or an edge in the clear.
+// is listed, read in ranges, deleted and sent on from here, and its terminals say what they show, so no name and no byte passes the server or an edge in the clear.
 func (d *Dispatcher) machineChannel(ctx context.Context, authorization Authorization, payload json.RawMessage) operation.Outcome {
 	var request machinechannel.Request
 	if !authorization.BrowserMachine {
@@ -33,6 +33,7 @@ func (d *Dispatcher) machineChannel(ctx context.Context, authorization Authoriza
 		machinechannel.ActionInboxList:   inboxListCapability,
 		machinechannel.ActionInboxRead:   inboxReadCapability,
 		machinechannel.ActionInboxDelete: inboxDeleteCapability,
+		machinechannel.ActionInboxSend:   inboxReadCapability,
 	}[request.Action]
 	if !ok || request.Action != machinechannel.ActionInboxList && !inbox.ValidFileID(request.FileID) {
 		return failure("invalid_request")
@@ -59,6 +60,8 @@ func (d *Dispatcher) machineChannel(ctx context.Context, authorization Authoriza
 			return inboxFailure("delete", err)
 		}
 		return result(struct{}{})
+	case machinechannel.ActionInboxSend:
+		return d.sendInboxFile(authorization, root, request)
 	}
 	handle, declared, err := openInboxRange(root, request)
 	if err != nil {

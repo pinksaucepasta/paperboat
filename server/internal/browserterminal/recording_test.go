@@ -154,7 +154,7 @@ func TestEdgeAdmitsASharedRecordingsVisitor(t *testing.T) {
 	counted := make(chan string, 1)
 	// The account session check answers inactive: a visitor without an account must not need one.
 	gateway := &Gateway{Tickets: &edgeTestTickets{ticket: ticket, value: "share-ticket"}, Authorizer: authorizer, Signer: signer, HoldsCarrier: holdsOnly("edge_1"), Issuer: "https://api.example.test", AllowedOrigins: []string{origin},
-		RecordShareUsage: func(_ context.Context, _, machine, _ string, _ time.Time) error { counted <- machine; return nil }}
+		RecordChannelUsage: func(_ context.Context, _, machine, _, _ string, _ time.Time) error { counted <- machine; return nil }}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gateway.ServeEdgeControl(w, r, "edge_1", "epoch_1")
 	}))
