@@ -6,6 +6,7 @@ import Link from "next/link"
 import { useEffect, useRef } from "react"
 import {
   ApiError,
+  clientConfigQuery,
   machineOverviewQuery,
   machinesQuery,
   useApiQuery,
@@ -103,6 +104,8 @@ export function AddMachineWindow({ open, onOpenChange }: { open: boolean; onOpen
   )
 }
 
+const quietLink = "self-start text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+
 /** Where the machine goes, then its command. Changing the workspace starts a new enrollment. */
 function AddMachineChoices({
   installer,
@@ -116,6 +119,7 @@ function AddMachineChoices({
   onDone: () => void
 }) {
   const { data: workspaces } = useApiQuery(workspacesQuery)
+  const { data: server } = useApiQuery(clientConfigQuery)
   const [target, setTarget] = useShellState("add-machine-dialog.tsx:target", workspace.id)
   const [plain, setPlain] = useShellState("add-machine-dialog.tsx:plain", false)
   const destination =
@@ -140,11 +144,16 @@ function AddMachineChoices({
       {destination?.kind === "team" && (
         <NewMachineAccess team={destination} current={destination.id === workspace.id} />
       )}
+      {server?.features?.includes("own_accounts") && (
+        <Link href="/auth/phone" prefetch={false} className={quietLink}>
+          Add your phone
+        </Link>
+      )}
       {workspace.kind === "team" && (
         <button
           type="button"
           onClick={onShare}
-          className="self-start text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+          className={quietLink}
         >
           Share a machine you already have
         </button>

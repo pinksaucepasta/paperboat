@@ -43,6 +43,43 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a server link shows the address and changes nothing until the '
+      'person agrees', (tester) async {
+    final core = signedOut();
+    await pumpApp(tester, core);
+    const link = ServerLinkEvent('https://pb.example.test');
+    core.emit(link);
+    await settle(tester);
+    expect(find.text('Use this server?'), findsOneWidget);
+    expect(
+      find.widgetWithText(TextField, 'https://pb.example.test'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+    expect(core.calls.where((c) => c.startsWith('server.set')), isEmpty);
+
+    core.emit(link);
+    await settle(tester);
+    await tester.tap(find.text('Use server'));
+    await settle(tester);
+    expect(core.calls, contains('server.set https://pb.example.test'));
+  });
+
+  testWidgets('a server link while signed in says to sign out first', (
+    tester,
+  ) async {
+    final core = FakeCore();
+    await pumpApp(tester, core);
+    core.emit(const ServerLinkEvent('https://pb.example.test'));
+    await settle(tester);
+    expect(
+      find.text('Sign out before using https://pb.example.test.'),
+      findsOneWidget,
+    );
+    expect(core.calls.where((c) => c.startsWith('server.set')), isEmpty);
+  });
+
   testWidgets('shows the code, opens the page, and signs in when approved', (
     tester,
   ) async {
