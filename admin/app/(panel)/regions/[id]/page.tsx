@@ -1,5 +1,6 @@
 "use client"
 
+import dynamic from "next/dynamic"
 import { useParams, useRouter } from "next/navigation"
 import { useState } from "react"
 import { Name, Table } from "@/components/data-table"
@@ -10,8 +11,6 @@ import { NodeLoad } from "@/components/regions/node-load"
 import { useSelfhost, useSelfhostServers } from "@/components/regions/selfhost"
 import { RemoveDialog, serverActions } from "@/components/regions/server-actions"
 import { ActionMenu, copyAction, type DialogControl } from "@/components/row-menu"
-import { AddServerDialog } from "@/components/selfhost/add-dialog"
-import { ServerPanel } from "@/components/selfhost/server-panel"
 import { Button } from "@/components/button"
 import { Sheet, SheetContent } from "@/components/sheet"
 import { useCan } from "@/lib/api"
@@ -20,6 +19,9 @@ import { useAllPages } from "@/lib/paging"
 import { serverState, updating, type ServerStatus } from "@/lib/selfhost"
 import { highest, serversOf, stateNames, stateOf, sum, updateOf, type Node, type Server, type ServerState } from "@/lib/servers"
 import { useNow } from "@/lib/use-now"
+
+const AddServerDialog = dynamic(() => import("@/components/selfhost/add-dialog").then((m) => m.AddServerDialog))
+const ServerPanel = dynamic(() => import("@/components/selfhost/server-panel").then((m) => m.ServerPanel))
 
 export default function RegionPage() {
   const { id } = useParams<{ id: string }>()

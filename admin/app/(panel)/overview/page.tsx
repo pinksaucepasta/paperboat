@@ -1,11 +1,14 @@
 "use client"
 
+import dynamic from "next/dynamic"
 import { Overview } from "@/components/overview/overview"
 import { Page, Tabbed } from "@/components/page"
-import { OpenProblems } from "@/components/problems/open-problems"
-import { StatusPage } from "@/components/problems/status-page"
+import { Skeleton } from "@/components/ui/skeleton"
 import { useCan, useFeature } from "@/lib/api"
 import { useTab } from "@/lib/url-state"
+
+const OpenProblems = dynamic(() => import("@/components/problems/open-problems").then((m) => m.OpenProblems), { loading: () => <Skeleton className="h-24 w-full" /> })
+const StatusPage = dynamic(() => import("@/components/problems/status-page").then((m) => m.StatusPage), { loading: () => <Skeleton className="h-24 w-full" /> })
 
 const titles = { overview: "Overview", problems: "Problems", status: "Status page" }
 

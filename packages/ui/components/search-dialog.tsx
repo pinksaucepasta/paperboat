@@ -5,31 +5,30 @@ import type { Icon } from "@phosphor-icons/react/lib"
 import { SearchButton } from "@/components/search-button"
 import { CommandDialog, CommandEmpty, CommandItem, CommandList } from "@/components/command"
 
-/** The header's search button and the box it (or ⌘K / Ctrl+K) opens. Its content is mounted per opening. */
-export function SearchDialog({
-  open,
-  onOpenChange,
-  description,
-  children,
-}: {
+type Box = {
   open: boolean
   onOpenChange: (open: boolean) => void
   description: string
   children: React.ReactNode
-}) {
+}
+
+/** The header's search button and the box it (or ⌘K / Ctrl+K) opens. */
+export function SearchDialog(props: Box) {
+  const { open, onOpenChange } = props
   return (
     <>
       <SearchButton onOpen={() => onOpenChange(true)} onShortcut={() => onOpenChange(!open)} />
-      <CommandDialog
-        open={open}
-        onOpenChange={onOpenChange}
-        title="Search"
-        description={description}
-        className="top-2 sm:top-[12vh] sm:max-w-xl"
-      >
-        {open && children}
-      </CommandDialog>
+      <SearchBox {...props} />
     </>
+  )
+}
+
+/** The box alone. Its content is mounted per opening. */
+export function SearchBox({ open, onOpenChange, description, children }: Box) {
+  return (
+    <CommandDialog open={open} onOpenChange={onOpenChange} title="Search" description={description} className="top-2 sm:top-[12vh] sm:max-w-xl">
+      {open && children}
+    </CommandDialog>
   )
 }
 
