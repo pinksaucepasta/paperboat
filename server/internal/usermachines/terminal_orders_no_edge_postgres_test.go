@@ -1,10 +1,12 @@
 package usermachines
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 )
 
 // noEdgeTerminal is a running native session on a machine with no edge, as its host reported it.
@@ -147,5 +149,62 @@ func TestNoEdgeCloseOfASessionTheHostNeverHadSettlesPostgres(t *testing.T) {
 	}
 	if _, err := f.service.DeleteTerminalSession(personal, f.account, f.machine, never.ID); err != nil {
 		t.Fatalf("delete of the closed never-started session: %v", err)
+	}
+}
+
+// A full report leaves the oldest ended sessions out, so a deleted one missing from it may still be on the host: its delete
+// stays pending and is ordered until the host names it as deleted. (Missing counted as gone: the history stayed on the host
+// and showed as deleted.) More pending deletes than one answer orders all get their turn, the oldest first.
+func TestAFullReportSettlesOnlyDeletesTheHostNamesPostgres(t *testing.T) {
+	f, environmentID, _ := noEdgeTerminal(t)
+	const pending = terminalprotocol.MaxDeletedTerminals + 20
+	if _, err := f.store.SQL().ExecContext(f.ctx, `INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,idempotency_key,desired_state,runtime_state,closed_reason,closed_at,deleted_at)
+ SELECT 'gone'||g||'_'||$1::text,$2,$3,'gone-'||g,'gone'||g||'_'||$1::text,'deleted','closed','user_closed',now(),now() FROM generate_series(1,$4::int) g`, f.suffix, f.machine, f.account, pending); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.SQL().ExecContext(f.ctx, `INSERT INTO paperboat.user_machine_terminal_session_operations(id,user_machine_id,terminal_session_id,operation,created_at)
+ SELECT 'op_gone'||g||'_'||$1::text,$2,'gone'||g||'_'||$1::text,'delete_history',now()-make_interval(mins=>1000-g) FROM generate_series(1,$3::int) g`, f.suffix, f.machine, pending); err != nil {
+		t.Fatal(err)
+	}
+	unsettled := func() (count int) {
+		t.Helper()
+		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.user_machine_terminal_session_operations WHERE user_machine_id=$1 AND operation='delete_history' AND state='pending'`, f.machine).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		return count
+	}
+	full := make([]TerminalStateObservation, terminalprotocol.MaxListedTerminals)
+	for i := range full {
+		full[i] = TerminalStateObservation{ID: fmt.Sprintf("kept%d_%s", i, f.suffix), State: "closed", Generation: 1}
+	}
+	report := func(in []TerminalStateObservation) []TerminalSessionOrder {
+		t.Helper()
+		orders, err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return orders
+	}
+	orders := report(full)
+	if len(orders) != terminalprotocol.MaxDeletedTerminals || unsettled() != pending {
+		t.Fatalf("a full report: %d orders, %d deletes pending; want %d and %d", len(orders), unsettled(), terminalprotocol.MaxDeletedTerminals, pending)
+	}
+	for g := 1; g <= terminalprotocol.MaxDeletedTerminals; g++ {
+		if want := (TerminalSessionOrder{ID: fmt.Sprintf("gone%d_%s", g, f.suffix), Action: "delete"}); !slices.Contains(orders, want) {
+			t.Fatalf("the oldest deletes are not all ordered: %+v is missing", want)
+		}
+	}
+	// The host names what it deleted beside its full list: exactly those settle, and the others get their turn.
+	named := slices.Clone(full)
+	for _, order := range orders {
+		named = append(named, TerminalStateObservation{ID: order.ID, State: "deleted"})
+	}
+	if orders = report(named); len(orders) != 20 || unsettled() != 20 {
+		t.Fatalf("after the host named %d as deleted: %d orders, %d pending; want 20 and 20", terminalprotocol.MaxDeletedTerminals, len(orders), unsettled())
+	}
+	// One below the limit lists everything, also with a deleted one named beside it: missing is gone.
+	below := append(slices.Clone(full[1:]), TerminalStateObservation{ID: orders[0].ID, State: "deleted"})
+	if orders = report(below); len(orders) != 0 || unsettled() != 0 {
+		t.Fatalf("a report that is not full: %d orders, %d pending; want none", len(orders), unsettled())
 	}
 }

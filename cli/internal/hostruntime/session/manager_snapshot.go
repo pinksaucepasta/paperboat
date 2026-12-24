@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
 	"github.com/pinksaucepasta/paperboat/shared/sessionname"
+	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 )
 
 func (m *Manager) Snapshot(sessionID string) (Snapshot, error) {
@@ -65,9 +66,8 @@ func (m *Manager) List() []Snapshot {
 	return snapshots
 }
 
-// MaxListedRecords is how many terminals a list has room for: the server takes no longer report from a machine
-// (usermachines maxTerminalStateObservations).
-const MaxListedRecords = 1024
+// MaxListedRecords is how many terminals a list has room for: the server takes no longer report from a machine.
+const MaxListedRecords = terminalprotocol.MaxListedTerminals
 
 // HoldsProcess is false for a terminal that is over: closed, or its shell ended by itself, which people see as closed
 // too. Both stay for 30 days or longer and count towards nothing.

@@ -648,6 +648,57 @@ func TestRouterClosedTerminalsRefuseNothing(t *testing.T) {
 	}
 }
 
+// A delete reaches a terminal the lists left out. "Unknown" is told to the server as deleted, so it must be true: not while
+// an owner that may have the terminal does not answer.
+func TestRouterDeletesATerminalTheListLeftOut(t *testing.T) {
+	manager, workspace, shell := newRouterTestManager(t)
+	oldGeneration, activeGeneration := generation(33), generation(34)
+	old := authenticatedRouterOwner(t, oldGeneration, manager, workspace, shell)
+	active := authenticatedRouterOwner(t, activeGeneration, manager, workspace, shell)
+	closed := make([]session.Snapshot, session.MaxListedRecords+1)
+	for i := range closed {
+		closed[i] = session.Snapshot{ID: fmt.Sprintf("closed-%d", i), Name: "build", State: session.Closed, Generation: 1, Exit: &pty.ExitResult{ExitedAt: time.Unix(int64(i+1), 0)}}
+	}
+	old.Call = func(_ context.Context, op string, body json.RawMessage) (json.RawMessage, error) {
+		if op == "List" {
+			return json.Marshal(struct{ V0 []session.Snapshot }{session.WithoutOldestClosed(slices.Clone(closed))})
+		}
+		id, err := remoteSessionID(body)
+		at := slices.IndexFunc(closed, func(s session.Snapshot) bool { return s.ID == id })
+		if err != nil || op != "Delete" || at < 0 {
+			return nil, errors.Join(err, session.ErrSessionUnknown)
+		}
+		closed = slices.Delete(closed, at, at+1)
+		return json.RawMessage(`{}`), nil
+	}
+	owners := map[string]Owner{oldGeneration: old, activeGeneration: active}
+	reachable := true
+	ensure := ensureRouterOwner(owners)
+	router, err := NewRouter(activeGeneration, owners, 8, func(ctx context.Context, generation string) (Owner, error) {
+		if generation == oldGeneration && !reachable {
+			return Owner{}, errors.New("owner does not start")
+		}
+		return ensure(ctx, generation)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote, err := router.Service()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := remote.Delete("closed-0"); err != nil || len(closed) != session.MaxListedRecords {
+		t.Fatalf("delete of a terminal the list left out: %v, the owner keeps %d", err, len(closed))
+	}
+	if err := remote.Delete("closed-0"); !errors.Is(err, session.ErrSessionUnknown) {
+		t.Fatalf("delete of a terminal nobody has: %v", err)
+	}
+	reachable = false
+	if err := remote.Delete("closed-0"); err == nil || errors.Is(err, session.ErrSessionUnknown) {
+		t.Fatalf("delete while an owner is out of reach: %v; want an error that does not say unknown", err)
+	}
+}
+
 func newRouterTestManager(t *testing.T) (*session.Manager, string, string) {
 	t.Helper()
 	workspace := t.TempDir()

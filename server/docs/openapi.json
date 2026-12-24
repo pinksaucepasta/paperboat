@@ -7033,8 +7033,8 @@
           },
           "terminal_sessions": {
             "type": "array",
-            "maxItems": 1024,
-            "description": "The host's own terminal sessions and their lifecycle states. Sessions lists show a host-confirmed running session as running without an edge probe.",
+            "maxItems": 1124,
+            "description": "The host's own terminal sessions and their lifecycle states: at most 1024, the oldest ended ones left out, and up to 100 it has just deleted. Sessions lists show a host-confirmed running session as running without an edge probe.",
             "items": {
               "type": "object",
               "additionalProperties": false,

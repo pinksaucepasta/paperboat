@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -17,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workloadbridge"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 )
 
 // OwnerCall is an authenticated call to one generation's session owner.
@@ -209,6 +211,7 @@ type routerImage struct {
 	byID      map[string]routedSession
 	counts    map[string]uint64
 	hung      map[string]bool // generations whose owner did not answer; byID keeps what they were last known to hold
+	partial   map[string]bool // generations that may hold terminals byID does not name
 }
 
 func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, error) {
@@ -223,6 +226,7 @@ func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, 
 		byID:      make(map[string]routedSession),
 		counts:    make(map[string]uint64),
 		hung:      make(map[string]bool),
+		partial:   make(map[string]bool),
 	}
 	generations := sortedOwnerKeys(owners)
 	for _, generation := range generations {
@@ -279,6 +283,7 @@ func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, 
 					}
 				}
 				r.mu.Unlock()
+				image.partial[generation] = true
 				continue
 			}
 			if err != nil {
@@ -290,6 +295,7 @@ func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, 
 		if out.V0 == nil {
 			return routerImage{}, ownerUnavailable("owner list missing")
 		}
+		image.partial[generation] = terminalprotocol.ReportLeavesOut(len(out.V0))
 		// An owner runs far fewer sessions than this; the others are only for display and count towards nothing.
 		if live := slices.DeleteFunc(slices.Clone(out.V0), over); len(live) > session.MaxListedRecords {
 			return routerImage{}, session.ErrResourceLimit
@@ -494,6 +500,9 @@ func (r *Router) mutateExisting(ctx context.Context, op string, body json.RawMes
 	}
 	routed, ok := image.byID[id]
 	if !ok {
+		if isDelete(op) {
+			return r.deleteUnlisted(ctx, op, body, image)
+		}
 		return nil, session.ErrSessionUnknown
 	}
 	owner, ok := image.owners[routed.generation]
@@ -534,6 +543,28 @@ func (r *Router) mutateExisting(ctx context.Context, op string, body json.RawMes
 		return nil, err
 	}
 	return response, nil
+}
+
+// deleteUnlisted asks the owners whose lists may lack the terminal. It is unknown only when each of them says so.
+func (r *Router) deleteUnlisted(ctx context.Context, op string, body json.RawMessage, image routerImage) (json.RawMessage, error) {
+	result := session.ErrSessionUnknown
+	for _, generation := range slices.Sorted(maps.Keys(image.partial)) {
+		if !image.partial[generation] {
+			continue
+		}
+		owner, ok := image.owners[generation]
+		if !ok {
+			var err error
+			if owner, err = r.ensureForGeneration(ctx, generation); err != nil {
+				result = err // another owner may still have it
+				continue
+			}
+		}
+		if response, err := owner.Call(ctx, op, body); !errors.Is(err, session.ErrSessionUnknown) {
+			return response, err
+		}
+	}
+	return nil, result
 }
 
 func (r *Router) forwardBySession(ctx context.Context, op string, body json.RawMessage) (json.RawMessage, error) {
