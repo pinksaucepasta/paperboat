@@ -31,11 +31,12 @@ export function useSearchShortcut(active: boolean, open: () => void) {
   }, [active])
 }
 
+/** Counted from the newest match, where a search starts: Enter goes on to older ones, as in Ghostty and the app. */
 function countLabel(state: TerminalConnection["search"]["state"], query: string) {
   if (!query || !state) return ""
   if (state.limited) return "More than 10,000"
-  if (!state.count) return state.searching ? "" : "No matches"
-  return `${state.activeIndex + 1} of ${state.count}`
+  if (state.activeIndex < 0) return state.searching ? "" : "No matches"
+  return `${state.count - state.activeIndex} of ${state.count}`
 }
 
 /** The slim field at the top right of a terminal. Keys go here while it is open. */
@@ -68,7 +69,7 @@ export function TerminalSearch({
       className="absolute top-2 right-3 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-0.5 rounded-lg border bg-popover p-1 text-popover-foreground shadow-md"
       onKeyDown={(event) => {
         if (event.key === "Escape") onClose()
-        else if (event.key === "Enter" && event.target === input.current) search.step(event.shiftKey ? -1 : 1)
+        else if (event.key === "Enter" && event.target === input.current) search.step(event.shiftKey ? 1 : -1)
         else return
         event.preventDefault()
       }}

@@ -117,7 +117,7 @@ class _TerminalComposerState extends State<TerminalComposer> {
     final percent = ((d.progress ?? 0) * 100).round();
     return d.wantsEnter == null
         ? 'Uploading $what, $percent%'
-        : 'Sends when $what finished uploading, $percent%';
+        : 'Sends once $what ${n == 1 ? 'is' : 'are'} uploaded, $percent%';
   }
 
   @override
@@ -202,7 +202,10 @@ class _TerminalComposerState extends State<TerminalComposer> {
                   onSelected: (source) => unawaited(_attach(source)),
                   itemBuilder: (context) => const [
                     PopupMenuItem(value: 'camera', child: Text('Take a photo')),
-                    PopupMenuItem(value: 'photos', child: Text('Choose photos')),
+                    PopupMenuItem(
+                      value: 'photos',
+                      child: Text('Choose photos'),
+                    ),
                   ],
                 ),
                 IconButton(
@@ -296,8 +299,7 @@ class _Attachment extends StatelessWidget {
             ),
             if (progress != null)
               Center(child: CircularProgressIndicator(value: progress)),
-            if (failed)
-              Center(child: Icon(Icons.error, color: cs.error)),
+            if (failed) Center(child: Icon(Icons.error, color: cs.error)),
             Positioned(
               top: 0,
               right: 0,

@@ -139,6 +139,24 @@ index 05c9353..af4a27e 100644
                          className += " term-box-bold";
                      if (cursor)
                          className += className ? " term-cursor" : "term-cursor";
+diff --git a/dist/search.js b/dist/search.js
+index 24017dc..e7ebb51 100644
+--- a/dist/search.js
++++ b/dist/search.js
+@@ -160,9 +160,10 @@ export class SearchController {
+                 }
+             } while (performance.now() < deadline);
+             this.state.count = this.matches.length;
+-            const reveal = this.revealFirst && this.matches.length > 0;
+-            if (this.matches.length && this.state.activeIndex === -1)
+-                this.state.activeIndex = 0;
++            // The newest match first, as every terminal's search: the scan runs from the oldest line, so it is known at the end.
++            const reveal = done && this.revealFirst && this.matches.length > 0;
++            if (done && this.state.activeIndex === -1)
++                this.state.activeIndex = this.matches.length - 1;
+             if (reveal)
+                 this.revealFirst = false;
+             this.state.searching = !done;
 diff --git a/dist/wterm.d.ts b/dist/wterm.d.ts
 index f4a9d5d..1667d0c 100644
 --- a/dist/wterm.d.ts
