@@ -51,7 +51,7 @@ const pages = [
   ["team-create", "/team", inDialog("Create team")],
   ["billing-gone", "/billing"],
   ["network-regions", "/network/regions", (p) => p.getByText("hetzner-1").first().waitFor()],
-  ["node-code", "/network/regions", all(inDialog("Use a code"), async (p) => { await p.getByLabel("Code").fill("Q4M2-7KXA"); await press("Continue")(p); await p.getByText("This node belongs to").waitFor() })],
+  ["node-code", "/network/regions", all(inDialog("Use a code"), async (p) => { await p.locator("#share-code").fill("Q4M2-7KXA"); await press("Continue")(p); await p.getByText("This node belongs to").waitFor() })],
   ["node-panel", "/network/regions/eu", async (p) => { await p.getByText("Frankfurt 1").first().click(); await p.getByText("Other accounts").waitFor() }],
   ["node-share-code", "/network/regions/eu", async (p) => { await p.getByText("Frankfurt 1").first().click(); await press("Let another account use it")(p); await p.getByText("Code for one account").waitFor() }],
 ]
