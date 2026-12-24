@@ -207,6 +207,15 @@ func usableSites(ctx context.Context, dir string, c ServerConfig, out io.Writer)
 	return usable
 }
 
+// certifySites has the proxy behind the edge ask for the certificates of the sites again: it asked when it loaded them, before the
+// edge passed their names on, and the certificate authority found nothing at the name.
+func certifySites(ctx context.Context, dir string) error {
+	if sites, _ := AcceptedSites(dir); len(sites) == 0 {
+		return nil
+	}
+	return reloadProxy(ctx, serverContainer(installationOwner(dir), "proxy"), "--force")
+}
+
 // withoutSites takes sites out of the proxy's configuration as it was written, which holds each one's text as it is.
 func withoutSites(config string, sites []Site) string {
 	for _, site := range sites {

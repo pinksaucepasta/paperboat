@@ -518,7 +518,7 @@ certificates " tls-alpn-01" || fail "the certificate authority takes no tls-alpn
 echo "update add shop.$domain 5 A $here" | change
 site "shop.$domain" shop
 pbh apply >"$work/applied" 2>&1
-for _ in $(seq 60); do [ "$(open shop 2>/dev/null)" = shop ] && break; sleep 2; done
+for _ in $(seq 90); do [ "$(open shop 2>/dev/null)" = shop ] && break; sleep 2; done
 [ "$(open shop)" = shop ] || fail "the owner's website gets no certificate through the edge"
 certificates "" || fail "the certificate authority does not go back to dns-01"
 sudo rm "$sites/shop.caddy"
