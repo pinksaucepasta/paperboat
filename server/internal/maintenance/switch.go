@@ -83,8 +83,8 @@ func Set(ctx context.Context, store *db.DB, operator, host string, in Input) err
 
 // StoreEnd records that a machine's own maintenance ended, unless the switch is on.
 func StoreEnd(ctx context.Context, store *db.DB) error {
-	_, err := store.Pool().Exec(ctx, `INSERT INTO paperboat.maintenance(enabled,ended_at) VALUES(false,now())
- ON CONFLICT (id) DO UPDATE SET ended_at=now() WHERE NOT maintenance.enabled`)
+	_, err := store.Pool().Exec(ctx, `WITH stored AS (INSERT INTO paperboat.maintenance(enabled,ended_at) VALUES(false,now())
+ ON CONFLICT (id) DO UPDATE SET ended_at=now() WHERE NOT maintenance.enabled RETURNING 1) SELECT pg_notify($1,'') FROM stored`, channel)
 	return err
 }
 

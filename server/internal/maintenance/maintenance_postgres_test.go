@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -51,6 +52,31 @@ func until(t *testing.T, limit time.Duration, what string, ok func() bool) {
 }
 
 func on(s *State) bool { _, is := s.On(); return is }
+
+// A notification that comes while one session ends and the next begins is heard too, for the switch's listeners and for Also.
+func TestNothingIsLostBetweenSessions(t *testing.T) {
+	store := openStore(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	var heard atomic.Int64
+	s := New(store, "", quiet)
+	s.Also("paperboat_test_also", func() { heard.Add(1) })
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		for ctx.Err() == nil {
+			_ = s.ListenFor(ctx, 200*time.Millisecond)
+		}
+	}()
+	defer func() { cancel(); <-ended }()
+	until(t, 5*time.Second, "a new connection calls the listener", func() bool { return heard.Load() >= 1 })
+	for range 50 {
+		if _, err := store.Pool().Exec(ctx, `SELECT pg_notify('paperboat_test_also','')`); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	until(t, 5*time.Second, "all 50 are heard", func() bool { return heard.Load() >= 51 })
+}
 
 // Every server follows the switch within a second, says what the operator wrote, counts in the panel, and serves again.
 func TestEveryServerFollowsTheSwitch(t *testing.T) {

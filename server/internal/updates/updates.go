@@ -38,7 +38,6 @@ type Service struct {
 
 	once   sync.Once
 	signal chan struct{}
-	due    time.Time // when the worker looks again; only the worker uses it
 }
 
 const (

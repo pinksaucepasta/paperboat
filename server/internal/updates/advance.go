@@ -56,26 +56,29 @@ func wake(ctx context.Context, tx *db.Tx) error {
 	return err
 }
 
-// Work is one turn of the worker: it waits until something is due or somebody wakes it, at most workerSession, and asks the
-// database nothing meanwhile.
-func (s *Service) Work(ctx context.Context) error {
-	timer := time.NewTimer(min(time.Until(s.due), workerSession))
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-s.woken():
-	case <-timer.C:
-		if time.Now().Before(s.due) {
-			return nil
+// Worker is the worker of a server that has just begun to lead. Its first turn looks; each later one waits until something is due
+// or somebody wakes it, at most workerSession, and asks the database nothing meanwhile.
+func (s *Service) Worker() func(context.Context) error {
+	var due time.Time
+	return func(ctx context.Context) error {
+		timer := time.NewTimer(min(time.Until(due), workerSession))
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-s.woken():
+		case <-timer.C:
+			if time.Now().Before(due) {
+				return nil
+			}
 		}
+		due = time.Time{} // a tick that fails is tried again
+		next, err := s.Tick(ctx)
+		if err == nil {
+			due = time.Now().Add(next)
+		}
+		return err
 	}
-	s.due = time.Time{} // a tick that fails is tried again
-	next, err := s.Tick(ctx)
-	if err == nil {
-		s.due = time.Now().Add(next)
-	}
-	return err
 }
 
 // Tick takes the running update one step further and says when to look again. What it did is in the database, so another server

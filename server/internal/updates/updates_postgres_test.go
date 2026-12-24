@@ -331,8 +331,8 @@ func TestNothingToUpdateAsksTheDatabaseNothing(t *testing.T) {
 	ended := make(chan struct{})
 	go func() {
 		defer close(ended)
-		for ctx.Err() == nil {
-			_ = w.s.Work(ctx)
+		for turn := w.s.Worker(); ctx.Err() == nil; {
+			_ = turn(ctx)
 		}
 	}()
 	looks := func(why string) {
@@ -356,6 +356,10 @@ func TestNothingToUpdateAsksTheDatabaseNothing(t *testing.T) {
 	looks("somebody wakes it")
 	stop()
 	<-ended
+	statements.Store(0)
+	if err := w.s.Worker()(t.Context()); err != nil || statements.Load() == 0 {
+		t.Fatalf("a server that leads again does not look: %v", err)
+	}
 	if next, err := w.s.Tick(t.Context()); err != nil || next < whileMissing {
 		t.Fatalf("the next look is in %s: %v", next, err)
 	}
