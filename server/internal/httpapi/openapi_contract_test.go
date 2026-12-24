@@ -142,6 +142,9 @@ func TestEveryOpenAPIPathHasARoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, line := range routerSource(t) { // the routes that are registered under two prefixes
+		source.WriteString(line.text)
+	}
 	code := source.String()
 	for path, item := range doc.Paths {
 		if planned(item) {

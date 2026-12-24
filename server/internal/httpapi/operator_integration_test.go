@@ -364,7 +364,7 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	if _, err = store.Pool().Exec(ctx, `INSERT INTO selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete) VALUES($1,$1,decode(md5($1)||md5($1),'hex'),decode(md5($1)||md5($1),'hex'),'\x00','managed fixture','relay','global','global',$1,true)`, nodeID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = store.Pool().Exec(ctx, `INSERT INTO selfhost_servers(server_id,scope_kind,scope_id,slug,name,region,address) VALUES($1,'global','global',$2,'managed fixture',$2,'93.184.216.35')`, "srv_"+nodeID, regionID); err != nil {
+	if _, err = store.Pool().Exec(ctx, `INSERT INTO selfhost_servers(server_id,scope_kind,scope_id,slug,name,region,address) VALUES($1,'global','global',rtrim(left($2::text,40),'-'),'managed fixture',$2::text,'93.184.216.35')`, "srv_"+nodeID, regionID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = store.Pool().Exec(ctx, `UPDATE selfhost_installations SET server_id=$2 WHERE id=$1`, nodeID, "srv_"+nodeID); err != nil {
