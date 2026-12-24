@@ -269,7 +269,7 @@ func TestPrivateAccessCredentialUsesOnlyProtocolAudiences(t *testing.T) {
 		Scopes: []string{"private:access"}, EnvironmentID: "paperboat-private-access", AccountID: "acct_1",
 		UserID: "user_1", MachineID: "machine_1", SessionID: "session_1", ResourceKind: "tunnel",
 		ResourceID: "tunnel_1", RouteID: "tunnel_1", OperationID: "operation_1", Protocol: "http",
-		CarrierSessionID: "carrier_session_1", RouteGeneration: 1, ProcessGeneration: 1, ConfigGeneration: 1,
+		ConnectorID: "connector_1", CarrierSessionID: "carrier_session_1", RouteGeneration: 1, ProcessGeneration: 1, ConfigGeneration: 1,
 		InstallationGeneration: 2, SessionGeneration: 3, AssignmentGeneration: 4, EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_001",
 		Method: "GET", Host: "tunnel.example.test", Path: "/api", AccessMode: "private", RequestHash: strings.Repeat("a", 64),
 		IdempotencyKey: "idem_1", RequestID: "req_001", CorrelationID: "corr_001",

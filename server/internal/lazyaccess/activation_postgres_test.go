@@ -17,24 +17,21 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 )
 
-type canceledLazyDispatch struct {
-	entered  chan string
-	canceled chan struct{}
+// startedTunnels reports each tunnel the activation reads while waiting for it to become ready.
+type startedTunnels struct {
+	*tunnelv1.Service
+	entered chan string
 }
 
-func (d *canceledLazyDispatch) Dispatch(ctx context.Context, r tunnellease.DispatchRequest) (tunnellease.DispatchOutcome, error) {
-	d.entered <- r.TunnelID
-	<-ctx.Done()
-	close(d.canceled)
-	return tunnellease.DispatchOutcome{}, ctx.Err()
-}
-
-type acceptedLazyDispatch struct{}
-
-func (acceptedLazyDispatch) Dispatch(_ context.Context, r tunnellease.DispatchRequest) (tunnellease.DispatchOutcome, error) {
-	return tunnellease.DispatchOutcome{Schema: tunnellease.Schema, Kind: tunnellease.LeaseDispatchKind, TunnelID: r.TunnelID, OperationID: r.OperationID, State: "accepted", Generation: r.ExpectedGeneration}, nil
+func (s startedTunnels) GetTunnel(ctx context.Context, request tunnelapi.RequestContext, id string) (tunnelv1.TunnelView, error) {
+	select {
+	case s.entered <- id:
+	default:
+	}
+	return s.Service.GetTunnel(ctx, request, id)
 }
 
 func TestActivationPostgres(t *testing.T) {
@@ -252,19 +249,30 @@ func TestActivationPostgres(t *testing.T) {
 		t.Fatalf("environment activation bound: %v", err)
 	}
 	exec(`DELETE FROM lazy_activations WHERE policy_id IN (SELECT id FROM lazy_access_policies WHERE account_id=$1)`, owner)
-	// A real persisted lease and dispatch are canceled when the final HTTP waiter
-	// leaves. The fixture only replaces the remote dispatch, not lease creation,
-	// transaction ownership, cancellation or lease cleanup.
+	// A real persisted lease is ended when the final HTTP waiter leaves.
 	store, err := tunnelstore.New(database)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dispatcher := &canceledLazyDispatch{entered: make(chan string, 1), canceled: make(chan struct{})}
-	leases, err := tunnellease.NewService(store, tunnellease.Config{EndpointDomain: "tunnel.example.test", CursorKey: make([]byte, 32), Dispatcher: dispatcher})
+	repository, err := tunnelv1.NewRepository(database)
 	if err != nil {
 		t.Fatal(err)
 	}
-	first.Leases = leases
+	store.ConfigureLeaseDomains(repository)
+	leases, err := tunnellease.NewService(store, tunnellease.Config{EndpointDomain: "tunnel.example.test", Tunnels: repository})
+	if err != nil {
+		t.Fatal(err)
+	}
+	builder, err := tunnelv1.NewEndpointBuilder("https://tunnel.example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, err := tunnelv1.NewService(repository, tunnelv1.Config{EndpointBuilder: builder, CursorKey: make([]byte, 32)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tunnels := startedTunnels{Service: service, entered: make(chan string, 1)}
+	first.Leases, first.Tunnels = leases, tunnels
 	if err = first.RecordLazyRuntimeObservation(ctx, environment, machine, newer); err != nil {
 		t.Fatal(err)
 	}
@@ -274,11 +282,11 @@ func TestActivationPostgres(t *testing.T) {
 	go func() { _, err := first.Activate(requestCtx, req); returned <- err }()
 	var leased string
 	select {
-	case leased = <-dispatcher.entered:
+	case leased = <-tunnels.entered:
 	case e := <-returned:
-		t.Fatalf("activation ended before dispatch: %v", e)
+		t.Fatalf("activation ended before its tunnel started: %v", e)
 	case <-time.After(ActivationTimeout + time.Second):
-		t.Fatal("dispatch not reached within activation deadline")
+		t.Fatal("tunnel not started within activation deadline")
 	}
 	var userDeadline time.Time
 	if err = database.SQL().QueryRowContext(ctx, `SELECT expires_at FROM tunnels WHERE id=$1`, leased).Scan(&userDeadline); err != nil {
@@ -303,11 +311,6 @@ func TestActivationPostgres(t *testing.T) {
 	}
 	if remainingWaiters != 0 {
 		t.Fatalf("canceled activation left %d waiters", remainingWaiters)
-	}
-	select {
-	case <-dispatcher.canceled:
-	case <-time.After(2 * time.Second):
-		t.Fatal("last waiter did not cancel dispatch")
 	}
 	// The release is asynchronous: poll until the test's own deadline (less 1 s, so the queries still run), not a fixed 8 s.
 	cleanupDeadline, _ := ctx.Deadline()
@@ -338,7 +341,6 @@ func TestActivationPostgres(t *testing.T) {
 	if err = first.RecordLazyRuntimeObservation(ctx, environment, machine, newer); err != nil {
 		t.Fatal(err)
 	}
-	leases.ConfigureDispatcher(acceptedLazyDispatch{})
 	authority := tunnelapi.RequestContext{Actor: tunnelapi.Actor{AccountID: owner, ActorID: owner, Role: "user", Scopes: []string{"tunnels:read", "tunnels:write"}}, RequestID: "reconcile_" + suffix, CorrelationID: "reconcile_" + suffix}
 	exec(`UPDATE lazy_activations SET cooldown_until=now()-interval '1 second' WHERE policy_id=$1`, p.ID)
 	reconcileClaim, err := first.claim(ctx, req, "reconcile_waiter_"+suffix)
@@ -346,7 +348,7 @@ func TestActivationPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	end := time.Now().UTC().Add(5 * time.Minute)
-	created, err := leases.Create(ctx, authority, tunnellease.CreateRequest{OwnerMachineID: machine, OwnerSessionID: reconcileClaim.ownerSessionID, OwnerSessionKind: "lazy_runtime", Target: tunnellease.Target{Scheme: p.Target.Scheme, Address: p.Target.Address}, AccessMode: p.AccessMode, ExpiresAt: &end, IdempotencyKey: reconcileClaim.id, ReservedEndpoint: "https://" + p.Hostname, Lazy: &tunnellease.LazyBinding{PolicyID: p.ID, PolicyGeneration: p.Generation, InstallationGeneration: p.InstallationGeneration, BootID: newer.BootID}})
+	created, err := leases.Create(ctx, authority, tunnellease.CreateRequest{OwnerMachineID: machine, OwnerSessionID: reconcileClaim.ownerSessionID, OwnerSessionKind: "lazy_runtime", Target: tunnellease.Target{Scheme: p.Target.Scheme, Address: p.Target.Address}, AccessMode: p.AccessMode, ExpiresAt: &end, IdempotencyKey: reconcileClaim.id, ReservedEndpoint: "https://" + p.Hostname, Lazy: &tunnellease.LazyBinding{PolicyID: p.ID, PolicyGeneration: p.Generation, InstallationGeneration: p.InstallationGeneration}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,17 +356,17 @@ func TestActivationPostgres(t *testing.T) {
 	if _, err = leases.Reconcile(ctx, "task27_fixture_"+suffix, "reconcile_current_"+suffix, "reconcile_current_"+suffix); err != nil {
 		t.Fatal(err)
 	}
-	current, err := leases.Get(ctx, authority, created.Tunnel.ID)
-	if err != nil || current.Tunnel.State == "owner_disconnected" {
-		t.Fatalf("current lazy lease falsely revoked: %+v %v", current.Tunnel, err)
+	current, err := tunnels.Service.GetTunnel(ctx, authority, created.Tunnel.ID)
+	if err != nil || current.SummaryCode == "owner_disconnected" {
+		t.Fatalf("current lazy lease falsely revoked: %+v %v", current, err)
 	}
 	exec(`UPDATE lazy_access_policies SET generation=generation+1 WHERE id=$1`, p.ID)
 	if _, err = leases.Reconcile(ctx, "task27_fixture_"+suffix, "reconcile_revoked_"+suffix, "reconcile_revoked_"+suffix); err != nil {
 		t.Fatal(err)
 	}
-	current, err = leases.Get(ctx, authority, created.Tunnel.ID)
-	if err != nil || current.Tunnel.State != "owner_disconnected" {
-		t.Fatalf("policy revoke left lease alive: %+v %v", current.Tunnel, err)
+	current, err = tunnels.Service.GetTunnel(ctx, authority, created.Tunnel.ID)
+	if err != nil || current.SummaryCode != "owner_disconnected" {
+		t.Fatalf("policy revoke left lease alive: %+v %v", current, err)
 	}
 
 }

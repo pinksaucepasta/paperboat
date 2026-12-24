@@ -37,8 +37,8 @@ func TestAutomaticAuditEventsAloneMayBeDroppedOnPostgres(t *testing.T) {
 		"auto_cred_" + s:   {"config.credential_issued", "system"},
 		"auto_repo_" + s:   {"config.repository_access_issued", "system"},
 		"auto_status_" + s: {"config.status_recorded", "system"},
-		"auto_renew_" + s:  {"tunnel.lease_renewed", "host"},
-		"user_renew_" + s:  {"tunnel.lease_renewed", "user"},
+		"auto_renew_" + s:  {"preview.lease_renewed", "host"},
+		"user_renew_" + s:  {"preview.lease_renewed", "user"},
 		"other_" + s:       {"tunnel.lease_stopped", "system"},
 	}
 	for id, e := range events {
