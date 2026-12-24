@@ -141,7 +141,7 @@ func TestATeamsServersAskForItsSSOSignIn(t *testing.T) {
 	if mine, err := f.service.List(ctx, admin); err != nil || len(mine) != 2 {
 		t.Errorf("everything a person has, signed in: %d, %v", len(mine), err)
 	}
-	f.exec(`UPDATE paperboat.teams SET suspended=true WHERE team_id=$1`, team)
+	f.exec(`UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by=$2 WHERE team_id=$1`, team, f.owner)
 	for what, ask := range reads {
 		if err := ask(admin); err != nil {
 			t.Errorf("%s of a suspended team: %v", what, err)
