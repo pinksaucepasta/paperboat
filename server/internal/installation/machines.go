@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -33,7 +34,6 @@ import (
 type Machines struct {
 	Store *db.DB
 	Nodes *selfhost.Service
-	Audit *audit.Writer
 	Now   func() time.Time
 	// The names tunnels get, which a node must know before it starts.
 	PreviewDomain, TunnelDomain, RuntimeDomain string
@@ -89,7 +89,7 @@ func (m *Machines) CreateCode(ctx context.Context, operator string, parts []stri
 	secret := make([]byte, 32)
 	_, _ = rand.Read(secret) // never fails
 	text, expires = CodePrefix+base64.RawURLEncoding.EncodeToString(secret), m.Now().UTC().Add(codeLife).Truncate(time.Second)
-	err = m.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+	err = m.inTx(ctx, func(tx *sql.Tx) error {
 		if err := lockMachines(ctx, tx); err != nil {
 			return err
 		}
@@ -98,21 +98,21 @@ func (m *Machines) CreateCode(ctx context.Context, operator string, parts []stri
 				return err
 			}
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM paperboat.installation_join_codes WHERE expires_at<$1::timestamptz-interval '1 day'`, m.Now().UTC()); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM paperboat.installation_join_codes WHERE expires_at<$1::timestamptz-interval '1 day'`, m.Now().UTC()); err != nil {
 			return err
 		}
 		var open int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM paperboat.installation_join_codes WHERE used_at IS NULL AND expires_at>$1`, m.Now().UTC()).Scan(&open); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM paperboat.installation_join_codes WHERE used_at IS NULL AND expires_at>$1`, m.Now().UTC()).Scan(&open); err != nil {
 			return err
 		}
 		if open >= codesOpen {
 			return selfhost.ErrLimit
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO paperboat.installation_join_codes(code_hash,parts,created_by,expires_at) VALUES($1,$2,$3,$4)`,
+		if _, err := tx.ExecContext(ctx, `INSERT INTO paperboat.installation_join_codes(code_hash,parts,created_by,expires_at) VALUES($1,$2,$3,$4)`,
 			hash(text), parts, operator, expires); err != nil {
 			return err
 		}
-		return m.record(ctx, tx, operator, "main_server.line_created", "main-servers", strings.Join(parts, ", "))
+		return record(ctx, tx, operator, "main_server.line_created", "main-servers", strings.Join(parts, ", "))
 	})
 	if err != nil {
 		return "", expires, err
@@ -122,18 +122,34 @@ func (m *Machines) CreateCode(ctx context.Context, operator string, parts []stri
 
 func hash(code string) []byte { sum := sha256.Sum256([]byte(code)); return sum[:] }
 
+func (m *Machines) inTx(ctx context.Context, fn func(*sql.Tx) error) (err error) {
+	tx, err := m.Store.SQL().BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if failed := tx.Rollback(); failed != nil && !errors.Is(failed, sql.ErrTxDone) {
+			err = errors.Join(err, failed)
+		}
+	}()
+	if err = fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // lockMachines makes changes to who runs what one after another.
-func lockMachines(ctx context.Context, tx *db.Tx) error {
-	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('installation_machines',0))`)
+func lockMachines(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('installation_machines',0))`)
 	return err
 }
 
 func single(parts []string) []string { return slices.DeleteFunc(slices.Clone(parts), many) }
 
 // onlyHere refuses parts that have one place and already run somewhere.
-func onlyHere(ctx context.Context, tx *db.Tx, parts []string) error {
+func onlyHere(ctx context.Context, tx *sql.Tx, parts []string) error {
 	var taken bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.installation_machines WHERE parts && $1::text[])`, single(parts)).Scan(&taken); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.installation_machines WHERE parts && $1::text[])`, single(parts)).Scan(&taken); err != nil {
 		return err
 	}
 	if taken {
@@ -144,45 +160,38 @@ func onlyHere(ctx context.Context, tx *db.Tx, parts []string) error {
 
 // removeReplacedServer takes away the machine that ran the server when machine joins in its place, as after a restore. Its node would
 // stay listed, and hold the address when that is the same one.
-func (m *Machines) removeReplacedServer(ctx context.Context, machine, text string) error {
+func (m *Machines) removeReplacedServer(ctx context.Context, tx *sql.Tx, machine string, parts []string) error {
 	server := string(installation.Server)
-	code, err := m.code(ctx, m.Store.Pool(), text)
-	if err != nil {
-		return err
-	}
-	if code.operator != "" || code.user != "" || !slices.Contains(code.parts, server) {
+	if !slices.Contains(parts, server) {
 		return nil
 	}
 	var gone string
-	err = m.Store.Pool().QueryRow(ctx, `SELECT machine_id FROM paperboat.installation_machines WHERE machine_id<>$1 AND $2=ANY(parts)`, machine, server).Scan(&gone)
-	if errors.Is(err, pgx.ErrNoRows) {
+	err := tx.QueryRowContext(ctx, `SELECT machine_id FROM paperboat.installation_machines WHERE machine_id<>$1 AND $2=ANY(parts)`, machine, server).Scan(&gone)
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if err = m.Nodes.RemoveReplacedServer(ctx, gone); errors.Is(err, selfhost.ErrMachineNotFound) {
-		return nil // the same request, sent again
-	}
-	return err
+	return m.Nodes.RemoveReplacedServer(ctx, tx, gone)
 }
 
 // takeOver takes parts that have one place from the machines that had them; a machine that has nothing left is gone.
-func takeOver(ctx context.Context, tx *db.Tx, machine string, parts []string) error {
-	if _, err := tx.Exec(ctx, `DELETE FROM paperboat.installation_machines WHERE machine_id<>$1 AND parts <@ $2::text[]`, machine, single(parts)); err != nil {
+func takeOver(ctx context.Context, tx *sql.Tx, machine string, parts []string) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM paperboat.installation_machines WHERE machine_id<>$1 AND parts <@ $2::text[]`, machine, single(parts)); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `UPDATE paperboat.installation_machines SET parts=ARRAY(SELECT p FROM unnest(parts) p WHERE p<>ALL($2::text[]) ORDER BY 1)
+	_, err := tx.ExecContext(ctx, `UPDATE paperboat.installation_machines SET parts=ARRAY(SELECT p FROM unnest(parts) p WHERE p<>ALL($2::text[]) ORDER BY 1)
  WHERE machine_id<>$1 AND parts && $2::text[]`, machine, single(parts))
 	return err
 }
 
-func (m *Machines) record(ctx context.Context, tx *db.Tx, operator, event, id, name string) error {
+func record(ctx context.Context, tx *sql.Tx, operator, event, id, name string) error {
 	actor := audit.ActorAdmin
 	if operator == "" { // pbh on the server's own machine
 		actor = audit.ActorSystem
 	}
-	return m.Audit.WriteTx(ctx, tx, audit.Event{ActorUserID: operator, ActorType: actor, EventType: event, ResourceType: "main_server", ResourceID: id, TargetName: name})
+	return audit.WriteSQLTx(ctx, tx, audit.Event{ActorUserID: operator, ActorType: actor, EventType: event, ResourceType: "main_server", ResourceID: id, TargetName: name})
 }
 
 // JoinRequest is what a new machine says about itself. Without a PublicKey it only asks what the code is for.
@@ -220,7 +229,7 @@ func (in JoinRequest) valid() (ed25519.PublicKey, bool) {
 // Join adds the machine that sent r with body. It may send the same request again as long as the code is good.
 func (m *Machines) Join(ctx context.Context, r *http.Request, body []byte, in JoinRequest) (Joined, error) {
 	if in.PublicKey == "" {
-		code, err := m.code(ctx, m.Store.Pool(), in.Code)
+		code, err := m.code(ctx, m.Store.SQL(), in.Code)
 		return Joined{Parts: code.parts}, err
 	}
 	key, ok := in.valid()
@@ -234,11 +243,8 @@ func (m *Machines) Join(ctx context.Context, r *http.Request, body []byte, in Jo
 	if err := installation.Verify(r, body, key, m.Now()); err != nil { // it holds the key it brings
 		return Joined{}, err
 	}
-	if err := m.removeReplacedServer(ctx, id, in.Code); err != nil {
-		return Joined{}, err
-	}
 	out := Joined{MachineID: id}
-	err := m.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+	err := m.inTx(ctx, func(tx *sql.Tx) error {
 		if err := lockMachines(ctx, tx); err != nil {
 			return err
 		}
@@ -251,7 +257,9 @@ func (m *Machines) Join(ctx context.Context, r *http.Request, body []byte, in Jo
 			return errCodeUsed
 		case again: // its parts are its own already
 		case code.operator == "":
-			err = takeOver(ctx, tx, id, code.parts)
+			if err = m.removeReplacedServer(ctx, tx, id, code.parts); err == nil {
+				err = takeOver(ctx, tx, id, code.parts)
+			}
 		default:
 			err = onlyHere(ctx, tx, code.parts)
 		}
@@ -262,19 +270,23 @@ func (m *Machines) Join(ctx context.Context, r *http.Request, body []byte, in Jo
 			return err
 		}
 		// A machine that is in already gets the new parts beside those it has.
-		if err := tx.QueryRow(ctx, `INSERT INTO paperboat.installation_machines(machine_id,name,parts,public_key,address,version) VALUES($1,$2,$3,$4,$5,$6)
+		var now []byte
+		if err := tx.QueryRowContext(ctx, `INSERT INTO paperboat.installation_machines(machine_id,name,parts,public_key,address,version) VALUES($1,$2,$3,$4,$5,$6)
  ON CONFLICT (machine_id) DO UPDATE SET name=excluded.name,address=excluded.address,version=excluded.version,
-  parts=ARRAY(SELECT DISTINCT unnest(installation_machines.parts||excluded.parts) ORDER BY 1) RETURNING parts`,
-			id, in.Name, code.parts, []byte(key), in.Address, in.Version).Scan(&out.Parts); err != nil {
+  parts=ARRAY(SELECT DISTINCT unnest(installation_machines.parts||excluded.parts) ORDER BY 1) RETURNING to_json(parts)`,
+			id, in.Name, code.parts, []byte(key), in.Address, in.Version).Scan(&now); err != nil {
+			return err
+		}
+		if err := json.Unmarshal(now, &out.Parts); err != nil {
 			return err
 		}
 		if out.Node, err = m.node(ctx, tx, id, out.Parts); err != nil || again {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE paperboat.installation_join_codes SET machine_id=$2,used_at=$3 WHERE code_hash=$1`, hash(in.Code), id, m.Now().UTC()); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE paperboat.installation_join_codes SET machine_id=$2,used_at=$3 WHERE code_hash=$1`, hash(in.Code), id, m.Now().UTC()); err != nil {
 			return err
 		}
-		return m.record(ctx, tx, "", "main_server.joined", id, in.Name)
+		return record(ctx, tx, "", "main_server.joined", id, in.Name)
 	})
 	if err != nil {
 		return Joined{}, err
@@ -283,14 +295,14 @@ func (m *Machines) Join(ctx context.Context, r *http.Request, body []byte, in Jo
 }
 
 // sameAddress refuses another address for machine id once its node is claimed: the node is reached at the one it was claimed at.
-func sameAddress(ctx context.Context, tx *db.Tx, id, address string) error {
-	if _, err := tx.Exec(ctx, `SELECT 1 FROM paperboat.installation_machines WHERE machine_id=$1 FOR UPDATE`, id); err != nil { // a claim that ends meanwhile
+func sameAddress(ctx context.Context, tx *sql.Tx, id, address string) error {
+	if _, err := tx.ExecContext(ctx, `SELECT 1 FROM paperboat.installation_machines WHERE machine_id=$1 FOR UPDATE`, id); err != nil { // a claim that ends meanwhile
 		return err
 	}
 	var claimed string
-	err := tx.QueryRow(ctx, `SELECT m.address FROM paperboat.installation_machines m WHERE m.machine_id=$1 AND m.address<>$2 AND EXISTS(SELECT 1 FROM paperboat.selfhost_installations i
+	err := tx.QueryRowContext(ctx, `SELECT m.address FROM paperboat.installation_machines m WHERE m.machine_id=$1 AND m.address<>$2 AND EXISTS(SELECT 1 FROM paperboat.selfhost_installations i
  WHERE i.installation_public_key=m.node_public_key AND i.scope_kind='global' AND i.state='active' AND i.claim_complete)`, id, address).Scan(&claimed)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
@@ -300,7 +312,7 @@ func sameAddress(ctx context.Context, tx *db.Tx, id, address string) error {
 }
 
 type rowReader interface {
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
 // code is a code that is still good: what it is for, who made it and the machine that used it already.
@@ -314,9 +326,13 @@ func (m *Machines) code(ctx context.Context, from rowReader, text string) (c cod
 		return c, errCodeUnknown
 	}
 	var expires time.Time
-	err = from.QueryRow(ctx, `SELECT parts,created_by,coalesce(machine_id,''),expires_at FROM paperboat.installation_join_codes WHERE code_hash=$1`, hash(text)).Scan(&c.parts, &c.operator, &c.user, &expires)
-	if errors.Is(err, pgx.ErrNoRows) {
+	var parts []byte
+	err = from.QueryRowContext(ctx, `SELECT to_json(parts),created_by,coalesce(machine_id,''),expires_at FROM paperboat.installation_join_codes WHERE code_hash=$1`, hash(text)).Scan(&parts, &c.operator, &c.user, &expires)
+	if errors.Is(err, sql.ErrNoRows) {
 		return c, errCodeUnknown
+	}
+	if err == nil {
+		err = json.Unmarshal(parts, &c.parts)
 	}
 	if err == nil && !expires.After(m.Now()) {
 		return c, errCodeExpired
@@ -326,24 +342,24 @@ func (m *Machines) code(ctx context.Context, from rowReader, text string) (c cod
 
 // node is how the machine's node is set up. Its DNS name carries a piece of the machine's id, so it is the same on every try and
 // never the name of another machine.
-func (m *Machines) node(ctx context.Context, tx *db.Tx, id string, parts []string) (*Node, error) {
+func (m *Machines) node(ctx context.Context, tx *sql.Tx, id string, parts []string) (*Node, error) {
 	if !slices.Contains(parts, string(installation.Node)) {
 		return nil, nil
 	}
 	// The region stays once the node is there.
 	var region string
-	if err := tx.QueryRow(ctx, `SELECT coalesce(node_region,'') FROM paperboat.installation_machines WHERE machine_id=$1 AND node_public_key IS NOT NULL`, id).Scan(&region); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	if err := tx.QueryRowContext(ctx, `SELECT coalesce(node_region,'') FROM paperboat.installation_machines WHERE machine_id=$1 AND node_public_key IS NOT NULL`, id).Scan(&region); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
 	if region == "" {
-		err := tx.QueryRow(ctx, `SELECT id FROM paperboat.operator_regions WHERE enabled ORDER BY created_at,id LIMIT 1`).Scan(&region)
-		if errors.Is(err, pgx.ErrNoRows) {
+		err := tx.QueryRowContext(ctx, `SELECT id FROM paperboat.operator_regions WHERE enabled ORDER BY created_at,id LIMIT 1`).Scan(&region)
+		if errors.Is(err, sql.ErrNoRows) {
 			region = defaultRegion
 		} else if err != nil {
 			return nil, err
 		}
 	}
-	if _, err := tx.Exec(ctx, `UPDATE paperboat.installation_machines SET node_region=$2 WHERE machine_id=$1`, id, region); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE paperboat.installation_machines SET node_region=$2 WHERE machine_id=$1`, id, region); err != nil {
 		return nil, err
 	}
 	node := &Node{Region: region, PreviewDomain: m.PreviewDomain, TunnelDomain: m.TunnelDomain, RuntimeDomain: m.RuntimeDomain, EndpointHost: m.Nodes.MachineHost(region, id)}

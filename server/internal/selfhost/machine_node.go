@@ -177,34 +177,39 @@ func machineInstallations(ctx context.Context, tx *sql.Tx, key []byte) (ids []st
 }
 
 // RemoveMachine removes machine id and its node in one step. A claim of the node that is under way finds neither afterwards.
-func (s *Service) RemoveMachine(ctx context.Context, operator, id string) error {
-	if _, err := s.authorizeScope(ctx, operator, Scope{Kind: "global"}, true, true); err != nil {
+func (s *Service) RemoveMachine(ctx context.Context, operator, id string) (returnErr error) {
+	if _, err := s.authorizeScope(ctx, operator, globalScope, true, true); err != nil {
 		return err
 	}
-	return s.removeMachine(ctx, operator, id)
-}
-
-// RemoveReplacedServer removes the machine that ran the server and is gone, with its node: another one, which proved that it is the
-// server's machine now, takes its place.
-func (s *Service) RemoveReplacedServer(ctx context.Context, id string) error {
-	return s.removeMachine(ctx, "", id)
-}
-
-// removeMachine is for an operator who may, or without one for the server's own machine.
-func (s *Service) removeMachine(ctx context.Context, operator, id string) (returnErr error) {
 	tx, err := s.database.SQL().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { returnErr = withTransactionRollbackFailure("remove_machine", returnErr, tx.Rollback()) }()
-	scope := Scope{Kind: "global"}
-	if err = lockScope(ctx, tx, scope); err != nil {
+	if err = removeMachine(ctx, tx, operator, id); err != nil {
+		return err
+	}
+	return portTaken(tx.Commit())
+}
+
+// RemoveReplacedServer removes, in the transaction in which another machine takes its place, the machine that ran the server and is
+// gone, with its node. The caller knows that the other one is the server's machine now.
+func (s *Service) RemoveReplacedServer(ctx context.Context, tx *sql.Tx, id string) error {
+	return removeMachine(ctx, tx, "", id)
+}
+
+// globalScope is the scope of everybody's nodes as Enroll locks it.
+var globalScope = Scope{Kind: "global", ID: "global"}
+
+// removeMachine is for an operator who may, or without one for the server's own machine.
+func removeMachine(ctx context.Context, tx *sql.Tx, operator, id string) error {
+	if err := lockScope(ctx, tx, globalScope); err != nil {
 		return err
 	}
 	var name string
 	var key []byte
 	var server bool
-	err = tx.QueryRowContext(ctx, `SELECT name,node_public_key,'server'=ANY(parts) FROM paperboat.installation_machines WHERE machine_id=$1 FOR UPDATE`, id).Scan(&name, &key, &server)
+	err := tx.QueryRowContext(ctx, `SELECT name,node_public_key,'server'=ANY(parts) FROM paperboat.installation_machines WHERE machine_id=$1 FOR UPDATE`, id).Scan(&name, &key, &server)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return ErrMachineNotFound
@@ -219,7 +224,7 @@ func (s *Service) removeMachine(ctx context.Context, operator, id string) (retur
 			return err
 		}
 		for _, installation := range installations {
-			if err = removeTx(ctx, tx, installation, operator, scope); err != nil {
+			if err = removeTx(ctx, tx, installation, operator, globalScope); err != nil {
 				return err
 			}
 		}
@@ -231,8 +236,5 @@ func (s *Service) removeMachine(ctx context.Context, operator, id string) (retur
 	if operator == "" {
 		actor = audit.ActorSystem
 	}
-	if err = audit.WriteSQLTx(ctx, tx, audit.Event{ActorUserID: operator, ActorType: actor, EventType: "main_server.removed", ResourceType: "main_server", ResourceID: id, TargetName: name}); err != nil {
-		return err
-	}
-	return portTaken(tx.Commit())
+	return audit.WriteSQLTx(ctx, tx, audit.Event{ActorUserID: operator, ActorType: actor, EventType: "main_server.removed", ResourceType: "main_server", ResourceID: id, TargetName: name})
 }

@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
@@ -54,7 +53,7 @@ func machinesOnPostgres(t *testing.T) (context.Context, *Machines) {
 	if _, err := store.Pool().Exec(ctx, `INSERT INTO paperboat.operator_accounts(id,email,password_hash,status,role) VALUES('operator_1','operator_1@example.test','x','active','admin') ON CONFLICT DO NOTHING`); err != nil {
 		t.Fatal(err)
 	}
-	return ctx, &Machines{Store: store, Nodes: selfhost.New(store, "0123456789abcdef0123456789abcdef"), Audit: audit.NewWriter(store), Now: time.Now, PreviewDomain: "preview.example.test"}
+	return ctx, &Machines{Store: store, Nodes: selfhost.New(store, "0123456789abcdef0123456789abcdef"), Now: time.Now, PreviewDomain: "preview.example.test"}
 }
 
 type testMachine struct {
@@ -183,16 +182,41 @@ func TestTheServersMachineTakesOverOnPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	there := func() (machine bool, state string) {
+		t.Helper()
+		if err := machines.Store.Pool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.installation_machines WHERE machine_id=$1 AND 'server'=ANY(parts)),
+ (SELECT state FROM paperboat.selfhost_installations WHERE id=$2)`, old.id, node).Scan(&machine, &state); err != nil {
+			t.Fatal(err)
+		}
+		return machine, state
+	}
+	// A join that is refused changes nothing: a code that is over, and one that fails after the old machine was taken out.
+	exec := func(query string) {
+		t.Helper()
+		if _, err := machines.Store.Pool().Exec(context.Background(), query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`UPDATE paperboat.installation_join_codes SET expires_at=expires_at-interval '2 hours' WHERE used_at IS NULL`)
+	if _, err := restored.join(ctx, machines, code); !refused(err, "join_expired") {
+		t.Fatalf("a code that is over: %v", err)
+	}
+	exec(`UPDATE paperboat.installation_join_codes SET expires_at=expires_at+interval '2 hours' WHERE used_at IS NULL`)
+	exec(`ALTER TABLE paperboat.installation_machines ADD CONSTRAINT test_refuses CHECK (address<>'203.0.113.99')`)
+	t.Cleanup(func() { exec(`ALTER TABLE paperboat.installation_machines DROP CONSTRAINT IF EXISTS test_refuses`) })
+	if _, err := restored.joinAt(ctx, machines, code, "203.0.113.99"); err == nil {
+		t.Fatal("the join did not fail")
+	}
+	if machine, state := there(); !machine || state != "active" {
+		t.Fatalf("a refused join left the old server %v, its node %s", machine, state)
+	}
 	for range 2 { // the same request may come again
 		if _, err := restored.join(ctx, machines, code); err != nil {
 			t.Fatal(err)
 		}
 	}
-	var there bool
-	var state string
-	if err := machines.Store.Pool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.installation_machines WHERE machine_id=$1),
- (SELECT state FROM paperboat.selfhost_installations WHERE id=$2)`, old.id, node).Scan(&there, &state); err != nil || there || state != "removed" {
-		t.Fatalf("the old machine is there %v, its node is %s: %v", there, state, err)
+	if machine, state := there(); machine || state != "removed" {
+		t.Fatalf("the old machine is there %v, its node is %s", machine, state)
 	}
 	var parts []string
 	if err := machines.Store.Pool().QueryRow(ctx, `SELECT parts FROM paperboat.installation_machines WHERE machine_id=$1`, database.id).Scan(&parts); err != nil || !slices.Equal(parts, []string{"watcher"}) {
