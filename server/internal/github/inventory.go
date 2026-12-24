@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 
 	gh "github.com/google/go-github/v88/github"
@@ -80,7 +81,7 @@ func (s *Service) RepositoryInventory(ctx context.Context, userID, cursor string
 	for len(page.Items) == 0 && len(position.Accounts) > 0 {
 		now := position.Accounts[:min(len(position.Accounts), limit/position.PerAccount)]
 		later := position.Accounts[len(now):]
-		position.Accounts = append(s.listAccounts(ctx, pager, position, now, rows, &page), later...)
+		position.Accounts = append(slices.Clone(later), s.listAccounts(ctx, pager, position, now, rows, &page)...)
 	}
 	if len(position.Accounts) > 0 {
 		page.NextCursor, err = s.sealCursor(position)

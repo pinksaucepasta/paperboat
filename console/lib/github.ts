@@ -40,30 +40,36 @@ export const reviewLink = (id: string, token: string, signal?: AbortSignal) =>
     signal,
   })
 
-/** When this tab left for GitHub: what tells an account connected now from one connected earlier. */
+/**
+ * What this tab left for GitHub with: when each connected account was last validated, which tells an account connected
+ * now from an earlier one, and the account it is about, if one was named.
+ */
 const startedKey = "pb-github-connect"
-function markStarted() {
+export function startedConnect(): { validated: Record<string, string>; account?: string } | null {
   try {
-    sessionStorage.setItem(startedKey, String(Date.now()))
-  } catch {}
-}
-function startedAt() {
-  try {
-    return Number(sessionStorage.getItem(startedKey))
+    return JSON.parse(sessionStorage.getItem(startedKey) ?? "null")
   } catch {
-    return 0
+    return null
   }
+}
+async function leaveWith<T>(start: Promise<T>, account?: string): Promise<T> {
+  const [answer, status] = await Promise.all([start, api<GitHubStatus>("github/status").catch(() => null)])
+  const validated = status && Object.fromEntries(status.accounts.map((each) => [each.id, each.last_validated_at]))
+  try {
+    sessionStorage.setItem(startedKey, JSON.stringify(validated && { validated, account }))
+  } catch {}
+  return answer
 }
 
 /** One use: returns GitHub's authorization page for this request. */
-export const approveLink = (id: string, token: string) => {
-  markStarted()
-  return api<Data<"/v1/github/native-links/{link_id}/approve", "post">>(`${linkPath(id)}/approve`, {
-    method: "POST",
-    headers: json,
-    body: JSON.stringify({ token }),
-  })
-}
+export const approveLink = (id: string, token: string) =>
+  leaveWith(
+    api<Data<"/v1/github/native-links/{link_id}/approve", "post">>(`${linkPath(id)}/approve`, {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({ token }),
+    }),
+  )
 
 export const cancelLink = (id: string, token: string) =>
   api<unknown>(`${linkPath(id)}/cancel`, { method: "POST", headers: json, body: JSON.stringify({ token }) })
@@ -72,14 +78,15 @@ export const cancelLink = (id: string, token: string) =>
  * Connect from the console: GitHub returns to /github/callback, then back to `returnTo`. Without `account` another
  * GitHub account is added; with it (its id) that one is installed or connected again.
  */
-export const startConnect = (returnTo: string, account?: string) => {
-  markStarted()
-  return api<Data<"/v1/github/oauth/start", "post">>("github/oauth/start", {
-    method: "POST",
-    headers: json,
-    body: JSON.stringify({ return_to: returnTo, account_id: account }),
-  })
-}
+export const startConnect = (returnTo: string, account?: string) =>
+  leaveWith(
+    api<Data<"/v1/github/oauth/start", "post">>("github/oauth/start", {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({ return_to: returnTo, account_id: account }),
+    }),
+    account,
+  )
 
 /**
  * Leaves for GitHub: its authorization or, for an account without the Paperboat app (`install_required`), the app's
@@ -104,9 +111,9 @@ export async function finishConnect(code: string, state: string): Promise<GitHub
     return await exchangeCode(code, state)
   } catch (error) {
     if (!code || !(error instanceof ApiError) || refusedAccount.has(error.code)) throw error
-    const since = startedAt()
-    const status = since ? await api<GitHubStatus>("github/status").catch(() => null) : null
-    const account = status?.accounts.find((each) => !each.reconnect_required && Date.parse(each.last_validated_at) >= since)
+    const started = startedConnect()
+    const status = started ? await api<GitHubStatus>("github/status").catch(() => null) : null
+    const account = status?.accounts.find((each) => !each.reconnect_required && each.last_validated_at !== started?.validated[each.id])
     if (status && account) return { ...status, connected_account_id: account.id }
     throw error
   }

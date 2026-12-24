@@ -1139,18 +1139,28 @@ function answer(path, url, scenario, wrote) {
           default_branch: "main",
           private: true,
         })),
-        failed_accounts: [],
+        failed_accounts:
+          scenario === "many"
+            ? [
+                {
+                  account_id: "2",
+                  login: "northwind-ana",
+                  code: "github_reconnect_required",
+                  message: "GitHub no longer accepts this connection. Connect the account again.",
+                },
+              ]
+            : [],
         next_cursor: "",
       }
     case "github/status":
       return named("GitHubStatus", {
-        accounts: (empty ? [] : ["ana-kovac"]).map((login, i) =>
+        accounts: (empty ? [] : scenario === "many" ? ["ana-kovac", "northwind-ana", "ana-side-projects"] : ["ana-kovac"]).map((login, i) =>
           named("GitHubAccount", {
             id: String(i + 1),
             login,
             missing_scopes: [],
             install_required: false,
-            reconnect_required: false,
+            reconnect_required: login === "northwind-ana",
           }),
         ),
       })

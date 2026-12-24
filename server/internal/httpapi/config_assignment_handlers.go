@@ -9,6 +9,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	pbgithub "github.com/pinksaucepasta/paperboat/server/internal/github"
 )
 
 type configRepositoryResponse struct {
@@ -118,6 +119,10 @@ func configRepositoryCandidates(service *controlplane.ConfigAssignmentService) h
 		page, err := service.RepositoryCandidateInventory(r.Context(), p.User.ID, r.URL.Query().Get("cursor"), query.Limit)
 		if errors.Is(err, pbgithub.ErrNotConnected) {
 			writeError(w, r, http.StatusConflict, "github_required", "Connect GitHub before listing repositories.")
+			return
+		}
+		if errors.Is(err, pbgithub.ErrRepoNotFound) {
+			writeError(w, r, http.StatusBadRequest, "invalid_inventory_query", "This cursor is not valid. Start again without one.")
 			return
 		}
 		if err != nil {

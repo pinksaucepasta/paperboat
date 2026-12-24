@@ -12,6 +12,7 @@ import {
   githubErrors,
   githubStatusQuery,
   reviewLink,
+  startedConnect,
   useGitHubConnect,
   type GitHubAccount,
 } from "@/lib/github"
@@ -231,8 +232,10 @@ function InstallReturn({ requested }: { requested: boolean }) {
         An owner of that GitHub account has to approve the Paperboat app. Then connect GitHub again.
       </Outcome>
     )
+  if (status.isPending) return <CircleNotchIcon className="mx-auto size-5 animate-spin text-white/75" />
   const accounts = status.data?.accounts ?? []
-  const account = accounts.find((each) => each.install_required) ?? accounts.at(-1)
+  // The account this tab left to install the app on, else the one connected last.
+  const account = accounts.find((each) => each.id === startedConnect()?.account) ?? accounts.at(-1)
   // Still missing, so it was installed on another account: stay here instead of leaving again by itself.
   if (account?.install_required) return <InstallApp account={account} returnTo="/config" auto={false} />
   return (
