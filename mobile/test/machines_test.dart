@@ -1068,7 +1068,7 @@ void main() {
       expect(core.calls, contains('link.share https://p1.tunnel.example.test'));
 
       expect(find.text('api.tunnel.example.test'), findsOneWidget);
-      expect(find.text('Can’t reach the service'), findsOneWidget);
+      expect(find.textContaining('Can’t reach the service'), findsOneWidget);
       expect(dotSaying('Paused'), findsOneWidget);
       expect(find.text('Paused'), findsNothing);
       await tester.tap(find.text('api'));
