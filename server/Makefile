@@ -53,7 +53,7 @@ migrate:
 generate:
 	@mkdir -p .build
 	@# sqlc's parser input: the Goose Up sections without the schema qualifier
-	@for f in $$(LC_ALL=C ls internal/db/migrations/*.sql); do sed -e '/^-- +goose Down/,$$d' -e 's/paperboat\.//g' $$f; echo; done | cat - internal/db/unread.sql > .build/sqlc-schema.sql
+	@for f in $$(ls internal/db/migrations/*.sql | sort -t/ -k4n); do sed -e '/^-- +goose Down/,$$d' -e 's/paperboat\.//g' $$f; echo; done | cat - internal/db/unread.sql > .build/sqlc-schema.sql
 	$(GO) run github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION) generate
 
 generate-check:
