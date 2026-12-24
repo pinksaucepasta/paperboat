@@ -192,6 +192,10 @@ func (l *Launcher) runtimeSpec(ctx context.Context, capability, image string) (s
 		}
 		args = append(args, file, string(b))
 	}
+	if slices.Contains(args, sentrySwitch+"true") { // the arguments name only its path
+		dsn, _ := os.ReadFile(filepath.Join(l.StateDir, SentryDSNFile)) // reporting never keeps a relay or edge from starting
+		args = append(args, string(dsn))
+	}
 	return argsSpec(args), nil
 }
 

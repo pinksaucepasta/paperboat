@@ -104,6 +104,18 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if installArgs(*dir)[0] == "install" { // no parts are named: a node that was added with an install command has none
+		if _, err := selfhost.ReadConfig(*dir); err == nil {
+			if *check {
+				if _, err := (sentryChange{}).fromSettings(); err != nil {
+					return err
+				}
+				fmt.Fprintln(out, "The settings are good.")
+				return nil
+			}
+			return install(ctx, []string{"--state-dir", *dir, "--relay-image", node.Relay, "--edge-image", node.Edge, fmt.Sprintf("--no-service=%t", *noService)}, out)
+		}
+	}
 	here, err := partsHere(file)
 	if err != nil {
 		return err
