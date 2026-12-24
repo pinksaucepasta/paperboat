@@ -341,6 +341,13 @@ Future<List<String>> screensFlow(
     await shot('16-details-offline');
   });
 
+  await step(() async {
+    core = signedOut();
+    await boot(core);
+    core.emit(const ServerLinkEvent('https://paperboat.example.test'));
+    await shot('03b-sign-in-server-link');
+  });
+
   // New service on a machine, each of its four forms, and what the Services tab lists.
   await step(() async {
     core = home()

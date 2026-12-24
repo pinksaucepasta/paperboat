@@ -153,6 +153,7 @@ Sign-in, `machines.list` and `terminal.open` answer `server_too_old` when the se
 - `inbox` → `{}` (the inbox changed; reload)
 - `share` → `{files: [LocalFile]}` (files shared into the running app; those shared before it listens wait for `share.pending`, never both)
 - `open` → `{page: "files"}` (a file notification was tapped, sent once the app listens: show the Files page. From Kotlin, `notify/FilesOpenActivity`, which is not exported)
+- `server` → `{address}` (a `paperboat://server?address=…` link was opened, from a self-hosted console or anywhere else; sent once the app listens). The app shows the address and changes nothing until the person agrees: then `server.set`, which checks it. Signed in, it only says to sign out first
 - `session` → `{signedIn: false, message: String}` (Paperboat confirmed it no longer accepts this device's sign-in: revoked in the console or by an administrator. The core has already stopped and removed the account as at sign-out, without asking the server again; the other saved accounts stay. Go to sign-in. Kotlin stops the VPN service and posts an account notification)
 - `update` → `{message: String}` (once per core: the server refused this app version; every refused call fails with code `update_required` and a sentence to update the app)
 - `network` → `{online: bool}`
