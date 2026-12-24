@@ -213,11 +213,8 @@ class _NewServiceState extends State<_NewService> {
         final name = _field(
           _name,
           'Name',
-          hint: switch (_kind) {
-            _Kind.port => _appName.isEmpty ? 'jellyfin' : _appName,
-            _Kind.host => 'nas',
-            _ => 'office',
-          },
+          // Only a name that will be used shows in the empty field: an example would read as filled in.
+          hint: _kind == _Kind.port && _appName.isNotEmpty ? _appName : null,
           error: nameError,
         );
         final shown = _typedName.isNotEmpty
@@ -277,7 +274,6 @@ class _NewServiceState extends State<_NewService> {
                 _field(
                   _port,
                   'Port',
-                  hint: '8096',
                   keyboard: TextInputType.number,
                   error: _port.text.isNotEmpty && _portNumber == 0
                       ? 'A port is a number from 1 to 65535.'
@@ -290,7 +286,9 @@ class _NewServiceState extends State<_NewService> {
                 _field(
                   _target,
                   _kind == _Kind.host ? 'IP or DNS name' : 'Range',
-                  hint: _kind == _Kind.host ? '192.168.1.20' : '192.168.1.0/24',
+                  helper: _kind == _Kind.host
+                      ? 'Like 192.168.1.20'
+                      : 'Like 192.168.1.0/24',
                   keyboard: TextInputType.url,
                 ),
                 const SizedBox(height: Space.x3),
@@ -300,8 +298,8 @@ class _NewServiceState extends State<_NewService> {
                   _field(
                     _ports,
                     'Ports',
-                    hint: '22, 80, 53/udp',
-                    helper: 'Optional, common ones are found',
+                    helper:
+                        'Optional, like 22, 80, 53/udp. Common ones are found',
                   ),
                 ],
               ],
@@ -333,14 +331,16 @@ class _NewServiceState extends State<_NewService> {
                 ),
               ],
               const SizedBox(height: Space.x4),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              // As a dialog's actions: one under the other when large text leaves no room side by side.
+              OverflowBar(
+                alignment: MainAxisAlignment.end,
+                overflowAlignment: OverflowBarAlignment.end,
+                spacing: Space.x2,
                 children: [
                   TextButton(
                     onPressed: () => Navigator.of(context).pop(),
                     child: const Text('Cancel'),
                   ),
-                  const SizedBox(width: Space.x2),
                   FilledButton(
                     onPressed: _busy || !_ready ? null : () => _submit(machine),
                     child: Text(switch ((_kind, offered, _busy)) {

@@ -105,7 +105,12 @@ void main() {
 
   testWidgets('a port is published from its machine, named as the console '
       'names it', (tester) async {
-    final core = await openForm(tester);
+    final core = await openForm(
+      tester,
+      core: FakeCore()
+        ..onMachines = () async =>
+            MachineList([nas], localDomain: 'example.test'),
+    );
     await tester.enterText(field('Port'), '8096');
     await settle(tester);
     expect(find.textContaining('jellyfin.nas.'), findsOneWidget);
