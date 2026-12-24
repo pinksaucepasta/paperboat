@@ -319,7 +319,11 @@ func (r *restore) goOn(ctx context.Context, restored *database.Restored, backups
 	}
 	fmt.Fprintln(r.out, "The restored server works. From here on it is the one that counts.")
 	if err := restored.Accept(ctx, r.out); err != nil {
-		return withMessage("the restored Paperboat could not be taken over: "+err.Error(), err)
+		err = withMessage("the restored Paperboat could not be taken over: "+err.Error(), err)
+		if database.Unfinished() != nil { // the database goes back, so what runs on it goes first
+			err = errors.Join(err, r.takeBack(ctx, bundle))
+		}
+		return err
 	}
 	return r.finish(ctx)
 }
@@ -416,6 +420,22 @@ func (r *restore) fromDatabase(ctx context.Context) error {
 	return r.finish(ctx)
 }
 
+// takeBack stops the server that start may have left running and removes the files start wrote, before the database under them goes.
+func (r *restore) takeBack(ctx context.Context, bundle database.Bundle) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), serverRollbackTimeout)
+	defer cancel()
+	var errs []error
+	if containers.ServerInstalled(r.dir) {
+		errs = append(errs, takeServerAway(ctx, r.dir))
+	}
+	for path := range bundle.Files {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // start writes the files of the old machine, takes the version they belong to and starts its server. What it wrote goes again when
 // the server does not work, so that the restore can be tried again.
 func (r *restore) start(ctx context.Context, bundle database.Bundle, file *settings.File) (err error) {
@@ -425,11 +445,7 @@ func (r *restore) start(ctx context.Context, bundle database.Bundle, file *setti
 	bundle.Files[settingsPath] = []byte(file.Text())
 	defer func() {
 		if err != nil {
-			for path := range bundle.Files {
-				if failed := os.Remove(path); failed != nil && !errors.Is(failed, os.ErrNotExist) {
-					err = errors.Join(err, failed)
-				}
-			}
+			err = errors.Join(err, r.takeBack(ctx, bundle))
 		}
 	}()
 	if err := bundle.Write(filepath.Dir(settingsPath), r.dir); err != nil {
