@@ -41,7 +41,7 @@ func TestHeldRuntimeStreamCrossesAWorkerHandover(t *testing.T) {
 				t.Fatal(err)
 			}
 			hub := edgehttp.NewBrowserTerminalHub()
-			w := &RuntimeCarrierWorker{Source: source, Expected: expected, Routes: routes, Endpoints: endpointRegistry(t, epoch), BrowserTerminalHub: hub, Interval: 20 * time.Millisecond, Timeout: time.Second}
+			w := &RuntimeCarrierWorker{Source: source, Expected: expected, Routes: routes, BrowserTerminalHub: hub, Interval: 20 * time.Millisecond, Timeout: time.Second}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			if err := w.Start(ctx); err != nil {

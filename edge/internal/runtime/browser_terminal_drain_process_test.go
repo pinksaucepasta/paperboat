@@ -55,7 +55,7 @@ func TestBrowserTerminalDrainAcrossUpdates(t *testing.T) {
 		t.Fatal(err)
 	}
 	hub := edgehttp.NewBrowserTerminalHub()
-	worker := &RuntimeCarrierWorker{Source: drainSource{path: filepath.Join(dir, "admissions.json")}, Expected: expected, Routes: routes, Endpoints: endpointRegistry(t, epoch), BrowserTerminalHub: hub, Interval: 50 * time.Millisecond, Timeout: time.Second}
+	worker := &RuntimeCarrierWorker{Source: drainSource{path: filepath.Join(dir, "admissions.json")}, Expected: expected, Routes: routes, BrowserTerminalHub: hub, Interval: 50 * time.Millisecond, Timeout: time.Second}
 	if err := worker.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -126,17 +126,17 @@ func TestBrowserTerminalDrainAcrossUpdates(t *testing.T) {
 // drainSource is the control plane's runtime carrier admissions for this edge: whatever the machine wrote last.
 type drainSource struct{ path string }
 
-func (s drainSource) RuntimeCarrierAdmissions(context.Context, string, string, string) (control.EndpointUpdate, error) {
+func (s drainSource) RuntimeCarrierAdmissions(context.Context, string, string, string) (control.AdmissionUpdate, error) {
 	raw, err := os.ReadFile(s.path)
 	if errors.Is(err, os.ErrNotExist) {
-		return control.EndpointUpdate{Complete: true}, nil
+		return control.AdmissionUpdate{Complete: true}, nil
 	}
 	if err != nil {
-		return control.EndpointUpdate{}, err
+		return control.AdmissionUpdate{}, err
 	}
 	var admissions []runtimewire.Admission
 	if err := json.Unmarshal(raw, &admissions); err != nil {
-		return control.EndpointUpdate{}, err
+		return control.AdmissionUpdate{}, err
 	}
 	// The machine waits for this file instead of sleeping for the pull interval: it names the generation read last.
 	if len(admissions) != 0 {
@@ -145,10 +145,11 @@ func (s drainSource) RuntimeCarrierAdmissions(context.Context, string, string, s
 			_ = os.Rename(s.path+".pulled.tmp", s.path+".pulled")
 		}
 	}
-	return control.EndpointUpdate{Complete: true, Admissions: admissions}, nil
+	return control.AdmissionUpdate{Complete: true, Admissions: admissions}, nil
 }
-func (drainSource) EndpointAdmissions(context.Context, string, string, string, time.Duration) (control.EndpointUpdate, error) {
-	return control.EndpointUpdate{Complete: true}, nil
+func (drainSource) TunnelChanges(ctx context.Context, _, _, _ string, _ time.Duration) (runtimewire.TunnelChanges, error) {
+	<-ctx.Done()
+	return runtimewire.TunnelChanges{}, ctx.Err()
 }
 func (drainSource) ObserveRuntimeCarriers(context.Context, string, string, []runtimewire.Observation) ([]string, error) {
 	return nil, nil
