@@ -108,6 +108,9 @@ func serverSettings(file *settings.File, extra map[string]string, secretsDir str
 		}
 	}
 	for name, value := range extra {
+		if !secret(name) && !slices.Contains(known.Plain, name) { // never a key in plain sight because the image does not know it
+			return change, fmt.Errorf("the server image does not read %s, which this pbh needs; use the images of one release", name)
+		}
 		if err := add(name, value); err != nil {
 			return change, err
 		}

@@ -253,7 +253,17 @@ func imagesOffered(ctx context.Context, feed releaseFeed, dir, target string) er
 			}
 		}
 	}
-	for _, image := range []string{server, list.Images["caddy"]} {
+	images := []string{server, list.Images["caddy"]}
+	here, err := partsHere(file)
+	if err != nil {
+		return err
+	}
+	for _, page := range []installation.Part{installation.Console, installation.Admin} {
+		if slices.Contains(here, page) {
+			images = append(images, list.Images[string(page)])
+		}
+	}
+	for _, image := range images {
 		use := login
 		if use != nil && !containers.SameRegistry(image, server) {
 			use = nil

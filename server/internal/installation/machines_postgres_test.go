@@ -139,7 +139,7 @@ func TestACodeAddsOneMachineOnPostgres(t *testing.T) {
 	}
 	machines.Now = time.Now
 
-	body := []byte(`{"address":"203.0.113.7:7277","code":"pbh1.a.b"}`)
+	body := []byte(`{"code":"pbh1.a.b"}`)
 	if err := machines.ClaimNode(ctx, second.request("/v1/selfhost/installation/node", body), body); !errors.Is(err, installation.ErrSignature) {
 		t.Fatalf("a machine nobody added had its node claimed: %v", err)
 	}

@@ -29,13 +29,13 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/paste"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/statusbar"
 	"github.com/pinksaucepasta/paperboat/cli/internal/telemetry"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/maintenance"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -140,7 +140,7 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 	c = &ownedCommand
 	// Keys typed while the connection is made (including the control-plane lookups below) are held raw, so Enter stays
 	// CR; session.Run delivers them once the shell attaches. A cooked tty turned the early ones into LF (X-26).
-	releaseInput := session.HoldInput()
+	releaseInput := selector.HoldInput()
 	defer func() { releaseInput() }()
 	d, err := buildDeps(c)
 	if err != nil {
@@ -478,7 +478,7 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 		releaseInput = func() {}
 	}, func() error {
 		releaseInput()
-		releaseInput = session.HoldInput()
+		releaseInput = selector.HoldInput()
 		final, err = open()
 		return err
 	})
