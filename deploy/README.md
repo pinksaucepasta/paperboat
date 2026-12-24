@@ -84,8 +84,8 @@ server and its Caddy proxy as one systemd service, `paperboat-selfhost.service`,
 `paperboat-server migrate --pre-deploy` must succeed before the server starts, the full `migrate` runs once the server
 answers, and the proxy starts last. Caddy serves `api.<domain>` and, only where releases are published, `get.<domain>` (signed release targets from
 `/opt/paperboat/releases/current`, mounted read-only), compresses only the read-only lists, logs `/v1/edge/*` (below);
-the server takes client addresses only from Caddy on loopback (`PAPERBOAT_TRUSTED_PROXY_CIDRS`, set by pbh). Upgrades: helper/README.md "Upgrades". The database is external; edges and relays stay on their own hosts (`pbh install
---both`). `--tls internal` gives a private install its own CA instead of Let's Encrypt.
+the server takes client addresses only from Caddy on loopback (`PAPERBOAT_TRUSTED_PROXY_CIDRS`, set by pbh). Upgrades: helper/README.md "Upgrades". The database is external; edges and relays stay on their own hosts, each added with
+an install line from the admin panel. `--tls internal` gives a private install its own CA instead of Let's Encrypt.
 
 Nodes enrolling with such a server need public IP addresses: a production server refuses to claim a node on a
 private address (container or LAN), including with `--tls internal`. The end-to-end claim test therefore runs the

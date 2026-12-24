@@ -734,7 +734,6 @@ const seen = Date.now() - 20_000
 const watched = [
   { id: "site", title: "Site and sign-in checks", note: "All fine", open: 0, rows: [{ name: "Website", seen, note: "Answers in 180 ms", ok: true }] },
   { id: "github", title: "Tests and GitHub issues", note: "Tests fail on main", open: 1, rows: [{ name: "Tests", seen: seen - 9 * minute, note: "Red since 3 h", ok: false }] },
-  { id: "errors", title: "Errors and crashes", note: "Nothing new", open: 0, rows: [{ name: "Error tracking", seen: seen - 3 * minute, note: "3 seen today", ok: true }] },
 ]
 const statusParts = [
   { id: "console", name: "Console", state: "operational", units: [] },

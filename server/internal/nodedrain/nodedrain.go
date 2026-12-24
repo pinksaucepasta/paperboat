@@ -42,7 +42,7 @@ var wakeBatch = 1000
 // LastServingSQL is whether node $1 is the last serving edge of its enabled region; no row: it is no managed node. It locks the region
 // row, so every drain, removal and update in one region is serialized and two operators cannot each take out one of its last two serving
 // edges.
-const LastServingSQL = `SELECT r.enabled AND $1 IN (SELECT id FROM ` + edgeset.ServingNodes + ` s)
+var LastServingSQL = `SELECT r.enabled AND $1 IN (SELECT id FROM ` + edgeset.ServingNodes + ` s)
  AND NOT EXISTS(SELECT 1 FROM ` + edgeset.ServingNodes + ` s JOIN paperboat.managed_node_authority o ON o.node_id=s.id WHERE o.region_id=r.id AND s.id<>$1)
  FROM paperboat.managed_node_authority m JOIN paperboat.operator_regions r ON r.id=m.region_id WHERE m.node_id=$1 FOR UPDATE OF r`
 

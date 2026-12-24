@@ -294,7 +294,13 @@ assignment, approval, and runtime API bodies remain JSON.
 - `GET /v1/github/status`
 - `POST /v1/github/oauth/start`
 - `POST /v1/github/oauth/callback`
+- `DELETE /v1/github/accounts/{account_id}`
 - `POST /v1/github/config-repositories/provision`
+
+A person connects several GitHub accounts, each known by GitHub's number for it (a login can be renamed). Connecting the
+same account again renews it. A config repository keeps the account it was connected through and is always used with that
+account's token. One account that GitHub refuses never affects the others. The private config repository is made only on
+the account connected first.
 
 Expiring GitHub user access tokens renew using the stored encrypted refresh token.
 Renewal serializes with reconnect and revocation, rotates both credentials, and

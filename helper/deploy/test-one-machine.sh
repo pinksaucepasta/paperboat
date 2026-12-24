@@ -316,6 +316,7 @@ made=$(sudo sha256sum "$state/server/data/session_keys")
 pbh uninstall --remove-data --confirm-remove-data
 sudo rm -f /root/registry-token
 install_line
+echo "PAPERBOAT_ADDRESS=$(hostname -I | cut -d' ' -f1)" | sudo tee -a /root/place.env >/dev/null # the new machine's
 sudo pbh restore --from /root/place.env --recovery-key-file /root/recovery-key --tls internal
 answers || fail "the restored server does not answer"
 [ "$(people)" = test-after,test-early ] || fail "after the restore there are: $(people)"

@@ -5,9 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/google/uuid"
-	"net"
 	"os"
-	"os/exec"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,65 +16,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
-
-func startTeamEnrollmentHelper(t *testing.T, binary, capability string) (string, string) {
-	t.Helper()
-	directory := t.TempDir()
-	if err := os.Chmod(directory, 0700); err != nil {
-		t.Fatal(err)
-	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	address := listener.Addr().String()
-	listener.Close()
-	command := exec.Command(binary, "install", "--no-service", "--state-dir", directory, "--endpoint-host", "93.184.216.35", "--claim-listen", address, "--"+capability, "--relay-image", "example.test/relay:test", "--edge-image", "example.test/edge:test")
-	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("install packaged helper: %v: %s", err, output)
-	}
-	output, err := exec.Command(binary, "selfhost", "code", "--state-dir", directory).Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var code string
-	for _, line := range strings.Split(string(output), "\n") {
-		if strings.HasPrefix(line, "Self-host code: ") {
-			code = strings.TrimPrefix(line, "Self-host code: ")
-		}
-	}
-	if code == "" {
-		t.Fatal("helper omitted enrollment code")
-	}
-	command = exec.Command(binary, "serve", "--state-dir", directory)
-	if err = command.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = command.Process.Signal(os.Interrupt)
-		done := make(chan error, 1)
-		go func() { done <- command.Wait() }()
-		select {
-		case <-done:
-		case <-time.After(3 * time.Second):
-			_ = command.Process.Kill()
-			<-done
-		}
-	})
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		connection, err := net.DialTimeout("tcp", address, 50*time.Millisecond)
-		if err == nil {
-			_ = connection.Close()
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("helper listener unavailable")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	return address, code
-}
 
 func TestPackagedHelperTeamEnrollmentAndPlacementOnPostgres(t *testing.T) {
 	dsn, binary := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"), os.Getenv("PBH_TEST_BINARY")
@@ -162,7 +101,7 @@ func TestPackagedHelperTeamEnrollmentAndPlacementOnPostgres(t *testing.T) {
 		return jwks, json.RawMessage(`{"version":1,"revocations":[]}`), nil
 	}
 	scope := Scope{Kind: "team", ID: team}
-	address, code := startTeamEnrollmentHelper(t, binary, "both")
+	address, code, _ := startPackagedHelper(t, binary, "93.184.216.35", JoinTarget{Region: "own", Name: "Packaged"})
 	var dials atomic.Int64
 	service.DialAddress = func(context.Context, string) (string, error) { dials.Add(1); return address, nil }
 	request := EnrollRequest{Address: address, Code: code, Scope: scope}
@@ -194,10 +133,10 @@ func TestPackagedHelperTeamEnrollmentAndPlacementOnPostgres(t *testing.T) {
 			t.Fatalf("enrolled runtime state epoch=%q state=%s ready=%t generation=%d", epoch, state, ready, generation)
 		}
 	}
-	adminAddress, adminCode := startTeamEnrollmentHelper(t, binary, "relay")
+	adminAddress, adminCode, _ := startPackagedHelper(t, binary, "93.184.216.36", JoinTarget{Region: "own", Name: "Packaged"})
 	service.DialAddress = func(context.Context, string) (string, error) { dials.Add(1); return adminAddress, nil }
 	adminInstalls, err := service.Enroll(ctx, admin, EnrollRequest{Address: adminAddress, Code: adminCode, Scope: scope}, false)
-	if err != nil || len(adminInstalls) != 3 {
+	if err != nil || len(adminInstalls) != 4 {
 		t.Fatalf("admin enrollment: %v", err)
 	}
 	installations := adminInstalls
@@ -228,7 +167,10 @@ func TestPackagedHelperTeamEnrollmentAndPlacementOnPostgres(t *testing.T) {
 	for _, installation := range installations {
 		if installation.Capability == "relay" {
 			relayIDs = append(relayIDs, installation.InstallationID)
-		} else {
+		}
+	}
+	for _, installation := range ownerInstalls {
+		if installation.Capability == "tunnel" {
 			tunnel = installation
 		}
 	}

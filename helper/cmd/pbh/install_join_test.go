@@ -166,6 +166,9 @@ func TestTheLineOfANodeForEveryoneNamesIt(t *testing.T) {
 	if err != nil || config.EndpointHost != "europe-1a2b3c4d.nodes.example.test" || config.PreviewDomain != "preview.example.test" || config.TunnelDomain != "tunnel.example.test" || config.RuntimeDomain != "runtime.example.test" || !config.BrowserAccess {
 		t.Fatalf("installs %+v, %v", config, err)
 	}
+	if config, err = stageInstallFiles(dir, fs, config); err != nil {
+		t.Fatal(err)
+	}
 	if err = selfhost.Initialize(dir, config); err != nil {
 		t.Fatal(err)
 	}
