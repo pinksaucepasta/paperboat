@@ -22,7 +22,7 @@ func updateCommand() *cobra.Command {
 	command.Flags().Bool("force", false, "with --from, also install a release or build that is not newer or, on Windows, an unsigned build (no effect without --from)")
 	command.Flags().String("from", "", "install from a local file (needs an administrator): an official .pb-update bundle (verified by its signed proof), or a pb build (Linux/macOS trust it by root ownership, Windows also checks its signature)")
 	command.Flags().Bool("to-server-version", false, "go to the version your server runs, also when it is older than this one (asks first)")
-	addYesFlag(command)
+	command.Flags().Bool("yes", false, "with --to-server-version, do not ask before going to an older version")
 	check := &cobra.Command{Use: "check", Short: "Check which version your server runs, without installing it", Args: commandArgs(cobra.NoArgs), RunE: actionUpdateCheck}
 	check.Flags().Bool("json", false, "print JSON")
 	status := &cobra.Command{Use: "status", Short: "Show installed Paperboat update state", Args: commandArgs(cobra.NoArgs), RunE: actionUpdateStatus}
@@ -120,9 +120,12 @@ func actionUpdate(command *cobra.Command, _ []string) error {
 	}
 	from, _ := command.Flags().GetString("from")
 	toServer, _ := command.Flags().GetBool("to-server-version")
+	yes, _ := command.Flags().GetBool("yes")
 	switch {
 	case from != "" && toServer:
 		return localArgumentError("choose either --from or --to-server-version")
+	case yes && !toServer:
+		return localArgumentError("--yes goes with --to-server-version; pb update asks nothing without it")
 	case from != "":
 		return adminUpdateFrom(command, from)
 	case toServer:

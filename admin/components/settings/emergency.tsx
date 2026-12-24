@@ -8,7 +8,8 @@ import { Name, Table } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
 import { LongField, TextField } from "@/components/fields"
 import { machineHref, RecordLink } from "@/components/links"
-import { DangerRow, dangerChip, DangerZone, Panel } from "@/components/page"
+import { Panel } from "@/components/page"
+import { DangerRow, DangerZone } from "@/components/section"
 import { CodeField } from "@/components/settings/my-sign-in"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
@@ -139,17 +140,14 @@ function Before({ cancelled }: { cancelled?: Run }) {
 function Start({ preview: p }: { preview: Preview }) {
   return (
     <DangerZone>
-      <DangerRow
-        title="Replace the keys now"
+      <StartRow
         description={`Signs out ${count(sum(p.sessions_and_tokens_to_revoke), "sign-in or token", "sign-ins and tokens")} and ${count(p.other_operator_sessions_to_revoke, "operator", "operators")}. ${formatCount(p.machines_expected_to_pick_up)} of ${count(p.machines, "machine", "machines")} are online and get the new keys now, the others when they are back.`}
-      >
-        <StartButton />
-      </DangerRow>
+      />
     </DangerZone>
   )
 }
 
-function StartButton() {
+function StartRow({ description }: { description: string }) {
   const [reason, setReason] = useState("")
   const [code, setCode] = useState("")
   const [oldest, setOldest] = useState("")
@@ -163,11 +161,7 @@ function StartButton() {
       confirmName={phrase}
       submitLabel="Replace the keys"
       valid={reason.trim().length >= 8 && /^\d{6}$/.test(digits) && (oldest === "" || isVersion(oldest))}
-      trigger={(open) => (
-        <Button variant="secondary" size="lg" className={dangerChip} onClick={open}>
-          Replace the keys
-        </Button>
-      )}
+      trigger={(open) => <DangerRow title="Replace the keys now" description={description} action="Replace the keys" onAction={open} />}
       run={(h) => operatorAction("POST", "/v1/admin/breakglass/runs", { ...h, reason: reason.trim() }, { phrase, reason: reason.trim(), totp_code: digits, ...(oldest && { floor_version: oldest }) })}
     >
       <LongField label="Reason" value={reason} onChange={setReason} maxLength={500} rows={2} hint="Kept in the audit log. At least 8 letters." />

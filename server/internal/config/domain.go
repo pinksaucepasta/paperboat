@@ -65,7 +65,6 @@ func (c *Config) applyDomain() {
 	set(&c.Certificates.ChallengeZone, def.Certificates.ChallengeZone, "challenges."+infra)
 	if c.Secrets.TestFixturesToken != "" {
 		set(&c.TestFixtures.Domain, def.TestFixtures.Domain, "smoke."+infra)
-		set(&c.TestFixtures.ZoneID, def.TestFixtures.ZoneID, c.Certificates.DNSZoneID)
 	}
 }
 

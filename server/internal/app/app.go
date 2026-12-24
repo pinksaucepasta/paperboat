@@ -584,12 +584,12 @@ func New(opts Options) (*App, error) {
 		selfhostService.AllowPrivateIngress()
 	}
 	selfhostService.ControlURL = publicBaseURL
-	if opts.Config.Certificates.Enabled && opts.Config.Certificates.ManageEdgeWildcards && opts.Config.Certificates.DNSZoneID != "" {
-		publisher, err := NewEdgeDNSReconciler(store, opts.Config, opts.Config.Certificates.DNSZoneID)
+	if opts.Config.Certificates.Enabled && opts.Config.Certificates.ManageEdgeWildcards && opts.Config.UsesDNS() {
+		publisher, err := NewEdgeDNSReconciler(store, opts.Config)
 		if err != nil {
 			return nil, err
 		}
-		selfhostService.Names = newNodeNames(store, opts.Config, publisher, nil)
+		selfhostService.Names = newNodeNames(store, opts.Config, publisher)
 	}
 	trustService := controlplane.NewEdgeService(store, opts.Config.Secrets.EdgeControlCredential)
 	trustService.SetSigner(mintKeys)
@@ -896,8 +896,13 @@ func New(opts Options) (*App, error) {
 			ApprovalTTL: opts.Config.MCP.ApprovalTTL, MaxPendingApprovals: opts.Config.MCP.MaxPendingApprovals}
 		mcpAuthorizer, mcpAgents = authorizer, authorizer
 	}
-	installationMachines := &installation.Machines{Store: store, Nodes: selfhostService, Audit: auditWriter, Now: time.Now,
+	installationMachines := &installation.Machines{Store: store, Nodes: selfhostService, Now: time.Now,
 		PreviewDomain: opts.Config.Preview.BaseDomain, TunnelDomain: opts.Config.Tunnel.BaseDomain, RuntimeDomain: opts.Config.RuntimeBaseDomain}
+	installationCertificates, err := newInstallationCertificates(opts.Config, installationMachines)
+	if err != nil {
+		_ = store.Close()
+		return nil, err
+	}
 	installationProblems := &problems.Service{Store: store, Audit: auditWriter, Mail: opts.Config.Mail, MailPassword: opts.Config.Secrets.SMTPPassword,
 		Counts: operatorService.StatusCounts, ConsoleOrigin: opts.Config.HTTP.BrowserLoginOrigin, StorageEndpoint: opts.Config.Diagnostics.ObjectEndpoint, DatabaseDSN: opts.Config.Database.DSN}
 	if edgeControlService != nil {
@@ -913,6 +918,7 @@ func New(opts Options) (*App, error) {
 		AgentTokens:              agentTokens,
 		InstallationHealth:       installationProblems,
 		InstallationMachines:     installationMachines,
+		InstallationCertificates: installationCertificates,
 		InstallationUpdates:      installationUpdates,
 		MCPVerifier:              mcpVerifier,
 		MCPAuthorizer:            mcpAuthorizer,
@@ -1220,13 +1226,19 @@ func New(opts Options) (*App, error) {
 		supportService.Operation(ctx, "worker_edge_sets", outcome, "", -1)
 		return ctx.Err()
 	}), progress))
-	if opts.Config.Certificates.Enabled && opts.Config.Certificates.DNSZoneID != "" {
+	if opts.Config.UsesDNS() {
 		dnsWorker, dnsErr := newEdgeDNSWorker(store, opts.Config, maintenanceMode.Settling)
 		if dnsErr != nil {
 			_ = store.Close()
 			return nil, dnsErr
 		}
 		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_edge_dns", dnsWorker, progress))
+	}
+	if installationCertificates != nil {
+		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_installation_certificates", periodicPreviewTunnelWorker(10*time.Second, func(ctx context.Context) error {
+			workers.IterationFailure(ctx, "installation_certificates", "installation_certificate_failed", installationCertificates.Sync(ctx))
+			return ctx.Err()
+		}), progress))
 	}
 	if diagnosticUploadService != nil {
 		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_diagnostic_uploads", diagnosticUploadService.Worker(time.Minute), progress))

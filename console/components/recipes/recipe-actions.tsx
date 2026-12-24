@@ -165,8 +165,9 @@ function RotateHere({ workspace, recipe, onClose }: Props) {
   const error = impact.error ?? rotate.error
   if (made) {
     return (
-      <Dialog open onOpenChange={(open) => !open && onClose()}>
-        <DialogContent className="gap-4 sm:max-w-lg">
+      // Only the token's Done closes it: it is shown once.
+      <Dialog open>
+        <DialogContent className="gap-4 sm:max-w-lg" showCloseButton={false}>
           <DialogTitle>{recipe.name} rotated</DialogTitle>
           <TokenOnce token={made.token} onDone={onClose} />
         </DialogContent>

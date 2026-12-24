@@ -9,6 +9,7 @@ import '../widgets/copy.dart';
 import '../widgets/section_header.dart';
 import '../widgets/states.dart';
 import '../widgets/tap_row.dart';
+import 'format.dart';
 import 'open_url.dart';
 
 /// What [machine] publishes from its network (hosts, and the hosts of published subnets) and its own UDP ports, which no
@@ -27,14 +28,15 @@ class ServicesList extends StatelessWidget {
       return EmptyState(
         icon: Icons.lan_outlined,
         title: 'Nothing published',
-        detail: machine.canManage
-            ? 'Publish an app, a device or a network with New service.'
-            : 'Only someone who manages ${machine.alias} can publish here.',
+        detail: 'Services are set up in the console.',
+        action: OutlinedButton(
+          onPressed: () => openConsoleServices(context, machine.id),
+          child: const Text('Open console'),
+        ),
       );
     }
     return ListView(
-      // The last row scrolls clear of the New service button.
-      padding: const EdgeInsets.only(top: Space.x2, bottom: Space.fab),
+      padding: const EdgeInsets.symmetric(vertical: Space.x2),
       children: [
         const Padding(
           padding: EdgeInsets.fromLTRB(Space.x4, Space.x2, Space.x4, Space.x2),
@@ -93,7 +95,14 @@ class _AppRow extends StatelessWidget {
       onTap: () => copyText(context, app.host, 'address of ${app.name}'),
       trailing: IconButton(
         tooltip: 'Open ${app.name} in browser',
-        onPressed: () => openUrl(context, 'https://${app.host}'),
+        // As the browser sheet: https once this phone's certificate is installed.
+        onPressed: () => openUrl(
+          context,
+          browserUrl(
+            app.host,
+            certInstalled: AppScope.of(context).cert.installed,
+          ),
+        ),
         icon: const Icon(Icons.public, size: 20),
       ),
       child: Column(
@@ -156,7 +165,7 @@ class _HostRow extends StatelessWidget {
           Text(
             [
               service.target,
-              if (service.ports.isNotEmpty) 'ports ${service.ports}',
+              if (service.ports.isNotEmpty) portsText(service.ports),
             ].join(' · '),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,

@@ -32,6 +32,7 @@ import {
   type TunnelRoute,
 } from "@/lib/tunnels"
 import { cn } from "@/lib/utils"
+import { FieldName } from "@/components/fields"
 import {
   examplePorts,
   isPortRoute,
@@ -511,10 +512,7 @@ export function RouteDialog({
           <RegionChoice region={region} />
           {web && (
             <Field className="gap-1.5">
-              <FieldLabel htmlFor="hostname-path" className="flex justify-between">
-                Path
-                <span className="font-normal text-muted-foreground">Optional</span>
-              </FieldLabel>
+              <FieldName htmlFor="hostname-path" optional>Path</FieldName>
               <Input
                 id="hostname-path"
                 placeholder="/api"

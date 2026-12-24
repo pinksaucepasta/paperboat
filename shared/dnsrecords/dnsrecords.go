@@ -9,11 +9,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/libdns/cloudflare"
 	"github.com/libdns/libdns"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -33,6 +34,7 @@ type Company struct {
 	nameServers []string // the domains of its name servers; one with a leading dot is any part of the name
 	minTTL      int      // seconds
 	exactDelete bool     // its module deletes only the record it is given, read in its code
+	wholeZone   bool     // every change writes the whole zone back
 	open        func(map[string]string) provider
 }
 
@@ -74,11 +76,10 @@ var (
 type Account struct {
 	company  Company
 	provider provider
-	secrets  []string
 }
 
 // Open checks the settings and prepares the account; it sends nothing. client carries the requests of Cloudflare, the only
-// module that takes one; nil is the default client.
+// module that takes one (nil is the default client). The others use their own: only callTimeout bounds those.
 func Open(company string, settings map[string]string, client *http.Client) (*Account, error) {
 	c, ok := Lookup(company)
 	if !ok {
@@ -98,13 +99,15 @@ func Open(company string, settings map[string]string, client *http.Client) (*Acc
 			return nil, fmt.Errorf("%w: %s of %s is not valid", ErrSettings, f.Name, c.Label)
 		}
 		values[f.Name] = value
-		if f.Secret {
-			a.secrets = append(a.secrets, value, url.QueryEscape(value), url.PathEscape(value))
-		}
 	}
 	for name := range settings {
 		if !slices.ContainsFunc(c.Fields, func(f Field) bool { return f.Name == name }) {
 			return nil, fmt.Errorf("%w: %s has no setting %s", ErrSettings, c.Label, name)
+		}
+	}
+	if c.Name == "route53" { // its module ends the whole program when this fails
+		if _, err := config.LoadDefaultConfig(context.Background()); err != nil {
+			return nil, fmt.Errorf("%w: the AWS settings of this machine cannot be read", ErrSettings)
 		}
 	}
 	a.provider = c.open(values)
@@ -126,9 +129,12 @@ func (a *Account) LimitsRequests() bool {
 	return ok
 }
 
+// WritesWholeZone reports whether two changes of one zone at the same time lose one of them.
+func (a *Account) WritesWholeZone() bool { return a.company.wholeZone }
+
 type listedName struct{}
 
-// oneName makes Cloudflare list one name instead of the whole zone.
+// oneName makes Cloudflare list one name instead of the whole zone, and notes the status of its answers.
 type oneName struct{ client *http.Client }
 
 func (o oneName) Do(request *http.Request) (*http.Response, error) {
@@ -137,7 +143,16 @@ func (o oneName) Do(request *http.Request) (*http.Response, error) {
 		query.Set("name", name)
 		request.URL.RawQuery = query.Encode()
 	}
-	return o.client.Do(request)
+	status, _ := request.Context().Value(answerStatus{}).(*atomic.Int32)
+	if status == nil {
+		return o.client.Do(request)
+	}
+	status.Store(0)
+	response, err := o.client.Do(request)
+	if err == nil {
+		status.Store(int32(response.StatusCode))
+	}
+	return response, err
 }
 
 // List reads the records of one name.
@@ -177,9 +192,14 @@ func (a *Account) Add(ctx context.Context, zone string, record Record) error {
 	return err
 }
 
-// Delete deletes exactly this record. Some modules delete every record of the name and type (Porkbun, GoDaddy): what they took
-// too is added again.
-func (a *Account) Delete(ctx context.Context, zone string, record Record) error {
+// ErrOthersRecords means that the name also has records the caller did not make, and nothing was deleted.
+var ErrOthersRecords = errors.New("the name also has records that Paperboat did not make")
+
+// Delete deletes exactly this record. Some modules delete every record of the name and type (Porkbun, GoDaddy). So, except where
+// the module was read, all of those must be the caller's: record itself, or in others, the ones the caller made there and still
+// needs. Of others, what went too is added again; a record of somebody else makes it ErrOthersRecords instead. Two callers must not
+// change one name at the same time.
+func (a *Account) Delete(ctx context.Context, zone string, record Record, others []Record) error {
 	rr, err := a.toLibdns(record, zone)
 	if err != nil {
 		return err
@@ -193,35 +213,38 @@ func (a *Account) Delete(ctx context.Context, zone string, record Record) error 
 	if a.company.exactDelete {
 		return remove()
 	}
+	record = normal(record)
 	before, err := a.List(ctx, zone, record.Name)
-	if err != nil {
+	if err != nil || !slices.Contains(before, record) {
 		return err
 	}
-	record = normal(record)
-	err = remove() // also when it is not listed: some companies list a new record late
-	// Also after a failure, and when the caller gave up: the others may be gone by now.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*callTimeout)
-	defer cancel()
-	if err != nil {
-		if now, listErr := a.List(ctx, zone, record.Name); listErr == nil && !slices.Contains(now, record) {
-			err = nil
+	before = slices.DeleteFunc(before, func(r Record) bool { return r.Type != record.Type })
+	var needed []Record
+	for _, r := range before {
+		switch {
+		case r == record:
+		case slices.ContainsFunc(others, func(o Record) bool { return normal(o) == r }):
+			needed = append(needed, r)
+		default:
+			return fmt.Errorf("%w: %s %s", ErrOthersRecords, record.Type, record.Name)
 		}
 	}
-	others := slices.DeleteFunc(before, func(r Record) bool { return r == record || r.Type != record.Type })
-	if len(others) == 0 {
-		return err
+	err = remove()
+	if err == nil && len(needed) == 0 {
+		return nil
 	}
-	return errors.Join(err, a.restore(ctx, zone, record.Name, others))
-}
-
-// restore adds the records of name that are missing now.
-func (a *Account) restore(ctx context.Context, zone, name string, want []Record) error {
-	now, err := a.List(ctx, zone, name)
-	if err != nil {
-		return err
+	// Also when the caller gave up: the others may be gone by now.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*callTimeout)
+	defer cancel()
+	now, listErr := a.List(ctx, zone, record.Name)
+	if listErr != nil {
+		return errors.Join(err, listErr)
 	}
-	var failed []error
-	for _, r := range want {
+	if !slices.Contains(now, record) {
+		err = nil // it is gone all the same
+	}
+	failed := []error{err}
+	for _, r := range needed {
 		if !slices.Contains(now, r) {
 			failed = append(failed, a.Add(ctx, zone, r))
 		}
@@ -285,23 +308,58 @@ func clean(name string) string {
 	return strings.ToLower(strings.TrimSuffix(strings.TrimSpace(name), "."))
 }
 
-// Error is a company's failure without the key: modules put requests, and so keys, into their errors.
+// Error is a company's failure in our own words. Modules put requests and answers, and so keys, into their errors, in more spellings
+// than anybody can mask: their text ends here and goes nowhere, also not into a log.
 type Error struct {
-	Company, Step, Detail string
-	cause                 error
+	Company, Step string
+	Status        int  // the HTTP status that refused it; 0 is not known
+	Lost          bool // the step may have been done all the same: no usable answer came, or the module does not say what came
+	reason        string
+	cause         error
 }
 
-func (e *Error) Error() string {
-	return e.Company + " could not " + e.Step + ": " + e.Detail
-}
+func (e *Error) Error() string { return e.Company + " could not " + e.Step + ": " + e.reason }
 
-// Unwrap is only a timeout or a cancellation; the module's own error may hold the key.
+// Unwrap is only a timeout or a cancellation.
 func (e *Error) Unwrap() error { return e.cause }
+
+var errUnreadable = errors.New("unreadable answer")
+
+func (a *Account) failure(step string, status int, err error) *Error {
+	failure := &Error{Company: a.company.Label, Step: step}
+	for _, cause := range []error{context.Canceled, context.DeadlineExceeded} {
+		if errors.Is(err, cause) {
+			failure.cause = cause
+		}
+	}
+	var answer interface{ HTTPStatusCode() int } // AWS
+	if errors.As(err, &answer) {
+		status = answer.HTTPStatusCode()
+	}
+	failure.Lost = status < 400 || status >= 500 || status == http.StatusRequestTimeout
+	switch {
+	case status >= 400:
+		failure.Status, failure.reason = status, fmt.Sprintf("it answered with HTTP status %d", status)
+	case failure.cause == context.Canceled:
+		failure.reason = "it was stopped"
+	case failure.cause != nil:
+		failure.reason = "it did not answer in time"
+	case errors.Is(err, errUnreadable):
+		failure.reason = "no usable answer came"
+	default:
+		failure.reason = "it refused, or no usable answer came; check the key and what it may do"
+	}
+	return failure
+}
+
+type answerStatus struct{}
 
 // call runs one request of a module. Some ignore the context or panic on an unexpected answer, so it runs beside the caller and
 // may end after it.
 func (a *Account) call(ctx context.Context, step string, request func(context.Context) ([]libdns.Record, error)) ([]libdns.Record, error) {
-	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	quietModules()
+	var status atomic.Int32
+	ctx, cancel := context.WithTimeout(context.WithValue(ctx, answerStatus{}, &status), callTimeout)
 	defer cancel()
 	type answer struct {
 		records []libdns.Record
@@ -312,8 +370,8 @@ func (a *Account) call(ctx context.Context, step string, request func(context.Co
 		defer safego.Report()
 		var got answer
 		defer func() {
-			if p := recover(); p != nil {
-				got = answer{err: fmt.Errorf("its answer could not be read: %v", p)}
+			if recover() != nil {
+				got = answer{err: errUnreadable}
 			}
 			done <- got
 		}()
@@ -325,24 +383,8 @@ func (a *Account) call(ctx context.Context, step string, request func(context.Co
 	case <-ctx.Done():
 		got.err = ctx.Err()
 	}
-	if got.err == nil {
-		return got.records, nil
+	if got.err != nil {
+		return nil, a.failure(step, int(status.Load()), got.err)
 	}
-	failure := &Error{Company: a.company.Label, Step: step, Detail: a.withoutSecrets(got.err.Error())}
-	for _, cause := range []error{context.Canceled, context.DeadlineExceeded} {
-		if errors.Is(got.err, cause) {
-			failure.cause = cause
-		}
-	}
-	return nil, failure
-}
-
-func (a *Account) withoutSecrets(text string) string {
-	for _, secret := range a.secrets {
-		text = strings.ReplaceAll(text, secret, "***")
-	}
-	if len(text) > 500 {
-		text = strings.ToValidUTF8(text[:500], "") + "..."
-	}
-	return text
+	return got.records, nil
 }

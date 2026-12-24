@@ -515,8 +515,13 @@ func TestWorkerUpdateDrainWaitsForCommittedTransferChunk(t *testing.T) {
 	interrupted, stopInterrupted := context.WithTimeout(ctx, 20*time.Millisecond)
 	_, drainErr := gate.HandleUpdateGate(interrupted, standaloneGateRequest(hostdproto.UpdateGateDrain, &target))
 	stopInterrupted()
-	if !errors.Is(drainErr, context.DeadlineExceeded) {
+	if !errors.Is(drainErr, context.DeadlineExceeded) || errors.Is(drainErr, hostdproto.ErrUpdateGateDrainTimeout) {
 		t.Fatalf("interrupted drain=%v", drainErr)
+	}
+	slow := standaloneGateRequest(hostdproto.UpdateGateDrain, &target)
+	slow.TimeoutMillis = 20
+	if _, err := gate.HandleUpdateGate(ctx, slow); !errors.Is(err, hostdproto.ErrUpdateGateDrainTimeout) {
+		t.Fatalf("drain with a transfer open past its limit=%v", err)
 	}
 	if transfers.ActiveCount() != 1 {
 		t.Fatal("interrupted drain stopped admitted writer")

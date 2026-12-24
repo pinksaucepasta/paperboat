@@ -16,6 +16,7 @@ const testDigest = "ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef012345
 type fakeGate struct {
 	ops         []string
 	refuse      string
+	drainSlow   bool // the drain ends with the transfers still open
 	unreachable bool
 	notReady    map[string]int // the first notReady[operation] calls answer ErrGateNotReady (a host-child handover)
 }
@@ -34,6 +35,9 @@ func (g *fakeGate) call(ctx context.Context, request hostdproto.UpdateGateReques
 	if g.notReady[request.Operation] > 0 {
 		g.notReady[request.Operation]--
 		return hostdproto.UpdateGateResponse{}, ErrGateNotReady
+	}
+	if g.drainSlow && request.Operation == hostdproto.UpdateGateDrain {
+		return hostdproto.UpdateGateResponse{}, errors.Join(ErrGateRefused, ErrGateDrainTimeout)
 	}
 	if request.Operation == g.refuse {
 		return hostdproto.UpdateGateResponse{}, ErrGateRefused

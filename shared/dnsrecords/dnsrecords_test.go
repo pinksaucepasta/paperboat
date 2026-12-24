@@ -2,10 +2,14 @@ package dnsrecords
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -18,9 +22,10 @@ import (
 type fakeZone struct {
 	records              []Record
 	deletesSet, replaces bool // Porkbun and GoDaddy delete a whole set; a broken module replaces one when it adds
-	drops                string
 	fail                 error
+	failDelete, failAdd  error // after the deletion was done; before an addition
 	panics               bool
+	deletions            int
 }
 
 func (f *fakeZone) GetRecords(_ context.Context, zone string) ([]libdns.Record, error) {
@@ -35,8 +40,8 @@ func (f *fakeZone) GetRecords(_ context.Context, zone string) ([]libdns.Record, 
 }
 
 func (f *fakeZone) AppendRecords(_ context.Context, zone string, add []libdns.Record) ([]libdns.Record, error) {
-	if f.fail != nil {
-		return nil, f.fail
+	if err := errors.Join(f.fail, f.failAdd); err != nil {
+		return nil, err
 	}
 	for _, r := range add {
 		record := fromLibdns(r.RR(), zone)
@@ -49,20 +54,21 @@ func (f *fakeZone) AppendRecords(_ context.Context, zone string, add []libdns.Re
 }
 
 func (f *fakeZone) DeleteRecords(_ context.Context, zone string, gone []libdns.Record) ([]libdns.Record, error) {
+	f.deletions++
 	for _, r := range gone {
 		record := fromLibdns(r.RR(), zone)
 		f.records = slices.DeleteFunc(f.records, func(o Record) bool {
-			return o == record || f.deletesSet && o.Name == record.Name && o.Type == record.Type || f.drops != "" && o.Name == f.drops
+			return o == record || f.deletesSet && o.Name == record.Name && o.Type == record.Type
 		})
 	}
-	return gone, nil
+	return gone, f.failDelete
 }
 
 func account(t *testing.T, zone *fakeZone) *Account {
 	wait, poll := settleWait, settlePoll
 	settleWait, settlePoll = 50*time.Millisecond, time.Millisecond
 	t.Cleanup(func() { settleWait, settlePoll = wait, poll })
-	return &Account{company: Company{Label: "Test"}, provider: zone, secrets: []string{"s3cret"}}
+	return &Account{company: Company{Label: "Test"}, provider: zone}
 }
 
 var owners = []Record{
@@ -87,34 +93,81 @@ func TestAKeyThatCannotDoTheWorkIsRefused(t *testing.T) {
 	if err := account(t, broken).TestKey(t.Context(), "example.test", "example.test"); err == nil || len(broken.records) != len(owners) {
 		t.Errorf("a module that replaces records passed: %v, left %v", err, broken.records)
 	}
-	loses := &fakeZone{records: slices.Clone(owners), drops: "www.example.test"}
-	if err := account(t, loses).TestKey(t.Context(), "example.test", "example.test"); !errors.Is(err, ErrLosesRecords) {
-		t.Errorf("err = %v, want ErrLosesRecords", err)
-	}
-	if !slices.Contains(loses.records, owners[1]) {
-		t.Error("the owner's record was not put back")
-	}
-	refused := account(t, &fakeZone{fail: errors.New(`Get "https://api.example.test/?key=s3cret": 403`)}).TestKey(t.Context(), "example.test", "example.test")
-	if refused == nil || strings.Contains(refused.Error(), "s3cret") {
-		t.Errorf("err = %v", refused)
+	refused := &fakeZone{records: slices.Clone(owners), failAdd: errors.New("403")}
+	if err := account(t, refused).TestKey(t.Context(), "example.test", "example.test"); err == nil || len(refused.records) != len(owners) {
+		t.Errorf("a key that may only read passed: %v, left %v", err, refused.records)
 	}
 	if err := account(t, &fakeZone{panics: true}).TestKey(t.Context(), "example.test", "example.test"); err == nil {
 		t.Error("a panic of a module passed as a good key")
 	}
 }
 
+const challengeName = "_acme-challenge.example.test"
+
 func TestDeletingKeepsTheOtherRecordsOfTheName(t *testing.T) {
-	zone := &fakeZone{deletesSet: true, records: []Record{{"_acme-challenge.example.test", "TXT", "mine"}, {"_acme-challenge.example.test", "TXT", `"theirs"`}}}
-	a := account(t, zone)
-	if err := a.Delete(t.Context(), "example.test", Record{"_ACME-challenge.example.test.", "TXT", "mine"}); err != nil {
-		t.Fatal(err)
+	mine, needed, theirs := Record{challengeName, "TXT", "mine"}, Record{challengeName, "TXT", "needed"}, Record{challengeName, "TXT", "theirs"}
+	gone, refused := errors.New("404 not found"), errors.New("429 slow down")
+	for name, test := range map[string]struct {
+		zone     fakeZone
+		company  Company
+		want     []Record
+		err      error
+		mustFail bool
+	}{
+		"ours come back":                      {zone: fakeZone{deletesSet: true, records: []Record{mine, needed}}, want: []Record{needed}},
+		"one removed by hand does not":        {zone: fakeZone{deletesSet: true, records: []Record{mine}}},
+		"somebody else's":                     {zone: fakeZone{deletesSet: true, records: []Record{mine, needed, theirs}}, want: []Record{mine, needed, theirs}, err: ErrOthersRecords},
+		"somebody else's at an exact company": {zone: fakeZone{records: []Record{mine, theirs}}, company: Company{exactDelete: true}, want: []Record{theirs}},
+		"another type is nobody's concern":    {zone: fakeZone{deletesSet: true, records: []Record{mine, {challengeName, "A", "198.51.100.7"}}}, want: []Record{{challengeName, "A", "198.51.100.7"}}},
+		"done, but the answer was an error":   {zone: fakeZone{deletesSet: true, records: []Record{mine, needed}, failDelete: gone}, want: []Record{needed}},
+		"stopped halfway":                     {zone: fakeZone{deletesSet: true, records: []Record{mine, needed}, failAdd: refused}, mustFail: true},
+	} {
+		a := account(t, &test.zone)
+		a.company.exactDelete = test.company.exactDelete
+		err := a.Delete(t.Context(), "example.test", Record{"_ACME-challenge.example.test.", "TXT", "mine"}, []Record{needed})
+		if test.err != nil && !errors.Is(err, test.err) || (err != nil) != (test.mustFail || test.err != nil) || !slices.Equal(test.zone.records, test.want) {
+			t.Errorf("%s: %v, left %v", name, err, test.zone.records)
+		}
 	}
-	if len(zone.records) != 1 || zone.records[0].Value != "theirs" {
-		t.Fatalf("records = %v", zone.records)
+	unlisted := &fakeZone{deletesSet: true, records: []Record{needed}}
+	if err := account(t, unlisted).Delete(t.Context(), "example.test", mine, []Record{needed}); err != nil || unlisted.deletions != 0 {
+		t.Errorf("a record that is not listed: %v, %d deletions", err, unlisted.deletions)
 	}
+	a := account(t, &fakeZone{})
 	for _, outside := range []Record{{"example.com", "A", "198.51.100.1"}, {"badexample.test", "A", "198.51.100.1"}, {"x.example.test", "A", "::1"}, {"x.example.test", "NS", "a.test"}, {"x.example.test", "TXT", "a\"b"}} {
 		if a.Add(t.Context(), "example.test", outside) == nil {
 			t.Errorf("%v was added", outside)
+		}
+	}
+}
+
+type refusal struct{ text string }
+
+func (r *refusal) Error() string     { return r.text }
+func (*refusal) HTTPStatusCode() int { return http.StatusForbidden }
+
+// A module's own text never leaves the package: it may hold the key in any spelling.
+func TestFailuresAreInOurOwnWords(t *testing.T) {
+	key := base64.StdEncoding.EncodeToString([]byte("user:s3cret"))
+	for name, test := range map[string]struct {
+		zone fakeZone
+		lost bool
+	}{
+		"refused":    {zone: fakeZone{fail: &refusal{key}}},
+		"unknown":    {zone: fakeZone{fail: errors.New("403 for " + key)}, lost: true},
+		"no answer":  {zone: fakeZone{fail: fmt.Errorf("send: %w", &url.Error{Op: "Get", URL: "https://api.example.test/?key=" + key, Err: io.EOF})}, lost: true},
+		"timeout":    {zone: fakeZone{fail: fmt.Errorf("%s: %w", key, context.DeadlineExceeded)}, lost: true},
+		"unreadable": {zone: fakeZone{panics: true}, lost: true},
+	} {
+		_, err := account(t, &test.zone).List(t.Context(), "example.test", "example.test")
+		var failure *Error
+		if !errors.As(err, &failure) || failure.Lost != test.lost || !strings.HasPrefix(err.Error(), "Test could not read the records of example.test: ") {
+			t.Errorf("%s: %v", name, err)
+		}
+		for ; err != nil; err = errors.Unwrap(err) {
+			if strings.Contains(fmt.Sprintf("%v %+v", err, err), key) {
+				t.Errorf("%s: the module's text got out: %v", name, err)
+			}
 		}
 	}
 }

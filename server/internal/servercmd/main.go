@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/app"
-	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -166,7 +165,7 @@ func runAdminMachineCode(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	defer store.Close()
-	machines := &installation.Machines{Store: store, Audit: audit.NewWriter(nil), Now: time.Now}
+	machines := &installation.Machines{Store: store, Now: time.Now}
 	code, _, err := machines.CreateCode(context.Background(), "", strings.Split(*parts, ","))
 	if err != nil {
 		return err
