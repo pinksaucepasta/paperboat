@@ -27,3 +27,7 @@ TestFailedInstallReporterChild: .*isolated subprocess fixture	tools/ci-job.sh cl
 TestHandoverHelperOldOwner: .*helper process only	tools/ci-job.sh cli (re-exec child of TestHandoverMovesListenerWithoutRefusingConnections)
 TestHostdHandoverHelperOldGeneration: .*helper process	tools/ci-job.sh cli and cli root step (re-exec child of TestHostdUpdateKeepsConnectionsAndAcceptsThroughout and TestHostdDrainingGenerationStopsWithItsSuccessor)
 TestEndingsOpenSSHHelper: .*only a helper process	tools/ci-job.sh cli (re-exec child of TestSSHSCPAndGitWorkUnderEveryEnding)
+TestInboxSendChild: .*run by TestInboxSendReadsProgressAndRefusal	tools/ci-job.sh cli (re-exec child of TestInboxSendReadsProgressAndRefusal)
+helper/internal/containers TestStorageIntegration: .*deploy/test_selfhost_database\.sh runs this	tools/ci-job.sh policy (deploy/test_selfhost_database.sh)
+helper/internal/database TestIntegration: .*deploy/test_selfhost_database\.sh runs this	tools/ci-job.sh policy (deploy/test_selfhost_database.sh)
+helper/internal/database TestMachine(BacksUp|Restores|GoesBack): .*run by deploy/test_selfhost_restore\.sh	tools/ci-job.sh policy (deploy/test_selfhost_restore.sh)
