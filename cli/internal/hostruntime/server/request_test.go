@@ -12,7 +12,7 @@ func sendRequest(t *testing.T, connection net.Conn, frame protocol.Frame) protoc
 	if err := protocol.WriteFrame(connection, frame); err != nil {
 		t.Fatal(err)
 	}
-	response, err := protocol.ReadFrame(connection)
+	response, err := testReadFrame(connection)
 	if err != nil {
 		t.Fatal(err)
 	}

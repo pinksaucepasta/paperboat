@@ -202,6 +202,9 @@ func TestFloodingStreamChecksTheSessionAtMostOncePerInterval(t *testing.T) {
 	events := 0
 	for received := 0; received < 2_000_000; events++ {
 		frame, err := stream.Next(ctx)
+		if event := (*StreamEvent)(nil); errors.As(err, &event) {
+			continue // what the session shows
+		}
 		if err != nil {
 			t.Fatalf("after %d bytes: %v", received, err)
 		}
