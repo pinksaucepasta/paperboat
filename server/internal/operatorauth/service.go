@@ -182,7 +182,13 @@ func (s *Service) SetupToken() (string, error) {
 
 // Setup sets a new operator's password: the first operator's with the server's setup token, anyone else's with the
 // token of their invitation. name is what colleagues see; ErrName says it is missing or too long.
-func (s *Service) Setup(ctx context.Context, email, token, password, name string) (Session, error) {
+func (s *Service) Setup(ctx context.Context, email, token, password, name string) (session Session, err error) {
+	// Everything wrong with a setup has one answer, the password's rules too: the caller names them.
+	defer func() {
+		if errors.Is(err, ErrPassword) || errors.Is(err, ErrPasswordCommon) {
+			err = ErrInvalid
+		}
+	}()
 	email = canonicalEmail(email)
 	if name = strings.TrimSpace(name); !validName(name) {
 		return Session{}, ErrName

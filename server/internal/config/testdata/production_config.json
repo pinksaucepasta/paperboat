@@ -83,6 +83,7 @@
   ],
   "address": "0.0.0.0:8080",
   "public_base_url": "https://api.example.test",
+  "admin_origin": "https://admin.example.test",
   "allowed_origins": [
    "https://ops.tailnet-example.test",
    "https://example-site.test",

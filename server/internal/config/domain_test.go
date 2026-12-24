@@ -25,6 +25,7 @@ func TestDomainDerivesPublicNames(t *testing.T) {
 		{cfg.CLIAuth.VerificationURL, "https://app.example.com/cli/authorize"},
 		{cfg.CLIAuth.MachinesURL, "https://app.example.com/machines"},
 		{cfg.Mail.ConsoleOrigin, "https://app.example.com"},
+		{cfg.HTTP.AdminOrigin, "https://admin.example.com"},
 		{cfg.Mail.SiteURL, ""}, // the apex is the operator's own site, never derived into a marketing site: mail links the console
 		{cfg.Mail.From, "Paperboat <noreply@mail.example.com>"},
 		{cfg.Mail.AbuseMailbox, ""}, // published to clients: never invented
@@ -38,7 +39,7 @@ func TestDomainDerivesPublicNames(t *testing.T) {
 			t.Errorf("derived %q, want %q", pair[0], pair[1])
 		}
 	}
-	if !slices.Equal(cfg.HTTP.AllowedOrigins, []string{"https://app.example.com"}) {
+	if !slices.Equal(cfg.HTTP.AllowedOrigins, []string{"https://app.example.com", "https://admin.example.com"}) {
 		t.Errorf("allowed origins %v", cfg.HTTP.AllowedOrigins)
 	}
 	// Nothing derived overlaps: the console and the runtime domain sit outside the preview domain.

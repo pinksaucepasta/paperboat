@@ -44,7 +44,10 @@ func (c *Config) applyDomain() {
 	set(&c.HTTP.AdminOrigin, def.HTTP.AdminOrigin, "https://admin."+infra)
 	site := c.Mail.SiteURL // only ever explicit (PAPERBOAT_MAIL_SITE_URL)
 	if slices.Equal(c.HTTP.AllowedOrigins, def.HTTP.AllowedOrigins) {
-		c.HTTP.AllowedOrigins = append(slices.Clone(c.HTTP.TrustedBrowserOrigins()), c.HTTP.AdminOrigin)
+		c.HTTP.AllowedOrigins = slices.Clone(c.HTTP.TrustedBrowserOrigins())
+		if !slices.Contains(c.HTTP.AllowedOrigins, c.HTTP.AdminOrigin) {
+			c.HTTP.AllowedOrigins = append(c.HTTP.AllowedOrigins, c.HTTP.AdminOrigin)
+		}
 		if site != "" && !slices.Contains(c.HTTP.AllowedOrigins, site) {
 			c.HTTP.AllowedOrigins = append(c.HTTP.AllowedOrigins, site)
 		}
