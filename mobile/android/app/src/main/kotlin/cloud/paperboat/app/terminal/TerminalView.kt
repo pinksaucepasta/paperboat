@@ -189,6 +189,12 @@ internal class TerminalView(
     model.label = label
   }
 
+  fun search(text: String, step: Int): Map<String, Int> {
+    val found = model.search(text, step)
+    render()
+    return mapOf("total" to found[0], "index" to found[1])
+  }
+
   /** The web links on the screen and in its scrollback, newest first. */
   fun links(): List<String> = TerminalLinks.scan(model.screenText())
 

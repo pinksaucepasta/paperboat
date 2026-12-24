@@ -220,6 +220,27 @@ void main() {
       ]);
     });
 
+    testWidgets('search marks matches, counts them and ends on close', (
+      tester,
+    ) async {
+      await openTerminal(tester);
+      await openMenu(tester, 'Search');
+      await tester.enterText(find.byType(TextField), 'err');
+      await settle(tester);
+      expect(find.text('1 of 3'), findsOneWidget);
+      await tester.tap(find.byTooltip('Previous match'));
+      await tester.enterText(find.byType(TextField), 'gone');
+      await settle(tester);
+      expect(find.text('No matches'), findsOneWidget);
+      await tester.tap(find.byTooltip('Close search'));
+      await settle(tester);
+      expect(find.byType(TextField), findsNothing);
+      expect(
+        terminalControllers['h1']!.calls,
+        containsAllInOrder(['search err 0', 'search err 1', 'search gone 0', 'search  0', 'focus']),
+      );
+    });
+
     testWidgets('links on screen says so when there are none', (tester) async {
       await openTerminal(tester);
       await openMenu(tester, 'Links on screen');

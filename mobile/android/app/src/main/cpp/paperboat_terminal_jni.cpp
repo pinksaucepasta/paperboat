@@ -40,6 +40,7 @@ struct Session {
   GhosttyRenderStateRowIterator row_iterator = nullptr;
   GhosttyRenderStateRowCells row_cells = nullptr;
   std::vector<uint8_t> responses;
+  GhosttySearch search = nullptr;
   ConptyView conpty;
   jint bells = 0;  // BEL characters the terminal saw since the last nativeTakeBells; guarded by mutex.
   std::mutex mutex;
@@ -173,6 +174,7 @@ void ApplyTheme(Session* session, jint foreground, jint background, jint cursor,
 
 void FreeSession(Session* session) {
   if (session == nullptr) return;
+  ghostty_search_free(session->search);
   ghostty_render_state_row_cells_free(session->row_cells);
   ghostty_render_state_row_iterator_free(session->row_iterator);
   ghostty_render_state_free(session->render_state);
@@ -213,6 +215,41 @@ bool ScrolledUp(Session* session) {
   const auto bar =
       TerminalData<GhosttyTerminalScrollbar>(session->terminal, GHOSTTY_TERMINAL_DATA_SCROLLBAR);
   return bar.total - bar.len - bar.offset > static_cast<uint64_t>(session->conpty.shown);
+}
+
+// Which cells of the viewport hold a match, for marking them; empty without a search.
+std::vector<bool> MatchedCells(Session* session, uint16_t cols, uint16_t rows) {
+  std::vector<bool> marked;
+  if (session->search == nullptr) return marked;
+  ghostty_search_feed(session->search);
+  GhosttySelectionBuffer found{};
+  if (ghostty_search_get(session->search, GHOSTTY_SEARCH_DATA_VIEWPORT_MATCHES, &found) !=
+          GHOSTTY_OUT_OF_SPACE ||
+      found.len == 0) {
+    return marked;
+  }
+  std::vector<GhosttySelection> matches(found.len);
+  found.ptr = matches.data();
+  found.cap = matches.size();
+  if (ghostty_search_get(session->search, GHOSTTY_SEARCH_DATA_VIEWPORT_MATCHES, &found) !=
+      GHOSTTY_SUCCESS) {
+    return marked;
+  }
+  marked.resize(static_cast<size_t>(cols) * rows);
+  for (size_t i = 0; i < found.len; ++i) {
+    GhosttyPointCoordinate start{}, end{};
+    if (ghostty_terminal_point_from_grid_ref(session->terminal, &matches[i].start,
+                                             GHOSTTY_POINT_TAG_VIEWPORT, &start) != GHOSTTY_SUCCESS ||
+        ghostty_terminal_point_from_grid_ref(session->terminal, &matches[i].end,
+                                             GHOSTTY_POINT_TAG_VIEWPORT, &end) != GHOSTTY_SUCCESS) {
+      continue;
+    }
+    const size_t last = static_cast<size_t>(end.y) * cols + end.x;
+    for (size_t cell = static_cast<size_t>(start.y) * cols + start.x; cell <= last && cell < marked.size(); ++cell) {
+      marked[cell] = true;
+    }
+  }
+  return marked;
 }
 
 }  // namespace
@@ -326,6 +363,56 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeKeepScrollback(JNIEnv*, jc
   const size_t max_bytes = static_cast<size_t>(bytes);
   ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &max_bytes);
   ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &max_lines);
+}
+
+extern "C" JNIEXPORT jintArray JNICALL
+Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeSearch(JNIEnv* env, jclass, jlong handle,
+                                                           jbyteArray needle, jint step) {
+  jint found[2] = {0, -1};
+  auto* session = FromHandle(handle);
+  if (session != nullptr && needle != nullptr) {
+    std::lock_guard<std::mutex> lock(session->mutex);
+    std::vector<uint8_t> bytes(static_cast<size_t>(env->GetArrayLength(needle)));
+    env->GetByteArrayRegion(needle, 0, static_cast<jsize>(bytes.size()),
+                            reinterpret_cast<jbyte*>(bytes.data()));
+    ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_SELECTION, nullptr);
+    if (bytes.empty()) {
+      ghostty_search_free(session->search);
+      session->search = nullptr;
+    } else if (session->search != nullptr ||
+               ghostty_search_new(nullptr, &session->search, session->terminal) == GHOSTTY_SUCCESS) {
+      GhosttyString text{};
+      text.ptr = bytes.data();
+      text.len = bytes.size();
+      ghostty_search_set(session->search, GHOSTTY_SEARCH_OPT_NEEDLE, &text);
+      // shortcut: the whole scrollback (20,000 lines) is searched in one go on the calling thread; upgrade to
+      // ticking it in slices off the main thread if typing in the field stutters.
+      ghostty_search_run(session->search);
+      if (step < 0) {
+        ghostty_search_select_prev(session->search);
+      } else {
+        // A needle that did not change keeps its marked match, so step 0 marks the newest only the first time.
+        size_t index = 0;
+        if (step > 0 || ghostty_search_get(session->search, GHOSTTY_SEARCH_DATA_SELECTED_INDEX, &index) !=
+                            GHOSTTY_SUCCESS) {
+          ghostty_search_select_next(session->search);
+        }
+      }
+      size_t total = 0, index = 0;
+      ghostty_search_get(session->search, GHOSTTY_SEARCH_DATA_TOTAL_MATCHES, &total);
+      found[0] = static_cast<jint>(total);
+      GhosttySelection match{};
+      if (ghostty_search_get(session->search, GHOSTTY_SEARCH_DATA_SELECTED_INDEX, &index) == GHOSTTY_SUCCESS &&
+          ghostty_search_get(session->search, GHOSTTY_SEARCH_DATA_SELECTED_MATCH, &match) == GHOSTTY_SUCCESS) {
+        found[1] = static_cast<jint>(index);
+        ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_SELECTION, &match);
+      }
+      NoteScroll(session->terminal, &session->conpty);
+    }
+  }
+  auto result = env->NewIntArray(2);
+  if (result != nullptr) env->SetIntArrayRegion(result, 0, 2, found);
+  return result;
 }
 
 // The machine runs Windows: its ConPTY cannot take rows back out of scrollback (conpty_resize.h).
@@ -543,6 +630,7 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeSnapshot(JNIEnv* env, jcla
     return env->NewByteArray(0);
   }
 
+  const std::vector<bool> matched = MatchedCells(session, cols, rows);
   uint16_t written_rows = 0;
   while (written_rows < rows &&
          ghostty_render_state_row_iterator_next(session->row_iterator)) {
@@ -594,7 +682,10 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeSnapshot(JNIEnv* env, jcla
       const auto text_length = static_cast<uint16_t>(std::min<size_t>(utf8.size(), 65535));
       writer.U32(ArgbFromRgb(foreground));
       writer.U32(ArgbFromRgb(background));
-      writer.U16(StyleFlags(style, selected));
+      // The marked match is the selection; the other matches are underlined.
+      const size_t cell = static_cast<size_t>(written_rows) * cols + written_cols;
+      const bool match = cell < matched.size() && matched[cell];
+      writer.U16(StyleFlags(style, selected) | (match ? kUnderline : 0));
       writer.U16(text_length);
       if (text_length != utf8.size()) utf8.resize(text_length);
       writer.Bytes(utf8);

@@ -42,6 +42,13 @@ internal object GhosttyBridge {
   /** The viewport is above the live screen. */
   @JvmStatic external fun nativeScrolledUp(handle: Long): Boolean
 
+  /**
+   * Searches the screen and its scrollback (ASCII letters in either case), marks a match and scrolls to it: a new
+   * [needle] the newest, [step] 1 the next older, -1 the next newer. An empty needle ends the search.
+   * Returns {matches, marked one counted from the newest or -1}.
+   */
+  @JvmStatic external fun nativeSearch(handle: Long, needle: ByteArray, step: Int): IntArray
+
   /** How much scrollback a terminal keeps: [lines] rows within [bytes]. */
   @JvmStatic external fun nativeKeepScrollback(handle: Long, lines: Int, bytes: Int)
 

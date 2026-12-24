@@ -7,6 +7,7 @@ import 'package:paperboat/state/app_models.dart';
 import 'package:paperboat/state/settings.dart';
 import 'package:paperboat/ui/machine_row.dart';
 import 'package:paperboat/ui/terminal/terminal_themes.dart';
+import 'package:paperboat/ui/terminal/terminal_search.dart';
 import 'package:paperboat/ui/terminal/terminal_view.dart';
 import 'package:paperboat/widgets/copy.dart';
 
@@ -47,6 +48,12 @@ class FakeTerminalController implements TerminalSurfaceController {
 
   @override
   Future<void> sendText(String text) async => calls.add('text $text');
+
+  @override
+  Future<TerminalMatches> search(String text, int step) async {
+    calls.add('search $text $step');
+    return text == 'gone' ? (total: 0, index: -1) : (total: 3, index: 0);
+  }
 
   @override
   Future<List<String>> links() async {

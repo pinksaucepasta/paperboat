@@ -18,6 +18,7 @@ import '../../widgets/status_dot.dart';
 import 'extra_keys.dart';
 import 'terminal_links_sheet.dart';
 import 'terminal_overlay.dart';
+import 'terminal_search.dart';
 import 'terminal_settings_screen.dart';
 import 'terminal_theme_sheet.dart';
 import 'terminal_themes.dart';
@@ -25,6 +26,7 @@ import 'terminal_view.dart';
 
 enum _Action {
   newTab,
+  search,
   selectAll,
   links,
   larger,
@@ -69,6 +71,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
   bool _altLock = false;
   String? _latchHandle;
   bool _typed = false;
+  String? _searching; // the handle of the terminal being searched
   bool _opening = false;
   String? _openError;
 
@@ -194,6 +197,12 @@ class _TerminalScreenState extends State<TerminalScreen> {
     }
   }
 
+  void _closeSearch() {
+    setState(() => _searching = null);
+    _viewCall(() => _controller?.search('', 0));
+    _viewCall(() => _controller?.focus());
+  }
+
   Future<void> _closeTab(TerminalTab tab, {required bool end}) async {
     final hub = AppScope.of(context).terminals;
     final messenger = ScaffoldMessenger.of(context);
@@ -232,6 +241,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
     switch (action) {
       case _Action.newTab:
         _newTab();
+      case _Action.search:
+        setState(() => _searching = tab.handle);
       case _Action.selectAll:
         _controller?.selectAll();
       case _Action.links:
@@ -322,6 +333,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
       onSelected: (a) => _menu(a, tab, models.settings),
       itemBuilder: (context) => [
         const PopupMenuItem(value: _Action.newTab, child: Text('New terminal')),
+        const PopupMenuItem(value: _Action.search, child: Text('Search')),
         const PopupMenuItem(
           value: _Action.selectAll,
           child: Text('Select all'),
@@ -409,7 +421,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
           _Tabs(
             tabs: tabs,
             selected: tab,
-            onSelect: (h) => models.terminals.select(widget.machineId, h),
+            onSelect: (h) {
+              if (_searching != null) _closeSearch();
+              models.terminals.select(widget.machineId, h);
+            },
             onNew: _newTab,
           ),
         Expanded(
@@ -455,6 +470,18 @@ class _TerminalScreenState extends State<TerminalScreen> {
                     foreground: theme.foregroundColor,
                   ),
                 ),
+                if (_searching == tab.handle)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: covered,
+                    child: TerminalSearchBar(
+                      search: (text, step) async =>
+                          await _controller?.search(text, step) ??
+                          (total: 0, index: -1),
+                      onClose: _closeSearch,
+                    ),
+                  ),
               ],
             ),
           ),

@@ -33,6 +33,7 @@ class TerminalModel internal constructor(val handle: String) {
 
   // The core's replay with older output, and what arrived since: it replaces the terminal once nobody is looking back.
   private var replay: ByteArrayOutputStream? = null
+  private var needle = "" // what is being searched for; the terminal is not replaced meanwhile
 
   @Volatile private var viewOwner: Any? = null
   @Volatile private var onChanged: (() -> Unit)? = null
@@ -93,6 +94,23 @@ class TerminalModel internal constructor(val handle: String) {
       replaceLocked()
     }
     changed(null)
+  }
+
+  /** Matches and the marked one, see [GhosttyBridge.nativeSearch]. */
+  internal fun search(text: String, step: Int): IntArray {
+    val found = synchronized(lock) {
+      if (session == 0L) {
+        intArrayOf(0, -1)
+      } else {
+        // The same needle and no step is a no-op for the matches.
+        val result = GhosttyBridge.nativeSearch(session, text.toByteArray(Charsets.UTF_8), if (text == needle) step else 0)
+        needle = text
+        if (text.isEmpty()) replaceLocked()
+        result
+      }
+    }
+    changed(null)
+    return found
   }
 
   internal fun attach(owner: Any, listener: () -> Unit) {
@@ -291,7 +309,7 @@ class TerminalModel internal constructor(val handle: String) {
    */
   private fun replaceLocked() {
     val bytes = replay ?: return
-    if (session == 0L || selecting || GhosttyBridge.nativeScrolledUp(session)) return
+    if (session == 0L || selecting || needle.isNotEmpty() || GhosttyBridge.nativeScrolledUp(session)) return
     replay = null
     val next = newTerminalLocked()
     if (next == 0L) return
@@ -336,6 +354,7 @@ class TerminalModel internal constructor(val handle: String) {
     if (session != 0L) GhosttyBridge.nativeDestroy(session)
     session = 0L
     selecting = false
+    needle = ""
   }
 
   // The sink is called outside the lock: it may block on the core.

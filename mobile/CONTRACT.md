@@ -171,7 +171,8 @@ when the app enabled it), `selectAll {}`, `setModifiers {ctrl, alt, ctrlLock, al
 `delete`, `backspace`, `f1` to `f12`; encoded with the terminal's cursor mode and the latch), `sendText {text}`,
 `setBell {sound, vibrate, notify, volume, label}` (the bell choice is the app's, one for every terminal; `label` names this
 terminal in the notification, shown only while it is not on screen), `setVolumeKeys {on}` (volume up and down make the text
-larger and smaller), `links {}` (`{links: [url]}`: the http and https links on the screen and in its scrollback, newest first,
+larger and smaller), `search {text, step}` (`{total, index}`: marks a match on the screen or in its scrollback and
+scrolls to it, `step` 0 the newest, 1 older, -1 newer; `index` counts from the newest; empty text ends it), `links {}` (`{links: [url]}`: the http and https links on the screen and in its scrollback, newest first,
 each once, at most 200), `openLink {url}` (hands an http or https link to the system; error `cannot_open` when none can)
 and `requestNotifications {}` (Android 13+ asks for the notification permission). The terminal is readable to a screen
 reader: every non-blank row on screen is its own node (text, move by character, word or line, a "Copy line" action), new
