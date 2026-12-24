@@ -1,16 +1,4 @@
 {
-  "about": "What status/lib/problems.ts (the Worker) and server/internal/problems (a server's own installation) must both do. status/test/problems.test.ts and server/internal/problems/rules_test.go read this file: change a limit or a rule here and in both.",
-  "rules": {
-    "region_down": ["now", 0], "machine_down": ["now", 0], "database_disk_full": ["now", 180], "backup": ["now", 180],
-    "node_down": ["today", 0], "report_stopped": ["today", 0], "disk_high": ["today", 180], "files_high": ["today", 180],
-    "ports_full": ["now", 0], "ports_high": ["today", 0], "deploy": ["today", 0],
-    "memory_high": ["later", 600], "cpu_high": ["later", 600], "queue": ["later", 600]
-  },
-  "server_only": ["certificate_expiring", "certificate_expired", "storage_down"],
-  "worker_only": ["site_down", "site_slow", "tests_red", "error_often", "error_new", "error_back", "issue_new", "probe_failed", "refused"],
-  "lines": { "disk": 80, "database_disk": 90, "files": 80, "memory": 90, "cpu": 90, "ports": 70, "ports_full": 90 },
-  "seconds": { "silent_machine": 180, "silent_backup": 1200, "mail_gap": 600, "settle": 60, "group_wait": 180, "morning_utc": 9000 },
-  "margin": 5,
   "findings": [
     {
       "name": "nothing wrong",

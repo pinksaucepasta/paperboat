@@ -13,7 +13,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
 	shared "github.com/pinksaucepasta/paperboat/shared/maintenance"
 )
 
@@ -71,7 +70,18 @@ func TestEveryServerFollowsTheSwitch(t *testing.T) {
 				_ = s.ListenFor(ctx, 10*time.Second)
 			}
 		}()
-		go servernodes.Run(ctx, store, servernodes.Node{ID: id, Region: "mumbai", Version: "test", Commit: "test", StartedAt: time.Now(), Maintenance: s.Mark, MaintenanceChanged: s.Changed}, func(error) {}, func() {})
+		// The row server/ee keeps for each of several servers, with what this one says about maintenance.
+		go func() {
+			for ctx.Err() == nil {
+				changed := s.Changed()
+				_, _ = store.Pool().Exec(ctx, `INSERT INTO paperboat.control_server_nodes(id,region,state,version,commit,started_at,maintenance,last_seen_at)
+ VALUES($1,'mumbai','active','test','test',now(),$2,now()) ON CONFLICT (id) DO UPDATE SET maintenance=excluded.maintenance,last_seen_at=now()`, id, s.Mark())
+				select {
+				case <-ctx.Done():
+				case <-changed:
+				}
+			}
+		}()
 	}
 	t.Cleanup(func() {
 		_, _ = store.Pool().Exec(context.Background(), `DELETE FROM paperboat.control_server_nodes WHERE id LIKE 'maintenance-%'`)

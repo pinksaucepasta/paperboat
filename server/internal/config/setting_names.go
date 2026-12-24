@@ -9,7 +9,7 @@ import (
 var notForTheSettingsFile = []string{
 	"PAPERBOAT_SELFHOST_ALLOW_PRIVATE_INGRESS", "PAPERBOAT_CERTIFICATES_CLOUDFLARE_API_URL", "PAPERBOAT_CERTIFICATES_DNS_WRITE_BASE",
 	"PAPERBOAT_SENTRY_ISSUE_URL",
-	"PAPERBOAT_REGIONAL_DOMAIN", "PAPERBOAT_REGIONAL_HTTPS_ADDRESS", // enroll-node writes them into a node's own configuration
+	"PAPERBOAT_REGIONAL_DOMAIN", "PAPERBOAT_REGIONAL_HTTPS_ADDRESS", // server/ee's: enroll-node writes them into a node's own configuration
 }
 
 // SettingNames are the names a server reads from its environment, which pbh takes from the one settings file.

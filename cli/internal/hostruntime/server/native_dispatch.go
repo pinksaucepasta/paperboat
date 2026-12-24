@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/appidentity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inspector"
 	"github.com/pinksaucepasta/paperboat/shared/admission"
@@ -457,7 +458,7 @@ func NewNativeDispatchHandler(config NativeDispatchConfig) (*NativeDispatchHandl
 					case <-lifetime.Done():
 					}
 				}()
-				_ = bridgeNativePrivateTCP(connection, origin)
+				_ = appidentity.Join(connection, origin)
 				return
 			}
 		case "ssh-target":
@@ -498,7 +499,7 @@ func nativeDispatchError(status int) error {
 
 // BridgeNativeDispatch preserves byte ordering, backpressure and half-close
 // through the private IPC hop without retaining payloads or replaying writes.
-func BridgeNativeDispatch(left, right net.Conn) error { return bridgeNativePrivateTCP(left, right) }
+func BridgeNativeDispatch(left, right net.Conn) error { return appidentity.Join(left, right) }
 
 // Retain only the verifier's finite code, never its credential or error text.
 func recordNativeAdmissionFailure(stage string, err error) {

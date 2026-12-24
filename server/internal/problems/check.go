@@ -65,7 +65,7 @@ func readMarks(ctx context.Context, tx *db.Tx) (marks, error) {
 func keepDisk(disks map[string]map[string]int, w World) {
 	today := w.Now.Format(time.DateOnly)
 	for _, m := range w.Machines {
-		if w.Now.Sub(m.Seen) > silentMachine {
+		if w.Now.Sub(m.Seen) > SilentMachine {
 			continue
 		}
 		for mount, percent := range m.Usage.Disks {
