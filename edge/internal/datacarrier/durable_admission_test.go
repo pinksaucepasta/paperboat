@@ -49,6 +49,17 @@ func TestDurableAdmissionRegistryBindsMachineKeyAndCarrierURN(t *testing.T) {
 	if err != nil || got != identity {
 		t.Fatalf("peer identity=%#v error=%v, want %#v", got, err, identity)
 	}
+	replaced := base
+	replaced.ServesUntil = time.Now().Add(-time.Second)
+	if err := registry.Replace([]DurableAdmission{replaced}, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.PeerBinding(tls.ConnectionState{PeerCertificates: []*x509.Certificate{certificate}}); !errors.Is(err, ErrDurableAdmissionMissing) {
+		t.Fatalf("a replaced worker connected after its end: %v", err)
+	}
+	if err := registry.Replace([]DurableAdmission{base, second}, now); err != nil {
+		t.Fatal(err)
+	}
 	for _, state := range []struct {
 		name string
 		cert *x509.Certificate
@@ -94,10 +105,13 @@ func TestDurableAdmissionServesUntilItsEnd(t *testing.T) {
 	for _, test := range []struct {
 		until time.Time
 		want  error
-	}{{time.Time{}, nil}, {time.Now().Add(time.Minute), nil}, {time.Now().Add(-time.Second), ErrDurableAdmissionExpired}} {
+	}{{time.Time{}, nil}, {time.Now().Add(time.Minute), nil}, {time.Now().Add(-time.Second), ErrDurableAdmissionMissing}} {
 		registry.byID = map[string]durableAdmissionEntry{durableIdentityKey(identity): {identity: identity, byRoute: map[string]DurableAdmission{"route_1": {State: "active", ServesUntil: test.until}}}}
 		if err := registry.AuthorizeStream(t.Context(), identity, open); !errors.Is(err, test.want) {
 			t.Errorf("until %v: %v, want %v", test.until, err, test.want)
+		}
+		if held := registry.HasIdentity(identity, time.Now()); held != (test.want == nil) {
+			t.Errorf("until %v: identity held %v", test.until, held)
 		}
 	}
 }
