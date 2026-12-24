@@ -100,10 +100,12 @@ func (h *hourly) print(message string) {
 type sources struct {
 	backupFile   string
 	certificates func(context.Context) ([]string, error) // the directories Caddy keeps certificates in
+	storage      func(context.Context) (used, share uint64, err error)
 }
 
-func machineSources(Options) sources {
-	return sources{backupFile: installation.BackupStateFile, certificates: proxyCertificateDirs}
+func machineSources(o Options) sources {
+	return sources{backupFile: installation.BackupStateFile, certificates: proxyCertificateDirs,
+		storage: func(ctx context.Context) (uint64, uint64, error) { return containers.StorageUse(ctx, o.StateDir) }}
 }
 
 // proxyCertificateDirs are the certificate directories of the Caddy volumes pbh made on this machine.
@@ -242,6 +244,13 @@ func collect(ctx context.Context, o Options, sampler *nodemetrics.HostSampler, f
 	if o.runs(installation.Database) {
 		if out.Backup, err = backup(from.backupFile); err != nil {
 			log.print("the backup state could not be read: " + err.Error())
+		}
+	}
+	if o.runs(installation.Storage) {
+		if used, share, err := from.storage(ctx); err != nil {
+			log.print("how full the file storage is could not be read: " + err.Error())
+		} else {
+			out.Storage = &installation.StorageUse{UsedBytes: used, Bytes: share}
 		}
 	}
 	return out

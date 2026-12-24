@@ -605,3 +605,19 @@ func TestMailSiteURLIsCheckedEvenWhenMailIsOff(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The internal address of the server's S3 carries plain HTTP, so only this machine or its private network.
+func TestDiagnosticsInternalAddressIsLoopbackOrPrivate(t *testing.T) {
+	for address, ok := range map[string]bool{
+		"127.0.0.1:3900": true, "[::1]:3900": true, "10.1.2.3:3900": true, "[fd00::2]:3900": true,
+		"203.0.113.7:3900": false, "127.0.0.1": false, "127.0.0.1:0": false, "localhost:3900": false, "0.0.0.0:3900": false, "http://127.0.0.1:3900": false,
+	} {
+		cfg := validProductionConfig()
+		cfg.Diagnostics.ObjectInternalAddress = address
+		err := cfg.Validate()
+		refused := err != nil && strings.Contains(err.Error(), "object_internal_address")
+		if refused == ok {
+			t.Errorf("%q: refused %v (%v)", address, refused, err)
+		}
+	}
+}

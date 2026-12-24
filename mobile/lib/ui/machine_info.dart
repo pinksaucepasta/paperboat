@@ -82,7 +82,7 @@ List<Widget> _details(BuildContext context, Machine m, VpnState vpn) {
     if ((m.phone?.model ?? '').isNotEmpty) _Field('Model', m.phone!.model),
     if (m.version != null) CopyRow(label: 'Version', value: m.version!),
     if (m.workspaceRoot != null)
-      CopyRow(label: 'Workspace', value: m.workspaceRoot!),
+      CopyRow(label: 'Home folder', value: m.workspaceRoot!),
     if (m.enrolledAt != null) _Field('Added', relativeTime(m.enrolledAt!, now)),
     if (m.tags.isNotEmpty) _Field('Tags', m.tags.join(', ')),
     CopyRow(label: 'Machine ID', value: m.id),

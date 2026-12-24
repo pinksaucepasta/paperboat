@@ -326,6 +326,7 @@ github.com/pinksaucepasta/paperboat/server/internal/operatoractions
 github.com/pinksaucepasta/paperboat/server/internal/operatorauth
 github.com/pinksaucepasta/paperboat/server/internal/operatorinfra
 github.com/pinksaucepasta/paperboat/server/internal/operatorreporting
+github.com/pinksaucepasta/paperboat/server/internal/ownstorage
 github.com/pinksaucepasta/paperboat/server/internal/peeridentity
 github.com/pinksaucepasta/paperboat/server/internal/peersessions
 github.com/pinksaucepasta/paperboat/server/internal/perf

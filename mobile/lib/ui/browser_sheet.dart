@@ -11,7 +11,7 @@ import '../widgets/sheets.dart';
 import '../widgets/tap_row.dart';
 import 'ca_tutorial_screen.dart';
 import 'format.dart';
-import 'open_url.dart';
+import 'new_service.dart';
 import 'vpn_card.dart';
 
 /// "Open in browser": one row per published port, each opening a full URL (https once this device's certificate
@@ -119,14 +119,21 @@ class _BrowserSheet extends StatelessWidget {
                   child: ReasonCard(
                     icon: Icons.public,
                     title: '${machine.alias} has no published ports',
-                    fix: 'Publish a port in the console to open it here.',
-                    action: Align(
-                      alignment: Alignment.centerLeft,
-                      child: OutlinedButton(
-                        onPressed: () => openConsole(context, '/?tab=services'),
-                        child: const Text('Open console'),
-                      ),
-                    ),
+                    fix: machine.canManage
+                        ? 'Publish a port to open it here.'
+                        : 'Only someone who manages ${machine.alias} can publish one.',
+                    action: machine.canManage
+                        ? Align(
+                            alignment: Alignment.centerLeft,
+                            child: OutlinedButton(
+                              onPressed: () {
+                                Navigator.of(context).pop();
+                                showNewService(outer, machine);
+                              },
+                              child: const Text('New service'),
+                            ),
+                          )
+                        : null,
                   ),
                 )
               else
