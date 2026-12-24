@@ -209,6 +209,12 @@ uint16_t StyleFlags(const GhosttyStyle& style, bool selected) {
   return flags;
 }
 
+bool ScrolledUp(Session* session) {
+  const auto bar =
+      TerminalData<GhosttyTerminalScrollbar>(session->terminal, GHOSTTY_TERMINAL_DATA_SCROLLBAR);
+  return bar.total - bar.len - bar.offset > static_cast<uint64_t>(session->conpty.shown);
+}
+
 }  // namespace
 
 extern "C" JNIEXPORT jlong JNICALL
@@ -300,6 +306,26 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeScroll(JNIEnv*, jclass, jl
   };
   ghostty_terminal_scroll_viewport(session->terminal, scroll);
   NoteScroll(session->terminal, &session->conpty);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeScrolledUp(JNIEnv*, jclass, jlong handle) {
+  auto* session = FromHandle(handle);
+  if (session == nullptr) return JNI_FALSE;
+  std::lock_guard<std::mutex> lock(session->mutex);
+  return ScrolledUp(session) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeKeepScrollback(JNIEnv*, jclass, jlong handle,
+                                                                   jint lines, jint bytes) {
+  auto* session = FromHandle(handle);
+  if (session == nullptr || lines < 0 || bytes < 0) return;
+  std::lock_guard<std::mutex> lock(session->mutex);
+  const size_t max_lines = static_cast<size_t>(lines);
+  const size_t max_bytes = static_cast<size_t>(bytes);
+  ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &max_bytes);
+  ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &max_lines);
 }
 
 // The machine runs Windows: its ConPTY cannot take rows back out of scrollback (conpty_resize.h).
@@ -506,9 +532,7 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeSnapshot(JNIEnv* env, jcla
   writer.U8(cursor_visible && cursor_in_viewport ? 1 : 0);
   writer.U8(static_cast<uint8_t>(cursor_style));
   writer.U8(cursor_blinking ? 1 : 0);
-  const auto bar =
-      TerminalData<GhosttyTerminalScrollbar>(session->terminal, GHOSTTY_TERMINAL_DATA_SCROLLBAR);
-  writer.U8(bar.total - bar.len - bar.offset > static_cast<uint64_t>(session->conpty.shown) ? 1 : 0);
+  writer.U8(ScrolledUp(session) ? 1 : 0);
   writer.U32(ArgbFromRgb(colors.foreground));
   writer.U32(ArgbFromRgb(colors.background));
   writer.U32(ArgbFromRgb(cursor_color));

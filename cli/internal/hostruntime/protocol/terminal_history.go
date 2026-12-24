@@ -1,5 +1,40 @@
 package protocol
 
+import (
+	"errors"
+
+	"github.com/klauspost/compress/zstd"
+)
+
+// TerminalHistoryChunkMax bounds one unpacked chunk, so a machine cannot make a window take more.
+const TerminalHistoryChunkMax = 1 << 20
+
+var (
+	historyChunkDecoder, _  = zstd.NewReader(nil, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(TerminalHistoryChunkMax))
+	historyScreenDecoder, _ = zstd.NewReader(nil, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(MaxTerminalScreenCheckpointBytes))
+	errTerminalHistory      = errors.New("invalid terminal history")
+)
+
+// Unpack replaces the zstd frames with their bytes: every chunk whole, in order and of the length it names.
+func (p *TerminalHistoryPage) Unpack() error {
+	if len(p.Screen) > 0 {
+		screen, err := historyScreenDecoder.DecodeAll(p.Screen, nil)
+		if err != nil {
+			return errTerminalHistory
+		}
+		p.Screen = screen
+	}
+	for i, chunk := range p.Chunks {
+		data, err := historyChunkDecoder.DecodeAll(chunk.Data, nil)
+		if err != nil || chunk.End < chunk.Start || uint64(len(data)) != chunk.End-chunk.Start || chunk.Columns == 0 || chunk.Rows == 0 ||
+			chunk.Columns > 1000 || chunk.Rows > 1000 || len(chunk.Modes) > 256 || i > 0 && chunk.Start != p.Chunks[i-1].End {
+			return errTerminalHistory
+		}
+		p.Chunks[i].Data = data
+	}
+	return nil
+}
+
 // TerminalHistoryChunk is output [Start, End) as a zstd frame, both channels in order: a size change is the in-band
 // ESC [ 8 ; rows ; columns t. Columns, Rows and Modes are what applied where it starts.
 type TerminalHistoryChunk struct {

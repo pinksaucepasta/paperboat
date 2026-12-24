@@ -1,5 +1,12 @@
 package cloud.paperboat.app.terminal
 
+import java.io.ByteArrayOutputStream
+
+// What a replaced terminal keeps above the screen, and how much replay may wait for the view to come back down.
+private const val HISTORY_LINES = 20_000
+private const val HISTORY_SCROLLBACK_BYTES = 32 * 1024 * 1024
+private const val MAX_REPLAY_BYTES = 24 * 1024 * 1024
+
 /**
  * One terminal: the libghostty handle and the output that arrived before the first layout.
  * It outlives views: a view attaches to draw and to type, and detaches when Flutter disposes it.
@@ -24,6 +31,9 @@ class TerminalModel internal constructor(val handle: String) {
   // terminal when it is created. Bounded (512 KiB) like T3 Code's replay ring.
   private var pending: TerminalOutputBuffer? = TerminalOutputBuffer()
 
+  // The core's replay with older output, and what arrived since: it replaces the terminal once nobody is looking back.
+  private var replay: ByteArrayOutputStream? = null
+
   @Volatile private var viewOwner: Any? = null
   @Volatile private var onChanged: (() -> Unit)? = null
 
@@ -44,10 +54,12 @@ class TerminalModel internal constructor(val handle: String) {
           null
         }
         else -> {
+          holdForReplayLocked(data)
           val replies = feedLocked(data)
           bell = GhosttyBridge.nativeTakeBells(session) > 0
           // New output invalidates a selection, otherwise the copy toolbar drifts off the grid.
           clearSelectionLocked()
+          replaceLocked()
           replies
         }
       }
@@ -61,12 +73,26 @@ class TerminalModel internal constructor(val handle: String) {
     val responses = synchronized(lock) {
       if (closed) return
       destroyLocked()
+      replay = null
       pending = TerminalOutputBuffer()
       hostSizes.reset()
       grid.forgetHost()
       createLocked()
     }
     changed(responses)
+  }
+
+  /**
+   * The terminal again with its older output, built by the core. It takes this one's place while the view is at the
+   * bottom with nothing selected; scrolled up, it waits.
+   */
+  fun history(data: ByteArray) {
+    synchronized(lock) {
+      if (closed || session == 0L) return
+      replay = ByteArrayOutputStream(data.size).apply { write(data) }
+      replaceLocked()
+    }
+    changed(null)
   }
 
   internal fun attach(owner: Any, listener: () -> Unit) {
@@ -93,6 +119,7 @@ class TerminalModel internal constructor(val handle: String) {
     synchronized(lock) {
       closed = true
       destroyLocked()
+      replay = null
       pending = null
     }
     sink = null
@@ -156,7 +183,10 @@ class TerminalModel internal constructor(val handle: String) {
   }
 
   internal fun scroll(rows: Int) {
-    synchronized(lock) { if (session != 0L) GhosttyBridge.nativeScroll(session, rows) }
+    synchronized(lock) {
+      if (session != 0L) GhosttyBridge.nativeScroll(session, rows)
+      replaceLocked()
+    }
     changed(null)
   }
 
@@ -173,7 +203,10 @@ class TerminalModel internal constructor(val handle: String) {
   }
 
   internal fun clearSelection() {
-    synchronized(lock) { clearSelectionLocked() }
+    synchronized(lock) {
+      clearSelectionLocked()
+      replaceLocked()
+    }
     changed(null)
   }
 
@@ -195,7 +228,10 @@ class TerminalModel internal constructor(val handle: String) {
   /** Typed text or keys: back to the live screen, then to the machine. */
   internal fun input(text: String) {
     if (text.isEmpty()) return
-    synchronized(lock) { if (session != 0L) GhosttyBridge.nativeScrollToBottom(session) }
+    synchronized(lock) {
+      if (session != 0L) GhosttyBridge.nativeScrollToBottom(session)
+      replaceLocked()
+    }
     sink?.write(text.toByteArray(Charsets.UTF_8))
     changed(null)
   }
@@ -223,17 +259,58 @@ class TerminalModel internal constructor(val handle: String) {
   /** Creates the terminal once the grid size is known; returns the terminal's replies. */
   private fun createLocked(): ByteArray? {
     if (grid.cols <= 0 || grid.rows <= 0) return null
-    session = GhosttyBridge.nativeCreate(
-      grid.cols, grid.rows, cellWidth, cellHeight,
-      theme.foreground, theme.background, theme.cursor, theme.palette,
-    )
+    session = newTerminalLocked()
     if (session == 0L) return null
-    if (conpty) GhosttyBridge.nativeSetConpty(session)
     val replay = pending?.data
     pending = null
     if (replay == null || replay.isEmpty()) return null
     // Output that arrived before the first layout: nobody was looking, so its BELs do not ring.
     return feedLocked(replay).also { GhosttyBridge.nativeTakeBells(session) }
+  }
+
+  private fun newTerminalLocked(): Long {
+    val made = GhosttyBridge.nativeCreate(
+      grid.cols, grid.rows, cellWidth, cellHeight,
+      theme.foreground, theme.background, theme.cursor, theme.palette,
+    )
+    if (made != 0L && conpty) GhosttyBridge.nativeSetConpty(made)
+    return made
+  }
+
+  private fun holdForReplayLocked(data: ByteArray) {
+    val held = replay ?: return
+    // Looked back for so long that the replay is stale: the terminal on screen stays.
+    if (held.size() + data.size > MAX_REPLAY_BYTES) replay = null else held.write(data)
+  }
+
+  /**
+   * Replays the history into a new terminal and swaps it in within one frame. What it asks the program, rings or
+   * answers is thrown away.
+   * shortcut: the replay (at most 16 MiB of history) is fed under the lock in one go, so one frame may be late;
+   * upgrade by building it off the lock if phones show a stall.
+   */
+  private fun replaceLocked() {
+    val bytes = replay ?: return
+    if (session == 0L || selecting || GhosttyBridge.nativeScrolledUp(session)) return
+    replay = null
+    val next = newTerminalLocked()
+    if (next == 0L) return
+    GhosttyBridge.nativeKeepScrollback(next, HISTORY_LINES, HISTORY_SCROLLBACK_BYTES)
+    var size: Piece.HostSize? = null
+    for (piece in HostSizeScanner().scan(bytes.toByteArray())) {
+      when (piece) {
+        is Piece.Output -> GhosttyBridge.nativeFeed(next, piece.data)
+        is Piece.HostSize -> {
+          size = piece
+          GhosttyBridge.nativeResize(next, piece.cols, piece.rows, cellWidth, cellHeight)
+        }
+      }
+    }
+    size?.let { grid.host(it.cols, it.rows) }
+    GhosttyBridge.nativeResize(next, grid.cols, grid.rows, cellWidth, cellHeight)
+    GhosttyBridge.nativeTakeBells(next)
+    GhosttyBridge.nativeDestroy(session)
+    session = next
   }
 
   /** Output in order with the host's size requests: the grid follows each one (see HostSize.kt). */

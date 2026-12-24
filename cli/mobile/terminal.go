@@ -61,6 +61,7 @@ type terminal struct {
 	attachmentID string // InputAttachmentID, stable across redials so the host never runs input twice
 	// closedBy is why the core closed this attachment (a workspace switch), shown on its final "closed" state.
 	closedBy  atomic.Pointer[string]
+	history   outputHistory
 	shown     string // the state the app was last given, and its path when attached (refreshPath)
 	shownPath string
 }
@@ -521,7 +522,7 @@ func (t *terminal) pump(conn *tunnel.ReconnectingConn) (ended bool, code int) {
 	for {
 		n, err := conn.Read(buf)
 		if n > 0 {
-			t.core.platform.TerminalOutput(t.handle, append([]byte(nil), buf[:n]...))
+			t.history.deliver(append([]byte(nil), buf[:n]...), t.show, t.replace)
 		}
 		if err != nil {
 			break
@@ -582,7 +583,7 @@ func (t *terminal) attach(ctx context.Context, s *session, first bool) (conn tun
 	}
 	t.prepare(info.Terminal, first)
 	if first {
-		t.core.platform.TerminalReset(t.handle)
+		t.reset()
 	}
 	conn, err = s.tunnel.Dial(ctx, info)
 	if err != nil {
@@ -619,6 +620,18 @@ func (t *terminal) link(conn tunnel.Conn, resumed bool, epoch uint64) {
 	t.mu.Unlock()
 	t.wake()
 	t.state("attached", "")
+	if pager, ok := conn.(historyPager); ok {
+		go t.history.load(t.ctx, pager, t.replace)
+	}
+}
+
+func (t *terminal) show(data []byte)    { t.core.platform.TerminalOutput(t.handle, data) }
+func (t *terminal) replace(data []byte) { t.core.platform.TerminalHistory(t.handle, data) }
+
+// reset starts the app's terminal over; its history is loaded again.
+func (t *terminal) reset() {
+	t.history.reset()
+	t.core.platform.TerminalReset(t.handle)
 }
 
 // dropped marks the link lost: input waits for the next one, and a link made before now is not linked any more.
@@ -715,8 +728,9 @@ func (t *terminal) prepare(target *resolver.TerminalTarget, first bool) {
 	target.SequenceSink = func(sequence int) { t.lastSeq.Store(int64(sequence)) }
 	target.ReplayGapSink = func(requested, earliest, latest uint64) {
 		// Output the device never saw is gone from the host's history: start the screen over from what remains.
-		t.core.platform.TerminalReset(t.handle)
+		t.reset()
 	}
+	target.OutputSink = t.history.mark
 	target.Env = map[string]string{"TERM": "xterm-256color", "COLORTERM": "truecolor"}
 	target.Cols, target.Rows = t.cols, t.rows
 	target.InputQueue = t.queue

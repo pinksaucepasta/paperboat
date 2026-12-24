@@ -39,6 +39,12 @@ internal object GhosttyBridge {
 
   @JvmStatic external fun nativeScroll(handle: Long, rows: Int)
 
+  /** The viewport is above the live screen. */
+  @JvmStatic external fun nativeScrolledUp(handle: Long): Boolean
+
+  /** How much scrollback a terminal keeps: [lines] rows within [bytes]. */
+  @JvmStatic external fun nativeKeepScrollback(handle: Long, lines: Int, bytes: Int)
+
   @JvmStatic
   external fun nativeSetTheme(
     handle: Long,

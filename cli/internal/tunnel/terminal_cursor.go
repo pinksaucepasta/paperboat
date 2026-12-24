@@ -53,6 +53,9 @@ func (c *cursorTerminal) Read(data []byte) (int, error) {
 		sequence = uint64(max(c.sequence.Load(), 0))
 	}
 	c.outputMu.Unlock()
+	if n > 0 && c.outputSink != nil {
+		c.outputSink(n, sequence)
+	}
 	if sequence > 0 && c.sequenceSink != nil {
 		c.sequenceSink(int(sequence))
 	}

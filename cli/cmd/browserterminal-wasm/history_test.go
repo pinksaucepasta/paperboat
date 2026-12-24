@@ -25,7 +25,7 @@ func TestHistoryAnswersAreUnpackedWithinBounds(t *testing.T) {
 	if err != nil || string(page.Screen) != "screen" || string(page.Chunks[1].Data) != "two" || page.Boundary != 9 {
 		t.Fatalf("page %+v: %v", page, err)
 	}
-	tooLarge := chunk(0, make([]byte, historyChunkMax+1))
+	tooLarge := chunk(0, make([]byte, protocol.TerminalHistoryChunkMax+1))
 	lies := chunk(0, []byte("one"))
 	lies.End = 2
 	narrow := chunk(0, []byte("one"))

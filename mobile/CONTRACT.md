@@ -194,6 +194,7 @@ type Platform interface {          // implemented in Kotlin
     Event(json string)                      // forwarded to the Dart events stream as is
     TerminalOutput(handle string, data []byte)
     TerminalReset(handle string)            // before a full replay
+    TerminalHistory(handle string, data []byte) // the terminal again, with older output; replaces it when not scrolled up
     Interfaces() (string, error)            // JSON list of java.net.NetworkInterface: Android denies Go its own
 }
 func StartErrorReporting(dsn, release, dataDir string) // once, before New; obeys reporting.set, and reports the Go crash the last run left in dataDir
