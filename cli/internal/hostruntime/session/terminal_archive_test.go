@@ -3,6 +3,7 @@ package session
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -188,6 +189,10 @@ func TestArchiveGoldenScreenForTheConsole(t *testing.T) {
 	t.Logf("golden screen: %q", got)
 	if !bytes.HasPrefix(got, []byte("\x1b[8;8;30t")) || bytes.Contains(got, []byte("line 1\r")) || !bytes.Contains(got, []byte("last prompt")) {
 		t.Fatalf("screen %q", got)
+	}
+	s.continuation.pending = make([]byte, protocol.MaxTerminalScreenCheckpointBytes)
+	if _, err := s.visibleScreen(); !errors.Is(err, ErrResourceLimit) {
+		t.Fatalf("a screen no reader takes: %v", err)
 	}
 }
 

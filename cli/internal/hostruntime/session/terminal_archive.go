@@ -225,7 +225,7 @@ func (m *Manager) History(sessionID string, request HistoryRequest) (protocol.Te
 	return page, nil
 }
 
-// visibleScreen is the checkpoint without its scrollback. The caller holds opMu.
+// visibleScreen is the checkpoint without its scrollback, within the bound a reader unpacks. The caller holds opMu.
 func (s *managedSession) visibleScreen() ([]byte, error) {
 	if s.continuation.overflow {
 		return nil, ErrResourceLimit
@@ -233,5 +233,9 @@ func (s *managedSession) visibleScreen() ([]byte, error) {
 	none := 0
 	screen := fmt.Appendf(nil, "\x1b[8;%d;%dt", s.screen.Rows(), s.screen.Cols())
 	screen = append(screen, xterm.NewSerializeAddon(s.screen).Serialize(&xterm.SerializeOptions{Scrollback: &none})...)
-	return append(screen, s.continuation.pending...), nil
+	screen = append(screen, s.continuation.pending...)
+	if len(screen) > protocol.MaxTerminalScreenCheckpointBytes {
+		return nil, ErrResourceLimit
+	}
+	return screen, nil
 }
