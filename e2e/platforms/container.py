@@ -43,7 +43,7 @@ PUBLISHED_PACKAGES = {
 
 SYSTEM_PB = '/usr/local/bin/pb'  # the machine's one pb, whoever installs it
 SUDOERS = '/etc/sudoers.d/pbe2e'
-SUDO_RETRY = 'Run `sudo pb uninstall` to finish removing Paperboat.'  # cli/cmd/pb/errors_types.go uninstallRetryHint
+SUDO_RETRY = 'Run `pb uninstall` to finish removing Paperboat.'  # cli/cmd/pb/errors_types.go uninstallRetryHint
 # The other refusal an ordinary user's uninstall meets first, at the admin socket: the exact elevated command pb
 # prints (cli/internal/adminclient Command). Either wording means: told to re-run with sudo, so do, and judge that run.
 ADMIN_RETRY = 'This needs an administrator. Run: sudo -- '

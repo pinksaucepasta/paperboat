@@ -47,9 +47,9 @@ func OtherAccountMessage(loginUser string) string {
 	if loginUser == "" {
 		loginUser = "another account"
 	}
-	change := "sudo pb set --user"
+	change := "pb set --user" // it asks for administrator rights itself
 	if runtime.GOOS == "windows" {
-		change = "pb set --user from an elevated terminal"
+		change += " from an elevated terminal"
 	}
 	return "Paperboat on this computer is used by " + loginUser + ". An administrator can change that with " + change + "."
 }
@@ -90,6 +90,14 @@ func Default() Escalator {
 		Rerun:       rerunElevated,
 		Stderr:      os.Stderr,
 	}
+}
+
+type beforeRerunKey struct{}
+
+// BeforeRerun makes Do run stop before an elevated re-run under ctx: a live progress line would draw over the
+// password prompt.
+func BeforeRerun(ctx context.Context, stop func()) context.Context {
+	return context.WithValue(ctx, beforeRerunKey{}, stop)
 }
 
 // Do calls paperboatd. For a role refusal it escalates (see Decide); a service that is not running, or any other
@@ -152,6 +160,9 @@ func (e Escalator) escalate(ctx context.Context, roleErr *adminapi.RoleError) er
 	case ActionOtherAccount:
 		return &Refusal{Message: OtherAccountMessage(roleErr.LoginUser), Cause: roleErr}
 	case ActionRerun:
+		if stop, ok := ctx.Value(beforeRerunKey{}).(func()); ok {
+			stop()
+		}
 		executable, err := e.absExecutable()
 		if err != nil {
 			return &Refusal{Message: "This needs an administrator, and Paperboat could not find its own program to re-run it.", Cause: errors.Join(roleErr, err)}
