@@ -15,15 +15,16 @@ import (
 const updateSilence = time.Second
 
 // e2eHeldStreams holds a terminal, a pb ssh and a pb exec to the machine argv[1] until /tmp/streams.stop exists. A number
-// is typed into the first two every 50 ms and the machine's shell answers it as <n> (never the local echo); the exec
-// counts by itself. It prints one JSON line: per stream the answers, the silences over 150 ms as [epoch, ms], and how it ended.
+// is typed into the first two every argv[2] seconds, once more at the end, and the machine's shell answers it as <n> (never
+// the local echo); the exec counts by itself every 50 ms, and is left out when the other two are idle. It prints one JSON
+// line: per stream the answers, those that took over 150 ms as [epoch, ms], and how it ended.
 const e2eHeldStreams = `import json, os, pty, re, select, signal, subprocess, sys, time
-target, PB = sys.argv[1], "/usr/local/bin/pb"
+target, every, PB = sys.argv[1], float(sys.argv[2]), "/usr/local/bin/pb"
 LOOP = b"stty -echo; echo GO_$((40+2)); while read l; do echo \"<$l>\"; done\n"
 class Stream:
     def __init__(self, name, argv, typed):
         self.name, self.typed, self.buf, self.last, self.at, self.count, self.missing, self.gaps, self.ended = name, typed, b"", -1, 0, 0, 0, [], ""
-        self.go, self.sent, self.started, self.tail = not typed, -1, time.time(), b""
+        self.go, self.sent, self.started, self.tail, self.keys = not typed, -1, time.time(), b"", {}
         if typed:
             self.pid, self.fd = pty.fork()
             if self.pid == 0:
@@ -31,10 +32,18 @@ class Stream:
                 fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
                 os.environ["TERM"] = "xterm-256color"
                 os.execv(argv[0], argv)
+            os.set_blocking(self.fd, False) # a stream that hangs must not hold up the others
         else:
             p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             self.pid, self.fd = p.pid, p.stdout.fileno()
             self.process = p
+    def key(self):
+        try:
+            self.keys[self.sent] = time.time()
+            os.write(self.fd, b"%d\n" % self.sent)
+            self.sent += 1
+        except OSError:
+            pass
     def read(self):
         try:
             data = os.read(self.fd, 65536)
@@ -53,42 +62,46 @@ class Stream:
             if n <= self.last:
                 continue
             self.missing += n - self.last - 1
-            if self.at and now - self.at > 0.15:
-                self.gaps.append([round(self.at, 3), round(1000 * (now - self.at))])
+            since = self.keys.pop(n, now) if self.typed else self.at or now
+            if now - since > 0.15:
+                self.gaps.append([round(since, 3), round(1000 * (now - since))])
             self.last, self.at, self.count = n, now, self.count + 1
         self.buf = self.buf[-64:]
 count = "i=0; while :; do echo \"<$i>\"; i=$((i+1)); sleep 0.05; done"
-streams = [Stream("terminal", [PB, "connect", target, "--status-bar", "off"], True), Stream("ssh", [PB, "ssh", target], True), Stream("exec", [PB, "exec", target, "--", "sh", "-c", count], False)]
-next_key, stopping = time.time(), 0
+streams = [Stream("terminal", [PB, "connect", target, "--status-bar", "off"], True), Stream("ssh", [PB, "ssh", target], True)]
+if every < 1:
+    streams.append(Stream("exec", [PB, "exec", target, "--", "sh", "-c", count], False))
+next_key, stopping, was_ready = time.time(), 0, 0
 while not stopping or time.time() < stopping:
     open_streams = [s for s in streams if not s.ended]
     for s in open_streams:
         if s.typed and not s.go and int(time.time() - s.started) >= 6 and s.sent < 0:
             os.write(s.fd, LOOP)
             s.sent = 0
-    ready, _, _ = select.select([s.fd for s in open_streams], [], [], max(0, next_key - time.time()))
+    ready, _, _ = select.select([s.fd for s in open_streams], [], [], min(0.5, max(0, next_key - time.time())))
     for s in open_streams:
         if s.fd in ready:
             s.read()
     if time.time() >= next_key:
-        next_key += 0.05
+        next_key += every if was_ready else 0.05
         for s in open_streams:
             if s.typed and s.go and not s.ended and not stopping:
-                try:
-                    os.write(s.fd, b"%d\n" % s.sent)
-                    s.sent += 1
-                except OSError:
-                    pass
-        if all(s.count > 20 for s in streams) and not os.path.exists("/tmp/streams.ready"):
+                s.key()
+        if all(s.count > 20 for s in streams) and not was_ready:
+            was_ready = time.time()
             open("/tmp/streams.ready", "w").close()
-        if not stopping and os.path.exists("/tmp/streams.stop"):
-            stopping = time.time() + 3
+    if not stopping and os.path.exists("/tmp/streams.stop"):
+        for s in open_streams:
+            if s.typed and s.go and not s.ended:
+                s.key()
+        stopping = time.time() + 15
 end = time.time()
 for s in streams:
     if not s.ended:
         os.kill(s.pid, signal.SIGKILL)
-        if s.typed and s.last < s.sent - 1 or not s.typed and end - s.at > 1:
-            s.gaps.append([round(s.at, 3), round(1000 * (end - s.at))])
+        since = min((at for n, at in s.keys.items() if n > s.last), default=end) if s.typed else s.at
+        if end - since > 1:
+            s.gaps.append([round(since, 3), round(1000 * (end - since))])
 print(json.dumps({s.name: {"answers": s.count, "missing": s.missing, "silences": s.gaps, "ended": s.ended} for s in streams}))`
 
 type heldStream struct {
@@ -101,9 +114,20 @@ type heldStream struct {
 // the relay only. Every worker of the machine has the machine's one peer key and the older ones go on serving what is open
 // (Host.DrainLocal), so the second update has three of them (2026-12-24: it ended the terminal and the SSH session, and every
 // check updated only once or opened its streams afterwards).
-func TestE2EUpdateStreams(t *testing.T) {
-	e := startE2E(t, []string{"e2e-a", "e2e-b"})
-	updated, client := "e2e-a", "e2e-b"
+func TestE2EUpdateStreams(t *testing.T) { updateStreams(t, false) }
+
+// TestE2EUpdateIdleStreams is the same with an idle terminal and an idle pb ssh, while another computer uses the updated
+// machine: its newest worker sends all the time and the one that has the idle streams does not, so a renewed WireGuard
+// session (every two minutes) of the first computer must still reach the worker it has its streams on.
+func TestE2EUpdateIdleStreams(t *testing.T) { updateStreams(t, true) }
+
+func updateStreams(t *testing.T, idle bool) {
+	const updated, client, other = "e2e-a", "e2e-b", "e2e-t"
+	machines, every, names := []string{updated, client}, "0.05", []string{"terminal", "ssh", "exec"}
+	if idle {
+		machines, every, names = append(machines, other), "3600", names[:2]
+	}
+	e := startE2E(t, machines)
 	builds := []string{"ok", "ok2"}
 	e.step("build two versions", func() error {
 		for _, build := range builds {
@@ -133,11 +157,11 @@ func TestE2EUpdateStreams(t *testing.T) {
 	}
 	e.step("the machine answers through the relay", func() error { return waitFor(90*time.Second, relayed) })
 
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
 	var printed, failed strings.Builder
 	holding := exec.CommandContext(ctx, "docker", "exec", "-u", "pbt", "-e", "HOME=/home/pbt", "-e", "XDG_RUNTIME_DIR=/run/user/1000", "-w", "/home/pbt",
-		e.ctr(client), "python3", "-c", e2eHeldStreams, updated)
+		e.ctr(client), "python3", "-c", e2eHeldStreams, updated, every)
 	holding.Stdout, holding.Stderr = &printed, &failed
 	if err := holding.Start(); err != nil {
 		t.Fatal(err)
@@ -150,12 +174,12 @@ func TestE2EUpdateStreams(t *testing.T) {
 		}
 		err := <-held
 		var streams map[string]heldStream
-		if json.Unmarshal([]byte(printed.String()), &streams) != nil || len(streams) != 3 {
+		if json.Unmarshal([]byte(printed.String()), &streams) != nil || len(streams) != len(names) {
 			return nil, fmt.Errorf("the open streams reported %q %s: %v", lastBytes(printed.String(), 600), lastBytes(failed.String(), 600), err)
 		}
 		return streams, nil
 	}
-	e.step("terminal, pb ssh and pb exec answer", func() error {
+	e.step(strings.Join(names, ", ")+" answer", func() error {
 		err := waitFor(60*time.Second, func() error { _, err := e.docker(client, "test", "-e", "/tmp/streams.ready"); return err })
 		if err != nil {
 			streams, stopErr := stop()
@@ -185,24 +209,34 @@ func TestE2EUpdateStreams(t *testing.T) {
 			return installed(result, candidateVersion(build))
 		})
 		workers("after the update to " + build)
+		if idle {
+			e.step("another computer uses it", func() error {
+				if err := e.pbWant("other-ok", other, "exec", updated, "--", "echo", "other-ok"); err != nil {
+					return err
+				}
+				_, err := e.run(time.Minute, "docker", "exec", "-d", "-u", "pbt", "-e", "HOME=/home/pbt", "-e", "XDG_RUNTIME_DIR=/run/user/1000", "-w", "/home/pbt",
+					e.ctr(other), "/usr/local/bin/pb", "exec", updated, "--", "sh", "-c", "while :; do echo busy; sleep 0.05; done")
+				return err
+			})
+		}
+		time.Sleep(200 * time.Second) // WireGuard renews a session after two minutes and gives it up after three
+		workers("200 s later")
 	}
-	time.Sleep(130 * time.Second) // WireGuard renews a session after two minutes: that handshake must not end the streams either
-	workers("two minutes later")
 
 	e.step("nothing was cut", func() error {
 		streams, err := stop()
 		if err != nil {
 			return err
 		}
-		for _, name := range []string{"terminal", "ssh", "exec"} {
+		for _, name := range names {
 			s := streams[name]
-			t.Logf("%s: %d answers, %d missing, silences over 150 ms as [epoch, ms]: %.3f, ended: %q", name, s.Answers, s.Missing, s.Silences, s.Ended)
+			t.Logf("%s: %d answers, %d missing, over 150 ms as [epoch, ms]: %.3f, ended: %q", name, s.Answers, s.Missing, s.Silences, s.Ended)
 			if s.Ended != "" {
 				err = errors.Join(err, fmt.Errorf("%s ended: %s", name, s.Ended))
 			}
 			for _, silence := range s.Silences {
 				if silence[1] > float64(updateSilence.Milliseconds()) {
-					err = errors.Join(err, fmt.Errorf("%s said nothing for %.0f ms from %.3f, limit %s", name, silence[1], silence[0], updateSilence))
+					err = errors.Join(err, fmt.Errorf("%s did not answer for %.0f ms from %.3f, limit %s", name, silence[1], silence[0], updateSilence))
 				}
 			}
 			if s.Missing > 0 && name != "terminal" { // a terminal that comes back shows its screen, not every line
