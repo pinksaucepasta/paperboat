@@ -599,7 +599,13 @@ func TestRestartUnderSystemdExitsForTheDescriptorStore(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		exitForRestart, restartUnit = exit, restart
-		signal.Reset(syscall.SIGTERM)
+		// signal.Reset does not undo Ignore, and every process a later test starts would ignore SIGTERM too.
+		taken := make(chan os.Signal, 1)
+		signal.Notify(taken, syscall.SIGTERM)
+		signal.Stop(taken)
+		if signal.Ignored(syscall.SIGTERM) {
+			t.Error("SIGTERM is still ignored after this test")
+		}
 	})
 	// An exec of this path would fail with ENOENT instead.
 	if err := (&unixPlatform{executable: filepath.Join(t.TempDir(), "pb"), stderr: io.Discard}).Restart(t.Context()); err != nil || !slices.Equal(steps, []string{"restart", "exit 0"}) {
