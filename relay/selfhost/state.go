@@ -179,7 +179,7 @@ func ClaimedGlobal(dir string) bool {
 }
 
 // NodeName is the name operators know a Paperboat-managed global node by: the first label of its server name,
-// <region>-<label>.<zone> (europe-helsinki-1), as the edge shows it (edge config NodeName). A self-hosted node, or one
+// <ID>.<zone> (europe-helsinki-1), as the edge shows it (edge config NodeName). A self-hosted node, or one
 // whose endpoint is an address, has none here.
 func NodeName(dir string) string {
 	if !ClaimedGlobal(dir) {

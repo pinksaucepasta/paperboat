@@ -82,8 +82,8 @@ func (s *Service) CreateJoin(ctx context.Context, actor string, scope Scope, reg
 	}
 	out = Join{JoinID: "join_" + randomIdentity(), ExpiresAt: s.now().UTC().Add(joinLifetime)}
 	token = joinPrefix + randomToken(32)
-	if host, _, _ := strings.Cut(s.joinHost(&joining{id: out.JoinID, region: region}), "."); operator && len(host) > 63 {
-		return Join{}, "", invalidRegion("The ID of region %s is too long for the name of a node. Add a region with an ID of at most 54 characters.", region)
+	if operator && s.Names != nil && !s.Names.ownName(s.Names.NodeName(id)) {
+		return Join{}, "", invalidRegion("The ID %q can’t be the name of a node. Choose another.", id)
 	}
 	err = s.withRegionTx(ctx, actor, scope, func(tx *sql.Tx) error {
 		if err := s.joinRegion(ctx, tx, scope, region); err != nil {
@@ -93,6 +93,9 @@ func (s *Service) CreateJoin(ctx context.Context, actor string, scope Scope, reg
 			return err
 		}
 		if err = serverIDFree(findSQL(ctx, tx), scope, id, ""); err != nil {
+			return err
+		}
+		if err = s.nodeNameFree(ctx, tx, scope, id); err != nil {
 			return err
 		}
 		var open int
@@ -236,13 +239,39 @@ func (s *Service) JoinTarget(ctx context.Context, token string) (JoinTarget, err
 	return out, nil
 }
 
-// joinHost is the DNS name of the node for everyone that j adds, "" when this server makes none. Its label comes from the line, not from
-// what the admin typed, so a new node never takes the name of another.
+// joinHost is the DNS name of the node for everyone that j adds, "" when this server makes none.
 func (s *Service) joinHost(j *joining) string {
 	if s.Names == nil {
 		return ""
 	}
-	return s.Names.NodeName(j.region, j.id[len(j.id)-8:])
+	return s.Names.NodeName(j.slug)
+}
+
+// lineIDFree refuses the ID of a node for everyone that an open install line has: that node will take the ID, and its name.
+func lineIDFree(find finder, scope Scope, id string) error {
+	if scope.Kind != "global" {
+		return nil
+	}
+	err := find(`SELECT 1 FROM paperboat.selfhost_join_tokens WHERE scope_kind=$1 AND scope_id=$2 AND slug=$3 AND used_at IS NULL AND expires_at>now() LIMIT 1`, scope.Kind, scope.ID, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err == nil {
+		err = &regionError{message: fmt.Sprintf("An install command for the ID %q is still open. Use that one, wait until it expires (one hour), or choose another ID.", id), base: ErrServerExists}
+	}
+	return err
+}
+
+// nodeNameFree refuses the ID of a new node for everyone that an open install line has, or whose name a node kept that has another ID now.
+func (s *Service) nodeNameFree(ctx context.Context, tx *sql.Tx, scope Scope, id string) error {
+	if err := lineIDFree(findSQL(ctx, tx), scope, id); err != nil || scope.Kind != "global" || s.Names == nil {
+		return err
+	}
+	err := s.hostFree(ctx, tx, s.Names.NodeName(id), []byte{})
+	if errors.Is(err, errMachineName) {
+		err = &regionError{message: fmt.Sprintf("Another node still has the name %s. Choose another ID.", s.Names.NodeName(id)), base: ErrServerExists}
+	}
+	return err
 }
 
 // JoinServer claims the machine at address, whose pbh made code, for the workspace the token is of.

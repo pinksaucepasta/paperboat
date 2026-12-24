@@ -64,9 +64,24 @@ func newNodeNames(database *db.DB, cfg config.Config, publisher *tunnelcert.Addr
 		return nil
 	}
 	return &selfhost.NodeNames{DB: database, Publisher: publisher, Domain: domain, RuntimeBaseDomain: cfg.RuntimeBaseDomain,
-		TunnelBaseDomain: cfg.Tunnel.BaseDomain, PartNames: installationNames(cfg), Served: func(ctx context.Context, name string, addresses []string) error {
+		TunnelBaseDomain: cfg.Tunnel.BaseDomain, PartNames: installationNames(cfg), Reserved: reservedNodeIDs(cfg, domain), Served: func(ctx context.Context, name string, addresses []string) error {
 			return selfhost.AuthoritativeServed(ctx, domain, name, addresses)
 		}}
+}
+
+// reservedNodeIDs are the labels under domain that are Paperboat's own: those no tunnel takes either, and those this server is set up with.
+func reservedNodeIDs(cfg config.Config, domain string) []string {
+	labels := append([]string{"errors", "files", "tunnel"}, cfg.Tunnel.ReservedSubdomains...)
+	hosts := []string{cfg.Tunnel.BaseDomain, cfg.RuntimeBaseDomain, cfg.LocalAccessBaseDomain, cfg.Certificates.ChallengeZone}
+	for _, host := range installationNames(cfg) {
+		hosts = append(hosts, host)
+	}
+	for _, host := range hosts {
+		if under, ok := strings.CutSuffix(strings.ToLower(host), "."+domain); ok {
+			labels = append(labels, under[strings.LastIndex(under, ".")+1:])
+		}
+	}
+	return labels
 }
 
 // installationNames are the names of the installation's parts that people and machines open.
