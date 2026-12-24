@@ -1,14 +1,16 @@
 {
  "log_level": "INFO",
  "mail": {
-  "endpoint": "https://api.resend.com/emails",
+  "smtp_host": "smtp.example.test",
+  "smtp_port": 465,
+  "smtp_username": "mail-user",
+  "smtp_idempotency_header": "Example-Idempotency-Key",
   "from": "Paperboat <noreply@mail.example-site.test>",
   "console_origin": "https://app.example-site.test",
   "site_url": "https://example-site.test",
   "invitation_lifetime_seconds": 2592000,
   "invitation_mail_dedup_seconds": 86400,
-  "abuse_mailbox": "abuse@mail.example-site.test",
-  "record_only": true
+  "abuse_mailbox": "abuse@mail.example-site.test"
  },
  "analytics": {
   "posthog_host": "https://eu.posthog.com",
@@ -114,43 +116,15 @@
  },
  "billing": {
   "topup_max_quantity": 100,
-  "personal_allowance_bytes": 5000000000,
   "limits": {
    "sdk": {
     "sessions_per_token": 10,
     "sessions_per_account": 100,
     "operations_per_token": 32,
     "operations_per_account": 128
-   },
-   "machines": {
-    "free": 100,
-    "pro": 1000,
-    "team_ceiling": 10000
-   },
-   "publications": {
-    "free": 10,
-    "pro": 100,
-    "team_ceiling": 10000
-   },
-   "browser_terminals": {
-    "free": 10,
-    "pro": 100,
-    "team_ceiling": 1000
-   },
-   "viewers_per_shared_terminal": 50,
-   "self_hosted_ceiling": 10000,
-   "raw_tunnels": {
-    "free": 0,
-    "pro": 10,
-    "team_per_seat": 10
    }
   },
   "fair_use": {
-   "edge_free_bytes_per_second": 64000,
-   "edge_bytes_per_second": 125000,
-   "team_per_seat_bytes": 100000000000,
-   "relay_mbit_free": 10,
-   "relay_mbit_paid": 100,
    "terminal_mbit": 10
   }
  },
@@ -465,8 +439,6 @@
   "superseded_mesh_entries": 3600000000000,
   "recordings": 7776000000000000,
   "node_capacity_daily": 7776000000000000,
-  "traffic_hourly": 691200000000000,
-  "traffic_daily": 34560000000000000,
   "fleet_daily": 34560000000000000,
   "ended_announcements": 7776000000000000,
   "deleted_teams": 2592000000000000,
@@ -489,10 +461,6 @@
   "disk_quota_mb": 2048,
   "max_key_generations": 100
  },
- "notifications": {
-  "receipt_email_endpoint": "",
-  "receipt_email_from": ""
- },
  "providers": {
   "github": {
    "base_url": "https://api.github.com"
@@ -506,7 +474,7 @@
   "max_pending_approvals": 20
  },
  "secrets": {
-  "resend_api_key": "re_placeholder",
+  "smtp_password": "smtp-password-placeholder",
   "sentry_api_token": "sntrys_placeholder",
   "posthog_personal_api_key": "phx_placeholder",
   "status_nodes_token": "status-nodes-token-placeholder-0123456789",
@@ -524,8 +492,7 @@
    "current:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
   ],
   "diagnostics_access_key": "diagnostics-access",
-  "diagnostics_secret_key": "diagnostics-secret-placeholder",
-  "receipt_email_token": ""
+  "diagnostics_secret_key": "diagnostics-secret-placeholder"
  },
  "release_directory": "/srv/paperboat-releases/current",
  "release_base_url": "https://get.example.test",

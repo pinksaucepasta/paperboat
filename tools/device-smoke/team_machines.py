@@ -80,7 +80,7 @@ def main():
         activity = (member if args.device_role == 'owner' else owner)('team', 'activity', team, '--limit', '50', '--json')
         events = [e for e in activity['items'] if e.get('details', {}).get('machine_id') == machine_id]
         kinds = sorted({e['action'] for e in events})
-        for needed in ('team.machine_share', 'team.machine_grant', 'team.machine_unshare'):
+        for needed in ('machine.shared', 'machine.access_granted', 'machine.unshared'):
             if needed not in kinds:
                 raise RuntimeError('team activity lacks %s for this machine; saw: %s' % (needed, ', '.join(kinds)[:200]))
     finally:

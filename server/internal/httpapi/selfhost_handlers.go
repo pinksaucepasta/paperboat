@@ -57,7 +57,20 @@ func selfhostError(w http.ResponseWriter, r *http.Request, e error) {
 		writeLiveEdgeChange(w, r, live)
 		return
 	}
+	var join *selfhost.JoinError
+	if errors.As(e, &join) {
+		writeError(w, r, joinStatus(join.Code), join.Code, join.Message)
+		return
+	}
 	switch {
+	case expectedHTTPErrorOnly(e, selfhost.ErrServerNotFound):
+		status, code, message = 404, "server_not_found", "This server was not found. It may have been removed."
+	case expectedHTTPErrorOnly(e, selfhost.ErrShareCode):
+		status, code, message = 404, "share_code_invalid", e.Error()
+	case expectedHTTPErrorOnly(e, selfhost.ErrAlreadyShared):
+		status, code, message = 409, "already_shared", e.Error()
+	case expectedHTTPErrorOnly(e, selfhost.ErrServerExists):
+		status, code, message = 409, "server_exists", e.Error()
 	case expectedHTTPErrorOnly(e, selfhost.ErrInvalid):
 		status, code, message = 400, "invalid_request", e.Error()
 	case expectedHTTPErrorOnly(e, selfhost.ErrInstallationNotFound):
@@ -125,6 +138,7 @@ func selfhostDecodeStrict(body []byte, v any) error {
 // self-host request, and the two must agree when both are given.
 type regionBody struct {
 	Name  string         `json:"name"`
+	ID    string         `json:"id"` // of a new region only
 	Scope selfhost.Scope `json:"scope"`
 }
 
@@ -165,17 +179,25 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 		selfhostError(w, r, selfhost.ErrInvalid)
 		return
 	}
-	isInventory := r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/installations")
-	for key, values := range q {
-		inventoryKey := key == "limit" || key == "offset" || key == "cursor" || key == "q" || key == "capability" || key == "enrollment_state" || key == "ready" || key == "sort"
-		if (key != "scope_kind" && key != "scope_id" && !(isInventory && inventoryKey)) || len(values) != 1 {
-			selfhostError(w, r, selfhost.ErrInvalid)
-			return
+	// The lists of installations check their own parameters (selfhostInventoryOptions).
+	isInventory := r.Method == "GET" && (strings.HasSuffix(r.URL.Path, "/installations") || strings.HasSuffix(r.URL.Path, "/servers"))
+	if !isInventory {
+		for key, values := range q {
+			if operator || key != "scope_kind" && key != "scope_id" || len(values) != 1 {
+				selfhostError(w, r, selfhost.ErrInvalid)
+				return
+			}
 		}
 	}
 	scope := selfhost.Scope{Kind: q.Get("scope_kind"), ID: q.Get("scope_id")}
 	if operator {
 		scope = selfhost.Scope{Kind: "global", ID: "global"}
+		// A customer's own servers have their own paths, so that opening them is recorded as opening their record.
+		if account, team := r.PathValue("account_id"), r.PathValue("team_id"); account != "" {
+			scope = selfhost.Scope{Kind: "account", ID: account}
+		} else if team != "" {
+			scope = selfhost.Scope{Kind: "team", ID: team}
+		}
 	}
 	var out any = map[string]any{}
 	var e error
@@ -189,12 +211,15 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 		var in regionBody
 		in, scope, e = h.regionWrite(w, r, scope)
 		if e == nil {
-			out, e = h.Service.CreateRegion(r.Context(), actor, scope, in.Name)
+			out, e = h.Service.CreateRegion(r.Context(), actor, scope, in.Name, in.ID)
 			status = 201
 		}
 	case r.Method == "PATCH" && r.PathValue("regionID") != "":
 		var in regionBody
 		in, scope, e = h.regionWrite(w, r, scope)
+		if in.ID != "" { // never changes: the servers, the tunnels' addresses and the owner's DNS records carry it
+			e = selfhost.ErrInvalid
+		}
 		if e == nil {
 			out, e = h.Service.RenameRegion(r.Context(), actor, scope, r.PathValue("regionID"), in.Name)
 		}
@@ -205,7 +230,7 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 		b, e = selfhostRead(w, r)
 		var in selfhost.EnrollRequest
 		if e == nil {
-			e = decodeEnrollRequest(b, &in)
+			e = selfhostDecodeStrict(b, &in)
 		}
 		if e == nil {
 			in.Scope = scope
@@ -213,22 +238,20 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 			checks, e = h.Service.CheckPorts(r.Context(), actor, in, operator)
 			out = map[string]any{"checks": checks}
 		}
-	case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/enrollments"):
+	case operator && r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/enrollments"):
 		var b []byte
 		b, e = selfhostRead(w, r)
 		var in selfhost.EnrollRequest
 		if e == nil {
-			e = decodeEnrollRequest(b, &in)
-		}
-		if operator {
-			in.Scope = scope
+			e = selfhostDecodeStrict(b, &in)
 		}
 		if e == nil {
+			in.Scope = scope
 			var list []selfhost.Installation
 			list, e = h.Service.Enroll(r.Context(), actor, in, operator)
 			out = map[string]any{"installations": list}
 		}
-	case r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/installations"):
+	case isInventory:
 		var options selfhost.InventoryOptions
 		options, e = selfhostInventoryOptions(r)
 		if e == nil {
@@ -265,12 +288,6 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 				out, e = h.Service.RequestUpdate(r.Context(), actor, r.PathValue("installationID"), operator, target)
 			}
 		}
-	case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/verify-ingress"):
-		e = h.Service.VerifyIngressScoped(r.Context(), actor, r.PathValue("installationID"), operator)
-	case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/drain"):
-		out, e = h.drainOrResume(w, r, actor, operator, true)
-	case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/resume"):
-		out, e = h.drainOrResume(w, r, actor, operator, false)
 	case r.Method == "DELETE" && r.PathValue("installationID") != "":
 		e = h.Service.RemoveScoped(r.Context(), actor, r.PathValue("installationID"), operator)
 	case r.Method == "GET" && r.PathValue("capability") != "":
@@ -293,24 +310,6 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 		return
 	}
 	selfhostJSON(w, status, map[string]any{"data": out})
-}
-
-// drainOrResume reads {"move":bool} (drain) or {} (resume) and returns the installation.
-func (h *SelfhostHandlers) drainOrResume(w http.ResponseWriter, r *http.Request, actor string, operator, drain bool) (any, error) {
-	b, err := selfhostRead(w, r)
-	var in struct {
-		Move bool `json:"move"`
-	}
-	if err == nil {
-		err = selfhostDecode(b, &in)
-	}
-	if err != nil || (!drain && in.Move) {
-		return nil, selfhost.ErrInvalid
-	}
-	if drain {
-		return h.Service.DrainScoped(r.Context(), actor, r.PathValue("installationID"), operator, in.Move)
-	}
-	return h.Service.ResumeScoped(r.Context(), actor, r.PathValue("installationID"), operator)
 }
 
 func selfhostInventoryOptions(r *http.Request) (selfhost.InventoryOptions, error) {
@@ -376,18 +375,4 @@ func selfhostInventoryOptions(r *http.Request) (selfhost.InventoryOptions, error
 		return options, selfhost.ErrInvalid
 	}
 	return options, nil
-}
-
-// decodeEnrollRequest refuses unknown fields, and an expect_* field that is present but null or empty (omit it instead).
-func decodeEnrollRequest(body []byte, in *selfhost.EnrollRequest) error {
-	var raw map[string]json.RawMessage
-	if err := selfhostDecodeStrict(body, in); err != nil || json.Unmarshal(body, &raw) != nil {
-		return selfhost.ErrInvalid
-	}
-	for _, k := range []string{"expect_region", "expect_capability"} {
-		if v, ok := raw[k]; ok && (string(v) == "null" || string(v) == `""`) {
-			return selfhost.ErrInvalid
-		}
-	}
-	return nil
 }

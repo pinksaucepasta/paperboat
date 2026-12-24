@@ -2,10 +2,10 @@ package httpapi
 
 import (
 	"encoding/json"
-	"github.com/pinksaucepasta/paperboat/server/internal/legalconsent"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -22,7 +22,7 @@ func TestClientConfigurationPublishesDashboardURLs(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/v1/client-configuration", nil)
 	recorder := httptest.NewRecorder()
 
-	clientConfiguration(cfg, []string{"mail"}).ServeHTTP(recorder, request)
+	clientConfiguration(Options{Config: cfg, Features: []string{"mail"}}).ServeHTTP(recorder, request)
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
@@ -62,9 +62,11 @@ func TestClientConfigurationPublishesConfiguredDomains(t *testing.T) {
 			cfg.Tunnel.BaseDomain = "public." + base
 			cfg.RuntimeBaseDomain = "runtime." + base
 			cfg.Mail.AbuseMailbox = "abuse@mail." + base
+			cfg.Mail.SMTPHost = "smtp." + base
 			cfg.Mail.SiteURL = "https://www." + base
 			w := httptest.NewRecorder()
-			clientConfiguration(cfg, []string{"mail"}).ServeHTTP(w, httptest.NewRequest("GET", "/v1/client-configuration", nil))
+			consent := &PurchaseConsent{Version: "2026-01-01", Text: "No refunds."}
+			clientConfiguration(Options{Config: cfg, PurchaseConsent: consent}).ServeHTTP(w, httptest.NewRequest("GET", "/v1/client-configuration", nil))
 			var response struct {
 				Data map[string]any `json:"data"`
 			}
@@ -74,6 +76,7 @@ func TestClientConfigurationPublishesConfiguredDomains(t *testing.T) {
 			for field, want := range map[string]string{
 				"issuer":                   "https://api." + base,
 				"installer_base_url":       "https://get." + base,
+				"installer_server_url":     "https://api." + base,
 				"console_url":              "https://console." + base,
 				"local_access_base_domain": "local." + base,
 				"preview_base_domain":      "public." + base,
@@ -89,8 +92,14 @@ func TestClientConfigurationPublishesConfiguredDomains(t *testing.T) {
 			if endings, _ := json.Marshal(response.Data["ssh_endings"]); string(endings) != `["box.`+base+`","local.`+base+`"]` {
 				t.Errorf("ssh_endings=%s", endings)
 			}
-			if c, _ := response.Data["purchase_consent"].(map[string]any); c["version"] != legalconsent.Version || c["text"] != legalconsent.Text {
+			if c, _ := response.Data["purchase_consent"].(map[string]any); c["version"] != consent.Version || c["text"] != consent.Text {
 				t.Errorf("purchase_consent=%v", response.Data["purchase_consent"])
+			}
+			cfg.ReleaseDirectory = "/releases" // the server that publishes the releases: pb is built for it
+			w = httptest.NewRecorder()
+			clientConfiguration(Options{Config: cfg}).ServeHTTP(w, httptest.NewRequest("GET", "/v1/client-configuration", nil))
+			if w.Code != 200 || strings.Contains(w.Body.String(), "purchase_consent") || strings.Contains(w.Body.String(), "installer_server_url") {
+				t.Errorf("without terms to sell under, on our own server: %d %s", w.Code, w.Body)
 			}
 		})
 	}
@@ -125,7 +134,7 @@ func TestClientConfigurationRejectsMissingOrInvalidDeployment(t *testing.T) {
 			c.HTTP.BrowserLoginOrigin = "https://console.example.test"
 			mutate(&c)
 			w := httptest.NewRecorder()
-			clientConfiguration(c, nil).ServeHTTP(w, httptest.NewRequest("GET", "/v1/client-configuration", nil))
+			clientConfiguration(Options{Config: c}).ServeHTTP(w, httptest.NewRequest("GET", "/v1/client-configuration", nil))
 			var response ErrorResponse
 			if json.Unmarshal(w.Body.Bytes(), &response) != nil || w.Code != 503 || response.Error.Code != "client_configuration_unavailable" {
 				t.Fatalf("status=%d code=%s", w.Code, response.Error.Code)

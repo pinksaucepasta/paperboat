@@ -56,10 +56,21 @@ func execCommander(ctx context.Context, name string, args ...string) (string, er
 	return string(out), err
 }
 
+// childEnvironment is all a program pbh starts gets from pbh's own environment.
+func childEnvironment() []string {
+	var env []string
+	for _, name := range []string{"PATH", "HOME", "LANG"} {
+		if value := os.Getenv(name); value != "" {
+			env = append(env, name+"="+value)
+		}
+	}
+	return env
+}
+
 // localeC runs a command with the C locale: ufw, firewall-cmd, iptables, nft and ip translate their output, and
 // pbh reads it ("Rule added", "Status: active", "yes").
 func localeC(cmd *exec.Cmd) *exec.Cmd {
-	cmd.Env = append(os.Environ(), "LC_ALL=C", "LANGUAGE=C")
+	cmd.Env = append(childEnvironment(), "LC_ALL=C", "LANGUAGE=C")
 	return cmd
 }
 

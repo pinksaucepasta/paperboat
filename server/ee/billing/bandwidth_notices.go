@@ -16,12 +16,13 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 )
 
 // BandwidthThrottledEvent is the Activity action shown to the workspace's owner and admins when its fair-use
 // bandwidth is used up and its edge and relay traffic slows down.
-const BandwidthThrottledEvent = "billing.bandwidth_throttled"
+const BandwidthThrottledEvent = "bandwidth.limit_reached"
 
 // ConfigureNotificationMail supplies the deployment's mail policy. Without it (no mail
 // provider key) the Activity event is still recorded and no mail is queued.
@@ -29,24 +30,16 @@ func (s *WorkspaceService) ConfigureNotificationMail(policy config.Transactional
 	s.mail, s.mailEnabled = policy, enabled
 }
 
-// SetThrottleRates tells the notices and the overview how fast a throttled workspace's public traffic runs (the edges get
-// the same values, as per-edge shares, from the same server configuration).
-func (s *WorkspaceService) SetThrottleRates(fair config.FairUse) { s.throttle = fair }
-
-// throttleMbit is the speed of a throttled workspace in Mbit/s: Free's, or a paid plan's.
-func (s *WorkspaceService) throttleMbit(paid bool) float64 {
+// planOf is what the workspace's plan includes now: Free's while it is not paid.
+func planOf(workspaceID string, paid bool) limits.PlanSet {
+	plan := limits.Free
 	if paid {
-		return float64(s.throttle.EdgeBytesPerSecond) * 8 / 1e6
+		plan = limits.Pro
+		if strings.HasPrefix(workspaceID, "team:") {
+			plan = limits.Team
+		}
 	}
-	return float64(s.throttle.EdgeFreeBytesPerSecond) * 8 / 1e6
-}
-
-// relayMbit is one account's relay speed in Mbit/s while the pool is not used up: Free's, or a paid plan's.
-func (s *WorkspaceService) relayMbit(paid bool) float64 {
-	if paid {
-		return s.throttle.RelayMbitPaid
-	}
-	return s.throttle.RelayMbitFree
+	return limits.ForPlan(plan).PlanSet
 }
 
 // speed words a speed for people: "512 kbit/s", "1 Mbit/s".
@@ -74,7 +67,7 @@ func workspaceAudience(workspaceID string) (kind, id string, ok bool) {
 
 // noticeBandwidthWarningTx puts "80% of fair-use bandwidth used" in the workspace's bell, once per allowance period.
 func (s *WorkspaceService) noticeBandwidthWarningTx(ctx context.Context, tx *db.Tx, workspaceID string, window usageWindow, allowance int64) error {
-	mbit := s.throttleMbit(window.paid)
+	mbit := planOf(workspaceID, window.paid).SlowMbit
 	audience, id, ok := workspaceAudience(workspaceID)
 	// A delayed usage report can debit a period that is over already: nothing to warn about then.
 	if !ok || !window.end.After(time.Now()) {
@@ -113,7 +106,7 @@ WHERE workspace_id=$1 AND coalesce(budget_start,period_start)<$2`, workspaceID, 
 // every later debit or retry is a no-op. It runs in the debit's transaction, so a notice exists if and only if the debit
 // committed.
 func (s *WorkspaceService) noticeBandwidthThrottledTx(ctx context.Context, tx *db.Tx, workspaceID string, window usageWindow, allowance int64) error {
-	mbit := s.throttleMbit(window.paid)
+	mbit := planOf(workspaceID, window.paid).SlowMbit
 	kind, id, found := strings.Cut(workspaceID, ":")
 	// A delayed usage report can debit a period that is over already: its notices would never expire.
 	if !found || (kind != "personal" && kind != "team") || id == "" || !window.end.After(time.Now()) {

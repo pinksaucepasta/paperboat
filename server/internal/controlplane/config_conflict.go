@@ -122,7 +122,7 @@ func (s *ConfigConflictService) Request(ctx context.Context, userID, environment
 			return queryErr
 		}
 		return s.audit.WriteTx(ctx, tx, audit.Event{
-			ActorType: audit.ActorUser, ActorUserID: userID, EventType: "config.conflict_resolution_requested",
+			ActorType: audit.ActorUser, ActorUserID: userID, EventType: "config.conflict_answered",
 			ResourceType: "config_environment", ResourceID: environmentID,
 			IdempotencyKey: "config.conflict_resolution:" + result.ID,
 			Metadata: map[string]any{
@@ -176,9 +176,9 @@ func (s *ConfigConflictService) Acknowledge(ctx context.Context, identityToken, 
 			return applyErr
 		}
 		return s.audit.WriteTx(ctx, tx, audit.Event{
-			ActorType: audit.ActorSystem, EventType: "config.conflict_resolution_applied",
+			ActorType: audit.ActorSystem, EventType: "config.conflict_resolved",
 			ResourceType: "config_environment", ResourceID: holder.EnvironmentID,
-			IdempotencyKey: "config.conflict_resolution_applied:" + resolutionID + ":" + landedRevision,
+			IdempotencyKey: "config.conflict_resolved:" + resolutionID + ":" + landedRevision,
 			Metadata: map[string]any{
 				"assignment_id": holder.AssignmentID, "repository_id": holder.RepositoryID,
 				"machine_id": holder.MachineID, "installation_generation": holder.InstallationGeneration,

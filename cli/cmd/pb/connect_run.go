@@ -35,6 +35,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/telemetry"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
+	"github.com/pinksaucepasta/paperboat/shared/maintenance"
+	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
@@ -1023,9 +1025,9 @@ func friendlyAPIError(err error) string {
 	switch apiErr.Code {
 	case "team_subscription_required":
 		return "An active team subscription is required. " + teamSubscriptionRecovery + " No resource was created."
-	case "team_suspended":
+	case "team_suspended", serverfeature.MissingCode:
 		return apiErr.Error()
-	case "machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached", "account_deletion_console_only", "transfer_too_large", "team_limit",
+	case "machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached", "account_deletion_console_only", "transfer_too_large", maintenance.Code, "team_limit",
 		"invalid_recipe", "invalid_recipe_reach", "unknown_vault", "unknown_repository", "vault_key_missing", "recipe_name_taken", "recipe_token_taken",
 		"confirmation_required", "recipe_invalid", "recipe_expired", "recipe_replaced", "recipe_full", "recipe_machine_exists", "recipe_session_used", "vault_in_use", "vault_name_taken":
 		// The authored message plus the vetted billing or console link from the response (apiErrorMessageFor).

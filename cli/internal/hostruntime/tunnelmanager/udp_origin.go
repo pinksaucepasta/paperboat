@@ -2,7 +2,6 @@ package tunnelmanager
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
 	"io"
 	"net"
@@ -17,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hoststate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/neterr"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/proxyprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/udpflow"
 )
@@ -328,7 +328,7 @@ func (o *udpOrigin) deliver(from udpEdgeChannel, address netip.AddrPort, payload
 	target := o.address
 	o.mu.Unlock()
 	if o.route.ProxyProtocol == "every" || o.route.ProxyProtocol == "first" && first {
-		payload = append(proxyV2Datagram(address, target), payload...)
+		payload = append(proxyprotocol.V2(proxyprotocol.Datagram, address, target), payload...)
 	}
 	if _, err := client.conn.Write(payload); neterr.Refused(err) {
 		o.refusedBy(client)
@@ -487,26 +487,4 @@ func (o *udpOrigin) refusedBy(client *udpClient) {
 		o.address, o.fallback = o.fallback, o.address
 		o.drop(client)
 	}
-}
-
-var proxyV2Signature = []byte("\r\n\r\n\x00\r\nQUIT\n")
-
-// proxyV2Datagram is the PROXY protocol v2 header for a UDP packet from client
-// (https://www.haproxy.org/download/2.8/doc/proxy-protocol.txt, section 2.2). The destination is the local service: the
-// machine does not see which address of the edge the client used.
-func proxyV2Datagram(client, target netip.AddrPort) []byte {
-	source, destination := client.Addr(), target.Addr()
-	family := byte(0x12) // IPv4, datagram
-	if source.Is6() {
-		family = 0x22
-		destination = netip.AddrFrom16(destination.As16())
-	} else if !destination.Is4() {
-		destination = netip.IPv4Unspecified()
-	}
-	header := append(append([]byte(nil), proxyV2Signature...), 0x21, family)
-	addresses := append(source.AsSlice(), destination.AsSlice()...)
-	header = binary.BigEndian.AppendUint16(header, uint16(len(addresses)+4))
-	header = append(header, addresses...)
-	header = binary.BigEndian.AppendUint16(header, client.Port())
-	return binary.BigEndian.AppendUint16(header, target.Port())
 }

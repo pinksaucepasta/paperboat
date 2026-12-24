@@ -135,17 +135,18 @@ type AnnouncementReceipt struct {
 }
 
 type ApiToken struct {
-	ID         string
-	AccountID  string
-	TeamID     sql.NullString
-	Name       string
-	SecretHash []byte
-	Scope      []byte
-	CreatedAt  time.Time
-	ExpiresAt  time.Time
-	LastUsedAt sql.NullTime
-	RevokedAt  sql.NullTime
-	RevokedBy  sql.NullString
+	ID          string
+	AccountID   string
+	TeamID      sql.NullString
+	Name        string
+	SecretHash  []byte
+	Scope       []byte
+	CreatedAt   time.Time
+	ExpiresAt   time.Time
+	LastUsedAt  sql.NullTime
+	RevokedAt   sql.NullTime
+	RevokedBy   sql.NullString
+	Permissions []byte
 }
 
 type ApiTokenCreateRequest struct {
@@ -218,6 +219,9 @@ type AuditEvent struct {
 	Reason              sql.NullString
 	ClientIp            sql.NullString
 	UserAgent           sql.NullString
+	Note                sql.NullString
+	Targets             []byte
+	Changes             []byte
 }
 
 type AuditStreamDestination struct {
@@ -358,6 +362,13 @@ type BillingOperatorPolicy struct {
 	Revision               int64
 	UpdatedAt              time.Time
 	RenewalGraceSeconds    int32
+}
+
+type BillingPlanLimit struct {
+	Plan      string
+	Limits    []byte
+	Revision  int64
+	UpdatedAt time.Time
 }
 
 type BillingPortalOperation struct {
@@ -512,6 +523,7 @@ type BillingWorkspaceUsagePeriod struct {
 	ObservedBytes int64
 	Paid          bool
 	BudgetStart   sql.NullTime
+	SeatBytes     sql.NullInt64
 }
 
 type BreakglassRun struct {
@@ -1067,6 +1079,7 @@ type ControlServerNode struct {
 	LastSeenAt    time.Time
 	CreatedAt     time.Time
 	PublicAddress sql.NullString
+	Maintenance   string
 }
 
 type ControlServerNodeAcmeCache struct {
@@ -1973,6 +1986,7 @@ type LiveUserMachine struct {
 	DeviceTypeOverride             sql.NullString
 	ExitNodeOffered                bool
 	PresenceServer                 sql.NullString
+	OwnedSince                     sql.NullTime
 }
 
 type MachineControlRenewal struct {
@@ -2142,6 +2156,18 @@ type MachineTopicGeneration struct {
 	Topic      string
 	Generation int64
 	UpdatedAt  time.Time
+}
+
+type Maintenance struct {
+	ID                 bool
+	Enabled            bool
+	Body               string
+	ExpectedEnd        sql.NullTime
+	Since              time.Time
+	OperatorID         sql.NullString
+	Host               string
+	EndedAt            sql.NullTime
+	PaymentsCaughtUpAt sql.NullTime
 }
 
 type ManagedHostUsage struct {
@@ -2347,6 +2373,7 @@ type OperatorAccount struct {
 	LockedUntil    sql.NullTime
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+	DisplayName    string
 }
 
 type OperatorAction struct {
@@ -2415,11 +2442,13 @@ type OperatorSession struct {
 }
 
 type OperatorTotp struct {
-	OperatorID   string
-	SecretCipher []byte
-	ConfirmedAt  sql.NullTime
-	LastUsedStep int64
-	CreatedAt    time.Time
+	OperatorID       string
+	SecretCipher     []byte
+	ConfirmedAt      sql.NullTime
+	LastUsedStep     int64
+	CreatedAt        time.Time
+	NextSecretCipher []byte
+	NextExpiresAt    sql.NullTime
 }
 
 type PeerEndpointCertificate struct {
@@ -3181,6 +3210,7 @@ type Team struct {
 	DirectoryMappedOnly  bool
 	EnvNamesListable     bool
 	RecordingAdminsOnly  bool
+	CreatedAt            time.Time
 }
 
 type TeamBucket struct {
@@ -3214,6 +3244,18 @@ type TeamConfigDefaultAdoption struct {
 	DefaultVersion int64
 	RepositoryID   string
 	AdoptedAt      time.Time
+}
+
+type TeamConfigRepository struct {
+	TeamID               string
+	ExternalRepositoryID string
+	InstallationID       int64
+	DisplayName          string
+	CloneUrl             string
+	DefaultBranch        string
+	ConnectedBy          sql.NullString
+	ConnectedAt          time.Time
+	EndedAt              sql.NullTime
 }
 
 type TeamDirectoryGroupRole struct {
@@ -3903,6 +3945,7 @@ type UserMachine struct {
 	DeviceTypeOverride             sql.NullString
 	ExitNodeOffered                bool
 	PresenceServer                 sql.NullString
+	OwnedSince                     sql.NullTime
 }
 
 type UserMachineAccessSession struct {

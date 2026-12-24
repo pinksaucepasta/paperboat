@@ -8,6 +8,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
+	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 )
 
 // OfflineAdmission is one request to start a session without Paperboat (F21-11): the peer is the
@@ -61,6 +62,14 @@ func (s *Session) acceptOffline(ctx context.Context, connection net.Conn, header
 	self, err := s.owner.authority.Self()
 	if err != nil {
 		return nil, DenyUnavailable, errors.Join(tailnet.ErrAdmission, err)
+	}
+	if s.owner.maintenance != nil {
+		if err := s.owner.maintenance(ctx); err != nil {
+			if header.Consumer == "ssh" && ctx.Err() == nil {
+				_ = streamauth.WriteSSHRefusal(connection, maintenance.Code)
+			}
+			return nil, DenyUnavailable, errors.Join(ErrOfflineRefused, err)
+		}
 	}
 	allowed := s.owner.authority.Allows(s.peerID, self.MachineID, capability, "accept")
 	if !allowed && s.owner.refreshAuthority != nil {

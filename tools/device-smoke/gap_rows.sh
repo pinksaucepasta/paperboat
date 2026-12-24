@@ -14,6 +14,7 @@ GROUP=$1 A=$2 AN=$3 B=$4 BN=$5
 HERE=$(cd "$(dirname "$0")" && pwd)
 TEAM=${SMOKE_GAP_TEAM:-paperboat-smoke-paid}
 OTHER=${SMOKE_GAP_OTHER:-}
+MAIL_DOMAIN=${SMOKE_MAIL_URL:-}; MAIL_DOMAIN=${MAIL_DOMAIN#*://}; MAIL_DOMAIN=${MAIL_DOMAIN%%[:/]*}  # our test inbox
 RELEASES=${SMOKE_GAP_RELEASES:-https://github.com/pinksaucepasta/paperboat/releases/download}
 LOGS=${SMOKE_RESULTS_DIR:-$HERE/results}/gap; mkdir -p "$LOGS"; chmod 700 "$LOGS"
 for name in "$AN" "$BN"; do [[ $name =~ ^(test|smoke|test)-[A-Za-z0-9._-]+$ ]] || { echo "alias '$name' is not a throwaway machine name" >&2; exit 2; }; done
@@ -44,7 +45,7 @@ case $GROUP in
     row bugreport-secrets "$B" 200 '' "python3 bugreport_lifecycle.py $AN"
     row cli-paging "$B" 200 '' 'python3 cli_paging.py'
     row signin-extras "$B" 300 '' "python3 signin_extras.py --team $TEAM"
-    row team-commands "$B" 200 '' "python3 team_commands.py --team $TEAM"
+    row team-commands "$B" 200 '' "python3 team_commands.py --team $TEAM --mail-domain '$MAIL_DOMAIN'"
     row https-front-desk "$B" 320 '' "python3 https_front_desk.py $AN"
     row config-sync-lifecycle "$B" 1500 '' "python3 config_sync_lifecycle.py $BN"
     # F8-09..F8-12 (the other scenarios of the same script) are the billing-policy-tunnels lane's tunnel-origin row

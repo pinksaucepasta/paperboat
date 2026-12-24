@@ -56,7 +56,7 @@ func TestLocalPublishedTUFSource(t *testing.T) {
 		HTTP:          server.Client(),
 		Deferral:      acceptanceNoDeferral{},
 	}
-	release, found, err := source.ResolveManual(ctx)
+	release, found, err := source.ResolveManual(ctx, strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_TUF_VERSION")))
 	if err != nil {
 		t.Fatalf("resolve publisher output through TUFSource: %v", err)
 	}

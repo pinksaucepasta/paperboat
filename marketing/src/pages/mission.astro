@@ -43,7 +43,7 @@ const rows: { what: string; tun: string; space: string; us: string; status: Stat
   { what: "Run inside an agent sandbox, container or CI job", tun: "Only with NET_ADMIN and /dev/net/tun", space: "Yes, often with a proxy for each program", us: "Yes, with the same local addresses as anywhere else", status: "yes", source: sources.docker },
   { what: "Run next to a company VPN", tun: "Often conflicts", space: "Yes", us: "Yes, including firewalls that inspect TLS", status: "yes" },
   { what: "Reach other hosts on a machine's LAN", tun: "Yes, through a subnet router", space: "Yes, through a mapping or a proxy", us: "Publish a host or a whole subnet; pb isn't needed on them", status: "yes" },
-  { what: "Send internet traffic out through a machine", tun: "Yes, from every app", space: "Yes, from apps that use a proxy", us: "Browsers, and apps that use the system proxy or SOCKS5", status: "yes" },
+  { what: "Send internet traffic out through a machine", tun: "Yes, from every app", space: "Yes, from apps that use a proxy", us: "Browsers, and apps that use the system proxy or SOCKS5; every app on Android", status: "yes" },
   { what: "UDP", tun: "Yes", space: "Yes, through a proxy or a mapping", us: "A 127.100.x.y address per machine and published host", status: "yes" },
   { what: "Every app, with no setup at all", tun: "Yes", space: "No, each app has to use a proxy or a mapped address", us: "More apps with no setup", status: "planned" },
   { what: "ping and other ICMP", tun: "Yes", space: "No, only the client's own ping", us: "No", status: "no" },
@@ -55,7 +55,7 @@ const label: Record<Status, string> = { yes: "Today", planned: "Planned", no: "N
 // What is being built next. Each says what it does for the user, not how.
 const next = [
   { title: "More apps with no setup", body: "More of your apps reach your machines without changing a setting in each one." },
-  { title: "Self-host everything", body: "Run the whole service on your own servers. Relays and edges can be self-hosted today." },
+  { title: "Self-host everything", body: "Run the whole service on your own servers. Today you can run your own region for tunnels and relay." },
 ]
 ---
 
@@ -159,7 +159,7 @@ const next = [
 
     <section class="wrap block" aria-labelledby="next-title">
       <h2 class="d-title s-title" id="next-title">What we're building next</h2>
-      <ul class="cells">
+      <ul class="cells two">
         {
           next.map((item) => (
             <li class="cell">
@@ -266,6 +266,12 @@ const next = [
   @media (max-width: 900px) {
     .cells {
       grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (min-width: 901px) {
+    .cells.two {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 

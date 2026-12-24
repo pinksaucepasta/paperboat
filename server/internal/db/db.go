@@ -70,10 +70,11 @@ type Tx struct {
 	q  *dbsqlc.Queries
 }
 
-// directMaxConns is the direct pool's default bound (config.Database.DirectMaxConns): session state holds one connection each (the machine-events LISTEN, the
-// worker leader, a team identity sync, a break-glass step, each address reconcile, each InTxUnderSessionLock transaction), so it stays
-// small.
-const directMaxConns = 6
+// directMaxConns is the direct pool's default bound (config.Database.DirectMaxConns): session state holds one
+// connection each (the LISTENs of the machine events, the mint keys, the peer policy and the maintenance switch, the worker
+// leader, a team identity sync, a break-glass step, each address reconcile, each InTxUnderSessionLock transaction), so it
+// stays small.
+const directMaxConns = 7
 
 func Open(cfg config.Database) (*DB, error) {
 	if cfg.Driver != "postgres" && cfg.Driver != "pgx" {
@@ -201,7 +202,7 @@ func newPoolConfig(cfg config.Database, dsn string, maxConns int32, observer *qu
 	}
 	poolConfig.MaxConnLifetime = 30 * time.Minute
 	// A rollout keeps up to two retired servers draining beside the active one (and a rollback adds a fourth): each
-	// opened up to MaxConns+DirectMaxConns = 26 connections at peak, held 30 minutes by pgx's default idle time, so four
+	// opened up to MaxConns+DirectMaxConns = 27 connections at peak, held 30 minutes by pgx's default idle time, so four
 	// instances (104) exceed prod's max_connections of 100 (97 after the 3 reserved). Idle connections go after 2 minutes, and
 	// Open sizes the pools with fitPoolSizes so RolloutInstances servers fit whatever the limit is.
 	poolConfig.MaxConnIdleTime = 2 * time.Minute

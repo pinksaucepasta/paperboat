@@ -130,7 +130,6 @@ type Config struct {
 	Retention            Retention        `json:"retention"`
 	NodeCapacity         NodeCapacity     `json:"node_capacity"`
 	Recordings           Recordings       `json:"recordings"`
-	Notifications        Notifications    `json:"notifications"`
 	Providers            Providers        `json:"providers"`
 	MCP                  MCP              `json:"mcp"`
 	Secrets              Secrets          `json:"secrets"`
@@ -212,7 +211,7 @@ type Database struct {
 	// AcquireTimeout bounds the wait for a request-pool connection (0: 3 s): a full pool answers 503 with
 	// Retry-After instead of holding the request until its own deadline.
 	AcquireTimeout time.Duration `json:"acquire_timeout"`
-	// DirectMaxConns bounds the direct pool (0: 6). Each session lock (InTxUnderSessionLock: plan limits, a node's
+	// DirectMaxConns bounds the direct pool (0: 7). Each session lock (InTxUnderSessionLock: plan limits, a node's
 	// usage accounting) holds one of its connections for its transaction.
 	DirectMaxConns int32 `json:"direct_max_conns"`
 }
@@ -306,69 +305,26 @@ type RateLimits struct {
 	MaxClients int `json:"max_clients"`
 }
 
+// Billing holds what no plan decides. What each plan includes starts in package limits and is changed in the admin panel.
 type Billing struct {
-	TopupMaxQuantity       int    `json:"topup_max_quantity"`
-	PersonalAllowanceBytes *int64 `json:"personal_allowance_bytes,omitempty"`
-	TeamAllowanceBytes     *int64 `json:"team_allowance_bytes,omitempty"`
-	// Limits are the per-plan count limits (user decision 2026-10-23), the one place they live.
-	Limits PlanLimits `json:"limits"`
-	// FairUse is what happens to public traffic past a plan's included amount: slowed, never cut off or billed.
-	FairUse FairUse `json:"fair_use"`
+	TopupMaxQuantity int        `json:"topup_max_quantity"`
+	Limits           PlanLimits `json:"limits"`
+	FairUse          FairUse    `json:"fair_use"`
 }
 
-// FairUse holds the allowance pool's speeds (user decision 2026-11-19): ONE combined pool per workspace counts the traffic through
-// Paperboat's edges and relays together (Free 5 GB; Pro 100 GB; Team 100 GB per seat, pooled; self-hosted traffic never counts). Until
-// the pool is used, relays run at RelayMbitFree (Free) or RelayMbitPaid (Pro, Team) per account and edges at full speed; once it is, both are slowed to the plan's slow speed
-// (Free 512 kbit/s, Pro and Team 1 Mbit/s) until the workspace's next billing date. Never cut off, never billed extra. The pool is the
-// plans' allowance (PersonalAllowanceBytes for Free, the products' allowance_bytes for Pro, TeamPerSeatBytes times seats for a team).
+// FairUse holds the speeds that are the same on every plan. A plan's own (through relays, and once its traffic is used up) are its
+// limits.PlanSet: ONE pool per workspace counts the traffic through Paperboat's edges and relays together (self-hosted traffic never
+// counts); once it is used up both are slowed until the workspace's next billing date, never cut off and never billed extra.
 type FairUse struct {
-	// EdgeFreeBytesPerSecond and EdgeBytesPerSecond are the slow speed of a Free, and of a Pro or Team, workspace across all its
-	// Paperboat edges together; the edges each get a share (controlplane: rate divided by the edges carrying the workspace). On
-	// relays it is the account's speed on each relay (not divided).
-	EdgeFreeBytesPerSecond int64 `json:"edge_free_bytes_per_second"`
-	EdgeBytesPerSecond     int64 `json:"edge_bytes_per_second"`
-	// TeamPerSeatBytes is a paid team's pool per seat and month: the pool is this times its seats, shared by the team.
-	TeamPerSeatBytes int64 `json:"team_per_seat_bytes"`
-	// RelayMbitFree and RelayMbitPaid are one account's speed through Paperboat's relays while its workspace pool is not used up, on a
-	// Free and on a paid (Pro, Team) plan, applied in full by every relay it is on. User decision 2026-11-20: Free 10, paid 100, not divided by relays.
-	RelayMbitFree float64 `json:"relay_mbit_free"`
-	RelayMbitPaid float64 `json:"relay_mbit_paid"`
 	// TerminalMbit is the anti-abuse cap on all browser-terminal traffic of one workspace together (one shared bucket, however many
 	// sessions are open); the edges each get a share. Typing and terminal output never count toward the pool and are never slowed by it;
 	// the file uploads the browser marks do (they meet the pool's bucket like any edge traffic).
 	TerminalMbit float64 `json:"terminal_mbit"`
 }
 
-func (f FairUse) valid() bool {
-	return f.EdgeFreeBytesPerSecond >= 1024 && f.EdgeBytesPerSecond >= f.EdgeFreeBytesPerSecond && f.TeamPerSeatBytes > 0 && f.RelayMbitFree*125_000 >= float64(f.EdgeFreeBytesPerSecond) && f.RelayMbitPaid >= f.RelayMbitFree && f.RelayMbitPaid*125_000 >= float64(f.EdgeBytesPerSecond) && f.TerminalMbit > 0
-}
-
-// PlanLimit is one count limit per plan. Free and Pro apply to a personal workspace. Teams are
-// advertised as unlimited; TeamCeiling is a hidden per-team safety ceiling, never shown on pricing.
-type PlanLimit struct {
-	Free        int `json:"free"`
-	Pro         int `json:"pro"`
-	TeamCeiling int `json:"team_ceiling"`
-}
-
-// PlanLimits counts only live things (revoked, deleted, closed or expired ones never count);
-// existing ones keep working when a workspace is over, only a new one is refused.
+// PlanLimits are the count limits that are the same on every plan.
 type PlanLimits struct {
-	SDK      SDKLimits `json:"sdk"`
-	Machines PlanLimit `json:"machines"`
-	// Publications are previews and tunnels together, concurrently active.
-	Publications PlanLimit `json:"publications"`
-	// BrowserTerminals are console terminals open through the edge; native terminals are unlimited.
-	BrowserTerminals PlanLimit `json:"browser_terminals"`
-	// ViewersPerSharedTerminal caps one shared terminal's viewers (abuse protection; the shared
-	// terminal itself counts as one session, its viewers do not).
-	ViewersPerSharedTerminal int `json:"viewers_per_shared_terminal"`
-	// SelfHostedCeiling is the internal anti-abuse ceiling on live previews and tunnels, and on held public ports, of a workspace whose edges are all
-	// self-hosted (console browser terminals always go through Paperboat's edges and keep the plan limit). It protects the database and the projections, is never shown as a plan limit,
-	// and is the only limit such a workspace meets (user decision 2026-11-19).
-	SelfHostedCeiling int `json:"self_hosted_ceiling"`
-	// RawTunnels bounds concurrent tunnels with public TCP or UDP, one count for both (user decision 2026-12-23).
-	RawTunnels RawTunnelLimit `json:"raw_tunnels"`
+	SDK SDKLimits `json:"sdk"`
 	// NoPlans is set by WithoutPlans only, never by a setting: no plan's limit applies, only the safety ceilings.
 	NoPlans bool `json:"-"`
 }
@@ -384,24 +340,6 @@ type SDKLimits struct {
 
 func (l SDKLimits) valid() bool {
 	return l.SessionsPerToken > 0 && l.SessionsPerAccount >= l.SessionsPerToken && l.OperationsPerToken > 0 && l.OperationsPerAccount >= l.OperationsPerToken
-}
-
-// RawTunnelLimit is the limit on concurrent tunnels with a public TCP or UDP route: Free and Pro per personal workspace, a team
-// gets TeamPerSeat for every paid seat, pooled. A workspace on its own (self-hosted) edge is not limited.
-// Free is 0 by default (user decision 2026-11-28): they need Pro; Free uses private access through pb.
-// Only new ones are refused: a Free workspace's tunnels made before keep serving until stopped.
-type RawTunnelLimit struct {
-	Free        int `json:"free"`
-	Pro         int `json:"pro"`
-	TeamPerSeat int `json:"team_per_seat"`
-}
-
-func (l RawTunnelLimit) valid() bool {
-	return l.Free >= 0 && l.Pro >= max(l.Free, 1) && l.TeamPerSeat >= 1
-}
-
-func (l PlanLimit) valid() bool {
-	return l.Free > 0 && l.Pro >= l.Free && l.TeamCeiling >= l.Pro
 }
 
 // ManagedSSH configures managed SSH. CertificateValidity is how long a managed SSH user certificate lets a client log in, so how long
@@ -634,11 +572,6 @@ type Diagnostics struct {
 	Retention      time.Duration `json:"retention"`
 }
 
-type Notifications struct {
-	ReceiptEmailEndpoint string `json:"receipt_email_endpoint"`
-	ReceiptEmailFrom     string `json:"receipt_email_from"`
-}
-
 // ReleaseAuthority holds only public verification material. The independent
 // release authority keeps the threshold private signing keys outside this
 // service and submits already signed policy bundles for audit and visibility.
@@ -648,7 +581,7 @@ type ReleaseAuthority struct {
 }
 
 type Secrets struct {
-	ResendAPIKey       string   `json:"resend_api_key"`
+	SMTPPassword       string   `json:"smtp_password"`
 	SentryAPIToken     string   `json:"sentry_api_token"`
 	PostHogPersonalKey string   `json:"posthog_personal_api_key"`
 	StatusNodesToken   string   `json:"status_nodes_token"`
@@ -658,9 +591,11 @@ type Secrets struct {
 	EncryptionKey      string   `json:"encryption_key"`
 	// ConsoleClientIPKey signs the browser client IP the console forwards (X-Paperboat-Client-IP),
 	// so per-network limits key on the visitor instead of the console host. Empty: header ignored.
-	ConsoleClientIPKey    string `json:"console_client_ip_key"`
-	GitHubClientID        string `json:"github_client_id"`
-	GitHubClientSecret    string `json:"github_client_secret"`
+	ConsoleClientIPKey string `json:"console_client_ip_key"`
+	GitHubClientID     string `json:"github_client_id"`
+	GitHubClientSecret string `json:"github_client_secret"`
+	// GitHubAppPrivateKey (PEM) signs the App's requests for tokens of a team's config repositories.
+	GitHubAppPrivateKey   string `json:"github_app_private_key"`
 	EdgeControlCredential string `json:"edge_control_credential"`
 	// CertificateDNSToken is the Cloudflare DNS token (PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE) used when no
 	// certificates.dns_token_reference is given.
@@ -672,7 +607,6 @@ type Secrets struct {
 	MintSigningKeys       []string          `json:"mint_signing_keys"`
 	DiagnosticsAccessKey  string            `json:"diagnostics_access_key"`
 	DiagnosticsSecretKey  string            `json:"diagnostics_secret_key"`
-	ReceiptEmailToken     string            `json:"receipt_email_token"`
 }
 
 type LoadOptions struct {
@@ -750,7 +684,7 @@ func Default() Config {
 			PollInterval: 10 * time.Second, MaxAttempts: 5, RetryBase: time.Minute, RetryMax: 2 * time.Minute,
 		},
 		EdgeIngressLimits: limits.EdgeIngress(),
-		Mail:              TransactionalMail{Endpoint: "https://api.resend.com/emails", InvitationLifetimeSeconds: 2592000, InvitationMailDedupSeconds: 86400},
+		Mail:              TransactionalMail{SMTPPort: 587, InvitationLifetimeSeconds: 2592000, InvitationMailDedupSeconds: 86400},
 		Reporting: Reporting{
 			Enabled: reportingEnabled,
 			Release: DefaultSentryRelease,
@@ -778,7 +712,7 @@ func Default() Config {
 		RateLimits:        RateLimits{SDKSessionPerMinute: 30, SDKSessionBurst: 10, SDKDescriptorPerMinute: 120, SDKDescriptorBurst: 32, SignInPerMinute: 30, SignInBurst: 10, TokenFailuresPerMinute: 20, TokenFailuresBurst: 10, MCPCallsPerMinute: 120, MCPCallsBurst: 30, MachinePeerNetworkConfigPerMinute: 30, MachinePeerNetworkConfigBurst: 20, MachineCarrierAttachmentPerMinute: 20, MachineCarrierAttachmentBurst: 60, MachineUsageUploadPerMinute: 30, MachineUsageUploadBurst: 300, DiagnosticUploadMachinePerHour: 6, DiagnosticUploadAccountPerHour: 20, DiagnosticUploadMachineBytesPerDay: 100 << 20, DiagnosticUploadAccountBytesPerDay: 1 << 30, PeerNetworkConfigMaxInflight: 64, AbuseReportsPerMinute: 5, AbuseReportsBurst: 10, PrivateNamesPerMinute: 120, PrivateNamesBurst: 300, BrowserBeginPerMinute: 60, BrowserBeginBurst: 20, BrowserBeginGlobalPerMinute: 3000, BrowserBeginGlobalBurst: 500, BrowserBeginMaxLive: 20000, TunnelAddressPerMinute: 6, TunnelAddressBurst: 10, SearchPerMinute: 300, SearchBurst: 60, SelfhostPortProbePerMinute: 6, SelfhostPortProbeBurst: 12, MaxClients: 100000},
 		MCP:               MCP{MaxAuthorizationAge: 30 * 24 * time.Hour, ApprovalTTL: 10 * time.Minute, MaxPendingApprovals: 20, MaxInFlightCalls: 4},
 		APITokens:         APITokens{MaxLifetimeDays: 365, DefaultLifetimeDays: 90, MaxPerMember: 100, RetrySeconds: 600},
-		Billing:           Billing{FairUse: FairUse{EdgeFreeBytesPerSecond: 64_000, EdgeBytesPerSecond: 125_000, TeamPerSeatBytes: 100_000_000_000, RelayMbitFree: 10, RelayMbitPaid: 100, TerminalMbit: 10}, TopupMaxQuantity: 100, PersonalAllowanceBytes: new(int64(5_000_000_000)), Limits: PlanLimits{SDK: SDKLimits{SessionsPerToken: 10, SessionsPerAccount: 100, OperationsPerToken: 32, OperationsPerAccount: 128}, Machines: PlanLimit{Free: limits.Default(limits.Free).Machines, Pro: limits.Default(limits.Pro).Machines, TeamCeiling: limits.Default(limits.Team).Machines}, Publications: PlanLimit{Free: limits.Default(limits.Free).Publications, Pro: limits.Default(limits.Pro).Publications, TeamCeiling: limits.Default(limits.Team).Publications}, BrowserTerminals: PlanLimit{Free: limits.Default(limits.Free).BrowserTerminals, Pro: limits.Default(limits.Pro).BrowserTerminals, TeamCeiling: limits.Default(limits.Team).BrowserTerminals}, ViewersPerSharedTerminal: limits.Default(limits.Team).ViewersPerSharedTerminal, SelfHostedCeiling: 10000, RawTunnels: RawTunnelLimit{Free: limits.Default(limits.Free).RawTunnels, Pro: limits.Default(limits.Pro).RawTunnels, TeamPerSeat: limits.Default(limits.Team).RawTunnels}}},
+		Billing:           Billing{FairUse: FairUse{TerminalMbit: 10}, TopupMaxQuantity: 100, Limits: PlanLimits{SDK: SDKLimits{SessionsPerToken: 10, SessionsPerAccount: 100, OperationsPerToken: 32, OperationsPerAccount: 128}}},
 		Business:          defaultBusiness(),
 		WorkspacePolicy:   defaultWorkspacePolicy(),
 		RuntimeBaseDomain: "localhost",
@@ -871,7 +805,7 @@ func (c Config) Validate() error {
 	if c.ServerInstances > 1 && len(c.Secrets.MintSigningKeys) == 0 {
 		errs = append(errs, errors.New("server_instances above 1 requires shared mint signing keys (secrets.mint_signing_keys); generated keys differ per instance"))
 	}
-	if err := c.Mail.Validate(c.Secrets.ResendAPIKey); err != nil {
+	if err := c.Mail.Validate(c.Secrets.SMTPPassword); err != nil {
 		errs = append(errs, err)
 	}
 	if c.Reporting.WorkerStallTimeout != 0 && (c.Reporting.WorkerStallTimeout < time.Minute || c.Reporting.WorkerStallTimeout > 24*time.Hour) {
@@ -975,17 +909,11 @@ func (c Config) Validate() error {
 	if c.Billing.TopupMaxQuantity < 1 {
 		return errors.New("billing.topup_max_quantity must be positive")
 	}
-	if (c.Billing.PersonalAllowanceBytes != nil && *c.Billing.PersonalAllowanceBytes < 0) || (c.Billing.TeamAllowanceBytes != nil && *c.Billing.TeamAllowanceBytes < 0) {
-		errs = append(errs, fmt.Errorf("configured billing allowances must be nonnegative"))
-	}
 	if !c.Billing.Limits.SDK.valid() {
 		errs = append(errs, fmt.Errorf("billing.limits.sdk: positive token limits and account limits at least as large are required"))
 	}
-	if !c.Billing.FairUse.valid() {
-		errs = append(errs, fmt.Errorf("billing fair-use speeds are invalid"))
-	}
-	if l := c.Billing.Limits; !l.Machines.valid() || !l.Publications.valid() || !l.BrowserTerminals.valid() || l.ViewersPerSharedTerminal < 1 || l.SelfHostedCeiling < l.Publications.TeamCeiling || !l.RawTunnels.valid() {
-		errs = append(errs, fmt.Errorf("billing.limits: each plan limit needs free > 0, pro >= free and team_ceiling >= pro, raw_tunnels needs free >= 0, pro >= 1 and team_per_seat >= 1, and viewers_per_shared_terminal > 0"))
+	if c.Billing.FairUse.TerminalMbit <= 0 {
+		errs = append(errs, fmt.Errorf("billing.fair_use.terminal_mbit must be positive"))
 	}
 	if c.UserMachines.ExpiredAccessSessionRetention < time.Hour {
 		errs = append(errs, fmt.Errorf("user_machines expired access session retention must be at least one hour"))
@@ -1135,13 +1063,6 @@ func (c Config) Validate() error {
 		}
 	} else if c.Environment == EnvironmentProduction {
 		errs = append(errs, fmt.Errorf("diagnostics object storage is required in production"))
-	}
-	receiptEmailConfigured := strings.TrimSpace(c.Notifications.ReceiptEmailEndpoint) != "" || strings.TrimSpace(c.Notifications.ReceiptEmailFrom) != "" || strings.TrimSpace(c.Secrets.ReceiptEmailToken) != ""
-	if receiptEmailConfigured {
-		endpoint, err := url.Parse(c.Notifications.ReceiptEmailEndpoint)
-		if err != nil || endpoint.Host == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" || endpoint.Scheme != "https" && !(c.Environment != EnvironmentProduction && endpoint.Scheme == "http") || strings.TrimSpace(c.Notifications.ReceiptEmailFrom) == "" || strings.ContainsAny(c.Notifications.ReceiptEmailFrom, "\r\n\x00") || len(c.Secrets.ReceiptEmailToken) < 8 {
-			errs = append(errs, fmt.Errorf("receipt email delivery configuration is incomplete or invalid"))
-		}
 	}
 	if strings.TrimSpace(c.GitHub.OAuthAuthorizeURL) == "" || strings.TrimSpace(c.GitHub.OAuthTokenURL) == "" {
 		errs = append(errs, fmt.Errorf("github oauth urls are required"))

@@ -107,7 +107,7 @@ VALUES ($1,$2,'registered','v','c',now(),now())`, id, p); err != nil {
 	if err := store.Pool().QueryRow(ctx, `SELECT state FROM paperboat.control_server_nodes WHERE id=$1`, id).Scan(&state); err != nil || state != "active" {
 		t.Fatalf("state %s %v", state, err)
 	}
-	if _, err := Drain(ctx, store, id); err != nil {
+	if _, err := Drain(ctx, store, "", id); err != nil {
 		t.Fatal(err)
 	}
 	if err := MarkActive(ctx, store, id); err != nil {

@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/ee/billing"
-	"github.com/pinksaucepasta/paperboat/server/internal/legalconsent"
+	"github.com/pinksaucepasta/paperboat/server/ee/legalconsent"
 )
 
 // The record names who accepted which wording and when, and a retry of the same operation keeps the first one.

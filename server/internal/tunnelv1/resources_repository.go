@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"maps"
 	"net/url"
 	"strings"
 	"time"
@@ -177,9 +178,9 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 			return err
 		}
 		if err := recordResourceChange(ctx, q, resourceAuditInput{
-			AuditEventID: input.AuditEventID, ParentAuditEventID: input.ParentAuditEventID,
-			AccountID: input.AccountID, ActorID: auditActorID(input.ActorID, input.AuditActorID), ActorType: input.ActorType,
-			EventType: "route.created", ParentEventType: "tunnel.route_created", ResourceType: "route", ResourceID: route.ID,
+			AuditEventID: input.AuditEventID,
+			AccountID:    input.AccountID, ActorID: auditActorID(input.ActorID, input.AuditActorID), ActorType: input.ActorType,
+			EventType: "tunnel.route_created", ResourceType: "route", ResourceID: route.ID,
 			TunnelID: input.TunnelID, OperationID: op.ID, IdempotencyKey: input.IdempotencyKey, RequestID: input.RequestID,
 			CorrelationID: input.CorrelationID, SourceMachineID: input.SourceMachineID, Now: input.Now,
 			Metadata: routeAuditMetadata(route),
@@ -321,9 +322,9 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 			return err
 		}
 		if err := recordResourceChange(ctx, q, resourceAuditInput{
-			AuditEventID: input.AuditEventID, ParentAuditEventID: input.ParentAuditEventID,
-			AccountID: input.AccountID, ActorID: auditActorID(input.ActorID, input.AuditActorID), ActorType: input.ActorType,
-			EventType: "route.updated", ParentEventType: "tunnel.route_updated", ResourceType: "route", ResourceID: current.ID,
+			AuditEventID: input.AuditEventID,
+			AccountID:    input.AccountID, ActorID: auditActorID(input.ActorID, input.AuditActorID), ActorType: input.ActorType,
+			EventType: "tunnel.route_updated", ResourceType: "route", ResourceID: current.ID,
 			TunnelID: input.TunnelID, OperationID: op.ID, IdempotencyKey: input.IdempotencyKey, RequestID: input.RequestID,
 			CorrelationID: input.CorrelationID, SourceMachineID: input.SourceMachineID, Now: now,
 			Metadata: routeAuditMetadata(current),
@@ -416,9 +417,9 @@ func (r *SQLRepository) DeleteResourceRoute(ctx context.Context, input RouteReco
 			return err
 		}
 		if err := recordResourceChange(ctx, q, resourceAuditInput{
-			AuditEventID: input.AuditEventID, ParentAuditEventID: input.ParentAuditEventID,
-			AccountID: input.AccountID, ActorID: auditActorID(input.ActorID, input.AuditActorID), ActorType: input.ActorType,
-			EventType: "route.deleted", ParentEventType: "tunnel.route_deleted", ResourceType: "route", ResourceID: current.ID,
+			AuditEventID: input.AuditEventID,
+			AccountID:    input.AccountID, ActorID: auditActorID(input.ActorID, input.AuditActorID), ActorType: input.ActorType,
+			EventType: "tunnel.route_deleted", ResourceType: "route", ResourceID: current.ID,
 			TunnelID: input.TunnelID, OperationID: op.ID, IdempotencyKey: input.IdempotencyKey, RequestID: input.RequestID,
 			CorrelationID: input.CorrelationID, SourceMachineID: input.SourceMachineID, Now: input.Now,
 			Metadata: map[string]any{"generation": current.Generation}, Message: "route deletion persisted; connector drain pending",
@@ -774,59 +775,33 @@ func advanceResourceOperation(ctx context.Context, q *dbsqlc.Queries, operationI
 }
 
 type resourceAuditInput struct {
-	AuditEventID       string
-	ParentAuditEventID string
-	AccountID          string
-	ActorID            string
-	ActorType          string
-	EventType          string
-	ParentEventType    string
-	ResourceType       string
-	ResourceID         string
-	TunnelID           string
-	OperationID        string
-	IdempotencyKey     string
-	RequestID          string
-	CorrelationID      string
-	SourceMachineID    string
-	Now                time.Time
-	Metadata           map[string]any
-	Message            string
+	AuditEventID    string
+	AccountID       string
+	ActorID         string
+	ActorType       string
+	EventType       string
+	ResourceType    string
+	ResourceID      string
+	TunnelID        string
+	OperationID     string
+	IdempotencyKey  string
+	RequestID       string
+	CorrelationID   string
+	SourceMachineID string
+	Now             time.Time
+	Metadata        map[string]any
+	Message         string
 }
 
+// recordResourceChange writes a change of a route or domain of a tunnel as one event of the tunnel, and its log line.
 func recordResourceChange(ctx context.Context, q *dbsqlc.Queries, input resourceAuditInput) error {
-	if err := insertResourceAudit(ctx, q, input.AuditEventID, input.AccountID, input.ActorID, input.ActorType, input.EventType, "update", "changed", input.ResourceType, input.ResourceID,
-		input.IdempotencyKey, input.RequestID, input.CorrelationID, input.SourceMachineID, input.Now, input.Metadata); err != nil {
+	metadata := map[string]any{"resource_kind": input.ResourceType, "resource_id": input.ResourceID}
+	maps.Copy(metadata, input.Metadata)
+	if err := insertAudit(ctx, q, input.AuditEventID, input.AccountID, input.ActorID, input.ActorType, input.EventType, "update", "changed", input.TunnelID,
+		input.IdempotencyKey, input.RequestID, input.CorrelationID, input.SourceMachineID, input.Now, metadata); err != nil {
 		return err
-	}
-	if input.ParentAuditEventID != "" {
-		metadata := map[string]any{"resource_kind": input.ResourceType, "resource_id": input.ResourceID}
-		for key, value := range input.Metadata {
-			metadata[key] = value
-		}
-		if err := insertResourceAudit(ctx, q, input.ParentAuditEventID, input.AccountID, input.ActorID, input.ActorType, input.ParentEventType, "update", "changed", "tunnel", input.TunnelID,
-			input.IdempotencyKey, input.RequestID, input.CorrelationID, input.SourceMachineID, input.Now, metadata); err != nil {
-			return err
-		}
 	}
 	return insertResourceLog(ctx, q, input)
-}
-
-func insertResourceAudit(ctx context.Context, q *dbsqlc.Queries, id, accountID, actorID, actorType, eventType, changeType, outcome, resourceType, resourceID, idempotencyKey, requestID, correlationID, sourceMachineID string, createdAt time.Time, metadata map[string]any) error {
-	safe, err := previewtunnelapi.SafeMetadata(metadata)
-	if err != nil {
-		return err
-	}
-	encoded, err := json.Marshal(safe)
-	if err != nil {
-		return fmt.Errorf("encode resource audit metadata: %w", err)
-	}
-	_, err = q.InsertPreviewTunnelAuditEvent(ctx, dbsqlc.InsertPreviewTunnelAuditEventParams{
-		ID: id, AccountID: nullableString(accountID), ActorID: nullableString(actorID), ActorUserID: actorUserID(actorType, actorID), ActorType: actorType,
-		EventType: eventType, ChangeType: changeType, Outcome: outcome, ResourceType: resourceType, ResourceID: resourceID,
-		IdempotencyKey: nullableString(idempotencyKey), RequestID: nullableString(requestID), CorrelationID: nullableString(correlationID), SourceMachineID: nullableString(sourceMachineID), Metadata: encoded, CreatedAt: createdAt.UTC(),
-	})
-	return translate(err)
 }
 
 func insertResourceLog(ctx context.Context, q *dbsqlc.Queries, input resourceAuditInput) error {
@@ -993,8 +968,8 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		if err != nil {
 			return err
 		}
-		if err := recordResourceChange(ctx, q, resourceAuditInput{AuditEventID: input.AuditEventID, ParentAuditEventID: input.ParentAuditEventID, AccountID: input.AccountID,
-			ActorID: auditActorID(input.ActorID, input.AuditActorID), ActorType: input.ActorType, EventType: "domain.created", ParentEventType: "tunnel.domain_created",
+		if err := recordResourceChange(ctx, q, resourceAuditInput{AuditEventID: input.AuditEventID, AccountID: input.AccountID,
+			ActorID: auditActorID(input.ActorID, input.AuditActorID), ActorType: input.ActorType, EventType: "tunnel.domain_created",
 			ResourceType: "domain_binding", ResourceID: domain.ID, TunnelID: input.TunnelID, OperationID: op.ID, IdempotencyKey: input.IdempotencyKey,
 			RequestID: input.RequestID, CorrelationID: input.CorrelationID, SourceMachineID: input.SourceMachineID, Now: input.Now,
 			Metadata: map[string]any{"hostname": input.Hostname, "workspace_domain_id": workspaceDomain.ID}, Message: "domain binding persisted under its verified workspace domain"}); err != nil {
@@ -1085,8 +1060,8 @@ func (r *SQLRepository) DeleteResourceDomain(ctx context.Context, input DomainRe
 		if err != nil {
 			return err
 		}
-		if err := recordResourceChange(ctx, q, resourceAuditInput{AuditEventID: input.AuditEventID, ParentAuditEventID: input.ParentAuditEventID, AccountID: input.AccountID,
-			ActorID: auditActorID(input.ActorID, input.AuditActorID), ActorType: input.ActorType, EventType: "domain.deleted", ParentEventType: "tunnel.domain_deleted",
+		if err := recordResourceChange(ctx, q, resourceAuditInput{AuditEventID: input.AuditEventID, AccountID: input.AccountID,
+			ActorID: auditActorID(input.ActorID, input.AuditActorID), ActorType: input.ActorType, EventType: "tunnel.domain_deleted",
 			ResourceType: "domain_binding", ResourceID: current.ID, TunnelID: input.TunnelID, OperationID: op.ID, IdempotencyKey: input.IdempotencyKey,
 			RequestID: input.RequestID, CorrelationID: input.CorrelationID, SourceMachineID: input.SourceMachineID, Now: input.Now,
 			Metadata: map[string]any{"state": "quarantined"}, Message: "domain binding and certificates revoked; user DNS preserved"}); err != nil {

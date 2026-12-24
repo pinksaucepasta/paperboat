@@ -24,6 +24,9 @@ const (
 	EdgeDatagramALPN = "paperboat-edge-datagram-v1"
 	// RelayMeshALPN is negotiated on a relay's QUIC port by the relay-to-relay mesh link.
 	RelayMeshALPN = "paperboat-derp-mesh-v1"
+	// RelayWSSALPN is offered on public 443 by a machine that wants the node's relay: an edge on the same node passes the
+	// connection to it unopened, and a relay that has 443 to itself serves it directly.
+	RelayWSSALPN = "paperboat-relay-wss-v1"
 
 	// PeersPath and HoldersPath are the edge-authenticated server routes (node bearer, like /v1/nodes/heartbeat).
 	PeersPath   = "/v1/edge/forward/peers"

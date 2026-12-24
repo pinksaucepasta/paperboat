@@ -71,7 +71,13 @@ export function Seats({ workspace, billing }: { workspace: Workspace; billing: B
       return refresh()
     },
   })
-  const live = billingLive.seats && billing.can_manage
+  const live = billingLive.seats
+  if (!billing.can_manage)
+    return (
+      <Section title="Seats">
+        <Row label="Seats">{`${bought} · ${used} used`}</Row>
+      </Section>
+    )
   // Granted seats are fixed by the grant; changing them needs a subscription.
   if (billing.granted)
     return (
@@ -206,8 +212,8 @@ export function TopUps({ workspace, billing }: { workspace: Workspace; billing: 
     },
   })
   // Top-ups extend a paid plan's allowance; Free upgrades first (server: 409 paid_plan_required).
-  if (!billing.product_code || billing.granted || planEnded(billing, time.now)) return null
-  const live = billingLive.topups && Boolean(product) && billing.can_manage
+  if (!billing.can_manage || !billing.product_code || billing.granted || planEnded(billing, time.now)) return null
+  const live = billingLive.topups && Boolean(product)
   // The server gives each top-up its own expiry; before the first one, the month's end.
   const expiry = billing.topups?.at(-1)?.expires_at ?? allowanceWindow(billing).end
   const expires = expiry && time.date(expiry, "date")

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -145,6 +146,79 @@ func TestOperatorSecondFactorLifecycle(t *testing.T) {
 		t.Fatalf("a new recovery code works: %v", err)
 	}
 
+	// Changing the password needs the present one and a fresh code together, and ends the other sessions.
+	changed := "another sufficiently long password"
+	clock = clock.Add(totpPeriod * time.Second)
+	fresh, _ = TOTPCode(enrollment.Secret, clock)
+	if err = s.ChangePassword(ctx, third.Token, third.CSRF, "not the password", changed, fresh); !errors.Is(err, ErrMFAInvalid) {
+		t.Fatalf("a wrong present password: %v", err)
+	}
+	if err = s.ChangePassword(ctx, third.Token, third.CSRF, password, changed, "000000"); !errors.Is(err, ErrMFAInvalid) {
+		t.Fatalf("a wrong code: %v", err)
+	}
+	if err = s.ChangePassword(ctx, third.Token, third.CSRF, password, "too short", fresh); !errors.Is(err, ErrPassword) {
+		t.Fatalf("a short new password: %v", err)
+	}
+	if _, err = store.Pool().Exec(ctx, `UPDATE paperboat.operator_totp SET next_secret_cipher=secret_cipher,next_expires_at=now()+interval '10 minutes'`); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.ChangePassword(ctx, third.Token, third.CSRF, password, changed, fresh); err != nil {
+		t.Fatalf("change the password: %v", err)
+	}
+	if _, err = s.ReplaceConfirm(ctx, third.Token, third.CSRF, fresh); !errors.Is(err, ErrMFAState) {
+		t.Fatalf("an authenticator begun with the old password still counts: %v", err)
+	}
+	if _, err = s.Authenticate(ctx, third.Token, "", false); err != nil {
+		t.Fatalf("the session that changed it stays: %v", err)
+	}
+	if _, err = s.Authenticate(ctx, sixth.Token, "", false); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("the other sessions end: %v", err)
+	}
+	if _, err = s.Login(ctx, email, password); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("the old password is dead: %v", err)
+	}
+	password = changed
+
+	// A new authenticator counts only once a code of it was entered; until then the present one works on.
+	if _, err = s.ReplaceConfirm(ctx, third.Token, third.CSRF, "000000"); !errors.Is(err, ErrMFAState) {
+		t.Fatalf("confirm before start: %v", err)
+	}
+	if _, err = s.ReplaceStart(ctx, third.Token, third.CSRF, fresh); !errors.Is(err, ErrMFAInvalid) {
+		t.Fatalf("a used code must not start it: %v", err)
+	}
+	clock = clock.Add(totpPeriod * time.Second)
+	fresh, _ = TOTPCode(enrollment.Secret, clock)
+	nextApp, err := s.ReplaceStart(ctx, third.Token, third.CSRF, fresh)
+	if err != nil || nextApp.Secret == "" || nextApp.Secret == enrollment.Secret {
+		t.Fatalf("start replacing: %v", err)
+	}
+	clock = clock.Add(totpPeriod * time.Second)
+	old, _ := TOTPCode(enrollment.Secret, clock)
+	if _, err = s.ReplaceConfirm(ctx, third.Token, third.CSRF, old); !errors.Is(err, ErrMFAInvalid) {
+		t.Fatalf("a code of the present app must not confirm the next: %v", err)
+	}
+	seventh, _ := s.Login(ctx, email, password)
+	if _, err = s.Verify(ctx, seventh.Token, seventh.CSRF, old); err != nil {
+		t.Fatalf("the present app works until the next is proven: %v", err)
+	}
+	proof, _ := TOTPCode(nextApp.Secret, clock)
+	if codes, err = s.ReplaceConfirm(ctx, third.Token, third.CSRF, proof); err != nil || len(codes) != recoveryCodeCount {
+		t.Fatalf("finish replacing: %d codes %v", len(codes), err)
+	}
+	if _, err = s.Authenticate(ctx, seventh.Token, "", false); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("the other sessions end with the old app: %v", err)
+	}
+	clock = clock.Add(totpPeriod * time.Second)
+	eighth, _ := s.Login(ctx, email, password)
+	stale, _ := TOTPCode(enrollment.Secret, clock)
+	if _, err = s.Verify(ctx, eighth.Token, eighth.CSRF, stale); !errors.Is(err, ErrMFAInvalid) {
+		t.Fatalf("the replaced app is dead: %v", err)
+	}
+	current, _ := TOTPCode(nextApp.Secret, clock)
+	if _, err = s.Verify(ctx, eighth.Token, eighth.CSRF, current); err != nil {
+		t.Fatalf("the new app signs in: %v", err)
+	}
+
 	// Five wrong codes in a row lock the operator and end the pending sessions. The correct password in between
 	// does not start the count again.
 	fifth, _ := s.Login(ctx, email, password)
@@ -165,17 +239,16 @@ func TestOperatorSecondFactorLifecycle(t *testing.T) {
 		t.Fatalf("the pending session must be revoked by the lockout: %v", err)
 	}
 	var failed, locked int
-	store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE actor_user_id=$1 AND event_type='operator.mfa.verify_failed'`, id).Scan(&failed)
-	store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE actor_user_id=$1 AND event_type IN ('operator.mfa.enrolled','operator.mfa.verified','operator.mfa.recovery_used')`, id).Scan(&locked)
-	if failed < maxFailures || locked != 4 {
+	store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE actor_user_id=$1 AND event_type='operator.sign_in_failed'`, id).Scan(&failed)
+	store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE actor_user_id=$1 AND event_type IN ('operator.authenticator_added','operator.signed_in','operator.recovery_code_used')`, id).Scan(&locked)
+	if failed < maxFailures || locked != 6 {
 		t.Fatalf("audit: %d failed, %d successes", failed, locked)
 	}
 }
 
-// A guarded action checks an authenticator code at that moment: the code works once, within one step either side of
-// now, never twice and never from an earlier step, a recovery code is not accepted, and wrong codes count against
-// the operator's lockout.
-func TestCheckTOTPSpendsACurrentCodeOnce(t *testing.T) {
+// codeTestOperator is an operator with a confirmed authenticator whose clock the test moves.
+func codeTestOperator(t *testing.T) (s *Service, id string, clock *time.Time, code func(time.Time) string) {
+	t.Helper()
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
 		t.Skip("requires isolated remote PostgreSQL")
@@ -192,7 +265,7 @@ func TestCheckTOTPSpendsACurrentCodeOnce(t *testing.T) {
 	if err = db.Migrate(ctx, store); err != nil {
 		t.Fatal(err)
 	}
-	id := fmt.Sprintf("op_check_%d", time.Now().UnixNano())
+	id = fmt.Sprintf("op_check_%d", time.Now().UnixNano())
 	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.operator_accounts(id,email,role,password_hash,status) VALUES($1,$1||'@example.test','admin','unused','active')`, id); err != nil {
 		t.Fatal(err)
 	}
@@ -208,15 +281,93 @@ func TestCheckTOTPSpendsACurrentCodeOnce(t *testing.T) {
 	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.operator_totp(operator_id,secret_cipher,confirmed_at) VALUES($1,$2,now())`, id, sealed); err != nil {
 		t.Fatal(err)
 	}
-	clock := time.Now()
-	s := &Service{Store: store, SecretKey: key, Now: func() time.Time { return clock }}
-	code := func(at time.Time) string {
+	now := time.Now()
+	return &Service{Store: store, SecretKey: key, Now: func() time.Time { return now }}, id, &now, func(at time.Time) string {
 		c, err := TOTPCode(secret, at)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return c
 	}
+}
+
+// A signed-in session cannot go on guessing codes: after five wrong ones a right one is refused too, wherever a code is
+// asked for, until the lock ends.
+func TestWrongCodesLockEveryPlaceThatAsksForOne(t *testing.T) {
+	s, id, clock, code := codeTestOperator(t)
+	ctx := context.Background()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := s.Store.SQL().ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	token, csrf := "token-"+id, "csrf-"+id
+	exec(`INSERT INTO paperboat.operator_sessions(token_hash,csrf_hash,operator_id,expires_at,mfa_pending) VALUES($1,$2,$3,now()+interval '1 hour',false)`, hash(token), hash(csrf), id)
+	if _, err := s.ReplaceStart(ctx, token, csrf, code(*clock)); err != nil {
+		t.Fatal(err)
+	}
+	*clock = clock.Add(totpPeriod * time.Second)
+	for i := range maxFailures {
+		if _, err := s.RegenerateRecoveryCodes(ctx, token, csrf, "wrong!"); !errors.Is(err, ErrMFAInvalid) {
+			t.Fatalf("wrong code %d: %v", i+1, err)
+		}
+	}
+	asks := map[string]func(code string) error{
+		"recovery codes": func(code string) error { _, err := s.RegenerateRecoveryCodes(ctx, token, csrf, code); return err },
+		"password":       func(code string) error { return s.ChangePassword(ctx, token, csrf, "x", "a new long password", code) },
+		"replace start":  func(code string) error { _, err := s.ReplaceStart(ctx, token, csrf, code); return err },
+		"replace end":    func(code string) error { _, err := s.ReplaceConfirm(ctx, token, csrf, code); return err },
+		"guarded action": func(code string) error { return s.CheckTOTP(ctx, id, code) },
+	}
+	for name, ask := range asks {
+		if err := ask(code(*clock)); !errors.Is(err, ErrLocked) {
+			t.Errorf("%s while locked: %v", name, err)
+		}
+	}
+	exec(`UPDATE paperboat.operator_accounts SET locked_until=now()-interval '1 second' WHERE id=$1`, id)
+	if _, err := s.RegenerateRecoveryCodes(ctx, token, csrf, code(*clock)); err != nil {
+		t.Fatalf("a right code after the lock: %v", err)
+	}
+}
+
+// An operator says what colleagues see; the session alone is enough, and the change is in the log.
+func TestAnOperatorNamesThemselves(t *testing.T) {
+	s, id, _, _ := codeTestOperator(t)
+	ctx := context.Background()
+	token, csrf := "token-"+id, "csrf-"+id
+	if _, err := s.Store.SQL().ExecContext(ctx, `INSERT INTO paperboat.operator_sessions(token_hash,csrf_hash,operator_id,expires_at,mfa_pending) VALUES($1,$2,$3,now()+interval '1 hour',false)`, hash(token), hash(csrf), id); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{" ", "two\nlines", strings.Repeat("a", 81)} {
+		if err := s.Rename(ctx, token, csrf, name); !errors.Is(err, ErrName) {
+			t.Fatalf("%q as a name: %v", name, err)
+		}
+	}
+	if err := s.Rename(ctx, token, "wrong", "Maya"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("without the csrf token: %v", err)
+	}
+	for range 2 {
+		if err := s.Rename(ctx, token, csrf, " Maya Chen "); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if account, _, err := s.AuthenticatePending(ctx, token, "", false); err != nil || account.Name != "Maya Chen" {
+		t.Fatalf("renamed: %+v %v", account, err)
+	}
+	var events int
+	if err := s.Store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE actor_user_id=$1 AND event_type='operator.renamed' AND changes->0->>'after'='Maya Chen'`, id).Scan(&events); err != nil || events != 1 {
+		t.Fatalf("%d events for one change: %v", events, err)
+	}
+}
+
+// A guarded action checks an authenticator code at that moment: the code works once, within one step either side of
+// now, never twice and never from an earlier step, a recovery code is not accepted, and wrong codes count against
+// the operator's lockout.
+func TestCheckTOTPSpendsACurrentCodeOnce(t *testing.T) {
+	s, id, now, code := codeTestOperator(t)
+	ctx, clock := context.Background(), *now
+	var err error
 	if err = s.CheckTOTP(ctx, id, code(clock)); err != nil {
 		t.Fatalf("a current code: %v", err)
 	}
@@ -236,7 +387,7 @@ func TestCheckTOTPSpendsACurrentCodeOnce(t *testing.T) {
 		t.Fatalf("a recovery-code shaped value: %v", err)
 	}
 	var failures int
-	if err = store.SQL().QueryRowContext(ctx, `SELECT failed_attempts FROM paperboat.operator_accounts WHERE id=$1`, id).Scan(&failures); err != nil || failures != 3 {
+	if err = s.Store.SQL().QueryRowContext(ctx, `SELECT failed_attempts FROM paperboat.operator_accounts WHERE id=$1`, id).Scan(&failures); err != nil || failures != 3 {
 		t.Fatalf("wrong codes must count against the lockout: %d %v", failures, err)
 	}
 }

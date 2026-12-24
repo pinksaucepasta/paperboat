@@ -1,0 +1,111 @@
+package containers
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
+)
+
+// Joiner adds this machine to the workspace whose install line it was run with. The token is kept in memory only.
+type Joiner struct {
+	url, token string
+	http       *http.Client
+}
+
+// JoinTarget is where the install line's server goes.
+type JoinTarget struct {
+	Region string `json:"region"`
+	Name   string `json:"name"`
+}
+
+// JoinRefused is the server's answer to a token or a machine it does not take; Message says what to do.
+type JoinRefused struct{ Code, Message string }
+
+func (e JoinRefused) Error() string { return e.Message }
+
+// Passing reports a refusal that ends by itself once the server can be reached.
+func (e JoinRefused) Passing() bool { return e.Code == "join_unreachable" }
+
+// NewJoiner checks api, the HTTPS address of the server that made the install line. caPath is as in newNodeClient.
+func NewJoiner(api, token, caPath string) (*Joiner, error) {
+	parsed, err := url.Parse(strings.TrimRight(api, "/"))
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.Path != "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return nil, errors.New("the server address must look like https://HOST")
+	}
+	// The server connects back to this machine before it answers (selfhost.Service.Enroll, 45 s).
+	client, err := controlClient(caPath, time.Minute)
+	if err != nil {
+		return nil, err
+	}
+	return &Joiner{url: parsed.String(), token: token, http: client}, nil
+}
+
+// Target asks where the server goes; a token that cannot be used is refused before anything is installed.
+func (j *Joiner) Target(ctx context.Context) (JoinTarget, error) {
+	var out struct {
+		Data JoinTarget `json:"data"`
+	}
+	err := j.post(ctx, map[string]string{"token": j.token}, &out)
+	return out.Data, err
+}
+
+// Add has the server claim this machine at address with its claim code.
+func (j *Joiner) Add(ctx context.Context, address, code string) error {
+	return j.post(ctx, map[string]string{"token": j.token, "address": address, "code": code}, &struct{}{})
+}
+
+func (j *Joiner) post(ctx context.Context, in, out any) error {
+	payload, err := json.Marshal(in)
+	if err != nil {
+		return err
+	}
+	return postJoin(ctx, j.http, j.url+"/v1/selfhost/join", payload, out, nil)
+}
+
+// postJoin sends payload and decodes the answer into out. sign, when set, signs the request.
+func postJoin(ctx context.Context, client *http.Client, url string, payload []byte, out any, sign func(*http.Request)) error {
+	ctx = reporting.WithSupportReference(ctx, reporting.Reference())
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if sign != nil {
+		sign(req)
+	}
+	sent := sendReference(ctx, req)
+	response, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(response.Body, 16<<10))
+	if err != nil {
+		return err
+	}
+	if response.StatusCode == http.StatusOK {
+		if json.Unmarshal(body, out) != nil {
+			return errors.New("the answer to the install line is invalid")
+		}
+		return nil
+	}
+	var refusal struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(body, &refusal)
+	if (strings.HasPrefix(refusal.Error.Code, "join_") || refusal.Error.Code == "part_runs_elsewhere") && refusal.Error.Message != "" {
+		return JoinRefused{refusal.Error.Code, refusal.Error.Message}
+	}
+	return ResponseError{Step: "add this server", Status: response.StatusCode, SupportReference: answeredReference(response, sent), Message: refusal.Error.Message}
+}

@@ -111,7 +111,7 @@ func ValidateUpdateObservation(o UpdateObservation, now time.Time) error {
 		if !updateCodePattern.MatchString(o.ErrorCode) {
 			return ErrUpdateObservationInvalid
 		}
-	} else if o.ErrorCode != "" {
+	} else if o.ErrorCode != "" && (o.State != "deferred" || !updateCodePattern.MatchString(o.ErrorCode)) { // what a waiting update waits for
 		return ErrUpdateObservationInvalid
 	}
 	if !now.IsZero() && o.ObservedAt.After(now.UTC().Add(5*time.Minute)) {
@@ -375,7 +375,7 @@ func (s *Service) RequestMaintenanceApproval(ctx context.Context, userID, userMa
 		if s.audit == nil {
 			return nil
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user_machine.maintenance_approval_requested", ResourceType: "user_machine_maintenance_approval", ResourceID: row.ID, IdempotencyKey: "user_machine.maintenance_approval_requested:" + row.ID, Metadata: map[string]any{"machine_id": userMachineID, "action": action, "target_version": targetVersion}})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.update_requested", ResourceType: "user_machine_maintenance_approval", ResourceID: row.ID, IdempotencyKey: "machine.update_requested:" + row.ID, Metadata: map[string]any{"machine_id": userMachineID, "action": action, "target_version": targetVersion}})
 	})
 	return result, err
 }
@@ -457,7 +457,7 @@ func (s *Service) DecideMaintenanceApproval(ctx context.Context, userID, userMac
 		if s.audit == nil {
 			return nil
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user_machine.maintenance_approval_decided", ResourceType: "user_machine_maintenance_approval", ResourceID: row.ID, IdempotencyKey: "user_machine.maintenance_approval_decided:" + row.ID + ":" + decision, Metadata: map[string]any{"machine_id": userMachineID, "decision": decision, "target_version": row.TargetVersion}})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.update_answered", ResourceType: "user_machine_maintenance_approval", ResourceID: row.ID, IdempotencyKey: "machine.update_answered:" + row.ID + ":" + decision, Metadata: map[string]any{"machine_id": userMachineID, "decision": decision, "target_version": row.TargetVersion}})
 	})
 	return result, err
 }

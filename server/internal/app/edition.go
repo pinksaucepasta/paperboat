@@ -63,6 +63,10 @@ type Parts struct {
 	// SignInClient reads the provider's published keys (hosted MCP tokens).
 	SignInClient *http.Client
 	Billing      Billing
+	// PlanSpeeds slows traffic past a plan's included amount.
+	PlanSpeeds controlplane.PlanSpeeds
+	// PurchaseConsent is what a buyer agrees to before paying, published in the client configuration.
+	PurchaseConsent *httpapi.PurchaseConsent
 	// Subscriptions cancels the paid subscriptions of a deleted or banned account.
 	Subscriptions accountdeletion.Subscriptions
 	// Routes registers the edition's HTTP routes with the core's.
@@ -78,11 +82,25 @@ type Parts struct {
 	Workers     []Worker
 }
 
+// check refuses an edition that would start and slow nobody, or give paying customers the Free speed, without a word.
+func (p Parts) check() error {
+	for name, missing := range map[string]bool{
+		"Workspace": p.PlanSpeeds.Workspace == nil, "RelayPool": p.PlanSpeeds.RelayPool == nil, "Plans": p.PlanSpeeds.Plans == nil,
+	} {
+		if missing {
+			return fmt.Errorf("this build's edition is incomplete: PlanSpeeds.%s is not set", name)
+		}
+	}
+	return nil
+}
+
 // Worker is a periodic job of the edition. A failure is recorded under Job and Code; the job runs again next time.
 type Worker struct {
 	Name, Job, Code string
 	Every, Timeout  time.Duration
 	Run             func(context.Context) error
+	// EveryServer runs it in every server process, not only in the one that leads.
+	EveryServer bool
 	// Outcome also records each run's outcome as an operation named Name.
 	Outcome bool
 }

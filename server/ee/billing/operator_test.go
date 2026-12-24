@@ -2,8 +2,10 @@ package billing
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -14,6 +16,7 @@ func TestHTTPStripeClientGetPriceValidatesRecurringLicensedPrice(t *testing.T) {
 	}{
 		{"valid", `{"id":"price_ok","object":"price","active":true,"livemode":false,"currency":"usd","product":"prod_ok","type":"recurring","unit_amount":1200,"recurring":{"interval":"month","interval_count":1,"usage_type":"licensed"}}`, false},
 		{"inactive-archive", `{"id":"price_ok","object":"price","active":false,"livemode":false,"currency":"usd","product":"prod_ok","type":"recurring","unit_amount":1200,"recurring":{"interval":"month","interval_count":1,"usage_type":"licensed"}}`, false},
+		{"free", `{"id":"price_ok","object":"price","active":true,"livemode":false,"currency":"usd","product":"prod_ok","type":"recurring","unit_amount":0,"recurring":{"interval":"month","interval_count":1,"usage_type":"licensed"}}`, true},
 		{"metered", `{"id":"price_ok","object":"price","active":true,"livemode":false,"currency":"usd","product":"prod_ok","type":"recurring","unit_amount":1200,"recurring":{"interval":"month","interval_count":1,"usage_type":"metered"}}`, true},
 		{"custom-amount", `{"id":"price_ok","object":"price","active":true,"livemode":false,"currency":"usd","product":"prod_ok","type":"recurring","unit_amount":null,"recurring":{"interval":"month","interval_count":1,"usage_type":"licensed"}}`, true},
 		{"invalid-currency", `{"id":"price_ok","object":"price","active":true,"livemode":false,"currency":"US","product":"prod_ok","type":"recurring","unit_amount":1200,"recurring":{"interval":"month","interval_count":1,"usage_type":"licensed"}}`, true},
@@ -43,12 +46,80 @@ func TestHTTPStripeClientGetPriceValidatesRecurringLicensedPrice(t *testing.T) {
 	}
 }
 
-func TestOperatorInputValidation(t *testing.T) {
-	negative := int64(-1)
-	if validateProductInput(ProductInput{DisplayName: "Plan", ProviderPriceID: "price", CatalogType: "personal_subscription", AllowanceBytes: &negative}) == nil {
-		t.Fatal("negative allowance accepted")
+// stripeCalls answers the catalogue's requests as Stripe does and keeps what was sent.
+func stripeCalls(t *testing.T, answer func(r *http.Request) (int, string)) (HTTPStripeClient, *[]string) {
+	t.Helper()
+	calls := &[]string{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			t.Error(err)
+		}
+		*calls = append(*calls, r.Method+" "+r.URL.Path+" "+r.Form.Encode())
+		status, body := answer(r)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(server.Close)
+	return HTTPStripeClient{BaseURL: server.URL, APIKey: "sk_test_catalogue"}, calls
+}
+
+func TestCatalogueRequestsToStripe(t *testing.T) {
+	const price = `{"id":"price_new","object":"price","active":true,"livemode":false,"currency":"usd","product":"paperboat_pro","type":"recurring","lookup_key":"paperboat-pro-month","unit_amount":800,"recurring":{"interval":"month","interval_count":1,"usage_type":"licensed"}}`
+	client, calls := stripeCalls(t, func(r *http.Request) (int, string) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /v1/products/paperboat_pro":
+			return http.StatusNotFound, `{"error":{}}`
+		case "POST /v1/products":
+			return http.StatusOK, `{"id":"paperboat_pro","livemode":false}`
+		case "POST /v1/prices":
+			return http.StatusOK, price
+		case "GET /v1/prices":
+			return http.StatusOK, `{"data":[` + price + `]}`
+		case "GET /v1/billing_portal/configurations/bpc_1":
+			return http.StatusOK, `{"id":"bpc_1","livemode":false,"features":{"subscription_update":{"enabled":true}}}`
+		}
+		return http.StatusOK, `{"id":"bpc_1","livemode":false}`
+	})
+	made, err := client.CreatePrice(t.Context(), NewStripePrice{ProductID: "paperboat_pro", ProductName: "Paperboat Pro", LookupKey: "paperboat-pro-month", Interval: "month", Cents: 800}, "key")
+	if err != nil || made.ID != "price_new" || made.UnitAmount != 800 {
+		t.Fatalf("made=%+v err=%v", made, err)
 	}
-	if !invalidPolicy(OperatorPolicy{PersonalAllowanceBytes: &negative, Revision: 1}) {
-		t.Fatal("negative policy accepted")
+	found, err := client.PricesByLookupKey(t.Context(), []string{"paperboat-pro-month"})
+	if err != nil || found["paperboat-pro-month"].ID != "price_new" {
+		t.Fatalf("found=%+v err=%v", found, err)
+	}
+	if err := client.OfferInPortal(t.Context(), "bpc_1", map[string][]string{"paperboat_pro": {"price_new", "price_year"}}); err != nil {
+		t.Fatal(err)
+	}
+	all := strings.Join(*calls, "\n")
+	for _, want := range []string{
+		"POST /v1/products id=paperboat_pro&name=Paperboat+Pro",
+		"POST /v1/prices currency=usd&lookup_key=paperboat-pro-month&product=paperboat_pro&recurring%5Binterval%5D=month&transfer_lookup_key=true&unit_amount=800",
+		"GET /v1/prices active=true&limit=100&lookup_keys%5B%5D=paperboat-pro-month",
+		"POST /v1/billing_portal/configurations/bpc_1 features%5Bsubscription_update%5D%5Bproducts%5D%5B0%5D%5Bprices%5D%5B%5D=price_new&features%5Bsubscription_update%5D%5Bproducts%5D%5B0%5D%5Bprices%5D%5B%5D=price_year&features%5Bsubscription_update%5D%5Bproducts%5D%5B0%5D%5Bproduct%5D=paperboat_pro",
+	} {
+		if !strings.Contains(all, want) {
+			t.Errorf("Stripe did not get %q in\n%s", want, all)
+		}
+	}
+}
+
+func TestCatalogueNamesTheMissingStripePermission(t *testing.T) {
+	for refused, want := range map[string]string{"/v1/products/paperboat_pro": "Products: Write", "/v1/prices": "Prices: Write", "/v1/billing_portal/configurations/bpc_1": "Customer portal: Write"} {
+		client, _ := stripeCalls(t, func(r *http.Request) (int, string) {
+			if r.URL.Path == refused {
+				return http.StatusForbidden, `{"error":{}}`
+			}
+			return http.StatusOK, `{"id":"paperboat_pro","livemode":false}`
+		})
+		_, err := client.CreatePrice(t.Context(), NewStripePrice{ProductID: "paperboat_pro", ProductName: "Paperboat Pro", LookupKey: "k", Interval: "month", Cents: 800}, "key")
+		if strings.HasPrefix(refused, "/v1/billing_portal") {
+			err = client.OfferInPortal(t.Context(), "bpc_1", nil)
+		}
+		var missing *StripePermissionError
+		if !errors.As(err, &missing) || missing.Permission != want {
+			t.Errorf("%s refused: %v, want %q", refused, err, want)
+		}
 	}
 }
