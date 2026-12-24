@@ -1225,6 +1225,7 @@ cli_access_tokens
 cli_auth
 cli_client_session_id
 cli_client_sessions
+cli_client_sessions_expired
 cli_refresh_tokens
 cli_sessions
 cli_verification_url
