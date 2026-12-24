@@ -410,6 +410,14 @@ func Covering(ctx context.Context, tx *db.Tx, account string, team sql.NullStrin
 	if row.OwnershipState != "verified" {
 		return row, ErrNotVerified
 	}
+	// A name another workspace verified as a domain of its own is that workspace's, also when it is one label under this one.
+	var others bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.workspace_domains WHERE hostname=$1 AND id<>$2 AND ownership_state='verified')`, base, row.ID).Scan(&others); err != nil {
+		return row, err
+	}
+	if others {
+		return row, ErrNotCovered
+	}
 	return row, nil
 }
 
