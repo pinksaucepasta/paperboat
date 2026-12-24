@@ -378,6 +378,7 @@ app_version
 appears
 append_after_commit
 append_before_commit
+appidentity
 apple
 application
 application_authenticate
@@ -675,6 +676,7 @@ become
 been
 before
 before_id
+began
 begin
 begin_update
 behind
@@ -1491,6 +1493,7 @@ connector_stream
 connector_unavailable
 connector_version
 connectorprotocol
+connects
 conpty
 consent
 consent_remove_failed
@@ -7079,6 +7082,7 @@ seed_base64url
 seek
 seeking
 seen
+sees
 segment
 segments
 select
@@ -8121,6 +8125,7 @@ token_expires_at
 token_failures_burst
 token_failures_per_minute
 token_id
+token_name
 token_payload
 token_sha256
 token_shape
