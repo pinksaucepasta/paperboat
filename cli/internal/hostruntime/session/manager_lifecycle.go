@@ -206,6 +206,9 @@ func (m *Manager) restartAtGeneration(ctx context.Context, sessionID string, exp
 	if state != Exited && state != Closed {
 		return Snapshot{}, ErrSessionRunning
 	}
+	// The shell is over but its recording may still be closing: wait for it, so the new shell is neither refused a
+	// recording nor recorded into the old one.
+	m.endRecording(sessionID)
 	recording, err := m.prepareShellRecording(ctx, sessionID)
 	if err != nil {
 		return Snapshot{}, err
