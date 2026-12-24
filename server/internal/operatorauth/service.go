@@ -33,10 +33,10 @@ var (
 	ErrPasswordCommon = credentials.ErrPasswordCommon
 )
 
-// ErrAddress: the admin panel does not answer to this address (signinrules AdminRanges).
+// ErrAddress says the admin panel does not answer to this address (signinrules AdminRanges).
 var ErrAddress = errors.New("operator address is not allowed")
 
-// ErrPasswordOff: people sign in only through a provider here.
+// ErrPasswordOff says people sign in only through a provider here.
 var ErrPasswordOff = errors.New("signing in with a password is off")
 
 // ErrName says an operator needs a name of 1 to 80 characters.

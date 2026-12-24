@@ -302,9 +302,7 @@ func (s *serverRuntime) route(ctx context.Context, r serverRoute, recreate bool)
 		return err
 	}
 	if exists && info.Running && info.Owner == s.owner && info.Spec == spec {
-		reload, cancel := context.WithTimeout(ctx, 30*time.Second)
-		_, err := docker(reload, "exec", name, "caddy", "reload", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile", "--address", proxyAdmin)
-		cancel()
+		err := reloadProxy(ctx, name)
 		if err == nil || !recreate {
 			if err != nil {
 				return errors.New("the HTTPS proxy did not load its new routes (pbh logs proxy)")
@@ -318,6 +316,26 @@ func (s *serverRuntime) route(ctx context.Context, r serverRoute, recreate bool)
 	}
 	if _, err := docker(ctx, withLabel(args, specLabel+"="+spec)...); err != nil {
 		return errors.New("start the HTTPS proxy container failed")
+	}
+	return nil
+}
+
+func reloadProxy(ctx context.Context, name string, more ...string) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	_, err := docker(ctx, append([]string{"exec", name, "caddy", "reload", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile", "--address", proxyAdmin}, more...)...)
+	return err
+}
+
+// LoadProxyCertificate has the proxy in dir serve the certificate in ProxyCertificateDir.
+func LoadProxyCertificate(ctx context.Context, dir string) error {
+	file := certificateInContainer + "/" + ProxyCertificateFile
+	if err := WritePrivateFile(filepath.Join(ProxyCertificateDir(dir), "tls.caddy"), []byte("tls "+file+" "+file+"\n")); err != nil {
+		return err
+	}
+	// --force: a renewed certificate leaves the configuration as it was.
+	if err := reloadProxy(ctx, serverContainer(installationOwner(dir), "proxy"), "--force"); err != nil {
+		return errors.New("the HTTPS proxy did not load its new certificate (pbh logs proxy)")
 	}
 	return nil
 }
@@ -370,8 +388,10 @@ func withLabel(args []string, label string) []string {
 // prepareServerFiles creates the server's own directory. The release origin is created by install (the service may
 // not write outside the state directory).
 func prepareServerFiles(dir string) error {
-	if err := os.MkdirAll(serverDataDir(dir), 0o700); err != nil {
-		return err
+	for _, made := range []string{serverDataDir(dir), ProxyCertificateDir(dir)} {
+		if err := os.MkdirAll(made, 0o700); err != nil {
+			return err
+		}
 	}
 	if info, err := os.Stat(filepath.Join(ReleasesRoot, "current")); err != nil || !info.IsDir() {
 		return errors.New("the release origin " + ReleasesRoot + "/current is missing; rerun pbh install")
@@ -647,6 +667,7 @@ func proxyArgs(dir string, c ServerConfig, owner string, journald bool) []string
 		"--read-only", "--tmpfs", "/config:rw,nosuid,nodev,size=16m", "--tmpfs", "/tmp:rw,nosuid,nodev,size=16m",
 		"--mount", "type=volume,src=" + proxyVolume(owner) + ",dst=/data",
 		"--mount", mountBind(caddyfilePath(dir), "/etc/caddy/Caddyfile", true),
+		"--mount", mountBind(ProxyCertificateDir(dir), certificateInContainer, true),
 		"--mount", mountBind(ReleasesRoot, releasesInContainer, true)}
 	args = append(append(args, besideServer()...), proxyEnvironmentArgs(dir)...)
 	args = append(args, ContainerLogging(journald, "proxy").dockerArgs()...)

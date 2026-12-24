@@ -67,23 +67,43 @@ func (m Machine) save(dir string) error {
 	return WritePrivateFile(filepath.Join(dir, machineFile), data)
 }
 
-// Client reaches the installation's server. On the server's own machine it asks the proxy there, so it works before DNS does and
-// while port 443 waits for the edge.
+// Client reaches the installation's server. On the server's own machine it asks the server on loopback, so it works before the proxy
+// has a certificate (which the server makes), before DNS does and while port 443 waits for the edge.
 func (m Machine) Client(dir string, timeout time.Duration) (*http.Client, error) {
 	return serverClient(dir, m.ServerURL, m.ControlCA, timeout)
 }
 
 func serverClient(dir, server, ca string, timeout time.Duration) (*http.Client, error) {
-	var dial func(context.Context, string, string) (net.Conn, error)
 	c, err := LoadServerConfig(dir)
-	if err == nil && server == "https://"+c.APIHost() {
-		dial = func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", c.HTTPSAddress())
-		}
-	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	return controlClientDialing(ca, timeout, dial)
+	if err != nil || server != "https://"+c.APIHost() {
+		return controlClient(ca, timeout)
+	}
+	client, err := controlClientDialing("", timeout, func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", serverSlots[ServingSlot(dir)]) // an upgrade changes it
+	})
+	if err != nil {
+		return nil, err
+	}
+	client.Transport = onLoopback{client.Transport}
+	return client, nil
+}
+
+// onLoopback sends the requests without TLS, which ends at the proxy; the name asked for stays.
+type onLoopback struct{ next http.RoundTripper }
+
+func (l onLoopback) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.URL.Scheme = "http"
+	return l.next.RoundTrip(r)
+}
+
+func (l onLoopback) CloseIdleConnections() {
+	if next, ok := l.next.(interface{ CloseIdleConnections() }); ok {
+		next.CloseIdleConnections()
+	}
 }
 
 // CodeParts asks what the code of an install line adds, before anything is installed.

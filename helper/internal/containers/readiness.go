@@ -161,7 +161,7 @@ func newNodeClient(capability, dir string) (*nodeClient, error) {
 	if len(node.credential) < 32 {
 		return nil, errors.New("runtime credential is missing")
 	}
-	// The server beside this node is asked through its own proxy: port 443 opens only once this node runs.
+	// The server beside this node is asked on loopback: port 443 opens only once this node runs.
 	node.http, err = serverClient(filepath.Dir(dir), strings.TrimRight(node.url, "/"), caPath, 5*time.Second)
 	return node, err
 }

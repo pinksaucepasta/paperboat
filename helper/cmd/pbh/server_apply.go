@@ -34,6 +34,8 @@ type serverInstall struct {
 	restoring    bool
 	certificates bool // only until the names have their first certificates: the node comes after this (installServer)
 	databaseHere bool // pbh runs the database, on this machine
+	// join makes this machine known to the server that runs now: only then does it get its names and certificate.
+	join func(context.Context) error
 }
 
 // Install waits this long for the service to report the new server ready (a first migration, image start), and
@@ -208,6 +210,9 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 	if in.restoring {
 		return nil
 	}
+	if err := in.join(ctx); err != nil {
+		return err
+	}
 	timeout := serverHTTPSTimeout
 	if in.existing && !in.certificates {
 		timeout = time.Minute
@@ -364,7 +369,7 @@ func waitPublicHTTPS(ctx context.Context, dir string, c containers.ServerConfig,
 		}
 		select {
 		case <-wait.Done():
-			hint := fmt.Sprintf("check that %s points at this host and that ports 80 and 443 are open to the internet (Let's Encrypt connects to them)", strings.Join(c.Hosts(), " and "))
+			hint := fmt.Sprintf("check that %s points at this host and that ports 80 and 443 are open to the internet (Let's Encrypt connects to them), or that the key of "+installation.DNSProvider+" works (pbh logs server)", strings.Join(c.Hosts(), " and "))
 			if c.TLS == containers.TLSInternal {
 				hint = "check pbh logs proxy"
 			}

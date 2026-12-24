@@ -20,7 +20,7 @@ func TestExpectedAdmissionIndexByCarrierIdentity(t *testing.T) {
 		for route := 2; route >= 0; route-- {
 			a := testExpectedAdmissionForRegistry(now.Add(time.Hour))
 			a.Identity.SessionID = fmt.Sprintf("session_%d", carrier)
-			a.TunnelID, a.RouteID = fmt.Sprintf("tunnel_%d_%d", carrier, route), fmt.Sprintf("route_%d_%d", carrier, route)
+			a.RouteID = fmt.Sprintf("route_%d_%d", carrier, route)
 			a.Hostname = fmt.Sprintf("p-%d-%d.tunnels.example.test", carrier, route)
 			a.Endpoint = "https://" + a.Hostname
 			admissions = append(admissions, a)
@@ -69,7 +69,7 @@ func BenchmarkForIdentityWithManyAdmissions(b *testing.B) {
 			for i := 0; i < total; i++ {
 				a := testExpectedAdmissionForRegistry(now.Add(time.Hour))
 				a.Identity.SessionID = fmt.Sprintf("session_%d", i/3)
-				a.TunnelID, a.RouteID = fmt.Sprintf("tunnel_%d", i), fmt.Sprintf("route_%d", i)
+				a.RouteID = fmt.Sprintf("route_%d", i)
 				a.Hostname = fmt.Sprintf("p-%d.tunnels.example.test", i)
 				a.Endpoint = "https://" + a.Hostname
 				admissions = append(admissions, a)

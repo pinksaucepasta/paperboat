@@ -351,9 +351,56 @@ Future<List<String>> screensFlow(
     await shot('03b-sign-in-server-link');
   });
 
+  // Wake: checking, on, not woken, and with the sharing machine offline.
+  for (final (name, state, online) in const [
+    ('36d-wake-checking', 'waiting', true),
+    ('36e-wake-on', 'on', true),
+    ('36f-wake-did-not', 'no_answer', true),
+    ('36g-wake-offline', '', false),
+  ]) {
+    await step(() async {
+      core = home()
+        ..wake = {
+          's1': WakeStatus(mac: '3c:5a:b4:12:9f:01', state: state),
+          's2': const WakeStatus(),
+        }
+        ..onMachines = () async => MachineList([
+          Machine.fromJson({
+            'id': 'm1',
+            'alias': 'nas',
+            'online': online,
+            'platform': 'linux',
+            'deviceType': 'server',
+            'canTerminal': true,
+            'lanServices': [
+              {
+                'id': 's1',
+                'name': 'desk-pc',
+                'kind': 'host',
+                'target': '192.168.1.30',
+                'ports': '22',
+              },
+              {
+                'id': 's2',
+                'name': 'printer',
+                'kind': 'host',
+                'target': '192.168.1.20',
+              },
+            ],
+          }),
+        ], localDomain: 'example.test');
+      await boot(core);
+      await tap(machineNamed('nas'));
+      await tap(find.textContaining('Services').first);
+      await shot(name);
+    });
+  }
+
   // What a machine publishes, and a machine that publishes nothing.
   await step(() async {
+    const mac = '3c:5a:b4:12:9f:01';
     core = home()
+      ..wake = {'s1': const WakeStatus(mac: mac), 's2': const WakeStatus()}
       ..onMachines = () async => MachineList([
         Machine.fromJson({
           'id': 'm1',

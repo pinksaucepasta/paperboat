@@ -30,7 +30,7 @@ import (
 const (
 	// File in Dir holds the chain and its key in one file, so a change of both is one rename; Caddy's tls directive takes it for
 	// both of its arguments. Mount the directory, not the file.
-	File = "proxy.pem"
+	File = containers.ProxyCertificateFile
 	// requestFile holds the key and the signing request sent to the server.
 	requestFile = "request.pem"
 
@@ -44,7 +44,7 @@ const (
 // Keeper keeps File in Dir current.
 type Keeper struct {
 	Dir       string // owner-only
-	Server    string // https://api.example.com, or the server's loopback address on its own machine
+	Server    string // https://api.example.com
 	Client    *http.Client
 	MachineID string
 	Key       ed25519.PrivateKey // the machine's own, which signs its requests

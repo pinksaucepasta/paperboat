@@ -467,7 +467,8 @@ sudo pbh restore --from /root/place.env --recovery-key-file /root/recovery-key
 answers || fail "the restored server does not answer"
 [ "$(people)" = test-after,test-early ] || fail "after the restore there are: $(people)"
 [ "$(sudo sha256sum "$state/server/data/session_keys")" = "$made" ] || fail "the server's keys are not the old ones"
-pbh apply # the settings and the file they name came back
+pbh apply >"$work/applied" # the settings and the file they name came back
+tail -n 1 "$work/applied" | grep -q "firewall can't be checked from this machine.*10000-59999" || { cat "$work/applied"; fail "the last line does not name the ports to open"; }
 pbh uninstall --remove-data --yes
 sudo test ! -e "$state" || fail "$state is still there"
 [ ! -e /etc/paperboat ] && ! pg_lsclusters -h | grep -q paperboat || fail "the settings or the database are still there"

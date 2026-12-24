@@ -29,7 +29,7 @@ const (
 	confirmationMailID   = "account-deleted"
 )
 
-// ErrLastAdmin: nobody could open the admin panel any more.
+// ErrLastAdmin says nobody could open the admin panel any more.
 var ErrLastAdmin = errors.New("the last admin of the server cannot delete their account")
 
 // eraseSteps are the personal rows the deletion removes, revokes or stops. Each is scoped to the
