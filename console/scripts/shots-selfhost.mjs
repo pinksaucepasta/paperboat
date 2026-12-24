@@ -32,7 +32,7 @@ const pages = [
   ["login-signup", "/login", press("Create account"), true],
   ["login-forgot", "/login", press("Forgot password?"), true],
   ["login-second-factor", "/login", all(signIn("factor@example.test"), (p) => p.getByRole("heading", { name: "Second factor" }).waitFor()), true],
-  ["login-code-half", "/login", all(signIn("factor@example.test"), (p) => p.getByLabel("6-digit code").fill("123")), true],
+  ["login-code-half", "/login", all(signIn("factor@example.test"), async (p) => { await p.addStyleTag({ content: ".animate-caret-blink { animation: none !important }" }); await p.getByLabel("6-digit code").fill("123") }), true],
   ["login-code-full", "/login", all((p) => p.route("**/second-factor/verify", () => {}), signIn("factor@example.test"), (p) => p.getByLabel("6-digit code").fill("123456")), true],
   ["login-setup-half", "/login", all(signIn("setup@example.test"), (p) => p.getByLabel("6-digit code").fill("4082")), true],
   ["login-wrong-code", "/login", all(signIn("factor@example.test"), async (p) => { await p.getByLabel("6-digit code").fill("000000"); await p.getByText("Wrong code").waitFor(); await p.waitForFunction(() => document.activeElement?.autocomplete === "one-time-code" && document.activeElement.value === "") }), true],

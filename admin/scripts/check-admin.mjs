@@ -152,11 +152,12 @@ try {
           const box = slot.getBoundingClientRect()
           const text = document.createRange()
           text.selectNodeContents(slot)
-          const digit = text.getBoundingClientRect()
-          return { square: Math.abs(box.width - box.height), across: Math.abs(digit.left + digit.right - box.left - box.right) / 2, down: Math.abs(digit.top + digit.bottom - box.top - box.bottom) / 2 }
+          const digit = (slot.querySelector(".animate-caret-blink") ?? text).getBoundingClientRect() // the empty one holds the caret
+          const first = slots[0].getBoundingClientRect()
+          return { same: Math.abs(box.top - first.top) + Math.abs(box.width - first.width), square: Math.abs(box.width - box.height), across: Math.abs(digit.left + digit.right - box.left - box.right) / 2, down: Math.abs(digit.top + digit.bottom - box.top - box.bottom) / 2 }
         }),
       )
-      expect(boxes.length === 6 && boxes.every((b) => b.square <= 1 && b.across <= 1 && b.down <= 1), `the code's boxes at ${width}: ${JSON.stringify(boxes)}`)
+      expect(boxes.length === 6 && boxes.every((b) => b.same < 0.1 && b.square < 0.1 && b.across <= 1 && b.down <= 1), `the code's boxes at ${width}: ${JSON.stringify(boxes)}`)
     }
     await p.getByLabel("6-digit code").fill("123456")
     await p.locator("[data-recovery-codes]").waitFor()
