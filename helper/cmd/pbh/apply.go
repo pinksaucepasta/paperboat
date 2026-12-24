@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -12,7 +13,9 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/helper/internal/database"
 	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
+	"github.com/pinksaucepasta/paperboat/shared/dnsrecords"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
@@ -32,10 +35,13 @@ func partsHere(file *settings.File) ([]installation.Part, error) {
 	if len(here) == 0 {
 		return nil, commandError(installation.PartsHere + " is missing: name the parts this machine runs, from " + partNames(installation.Parts))
 	}
-	slices.SortFunc(here, func(a, b installation.Part) int {
-		return slices.Index(installation.Parts, a) - slices.Index(installation.Parts, b)
-	})
+	slices.SortFunc(here, inOrder)
 	return slices.Compact(here), nil
+}
+
+// inOrder sorts parts as pbh starts them.
+func inOrder(a, b installation.Part) int {
+	return slices.Index(installation.Parts, a) - slices.Index(installation.Parts, b)
 }
 
 func partNames(list []installation.Part) string {
@@ -58,6 +64,8 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	images := containers.ServerImages{}
 	fs.StringVar(&images.Server, "server-image", "", "server container image (default: the one this pbh release lists)")
 	fs.StringVar(&images.Proxy, "proxy-image", "", "Caddy container image (default: the one this pbh release lists)")
+	fs.StringVar(&images.Console, "console-image", "", "console container image (default: the one this pbh release lists)")
+	fs.StringVar(&images.Admin, "admin-image", "", "admin panel container image (default: the one this pbh release lists)")
 	node := containers.Images{}
 	fs.StringVar(&node.Relay, "relay-image", "", "relay container image (default: the one this pbh release lists)")
 	fs.StringVar(&node.Edge, "edge-image", "", "edge container image (default: the one this pbh release lists)")
@@ -122,10 +130,18 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 			return err
 		}
 	}
-	if err := releaseImages(map[string]*string{"server": &images.Server, "caddy": &images.Proxy}); err != nil {
+	if err := releaseImages(map[string]*string{"server": &images.Server, "caddy": &images.Proxy, "console": &images.Console, "admin": &images.Admin}); err != nil {
 		return err
 	}
 	c.Images = images // their defaults are this pbh release's own, so applying after a self-update upgrades
+	for part, image := range map[installation.Part]*string{installation.Console: &c.Images.Console, installation.Admin: &c.Images.Admin} {
+		if !slices.Contains(here, part) {
+			*image = ""
+		} else if *image == "" {
+			return commandError(fmt.Sprintf("this pbh names no image for the %s; use the release installer", part))
+		}
+	}
+	c.BehindEdge = slices.Contains(here, installation.Node)
 	c.Domain, c.Email = file.Get("PAPERBOAT_DOMAIN"), file.Get("PAPERBOAT_OPERATOR_EMAIL")
 	if existing && c.Domain != previous.Domain {
 		return commandError(fmt.Sprintf("PAPERBOAT_DOMAIN is %s on this installation and cannot change", previous.Domain))
@@ -143,14 +159,29 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return withMessage("the server image does not say which settings it reads; nothing was changed", err)
 	}
-	env, err := serverSettings(file, nil, containers.ServerSecretsDir(*dir), known)
+	extra, err := consoleKey(*dir, c, file, !*check)
+	if err != nil {
+		return commandError(settingsPath + ": " + err.Error())
+	}
+	if err := addDNS(file, extra); err != nil {
+		return commandError(settingsPath + ": " + err.Error())
+	}
+	if slices.Contains(here, installation.Database) {
+		dsn, err := databaseHere(ctx, *dir, file, !*check && !*noService, out)
+		if err != nil {
+			return err
+		}
+		if dsn != "" {
+			extra[databaseSetting] = dsn
+		}
+	}
+	env, err := serverSettings(file, extra, containers.ServerSecretsDir(*dir), known)
 	if err != nil {
 		return commandError(settingsPath + ": " + err.Error())
 	}
 	if *check {
 		return checkSettings(ctx, *dir, c, env, out)
 	}
-	c.BehindEdge = slices.Contains(here, installation.Node)
 	if err := applyServerInstall(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, envFile: env,
 		upgrade: upgrade, schemaSkewOK: fs.Lookup("schema-skew-ok").Value.String() == "true"}, *noService, out); err != nil {
 		return err
@@ -163,6 +194,83 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 		machine.controlCA = containers.ProxyCAFile(*dir)
 	}
 	return applyMachine(ctx, machine, out)
+}
+
+// consoleKey is what the server gets for a console on this machine: the key it trusts for the visitors' addresses, unless the
+// file names one, which the console then uses too. Only with write is anything stored.
+func consoleKey(dir string, c containers.ServerConfig, file *settings.File, write bool) (map[string]string, error) {
+	if c.Images.Console == "" {
+		return map[string]string{}, nil
+	}
+	if key, err := file.Value(containers.ConsoleKeyName); err != nil || key != "" {
+		if err == nil && write {
+			err = containers.WriteConsoleKey(dir, key)
+		}
+		return map[string]string{}, err
+	}
+	key, err := containers.ConsoleKey(dir, write)
+	if key == "" || err != nil {
+		return map[string]string{}, err
+	}
+	return map[string]string{containers.ConsoleKeyName: key}, nil
+}
+
+// addDNS gives the server the DNS company and its key: the fields as one JSON secret.
+func addDNS(file *settings.File, extra map[string]string) error {
+	name := file.Get(installation.DNSProvider)
+	if name == "" {
+		return nil
+	}
+	company, ok := dnsrecords.Lookup(name)
+	if !ok {
+		return fmt.Errorf("%s: Paperboat does not know the DNS company %q", installation.DNSProvider, name)
+	}
+	fields := map[string]string{}
+	for _, field := range company.Fields {
+		value, err := file.Value(dnsSetting(field.Name))
+		if err != nil {
+			return err
+		}
+		if value == "" && field.Required {
+			return fmt.Errorf("%s is missing: %s needs it", dnsSetting(field.Name), company.Label)
+		}
+		if value != "" {
+			fields[field.Name] = value
+		}
+	}
+	for _, s := range file.All() { // a mistyped field would only show when the first record fails
+		field, ours := strings.CutPrefix(strings.TrimSuffix(s.Name, "_FILE"), installation.DNSPrefix)
+		if known := slices.ContainsFunc(company.Fields, func(f dnsrecords.Field) bool { return strings.ToUpper(f.Name) == field }); ours && !known && s.Name != installation.DNSProvider {
+			return fmt.Errorf("line %d: %s has no field %s", s.Line, company.Label, s.Name)
+		}
+	}
+	key, err := json.Marshal(fields)
+	if err != nil {
+		return err
+	}
+	extra["PAPERBOAT_CERTIFICATES_DNS_PROVIDER"], extra["PAPERBOAT_CERTIFICATES_DNS_SETTINGS"] = name, string(key)
+	return nil
+}
+
+const databaseSetting = "PAPERBOAT_DATABASE_DSN"
+
+// installDatabase is replaced by tests (it installs system packages).
+var installDatabase = database.Install
+
+// databaseHere is the connection string of the database pbh runs on this machine. It is installed only with install; otherwise it
+// is the one the server uses already, "" before there is one.
+func databaseHere(ctx context.Context, dir string, file *settings.File, install bool, out io.Writer) (string, error) {
+	if file.Get(databaseSetting)+file.Get(databaseSetting+"_FILE") != "" {
+		return "", commandError(fmt.Sprintf("%s names the database on this machine and %s another one: take one of them out of %s", installation.PartsHere, databaseSetting, settingsPath))
+	}
+	if !install {
+		return containers.ReadServerSecret(dir, containers.SecretFile(databaseSetting))
+	}
+	dsn, err := installDatabase(ctx, out)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", commandError("the database could not be set up: "+err.Error()), err)
+	}
+	return dsn, nil
 }
 
 // shownSettings is the file for the admin panel. A value is shown only when it is known to be no secret.
