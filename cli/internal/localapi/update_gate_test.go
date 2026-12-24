@@ -62,12 +62,6 @@ func TestUpdateGateRouteIsTheServicesAndForwardsTheWorkersAnswer(t *testing.T) {
 	if answer := call(service, http.MethodPost, `{}`); answer.Code != http.StatusServiceUnavailable || !strings.Contains(answer.Body.String(), `"code":"`+UpdateGateNotReadyCode+`"`) {
 		t.Fatalf("a worker not ready (handover): %d %s, want 503 %s (wait), not a refusal", answer.Code, answer.Body, UpdateGateNotReadyCode)
 	}
-	server.config.UpdateGate = func(context.Context, []byte) ([]byte, error) {
-		return nil, fmt.Errorf("work: %w", hostdproto.ErrUpdateGateDrainTimeout)
-	}
-	if answer := call(service, http.MethodPost, `{}`); answer.Code != http.StatusConflict || !strings.Contains(answer.Body.String(), `"code":"`+UpdateGateDrainTimeoutCode+`"`) {
-		t.Fatalf("a drain that timed out: %d %s", answer.Code, answer.Body)
-	}
 	server.config.UpdateGate = nil
 	if answer := call(service, http.MethodPost, `{}`); answer.Code != http.StatusServiceUnavailable {
 		t.Fatalf("no gate: %d", answer.Code)

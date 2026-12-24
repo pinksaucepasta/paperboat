@@ -502,7 +502,7 @@ func (u *Updater) automaticCheck(ctx context.Context) (autoupdate.Result, error)
 	// No drain fence as pre-L9 had: work admitted between this check and the restart (about restartDelay) is not cut,
 	// because paperboatd's restart retires the old host child instead of killing it (L15 handover, fix/l15-handover:
 	// TestPaperboatdUpdaterRestartRetiresTheHostChild), so that work finishes in the old generation.
-	outcome, err := u.apply(ctx, source, release, overdue, func() (bool, error) {
+	outcome, err := u.apply(ctx, source, release, func() (bool, error) {
 		if overdue {
 			return true, nil
 		}
@@ -645,17 +645,15 @@ func validRelease(release Release) error {
 
 // candidate is a staged, fully verified binary: version is what it reports (a release version, or the label of a
 // supplied build) and sha256 is the digest of the staged bytes.
-// overdue: the version it replaces is refused by the server already, so open transfers do not hold the swap.
 type candidate struct {
 	staged, version, sha256, source string
-	overdue                         bool
 }
 
 // sourceSupplied marks an update installed from a file the administrator supplied.
 const sourceSupplied = "supplied"
 
 // apply installs a signed release: stage and verify the download, then install. stillDue is install's.
-func (u *Updater) apply(ctx context.Context, source Source, release Release, overdue bool, stillDue func() (bool, error)) (Outcome, error) {
+func (u *Updater) apply(ctx context.Context, source Source, release Release, stillDue func() (bool, error)) (Outcome, error) {
 	return u.install(ctx, release.Version, stillDue, func(binary string) (candidate, error) {
 		if err := validRelease(release); err != nil {
 			return candidate{}, err
@@ -668,7 +666,7 @@ func (u *Updater) apply(ctx context.Context, source Source, release Release, ove
 			os.Remove(staged)
 			return candidate{}, err
 		}
-		return candidate{staged: staged, version: release.Version, sha256: release.SHA256, overdue: overdue}, nil
+		return candidate{staged: staged, version: release.Version, sha256: release.SHA256}, nil
 	})
 }
 
@@ -755,10 +753,6 @@ func (u *Updater) install(ctx context.Context, to string, stillDue func() (bool,
 		}
 	}
 	abortDrain, err := DrainForSwap(ctx, u.deps.Gate, from, to, digest, func(note string) { u.deps.Log.Info(note) })
-	if next.overdue && ctx.Err() == nil && errors.Is(err, ErrGateDrainTimeout) {
-		u.deps.Log.Warn("the server no longer accepts this version; updating without waiting longer for open transfers", "reason", err)
-		err = nil
-	}
 	if err != nil {
 		return fail(err)
 	}

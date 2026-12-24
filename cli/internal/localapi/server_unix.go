@@ -1032,13 +1032,10 @@ const UpdateGatePath = "/v1/local/update-gate"
 // a plain 503 "unavailable" means no worker runs at all.
 const UpdateGateNotReadyCode = "update_gate_not_ready"
 
-// UpdateGateDrainTimeoutCode is the 409 code of a drain whose transfers did not end in time (hostdproto.ErrUpdateGateDrainTimeout).
-const UpdateGateDrainTimeoutCode = "update_gate_drain_timeout"
-
 // maxUpdateGateRequest bounds one gate request body (the gate's own frame is far smaller).
 const maxUpdateGateRequest = 8 << 10
 
-// updateGate is POST /v1/local/update-gate: paperboatd (root) only, since it closes file-transfer admission.
+// updateGate is POST /v1/local/update-gate: paperboatd (root) only.
 func (s *Server) updateGate(writer http.ResponseWriter, request *http.Request, requestID string, peer Peer) {
 	if !peerIsRoot(peer) {
 		writeError(writer, http.StatusForbidden, requestID, "permission_denied", "the update gate is for the Paperboat service")
@@ -1065,10 +1062,6 @@ func (s *Server) updateGate(writer http.ResponseWriter, request *http.Request, r
 	}
 	if errors.Is(err, hostdproto.ErrUpdateGateNotReady) { // a handover is under way: the caller waits for it
 		writeError(writer, http.StatusServiceUnavailable, requestID, UpdateGateNotReadyCode, err.Error())
-		return
-	}
-	if errors.Is(err, hostdproto.ErrUpdateGateDrainTimeout) {
-		writeError(writer, http.StatusConflict, requestID, UpdateGateDrainTimeoutCode, err.Error())
 		return
 	}
 	if err != nil {

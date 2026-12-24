@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"sync"
 	"testing"
 	"time"
 
@@ -158,44 +159,57 @@ type zeros struct{}
 
 func (zeros) Read(p []byte) (int, error) { clear(p); return len(p), nil }
 
-func TestSegmentStopsAtItsNextCheckpointWhenAnUpdateBegins(t *testing.T) {
+// An update runs two generations over one spool. A sender that reconnects to the new one while the old one still reads
+// the cut stream has two writers for a moment: what the old one commits then must be in the file.
+func TestSegmentOfTheNextGenerationKeepsWhatTheLastOneCommits(t *testing.T) {
 	shortCheckpoints(t)
-	service, durable, _ := newService(t)
+	old, durable, root := newService(t)
+	next, err := New(Config{Root: root, LocalMachineID: "machine_local", Store: durable, Now: old.config.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
 	data := patternData(5000)
-	created, err := service.Create(context.Background(), requestFor(data))
+	created, err := old.Create(context.Background(), requestFor(data))
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := created[0].ID
-	begun := make(chan error, 1)
+	cut := errors.New("connection reset")
+	reading, release, ended := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	var once sync.Once
+	resumed := &watchedBody{data: data[:100], fail: cut, before: func(int) {
+		once.Do(func() { close(reading) })
+		<-release
+	}}
 	started := false
-	body := &watchedBody{data: data}
-	body.before = func(int) {
-		if started {
+	// 900 bytes arrived and none is committed when the next generation opens the file for the same offset.
+	_, err = old.AppendSegment(context.Background(), id, 0, &watchedBody{data: data[:900], fail: cut, before: func(left int) {
+		if left != 0 || started {
 			return
 		}
 		started = true
-		go func() { begun <- service.BeginUpdate(context.Background(), "tx") }()
-		for !service.updating() {
-			time.Sleep(time.Millisecond)
-		}
+		go func() {
+			_, err := next.AppendSegment(context.Background(), id, 0, resumed)
+			ended <- err
+		}()
+		<-reading
+	}})
+	if err == nil {
+		t.Fatal("a cut stream succeeded")
 	}
-	if _, err := service.AppendSegment(context.Background(), id, 0, body); !hasCode(err, UpdateInProgress) {
-		t.Fatalf("err=%v", err)
+	close(release)
+	if err := <-ended; err == nil {
+		t.Fatal("a cut stream succeeded")
 	}
-	select {
-	case err := <-begun:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the update was never admitted")
+	offset := committed(t, durable, id)
+	if offset != 900 {
+		t.Fatalf("committed %d, want the 900 bytes the last generation got", offset)
 	}
-	if offset := committed(t, durable, id); offset != 1024 {
-		t.Fatalf("committed %d, want the first checkpoint", offset)
-	}
-	if err := service.EndUpdate("tx"); err != nil {
+	if _, err := next.AppendSegment(context.Background(), id, offset, bytes.NewReader(data[offset:])); err != nil {
 		t.Fatal(err)
+	}
+	if done, err := next.Complete(context.Background(), id); err != nil || done.State != "published" {
+		t.Fatalf("complete=%#v err=%v", done, err)
 	}
 }
 

@@ -266,16 +266,16 @@ func TestAServerThatNamesNoVersion(t *testing.T) {
 	h.untouched()
 }
 
-// After the date only the open transfers stop counting; a host that refuses or is unhealthy still stops the update.
-func TestOverdueIgnoresOnlyTheDrainTimeout(t *testing.T) {
+// Also after the date a host that refuses or is unhealthy stops the update.
+func TestOverdueStillAsksTheRunningVersion(t *testing.T) {
 	past := time.Now().Add(-time.Hour)
 	for name, test := range map[string]struct {
 		gate    *fakeGate
 		updated bool
 	}{
-		"transfers still open": {&fakeGate{drainSlow: true}, true},
-		"the drain is refused": {&fakeGate{refuse: hostdproto.UpdateGateDrain}, false},
-		"unhealthy":            {&fakeGate{refuse: hostdproto.UpdateGateCandidate}, false},
+		"accepted":  {&fakeGate{}, true},
+		"refused":   {&fakeGate{refuse: hostdproto.UpdateGateDrain}, false},
+		"unhealthy": {&fakeGate{refuse: hostdproto.UpdateGateCandidate}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := setup(t, oldVersion)

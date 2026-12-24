@@ -67,106 +67,13 @@ func (s *Service) ActiveCount() uint64 {
 	return uint64(s.active)
 }
 
-// BeginUpdate closes transfer mutation admission and waits for admitted
-// work to finish its durable commit. Interrupted updates reopen admission.
-func (s *Service) BeginUpdate(ctx context.Context, transactionID string) error {
-	if ctx == nil || transactionID == "" || len(transactionID) > 128 {
-		return &Error{Code: InvalidPath}
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	s.slotMu.Lock()
-	if s.updateTransaction != "" {
-		if s.updateTransaction == transactionID && s.operations == 0 {
-			s.slotMu.Unlock()
-			return nil
-		}
-		s.slotMu.Unlock()
-		return &Error{Code: ResourceLimit}
-	}
-	s.updateTransaction = transactionID
-	s.updateGeneration++
-	generation := s.updateGeneration
-	done, pending := s.operationDone, s.operations != 0
-	s.slotMu.Unlock()
-	if pending {
-		select {
-		case <-done:
-		case <-ctx.Done():
-			s.slotMu.Lock()
-			if s.updateGeneration == generation && s.updateTransaction == transactionID {
-				s.updateTransaction = ""
-			}
-			s.slotMu.Unlock()
-			return ctx.Err()
-		}
-	}
-	s.slotMu.Lock()
-	defer s.slotMu.Unlock()
-	if err := ctx.Err(); err != nil {
-		if s.updateGeneration == generation && s.updateTransaction == transactionID {
-			s.updateTransaction = ""
-		}
-		return err
-	}
-	if s.updateGeneration != generation || s.updateTransaction != transactionID || s.operations != 0 {
-		return &Error{Code: ResourceLimit}
-	}
-	return nil
-}
-
-// EndUpdate releases only the matching transaction's mutation fence.
-func (s *Service) EndUpdate(transactionID string) error {
-	if transactionID == "" || len(transactionID) > 128 {
-		return &Error{Code: InvalidPath}
-	}
-	s.slotMu.Lock()
-	defer s.slotMu.Unlock()
-	if s.updateTransaction == "" {
-		return nil
-	}
-	if s.updateTransaction != transactionID {
-		return &Error{Code: ResourceLimit}
-	}
-	s.updateTransaction = ""
-	return nil
-}
-
-func (s *Service) admitMutation(ctx context.Context) (func(), error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	s.slotMu.Lock()
-	defer s.slotMu.Unlock()
-	if s.updateTransaction != "" {
-		return nil, &Error{Code: UpdateInProgress}
-	}
-	if s.operations == 0 {
-		s.operationDone = make(chan struct{})
-	}
-	s.operations++
-	return s.releaseMutation, nil
-}
-
-func (s *Service) releaseMutation() {
-	s.slotMu.Lock()
-	defer s.slotMu.Unlock()
-	s.operations--
-	if s.operations == 0 {
-		close(s.operationDone)
-	}
-}
-
 // Policy returns the current limits enforced by this receiver.
 func (s *Service) Policy() Policy { return s.config.Policy.Current() }
 
 func (s *Service) Create(ctx context.Context, request CreateRequest) ([]store.FileTransfer, error) {
-	releaseMutation, err := s.admitMutation(ctx)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	defer releaseMutation()
 	policy := s.config.Policy.Current()
 	if request.BatchID == "" || request.SourceMachineID == "" || request.DestinationMachineID == "" || request.InitiatingUserID == "" || request.SourceMachineID == request.DestinationMachineID || request.DestinationMachineID != s.config.LocalMachineID && (request.SessionID == "" || request.DeliveryClientID == "") {
 		return nil, &Error{Code: InvalidPath}
@@ -279,11 +186,9 @@ func (s *Service) AppendVerified(ctx context.Context, id string, offset int64, b
 // append writes body at offset. A limit above zero caps the bytes one call takes. Data is synced and committed
 // at checkpoints, at the end, and when the body ends early (everything received so far is kept for the resume).
 func (s *Service) append(ctx context.Context, id string, offset int64, body io.Reader, digest *[sha256.Size]byte, limit int64) (store.FileTransfer, error) {
-	releaseMutation, err := s.admitMutation(ctx)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return store.FileTransfer{}, err
 	}
-	defer releaseMutation()
 	if err := s.acquire(ctx); err != nil {
 		return store.FileTransfer{}, err
 	}
@@ -329,9 +234,8 @@ func (s *Service) append(ctx context.Context, id string, offset int64, body io.R
 		return transfer, storageFailure(err)
 	}
 	defer file.Close()
-	if err := file.Truncate(offset); err != nil {
-		return transfer, storageFailure(err)
-	}
+	// Bytes past the committed offset stay until this body overwrites them with the same ones. Right after an update the
+	// last generation can still be ending a cut stream of this transfer: it commits those bytes, they must be there.
 	if _, err := file.Seek(offset, io.SeekStart); err != nil {
 		return transfer, storageFailure(err)
 	}
@@ -401,8 +305,7 @@ func (s *Service) append(ctx context.Context, id string, offset int64, body io.R
 			return transfer, &Error{Code: Canceled}
 		default:
 		}
-		// A checkpoint is due by bytes or by time, so a slow link still renews the lease and yields its slot to an
-		// update within a bounded time.
+		// A checkpoint is due by bytes or by time, so a slow link still renews the lease.
 		if offset+written-transfer.CommittedOffset < checkpointBytes && time.Since(lastCommit) < checkpointInterval {
 			continue
 		}
@@ -410,9 +313,6 @@ func (s *Service) append(ctx context.Context, id string, offset int64, body io.R
 			return transfer, err
 		}
 		lastCommit = time.Now()
-		if s.updating() {
-			return transfer, &Error{Code: UpdateInProgress}
-		}
 	}
 	select {
 	case <-canceled:
@@ -430,17 +330,10 @@ func (s *Service) append(ctx context.Context, id string, offset int64, body io.R
 	return transfer, nil
 }
 
-// updating reports that an update fence is closing admission: a long stream stops at its next checkpoint.
-func (s *Service) updating() bool {
-	s.slotMu.Lock()
-	defer s.slotMu.Unlock()
-	return s.updateTransaction != ""
-}
-
 // checkpointBytes is how much a streamed upload writes between fsync + offset commits. A var only so tests can shorten it.
 var checkpointBytes int64 = protocol.FileTransferCheckpointBytes
 
-// copyStepBytes is how much is copied between checks for a due checkpoint, cancellation or update. A var only so tests can shorten it.
+// copyStepBytes is how much is copied between checks for a due checkpoint or cancellation. A var only so tests can shorten it.
 var copyStepBytes int64 = 64 << 10
 
 // checkpointInterval is the longest a streamed upload goes without a commit, however slow the link.
@@ -476,11 +369,9 @@ func (s *Service) acquire(ctx context.Context) error {
 func (s *Service) release() { s.slotMu.Lock(); s.active--; s.slotMu.Unlock() }
 
 func (s *Service) Complete(ctx context.Context, id string) (store.FileTransfer, error) {
-	releaseMutation, err := s.admitMutation(ctx)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return store.FileTransfer{}, err
 	}
-	defer releaseMutation()
 	requested, err := s.config.Store.FileTransfer(ctx, id)
 	if err != nil {
 		return store.FileTransfer{}, lookupFailure(err)
@@ -614,11 +505,6 @@ func (s *Service) CancelActive(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	// Revocation can arrive while an update waits for an admitted writer. Take
-	// cleanup ownership before that writer leaves the drain's operation set.
-	// This admits no new transfer and keeps the fence until durable cancellation
-	// and payload removal finish; calling public Cancel would reject that work.
-	s.slotMu.Lock()
 	ids := make([]string, 0)
 	s.writes.Range(func(key, _ any) bool {
 		if id, ok := key.(string); ok {
@@ -626,17 +512,6 @@ func (s *Service) CancelActive(ctx context.Context) error {
 		}
 		return true
 	})
-	if len(ids) == 0 {
-		s.slotMu.Unlock()
-		return nil
-	}
-	if s.operations == 0 {
-		s.slotMu.Unlock()
-		return &Error{Code: ResourceLimit}
-	}
-	s.operations++
-	s.slotMu.Unlock()
-	defer s.releaseMutation()
 	var result error
 	for _, id := range ids {
 		result = errors.Join(result, s.cancel(ctx, id))
