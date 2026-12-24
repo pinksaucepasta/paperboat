@@ -5,7 +5,7 @@ Import, check or reset local shortcuts, command defaults and appearance
 ### Synopsis
 
 Local shortcuts, command defaults, themes, accent colors, keybindings,
-list density, home order and visibility, favorite actions, columns and preview panels.
+list density, home order and visibility, favorite actions, columns and tunnel panels.
 Edit them with pb config. In the editor, changes stay in a draft until Save changes; leaving a changed draft offers discard.
 Preferences are stored alongside the selected CLI config in a .preferences.json file.
 They are local only and are not synchronized to the account.
@@ -17,7 +17,7 @@ reserved. Explicit flags override configured defaults. Use explain to inspect an
 invocation without executing it. Use --no-customization to bypass preferences.
 
 Themes are terminal, dark, light and mono. Arrow keys, Enter, Escape and Ctrl+C stay
-available. Settings cannot be hidden. Preview URL, status, errors
+available. Settings cannot be hidden. Temporary tunnel URL, status, errors
 and controls remain visible even when optional panels are hidden.
 
 The editor validates changes and detects concurrent saves. Invalid preferences can

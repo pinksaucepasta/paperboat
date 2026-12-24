@@ -31,7 +31,7 @@ The settings live in the `smoke` object of `~/.config/paperboat-dev/targets.json
 | `database_host` (targets.json, not in `smoke`) | operator `psql` over ssh: `workspace_usage.py` caps or seeds the current usage period of one throwaway account (`final-<hex>@`, under six hours old; anything else is refused by the SQL) | `billing-console`, `bandwidth-throttle-send` |
 | `SMOKE_FIXTURE_HOST`, `SMOKE_FIXTURE_PB` | an SSH host with passwordless Docker (a disposable Linux test host) and the Linux build for its architecture; `fixture_machine.sh` builds the container image there once | the four checks run by `fixture_checks.py` |
 | `SMOKE_OPERATOR_API`, `~/.config/paperboat-dev/operator-cred` (the API origin; mode 600: operator email, password, authenticator key; `forward_live.py` format) | the smoke team `paperboat-smoke-paid` keeps a running paid plan and the SSO and SCIM add-ons. They are comp grants that end (the plan after at most 366 days): when preflight says the plan is gone, run `python3 operator_fixture.py ensure` (idempotent; never touches a Stripe subscription) | `config-team-rule`, `team-business` |
-| the same operator credential | the personal workspace of the account the smoke machines are paired to has its public links open to anyone, once: `python3 operator_fixture.py public-links --account <account.id of pb auth status --json>`. It stays on the Free plan; without this a plain request to its links gets 401 | every check that fetches a preview or tunnel by its public address |
+| the same operator credential | the personal workspace of the account the smoke machines are paired to has its public links open to anyone, once: `python3 operator_fixture.py public-links --account <account.id of pb auth status --json>`. It stays on the Free plan; without this a plain request to its links gets 401 | every check that fetches a tunnel by its public address |
 | `~/.f19-s3ak`, `~/.f19-s3sk` (mode 600) | the S3 keys of the audit-log stream store | `team-business` |
 | rsync on every Windows target (and `--peer` = the peer machine's **alias**: `pb scp`/`pb rsync` refuse a `machine_<id>` operand, a product bug recorded in the 2026-11-22 triage) | MSYS2 `rsync` on the machine `PATH` (`C:\msys64\usr\bin\pacman -S --noconfirm rsync`; `C:\msys64\usr\bin` on PATH) | `ssh-rsync` |
 
@@ -67,11 +67,11 @@ portal session AND the "Sandbox" badge, `stripe_pay.mjs`), and only the 4242 tes
 | `billing-declined-card` | F13-04 (failed payment at purchase), F13-05 (sandbox purchase) | a declined test card leaves the workspace Free and says why; the good card on the same Checkout recovers |
 | `billing-topup` | F13-04T, F13-03T, F13-06A | Free refused (409), quantity limits, 200 GB bought on the console and credited once; with the plan allowance used up, relayed traffic is taken from the top-up |
 
-### Access policy, API tokens, tunnel and preview rules (`access_checks.py`)
+### Access policy, API tokens, tunnel and temporary tunnel rules (`access_checks.py`)
 
 Each check makes its own throwaway account(s) and containers on `SMOKE_FIXTURE_HOST`: `policy-cli` (F18-01, F18-10, C244-C253, C289, C290),
 `policy-capabilities` (F18-02: each machine capability follows its own action), `policy-token` (F18-06), `machine-tags` (F18-11, C262), `policy-team` (F18-02, F18-04, F18-05, F18-07, F18-08; a team paid in Stripe's
-sandbox), `tunnel-create` (C279), `tunnel-route-rules` (F8-16), `tunnel-ip-rules` (F8-13, C280), `preview-ip-rules` (F7-09, C281),
+sandbox), `tunnel-create` (C279), `tunnel-route-rules` (F8-16), `tunnel-ip-rules` (F8-13, C280), `temporary-ip-rules` (F7-09, C280),
 `tunnel-origin` (F8-09..F8-12), `tunnel-origin-proxies` (F8-09). The two IP rule checks need `SMOKE_OBSERVER_SSH`, a second host with curl
 and python3 whose public address differs from the controller's.
 
@@ -92,15 +92,15 @@ with the credentials in `free-account/account.json` (Free account).
 
 Real Chromium and WebKit, which meet the Free plan sign-in gate that curl and scripts never do (CHECKLIST F9-10,
 `browser_links.py`). One run serves all five rows: a throwaway Free account and a throwaway machine with the build under
-test (`SMOKE_FIXTURE_HOST`) make a public tunnel and a fresh preview; the browsers run on that host in the Playwright
+test (`SMOKE_FIXTURE_HOST`) make a public tunnel and a fresh temporary tunnel; the browsers run on that host in the Playwright
 image of the controller's `playwright-core` version (`PW_REAL_MODULE` or `SMOKE_PW_REAL_MODULE`; never on the
 controller). `SMOKE_EDGE_ADDRESSES` (every managed edge IPv4 address, space separated) is required: each link is
 opened through each address. It runs the browser canary's own code (`tools/probe/browser_canary.py --no-record`).
 
 | Row | Passes when, through every edge in both engines |
 | --- | --- |
-| `browser-tunnel-signed-out`, `browser-preview-signed-out` | the visit ends on the sign-in page, with no Paperboat error page and no 5xx |
-| `browser-tunnel-owner`, `browser-preview-owner` | the signed-in owner ends on the app (the run's marker), HTTP 200 |
+| `browser-tunnel-signed-out`, `browser-temporary-signed-out` | the visit ends on the sign-in page, with no Paperboat error page and no 5xx |
+| `browser-tunnel-owner`, `browser-temporary-owner` | the signed-in owner ends on the app (the run's marker), HTTP 200 |
 | `browser-console-status` | the console calls no link "Live" while its visitors get a 5xx |
 
 ## Sign-in preflight

@@ -94,7 +94,7 @@ describe("operations", () => {
     expect(operationFor("GET", "no/such/path")).toBeUndefined()
   })
   test("a tunnel rename answered 202 with its operation is a documented answer, not an unreadable one", () => {
-    const operation = sample(sharedSchema("PreviewTunnelOperation"))
+    const operation = sample(sharedSchema("TunnelOperation"))
     expect(checkResponse("PATCH", "tunnels/tunnel_1", operation)).toBeUndefined()
     expect(checkResponse("PATCH", "tunnels/tunnel_1", sample(sharedSchema("Tunnel")))).toBeUndefined()
     expect(checkResponse("PATCH", "tunnels/tunnel_1", { id: 1 })).toContain("matches none of the shapes")

@@ -37,7 +37,7 @@ func TestSharedTLSNewVisitorOfMovedNameGoesToItsNewEdge(t *testing.T) {
 			registry, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 			defer registry.Close()
 			held := func(string) bool { return true } // the name's carrier is attached here
-			shared := newSharedTLSListener(raw, &takedownAuthority{}, registry, held, "", held, nil, nil)
+			shared := newSharedTLSListener(raw, &takedownAuthority{}, registry, held, "", held, nil)
 			shared.moved = func(string) bool { return test.moved }
 			dir := &startingDir{seed: make(chan struct{})}
 			close(dir.seed)
@@ -125,17 +125,17 @@ func TestDurableTunnelMovesWithItsOwnCarrier(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	carrier, _ := testEdgePreviewCarrierPair(t, assignedCarrier(rule))
+	carrier, _ := testEdgeLeaseCarrierPair(t, assignedCarrier(rule))
 	if err := registry.AttachReplica(carrier, "key", "thumb", replicaState(rule, rule.ConfigGeneration, rule.AssignmentID, "region_01", time.Millisecond, 2)); err != nil {
 		t.Fatal(err)
 	}
 	identity := assignedCarrier(rule)
 	identity.TunnelID = "tunnel_other"
-	other, _ := testEdgePreviewCarrierPair(t, identity)
-	if err := registry.Attach(other); err != nil {
+	other, _ := testEdgeLeaseCarrierPair(t, identity)
+	if err := registry.AttachReplica(other, "key", "thumb", replicaState(replicaRule(), other.Identity().Generation, "assignment_1", "region_01", time.Millisecond, 8)); err != nil {
 		t.Fatal(err)
 	}
-	routes := route.NewRegistry("preview.example.test", "runtime.example.test")
+	routes := route.NewRegistry("runtime.example.test")
 	if err := routes.ApplyGeneration(t.Context(), 1, []route.RouteRule{rule}, func(context.Context, []route.RouteRule) error { return nil }, 0); err != nil {
 		t.Fatal(err)
 	}

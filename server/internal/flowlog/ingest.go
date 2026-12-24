@@ -363,7 +363,7 @@ WHERE f.final_sequence IS NULL`,
 }
 
 // serverConsumer names the consumer of a capability the server refuses: the one consumer decided under it
-// (resourceusage.ConsumerCapability), else "unknown". private_access has two (private_tcp, private_http), but no
+// (resourceusage.ConsumerCapability), else "unknown". private_access has two (private_tcp, private_udp), but no
 // server refusal passes it: usermachines records refusals only for terminal, files, exec and managed_ssh.
 func serverConsumer(capability string) string {
 	consumer := "unknown"

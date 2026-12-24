@@ -45,7 +45,6 @@ StateText tunnelState(String state, String status) => switch (state) {
     // A temporary tunnel's own states.
     'starting' => ('Starting', Tone.idle),
     'origin_unavailable' => ('App not responding', Tone.warn),
-    'edge_trouble' => ('Edge trouble', Tone.warn),
     'custom_domain_required' => ('Needs a domain', Tone.warn),
     'expired' || 'tunnel_expired' => ('Ended', Tone.idle),
     _ => ('Not ready', Tone.warn),

@@ -1,13 +1,13 @@
-// Browser check that a tunnel's and a preview's own domain show the same DNS badge as its entry in the Domains list: the entry
+// Browser check that a lasting and a temporary tunnel's own domain show the same DNS badge as its entry in the Domains list: the entry
 // with the same name or, for a name under a listed domain, that domain. Without an entry it offers to add the domain.
 // It runs the console from this checkout against a stub control plane (no real server, nothing is sent or changed) with four states:
 // healthy, wrong address (a stray IP in DNS), missing (a region machine absent from DNS) and not added (no list entry).
 // usage: node scripts/check-dns-binding-badges.mjs     PW_MODULE=<playwright-core index.js> PW_CHROMIUM=<chrome path> when not installed
 // Exits 1 when a step fails.
 // LIVE MODE (read-only, set ORIGIN, or LIVE=1): no stub and no `next dev`; ORIGIN=<real console> DOMAIN=<real test domain, with at least
-// one tunnel or preview bound to a name under it> STATE=<storage state of the signed-in test account> (or EMAIL + PASSWORD_FILE, the stored
+// one tunnel bound to a name under it> STATE=<storage state of the signed-in test account> (or EMAIL + PASSWORD_FILE, the stored
 // WorkOS password) [EXPECT_HEALTH=healthy] node scripts/check-dns-binding-badges.mjs. It reads the domain's badge in the Domains list, then
-// the badge on every tunnel and preview page that the domain's "Used by" list names, and requires them to agree.
+// the badge on every tunnel page that the domain's "Used by" list names, and requires them to agree.
 import { createServer } from "node:http"
 import { readFileSync } from "node:fs"
 import { spawn } from "node:child_process"
@@ -31,8 +31,8 @@ if (live.liveMode()) {
       const r = await live.readPanel(panel)
       verdict(`live/domains list: the entry shows a known DNS health`, live.HEALTHS.includes(r.health), String(r.health))
       if (cfg.expect) verdict(`live/domains list: the entry says ${cfg.expect}`, r.health === cfg.expect, String(r.health))
-      verdict(`live/domains list: a tunnel or a preview is bound under the domain`, r.tunnelLinks.length + r.previewLinks.length > 0, "the test domain's Used by list is empty: bind a tunnel or preview name under it")
-      const pages = [...r.tunnelLinks.map((href) => ["tunnel", href]), ...r.previewLinks.map((href) => ["preview", href])]
+      verdict(`live/domains list: a tunnel is bound under the domain`, r.tunnelLinks.length > 0, "the test domain's Used by list is empty: bind a tunnel name under it")
+      const pages = r.tunnelLinks.map((href) => ["tunnel", href])
       for (const [kind, path] of pages) {
         const page = await context.newPage()
         await page.goto(`${cfg.origin}${path}`, { timeout: 120_000 })
@@ -101,13 +101,13 @@ const workspaceDomain = () => make("WorkspaceDomain", {
 const binding = { state: "ready", dns: { target: "t.example.test" }, certificate: { state: "ready" } }
 const answers = (path) => ({
   me: { id: "usr_1", email: "ana@example.test", display_name: "Ana", status: "active", role: "user", workos_subject: "sub_1" },
-  workspaces: { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } }] },
+  workspaces: { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" } }] },
   domains: { items: [workspaceDomain()] },
   announcements: { banner: null, notices: [], unread: 0 },
   "tunnels/tn1": make("Tunnel", { id: "tn1", name: "api tunnel", desired_state: "active" }),
   "tunnels/tn1/routes": { items: [make("TunnelRoute", { id: "rt1", tunnel_id: "tn1", desired_state: "active", priority: 1, protocol: "http", host_match: { type: "exact", hostname: HOST }, origin: { scheme: "http", address: "localhost:3000", preserve_host: false } })] },
   "tunnels/tn1/domains": { items: [make("TunnelDomain", { ...binding, hostname: HOST, id: "dom1", tunnel_id: "tn1", route_id: "rt1" })] },
-  "previews/pv1": make("PreviewLease", { id: "pv1", endpoint: `https://${HOST}`, state: "ready", domains: [make("PreviewDomain", { ...binding, hostname: `app.${HOST}`, id: "pdom1", preview_id: "pv1" })] }),
+  "tunnels/tunnel_p1": make("Tunnel", { id: "tunnel_p1", name: "calm-otter-41", desired_state: "active", stable_endpoint: `https://${HOST}`, lease: make("TunnelLease", { state: "ready", endpoint_state: "ready", deadline: new Date(Date.now() + 3_600_000).toISOString() }), domains: [make("TunnelDomain", { ...binding, hostname: `app.${HOST}`, id: "dom2", tunnel_id: "tunnel_p1" })] }),
 })[path]
 const api = createServer((request, response) => {
   const path = new URL(request.url, "http://x").pathname.replace(/^\/v1\//, "")
@@ -137,14 +137,14 @@ try {
   browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {})
   for (const s of Object.keys(scenarios)) {
     state = s
-    for (const [kind, path] of [["tunnel", "/tunnels/tn1"], ["preview", "/previews/pv1"]]) {
+    for (const [kind, path] of [["lasting", "/tunnels/tn1"], ["temporary", "/tunnels/tunnel_p1"]]) {
       const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
       await context.addCookies([{ name: "pb-dev-session", value: "stub", url: origin }])
       const page = await context.newPage()
       const listed = page.waitForResponse((response) => /\/api\/v1\/domains\b/.test(response.url()), { timeout: 120_000 })
       await page.goto(`${origin}${path}`, { timeout: 120_000 })
       if (s === "healthy") {
-        await page.getByText(kind === "tunnel" ? HOST : `app.${HOST}`, { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 60_000 })
+        await page.getByText(kind === "lasting" ? HOST : `app.${HOST}`, { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 60_000 })
         await listed
         await page.waitForTimeout(1000)
         check(`${s}/${kind}: a working name has no DNS badge`, (await page.locator("[data-dns-health], [data-dns-not-added]").count()) === 0)
@@ -159,7 +159,7 @@ try {
           check(`${s}/${kind}: it offers to add the domain`, squash(await badge.innerText()) === notAdded)
         } else {
           const [health, label] = [await badge.getAttribute("data-dns-health"), squash(await badge.innerText())]
-          check(`${s}/${kind}: it says ${expected[s][1]}, like the Domains list${kind === "preview" ? " (the name sits under the listed domain)" : ""}`, health === expected[s][0] && label === expected[s][1], `${health} ${label}`)
+          check(`${s}/${kind}: it says ${expected[s][1]}, like the Domains list${kind === "temporary" ? " (the name sits under the listed domain)" : ""}`, health === expected[s][0] && label === expected[s][1], `${health} ${label}`)
         }
         const href = await page.locator("a:has([data-dns-health], [data-dns-not-added])").first().getAttribute("href")
         check(`${s}/${kind}: the badge opens the Domains list`, href === "/network/domains#domains", String(href))

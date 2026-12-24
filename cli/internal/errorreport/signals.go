@@ -49,7 +49,7 @@ func Component(s string) string {
 }
 func Operation(s string) string {
 	switch s {
-	case "bandwidth", "relay_latency", "peer_stream", "peer_probe", "machine_pairing", "preview_observation", "private_authorization", "preview_attachment", "runtime_observation", "authorization_keys", "browser_authorization", "revocation_refresh", "peer_network", "recording", "accessor_discovery", "helper_enrollment", "config_sync", "identity_renewal", "machine_control", "peer_identity", "environment_enrollment", "tunnel_enrollment", "connector_admission", "tunnel_bootstrap", "inspector_authorization", "component_start", "component_shutdown", "component_rollback", "route_transition", "exec", "sftp", "rsync", "environments", "team", "desktop", "ping", "whois", "relay", "auth", "inbox", "session", "sessions", "machine", "pair", "setup", "uninstall", "install", "send", "transfer", "wait", "bugreport", "resolve", "tag", "approve", "service", "edge", "route", "origin", "dns", "certificate", "access", "login", "logout", "project", "workspace", "connect", "terminal", "ssh", "scp", "serve", "preview", "tunnel", "env", "vault", "config", "sync", "update", "doctor", "status", "version", "help", "daemon", "control_request", "runtime_lifecycle", "diagnostic":
+	case "bandwidth", "relay_latency", "peer_stream", "peer_probe", "machine_pairing", "tunnel_observation", "private_authorization", "tunnel_attachment", "runtime_observation", "authorization_keys", "browser_authorization", "revocation_refresh", "peer_network", "recording", "accessor_discovery", "helper_enrollment", "config_sync", "identity_renewal", "machine_control", "peer_identity", "environment_enrollment", "tunnel_enrollment", "connector_admission", "tunnel_bootstrap", "inspector_authorization", "component_start", "component_shutdown", "component_rollback", "route_transition", "exec", "sftp", "rsync", "environments", "team", "desktop", "ping", "relay", "auth", "inbox", "session", "sessions", "machine", "pair", "setup", "uninstall", "install", "send", "transfer", "wait", "bugreport", "resolve", "tag", "approve", "service", "edge", "route", "origin", "dns", "certificate", "access", "login", "logout", "project", "workspace", "connect", "terminal", "ssh", "scp", "serve", "tunnel", "env", "vault", "config", "sync", "update", "doctor", "status", "version", "help", "daemon", "control_request", "runtime_lifecycle", "diagnostic", "whois":
 		return s
 	}
 	if strings.HasPrefix(s, "__runtime-") || s == "__host" || s == "__sessions" || s == "__userdir" {
@@ -666,7 +666,7 @@ func ServiceComponent(s string) string { return serviceComponent(s) }
 
 func serviceComponent(s string) string {
 	switch s {
-	case "storage", "file_transfer_cleanup", "inspector_retention", "authorization", "preview_recovery", "tunnel_enrollment", "peer_transport", "runtime_observation", "edge", "control_plane", "sessions", "config_sync", "protocol", "managed_ssh_authority", "tunnel_manager", "worker_lifecycle", "runtime_attachment":
+	case "storage", "file_transfer_cleanup", "inspector_retention", "authorization", "tunnel_recovery", "tunnel_enrollment", "peer_transport", "runtime_observation", "edge", "control_plane", "sessions", "config_sync", "protocol", "managed_ssh_authority", "tunnel_manager", "worker_lifecycle", "runtime_attachment":
 		return s
 	}
 	return "unknown"

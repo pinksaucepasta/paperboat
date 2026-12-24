@@ -491,7 +491,7 @@ func teamMutationMessage(action string, args []string) string {
 }
 
 func teamGrantCommand() *cobra.Command {
-	c := &cobra.Command{Use: "grant <team> <account> <env|preview|tunnel> <resource> <permission>", Short: "Set or revoke an explicit resource permission", Args: commandArgs(cobra.ExactArgs(5)), RunE: func(c *cobra.Command, args []string) error {
+	c := &cobra.Command{Use: "grant <team> <account> <env|tunnel> <resource> <permission>", Short: "Set or revoke an explicit resource permission", Args: commandArgs(cobra.ExactArgs(5)), RunE: func(c *cobra.Command, args []string) error {
 		active, _ := c.Flags().GetBool("active")
 		if err := validateTeamResource(args[2], args[4]); err != nil {
 			return err
@@ -525,9 +525,9 @@ func teamGrantCommand() *cobra.Command {
 }
 
 func teamAttachCommand() *cobra.Command {
-	c := &cobra.Command{Use: "attach <team> <preview|tunnel> <resource>", Short: "Attach or detach an explicitly selected personal resource", Args: commandArgs(cobra.ExactArgs(3)), RunE: func(c *cobra.Command, args []string) error {
-		if args[1] != "preview" && args[1] != "tunnel" {
-			return localArgumentError("only preview or tunnel resources may be attached")
+	c := &cobra.Command{Use: "attach <team> tunnel <resource>", Short: "Attach or detach an explicitly selected personal resource", Args: commandArgs(cobra.ExactArgs(3)), RunE: func(c *cobra.Command, args []string) error {
+		if args[1] != "tunnel" {
+			return localArgumentError("only tunnels may be attached: pb team attach <team> tunnel <resource>")
 		}
 		for _, v := range args {
 			if !validTeamCLIIdentifier(v) {
@@ -622,14 +622,14 @@ func validateTeamResource(kind, permission string) error {
 		if permission == "read" || permission == "write" {
 			return nil
 		}
-	case "preview", "tunnel":
+	case "tunnel":
 		// Inspector actions are exact-match: use/manage imply neither
 		// inspect nor replay, and inspect does not imply replay.
 		if permission == "use" || permission == "manage" || permission == "inspect" || permission == "replay" {
 			return nil
 		}
 	}
-	return localArgumentError("permission must be read/write for env or use/manage/inspect/replay for preview/tunnel")
+	return localArgumentError("permission must be read/write for env or use/manage/inspect/replay for tunnel")
 }
 func teamInvitationsCommand() *cobra.Command {
 	command := &cobra.Command{Use: "invitations [team]", Short: "Discover pending invitations received by you or administered for a team", Args: commandArgs(cobra.MaximumNArgs(1)), RunE: func(command *cobra.Command, args []string) error {

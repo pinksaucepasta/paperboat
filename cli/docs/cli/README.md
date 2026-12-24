@@ -160,20 +160,6 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb policy versions](pb_policy_versions.md) | List saved policy versions |
 | [pb port](pb_port.md) | Set a machine's front desk |
 | [pb port front-desk](pb_port_front-desk.md) | Show or set where unnamed addresses of a machine go |
-| [pb preview](pb_preview.md) | Share a local app with a tunnel that ends by itself |
-| [pb preview access](pb_preview_access.md) | Show or change who can open this preview |
-| [pb preview delete](pb_preview_delete.md) | Delete a temporary tunnel |
-| [pb preview inspect](pb_preview_inspect.md) | Show daemon-local HTTP captures |
-| [pb preview ip-rules](pb_preview_ip-rules.md) | Show or set which client addresses may open this preview |
-| [pb preview key](pb_preview_key.md) | Manage access keys, for scripts and webhooks that can't sign in |
-| [pb preview key create](pb_preview_key_create.md) | Create an access key and show it once |
-| [pb preview key delete](pb_preview_key_delete.md) | Delete an access key, by name or ID |
-| [pb preview key list](pb_preview_key_list.md) | List access keys |
-| [pb preview list](pb_preview_list.md) | List tunnels that end by themselves |
-| [pb preview make-permanent](pb_preview_make-permanent.md) | Keep a temporary tunnel: same link, no time limit |
-| [pb preview replay](pb_preview_replay.md) | Send one captured HTTP request again, as it was or edited |
-| [pb preview status](pb_preview_status.md) | Show a temporary tunnel's status |
-| [pb preview stop](pb_preview_stop.md) | Stop a temporary tunnel |
 | [pb recipe](pb_recipe.md) | Create and manage recipes that pair and set up machines |
 | [pb recipe create](pb_recipe_create.md) | Create a recipe from a file and print its token once |
 | [pb recipe list](pb_recipe_list.md) | List the workspace's recipes |
@@ -279,7 +265,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb team sso status](pb_team_sso_status.md) | Show SSO connection, verified domains, Require SSO and exemptions |
 | [pb team transfer](pb_team_transfer.md) | Transfer team ownership |
 | [pb trust](pb_trust.md) | Set up browser HTTPS for local services (shows the certificate prompt again) |
-| [pb tunnel](pb_tunnel.md) | Share a port on an address that stays the same |
+| [pb tunnel](pb_tunnel.md) | Share a local app, and manage every link you made |
 | [pb tunnel access](pb_tunnel_access.md) | Show or change who can open this tunnel |
 | [pb tunnel address](pb_tunnel_address.md) | Change a tunnel's public address |
 | [pb tunnel create](pb_tunnel_create.md) | Create a tunnel |
@@ -298,6 +284,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb tunnel key list](pb_tunnel_key_list.md) | List access keys |
 | [pb tunnel list](pb_tunnel_list.md) | List tunnels |
 | [pb tunnel logs](pb_tunnel_logs.md) | Show tunnel logs |
+| [pb tunnel make-permanent](pb_tunnel_make-permanent.md) | Keep a temporary tunnel: same link, no time limit |
 | [pb tunnel pause](pb_tunnel_pause.md) | Pause new traffic while preserving tunnel identity and configuration |
 | [pb tunnel policy](pb_tunnel_policy.md) | Manage permission to activate a private port on demand |
 | [pb tunnel policy allow](pb_tunnel_policy_allow.md) | Allow on-demand access to an exact machine port |

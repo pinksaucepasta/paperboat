@@ -2,10 +2,7 @@ package mcpcatalog
 
 import (
 	"context"
-	"errors"
-	"net/http"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -65,36 +62,19 @@ func (n Names) session(in sessionInput) string {
 	return called("terminal session", in.Session, text(session, "id"), text(session, "name"), err) + where
 }
 
-// link names a tunnel, or one route of it, or a preview.
+// link names a tunnel, or one route of it. A temporary one was named by nobody: what it shows and where that runs say which
+// one it is.
 func (n Names) link(in linkInput) string {
 	tunnel, err := n.c.tunnel(n.ctx, in.Link)
-	if err == nil {
-		out := called("tunnel", in.Link, text(tunnel, "id"), text(tunnel, "name"), nil)
-		if in.Route != "" {
-			out = n.route(text(tunnel, "id"), in.Route) + " of " + out
-		}
+	out := called("tunnel", in.Link, text(tunnel, "id"), text(tunnel, "name"), err)
+	if err != nil {
 		return out
 	}
-	var missing notFound
-	if !errors.As(err, &missing) {
-		return called("tunnel", in.Link, "", "", err)
+	if tunnel["lease"] != nil {
+		out += " of " + strconv.Quote(text(sub(tunnel, "target"), "address")) + " on " + n.Machine(text(tunnel, "created_by_host_id"))
 	}
-	preview, err := n.c.preview(n.ctx, in.Link)
-	if err != nil {
-		return called("tunnel", in.Link, "", "", err)
-	}
-	// A preview has no name of its own: its address, what it shows and where that runs say which one it is.
-	out := called("tunnel", in.Link, text(preview, "id"), strings.TrimPrefix(text(preview, "endpoint"), "https://"), nil)
-	if target := text(sub(preview, "target"), "address"); target != "" {
-		out += " of " + strconv.Quote(target)
-		if owner := text(preview, "owner_machine_id"); owner != "" {
-			machine, err := n.c.machine(n.ctx, owner)
-			if name := text(machine, "alias"); err == nil && name != "" {
-				out += " on the machine " + strconv.Quote(name)
-			} else {
-				out += " on a machine whose name could not be found (" + strconv.Quote(owner) + ")"
-			}
-		}
+	if in.Route != "" {
+		out = n.route(text(tunnel, "id"), in.Route) + " of " + out
 	}
 	return out
 }
@@ -107,16 +87,4 @@ func (n Names) route(tunnel, ref string) string {
 		}
 	}
 	return called("route", ref, "", "", err)
-}
-
-// preview reads one preview by its ID.
-func (c *Caller) preview(ctx context.Context, id string) (row, error) {
-	if err := reference("preview", id); err != nil {
-		return nil, err
-	}
-	answer, err := c.API(ctx, c.Workspace, Request{Method: http.MethodGet, Path: Path("previews", id)})
-	if err != nil {
-		return nil, err
-	}
-	return decodeRow(answer)
 }

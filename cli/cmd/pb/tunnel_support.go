@@ -134,7 +134,7 @@ type tunnelCreateWorkflowRequest struct {
 }
 
 func beginProductionTunnelCreateWorkflow(ctx context.Context, request tunnelCreateWorkflowRequest) (tunnelCreateWorkflow, error) {
-	stateRoot, err := previewRuntimeStateRoot()
+	stateRoot, err := localRuntimeStateRoot()
 	if err != nil {
 		return nil, err
 	}

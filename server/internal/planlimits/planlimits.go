@@ -1,5 +1,5 @@
 // Package planlimits enforces the per-plan count limits (user decision 2026-10-23): machines,
-// previews and tunnels together, and console browser terminals. Free and Pro limit a personal
+// tunnels, and console browser terminals. Free and Pro limit a personal
 // workspace; Teams are advertised as unlimited and only meet a hidden per-team safety ceiling.
 // Only live things count, existing ones keep working when a workspace is over, and only a new
 // one is refused, inside the transaction that creates it.
@@ -14,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 )
@@ -78,7 +79,7 @@ func (e *LimitError) Code() string {
 	case Machines:
 		return "machine_limit_reached"
 	case Publications:
-		return "preview_limit_reached"
+		return "tunnel_limit_reached"
 	case RawTunnels:
 		return "raw_tunnels_limit_reached"
 	default:
@@ -121,7 +122,7 @@ func (s Scope) workspaceID() string {
 }
 
 // Usage is one kind's count against its limit; Limit is nil for Teams (advertised unlimited) and, for
-// previews and tunnels and for TCP and UDP tunnels, for a workspace on its own (self-hosted) edges.
+// tunnels and for TCP and UDP tunnels, for a workspace on its own (self-hosted) edges.
 type Usage struct {
 	Used  int  `json:"used"`
 	Limit *int `json:"limit"`
@@ -417,20 +418,16 @@ func planOf(scope Scope, product string) Plan {
 	}
 }
 
-// What counts, as a FROM clause with its WHERE. Live only (user rule): a preview or tunnel counts while it serves from a live
-// machine. A stopped, expired or deleted one never counts, nor one whose machine is offline or revoked.
+// What counts, as a FROM clause with its WHERE. Live only (user rule): a tunnel counts while it serves from a live machine. A
+// stopped, expired or deleted one never counts, nor a temporary one whose lease ended, nor one whose machine is offline or
+// revoked.
 const (
-	liveMachine   = `m.online AND m.revoked_at IS NULL AND m.deleted_at IS NULL`
-	countPreviews = `preview_leases p JOIN user_machines m ON m.id=p.owner_machine_id
-  WHERE p.terminal_state='active' AND p.stopped_at IS NULL AND p.lease_deadline>now()
-  AND NOT EXISTS(SELECT 1 FROM preview_handovers h WHERE h.preview_id=p.id) -- made permanent: its tunnel counts
-  AND ` + liveMachine
-	countTunnels = `tunnels t JOIN user_machines m ON m.id=t.created_by_host_id
-  WHERE t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now()) AND ` + liveMachine
+	liveMachine  = `m.online AND m.revoked_at IS NULL AND m.deleted_at IS NULL`
+	liveTunnel   = `t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now()) AND ` + endpoints.UnlapsedTunnel + ` AND ` + liveMachine
+	countTunnels = `tunnels t JOIN user_machines m ON m.id=t.created_by_host_id WHERE ` + liveTunnel
 	// Active tunnels with a public TCP or UDP route.
 	countRawTunnels = `tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id JOIN user_machines m ON m.id=t.created_by_host_id
-  WHERE r.protocol IN ('tcp','udp') AND r.deleted_at IS NULL AND r.desired_state='active'
-  AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now()) AND ` + liveMachine
+  WHERE r.protocol IN ('tcp','udp') AND r.deleted_at IS NULL AND r.desired_state='active' AND ` + liveTunnel
 	// Open console terminals: distinct terminal sessions with a live edge admission, so a reconnect or a shared terminal's viewers
 	// never count twice. Attached right now: the edge's control connection renews attached_until and ends it on close.
 	countTerminals = `native_usage_authorities WHERE resource_kind='terminal' AND edge_node_id IS NOT NULL AND coalesce(attached_until,expires_at)>now()`
@@ -444,8 +441,7 @@ func countSQL(kind Kind) (string, error) {
 		return `(SELECT count(*) FROM live_user_machines WHERE
  CASE WHEN $2<>'' THEN owner_team_id=$2 ELSE user_id=$1 AND owner_team_id IS NULL AND seat_state='occupied' END)`, nil
 	case Publications:
-		return `((SELECT count(*) FROM ` + countPreviews + ` AND CASE WHEN $2<>'' THEN p.owner_team_id=$2 ELSE p.account_id=$1 AND p.owner_team_id IS NULL END) +
- (SELECT count(*) FROM ` + countTunnels + ownTunnel + `))`, nil
+		return `(SELECT count(*) FROM ` + countTunnels + ownTunnel + `)`, nil
 	case RawTunnels:
 		return `(SELECT count(DISTINCT t.id) FROM ` + countRawTunnels + ownTunnel + `)`, nil
 	case BrowserTerminals:

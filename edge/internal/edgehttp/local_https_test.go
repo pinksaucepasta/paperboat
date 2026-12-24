@@ -102,7 +102,7 @@ func TestLocalNamesGoEncryptedToTheProxyOnThisMachine(t *testing.T) {
 	if got := <-clients; got.String() != conn.LocalAddr().String() {
 		t.Fatalf("the proxy was told %s, the visitor is %s", got, conn.LocalAddr())
 	}
-	for _, other := range []string{"boat.example.test", "x.app.boat.example.test", "tunnel.preview.boat.example.test"} {
+	for _, other := range []string{"boat.example.test", "x.app.boat.example.test", "tunnel.link.boat.example.test"} {
 		config := clientConfig.Clone()
 		config.ServerName = other
 		if c, err := tls.Dial("tcp", raw.Addr().String(), config); err == nil {

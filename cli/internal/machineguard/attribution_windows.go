@@ -189,7 +189,7 @@ func processBoundConnection(created, bound int64) bool {
 	return bound != 0 && created <= bound
 }
 
-// ConnectionOwnerSID is connectionOwnerSID for the per-user preview proxy, which serves a client that may already
+// ConnectionOwnerSID is connectionOwnerSID for the per-user tunnel proxy, which serves a client that may already
 // have sent its request and half-closed (FIN_WAIT2 still names its user), like Linux's ConnectionOwnerUID.
 func ConnectionOwnerSID(accepted net.Conn) (string, error) {
 	return attributeSID(accepted, lookupTCPOwners, processUserSID, true)

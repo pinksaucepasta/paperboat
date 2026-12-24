@@ -59,7 +59,7 @@ func joinFlags(t *testing.T, s *joinServer, args ...string) *flag.FlagSet {
 		t.Fatal(err)
 	}
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
-	for _, name := range []string{"endpoint-host", "name", "claim-listen", "preview-domain", "tunnel-domain", "runtime-domain", "browser-access", "failure-domain", "control-ca"} {
+	for _, name := range []string{"endpoint-host", "name", "claim-listen", "tunnel-domain", "runtime-domain", "browser-access", "failure-domain", "control-ca"} {
 		fs.String(name, "", "")
 	}
 	fs.String("region", defaultRegion, "")

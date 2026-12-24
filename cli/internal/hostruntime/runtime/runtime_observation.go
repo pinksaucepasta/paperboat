@@ -28,9 +28,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/availability"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
@@ -381,9 +381,12 @@ type runtimeObservationSender struct {
 	startedMu              sync.Mutex
 	startedServer          time.Time // lazyStartedAt on the server's clock, fixed once the offset is known
 	serviceScope           string
+	// recorded, when set, is closed once the server took this worker's first report.
+	recorded     chan struct{}
+	recordedOnce sync.Once
 	// carriers is the agent's runtime carrier set; its hubs decide the reported connector_state.
 	carriers interface {
-		Hubs() ([]*preview.DataCarrierPreviewHub, <-chan struct{})
+		Hubs() ([]*tunnellease.DataCarrierLeaseHub, <-chan struct{})
 	}
 	transferPolicy *filetransfer.PolicyStore
 	// terminals is the host's session manager: each observation carries its sessions' states and attachments, so
@@ -585,6 +588,9 @@ func (s *runtimeObservationSender) sendObservation(ctx context.Context, resendFo
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		s.applyMachineServicesPolicy(nil)
 		return runtimeObservationFailure{stage: "control_request", cause: errorreport.HTTPStatusFailure(response), answered: true}
+	}
+	if s.recorded != nil {
+		s.recordedOnce.Do(func() { close(s.recorded) })
 	}
 	s.sentMu.Lock()
 	s.sentDigest = snapshot.digest
@@ -947,7 +953,7 @@ func (s *runtimeObservationSender) runtimeDiagnostics(observedAt time.Time, envi
 	}
 	capabilities := append([]string(nil), s.capabilities...)
 	if len(capabilities) == 0 {
-		capabilities = []string{"file_receive", "preview_launch", "terminal_host", "session_host", "keep_awake"}
+		capabilities = []string{"file_receive", "tunnel_host", "terminal_host", "session_host", "keep_awake"}
 	}
 	if environmentEnabled && !slices.Contains(capabilities, "environment_injection") {
 		capabilities = append(capabilities, "environment_injection")

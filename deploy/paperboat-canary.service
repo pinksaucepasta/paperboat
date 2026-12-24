@@ -1,5 +1,5 @@
 [Unit]
-Description=Paperboat production canary (exec both ways, ssh, file send, preview, tunnel between two canary machines)
+Description=Paperboat production canary (exec both ways, ssh, file send, temporary, tunnel between two canary machines)
 
 [Service]
 Type=oneshot

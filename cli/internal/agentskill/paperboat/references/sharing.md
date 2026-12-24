@@ -4,28 +4,28 @@
 
 | The person wants | Use |
 |---|---|
-| A quick link to an app that runs now | a preview |
-| A link that stays, also after a restart | a tunnel |
+| A quick link to an app that runs now | a temporary tunnel |
+| A link that stays, also after a restart | a lasting tunnel |
 | To use a machine's port or a device near it from their own machines | a service |
 | A database or port from this computer only, for now | private access |
 
-## Previews
+## Temporary tunnels
 
-A preview serves a port of the computer that `pb preview` runs on.
+A temporary tunnel serves a port of the computer that `pb tunnel` runs on.
 
 ```sh
-pb preview 3000 --private --ttl 8h --background --json
-pb preview list --json
-pb preview stop preview_abc123
+pb tunnel 3000 --private --ttl 8h --background --json
+pb tunnel list --json
+pb tunnel delete tunnel_abc123
 ```
 
 - `--background` returns when the link is ready. Without it the command runs until it is stopped.
 - `--ttl 2h` ends the link by itself; the most is 24h. The link shows the app as it is now, so a change needs no new one.
 - Start the app so that it runs on after your command ends, or the link shows "App not responding".
 - The person opens a private link in any browser, also on their phone, signed in to the same Paperboat account.
-- For an app on another machine, run it there: `pb exec homelab -- pb preview 3000 --private --ttl 8h --background --json`.
+- For an app on another machine, run it there: `pb exec homelab -- pb tunnel 3000 --private --ttl 8h --background --json`.
 - If a dev server refuses the public host name, add `--host-header localhost`.
-- `pb preview make-permanent preview_abc123 --name web` keeps the same link as a tunnel.
+- `pb tunnel make-permanent tunnel_abc123 --name web` keeps the same link for good.
 
 ## Tunnels
 
@@ -46,7 +46,7 @@ pb tunnel delete web --yes
 `--private` is only the person. Ask before every one of these:
 
 ```sh
-pb preview access preview_abc123 private --allow ana@example.com
+pb tunnel access tunnel_abc123 private --allow ana@example.com
 pb tunnel access web team
 pb tunnel access web public
 ```

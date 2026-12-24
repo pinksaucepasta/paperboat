@@ -37,7 +37,7 @@ JSON_USES = {c: [] for c in (
     'config status', 'config status-bar show', 'config customize show', 'config customize path', 'config local-access show',
     'config sync path', 'domain list', 'edge list', 'env list', 'env names', 'env host show',
     'inbox path', 'inbox requests', 'machine list', 'policy get', 'policy versions', 'service ls', 'exit status',
-    'preview list', 'recordings list', 'relay list', 'session list', 'session shared', 'status',
+    'recordings list', 'relay list', 'session list', 'session shared', 'status',
     'team list', 'team invitations', 'tunnel list', 'tunnel policy list', 'update status', 'update settings', 'version',
     'doctor', 'daemon status', 'send destination')}
 
@@ -58,9 +58,7 @@ MISSING = {
     'session attach': [NOPE], 'session close': [NOPE], 'session delete': [NOPE], 'session join': [NOPE],
     'session participants': [NOPE], 'session rename': [NOPE, 'x'], 'session share': [NOPE], 'session unshare': [NOPE],
     'session remove': [NOPE, NOPE],
-    'preview delete': [NOPE], 'preview make-permanent': [NOPE], 'preview status': [NOPE], 'preview stop': [NOPE], 'preview inspect': [NOPE],
-    'preview replay': [NOPE, NOPE],
-    'tunnel show': [NOPE], 'tunnel status': [NOPE], 'tunnel logs': [NOPE], 'tunnel delete': [NOPE],
+    'tunnel make-permanent': [NOPE], 'tunnel replay': [NOPE, NOPE], 'tunnel show': [NOPE], 'tunnel status': [NOPE], 'tunnel logs': [NOPE], 'tunnel delete': [NOPE],
     'tunnel pause': [NOPE], 'tunnel resume': [NOPE], 'tunnel doctor': [NOPE], 'tunnel rename': [NOPE, 'pbsweep-new'],
     'tunnel inspect': [NOPE], 'tunnel address': [NOPE], 'tunnel extend': [NOPE, '--ttl', '1h'],
     'tunnel route list': [NOPE], 'tunnel domain list': [NOPE], 'tunnel policy revoke': [NOPE],
@@ -77,7 +75,7 @@ MISSING = {
 }
 
 # commands whose signed-out use must say how to sign in
-SIGNED_OUT = ('machine list', 'session list', 'preview list', 'tunnel list', 'team list', 'domain list', 'api-token list')
+SIGNED_OUT = ('machine list', 'session list', 'tunnel list', 'team list', 'domain list', 'api-token list')
 
 # runs on the device: a list of {key, args, signed_out} on stdin, one JSON result per line on stdout
 AGENT = r'''

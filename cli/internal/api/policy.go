@@ -24,7 +24,6 @@ type PolicyError struct {
 type PolicyNames struct {
 	Users    []string `json:"users"`
 	Machines []string `json:"machines"`
-	Previews []string `json:"previews"`
 	Tunnels  []string `json:"tunnels"`
 	Tags     []string `json:"tags"`
 	Groups   []string `json:"groups"`

@@ -29,15 +29,15 @@ collectors; never expose or route either endpoint publicly.
 | `paperboat_runtime_update_rollbacks_total` | greater than 0 | repeated for the same release | Stop rollout and inspect paired signatures, journal stage, worker health, and preserved previous versions. |
 
 Connector incidents are scoped by `(machine_id, connector_id, connector_generation)`.
-`runtime` is the terminal-host connector; each preview uses its preview key as connector
-ID. Diagnose and fence the affected instance without revoking healthy sibling previews.
+`runtime` is the terminal-host connector; each temporary tunnel uses its temporary tunnel key as connector
+ID. Diagnose and fence the affected instance without revoking healthy sibling temporary tunnels.
 Node loss advances every connector instance assigned to that node and invalidates late
 route observations from their prior generations.
 
-For preview restart loops, compare the local absolute expiry with the server preview
+For temporary tunnel restart loops, compare the local absolute expiry with the server temporary tunnel
 record. Expired, removed, or mismatched records must not be re-registered. A matching
 active record may resume with only its remaining lifetime. Do not delete connector rows
-or manufacture a new preview key as incident recovery.
+or manufacture a new temporary tunnel key as incident recovery.
 
 Every alert record must include the deployment, request or operation ID when
 available, first observation time, current depth/age, and recovery decision.
@@ -48,6 +48,6 @@ Close an incident only after the metric returns to baseline and the durable
 operation, reconciliation, route, or billing record agrees with provider and
 tunnel observations.
 
-For preview, tunnel, DNS, certificate, connector, private-access, and update
+For tunnel, DNS, certificate, connector, private-access, and update
 incidents, continue with
-[`preview-tunnel-control-plane.md`](preview-tunnel-control-plane.md).
+[`tunnel-control-plane.md`](tunnel-control-plane.md).

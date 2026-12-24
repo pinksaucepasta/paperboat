@@ -43,7 +43,7 @@ func drainFixture(t *testing.T) (s *Service, store *db.DB, admin string, node No
 	exec(`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, env, user)
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,installation_generation,public_identity_key) VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',true,1,rpad($1,40,'k'))`, machine, user, env)
 	exec(`INSERT INTO paperboat.control_routes(id,environment_id,kind,public_host,target_host,target_port) VALUES($1,$2,'runtime_https_wss',$1||'.runtime.example.test','127.0.0.1',38080)`, route, env)
-	exec(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,preview_session_id,admission,expires_at,active) SELECT $1,m.id,m.user_id,1,1,'process',1,$2,'epoch',m.public_identity_key,1,'session_'||gen_random_uuid(),'session_'||gen_random_uuid(),'{}',now()+interval '1 hour',true FROM paperboat.user_machines m WHERE m.id=$3`, route, nodeID, machine)
+	exec(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,lease_session_id,admission,expires_at,active) SELECT $1,m.id,m.user_id,1,1,'process',1,$2,'epoch',m.public_identity_key,1,'session_'||gen_random_uuid(),'session_'||gen_random_uuid(),'{}',now()+interval '1 hour',true FROM paperboat.user_machines m WHERE m.id=$3`, route, nodeID, machine)
 	t.Cleanup(func() {
 		bg := context.Background()
 		store.SQL().ExecContext(bg, `DELETE FROM paperboat.user_machines WHERE id=$1`, machine)
@@ -56,7 +56,7 @@ func drainFixture(t *testing.T) (s *Service, store *db.DB, admin string, node No
 func topicGenerations(t *testing.T, store *db.DB, machine string) int {
 	t.Helper()
 	var n int
-	if err := store.SQL().QueryRowContext(context.Background(), `SELECT count(*) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic IN ('tunnels','previews')`, machine).Scan(&n); err != nil {
+	if err := store.SQL().QueryRowContext(context.Background(), `SELECT count(*) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='tunnels'`, machine).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -112,11 +112,11 @@ func TestOperatorDrainMoveWakesAttachedMachines(t *testing.T) {
 	if err != nil || moved.Node.State != "draining" || moved.Node.Ready {
 		t.Fatalf("drain-move: %+v err=%v", moved.Node, err)
 	}
-	if got := topicGenerations(t, store, machine); got != 2 {
-		t.Fatalf("drain and move woke the machine on %d topics, want tunnels and previews", got)
+	if got := topicGenerations(t, store, machine); got != 1 {
+		t.Fatalf("drain and move woke the machine on %d topics, want tunnels", got)
 	}
 	var woke, rewoke int
-	sumGenerations := `SELECT sum(generation) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic IN ('tunnels','previews')`
+	sumGenerations := `SELECT sum(generation) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='tunnels'`
 	if err = store.SQL().QueryRowContext(ctx, sumGenerations, machine).Scan(&woke); err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +296,7 @@ func TestOperatorRegionDisableMovesWorkspacesAndWakesOnce(t *testing.T) {
 	})
 	sum := func() int {
 		var n int
-		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(sum(generation),0) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic IN ('tunnels','previews')`, machine).Scan(&n); err != nil {
+		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(sum(generation),0) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='tunnels'`, machine).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n
@@ -317,10 +317,10 @@ func TestOperatorRegionDisableMovesWorkspacesAndWakesOnce(t *testing.T) {
 	if len(regions) != 2 || slices.Contains(regions, node.RegionID) || !slices.Contains(regions, others[0]) || !slices.Contains(regions, others[1]) {
 		t.Fatalf("pair after disable = %v, want %v", regions, others)
 	}
-	if got := sum(); got != before+2 {
-		t.Fatalf("disable woke the machine %d -> %d, want one notice (tunnels+previews)", before, got)
+	if got := sum(); got != before+1 {
+		t.Fatalf("disable woke the machine %d -> %d, want one notice", before, got)
 	}
-	if _, err := s.MutateRegion(ctx, admin, "region-disable-"+x, disable); err != nil || sum() != before+2 {
+	if _, err := s.MutateRegion(ctx, admin, "region-disable-"+x, disable); err != nil || sum() != before+1 {
 		t.Fatalf("replayed disable: err=%v wakes %d, want no second notice", err, sum())
 	}
 }

@@ -9,20 +9,14 @@ import (
 )
 
 // viewerPolicyAuth admits a browser session, or a pb sign-in that holds the access scope of the policy's resource
-// kind (previews:read, tunnels:write, …).
+// kind (tunnels:read, tunnels:write).
 func viewerPolicyAuth(users *auth.Service, machines *auth.DeviceService, access string, next http.Handler) http.Handler {
 	scoped := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var scope string
-		switch r.PathValue("resource_kind") {
-		case "preview":
-			scope = "previews:" + access
-		case "tunnel":
-			scope = "tunnels:" + access
-		default:
+		if r.PathValue("resource_kind") != "tunnel" {
 			writeError(w, r, http.StatusBadRequest, "invalid_request", "The viewer policy is not valid.")
 			return
 		}
-		requireScope(scope, next).ServeHTTP(w, r)
+		requireScope("tunnels:"+access, next).ServeHTTP(w, r)
 	})
 	if machines == nil {
 		return requireAuth(users, scoped)
@@ -55,8 +49,6 @@ func browserViewerPolicyError(w http.ResponseWriter, r *http.Request, err error)
 			details["billing_url"] = billing
 		}
 		writeErrorDetails(w, r, http.StatusConflict, "browser_public_needs_pro", BrowserPublicNeedsPro, details)
-	case err == browseraccess.ErrPolicyEdgeTransition:
-		writeError(w, r, http.StatusConflict, "edge_policy_transition_required", "No viewer policy change was saved. A public tunnel takes a list of emails or domains as it runs; to make it private or team-only, change its access first.")
 	case err == browseraccess.ErrNotAuthorized:
 		writeError(w, r, http.StatusNotFound, "not_found", "Resource not found.")
 	default:
@@ -112,7 +104,7 @@ func (h *BrowserAccessHandlers) ViewerPolicyPut(w http.ResponseWriter, r *http.R
 		browserViewerPolicyError(w, r, err)
 		return
 	}
-	if policy.ServingState != "ready" && policy.ServingState != "not_applicable" {
+	if policy.ServingState != "ready" {
 		w.Header().Set("Retry-After", "1")
 		writeJSON(w, http.StatusAccepted, SuccessResponse{Data: policy})
 		return

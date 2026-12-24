@@ -36,6 +36,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/browseringress"
 	"github.com/pinksaucepasta/paperboat/server/internal/browserterminal"
 	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/clientupdate"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
@@ -44,7 +45,6 @@ import (
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/server/internal/diagnosticuploads"
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
-	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	"github.com/pinksaucepasta/paperboat/server/internal/favorites"
 	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
@@ -74,12 +74,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/posthogcapture"
 	"github.com/pinksaucepasta/paperboat/server/internal/posthogquery"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewdispatch"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewdomain"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/privateaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/problems"
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
@@ -97,8 +91,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/telemetry"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunneldispatch"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/updates"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
@@ -171,55 +168,38 @@ func New(opts Options) (*App, error) {
 	if parts.SignIn == nil {
 		opts.Logger.Info("people sign in with this server's own accounts")
 	}
-	previewTunnelStore, err := previewtunnelstore.New(store)
+	tunnelStore, err := tunnelstore.New(store)
 	if err != nil {
 		_ = store.Close()
-		return nil, fmt.Errorf("configure preview tunnel store: %w", err)
+		return nil, fmt.Errorf("configure temporary tunnel store: %w", err)
 	}
-	previewDomainRepository, err := previewdomain.NewSQLRepository(store, previewdomain.Config{})
-	if err != nil {
-		_ = store.Close()
-		return nil, fmt.Errorf("configure preview domain repository: %w", err)
-	}
-	if err := previewTunnelStore.ConfigurePreviewDomains(previewDomainBatchCreatorAdapter{repository: previewDomainRepository}); err != nil {
-		_ = store.Close()
-		return nil, fmt.Errorf("configure atomic preview domains: %w", err)
-	}
-	cursorKey := sha256.Sum256([]byte("paperboat.preview-tunnel.cursor\x00" + secrets.Split(opts.Config.Secrets.EncryptionKey)[0]))
-	previewDomainService, err := previewdomain.NewService(previewDomainRepository, previewdomain.Config{
-		CursorKey: cursorKey[:],
-	})
-	if err != nil {
-		_ = store.Close()
-		return nil, fmt.Errorf("configure preview domain service: %w", err)
-	}
-	previewTunnelStore.ConfigureTunnelHealth(func(ctx context.Context, accountID, tunnelID string) error {
+	cursorKey := sha256.Sum256([]byte("paperboat.tunnel.cursor\x00" + secrets.Split(opts.Config.Secrets.EncryptionKey)[0]))
+	tunnelStore.ConfigureTunnelHealth(func(ctx context.Context, accountID, tunnelID string) error {
 		return tunnelv1.RefreshHealth(ctx, store.Pool(), accountID, []string{tunnelID}, time.Now().UTC())
 	})
-	previewTunnelAPI, err := previewtunnelapi.NewService(previewTunnelStore, cursorKey[:])
+	tunnelAPI, err := tunnelapi.NewService(tunnelStore, cursorKey[:])
 	if err != nil {
 		_ = store.Close()
-		return nil, fmt.Errorf("configure preview tunnel API: %w", err)
-	}
-	previewLeaseService, err := previewv1.NewService(previewTunnelStore, previewv1.Config{
-		EndpointDomain:      opts.Config.Preview.BaseDomain,
-		CursorKey:           cursorKey[:],
-		AttachmentReadiness: endpoints.PreviewReadiness{DB: store},
-		PreviewDomains:      previewDomainRepository,
-	})
-	if err != nil {
-		_ = store.Close()
-		return nil, fmt.Errorf("configure preview lease service: %w", err)
-	}
-	lazyPolicyService, err := lazyaccess.NewService(store, opts.Config.Preview.BaseDomain)
-	if err != nil {
-		_ = store.Close()
-		return nil, fmt.Errorf("configure lazy policy service: %w", err)
+		return nil, fmt.Errorf("configure temporary tunnel API: %w", err)
 	}
 	tunnelRepository, err := tunnelv1.NewRepository(store)
 	if err != nil {
 		_ = store.Close()
 		return nil, fmt.Errorf("configure tunnel repository: %w", err)
+	}
+	tunnelStore.ConfigureLeaseDomains(tunnelRepository)
+	tunnelLeaseService, err := tunnellease.NewService(tunnelStore, tunnellease.Config{
+		EndpointDomain: opts.Config.Tunnel.BaseDomain,
+		Tunnels:        tunnelRepository,
+	})
+	if err != nil {
+		_ = store.Close()
+		return nil, fmt.Errorf("configure tunnel lease service: %w", err)
+	}
+	lazyPolicyService, err := lazyaccess.NewService(store, opts.Config.Tunnel.BaseDomain)
+	if err != nil {
+		_ = store.Close()
+		return nil, fmt.Errorf("configure lazy policy service: %w", err)
 	}
 	tunnelEndpointBuilder, err := tunnelv1.NewEndpointBuilder("https://" + opts.Config.Tunnel.BaseDomain)
 	if err != nil {
@@ -310,21 +290,6 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, err
 	}
-	previewClient, previewDialer := helperHTTPClientWithDialer(store, opts.Config.HTTP.RequestTimeout)
-	previewDispatcher, err := previewdispatch.New(previewdispatch.Config{
-		Resolver: previewdispatch.DBMachineRouteResolver{DB: store},
-		Signer:   mintKeys,
-		Issuer:   normalizeHelperIssuer(opts.Config.HTTP.PublicBaseURL),
-		Client:   previewClient,
-		Prune:    previewDialer.Prune,
-		Timeout:  opts.Config.HTTP.RequestTimeout,
-		Logger:   opts.Logger,
-	})
-	if err != nil {
-		_ = store.Close()
-		return nil, fmt.Errorf("configure preview dispatcher: %w", err)
-	}
-	previewLeaseService.ConfigureDispatcher(previewDispatcher)
 	inboxDispatcher, err := inboxdispatch.New(inboxdispatch.Config{
 		DB:     store,
 		Signer: mintKeys,
@@ -615,28 +580,28 @@ func New(opts Options) (*App, error) {
 		edgeControlService.SetSigner(mintKeys)
 		edgeControlHandler = edgeControlService.Handler()
 	}
-	previewAttachmentMachineVerifier, err := httpapi.NewPreviewAttachmentMachineProofVerifier(enrollmentService)
+	leaseAttachmentMachineVerifier, err := httpapi.NewLeaseAttachmentMachineProofVerifier(enrollmentService)
 	if err != nil {
 		_ = store.Close()
-		return nil, fmt.Errorf("configure preview carrier machine verifier: %w", err)
+		return nil, fmt.Errorf("configure tunnel carrier machine verifier: %w", err)
 	}
-	lazyActivator := &lazyaccess.Activator{DB: store, Leases: previewLeaseService, OwnerLease: machineservices.LeaseFor(opts.Config.UserMachines.OfflineAfter)}
-	inspectorHandlers := &httpapi.InspectorHandlers{Access: inspectaccess.NewService(store), Machine: previewAttachmentMachineVerifier}
+	lazyActivator := &lazyaccess.Activator{DB: store, Leases: tunnelLeaseService, Tunnels: tunnelService, OwnerLease: machineservices.LeaseFor(opts.Config.UserMachines.OfflineAfter)}
+	inspectorHandlers := &httpapi.InspectorHandlers{Access: inspectaccess.NewService(store), Machine: leaseAttachmentMachineVerifier}
 	var browserAccessHandlers *httpapi.BrowserAccessHandlers
 	var runtimeAttachmentHandler http.Handler
 	var privateAccessAuthorizeHandler http.Handler
 	var privateAccessGrantHandler http.Handler
 	var privateAccessRoutesHandler http.Handler
 	if opts.Config.Secrets.EdgeControlCredential != "" {
-		previewEdgeVerifier, verifierErr := previewattachment.NewDBPreviewEdgeRequestVerifier(store, opts.Config.Secrets.EdgeControlCredential)
+		leaseEdgeVerifier, verifierErr := carrierauth.NewDBLeaseEdgeRequestVerifier(store, opts.Config.Secrets.EdgeControlCredential)
 		if verifierErr != nil {
 			_ = store.Close()
-			return nil, fmt.Errorf("configure preview carrier edge verifier: %w", verifierErr)
+			return nil, fmt.Errorf("configure tunnel carrier edge verifier: %w", verifierErr)
 		}
-		previewEdgeVerifier.SetNodeCredentials(nodeCredentials)
+		leaseEdgeVerifier.SetNodeCredentials(nodeCredentials)
 		runtimeAttachmentHandler = &runtimeattachment.Handler{Service: &runtimeattachment.Service{DB: store, Events: machineEventHub, CarrierDown: func(ctx context.Context, tx *db.Tx, accountID string, tunnelIDs []string) error {
 			return tunnelv1.RefreshHealth(ctx, tx, accountID, tunnelIDs, time.Now().UTC())
-		}}, Machine: previewAttachmentMachineVerifier, Edge: previewEdgeVerifier, OriginHealth: tunnelRepository,
+		}}, Machine: leaseAttachmentMachineVerifier, Edge: leaseEdgeVerifier, OriginHealth: tunnelRepository,
 			Attachments: ratelimit.New(opts.Config.RateLimits.MachineCarrierAttachmentPerMinute, opts.Config.RateLimits.MachineCarrierAttachmentBurst, opts.Config.RateLimits.MaxClients), Loops: ratelimit.NewPerHour(1, 1, opts.Config.RateLimits.MaxClients)}
 		if len(trustedLoginOrigins) > 0 {
 			newBrowserService := browseraccess.NewService
@@ -652,14 +617,14 @@ func New(opts Options) (*App, error) {
 				_ = store.Close()
 				return nil, err
 			}
-			browserService.MachineServiceDomain = opts.Config.Preview.BaseDomain
+			browserService.MachineServiceDomain = opts.Config.Tunnel.BaseDomain
 			browserService.ConfigureBegin(opts.Config.RateLimits)
-			browserAccessHandlers = &httpapi.BrowserAccessHandlers{Lazy: lazyActivator, Access: browserService, Ingress: &browseringress.Service{DB: store, Access: browserService, Quota: parts.Billing, Visitor: mintKeys, Issuer: config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL)}, Edge: previewEdgeVerifier, Machine: previewAttachmentMachineVerifier}
+			browserAccessHandlers = &httpapi.BrowserAccessHandlers{Lazy: lazyActivator, Access: browserService, Ingress: &browseringress.Service{DB: store, Access: browserService, Quota: parts.Billing, Visitor: mintKeys, Issuer: config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL)}, Edge: leaseEdgeVerifier, Machine: leaseAttachmentMachineVerifier}
 		}
 		privateAccessProduction, productionErr := privateaccess.NewProduction(
 			store, mintKeys,
 			config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL), enrollmentService,
-			privateaccess.PreviewEdgeVerifierAdapter{Verifier: previewEdgeVerifier},
+			privateaccess.LeaseEdgeVerifierAdapter{Verifier: leaseEdgeVerifier},
 			privateaccess.AuditWriterSink{Writer: auditWriter}, parts.Billing,
 		)
 		if productionErr != nil {
@@ -897,7 +862,7 @@ func New(opts Options) (*App, error) {
 		mcpAuthorizer, mcpAgents = authorizer, authorizer
 	}
 	installationMachines := &installation.Machines{Store: store, Nodes: selfhostService, Now: time.Now,
-		PreviewDomain: opts.Config.Preview.BaseDomain, TunnelDomain: opts.Config.Tunnel.BaseDomain, RuntimeDomain: opts.Config.RuntimeBaseDomain}
+		TunnelDomain: opts.Config.Tunnel.BaseDomain, RuntimeDomain: opts.Config.RuntimeBaseDomain}
 	installationCertificates, err := newInstallationCertificates(opts.Config, installationMachines)
 	if err != nil {
 		_ = store.Close()
@@ -1003,15 +968,13 @@ func New(opts Options) (*App, error) {
 		DiagnosticUploads:        diagnosticUploadService,
 		ReleaseFiles:             releaseFileHandler,
 		ReleaseAuthority:         releaseAuthorityService,
-		PreviewTunnelAPI:         previewTunnelAPI,
+		TunnelAPI:                tunnelAPI,
 		LazyPolicies:             lazyPolicyService,
 		LazyActivation:           lazyActivator,
-		PreviewLeases:            previewLeaseService,
-		PreviewDomains:           previewDomainService,
+		TunnelLeases:             tunnelLeaseService,
 		Tunnels:                  tunnelService,
 		TunnelResources:          tunnelResourceService,
 		Domains:                  workspacedomain.New(store, workspaceDomainConfig(opts.Config)),
-		PreviewLogs:              tunnelResourceService,
 		RuntimeCarrierAttachment: runtimeAttachmentHandler,
 		BrowserAccess:            browserAccessHandlers,
 		Inspector:                inspectorHandlers,
@@ -1042,7 +1005,7 @@ func New(opts Options) (*App, error) {
 		observedWorker(supportService, "worker_machines", userMachineService.Worker(opts.Config.TerminalSessions.WorkerInterval), progress),
 		observedWorker(supportService, "worker_config_warnings", configAssignmentService.WarningReconciliationWorker(opts.Config.TerminalSessions.WorkerInterval), progress),
 		observedWorker(supportService, "worker_config_revocation", configRepositoryAccessService.RevocationWorker(opts.Config.TerminalSessions.WorkerInterval, 25), progress),
-		observedWorker(supportService, "worker_preview_leases", previewLeaseReconciliationWorker(previewLeaseService, opts.Config.TerminalSessions.WorkerInterval, telemetryProducer), progress),
+		observedWorker(supportService, "worker_tunnel_leases", tunnelLeaseReconciliationWorker(tunnelLeaseService, opts.Config.TerminalSessions.WorkerInterval, telemetryProducer), progress),
 		observedWorker(supportService, "worker_tunnel_expiry", tunnelExpiryReconciliationWorker(tunnelService, opts.Config.TerminalSessions.WorkerInterval), progress),
 	}
 	workspaceDomainWorker := (*workspacedomain.Worker)(nil)
@@ -1054,17 +1017,17 @@ func New(opts Options) (*App, error) {
 			return nil, fmt.Errorf("configure workspace domains: %w", err)
 		}
 	}
-	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_workspace_domains", periodicPreviewTunnelWorker(opts.Config.TerminalSessions.WorkerInterval, func(ctx context.Context) error { return workspaceDomainWorker.CheckDNS(ctx, 50) }), progress),
-		observedWorker(supportService, "worker_domain_certificates", periodicPreviewTunnelWorker(opts.Config.TerminalSessions.WorkerInterval, func(ctx context.Context) error {
+	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_workspace_domains", periodicTunnelWorker(opts.Config.TerminalSessions.WorkerInterval, func(ctx context.Context) error { return workspaceDomainWorker.CheckDNS(ctx, 50) }), progress),
+		observedWorker(supportService, "worker_domain_certificates", periodicTunnelWorker(opts.Config.TerminalSessions.WorkerInterval, func(ctx context.Context) error {
 			return workspaceDomainWorker.IssueCertificates(ctx, 50)
 		}), progress))
 	if analyticsCapture != nil {
 		serverWorkers = append(serverWorkers, progress.Gate("analytics_capture", analyticsCapture.Run),
 			progress.Gate("analytics_tail", func(ctx context.Context) error { return posthogcapture.Tail(ctx, analyticsCapture, store.Pool()) }))
 	}
-	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_installation_updates", periodicPreviewTunnelWorker(5*time.Second, installationUpdates.Tick), progress))
+	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_installation_updates", periodicTunnelWorker(5*time.Second, installationUpdates.Tick), progress))
 	// Owners (and operators, for global nodes) hear in the bell when a self-hosted node is outdated or below its floor.
-	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_node_update_notices", periodicPreviewTunnelWorker(10*time.Minute, func(ctx context.Context) error {
+	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_node_update_notices", periodicTunnelWorker(10*time.Minute, func(ctx context.Context) error {
 		return selfhostService.NotifyNodeUpdates(ctx, func(ctx context.Context, component, version string) (string, string) {
 			release, ok := nodeFloors[component]
 			if !ok {
@@ -1074,14 +1037,14 @@ func New(opts Options) (*App, error) {
 		})
 	}), progress))
 	// The Releases page's rollout chart: today's version counts, rewritten every 10 minutes (fleet_version_daily).
-	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_fleet_snapshot", periodicPreviewTunnelWorker(10*time.Minute, operatorService.SnapshotFleet), progress))
-	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_installation_health", periodicPreviewTunnelWorker(time.Minute, installationProblems.Check), progress))
-	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_recipe_machines", periodicPreviewTunnelWorker(time.Minute, recipeService.CollectMachines), progress))
+	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_fleet_snapshot", periodicTunnelWorker(10*time.Minute, operatorService.SnapshotFleet), progress))
+	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_installation_health", periodicTunnelWorker(time.Minute, installationProblems.Check), progress))
+	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_recipe_machines", periodicTunnelWorker(time.Minute, recipeService.CollectMachines), progress))
 	// The table policies find their rows by scanning past the ones still kept, so an idle pass costs the most on the largest
 	// tables; every window is an hour or longer. A pass that spent its budget has a backlog and runs again next minute.
 	const tableRetentionEvery = 10 * time.Minute
 	var nextTableRetention time.Time
-	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_team_retention", periodicPreviewTunnelWorker(time.Minute, func(ctx context.Context) error {
+	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_team_retention", periodicTunnelWorker(time.Minute, func(ctx context.Context) error {
 		pruneContext, cancel := context.WithTimeout(ctx, opts.Config.Retention.Budget+opts.Config.HTTP.RequestTimeout)
 		defer cancel()
 		// Audit events past their plan's window, batch after batch until caught up (one batch a minute could not
@@ -1134,14 +1097,14 @@ func New(opts Options) (*App, error) {
 		return ctx.Err()
 	}), progress))
 	// Endpoint sets held back by the once-a-minute publication bound are published when it passes (N5).
-	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_peer_endpoints", periodicPreviewTunnelWorker(opts.Config.TerminalSessions.WorkerInterval, func(ctx context.Context) error {
+	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_peer_endpoints", periodicTunnelWorker(opts.Config.TerminalSessions.WorkerInterval, func(ctx context.Context) error {
 		publishContext, cancel := context.WithTimeout(ctx, opts.Config.HTTP.RequestTimeout)
 		defer cancel()
 		_, err := peerNetworkService.PublishDueEndpoints(publishContext)
 		workers.IterationFailure(ctx, "peer_endpoint_publication", "peer_endpoints_failed", err)
 		return ctx.Err()
 	}), progress))
-	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_team_entitlements", periodicPreviewTunnelWorker(opts.Config.TerminalSessions.WorkerInterval, func(ctx context.Context) error {
+	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_team_entitlements", periodicTunnelWorker(opts.Config.TerminalSessions.WorkerInterval, func(ctx context.Context) error {
 		expiryContext, cancel := context.WithTimeout(ctx, opts.Config.HTTP.RequestTimeout)
 		defer cancel()
 		_, err := store.SQL().ExecContext(expiryContext, `SELECT paperboat.expire_team_paid_entitlements()`)
@@ -1168,7 +1131,7 @@ func New(opts Options) (*App, error) {
 		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_team_inbox", teamInboxReceiptWorker.Run, progress))
 	}
 	// Self-host ingress probes reach out from the server: one leader probes, not every instance (F21-55).
-	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_selfhost_ingress", periodicPreviewTunnelWorker(15*time.Second, func(ctx context.Context) error {
+	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_selfhost_ingress", periodicTunnelWorker(15*time.Second, func(ctx context.Context) error {
 		probe, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 		_ = selfhostService.ReconcileIngress(probe) // failures are reported inside, per installation
@@ -1180,7 +1143,7 @@ func New(opts Options) (*App, error) {
 		return nil
 	}), progress))
 	// Managed edges are verified the same way, so a new or re-addressed node serves without an operator's click.
-	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_managed_ingress", periodicPreviewTunnelWorker(15*time.Second, func(ctx context.Context) error {
+	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_managed_ingress", periodicTunnelWorker(15*time.Second, func(ctx context.Context) error {
 		probe, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
 		_ = infrastructureService.ReconcileIngress(probe) // failures are logged inside, per node, and back off
@@ -1210,13 +1173,13 @@ func New(opts Options) (*App, error) {
 			return peerNetworkService.ListenPolicy(ctx, store.Direct(), 24*time.Second)
 		}), progress),
 		// Every process claims the machines whose waits it holds and lets go of those that went quiet.
-		observedWorker(supportService, "worker_presence", periodicPreviewTunnelWorker(metering.PresenceFlushEvery, runtimeRepository.FlushPresence), progress),
+		observedWorker(supportService, "worker_presence", periodicTunnelWorker(metering.PresenceFlushEvery, runtimeRepository.FlushPresence), progress),
 		// Each server process records its own CPU and memory for the operator capacity page.
-		observedWorker(supportService, "worker_node_capacity", periodicPreviewTunnelWorker(30*time.Second, serverCapacityRecorder(store, opts.Config.Reporting.Instance)), progress),
+		observedWorker(supportService, "worker_node_capacity", periodicTunnelWorker(30*time.Second, serverCapacityRecorder(store, opts.Config.Reporting.Instance)), progress),
 		// Managed relays above the load-out percent leave the relay candidate list; whatever the wildcard DNS flag says.
-		observedWorker(supportService, "worker_node_load", periodicPreviewTunnelWorker(10*time.Second, newRelayLoad(store, opts.Config).Sync), progress))...)
+		observedWorker(supportService, "worker_node_load", periodicTunnelWorker(10*time.Second, newRelayLoad(store, opts.Config).Sync), progress))...)
 	sweeps := 0
-	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_edge_sets", periodicPreviewTunnelWorker(edgeset.SweepEvery, func(ctx context.Context) error {
+	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_edge_sets", periodicTunnelWorker(edgeset.SweepEvery, func(ctx context.Context) error {
 		reconcileContext, cancel := context.WithTimeout(ctx, opts.Config.HTTP.RequestTimeout)
 		defer cancel()
 		sweeps++
@@ -1241,7 +1204,7 @@ func New(opts Options) (*App, error) {
 		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_edge_dns", dnsWorker, progress))
 	}
 	if installationCertificates != nil {
-		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_installation_certificates", periodicPreviewTunnelWorker(10*time.Second, func(ctx context.Context) error {
+		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_installation_certificates", periodicTunnelWorker(10*time.Second, func(ctx context.Context) error {
 			workers.IterationFailure(ctx, "installation_certificates", "installation_certificate_failed", installationCertificates.Sync(ctx))
 			return ctx.Err()
 		}), progress))

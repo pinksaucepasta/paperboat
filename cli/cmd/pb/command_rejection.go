@@ -5,7 +5,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	servepkg "github.com/pinksaucepasta/paperboat/cli/internal/serve"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
@@ -23,9 +23,9 @@ const (
 	commandRejectUpdateVerification
 	commandRejectActivationPending
 	commandRejectInboxDeclined
-	commandRejectPreviewExpired
-	commandRejectPreviewTimeout
-	commandRejectPreviewDomainTimeout
+	commandRejectTemporaryExpired
+	commandRejectTemporaryTimeout
+	commandRejectTemporaryDomainTimeout
 	commandRejectConfigRepositoryEmpty
 	commandRejectConfigRepositoryBranch
 	commandRejectConfigRepositoryInvalid
@@ -44,7 +44,7 @@ const (
 	commandRejectAdministrator
 	commandRejectUpdatePlatform
 	commandRejectHostLocalSendNoSession
-	commandRejectPreviewAllowList
+	commandRejectTemporaryAllowList
 )
 
 // commandRejection describes a command-owned refusal. Its
@@ -59,23 +59,23 @@ type commandRejection struct {
 }
 
 func (e commandRejection) valid() bool {
-	return e.reason >= commandRejectDefaultSessionRename && e.reason <= commandRejectPreviewAllowList
+	return e.reason >= commandRejectDefaultSessionRename && e.reason <= commandRejectTemporaryAllowList
 }
 func (e commandRejection) Error() string {
 	switch e.reason {
 	case commandRejectHostLocalSendNoSession:
 		return "pb send could not start host-local delivery: this process runs with a Paperboat terminal's file delivery settings but outside a terminal session. Run pb send from a Paperboat terminal, or pass --session <id> of the terminal that should receive the file."
-	case commandRejectPreviewExpired:
-		return "The preview's time limit ended before it was ready. Retry with a longer --ttl; publishing can take up to a minute."
-	case commandRejectPreviewTimeout:
+	case commandRejectTemporaryExpired:
+		return "The temporary tunnel's time limit ended before it was ready. Retry with a longer --ttl; publishing can take up to a minute."
+	case commandRejectTemporaryTimeout:
 		return "The tunnel did not become ready in time and was stopped. Retry; run pb doctor if this continues."
-	case commandRejectPreviewAllowList:
+	case commandRejectTemporaryAllowList:
 		reason := ""
 		if e.detail != "" {
 			reason = " (server answer: " + e.detail + ")"
 		}
 		return "The --allow list could not be saved" + reason + ", so the tunnel was stopped. Nobody but you could open it. Run `pb login` if this computer is not signed in, then retry."
-	case commandRejectPreviewDomainTimeout:
+	case commandRejectTemporaryDomainTimeout:
 		return "The customer domain did not become ready. Verify the displayed DNS records and certificate status, then retry."
 	case commandRejectConfigRepositoryEmpty:
 		return "The config repository has no commits. Push an initial commit to its sync branch, then retry; config sync does not create the first commit."
@@ -145,13 +145,13 @@ func (e commandRejection) Error() string {
 }
 func (e commandRejection) Unwrap() error { return e.cause }
 
-// Is lets callers branch on the preview sentinel a preview refusal stands for.
+// Is lets callers branch on the temporary tunnel sentinel a temporary tunnel refusal stands for.
 func (e commandRejection) Is(target error) bool {
 	switch e.reason {
-	case commandRejectPreviewExpired:
-		return target == preview.ErrLeaseExpired
-	case commandRejectPreviewTimeout, commandRejectPreviewDomainTimeout:
-		return target == servepkg.ErrPreviewReadinessTimeout
+	case commandRejectTemporaryExpired:
+		return target == tunnellease.ErrLeaseExpired
+	case commandRejectTemporaryTimeout, commandRejectTemporaryDomainTimeout:
+		return target == servepkg.ErrLeaseReadinessTimeout
 	}
 	return false
 }

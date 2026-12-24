@@ -29,9 +29,9 @@ func TestInspectorAccessOperationalDatabaseFailureStaysUnavailable(t *testing.T)
 	const privateToken = "INSPECTOR_PRIVATE_TOKEN_CANARY"
 	requestBody, err := json.Marshal(inspectaccess.AccessRequest{
 		Token:            privateToken,
-		ResourceKind:     "preview",
-		ResourceID:       "preview_private_canary",
-		RouteID:          "preview_private_canary",
+		ResourceKind:     "tunnel",
+		ResourceID:       "tunnel_private_canary",
+		RouteID:          "tunnel_private_canary",
 		Action:           "inspect",
 		EdgeNodeID:       "edge_private_canary",
 		EdgeProcessEpoch: "epoch_private_canary",
@@ -49,7 +49,7 @@ func TestInspectorAccessOperationalDatabaseFailureStaysUnavailable(t *testing.T)
 	if response.Code != http.StatusServiceUnavailable {
 		t.Fatalf("closed-store inspector access status=%d, want 503: %s", response.Code, response.Body.String())
 	}
-	for _, private := range []string{privateToken, "preview_private_canary", "edge_private_canary"} {
+	for _, private := range []string{privateToken, "tunnel_private_canary", "edge_private_canary"} {
 		if strings.Contains(response.Body.String(), private) {
 			t.Fatalf("private request value %q reached response: %s", private, response.Body.String())
 		}

@@ -128,7 +128,7 @@ func TestUDPTunnelAddressIsHostAndPort(t *testing.T) {
 			t.Errorf("%v printed %q", args, out)
 		}
 	}
-	if ids := itemIDs(linkItems(shareLink{kind: "tunnel", url: udpAddress})); slices.Contains(ids, "open") || !slices.Contains(ids, "copy") {
+	if ids := itemIDs(linkItems(shareLink{url: udpAddress})); slices.Contains(ids, "open") || !slices.Contains(ids, "copy") {
 		t.Errorf("the link menu offers %v", ids)
 	}
 }

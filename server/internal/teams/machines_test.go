@@ -15,7 +15,7 @@ import (
 )
 
 func TestMachineGrantExactCapabilities(t *testing.T) {
-	valid := MachineGrantRequest{MachineID: "machine", Audience: "all_members", Capabilities: []string{"terminal", "exec", "managed_ssh", "files", "preview_manage", "tunnel_manage", "private_access"}}
+	valid := MachineGrantRequest{MachineID: "machine", Audience: "all_members", Capabilities: []string{"terminal", "exec", "managed_ssh", "files", "tunnel_manage", "private_access"}}
 	if !validMachineGrant(valid) {
 		t.Fatal("complete exact capability list rejected")
 	}
@@ -184,8 +184,8 @@ func TestPostgresTeamMachineAuthority(t *testing.T) {
 	if _, err = s.GrantMachine(ctx, memberID, team, MachineGrantRequest{OperationID: "escalate", ExpectedGeneration: current.Generation, MachineID: machine, Audience: "all_members", Capabilities: []string{"exec"}, Active: true}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("member reshared: %v", err)
 	}
-	grant(owner, machine, "all_members", "", []string{"exec", "managed_ssh", "preview_manage", "tunnel_manage"}, true, "all")
-	for _, capability := range []string{"exec", "managed_ssh", "preview_manage", "tunnel_manage"} {
+	grant(owner, machine, "all_members", "", []string{"exec", "managed_ssh", "tunnel_manage"}, true, "all")
+	for _, capability := range []string{"exec", "managed_ssh", "tunnel_manage"} {
 		check(owner, team, machine, capability, true)
 		check(memberID, team, machine, capability, true)
 	}

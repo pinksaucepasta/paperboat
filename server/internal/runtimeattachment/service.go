@@ -22,10 +22,10 @@ import (
 	"net"
 	"slices"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeplacement"
@@ -34,7 +34,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/keyedlock"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/machinelatency"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/carriertunnel"
@@ -77,7 +76,7 @@ type Service struct {
 	pulls       heldPulls
 }
 
-func validRequest(p previewattachment.MachineProof, r runtimewire.Request) bool {
+func validRequest(p carrierauth.MachineProof, r runtimewire.Request) bool {
 	return p.Validate() == nil && runtimewire.ValidCapabilities(r.Capabilities) && r.OperationID == p.OperationID && connectorprotocol.ValidateOpaqueEpoch(r.ProcessID) == nil && r.WorkerGeneration > 0 && r.WorkerGeneration <= 1<<62 && r.InstallationGeneration == p.InstallationGeneration && r.RuntimeListenPort >= 1024 && r.RuntimeListenPort <= 65535 && ((r.ActiveEdgeNodeID == "" && r.ActiveEdgeProcessEpoch == "") || (connectorprotocol.ValidateIdentifier(r.ActiveEdgeNodeID) == nil && connectorprotocol.ValidateOpaqueEpoch(r.ActiveEdgeProcessEpoch) == nil))
 }
 
@@ -89,12 +88,12 @@ func (s *Service) admissionLifetime() time.Duration {
 	return s.AdmissionLifetime
 }
 
-func (s *Service) Attach(ctx context.Context, proof previewattachment.MachineProof, request runtimewire.Request) (runtimewire.HostAdmission, error) {
+func (s *Service) Attach(ctx context.Context, proof carrierauth.MachineProof, request runtimewire.Request) (runtimewire.HostAdmission, error) {
 	var out runtimewire.HostAdmission
 	if !validRequest(proof, request) {
 		return out, ErrInvalid
 	}
-	// The machine's write lock, before the transaction: two attaches of one machine, or an attach and a preview create,
+	// The machine's write lock, before the transaction: two attaches of one machine, or an attach and a tunnel create,
 	// queue instead of failing with 40001 on its carrier row and route assignments.
 	unlock, lockErr := endpoints.LockMachine(ctx, proof.MachineID)
 	if lockErr != nil {
@@ -153,23 +152,23 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 		previous := map[string]runtimewire.Admission{}
 		previousCapabilities := map[string][]string{}
 		connected := map[string]bool{} // the edge says the carrier is up
-		previewSessions := map[string]string{}
+		leaseSessions := map[string]string{}
 		var generation uint64
 		var activeNode, activeEpoch string
 		// This route's own carrier row; Attach holds endpoints.LockMachine, so a second attach waits instead of failing
 		// here with 40001 (prod 2026-11-20: 10 in 30 min).
-		previousRows, err := tx.Query(ctx, `SELECT edge_node_id,admission,expires_at,process_id,generation,active,ready,preview_session_id,agent_capabilities FROM runtime_carrier_attachments WHERE route_id=$1 FOR UPDATE`, route)
+		previousRows, err := tx.Query(ctx, `SELECT edge_node_id,admission,expires_at,process_id,generation,active,ready,lease_session_id,agent_capabilities FROM runtime_carrier_attachments WHERE route_id=$1 FOR UPDATE`, route)
 		if err != nil {
 			return err
 		}
 		for previousRows.Next() {
-			var nodeID, processID, previewSessionID string
+			var nodeID, processID, leaseSessionID string
 			var raw []byte
 			var expiresAt time.Time
 			var priorGeneration uint64
 			var active, ready bool
 			var priorCapabilities []string
-			if err = previousRows.Scan(&nodeID, &raw, &expiresAt, &processID, &priorGeneration, &active, &ready, &previewSessionID, &priorCapabilities); err != nil {
+			if err = previousRows.Scan(&nodeID, &raw, &expiresAt, &processID, &priorGeneration, &active, &ready, &leaseSessionID, &priorCapabilities); err != nil {
 				break
 			}
 			var a runtimewire.Admission
@@ -183,7 +182,7 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 			a.ExpiresAt = expiresAt.UTC() // a renewal moves only the column
 			previous[nodeID], connected[nodeID] = a, ready
 			previousCapabilities[nodeID] = priorCapabilities
-			previewSessions[nodeID] = previewSessionID
+			leaseSessions[nodeID] = leaseSessionID
 			if priorGeneration > generation {
 				generation = priorGeneration
 			}
@@ -252,7 +251,7 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 			}
 			return picked, rows.Err()
 		}
-		// The workspace's edges carry its tunnels and previews. Whatever the mode, browser terminals use one of
+		// The workspace's edges carry its tunnels. Whatever the mode, browser terminals use one of
 		// Paperboat's managed edges at its own domain, never a customer-run one: in a self-hosted-only workspace
 		// that is up to MaximumManagedTerminalCarriers extra carriers, on managed nodes of different regions (the best
 		// placed node of each), first so the first is the machine's active (terminal) edge and the second its failover.
@@ -313,9 +312,9 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 					return err
 				}
 			}
-			previewSessionID := previewSessions[edge.node]
+			leaseSessionID := leaseSessions[edge.node]
 			if prior.Binding.InstallationGeneration != request.InstallationGeneration || prior.Binding.ProcessGeneration != request.WorkerGeneration || prior.Binding.MachineIdentityPublicKey != publicKey {
-				previewSessionID, err = newCarrierSessionID(rand.Reader)
+				leaseSessionID, err = newCarrierSessionID(rand.Reader)
 				if err != nil {
 					return err
 				}
@@ -352,11 +351,11 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 					continue
 				}
 			}
-			_, err = tx.Exec(ctx, `INSERT INTO runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,preview_session_id,admission,expires_at,agent_capabilities)
+			_, err = tx.Exec(ctx, `INSERT INTO runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,lease_session_id,admission,expires_at,agent_capabilities)
 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$17)
-ON CONFLICT(route_id,edge_node_id) DO UPDATE SET drain_until=NULL,machine_id=EXCLUDED.machine_id,account_id=EXCLUDED.account_id,installation_generation=EXCLUDED.installation_generation,worker_generation=EXCLUDED.worker_generation,process_id=EXCLUDED.process_id,generation=EXCLUDED.generation,edge_process_epoch=EXCLUDED.edge_process_epoch,public_identity_key=EXCLUDED.public_identity_key,route_revision=EXCLUDED.route_revision,session_id=EXCLUDED.session_id,preview_session_id=EXCLUDED.preview_session_id,admission=EXCLUDED.admission,expires_at=EXCLUDED.expires_at,agent_capabilities=EXCLUDED.agent_capabilities,ready=CASE WHEN $16 THEN runtime_carrier_attachments.ready ELSE false END,observed_at=CASE WHEN $16 THEN runtime_carrier_attachments.observed_at ELSE NULL END,attached_at=CASE WHEN $16 THEN runtime_carrier_attachments.attached_at ELSE now() END,ever_ready=CASE WHEN $16 THEN runtime_carrier_attachments.ever_ready ELSE false END,
+ON CONFLICT(route_id,edge_node_id) DO UPDATE SET drain_until=NULL,machine_id=EXCLUDED.machine_id,account_id=EXCLUDED.account_id,installation_generation=EXCLUDED.installation_generation,worker_generation=EXCLUDED.worker_generation,process_id=EXCLUDED.process_id,generation=EXCLUDED.generation,edge_process_epoch=EXCLUDED.edge_process_epoch,public_identity_key=EXCLUDED.public_identity_key,route_revision=EXCLUDED.route_revision,session_id=EXCLUDED.session_id,lease_session_id=EXCLUDED.lease_session_id,admission=EXCLUDED.admission,expires_at=EXCLUDED.expires_at,agent_capabilities=EXCLUDED.agent_capabilities,ready=CASE WHEN $16 THEN runtime_carrier_attachments.ready ELSE false END,observed_at=CASE WHEN $16 THEN runtime_carrier_attachments.observed_at ELSE NULL END,attached_at=CASE WHEN $16 THEN runtime_carrier_attachments.attached_at ELSE now() END,ever_ready=CASE WHEN $16 THEN runtime_carrier_attachments.ever_ready ELSE false END,
 previous_admission=CASE WHEN runtime_carrier_attachments.session_id<>EXCLUDED.session_id AND runtime_carrier_attachments.ready AND runtime_carrier_attachments.expires_at>now() AND runtime_carrier_attachments.edge_process_epoch=EXCLUDED.edge_process_epoch AND runtime_carrier_attachments.public_identity_key=EXCLUDED.public_identity_key AND runtime_carrier_attachments.installation_generation=EXCLUDED.installation_generation THEN runtime_carrier_attachments.admission ELSE runtime_carrier_attachments.previous_admission END,
-previous_until=CASE WHEN runtime_carrier_attachments.session_id<>EXCLUDED.session_id AND runtime_carrier_attachments.ready AND runtime_carrier_attachments.expires_at>now() AND runtime_carrier_attachments.edge_process_epoch=EXCLUDED.edge_process_epoch AND runtime_carrier_attachments.public_identity_key=EXCLUDED.public_identity_key AND runtime_carrier_attachments.installation_generation=EXCLUDED.installation_generation THEN LEAST(runtime_carrier_attachments.expires_at,now()+$18::interval) ELSE runtime_carrier_attachments.previous_until END`, route, proof.MachineID, proof.UserID, request.InstallationGeneration, request.WorkerGeneration, request.ProcessID, rowGeneration, edge.node, edge.epoch, publicKey, revision, binding.SessionID, previewSessionID, encoded, admission.ExpiresAt, same, capabilities, previousCarrierGrace.String())
+previous_until=CASE WHEN runtime_carrier_attachments.session_id<>EXCLUDED.session_id AND runtime_carrier_attachments.ready AND runtime_carrier_attachments.expires_at>now() AND runtime_carrier_attachments.edge_process_epoch=EXCLUDED.edge_process_epoch AND runtime_carrier_attachments.public_identity_key=EXCLUDED.public_identity_key AND runtime_carrier_attachments.installation_generation=EXCLUDED.installation_generation THEN LEAST(runtime_carrier_attachments.expires_at,now()+$18::interval) ELSE runtime_carrier_attachments.previous_until END`, route, proof.MachineID, proof.UserID, request.InstallationGeneration, request.WorkerGeneration, request.ProcessID, rowGeneration, edge.node, edge.epoch, publicKey, revision, binding.SessionID, leaseSessionID, encoded, admission.ExpiresAt, same, capabilities, previousCarrierGrace.String())
 			if err != nil {
 				return err
 			}
@@ -468,20 +467,15 @@ previous_until=CASE WHEN runtime_carrier_attachments.session_id<>EXCLUDED.sessio
 			return err
 		}
 		out.ActiveEdgeNodeID, out.ActiveEdgeProcessEpoch = activeNode, activeEpoch
-		// Endpoints (previews, tunnels) ride the workspace's own edges, not the managed one that only carries terminals.
+		// Endpoints (temporary tunnels, tunnels) ride the workspace's own edges, not the managed one that only carries terminals.
 		nodes, epochs := []string{}, []string{}
 		for _, edge := range selected {
 			if mode == "managed-only" || !edge.terminal {
 				nodes, epochs = append(nodes, edge.node), append(epochs, edge.epoch)
 			}
 		}
-		if len(capabilities) != 0 {
-			if out.EndpointsServed, err = endpoints.EdgesServeTx(ctx, tx, nodes, epochs, false); err != nil {
-				return err
-			}
-		}
 		if runtimewire.HasCapability(capabilities, runtimewire.CapabilityTunnelEndpoints) {
-			if out.TunnelEndpointsServed, err = endpoints.EdgesServeTx(ctx, tx, nodes, epochs, true); err != nil {
+			if out.TunnelEndpointsServed, err = endpoints.EdgesServeTx(ctx, tx, nodes, epochs); err != nil {
 				return err
 			}
 		}
@@ -516,7 +510,7 @@ func releaseMovedCarriers(ctx context.Context, tx *db.Tx, route string, kept []s
 // 2 minutes, after which the edge is refused as unknown until it heartbeats again.
 //
 // draining says that anything but a plain ready node asked: one whose carriers end at a moment nothing writes.
-func (s *Service) refuseWhileReconnecting(ctx context.Context, edge previewattachment.PreviewEdgeIdentity) (draining bool, err error) {
+func (s *Service) refuseWhileReconnecting(ctx context.Context, edge carrierauth.LeaseEdgeIdentity) (draining bool, err error) {
 	var serving, fresh, registered bool
 	err = s.DB.Pool().QueryRow(ctx, `SELECT coalesce(bool_and(n.state='ready' AND n.ready AND n.drain_deadline IS NULL),false),coalesce(bool_and(n.last_heartbeat_at>now()-interval '30 seconds'),false),coalesce(bool_and(n.registry_expires_at>now()),false)
  FROM control_tunnel_nodes n WHERE n.id=$1 AND n.process_epoch=$2`, edge.NodeID, edge.ProcessEpoch).Scan(&serving, &fresh, &registered)
@@ -530,8 +524,8 @@ func (s *Service) refuseWhileReconnecting(ctx context.Context, edge previewattac
 }
 
 // beginPull checks a carrier pull and records what the edge serves.
-func (s *Service) beginPull(ctx context.Context, edge previewattachment.PreviewEdgeIdentity, capabilities []string) (draining bool, err error) {
-	if !runtimewire.ValidEdgeCapabilities(capabilities) {
+func (s *Service) beginPull(ctx context.Context, edge carrierauth.LeaseEdgeIdentity, capabilities []string) (draining bool, err error) {
+	if !runtimewire.ValidCapabilities(capabilities) {
 		return false, ErrInvalid
 	}
 	if draining, err = s.refuseWhileReconnecting(ctx, edge); err != nil || len(capabilities) == 0 {
@@ -540,222 +534,80 @@ func (s *Service) beginPull(ctx context.Context, edge previewattachment.PreviewE
 	return draining, endpoints.RecordEdgeServes(ctx, s.DB.Pool(), edge.NodeID, edge.ProcessEpoch, runtimewire.HasCapability(capabilities, runtimewire.CapabilityTunnelEndpoints))
 }
 
-// Pull returns the edge's complete runtime snapshot: the runtime route admissions and, for an edge
-// that advertised runtimewire.CapabilityEndpoints, the endpoint routes riding on those carriers.
-func (s *Service) Pull(ctx context.Context, edge previewattachment.PreviewEdgeIdentity, capabilities []string) ([]runtimewire.Admission, error) {
-	if _, err := s.beginPull(ctx, edge, capabilities); err != nil {
-		return nil, err
-	}
-	rows, err := s.DB.Pool().Query(ctx, `SELECT admission FROM runtime_carrier_attachments WHERE edge_node_id=$1 AND edge_process_epoch=$2 AND route_id IN (SELECT paperboat.runtime_carriers_valid($1,$2,false)) ORDER BY route_id`, edge.NodeID, edge.ProcessEpoch)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []runtimewire.Admission{}
-	totalBytes := 0
-	for rows.Next() {
-		var raw []byte
-		var a runtimewire.Admission
-		if err := rows.Scan(&raw); err != nil {
-			return nil, err
-		}
-		totalBytes += len(raw)
-		if totalBytes > connectorprotocol.MaximumSnapshotBytes {
-			return nil, ErrUnavailable
-		}
-		if err := json.Unmarshal(raw, &a); err != nil {
-			return nil, err
-		}
-		a.ExpiresAt = admission.Deadline(time.Now(), s.admissionLifetime())
-		out = append(out, a)
-	}
-	// An edge taking endpoint deltas gets its endpoint routes only from the endpoint pull.
-	if err := rows.Err(); err != nil || len(capabilities) == 0 || runtimewire.HasCapability(capabilities, runtimewire.CapabilityEndpointDeltas) {
-		return out, err
-	}
-	routes, err := endpoints.EdgeAdmissions(ctx, s.DB.Pool(), edge.NodeID, edge.ProcessEpoch, admission.Deadline(time.Now(), s.admissionLifetime()))
-	if err != nil {
-		return nil, err
-	}
-	return append(out, routes...), nil
-}
-
 // previousCarrierGrace bounds how long a carrier a worker handover replaced stays authorized next to the new one,
 // the edge's own bound for it (tunnel datacarrier supersededGrace): the old worker serves until the new one does.
 const previousCarrierGrace = 30 * time.Second
 
-// PullEndpoints returns the endpoint route admissions of the edge's snapshot (the routes of the
-// agents' runtime carriers on this edge). An edge with CapabilityEndpointDeltas gets them grouped by
-// carrier in pages of endpointPageRows (page continues one answer), and given a cursor only what
-// changed since it; every answer carries the next cursor. Other edges get the full set as before.
-// A delta pull with wait > 0 and nothing to report is held up to wait for a write to one of the edge's
-// assignments (migration 376 notifies 'edge:<node>'), so a new route reaches every edge at once instead
-// of at each edge's next poll. Prior art: headscale hscontrol/poll.go serveLongPoll.
-func (s *Service) PullEndpoints(ctx context.Context, edge previewattachment.PreviewEdgeIdentity, capabilities []string, since, page string, wait time.Duration) (runtimewire.Snapshot, error) {
-	if !runtimewire.HasCapability(capabilities, runtimewire.CapabilityEndpoints) || !runtimewire.ValidEdgeCapabilities(capabilities) {
-		return runtimewire.Snapshot{}, ErrInvalid
-	}
-	if _, err := s.refuseWhileReconnecting(ctx, edge); err != nil {
-		return runtimewire.Snapshot{}, err
-	}
-	out := runtimewire.Snapshot{Schema: runtimewire.Schema}
-	if !runtimewire.HasCapability(capabilities, runtimewire.CapabilityEndpointDeltas) {
-		if page != "" {
-			return runtimewire.Snapshot{}, ErrInvalid
-		}
-		if err := endpoints.RecordEdgeServes(ctx, s.DB.Pool(), edge.NodeID, edge.ProcessEpoch, runtimewire.HasCapability(capabilities, runtimewire.CapabilityTunnelEndpoints)); err != nil {
-			return runtimewire.Snapshot{}, err
-		}
-		routes, err := endpoints.EdgeAdmissions(ctx, s.DB.Pool(), edge.NodeID, edge.ProcessEpoch, admission.Deadline(time.Now(), s.admissionLifetime()))
-		if err != nil {
-			return runtimewire.Snapshot{}, err
-		}
-		out.Complete, out.Admissions = true, &routes
-		return out, nil
-	}
+// TunnelChanges answers which tunnel routes assigned to the edge changed since its cursor. With nothing to report it is held
+// up to wait for a write to one of the edge's assignments (migration 376 notifies 'edge:<node>'), so a new route reaches
+// every edge at once instead of at each edge's next read. Prior art: headscale hscontrol/poll.go serveLongPoll.
+func (s *Service) TunnelChanges(ctx context.Context, edge carrierauth.LeaseEdgeIdentity, capabilities []string, since string, wait time.Duration) (runtimewire.TunnelChanges, error) {
 	var watch *machineevents.Watch
-	if wait > 0 && page == "" && s.Events != nil {
+	if wait > 0 && s.Events != nil {
 		// Subscribe before reading, so a write between the read and the wait still wakes it.
 		watch = s.Events.Watch(EdgeEventKey(edge.NodeID))
 		defer watch.Close()
 	}
-	answer, err := s.endpointDelta(ctx, edge, capabilities, since, page, endpointDeltaOverlap)
+	quiet := func(a runtimewire.TunnelChanges) bool { return !a.Everything && len(a.RouteIDs) == 0 }
+	answer, err := s.tunnelChanges(ctx, edge, capabilities, since, endpoints.ChangeOverlap)
 	deadline := time.Now().Add(wait)
 	for {
-		if watch == nil || err != nil || answer.Complete {
+		if watch == nil || err != nil || answer.Everything {
 			return answer, err
 		}
 		hold, overlapOnly := time.Until(deadline), false
-		if !quietEndpointAnswer(answer) {
-			// The answer re-reads the last endpointDeltaOverlap for transactions that committed late, so a recent
-			// change repeats in every answer for 10 s. Without the overlap, nothing new: hold briefly (a new write
-			// still wakes it at once) instead of answering back to back.
-			exact, exactErr := s.endpointDelta(ctx, edge, capabilities, since, page, 0)
-			if exactErr != nil || exact.Complete || !quietEndpointAnswer(exact) {
+		if !quiet(answer) {
+			// The answer re-reads the last ChangeOverlap for transactions that committed late, so a recent change
+			// repeats in every answer for 10 s. Without the overlap, nothing new: hold briefly (a new write still wakes
+			// it at once) instead of answering back to back.
+			exact, exactErr := s.tunnelChanges(ctx, edge, capabilities, since, 0)
+			if exactErr != nil || !quiet(exact) {
 				return answer, exactErr
 			}
-			hold, overlapOnly = min(hold, endpointOverlapHold), true
+			hold, overlapOnly = min(hold, changesOverlapHold), true
 		}
 		if hold <= 0 {
 			return answer, nil
 		}
 		woken, waitErr := watch.Wait(ctx, hold)
 		if waitErr != nil {
-			return runtimewire.Snapshot{}, waitErr
+			return runtimewire.TunnelChanges{}, waitErr
 		}
 		if !woken && overlapOnly {
 			// Nothing written during the brief overlap hold: the answer read before still holds (a third read per
-			// 500 ms would triple the endpoint pull's queries in the 10 s after every change).
+			// 500 ms would triple this pull's queries in the 10 s after every change).
 			return answer, nil
 		}
-		// Read again after a timeout too: the answer carries a fresh cursor and expiry. A wake that finds nothing
-		// for this edge yet (the notified write is not visible to this read) goes back to waiting.
-		answer, err = s.endpointDelta(ctx, edge, capabilities, since, page, endpointDeltaOverlap)
+		// A wake that finds nothing for this edge yet (the notified write is not visible to this read) goes back to waiting.
+		answer, err = s.tunnelChanges(ctx, edge, capabilities, since, endpoints.ChangeOverlap)
 		if !woken {
 			return answer, err
 		}
 	}
 }
 
-// EdgeEventKey is the machineevents key an edge's held endpoint pull waits on (migration 376).
+// EdgeEventKey is the machineevents key an edge's held tunnel change pull waits on (migration 376).
 func EdgeEventKey(nodeID string) string { return "edge:" + nodeID }
 
-// quietEndpointAnswer reports whether a delta answer carries nothing for the edge to act on.
-func quietEndpointAnswer(a runtimewire.Snapshot) bool {
-	return len(a.RemovedRouteIDs) == 0 && a.TunnelsChangedAt == "" && a.Next == "" && (a.Carriers == nil || len(*a.Carriers) == 0)
-}
-
-// endpointDelta answers one endpoint pull of an edge with CapabilityEndpointDeltas: a page of the full set, or
-// the changes since the cursor minus overlap.
-func (s *Service) endpointDelta(ctx context.Context, edge previewattachment.PreviewEdgeIdentity, capabilities []string, since, page string, overlap time.Duration) (runtimewire.Snapshot, error) {
+func (s *Service) tunnelChanges(ctx context.Context, edge carrierauth.LeaseEdgeIdentity, capabilities []string, since string, overlap time.Duration) (runtimewire.TunnelChanges, error) {
 	// Every read, including the one after a held wait: a heartbeat that lapsed meanwhile would turn the edge's own
 	// carriers into removals.
 	if _, err := s.refuseWhileReconnecting(ctx, edge); err != nil {
-		return runtimewire.Snapshot{}, err
+		return runtimewire.TunnelChanges{}, err
 	}
-	expires := admission.Deadline(time.Now(), s.admissionLifetime())
-	out := runtimewire.Snapshot{Schema: runtimewire.Schema}
-	after, err := decodeEndpointPage(page)
+	cursor, routes, everything, err := endpoints.ChangedRoutes(ctx, s.DB.Pool(), edge.NodeID, edge.ProcessEpoch, since, overlap, runtimewire.MaximumChangedRoutes)
 	if err != nil {
-		return runtimewire.Snapshot{}, ErrInvalid
+		return runtimewire.TunnelChanges{}, err
 	}
-	var now time.Time
-	if err := s.DB.Pool().QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
-		return runtimewire.Snapshot{}, err
+	out := runtimewire.TunnelChanges{Schema: runtimewire.Schema, Cursor: cursor, Everything: everything, RouteIDs: append([]string{}, routes...)}
+	if everything {
+		err = endpoints.RecordEdgeServes(ctx, s.DB.Pool(), edge.NodeID, edge.ProcessEpoch, runtimewire.HasCapability(capabilities, runtimewire.CapabilityTunnelEndpoints))
 	}
-	out.Cursor = now.UTC().Format(time.RFC3339Nano)
-	cursor, parseErr := time.Parse(time.RFC3339Nano, since)
-	var routes []runtimewire.Admission
-	var removed []string
-	var last endpoints.Position
-	if parseErr != nil || now.Sub(cursor) >= endpointDeltaWindow {
-		if page == "" {
-			if err := endpoints.RecordEdgeServes(ctx, s.DB.Pool(), edge.NodeID, edge.ProcessEpoch, runtimewire.HasCapability(capabilities, runtimewire.CapabilityTunnelEndpoints)); err != nil {
-				return runtimewire.Snapshot{}, err
-			}
-		}
-		out.Complete = true
-		routes, last, err = endpoints.EdgeAdmissionsPage(ctx, s.DB.Pool(), edge.NodeID, edge.ProcessEpoch, after, expires, endpointPageRows-1)
-	} else {
-		routes, removed, last, err = endpoints.EdgeAdmissionsChanged(ctx, s.DB.Pool(), edge.NodeID, edge.ProcessEpoch, cursor.Add(-overlap), after, expires, endpointPageRows-1)
-		out.RemovedRouteIDs, out.ExpiresAt = removed, &expires
-		if err == nil && len(removed) != 0 {
-			logRemovals(ctx, s.DB.Pool(), edge, removed)
-		}
-		if err == nil && page == "" {
-			var changed time.Time
-			if changed, err = endpoints.TunnelsChangedAt(ctx, s.DB.Pool(), edge.NodeID, edge.ProcessEpoch, cursor.Add(-overlap)); !changed.IsZero() {
-				out.TunnelsChangedAt = changed.UTC().Format(time.RFC3339Nano)
-			}
-		}
-	}
-	if err != nil {
-		return runtimewire.Snapshot{}, err
-	}
-	// The queries return at most endpointPageRows rows: a full page may continue.
-	if len(routes)+len(removed) >= endpointPageRows {
-		out.Next = encodeEndpointPage(last)
-	}
-	carriers := runtimewire.GroupEndpointAdmissions(routes)
-	if carriers == nil {
-		carriers = []runtimewire.EndpointCarrier{}
-	}
-	out.Carriers = &carriers
-	return out, nil
+	return out, err
 }
 
-// endpointPageRows bounds one endpoint answer page: even with every row on its own carrier (~2 KB
-// each) a page stays near 1 MB. A variable only so a test can page small sets.
-var endpointPageRows = 500
-
-func encodeEndpointPage(p endpoints.Position) string {
-	return base64.RawURLEncoding.EncodeToString([]byte(p.Session + "\x00" + p.Route))
-}
-
-func decodeEndpointPage(page string) (endpoints.Position, error) {
-	if page == "" {
-		return endpoints.Position{}, nil
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(page)
-	if err != nil || len(raw) > 512 {
-		return endpoints.Position{}, ErrInvalid
-	}
-	session, route, ok := strings.Cut(string(raw), "\x00")
-	if !ok || session == "" || route == "" {
-		return endpoints.Position{}, ErrInvalid
-	}
-	return endpoints.Position{Session: session, Route: route}, nil
-}
-
-const (
-	// endpointDeltaOverlap re-reads changes committed by transactions still open at the previous
-	// answer: a row's changed_at is taken when it is written, not when it commits.
-	endpointDeltaOverlap = 10 * time.Second
-	// endpointDeltaWindow: an older cursor gets a full answer.
-	endpointDeltaWindow = 10 * time.Minute
-	// endpointOverlapHold is how long a pull whose answer only repeats the overlap is held: the old poll rate.
-	endpointOverlapHold = 500 * time.Millisecond
-)
+// changesOverlapHold is how long a pull whose answer only repeats the overlap is held.
+const changesOverlapHold = 500 * time.Millisecond
 
 // StaleObservations is an Observe whose other observations were stored: these routes' were not, because their carrier or
 // assignment was replaced or is not valid yet. The edge reports them again. It is ErrStale.
@@ -766,7 +618,7 @@ func (e StaleObservations) Is(target error) bool { return target == ErrStale }
 
 // Observe stores what an edge says about its carriers and endpoint routes. An edge sends what changed since its last report
 // (and everything now and then), so an empty report only says that it still reports.
-func (s *Service) Observe(ctx context.Context, edge previewattachment.PreviewEdgeIdentity, observations []runtimewire.Observation) error {
+func (s *Service) Observe(ctx context.Context, edge carrierauth.LeaseEdgeIdentity, observations []runtimewire.Observation) error {
 	// A stale observation (its carrier was replaced) must not roll back the
 	// report of the edge's other carriers: those commit, then the edge hears which were not stored.
 	// Read committed: every write below is fenced by its own WHERE (generation,
@@ -876,10 +728,10 @@ func syncActiveCarrier(ctx context.Context, tx *db.Tx, route string, ready bool)
 
 // markCarrierDown clears the edge readiness of every endpoint route riding on the lost carrier session
 // and adds the affected tunnels to down (account -> tunnel ids).
-func markCarrierDown(ctx context.Context, tx *db.Tx, edge previewattachment.PreviewEdgeIdentity, sessionID string, down map[string][]string) (map[string][]string, error) {
+func markCarrierDown(ctx context.Context, tx *db.Tx, edge carrierauth.LeaseEdgeIdentity, sessionID string, down map[string][]string) (map[string][]string, error) {
 	rows, err := tx.Query(ctx, `WITH down AS (
 UPDATE endpoint_edge_assignments SET observed_ready=false,observed_at=now() WHERE edge_node_id=$1 AND edge_process_epoch=$2 AND carrier_session_id=$3 AND observed_ready RETURNING endpoint_id
-) SELECT DISTINCT e.account_id,e.tunnel_id FROM down d JOIN endpoints e ON e.id=d.endpoint_id WHERE e.kind='tunnel' AND e.tunnel_id IS NOT NULL ORDER BY 1,2`, edge.NodeID, edge.ProcessEpoch, sessionID)
+) SELECT DISTINCT e.account_id,e.tunnel_id FROM down d JOIN endpoints e ON e.id=d.endpoint_id WHERE e.tunnel_id IS NOT NULL ORDER BY 1,2`, edge.NodeID, edge.ProcessEpoch, sessionID)
 	if err != nil {
 		return down, err
 	}
@@ -943,7 +795,7 @@ func endpointRouteSet(ctx context.Context, tx *db.Tx, ids []string) (map[string]
 
 // carrierStates reads the stored state of every reported carrier; a missing route is stale. drifted says that the
 // connector or route row of an active carrier does not match the readiness reported for it.
-func carrierStates(ctx context.Context, tx *db.Tx, edge previewattachment.PreviewEdgeIdentity, observations []runtimewire.Observation) (map[string]carrierState, error) {
+func carrierStates(ctx context.Context, tx *db.Tx, edge carrierauth.LeaseEdgeIdentity, observations []runtimewire.Observation) (map[string]carrierState, error) {
 	ids, generations, sessions, ready := make([]string, len(observations)), make([]int64, len(observations)), make([]string, len(observations)), make([]bool, len(observations))
 	for i, o := range observations {
 		ids[i], generations[i], sessions[i], ready[i] = o.RouteID, int64(o.AttachmentGeneration), o.SessionID, o.Ready
@@ -979,17 +831,23 @@ func newCarrierSessionID(random io.Reader) (string, error) {
 }
 
 // Tunnels returns the calling machine's tunnels on the endpoint engine with their active config
-// snapshots: what its agent serves on its runtime carriers.
-func (s *Service) Tunnels(ctx context.Context, proof previewattachment.MachineProof, request runtimewire.TunnelsRequest) ([]runtimewire.EngineTunnel, error) {
+// snapshots: what its agent serves on its runtime carriers. A temporary one comes with its lease.
+func (s *Service) Tunnels(ctx context.Context, proof carrierauth.MachineProof, request runtimewire.TunnelsRequest) ([]runtimewire.EngineTunnel, error) {
 	if proof.Validate() != nil || request.OperationID != proof.OperationID {
 		return nil, ErrInvalid
 	}
 	rows, err := s.DB.Pool().Query(ctx, `SELECT g.tunnel_id,g.generation,'sha256:'||encode(g.content_hash,'hex'),convert_from(g.snapshot,'UTF8'),
- COALESCE((SELECT jsonb_object_agg(r.id,r.generation) FROM tunnel_routes r WHERE r.tunnel_id=t.id AND r.desired_state='active' AND r.deleted_at IS NULL),'{}'::jsonb)::text
+ COALESCE((SELECT jsonb_object_agg(r.id,r.generation) FROM tunnel_routes r WHERE r.tunnel_id=t.id AND r.desired_state='active' AND r.deleted_at IS NULL),'{}'::jsonb)::text,
+ CASE WHEN l.tunnel_id IS NOT NULL THEN jsonb_build_object('account_id',t.account_id,'generation',t.generation,'owner_session_id',l.owner_session_id,'owner_session_kind',l.owner_session_kind,
+ 'lease_deadline',l.lease_deadline,'user_deadline',t.expires_at,'lazy',CASE WHEN a.policy_id IS NOT NULL THEN jsonb_build_object('policy_id',a.policy_id,
+ 'policy_generation',a.policy_generation,'installation_generation',p.installation_generation,'boot_id',a.boot_id) END)::text END
 FROM endpoints e JOIN tunnel_config_generations g ON g.tunnel_id=e.tunnel_id AND g.activation_state='active'
-JOIN tunnels t ON t.id=e.tunnel_id AND t.account_id=$2 AND t.created_by_host_id=$1
-WHERE e.kind='tunnel' AND e.agent_machine_id=$1 AND e.desired_state='active'
-ORDER BY g.tunnel_id`, proof.MachineID, proof.UserID)
+JOIN tunnels t ON t.id=e.tunnel_id AND t.created_by_host_id=$1
+LEFT JOIN tunnel_leases l ON l.tunnel_id=t.id
+LEFT JOIN lazy_activations a ON l.owner_session_kind='lazy_runtime' AND a.owner_session_id=l.owner_session_id
+LEFT JOIN lazy_access_policies p ON p.id=a.policy_id
+WHERE e.agent_machine_id=$1 AND e.desired_state='active'
+ORDER BY g.tunnel_id`, proof.MachineID)
 	if err != nil {
 		return nil, err
 	}
@@ -999,8 +857,14 @@ ORDER BY g.tunnel_id`, proof.MachineID, proof.UserID)
 		var tunnel runtimewire.EngineTunnel
 		var generation int64
 		var snapshot, routeGenerations string
-		if err := rows.Scan(&tunnel.TunnelID, &generation, &tunnel.ConfigContentHash, &snapshot, &routeGenerations); err != nil {
+		var lease *string
+		if err := rows.Scan(&tunnel.TunnelID, &generation, &tunnel.ConfigContentHash, &snapshot, &routeGenerations, &lease); err != nil {
 			return nil, err
+		}
+		if lease != nil {
+			if err := json.Unmarshal([]byte(*lease), &tunnel.Lease); err != nil {
+				return nil, err
+			}
 		}
 		if err := json.Unmarshal([]byte(routeGenerations), &tunnel.RouteGenerations); err != nil {
 			return nil, err
@@ -1045,7 +909,7 @@ var edgeSetBuilders keyedlock.Locks
 // attach of a new fleet built it at once, builders and attaches aborted each other (50 machines at once: 328
 // serialization failures, 214 of them on usableEdgesSQL, and one attach out of retries). The waiters then find the
 // set with one read.
-func (s *Service) ensureEdgeSet(ctx context.Context, proof previewattachment.MachineProof) error {
+func (s *Service) ensureEdgeSet(ctx context.Context, proof carrierauth.MachineProof) error {
 	var team sql.NullString
 	var exists bool
 	// One read for the common case, a workspace whose set exists: no transaction and no builder lock, so the attaches of
@@ -1072,38 +936,6 @@ FROM user_machines m WHERE m.id=$1 AND m.user_id=$2`, proof.MachineID, proof.Use
 		return edgeset.EnsureTx(ctx, tx, scope, time.Now().UTC())
 	})
 }
-
-// logRemovals logs why each route a delta answers as removed is not live (diagnosis of a preview
-// that went 404 right after it was ready, 2026-11-21). A failed lookup is logged, never returned. Every stopped preview and
-// tunnel is a removal, so both the lines and the query behind them are for debugging only.
-func logRemovals(ctx context.Context, q endpoints.Querier, edge previewattachment.PreviewEdgeIdentity, removed []string) {
-	if !slog.Default().Enabled(ctx, slog.LevelDebug) {
-		return
-	}
-	reasons, err := endpoints.RemovalReasons(ctx, q, edge.NodeID, edge.ProcessEpoch, removed)
-	if err != nil {
-		slog.Warn("endpoint_removal_reason_failed", "edge_node_id", edge.NodeID, "error", err.Error())
-		return
-	}
-	// The first removalLogDetail with ids, then one summary: an edge restart can remove thousands.
-	counts := map[string]int{}
-	for i, route := range removed {
-		reason := reasons[route]
-		if reason == "" {
-			reason = "assignment_gone" // the row was deleted: nothing left to evaluate
-		}
-		counts[reason]++
-		if i < removalLogDetail {
-			slog.Debug("endpoint_route_removed", "edge_node_id", edge.NodeID, "route_id", route, "reason", reason)
-		}
-	}
-	if len(removed) > removalLogDetail {
-		slog.Debug("endpoint_route_removed", "edge_node_id", edge.NodeID, "removed_count", len(removed), "reasons", counts)
-	}
-}
-
-// removalLogDetail is how many removals of one pull are logged with their ids.
-const removalLogDetail = 10
 
 // edgeEndpoints are the carrier URLs of one edge: h2 and h3 at its carrier endpoint, then, for an edge with a published
 // carrier-tunnel name, the HTTPS tunnel (carriertunnel.URL) a machine falls back to when a TLS-inspecting firewall

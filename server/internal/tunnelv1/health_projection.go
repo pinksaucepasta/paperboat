@@ -9,6 +9,11 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
+// RefreshHealth is the package's RefreshHealth for one account's tunnels, now.
+func (r *SQLRepository) RefreshHealth(ctx context.Context, accountID string, tunnelIDs []string) error {
+	return RefreshHealth(ctx, r.db.Pool(), accountID, tunnelIDs, r.now().UTC())
+}
+
 type healthExecutor interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 }
@@ -17,7 +22,7 @@ type healthExecutor interface {
 // connector alone is insufficient, and a completed operation stays historical
 // when a later outage makes the current health pending again. A route is ready
 // when at least one live edge holding its active assignment has observed it ready
-// (paperboat.endpoint_route_ready, shared with preview readiness), so one lagging edge does not
+// (paperboat.endpoint_route_ready, shared with temporary tunnels), so one lagging edge does not
 // make the route flap; that edge alone answers visitors wrongly until it converges. The expiry
 // reconciler retains ownership of persisting expired summary/audit state.
 func RefreshHealth(ctx context.Context, executor healthExecutor, accountID string, tunnelIDs []string, now time.Time) error {
@@ -48,7 +53,7 @@ func RefreshHealth(ctx context.Context, executor healthExecutor, accountID strin
  FROM locked t LEFT JOIN tunnel_routes r ON r.tunnel_id=t.id AND r.desired_state='active' AND r.deleted_at IS NULL
  LEFT JOIN LATERAL (SELECT bool_and(paperboat.endpoint_route_ready(er.id,$3,false)) AS ready,
  bool_and(paperboat.endpoint_route_ready(er.id,$3,true)) AS all_ready, false AS failed
- FROM endpoint_routes er JOIN endpoints e ON e.id=er.endpoint_id AND e.kind='tunnel' AND e.tunnel_id=t.id AND e.desired_state='active'
+ FROM endpoint_routes er JOIN endpoints e ON e.id=er.endpoint_id AND e.tunnel_id=t.id AND e.desired_state='active'
  WHERE er.tunnel_route_id=r.id) probe ON true
  GROUP BY t.id,t.account_id,t.desired_state,t.expires_at
  ), updated AS (

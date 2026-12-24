@@ -1,9 +1,9 @@
-// Package workspacedomain owns the domains a workspace adds once and then uses for any tunnel or preview
+// Package workspacedomain owns the domains a workspace adds once and then uses for any tunnel
 // hostname under them (ngrok reserved domains, Vercel team domains). A domain is verified once by its
 // _acme-challenge CNAME, which also delegates DNS-01 for one wildcard certificate (the domain and *.domain)
-// that every hostname under it reuses. Tunnel and preview hostnames point at the workspace domain.
+// that every hostname under it reuses. Tunnel hostnames point at the workspace domain.
 // A domain for private access (PurposePrivate) instead names the workspace's machines on its own computers and phones; it never
-// has a tunnel, a preview or a certificate here (private.go).
+// has a tunnel or a certificate here (private.go).
 package workspacedomain
 
 import (
@@ -86,11 +86,11 @@ type Record struct {
 	Addresses []string `json:"addresses,omitempty"`
 }
 
-// Use is a tunnel or preview hostname under the domain.
+// Use is a tunnel hostname under the domain.
 type Use struct {
-	Kind             string `json:"kind"` // tunnel or preview
+	Kind             string `json:"kind"` // tunnel
 	ID               string `json:"id"`
-	Name             string `json:"name"` // tunnel name or preview address
+	Name             string `json:"name"` // tunnel name
 	Hostname         string `json:"hostname"`
 	DomainBindingID  string `json:"domain_binding_id"`
 	CertificateState string `json:"certificate_state"`
@@ -120,7 +120,7 @@ type View struct {
 		Failure   *Failure `json:"failure,omitempty"`
 	} `json:"certificate"`
 	UsedBy []Use `json:"used_by"`
-	// UsedByOthers counts the uses by tunnels and previews the viewer cannot see.
+	// UsedByOthers counts the uses by tunnels the viewer cannot see.
 	UsedByOthers int    `json:"used_by_others"`
 	CreatedAt    string `json:"created_at"`
 }
@@ -329,7 +329,7 @@ type InUseError struct{ Uses []Use }
 func (e *InUseError) Error() string { return ErrInUse.Error() }
 func (e *InUseError) Unwrap() error { return ErrInUse }
 
-// Remove deletes a domain no tunnel or preview uses. Its certificate copies live with those hostnames, so a
+// Remove deletes a domain no tunnel uses. Its certificate copies live with those hostnames, so a
 // domain in use is refused with the list of uses instead of breaking them.
 func (s *Service) Remove(ctx context.Context, account, id string) error {
 	row, ws, err := s.get(ctx, account, id)
@@ -359,7 +359,7 @@ func (s *Service) Remove(ctx context.Context, account, id string) error {
 	})
 }
 
-// Covering is the verified workspace domain a tunnel or preview hostname lives under, looked up inside the
+// Covering is the verified workspace domain a tunnel hostname lives under, looked up inside the
 // caller's transaction (FOR SHARE, so the domain cannot be removed before the hostname commits). The hostname
 // is the domain itself, one label under it, or the one-label wildcard *.domain: what its certificate covers.
 func Covering(ctx context.Context, tx *db.Tx, account string, team sql.NullString, hostname string) (dbsqlc.WorkspaceDomain, error) {
@@ -406,7 +406,7 @@ func listUses(ctx context.Context, q *dbsqlc.Queries, ids []string) (map[string]
 	return out, nil
 }
 
-// hideUnseen leaves out of uses the team tunnels and previews account cannot see, and returns how many per domain. Whoever
+// hideUnseen leaves out of uses the team tunnels account cannot see, and returns how many per domain. Whoever
 // reads the team's policy sees all.
 func (s *Service) hideUnseen(ctx context.Context, account, team string, uses map[string][]Use) (map[string]int, error) {
 	hidden := map[string]int{}
@@ -419,9 +419,7 @@ func (s *Service) hideUnseen(ctx context.Context, account, team string, uses map
 		if all, err = teams.ReadsPolicyTx(ctx, tx, account, team); err != nil || all {
 			return err
 		}
-		return tx.QueryRow(ctx, `SELECT coalesce(array_agg(id), '{}') FROM (
- SELECT paperboat.manageable_tunnel_ids($1,true,$2,'','','','',NULL,NULL,NULL) AS id
- UNION ALL SELECT paperboat.manageable_preview_ids($1,true,$2,'','','','',NULL,NULL,NULL)) s`, account, team).Scan(&seen)
+		return tx.QueryRow(ctx, `SELECT coalesce(array_agg(id), '{}') FROM paperboat.listed_tunnel_ids($1,true,$2,'','','','','',NULL,NULL,NULL) AS id`, account, team).Scan(&seen)
 	})
 	if err != nil || all {
 		return hidden, err
@@ -488,7 +486,7 @@ func (s *Service) views(ctx context.Context, account string, rows []dbsqlc.Works
 
 // Records are the DNS records to add: the verification CNAME (required) and the routing records to the
 // workspace's edges, for every name under the domain and for the domain itself, required only when a tunnel
-// or preview uses the domain itself (apexUsed).
+// uses the domain itself (apexUsed).
 func (s *Service) Records(ctx context.Context, row dbsqlc.WorkspaceDomain, apexUsed bool) ([]Record, error) {
 	if row.Purpose == PurposePrivate {
 		return s.privateRecords(row)
@@ -518,7 +516,7 @@ func (s *Service) Records(ctx context.Context, row dbsqlc.WorkspaceDomain, apexU
 
 // regionRecords send each region of the workspace's own edges its TCP and UDP visitors straight, at <region>.<domain>: the wildcard is
 // one answer for every region. Until DNS has one, that region's address is a server's IP address (paperboat.tunnel_region_host_v1).
-// None for a name a web tunnel or preview has.
+// None for a name a web tunnel has.
 func (s *Service) regionRecords(ctx context.Context, row dbsqlc.WorkspaceDomain) ([]Record, error) {
 	kind, id := "account", row.AccountID
 	if row.OwnerTeamID.Valid {

@@ -543,7 +543,7 @@ type CapabilityAvailability struct {
 
 type MachineCapabilities struct {
 	FileReceive          CapabilityAvailability `json:"file_receive"`
-	PreviewLaunch        CapabilityAvailability `json:"preview_launch"`
+	TunnelHost           CapabilityAvailability `json:"tunnel_host"`
 	TerminalHost         CapabilityAvailability `json:"terminal_host"`
 	SessionHost          CapabilityAvailability `json:"session_host"`
 	KeepAwake            CapabilityAvailability `json:"keep_awake"`
@@ -551,7 +551,7 @@ type MachineCapabilities struct {
 }
 
 func defaultConfiguredCapabilities() []string {
-	return []string{"file_receive", "preview_launch", "terminal_host", "session_host", "ssh_host", "keep_awake", "environment_injection"}
+	return []string{"file_receive", "tunnel_host", "terminal_host", "session_host", "ssh_host", "keep_awake", "environment_injection"}
 }
 
 type RuntimeDiagnostics struct {

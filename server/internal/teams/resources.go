@@ -5,6 +5,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 )
 
 func (s *Service) Grant(ctx context.Context, account, team string, r GrantRequest) (Team, error) {
@@ -19,9 +20,7 @@ func (s *Service) Grant(ctx context.Context, account, team string, r GrantReques
 			return ErrForbidden
 		}
 		var binding bool
-		// A preview made permanent takes no grants of its own: its tunnel does.
-		err := tx.QueryRow(ctx, `SELECT active FROM team_resource_bindings WHERE team_id=$1 AND resource_kind=$2 AND resource_id=$3
-AND NOT (resource_kind='preview' AND EXISTS(SELECT 1 FROM preview_handovers WHERE preview_id=$3))`, team, r.ResourceKind, r.ResourceID).Scan(&binding)
+		err := tx.QueryRow(ctx, `SELECT active FROM team_resource_bindings WHERE team_id=$1 AND resource_kind=$2 AND resource_id=$3`, team, r.ResourceKind, r.ResourceID).Scan(&binding)
 		if err == pgx.ErrNoRows || err == nil && !binding {
 			return ErrForbidden
 		}
@@ -51,17 +50,14 @@ AND NOT (resource_kind='preview' AND EXISTS(SELECT 1 FROM preview_handovers WHER
 // Attach is explicit authorization by the existing personal resource owner. It
 // neither transfers the resource nor enables execution, and grants no member use.
 func (s *Service) Attach(ctx context.Context, account, team string, r AttachRequest) (Team, error) {
-	if !validID(r.ResourceID) || (r.ResourceKind != "preview" && r.ResourceKind != "tunnel" && r.ResourceKind != "lazy_policy") {
+	if !validID(r.ResourceID) || (r.ResourceKind != "tunnel" && r.ResourceKind != "lazy_policy") {
 		return Team{}, ErrInvalid
 	}
 	return s.mutate(ctx, account, team, r.OperationID, "attach", r.ExpectedGeneration, r, func(ctx context.Context, tx *db.Tx, t Team, m Member) error {
 		if !Allowed(m.Role, PermissionSettingsManage) {
 			return ErrForbidden
 		}
-		query := `SELECT account_id FROM tunnels WHERE id=$1 AND (owner_team_id IS NULL OR owner_team_id=$2) AND deleted_at IS NULL FOR UPDATE`
-		if r.ResourceKind == "preview" {
-			query = `SELECT account_id FROM preview_leases WHERE id=$1 AND (owner_team_id IS NULL OR owner_team_id=$2) AND terminal_state='active' AND lease_deadline>now() AND NOT EXISTS(SELECT 1 FROM preview_handovers h WHERE h.preview_id=preview_leases.id) FOR UPDATE`
-		}
+		query := `SELECT t.account_id FROM tunnels t WHERE t.id=$1 AND (t.owner_team_id IS NULL OR t.owner_team_id=$2) AND t.deleted_at IS NULL AND ` + endpoints.UnlapsedTunnel + ` FOR UPDATE`
 		if r.ResourceKind == "lazy_policy" {
 			query = `SELECT account_id FROM lazy_access_policies WHERE id=$1 AND $2::text IS NOT NULL AND deleted_at IS NULL AND expires_at>now() FOR UPDATE`
 		}

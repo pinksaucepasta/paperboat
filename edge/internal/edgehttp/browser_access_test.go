@@ -245,7 +245,7 @@ func TestBrowserAuthorizationOutlivesTTLUntilRevokedAndDeniesNewAdmissions(t *te
 }
 
 func TestBrowserCookieRequestsFromSiblingHostsAreRefused(t *testing.T) {
-	// Without a public-suffix listing a sibling preview host is same-site, so
+	// Without a public-suffix listing a sibling tunnel host is same-site, so
 	// the edge must refuse cookie-carrying requests it started other than as a
 	// top-level document navigation.
 	m, d := browserTestMatch()
@@ -418,7 +418,7 @@ func TestBrowserBeginRedirectsToTheServersLoginOrigin(t *testing.T) {
 	}
 }
 
-// A private preview's open stream survives the same machine's newer carrier taking the route (it drains on the old
+// A private temporary tunnel's open stream survives the same machine's newer carrier taking the route (it drains on the old
 // one), and still closes within a poll when its viewer is revoked or its access mode changes during the drain.
 func TestBrowserAuthorizationFollowsSuccessorCarrierOnlyForSameAccess(t *testing.T) {
 	for _, tc := range []struct {

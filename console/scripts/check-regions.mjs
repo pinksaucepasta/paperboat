@@ -64,7 +64,7 @@ const api = createServer(async (request, response) => {
   const get = method === "GET"
   if (path === "auth/csrf") return ok(response, { csrf_token: "stub" })
   if (get && path === "me") return ok(response, { id: "usr_1", email: "ana@example.test", display_name: "Ana", status: "active", role: "user", workos_subject: "sub_1" })
-  if (get && path === "workspaces") return ok(response, { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } }] })
+  if (get && path === "workspaces") return ok(response, { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" } }] })
   if (get && path === "announcements") return ok(response, { banner: null, notices: [], unread: 0 })
   if (get && path === "client-configuration") return ok(response, { installer_base_url: "https://get.example.test", features: ["billing"] })
   if (get && path === "relays") return ok(response, { items: [{ id: "fsn1", name: "Falkenstein", status: "ready" }], observed_at: nowIso() })

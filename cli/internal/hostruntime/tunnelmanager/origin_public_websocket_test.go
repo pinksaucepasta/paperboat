@@ -16,7 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/inspector"
 )
 
-// F7-05 device finding: a WebSocket through a public preview ended in 502. The
+// F7-05 device finding: a WebSocket through a public temporary tunnel ended in 502. The
 // public path (inspector enabled, disabled or saturated) must hand the 101 and
 // the frames through to a real RFC 6455 echo origin.
 func TestServePublicHTTPCarriesAWebSocketEchoInEveryCaptureMode(t *testing.T) {
@@ -48,12 +48,12 @@ func TestServePublicHTTPCarriesAWebSocketEchoInEveryCaptureMode(t *testing.T) {
 			}))
 			defer origin.Close()
 			store, registry := inspector.NewStore(), inspector.NewRegistry()
-			if err := store.SetPolicy("preview_ws", inspector.ResourcePolicy{Enabled: mode != "disabled"}); err != nil {
+			if err := store.SetPolicy("tunnel_ws", inspector.ResourcePolicy{Enabled: mode != "disabled"}); err != nil {
 				t.Fatal(err)
 			}
 			if mode == "queue_full" {
 				for i := 0; i < inspector.WorkQueueResourceMax; i++ {
-					p, err := store.TryBegin("preview_ws")
+					p, err := store.TryBegin("tunnel_ws")
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -64,7 +64,7 @@ func TestServePublicHTTPCarriesAWebSocketEchoInEveryCaptureMode(t *testing.T) {
 			defer transport.CloseIdleConnections()
 			forwarder := OriginStreamForwarder{Transport: transport, Inspector: store, Registry: registry}
 			route := inspectorTestRoute(origin.Listener.Addr().String())
-			identity := CaptureIdentity{ResourceID: "preview_ws", ResourceGeneration: 1, RouteGeneration: 1, TargetGeneration: 1, ExpiresAt: time.Now().Add(time.Minute)}
+			identity := CaptureIdentity{ResourceID: "tunnel_ws", ResourceGeneration: 1, RouteGeneration: 1, TargetGeneration: 1, ExpiresAt: time.Now().Add(time.Minute)}
 			server, client := net.Pipe()
 			defer client.Close()
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -75,7 +75,7 @@ func TestServePublicHTTPCarriesAWebSocketEchoInEveryCaptureMode(t *testing.T) {
 				done <- forwarder.ServePublicHTTP(ctx, server, bufio.NewReader(server), route, identity)
 			}()
 			// The headers a standard Go WebSocket client sends.
-			request := "GET /ws HTTP/1.1\r\nHost: preview.example.test\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: " + key + "\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Extensions: permessage-deflate; client_max_window_bits\r\nUser-Agent: Go-http-client/1.1\r\n\r\n"
+			request := "GET /ws HTTP/1.1\r\nHost: tunnel.example.test\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: " + key + "\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Extensions: permessage-deflate; client_max_window_bits\r\nUser-Agent: Go-http-client/1.1\r\n\r\n"
 			if _, err := io.WriteString(client, request); err != nil {
 				t.Fatal(err)
 			}

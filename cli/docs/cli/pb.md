@@ -7,7 +7,8 @@ Your machines, terminals, links and files
 Run pb alone in a terminal to see your machines and running sessions, share a port and send files.
 In scripts, use the commands below with --json: they never open a menu or ask a question.
 
-pb 3000 shares that port. pb COMMAND --help explains a command; add --json for a structured version.
+pb 3000 shares that port with a link that ends by itself (short for pb tunnel 3000).
+pb COMMAND --help explains a command; add --json for a structured version.
 Shortcuts and command defaults come from your settings (pb config); flags you type always win and
 --no-customization ignores them.
 
@@ -76,7 +77,6 @@ pb [machine] [new] [flags]
 * [pb ping](pb_ping.md)	 - Measure authenticated connectivity to a machine
 * [pb policy](pb_policy.md)	 - Read, test and change the workspace access policy
 * [pb port](pb_port.md)	 - Set a machine's front desk
-* [pb preview](pb_preview.md)	 - Share a local app with a tunnel that ends by itself
 * [pb recipe](pb_recipe.md)	 - Create and manage recipes that pair and set up machines
 * [pb recordings](pb_recordings.md)	 - List and replay terminal recordings
 * [pb relay](pb_relay.md)	 - List the relays your connections may use
@@ -95,7 +95,7 @@ pb [machine] [new] [flags]
 * [pb switch](pb_switch.md)	 - Switch the active Personal or team workspace
 * [pb team](pb_team.md)	 - Manage teams, members and permissions
 * [pb trust](pb_trust.md)	 - Set up browser HTTPS for local services (shows the certificate prompt again)
-* [pb tunnel](pb_tunnel.md)	 - Share a port on an address that stays the same
+* [pb tunnel](pb_tunnel.md)	 - Share a local app, and manage every link you made
 * [pb uninstall](pb_uninstall.md)	 - Completely remove Paperboat from this machine
 * [pb update](pb_update.md)	 - Update pb to the version your server runs
 * [pb version](pb_version.md)	 - Print the pb version

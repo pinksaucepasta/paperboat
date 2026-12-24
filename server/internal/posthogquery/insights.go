@@ -89,7 +89,7 @@ type Console struct {
 }
 
 // Features the adoption view counts, by the server's feature_used label.
-const adoptionFeatures = `'terminal','exec','ssh','transfer','preview','tunnel','env','recipe'`
+const adoptionFeatures = `'terminal','exec','ssh','transfer','tunnel','env','recipe'`
 
 // The first-use features that end the activation funnel.
 const activationFeatures = `'terminal','exec','transfer','tunnel'`

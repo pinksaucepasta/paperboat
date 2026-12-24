@@ -60,9 +60,8 @@ func TestInstallNamesMissingEdgeDomainsForBrowserAccess(t *testing.T) {
 		cfg  selfhost.Config
 		want []string
 	}{
-		{selfhost.Config{BrowserAccess: true, Components: edge}, []string{"--preview-domain or --tunnel-domain", "--browser-access=false"}},
-		{selfhost.Config{BrowserAccess: true, PreviewDomain: "p.example.test", Components: edge}, []string{"no --tunnel-domain"}},
-		{selfhost.Config{BrowserAccess: true, PreviewDomain: "p.example.test", TunnelDomain: "t.example.test", Components: edge}, nil},
+		{selfhost.Config{BrowserAccess: true, Components: edge}, []string{"no --tunnel-domain", "--browser-access=false"}},
+		{selfhost.Config{BrowserAccess: true, TunnelDomain: "t.example.test", Components: edge}, nil},
 		{selfhost.Config{BrowserAccess: false, Components: edge}, nil},
 		{selfhost.Config{BrowserAccess: true, Components: []selfhost.Component{{Capability: "relay"}}}, nil},
 	} {
@@ -80,7 +79,7 @@ func TestInstallNamesMissingEdgeDomainsForBrowserAccess(t *testing.T) {
 
 func installTestFlags() *flag.FlagSet {
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
-	for _, n := range []string{"endpoint-host", "name", "claim-listen", "preview-domain", "tunnel-domain", "runtime-domain", "failure-domain", "region"} {
+	for _, n := range []string{"endpoint-host", "name", "claim-listen", "tunnel-domain", "runtime-domain", "failure-domain", "region"} {
 		fs.String(n, "", "")
 	}
 	fs.Bool("browser-access", true, "")
@@ -95,8 +94,8 @@ func TestInstallRefusesOverlappingRouteDomains(t *testing.T) {
 		args []string
 		ok   bool
 	}{
-		{[]string{"--preview-domain", "d.example.test", "--tunnel-domain", "d.example.test", "--runtime-domain", "runtime.d.example.test"}, false},
-		{[]string{"--preview-domain", "d.example.test", "--tunnel-domain", "d.example.test", "--runtime-domain", "r.example.test"}, true},
+		{[]string{"--tunnel-domain", "d.example.test", "--runtime-domain", "runtime.d.example.test"}, false},
+		{[]string{"--tunnel-domain", "d.example.test", "--runtime-domain", "r.example.test"}, true},
 	} {
 		fs := installTestFlags()
 		if err := fs.Parse(append([]string{"--endpoint-host", "203.0.113.10"}, c.args...)); err != nil {

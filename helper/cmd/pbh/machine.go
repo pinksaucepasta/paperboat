@@ -153,11 +153,11 @@ func setUpNode(ctx context.Context, in machineInstall, m containers.Machine, out
 		}
 	}
 	c := selfhost.Config{Name: in.address, EndpointHost: m.Node.EndpointHost, Listen: fmt.Sprintf("[::]:%d", edgeports.Claim),
-		PreviewDomain: m.Node.PreviewDomain, TunnelDomain: m.Node.TunnelDomain, RuntimeDomain: m.Node.RuntimeDomain, BrowserAccess: true}
+		TunnelDomain: m.Node.TunnelDomain, RuntimeDomain: m.Node.RuntimeDomain, BrowserAccess: true}
 	if c.EndpointHost == "" {
 		c.EndpointHost = in.address
 	}
-	if err := edgeports.CheckRouteDomains(c.PreviewDomain, c.TunnelDomain, c.RuntimeDomain); err != nil {
+	if err := edgeports.CheckRouteDomains(c.TunnelDomain, c.RuntimeDomain); err != nil {
 		return err
 	}
 	for _, v := range edgeports.NodeComponents("both") {

@@ -24,7 +24,6 @@ type Config struct {
 	EndpointHost  string      `json:"endpoint_host"`
 	Listen        string      `json:"listen"`
 	Components    []Component `json:"components"`
-	PreviewDomain string      `json:"preview_domain,omitempty"`
 	TunnelDomain  string      `json:"tunnel_domain,omitempty"`
 	RuntimeDomain string      `json:"runtime_domain,omitempty"`
 	BrowserAccess bool        `json:"browser_access,omitempty"`

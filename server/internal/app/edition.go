@@ -173,7 +173,7 @@ func connected(cfg config.Config, mail bool) []string {
 }
 
 func (w Worker) worker(reports *supportreport.Service) workers.Worker {
-	return periodicPreviewTunnelWorker(w.Every, func(ctx context.Context) error {
+	return periodicTunnelWorker(w.Every, func(ctx context.Context) error {
 		run, cancel := context.WithTimeout(ctx, w.Timeout)
 		defer cancel()
 		err := w.Run(run)

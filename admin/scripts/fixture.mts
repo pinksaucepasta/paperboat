@@ -396,7 +396,7 @@ function read(w: World, url: URL, session: string): unknown {
       return { machines: w.size === "none" ? [] : [part("m_db", "db-1", "database"), part("m_web", "web-1", "console")], elsewhere: [] } satisfies S["MainServers"]
     }
     case "selfhost": {
-      if (id === "install-options") return { installer_url: "https://get.example.test/selfhost", node_domain: "nodes.example.test", server_flags: ["--preview-domain", "tunnels.example.test"], claim_port: 7277, inbound: { relay: [], edge: [], both: [] } } satisfies S["SelfhostInstallOptions"]
+      if (id === "install-options") return { installer_url: "https://get.example.test/selfhost", node_domain: "nodes.example.test", server_flags: ["--tunnel-domain", "tunnels.example.test"], claim_port: 7277, inbound: { relay: [], edge: [], both: [] } } satisfies S["SelfhostInstallOptions"]
       const rows = w.installations.filter((i) => !q("region") || i.region === q("region"))
       return installationsPage(rows)
     }

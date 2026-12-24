@@ -49,7 +49,7 @@ func TestHTTPDiagnosticHandlerEndLinesAndReports(t *testing.T) {
 		lines.Reset()
 		handler := httpDiagnosticHandler(context.Background(), "gateway", reporter, test.handler)
 		request := httptest.NewRequest(http.MethodGet, "/private-path", nil)
-		request.Host = "private-name.preview.example.test"
+		request.Host = "private-name.tunnels.example.test"
 		stderr := captureStderr(t, func() { handler.ServeHTTP(httptest.NewRecorder(), request) })
 		line := lines.String()
 		if strings.Count(line, `"msg":"`+httpaccess.Message+`"`) != 1 || !strings.Contains(line, `"server":"gateway"`) || !strings.Contains(line, `"name":"`+httpaccess.HostDigest(request.Host)+`"`) {

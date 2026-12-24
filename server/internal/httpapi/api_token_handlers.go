@@ -4,13 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
@@ -311,7 +312,7 @@ func scopedTokenRead(path string) bool {
 	case "machines":
 		// What its managers decide about it, whom they decided it with and what stands near it on its network: no scope names these.
 		return len(parts) < 3 || !slices.Contains([]string{"config-assignment", "config-rule", "maintenance-approvals", "private-access-policy", "discovered"}, parts[2])
-	case "machine-services", "previews", "tunnels", "services", "endpoints", "schemas", "environment":
+	case "machine-services", "tunnels", "services", "endpoints", "schemas", "environment":
 		return true
 	case "terminal-sessions": // the rest is the console's
 		return len(parts) == 1 || len(parts) == 3 && (parts[2] == "sharing" || parts[2] == "transfer-destination")
@@ -325,7 +326,7 @@ func scopedTokenRead(path string) bool {
 
 // pathKind is what each id in a path names (workspace_sees_item, api_token_scope_sees_item; workspace: pathWorkspace).
 // An endpoint is a machine, or the session itself.
-var pathKind = map[string]string{"machine_id": "machine", "endpoint_id": "machine", "session_id": "terminal", "preview_id": "preview",
+var pathKind = map[string]string{"machine_id": "machine", "endpoint_id": "machine", "session_id": "terminal",
 	"tunnel_id": "tunnel", "service_id": "service", "recording_id": "recording", "request_id": "inbox_request", "key_id": "access_key",
 	"team_id": "workspace", "ws": "workspace"}
 
@@ -405,7 +406,7 @@ func holdToCredential(w http.ResponseWriter, r *http.Request, account string, re
 			return false
 		}
 	}
-	return hide("resource_id", r.PathValue("resource_kind")) // a viewer policy's preview or tunnel
+	return hide("resource_id", r.PathValue("resource_kind")) // a viewer policy's tunnel
 }
 
 // missingID is an id of the same form that nothing has: random digits and letters after the prefix.

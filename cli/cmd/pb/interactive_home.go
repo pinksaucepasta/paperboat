@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/url"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 
@@ -28,7 +27,7 @@ func homeItems() []selector.Item {
 	return []selector.Item{
 		{ID: "sessions", Title: "Running sessions"},
 		{ID: "machines", Title: "Machines"},
-		{ID: "previews", Group: group, Title: "Share a port", Description: "Get a link to an app on this computer", Search: "preview tunnel link url expose"},
+		{ID: "share", Group: group, Title: "Share a port", Description: "Get a link to an app on this computer", Search: "tunnel link url expose"},
 		{ID: "send", Group: group, Title: "Send files", Description: "To one of your machines", Search: "upload copy transfer"},
 		{ID: "services", Group: group, Title: "Services", Description: "Hosts and subnets on your machines' networks", Search: "nas printer lan network publish discover wake 127.100"},
 		{ID: "exit-node", Group: group, Title: "Exit node", Description: "Use the internet through a machine", Search: "proxy socks internet"},
@@ -111,8 +110,13 @@ func interactiveStreaming(args []string) bool {
 		return true
 	}
 	switch args[0] {
-	case "new", "connect", "ssh", "scp", "sftp", "rsync", "exec", "preview", "access", "auth", "setup", "pair", "uninstall":
+	case "new", "connect", "ssh", "scp", "sftp", "rsync", "exec", "access", "auth", "setup", "pair", "uninstall":
 		return true
+	}
+	if args[0] == "tunnel" && len(args) > 1 {
+		if _, err := parseTemporaryTarget(args[1]); err == nil {
+			return true
+		}
 	}
 	if args[0] == "daemon" && len(args) > 1 && args[1] == "run" {
 		return true
@@ -233,7 +237,7 @@ func runHomeChild(ctx context.Context, parent *cobra.Command, args []string, inp
 
 // homeProgress names what a command run from a menu is doing, when it takes long enough to show.
 func homeProgress(args []string) string {
-	if args[0] == "preview" && !slices.Contains([]string{"stop", "status"}, args[1]) || args[0] == "tunnel" && args[1] == "create" {
+	if args[0] == "tunnel" && (args[1] == "create" || interactiveStreaming(args)) {
 		return "Making the link"
 	}
 	return "Running pb " + strings.Join(args[:min(2, len(args))], " ")

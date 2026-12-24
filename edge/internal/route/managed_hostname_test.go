@@ -11,7 +11,7 @@ func TestManagedTunnelHostnameUsesDNSOwnershipRatherThanIdentityFormat(t *testin
 		if !ValidManagedTunnelHostname(host, "tunnels.example.test") {
 			t.Errorf("server-owned hostname rejected: %s", host)
 		}
-		registry := NewRegistry("preview.example.test", "runtime.example.test")
+		registry := NewRegistry("runtime.example.test")
 		rule := RouteRule{ID: "managed_route", Revision: 1, Kind: TunnelHTTPSWSS, MatchType: MatchManagedExact, Hostname: host, PathPrefix: "/", Target: "carrier_01", Protocol: "http", OriginScheme: "http", AccessMode: "public", Generation: 1}
 		if err := registry.StageGeneration(1, []RouteRule{rule}); err != nil {
 			t.Errorf("managed hostname stage: %v", err)

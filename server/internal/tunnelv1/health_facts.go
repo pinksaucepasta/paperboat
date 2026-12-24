@@ -67,9 +67,9 @@ func (r *SQLRepository) HealthFacts(ctx context.Context, accountID, tunnelID str
  EXISTS(SELECT 1 FROM tunnel_route_origin_health oh JOIN tunnel_routes r ON r.id=oh.route_id AND r.desired_state='active' AND r.deleted_at IS NULL
    WHERE oh.tunnel_id=$1 AND oh.code='udp_over_tcp' AND oh.observed_at>$2::timestamptz-($4::double precision*interval '1 second')),
  EXISTS(SELECT 1 FROM endpoints e JOIN endpoint_edge_assignments x ON x.endpoint_id=e.id
-   WHERE e.tunnel_id=$1 AND e.kind='tunnel' AND e.desired_state='active' AND x.desired='active' AND x.observed_ready),
+   WHERE e.tunnel_id=$1 AND e.desired_state='active' AND x.desired='active' AND x.observed_ready),
  EXISTS(SELECT 1 FROM endpoints e JOIN runtime_carrier_attachments ra ON ra.machine_id=e.agent_machine_id
-   WHERE e.tunnel_id=$1 AND e.kind='tunnel' AND ra.drain_until IS NULL AND ra.expires_at>$2
+   WHERE e.tunnel_id=$1 AND ra.drain_until IS NULL AND ra.expires_at>$2
    AND CASE WHEN EXISTS(SELECT 1 FROM control_tunnel_nodes n WHERE n.id=ra.edge_node_id AND n.process_epoch=ra.edge_process_epoch
      AND n.last_heartbeat_at>$3 AND n.registry_expires_at>$2) THEN ra.ready
     ELSE EXISTS(SELECT 1 FROM user_machines m WHERE m.id=ra.machine_id AND m.online) END),

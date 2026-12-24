@@ -130,13 +130,8 @@ func routeAddCommand() *cobra.Command {
 		}
 		hostMatch := api.TunnelRouteHostMatch{Type: "catch_all"}
 		if host != "" {
-			if !validTunnelCLIHostname(host) {
-				return errors.New("domain is invalid")
-			}
-			hostMatch = api.TunnelRouteHostMatch{Type: "exact", Hostname: strings.ToLower(host)}
-			if strings.HasPrefix(host, "*.") {
-				one := 1
-				hostMatch = api.TunnelRouteHostMatch{Type: "one_label_wildcard", Hostname: strings.ToLower(host), WildcardLabels: &one}
+			if hostMatch, e = tunnelHostMatch(host); e != nil {
+				return e
 			}
 		}
 		if protocol == "tcp_private" && (host != "" || pathValue != nil || scheme != "tcp") {
@@ -295,13 +290,9 @@ func routeUpdateCommand() *cobra.Command {
 			v, _ := command.Flags().GetString("domain")
 			match := api.TunnelRouteHostMatch{Type: "catch_all"}
 			if v != "" {
-				if !validTunnelCLIHostname(v) {
-					return errors.New("domain is invalid")
-				}
-				match = api.TunnelRouteHostMatch{Type: "exact", Hostname: strings.ToLower(v)}
-				if strings.HasPrefix(v, "*.") {
-					one := 1
-					match = api.TunnelRouteHostMatch{Type: "one_label_wildcard", Hostname: strings.ToLower(v), WildcardLabels: &one}
+				var err error
+				if match, err = tunnelHostMatch(v); err != nil {
+					return err
 				}
 			}
 			patch.HostMatch = &match
@@ -531,6 +522,19 @@ func routeRemoveCommand() *cobra.Command {
 	tunnelMutationWaitFlags(command)
 	tunnelJSONFlag(command)
 	return command
+}
+
+// tunnelHostMatch is the rule for one host name, or for the names one label below it (*.example.com).
+func tunnelHostMatch(raw string) (api.TunnelRouteHostMatch, error) {
+	host, err := api.NormalizeHostname(raw)
+	if err != nil {
+		return api.TunnelRouteHostMatch{}, err
+	}
+	if strings.HasPrefix(host, "*.") {
+		one := 1
+		return api.TunnelRouteHostMatch{Type: "one_label_wildcard", Hostname: host, WildcardLabels: &one}, nil
+	}
+	return api.TunnelRouteHostMatch{Type: "exact", Hostname: host}, nil
 }
 
 func resolveTunnelRoute(ctx context.Context, client *api.Client, tunnel, value string) (api.TunnelRoute, error) {

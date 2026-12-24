@@ -19,7 +19,6 @@ type clientConfigurationResponse struct {
 	LocalAccessBaseDomain string `json:"local_access_base_domain"`
 	// SSHEndings are the endings a machine's SSH name works under, the one to show first (config.PublishedSSHEndings).
 	SSHEndings         []string `json:"ssh_endings"`
-	PreviewBaseDomain  string   `json:"preview_base_domain"`
 	TunnelBaseDomain   string   `json:"tunnel_base_domain"`
 	RuntimeBaseDomain  string   `json:"runtime_base_domain"`
 	Version            string   `json:"version"`
@@ -75,7 +74,6 @@ func clientConfiguration(opts Options) http.HandlerFunc {
 		ConsoleURL:            cfg.HTTP.BrowserLoginOrigin,
 		LocalAccessBaseDomain: cfg.LocalAccessBaseDomain,
 		SSHEndings:            cfg.PublishedSSHEndings(),
-		PreviewBaseDomain:     cfg.Preview.BaseDomain,
 		TunnelBaseDomain:      cfg.Tunnel.BaseDomain,
 		RuntimeBaseDomain:     cfg.RuntimeBaseDomain,
 		CLIVerificationURL:    cfg.CLIAuth.VerificationURL,

@@ -44,8 +44,8 @@ func udpDecision(port uint16) connectorprotocol.IngressDecision {
 // udpHolder attaches a machine whose service answers each packet with answer(packet).
 func udpHolder(t *testing.T, n *tcpNode, port uint16, answer func([]byte) [][]byte) *testCarrierClient {
 	t.Helper()
-	carrier, machine := testEdgePreviewCarrierPair(t, replicaIdentity("host_pinned", "connector_pinned", "session_pinned", 3))
-	if err := n.routes.Attach(carrier); err != nil {
+	carrier, machine := testEdgeLeaseCarrierPair(t, replicaIdentity("host_pinned", "connector_pinned", "session_pinned", 3))
+	if err := n.routes.AttachReplica(carrier, "key", "thumb", replicaState(replicaRule(), carrier.Identity().Generation, "assignment_1", "region_01", time.Millisecond, 8)); err != nil {
 		t.Fatal(err)
 	}
 	n.authority.set(udpDecision(port))

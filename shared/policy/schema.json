@@ -1,7 +1,7 @@
 {
   "$defs": {
     "accessMode": {
-      "description": "Who can open a preview or tunnel: public (anyone with the link), private (only the owner and the people they add) or team (team members the owner grants).",
+      "description": "Who can open a tunnel: public (anyone with the link), private (only the owner and the people they add) or team (team members the owner grants).",
       "enum": [
         "public",
         "private",
@@ -15,14 +15,13 @@
       "type": "string"
     },
     "action": {
-      "description": "What a rule gives or takes: terminal, exec, managed_ssh, files, preview_manage, tunnel_manage, private_access, inspect, replay, or * for all of these on machines and tags; record and recording_view for team recordings, publish_service (deny only) and exit_node (allow only) on machines and tags, never part of *; inspect and replay on previews and tunnels; private_access on services; env_read and env_write on env:team.",
+      "description": "What a rule gives or takes: terminal, exec, managed_ssh, files, tunnel_manage, private_access, inspect, replay, or * for all of these on machines and tags; record and recording_view for team recordings, publish_service (deny only) and exit_node (allow only) on machines and tags, never part of *; inspect and replay on tunnels; private_access on services; env_read and env_write on env:team.",
       "enum": [
         "*",
         "terminal",
         "exec",
         "managed_ssh",
         "files",
-        "preview_manage",
         "tunnel_manage",
         "private_access",
         "inspect",
@@ -112,22 +111,13 @@
     },
     "defaultAccess": {
       "additionalProperties": false,
-      "description": "Who can open a new preview or tunnel that is created without a choice.",
+      "description": "Who can open a new tunnel that is created without a choice.",
       "examples": [
         {
-          "previews": "private",
           "tunnels": "team"
         }
       ],
       "properties": {
-        "previews": {
-          "$ref": "#/$defs/accessMode",
-          "default": "public",
-          "description": "Access of new tunnels with a time limit (previews); a TCP one is always private.",
-          "examples": [
-            "private"
-          ]
-        },
         "tunnels": {
           "$ref": "#/$defs/accessMode",
           "default": "public",
@@ -237,7 +227,7 @@
           "type": "array"
         },
         "dst": {
-          "description": "What the rule covers: machine:<alias>, machine:*, tag:<name>, preview:<name>, tunnel:<name>, service:<machine>/<name>, service:<machine>/*, service:* or env:team; one rule names only machines and tags, only previews and tunnels, only services, or only env:team.",
+          "description": "What the rule covers: machine:<alias>, machine:*, tag:<name>, tunnel:<name>, service:<machine>/<name>, service:<machine>/*, service:* or env:team; one rule names only machines and tags, only tunnels, only services, or only env:team.",
           "examples": [
             [
               "tag:ci"
@@ -338,18 +328,17 @@
       "type": "string"
     },
     "target": {
-      "description": "What a rule covers: machine:<alias>, machine:*, tag:<name>, preview:<name>, tunnel:<name>, service:<machine>/<name>, service:<machine>/*, service:* or env:team.",
+      "description": "What a rule covers: machine:<alias>, machine:*, tag:<name>, tunnel:<name>, service:<machine>/<name>, service:<machine>/*, service:* or env:team.",
       "examples": [
         "machine:web",
         "machine:*",
         "tag:ci",
-        "preview:demo",
         "tunnel:db",
         "service:gateway/nas",
         "service:*",
         "env:team"
       ],
-      "pattern": "^(machine:.+|tag:[a-z0-9][a-z0-9._-]{0,62}|preview:.+|tunnel:.+|service:(\\*|.+/.+)|env:team)$",
+      "pattern": "^(machine:.+|tag:[a-z0-9][a-z0-9._-]{0,62}|tunnel:.+|service:(\\*|.+/.+)|env:team)$",
       "type": "string"
     },
     "test": {
@@ -403,11 +392,11 @@
           "type": "array"
         },
         "dst": {
-          "description": "The one target to test: machine:<alias>, preview:<name>, tunnel:<name>, service:<machine>/<name> or env:team.",
+          "description": "The one target to test: machine:<alias>, tunnel:<name>, service:<machine>/<name> or env:team.",
           "examples": [
             "machine:ci-1"
           ],
-          "pattern": "^(machine:[^*]+|preview:.+|tunnel:.+|service:[^*]+/[^/*]+|env:team)$",
+          "pattern": "^(machine:[^*]+|tunnel:.+|service:[^*]+/[^/*]+|env:team)$",
           "type": "string"
         },
         "src": {
@@ -518,10 +507,9 @@
     },
     "default_access": {
       "$ref": "#/$defs/defaultAccess",
-      "description": "Who can open a new tunnel when the person creating it does not choose: previews is for tunnels with a time limit, tunnels for those without; an explicit choice wins, and it changes nothing that exists already.",
+      "description": "Who can open a new tunnel when the person creating it does not choose; an explicit choice wins, and it changes nothing that exists already.",
       "examples": [
         {
-          "previews": "private",
           "tunnels": "team"
         }
       ]

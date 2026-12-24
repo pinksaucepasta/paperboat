@@ -54,7 +54,7 @@ func e2eCertificateRuntime(t *testing.T, database *db.DB, cfg config.Config) *tu
 		MasterKeyReference: c.MasterKeyReference, DistributionCredential: []byte(cfg.Secrets.EdgeControlCredential),
 		IssuerName: c.Issuer, OwnerID: c.OwnerID, LockTTL: c.LockTTL,
 		DistributionTimeout: c.DistributionTimeout, MaxCertificateLifetime: c.MaxCertificateLifetime,
-		PlatformBases:       tunnelcert.PlatformCertificateBases{PreviewBaseDomain: cfg.Preview.BaseDomain, TunnelBaseDomain: cfg.Tunnel.BaseDomain, RuntimeBaseDomain: cfg.RuntimeBaseDomain},
+		PlatformBases:       tunnelcert.PlatformCertificateBases{TunnelBaseDomain: cfg.Tunnel.BaseDomain, RuntimeBaseDomain: cfg.RuntimeBaseDomain},
 		PlatformEdgeTargets: edges.Resolve,
 	})
 	if err != nil {

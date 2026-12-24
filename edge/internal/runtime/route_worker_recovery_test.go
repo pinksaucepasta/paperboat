@@ -63,7 +63,7 @@ func TestRouteWorkerTransientInitialControlOutageStartsAndRetries(t *testing.T) 
 	state.MarkReady()
 	pulse := make(chan time.Time, 1)
 	source := &recoveryRouteSource{err: control.ErrControlUnavailable, calls: make(chan struct{}, 4)}
-	worker := &RouteWorker{Registry: route.NewRegistry("preview.example.test", "example.test"), Source: source, State: state, NodeID: "edge", Pulse: pulse}
+	worker := &RouteWorker{Registry: route.NewRegistry("example.test"), Source: source, State: state, NodeID: "edge", Pulse: pulse}
 	if err := worker.Start(context.Background()); err != nil {
 		t.Fatalf("start on transient outage = %v", err)
 	}
@@ -106,7 +106,7 @@ func TestRouteWorkerTransientInitialControlOutageStartsAndRetries(t *testing.T) 
 
 func TestRouteWorkerPrivateOutageDoesNotBlockPublicProgressOrEraseLKG(t *testing.T) {
 	public := route.Attachment{ID: "public_route", Revision: 1, Environment: "env", Node: "edge", Generation: 1, Kind: route.HelperHTTPSWSS, Host: "public.example.test", Target: "127.0.0.1:8080"}
-	registry := route.NewRegistry("preview.example.test", "example.test")
+	registry := route.NewRegistry("example.test")
 	if _, err := registry.Attach(public); err != nil {
 		t.Fatal(err)
 	}

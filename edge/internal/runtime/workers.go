@@ -9,9 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
-	"github.com/pinksaucepasta/paperboat/shared/safego"
-	"io"
 	"log/slog"
 	"net"
 	"reflect"
@@ -22,6 +19,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
@@ -442,7 +442,7 @@ type RouteWorker struct {
 	// failures are not reported.
 	Quiet func() bool
 	// Registry owns the canonical durable HTTP generation. Legacy helper and
-	// retained preview assignments use LegacyRegistry so a successful empty
+	// retained temporary tunnel assignments use LegacyRegistry so a successful empty
 	// canonical snapshot cannot erase their independent ownership.
 	Registry                   *route.Registry
 	LegacyRegistry             *route.Registry
@@ -524,7 +524,6 @@ type RouteWorker struct {
 // synthetic control-plane ping.
 type RouteCarrier interface {
 	ProbeRoutes(context.Context, []route.RouteRule) error
-	OpenRouteStream(context.Context, route.RouteRule, string) (io.ReadWriteCloser, error)
 }
 
 // PrivateRouteCarrier is the optional access-only probe boundary. Private TCP
@@ -710,7 +709,7 @@ func (w *RouteWorker) recordReconcile(ctx context.Context, err error) {
 	if err != nil && !errors.Is(err, control.ErrCredentialRefused) { // the node worker logs that, on its backoff
 		slog.Warn("route_reconcile_failed", "error", err.Error())
 	}
-	// Routes and previews served here go stale or missing while this fails: one exception per streak, not per pass. A
+	// Routes and temporary tunnels served here go stale or missing while this fails: one exception per streak, not per pass. A
 	// sole control request failure is the control client's streak (ControlFailure), observed here only.
 	if err == nil {
 		w.Reporter.RecoverStreak("", "route_reconcile")
@@ -1185,7 +1184,7 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
 		if assignment.NodeID != w.NodeID {
 			return route.ErrInvalid
 		}
-		attachments = append(attachments, route.Attachment{ID: assignment.RouteID, Revision: assignment.Revision, Environment: assignment.Environment, Node: assignment.NodeID, Generation: assignment.Generation, Kind: route.Kind(assignment.Kind), Host: assignment.PublicHost, Target: net.JoinHostPort(assignment.TargetHost, strconv.Itoa(int(assignment.TargetPort))), PreviewState: assignment.PreviewState, PreviewReason: assignment.PreviewReason})
+		attachments = append(attachments, route.Attachment{ID: assignment.RouteID, Revision: assignment.Revision, Environment: assignment.Environment, Node: assignment.NodeID, Generation: assignment.Generation, Kind: route.Kind(assignment.Kind), Host: assignment.PublicHost, Target: net.JoinHostPort(assignment.TargetHost, strconv.Itoa(int(assignment.TargetPort))), State: assignment.RouteState, Reason: assignment.RouteReason})
 	}
 	if err := legacyRegistry.Replace(attachments); err != nil {
 		return err
@@ -1311,9 +1310,9 @@ func CanonicalRouteRules(assignments []control.RouteAssignment) []route.RouteRul
 			Kind: route.Kind(assignment.Kind), MatchType: assignment.MatchType, Hostname: hostname,
 			WildcardSuffix: assignment.WildcardSuffix, PathPrefix: assignment.PathPrefix, Priority: assignment.Priority,
 			Target: assignment.RouteID, Protocol: assignment.Protocol, OriginScheme: assignment.OriginScheme,
-			AccessMode:   assignment.AccessMode,
+			AccessMode: assignment.AccessMode, Temporary: assignment.Temporary,
 			PreserveHost: assignment.PreserveHost, HostOverride: assignment.HostOverride, RewriteRules: edgeRewriteRules(assignment),
-			DesiredState: assignment.DesiredState, ObservedState: observedState, Reason: assignment.PreviewReason,
+			DesiredState: assignment.DesiredState, ObservedState: observedState, Reason: assignment.RouteReason,
 		}
 		rules = append(rules, base)
 		for _, domain := range assignment.DomainBindings {
@@ -1965,6 +1964,7 @@ func canonicalRouteHash(assignments []control.RouteAssignment) [sha256.Size]byte
 		OriginScheme               string                  `json:"origin_scheme"`
 		AccessMode                 string                  `json:"access_mode"`
 		ViewerPolicyGeneration     uint64                  `json:"viewer_policy_generation"`
+		Temporary                  bool                    `json:"temporary"`
 		PreserveHost               bool                    `json:"preserve_host"`
 		HostOverride               string                  `json:"host_override"`
 		TargetRouteID              string                  `json:"target_route_id"`
@@ -1988,7 +1988,7 @@ func canonicalRouteHash(assignments []control.RouteAssignment) [sha256.Size]byte
 			MatchHostname: assignment.MatchHostname, WildcardSuffix: assignment.WildcardSuffix,
 			PathPrefix: assignment.PathPrefix, Priority: assignment.Priority, Protocol: assignment.Protocol,
 			OriginScheme: assignment.OriginScheme, PreserveHost: assignment.PreserveHost, HostOverride: assignment.HostOverride,
-			AccessMode: assignment.AccessMode, ViewerPolicyGeneration: assignment.ViewerPolicyGeneration,
+			AccessMode: assignment.AccessMode, ViewerPolicyGeneration: assignment.ViewerPolicyGeneration, Temporary: assignment.Temporary,
 			DomainBindings: canonicalDomainBindings(assignment.DomainBindings),
 			TargetRouteID:  assignment.TargetRouteID, TargetConnectorSessionID: assignment.TargetConnectorSessionID,
 			TargetConnectorProcessGen: assignment.TargetConnectorProcessGen, TargetConfigGeneration: assignment.TargetConfigGeneration,

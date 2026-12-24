@@ -1,5 +1,5 @@
 """check-edges.sh fails on every user-visible failure during a deploy (prod 2026-11-05: 22 refused host
-carriers, a preview 503 and a machine_offline passed the old gate). Run: python3 deploy/test_check_edges.py"""
+carriers, a temporary-tunnel 503 and a machine_offline passed the old gate). Run: python3 deploy/test_check_edges.py"""
 import os
 import pathlib
 import re
@@ -12,11 +12,11 @@ import unittest
 SCRIPT = pathlib.Path(__file__).with_name('check-edges.sh')
 
 STUBS = {
-    # The probe machine: answers the preview request, ignores the rest.
+    # The probe machine: answers the temporary tunnel request, ignores the rest.
     'probe': '''#!/bin/sh
 s=$(cat)
 case "$s" in *create_connection*) [ -e "$T/origin-down" ] && exit 1 ;; esac
-case "$s" in *"pb preview "*"--json"*) echo '{"data":{"id":"preview_1","url":"https://p1.preview.example.test"}}' ;; esac
+case "$s" in *"pb tunnel "*"--json"*) echo '{"data":{"id":"temporary_1","url":"https://p1.temporary.example.test"}}' ;; esac
 ''',
     # Read-only psql: online machines, machines offline since the start, 5xx count.
     'psql': '''#!/bin/sh
@@ -135,12 +135,12 @@ class CheckEdgesTest(unittest.TestCase):
         self.assertIn('carrier=1', out)
         self.assertIn('unknown_machine', out)
 
-    def test_existing_preview_failing_during_the_deploy_fails(self):
+    def test_existing_temporary_failing_during_the_deploy_fails(self):
         code, out = self.run_gate(deploy='echo 503 > "$T/code"; sleep 2; echo 200 > "$T/code"')
         self.assertEqual(code, 1, out)
-        self.assertRegex(out, r'preview failures=[1-9]')
+        self.assertRegex(out, r'temporary tunnel failures=[1-9]')
         # each failed request names its time, edge, status, duration and path
-        self.assertRegex(out, r'failed request: \d\d:\d\d:\d\d\.\d+ local 503 0\.010s GET p1\.preview\.example\.test/')
+        self.assertRegex(out, r'failed request: \d\d:\d\d:\d\d\.\d+ local 503 0\.010s GET p1\.temporary\.example\.test/')
         kept = re.search(r'edge logs of the window kept in (\S+)', out)
         self.assertTrue(kept, out)
         self.assertTrue(pathlib.Path(kept.group(1), 'edge-local.log').exists())

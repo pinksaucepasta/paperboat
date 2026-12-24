@@ -11,16 +11,16 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
-const TunnelV1Schema = "paperboat.preview-tunnel/v1"
+const TunnelV1Schema = "paperboat.tunnel/v1"
 
 var tunnelEndpointUUIDPattern = lazyre.New(`^endpoint_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 var (
 	ErrUnsafeTunnelResponse = errors.New("paperboat-server returned an unsafe tunnel response")
-	// ErrTunnelRedirect is returned before a redirected request is issued. A
+	// ErrRedirected is returned before a redirected request is issued. A
 	// tunnel response can contain credentials or control data, so following a
 	// Location header would be an unsafe cross-origin data exfiltration path.
-	ErrTunnelRedirect = errors.New("paperboat-server tunnel request was redirected")
+	ErrRedirected = errors.New("paperboat-server request was redirected")
 )
 
 const (

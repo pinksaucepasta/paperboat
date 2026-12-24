@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/google/uuid"
 	"net"
 	"os"
 	"os/exec"
@@ -12,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -291,31 +292,30 @@ func TestPackagedHelperTeamEnrollmentAndPlacementOnPostgres(t *testing.T) {
 		t.Fatalf("clear personal pool after team revocation: %v", err)
 	}
 	assertManagedRelay(true)
-	exerciseTeamPreviewPlacement(t, store, service, owner, outsider, tunnel, suffix)
+	exerciseTeamLeasePlacement(t, store, service, owner, outsider, tunnel, suffix)
 }
 
-func exerciseTeamPreviewPlacement(t *testing.T, store *db.DB, service *Service, owner, outsider string, installation Installation, suffix string) {
+func exerciseTeamLeasePlacement(t *testing.T, store *db.DB, service *Service, owner, outsider string, installation Installation, suffix string) {
 	t.Helper()
 	ctx := t.Context()
-	preview, managed := "placement_preview_"+suffix, "placement_managed_"+suffix
-	endpoint := testutil.EndpointLabel(preview)
+	leased, managed := "placement_leased_"+suffix, "placement_managed_"+suffix
+	endpoint := testutil.EndpointLabel(leased)
 	exec := func(query string, args ...any) {
 		t.Helper()
 		if _, err := store.SQL().ExecContext(ctx, query, args...); err != nil {
 			t.Fatal(err)
 		}
 	}
-	exec(`INSERT INTO paperboat.preview_leases(owner_session_kind,id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,target_scheme,target_address,lease_deadline) VALUES('foreground',$1,$2,$3,$3,$4,'session','http','127.0.0.1:3000',now()+interval '10 minutes')`, preview, "https://"+endpoint+".preview.example.test", owner, testutil.PublicationMachine(t, store.SQL(), owner))
+	testutil.LeasedTunnel{ID: leased, Host: endpoint + ".tunnels.example.test", Account: owner, Machine: testutil.PublicationMachine(t, store.SQL(), owner)}.Insert(t, store.SQL())
 	t.Cleanup(func() {
 		cleanup := context.Background()
-		store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.selfhost_placements WHERE resource_kind='preview' AND resource_id=$1`, preview)
-		store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.preview_domains WHERE preview_id=$1`, preview)
-		store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.preview_leases WHERE id=$1`, preview)
+		store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.selfhost_placements WHERE resource_kind='tunnel' AND resource_id=$1`, leased)
+		store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.tunnels WHERE id=$1`, leased)
 		store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, managed)
 	})
 	ws := strings.ReplaceAll(uuid.NewString(), "-", "")
 	exec(`INSERT INTO paperboat.workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, "wsd_"+ws, owner, ws+".example.test")
-	exec(`INSERT INTO paperboat.preview_domains(id,account_id,preview_id,preview_generation,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,caa_state,conflict_state,workspace_domain_id) VALUES($1,$2,$3,1,$4,'exact','dns:test','target.example.test','managed','ready','ready','clear',$5)`, "placement_domain_"+suffix, owner, preview, "custom-"+endpoint+".example.test", "wsd_"+ws)
+	exec(`INSERT INTO paperboat.tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,caa_state,conflict_state,workspace_domain_id) VALUES($1,$2,$3,'rte_'||$3||'_default',$4,'exact','dns:test','target.example.test','managed','ready','ready','clear',$5)`, "placement_domain_"+suffix, owner, leased, "custom-"+endpoint+".example.test", "wsd_"+ws)
 	// A serving Paperboat edge: a global installation in an enabled operator region with verified ingress.
 	exec(`INSERT INTO paperboat.operator_regions(id,display_name) VALUES($1,$1)`, "placement_"+suffix)
 	exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,public_ingress_ipv4,public_ingress_verified_at,tls_spki_sha256) VALUES($1,$1,'1.0','fixture_managed','ready',true,now(),$2,'test',ARRAY['edge'],ARRAY['http3','http2'],0,now(),now()+interval '1 minute','198.51.100.7',now(),decode(md5($1)||md5($1),'hex'))`, managed, "placement_"+suffix)
@@ -330,24 +330,24 @@ func exerciseTeamPreviewPlacement(t *testing.T, store *db.DB, service *Service, 
 	t.Cleanup(func() {
 		store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.selfhost_pool_policies WHERE scope_kind='account' AND scope_id=$1 AND capability='tunnel'`, owner)
 	})
-	if _, err := service.SetPlacement(ctx, outsider, "preview", preview, &installation.InstallationID); !errors.Is(err, ErrUnauthorized) {
+	if _, err := service.SetPlacement(ctx, outsider, leased, &installation.InstallationID); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("outsider changed placement: %v", err)
 	}
-	placement, err := service.SetPlacement(ctx, owner, "preview", preview, &installation.InstallationID)
+	placement, err := service.SetPlacement(ctx, owner, leased, &installation.InstallationID)
 	if err != nil || placement.NodeID == nil || *placement.NodeID != installation.NodeID {
 		t.Fatalf("explicit placement: %v", err)
 	}
 	eligible := func(node string, want bool) {
 		t.Helper()
 		var actual bool
-		if err := store.SQL().QueryRowContext(ctx, `SELECT paperboat.node_preview_eligible($1,$2,$3)`, node, owner, preview).Scan(&actual); err != nil || actual != want {
+		if err := store.SQL().QueryRowContext(ctx, `SELECT paperboat.node_route_eligible($1,$2,'rte_'||$3||'_default')`, node, owner, leased).Scan(&actual); err != nil || actual != want {
 			t.Fatalf("placement selection=%v want %v: %v", actual, want, err)
 		}
 	}
 	eligible(installation.NodeID, false)
 	var target, state, recordType string
 	var generation int64
-	if err = store.SQL().QueryRowContext(ctx, `SELECT dns_target,CASE WHEN EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=workspace_domain_id AND wd.ownership_state='verified') THEN 'verified' ELSE 'failed' END,expected_records->0->>'type',generation FROM paperboat.preview_domains WHERE preview_id=$1`, preview).Scan(&target, &state, &recordType, &generation); err != nil || target != "93.184.216.35" || state != "verified" || recordType != "A" || generation != 2 {
+	if err = store.SQL().QueryRowContext(ctx, `SELECT dns_target,CASE WHEN EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=workspace_domain_id AND wd.ownership_state='verified') THEN 'verified' ELSE 'failed' END,expected_records->0->>'type',generation FROM paperboat.tunnel_domains WHERE tunnel_id=$1`, leased).Scan(&target, &state, &recordType, &generation); err != nil || target != "93.184.216.35" || state != "verified" || recordType != "A" || generation != 2 {
 		t.Fatalf("placement DNS reset: %q %q %q %d %v", target, state, recordType, generation, err)
 	}
 	// The claimed edge comes up: it heartbeats ready and its public ingress (the domain's record) is verified.
@@ -361,7 +361,7 @@ func exerciseTeamPreviewPlacement(t *testing.T, store *db.DB, service *Service, 
 	eligible(managed, false)
 	// Pairing back to Paperboat's edges drops the self-hosted tunnel policy.
 	exec(`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_kind='account' AND scope_id=$1 AND capability='tunnel'`, owner)
-	cleared, err := service.SetPlacement(ctx, owner, "preview", preview, nil)
+	cleared, err := service.SetPlacement(ctx, owner, leased, nil)
 	if err != nil || cleared.InstallationID != nil || cleared.NodeID != nil {
 		t.Fatalf("clear placement: %v", err)
 	}

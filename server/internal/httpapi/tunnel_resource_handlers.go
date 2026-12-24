@@ -9,9 +9,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/publicationdns"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 )
@@ -212,7 +212,7 @@ func resourceMutationBody(w http.ResponseWriter, r *http.Request, allowEmpty boo
 		writeTunnelResourceError(w, r, fmt.Errorf("%w: JSON body is required", tunnelv1.ErrInvalidInput))
 		return nil, [32]byte{}, false
 	}
-	hash, err := previewtunnelapi.RequestHash(body)
+	hash, err := tunnelapi.RequestHash(body)
 	if err != nil {
 		writeTunnelResourceError(w, r, fmt.Errorf("%w: %v", tunnelv1.ErrInvalidInput, err))
 		return nil, [32]byte{}, false
@@ -220,19 +220,19 @@ func resourceMutationBody(w http.ResponseWriter, r *http.Request, allowEmpty boo
 	return body, hash, true
 }
 
-func resourceRequestContext(w http.ResponseWriter, r *http.Request) (previewtunnelapi.RequestContext, bool) {
+func resourceRequestContext(w http.ResponseWriter, r *http.Request) (tunnelapi.RequestContext, bool) {
 	request, ok := tunnelRequestFromHTTP(w, r)
 	return request, ok
 }
 
 func resourceMutationInput(r *http.Request, kind, id string, bodyHash [32]byte, requireETag bool) (tunnelv1.ResourceMutationInput, error) {
-	idempotencyKey, err := previewtunnelapi.ParseIdempotencyKey(r.Header)
+	idempotencyKey, err := tunnelapi.ParseIdempotencyKey(r.Header)
 	if err != nil {
 		return tunnelv1.ResourceMutationInput{}, err
 	}
 	input := tunnelv1.ResourceMutationInput{IdempotencyKey: idempotencyKey, RequestHash: bodyHash}
 	if requireETag {
-		generation, err := previewtunnelapi.ParseIfMatch(r.Header, kind, id)
+		generation, err := tunnelapi.ParseIfMatch(r.Header, kind, id)
 		if err != nil {
 			return tunnelv1.ResourceMutationInput{}, err
 		}
@@ -286,7 +286,7 @@ func tunnelResourceRouteList(service tunnelv1.ResourceAPI) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		limit, err := previewtunnelapi.PageLimit(r.URL.Query().Get("limit"))
+		limit, err := tunnelapi.PageLimit(r.URL.Query().Get("limit"))
 		if err != nil {
 			writeTunnelResourceError(w, r, fmt.Errorf("%w: %v", tunnelv1.ErrInvalidInput, err))
 			return
@@ -413,7 +413,7 @@ func tunnelResourceDomainList(service tunnelv1.ResourceAPI) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		limit, err := previewtunnelapi.PageLimit(r.URL.Query().Get("limit"))
+		limit, err := tunnelapi.PageLimit(r.URL.Query().Get("limit"))
 		if err != nil {
 			writeTunnelResourceError(w, r, fmt.Errorf("%w: %v", tunnelv1.ErrInvalidInput, err))
 			return
@@ -475,32 +475,12 @@ func tunnelResourceTunnelLogs(service tunnelv1.ResourceAPI) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		limit, err := previewtunnelapi.PageLimit(r.URL.Query().Get("limit"))
+		limit, err := tunnelapi.PageLimit(r.URL.Query().Get("limit"))
 		if err != nil {
 			writeTunnelResourceError(w, r, fmt.Errorf("%w: %v", tunnelv1.ErrInvalidInput, err))
 			return
 		}
 		page, err := service.ListTunnelLogs(r.Context(), request, tunnelIDFromPath(r), r.URL.Query().Get("cursor"), limit)
-		if err != nil {
-			writeTunnelResourceError(w, r, err)
-			return
-		}
-		writeResourceJSON(w, http.StatusOK, page)
-	}
-}
-
-func tunnelResourcePreviewLogs(service tunnelv1.PreviewLogAPI) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		request, ok := resourceRequestContext(w, r)
-		if !ok {
-			return
-		}
-		limit, err := previewtunnelapi.PageLimit(r.URL.Query().Get("limit"))
-		if err != nil {
-			writeTunnelResourceError(w, r, fmt.Errorf("%w: %v", tunnelv1.ErrInvalidInput, err))
-			return
-		}
-		page, err := service.ListPreviewLogs(r.Context(), request, strings.TrimSpace(r.PathValue("preview_id")), r.URL.Query().Get("cursor"), limit)
 		if err != nil {
 			writeTunnelResourceError(w, r, err)
 			return
@@ -544,24 +524,28 @@ func writeResourceJSON(w http.ResponseWriter, status int, value any) {
 
 func writeTunnelResourceError(w http.ResponseWriter, r *http.Request, err error) {
 	// A route add (public tcp) past the plan's limit is the same typed 409 as tunnel create, not a 500 (R7).
-	if writePreviewTunnelLimitReached(w, r, err) {
+	if writeTunnelLimitReached(w, r, err) {
+		return
+	}
+	if expectedHTTPErrorOnly(err, tunnelv1.ErrTemporary) {
+		writeTemporaryTunnel(w, r, err)
 		return
 	}
 	status, code, message, outcome, retryable, action := http.StatusInternalServerError, "internal_error", "Internal server error.", "uncertain", true, "retry"
 	switch {
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrMachinePublicationDenied):
-		status, code, message, outcome, retryable, action = http.StatusForbidden, "publication_not_granted", "Machine management permits existing private/team tunnels. Public publication and connector enrollment require an explicit target-local owner action.", "unchanged", false, "use_target_local_owner"
-	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrIfMatchRequired):
+		status, code, message, outcome, retryable, action = http.StatusForbidden, "publication_not_granted", publicationNotGranted, "unchanged", false, "ask_owner"
+	case expectedHTTPErrorOnly(err, tunnelapi.ErrIfMatchRequired):
 		status, code, message, outcome, retryable, action = http.StatusPreconditionRequired, "if_match_required", "If-Match is required for this resource mutation.", "unchanged", false, "fetch_current_resource"
-	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrInvalidETag):
+	case expectedHTTPErrorOnly(err, tunnelapi.ErrInvalidETag):
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "invalid_etag", "If-Match does not identify this resource.", "unchanged", false, "fetch_current_resource"
-	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrInvalidCursor):
+	case expectedHTTPErrorOnly(err, tunnelapi.ErrInvalidCursor):
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "invalid_cursor", "The resource cursor is invalid.", "unchanged", false, "restart_pagination"
-	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrIdempotencyRequired):
+	case expectedHTTPErrorOnly(err, tunnelapi.ErrIdempotencyRequired):
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "idempotency_required", "Idempotency-Key is required.", "unchanged", false, "retry_with_idempotency_key"
-	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrInvalidIdempotency):
+	case expectedHTTPErrorOnly(err, tunnelapi.ErrInvalidIdempotency):
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "invalid_idempotency_key", "Idempotency-Key is invalid.", "unchanged", false, "send_valid_idempotency_key"
-	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrForbidden, previewtunnelapi.ErrHostActorRequired, tunnelv1.ErrHostNotFound):
+	case expectedHTTPErrorOnly(err, tunnelapi.ErrForbidden, tunnelapi.ErrHostActorRequired, tunnelv1.ErrHostNotFound):
 		status, code, message, outcome, retryable, action = http.StatusForbidden, "forbidden", "You are not allowed to access this resource.", "unchanged", false, "authenticate_with_required_scope"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrNotFound, tunnelv1.ErrRouteNotFound, tunnelv1.ErrDomainNotFound):
 		status, code, message, outcome, retryable, action = http.StatusNotFound, "resource_not_found", "The resource was not found.", "unchanged", false, "refresh"
@@ -605,5 +589,5 @@ func writeTunnelResourceError(w http.ResponseWriter, r *http.Request, err error)
 	if status == http.StatusServiceUnavailable && expectedHTTPErrorOnly(err, tunnelv1.ErrPublicListenerCapacity) {
 		err = supportreport.WithExpectedRetryableStatus(status, err)
 	}
-	writePreviewTunnelError(w, r, status, code, message, outcome, retryable, action, err)
+	writeTunnelAPIError(w, r, status, code, message, outcome, retryable, action, err)
 }

@@ -6,11 +6,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 )
 
-// Schema is the public preview/tunnel resource family identifier.
-const Schema = "paperboat.preview-tunnel/v1"
+// Schema is the public tunnel resource family identifier.
+const Schema = "paperboat.tunnel/v1"
 
 const (
 	DesiredActive  = "active"
@@ -70,10 +70,10 @@ type PatchTunnelRequest struct {
 type TunnelView = tunnelv1.Tunnel
 
 type MutationResult struct {
-	Tunnel    TunnelView                 `json:"tunnel"`
-	Operation previewtunnelapi.Operation `json:"operation"`
-	Replayed  bool                       `json:"replayed"`
-	Changed   bool                       `json:"changed"`
+	Tunnel    TunnelView          `json:"tunnel"`
+	Operation tunnelapi.Operation `json:"operation"`
+	Replayed  bool                `json:"replayed"`
+	Changed   bool                `json:"changed"`
 }
 
 type TunnelPage = tunnelv1.TunnelPage

@@ -45,11 +45,6 @@ func resolveBeginTarget(ctx context.Context, tx *db.Tx, host, path string, now t
 	if reserved {
 		return decoyTarget(host), nil
 	}
-	if a, err := resolveResource(ctx, tx, host, "preview", "", "", now); err == nil {
-		return requestTarget{kind: a.kind, id: a.id, route: a.route}, nil
-	} else if err != ErrNotAuthorized {
-		return requestTarget{}, err
-	}
 	if a, err := resolveTunnelRequest(ctx, tx, host, path, now); err == nil {
 		return requestTarget{kind: a.kind, id: a.id, route: a.route}, nil
 	} else if err != ErrNotAuthorized {
@@ -75,17 +70,18 @@ type routeCandidate struct {
 func resolveTunnelRequest(ctx context.Context, tx *db.Tx, host, path string, now time.Time) (authority, error) {
 	rows, err := tx.Query(ctx, `
 SELECT t.id,t.account_id,t.access_mode,t.generation,t.access_generation,r.id,r.generation,
-       COALESCE(t.expires_at,$2::timestamptz+interval '100 years'),t.created_by_host_id,
+       COALESCE(LEAST(t.expires_at,l.lease_deadline),$2::timestamptz+interval '100 years'),t.created_by_host_id,
        t.stable_endpoint,r.match_type,r.match_hostname,r.wildcard_suffix,r.path_prefix,r.priority,
        COALESCE(d.match_type,''),COALESCE(d.hostname,'')
 FROM tunnels t
 JOIN tunnel_routes r ON r.tunnel_id=t.id
+`+joinLease+`
 LEFT JOIN tunnel_domains d ON d.route_id=r.id AND d.tunnel_id=t.id
  AND d.deleted_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear'
  AND ((r.protocol='tls' AND d.certificate_strategy='none' AND d.certificate_state='not_applicable' AND d.match_type='exact')
-   OR (r.protocol<>'tls' AND d.certificate_state='ready'))
+   OR (r.protocol<>'tls' AND d.certificate_state IN ('ready','renewing')))
 WHERE t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>$2)
- AND r.desired_state='active' AND r.deleted_at IS NULL AND r.protocol='http'
+ AND `+leaseServes+`$2) AND r.desired_state='active' AND r.deleted_at IS NULL AND r.protocol='http'
  AND ((t.stable_endpoint='https://'||$1)
    OR r.match_hostname=$1
    OR (r.match_type='one_label_wildcard' AND $1 LIKE '%.'||r.wildcard_suffix)
@@ -208,7 +204,7 @@ func resolveBrowserBound(ctx context.Context, tx *db.Tx, account, host, kind, id
 	if err != nil {
 		return a, err
 	}
-	if kind == "preview" || kind == "tunnel" {
+	if kind == "tunnel" {
 		return applyViewerPolicy(ctx, tx, a, account)
 	}
 	return applyPrincipal(ctx, tx, a, account)

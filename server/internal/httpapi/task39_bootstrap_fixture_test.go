@@ -9,7 +9,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"io"
 	"log/slog"
 	"net"
@@ -22,8 +21,11 @@ import (
 	"testing"
 	"time"
 
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
+
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -34,7 +36,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/peeridentity"
 	"github.com/pinksaucepasta/paperboat/server/internal/peersessions"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/testauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
@@ -133,11 +134,11 @@ func TestTask39ServeAuthenticatedEnrollment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	machineVerifier, err := NewPreviewAttachmentMachineProofVerifier(enrollment)
+	machineVerifier, err := NewLeaseAttachmentMachineProofVerifier(enrollment)
 	if err != nil {
 		t.Fatal(err)
 	}
-	edgeVerifier, err := previewattachment.NewDBPreviewEdgeRequestVerifier(database, secret)
+	edgeVerifier, err := carrierauth.NewDBLeaseEdgeRequestVerifier(database, secret)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +310,7 @@ VALUES($1,$2,$1,$1,$3,$3,'consumed','installing',1,$4,$3,'OBSERVE123','fixture-o
 	body, err := json.Marshal(map[string]any{
 		"environment_id": environment, "resource_id": machine, "sampled_at": now, "reporter_version": "2026.10.03.990",
 		"machine_services":    wire.Snapshot{Schema: "paperboat.machine-services/v1", InstallationGeneration: 1, BootID: "process-fixture-observation", StartedAt: now, Generation: 1, Services: []wire.Port{}},
-		"runtime_diagnostics": map[string]any{"capabilities": []string{"file_receive", "preview_launch", "terminal_host", "session_host", "ssh_host", "keep_awake"}, "worker_generation": 1, "os_boot_id": "fixture-boot", "worker_service_scope": "user", "connector_state": "unavailable", "connector_generation": 0, "observed_at": now},
+		"runtime_diagnostics": map[string]any{"capabilities": []string{"file_receive", "tunnel_host", "terminal_host", "session_host", "ssh_host", "keep_awake"}, "worker_generation": 1, "os_boot_id": "fixture-boot", "worker_service_scope": "user", "connector_state": "unavailable", "connector_generation": 0, "observed_at": now},
 	})
 	if err != nil {
 		t.Fatal(err)

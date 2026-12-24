@@ -1,4 +1,4 @@
-// Browser check: the Requests page of a preview and of a tunnel, against scripts/pages-stub.mjs and a machine faked in the
+// Browser check: the Requests page of a temporary tunnel and of a lasting one, against scripts/pages-stub.mjs and a machine faked in the
 // terminal worker's place (nothing is encrypted or sent anywhere): list, search, filters, the picked request, bodies by
 // type, copy as curl, replay, edit and replay, a tunnel's other address, capture off, and the phone layout.
 //   ORIGIN=http://127.0.0.1:3171 PW_MODULE=... PW_CHROMIUM=... node scripts/check-inspector.mjs [shots dir]
@@ -240,10 +240,10 @@ const check = async ({ name: view, ...device }, colorScheme) => {
     pass(`${at}: capture turns on`, await page.locator('[data-inspector-state="No requests yet"]').waitFor().then(() => true, () => false))
     await shot("no-requests")
 
-    await page.goto(`${origin}/previews/preview_p1/inspect`, { timeout: 60_000 })
+    await page.goto(`${origin}/tunnels/tunnel_p1/inspect`, { timeout: 60_000 })
     await rows.first().waitFor()
-    pass(`${at}: a preview uses the same page`, asked.at(-1).resource_kind === "preview" && (await rows.count()) === 28)
-    await shot("preview-list")
+    pass(`${at}: a temporary tunnel uses the same page`, asked.at(-1).resource_kind === "tunnel" && asked.at(-1).resource_id === "tunnel_p1" && (await rows.count()) === 28)
+    await shot("temporary-list")
     await page.getByRole("button", { name: "Clear" }).click()
     await page.getByRole("alertdialog").getByRole("button", { name: "Clear" }).click()
     pass(`${at}: Clear empties the list and capture stays on`, await page.locator('[data-inspector-state="No requests yet"]').waitFor().then(() => true, () => false))

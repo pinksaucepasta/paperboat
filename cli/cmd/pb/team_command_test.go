@@ -420,7 +420,7 @@ func TestTeamGetPreservesIdentitySuspensionAndResourcePermissions(t *testing.T) 
 			}
 		case "/v1/teams/team_1/grants":
 			_, _ = w.Write([]byte(`{"data":{"items":[
-    {"account_id":"acct_member","resource_kind":"preview","resource_id":"preview_1","permission":"use","active":true},
+    {"account_id":"acct_member","resource_kind":"tunnel","resource_id":"tunnel_1","permission":"use","active":true},
     {"account_id":"acct_member","resource_kind":"tunnel","resource_id":"tunnel_revoked","permission":"manage","active":false}
    ],"total":2}}`))
 		case "/v1/teams/team_1/machines":
@@ -460,7 +460,7 @@ func TestTeamGetPreservesIdentitySuspensionAndResourcePermissions(t *testing.T) 
 			}
 			continue
 		}
-		for _, want := range []string{"Name: Research crew", "State: suspended", "acct_member admin", "preview preview_1 acct_member use"} {
+		for _, want := range []string{"Name: Research crew", "State: suspended", "acct_member admin", "tunnel tunnel_1 acct_member use"} {
 			if !strings.Contains(strings.Join(strings.Fields(output.String()), " "), want) {
 				t.Errorf("missing %q in %s", want, &output)
 			}

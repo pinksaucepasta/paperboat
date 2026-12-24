@@ -178,8 +178,8 @@ func (d *directory) Forward(_ context.Context, conn net.Conn, key string) error 
 // tcpHolder attaches a carrier for the decision's tunnel and returns the connector side and the decision.
 func tcpHolder(t *testing.T, n *tcpNode, port uint16) (*testCarrierClient, connectorprotocol.IngressDecision) {
 	t.Helper()
-	carrier, connector := testEdgePreviewCarrierPair(t, replicaIdentity("host_pinned", "connector_pinned", "session_pinned", 3))
-	if err := n.routes.Attach(carrier); err != nil {
+	carrier, connector := testEdgeLeaseCarrierPair(t, replicaIdentity("host_pinned", "connector_pinned", "session_pinned", 3))
+	if err := n.routes.AttachReplica(carrier, "key", "thumb", replicaState(replicaRule(), carrier.Identity().Generation, "assignment_1", "region_01", time.Millisecond, 8)); err != nil {
 		t.Fatal(err)
 	}
 	decision := publicTCPDecision(time.Now().UTC(), port)

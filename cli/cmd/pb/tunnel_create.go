@@ -48,7 +48,7 @@ func tunnelCreateHumanOutput(result tunnelCreateOutput, origin string) string {
 	} else if result.Route != nil && result.Tunnel.AccessMode == "public" && result.Route.Protocol != "http" {
 		fmt.Fprintln(&output, "Who can open it: anyone with the address, without pb")
 	} else {
-		fmt.Fprintln(&output, whoCanOpenLine("tunnel", result.Tunnel.Name, result.Tunnel.AccessMode, result.Tunnel.EffectiveAccess))
+		fmt.Fprintln(&output, whoCanOpenLine(result.Tunnel.Name, result.Tunnel.AccessMode, result.Tunnel.EffectiveAccess))
 	}
 	if result.Pending {
 		fmt.Fprintln(&output, "Serving is pending until the tunnel has a hostname under a verified domain")
@@ -130,7 +130,7 @@ func tunnelCreateTarget(command *cobra.Command, args []string) ([]string, error)
 	if len(args) == 0 {
 		return args, nil
 	}
-	if last := args[len(args)-1]; strings.HasPrefix(strings.ToLower(last), "udp://") { // previews have no UDP, so their parser does not know it
+	if last := args[len(args)-1]; strings.HasPrefix(strings.ToLower(last), "udp://") { // temporary tunnels have no UDP, so their parser does not know it
 		if err := command.Flags().Set("from", last); err != nil {
 			return nil, err
 		}
@@ -139,7 +139,7 @@ func tunnelCreateTarget(command *cobra.Command, args []string) ([]string, error)
 		}
 		return args[:1], nil
 	}
-	target, err := parsePreviewTarget(args[len(args)-1])
+	target, err := parseTemporaryTarget(args[len(args)-1])
 	if err != nil && len(args) == 1 {
 		return args, nil // a name on its own
 	}
@@ -149,7 +149,7 @@ func tunnelCreateTarget(command *cobra.Command, args []string) ([]string, error)
 	if target.Path != "" {
 		return nil, localArgumentError("a tunnel serves the whole app; leave the path out")
 	}
-	if err := command.Flags().Set("from", formatPreviewTarget(target)); err != nil {
+	if err := command.Flags().Set("from", formatTemporaryTarget(target)); err != nil {
 		return nil, err
 	}
 	if len(args) == 1 {
@@ -185,10 +185,10 @@ func tunnelCreateCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		if interactive := previewDependenciesOf(command).isTerminal(command) && !jsonOutputRequested(command); interactive && len(args) == 0 && !command.Flags().Changed("from") && !command.Flags().Changed("port") && !command.Flags().Changed("tcp") && !command.Flags().Changed("udp") {
+		if interactive := tunnelDependenciesOf(command.Context()).isTerminal(command) && !jsonOutputRequested(command); interactive && len(args) == 0 && !command.Flags().Changed("from") && !command.Flags().Changed("port") && !command.Flags().Changed("tcp") && !command.Flags().Changed("udp") {
 			return runShareScreen(command)
 		}
-		if len(args) == 0 && (jsonOutputRequested(command) || !previewDependenciesOf(command).isTerminal(command)) {
+		if len(args) == 0 && (jsonOutputRequested(command) || !tunnelDependenciesOf(command.Context()).isTerminal(command)) {
 			args = []string{generatedTunnelName()}
 		}
 		if len(args) == 0 {
@@ -296,8 +296,8 @@ func tunnelCreateCommand() *cobra.Command {
 		}
 		seenDomains := make(map[string]struct{}, len(domains))
 		for i, hostname := range domains {
-			hostname = strings.ToLower(strings.TrimSpace(hostname))
-			if !validTunnelCLIHostname(hostname) {
+			hostname, err := api.NormalizeHostname(strings.TrimSpace(hostname))
+			if err != nil {
 				return localArgumentError("--domain takes a full host name, such as app.example.com")
 			}
 			if _, exists := seenDomains[hostname]; exists {
@@ -418,7 +418,7 @@ func tunnelCreateCommand() *cobra.Command {
 				return api.ErrUnsafeTunnelResponse
 			}
 			if len(allowed) > 0 {
-				if err := saveViewerAllowList(ctx, client, "tunnel", out.Tunnel.ID, routes.Items[0].ID, allowed); err != nil {
+				if err := saveViewerAllowList(ctx, client, out.Tunnel.ID, routes.Items[0].ID, allowed); err != nil {
 					return &TunnelCreateChangedError{TunnelID: out.Tunnel.ID, Stage: tunnelViewerAllowStage, Outcome: "failed", RecoveryCommand: "pb tunnel show " + out.Tunnel.ID, Cause: err}
 				}
 			}

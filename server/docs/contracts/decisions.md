@@ -26,7 +26,7 @@ Status: approved convention; rollout evidence is recorded in CHECKLIST.md.
   come from typed fields and authoritative state, never the spelling of an ID.
   There is no alternate legacy format, compatibility reader, or fallback generator.
   Signed binary identities and cryptographic fingerprints retain their protocol encoding.
-- Preview owner lifetime uses the required immutable `owner_session_kind` field
+- Temporary tunnel owner lifetime uses the required immutable `owner_session_kind` field
   (`local_lease`, `foreground`, `lazy_runtime`), persisted and bound in request hashes
   and signed launch claims. Hostd owner IDs use `session_UUID`; their prefix never
   decides whether a released local lease can be registered again.
@@ -38,7 +38,7 @@ Status: approved convention; rollout evidence is recorded in CHECKLIST.md.
   remain separate cryptographic evidence.
 - A machine owns its subordinate control scope with the same `machine_UUID`.
   Runtime helper incarnations retain distinct IDs and generation fences. Carrier
-  bindings reference the actual machine, route and preview; runtime and preview
+  bindings reference the actual machine, route and temporary tunnel; runtime and temporary tunnel
   receiver sessions remain separate `session_UUID` instances.
 - Managed tunnel endpoints use `endpoint_UUID`. Signed configuration carries
   `stable_endpoint_id` explicitly; readable DNS names are independent and never
@@ -87,7 +87,7 @@ unrelated storage or authorization models.
 
 Status: approved baseline.
 
-`paperboat-server` is a control plane only. Live terminal, preview, HTTP, and
+`paperboat-server` is a control plane only. Live terminal, temporary tunnel, HTTP, and
 WebSocket traffic stays out of `paperboat-server`. Native private traffic is
 end-to-end encrypted between machine runtimes. Browser HTTP terminates TLS at the edge;
 browser terminals use an encrypted machine-to-browser stream across that edge.
@@ -186,7 +186,7 @@ Decision:
 
 One installation initiates authorized operations and serves its enabled capabilities.
 Fresh enrollment defaults incoming terminal/exec, managed SSH, file receiving and
-preview/tunnel serving on. Machine capability controls govern
+tunnel serving on. Machine capability controls govern
 incoming behavior without removing outgoing access.
 
 The server authorizes the exact resource and current installation generation before
@@ -211,7 +211,7 @@ Decision:
 
 User-approved disjoint lists contain exactly 64 qualities, 64 atmospheres and 64
 waypoints in `internal/naming`. Automatic terminal handles are three independently
-random words; managed preview/tunnel/machine-service URL labels add four uniformly
+random words; managed tunnel/machine-service URL labels add four uniformly
 random digits, including leading zeroes. Cryptographic randomness failures return
 an error, never a counter or timestamp fallback. Allocation persists names once;
 terminal handles skip retained names for the owner across machines, and exact

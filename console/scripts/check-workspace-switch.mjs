@@ -1,6 +1,6 @@
 // Browser check: switching workspace switches every page. Each page is opened in Personal and switched to the team Acme in the header;
 // it must then read exactly as if it had been opened in Acme, and never show a Personal row under Acme's name on the way there.
-// Pages of one thing (a machine, tunnel, preview, recording, recipe, vault, region) go to their list instead.
+// Pages of one thing (a machine, tunnel, recording, recipe, vault, region) go to their list instead.
 //   PW_CHROMIUM=<chrome> [PW_MODULE=<playwright-core index.mjs>] [CONSOLE_ORIGIN=<console already started on STUB_PORT>]
 //   [ONLY=<regex of paths>] [JOBS=<pages checked at once, 3>] node scripts/check-workspace-switch.mjs
 // It starts its own control plane: pages-stub.mjs, whose rows are named after the workspace the console asked for. A request that
@@ -111,8 +111,8 @@ const lists = [
 const things = [
   ["/machines/m1", "/"],
   ["/machines/m1/terminals", "/"],
-  ["/previews/preview_p1", "/tunnels"],
-  ["/previews/preview_p1/inspect", "/tunnels"],
+  ["/tunnels/tunnel_p1", "/tunnels"],
+  ["/tunnels/tunnel_p1/inspect", "/tunnels"],
   ["/tunnels/tunnel_t1", "/tunnels"],
   ["/recordings/rec_2", "/terminals?view=recordings"],
   ["/recipes/ci", "/recipes"],

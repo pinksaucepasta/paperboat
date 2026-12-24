@@ -80,7 +80,7 @@ var eraseSteps = []struct{ name, query string }{
 	{"their nodes that others use", `SELECT paperboat.selfhost_hand_over_v1(server_id) FROM selfhost_servers WHERE scope_kind='account' AND scope_id=$1`},
 	{"use of others' nodes", `SELECT paperboat.selfhost_leave_all_v1('account',$1)`},
 
-	{"personal previews stopped", `UPDATE preview_leases SET allocation_state='released', edge_state='released', terminal_state='stopped', stopped_at=now() WHERE account_id=$1 AND owner_team_id IS NULL AND terminal_state='active'`},
+	{"personal tunnel leases", `UPDATE tunnel_leases SET end_reason='stopped' WHERE end_reason IS NULL AND tunnel_id IN (SELECT id FROM tunnels WHERE account_id=$1 AND owner_team_id IS NULL)`},
 	{"lazy activations", `DELETE FROM lazy_activations WHERE policy_id IN (SELECT id FROM lazy_access_policies WHERE account_id=$1)`},
 	{"lazy access policies", `DELETE FROM lazy_access_policies WHERE account_id=$1`},
 	{"lazy runtime owners", `DELETE FROM lazy_runtime_owners WHERE account_id=$1`},

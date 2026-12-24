@@ -57,7 +57,7 @@ func (r waitingTXTResolver) LookupTXT(ctx context.Context, _ string) ([]string, 
 func TestDNSRecordsWaitPreservesFinalLookupCause(t *testing.T) {
 	lookupCause := errors.New("private DNS resolver diagnostic")
 	provider := &DNSRecords{resolver: failingTXTResolver{err: lookupCause}, propagationWait: 5 * time.Millisecond, pollInterval: time.Millisecond}
-	err := provider.Wait(context.Background(), DNS01Record{Domain: "preview.example.test", Name: "_acme-challenge.preview.example.test", Value: "value", TTL: time.Minute, ProviderID: "record_123"})
+	err := provider.Wait(context.Background(), DNS01Record{Domain: "tunnel.example.test", Name: "_acme-challenge.tunnel.example.test", Value: "value", TTL: time.Minute, ProviderID: "record_123"})
 	if err == nil || !errors.Is(err, ErrDNSChallengePending) || !errors.Is(err, lookupCause) {
 		t.Fatalf("Wait error=%v, want pending plus the final resolver cause", err)
 	}
@@ -66,9 +66,9 @@ func TestDNSRecordsWaitPreservesFinalLookupCause(t *testing.T) {
 	}
 
 	provider = &DNSRecords{resolver: failingTXTResolver{err: &net.DNSError{
-		Err: "private resolver response", Name: "_acme-challenge.preview.example.test", IsNotFound: true, UnwrapErr: syscall.EIO,
+		Err: "private resolver response", Name: "_acme-challenge.tunnel.example.test", IsNotFound: true, UnwrapErr: syscall.EIO,
 	}}, propagationWait: 5 * time.Millisecond, pollInterval: time.Millisecond}
-	err = provider.Wait(context.Background(), DNS01Record{Domain: "preview.example.test", Name: "_acme-challenge.preview.example.test", Value: "value", TTL: time.Minute, ProviderID: "record_123"})
+	err = provider.Wait(context.Background(), DNS01Record{Domain: "tunnel.example.test", Name: "_acme-challenge.tunnel.example.test", Value: "value", TTL: time.Minute, ProviderID: "record_123"})
 	if err == nil || !errors.Is(err, ErrDNSChallengePending) || !errors.Is(err, syscall.EIO) {
 		t.Fatalf("Wait error=%v, want pending plus independent NXDOMAIN cause", err)
 	}
@@ -83,12 +83,12 @@ func TestDNSRecordsWaitKeepsOrdinaryPropagationPendingExpected(t *testing.T) {
 		resolver TXTResolver
 	}{
 		{name: "no TXT answer", resolver: &testTXTResolver{}},
-		{name: "pure NXDOMAIN", resolver: failingTXTResolver{err: &net.DNSError{Err: "no such host", Name: "_acme-challenge.preview.example.test", IsNotFound: true}}},
+		{name: "pure NXDOMAIN", resolver: failingTXTResolver{err: &net.DNSError{Err: "no such host", Name: "_acme-challenge.tunnel.example.test", IsNotFound: true}}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			provider := &DNSRecords{resolver: test.resolver, propagationWait: 5 * time.Millisecond, pollInterval: time.Millisecond}
-			err := provider.Wait(context.Background(), DNS01Record{Domain: "preview.example.test", Name: "_acme-challenge.preview.example.test", Value: "value", TTL: time.Minute, ProviderID: "record_123"})
+			err := provider.Wait(context.Background(), DNS01Record{Domain: "tunnel.example.test", Name: "_acme-challenge.tunnel.example.test", Value: "value", TTL: time.Minute, ProviderID: "record_123"})
 			if err != ErrDNSChallengePending {
 				t.Fatalf("Wait error=%v, want direct pending deferral", err)
 			}
@@ -103,7 +103,7 @@ func TestDNSRecordsWaitPreservesParentCancellationCause(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- provider.Wait(ctx, DNS01Record{Domain: "preview.example.test", Name: "_acme-challenge.preview.example.test", Value: "value", TTL: time.Minute, ProviderID: "record_123"})
+		done <- provider.Wait(ctx, DNS01Record{Domain: "tunnel.example.test", Name: "_acme-challenge.tunnel.example.test", Value: "value", TTL: time.Minute, ProviderID: "record_123"})
 	}()
 	<-resolver.started
 	cancel(parentCause)

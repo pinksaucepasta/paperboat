@@ -100,20 +100,20 @@ In a terminal pb asks you to type the team's name; a script passes --yes.
 	"pb team grant": {
 		Long: `Give one member a permission on one resource, or revoke it with --active=false. The
 permission is read or write for an ENV vault (env), and use, manage, inspect or replay for a
-preview (a temporary tunnel) or tunnel. Each permission stands alone: manage does not imply inspect, and inspect does
+tunnel. Each permission stands alone: manage does not imply inspect, and inspect does
 not imply replay. Team membership alone grants none of them.
 ` + teamGenerationNote,
 		Example: `
   pb team grant acme ana@example.test env vault1 read
-  pb team grant acme ana@example.test preview blog manage
-  pb team grant acme ana@example.test preview blog manage --active=false`},
+  pb team grant acme ana@example.test tunnel blog manage
+  pb team grant acme ana@example.test tunnel blog manage --active=false`},
 	"pb team attach": {
 		Long: `Attach one of your personal tunnels to the team so team grants can refer to it,
-or detach it with --active=false. Only tunnels can be attached; a temporary one is a "preview".
+or detach it with --active=false. Only tunnels can be attached.
 ` + teamGenerationNote,
 		Example: `
-  pb team attach acme preview blog
-  pb team attach acme preview blog --active=false`},
+  pb team attach acme tunnel blog
+  pb team attach acme tunnel blog --active=false`},
 	"pb team invitations": {
 		Long: `List pending invitations: the ones addressed to you, or with a team argument the ones
 that team has outstanding (owners and admins). Each line shows invitation ID, team, recipient,

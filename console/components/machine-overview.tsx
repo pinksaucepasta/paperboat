@@ -187,7 +187,7 @@ function UpdateHealth({ machine }: { machine: Machine }) {
 type Relay = { id: string; name: string; self_hosted?: boolean; latency_ms?: number }
 
 /**
- * Where this machine's traffic goes: Paperboat's edge regions (previews and tunnels), your own,
+ * Where this machine's traffic goes: Paperboat's edge regions (tunnels), your own,
  * and the relay regions used when a direct path is not possible. Times are the machine's best
  * connect time to each region, reported every few minutes, and show a dash until it has reported.
  */

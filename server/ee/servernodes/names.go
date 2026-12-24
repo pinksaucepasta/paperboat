@@ -30,7 +30,7 @@ func NewRegionalDNS(store *db.DB, cfg config.Config, regional Regional) (*Region
 }
 
 // newIssuer issues the server wildcard *.<regional domain> with DNS-01, so a server without
-// edges (no preview or runtime domain) can issue it too.
+// edges (no tunnel or runtime domain) can issue it too.
 func newIssuer(store *db.DB, cfg config.Config, regional Regional) (*tunnelcert.ACMEIssuer, error) {
 	secrets := tunnelcert.DerivedReferenceSource(cfg.Secrets.CertificateReferences)
 	if err := checkCertificateSecrets(cfg, secrets); err != nil {

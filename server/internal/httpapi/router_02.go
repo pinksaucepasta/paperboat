@@ -108,9 +108,9 @@ func isReleaseDownload(r *http.Request) bool {
 	return strings.HasPrefix(r.URL.Path, "/tuf/") || strings.HasPrefix(r.URL.Path, "/helper-releases/tuf/")
 }
 
-// streamingRoutePath matches the GET routes that hold a response or socket open by design: the preview and
-// tunnel event streams and the edge's browser-terminal control socket. Each one bounds its own lifetime.
-var streamingRoutePath = regexp.MustCompile(`^/v1/(previews/[^/]+/events|tunnels/[^/]+/events|edge/browser-terminal/control)$`)
+// streamingRoutePath matches the GET routes that hold a response or socket open by design: the tunnel
+// event stream and the edge's browser-terminal control socket. Each one bounds its own lifetime.
+var streamingRoutePath = regexp.MustCompile(`^/v1/(tunnels/[^/]+/events|edge/browser-terminal/control)$`)
 
 // isStreamingRoute reports whether r is on the streaming allow-list, the only routes that skip the request
 // timeout. Request headers never decide it: an ordinary route asked for text/event-stream or an upgrade is
@@ -124,8 +124,8 @@ func isStreamingRoute(r *http.Request) bool {
 		// representation is an ordinary request and keeps the request timeout.
 		return !strings.HasSuffix(r.URL.Path, "/events") || acceptsEventStream(r)
 	}
-	// The edge's endpoint pull is held up to runtimewire.MaximumEndpointWaitMilliseconds for a change.
-	return (r.Method == http.MethodPost && isMachineEventsWait(r.URL.Path)) || isReleaseDownload(r) || (r.Method == http.MethodPost && r.URL.Path == runtimewire.EdgeEndpointPullPath)
+	// The edge's tunnel-change pull is held up to its wait limit for a change.
+	return (r.Method == http.MethodPost && isMachineEventsWait(r.URL.Path)) || isReleaseDownload(r) || (r.Method == http.MethodPost && r.URL.Path == runtimewire.EdgeTunnelChangesPath)
 }
 
 // acceptsEventStream reports whether the client asked for a text/event-stream representation. It picks the

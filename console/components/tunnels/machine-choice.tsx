@@ -10,9 +10,9 @@ import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 
 /** A machine can run tunnels when it's online and its Paperboat service offers them. */
-export function canPreview(machine: Machine) {
-  const launch = machine.capabilities?.preview_launch
-  return machine.online && Boolean(launch?.configured && launch.observed)
+export function canTunnel(machine: Machine) {
+  const host = machine.capabilities?.tunnel_host
+  return machine.online && Boolean(host?.configured && host.observed)
 }
 
 /**

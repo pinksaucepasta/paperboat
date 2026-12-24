@@ -17,14 +17,14 @@ import (
 // ResolveTargetsTx returns the complete DNS address set for the selected
 // self-hosted edges (every ready node of the workspace's pair regions, at most runtimewire.MaximumRegionCarriers). Observed ingress addresses, rather than operator claims,
 // own public DNS. The resource lock fences this selection against mode changes.
-func ResolveTargetsTx(ctx context.Context, tx *db.Tx, kind, id, endpoint string) ([]string, error) {
+func ResolveTargetsTx(ctx context.Context, tx *db.Tx, tunnel, endpoint string) ([]string, error) {
 	var mode string
-	if err := tx.QueryRow(ctx, `SELECT paperboat.workspace_edge_mode(account_id,paperboat.publication_workspace_team($1,$2)) FROM (SELECT account_id FROM paperboat.preview_leases WHERE $1='preview' AND id=$2 UNION ALL SELECT account_id FROM paperboat.tunnels WHERE $1='tunnel' AND id=$2) resource`, kind, id).Scan(&mode); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT paperboat.workspace_edge_mode(account_id,paperboat.publication_workspace_team('tunnel',id)) FROM paperboat.tunnels WHERE id=$1`, tunnel).Scan(&mode); err != nil {
 		return nil, err
 	}
 	if mode == "managed-only" {
 		var forced bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.selfhost_placements WHERE resource_kind=$1 AND resource_id=$2)`, kind, id).Scan(&forced); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.selfhost_placements WHERE resource_kind='tunnel' AND resource_id=$1)`, tunnel).Scan(&forced); err != nil {
 			return nil, err
 		}
 		if forced {
@@ -36,7 +36,7 @@ func ResolveTargetsTx(ctx context.Context, tx *db.Tx, kind, id, endpoint string)
 		}
 		return []string{target}, nil
 	}
-	rows, err := tx.Query(ctx, `SELECT coalesce(host(n.public_ingress_ipv4),''),coalesce(host(n.public_ingress_ipv6),'') FROM paperboat.publication_edge_nodes($1,$2) selected JOIN paperboat.control_tunnel_nodes n ON n.id=selected.node_id ORDER BY n.id`, kind, id)
+	rows, err := tx.Query(ctx, `SELECT coalesce(host(n.public_ingress_ipv4),''),coalesce(host(n.public_ingress_ipv6),'') FROM paperboat.publication_edge_nodes('tunnel',$1) selected JOIN paperboat.control_tunnel_nodes n ON n.id=selected.node_id ORDER BY n.id`, tunnel)
 	if err != nil {
 		return nil, err
 	}

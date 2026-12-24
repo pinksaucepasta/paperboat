@@ -349,7 +349,7 @@ const personal: Workspace = {
   kind: "personal",
   role: "owner",
   // Its real default access is unknown here, so new links start closed.
-  default_access: { previews: "private", tunnels: "private" },
+  default_access: { tunnels: "private" },
 }
 
 export const workspacesQuery = queryOptions({
@@ -507,7 +507,7 @@ export async function approveUpdate(workspace: string, machineId: string, target
   })
 }
 
-/** One of Paperboat's edge regions (previews and tunnels). Nodes are never listed: users see regions. */
+/** One of Paperboat's edge regions (tunnels). Nodes are never listed: users see regions. */
 export type Edge = Data<"/v1/edges">["items"][number]
 
 export const edgesQuery = queryOptions({
@@ -631,7 +631,7 @@ export function useMachine(id: string | null | undefined) {
 /** A team as `GET /v1/teams/{team_id}` returns it. */
 export type Team = Data<"/v1/teams/{team_id}">
 
-export type RunningCounts = Omit<Data<"/v1/machines/running-counts">["items"][number], "machine_id" | "previews">
+export type RunningCounts = Omit<Data<"/v1/machines/running-counts">["items"][number], "machine_id">
 
 /** Every page of a cursor collection, bounded so one huge account cannot stall the table. */
 /** A cursor-paged list: `complete` is false when the bound below stopped it short. */
@@ -656,7 +656,7 @@ export async function allPages<T>(
 }
 
 /**
- * What each machine is running: open terminal sessions, active tunnels (the server counts temporary ones apart), from
+ * What each machine is running: open terminal sessions, active tunnels, from
  * the server's per-machine counts (one computation serves every tab, at most 10 s old). Machines
  * running nothing are left out; when the server stopped short (`truncated`), a machine it left out
  * is unknown rather than idle.
@@ -670,10 +670,7 @@ export const runningQuery = (workspace: string) =>
         { signal },
       )
       const counts = new Map(
-        data.items.map(({ machine_id, terminals, tunnels, previews }) => [
-          machine_id,
-          { terminals, tunnels: tunnels + previews },
-        ]),
+        data.items.map(({ machine_id, terminals, tunnels }) => [machine_id, { terminals, tunnels }]),
       )
       return { counts, truncated: data.truncated }
     },

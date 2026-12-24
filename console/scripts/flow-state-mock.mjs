@@ -84,8 +84,8 @@ function opFor(method, path) {
 
 const ME = { id: "acct-flow", email: "flow@example.test", display_name: "Flow", status: "active", role: "owner", workos_subject: "sub-flow" }
 const WS = [
-  { id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } },
-  { id: "t-flow", name: "Flow Team", kind: "team", role: "owner", default_access: { previews: "public", tunnels: "public" } },
+  { id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" } },
+  { id: "t-flow", name: "Flow Team", kind: "team", role: "owner", default_access: { tunnels: "public" } },
 ]
 const cap = { configured: true, observed: true }
 const machine = (id, alias, platform) =>
@@ -94,10 +94,10 @@ const machine = (id, alias, platform) =>
     ownership: "personal", id, owner_account: "acct-flow", environment_id: "env-flow", alias, platform,
     architecture: "arm64", workspace_root: "/home/flow", state: "online", seat_state: "active",
     public_identity_key: "mock-key", can_manage: true, shared: false, online: true,
-    network_approved: true, permissions: ["terminal", "files", "ssh", "preview", "config", "access"],
-    installation_generation: 1, runtime_versions: {}, capabilities: { terminal_host: cap, session_host: cap, file_receive: cap, preview_launch: cap, keep_awake: cap, environment_injection: cap },
+    network_approved: true, permissions: ["terminal", "files", "ssh", "tunnel", "config", "access"],
+    installation_generation: 1, runtime_versions: {}, capabilities: { terminal_host: cap, session_host: cap, file_receive: cap, tunnel_host: cap, keep_awake: cap, environment_injection: cap },
     availability: synth({ $ref: "AvailabilityPolicy" }), runtime_diagnostics: synth({ $ref: "UserMachineRuntimeDiagnostics" }),
-    machine_capabilities: { schema: 1, desired: { terminal: true, managed_ssh: true, file_receive: true, preview_tunnel: true }, desired_version: 1, applied: { terminal: true, managed_ssh: true, file_receive: true, preview_tunnel: true }, applied_version: 1, status: "applied" },
+    machine_capabilities: { schema: 1, desired: { terminal: true, managed_ssh: true, file_receive: true, tunnels: true }, desired_version: 1, applied: { terminal: true, managed_ssh: true, file_receive: true, tunnels: true }, applied_version: 1, status: "applied" },
     tags: [],
   })
 const MACHINES = [machine("m-alpha", "flow-alpha", "linux"), machine("m-beta", "flow-beta", "darwin")]

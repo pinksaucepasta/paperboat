@@ -68,7 +68,7 @@ func tcp6Row(local, remote netip.AddrPort, state, pid uint32, bound int64) []byt
 	return row
 }
 
-// An IPv6 loopback client (the preview proxy listens on ::1) is attributed from the IPv6 table.
+// An IPv6 loopback client (the tunnel proxy listens on ::1) is attributed from the IPv6 table.
 func TestTCP6TableAnswersForTheConnectingSocketOnly(t *testing.T) {
 	client, gateway := netip.MustParseAddrPort("[::1]:50123"), netip.MustParseAddrPort("[::1]:8443")
 	tuple := socketTuple{Source: client, Destination: gateway}

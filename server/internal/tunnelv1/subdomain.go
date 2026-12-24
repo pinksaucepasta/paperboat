@@ -7,7 +7,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 )
 
@@ -86,7 +86,7 @@ func addressHost(stableEndpoint, label string) string {
 // its address now. A label that fails validation is an answer (Available false with the reason), not an error; an unknown
 // tunnel or a viewer who may not manage it is.
 // For a new tunnel, protocol (http, tcp or udp) says what it serves, and an empty label asks only for the domain.
-func (s *Service) CheckSubdomain(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID, label, protocol string) (SubdomainCheck, error) {
+func (s *Service) CheckSubdomain(ctx context.Context, request tunnelapi.RequestContext, tunnelID, label, protocol string) (SubdomainCheck, error) {
 	if err := s.authorize(request, false, "write"); err != nil {
 		return SubdomainCheck{}, err
 	}
@@ -98,7 +98,7 @@ func (s *Service) CheckSubdomain(ctx context.Context, request previewtunnelapi.R
 		return SubdomainCheck{}, err
 	}
 	if shared {
-		return SubdomainCheck{}, previewtunnelapi.ErrForbidden
+		return SubdomainCheck{}, tunnelapi.ErrForbidden
 	}
 	result := SubdomainCheck{Subdomain: label}
 	if !s.usableLabel(&result) {

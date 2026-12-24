@@ -6,7 +6,7 @@ import { queryKeys } from "@/lib/query-keys"
 
 /*
  * Domains added to the workspace (GET/POST /v1/domains), each for one purpose. Tunnels: verified once by its
- * _acme-challenge CNAME; then any name one level under it can be used by tunnels and previews,
+ * _acme-challenge CNAME; then any name one level under it can be used by tunnels,
  * with HTTPS from the domain's one wildcard certificate. Private: the workspace's machines answer under it, on its own
  * computers and phones only; there is no public certificate.
  */
@@ -62,6 +62,6 @@ export function domainStatus(domain: WorkspaceDomain): { tone: Tone; label: stri
   return { tone: "ok", label: "Ready" }
 }
 
-/** The domains a tunnel or preview hostname can use: verified ones. */
+/** The domains a tunnel hostname can use: verified ones. */
 export const usableDomains = (domains: WorkspaceDomain[] | undefined) =>
   (domains ?? []).filter((domain) => domain.purpose === "tunnels" && domain.state === "verified").map((domain) => domain.hostname)

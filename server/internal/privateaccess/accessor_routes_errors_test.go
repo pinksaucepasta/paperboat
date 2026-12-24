@@ -13,9 +13,9 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 )
 
@@ -87,9 +87,9 @@ func TestAccessorRoutesSeparateCredentialRejectionFromAuthorityOutage(t *testing
 		repo     error
 		want     int
 	}{
-		{name: "bad edge credential", verifier: previewattachment.ErrUnauthorized, want: http.StatusUnauthorized},
+		{name: "bad edge credential", verifier: carrierauth.ErrUnauthorized, want: http.StatusUnauthorized},
 		{name: "edge verifier database outage", verifier: outage, want: http.StatusServiceUnavailable},
-		{name: "bad edge credential joined with I/O failure", verifier: errors.Join(previewattachment.ErrUnauthorized, syscall.EIO), want: http.StatusServiceUnavailable},
+		{name: "bad edge credential joined with I/O failure", verifier: errors.Join(carrierauth.ErrUnauthorized, syscall.EIO), want: http.StatusServiceUnavailable},
 		{name: "edge admission read outage", repo: outage, want: http.StatusServiceUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

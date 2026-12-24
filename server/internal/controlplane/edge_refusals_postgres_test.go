@@ -4,11 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
-	"github.com/google/uuid"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	wire "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/edgelimits"
 )
@@ -83,14 +84,14 @@ func TestWithholdBlockedRemovesTakenDownNames(t *testing.T) {
 }
 
 // A tunnel's rules reach the edge through the routes of the tunnel, not through the decision's TunnelID (that is the
-// runtime carrier's identity): both routes of the ruled tunnel get its lists, the other tunnel's route none; a preview's
-// rules key on its publication.
+// runtime carrier's identity): both routes of the ruled tunnel get its lists, the other tunnel's route none; a
+// temporary tunnel's reach it through its one route.
 func TestOwnerIPRulesFollowTheirResource(t *testing.T) {
 	store := openControlPlaneTestDB(t)
 	ctx := context.Background()
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
 	owner, machine, payer := "user_rules_"+suffix, "host_rules_"+suffix, "user_pro_"+suffix
-	ruled, other, preview := "tunnel_rules_"+suffix, "tunnel_other_"+suffix, "prv_rules_"+suffix
+	ruled, other, leased := "tunnel_rules_"+suffix, "tunnel_other_"+suffix, "tunnel_leased_"+suffix
 	routeA, routeB, routeX := "route_a_"+suffix, "route_b_"+suffix, "route_x_"+suffix
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	exec := func(q string, args ...any) {
@@ -102,8 +103,8 @@ func TestOwnerIPRulesFollowTheirResource(t *testing.T) {
 	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_, _ = store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.access_ip_rules WHERE resource_id = ANY($1)`, []string{ruled, other, preview})
-		_, _ = store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.tunnels WHERE id = ANY($1)`, []string{ruled, other})
+		_, _ = store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.access_ip_rules WHERE resource_id = ANY($1)`, []string{ruled, other, leased})
+		_, _ = store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.tunnels WHERE id = ANY($1)`, []string{ruled, other, leased})
 		_, _ = store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.user_machines WHERE id=$1`, machine)
 		_, _ = store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.billing_workspaces WHERE user_id=$1`, payer)
 		_, _ = store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.users WHERE id = ANY($1)`, []string{owner, payer})
@@ -118,17 +119,18 @@ func TestOwnerIPRulesFollowTheirResource(t *testing.T) {
 	for _, route := range []struct{ id, tunnel string }{{routeA, ruled}, {routeB, ruled}, {routeX, other}} {
 		exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,path_prefix,priority,origin_scheme,origin_address,desired_state,generation,created_by_actor_id,updated_by_actor_id,created_at,updated_at) VALUES($1,$2,$1,'http','managed',$1,'/',100,'http','127.0.0.1:3100','active',1,$3,$3,$4,$4)`, route.id, route.tunnel, owner, now)
 	}
-	exec(`INSERT INTO paperboat.access_ip_rules(resource_kind,resource_id,allow_cidrs,deny_cidrs,updated_by) VALUES('tunnel',$1,'{198.51.100.0/24}','{}','test'),('preview',$2,'{}','{203.0.113.0/24}','test')`, ruled, preview)
-	decision := func(host, carrierTunnel, route, publication, lifecycle string) wire.IngressDecision {
+	testutil.LeasedTunnel{ID: leased, Host: "p-" + suffix + ".example.test", Account: payer, Machine: machine}.Insert(t, store.SQL())
+	exec(`INSERT INTO paperboat.access_ip_rules(resource_kind,resource_id,allow_cidrs,deny_cidrs,updated_by) VALUES('tunnel',$1,'{198.51.100.0/24}','{}','test'),('tunnel',$2,'{}','{203.0.113.0/24}','test')`, ruled, leased)
+	decision := func(host, carrierTunnel, route, publication string) wire.IngressDecision {
 		var d wire.IngressDecision
-		d.Binding.Hostname, d.Binding.TunnelID, d.Binding.RouteID, d.Binding.PublicationID, d.Binding.Lifecycle = host, carrierTunnel, route, publication, lifecycle
+		d.Binding.Hostname, d.Binding.TunnelID, d.Binding.RouteID, d.Binding.PublicationID = host, carrierTunnel, route, publication
 		return d
 	}
 	rules, err := ownerIPRules(ctx, store, []wire.IngressDecision{
-		decision("a.example.test", "carrier_a", routeA, routeA, wire.TunnelDurable),
-		decision("b.example.test", "carrier_b", routeB, routeB, wire.TunnelDurable),
-		decision("p.example.test", "carrier_p", "", preview, wire.TunnelEphemeral),
-		decision("other.example.test", "carrier_x", routeX, routeX, wire.TunnelDurable),
+		decision("a.example.test", "carrier_a", routeA, routeA),
+		decision("b.example.test", "carrier_b", routeB, routeB),
+		decision("p.example.test", "carrier_p", testutil.LeasedTunnel{ID: leased}.Route(), leased),
+		decision("other.example.test", "carrier_x", routeX, routeX),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -150,7 +152,7 @@ func TestOwnerIPRulesFollowTheirResource(t *testing.T) {
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.browser_viewer_policies WHERE resource_id=$1`, other)
 	})
 	public := func(host, route string) wire.IngressDecision {
-		d := decision(host, "carrier", route, route, wire.TunnelDurable)
+		d := decision(host, "carrier", route, route)
 		d.Binding.Audience = "public"
 		return d
 	}
@@ -167,7 +169,7 @@ func TestOwnerIPRulesFollowTheirResource(t *testing.T) {
 
 }
 
-// The hostnames of a banned account's and a banned team's tunnels and previews are listed for the edge, which answers the
+// The hostnames of a banned account's and a banned team's tunnels are listed for the edge, which answers the
 // takedown page for them even when no decision is left; a lifted ban, another owner and a removed endpoint list nothing.
 func TestWithholdBlockedListsBannedOwnersHostnames(t *testing.T) {
 	store := openControlPlaneTestDB(t)

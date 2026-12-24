@@ -7,16 +7,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
-// GET /v1/machines/running-counts: what each machine runs (open terminal sessions, active tunnels, active
-// previews). The console paged all three collections (up to 2,000 previews and 2,000 tunnels) every 30 s per tab
-// and silently truncated above that. The counts come from the collections' own list paths, so they are
+// GET /v1/machines/running-counts: what each machine runs (open terminal sessions, active tunnels of
+// both lifetimes). The console paged these collections (up to 2,000 rows each) every 30 s per tab and silently truncated above that. The counts come from the collections' own list paths, so they are
 // authorized exactly as the lists are; one traversal per account and workspace serves every tab for
 // runningCountsTTL (display only, never an access decision).
 const (
@@ -29,7 +28,6 @@ type machineRunning struct {
 	MachineID string `json:"machine_id"`
 	Terminals int    `json:"terminals"`
 	Tunnels   int    `json:"tunnels"`
-	Previews  int    `json:"previews"`
 }
 
 type runningCounts struct {
@@ -100,7 +98,7 @@ type runningTerminals interface {
 	TerminalSessionInventory(context.Context, string, usermachines.InventoryOptions) ([]usermachines.SharedTerminalSession, int, error)
 }
 
-func machineRunningCounts(machines runningTerminals, previews PreviewLeaseAPI, tunnels tunnelv1.API) http.HandlerFunc {
+func machineRunningCounts(machines runningTerminals, tunnels tunnelv1.API) http.HandlerFunc {
 	cache := &runningCountsCache{}
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principalFromContext(r.Context())
@@ -116,7 +114,7 @@ func machineRunningCounts(machines runningTerminals, previews PreviewLeaseAPI, t
 		}
 		ctx := personalWorkspaceContext(r.Context())
 		scope, _ := workspace.FromContext(ctx)
-		request, _ := previewTunnelRequestContext(w, r)
+		request, _ := tunnelRequestFromHTTP(w, r)
 		key := p.User.ID + "\x00" + scope.ID
 		if p.Client != nil {
 			key += "\x00" + p.Client.SessionID // a token's scopes decide what its lists show
@@ -126,12 +124,12 @@ func machineRunningCounts(machines runningTerminals, previews PreviewLeaseAPI, t
 		counts, err := cache.get(r.Context(), key, time.Now(), func() (runningCounts, error) {
 			computeCtx, cancel := context.WithTimeout(shared, 30*time.Second)
 			defer cancel()
-			return countRunning(computeCtx, machines, previews, tunnels, p.User.ID, request)
+			return countRunning(computeCtx, machines, tunnels, p.User.ID, request)
 		})
 		switch {
 		case expectedHTTPErrorOnly(err, context.Canceled):
 			return
-		case expectedHTTPErrorOnly(err, previewtunnelapi.ErrForbidden):
+		case expectedHTTPErrorOnly(err, tunnelapi.ErrForbidden):
 			writeError(w, r, http.StatusForbidden, "forbidden", "These running counts need read access to tunnels.")
 		case err != nil:
 			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to count what the machines run.", err)
@@ -142,7 +140,7 @@ func machineRunningCounts(machines runningTerminals, previews PreviewLeaseAPI, t
 }
 
 // countRunning walks the three collections through their own list paths and groups them by machine.
-func countRunning(ctx context.Context, machines runningTerminals, previews PreviewLeaseAPI, tunnels tunnelv1.API, account string, request previewtunnelapi.RequestContext) (runningCounts, error) {
+func countRunning(ctx context.Context, machines runningTerminals, tunnels tunnelv1.API, account string, request tunnelapi.RequestContext) (runningCounts, error) {
 	byMachine := map[string]*machineRunning{}
 	add := func(machine string, field func(*machineRunning) *int) {
 		if machine == "" {
@@ -177,33 +175,12 @@ func countRunning(ctx context.Context, machines runningTerminals, previews Previ
 	if tunnels != nil {
 		cursor, rows := "", 0
 		for {
-			page, err := tunnels.ListTunnels(active, request, cursor, previewtunnelapi.MaximumPageLimit)
+			page, err := tunnels.ListTunnels(active, request, cursor, tunnelapi.MaximumPageLimit)
 			if err != nil {
 				return runningCounts{}, err
 			}
 			for _, tunnel := range page.Items {
 				add(tunnel.CreatedByHostID, func(m *machineRunning) *int { return &m.Tunnels })
-			}
-			rows += len(page.Items)
-			if page.NextCursor == "" {
-				break
-			}
-			if rows >= runningCountsMaxRows {
-				out.Truncated = true
-				break
-			}
-			cursor = page.NextCursor
-		}
-	}
-	if previews != nil {
-		cursor, rows := "", 0
-		for {
-			page, err := previews.List(active, request, cursor, previewtunnelapi.MaximumPageLimit)
-			if err != nil {
-				return runningCounts{}, err
-			}
-			for _, preview := range page.Items {
-				add(preview.OwnerMachineID, func(m *machineRunning) *int { return &m.Previews })
 			}
 			rows += len(page.Items)
 			if page.NextCursor == "" {

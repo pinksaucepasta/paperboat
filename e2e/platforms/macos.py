@@ -9,7 +9,7 @@ from e2e.platforms import pblogs
 from e2e.platforms.base import LIMIT
 from e2e.platforms.linux import LinuxDevice
 
-# The machine guard's own names (cli/internal/machineguard: darwinAnchor, DefaultStateDir, PreviewPACURL), spelled
+# The machine guard's own names (cli/internal/machineguard: darwinAnchor, DefaultStateDir, TemporaryPACURL), spelled
 # out in LEFTOVERS/PURGE above; rows that read the same state import them from here.
 GUARD_ANCHOR = 'com.apple/000.paperboat-machineguard'
 GUARD_STATE_DIR = '/Library/Application Support/Paperboat/machineguard'

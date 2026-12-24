@@ -11,11 +11,12 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
-	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
+	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/usage"
 	"github.com/pinksaucepasta/paperboat/shared/edgelimits"
@@ -75,9 +76,11 @@ type RouteAssignment struct {
 	OriginScheme               string `json:"origin_scheme,omitempty"`
 	AccessMode                 string `json:"access_mode,omitempty"`
 	ViewerPolicyGeneration     uint64 `json:"viewer_policy_generation,omitempty"`
-	OriginAddress              string `json:"origin_address,omitempty"`
-	PreserveHost               bool   `json:"preserve_host,omitempty"`
-	HostOverride               string `json:"host_override,omitempty"`
+	// Temporary: the tunnel ends with its lease.
+	Temporary     bool   `json:"temporary,omitempty"`
+	OriginAddress string `json:"origin_address,omitempty"`
+	PreserveHost  bool   `json:"preserve_host,omitempty"`
+	HostOverride  string `json:"host_override,omitempty"`
 	// RewriteRules are the route's header, path and redirect rules (protocol http), applied at the edge.
 	RewriteRules              *tunnelrouterules.Rules `json:"rewrite_rules,omitempty"`
 	DomainBindings            []DomainBinding         `json:"domain_bindings,omitempty"`
@@ -90,8 +93,8 @@ type RouteAssignment struct {
 	TargetConnectorSessionID  string                  `json:"-"`
 	TargetConnectorProcessGen uint64                  `json:"-"`
 	TargetConfigGeneration    uint64                  `json:"-"`
-	PreviewState              string                  `json:"preview_state,omitempty"`
-	PreviewReason             string                  `json:"preview_reason,omitempty"`
+	RouteState                string                  `json:"route_state,omitempty"`
+	RouteReason               string                  `json:"route_reason,omitempty"`
 	// Canonical is an in-process marker set only by the versioned snapshot
 	// decoder. It is deliberately not accepted from callers or serialized.
 	Canonical bool `json:"-"`
@@ -111,7 +114,7 @@ type RouteSource interface {
 // RouteSnapshot is the complete control-plane route response. Complete is a
 // safety fence: a failed or truncated response must never be interpreted as
 // an empty desired set. Canonical distinguishes tunnel assignments from the
-// legacy helper/preview feed, including a successful empty canonical set in
+// legacy helper/tunnel feed, including a successful empty canonical set in
 // deterministic tests and future server responses.
 type RouteSnapshot struct {
 	Routes    []RouteAssignment

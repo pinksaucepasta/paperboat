@@ -127,9 +127,9 @@ func TestNoScreenOffersASingleChoice(t *testing.T) {
 			}
 			client := emptyAccountServer(t, data)
 			backend := func(*cobra.Command) (*api.Client, error) { return client, nil }
-			previews := defaultPreviewDependencies()
-			previews.client = backend
-			command.SetContext(context.WithValue(command.Context(), previewDependenciesKey{}, previews))
+			temporary := defaultTunnelDependencies()
+			temporary.client = backend
+			command.SetContext(context.WithValue(command.Context(), tunnelDependenciesKey{}, temporary))
 			command.SetContext(withTunnelDependencies(command.Context(), func(d *tunnelDependencies) { d.client = backend }))
 			command.SetContext(withHomeDependencies(command.Context(), func(d *homeDependencies) { d.backend = backend }))
 			view := homeView{loaded: true, favorites: favoriteSet{}, machines: test.machines}
@@ -157,7 +157,7 @@ func TestNoScreenOffersASingleChoice(t *testing.T) {
 		"exit node, this computer":      exitItems(nil, exitnode.Status{State: exitnode.Off}, "self"),
 		"exit node, in use but gone":    exitItems(nil, exitnode.Status{State: exitnode.NotAllowed, MachineID: "m1", Machine: "homelab"}, ""),
 		"service without a right to it": serviceMenuItems(api.Service{Kind: machineservices.KindHost, Address: "127.100.128.5", FQDN: "nas.homelab.example.test"}),
-		"link of another computer":      linkItems(shareLink{kind: "preview", url: "https://a.example.test"}),
+		"link of another computer":      linkItems(shareLink{temporary: true, url: "https://a.example.test"}),
 		"session of a teammate":         homeSessionActions(api.TerminalSession{State: "running"}),
 		"machine offline":               machineHomeActions(api.UserMachine{CanManage: true}),
 		"variables, no machine":         environmentVariableScopePickerItemsFor(nil, "team_1"),

@@ -1027,7 +1027,7 @@ func friendlyAPIError(err error) string {
 		return "An active team subscription is required. " + teamSubscriptionRecovery + " No resource was created."
 	case "team_suspended", serverfeature.MissingCode:
 		return apiErr.Error()
-	case "machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached", "account_deletion_console_only", "transfer_too_large", maintenance.Code, "team_limit",
+	case "machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached", "account_deletion_console_only", "transfer_too_large", maintenance.Code, "team_limit",
 		"invalid_recipe", "invalid_recipe_reach", "unknown_vault", "unknown_repository", "vault_key_missing", "recipe_name_taken", "recipe_token_taken",
 		"confirmation_required", "recipe_invalid", "recipe_expired", "recipe_replaced", "recipe_full", "recipe_machine_exists", "recipe_session_used", "vault_in_use", "vault_name_taken":
 		// The authored message plus the vetted billing or console link from the response (apiErrorMessageFor).
@@ -1047,7 +1047,7 @@ func friendlyAPIError(err error) string {
 		return "the machine is not ready yet; retry in a moment"
 	case api.PhoneRefused: // the server's sentence names the phone
 		return cmp.Or(apiErr.ServerMessage, apiErr.Message)
-	case "machine_unreachable": // a preview create the server could not hand to the machine: its own words
+	case "machine_unreachable": // a temporary tunnel create the server could not hand to the machine: its own words
 		return apiErr.Message
 	case "machine_offline":
 		return offlineMachineError(cmp.Or(apiErr.Machine, "the machine")).Error()

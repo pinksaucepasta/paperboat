@@ -32,7 +32,7 @@ const commandTimeout = 15 * time.Second
 
 // StopTimeout bounds stopping and removing a runtime container: docker stop waits up to the edge's whole
 // drain (its --stop-timeout is DrainTimeout), plus the inspect and remove around it. A plain pbh stop
-// gave the edge 5 s (docker stop --time 5), which cut its open preview websockets mid-drain (1006, prod 12-05..12-11).
+// gave the edge 5 s (docker stop --time 5), which cut its open temporary tunnel websockets mid-drain (1006, prod 12-05..12-11).
 const StopTimeout = DrainTimeout + 2*commandTimeout
 
 type Launcher struct {

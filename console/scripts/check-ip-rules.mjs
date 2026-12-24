@@ -1,12 +1,12 @@
-// Browser check for W-10 / W-11: IP rules and the flood-protection notice on tunnel and preview pages.
+// Browser check for W-10 / W-11: IP rules and the flood-protection notice on lasting and temporary tunnel pages.
 //   STATE=<storage state of the owner> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> TUNNEL=<tunnel id>
-//   [PREVIEW=<preview id>]  also checks the preview detail page
+//   [TEMPORARY=<temporary tunnel id>]  also checks its detail page
 //   node check-ip-rules.mjs
 // Saves rules through the chip inputs, reloads and sees them, shows the bad-entry error, restores the original rules,
 // and compares the flood notice with GET /v1/tunnels/<id>/status. Nothing secret is printed.
 import { chromium } from "playwright-core"
 
-const { STATE, CHROME, CONSOLE_ORIGIN: origin, TUNNEL: tunnel, PREVIEW: preview } = process.env
+const { STATE, CHROME, CONSOLE_ORIGIN: origin, TUNNEL: tunnel, TEMPORARY: temporary } = process.env
 for (const [name, value] of Object.entries({ STATE, CHROME, CONSOLE_ORIGIN: origin, TUNNEL: tunnel }))
   if (!value) throw new Error(`${name} is not set; see the header of check-ip-rules.mjs`)
 
@@ -39,7 +39,7 @@ const openRules = async () => {
 }
 
 async function rules(kind, id) {
-  const base = `${kind}s/${encodeURIComponent(id)}/ip-rules`
+  const base = `tunnels/${encodeURIComponent(id)}/ip-rules`
   const original = (await api(base)).data
   await openRules()
   const shown = await page.locator("#ip-rules-allow").waitFor({ timeout: 30000 }).then(() => true, () => false)
@@ -97,11 +97,11 @@ try {
   log(injected.includes("1234 requests refused since") && injected.includes(summary), "tunnel: flood notice shows count, since and summary (injected status)")
   await page.unroute(`**/api/v1/tunnels/${encodeURIComponent(tunnel)}/status`)
 
-  if (preview) {
-    await page.goto(`${origin}/previews/${encodeURIComponent(preview)}`, { waitUntil: "networkidle", timeout: 120000 })
+  if (temporary) {
+    await page.goto(`${origin}/tunnels/${encodeURIComponent(temporary)}`, { waitUntil: "networkidle", timeout: 120000 })
     await page.getByText("Forwards to", { exact: true }).waitFor({ timeout: 30000 })
-    log(true, "preview: detail page shows its details")
-    await rules("preview", preview)
+    log(true, "temporary tunnel: detail page shows its details")
+    await rules("temporary tunnel", temporary)
   }
 } catch (error) {
   log(false, "check ran to the end", String(error).split("\n")[0])

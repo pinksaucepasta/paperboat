@@ -30,7 +30,6 @@ type cachedDecision struct {
 }
 
 type IngressSource interface {
-	RestrictedPreview(context.Context, string, string, connectorprotocol.PrivateAccessOpen) (connectorprotocol.IngressDecision, error)
 	RestrictedRoute(context.Context, string, string, string, string, string) (connectorprotocol.IngressDecision, error)
 }
 
@@ -49,7 +48,7 @@ type Config struct {
 	MachineState  MachineStateVerifier
 }
 
-// Service is the policy boundary shared by private preview HTTP and private
+// Service is the policy boundary shared by private temporary tunnel HTTP and private
 // tunnel TCP/HTTP.  It never issues or stores a bearer credential.
 type Service struct {
 	ingress  IngressSource
@@ -111,7 +110,7 @@ func (s *Service) IssueGrant(ctx context.Context, identity Identity, edge EdgeId
 		}
 		if binding != nil && binding.ResourceID != "" {
 			record.ResourceKind, record.ResourceID, record.RouteID = binding.ResourceKind, binding.ResourceID, binding.RouteID
-			record.OperationID, record.ConnectorID, record.CarrierSessionID = binding.OperationID, binding.ConnectorID, binding.CarrierSessionID
+			record.ConnectorID, record.CarrierSessionID = binding.ConnectorID, binding.CarrierSessionID
 			record.Protocol = binding.Protocol
 		}
 		if auditErr := s.record(ctx, record); auditErr != nil {
@@ -167,7 +166,7 @@ func (s *Service) IssueGrant(ctx context.Context, identity Identity, edge EdgeId
 		EventType: "private_access.granted", Allowed: true, Reason: DenyReason(DecisionAllowed), AccountID: identity.AccountID,
 		UserID: identity.UserID, MachineID: identity.MachineID, SessionID: identity.SessionID,
 		ResourceKind: binding.ResourceKind, ResourceID: binding.ResourceID, RouteID: binding.RouteID,
-		OperationID: binding.OperationID, ConnectorID: binding.ConnectorID, CarrierSessionID: binding.CarrierSessionID,
+		ConnectorID: binding.ConnectorID, CarrierSessionID: binding.CarrierSessionID,
 		Protocol: binding.Protocol, RequestID: request.RequestID, CorrelationID: request.CorrelationID,
 		IdempotencyKey: request.IdempotencyKey,
 	}); err != nil {
@@ -298,7 +297,7 @@ func (s *Service) Authorize(ctx context.Context, input AuthorizeInput) (Decision
 		Reason: DecisionAllowed, ExpiresAt: expiresAt,
 		RequestID: input.Request.RequestID, CorrelationID: input.Request.CorrelationID,
 		ResourceKind: binding.ResourceKind, ResourceID: binding.ResourceID, RouteID: binding.RouteID,
-		OperationID: binding.OperationID, ConnectorID: binding.ConnectorID,
+		ConnectorID:      binding.ConnectorID,
 		CarrierSessionID: binding.CarrierSessionID, RouteGeneration: binding.RouteGeneration,
 		SessionGeneration: binding.SessionGeneration, ProcessGeneration: binding.ProcessGeneration, ConfigGeneration: binding.ConfigGeneration,
 		AssignmentGeneration: binding.AssignmentGeneration,
@@ -307,7 +306,7 @@ func (s *Service) Authorize(ctx context.Context, input AuthorizeInput) (Decision
 	if err := validateDecision(decision, now); err != nil {
 		return Decision{}, err
 	}
-	if err := s.record(ctx, AuditRecord{Allowed: true, Reason: DenyReason(DecisionAllowed), AccountID: input.Identity.AccountID, UserID: input.Identity.UserID, MachineID: input.Identity.MachineID, SessionID: input.Identity.SessionID, ResourceKind: binding.ResourceKind, ResourceID: binding.ResourceID, RouteID: binding.RouteID, OperationID: binding.OperationID, ConnectorID: binding.ConnectorID, CarrierSessionID: binding.CarrierSessionID, Protocol: binding.Protocol, RequestID: input.Request.RequestID, CorrelationID: input.Request.CorrelationID, IdempotencyKey: input.Request.IdempotencyKey}); err != nil {
+	if err := s.record(ctx, AuditRecord{Allowed: true, Reason: DenyReason(DecisionAllowed), AccountID: input.Identity.AccountID, UserID: input.Identity.UserID, MachineID: input.Identity.MachineID, SessionID: input.Identity.SessionID, ResourceKind: binding.ResourceKind, ResourceID: binding.ResourceID, RouteID: binding.RouteID, ConnectorID: binding.ConnectorID, CarrierSessionID: binding.CarrierSessionID, Protocol: binding.Protocol, RequestID: input.Request.RequestID, CorrelationID: input.Request.CorrelationID, IdempotencyKey: input.Request.IdempotencyKey}); err != nil {
 		return Decision{}, err
 	}
 	if err := s.store(cacheKey, cachedDecision{fingerprint: fingerprint, decision: decision, expiresAt: expiresAt}); err != nil {
@@ -339,7 +338,7 @@ func (s *Service) denyWithBinding(ctx context.Context, input AuthorizeInput, bin
 	}
 	record := AuditRecord{Allowed: false, Reason: reason, AccountID: input.Identity.AccountID, UserID: input.Identity.UserID, MachineID: input.Identity.MachineID, SessionID: input.Identity.SessionID, ResourceKind: input.Request.ResourceKind, RequestID: input.Request.RequestID, CorrelationID: input.Request.CorrelationID, IdempotencyKey: input.Request.IdempotencyKey}
 	if binding.ResourceID != "" {
-		record.ResourceKind, record.ResourceID, record.RouteID, record.OperationID = binding.ResourceKind, binding.ResourceID, binding.RouteID, binding.OperationID
+		record.ResourceKind, record.ResourceID, record.RouteID = binding.ResourceKind, binding.ResourceID, binding.RouteID
 	}
 	if err := s.record(ctx, record); err != nil {
 		return Decision{}, errors.Join(err, firstFailureCause(causes))
@@ -451,7 +450,7 @@ func exactBinding(request Request, binding Binding) error {
 	if binding.AccountID != request.AccountID {
 		return newDenied(ReasonAccountMismatch)
 	}
-	if binding.ResourceKind != request.ResourceKind || binding.ResourceID != request.ResourceID || binding.RouteID != request.RouteID || binding.OperationID != request.OperationID || binding.ConnectorID != request.ConnectorID || binding.CarrierSessionID != request.CarrierSessionID || binding.RouteGeneration != request.RouteGeneration || binding.SessionGeneration != request.SessionGeneration || binding.ProcessGeneration != request.ProcessGeneration || binding.ConfigGeneration != request.ConfigGeneration || binding.AssignmentGeneration != request.AssignmentGeneration {
+	if binding.ResourceKind != request.ResourceKind || binding.ResourceID != request.ResourceID || binding.RouteID != request.RouteID || binding.ConnectorID != request.ConnectorID || binding.CarrierSessionID != request.CarrierSessionID || binding.RouteGeneration != request.RouteGeneration || binding.SessionGeneration != request.SessionGeneration || binding.ProcessGeneration != request.ProcessGeneration || binding.ConfigGeneration != request.ConfigGeneration || binding.AssignmentGeneration != request.AssignmentGeneration {
 		return newDenied(ReasonWrongRoute)
 	}
 	if binding.Protocol != request.Protocol {

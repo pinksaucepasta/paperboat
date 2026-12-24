@@ -22,7 +22,6 @@ import (
 const (
 	TopicMachineAccess = "machine_access"
 	TopicPeerNetwork   = "peer_network"
-	TopicPreviews      = "previews"
 	TopicTunnels       = "tunnels"
 	TopicConfig        = "config"
 	TopicInventory     = "inventory"
@@ -35,9 +34,9 @@ const (
 	// TopicPrivateRoutes moves when the private-access routes a machine can open change (a route becoming
 	// ready, stopping, moving edge or changing audience). Time-only expiry does not move it.
 	TopicPrivateRoutes = "private_routes"
-	// TopicPreviewRoutes moves when the route of any preview of the account changes, a public one's too. Only the app's
-	// account wait has it: no machine opens a public preview through us (migration 733).
-	TopicPreviewRoutes = "preview_routes"
+	// TopicTunnelRoutes moves when the route of any tunnel of the account changes, a public one's too. Only the app's
+	// account wait has it: no machine opens a public tunnel through us (migrations 733 and 843).
+	TopicTunnelRoutes = "tunnel_routes"
 	// TopicMachineUpdates moves when the update state of a machine the account lists changes. Only WaitInventory (an open
 	// console) hears it: daemons do not show it, and a fleet update would make each of them list its machines at every step.
 	TopicMachineUpdates = "machine_updates"
@@ -63,7 +62,7 @@ const (
 	TopicPreferences = "preferences"
 )
 
-var topics = []string{TopicMachineAccess, TopicPeerNetwork, TopicPreviews, TopicTunnels, TopicConfig, TopicInventory, TopicMachineServices, TopicPrivateRoutes, TopicRecordingPolicy, TopicRecipe, TopicStoredFiles, TopicTeamInbox, TopicLANRequests, TopicEdges, TopicPresence}
+var topics = []string{TopicMachineAccess, TopicPeerNetwork, TopicTunnels, TopicConfig, TopicInventory, TopicMachineServices, TopicPrivateRoutes, TopicRecordingPolicy, TopicRecipe, TopicStoredFiles, TopicTeamInbox, TopicLANRequests, TopicEdges, TopicPresence}
 
 // ValidTopic reports whether name is a topic a host may wait on.
 func ValidTopic(name string) bool { return slices.Contains(topics, name) }
@@ -449,7 +448,7 @@ func (h *Hub) Wait(ctx context.Context, machineID string, known map[string]int64
 
 // accountTopics are the topics a signed-in account (the phone app) may wait on: what its screens list. A topic that
 // only a host consumes (config, peer_network, recipe, recording_policy) is not offered.
-var accountTopics = []string{TopicInventory, TopicMachineServices, TopicMachineAccess, TopicPreviews, TopicPreviewRoutes, TopicPrivateRoutes, TopicTunnels, TopicStoredFiles, TopicTeamInbox, TopicPresence, TopicPreferences}
+var accountTopics = []string{TopicInventory, TopicMachineServices, TopicMachineAccess, TopicTunnelRoutes, TopicPrivateRoutes, TopicTunnels, TopicStoredFiles, TopicTeamInbox, TopicPresence, TopicPreferences}
 
 // ValidAccountTopic reports whether name is a topic an account may wait on (WaitAccount).
 func ValidAccountTopic(name string) bool { return slices.Contains(accountTopics, name) }
@@ -457,12 +456,12 @@ func ValidAccountTopic(name string) bool { return slices.Contains(accountTopics,
 // WaitAccount is Wait for the account itself: it answers with the account topics whose generation differs from the
 // one in known (the keys of known), as soon as there is one, an empty map after maxWait or while draining, and ctx's
 // error if the request is abandoned. A topic's generation is the account's own row (audience-wide changes) plus the
-// rows of the machines the account owns (previews, tunnels, files, access), so one wait covers everything the account
+// rows of the machines the account owns (temporary tunnels, tunnels, files, access), so one wait covers everything the account
 // lists. It differs from known rather than exceeds it because deleting a machine removes its rows.
 // Only the account's personal machines count (owner_team_id IS NULL, not revoked or deleted): a team machine keeps the
 // enroller's user_id, so counting it would keep waking a member who has since left the team.
 // shortcut: machines of a team (including ones the account enrolled) and of other owners move only the account topics:
-// their previews, tunnels, files and access (migration 470 publishes per machine) do not wake this wait, so the app also
+// their temporary tunnels, tunnels, files and access (migration 470 publishes per machine) do not wake this wait, so the app also
 // refreshes when it returns to the foreground; an account with more than maxMachinesPer personal machines is woken for
 // the extra ones only by the recheck. Upgrade when the app must follow a team machine at once (that needs a membership
 // check on the audience).
@@ -610,7 +609,7 @@ func NotifyPreferences(ctx context.Context, tx Execer, account string) error {
 	return err
 }
 
-// appPrefix starts the keys of the topics no daemon hears (publish_preview_routes, PublishMachineUpdate,
+// appPrefix starts the keys of the topics no daemon hears (publish_tunnel_routes, PublishMachineUpdate,
 // NotifyPreferences): "app:<account>" and "app:team:<id>".
 const appPrefix = "app:"
 

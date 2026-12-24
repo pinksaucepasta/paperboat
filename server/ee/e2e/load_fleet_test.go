@@ -64,7 +64,7 @@ func fleetConfig(t *testing.T, dsn string) config.Config {
 	cfg.HTTP.PublicBaseURL, cfg.ReleaseBaseURL = fleetIssuer, "https://api.example.test"
 	cfg.CLIAuth.VerificationURL, cfg.CLIAuth.MachinesURL = loadOrigin+"/cli", loadOrigin+"/machines"
 	cfg.LocalAccessBaseDomain, cfg.RuntimeBaseDomain = "local.example.test", "runtime.example.test"
-	cfg.Preview.BaseDomain, cfg.Tunnel.BaseDomain = "preview.example.test", "tunnel.example.test"
+	cfg.Tunnel.BaseDomain = "tunnel.example.test"
 	cfg.Secrets.MintSigningKeys = []string{fleetKeyID + ":" + base64.RawURLEncoding.EncodeToString(fleetSeed[:])}
 	cfg.CLIAuth.MintActiveKeyID = fleetKeyID
 	cfg.Secrets.EdgeControlCredential = capacityEdgeCredential // the capacity run's edges (load_capacity_test.go)
@@ -162,7 +162,7 @@ ON CONFLICT (id) DO UPDATE SET session_hash=excluded.session_hash,expires_at=exc
   enrolled_at, last_seen_at, alias, installation_generation, worker_generation, connector_state, configured_capabilities,
   observed_capabilities, host_service_version, public_identity_key)
 VALUES($1, $2, $3, 'linux', 'amd64', '/home/fleet', 'online', 'occupied', true, now(), now(), $4, 1, 1, 'ready',
-  ARRAY['file_receive','preview_launch','tunnel_host','terminal_host','session_host','ssh_host'], ARRAY['file_receive','preview_launch','tunnel_host','terminal_host','session_host','ssh_host'],
+  ARRAY['file_receive','tunnel_host','terminal_host','session_host','ssh_host'], ARRAY['file_receive','tunnel_host','terminal_host','session_host','ssh_host'],
   '2026.11.19.1', $5) ON CONFLICT DO NOTHING`, m.id, m.account, m.env, "fleet"+strconv.Itoa(i), base64.RawURLEncoding.EncodeToString(public))
 		m.cookie, _ = fleetSession(m.account)
 		jti, operation := "mcc_fleet_"+strconv.Itoa(i), "mc_fleet_"+strconv.Itoa(i)
@@ -300,7 +300,7 @@ func fleetLoop(ctx context.Context, base string, m fleetMachine, client *http.Cl
 		return time.Duration(float64(d) * (0.5 + float64(time.Now().UnixNano()%1000)/1000))
 	}
 	topics := map[string]int64{}
-	for _, name := range []string{"machine_access", "peer_network", "previews", "tunnels", "config", "inventory", "private_routes", "machine_services"} {
+	for _, name := range []string{"machine_access", "peer_network", "tunnels", "config", "inventory", "private_routes", "machine_services"} {
 		topics[name] = 0
 	}
 	wg.Add(3)
@@ -337,7 +337,7 @@ func fleetLoop(ctx context.Context, base string, m fleetMachine, client *http.Cl
 			}
 			now := time.Now().UTC()
 			body, _ := json.Marshal(map[string]any{"environment_id": m.env, "resource_id": m.id, "reporter_version": "fleet-sim", "sampled_at": now,
-				"runtime_diagnostics": map[string]any{"capabilities": []string{"file_receive", "preview_launch", "terminal_host", "session_host", "ssh_host"},
+				"runtime_diagnostics": map[string]any{"capabilities": []string{"file_receive", "tunnel_host", "terminal_host", "session_host", "ssh_host"},
 					"worker_generation": 1, "os_boot_id": "boot-" + m.id, "worker_service_scope": "user", "connector_state": "ready", "connector_generation": 1, "observed_at": now}})
 			fleetDo(ctx, client, base, m, http.MethodPost, "/v1/runtime-observations", body, stats, true, nil)
 		}

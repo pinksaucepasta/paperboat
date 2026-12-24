@@ -20,7 +20,7 @@ import (
 func recipeCobraCommand() *cobra.Command {
 	root := &cobra.Command{Use: "recipe", Short: "Create and manage recipes that pair and set up machines", Long: `A recipe is a small JSON file (with comments, .jsonc) that says what happens on a machine when it
 joins: its tags, what it may reach, which ENV vaults it reads, which repository it
-pulls config from, which preview or tunnel it opens, and when it is removed. Create
+pulls config from, which tunnel it opens, and when it is removed. Create
 one with pb recipe create -f ci.jsonc; the printed token, set as PB_RECIPE, pairs and
 sets up a machine with one command and no prompt.`, Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error { return command.Help() }}
 	root.AddCommand(recipeCreateCommand(), recipeListCommand(), recipeShowCommand(), recipeUpdateCommand(), recipeRotateCommand(), recipeRevokeCommand(), recipeSchemaCommand())
@@ -154,9 +154,6 @@ func writeRecipeSummary(out io.Writer, r recipe.Recipe, stored api.Recipe) {
 	if r.Config != nil {
 		row("Config", "pulled from repository "+r.Config.Repository)
 	}
-	for _, p := range r.Preview {
-		row("Preview", fmt.Sprintf("port %d for %s", p.Port, p.TTL))
-	}
 	for _, t := range r.Tunnel {
 		target := t.From
 		if t.Port != 0 {
@@ -281,7 +278,7 @@ func recipeMachineState(m api.RecipeMachine) string {
 func recipeUpdateCommand() *cobra.Command {
 	command := &cobra.Command{Use: "update -f <file>", Short: "Change a recipe from its file", Long: `Change a recipe to what its file now says; the recipe is named by the file's base
 name. The token stays the same. Online machines from the recipe apply the new
-revision at once (tags change server-side; ENV, config, preview and tunnel sections
+revision at once (tags change server-side; ENV, config and tunnel sections
 are created, changed or removed on each machine).`, Example: "  pb recipe update -f ci.jsonc", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, args []string) error {
 		path, err := recipeFileFlag(command)
 		if err != nil {

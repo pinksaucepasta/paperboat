@@ -20,8 +20,8 @@ func TestExpectedAdmissionIndexByCarrierIdentity(t *testing.T) {
 		for route := 2; route >= 0; route-- {
 			a := testExpectedAdmissionForRegistry(now.Add(time.Hour))
 			a.Identity.SessionID = fmt.Sprintf("session_%d", carrier)
-			a.PreviewID, a.OperationID, a.RouteID = fmt.Sprintf("preview_%d_%d", carrier, route), fmt.Sprintf("operation_%d_%d", carrier, route), fmt.Sprintf("route_%d_%d", carrier, route)
-			a.Hostname = fmt.Sprintf("p-%d-%d.preview.example.test", carrier, route)
+			a.TunnelID, a.RouteID = fmt.Sprintf("tunnel_%d_%d", carrier, route), fmt.Sprintf("route_%d_%d", carrier, route)
+			a.Hostname = fmt.Sprintf("p-%d-%d.tunnels.example.test", carrier, route)
 			a.Endpoint = "https://" + a.Hostname
 			admissions = append(admissions, a)
 		}
@@ -41,7 +41,7 @@ func TestExpectedAdmissionIndexByCarrierIdentity(t *testing.T) {
 		t.Fatalf("carrier 1 has %d admissions, want 3", len(got))
 	}
 	for i, a := range got {
-		if a.Identity != identity || (i > 0 && got[i-1].key() >= a.key()) {
+		if a.Identity != identity || (i > 0 && got[i-1].RouteID >= a.RouteID) {
 			t.Fatalf("index for carrier 1 = %+v", got)
 		}
 	}
@@ -51,22 +51,6 @@ func TestExpectedAdmissionIndexByCarrierIdentity(t *testing.T) {
 	}
 	if len(registry.ForIdentity(identity, now)) != 0 || len(registry.ForIdentity(admissions[0].Identity, now)) != 3 {
 		t.Fatal("index not rebuilt on change")
-	}
-}
-
-func TestExpectsNamesOnlyUnexpiredAdmittedHosts(t *testing.T) {
-	registry, err := NewExpectedAdmissionRegistry(ExpectedAdmissionRegistryConfig{NodeID: "edge_1", ProcessEpoch: "_epoch12"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer registry.Close()
-	now := time.Now()
-	registry.mu.Lock()
-	registry.byKey["a"] = ExpectedAdmission{Hostname: "fresh.preview.example.test", ExpiresAt: now.Add(time.Minute)}
-	registry.byKey["b"] = ExpectedAdmission{Hostname: "old.preview.example.test", ExpiresAt: now.Add(-time.Second)}
-	registry.mu.Unlock()
-	if !registry.Expects("fresh.preview.example.test", now) || registry.Expects("old.preview.example.test", now) || registry.Expects("other.preview.example.test", now) || registry.Expects("", now) {
-		t.Fatal("Expects answered wrongly")
 	}
 }
 
@@ -85,8 +69,8 @@ func BenchmarkForIdentityWithManyAdmissions(b *testing.B) {
 			for i := 0; i < total; i++ {
 				a := testExpectedAdmissionForRegistry(now.Add(time.Hour))
 				a.Identity.SessionID = fmt.Sprintf("session_%d", i/3)
-				a.PreviewID, a.OperationID, a.RouteID = fmt.Sprintf("preview_%d", i), fmt.Sprintf("operation_%d", i), fmt.Sprintf("route_%d", i)
-				a.Hostname = fmt.Sprintf("p-%d.preview.example.test", i)
+				a.TunnelID, a.RouteID = fmt.Sprintf("tunnel_%d", i), fmt.Sprintf("route_%d", i)
+				a.Hostname = fmt.Sprintf("p-%d.tunnels.example.test", i)
 				a.Endpoint = "https://" + a.Hostname
 				admissions = append(admissions, a)
 			}

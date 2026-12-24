@@ -43,7 +43,7 @@ func assertNativeConsumerWorkspace(t *testing.T, store *db.DB, service *Service,
 		exec(`INSERT INTO user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$1,'linux','amd64','/workspace','online','occupied',true,1)`, machine, owner)
 		exec(`INSERT INTO cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,$1,'Usage','desktop','linux',ARRAY['account:read'],'active',$3,$3)`, client, member, now)
 		for _, c := range []struct{ consumer, capability, kind string }{
-			{"terminal", "terminal", "terminal"}, {"exec", "exec", "exec"}, {"ssh", "managed_ssh", "ssh"}, {"file_transfer", "files", "file_transfer"}, {"private_http", "private_access", "private_http"}, {"private_tcp", "private_access", "private_tcp"},
+			{"terminal", "terminal", "terminal"}, {"exec", "exec", "exec"}, {"ssh", "managed_ssh", "ssh"}, {"file_transfer", "files", "file_transfer"}, {"private_tcp", "private_access", "private_tcp"},
 		} {
 			t.Run(c.consumer, func(t *testing.T) {
 				session := "native_" + c.consumer + suffix

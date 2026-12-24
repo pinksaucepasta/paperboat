@@ -93,7 +93,7 @@ func (s *Service) StartNativeLink(ctx context.Context, user, client string) (Nat
 	if err != nil {
 		return NativeLink{}, err
 	}
-	// The token rides in the fragment: it never reaches a server log or a link previewer,
+	// The token rides in the fragment: it never reaches a server log or a link leaseer,
 	// and the console page reads it to review, approve or cancel the request.
 	item.BrowserURL = s.ConsoleOrigin() + "/github/connect?link=" + url.QueryEscape(item.ID) + "#" + launch
 	return item, nil
@@ -122,7 +122,7 @@ func (s *Service) NativeLinkStatus(ctx context.Context, user, client, id string,
 }
 
 // ReviewNativeLink shows the signed-in console user the CLI's request. It changes nothing,
-// so a reload, a link preview or a second tab never spends the request.
+// so a reload, a link temporary tunnel or a second tab never spends the request.
 func (s *Service) ReviewNativeLink(ctx context.Context, viewer, id, token string) (NativeLinkReview, error) {
 	var review NativeLinkReview
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {

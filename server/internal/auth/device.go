@@ -987,14 +987,14 @@ func (s *DeviceService) userCodeHashList(v string) string {
 	return s.hashList("user-code:" + normalizeUserCode(v))
 }
 
-// appScopes: an app reads the account, its machines and their previews and tunnels (to open them) and connects to
-// machines; it never revokes other clients, uploads diagnostics or manages previews, tunnels and operations. It may
+// appScopes: an app reads the account, its machines and their tunnels (to open them) and connects to
+// machines; it never revokes other clients, uploads diagnostics or manages tunnels and operations. It may
 // share a machine's Inbox file as a link: inbox:share is accepted on POST /v1/machines/{id}/inbox/{file_id}/share
-// only (httpapi router), where it stands for previews:write. Keep in step with cli api.AppScopes.
-var appScopes = []string{"account:read", "machines:read", "machines:connect", "session:refresh", "previews:read", "tunnels:read", "inbox:share"}
+// only (httpapi router), where it stands for tunnels:write. Keep in step with cli api.AppScopes.
+var appScopes = []string{"account:read", "machines:read", "machines:connect", "session:refresh", "tunnels:read", "inbox:share"}
 
-// requestableScopes is the exact scope set a device type must ask for. inbox:share is a narrowing of previews:write,
-// so an app may hold it wherever previews:write is allowed; it is not in the configured list, which desktop clients
+// requestableScopes is the exact scope set a device type must ask for. inbox:share is a narrowing of tunnels:write,
+// so an app may hold it wherever tunnels:write is allowed; it is not in the configured list, which desktop clients
 // must request exactly.
 func requestableScopes(deviceType string, allowed []string) []string {
 	if deviceType != "app" {
@@ -1002,7 +1002,7 @@ func requestableScopes(deviceType string, allowed []string) []string {
 	}
 	return slices.DeleteFunc(slices.Clone(appScopes), func(v string) bool {
 		if v == "inbox:share" {
-			v = "previews:write"
+			v = "tunnels:write"
 		}
 		return !slices.Contains(allowed, v)
 	})

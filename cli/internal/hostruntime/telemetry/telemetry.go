@@ -304,9 +304,9 @@ func (r *Registry) RecordTerminalStage(stage string, duration time.Duration, byt
 
 func DefaultDescriptors() []Descriptor {
 	return []Descriptor{
-		{Name: "paperboat_runtime_operations_total", Kind: Counter, Labels: map[string]map[string]bool{"component": set("protocol", "auth", "session", "upload", "preview", "connector", "update", "service", "storage"), "result": set("ok", "replayed", "rejected", "conflict", "canceled", "deadline", "unavailable")}},
-		{Name: "paperboat_runtime_active_resources", Kind: Gauge, Labels: map[string]map[string]bool{"kind": set("sessions", "attachments", "processes", "uploads", "previews", "connectors", "serves_foreground", "serves_detached")}},
-		{Name: "paperboat_runtime_readiness", Kind: Gauge, Labels: map[string]map[string]bool{"capability": set("terminal", "upload", "preview", "health", "connector", "update"), "state": set("ready", "degraded", "unavailable")}},
+		{Name: "paperboat_runtime_operations_total", Kind: Counter, Labels: map[string]map[string]bool{"component": set("protocol", "auth", "session", "upload", "tunnel", "connector", "update", "service", "storage"), "result": set("ok", "replayed", "rejected", "conflict", "canceled", "deadline", "unavailable")}},
+		{Name: "paperboat_runtime_active_resources", Kind: Gauge, Labels: map[string]map[string]bool{"kind": set("sessions", "attachments", "processes", "uploads", "tunnels", "connectors", "serves_foreground", "serves_detached")}},
+		{Name: "paperboat_runtime_readiness", Kind: Gauge, Labels: map[string]map[string]bool{"capability": set("terminal", "upload", "tunnel", "health", "connector", "update"), "state": set("ready", "degraded", "unavailable")}},
 		{Name: "paperboat_runtime_connector_retries_total", Kind: Counter, Labels: map[string]map[string]bool{"transport": set("quic", "tcp_dedicated", "tcp_mux", "none"), "result": set("connected", "failed", "replaced", "canceled")}},
 		{Name: "paperboat_runtime_restart_total", Kind: Counter},
 		{Name: MetricServiceUptime, Kind: Gauge},
@@ -334,9 +334,9 @@ func DefaultDescriptors() []Descriptor {
 		{Name: "paperboat_runtime_terminal_compression_bytes_total", Kind: Counter, Labels: map[string]map[string]bool{"kind": set("raw", "encoded")}},
 		{Name: "paperboat_runtime_terminal_compression_nanoseconds_total", Kind: Counter, Labels: map[string]map[string]bool{"stage": set("encode", "decode")}},
 		{Name: "paperboat_runtime_terminal_compression_failures_total", Kind: Counter, Labels: map[string]map[string]bool{"stage": set("encode", "decode")}},
-		{Name: "paperboat_runtime_delivery_total", Kind: Counter, Labels: map[string]map[string]bool{"kind": set("runtime", "preview"), "result": set("delivered", "failed", "canceled")}},
+		{Name: "paperboat_runtime_delivery_total", Kind: Counter, Labels: map[string]map[string]bool{"kind": set("runtime", "tunnel"), "result": set("delivered", "failed", "canceled")}},
 		{Name: "paperboat_runtime_cleanup_total", Kind: Counter, Labels: map[string]map[string]bool{"kind": set("upload", "update", "session"), "result": set("removed", "preserved", "failed")}},
-		{Name: "paperboat_runtime_serve_events_total", Kind: Counter, Labels: map[string]map[string]bool{"event": set("selection", "validation", "listener_start", "listener_stop", "preview_registration", "readiness", "ownership_transfer", "lease_acquire", "lease_renew", "lease_release", "lease_loss", "restart", "source_invalidation", "revoke", "drain", "cleanup", "orphan_cleanup"), "result": set("ok", "failed", "canceled", "timeout", "expired", "removed", "preserved")}},
+		{Name: "paperboat_runtime_serve_events_total", Kind: Counter, Labels: map[string]map[string]bool{"event": set("selection", "validation", "listener_start", "listener_stop", "tunnel_registration", "readiness", "ownership_transfer", "lease_acquire", "lease_renew", "lease_release", "lease_loss", "restart", "source_invalidation", "revoke", "drain", "cleanup", "orphan_cleanup"), "result": set("ok", "failed", "canceled", "timeout", "expired", "removed", "preserved")}},
 		{Name: "paperboat_runtime_serve_latency_seconds", Kind: Histogram, Labels: map[string]map[string]bool{"stage": set("selection", "validation", "readiness", "drain", "reconciliation"), "owner": set("foreground", "detached"), "result": set("ok", "failed", "canceled", "timeout")}},
 	}
 }

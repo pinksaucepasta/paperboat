@@ -83,7 +83,7 @@ class Sizes(unittest.TestCase):
         self.assertEqual(len(S.NAME_129.encode()), 129)
         self.assertEqual(len(S.VALUE_OVER.encode()), (256 << 10) + 1)
 
-    def test_the_preview_ttl_is_over_the_24_hour_maximum(self):
+    def test_the_temporary_ttl_is_over_the_24_hour_maximum(self):
         self.assertEqual(S.TTL_OVER, '25h')
 
 

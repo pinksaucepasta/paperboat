@@ -2,7 +2,7 @@
 
 Capture only timestamps and stable request, project, environment, endpoint, intent, and operation
 IDs. Never capture codes, tokens, URLs containing credentials, terminal output,
-file/preview bytes, private keys, candidate addresses, or local/machine paths.
+file bytes, private keys, candidate addresses, or local/machine paths.
 
 ## WorkOS outage
 
@@ -102,21 +102,21 @@ reports repeated failures.
 3. Restore the host-runtime cleanup worker and run its idempotent cleanup operation.
 4. Verify expired files are gone, active files remain readable, traversal is rejected, and new transfers obey retention.
 
-## Served preview workload drift
+## Served temporary tunnel workload drift
 
-Detection: an active preview has no ready carrier or origin, its owner session expired, its
+Detection: an active temporary tunnel has no ready carrier or origin, its owner session expired, its
 route generation is stale, or its source identity is invalid.
 
-1. Identify the preview, machine, operation, connector session, and config generation
+1. Identify the temporary tunnel, machine, operation, connector session, and config generation
    without recording source paths, public URLs, request data, or credentials.
-2. Use `pb preview stop <preview>` to converge server and host-runtime state. Do not remove
+2. Use `pb tunnel delete <tunnel>` to converge server and host-runtime state. Do not remove
    only the route or terminate only the carrier.
-3. For a replaced or escaping source, keep the preview stopped and have the owner select
+3. For a replaced or escaping source, keep the temporary tunnel stopped and have the owner select
    the intended target again. Never weaken the stored source identity check.
 4. If cleanup was interrupted, let hostd reconcile the terminal lease before removing any
    orphaned local owner session.
 5. Verify no route, owner session, carrier registration, credential-renewal loop, or private
-   proxy rule remains for the stopped preview.
+   proxy rule remains for the stopped temporary tunnel.
 
 ## Recovery evidence
 
@@ -125,9 +125,9 @@ version/protocol, root cause, containment, recovery verification, and whether
 alerts or thresholds need adjustment. Exercise these runbooks against a
 production-shaped environment before release.
 
-Preview, durable tunnel, custom-domain, connector, private-access, and update
+Tunnel, custom-domain, connector, private-access, and update
 procedures are collected in
-[runbooks-preview-tunnels.md](runbooks-preview-tunnels.md).
+[runbooks-tunnels.md](runbooks-tunnels.md).
 
 ## One support reference and optional Sentry
 

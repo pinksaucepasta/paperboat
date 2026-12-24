@@ -50,7 +50,7 @@ func TestTunnelAccessKeyCommands(t *testing.T) {
 		deps.resolve = func(context.Context, *api.Client, string) (string, error) { return "tun_1", nil }
 	})
 	run := func(args ...string) (string, error) {
-		command := accessKeyCommand("tunnel")
+		command := accessKeyCommand()
 		var out bytes.Buffer
 		command.SetOut(&out)
 		command.SetErr(&out)

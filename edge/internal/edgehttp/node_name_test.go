@@ -105,7 +105,7 @@ func TestForwardedVisitorLeavesALogLine(t *testing.T) {
 		Msg, Node, Holders, Name string
 		NodeID                   string `json:"node_id"`
 	}
-	if err := json.Unmarshal(logged.Bytes(), &line); err != nil || line.Msg != "preview_forwarded" || line.Node != "europe-helsinki-1" || line.NodeID != testNodeID || line.Holders != "peer" || line.Name == "" {
+	if err := json.Unmarshal(logged.Bytes(), &line); err != nil || line.Msg != "tunnel_forwarded" || line.Node != "europe-helsinki-1" || line.NodeID != testNodeID || line.Holders != "peer" || line.Name == "" {
 		t.Fatalf("log line %q (err %v)", logged.String(), err)
 	}
 	if strings.Contains(logged.String(), "app.example.test") {
@@ -134,7 +134,7 @@ func TestBrandedPageNamesTheAnsweringNode(t *testing.T) {
 	}
 	registry, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 	defer registry.Close()
-	shared := newSharedTLSListener(raw, &takedownAuthority{}, registry, func(string) bool { return false }, "", nil, nil, nil)
+	shared := newSharedTLSListener(raw, &takedownAuthority{}, registry, func(string) bool { return false }, "", nil, nil)
 	shared.ServeUnknownNamesWithPage(serverTLS)
 	shared.SetForwarding(ForwardHooks{Forwarder: noHolder{}})
 	server := &http.Server{TLSConfig: serverTLS, Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})}

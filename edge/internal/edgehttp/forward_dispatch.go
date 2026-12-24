@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/forward"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
@@ -167,15 +166,12 @@ type hostAdmission struct {
 	infrastructureHTTPS bool
 	authorizedHTTPS     bool
 	// decisionOnly marks a name authorized only by a cached ingress decision for this node: no carrier here admits it,
-	// and it is neither withheld nor its owner offline. The decision outlives a carrier that left until the server's
+	// and it is not withheld. The decision outlives a carrier that left until the server's
 	// next snapshot (and is renewed locally while out of sync), so dispatch forwards such a name to a peer that holds it.
 	decisionOnly bool
 	selected     *connectorprotocol.IngressDecision // the TLS passthrough decision, when that is the path
 	// refused and routeID say why the name was not resolved, for the edge_tls_visitor_closed line.
 	refused, routeID string
-	// authority says how the exact preview authority answered a carrier-attached name ("" when it was not asked),
-	// for the preview_unserved line only.
-	authority string
 }
 
 // resolveHost decides how host is served from the current authority; false means it is denied (the connection is
@@ -203,7 +199,6 @@ func (l *SharedTLSListener) resolveHost(host string) (hostAdmission, bool) {
 	// Customer aliases need ingress authority even when the route matcher names
 	// a different host. Configuration membership cannot grant TLS ownership;
 	// only live server-admitted runtime/private carriers supply that exception.
-	authority := ""
 	admitted := l.admittedHTTPSHostname != nil && l.admittedHTTPSHostname(host)
 	authorizedHTTPS := admitted
 	for _, decision := range decisions {
@@ -225,41 +220,12 @@ func (l *SharedTLSListener) resolveHost(host string) (hostAdmission, bool) {
 	if decisionOnly {
 		if taken, ok := l.authority.(interface{ Withheld(string) bool }); ok && taken.Withheld(host) {
 			decisionOnly = false
-		} else if offline, ok := l.authority.(interface{ OwnerOffline(string) bool }); ok && offline.OwnerOffline(host) {
-			decisionOnly = false
 		}
 	}
-	// A preview whose owner machine is asleep gets TLS for its "machine offline" page. Its carrier is gone, so the
-	// route matcher no longer names it (https is false): the server's offline list is the authority for the name.
-	// A route the server withheld for its own failure gets TLS the same way, for its 503 page instead of a close.
+	// A route the server withheld for its own failure gets TLS for its 503 page instead of a close.
 	if !authorizedHTTPS {
-		if offline, ok := l.authority.(interface{ OwnerOffline(string) bool }); ok && offline.OwnerOffline(host) {
+		if failed, ok := l.authority.(interface{ Unavailable(string) bool }); ok && failed.Unavailable(host) {
 			authorizedHTTPS = true
-		} else if failed, ok := l.authority.(interface{ Unavailable(string) bool }); ok && failed.Unavailable(host) {
-			authorizedHTTPS = true
-		}
-	}
-	// The locally admitted public preview may become ready after the cached
-	// complete snapshot was fetched. Refresh its exact authority before any TLS
-	// writes, then inspect every binding for this hostname for protocol conflicts.
-	if !authorizedHTTPS && !infrastructureHTTPS && https && l.previewHTTPSAuthority != nil {
-		refresh, stop := context.WithTimeout(l.ctx, 2*time.Second)
-		defer stop()
-		authErr := l.previewHTTPSAuthority(refresh, host)
-		authority = authorityOutcome(authErr)
-		if err := authErr; err == nil {
-			decisions, err = l.authority.SnapshotForHost(refresh, host)
-			if err != nil {
-				return hostAdmission{refused: "authority_unavailable"}, false
-			}
-			for _, decision := range decisions {
-				if decision.Binding.Protocol == "http" && decision.Binding.Hostname == host {
-					if decision.Validate(time.Now().UTC()) != nil {
-						return hostAdmission{refused: "http_decision_invalid", routeID: decision.Binding.RouteID}, false
-					}
-					authorizedHTTPS = true
-				}
-			}
 		}
 	}
 	var selected *connectorprotocol.IngressDecision
@@ -277,32 +243,7 @@ func (l *SharedTLSListener) resolveHost(host string) (hostAdmission, bool) {
 		current := d
 		selected = &current
 	}
-	return hostAdmission{decisions: decisions, https: https, infrastructureHTTPS: infrastructureHTTPS, authorizedHTTPS: authorizedHTTPS, decisionOnly: decisionOnly, selected: selected, authority: authority}, true
-}
-
-// awaitsAuthority: the carrier is attached here and the server has not answered for it yet (its lookup timed out, or its
-// decision is not published yet), so dispatch waits for that answer instead of a 404.
-func (a hostAdmission) awaitsAuthority() bool {
-	return a.https && (a.authority == "timeout" || a.authority == "pending")
-}
-
-// authorityOutcome names an exact preview authority answer for the preview_unserved line, never its text.
-func authorityOutcome(err error) string {
-	switch {
-	case err == nil:
-		return "ok"
-	case errors.Is(err, context.DeadlineExceeded):
-		return "timeout"
-	case errors.Is(err, control.ErrPreviewPending):
-		return "pending"
-	case errors.Is(err, connectorprotocol.ErrIngressDenied):
-		return "denied"
-	case errors.Is(err, control.ErrControlInvalid):
-		return "invalid"
-	case errors.Is(err, control.ErrControlUnavailable):
-		return "unavailable"
-	}
-	return "other"
+	return hostAdmission{decisions: decisions, https: https, infrastructureHTTPS: infrastructureHTTPS, authorizedHTTPS: authorizedHTTPS, decisionOnly: decisionOnly, selected: selected}, true
 }
 
 // ServerName is the SNI of a visitor's ClientHello, by the listener's own inspection. It reads memory only, so it
@@ -319,9 +260,9 @@ func (l *SharedTLSListener) Admit(host string) error {
 		return forward.ErrDraining // as Inject: an ended listener is draining, not a holder that lost the name
 	}
 	adm, ok := l.resolveHost(host)
-	// The carrier is attached here but the server's answer timed out or does not list it yet: take the visitor, dispatch
+	// The route is served here but the server's answer timed out or does not list it yet: take the visitor, dispatch
 	// waits for that answer (awaitAdmission); refusing gave the forwarding node's 503 (12-03 anvit 17:36Z, us-west-1 authority=timeout).
-	if ok && adm.awaitsAuthority() {
+	if ok && adm.https {
 		return nil
 	}
 	if !ok || !(adm.selected != nil || adm.authorizedHTTPS || adm.infrastructureHTTPS) {
@@ -343,9 +284,9 @@ func (l *SharedTLSListener) Admit(host string) error {
 const http3AttachWait = 3 * time.Second
 
 // AdmitHTTP3 reports whether HTTP/3 may answer host here. HTTP/3 is never forwarded, so it takes only names this node
-// serves. A preview turns ready when its first edge holds it and the others attach within a second or so; until then a
+// serves. A temporary tunnel turns ready when its first edge holds it and the others attach within a second or so; until then a
 // TCP visitor of one of them is forwarded to a holder, while HTTP/3 was refused at once (CRYPTO_ERROR 0x150, roll #9
-// preview-protocols:apple). So when a peer holds a name of ours, the handshake waits, bounded in time and in number
+// tunnel-protocols:apple). So when a peer holds a name of ours, the handshake waits, bounded in time and in number
 // (HTTP/3's own hold set: a UDP client cannot use up the TCP takeover holds), for this node to hold it too. The wait
 // reads memory only (the local carrier), so a slow control plane cannot stretch it.
 func (l *SharedTLSListener) AdmitHTTP3(host string) bool {

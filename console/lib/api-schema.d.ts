@@ -338,7 +338,7 @@ export interface paths {
         get: operations["get_v1_selfhost_pools_capability"];
         /**
          * Replace the selected account or team traffic pool
-         * @description The tunnel capability supports account- or team-scoped policies; the relay capability remains account-scoped. Team tunnel policies govern that team's browser publications. Changing tunnel edge ownership while workspace previews or tunnels are active returns HTTP 400 with recovery instructions; the server never silently changes live publications. Selected-only mode has no managed fallback.
+         * @description The tunnel capability supports account- or team-scoped policies; the relay capability remains account-scoped. Team tunnel policies govern that team's browser publications. Changing tunnel edge ownership while workspace tunnels are active returns HTTP 400 with recovery instructions; the server never silently changes live publications. Selected-only mode has no managed fallback.
          */
         put: operations["put_v1_selfhost_pools_capability"];
         post?: never;
@@ -520,7 +520,7 @@ export interface paths {
         put?: never;
         /**
          * Discover the complete current same-account private route snapshot
-         * @description Stable-host-only. Returns only current private preview and durable HTTP/TCP bindings for the authenticated online enrolled machine. The bounded result is complete or the request fails.
+         * @description Stable-host-only. Returns only current private HTTP and TCP bindings for the authenticated online enrolled machine. The bounded result is complete or the request fails.
          */
         post: operations["post_v1_private_access_routes"];
         delete?: never;
@@ -1294,152 +1294,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/previews": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List preview leases
-         * @description Returns the authenticated account's temporary preview leases in stable cursor order. Preview leases are never restored after reboot.
-         */
-        get: operations["get_v1_previews"];
-        put?: never;
-        /**
-         * Create a preview lease
-         * @description Allocates a random temporary endpoint for the selected owner machine and local target. The request cannot choose a vanity hostname. A dashboard may select another online owner; an owner host must additionally send its renewable machine identity and exact request proof so the server can derive the machine actor without trusting a CLI client-session ID. Pending dispatch or readiness returns the operation resource in data.
-         */
-        post: operations["post_v1_previews"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/previews/{preview_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                preview_id: components["parameters"]["PreviewID"];
-            };
-            cookie?: never;
-        };
-        /**
-         * Get a preview lease
-         * @description Returns one account-scoped preview lease and its separate allocation, edge, and origin states.
-         */
-        get: operations["get_v1_previews_preview_id"];
-        put?: never;
-        post?: never;
-        /**
-         * Stop a preview lease
-         * @description Stops the temporary preview, releases its random endpoint, and is idempotent. The strong ETag prevents stopping a stale lease generation.
-         */
-        delete: operations["delete_v1_previews_preview_id"];
-        options?: never;
-        head?: never;
-        /**
-         * Change who can open a running preview
-         * @description Sets the preview's access mode; its address, lifetime and lease generation stay. Every browser sign-in the old mode admitted ends; access keys keep working, and the edge ends open connections. Setting the mode it already has changes nothing. The preview's own account may choose any mode; someone else who manages it may only make it private. A TCP preview is only ever private, and an on-demand preview takes its access from its policy.
-         */
-        patch: operations["patch_v1_previews_preview_id"];
-        trace?: never;
-    };
-    "/v1/previews/{preview_id}/make-permanent": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                preview_id: components["parameters"]["PreviewID"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Make a preview permanent
-         * @description Turns the preview into a tunnel on the same machine that keeps its address, access mode, allowed people, IP rules, custom domains and team shares; only the time limit goes. People using the link are not interrupted. Checked like creating a tunnel (plan limit, permissions); a refusal changes nothing. Only the person who shared the preview can do it. The preview is then in no list, and a read of it names its tunnel_id.
-         */
-        post: operations["post_v1_previews_preview_id_make_permanent"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/previews/{preview_id}/lease/renew": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                preview_id: components["parameters"]["PreviewID"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Renew a preview lease
-         * @description Extends the owner machine's active preview lease up to its requested deadline.
-         */
-        post: operations["post_v1_previews_preview_id_lease_renew"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/previews/{preview_id}/readiness": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                preview_id: components["parameters"]["PreviewID"];
-            };
-            cookie?: never;
-        };
-        /**
-         * Read exact owner-machine preview publication readiness
-         * @description Machine-only read of the canonical preview lease and strong ETag, including connecting, ready and terminal states. Send the renewable machine identity as bearer and X-Paperboat-Machine-Identity, and a fresh X-Paperboat-Machine-Proof bound to GET, this exact path, empty body and current installation. No Idempotency-Key or If-Match is required. The signed machine must own this exact preview; no user session or other machine grant substitutes. Responses are never cached.
-         */
-        get: operations["get_v1_previews_preview_id_readiness"];
-        put?: never;
-        /**
-         * Report machine preview readiness
-         * @description The owner machine reports real edge and origin readiness for a previously dispatched preview. Send the renewable machine identity as the bearer and X-Paperboat-Machine-Identity, and bind X-Paperboat-Machine-Proof to the exact method, path, body, installation generation, and server create operation. Idempotency-Key is the server create operation ID. Browser sessions cannot complete this generation CAS.
-         */
-        post: operations["post_v1_previews_preview_id_readiness"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/previews/{preview_id}/events": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                preview_id: components["parameters"]["PreviewID"];
-            };
-            cookie?: never;
-        };
-        /**
-         * Read preview lifecycle events
-         * @description Returns a bounded JSON event page by default. Send Accept: text/event-stream to receive resumable SSE events; cursor and Last-Event-ID must agree when both are supplied.
-         */
-        get: operations["get_v1_previews_preview_id_events"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/edges": {
         parameters: {
             query?: never;
@@ -1469,12 +1323,12 @@ export interface paths {
         };
         /**
          * Read a workspace's primary and backup region
-         * @description Returns the two regions that serve the workspace's previews and tunnels: both Paperboat's or both its own servers. The pair is the workspace's stored pair, assigned when a machine first attaches or the periodic reconcile runs. Which machines of a region serve the workspace is the server's choice; a machine holds a carrier to every ready node of both regions.
+         * @description Returns the two regions that serve the workspace's tunnels: both Paperboat's or both its own servers. The pair is the workspace's stored pair, assigned when a machine first attaches or the periodic reconcile runs. Which machines of a region serve the workspace is the server's choice; a machine holds a carrier to every ready node of both regions.
          */
         get: operations["get_v1_edges_pair"];
         /**
          * Choose a workspace's primary and backup region
-         * @description Pass kind managed with region ids from GET /v1/edges, or kind self_hosted with regions of your own servers. One region is enough; fallback_region is an optional second one, and both serve. The change goes through the tunnel pool policy and the workspace pair, and the workspace's machines are told to look again; every own server of these regions joins the pool. Switching between Paperboat's regions and your own servers is refused with 409 previews_running (details.count, and details.items: the first 50 running things as {kind: preview|tunnel, id, name}) while the workspace has running previews or tunnels. A region that is not available to the workspace right now is refused with 400 invalid_request naming the region. Only the owner or an admin of a team can change its pair.
+         * @description Pass kind managed with region ids from GET /v1/edges, or kind self_hosted with regions of your own servers. One region is enough; fallback_region is an optional second one, and both serve. The change goes through the tunnel pool policy and the workspace pair, and the workspace's machines are told to look again; every own server of these regions joins the pool. Switching between Paperboat's regions and your own servers is refused with 409 tunnels_running (details.count, and details.items: the first 50 running things as {id, name, temporary}) while the workspace has running tunnels. A region that is not available to the workspace right now is refused with 400 invalid_request naming the region. Only the owner or an admin of a team can change its pair.
          */
         put: operations["put_v1_edges_pair"];
         post?: never;
@@ -1532,36 +1386,16 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List durable tunnels
-         * @description Returns the authenticated account's durable tunnel identities in stable cursor order.
+         * List tunnels
+         * @description One list of the workspace's lasting and temporary tunnels: what is live first, newest first within that. With lifetime, only the tunnels of that lifetime, newest first, with states of their own.
          */
         get: operations["get_v1_tunnels"];
         put?: never;
         /**
-         * Create a durable tunnel
-         * @description Creates durable desired state only from a verified host-scoped machine identity. The signed machine proof is bound to the exact body and Idempotency-Key; connector credentials are never returned.
+         * Create a tunnel
+         * @description Creates a tunnel. Without lease it lasts, and only a verified machine identity creates it: the signed machine proof is bound to the exact body and Idempotency-Key, and connector credentials are never returned. With lease it is temporary: the server picks a random address and asks the owner machine to serve it. The console may name any of the person's online machines as the owner; an owner machine itself must send its renewable machine identity and request proof, so that the server never trusts a client session ID as a machine. Pending work returns the operation in data.
          */
         post: operations["post_v1_tunnels"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/publications": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List tunnels and previews together
-         * @description One list of the workspace's durable tunnels and temporary previews: what is live first, newest first within that. Its rows are those of GET /v1/tunnels and GET /v1/previews, authorized exactly as they are.
-         */
-        get: operations["get_v1_publications"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1590,10 +1424,7 @@ export interface paths {
     };
     "/v1/tunnels/{tunnel_id}": {
         parameters: {
-            query?: {
-                /** @description Filter by tunnel desired state, including deleted tombstones. */
-                state?: "active" | "paused" | "deleted";
-            };
+            query?: never;
             header?: never;
             path: {
                 tunnel_id: components["parameters"]["TunnelID"];
@@ -1601,22 +1432,22 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get a durable tunnel
-         * @description Returns the account-scoped durable tunnel read model. The ETag is the strong generation validator for subsequent mutations.
+         * Get a tunnel
+         * @description Returns the tunnel. Its ETag is the strong generation validator for later changes.
          */
         get: operations["get_v1_tunnels_tunnel_id"];
         put?: never;
         post?: never;
         /**
-         * Delete a durable tunnel
-         * @description Marks the tunnel deleted, preserving its audit history while connector and route cleanup proceeds. Deletion is idempotent and never reassigns the identity.
+         * Delete a tunnel
+         * @description Ends the tunnel for good, keeping its audit history while its routes are cleaned up. Repeating it changes nothing, and its identity is never used again.
          */
         delete: operations["delete_v1_tunnels_tunnel_id"];
         options?: never;
         head?: never;
         /**
-         * Update durable tunnel desired state
-         * @description Updates name, access mode, or optional expiry with idempotency and strong generation compare-and-swap. Pending reconciliation returns the operation in data.
+         * Change a tunnel
+         * @description Changes the name, access mode or end time, with idempotency and a strong generation compare-and-swap. A temporary tunnel takes only access_mode, without preconditions (tunnel_temporary for anything else). Pending reconciliation returns the operation in data.
          */
         patch: operations["patch_v1_tunnels_tunnel_id"];
         trace?: never;
@@ -1728,74 +1559,6 @@ export interface paths {
          * @description The key stops working at once, and requests it opened that are still running end within seconds.
          */
         delete: operations["tunnel_access_key_delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/previews/{preview_id}/ip-rules": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get preview IP rules
-         * @description The owner's IP allow and deny lists for this preview (CIDRs or single addresses, at most 256 each). Edges refuse an address a deny entry matches, or that no allow entry matches when allow is not empty, with 403 ip_restricted before the origin.
-         */
-        get: operations["get_v1_previews_preview_id_ip_rules"];
-        /**
-         * Replace preview IP rules
-         * @description The owner's IP allow and deny lists for this preview (CIDRs or single addresses, at most 256 each). Edges refuse an address a deny entry matches, or that no allow entry matches when allow is not empty, with 403 ip_restricted before the origin. Empty lists remove the rules. Entries come back normalized (masked prefixes, sorted, no duplicates).
-         */
-        put: operations["put_v1_previews_preview_id_ip_rules"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/previews/{preview_id}/access-keys": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List a preview's access keys
-         * @description The access keys of a web preview, oldest first, without their secrets. An access key lets a script, app or webhook sender use a link that is not open to anyone, without a sign-in: in the header Paperboat-Access-Token, or in the link as the query parameter paperboat-access-token. The edge removes both before your app sees the request. A key in the header opens everything, pages too; a key in the link never opens a page in a browser. Needs the right to change who can open the link.
-         */
-        get: operations["preview_access_keys_list"];
-        put?: never;
-        /**
-         * Create an access key for a preview
-         * @description Creates a key that works until it is deleted, the link ends, or the person who created it can no longer manage the link. Its secret is in this answer only. Only a signed-in person can create one: agents, API tokens and recipes are refused (access_key_needs_person). A link has at most 10.
-         */
-        post: operations["preview_access_key_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/previews/{preview_id}/access-keys/{key_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Delete an access key of a preview
-         * @description The key stops working at once, and requests it opened that are still running end within seconds.
-         */
-        delete: operations["preview_access_key_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1951,7 +1714,7 @@ export interface paths {
         put?: never;
         /**
          * Wait for a change to something the host caches
-         * @description Host-only, authenticated like carrier bootstrap by the renewable machine identity and a detached proof over the exact method, path and body; Idempotency-Key binds the proof operation. The host sends the generation of each topic it last saw. The server answers 200 as soon as any topic of that machine has a higher generation, naming only those topics, or 204 after up to 30 seconds without a change. Every answer carries X-Paperboat-Events-Answer, a signed statement of the answer (the unchanged one too) bound to the request body. A response carries generations, never data: the host refreshes the named topic itself. Generations are persisted per machine and topic, so a reconnecting host loses nothing. Topics: machine_access, peer_network, previews, tunnels, config, inventory.
+         * @description Host-only, authenticated like carrier bootstrap by the renewable machine identity and a detached proof over the exact method, path and body; Idempotency-Key binds the proof operation. The host sends the generation of each topic it last saw. The server answers 200 as soon as any topic of that machine has a higher generation, naming only those topics, or 204 after up to 30 seconds without a change. Every answer carries X-Paperboat-Events-Answer, a signed statement of the answer (the unchanged one too) bound to the request body. A response carries generations, never data: the host refreshes the named topic itself. Generations are persisted per machine and topic, so a reconnecting host loses nothing. Topics: machine_access, peer_network, tunnels, config, inventory.
          */
         post: operations["post_v1_machine_events_wait"];
         delete?: never;
@@ -2013,7 +1776,7 @@ export interface paths {
         put?: never;
         /**
          * Wait for a change to anything the signed-in account lists
-         * @description One long poll per signed-in app. The caller sends the generation of each account topic it last saw; the answer is 200 with the topics whose generation differs, or 204 after up to 55 seconds. A topic's generation covers the account's own audience-wide changes and its live personal machines. Generations only, never data: the client re-reads the named topics itself. The account is the authenticated principal's. A team machine, a team's previews and tunnels and other members' machines do not wake it, so the app also reads its lists when it returns to the foreground. An account holds at most 4 waits at once. API tokens and sessions started from one are refused, and so is a workspace selector: the answer is for the whole account.
+         * @description One long poll per signed-in app. The caller sends the generation of each account topic it last saw; the answer is 200 with the topics whose generation differs, or 204 after up to 55 seconds. A topic's generation covers the account's own audience-wide changes and its live personal machines. Generations only, never data: the client re-reads the named topics itself. The account is the authenticated principal's. A team machine, a team's tunnels and other members' machines do not wake it, so the app also reads its lists when it returns to the foreground. An account holds at most 4 waits at once. API tokens and sessions started from one are refused, and so is a workspace selector: the answer is for the whole account.
          */
         post: operations["post_v1_account_events_wait"];
         delete?: never;
@@ -2036,28 +1799,6 @@ export interface paths {
          * @description Returns redacted, bounded log entries with a cursor that can resume when later entries arrive. Secrets, authorization values, URL userinfo, and payloads are rejected.
          */
         get: operations["get_v1_tunnels_tunnel_id_logs"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/previews/{preview_id}/logs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                preview_id: components["parameters"]["PreviewID"];
-            };
-            cookie?: never;
-        };
-        /**
-         * List bounded preview logs
-         * @description Returns the same safe resumable log entry contract as tunnel logs, scoped to one temporary preview lease.
-         */
-        get: operations["get_v1_previews_preview_id_logs"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2252,7 +1993,7 @@ export interface paths {
         };
         /**
          * List account favorites
-         * @description Returns up to five machine, session, and preview favorites synchronized for the authenticated user.
+         * @description Returns up to five machine and session favorites synchronized for the authenticated user.
          */
         get: operations["get_v1_favorites"];
         /**
@@ -2702,14 +2443,14 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get preview or tunnel operation
+         * Get tunnel operation
          * @description Returns typed resumable progress. Cookie authentication requires no bearer scope. Bearer authentication requires operations:read.
          */
         get: operations["get_v1_operation"];
         put?: never;
         post?: never;
         /**
-         * Cancel a preview or tunnel operation where safe
+         * Cancel a tunnel operation where safe
          * @description Cancellation is idempotent. Work that has crossed a safe cancellation boundary returns a typed conflict.
          */
         delete: operations["delete_v1_operation"];
@@ -2885,7 +2626,7 @@ export interface paths {
         };
         /**
          * Count what each machine of the workspace runs
-         * @description Running terminal sessions, active tunnels and active previews per machine, counted through the three collections' own list paths (authorized exactly as GET /v1/terminal-sessions, /v1/tunnels and /v1/previews). Every page is counted up to 10,000 rows per kind; past that truncated is true. Answers may be up to 10 seconds old.
+         * @description Running terminal sessions and active tunnels per machine, counted through the collections' own list paths (authorized exactly as GET /v1/terminal-sessions and /v1/tunnels). Every page is counted up to 10,000 rows per kind; past that truncated is true. Answers may be up to 10 seconds old.
          */
         get: operations["get_v1_user_machines_running_counts"];
         put?: never;
@@ -3841,50 +3582,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/previews/{preview_id}/domains": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                preview_id: components["parameters"]["PreviewID"];
-            };
-            cookie?: never;
-        };
-        /** List preview domains */
-        get: operations["get_v1_previews_preview_id_domains"];
-        put?: never;
-        /**
-         * Create a domain binding
-         * @description Creates a normalized exact, apex, or one-label wildcard binding. Paperboat polls DNS using authoritative response TTLs and starts TLS issuance only after exact proof.
-         */
-        post: operations["post_v1_previews_preview_id_domains"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/previews/{preview_id}/domains/{domain_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                preview_id: components["parameters"]["PreviewID"];
-                domain_id: string;
-            };
-            cookie?: never;
-        };
-        /** Get a preview domain binding */
-        get: operations["get_v1_previews_preview_id_domains_domain_id"];
-        put?: never;
-        post?: never;
-        /** Delete a preview domain binding */
-        delete: operations["delete_v1_previews_preview_id_domains_domain_id"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/peer-network/register": {
         parameters: {
             query?: never;
@@ -4604,7 +4301,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                resource_kind: "preview" | "tunnel";
+                resource_kind: "tunnel";
                 resource_id: string;
                 route_id: string;
             };
@@ -4612,12 +4309,12 @@ export interface paths {
         };
         /**
          * Get the browser viewer policy for one exact route
-         * @description Owner or authorized resource manager only. A missing policy reports configured=false and leaves the existing native access mode in effect. Email and domain audiences require the viewer's current verified WorkOS email. This setting governs browser viewing only and does not grant native machine access. A pb sign-in needs the previews:read or tunnels:read scope of the resource kind. Tunnel policies report the current edge serving_state; previews report not_applicable.
+         * @description Owner or authorized resource manager only. A missing policy reports configured=false and leaves the existing native access mode in effect. Email and domain audiences require the viewer's current verified WorkOS email. This setting governs browser viewing only and does not grant native machine access. A pb sign-in needs the tunnels:read scope. Lasting tunnels report the current edge serving_state; temporary ones report not_applicable.
          */
         get: operations["browser_access_viewer_policy_get"];
         /**
          * Replace the browser viewer policy for one exact route
-         * @description Owner or authorized resource manager only, with a browser session and CSRF, or a pb sign-in holding the previews:write or tunnels:write scope of the resource kind; API tokens are refused. Replaces the full route policy using expected_generation (zero for the first write). Every non-owner viewer must satisfy this exact audience policy; owners retain access. A private preview or tunnel takes only owner, specific_emails or email_domain: it is never made public or opened to a team here, and when a team owns it or its machine, a listed viewer must also have that team's access to it. A team preview or tunnel takes only owner. The policy governs browser viewing: private access from a machine (pb access) and machine credentials gain nothing from it. Team access on a public tunnel is limited to current direct members of the selected team. Specific emails and domains require a verified current WorkOS email; domains match exactly after @. Policy changes revoke existing browser sessions. Native-public HTTP tunnel transitions may return 202 while edge serving_state is fencing or pending; reload until ready. A 409 edge_policy_transition_required means an unsupported edge transition was not saved; 409 native_access_widening_denied means the audience is not allowed for this native access mode.
+         * @description Owner or authorized resource manager only, with a browser session and CSRF, or a pb sign-in holding the tunnels:write scope of the resource kind; API tokens are refused. Replaces the full route policy using expected_generation (zero for the first write). Every non-owner viewer must satisfy this exact audience policy; owners retain access. A private tunnel takes only owner, specific_emails or email_domain: it is never made public or opened to a team here, and when a team owns it or its machine, a listed viewer must also have that team's access to it. A team tunnel takes only owner. The policy governs browser viewing: private access from a machine (pb access) and machine credentials gain nothing from it. Team access on a public tunnel is limited to current direct members of the selected team. Specific emails and domains require a verified current WorkOS email; domains match exactly after @. Policy changes revoke existing browser sessions. Native-public HTTP tunnel transitions may return 202 while edge serving_state is fencing or pending; reload until ready. A 409 edge_policy_transition_required means an unsupported edge transition was not saved; 409 native_access_widening_denied means the audience is not allowed for this native access mode.
          */
         put: operations["browser_access_viewer_policy_put"];
         post?: never;
@@ -5632,7 +5329,7 @@ export interface paths {
         put?: never;
         /**
          * Operator block publication
-         * @description Takes one preview or tunnel hostname down for violating the acceptable use policy: the server withholds its ingress decisions and edges answer a fixed page (451 when `legal`, else 403) without contacting the origin; the owning account is emailed. Revision is 1 for a hostname never blocked, else the block's version. Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
+         * @description Takes one tunnel hostname down for violating the acceptable use policy: the server withholds its ingress decisions and edges answer a fixed page (451 when `legal`, else 403) without contacting the origin; the owning account is emailed. Revision is 1 for a hostname never blocked, else the block's version. Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
          */
         post: operations["post_v1_admin_publications_hostname_block"];
         delete?: never;
@@ -6407,7 +6104,7 @@ export interface paths {
         put?: never;
         /**
          * Edge pulls the endpoint routes riding on agents' runtime carriers it holds
-         * @description The fast path of the runtime pull: only the endpoint routes (preview routes served on an agent's runtime carrier) for the carriers this edge holds, polled every 500 ms so a new preview is served within a second instead of waiting for the full pull.
+         * @description The fast path of the runtime pull: only the endpoint routes (those of temporary tunnels, served on an agent's runtime carrier) for the carriers this edge holds, polled every 500 ms so a new tunnel is served within a second instead of waiting for the full pull.
          */
         post: operations["post_v1_edge_runtime_endpoint_admissions"];
         delete?: never;
@@ -6484,7 +6181,7 @@ export interface paths {
         patch: operations["patch_v1_selfhost_regions_region_id"];
         trace?: never;
     };
-    "/v1/selfhost/placements/{resourceKind}/{resourceID}": {
+    "/v1/selfhost/placements/tunnel/{tunnelID}": {
         parameters: {
             query?: never;
             header?: never;
@@ -6492,12 +6189,12 @@ export interface paths {
             cookie?: never;
         };
         /** Read publication tunnel-server placement */
-        get: operations["get_v1_selfhost_placements_resource_kind_resource_id"];
+        get: operations["get_v1_selfhost_placements_tunnel_tunnel_id"];
         /**
          * Set publication tunnel-server placement
          * @description All resource custom domains use this eligible tunnel server. Null restores automatic selection from Paperboat and eligible pools. Exact resource ownership and installation visibility are enforced; self-hosted HTTP publication requires verified custom domains and ready certificates.
          */
-        put: operations["put_v1_selfhost_placements_resource_kind_resource_id"];
+        put: operations["put_v1_selfhost_placements_tunnel_tunnel_id"];
         post?: never;
         delete?: never;
         options?: never;
@@ -7475,7 +7172,7 @@ export interface paths {
         put?: never;
         /**
          * Share one Paperboat Inbox file as a link
-         * @description Creates a preview whose origin is that Inbox file on that machine (target scheme file, address the file id): the machine serves the file itself; the server asks it only for the file's size, never its name or bytes. HTML, Markdown, PDF, images and text open in the browser (HTML and SVG under a sandboxing Content-Security-Policy); anything else downloads. The file stays in the Inbox when the link ends. Needs the Inbox authority and the preview authority of POST /v1/previews, counts toward the plan's concurrent previews, and answers like it. Errors: 404 inbox_file_not_found or user_machine_not_found, 409 machine_offline or a plan limit, 413 file_too_large (over preview.shared_file_max_bytes).
+         * @description Creates a temporary tunnel whose origin is that Inbox file on that machine (target scheme file, address the file id): the machine serves the file itself; the server asks it only for the file's size, never its name or bytes. HTML, Markdown, PDF, images and text open in the browser (HTML and SVG under a sandboxing Content-Security-Policy); anything else downloads. The file stays in the Inbox when the link ends. Needs the Inbox authority and the tunnel authority of POST /v1/tunnels, counts toward the plan's running tunnels, and answers like it. Errors: 404 inbox_file_not_found or user_machine_not_found, 409 machine_offline or a plan limit, 413 file_too_large (over tunnel.shared_file_max_bytes).
          */
         post: operations["post_v1_user_machines_machine_id_inbox_file_id_share"];
         delete?: never;
@@ -7586,7 +7283,7 @@ export interface paths {
         put?: never;
         /**
          * Issue one-use encrypted browser inspector ticket
-         * @description Authenticated, CSRF-protected (F17). Opens the console's end-to-end encrypted inspector channel to the machine that serves a preview or tunnel, for one of the caller's own live inspector credentials. The ticket is single-use, lasts 30 seconds and is bound to the user, browser login, origin, browser key and credential. Captures never pass through the server; every request on the channel carries its own inspector grant, re-verified by the machine.
+         * @description Authenticated, CSRF-protected (F17). Opens the console's end-to-end encrypted inspector channel to the machine that serves a tunnel, for one of the caller's own live inspector credentials. The ticket is single-use, lasts 30 seconds and is bound to the user, browser login, origin, browser key and credential. Captures never pass through the server; every request on the channel carries its own inspector grant, re-verified by the machine.
          */
         post: operations["inspector_browser_ticket_issue"];
         delete?: never;
@@ -7624,7 +7321,7 @@ export interface paths {
         };
         /**
          * Search everything the reader can open in a workspace
-         * @description One search across machines (phones too), running terminals, active previews, tunnels, domains, port names, recordings, recipes, active API tokens and team members: a few of each type, under the same access rules as each type's own list. A type the reader has no part in is absent. An account that searches too often gets 429 with Retry-After. Ask again with type and a larger limit for more of one type.
+         * @description One search across machines (phones too), running terminals, active tunnels, domains, port names, recordings, recipes, active API tokens and team members: a few of each type, under the same access rules as each type's own list. A type the reader has no part in is absent. An account that searches too often gets 429 with Retry-After. Ask again with type and a larger limit for more of one type.
          */
         get: operations["get_v1_search"];
         put?: never;
@@ -8135,26 +7832,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/github/accounts/{account_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Disconnect a GitHub account
-         * @description Forgets this account's authorization and its repositories that no machine uses; the grant stays in the account's GitHub settings. 409 github_connection_in_use, naming the repository, while a machine syncs with one of them. Other accounts are not affected.
-         */
-        delete: operations["delete_v1_github_accounts_account_id"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/account/deletion-preview": {
         parameters: {
             query?: never;
@@ -8164,7 +7841,7 @@ export interface paths {
         };
         /**
          * Preview account deletion
-         * @description Browser session only. Lists what deleting the account removes (machines, personal ENV vaults, previews, tunnels, config sync, inbox items, API tokens, the active subscription) and the teams that are deleted with it or block it. reauthentication_required is true when the session signed in more than five minutes ago; deletion then needs a fresh sign-in.
+         * @description Browser session only. Lists what deleting the account removes (machines, personal ENV vaults, tunnels, config sync, inbox items, API tokens, the active subscription) and the teams that are deleted with it or block it. reauthentication_required is true when the session signed in more than five minutes ago; deletion then needs a fresh sign-in.
          */
         get: operations["get_v1_account_deletion_preview"];
         put?: never;
@@ -8247,13 +7924,13 @@ export interface paths {
         };
         /**
          * List the selected workspace's domains
-         * @description Every domain added to the workspace, with its DNS records, verification and certificate state and the tunnel and preview hostnames under it.
+         * @description Every domain added to the workspace, with its DNS records, verification and certificate state and the tunnel hostnames under it.
          */
         get: operations["get_v1_domains"];
         put?: never;
         /**
          * Add a domain to the selected workspace
-         * @description Adds an apex or subdomain. It verifies once its _acme-challenge CNAME exists; then any name one level under it can be used by tunnels and previews. Team domains are added by owners and admins. A domain another workspace added but never verified is taken over; a verified one is refused.
+         * @description Adds an apex or subdomain. It verifies once its _acme-challenge CNAME exists; then any name one level under it can be used by tunnels. Team domains are added by owners and admins. A domain another workspace added but never verified is taken over; a verified one is refused.
          */
         post: operations["post_v1_domains"];
         delete?: never;
@@ -8456,7 +8133,7 @@ export interface paths {
         post?: never;
         /**
          * Remove a workspace domain
-         * @description Refused with domain_in_use (and the hostnames that use it) while a tunnel or preview uses a name under it.
+         * @description Refused with domain_in_use (and the hostnames that use it) while a tunnel uses a name under it.
          */
         delete: operations["delete_v1_domains_domain_id"];
         options?: never;
@@ -8873,26 +8550,6 @@ export interface paths {
          * @description Like exec-descriptor, for managed SSH: an ssh_operation credential with scope ssh:operate and a managed_ssh access session. Other sessions need none; hosts admit their SSH from signed rules.
          */
         post: operations["post_v1_machines_machine_id_ssh_descriptor"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/preview-lease-renewals": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Renew many preview leases of one machine
-         * @description Renews up to 100 leases in one request, so a machine with N previews sends ceil(N/100) requests per renewal interval instead of N. Each item is exactly one single-lease renewal (own ETag precondition and idempotency key). The Idempotency-Key header identifies the batch and is the machine proof's operation id.
-         */
-        post: operations["post_v1_preview_lease_renewals"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9408,26 +9065,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/selfhost/installation/report": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * pbh of a machine of the installation reports once a minute
-         * @description Signed with the key the machine joined with, in the Paperboat-Machine, Paperboat-Time and Paperboat-Signature headers; there is no other credential. A report signed no later than the stored one is refused (installation_report_stale). The answer holds the mail server and recipients only for a machine that runs the watcher.
-         */
-        post: operations["selfhost_installation_report"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/billing/workspaces/teams/{team_id}/addon": {
         parameters: {
             query?: never;
@@ -9761,6 +9398,296 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/tunnels/{tunnel_id}/make-permanent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tunnel_id: components["parameters"]["TunnelID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a temporary tunnel permanent
+         * @description Takes the time limit off: the tunnel keeps its id, address, access mode, allowed people, IP rules, custom domains and team shares, and people using it are not interrupted. Checked like creating a tunnel (plan limit, permissions); a refusal changes nothing. Only the person who shared it can do it.
+         */
+        post: operations["post_v1_tunnels_tunnel_id_make_permanent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tunnel-lease-renewals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Renew many temporary tunnels of one machine
+         * @description Renews up to 100 leases in one request, so a machine with N temporary tunnels sends ceil(N/100) requests per renewal interval instead of N. Each item is exactly one single-lease renewal. The Idempotency-Key header identifies the batch and is the machine proof's operation id.
+         */
+        post: operations["post_v1_tunnel_lease_renewals"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/accounts/{account_id}/servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The relay and edge servers a person runs for its own regions
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed. Stable ordering by name, capability, installation_id.
+         */
+        get: operations["get_v1_admin_accounts_account_id_servers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/teams/{team_id}/servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The relay and edge servers a team runs for its own regions
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed. Stable ordering by name, capability, installation_id.
+         */
+        get: operations["get_v1_admin_teams_team_id_servers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/audit/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export the audit log
+         * @description Every matching event, newest first, at most business.audit_export_max_rows, as a CSV file or as one OperatorAuditEvent per line. The export is recorded as audit_log.exported.
+         */
+        get: operations["get_v1_admin_audit_export"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find a record by e-mail, name, ID, tunnel address, support reference, IP address or Stripe customer
+         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         */
+        get: operations["get_v1_admin_search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/accounts/{account_id}/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A user's sign-ins, last used first
+         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         */
+        get: operations["get_v1_admin_accounts_account_id_sessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/teams/{team_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A team's members, newest first
+         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         */
+        get: operations["get_v1_admin_teams_team_id_members"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/tunnels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The tunnels of one account, team or machine, newest first
+         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         */
+        get: operations["get_v1_admin_tunnels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/blocks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Blocked networks and addresses, newest first
+         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         */
+        get: operations["get_v1_admin_blocks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/operator/mfa/replace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start replacing your authenticator (needs a code of the present one) */
+        post: operations["operator_mfa_replace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/operator/mfa/replace/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish replacing your authenticator (needs a code of the new one) */
+        post: operations["operator_mfa_replace_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/operator/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change what your colleagues see you called */
+        post: operations["operator_name"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/operator/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change your own password (needs the present one and an authenticator code) */
+        post: operations["operator_password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/selfhost/installation/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * pbh of a machine of the installation reports once a minute
+         * @description Signed with the key the machine joined with, in the Paperboat-Machine, Paperboat-Time and Paperboat-Signature headers; there is no other credential. A report signed no later than the stored one is refused (installation_report_stale). The answer holds the mail server and recipients only for a machine that runs the watcher.
+         */
+        post: operations["selfhost_installation_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/options": {
         parameters: {
             query?: never;
@@ -9789,7 +9716,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in with a password
-         * @description A wrong password, an unknown address and an account that is locked after five wrong tries get the same answer. A provider whose callback answered email_belongs_to_account is connected only with connect_provider: ask the person first, and send the X-CSRF-Token of that answer's cookies. Error codes: wrong_credentials, address_not_allowed, password_sign_in_off, csrf_failed, sign_in_expired.
+         * @description A wrong password, an unknown address and an account that is locked after five wrong tries get the same answer. A sign-in that a provider callback left with email_belongs_to_account is completed by it. Error codes: wrong_credentials, address_not_allowed, password_sign_in_off.
          */
         post: operations["post_v1_auth_password_sign_in"];
         delete?: never;
@@ -9848,7 +9775,7 @@ export interface paths {
         get?: never;
         /**
          * Change the password
-         * @description Every other sign-in ends. AI agents, API tokens and joined computers stay connected. Error codes: wrong_credentials, wrong_code, sign_in_locked, password_rules, password_common.
+         * @description Error codes: wrong_credentials, password_common.
          */
         put: operations["put_v1_auth_password"];
         post?: never;
@@ -9889,7 +9816,7 @@ export interface paths {
         put?: never;
         /**
          * Use a one-time link: first admin, new password, invitation, confirmed address
-         * @description It works once. A new password ends every sign-in of that person. A link into the admin panel (kinds first_admin and admin) works only from the admin panel's origin; elsewhere the answer is 403 and the link stays good. Error codes: link_invalid, link_expired, wrong_credentials, name_required, password_rules, password_common, address_not_allowed, password_sign_in_off.
+         * @description It works once. A new password ends every sign-in of that person. Error codes: link_invalid, link_expired, wrong_credentials, name_required, password_rules, password_common, address_not_allowed, password_sign_in_off.
          */
         post: operations["post_v1_auth_links_use"];
         delete?: never;
@@ -9909,7 +9836,7 @@ export interface paths {
         put?: never;
         /**
          * Enter the second factor
-         * @description Needs the cookies of the unfinished sign-in and its X-CSRF-Token. Error codes: wrong_code, sign_in_locked, sign_in_expired, csrf_failed.
+         * @description Error codes: wrong_code, sign_in_locked, sign_in_expired.
          */
         post: operations["post_v1_auth_second_factor_verify"];
         delete?: never;
@@ -10029,7 +9956,7 @@ export interface paths {
         put?: never;
         /**
          * Finish a sign-in with a provider
-         * @description email_belongs_to_account: ask the person, then sign in with the password and connect_provider. provider_email_unconfirmed: a first sign-in needs an address the provider confirms, or an admin who trusts its addresses. Error codes: sign_in_expired, provider_refused, email_belongs_to_account, provider_email_unconfirmed, registrations_off, not_on_registration_list, address_not_allowed. email_belongs_to_account sets a cookie; send the password sign-in from the same browser. provider_in_use: another person here has that account. forbidden: this person has no role in the admin panel.
+         * @description email_belongs_to_account: sign in with the password once, then the provider is connected. Error codes: sign_in_expired, provider_refused, email_belongs_to_account, registrations_off, not_on_registration_list, address_not_allowed. email_belongs_to_account sets a cookie; send the password sign-in from the same browser. provider_in_use: another person here has that account. forbidden: this person has no role in the admin panel.
          */
         post: operations["post_v1_auth_providers_provider_id_callback"];
         delete?: never;
@@ -10531,234 +10458,6 @@ export interface paths {
         get: operations["get_v1_admin_settings_file"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/accounts/{account_id}/servers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * The relay and edge servers a person runs for its own regions
-         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed. Stable ordering by name, capability, installation_id.
-         */
-        get: operations["get_v1_admin_accounts_account_id_servers"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/teams/{team_id}/servers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * The relay and edge servers a team runs for its own regions
-         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed. Stable ordering by name, capability, installation_id.
-         */
-        get: operations["get_v1_admin_teams_team_id_servers"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/audit/export": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Export the audit log
-         * @description Every matching event, newest first, at most business.audit_export_max_rows, as a CSV file or as one OperatorAuditEvent per line. The export is recorded as audit_log.exported.
-         */
-        get: operations["get_v1_admin_audit_export"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/search": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Find a record by e-mail, name, ID, tunnel address, support reference, IP address or Stripe customer
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
-         */
-        get: operations["get_v1_admin_search"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/accounts/{account_id}/sessions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * A user's sign-ins, last used first
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
-         */
-        get: operations["get_v1_admin_accounts_account_id_sessions"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/teams/{team_id}/members": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * A team's members, newest first
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
-         */
-        get: operations["get_v1_admin_teams_team_id_members"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/tunnels": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * The tunnels of one account, team or machine, newest first
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
-         */
-        get: operations["get_v1_admin_tunnels"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/blocks": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Blocked networks and addresses, newest first
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
-         */
-        get: operations["get_v1_admin_blocks"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/operator/mfa/replace": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Start replacing your authenticator (needs a code of the present one) */
-        post: operations["operator_mfa_replace"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/operator/mfa/replace/confirm": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Finish replacing your authenticator (needs a code of the new one) */
-        post: operations["operator_mfa_replace_confirm"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/operator/name": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Change what your colleagues see you called */
-        post: operations["operator_name"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/operator/password": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Change your own password (needs the present one and an authenticator code) */
-        post: operations["operator_password"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11332,161 +11031,21 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/auth/agent-requests/{request_id}": {
+    "/v1/github/accounts/{account_id}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * What an AI agent asks for
-         * @description The console's page /agents/authorize?request=… shows it. Error codes: agent_request_closed.
-         */
-        get: operations["get_v1_auth_agent_requests_request_id"];
+        get?: never;
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/auth/agent-requests/{request_id}/approve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
         /**
-         * Let an AI agent connect
-         * @description Once. Error codes: agent_request_closed, address_not_allowed.
+         * Disconnect a GitHub account
+         * @description Forgets this account's authorization and its repositories that no machine uses; the grant stays in the account's GitHub settings. 409 github_connection_in_use, naming the repository, while a machine syncs with one of them. Other accounts are not affected.
          */
-        post: operations["post_v1_auth_agent_requests_request_id_approve"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/auth/agent-requests/{request_id}/deny": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Refuse an AI agent
-         * @description Once. Error codes: agent_request_closed.
-         */
-        post: operations["post_v1_auth_agent_requests_request_id_deny"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/.well-known/oauth-authorization-server": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Where AI agents get their tokens
-         * @description RFC 8414. Only on a server with its own accounts; elsewhere the sign-in provider gives these tokens.
-         */
-        get: operations["get_oauth_authorization_server"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/oauth2/register": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Register an AI agent
-         * @description RFC 7591, without a client secret. A person decides later whether it may connect. Only on a server with its own accounts; elsewhere the sign-in provider gives these tokens.
-         */
-        post: operations["post_oauth2_register"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/oauth2/authorize": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Ask a person to let an AI agent connect
-         * @description Sends the browser to the console's page /agents/authorize?request=…, or back to the agent with an error. PKCE with S256 is required. Only on a server with its own accounts; elsewhere the sign-in provider gives these tokens.
-         */
-        get: operations["get_oauth2_authorize"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/oauth2/token": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Tokens for an AI agent
-         * @description authorization_code with its PKCE verifier, or refresh_token. Each code and refresh token works once; one that comes again ends the connection. Only on a server with its own accounts; elsewhere the sign-in provider gives these tokens.
-         */
-        post: operations["post_oauth2_token"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/oauth2/revoke": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * End an AI agent's connection
-         * @description RFC 7009: an unknown token is no error. Only on a server with its own accounts; elsewhere the sign-in provider gives these tokens.
-         */
-        post: operations["post_oauth2_revoke"];
-        delete?: never;
+        delete: operations["delete_v1_github_accounts_account_id"];
         options?: never;
         head?: never;
         patch?: never;
@@ -11506,7 +11065,7 @@ export interface components {
             connected_at: string;
             /** Format: date-time */
             last_used_at?: string | null;
-            /** @description Toolsets (shared MCP catalog areas such as machines, tunnels, previews, sessions, teams, domains) whose write tools this agent may call. Empty when connected: read only. */
+            /** @description Toolsets (shared MCP catalog areas such as machines, tunnels, sessions, teams, domains) whose write tools this agent may call. Empty when connected: read only. */
             write_toolsets: string[];
             /** Format: date-time */
             write_updated_at?: string | null;
@@ -12254,7 +11813,7 @@ export interface components {
         };
         BrowserViewerPolicy: {
             /** @enum {string} */
-            resource_kind: "preview" | "tunnel";
+            resource_kind: "tunnel";
             resource_id: string;
             route_id: string;
             owner_account_id: string;
@@ -12278,7 +11837,7 @@ export interface components {
             /** @enum {string} */
             native_access_mode: "public" | "private" | "team";
             /**
-             * @description Tunnel edge serving state for the saved policy. Fencing means a previous public grant can still be used; pending means no matching assignment is ready; ready means the exact mode and generation are serving. Previews report not_applicable.
+             * @description Tunnel edge serving state for the saved policy. Fencing means a previous public grant can still be used; pending means no matching assignment is ready; ready means the exact mode and generation are serving. Temporary tunnels report not_applicable.
              * @enum {string}
              */
             serving_state: "fencing" | "pending" | "ready" | "not_applicable";
@@ -12330,7 +11889,7 @@ export interface components {
             token?: string;
             host: string;
             /** @enum {string} */
-            resource_kind: "preview" | "tunnel" | "lazy_policy";
+            resource_kind: "tunnel" | "lazy_policy";
             resource_id: string;
             route_id: string;
             /**
@@ -12343,7 +11902,7 @@ export interface components {
         } & (unknown | unknown);
         InspectorCredentialRequest: {
             /** @enum {string} */
-            resource_kind: "preview" | "tunnel";
+            resource_kind: "tunnel";
             resource_id: string;
             route_id: string;
             /** @enum {string} */
@@ -12362,7 +11921,7 @@ export interface components {
         InspectorAuthorizeRequest: {
             credential_token: string;
             /** @enum {string} */
-            resource_kind: "preview" | "tunnel";
+            resource_kind: "tunnel";
             resource_id: string;
             route_id: string;
             /** @enum {string} */
@@ -12372,7 +11931,7 @@ export interface components {
             account_id: string;
             owner_account_id: string;
             /** @enum {string} */
-            resource_kind: "preview" | "tunnel";
+            resource_kind: "tunnel";
             resource_id: string;
             route_id: string;
             resource_generation: number;
@@ -12488,8 +12047,6 @@ export interface components {
              * @description The privacy policy page on the server's marketing site; absent when the server has no marketing site address.
              */
             privacy_url?: string;
-            /** @description The optional things this server has, such as billing, team_sso or mail (shared/serverfeature lists them). Show or offer such a thing only when its name is here, and ignore a name you do not know. A request for a missing endpoint answers 404 not_on_this_server. */
-            features: string[];
             /** @description The operator's own PostHog project, published only by a server with its own accounts that connected one; the console sends usage statistics there and nowhere else. */
             usage_statistics?: {
                 /** Format: uri */
@@ -12505,13 +12062,6 @@ export interface components {
             issuer: string;
             /** Format: uri */
             installer_base_url: string;
-            /**
-             * Format: uri
-             * @description The address an install line gives the installer as PB_SERVER; absent on the server pb is built for.
-             */
-            installer_server_url?: string;
-            /** @description The release an install line gives the installer as PB_VERSION; absent when the installer takes the newest. */
-            installer_version?: string;
             /** Format: uri */
             console_url: string;
             /** Format: hostname */
@@ -12519,11 +12069,18 @@ export interface components {
             /** @description The endings a machine's SSH name works under (ssh user@<machine>.<ending>), all equivalent; show the first. For ssh only: browser addresses use local_access_base_domain, which is always one of them. */
             ssh_endings: string[];
             /** Format: hostname */
-            preview_base_domain: string;
-            /** Format: hostname */
             tunnel_base_domain: string;
             /** Format: hostname */
             runtime_base_domain: string;
+            /** @description The optional things this server has, such as billing, team_sso or mail (shared/serverfeature lists them). Show or offer such a thing only when its name is here, and ignore a name you do not know. A request for a missing endpoint answers 404 not_on_this_server. */
+            features: string[];
+            /**
+             * Format: uri
+             * @description The address an install line gives the installer as PB_SERVER; absent on the server pb is built for.
+             */
+            installer_server_url?: string;
+            /** @description The release an install line gives the installer as PB_VERSION; absent when the installer takes the newest. */
+            installer_version?: string;
         };
         ErrorResponse: {
             error: components["schemas"]["APIError"];
@@ -12539,14 +12096,14 @@ export interface components {
             /** @description The single user-facing operation support reference. Internal request IDs remain distinct. */
             support_reference?: string;
         };
-        PreviewTunnelOperation: {
+        TunnelOperation: {
             /** @constant */
-            schema: "paperboat.preview-tunnel/v1";
+            schema: "paperboat.tunnel/v1";
             /** @constant */
             kind: "operation";
             id: string;
             /** @enum {string} */
-            resource_kind: "preview_lease" | "tunnel" | "route" | "domain_binding" | "connector";
+            resource_kind: "tunnel" | "route" | "domain_binding" | "connector";
             resource_id: string;
             /** @enum {string} */
             phase: "validating" | "persisting" | "waiting_for_dns" | "issuing_certificate" | "installing_service" | "connecting" | "checking_origin" | "draining" | "rolling_back" | "ready" | "failed";
@@ -12556,15 +12113,15 @@ export interface components {
             retrying: boolean;
             /** Format: date-time */
             next_retry_at?: string;
-            error?: components["schemas"]["PreviewTunnelError"] | null;
+            error?: components["schemas"]["TunnelError"] | null;
             correlation_id: string;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             updated_at: string;
         };
-        PreviewTunnelOperationResponse: {
-            data: components["schemas"]["PreviewTunnelOperation"];
+        TunnelOperationResponse: {
+            data: components["schemas"]["TunnelOperation"];
         };
         /** @description Header, path-prefix and redirect rules the edge applies to an http route before the request goes to the app (set with pb tunnel route add/update). At most 8 request and 8 response header rules, one path rewrite and 4 redirects, 8 KiB in all. Rules cannot name headers the edge, the connection or the browser own (Forwarded, X-Forwarded-*, X-Real-IP, Host, Cookie, Set-Cookie, Authorization, X-Paperboat-*, Paperboat-*, Alt-Svc and the security headers); an update replaces the whole document and an empty object clears it. */
         TunnelRouteRewriteRules: {
@@ -12592,7 +12149,7 @@ export interface components {
         };
         TunnelRoute: {
             /** @constant */
-            schema: "paperboat.preview-tunnel/v1";
+            schema: "paperboat.tunnel/v1";
             /** @constant */
             kind: "route";
             id: string;
@@ -12708,7 +12265,7 @@ export interface components {
         };
         TunnelDomain: {
             /** @constant */
-            schema: "paperboat.preview-tunnel/v1";
+            schema: "paperboat.tunnel/v1";
             /** @constant */
             kind: "domain_binding";
             id: string;
@@ -12758,12 +12315,11 @@ export interface components {
         };
         TunnelLogEntry: {
             /** @constant */
-            schema: "paperboat.preview-tunnel/v1";
+            schema: "paperboat.tunnel/v1";
             /** @constant */
             kind: "log_entry";
             id: string;
             tunnel_id?: string;
-            preview_id?: string;
             route_id?: string;
             connector_id?: string;
             session_id?: string;
@@ -12785,9 +12341,9 @@ export interface components {
         TunnelLogPageResponse: {
             data: components["schemas"]["TunnelLogPage"];
         };
-        PreviewTunnelError: {
+        TunnelError: {
             /** @constant */
-            schema: "paperboat.preview-tunnel/v1";
+            schema: "paperboat.tunnel/v1";
             /** @constant */
             kind: "error";
             code: string;
@@ -12803,118 +12359,9 @@ export interface components {
             correlation_id: string;
             support_reference?: string;
         };
-        PreviewTunnelTarget: {
-            /** @enum {string} */
-            scheme: "http" | "https" | "h2c" | "unix" | "tcp" | "file";
-            address: string;
-            /** @description The Host header the origin receives instead of the public host; a bare host name, for http, https and h2c targets only. */
-            host_header?: string;
-        };
-        PreviewLease: {
-            /** @constant */
-            schema: "paperboat.preview-tunnel/v1";
-            /** @constant */
-            kind: "preview_lease";
-            id: string;
-            route_id?: string;
-            account_id: string;
-            actor_id: string;
-            owner_machine_id: string;
-            owner_session_id: string;
-            /** @enum {string} */
-            owner_session_kind: "local_lease" | "foreground" | "lazy_runtime";
-            target: components["schemas"]["PreviewTunnelTarget"];
-            /** @enum {string} */
-            access_mode: "public" | "private" | "team";
-            /** @constant */
-            persistent: false;
-            /** @description Projected public HTTPS URL. Empty only when endpoint_state is custom_domain_not_ready. */
-            endpoint: string;
-            /** Format: date-time */
-            lease_deadline: string;
-            user_deadline?: string | null;
-            /** @enum {string} */
-            state: "allocating" | "connecting" | "ready" | "origin_unavailable" | "owner_disconnected" | "expired" | "stopped";
-            /** @enum {string} */
-            allocation_state: "pending" | "ready" | "failed" | "released";
-            /** @enum {string} */
-            edge_state: "pending" | "ready" | "degraded" | "down";
-            /** @enum {string} */
-            origin_state: "unknown" | "ready" | "unavailable";
-            /** Format: date-time */
-            created_at?: string;
-            /** Format: date-time */
-            last_renewed_at?: string;
-            domains: components["schemas"]["PreviewDomain"][];
-            /** @description Owning team slug when team-owned; absent for Personal. Independent of viewer audience and persistence account. */
-            owner_team_id?: string;
-            /**
-             * @description The public endpoint projection state. custom_domain_not_ready is used only when self-hosted customer DNS/certificate verification has not produced a usable URL. ended: the lease ended (stopped, expired or its owner disconnected); endpoint is empty.
-             * @enum {string}
-             */
-            endpoint_state: "ready" | "custom_domain_not_ready" | "ended";
-            /** @description How many people and email domains its lists let in besides its owner. 0: a list lets in only the owner. Absent while no list limits it. */
-            allowed_viewers?: number;
-            /** @description The teams its owner attached it to. Only on a read of one resource, and only for its owner; absent when there are none. */
-            attached_team_ids?: string[];
-            /**
-             * @description Who can open it. signin_required_free: public on the Free plan (on a Paperboat edge), so every request needs a sign-in by the owner or someone on its list, or an access key. Fully public on Pro. Present on read and list responses.
-             * @enum {string}
-             */
-            effective_access?: "public" | "signin_required_free" | "private" | "team";
-            /**
-             * Format: uri
-             * @description Console Billing page that makes it fully public. Only with effective_access signin_required_free.
-             */
-            upgrade_url?: string;
-            /** @description The tunnel this preview was made permanent as. The preview is then in no list. */
-            tunnel_id?: string;
-        } & (unknown & unknown);
-        PreviewLeasePage: {
-            items: components["schemas"]["PreviewLease"][];
-            next_cursor?: string;
-            /** @description Every preview the cursor pages through with these filters (workspace, q, state, owner, machine_id), counted by the same access rules as the items. */
-            total: number;
-        };
-        PreviewLeaseResponse: {
-            data: components["schemas"]["PreviewLease"];
-        };
-        PreviewLeasePageResponse: {
-            data: components["schemas"]["PreviewLeasePage"];
-        };
-        PreviewLeaseCreateRequest: {
-            owner_machine_id: string;
-            owner_session_id: string;
-            /** @enum {string} */
-            owner_session_kind: "local_lease" | "foreground";
-            target: {
-                /** @enum {string} */
-                scheme: "http" | "https" | "h2c" | "unix" | "tcp";
-                address: string;
-            };
-            /**
-             * @description Who can open it. Left out, the workspace policy file's default_access applies (public when it sets none); a TCP target then never becomes team.
-             * @enum {string}
-             */
-            access_mode?: "public" | "private" | "team";
-            expires_at?: string | null;
-            domains: string[];
-            /** @description personal or canonical team slug, bound into the signed body and idempotency digest. Must match explicit query selection. */
-            workspace?: string;
-        };
-        PreviewLeaseReadinessRequest: {
-            owner_machine_id: string;
-            owner_session_id: string;
-            /** @enum {string} */
-            allocation_state: "pending" | "ready" | "failed" | "released";
-            /** @enum {string} */
-            edge_state: "pending" | "ready" | "degraded" | "down";
-            /** @enum {string} */
-            origin_state: "unknown" | "ready" | "unavailable";
-        };
         Tunnel: {
             /** @constant */
-            schema: "paperboat.preview-tunnel/v1";
+            schema: "paperboat.tunnel/v1";
             /** @constant */
             kind: "tunnel";
             id: string;
@@ -12927,11 +12374,13 @@ export interface components {
             /** Format: int64 */
             generation: number;
             etag: string;
+            /** @description Empty for a temporary tunnel. */
             stable_endpoint_id: string;
             /** @description The tunnel's address: an https link, or host:port when the tunnel serves only public TCP or UDP ports. The host is <region>.<base>; in a region of the workspace's own edges it is <region>.<domain> while DNS has that region's record (region_routing on GET /v1/domains), else the IP address of an edge there, and empty with summary_code address_pending while none has a checked address. The port never changes. */
             stable_endpoint: string;
             created_by_host_id: string;
             created_by_actor_id: string;
+            /** @description When it ends by itself, if its owner set a time. A temporary tunnel also ends with its lease. */
             expires_at?: string | null;
             summary_code: string;
             /** Format: date-time */
@@ -12966,38 +12415,53 @@ export interface components {
             target?: {
                 scheme: string;
                 address: string;
+                /** @description The Host header the origin receives instead of the public host; a bare host name, for http, https and h2c targets only. */
+                host_header?: string;
             };
             /** @description How many routes the tunnel has. On read and list responses; absent without routes. */
             route_count?: number;
             /** @description What all the tunnel's routes serve, sorted. With target. */
             protocols?: ("http" | "tcp" | "tls" | "udp")[];
+            /** @description The custom domains of a temporary tunnel. Those of a lasting one are at GET /v1/tunnels/{tunnel_id}/domains. */
+            domains?: components["schemas"]["TunnelDomain"][];
+            lease?: components["schemas"]["TunnelLease"];
         } & (unknown & unknown);
+        /** @description Only a temporary tunnel has one: the pb command or daemon that made it renews it, and the tunnel ends with it. A lasting tunnel has none. */
+        TunnelLease: {
+            owner_session_id: string;
+            /** @enum {string} */
+            owner_session_kind: "local_lease" | "foreground" | "lazy_runtime";
+            /** Format: date-time */
+            deadline: string;
+            /** Format: date-time */
+            last_renewed_at: string;
+            /** @enum {string} */
+            state: "connecting" | "ready" | "origin_unavailable" | "owner_disconnected" | "expired" | "stopped";
+            /**
+             * @description ready: stable_endpoint is its address. custom_domain_not_ready: on the workspace's own edges, no custom domain is verified yet. ended: the lease ended (stopped, expired or its owner disconnected). The last two have no address.
+             * @enum {string}
+             */
+            endpoint_state: "ready" | "custom_domain_not_ready" | "ended";
+            /** @description Its one route. */
+            route_id: string;
+        };
         TunnelPage: {
             items: components["schemas"]["Tunnel"][];
             next_cursor?: string;
-            /** @description Every tunnel the cursor pages through with these filters (workspace, q, state, owner, machine_id), counted by the same access rules as the items. */
+            /** @description Every tunnel the cursor pages through with these filters (workspace, lifetime, q, state, owner, machine_id), counted by the same access rules as the items. */
             total: number;
+            /** @description How many rows each state has under the other filters (workspace, q, owner, machine_id). Only without lifetime. */
+            counts?: {
+                live: number;
+                paused: number;
+                ended: number;
+            };
         };
         TunnelResponse: {
             data: components["schemas"]["Tunnel"];
         };
         TunnelPageResponse: {
             data: components["schemas"]["TunnelPage"];
-        };
-        PublicationPage: {
-            items: (components["schemas"]["Tunnel"] | components["schemas"]["PreviewLease"])[];
-            next_cursor?: string;
-            /** @description Every row the cursor pages through with these filters. */
-            total: number;
-            /** @description How many rows each state has under the other filters (workspace, kind, q, owner, machine_id). */
-            counts: {
-                live: number;
-                paused: number;
-                ended: number;
-            };
-        };
-        PublicationPageResponse: {
-            data: components["schemas"]["PublicationPage"];
         };
         TunnelOriginRequest: {
             /** @enum {string} */
@@ -13010,7 +12474,8 @@ export interface components {
             acknowledge_abuse_risk?: boolean;
         };
         TunnelCreateRequest: {
-            name: string;
+            /** @description Required without a lease; a temporary tunnel is named by its address. */
+            name?: string;
             /**
              * @description Who can open it. Left out, the workspace policy file's default_access applies (public when it sets none); a TCP target then never becomes team.
              * @enum {string}
@@ -13026,7 +12491,16 @@ export interface components {
             subdomain?: string;
             /** @description Only with a tcp origin and public access: the tunnel serves this udp origin too, as a second route at the same address and public port number. Both are created, or neither. */
             udp_origin?: components["schemas"]["TunnelOriginRequest"];
-        };
+            /** @description Custom hostnames of a temporary tunnel. A lasting one gets them with POST /v1/tunnels/{tunnel_id}/domains. */
+            domains?: string[];
+            /** @description Makes a temporary tunnel: one web address that Paperboat picks, which ends when this owner stops renewing it. It takes no name, subdomain, region, udp_origin or preserve_host. An owner machine must be online. */
+            lease?: {
+                owner_machine_id: string;
+                owner_session_id: string;
+                /** @enum {string} */
+                owner_session_kind: "local_lease" | "foreground";
+            };
+        } & unknown;
         TunnelPatchRequest: {
             name?: string;
             /** @enum {string} */
@@ -13036,59 +12510,59 @@ export interface components {
             subdomain?: string;
         };
         TunnelStateMutationRequest: Record<string, never>;
-        PreviewTunnelEventActor: {
+        TunnelEventActor: {
             /** @enum {string} */
             type: "user" | "host" | "system" | "edge";
             id: string;
         };
-        PreviewTunnelEvent: {
+        TunnelEvent: {
             /** @constant */
-            schema: "paperboat.preview-tunnel/v1";
+            schema: "paperboat.tunnel/v1";
             /** @constant */
             kind: "event";
             id: string;
             cursor: string;
             event_type: string;
             /** @enum {string} */
-            resource_kind: "preview_lease" | "tunnel" | "route" | "domain_binding" | "connector" | "config_generation" | "operation";
+            resource_kind: "tunnel" | "route" | "domain_binding" | "connector" | "config_generation" | "operation";
             resource_id: string;
             /** Format: date-time */
             occurred_at: string;
-            actor: components["schemas"]["PreviewTunnelEventActor"];
+            actor: components["schemas"]["TunnelEventActor"];
             correlation_id: string;
             safe_metadata: Record<string, never>;
         };
-        PreviewTunnelEventPage: {
-            items: components["schemas"]["PreviewTunnelEvent"][];
+        TunnelEventPage: {
+            items: components["schemas"]["TunnelEvent"][];
             next_cursor?: string;
         };
-        PreviewTunnelEventPageResponse: {
-            data: components["schemas"]["PreviewTunnelEventPage"];
+        TunnelEventPageResponse: {
+            data: components["schemas"]["TunnelEventPage"];
         };
-        PreviewTunnelHealthDimension: {
+        TunnelHealthDimension: {
             /** @enum {string} */
             status: "unknown" | "ready" | "degraded" | "down" | "not_applicable";
             code: string;
         };
-        PreviewTunnelHealth: {
+        TunnelHealth: {
             /** @constant */
-            schema: "paperboat.preview-tunnel/v1";
+            schema: "paperboat.tunnel/v1";
             /** @constant */
             kind: "health";
             /** @enum {string} */
-            resource_kind: "preview_lease" | "tunnel" | "route" | "domain_binding" | "connector";
+            resource_kind: "tunnel" | "route" | "domain_binding" | "connector";
             resource_id: string;
             overall_code: string;
             dimensions: {
-                service: components["schemas"]["PreviewTunnelHealthDimension"];
-                edge: components["schemas"]["PreviewTunnelHealthDimension"];
-                config: components["schemas"]["PreviewTunnelHealthDimension"];
-                route: components["schemas"]["PreviewTunnelHealthDimension"];
-                origin: components["schemas"]["PreviewTunnelHealthDimension"];
-                dns: components["schemas"]["PreviewTunnelHealthDimension"];
-                certificate: components["schemas"]["PreviewTunnelHealthDimension"];
-                access: components["schemas"]["PreviewTunnelHealthDimension"];
-                update: components["schemas"]["PreviewTunnelHealthDimension"];
+                service: components["schemas"]["TunnelHealthDimension"];
+                edge: components["schemas"]["TunnelHealthDimension"];
+                config: components["schemas"]["TunnelHealthDimension"];
+                route: components["schemas"]["TunnelHealthDimension"];
+                origin: components["schemas"]["TunnelHealthDimension"];
+                dns: components["schemas"]["TunnelHealthDimension"];
+                certificate: components["schemas"]["TunnelHealthDimension"];
+                access: components["schemas"]["TunnelHealthDimension"];
+                update: components["schemas"]["TunnelHealthDimension"];
             };
             summary: string;
             /** Format: date-time */
@@ -13107,8 +12581,8 @@ export interface components {
                 summary: string;
             };
         };
-        PreviewTunnelHealthResponse: {
-            data: components["schemas"]["PreviewTunnelHealth"];
+        TunnelHealthResponse: {
+            data: components["schemas"]["TunnelHealth"];
         };
         DeviceAuthorizationRequest: {
             /** @constant */
@@ -13117,7 +12591,7 @@ export interface components {
             /** @enum {string} */
             device_type: "desktop" | "server" | "container" | "app";
             os: string;
-            scopes: ("account:read" | "clients:revoke" | "machines:read" | "machines:connect" | "session:refresh" | "diagnostics:upload" | "previews:read" | "previews:write" | "tunnels:read" | "tunnels:write" | "operations:read" | "operations:write")[];
+            scopes: ("account:read" | "clients:revoke" | "machines:read" | "machines:connect" | "session:refresh" | "diagnostics:upload" | "tunnels:read" | "tunnels:write" | "operations:read" | "operations:write")[];
             /** @description The device is not a machine yet: approving the login also enrolls it. */
             enroll?: boolean;
             /** @description The machine this device already is; re-login only signs it back in. */
@@ -13155,7 +12629,7 @@ export interface components {
             /** @description Remaining access-token lifetime in seconds. Same-attempt refresh recovery may return zero; commit the recovered refresh token and perform a new refresh before using access. */
             expires_in: number;
             /** @constant */
-            scope: "account:read clients:revoke diagnostics:upload operations:read operations:write previews:read previews:write machines:connect machines:read session:refresh tunnels:read tunnels:write";
+            scope: "account:read clients:revoke diagnostics:upload operations:read operations:write machines:connect machines:read session:refresh tunnels:read tunnels:write";
             cli_client_session_id: string;
             /** @description A phone's machine id. It belongs to the app's installation and the account, so it is the same after signing out and in again; a computer gets its id when it enrolls. */
             machine_id?: string;
@@ -13178,7 +12652,7 @@ export interface components {
             /** @enum {string} */
             device_type: "desktop" | "server" | "container" | "app";
             os: string;
-            scopes: ("account:read" | "clients:revoke" | "machines:read" | "machines:connect" | "session:refresh" | "diagnostics:upload" | "previews:read" | "previews:write" | "tunnels:read" | "tunnels:write" | "operations:read" | "operations:write")[];
+            scopes: ("account:read" | "clients:revoke" | "machines:read" | "machines:connect" | "session:refresh" | "diagnostics:upload" | "tunnels:read" | "tunnels:write" | "operations:read" | "operations:write")[];
             /** Format: date-time */
             issued_at: string;
             /** Format: date-time */
@@ -13234,7 +12708,7 @@ export interface components {
                 id: string;
                 generation: number;
             };
-            capabilities?: ("terminal" | "file_transfer" | "preview" | "activity")[];
+            capabilities?: ("terminal" | "file_transfer" | "activity")[];
             terminal?: {
                 /** @constant */
                 protocol: "paperboat.terminal.v1";
@@ -13306,7 +12780,7 @@ export interface components {
             /** @enum {string} */
             device_type: "desktop" | "server" | "container" | "app";
             os: string;
-            scopes: ("account:read" | "clients:revoke" | "machines:read" | "machines:connect" | "session:refresh" | "diagnostics:upload" | "previews:read" | "previews:write" | "tunnels:read" | "tunnels:write" | "operations:read" | "operations:write")[];
+            scopes: ("account:read" | "clients:revoke" | "machines:read" | "machines:connect" | "session:refresh" | "diagnostics:upload" | "tunnels:read" | "tunnels:write" | "operations:read" | "operations:write")[];
             /** @enum {string} */
             state: "active" | "revoked";
             /** Format: date-time */
@@ -13474,7 +12948,7 @@ export interface components {
             connector_generation: number;
             /** Format: date-time */
             observed_at?: string;
-            capabilities?: ("file_receive" | "preview_launch" | "terminal_host" | "session_host" | "keep_awake" | "environment_injection" | "ssh_unreachable")[];
+            capabilities?: ("file_receive" | "tunnel_host" | "terminal_host" | "session_host" | "keep_awake" | "environment_injection" | "ssh_unreachable")[];
         };
         MachineCapabilityAvailability: {
             configured: boolean;
@@ -13482,7 +12956,7 @@ export interface components {
         };
         MachineCapabilities: {
             file_receive: components["schemas"]["MachineCapabilityAvailability"];
-            preview_launch: components["schemas"]["MachineCapabilityAvailability"];
+            tunnel_host: components["schemas"]["MachineCapabilityAvailability"];
             terminal_host: components["schemas"]["MachineCapabilityAvailability"];
             session_host: components["schemas"]["MachineCapabilityAvailability"];
             keep_awake: components["schemas"]["MachineCapabilityAvailability"];
@@ -13584,7 +13058,7 @@ export interface components {
         };
         privateAccessCarrierAdmission: {
             /** @constant */
-            schema: "paperboat.preview-tunnel/v1";
+            schema: "paperboat.tunnel/v1";
             /** @constant */
             kind: "private_access_carrier_admission";
             account_id: string;
@@ -13593,7 +13067,7 @@ export interface components {
             accessor_public_key: string;
             accessor_thumbprint: string;
             /** @enum {string} */
-            resource_kind: "preview" | "tunnel";
+            resource_kind: "tunnel";
             resource_id: string;
             tunnel_name?: string;
             route_name?: string;
@@ -13628,7 +13102,7 @@ export interface components {
         };
         privateAccessCarrierSnapshot: {
             /** @constant */
-            schema: "paperboat.preview-tunnel/v1";
+            schema: "paperboat.tunnel/v1";
             /** @constant */
             kind: "private_access_carrier_snapshot";
             /** @constant */
@@ -13637,11 +13111,11 @@ export interface components {
         };
         privateAccess: {
             /** @enum {string} */
-            resource_kind: "preview" | "tunnel";
+            resource_kind: "tunnel";
             resource_id: string;
             route_id: string;
             /** @enum {string} */
-            audience: "paperboat-preview-http" | "paperboat-tunnel-http" | "paperboat-tunnel-tcp";
+            audience: "paperboat-tunnel-http" | "paperboat-tunnel-tcp";
             /** Format: date-time */
             expires_at: string;
             nonce: string;
@@ -13666,7 +13140,7 @@ export interface components {
         };
         privateAccessGrantResponse: {
             /** @constant */
-            schema: "paperboat.preview-tunnel/v1";
+            schema: "paperboat.tunnel/v1";
             /** @constant */
             kind: "private_access_authorization";
             grant: string;
@@ -13679,11 +13153,11 @@ export interface components {
         privateAccessAuthorize: {
             account_id: string;
             /** @enum {string} */
-            resource_kind: "preview" | "tunnel";
+            resource_kind: "tunnel";
             resource_id: string;
             route_id: string;
             /** @enum {string} */
-            audience: "paperboat-preview-http" | "paperboat-tunnel-http" | "paperboat-tunnel-tcp";
+            audience: "paperboat-tunnel-http" | "paperboat-tunnel-tcp";
             machine_id: string;
             session_id: string;
             installation_generation: number;
@@ -13711,7 +13185,7 @@ export interface components {
         };
         privateAccessDecision: {
             /** @constant */
-            schema: "paperboat.preview-tunnel/v1";
+            schema: "paperboat.tunnel/v1";
             /** @constant */
             kind: "private_access_authorization";
             decision_id: string;
@@ -13830,48 +13304,6 @@ export interface components {
                 auxiliary_rejections?: Record<string, never>[];
                 file_transfer_policy: components["schemas"]["FileTransferPolicy"];
             };
-        };
-        PreviewDomainCreateRequest: {
-            hostname: string;
-            /** @enum {unknown} */
-            provider?: "generic" | "cloudflare" | "route53" | "google_cloud_dns" | "digitalocean" | "namecheap";
-            /**
-             * @default managed
-             * @enum {string}
-             */
-            certificate_strategy: "managed" | "on_demand_leaf";
-        };
-        PreviewDomain: {
-            /** @constant */
-            schema: "paperboat.preview-tunnel/v1";
-            /** @constant */
-            kind: "domain_binding";
-            id: string;
-            account_id: string;
-            hostname: string;
-            /** @enum {unknown} */
-            match_type: "exact" | "one_label_wildcard";
-            /** @constant */
-            wildcard_labels?: 1;
-            /** @enum {unknown} */
-            state: "requested" | "waiting_dns" | "verified" | "issuing_tls" | "ready" | "conflict" | "dns_error" | "tls_error" | "expired" | "quarantined";
-            dns: components["schemas"]["TunnelDomainDNS"];
-            certificate: components["schemas"]["TunnelDomainCertificate"];
-            generation: number;
-            etag: string;
-            /** @constant */
-            target_kind: "preview_lease";
-            preview_id: string;
-        };
-        PreviewDomainPage: {
-            items: components["schemas"]["PreviewDomain"][];
-            next_cursor?: string;
-        };
-        PreviewDomainResponse: {
-            data: components["schemas"]["PreviewDomain"];
-        };
-        PreviewDomainPageResponse: {
-            data: components["schemas"]["PreviewDomainPage"];
         };
         PeerNetworkRegisterRequest: {
             operation_id: string;
@@ -14289,7 +13721,7 @@ export interface components {
         InspectorAccessRequest: {
             credential_token: string;
             /** @enum {string} */
-            resource_kind: "preview" | "tunnel";
+            resource_kind: "tunnel";
             resource_id: string;
             route_id: string;
             /** @enum {string} */
@@ -14343,7 +13775,7 @@ export interface components {
             carrier: components["schemas"]["InspectorCarrierRoute"];
         };
         BillingWorkspace: {
-            /** @description Per-plan count limits with current use. machines: live machines; publications: active previews and tunnels together; browser_terminals: console terminals open through the edge. raw_tunnels: concurrent tunnels with a public TCP or UDP route, each counted once. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace. */
+            /** @description Per-plan count limits with current use. machines: live machines; publications: active tunnels together; browser_terminals: console terminals open through the edge. raw_tunnels: concurrent tunnels with a public TCP or UDP route, each counted once. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace. */
             limits: {
                 machines: {
                     used: number;
@@ -14531,7 +13963,7 @@ export interface components {
             sso_addon: boolean;
             /** @description The team may use directory sync (paid add-on or operator grant). */
             scim_addon: boolean;
-            /** @description A new public preview or HTTP tunnel on Paperboat's edges opens only to its owner and the people they add, after signing in, and to access keys (Free plan). Fully public on Pro; a link placed on your own edge is exempt. An existing link's own answer is its effective_access. */
+            /** @description A new public web tunnel on Paperboat's edges opens only to its owner and the people they add, after signing in, and to access keys (Free plan). Fully public on Pro; a link placed on your own edge is exempt. An existing link's own answer is its effective_access. */
             browser_sign_in_required?: boolean;
         };
         WorkspaceBillingProduct: {
@@ -15497,10 +14929,8 @@ export interface components {
             private_domain?: string;
             /** @description With private_domain: public DNS sends its names to a computer's own Paperboat, so they open there. */
             private_domain_ready?: boolean;
-            /** @description Who can open a new preview or tunnel that is created without an access_mode: the workspace policy file's default_access, public when it sets none. */
+            /** @description Who can open a new tunnel that is created without an access_mode: the workspace policy file's default_access, public when it sets none. */
             default_access: {
-                /** @enum {string} */
-                previews: "public" | "private" | "team";
                 /** @enum {string} */
                 tunnels: "public" | "private" | "team";
             };
@@ -15568,7 +14998,7 @@ export interface components {
                 access_session_id: string;
                 stream_id: string;
                 /** @enum {string} */
-                consumer: "terminal" | "exec" | "ssh" | "file_transfer" | "private_http" | "private_tcp" | "private_udp" | "inspector" | "config_compare" | "recording";
+                consumer: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_udp" | "inspector" | "config_compare" | "recording";
                 /** @enum {string} */
                 mode: "direct" | "relay" | "edge";
                 node_id: string;
@@ -16149,11 +15579,11 @@ export interface components {
             /** @enum {string} */
             audience: "all_members" | "selected_member";
             account_id?: string;
-            capabilities: ("terminal" | "exec" | "managed_ssh" | "files" | "preview_manage" | "tunnel_manage" | "private_access")[];
+            capabilities: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
             generation: number;
             active: boolean;
         };
-        /** @description One action on a machine in a team. share, unshare, approve and decline work on personal machines and requests; transfer_to_team moves the caller's own personal machine into the team; transfer_to_personal returns a team-owned machine to the account that enrolled it (the machine keeps its id, keys and history, is not re-enrolled, and the team's grants, shares and requests for it end; needs an owner or admin, the enroller must still be in the team, and team-owned previews and tunnels on it must be ended first); remove revokes a team-owned machine. transfer_to_team, transfer_to_personal and remove need confirmation equal to the machine id. */
+        /** @description One action on a machine in a team. share, unshare, approve and decline work on personal machines and requests; transfer_to_team moves the caller's own personal machine into the team; transfer_to_personal returns a team-owned machine to the account that enrolled it (the machine keeps its id, keys and history, is not re-enrolled, and the team's grants, shares and requests for it end; needs an owner or admin, the enroller must still be in the team, and team-owned tunnels on it must be ended first); remove revokes a team-owned machine. transfer_to_team, transfer_to_personal and remove need confirmation equal to the machine id. */
         TeamMachineRequest: {
             operation_id: string;
             expected_generation: number;
@@ -16172,10 +15602,10 @@ export interface components {
             audience: "all_members" | "selected_member";
             /** @description With audience selected_member only. */
             account_id?: string;
-            capabilities: ("terminal" | "exec" | "managed_ssh" | "files" | "preview_manage" | "tunnel_manage" | "private_access")[];
+            capabilities: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
             active: boolean;
         };
-        /** @description Team roles and their administrative permissions (PLAN F19). Roles never imply using machines, ENV, previews or tunnels; the workspace policy decides use. */
+        /** @description Team roles and their administrative permissions (PLAN F19). Roles never imply using machines, ENV, tunnels; the workspace policy decides use. */
         TeamRoleMatrix: {
             roles: string[];
             permissions: string[];
@@ -16276,7 +15706,6 @@ export interface components {
             account_email: string;
             machines: number;
             env_vaults: number;
-            previews: number;
             tunnels: number;
             config_sync: boolean;
             inbox_items: number;
@@ -16330,7 +15759,7 @@ export interface components {
             /** @description personal or the team slug */
             workspace: string;
             /**
-             * @description tunnels: public names of tunnels and previews. private: private names of the workspace's machines, answered only by its own computers and phones.
+             * @description tunnels: public names of tunnels. private: private names of the workspace's machines, answered only by its own computers and phones.
              * @enum {string}
              */
             purpose: "tunnels" | "private";
@@ -16341,13 +15770,13 @@ export interface components {
                 type: string;
                 value: string;
                 /**
-                 * @description private_access: a private domain's names, answered by each computer itself. region_routing: one region of the workspace's own edges, for its TCP and UDP tunnels' address <region>.<domain>. Not required: until DNS has it, that address is the IP address of an edge there, and dns_health does not count it. Left out while a web tunnel or preview has the name.
+                 * @description private_access: a private domain's names, answered by each computer itself. region_routing: one region of the workspace's own edges, for its TCP and UDP tunnels' address <region>.<domain>. Not required: until DNS has it, that address is the IP address of an edge there, and dns_health does not count it. Left out while a web tunnel has the name.
                  * @enum {string}
                  */
                 purpose: "verification" | "routing" | "region_routing" | "apex_routing" | "private_access";
                 required: boolean;
                 /**
-                 * @description What DNS answers compared with this record. pending: not checked yet or the resolver failed. not_checked: an optional record nothing uses (the root-domain record without a tunnel or preview on the root domain).
+                 * @description What DNS answers compared with this record. pending: not checked yet or the resolver failed. not_checked: an optional record nothing uses (the root-domain record without a tunnel on the root domain).
                  * @enum {string}
                  */
                 record_status: "verified" | "wrong_address" | "missing" | "pending" | "not_checked";
@@ -16387,14 +15816,14 @@ export interface components {
             };
             used_by: {
                 /** @enum {string} */
-                kind: "tunnel" | "preview";
+                kind: "tunnel";
                 id: string;
                 name: string;
                 hostname: string;
                 domain_binding_id: string;
                 certificate_state: string;
             }[];
-            /** @description Uses by tunnels and previews the caller cannot see */
+            /** @description Uses by tunnels the caller cannot see */
             used_by_others: number;
             /** Format: date-time */
             created_at: string;
@@ -16492,15 +15921,14 @@ export interface components {
         };
         PolicyNames: {
             users: string[];
+            machines: string[];
+            tunnels: string[];
+            tags: string[];
+            groups: string[];
             /** @description What each of users is called, by email; who has no name is left out. */
             user_names: {
                 [key: string]: string;
             };
-            machines: string[];
-            previews: string[];
-            tunnels: string[];
-            tags: string[];
-            groups: string[];
         };
         PolicyView: {
             workspace: string;
@@ -16615,9 +16043,6 @@ export interface components {
             config?: {
                 repository: string;
             };
-            preview?: {
-                [key: string]: unknown;
-            }[];
             tunnel?: {
                 [key: string]: unknown;
             }[];
@@ -16694,29 +16119,6 @@ export interface components {
             external_id: string;
             display_name: string;
             default_branch: string;
-        };
-        /** @description One GitHub account the person connected. */
-        GitHubAccount: {
-            /** @description GitHub's own number for the account. It stays when the login is renamed. */
-            id: string;
-            login: string;
-            avatar_url?: string;
-            scopes: string[];
-            missing_scopes: string[];
-            /** Format: date-time */
-            last_validated_at: string;
-            /** @description The Paperboat app is not installed on this account. Start OAuth with its account_id to install it. */
-            install_required: boolean;
-            /** @description GitHub refuses the stored credential (account suspended or deleted, or access revoked or expired). Start OAuth with its account_id to connect it again. The other accounts are not affected. */
-            reconnect_required: boolean;
-        };
-        /** @description A connected GitHub account whose repositories could not be listed. The items of the other accounts are complete. */
-        GitHubAccountFailure: {
-            account_id: string;
-            login: string;
-            /** @enum {string} */
-            code: "github_app_not_installed" | "github_reconnect_required" | "provider_unavailable";
-            message: string;
         };
         GitHubStatus: {
             /** @description Oldest first. */
@@ -16880,25 +16282,21 @@ export interface components {
             wraps: components["schemas"]["EnvVaultWrap"][];
             recipes: string[];
         };
-        PreviewLeaseRenewalRequest: {
+        TunnelLeaseRenewalRequest: {
             renewals: {
-                preview_id: string;
-                /** @description The lease's strong ETag, the same precondition the single renew sends as If-Match. */
-                etag: string;
-                /** @description Per-lease key, interchangeable with the single renew endpoint's. */
-                idempotency_key: string;
+                tunnel_id: string;
                 owner_session_id: string;
             }[];
         };
-        PreviewLeaseRenewalResponse: {
+        TunnelLeaseRenewalResponse: {
             data: {
                 /** @description One result per request item, in request order. A failing item never fails the others. */
                 results: {
-                    preview_id: string;
+                    tunnel_id: string;
                     /** @description HTTP status the single renew endpoint would have returned for this lease. */
                     status: number;
                     etag?: string;
-                    preview?: components["schemas"]["PreviewLease"];
+                    tunnel?: components["schemas"]["Tunnel"];
                     /** @description The error object the single renew endpoint would have returned. */
                     error?: Record<string, never>;
                 }[];
@@ -17664,7 +17062,7 @@ export interface components {
                 target: string;
             };
             /** @enum {string} */
-            protocol: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_udp" | "private_http" | "inspector" | "recording" | "config_compare" | "unknown";
+            protocol: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_udp" | "inspector" | "recording" | "config_compare" | "unknown";
             path: {
                 /** @enum {string} */
                 mode: "direct" | "relay" | "edge" | "server";
@@ -17893,6 +17291,241 @@ export interface components {
             created_at: string;
             /** @description The key itself. Shown only in this answer. */
             secret: string;
+        };
+        AuditChange: {
+            field: string;
+            before: unknown;
+            after: unknown;
+        };
+        OperatorPerson: {
+            id: string;
+            name: string;
+            email: string;
+        };
+        OperatorAccountTeam: {
+            id: string;
+            name: string;
+            role: string;
+        };
+        OperatorAccountRecord: {
+            id: string;
+            primary_email: string;
+            display_name: string;
+            /**
+             * @description active, suspended (banned) or deleted
+             * @enum {string}
+             */
+            status: "active" | "suspended" | "deleted";
+            version: number;
+            /** @description Plan is the plan they pay for or were given now, empty for Free. BillingState is what Stripe says about it. */
+            plan: string;
+            billing_state: string;
+            machines: number;
+            /**
+             * Format: date-time
+             * @description LastSeenAt is the last time they used the console, the app or pb signed in.
+             */
+            last_seen_at: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @description BanReason (the operator's reference) and BannedAt are set while an operator's ban is running. */
+            ban_reason?: string;
+            /** Format: date-time */
+            banned_at?: string;
+            billing?: components["schemas"]["OperatorBilling"];
+            teams: components["schemas"]["OperatorAccountTeam"][];
+            /** @description OpenAbuseReports counts unanswered reports about addresses they serve now. */
+            open_abuse_reports: number;
+        };
+        OperatorTeamRecord: {
+            id: string;
+            name: string;
+            owner: components["schemas"]["OperatorPerson"];
+            generation: number;
+            suspended: boolean;
+            /** Format: date-time */
+            deleted_at?: string;
+            plan: string;
+            billing_state: string;
+            seats: number;
+            members: number;
+            machines: number;
+            /** Format: date-time */
+            created_at: string;
+            ban_reason?: string;
+            /** Format: date-time */
+            banned_at?: string;
+            billing?: components["schemas"]["OperatorBilling"];
+            open_abuse_reports: number;
+        };
+        OperatorTeamMemberPage: {
+            total: number;
+            total_capped?: boolean;
+            members: components["schemas"]["OperatorTeamMember"][];
+            next_after?: string;
+        };
+        OperatorCustomerSession: {
+            id: string;
+            /**
+             * @description browser, app, cli or machine
+             * @enum {string}
+             */
+            kind: "browser" | "app" | "cli" | "machine";
+            name: string;
+            os?: string;
+            /**
+             * Format: date-time
+             * @description UsedAt is when it was last used.
+             */
+            used_at: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        OperatorCustomerSessionPage: {
+            total: number;
+            total_capped?: boolean;
+            sessions: components["schemas"]["OperatorCustomerSession"][];
+            next_after?: string;
+        };
+        OperatorSupportReference: {
+            support_reference: string;
+            owner: components["schemas"]["OperatorPerson"];
+            /** Format: date-time */
+            last_seen: string;
+            reports: number;
+            component: string;
+            operation: string;
+            code: string;
+            release: string;
+        };
+        OperatorSupportReferencePage: {
+            total: number;
+            total_capped?: boolean;
+            references: components["schemas"]["OperatorSupportReference"][];
+            next_after?: string;
+        };
+        OperatorTunnel: {
+            id: string;
+            name: string;
+            address: string;
+            /**
+             * @description active or paused
+             * @enum {string}
+             */
+            state: "active" | "paused";
+            /**
+             * @description public, private or team
+             * @enum {string}
+             */
+            access: "public" | "private" | "team";
+            generation: number;
+            /** @description Blocked: an operator took the address down. */
+            blocked: boolean;
+            owner: components["schemas"]["OperatorPerson"];
+            team_id?: string;
+            team_name?: string;
+            machine_id: string;
+            machine_name: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        OperatorTunnelPage: {
+            total: number;
+            total_capped?: boolean;
+            tunnels: components["schemas"]["OperatorTunnel"][];
+            next_after?: string;
+        };
+        OperatorMachineRecord: {
+            id: string;
+            alias: string;
+            owner: components["schemas"]["OperatorPerson"];
+            team_id?: string;
+            team_name?: string;
+            /** @enum {string} */
+            platform: "linux" | "darwin" | "windows";
+            architecture: string;
+            state: string;
+            /** @description online now */
+            ready: boolean;
+            /** Format: date-time */
+            last_seen_at?: string;
+            /** Format: date-time */
+            created_at: string;
+            version: string;
+            /** @description TooOld: it runs a version below the oldest allowed one, so it must update before it can connect. */
+            too_old: boolean;
+            /** @description Update is the last update that did not work, empty when the last one did. */
+            update_target?: string;
+            /** @description failed or rolled_back */
+            update_state?: string;
+            update_error?: string;
+            /** Format: date-time */
+            enrolled_at?: string;
+            /** Format: date-time */
+            removed_at?: string;
+            host_service_version?: string;
+            connector_state: string;
+            update_health: string;
+            observed_capabilities: string[];
+            installation_generation: number;
+        };
+        OperatorBlock: {
+            /** @description the block's id, or the address itself */
+            id: string;
+            /** @enum {string} */
+            kind: "ip" | "address";
+            value: string;
+            reason: string;
+            /** @description Legal: taken down on a legal order. */
+            legal: boolean;
+            owner?: components["schemas"]["OperatorPerson"];
+            blocked_by?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at?: string;
+            running: boolean;
+            /** @description what unblocking an address must name */
+            revision: number;
+        };
+        OperatorBlockPage: {
+            total: number;
+            total_capped?: boolean;
+            blocks: components["schemas"]["OperatorBlock"][];
+            next_after?: string;
+        };
+        OperatorFound: {
+            /**
+             * @description user, team, machine, tunnel, support_reference or region
+             * @enum {string}
+             */
+            kind: "user" | "team" | "machine" | "tunnel" | "support_reference" | "region";
+            id: string;
+            title: string;
+            detail: string;
+            /** @description The machine a tunnel leads to. */
+            machine_id?: string;
+        };
+        OperatorSearchResult: {
+            results: components["schemas"]["OperatorFound"][];
+        };
+        OperatorAnalyticsActiveDay: {
+            day: string;
+            /** Format: int64 */
+            active: number;
+            /** Format: int64 */
+            paid: number;
+        };
+        OperatorOverviewCustomers: {
+            /** Format: int64 */
+            total: number;
+            /** Format: int64 */
+            new_week: number;
+            /**
+             * Format: int64
+             * @description Their last payment failed.
+             */
+            unpaid: number;
         };
         /** @description What the sign-in page offers. */
         SignInOptions: {
@@ -18145,241 +17778,6 @@ export interface components {
             open: components["schemas"]["InstallationProblem"][];
             fixed: components["schemas"]["InstallationProblem"][];
         };
-        AuditChange: {
-            field: string;
-            before: unknown;
-            after: unknown;
-        };
-        OperatorPerson: {
-            id: string;
-            name: string;
-            email: string;
-        };
-        OperatorAccountTeam: {
-            id: string;
-            name: string;
-            role: string;
-        };
-        OperatorAccountRecord: {
-            id: string;
-            primary_email: string;
-            display_name: string;
-            /**
-             * @description active, suspended (banned) or deleted
-             * @enum {string}
-             */
-            status: "active" | "suspended" | "deleted";
-            version: number;
-            /** @description Plan is the plan they pay for or were given now, empty for Free. BillingState is what Stripe says about it. */
-            plan: string;
-            billing_state: string;
-            machines: number;
-            /**
-             * Format: date-time
-             * @description LastSeenAt is the last time they used the console, the app or pb signed in.
-             */
-            last_seen_at: string;
-            /** Format: date-time */
-            created_at: string;
-            /** @description BanReason (the operator's reference) and BannedAt are set while an operator's ban is running. */
-            ban_reason?: string;
-            /** Format: date-time */
-            banned_at?: string;
-            billing?: components["schemas"]["OperatorBilling"];
-            teams: components["schemas"]["OperatorAccountTeam"][];
-            /** @description OpenAbuseReports counts unanswered reports about addresses they serve now. */
-            open_abuse_reports: number;
-        };
-        OperatorTeamRecord: {
-            id: string;
-            name: string;
-            owner: components["schemas"]["OperatorPerson"];
-            generation: number;
-            suspended: boolean;
-            /** Format: date-time */
-            deleted_at?: string;
-            plan: string;
-            billing_state: string;
-            seats: number;
-            members: number;
-            machines: number;
-            /** Format: date-time */
-            created_at: string;
-            ban_reason?: string;
-            /** Format: date-time */
-            banned_at?: string;
-            billing?: components["schemas"]["OperatorBilling"];
-            open_abuse_reports: number;
-        };
-        OperatorTeamMemberPage: {
-            total: number;
-            total_capped?: boolean;
-            members: components["schemas"]["OperatorTeamMember"][];
-            next_after?: string;
-        };
-        OperatorCustomerSession: {
-            id: string;
-            /**
-             * @description browser, app, cli or machine
-             * @enum {string}
-             */
-            kind: "browser" | "app" | "cli" | "machine";
-            name: string;
-            os?: string;
-            /**
-             * Format: date-time
-             * @description UsedAt is when it was last used.
-             */
-            used_at: string;
-            /** Format: date-time */
-            created_at: string;
-        };
-        OperatorCustomerSessionPage: {
-            total: number;
-            total_capped?: boolean;
-            sessions: components["schemas"]["OperatorCustomerSession"][];
-            next_after?: string;
-        };
-        OperatorSupportReference: {
-            support_reference: string;
-            owner: components["schemas"]["OperatorPerson"];
-            /** Format: date-time */
-            last_seen: string;
-            reports: number;
-            component: string;
-            operation: string;
-            code: string;
-            release: string;
-        };
-        OperatorSupportReferencePage: {
-            total: number;
-            total_capped?: boolean;
-            references: components["schemas"]["OperatorSupportReference"][];
-            next_after?: string;
-        };
-        OperatorTunnel: {
-            id: string;
-            name: string;
-            address: string;
-            /**
-             * @description active or paused
-             * @enum {string}
-             */
-            state: "active" | "paused";
-            /**
-             * @description public, private or team
-             * @enum {string}
-             */
-            access: "public" | "private" | "team";
-            generation: number;
-            /** @description Blocked: an operator took the address down. */
-            blocked: boolean;
-            owner: components["schemas"]["OperatorPerson"];
-            team_id?: string;
-            team_name?: string;
-            machine_id: string;
-            machine_name: string;
-            /** Format: date-time */
-            created_at: string;
-        };
-        OperatorTunnelPage: {
-            total: number;
-            total_capped?: boolean;
-            tunnels: components["schemas"]["OperatorTunnel"][];
-            next_after?: string;
-        };
-        OperatorMachineRecord: {
-            id: string;
-            alias: string;
-            owner: components["schemas"]["OperatorPerson"];
-            team_id?: string;
-            team_name?: string;
-            /** @enum {string} */
-            platform: "linux" | "darwin" | "windows";
-            architecture: string;
-            state: string;
-            /** @description online now */
-            ready: boolean;
-            /** Format: date-time */
-            last_seen_at?: string;
-            /** Format: date-time */
-            created_at: string;
-            version: string;
-            /** @description TooOld: it runs a version below the oldest allowed one, so it must update before it can connect. */
-            too_old: boolean;
-            /** @description Update is the last update that did not work, empty when the last one did. */
-            update_target?: string;
-            /** @description failed or rolled_back */
-            update_state?: string;
-            update_error?: string;
-            /** Format: date-time */
-            enrolled_at?: string;
-            /** Format: date-time */
-            removed_at?: string;
-            host_service_version?: string;
-            connector_state: string;
-            update_health: string;
-            observed_capabilities: string[];
-            installation_generation: number;
-        };
-        OperatorBlock: {
-            /** @description the block's id, or the address itself */
-            id: string;
-            /** @enum {string} */
-            kind: "ip" | "address";
-            value: string;
-            reason: string;
-            /** @description Legal: taken down on a legal order. */
-            legal: boolean;
-            owner?: components["schemas"]["OperatorPerson"];
-            blocked_by?: string;
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            expires_at?: string;
-            running: boolean;
-            /** @description what unblocking an address must name */
-            revision: number;
-        };
-        OperatorBlockPage: {
-            total: number;
-            total_capped?: boolean;
-            blocks: components["schemas"]["OperatorBlock"][];
-            next_after?: string;
-        };
-        OperatorFound: {
-            /**
-             * @description user, team, machine, tunnel, support_reference or region
-             * @enum {string}
-             */
-            kind: "user" | "team" | "machine" | "tunnel" | "support_reference" | "region";
-            id: string;
-            title: string;
-            detail: string;
-            /** @description The machine a tunnel leads to. */
-            machine_id?: string;
-        };
-        OperatorSearchResult: {
-            results: components["schemas"]["OperatorFound"][];
-        };
-        OperatorAnalyticsActiveDay: {
-            day: string;
-            /** Format: int64 */
-            active: number;
-            /** Format: int64 */
-            paid: number;
-        };
-        OperatorOverviewCustomers: {
-            /** Format: int64 */
-            total: number;
-            /** Format: int64 */
-            new_week: number;
-            /**
-             * Format: int64
-             * @description Their last payment failed.
-             */
-            unpaid: number;
-        };
         AdminPlanLimits: {
             /**
              * Format: int64
@@ -18583,6 +17981,29 @@ export interface components {
              */
             expected_end?: string | null;
         };
+        /** @description One GitHub account the person connected. */
+        GitHubAccount: {
+            /** @description GitHub's own number for the account. It stays when the login is renamed. */
+            id: string;
+            login: string;
+            avatar_url?: string;
+            scopes: string[];
+            missing_scopes: string[];
+            /** Format: date-time */
+            last_validated_at: string;
+            /** @description The Paperboat app is not installed on this account. Start OAuth with its account_id to install it. */
+            install_required: boolean;
+            /** @description GitHub refuses the stored credential (account suspended or deleted, or access revoked or expired). Start OAuth with its account_id to connect it again. The other accounts are not affected. */
+            reconnect_required: boolean;
+        };
+        /** @description A connected GitHub account whose repositories could not be listed. The items of the other accounts are complete. */
+        GitHubAccountFailure: {
+            account_id: string;
+            login: string;
+            /** @enum {string} */
+            code: "github_app_not_installed" | "github_reconnect_required" | "provider_unavailable";
+            message: string;
+        };
     };
     responses: {
         /** @description Structured API error. */
@@ -18613,16 +18034,15 @@ export interface components {
         IfMatch: string;
         EventCursor: string;
         PageLimit: number;
-        PreviewID: string;
         TunnelID: string;
         LastEventID: string;
         /** @description Durable host identity credential used with the signed machine proof. */
         MachineIdentity: string;
         /** @description Strict unpadded base64url proof over the exact request body and idempotency key. */
         MachineProof: string;
-        /** @description Renewable host identity credential. Required with MachineProof for owner-host preview creation. */
+        /** @description Renewable host identity credential. Required with MachineProof when a machine creates the tunnel, always for a lasting one. */
         MachineIdentityOptional: string;
-        /** @description Strict unpadded base64url proof over the exact preview create method, path, and body. */
+        /** @description Strict unpadded base64url proof over the exact method, path and body. */
         MachineProofOptional: string;
         /** @description Short-lived signed grant returned by the grant endpoint. Never log or persist it. */
         PrivateAccessGrant: string;
@@ -18633,7 +18053,7 @@ export interface components {
         ETag: string;
         /** @description Operation resource to poll while the mutation is pending. */
         Location: string;
-        /** @description Durable server create operation identity. Hosts use this value to resume an exact replay; it is not part of the preview resource. */
+        /** @description The operation of the create. A machine uses it to resume an exact replay; it is not part of the tunnel. */
         OperationID: string;
     };
     pathItems: never;
@@ -19930,7 +19350,7 @@ export interface operations {
                     "application/json": components["schemas"]["SelfhostPolicyEnvelope"];
                 };
             };
-            /** @description Invalid scope or pool mode. Changing tunnel edge ownership is rejected while workspace previews or tunnels are active; stop active publications, change the pool, configure customer DNS and certificates, then restart them. */
+            /** @description Invalid scope or pool mode. Changing tunnel edge ownership is rejected while workspace tunnels are active; stop active publications, change the pool, configure customer DNS and certificates, then restart them. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -20590,7 +20010,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Caps clients enforce locally (host runtime terminals, attachments and preview targets; recipe; tunnel route rules; list paging), owned by the server. A client keeps its built-in value for any cap missing or above it. */
+            /** @description Caps clients enforce locally (host runtime terminals, attachments and tunnel targets; recipe; tunnel route rules; list paging), owned by the server. A client keeps its built-in value for any cap missing or above it. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -21435,389 +20855,6 @@ export interface operations {
             404: components["responses"]["Error"];
         };
     };
-    get_v1_previews: {
-        parameters: {
-            query?: {
-                cursor?: components["parameters"]["EventCursor"];
-                limit?: components["parameters"]["PageLimit"];
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-                /** @description Search text, at most 160 UTF-8 bytes; NUL is rejected. */
-                q?: string;
-                /** @description active: every live preview; ended: every preview whose lease ended (the exact complement of active). */
-                state?: "allocating" | "connecting" | "ready" | "owner_disconnected" | "expired" | "stopped" | "active" | "ended";
-                /** @description Exact owner identifier, at most 128 UTF-8 bytes; whitespace and NUL are rejected. */
-                owner?: string;
-                /** @description Only the previews served from this machine (exact machine id), at most 128 UTF-8 bytes; whitespace and NUL are rejected. Part of the cursor's filters. */
-                machine_id?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Preview lease page. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PreviewLeasePageResponse"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-        };
-    };
-    post_v1_previews: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header: {
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                /** @description Renewable host identity credential. Required with MachineProof for owner-host preview creation. */
-                "X-Paperboat-Machine-Identity"?: components["parameters"]["MachineIdentityOptional"];
-                /** @description Strict unpadded base64url proof over the exact preview create method, path, and body. */
-                "X-Paperboat-Machine-Proof"?: components["parameters"]["MachineProofOptional"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PreviewLeaseCreateRequest"];
-            };
-        };
-        responses: {
-            /** @description Preview lease created and ready. */
-            200: {
-                headers: {
-                    ETag: components["headers"]["ETag"];
-                    "X-Paperboat-Operation-ID": components["headers"]["OperationID"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PreviewLeaseResponse"];
-                };
-            };
-            /** @description Preview lease persisted and waiting for readiness. */
-            202: {
-                headers: {
-                    ETag: components["headers"]["ETag"];
-                    Location: components["headers"]["Location"];
-                    "X-Paperboat-Operation-ID": components["headers"]["OperationID"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PreviewTunnelOperationResponse"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-        };
-    };
-    get_v1_previews_preview_id: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header?: never;
-            path: {
-                preview_id: components["parameters"]["PreviewID"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Preview lease. */
-            200: {
-                headers: {
-                    ETag: components["headers"]["ETag"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PreviewLeaseResponse"];
-                };
-            };
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-        };
-    };
-    delete_v1_previews_preview_id: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header: {
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                "If-Match": components["parameters"]["IfMatch"];
-            };
-            path: {
-                preview_id: components["parameters"]["PreviewID"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Stopped preview lease. */
-            200: {
-                headers: {
-                    ETag: components["headers"]["ETag"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PreviewLeaseResponse"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            412: components["responses"]["Error"];
-            428: components["responses"]["Error"];
-        };
-    };
-    patch_v1_previews_preview_id: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header?: never;
-            path: {
-                preview_id: components["parameters"]["PreviewID"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @enum {string} */
-                    access_mode: "public" | "private" | "team";
-                };
-            };
-        };
-        responses: {
-            /** @description The preview with its new access mode. */
-            200: {
-                headers: {
-                    ETag: components["headers"]["ETag"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PreviewLeaseResponse"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-        };
-    };
-    post_v1_previews_preview_id_make_permanent: {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path: {
-                preview_id: components["parameters"]["PreviewID"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @description The tunnel name. The first label of the address when absent. */
-                    name?: string;
-                };
-            };
-        };
-        responses: {
-            /** @description The tunnel, once it is serving (idempotent replay). */
-            200: {
-                headers: {
-                    ETag: components["headers"]["ETag"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TunnelResponse"];
-                };
-            };
-            /** @description The tunnel exists; the operation ends when it serves. */
-            202: {
-                headers: {
-                    ETag: components["headers"]["ETag"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PreviewTunnelOperationResponse"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-        };
-    };
-    post_v1_previews_preview_id_lease_renew: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header: {
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                "If-Match": components["parameters"]["IfMatch"];
-            };
-            path: {
-                preview_id: components["parameters"]["PreviewID"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Renewed preview lease. */
-            200: {
-                headers: {
-                    ETag: components["headers"]["ETag"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PreviewLeaseResponse"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            412: components["responses"]["Error"];
-            428: components["responses"]["Error"];
-        };
-    };
-    get_v1_previews_preview_id_readiness: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Durable host identity credential used with the signed machine proof. */
-                "X-Paperboat-Machine-Identity": components["parameters"]["MachineIdentity"];
-                /** @description Strict unpadded base64url proof over the exact request body and idempotency key. */
-                "X-Paperboat-Machine-Proof": components["parameters"]["MachineProof"];
-            };
-            path: {
-                preview_id: components["parameters"]["PreviewID"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Current canonical preview publication readiness and strong lease ETag. */
-            200: {
-                headers: {
-                    ETag: components["headers"]["ETag"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PreviewLeaseResponse"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    post_v1_previews_preview_id_readiness: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header: {
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                "If-Match": components["parameters"]["IfMatch"];
-                /** @description Durable host identity credential used with the signed machine proof. */
-                "X-Paperboat-Machine-Identity": components["parameters"]["MachineIdentity"];
-                /** @description Strict unpadded base64url proof over the exact request body and idempotency key. */
-                "X-Paperboat-Machine-Proof": components["parameters"]["MachineProof"];
-            };
-            path: {
-                preview_id: components["parameters"]["PreviewID"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PreviewLeaseReadinessRequest"];
-            };
-        };
-        responses: {
-            /** @description Updated preview lease after readiness observation. */
-            200: {
-                headers: {
-                    ETag: components["headers"]["ETag"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PreviewLeaseResponse"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            412: components["responses"]["Error"];
-            428: components["responses"]["Error"];
-        };
-    };
-    get_v1_previews_preview_id_events: {
-        parameters: {
-            query?: {
-                cursor?: components["parameters"]["EventCursor"];
-                limit?: components["parameters"]["PageLimit"];
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header?: {
-                "Last-Event-ID"?: components["parameters"]["LastEventID"];
-            };
-            path: {
-                preview_id: components["parameters"]["PreviewID"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description JSON event page or resumable event stream. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PreviewTunnelEventPageResponse"];
-                    "text/event-stream": string;
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-        };
-    };
     get_v1_edges: {
         parameters: {
             query?: {
@@ -22030,7 +21067,7 @@ export interface operations {
             };
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
-            /** @description previews_running: the switch would strand running previews or tunnels; details.count says how many and details.items names them. */
+            /** @description tunnels_running: the switch would strand running tunnels; details.count says how many and details.items names them. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -22146,11 +21183,13 @@ export interface operations {
                 workspace?: string;
                 /** @description Search text, at most 160 UTF-8 bytes; NUL is rejected. */
                 q?: string;
-                /** @description Without state the list leaves out deleted tunnels; state=deleted lists them. */
-                state?: "active" | "paused" | "deleted";
+                /** @description temporary: tunnels that end with their lease (pb tunnel 3000). lasting: all others. */
+                lifetime?: "lasting" | "temporary";
+                /** @description Without lifetime: live, paused or ended (stopped tunnels and those past their time limit); left out, everything but the ended ones. lifetime=lasting: active, paused or deleted; left out, all but the deleted ones. lifetime=temporary: a lease state, active (every live one) or ended (its exact complement). */
+                state?: "live" | "paused" | "ended" | "active" | "deleted" | "allocating" | "connecting" | "ready" | "owner_disconnected" | "expired" | "stopped";
                 /** @description Exact owner identifier, at most 128 UTF-8 bytes; whitespace and NUL are rejected. */
                 owner?: string;
-                /** @description Only the tunnels this machine created or hosts an active connector of (exact machine id), at most 128 UTF-8 bytes; whitespace and NUL are rejected. Part of the cursor's filters. */
+                /** @description Only what this machine serves (exact machine id), at most 128 UTF-8 bytes; whitespace and NUL are rejected. Part of the cursor's filters. */
                 machine_id?: string;
             };
             header?: never;
@@ -22181,10 +21220,10 @@ export interface operations {
             };
             header: {
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                /** @description Durable host identity credential used with the signed machine proof. */
-                "X-Paperboat-Machine-Identity": components["parameters"]["MachineIdentity"];
-                /** @description Strict unpadded base64url proof over the exact request body and idempotency key. */
-                "X-Paperboat-Machine-Proof": components["parameters"]["MachineProof"];
+                /** @description Renewable host identity credential. Required with MachineProof when a machine creates the tunnel, always for a lasting one. */
+                "X-Paperboat-Machine-Identity"?: components["parameters"]["MachineIdentityOptional"];
+                /** @description Strict unpadded base64url proof over the exact method, path and body. */
+                "X-Paperboat-Machine-Proof"?: components["parameters"]["MachineProofOptional"];
             };
             path?: never;
             cookie?: never;
@@ -22195,17 +21234,18 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Idempotent replay of a completed tunnel create. */
+            /** @description A temporary tunnel, created and ready, or the replay of a completed create. */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
+                    "X-Paperboat-Operation-ID": components["headers"]["OperationID"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["TunnelResponse"];
                 };
             };
-            /** @description Tunnel created. */
+            /** @description Lasting tunnel created. */
             201: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -22215,56 +21255,22 @@ export interface operations {
                     "application/json": components["schemas"]["TunnelResponse"];
                 };
             };
-            /** @description Tunnel desired state persisted and waiting for readiness. */
+            /** @description The tunnel is stored and waits until it serves. */
             202: {
                 headers: {
                     ETag: components["headers"]["ETag"];
+                    Location: components["headers"]["Location"];
+                    "X-Paperboat-Operation-ID": components["headers"]["OperationID"];
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PreviewTunnelOperationResponse"];
+                    "application/json": components["schemas"]["TunnelOperationResponse"];
                 };
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             409: components["responses"]["Error"];
-        };
-    };
-    get_v1_publications: {
-        parameters: {
-            query?: {
-                cursor?: components["parameters"]["EventCursor"];
-                limit?: components["parameters"]["PageLimit"];
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-                /** @description Search text, at most 160 UTF-8 bytes; NUL is rejected. */
-                q?: string;
-                /** @description live: active tunnels and live previews. paused: paused tunnels. ended: ended previews and tunnels past their time limit. Without state, everything but the ended ones, what is live first. */
-                state?: "live" | "paused" | "ended";
-                /** @description Exact owner identifier, at most 128 UTF-8 bytes; whitespace and NUL are rejected. */
-                owner?: string;
-                /** @description Only what this machine serves (exact machine id), at most 128 UTF-8 bytes; whitespace and NUL are rejected. Part of the cursor's filters. */
-                machine_id?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Page of tunnels and previews. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PublicationPageResponse"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
         };
     };
     post_v1_machines_machine_id_tunnels: {
@@ -22304,8 +21310,6 @@ export interface operations {
     get_v1_tunnels_tunnel_id: {
         parameters: {
             query?: {
-                /** @description Filter by tunnel desired state, including deleted tombstones. */
-                state?: "active" | "paused" | "deleted";
                 /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
                 workspace?: string;
             };
@@ -22335,8 +21339,6 @@ export interface operations {
     delete_v1_tunnels_tunnel_id: {
         parameters: {
             query?: {
-                /** @description Filter by tunnel desired state, including deleted tombstones. */
-                state?: "active" | "paused" | "deleted";
                 /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
                 workspace?: string;
             };
@@ -22372,7 +21374,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PreviewTunnelOperationResponse"];
+                    "application/json": components["schemas"]["TunnelOperationResponse"];
                 };
             };
             400: components["responses"]["Error"];
@@ -22387,8 +21389,6 @@ export interface operations {
     patch_v1_tunnels_tunnel_id: {
         parameters: {
             query?: {
-                /** @description Filter by tunnel desired state, including deleted tombstones. */
-                state?: "active" | "paused" | "deleted";
                 /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
                 workspace?: string;
             };
@@ -22424,7 +21424,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PreviewTunnelOperationResponse"];
+                    "application/json": components["schemas"]["TunnelOperationResponse"];
                 };
             };
             400: components["responses"]["Error"];
@@ -22474,7 +21474,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PreviewTunnelOperationResponse"];
+                    "application/json": components["schemas"]["TunnelOperationResponse"];
                 };
             };
             400: components["responses"]["Error"];
@@ -22524,7 +21524,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PreviewTunnelOperationResponse"];
+                    "application/json": components["schemas"]["TunnelOperationResponse"];
                 };
             };
             400: components["responses"]["Error"];
@@ -22863,333 +21863,6 @@ export interface operations {
             };
         };
     };
-    get_v1_previews_preview_id_ip_rules: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                preview_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The rules. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["IPRulesAnswer"];
-                    };
-                };
-            };
-            /** @description An entry is not an address or CIDR, or a list is too long. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description The credential lacks the scope. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Not found, or not manageable by this account. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unavailable; retry. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    put_v1_previews_preview_id_ip_rules: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                preview_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["IPRules"];
-            };
-        };
-        responses: {
-            /** @description The rules. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["IPRulesAnswer"];
-                    };
-                };
-            };
-            /** @description An entry is not an address or CIDR, or a list is too long. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description The credential lacks the scope. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Not found, or not manageable by this account. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unavailable; retry. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    preview_access_keys_list: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                preview_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The keys. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            items: components["schemas"]["AccessKey"][];
-                        };
-                    };
-                };
-            };
-            /** @description Sign in again. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description The credential lacks the scope. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Not a live web preview, no such key, or not manageable by this account. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unavailable; retry. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    preview_access_key_create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                preview_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    name: string;
-                };
-            };
-        };
-        responses: {
-            /** @description The key with its secret. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["CreatedAccessKey"];
-                    };
-                };
-            };
-            /** @description invalid_access_key_name */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Sign in again. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description access_key_needs_person, or the credential lacks the scope. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Not a live web preview, no such key, or not manageable by this account. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description access_key_name_taken or access_key_limit */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unavailable; retry. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    preview_access_key_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                preview_id: string;
-                key_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Deleted. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Sign in again. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description The credential lacks the scope. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Not a live web preview, no such key, or not manageable by this account. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unavailable; retry. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
     get_v1_tunnels_tunnel_id_status: {
         parameters: {
             query?: {
@@ -23210,7 +21883,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PreviewTunnelHealthResponse"];
+                    "application/json": components["schemas"]["TunnelHealthResponse"];
                 };
             };
             401: components["responses"]["Error"];
@@ -23242,7 +21915,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PreviewTunnelEventPageResponse"];
+                    "application/json": components["schemas"]["TunnelEventPageResponse"];
                     "text/event-stream": string;
                 };
             };
@@ -23320,7 +21993,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PreviewTunnelOperationResponse"];
+                    "application/json": components["schemas"]["TunnelOperationResponse"];
                 };
             };
             400: components["responses"]["Error"];
@@ -23398,7 +22071,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PreviewTunnelOperationResponse"];
+                    "application/json": components["schemas"]["TunnelOperationResponse"];
                 };
             };
             400: components["responses"]["Error"];
@@ -23449,7 +22122,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PreviewTunnelOperationResponse"];
+                    "application/json": components["schemas"]["TunnelOperationResponse"];
                 };
             };
             400: components["responses"]["Error"];
@@ -23528,7 +22201,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PreviewTunnelOperationResponse"];
+                    "application/json": components["schemas"]["TunnelOperationResponse"];
                 };
             };
             400: components["responses"]["Error"];
@@ -23606,7 +22279,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PreviewTunnelOperationResponse"];
+                    "application/json": components["schemas"]["TunnelOperationResponse"];
                 };
             };
             400: components["responses"]["Error"];
@@ -23802,37 +22475,6 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Tunnel log page. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TunnelLogPageResponse"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-        };
-    };
-    get_v1_previews_preview_id_logs: {
-        parameters: {
-            query?: {
-                cursor?: components["parameters"]["EventCursor"];
-                limit?: components["parameters"]["PageLimit"];
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header?: never;
-            path: {
-                preview_id: components["parameters"]["PreviewID"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Preview log page. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -24425,7 +23067,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    kind: "machine" | "session" | "preview";
+                    kind: "machine" | "session";
                     resource_id: string;
                     favorite: boolean;
                 };
@@ -25088,7 +23730,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PreviewTunnelOperationResponse"];
+                    "application/json": components["schemas"]["TunnelOperationResponse"];
                 };
             };
             401: components["responses"]["Error"];
@@ -25113,7 +23755,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PreviewTunnelOperationResponse"];
+                    "application/json": components["schemas"]["TunnelOperationResponse"];
                 };
             };
             401: components["responses"]["Error"];
@@ -25403,7 +24045,6 @@ export interface operations {
                                 machine_id: string;
                                 terminals: number;
                                 tunnels: number;
-                                previews: number;
                             }[];
                             /** @description A collection had more than 10,000 running items; its counts cover the first 10,000. */
                             truncated: boolean;
@@ -25418,7 +24059,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The credential cannot read previews or tunnels. */
+            /** @description The credential cannot read tunnels. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -27443,163 +26084,6 @@ export interface operations {
             409: components["responses"]["Error"];
         };
     };
-    get_v1_previews_preview_id_domains: {
-        parameters: {
-            query?: {
-                cursor?: components["parameters"]["EventCursor"];
-                limit?: components["parameters"]["PageLimit"];
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header?: never;
-            path: {
-                preview_id: components["parameters"]["PreviewID"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Domain binding page. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PreviewDomainPageResponse"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-        };
-    };
-    post_v1_previews_preview_id_domains: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header: {
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path: {
-                preview_id: components["parameters"]["PreviewID"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PreviewDomainCreateRequest"];
-            };
-        };
-        responses: {
-            /** @description Domain binding created. */
-            201: {
-                headers: {
-                    ETag: components["headers"]["ETag"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PreviewDomainResponse"];
-                };
-            };
-            /** @description Domain binding is waiting for DNS proof. */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PreviewTunnelOperationResponse"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-        };
-    };
-    get_v1_previews_preview_id_domains_domain_id: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header?: never;
-            path: {
-                preview_id: components["parameters"]["PreviewID"];
-                domain_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Domain binding read model. */
-            200: {
-                headers: {
-                    ETag: components["headers"]["ETag"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PreviewDomainResponse"];
-                };
-            };
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-        };
-    };
-    delete_v1_previews_preview_id_domains_domain_id: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header: {
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                "If-Match": components["parameters"]["IfMatch"];
-            };
-            path: {
-                preview_id: components["parameters"]["PreviewID"];
-                domain_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["TunnelStateMutationRequest"];
-            };
-        };
-        responses: {
-            /** @description Domain deleted or idempotent replay. */
-            200: {
-                headers: {
-                    ETag: components["headers"]["ETag"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PreviewDomainResponse"];
-                };
-            };
-            /** @description Domain deletion is being reconciled. */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PreviewTunnelOperationResponse"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            412: components["responses"]["Error"];
-            428: components["responses"]["Error"];
-        };
-    };
     post_peer_network_register: {
         parameters: {
             query?: never;
@@ -29252,7 +27736,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                resource_kind: "preview" | "tunnel";
+                resource_kind: "tunnel";
                 resource_id: string;
                 route_id: string;
             };
@@ -29280,7 +27764,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                resource_kind: "preview" | "tunnel";
+                resource_kind: "tunnel";
                 resource_id: string;
                 route_id: string;
             };
@@ -34518,13 +33002,12 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    get_v1_selfhost_placements_resource_kind_resource_id: {
+    get_v1_selfhost_placements_tunnel_tunnel_id: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                resourceKind: "preview" | "tunnel";
-                resourceID: string;
+                tunnelID: string;
             };
             cookie?: never;
         };
@@ -34549,13 +33032,12 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    put_v1_selfhost_placements_resource_kind_resource_id: {
+    put_v1_selfhost_placements_tunnel_tunnel_id: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                resourceKind: "preview" | "tunnel";
-                resourceID: string;
+                tunnelID: string;
             };
             cookie?: never;
         };
@@ -36562,7 +35044,7 @@ export interface operations {
                 workspace?: string;
                 machine_id?: string;
                 src_account_id?: string;
-                consumer?: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_udp" | "private_http" | "inspector" | "recording" | "config_compare" | "unknown";
+                consumer?: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_udp" | "inspector" | "recording" | "config_compare" | "unknown";
                 outcome?: "allowed" | "denied";
                 since?: string;
                 until?: string;
@@ -36599,7 +35081,7 @@ export interface operations {
                 workspace?: string;
                 machine_id?: string;
                 src_account_id?: string;
-                consumer?: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_udp" | "private_http" | "inspector" | "recording" | "config_compare" | "unknown";
+                consumer?: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_udp" | "inspector" | "recording" | "config_compare" | "unknown";
                 outcome?: "allowed" | "denied";
                 since?: string;
                 until?: string;
@@ -36921,7 +35403,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Preview lease created and ready. */
+            /** @description Tunnel created and ready. */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -36929,10 +35411,10 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PreviewLeaseResponse"];
+                    "application/json": components["schemas"]["TunnelResponse"];
                 };
             };
-            /** @description Preview lease persisted and waiting for readiness. */
+            /** @description Tunnel stored; it waits until it serves. */
             202: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -36941,7 +35423,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PreviewTunnelOperationResponse"];
+                    "application/json": components["schemas"]["TunnelOperationResponse"];
                 };
             };
             400: components["responses"]["Error"];
@@ -37259,14 +35741,14 @@ export interface operations {
                         data: {
                             groups: {
                                 /** @enum {string} */
-                                type: "machine" | "terminal" | "preview" | "tunnel" | "domain" | "port_name" | "recording" | "recipe" | "api_token" | "member";
+                                type: "machine" | "terminal" | "tunnel" | "domain" | "port_name" | "recording" | "recipe" | "api_token" | "member";
                                 items: {
                                     id: string;
                                     name: string;
-                                    /** @description What tells namesakes apart: a terminal's machine, a preview's target, a member's email. */
+                                    /** @description What tells namesakes apart: a terminal's machine, a tunnel's target, a member's email. */
                                     detail?: string;
                                     machine_id?: string;
-                                    /** @description What a person copies: a machine's IP, a preview's or tunnel's URL, a port name's host. */
+                                    /** @description What a person copies: a machine's IP, a tunnel's URL, a port name's host. */
                                     address?: string;
                                     online?: boolean;
                                     /**
@@ -37279,7 +35761,7 @@ export interface operations {
                                 more: boolean;
                             }[];
                             /** @description Types that could not be searched this time. */
-                            failed: ("machine" | "terminal" | "preview" | "tunnel" | "domain" | "port_name" | "recording" | "recipe" | "api_token" | "member")[];
+                            failed: ("machine" | "terminal" | "tunnel" | "domain" | "port_name" | "recording" | "recipe" | "api_token" | "member")[];
                         };
                     };
                 };
@@ -38508,34 +36990,6 @@ export interface operations {
             410: components["responses"]["Error"];
         };
     };
-    delete_v1_github_accounts_account_id: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                account_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["GitHubStatus"];
-                    };
-                };
-            };
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-        };
-    };
     get_v1_account_deletion_preview: {
         parameters: {
             query?: never;
@@ -38952,7 +37406,7 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
-            /** @description Conflict: team_changed, team_suspended, machine_name_conflict (the machine's name is taken in the destination), machine_publication_active (public previews or tunnels block transfer_to_team), machine_team_resources_active (team previews or tunnels on the machine block transfer_to_personal) or machine_owner_not_member (the enroller left the team, so transfer_to_personal cannot return the machine). */
+            /** @description Conflict: team_changed, team_suspended, machine_name_conflict (the machine's name is taken in the destination), machine_publication_active (public tunnels block transfer_to_team), machine_team_resources_active (team tunnels on the machine block transfer_to_personal) or machine_owner_not_member (the enroller left the team, so transfer_to_personal cannot return the machine). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -40157,35 +38611,6 @@ export interface operations {
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
-        };
-    };
-    post_v1_preview_lease_renewals: {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PreviewLeaseRenewalRequest"];
-            };
-        };
-        responses: {
-            /** @description One result per item. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PreviewLeaseRenewalResponse"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
         };
     };
     get_v1_machines_machine_id_config_rule: {
@@ -41742,87 +40167,6 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    selfhost_installation_report: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    version: string;
-                    address?: string;
-                    nodes?: string[];
-                    cpu?: number;
-                    files?: number;
-                    memory_used_bytes: number;
-                    memory_bytes: number;
-                    disks?: {
-                        path: string;
-                        used_bytes: number;
-                        bytes: number;
-                    }[];
-                    certificates?: {
-                        name: string;
-                        /** Format: date-time */
-                        issued_at: string;
-                        /** Format: date-time */
-                        expires_at: string;
-                    }[];
-                    /** @description How much of its share of the disk the file storage uses, on the machine that runs it. */
-                    storage?: {
-                        used_bytes: number;
-                        bytes: number;
-                    };
-                    backup?: {
-                        /** Format: date-time */
-                        checked_at: string;
-                        /** Format: date-time */
-                        last_good_at?: string;
-                        /** Format: date-time */
-                        failed_at?: string;
-                        message?: string;
-                        problems?: {
-                            [key: string]: string;
-                        };
-                    };
-                };
-            };
-        };
-        responses: {
-            /** @description What the machine needs to know, in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            watch?: {
-                                mail: {
-                                    host: string;
-                                    port: number;
-                                    username: string;
-                                    password: string;
-                                    idempotency_header?: string;
-                                    from: string;
-                                };
-                                to: string[];
-                            };
-                        };
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            413: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
     workspace_team_addon_change: {
         parameters: {
             query?: never;
@@ -42753,6 +41097,883 @@ export interface operations {
             403: components["responses"]["Error"];
         };
     };
+    post_v1_tunnels_tunnel_id_make_permanent: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                tunnel_id: components["parameters"]["TunnelID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The tunnel name. The first label of the address when absent. */
+                    name?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The tunnel, once it is serving (idempotent replay). */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TunnelResponse"];
+                };
+            };
+            /** @description The tunnel exists; the operation ends when it serves. */
+            202: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TunnelOperationResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    post_v1_tunnel_lease_renewals: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TunnelLeaseRenewalRequest"];
+            };
+        };
+        responses: {
+            /** @description One result per item. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TunnelLeaseRenewalResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_accounts_account_id_servers: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                /** @description Literal case-insensitive substring of name, endpoint_host, installation_id or node_id. UTF-8, at most160 bytes, no NUL. */
+                q?: string;
+                /** @description Only this region's installations, by its slug. */
+                region?: string;
+                capability?: "relay" | "tunnel";
+                enrollment_state?: "pending" | "enrolled";
+                /** @description Literal true or false; observed complete claim and live node readiness. */
+                ready?: boolean;
+                /** @description name: by name, then capability and id. newest: the most recently created installation first. */
+                sort?: "name" | "newest";
+                /** @description Keyset position from pagination.next_cursor: the page after it in the list's sort order. Not with offset. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SelfhostInventoryPageEnvelope"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_teams_team_id_servers: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                /** @description Literal case-insensitive substring of name, endpoint_host, installation_id or node_id. UTF-8, at most160 bytes, no NUL. */
+                q?: string;
+                /** @description Only this region's installations, by its slug. */
+                region?: string;
+                capability?: "relay" | "tunnel";
+                enrollment_state?: "pending" | "enrolled";
+                /** @description Literal true or false; observed complete claim and live node readiness. */
+                ready?: boolean;
+                /** @description name: by name, then capability and id. newest: the most recently created installation first. */
+                sort?: "name" | "newest";
+                /** @description Keyset position from pagination.next_cursor: the page after it in the list's sort order. Not with offset. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SelfhostInventoryPageEnvelope"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_audit_export: {
+        parameters: {
+            query: {
+                by?: "staff";
+                actor?: string;
+                action?: string;
+                about?: string;
+                result?: "success" | "denied" | "failed";
+                since?: string;
+                until?: string;
+                format: "csv" | "jsonl";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The export file (Content-Disposition attachment). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                    "application/x-ndjson": string;
+                };
+            };
+            /** @description Invalid target, body, pagination or confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operator session or capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_v1_admin_search: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cache-Control: no-store. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["OperatorSearchResult"];
+                    };
+                };
+            };
+            /** @description Invalid target, body, pagination or confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operator session or capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_v1_admin_accounts_account_id_sessions: {
+        parameters: {
+            query?: {
+                limit?: number;
+                after?: string;
+            };
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cache-Control: no-store. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["OperatorCustomerSessionPage"];
+                    };
+                };
+            };
+            /** @description Invalid target, body, pagination or confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operator session or capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such record */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_v1_admin_teams_team_id_members: {
+        parameters: {
+            query?: {
+                limit?: number;
+                after?: string;
+            };
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cache-Control: no-store. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["OperatorTeamMemberPage"];
+                    };
+                };
+            };
+            /** @description Invalid target, body, pagination or confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operator session or capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such record */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_v1_admin_tunnels: {
+        parameters: {
+            query?: {
+                limit?: number;
+                after?: string;
+                account?: string;
+                team?: string;
+                machine?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cache-Control: no-store. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["OperatorTunnelPage"];
+                    };
+                };
+            };
+            /** @description Invalid target, body, pagination or confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operator session or capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_v1_admin_blocks: {
+        parameters: {
+            query?: {
+                limit?: number;
+                after?: string;
+                q?: string;
+                state?: "ended";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cache-Control: no-store. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["OperatorBlockPage"];
+                    };
+                };
+            };
+            /** @description Invalid target, body, pagination or confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operator session or capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    operator_mfa_replace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description A six-digit authenticator code or a recovery code. */
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            secret: string;
+                            otpauth_uri: string;
+                        };
+                    };
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Code not accepted (invalid_code) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid session, CSRF token or origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Step does not apply to this session (mfa_state) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Rate limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    operator_mfa_replace_confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description A six-digit authenticator code or a recovery code. */
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            recovery_codes: string[];
+                        };
+                    };
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Code not accepted (invalid_code) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid session, CSRF token or origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Step does not apply to this session (mfa_state) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Rate limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    operator_name: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description What colleagues see; 1 to 80 characters. */
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Changed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid session, CSRF token or origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Step does not apply to this session (mfa_state) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    operator_password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    password: string;
+                    new_password: string;
+                    /** @description A six-digit authenticator code. */
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Changed; your other sessions ended */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Code not accepted (invalid_code) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid session, CSRF token or origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Step does not apply to this session (mfa_state) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Rate limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    selfhost_installation_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: string;
+                    address?: string;
+                    nodes?: string[];
+                    cpu?: number;
+                    files?: number;
+                    memory_used_bytes: number;
+                    memory_bytes: number;
+                    disks?: {
+                        path: string;
+                        used_bytes: number;
+                        bytes: number;
+                    }[];
+                    certificates?: {
+                        name: string;
+                        /** Format: date-time */
+                        issued_at: string;
+                        /** Format: date-time */
+                        expires_at: string;
+                    }[];
+                    /** @description How much of its share of the disk the file storage uses, on the machine that runs it. */
+                    storage?: {
+                        used_bytes: number;
+                        bytes: number;
+                    };
+                    backup?: {
+                        /** Format: date-time */
+                        checked_at: string;
+                        /** Format: date-time */
+                        last_good_at?: string;
+                        /** Format: date-time */
+                        failed_at?: string;
+                        message?: string;
+                        problems?: {
+                            [key: string]: string;
+                        };
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description What the machine needs to know, in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            watch?: {
+                                mail: {
+                                    host: string;
+                                    port: number;
+                                    username: string;
+                                    password: string;
+                                    idempotency_header?: string;
+                                    from: string;
+                                };
+                                to: string[];
+                            };
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            413: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     get_v1_auth_options: {
         parameters: {
             query?: never;
@@ -42794,8 +42015,6 @@ export interface operations {
                 "application/json": {
                     email: string;
                     password: string;
-                    /** @description The person said yes to connecting the provider that waits in this browser. */
-                    connect_provider?: boolean;
                 };
             };
         };
@@ -42901,8 +42120,6 @@ export interface operations {
                     /** @description Left out by someone who has none yet. */
                     current_password?: string;
                     password: string;
-                    /** @description Six digits of the authenticator, whenever the second factor is on. A recovery code does not count. */
-                    code?: string;
                 };
             };
         };
@@ -44352,726 +43569,6 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    get_v1_admin_accounts_account_id_servers: {
-        parameters: {
-            query?: {
-                limit?: number;
-                offset?: number;
-                /** @description Literal case-insensitive substring of name, endpoint_host, installation_id or node_id. UTF-8, at most160 bytes, no NUL. */
-                q?: string;
-                /** @description Only this region's installations, by its slug. */
-                region?: string;
-                capability?: "relay" | "tunnel";
-                enrollment_state?: "pending" | "enrolled";
-                /** @description Literal true or false; observed complete claim and live node readiness. */
-                ready?: boolean;
-                /** @description name: by name, then capability and id. newest: the most recently created installation first. */
-                sort?: "name" | "newest";
-                /** @description Keyset position from pagination.next_cursor: the page after it in the list's sort order. Not with offset. */
-                cursor?: string;
-            };
-            header?: never;
-            path: {
-                account_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Result in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SelfhostInventoryPageEnvelope"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    get_v1_admin_teams_team_id_servers: {
-        parameters: {
-            query?: {
-                limit?: number;
-                offset?: number;
-                /** @description Literal case-insensitive substring of name, endpoint_host, installation_id or node_id. UTF-8, at most160 bytes, no NUL. */
-                q?: string;
-                /** @description Only this region's installations, by its slug. */
-                region?: string;
-                capability?: "relay" | "tunnel";
-                enrollment_state?: "pending" | "enrolled";
-                /** @description Literal true or false; observed complete claim and live node readiness. */
-                ready?: boolean;
-                /** @description name: by name, then capability and id. newest: the most recently created installation first. */
-                sort?: "name" | "newest";
-                /** @description Keyset position from pagination.next_cursor: the page after it in the list's sort order. Not with offset. */
-                cursor?: string;
-            };
-            header?: never;
-            path: {
-                team_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Result in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SelfhostInventoryPageEnvelope"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    get_v1_admin_audit_export: {
-        parameters: {
-            query: {
-                by?: "staff";
-                actor?: string;
-                action?: string;
-                about?: string;
-                result?: "success" | "denied" | "failed";
-                since?: string;
-                until?: string;
-                format: "csv" | "jsonl";
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The export file (Content-Disposition attachment). */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/csv": string;
-                    "application/x-ndjson": string;
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    get_v1_admin_search: {
-        parameters: {
-            query: {
-                q: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Cache-Control: no-store. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OperatorSearchResult"];
-                    };
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    get_v1_admin_accounts_account_id_sessions: {
-        parameters: {
-            query?: {
-                limit?: number;
-                after?: string;
-            };
-            header?: never;
-            path: {
-                account_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Cache-Control: no-store. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OperatorCustomerSessionPage"];
-                    };
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description No such record */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    get_v1_admin_teams_team_id_members: {
-        parameters: {
-            query?: {
-                limit?: number;
-                after?: string;
-            };
-            header?: never;
-            path: {
-                team_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Cache-Control: no-store. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OperatorTeamMemberPage"];
-                    };
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description No such record */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    get_v1_admin_tunnels: {
-        parameters: {
-            query?: {
-                limit?: number;
-                after?: string;
-                account?: string;
-                team?: string;
-                machine?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Cache-Control: no-store. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OperatorTunnelPage"];
-                    };
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    get_v1_admin_blocks: {
-        parameters: {
-            query?: {
-                limit?: number;
-                after?: string;
-                q?: string;
-                state?: "ended";
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Cache-Control: no-store. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OperatorBlockPage"];
-                    };
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    operator_mfa_replace: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @description A six-digit authenticator code or a recovery code. */
-                    code: string;
-                };
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            secret: string;
-                            otpauth_uri: string;
-                        };
-                    };
-                };
-            };
-            /** @description Invalid request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Code not accepted (invalid_code) */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Invalid session, CSRF token or origin */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Step does not apply to this session (mfa_state) */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Rate limited */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    operator_mfa_replace_confirm: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @description A six-digit authenticator code or a recovery code. */
-                    code: string;
-                };
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            recovery_codes: string[];
-                        };
-                    };
-                };
-            };
-            /** @description Invalid request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Code not accepted (invalid_code) */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Invalid session, CSRF token or origin */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Step does not apply to this session (mfa_state) */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Rate limited */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    operator_name: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @description What colleagues see; 1 to 80 characters. */
-                    name: string;
-                };
-            };
-        };
-        responses: {
-            /** @description Changed */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Invalid request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Invalid session, CSRF token or origin */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Step does not apply to this session (mfa_state) */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    operator_password: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    password: string;
-                    new_password: string;
-                    /** @description A six-digit authenticator code. */
-                    code: string;
-                };
-            };
-        };
-        responses: {
-            /** @description Changed; your other sessions ended */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Invalid request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Code not accepted (invalid_code) */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Invalid session, CSRF token or origin */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Step does not apply to this session (mfa_state) */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Rate limited */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
     get_v1_admin_plans: {
         parameters: {
             query?: never;
@@ -45731,7 +44228,6 @@ export interface operations {
                             node?: {
                                 region: string;
                                 endpoint_host: string;
-                                preview_domain: string;
                                 tunnel_domain: string;
                                 runtime_domain: string;
                             };
@@ -46366,317 +44862,32 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    get_v1_auth_agent_requests_request_id: {
+    delete_v1_github_accounts_account_id: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                request_id: string;
+                account_id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Result in a data envelope. */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        data: {
-                            /** @description The agent's own word, not checked. */
-                            client_name: string;
-                            /** @description Where the answer goes: scheme and host, or the whole address of an app's own scheme without a host. */
-                            redirect_address: string;
-                            /** Format: date-time */
-                            expires_at: string;
-                        };
-                    };
-                };
-            };
-            401: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    post_v1_auth_agent_requests_request_id_approve: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                request_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Result in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            /** @description The agent's address with the answer; open it. */
-                            url: string;
-                        };
+                        data: components["schemas"]["GitHubStatus"];
                     };
                 };
             };
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    post_v1_auth_agent_requests_request_id_deny: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                request_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Result in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            /** @description The agent's address with the answer; open it. */
-                            url: string;
-                        };
-                    };
-                };
-            };
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    get_oauth_authorization_server: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Result. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    post_oauth2_register: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    client_name?: string;
-                    redirect_uris: string[];
-                } & {
-                    [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description Result. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        client_id: string;
-                        client_name?: string;
-                        redirect_uris?: string[];
-                    } & {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description An OAuth error. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        error: string;
-                        error_description?: string;
-                    };
-                };
-            };
-            /** @description An OAuth error. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        error: string;
-                        error_description?: string;
-                    };
-                };
-            };
-        };
-    };
-    get_oauth2_authorize: {
-        parameters: {
-            query: {
-                client_id: string;
-                redirect_uri: string;
-                response_type: string;
-                code_challenge: string;
-                code_challenge_method: string;
-                state?: string;
-                resource?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description To the console or back to the agent. */
-            302: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    post_oauth2_token: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/x-www-form-urlencoded": {
-                    grant_type: string;
-                    client_id: string;
-                    code?: string;
-                    redirect_uri?: string;
-                    code_verifier?: string;
-                    refresh_token?: string;
-                };
-            };
-        };
-        responses: {
-            /** @description Result. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        access_token: string;
-                        token_type: string;
-                        expires_in: number;
-                        refresh_token: string;
-                    };
-                };
-            };
-            /** @description An OAuth error. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        error: string;
-                        error_description?: string;
-                    };
-                };
-            };
-            /** @description An OAuth error. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        error: string;
-                        error_description?: string;
-                    };
-                };
-            };
-        };
-    };
-    post_oauth2_revoke: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/x-www-form-urlencoded": {
-                    token: string;
-                };
-            };
-        };
-        responses: {
-            /** @description Done. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description An OAuth error. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        error: string;
-                        error_description?: string;
-                    };
-                };
-            };
-            /** @description An OAuth error. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        error: string;
-                        error_description?: string;
-                    };
-                };
-            };
+            409: components["responses"]["Error"];
         };
     };
 }

@@ -32,7 +32,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/edgeplacement"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hoststate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machinecontrol"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
@@ -49,18 +49,23 @@ type Config struct {
 	WorkerGeneration       uint64
 	InstallationGeneration uint64
 	ListenAddress          string
-	// Wake makes the next poll tick run an attachment round at once: a preview or private route changed (their
+	// Wake makes the next poll tick run an attachment round at once: a temporary tunnel or private route changed (their
 	// machine events). Without it a healthy carrier asks again only every healthyRecheck.
 	Wake <-chan struct{}
 	// EdgesChanged says that Paperboat's edges changed: a round follows within edgesChangedSpread.
 	EdgesChanged <-chan struct{}
+	// Recorded is closed once the server has recorded this worker's first report. Until then it refuses the worker's
+	// carriers, so the first round waits for it, at most recordedWait. Without it the first round runs at once.
+	Recorded <-chan struct{}
 }
+
+const recordedWait = time.Second
 
 type Service struct {
 	config       Config
 	auth         *machinecontrol.Source
 	client       *http.Client
-	sessions     *preview.MachineAttachmentSessionSource
+	sessions     *tunnellease.MachineAttachmentSessionSource
 	processID    string
 	broadcaster  *browserbroadcastserver.Registry
 	selector     edgeplacement.Selector
@@ -77,7 +82,7 @@ type Service struct {
 	// hubs are the live carriers' stream hubs, by carrier key, for endpoint routes (PLAN 3a);
 	// hubsChanged is closed and replaced whenever the set changes.
 	hubsMu sync.Mutex
-	hubs   map[string]*preview.DataCarrierPreviewHub
+	hubs   map[string]*tunnellease.DataCarrierLeaseHub
 	// goaways tells each edge of a live carrier that it is going away (T10), keyed like hubs.
 	goaways map[string]func()
 	// edgeSessions is the session last attached to each edge node, so the log can say that it changed; guarded by hubsMu.
@@ -88,42 +93,25 @@ type Service struct {
 	// (PLAN 3a step 4); tunnelsChanged is closed and replaced when it changes.
 	tunnelsServed  bool
 	tunnelsChanged chan struct{}
-	// answered is closed by the first successful attachment answer.
-	answered     chan struct{}
-	answeredOnce sync.Once
 	// leaving is set by the handover: no attachment round runs while the edges move to the next
 	// worker, so this one cannot take its carriers back. handover runs it once (drain or Shutdown).
 	leaving  atomic.Bool
 	handover sync.Once
 }
 
-// EndpointsServed implements preview.AgentCarriers: every edge of the latest attachment admits
-// endpoint routes. Until the first attachment answer after a start it waits (bounded by ctx), so
-// a preview resumed right after a host restart does not fall back to its own carrier.
-func (s *Service) EndpointsServed(ctx context.Context) bool {
-	select {
-	case <-s.answered:
-	case <-ctx.Done():
-		return false
-	}
-	s.hubsMu.Lock()
-	defer s.hubsMu.Unlock()
-	return s.served
-}
-
-// Hubs implements preview.AgentCarriers: the stream hubs of the runtime carriers this agent holds
+// Hubs are the stream hubs of the runtime carriers this agent holds
 // now, and a channel closed when that set changes.
-func (s *Service) Hubs() ([]*preview.DataCarrierPreviewHub, <-chan struct{}) {
+func (s *Service) Hubs() ([]*tunnellease.DataCarrierLeaseHub, <-chan struct{}) {
 	s.hubsMu.Lock()
 	defer s.hubsMu.Unlock()
-	out := make([]*preview.DataCarrierPreviewHub, 0, len(s.hubs))
+	out := make([]*tunnellease.DataCarrierLeaseHub, 0, len(s.hubs))
 	for _, hub := range s.hubs {
 		out = append(out, hub)
 	}
 	return out, s.hubsChanged
 }
 
-func (s *Service) setHub(key string, hub *preview.DataCarrierPreviewHub, goaway func()) {
+func (s *Service) setHub(key string, hub *tunnellease.DataCarrierLeaseHub, goaway func()) {
 	s.hubsMu.Lock()
 	defer s.hubsMu.Unlock()
 	if hub == nil {
@@ -190,7 +178,6 @@ type admission struct {
 	TerminalEdgeNodeIDs    []string           `json:"terminal_edge_node_ids"`
 	ActiveEdgeNodeID       string             `json:"active_edge_node_id,omitempty"`
 	ActiveEdgeProcessEpoch string             `json:"active_edge_process_epoch,omitempty"`
-	EndpointsServed        bool               `json:"endpoints_served,omitempty"`
 	TunnelEndpointsServed  bool               `json:"tunnel_endpoints_served,omitempty"`
 }
 
@@ -207,7 +194,7 @@ type live struct {
 	key     string
 	route   string
 	active  *connector.ActiveDataCarrier
-	hub     *preview.DataCarrierPreviewHub
+	hub     *tunnellease.DataCarrierLeaseHub
 	streams *tunnelmanager.RunningOriginStreams
 	release func(context.Context) error
 	open    browserbroadcastserver.OpenPublisher
@@ -261,7 +248,7 @@ func New(config Config) (*Service, error) {
 	// Runtime attachments share one edge carrier; capacity comes from its
 	// streams, not from opening a carrier for each browser participant.
 	carrierConfig.MaximumCarriers = 1
-	sessions, err := preview.NewMachineAttachmentSessionSource(preview.MachineAttachmentSessionSourceConfig{StateRoot: config.StateRoot, Carrier: carrierConfig})
+	sessions, err := tunnellease.NewMachineAttachmentSessionSource(tunnellease.MachineAttachmentSessionSourceConfig{StateRoot: config.StateRoot, Carrier: carrierConfig})
 	if err != nil {
 		return nil, err
 	}
@@ -269,7 +256,7 @@ func New(config Config) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{hubs: map[string]*preview.DataCarrierPreviewHub{}, goaways: map[string]func(){}, hubsChanged: make(chan struct{}), tunnelsChanged: make(chan struct{}), answered: make(chan struct{}), config: config, auth: auth, client: &http.Client{Transport: config.Transport, Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("runtime attachment redirect refused") }}, sessions: sessions, processID: processID}, nil
+	return &Service{hubs: map[string]*tunnellease.DataCarrierLeaseHub{}, goaways: map[string]func(){}, hubsChanged: make(chan struct{}), tunnelsChanged: make(chan struct{}), config: config, auth: auth, client: &http.Client{Transport: config.Transport, Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("runtime attachment redirect refused") }}, sessions: sessions, processID: processID}, nil
 }
 
 func (s *Service) Start(ctx context.Context) error {
@@ -311,9 +298,9 @@ func (s *Service) handOver(ctx context.Context) {
 // worker's open connections (ngx_process_cycle.c) and cloudflared serves in-flight streams after it
 // unregisters (connection/control.go:124 waitForUnregister): after the handover the edges send new
 // requests and terminals to the next worker, and this one keeps its carriers for what it already
-// serves: the browser terminals it holds and every open stream (a preview's websocket or request),
+// serves: the browser terminals it holds and every open stream (a temporary tunnel's websocket or request),
 // until the last one ends, runtimewire.DrainLimit, or ctx. Shutdown then closes the carriers; it
-// cancelled the route forwarders and closed the pools at once, which cut a preview websocket on
+// cancelled the route forwarders and closed the pools at once, which cut a temporary tunnel websocket on
 // every worker replacement (websocket close 1006, prod canary 12-05..12-11). A revocation ends a
 // drained terminal at the edge at once. The name stays: Host finds it by interface assertion.
 func (s *Service) DrainBrowserTerminals(ctx context.Context) error {
@@ -421,12 +408,21 @@ func (s *Service) run(ctx context.Context) {
 		cleanupErr = errors.Join(cleanupErr, s.sessions.Close(cleanup))
 		if cleanupErr != nil {
 			failure := cleanupFailure(cleanupErr)
-			fault := errorreport.ProjectFault(ctx, "paperboat-daemon", "preview_attachment", "lifecycle", "service_failed", failure)
+			fault := errorreport.ProjectFault(ctx, "paperboat-daemon", "tunnel_attachment", "lifecycle", "service_failed", failure)
 			if fault.Outcome != "canceled" {
-				errorreport.Current().CaptureFailure(ctx, "paperboat-daemon", "preview_attachment", "lifecycle", "service_failed", failure)
+				errorreport.Current().CaptureFailure(ctx, "paperboat-daemon", "tunnel_attachment", "lifecycle", "service_failed", failure)
 			}
 		}
 	}()
+	if s.config.Recorded != nil {
+		limit := time.NewTimer(recordedWait)
+		select {
+		case <-s.config.Recorded:
+		case <-limit.C:
+		case <-ctx.Done():
+		}
+		limit.Stop()
+	}
 	stopPoll := lifetime.Poll(func(context.Context) error {
 		// Poll bounds its own context to the 1s revocation cadence. That is far
 		// too short for a control round trip plus an edge probe, and an
@@ -489,14 +485,12 @@ func (s *Service) run(ctx context.Context) {
 		var retryAt time.Time // when the first carrier that did not connect may be dialed again
 		if answered {
 			s.hubsMu.Lock()
-			s.served = response.EndpointsServed
 			if s.tunnelsServed != response.TunnelEndpointsServed {
 				s.tunnelsServed = response.TunnelEndpointsServed
 				close(s.tunnelsChanged)
 				s.tunnelsChanged = make(chan struct{})
 			}
 			s.hubsMu.Unlock()
-			s.answeredOnce.Do(func() { close(s.answered) })
 			ordered := response.carriers()
 			noTerminalEdge = response.TerminalEdgeNodeIDs != nil && len(response.TerminalEdgeNodeIDs) == 0
 			wanted = make(map[string]bool, len(ordered))
@@ -632,7 +626,7 @@ func (s *Service) run(ctx context.Context) {
 			s.lastProbe = time.Time{}
 			lastFailure = s.observeFailure(ctx, err, lastFailure)
 		} else if lastFailure != nil {
-			errorreport.Current().Lifecycle(ctx, "edge", "preview_attachment", "recovered", "success")
+			errorreport.Current().Lifecycle(ctx, "edge", "tunnel_attachment", "recovered", "success")
 			lastFailure = nil
 		}
 		return err
@@ -736,7 +730,7 @@ type failureClass struct {
 }
 
 func (s *Service) observeFailure(ctx context.Context, err error, previous *failureClass) *failureClass {
-	fault := errorreport.ProjectFault(ctx, "paperboat-daemon", "preview_attachment", "lifecycle", "service_failed", err)
+	fault := errorreport.ProjectFault(ctx, "paperboat-daemon", "tunnel_attachment", "lifecycle", "service_failed", err)
 	if fault.Outcome == "canceled" {
 		return previous
 	}
@@ -745,7 +739,7 @@ func (s *Service) observeFailure(ctx context.Context, err error, previous *failu
 		return previous
 	}
 	if !errorreport.HTTPAttemptObserved(err) {
-		errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "preview_attachment", "lifecycle", "service_failed", err)
+		errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "tunnel_attachment", "lifecycle", "service_failed", err)
 	}
 	return &class
 }
@@ -796,15 +790,15 @@ func (s *Service) fetch(ctx context.Context, activeNode, activeEpoch string) (ou
 		Data admission `json:"data"`
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&envelope); err != nil {
-		return out, controlFailure(errors.Join(preview.ErrMachineAttachmentSessionInvalid, err))
+		return out, controlFailure(errors.Join(tunnellease.ErrMachineAttachmentSessionInvalid, err))
 	}
 	out = envelope.Data
 	if out.Schema != "paperboat.runtime-carrier/v1" || out.Binding.HostID != s.config.MachineID || out.Binding.InstallationGeneration != s.config.InstallationGeneration || out.Binding.ProcessGeneration != s.config.WorkerGeneration || out.Binding.RouteID == "" || out.Binding.SessionID == "" || out.RouteKind != "runtime_https_wss" || !out.ExpiresAt.After(serverclock.Now()) {
-		return admission{}, controlFailure(preview.ErrMachineAttachmentSessionInvalid)
+		return admission{}, controlFailure(tunnellease.ErrMachineAttachmentSessionInvalid)
 	}
 	for _, other := range out.carriers()[1:] {
 		if other.Schema != out.Schema || other.Binding.HostID != out.Binding.HostID || other.Binding.AccountID != out.Binding.AccountID || other.Binding.RouteID != out.Binding.RouteID || other.Binding.EdgeNodeID == out.Binding.EdgeNodeID || other.Binding.EdgeProcessEpoch == "" || other.Binding.InstallationGeneration != out.Binding.InstallationGeneration || other.Binding.ProcessGeneration != out.Binding.ProcessGeneration || other.RouteKind != out.RouteKind || !other.ExpiresAt.After(serverclock.Now()) {
-			return admission{}, controlFailure(preview.ErrMachineAttachmentSessionInvalid)
+			return admission{}, controlFailure(tunnellease.ErrMachineAttachmentSessionInvalid)
 		}
 	}
 	return out, nil
@@ -870,18 +864,18 @@ func carrierKey(a admissionBinding) string {
 
 func (s *Service) connect(ctx context.Context, a admissionBinding, key string, terminal bool) (*live, error) {
 	b := a.Binding
-	carrier, err := s.sessions.AcquireRuntimeCarrier(ctx, preview.RuntimeCarrierAdmission{AccountID: b.AccountID, MachineID: b.HostID, MachineIdentityPublicKey: b.MachineIdentityPublicKey, MachineIdentityThumbprint: b.MachineIdentityThumbprint, TunnelID: b.TunnelID, ConnectorID: b.ConnectorID, SessionID: b.SessionID, ProcessGeneration: b.ProcessGeneration, ConfigGeneration: b.ConfigGeneration, EdgeNodeID: b.EdgeNodeID, EdgeProcessEpoch: b.EdgeProcessEpoch, EdgeCarrierServerSPKISHA256: b.EdgeCarrierServerSPKISHA256, EdgeCarrierServerCertificateChainPEM: b.EdgeCarrierServerCertificateChainPEM, EdgeEndpoints: a.EdgeEndpoints, EdgeAddress: a.EdgeAddress, ExpiresAt: a.ExpiresAt})
+	carrier, err := s.sessions.AcquireRuntimeCarrier(ctx, tunnellease.RuntimeCarrierAdmission{AccountID: b.AccountID, MachineID: b.HostID, MachineIdentityPublicKey: b.MachineIdentityPublicKey, MachineIdentityThumbprint: b.MachineIdentityThumbprint, TunnelID: b.TunnelID, ConnectorID: b.ConnectorID, SessionID: b.SessionID, ProcessGeneration: b.ProcessGeneration, ConfigGeneration: b.ConfigGeneration, EdgeNodeID: b.EdgeNodeID, EdgeProcessEpoch: b.EdgeProcessEpoch, EdgeCarrierServerSPKISHA256: b.EdgeCarrierServerSPKISHA256, EdgeCarrierServerCertificateChainPEM: b.EdgeCarrierServerCertificateChainPEM, EdgeEndpoints: a.EdgeEndpoints, EdgeAddress: a.EdgeAddress, ExpiresAt: a.ExpiresAt})
 	if err != nil {
 		return nil, carrierFailure(err)
 	}
 	// One hub owns the carrier's inbound streams and routes them by route id: the runtime route
-	// to the origin forwarder, endpoint routes (previews) to their route carriers.
+	// to the origin forwarder, endpoint routes (temporary tunnels) to their route carriers.
 	// A stream the hub refuses (a route not registered on it) is logged: a silent refusal hid that a new worker
 	// served none of its engine tunnels (prod 2026-11-17).
 	observe := func(err error) {
 		errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "runtime_attachment", "stream_open", "transport_failed", err)
 	}
-	hub, err := preview.NewDataCarrierPreviewHub(ctx, preview.DataCarrierPreviewHubConfig{Active: carrier.Active, Identity: carrier.Identity, EdgeNodeID: b.EdgeNodeID, EdgeProcessEpoch: b.EdgeProcessEpoch, ObserveStreamError: observe})
+	hub, err := tunnellease.NewDataCarrierLeaseHub(ctx, tunnellease.DataCarrierLeaseHubConfig{Active: carrier.Active, Identity: carrier.Identity, EdgeNodeID: b.EdgeNodeID, EdgeProcessEpoch: b.EdgeProcessEpoch, ObserveStreamError: observe})
 	if err != nil {
 		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -1063,7 +1057,7 @@ func (s *Service) closeLive(l *live, reason string) error {
 		s.broadcaster.SetCarrier(l.key, nil) // its browsers reconnect; other carriers keep publishing
 	}
 	l.active.LogEvent(connector.CarrierEvent{Event: "detach", Route: l.route, Reason: reason})
-	// No goaway here: the carrier is shared and refcounted (previews hold it too), so retiring
+	// No goaway here: the carrier is shared and refcounted (temporary tunnels hold it too), so retiring
 	// this live does not close it; a goaway would leave the edge treating a carrier still in use as
 	// going away (prod 2026-10-26). Shutdown sends the goaways, when every carrier closes.
 	s.setHub(l.key, nil, nil)

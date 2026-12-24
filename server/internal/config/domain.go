@@ -10,8 +10,8 @@ import (
 )
 
 // applyDomain derives the server's public names from its one input, the base domain D, the way Pangolin's installer
-// asks only for a base domain and defaults the dashboard to pangolin.<base> (install/main.go): previews and tunnels
-// are <name>.preview.D (one domain for both: separate tunnel certificates are not supported yet), the API api.D.
+// asks only for a base domain and defaults the dashboard to pangolin.<base> (install/main.go): tunnels
+// are <name>.tunnel.D (one domain for both: separate tunnel certificates are not supported yet), the API api.D.
 // Every other name hangs off the API host's parent (the infrastructure domain, D unless the API moves): app.<infra>
 // the console, runtime.<infra> host runtimes. D itself is the operator's own site and is never derived into a
 // marketing site (Mail.SiteURL, allowed origins): production sets those explicitly. local.<infra> holds
@@ -30,8 +30,7 @@ func (c *Config) applyDomain() {
 			*target = derived
 		}
 	}
-	set(&c.Preview.BaseDomain, def.Preview.BaseDomain, "preview."+d)
-	set(&c.Tunnel.BaseDomain, def.Tunnel.BaseDomain, c.Preview.BaseDomain)
+	set(&c.Tunnel.BaseDomain, def.Tunnel.BaseDomain, "tunnel."+d)
 	set(&c.HTTP.PublicBaseURL, def.HTTP.PublicBaseURL, "https://api."+d)
 	infra := d
 	if u, err := url.Parse(c.HTTP.PublicBaseURL); err == nil {

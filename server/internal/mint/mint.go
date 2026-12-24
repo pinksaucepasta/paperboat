@@ -23,7 +23,6 @@ import (
 	"net/http"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -225,25 +224,12 @@ type CredentialInput struct {
 	BrowserPublicKeySHA256 string
 	SessionID              string
 	OperationID            string
-	PreviewID              string
-	OwnerSessionID         string
-	OwnerSessionKind       string `json:"owner_session_kind,omitempty"`
 	IdempotencyKey         string
 	RequestID              string
 	CorrelationID          string
 	TargetScheme           string
 	TargetAddress          string
 	AccessMode             string
-	Endpoint               string
-	LeaseDeadline          time.Time
-	UserDeadline           *time.Time
-	LeaseETag              string
-	State                  string
-	AllocationState        string
-	EdgeState              string
-	OriginState            string
-	CreatedAt              time.Time
-	LastRenewedAt          time.Time
 	ExpectedGeneration     int64
 	RequestHash            string
 	KeyThumbprint          string
@@ -327,25 +313,12 @@ type CredentialClaims struct {
 	BrowserPublicKeySHA256 string   `json:"browser_public_key_sha256,omitempty"`
 	SessionID              string   `json:"session_id,omitempty"`
 	OperationID            string   `json:"operation_id,omitempty"`
-	PreviewID              string   `json:"preview_id,omitempty"`
-	OwnerSessionID         string   `json:"owner_session_id,omitempty"`
-	OwnerSessionKind       string   `json:"owner_session_kind,omitempty"`
 	IdempotencyKey         string   `json:"idempotency_key,omitempty"`
 	RequestID              string   `json:"request_id,omitempty"`
 	CorrelationID          string   `json:"correlation_id,omitempty"`
 	TargetScheme           string   `json:"target_scheme,omitempty"`
 	TargetAddress          string   `json:"target_address,omitempty"`
 	AccessMode             string   `json:"access_mode,omitempty"`
-	Endpoint               string   `json:"endpoint,omitempty"`
-	LeaseDeadline          int64    `json:"lease_deadline,omitempty"`
-	UserDeadline           *int64   `json:"user_deadline,omitempty"`
-	LeaseETag              string   `json:"lease_etag,omitempty"`
-	State                  string   `json:"state,omitempty"`
-	AllocationState        string   `json:"allocation_state,omitempty"`
-	EdgeState              string   `json:"edge_state,omitempty"`
-	OriginState            string   `json:"origin_state,omitempty"`
-	CreatedAt              int64    `json:"created_at,omitempty"`
-	LastRenewedAt          int64    `json:"last_renewed_at,omitempty"`
 	ExpectedGeneration     int64    `json:"expected_generation,omitempty"`
 	RequestHash            string   `json:"request_hash,omitempty"`
 	KeyThumbprint          string   `json:"key_thumbprint,omitempty"`
@@ -468,7 +441,6 @@ var credentialPolicies = map[string]struct {
 	"browser_inspector_operation":   {audience: "paperboat-machine", scopes: []string{"inspector:use"}, maxTTL: 5 * time.Minute},
 	"exec_operation":                {audience: "paperboat-machine", scopes: []string{"exec:operate"}, maxTTL: 5 * time.Minute},
 	"ssh_operation":                 {audience: "paperboat-machine", scopes: []string{"ssh:operate"}, maxTTL: 5 * time.Minute},
-	"preview_launch":                {audience: "paperboat-machine", scopes: []string{"preview:launch"}, maxTTL: 5 * time.Minute},
 	"tunnel_create":                 {audience: "paperboat-machine", scopes: []string{"tunnel:create"}, maxTTL: 2 * time.Minute},
 	"inbox_read":                    {audience: "paperboat-machine", scopes: []string{"inbox:read"}, maxTTL: 2 * time.Minute},
 	"inbox_delete":                  {audience: "paperboat-machine", scopes: []string{"inbox:delete"}, maxTTL: 2 * time.Minute},
@@ -485,14 +457,13 @@ var credentialPolicies = map[string]struct {
 
 // private_access grants use the audience for the concrete edge protocol. The
 // class remains one policy so its scope and lifetime cannot drift, while the
-// exact audience prevents an HTTP grant from being replayed for raw TCP (or a
-// preview grant for a durable tunnel).
+// exact audience prevents an HTTP grant from being replayed for raw TCP.
 func credentialAudienceAllowed(class, audience, defaultAudience string) bool {
 	if class != "private_access" {
 		return audience == defaultAudience
 	}
 	switch audience {
-	case "paperboat-preview-http", "paperboat-tunnel-http", "paperboat-tunnel-tcp":
+	case "paperboat-tunnel-http", "paperboat-tunnel-tcp":
 		return true
 	default:
 		return false
@@ -658,7 +629,7 @@ type MachineEventsAnswer struct {
 // included, so a client can tell an authentic "nothing changed" from a dropped or forged one. The
 // request hash binds the answer to the request that asked for it.
 func (p *Provider) SignMachineEvents(input MachineEventsAnswer) (string, error) {
-	if strings.TrimSpace(input.Issuer) == "" || strings.TrimSpace(input.MachineID) == "" || !validPreviewLaunchHash(input.RequestSHA256) || input.IssuedAt.IsZero() {
+	if strings.TrimSpace(input.Issuer) == "" || strings.TrimSpace(input.MachineID) == "" || !validRequestHash(input.RequestSHA256) || input.IssuedAt.IsZero() {
 		return "", errors.New("machine event answer claims are incomplete")
 	}
 	kind := "unchanged"
@@ -836,23 +807,6 @@ func (p *Provider) SignCredential(input CredentialInput) (string, error) {
 		claims["account_id"], claims["machine_id"], claims["user_id"], claims["actor_id"] = input.AccountID, input.MachineID, input.UserID, input.ActorID
 		claims["operation_id"], claims["idempotency_key"], claims["request_hash"] = input.OperationID, input.IdempotencyKey, input.RequestHash
 		claims["request_id"], claims["correlation_id"] = input.RequestID, input.CorrelationID
-	case "preview_launch":
-		if err := validatePreviewLaunchInput(input); err != nil {
-			return "", errors.New("preview launch bindings are required")
-		}
-		claims["account_id"], claims["machine_id"], claims["user_id"], claims["actor_id"] = input.AccountID, input.MachineID, input.UserID, input.ActorID
-		claims["owner_session_kind"] = input.OwnerSessionKind
-		claims["preview_id"], claims["owner_session_id"], claims["operation_id"] = input.PreviewID, input.OwnerSessionID, input.OperationID
-		claims["target_scheme"], claims["target_address"], claims["access_mode"] = input.TargetScheme, input.TargetAddress, input.AccessMode
-		claims["endpoint"], claims["lease_deadline"], claims["lease_etag"] = input.Endpoint, input.LeaseDeadline.UTC().Unix(), input.LeaseETag
-		claims["state"], claims["allocation_state"], claims["edge_state"], claims["origin_state"] = input.State, input.AllocationState, input.EdgeState, input.OriginState
-		claims["created_at"], claims["last_renewed_at"] = input.CreatedAt.UTC().Unix(), input.LastRenewedAt.UTC().Unix()
-		claims["expected_generation"], claims["request_hash"] = input.ExpectedGeneration, input.RequestHash
-		claims["idempotency_key"], claims["request_id"], claims["correlation_id"] = input.IdempotencyKey, input.RequestID, input.CorrelationID
-		if input.UserDeadline != nil {
-			value := input.UserDeadline.UTC().Unix()
-			claims["user_deadline"] = value
-		}
 	case "private_access":
 		if err := validatePrivateAccessInput(input); err != nil {
 			return "", errors.New("private access bindings are required")
@@ -1071,10 +1025,6 @@ func (p *Provider) verifyCredential(token, expectedIssuer, expectedClass string,
 		if !validTunnelCreate(claims.AccountID, claims.UserID, claims.ActorID, claims.Subject, claims.MachineID, claims.OperationID, claims.IdempotencyKey, claims.RequestHash, claims.RequestID, claims.CorrelationID) {
 			return CredentialClaims{}, CredentialVerificationError{Code: CredentialClaimsInvalid}
 		}
-	case "preview_launch":
-		if err := validatePreviewLaunchClaims(claims); err != nil {
-			return CredentialClaims{}, CredentialVerificationError{Code: CredentialClaimsInvalid}
-		}
 	case "private_access":
 		if err := validatePrivateAccessClaims(claims); err != nil {
 			return CredentialClaims{}, CredentialVerificationError{Code: CredentialClaimsInvalid}
@@ -1121,7 +1071,7 @@ func validFileTransferApproval(requestID, batchID, digest string, files int, siz
 	if requestID == "" && batchID == "" && digest == "" {
 		return files == 0 && size == 0
 	}
-	return files > 0 && size >= 0 && validFileTransferID(requestID, 256) && validFileTransferID(batchID, 128) && validPreviewLaunchHash(digest)
+	return files > 0 && size >= 0 && validFileTransferID(requestID, 256) && validFileTransferID(batchID, 128) && validRequestHash(digest)
 }
 
 func validFileTransferID(value string, maximum int) bool {
@@ -1135,43 +1085,6 @@ func validFileTransferID(value string, maximum int) bool {
 		}
 	}
 	return true
-}
-
-func validatePreviewLaunchInput(input CredentialInput) error {
-	if input.AccountID == "" || input.MachineID == "" || input.UserID == "" || input.ActorID == "" || input.PreviewID == "" || input.OwnerSessionID == "" || !validPreviewOwnerSessionKind(input.OwnerSessionKind) || !ValidOperationID(input.OperationID) {
-		return errors.New("identity bindings are incomplete")
-	}
-	if input.Subject != input.UserID || !validCredentialBindingID(input.AccountID) || !validCredentialBindingID(input.ActorID) || !validCredentialBindingID(input.MachineID) || !validCredentialBindingID(input.PreviewID) || !validCredentialBindingID(input.OwnerSessionID) {
-		return errors.New("identity bindings are invalid")
-	}
-	if !validPreviewLaunchTrace(input.IdempotencyKey, 1, 256) || !validPreviewLaunchTrace(input.RequestID, 3, 128) || !validPreviewLaunchTrace(input.CorrelationID, 3, 128) {
-		return errors.New("trace bindings are invalid")
-	}
-	if input.TargetScheme != "http" && input.TargetScheme != "https" && input.TargetScheme != "h2c" && input.TargetScheme != "unix" && input.TargetScheme != "tcp" && input.TargetScheme != "file" {
-		return errors.New("target scheme is invalid")
-	}
-	if input.TargetAddress == "" || len(input.TargetAddress) > 512 || strings.ContainsAny(input.TargetAddress, "\r\n") || (input.AccessMode != "public" && input.AccessMode != "private" && input.AccessMode != "team") {
-		return errors.New("target binding is invalid")
-	}
-	if input.Endpoint == "" || !strings.HasPrefix(input.Endpoint, "https://") || strings.ContainsAny(input.Endpoint, "\r\n") {
-		return errors.New("endpoint binding is invalid")
-	}
-	if input.LeaseDeadline.IsZero() || !input.LeaseDeadline.After(input.IssuedAt.UTC()) || input.UserDeadline != nil && (input.UserDeadline.IsZero() || input.UserDeadline.Before(input.IssuedAt.UTC()) || input.UserDeadline.Before(input.LeaseDeadline)) {
-		return errors.New("lease deadline binding is invalid")
-	}
-	if input.CreatedAt.IsZero() || input.LastRenewedAt.IsZero() || input.LastRenewedAt.Before(input.CreatedAt) || input.CreatedAt.After(input.LeaseDeadline) {
-		return errors.New("lease timestamps are invalid")
-	}
-	if input.ExpectedGeneration < 1 || !validPreviewLaunchETag(input.LeaseETag, input.PreviewID, input.ExpectedGeneration) {
-		return errors.New("lease generation binding is invalid")
-	}
-	if !validPreviewLaunchHash(input.RequestHash) {
-		return errors.New("request hash binding is invalid")
-	}
-	if !validPreviewLaunchState(input.State, input.AllocationState, input.EdgeState, input.OriginState) {
-		return errors.New("lease state binding is invalid")
-	}
-	return nil
 }
 
 // InboxResourceKind is the resource_kind claim of the credentials that read, delete or hold one Inbox file;
@@ -1201,10 +1114,10 @@ func validateInboxInput(class, accountID, machineID, userID, actorID, subject, o
 	if subject != userID || !validCredentialBindingID(accountID) || !validCredentialBindingID(actorID) || !validCredentialBindingID(machineID) || !validCredentialBindingID(resourceID) {
 		return errors.New("identity bindings are invalid")
 	}
-	if !validPreviewLaunchTrace(requestID, 3, 128) || !validPreviewLaunchTrace(correlationID, 3, 128) {
+	if !validTrace(requestID, 3, 128) || !validTrace(correlationID, 3, 128) {
 		return errors.New("trace bindings are invalid")
 	}
-	if class == "inbox_delete" && !validPreviewLaunchTrace(idempotencyKey, 1, 256) {
+	if class == "inbox_delete" && !validTrace(idempotencyKey, 1, 256) {
 		return errors.New("idempotency binding is invalid")
 	}
 	return nil
@@ -1214,68 +1127,31 @@ func validateInboxInput(class, accountID, machineID, userID, actorID, subject, o
 // exactly one request body, once.
 func validTunnelCreate(accountID, userID, actorID, subject, machineID, operationID, idempotencyKey, requestHash, requestID, correlationID string) bool {
 	return validCredentialBindingID(accountID) && userID == accountID && actorID == accountID && subject == accountID && validCredentialBindingID(machineID) &&
-		ValidOperationID(operationID) && validPreviewLaunchHash(requestHash) && validPreviewLaunchTrace(idempotencyKey, 1, 256) &&
-		validPreviewLaunchTrace(requestID, 3, 128) && validPreviewLaunchTrace(correlationID, 3, 128)
-}
-
-func validatePreviewLaunchClaims(claims CredentialClaims) error {
-	if claims.AccountID == "" || claims.MachineID == "" || claims.UserID == "" || claims.ActorID == "" || claims.PreviewID == "" || claims.OwnerSessionID == "" || !validPreviewOwnerSessionKind(claims.OwnerSessionKind) || !ValidOperationID(claims.OperationID) {
-		return errors.New("identity bindings are incomplete")
-	}
-	if claims.Subject != claims.UserID || !validCredentialBindingID(claims.AccountID) || !validCredentialBindingID(claims.ActorID) || !validCredentialBindingID(claims.MachineID) || !validCredentialBindingID(claims.PreviewID) || !validCredentialBindingID(claims.OwnerSessionID) {
-		return errors.New("identity bindings are invalid")
-	}
-	if !validPreviewLaunchTrace(claims.IdempotencyKey, 1, 256) || !validPreviewLaunchTrace(claims.RequestID, 3, 128) || !validPreviewLaunchTrace(claims.CorrelationID, 3, 128) {
-		return errors.New("trace bindings are invalid")
-	}
-	if claims.TargetScheme != "http" && claims.TargetScheme != "https" && claims.TargetScheme != "h2c" && claims.TargetScheme != "unix" && claims.TargetScheme != "tcp" {
-		return errors.New("target scheme is invalid")
-	}
-	if claims.TargetAddress == "" || len(claims.TargetAddress) > 512 || strings.ContainsAny(claims.TargetAddress, "\r\n") || (claims.AccessMode != "public" && claims.AccessMode != "private" && claims.AccessMode != "team") {
-		return errors.New("target binding is invalid")
-	}
-	if claims.Endpoint == "" || !strings.HasPrefix(claims.Endpoint, "https://") || strings.ContainsAny(claims.Endpoint, "\r\n") || claims.LeaseDeadline <= claims.IssuedAt || claims.UserDeadline != nil && (*claims.UserDeadline <= claims.IssuedAt || *claims.UserDeadline < claims.LeaseDeadline) {
-		return errors.New("lease deadline binding is invalid")
-	}
-	if claims.CreatedAt <= 0 || claims.LastRenewedAt < claims.CreatedAt || claims.CreatedAt > claims.LeaseDeadline {
-		return errors.New("lease timestamps are invalid")
-	}
-	if claims.ExpectedGeneration < 1 || !validPreviewLaunchETag(claims.LeaseETag, claims.PreviewID, claims.ExpectedGeneration) || !validPreviewLaunchHash(claims.RequestHash) {
-		return errors.New("lease generation binding is invalid")
-	}
-	if !validPreviewLaunchState(claims.State, claims.AllocationState, claims.EdgeState, claims.OriginState) {
-		return errors.New("lease state binding is invalid")
-	}
-	return nil
+		ValidOperationID(operationID) && validRequestHash(requestHash) && validTrace(idempotencyKey, 1, 256) &&
+		validTrace(requestID, 3, 128) && validTrace(correlationID, 3, 128)
 }
 
 func validatePrivateAccessInput(input CredentialInput) error {
 	if !validCredentialBindingID(input.AccountID) || !validCredentialBindingID(input.UserID) || !validCredentialBindingID(input.MachineID) || !validCredentialBindingID(input.SessionID) || !validCredentialBindingID(input.ResourceID) || !validCredentialBindingID(input.RouteID) || !validCredentialBindingID(input.CarrierSessionID) || !validCredentialBindingID(input.EdgeNodeID) || !validPrivateAccessEpoch(input.EdgeProcessEpoch) || input.JTI == "" || input.AccessMode != "private" || input.InstallationGeneration < 1 || input.RouteGeneration < 1 || input.SessionGeneration < 1 || input.ProcessGeneration < 1 || input.ConfigGeneration < 1 || input.AssignmentGeneration < 1 {
 		return errors.New("private access identity bindings are incomplete")
 	}
-	if input.ResourceKind != "preview" && input.ResourceKind != "tunnel" {
+	if input.ResourceKind != "tunnel" {
 		return errors.New("private access resource kind is invalid")
 	}
 	if input.Protocol != "http" && input.Protocol != "tcp" {
 		return errors.New("private access protocol is invalid")
 	}
-	if input.ResourceKind == "preview" && !ValidOperationID(input.OperationID) {
-		return errors.New("private preview operation binding is invalid")
-	}
-	if input.ResourceKind == "tunnel" && !validCredentialBindingID(input.ConnectorID) {
+	if !validCredentialBindingID(input.ConnectorID) {
 		return errors.New("private tunnel connector binding is invalid")
 	}
-	if input.Protocol == "tcp" && input.ResourceKind != "tunnel" {
-		return errors.New("private TCP is only supported for tunnels")
-	}
-	if !validPreviewLaunchHash(input.RequestHash) {
+	if !validRequestHash(input.RequestHash) {
 		return errors.New("private access request hash is invalid")
 	}
-	if !validPreviewLaunchTrace(input.IdempotencyKey, 1, 256) || !validPreviewLaunchTrace(input.RequestID, 3, 128) || !validPreviewLaunchTrace(input.CorrelationID, 3, 128) {
+	if !validTrace(input.IdempotencyKey, 1, 256) || !validTrace(input.RequestID, 3, 128) || !validTrace(input.CorrelationID, 3, 128) {
 		return errors.New("private access trace is invalid")
 	}
 	if input.Protocol == "http" {
-		if !validPreviewLaunchTrace(input.Method, 1, 32) || !validPreviewLaunchTrace(input.Host, 1, 512) || len(input.Path) < 1 || len(input.Path) > 4096 || !strings.HasPrefix(input.Path, "/") {
+		if !validTrace(input.Method, 1, 32) || !validTrace(input.Host, 1, 512) || len(input.Path) < 1 || len(input.Path) > 4096 || !strings.HasPrefix(input.Path, "/") {
 			return errors.New("private access HTTP binding is invalid")
 		}
 	} else if input.Method != "" || input.Host != "" || input.Path != "" {
@@ -1288,29 +1164,23 @@ func validatePrivateAccessClaims(claims CredentialClaims) error {
 	if !validCredentialBindingID(claims.AccountID) || !validCredentialBindingID(claims.UserID) || !validCredentialBindingID(claims.MachineID) || !validCredentialBindingID(claims.SessionID) || !validCredentialBindingID(claims.ResourceID) || !validCredentialBindingID(claims.RouteID) || !validCredentialBindingID(claims.CarrierSessionID) || !validCredentialBindingID(claims.EdgeNodeID) || !validPrivateAccessEpoch(claims.EdgeProcessEpoch) || claims.JTI == "" || claims.AccessMode != "private" || claims.InstallationGeneration < 1 || claims.RouteGeneration < 1 || claims.SessionGeneration < 1 || claims.ProcessGeneration < 1 || claims.ConfigGeneration < 1 || claims.AssignmentGeneration < 1 {
 		return errors.New("private access identity bindings are incomplete")
 	}
-	if claims.ResourceKind != "preview" && claims.ResourceKind != "tunnel" {
+	if claims.ResourceKind != "tunnel" {
 		return errors.New("private access resource kind is invalid")
 	}
 	if claims.Protocol != "http" && claims.Protocol != "tcp" {
 		return errors.New("private access protocol is invalid")
 	}
-	if claims.ResourceKind == "preview" && !ValidOperationID(claims.OperationID) {
-		return errors.New("private preview operation binding is invalid")
-	}
-	if claims.ResourceKind == "tunnel" && !validCredentialBindingID(claims.ConnectorID) {
+	if !validCredentialBindingID(claims.ConnectorID) {
 		return errors.New("private tunnel connector binding is invalid")
 	}
-	if claims.Protocol == "tcp" && claims.ResourceKind != "tunnel" {
-		return errors.New("private TCP is only supported for tunnels")
-	}
-	if !validPreviewLaunchHash(claims.RequestHash) {
+	if !validRequestHash(claims.RequestHash) {
 		return errors.New("private access request hash is invalid")
 	}
-	if !validPreviewLaunchTrace(claims.IdempotencyKey, 1, 256) || !validPreviewLaunchTrace(claims.RequestID, 3, 128) || !validPreviewLaunchTrace(claims.CorrelationID, 3, 128) {
+	if !validTrace(claims.IdempotencyKey, 1, 256) || !validTrace(claims.RequestID, 3, 128) || !validTrace(claims.CorrelationID, 3, 128) {
 		return errors.New("private access trace is invalid")
 	}
 	if claims.Protocol == "http" {
-		if !validPreviewLaunchTrace(claims.Method, 1, 32) || !validPreviewLaunchTrace(claims.Host, 1, 512) || len(claims.Path) < 1 || len(claims.Path) > 4096 || !strings.HasPrefix(claims.Path, "/") {
+		if !validTrace(claims.Method, 1, 32) || !validTrace(claims.Host, 1, 512) || len(claims.Path) < 1 || len(claims.Path) > 4096 || !strings.HasPrefix(claims.Path, "/") {
 			return errors.New("private access HTTP binding is invalid")
 		}
 	} else if claims.Method != "" || claims.Host != "" || claims.Path != "" {
@@ -1375,7 +1245,7 @@ func validCredentialBindingID(value string) bool {
 	return true
 }
 
-func validPreviewLaunchTrace(value string, minimum, maximum int) bool {
+func validTrace(value string, minimum, maximum int) bool {
 	if len(value) < minimum || len(value) > maximum {
 		return false
 	}
@@ -1387,37 +1257,12 @@ func validPreviewLaunchTrace(value string, minimum, maximum int) bool {
 	return true
 }
 
-func validPreviewLaunchHash(value string) bool {
+func validRequestHash(value string) bool {
 	if len(value) != sha256.Size*2 {
 		return false
 	}
 	decoded, err := hex.DecodeString(value)
 	return err == nil && len(decoded) == sha256.Size && strings.ToLower(value) == value
-}
-
-func validPreviewLaunchETag(value, previewID string, expectedGeneration int64) bool {
-	value = strings.TrimSpace(value)
-	if len(value) < 2 || value[0] != '"' || value[len(value)-1] != '"' {
-		return false
-	}
-	parts := strings.Split(strings.Trim(value, `"`), ":")
-	if len(parts) != 4 || parts[0] != "ptv1" || parts[1] != "preview_lease" {
-		return false
-	}
-	decoded, err := base64url.Decode(parts[2])
-	if err != nil || string(decoded) != previewID || base64.RawURLEncoding.EncodeToString(decoded) != parts[2] {
-		return false
-	}
-	generation, err := strconv.ParseInt(parts[3], 10, 64)
-	return err == nil && generation == expectedGeneration && generation > 0
-}
-
-func validPreviewLaunchState(state, allocation, edge, origin string) bool {
-	validState := state == "allocating" || state == "connecting" || state == "ready"
-	validAllocation := allocation == "pending" || allocation == "ready" || allocation == "failed" || allocation == "released"
-	validEdge := edge == "pending" || edge == "ready" || edge == "degraded" || edge == "down"
-	validOrigin := origin == "unknown" || origin == "ready" || origin == "unavailable" || origin == "degraded" || origin == "down"
-	return validState && validAllocation && validEdge && validOrigin
 }
 
 // ValidOperationID bounds opaque operation identifiers shared by descriptor issuers.
@@ -1541,10 +1386,6 @@ func validateMachineServiceFields(kind, machine, resource, route, protocol, addr
 		return errors.New("invalid machine service fields")
 	}
 	return nil
-}
-
-func validPreviewOwnerSessionKind(kind string) bool {
-	return kind == "local_lease" || kind == "foreground" || kind == "lazy_runtime"
 }
 
 // validRecordingReplay: a replay ticket names one recording on one machine for one account of its team, and binds

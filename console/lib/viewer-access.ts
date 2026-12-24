@@ -24,7 +24,7 @@ export type ViewerPolicyView = {
 }
 
 // One "@", no spaces or list separators, and "*" only as the whole name before it. A domain has a dot. The one
-// check for terminal sharing, previews and tunnels (components/access-list.tsx); the server checks again.
+// check for terminal sharing and tunnels (components/access-list.tsx); the server checks again.
 const address = /^[^\s@*,;<>()"]+@[^\s@*,;<>()"/:.]+(\.[^\s@*,;<>()"/:.]+)+$/
 const wildcard = /^\*@[^\s@*,;<>()"/:.]+(\.[^\s@*,;<>()"/:.]+)+$/
 

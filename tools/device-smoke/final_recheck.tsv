@@ -14,7 +14,7 @@ env-vault-lifecycle	device	@env_vault_lifecycle.py	umask 077; head -c 24 /dev/ur
 env-ssh-hook	device	@env_ssh_hook.py	bash final_self_ssh.sh && python3 env_ssh_hook.py selfssh
 env-vscode-remote	device	@env_vscode_remote.py	bash final_self_ssh.sh && python3 env_vscode_remote.py selfssh
 command-rows	device	@command_rows.py	python3 command_rows.py {self} --peer {peer}
-console-previews	console	F7-06	check-previews.js /tunnels '{{"__port":"8080","__machine":"{self}"}}'
+console-temporaries	console	F7-06	check-new-tunnel.js /tunnels '{{"__port":"8080","__machine":"{self}"}}'
 extra-exec-after-pair	cmd	EXTRA	tools/device-smoke/final_pair_extras.sh exec {host}
 extra-update-history	cmd	EXTRA,F14-01	tools/device-smoke/final_pair_extras.sh history {host} {previous}
 extra-update-history-dev	cmd	EXTRA	tools/device-smoke/final_pair_extras.sh history {host} {previous} {binary}
@@ -24,7 +24,7 @@ status-bar	device	@status_bar_lifecycle.py	python3 status_bar_lifecycle.py {peer
 terminal-entry	device	@terminal_entry.py	python3 terminal_entry.py {peer}
 completion	device	@completion_lifecycle.py	python3 completion_lifecycle.py {peer}
 bugreport	device	@bugreport_lifecycle.py	python3 bugreport_lifecycle.py {peer}
-console-inspector	cmd	@check-preview-inspector.js,@check-preview-inspector-hold.mjs,@check-preview-inspector-restart.mjs	tools/device-smoke/final_console_inspector.sh {host} {ct_a}
+console-inspector	cmd	@check-tunnel-inspector.js,@check-tunnel-inspector-hold.mjs,@check-tunnel-inspector-restart.mjs	tools/device-smoke/final_console_inspector.sh {host} {ct_a}
 
 
 # Tunnel command rows: runner environment SMOKE_SERVER_VERSION, SMOKE_DNS_ZONE, FINAL_FIXTURES_URL and FINAL_FIXTURES_TOKEN_FILE (local 0600 file; the runner sets them from FINAL_FIXTURES_URL/FINAL_FIXTURES_TOKEN).

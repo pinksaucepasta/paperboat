@@ -38,7 +38,7 @@ func TestSelfhostOperationalSQLFailuresKeepCause(t *testing.T) {
 		{
 			name: "placement owner lookup",
 			call: func() error {
-				_, err := service.SetPlacement(context.Background(), "account_fault_01", "preview", "preview_fault_01", nil)
+				_, err := service.SetPlacement(context.Background(), "account_fault_01", "tunnel_fault_01", nil)
 				return err
 			},
 			misclassed: ErrUnauthorized,

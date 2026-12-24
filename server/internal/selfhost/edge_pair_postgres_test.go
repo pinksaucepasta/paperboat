@@ -208,7 +208,7 @@ func TestSetEdgePairManagedRegions(t *testing.T) {
 	if mode != "managed-only" || next != generation+1 || !slices.Equal(regions, []string{f.rc, f.ra}) || pair.Primary.ID != f.rc || regionID(pair.Fallback) != f.ra {
 		t.Fatalf("stored pair mode=%s regions=%v generation=%d (was %d) answer=%+v", mode, regions, next, generation, pair)
 	}
-	for _, topic := range []string{"tunnels", "previews"} {
+	for _, topic := range []string{"tunnels"} {
 		var woken int
 		if err = f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.machine_topic_generations WHERE machine_id IN ($1,$2) AND topic=$3`, f.first, f.second, topic).Scan(&woken); err != nil || woken != 2 {
 			t.Fatalf("machines woken on %s: %d %v", topic, woken, err)

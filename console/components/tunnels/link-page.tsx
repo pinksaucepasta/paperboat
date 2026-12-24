@@ -12,11 +12,11 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 
 /*
- * The page of a preview and of a tunnel: the link and its state, what people come to do with it, then who can open
+ * The page of a tunnel, temporary or lasting: the link and its state, what people come to do with it, then who can open
  * it, and the facts last. Both pages are built from these parts, so they read the same.
  */
 
-/** The top of the page. A preview has no name, so its link is the title; a tunnel's name is, with the link under it. */
+/** The top of the page. A temporary tunnel's link is its title; a lasting one's name is, with the link under it. */
 export function LinkHeader({
   title,
   link,

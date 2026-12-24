@@ -42,7 +42,7 @@ func TestMachineHelperCapabilitiesRequireCurrentConsent(t *testing.T) {
 	}
 }
 
-func TestHelperContractsDoNotExposeRetiredPreviewSurface(t *testing.T) {
+func TestHelperContractsDoNotExposeRetiredLeaseSurface(t *testing.T) {
 	for _, path := range []string{
 		serverContracts + "helper/capabilities.json",
 		serverContracts + "fixtures/helper/operations.ndjson",
@@ -52,9 +52,9 @@ func TestHelperContractsDoNotExposeRetiredPreviewSurface(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, token := range retiredPreviewContractTokens {
+		for _, token := range retiredLeaseContractTokens {
 			if strings.Contains(string(b), token) {
-				t.Fatalf("retired preview contract token %q remains in %s", token, path)
+				t.Fatalf("retired temporary tunnel contract token %q remains in %s", token, path)
 			}
 		}
 	}
@@ -95,7 +95,7 @@ func TestCredentialClassesAreNonInterchangeable(t *testing.T) {
 			seenAuthority[key] = class.ID
 		}
 	}
-	for _, required := range []string{"cli_session", "helper_enrollment", "helper_identity", "terminal_operation", "exec_operation", "file_transfer", "preview_launch", "config_sync", "signed_update", "edge_control", "usage_report"} {
+	for _, required := range []string{"cli_session", "helper_enrollment", "helper_identity", "terminal_operation", "exec_operation", "file_transfer", "config_sync", "signed_update", "edge_control", "usage_report"} {
 		if !seenID[required] {
 			t.Errorf("missing credential class %q", required)
 		}
@@ -184,8 +184,8 @@ func contains(values []string, target string) bool {
 	return false
 }
 
-var retiredPreviewContractTokens = []string{
-	"preview.public.v1",
-	"preview.register",
-	"preview_registration",
+var retiredLeaseContractTokens = []string{
+	"tunnel.public.v1",
+	"tunnel.register",
+	"tunnel_registration",
 }

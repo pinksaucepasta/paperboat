@@ -87,7 +87,7 @@ def owner_command(subject):
 
 
 def own_pac(url):
-    """Paperboat's own PAC URL (hostd's loopback /proxy-<digest>.pac; privatepreviewproxy.publishPAC)."""
+    """Paperboat's own PAC URL (hostd's loopback /proxy-<digest>.pac; privatetemporaryproxy.publishPAC)."""
     return url.startswith('http://127.0.0.1:') and '/proxy-' in url and url.endswith('.pac')
 
 

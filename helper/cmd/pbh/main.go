@@ -360,7 +360,6 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 	fs.String("region", defaultRegion, "where users see this node; add more nodes with the same region to spread load and replace machines without downtime (asked on a terminal when omitted)")
 	fs.String("failure-domain", "", "independent failure domain (defaults to endpoint host)")
 	fs.String("claim-listen", fmt.Sprintf("[::]:%d", edgeports.Claim), "local claim HTTPS listen address; its host is also where the relay and edge listen ([::] is IPv4 and IPv6, 0.0.0.0 IPv4 only)")
-	fs.String("preview-domain", "", "preview base domain")
 	fs.String("tunnel-domain", "", "durable tunnel base domain")
 	fs.String("runtime-domain", "", "runtime base domain")
 	fs.Bool("browser-access", true, "let browsers sign in to private tunnels through the console (on by default for a new install; turn off with --browser-access=false; an existing install keeps its setting)")

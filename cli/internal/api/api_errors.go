@@ -20,9 +20,9 @@ var ErrUnauthenticated = errors.New("paperboat-server rejected the credential")
 
 // ErrMachineAuthReadRequiresClientSession reports that a machine-proof create
 // returned an operation but this client has no ordinary read credential to
-// fetch the resulting public lease. The server deliberately keeps preview
+// fetch the resulting public lease. The server deliberately keeps temporary tunnel
 // reads behind the client-session authorization boundary.
-var ErrMachineAuthReadRequiresClientSession = errors.New("machine-authenticated preview create requires a client-session read credential")
+var ErrMachineAuthReadRequiresClientSession = errors.New("machine-authenticated tunnel create requires a client-session read credential")
 
 // ErrIncompatibleVersion tells callers to upgrade instead of retrying.
 type ErrIncompatibleVersion struct{ Required, Message string }

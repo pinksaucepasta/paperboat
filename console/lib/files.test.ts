@@ -20,7 +20,7 @@ function steps(options: { receipt?: string; items?: InboxFile[]; uploadFails?: s
   const list = async () => ({ total: 1, items: options.items ?? [item("file_1", "report.html")] })
   const share = async (machineId: string, fileId: string, input: { access: string; hours: number; workspace: string }) => {
     calls.shared.push([machineId, fileId, input])
-    return "preview_1"
+    return "tunnel_1"
   }
   return { calls, steps: { upload, list, share } as unknown as NonNullable<Parameters<typeof shareNewFile>[2]> }
 }
@@ -30,7 +30,7 @@ test("a new file goes into the machine's Inbox, then that Inbox file is shared w
   const { calls, steps: fake } = steps()
   const fractions: number[] = []
   const result = await shareNewFile(input, (fraction) => fractions.push(fraction), fake).done
-  expect(result).toBe("preview_1")
+  expect(result).toBe("tunnel_1")
   expect(calls.upload).toEqual([["machine_1", "personal", "report.html"]])
   expect(calls.shared).toEqual([["machine_1", "file_1", { access: "private", hours: 8, workspace: "personal" }]])
   expect(fractions).toEqual([0.5])

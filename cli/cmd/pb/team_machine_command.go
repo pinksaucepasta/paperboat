@@ -154,7 +154,7 @@ func teamMachineGrantCommand() *cobra.Command {
 
 // teamMachineCapabilities are the capabilities an owner can grant on a shared machine. The server
 // accepts exactly this set (teams.MachineCapabilities); a test in the server module keeps them equal.
-var teamMachineCapabilities = []string{"terminal", "exec", "managed_ssh", "files", "preview_manage", "tunnel_manage", "private_access"}
+var teamMachineCapabilities = []string{"terminal", "exec", "managed_ssh", "files", "tunnel_manage", "private_access"}
 
 func validateMachineGrantCapabilities(caps []string) error {
 	if len(caps) < 1 || len(caps) > len(teamMachineCapabilities) {

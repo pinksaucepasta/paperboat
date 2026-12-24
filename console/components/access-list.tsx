@@ -8,11 +8,11 @@ import { Button } from "@/components/ui/button"
 
 /**
  * The one list of who can open something in a browser besides its owner: email addresses and *@domain. Terminal
- * sharing, private previews and HTTP tunnel routes all use it. The server checks every entry again
+ * sharing and HTTP tunnel routes all use it. The server checks every entry again
  * (shared/viewerallow).
  *
  * `rowAction` adds a control to each entry (terminals: watch or type). `whenEmpty` shows in place of the empty list
- * (terminals: guests joining with a code); previews and tunnels have no guests and pass nothing.
+ * (terminals: guests joining with a code); tunnels have no guests and pass nothing.
  */
 export function AccessList({
   entries,

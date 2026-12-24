@@ -10,11 +10,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	runtimeadmission "github.com/pinksaucepasta/paperboat/shared/admission"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	runtimeadmission "github.com/pinksaucepasta/paperboat/shared/admission"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
@@ -53,6 +54,8 @@ type BrowserAccess struct {
 	// keyAnswers holds the decisions of access keys for their own life (10 s): a script's requests do not each wait for the
 	// server, and a deleted key stops within that time.
 	keyAnswers runtimeadmission.Kept[connectorprotocol.IngressDecision]
+	// Changes tells open connections that access to their route changed.
+	Changes *AccessChanges
 }
 type browserDecisionKey struct{}
 
@@ -266,7 +269,7 @@ func invalidCredentials(w http.ResponseWriter, r *http.Request) bool {
 // unknownName answers a request for a name that no route serves and that never reached the HTTP handler (the shared TLS
 // listener's unknown-name page). It gives what Policy gives such a name: a signed-out page load starts sign-in, a
 // signed-in one gets notFoundPage, anything else the plain 404, and the sign-in callback still runs. Keep it in step
-// with the unknown-host branch of Policy.ServeHTTP, except lazy preview activation: a name only reaches the HTTP
+// with the unknown-host branch of Policy.ServeHTTP, except lazy temporary tunnel activation: a name only reaches the HTTP
 // handler (and so Activate) once the listener admits it, and a name admitted nowhere never could activate.
 // host (the TLS server name) replaces the Host header, so begin and the callback act on the name that was reached.
 func (b *BrowserAccess) unknownName(w http.ResponseWriter, r *http.Request, host string) {
@@ -478,7 +481,7 @@ func browserDecisionMatches(d connectorprotocol.IngressDecision, m route.RouteMa
 	if generation == 0 {
 		generation = r.Revision
 	}
-	return d.Validate(time.Now().UTC()) == nil && d.Binding.Hostname == m.Host && d.Binding.RouteID == id && d.Binding.RouteGeneration >= generation && d.Binding.AccountID == r.AccountID && ((r.ResourceKind == "preview" && d.Binding.PublicationID == r.TunnelID) || (r.ResourceKind != "preview" && d.Binding.TunnelID == r.TunnelID)) && d.Binding.Audience == r.AccessMode && (r.ViewerPolicyGeneration == 0 || d.PolicyGeneration == r.ViewerPolicyGeneration) && d.EdgeNodeID == r.Node && d.EdgeProcessEpoch == r.EdgeProcessEpoch && d.ConnectorID == r.ConnectorID && d.SessionID == r.ConnectorSessionID && d.ProcessGeneration == r.ConnectorProcessGeneration && d.ConfigGeneration == r.ConfigGeneration
+	return d.Validate(time.Now().UTC()) == nil && d.Binding.Hostname == m.Host && d.Binding.RouteID == id && d.Binding.RouteGeneration >= generation && d.Binding.AccountID == r.AccountID && d.Binding.TunnelID == r.TunnelID && d.Binding.Audience == r.AccessMode && (r.ViewerPolicyGeneration == 0 || d.PolicyGeneration == r.ViewerPolicyGeneration) && d.EdgeNodeID == r.Node && d.EdgeProcessEpoch == r.EdgeProcessEpoch && d.ConnectorID == r.ConnectorID && d.SessionID == r.ConnectorSessionID && d.ProcessGeneration == r.ConnectorProcessGeneration && d.ConfigGeneration == r.ConfigGeneration
 }
 
 // authorize owns one request's refresh loop. Context cancellation closes the
@@ -522,9 +525,6 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 	kind := m.Rule.ResourceKind
 	if kind == "" {
 		kind = "tunnel"
-		if m.Rule.Kind == route.PreviewHTTPSWSS || string(m.Rule.Kind) == dataCarrierPreviewPrivateRouteKind {
-			kind = "preview"
-		}
 	}
 	id := ruleRouteID(m.Rule)
 	input := control.BrowserAuthorizeRequest{Token: token, Host: m.Host, ResourceKind: kind, ResourceID: browserResourceID(m.Rule), RouteID: id}
@@ -534,6 +534,7 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 	var d connectorprotocol.IngressDecision
 	var err error
 	answer, kept := "", false
+	asked := b.Changes.seen()
 	if withKey {
 		answer = keptKeyAnswer(input)
 		// A changed route, carrier or access setting reaches this edge with the route: the kept answer no longer matches it.
@@ -581,6 +582,9 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 	}
 	if withKey && !kept {
 		b.keyAnswers.Put(answer, d, d.ExpiresAt)
+		if b.Changes.seen() != asked {
+			b.keyAnswers.Drop(answer)
+		}
 	}
 	lease, err := runtimeadmission.Admit(r.Context(), d.ExpiresAt, nil)
 	if err != nil {
@@ -589,9 +593,10 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 	}
 	ctx := context.WithValue(lease.Context(), browserDecisionKey{}, d)
 	input.GrantID, input.Token = d.GrantID, ""
-	fresh := true
-	stopWatch := lease.Poll(func(check context.Context) error {
-		if fresh { // Poll starts with a check; this request was just admitted
+	notices, stopNotices := b.Changes.watch(id)
+	fresh := b.Changes.seen() == asked
+	stopWatch := lease.PollNotified(notices, func(check context.Context) error {
+		if fresh { // Poll starts with a check; this request was just admitted, and nothing changed since it asked
 			fresh = false
 			return nil
 		}
@@ -603,15 +608,15 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 		if e != nil {
 			return e
 		}
-		// Only the carrier may differ: a replaced carrier's open streams finish on it while it drains (at most
-		// previewDrainGrace); a changed route, access mode, policy or viewer revokes at once.
+		// Only the carrier may differ: a replaced carrier's open streams finish on it while its
+		// superseded admission lasts (datacarrier/superseded.go); a changed route, access mode, policy or viewer revokes at once.
 		if next.Validate(time.Now().UTC()) != nil || !d.SameAccess(next) {
 			return runtimeadmission.ErrRevoked
 		}
 		d = next
 		return nil
 	})
-	return r.WithContext(ctx), func() { lease.Close(); stopWatch() }, true
+	return r.WithContext(ctx), func() { lease.Close(); stopWatch(); stopNotices() }, true
 }
 
 func hasBrowserDecision(ctx context.Context, m route.RouteMatch) bool {
@@ -620,7 +625,7 @@ func hasBrowserDecision(ctx context.Context, m route.RouteMatch) bool {
 }
 
 // crossSiteSubresource rejects cookie-authorized requests that another site, or
-// another preview/tunnel host sharing this registrable domain, started without a
+// another tunnel host sharing this registrable domain, started without a
 // top-level navigation. Without a public-suffix listing those hosts are
 // same-site, so SameSite=Lax alone does not separate them. A request without
 // Sec-Fetch-Site (old browsers, scripts) is not proven same-site: it passes only
@@ -648,7 +653,7 @@ func ruleRouteID(rule route.RouteRule) string {
 }
 
 // browserResourceID is the resource a browser session is bound to: the tunnel for a route that rides a
-// runtime carrier (TunnelID then names the carrier), otherwise TunnelID (previews, connector tunnels).
+// runtime carrier (TunnelID then names the carrier), otherwise TunnelID.
 func browserResourceID(rule route.RouteRule) string {
 	if rule.ResourceID != "" {
 		return rule.ResourceID

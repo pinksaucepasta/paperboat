@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 )
 
@@ -180,12 +180,12 @@ func TestSupportSignalsConnectedHTTPOutcomesAndParent(t *testing.T) {
 }
 
 func TestMachineProofRejectedRequiresPureCompleteCredentialError(t *testing.T) {
-	if !machineProofRejected(controlplane.ErrHelperProof) || !machineProofRejected(fmt.Errorf("wrapped: %w", previewattachment.ErrUnauthorized)) {
+	if !machineProofRejected(controlplane.ErrHelperProof) || !machineProofRejected(fmt.Errorf("wrapped: %w", carrierauth.ErrUnauthorized)) {
 		t.Fatal("exact or purely wrapped credential denial was not recognized")
 	}
 	for name, err := range map[string]error{
 		"joined I/O failure": errors.Join(controlplane.ErrHelperProof, syscall.EIO),
-		"unknown sibling":    errors.Join(previewattachment.ErrUnauthorized, errors.New("unknown failure")),
+		"unknown sibling":    errors.Join(carrierauth.ErrUnauthorized, errors.New("unknown failure")),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if machineProofRejected(err) {

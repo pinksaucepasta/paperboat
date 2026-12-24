@@ -48,7 +48,7 @@ export function TunnelViewers({ tunnel }: { tunnel: Tunnel }) {
   return web.map((route) => (
     <ViewerAccess
       key={route.id}
-      target={{ kind: "tunnel", id: tunnel.id, routeId: route.id }}
+      target={{ id: tunnel.id, routeId: route.id }}
       title={web.length > 1 ? `People I choose for ${route.host_match.hostname ?? hostOf(tunnel.stable_endpoint)}${route.path_prefix ?? ""}` : undefined}
       teamOwned={Boolean(tunnel.owner_team_id)}
       publicResource={tunnel.access_mode === "public"}
@@ -58,7 +58,7 @@ export function TunnelViewers({ tunnel }: { tunnel: Tunnel }) {
 }
 
 /**
- * Who can open a preview or an HTTP tunnel route besides its owner: email addresses and *@domain. A public one stays
+ * Who can open an HTTP tunnel route besides its owner: email addresses and *@domain. A public one stays
  * open to anyone until a list is saved, and can be opened to anyone again.
  */
 export function ViewerAccess({
@@ -76,7 +76,7 @@ export function ViewerAccess({
   gated?: boolean
 }) {
   const query = useApiQuery(viewerPolicyQuery(target))
-  // A preview that takes no viewer policy (or just ended) answers 404: there is nothing to show.
+  // A tunnel that takes no viewer policy (or just ended) answers 404: there is nothing to show.
   if (query.error instanceof ApiError && query.error.status === 404) return null
   if (!query.data) {
     const loading = (
@@ -124,7 +124,7 @@ function ViewerForm({
   policy: ViewerPolicy
 }) {
   const queryClient = useQueryClient()
-  const key = `tunnels/viewer-access.tsx:${target.kind}:${target.id}:${target.routeId}`
+  const key = `tunnels/viewer-access.tsx:${target.id}:${target.routeId}`
   const saved = savedViewers(policy)
   const limited = publicResource && isLimitedPublicRoute(policy)
   // An untouched empty list on an open route is not a change, so Save never limits it to the owner by itself.
@@ -134,13 +134,11 @@ function ViewerForm({
   // A team audience (set outside the console) has no list; saving replaces it.
   const teamAudience = policy.configured && policy.audience === "team"
   const dirty = teamAudience || JSON.stringify(draft) !== JSON.stringify(saved)
-  // A running public preview takes a list or everyone, never its owner alone (server ensurePolicyEdgeMode).
-  const needsSomeone = target.kind === "preview" && publicResource && !gated && dirty && draft.length === 0
-  const problem = needsSomeone ? "Add someone, or open it to anyone." : viewerListProblem(draft)
+  const problem = viewerListProblem(draft)
   // The link says who can open it by this list, on its page and in the list of tunnels.
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["tunnels"] })
-    return queryClient.invalidateQueries({ queryKey: [target.kind, target.id] })
+    return queryClient.invalidateQueries({ queryKey: ["tunnel", target.id] })
   }
   const save = useMutation({
     mutationFn: (mutation: Parameters<typeof saveViewerPolicy>[1]) => saveViewerPolicy(target, mutation),

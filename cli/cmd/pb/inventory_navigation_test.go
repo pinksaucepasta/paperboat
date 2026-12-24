@@ -37,8 +37,8 @@ func TestHomePreferenceIDsMatchActualRows(t *testing.T) {
 		}
 	}
 }
-func TestPreviewListExposesPaginationAndFilters(t *testing.T) {
-	command, _, err := newRootCommand().Find([]string{"preview", "list"})
+func TestTemporaryListExposesPaginationAndFilters(t *testing.T) {
+	command, _, err := newRootCommand().Find([]string{"tunnel", "list"})
 	if err != nil {
 		t.Fatal(err)
 	}

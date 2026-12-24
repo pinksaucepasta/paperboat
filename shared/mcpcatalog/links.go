@@ -2,7 +2,6 @@ package mcpcatalog
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,10 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/viewerallow"
 )
 
-const (
-	tunnelScope  = "tunnels:write"
-	previewScope = "previews:write"
-)
+const tunnelScope = "tunnels:write"
 
 var accessModes = []string{"private", "team", "public"}
 
@@ -40,6 +36,7 @@ type TunnelCreate struct {
 	Machine   string `json:"machine" jsonschema:"the machine that serves it, by name or ID"`
 	Name      string `json:"name" jsonschema:"1 to 63 letters, digits, dots, dashes or underscores"`
 	Target    string `json:"target" jsonschema:"what it serves on that machine: a port, or a URL such as http://127.0.0.1:8080 or tcp://127.0.0.1:5432, or udp://127.0.0.1:19132, which needs access public: anyone can send to a UDP tunnel"`
+	Subdomain string `json:"subdomain,omitempty" jsonschema:"for a web app: what its address starts with, such as my-shop; default a generated one"`
 	Access    string `json:"access,omitempty" jsonschema:"who can open it: private is only the person (default)"`
 	ExpiresIn string `json:"expires_in,omitempty" jsonschema:"end it after this long, such as 24h; default never"`
 }
@@ -54,10 +51,16 @@ type tunnelUpdateInput struct {
 func linkTools() []Tool {
 	return []Tool{
 		New(Tool{Name: "tunnel_list", Title: "List tunnels", Toolset: "tunnels",
-			Description: "List tunnels: lasting public or private addresses for a service on a machine."},
-			map[string][]string{"state": {"active", "paused"}}, nil,
+			Description: "List tunnels: addresses for a service on a machine. A temporary one ends by itself. Ended ones are left out unless asked for."},
+			map[string][]string{"state": {"live", "paused", "ended"}}, nil,
 			func(ctx context.Context, c *Caller, in linkListInput) (any, error) {
-				return c.links(ctx, in, "tunnels", tunnelRow)
+				machines, err := c.machines(ctx, in.Machines)
+				if err != nil {
+					return nil, err
+				}
+				filters := map[string][]string{"machine_id": ids(machines), "state": in.State, "q": {in.Search}}
+				page, err := c.collect(ctx, in.List, filters, newestFirst("created_at"), nil, "tunnels")
+				return page.each(tunnelRow), err
 			}),
 		New(Tool{Name: "tunnel_get", Title: "Show a tunnel", Toolset: "tunnels",
 			Description: "Show a tunnel with its health, routes, custom domains and recent log lines: the place to look when a tunnel does not work."}, nil, nil, getTunnel),
@@ -91,29 +94,14 @@ func linkTools() []Tool {
 				return strings.Join(changes, " ")
 			}, updateTunnel),
 		New(Tool{Name: "tunnel_delete", Title: "Delete a tunnel", Toolset: "tunnels", Kind: Destroy, Idempotent: true, Scope: tunnelScope,
-			Description: "Delete a tunnel and its address for good. tunnel_update can pause one instead. Needs the person's approval."}, nil,
+			Description: "Stop a temporary tunnel, or delete a lasting one and its address for good: that needs the person's approval, and tunnel_update can pause it instead."}, nil,
 			func(in tunnelInput, names Names) string {
-				return "Delete " + names.tunnel(in.Tunnel) + ". Its address stops working for good."
-			},
-			func(ctx context.Context, c *Caller, in tunnelInput) (any, error) {
-				tunnel, err := c.tunnel(ctx, in.Tunnel)
-				if err != nil {
-					return nil, err
+				tunnel, err := names.c.tunnel(names.ctx, in.Tunnel)
+				if err == nil && tunnel["lease"] != nil { // it ends by itself anyway
+					return ""
 				}
-				err = c.changeTunnel(ctx, tunnel, http.MethodDelete, "", row{}, nil)
-				return row{"id": text(tunnel, "id"), "name": text(tunnel, "name"), "state": "deleted"}, err
-			}),
-		New(Tool{Name: "preview_list", Title: "List temporary tunnels", Toolset: "previews",
-			Description: "List temporary tunnels (previews): addresses that end by themselves. Ended ones are left out unless asked for."},
-			map[string][]string{"state": {"active", "ended", "ready", "allocating", "connecting", "owner_disconnected", "expired", "stopped"}}, nil,
-			func(ctx context.Context, c *Caller, in linkListInput) (any, error) {
-				if len(in.State) == 0 {
-					in.State = []string{"active"}
-				}
-				return c.links(ctx, in, "previews", previewRow)
-			}),
-		New(Tool{Name: "preview_stop", Title: "Stop a temporary tunnel", Toolset: "previews", Kind: Destroy, Idempotent: true, Scope: previewScope,
-			Description: "Stop a temporary tunnel (a preview). Its address stops working."}, nil, nil, stopPreview),
+				return "Delete " + called("tunnel", in.Tunnel, text(tunnel, "id"), text(tunnel, "name"), err) + ". Its address stops working for good."
+			}, deleteTunnel),
 		New(Tool{Name: "access_get", Title: "Show who can open a link", Toolset: "access",
 			Description: "Show who can open a tunnel: its access mode, the people on its list, and the access keys scripts use. The person creates keys in the console or with pb; their secrets are never shown here."}, nil, nil,
 			func(ctx context.Context, c *Caller, in linkInput) (any, error) {
@@ -128,12 +116,12 @@ func linkTools() []Tool {
 				}
 				return out, err
 			}),
-		New(Tool{Name: "access_key_delete", Title: "Delete an access key", Toolset: "access", Kind: Destroy, Idempotent: true, Scope: tunnelScope + " " + previewScope,
+		New(Tool{Name: "access_key_delete", Title: "Delete an access key", Toolset: "access", Kind: Destroy, Idempotent: true, Scope: tunnelScope,
 			Description: "Delete an access key of a tunnel. Scripts and webhooks that use it stop working."}, nil,
 			func(in accessKeyInput, names Names) string {
 				return "Delete the access key " + strconv.Quote(in.Key) + " of " + names.link(in.linkInput) + ". Scripts and webhooks that use it stop working."
 			}, deleteAccessKey),
-		New(Tool{Name: "access_set", Title: "Change who can open a link", Toolset: "access", Kind: Change, Idempotent: true, OpenWorld: true, Scope: tunnelScope + " " + previewScope,
+		New(Tool{Name: "access_set", Title: "Change who can open a link", Toolset: "access", Kind: Change, Idempotent: true, OpenWorld: true, Scope: tunnelScope,
 			Description: "Change who can open a tunnel. Private is only the person and the people on the list. Letting more people in needs the person's approval."},
 			map[string][]string{"access": accessModes},
 			func(in accessInput, names Names) string {
@@ -168,37 +156,17 @@ func audience(mode string) string {
 	return "teammates with access"
 }
 
-func (c *Caller) links(ctx context.Context, in linkListInput, kind string, show func(row) row) (any, error) {
-	machines, err := c.machines(ctx, in.Machines)
-	if err != nil {
-		return nil, err
-	}
-	compare := byField("name")
-	if kind == "previews" {
-		compare = newestFirst("created_at")
-	}
-	page, err := c.collect(ctx, in.List, map[string][]string{"machine_id": ids(machines), "state": in.State, "q": {in.Search}}, compare, nil, kind)
-	return page.each(show), err
-}
-
 func tunnelRow(t row) row {
-	out := pick(t, "id", "name", "expires_at")
+	out := pick(t, "id", "name", "created_at", "expires_at")
 	out["state"], out["access"], out["url"] = text(t, "desired_state"), text(t, "access_mode"), text(t, "stable_endpoint")
 	out["machine_id"] = text(t, "created_by_host_id")
-	addVisitorNote(out, t)
-	return out
-}
-
-func previewRow(p row) row {
-	out := pick(p, "id", "state", "created_at")
-	out["access"], out["url"], out["machine_id"] = text(p, "access_mode"), text(p, "endpoint"), text(p, "owner_machine_id")
-	if target := sub(p, "target"); target != nil {
+	if target := sub(t, "target"); target != nil {
 		out["target"] = text(target, "scheme") + "://" + text(target, "address")
 	}
-	if ends, ok := p["user_deadline"].(string); ok {
-		out["expires_at"] = ends
+	if lease := sub(t, "lease"); lease != nil {
+		out["temporary"], out["state"] = true, text(lease, "state")
 	}
-	addVisitorNote(out, p)
+	addVisitorNote(out, t)
 	return out
 }
 
@@ -224,17 +192,12 @@ func (c *Caller) tunnel(ctx context.Context, ref string) (row, error) {
 	case err != nil:
 		return nil, err
 	case len(page.Items) == 0:
-		return nil, notFound(fmt.Sprintf("there is no tunnel %q in this workspace; tunnel_list shows them", ref))
+		return nil, fmt.Errorf("there is no tunnel %q in this workspace; tunnel_list shows them", ref)
 	case len(page.Items) > 1:
 		return nil, fmt.Errorf("%q is the name of several tunnels; use an ID: %s", ref, strings.Join(ids(page.Items), ", "))
 	}
 	return page.Items[0], nil
 }
-
-// notFound is a reference that matched nothing, so another kind may still match it.
-type notFound string
-
-func (e notFound) Error() string { return string(e) }
 
 // changeTunnel sends one change on the version of the tunnel that was read.
 func (c *Caller) changeTunnel(ctx context.Context, tunnel row, method, action string, body, out any) error {
@@ -321,6 +284,9 @@ func createTunnel(ctx context.Context, c *Caller, in TunnelCreate) (any, error) 
 		return nil, errors.New("target must be a port or a URL such as http://127.0.0.1:8080")
 	}
 	body := row{"name": in.Name, "access_mode": in.Access, "workspace": c.Workspace, "origin": row{"scheme": scheme, "address": strings.TrimSuffix(address, "/")}}
+	if in.Subdomain != "" {
+		body["subdomain"] = in.Subdomain
+	}
 	if in.ExpiresIn != "" {
 		at, err := expiry(in.ExpiresIn)
 		if err != nil {
@@ -382,34 +348,24 @@ func updateTunnel(ctx context.Context, c *Caller, in tunnelUpdateInput) (any, er
 	return tunnelRow(tunnel), nil
 }
 
-func stopPreview(ctx context.Context, c *Caller, in struct {
-	Workspace
-	Preview string `json:"preview" jsonschema:"ID of the temporary tunnel"`
-}) (any, error) {
-	if err := reference("preview", in.Preview); err != nil {
+func deleteTunnel(ctx context.Context, c *Caller, in tunnelInput) (any, error) {
+	tunnel, err := c.tunnel(ctx, in.Tunnel)
+	if err != nil {
 		return nil, err
 	}
-	path, key := Path("previews", in.Preview), newKey()
-	var last error
-	for range 3 { // the machine renews its preview, which moves the version on
-		read, err := c.API(ctx, c.Workspace, Request{Method: http.MethodGet, Path: path})
-		if err != nil {
+	id, state := text(tunnel, "id"), "deleted"
+	if tunnel["lease"] != nil {
+		state = "stopped"
+	}
+	for attempt := 0; ; attempt++ {
+		err = c.changeTunnel(ctx, tunnel, http.MethodDelete, "", row{}, nil)
+		var refused *Error
+		if attempt == 2 || tunnel["lease"] == nil || !errors.As(err, &refused) || refused.Code != "generation_conflict" {
+			return row{"id": id, "name": text(tunnel, "name"), "state": state}, err
+		}
+		// The machine reports how a temporary tunnel is doing, which moves its version on.
+		if err := c.get(ctx, &tunnel, nil, "tunnels", id); err != nil {
 			return nil, err
 		}
-		_, last = c.API(ctx, c.Workspace, Request{Method: http.MethodDelete, Path: path, IfMatch: read.ETag, IdempotencyKey: key})
-		var refused *Error
-		if !errors.As(last, &refused) || refused.Code != "generation_conflict" {
-			break
-		}
 	}
-	if last != nil {
-		return nil, last
-	}
-	return row{"id": in.Preview, "state": "stopped"}, nil
-}
-
-func decodeRow(answer Answer) (row, error) {
-	var out row
-	err := json.Unmarshal(answer.Data, &out)
-	return out, err
 }

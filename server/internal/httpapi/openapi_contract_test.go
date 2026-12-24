@@ -324,7 +324,7 @@ func assertExactResponseStatuses(t *testing.T, operation map[string]any, label s
 	}
 }
 
-func TestOpenAPIFreezesPreviewTunnelV1Endpoints(t *testing.T) {
+func TestOpenAPIFreezesTunnelV1Endpoints(t *testing.T) {
 	raw, err := os.ReadFile("../../docs/openapi.json")
 	if err != nil {
 		t.Fatal(err)
@@ -340,178 +340,91 @@ func TestOpenAPIFreezesPreviewTunnelV1Endpoints(t *testing.T) {
 	}
 
 	requiredPaths := map[string][]string{
-		"/v1/previews":                          {"get", "post"},
-		"/v1/previews/{preview_id}":             {"get", "delete"},
-		"/v1/previews/{preview_id}/lease/renew": {"post"},
-		"/v1/preview-lease-renewals":            {"post"},
-		"/v1/previews/{preview_id}/readiness":   {"post"},
-		"/v1/previews/{preview_id}/events":      {"get"},
-		"/v1/tunnels":                           {"get", "post"},
-		"/v1/publications":                      {"get"},
-		"/v1/tunnels/{tunnel_id}":               {"get", "patch", "delete"},
-		"/v1/tunnels/{tunnel_id}/pause":         {"post"},
-		"/v1/tunnels/{tunnel_id}/resume":        {"post"},
-		"/v1/tunnels/{tunnel_id}/status":        {"get"},
-		"/v1/tunnels/{tunnel_id}/events":        {"get"},
+		"/v1/tunnel-lease-renewals":              {"post"},
+		"/v1/tunnels/{tunnel_id}/make-permanent": {"post"},
+		"/v1/tunnels":                            {"get", "post"},
+		"/v1/tunnels/{tunnel_id}":                {"get", "patch", "delete"},
+		"/v1/tunnels/{tunnel_id}/pause":          {"post"},
+		"/v1/tunnels/{tunnel_id}/resume":         {"post"},
+		"/v1/tunnels/{tunnel_id}/status":         {"get"},
+		"/v1/tunnels/{tunnel_id}/events":         {"get"},
 	}
 	for path, methods := range requiredPaths {
 		pathItem, ok := doc.Paths[path]
 		if !ok {
-			t.Fatalf("preview/tunnel OpenAPI path is missing: %s", path)
+			t.Fatalf("tunnel OpenAPI path is missing: %s", path)
 		}
 		for _, method := range methods {
 			if _, ok := pathItem[method]; !ok {
-				t.Fatalf("preview/tunnel OpenAPI operation is missing: %s %s", strings.ToUpper(method), path)
+				t.Fatalf("tunnel OpenAPI operation is missing: %s %s", strings.ToUpper(method), path)
 			}
 		}
 	}
 
-	assertCanonicalResourceSchema(t, doc.Components.Schemas, "PreviewLease", "preview_lease", []string{
-		"schema", "kind", "id", "account_id", "actor_id", "owner_machine_id", "owner_session_id", "owner_session_kind",
-		"target", "access_mode", "persistent", "endpoint", "endpoint_state", "lease_deadline", "state",
-		"allocation_state", "edge_state", "origin_state", "domains",
-	})
 	assertCanonicalResourceSchema(t, doc.Components.Schemas, "Tunnel", "tunnel", []string{
 		"schema", "kind", "id", "account_id", "name", "desired_state", "access_mode", "generation",
 		"etag", "stable_endpoint_id", "stable_endpoint", "created_by_host_id", "created_by_actor_id",
 		"summary_code", "created_at", "updated_at",
 	})
-	assertCanonicalResourceSchema(t, doc.Components.Schemas, "PreviewTunnelOperation", "operation", []string{
+	assertCanonicalResourceSchema(t, doc.Components.Schemas, "TunnelOperation", "operation", []string{
 		"schema", "kind", "id", "resource_kind", "resource_id", "phase", "state",
 		"progress", "retrying", "correlation_id", "created_at", "updated_at",
 	})
-	assertCanonicalResourceSchema(t, doc.Components.Schemas, "PreviewTunnelEvent", "event", []string{
+	assertCanonicalResourceSchema(t, doc.Components.Schemas, "TunnelEvent", "event", []string{
 		"schema", "kind", "id", "cursor", "event_type", "resource_kind", "resource_id",
 		"occurred_at", "actor", "correlation_id", "safe_metadata",
 	})
-	assertCanonicalResourceSchema(t, doc.Components.Schemas, "PreviewTunnelHealth", "health", []string{
+	assertCanonicalResourceSchema(t, doc.Components.Schemas, "TunnelHealth", "health", []string{
 		"schema", "kind", "resource_kind", "resource_id", "overall_code", "dimensions",
 		"summary", "since", "retrying", "repair_action", "correlation_id",
 	})
-	previewCreateSchema := doc.Components.Schemas["PreviewLeaseCreateRequest"]
-	previewCreateProperties := objectValue(t, previewCreateSchema["properties"], "PreviewLeaseCreateRequest.properties")
-	if !stringSet(t, previewCreateSchema["required"], "PreviewLeaseCreateRequest.required")["domains"] {
-		t.Fatal("PreviewLeaseCreateRequest must require domains, including an explicit empty array")
+	lease := doc.Components.Schemas["TunnelLease"]
+	if got, want := stringSet(t, lease["required"], "TunnelLease.required"), stringSetFrom([]string{
+		"owner_session_id", "owner_session_kind", "deadline", "last_renewed_at", "state",
+		"endpoint_state", "route_id",
+	}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("TunnelLease.required = %#v, want %#v", got, want)
 	}
-	previewCreateTarget := objectValue(t, previewCreateProperties["target"], "PreviewLeaseCreateRequest.target")
-	previewCreateTargetProperties := objectValue(t, previewCreateTarget["properties"], "PreviewLeaseCreateRequest.target.properties")
-	previewCreateScheme := objectValue(t, previewCreateTargetProperties["scheme"], "PreviewLeaseCreateRequest.target.scheme")
-	wantTargetSchemes := map[string]bool{"http": true, "https": true, "h2c": true, "unix": true, "tcp": true}
-	if got := stringSet(t, previewCreateScheme["enum"], "preview create target schemes"); !reflect.DeepEqual(got, wantTargetSchemes) {
-		t.Fatalf("preview create target schemes = %#v, want %#v", got, wantTargetSchemes)
+	createProperties := objectValue(t, doc.Components.Schemas["TunnelCreateRequest"]["properties"], "TunnelCreateRequest.properties")
+	if got := objectValue(t, createProperties["domains"], "TunnelCreateRequest.domains")["maxItems"]; got != float64(8) {
+		t.Fatalf("TunnelCreateRequest.domains maxItems = %v, want 8", got)
 	}
-	previewCreateDomains := objectValue(t, previewCreateProperties["domains"], "PreviewLeaseCreateRequest.domains")
-	if got := int(previewCreateDomains["maxItems"].(float64)); got != 8 {
-		t.Fatalf("PreviewLeaseCreateRequest.domains maxItems = %d, want 8", got)
-	}
-	previewDomain := doc.Components.Schemas["PreviewDomain"]
-	previewDomainProperties := objectValue(t, previewDomain["properties"], "PreviewDomain.properties")
-	if got := objectValue(t, previewDomainProperties["target_kind"], "PreviewDomain.target_kind")["const"]; got != "preview_lease" {
-		t.Fatalf("PreviewDomain target_kind = %v, want preview_lease", got)
-	}
-	if _, ok := previewDomainProperties["tunnel_id"]; ok {
-		t.Fatal("PreviewDomain must not expose tunnel_id")
-	}
-
-	previewList := objectValue(t, doc.Paths["/v1/previews"]["get"], "GET /v1/previews")
-	assertPreviewTunnelSecurity(t, previewList, "previews:read", false, "GET /v1/previews")
-	assertParameterRefs(t, previewList, "#/components/parameters/EventCursor", "#/components/parameters/PageLimit")
-	assertResponseSchema(t, previewList, "200", "#/components/schemas/PreviewLeasePageResponse")
-
-	previewCreate := objectValue(t, doc.Paths["/v1/previews"]["post"], "POST /v1/previews")
-	assertPreviewTunnelSecurity(t, previewCreate, "previews:write", true, "POST /v1/previews")
-	assertParameterRefs(t, previewCreate, "#/components/parameters/IdempotencyKey", "#/components/parameters/MachineIdentityOptional", "#/components/parameters/MachineProofOptional")
-	assertRequestSchema(t, previewCreate, "#/components/schemas/PreviewLeaseCreateRequest")
-	assertResponseSchema(t, previewCreate, "200", "#/components/schemas/PreviewLeaseResponse")
-	assertResponseSchema(t, previewCreate, "202", "#/components/schemas/PreviewTunnelOperationResponse")
-	assertResponseHeaderRef(t, previewCreate, "200", "X-Paperboat-Operation-ID", "#/components/headers/OperationID")
-	assertResponseHeaderRef(t, previewCreate, "202", "X-Paperboat-Operation-ID", "#/components/headers/OperationID")
-
-	previewItem := doc.Paths["/v1/previews/{preview_id}"]
-	assertPathParameterRef(t, previewItem, "#/components/parameters/PreviewID", "preview item")
-	previewGet := objectValue(t, previewItem["get"], "GET preview")
-	assertPreviewTunnelSecurity(t, previewGet, "previews:read", false, "GET preview")
-	assertResponseSchema(t, previewGet, "200", "#/components/schemas/PreviewLeaseResponse")
-	previewDelete := objectValue(t, previewItem["delete"], "DELETE preview")
-	assertPreviewTunnelSecurity(t, previewDelete, "previews:write", true, "DELETE preview")
-	assertParameterRefs(t, previewDelete, "#/components/parameters/IdempotencyKey", "#/components/parameters/IfMatch")
-	assertResponseSchema(t, previewDelete, "200", "#/components/schemas/PreviewLeaseResponse")
-
-	previewRenew := objectValue(t, doc.Paths["/v1/previews/{preview_id}/lease/renew"]["post"], "POST preview renew")
-	assertPreviewTunnelSecurity(t, previewRenew, "previews:write", true, "POST preview renew")
-	assertParameterRefs(t, previewRenew, "#/components/parameters/IdempotencyKey", "#/components/parameters/IfMatch")
-	assertResponseSchema(t, previewRenew, "200", "#/components/schemas/PreviewLeaseResponse")
-
-	previewReadiness := objectValue(t, doc.Paths["/v1/previews/{preview_id}/readiness"]["post"], "POST preview readiness")
-	assertMachinePreviewTunnelSecurity(t, previewReadiness, "previews:write", "POST preview readiness")
-	assertParameterRefs(t, previewReadiness,
-		"#/components/parameters/IdempotencyKey",
-		"#/components/parameters/IfMatch",
-		"#/components/parameters/MachineIdentity",
-		"#/components/parameters/MachineProof",
-	)
-	assertRequestSchema(t, previewReadiness, "#/components/schemas/PreviewLeaseReadinessRequest")
-	assertResponseSchema(t, previewReadiness, "200", "#/components/schemas/PreviewLeaseResponse")
-
-	previewEvents := objectValue(t, doc.Paths["/v1/previews/{preview_id}/events"]["get"], "GET preview events")
-	assertPreviewTunnelSecurity(t, previewEvents, "previews:read", false, "GET preview events")
-	assertParameterRefs(t, previewEvents, "#/components/parameters/EventCursor", "#/components/parameters/PageLimit", "#/components/parameters/LastEventID")
-	assertEventResponse(t, previewEvents, "preview events")
-
-	previewDomains := doc.Paths["/v1/previews/{preview_id}/domains"]
-	assertPathParameterRef(t, previewDomains, "#/components/parameters/PreviewID", "preview domains")
-	previewDomainList := objectValue(t, previewDomains["get"], "GET preview domains")
-	assertPreviewTunnelSecurity(t, previewDomainList, "previews:read", false, "GET preview domains")
-	assertResponseSchema(t, previewDomainList, "200", "#/components/schemas/PreviewDomainPageResponse")
-	previewDomainCreate := objectValue(t, previewDomains["post"], "POST preview domain")
-	assertPreviewTunnelSecurity(t, previewDomainCreate, "previews:write", true, "POST preview domain")
-	assertParameterRefs(t, previewDomainCreate, "#/components/parameters/IdempotencyKey")
-	assertRequestSchema(t, previewDomainCreate, "#/components/schemas/PreviewDomainCreateRequest")
-
-	previewDomainItem := doc.Paths["/v1/previews/{preview_id}/domains/{domain_id}"]
-	assertPathParameterRef(t, previewDomainItem, "#/components/parameters/PreviewID", "preview domain item")
-	previewDomainGet := objectValue(t, previewDomainItem["get"], "GET preview domain")
-	assertPreviewTunnelSecurity(t, previewDomainGet, "previews:read", false, "GET preview domain")
-	assertResponseSchema(t, previewDomainGet, "200", "#/components/schemas/PreviewDomainResponse")
-	previewDomainDelete := objectValue(t, previewDomainItem["delete"], "DELETE preview domain")
-	assertPreviewTunnelSecurity(t, previewDomainDelete, "previews:write", true, "DELETE preview domain")
-	assertParameterRefs(t, previewDomainDelete, "#/components/parameters/IdempotencyKey", "#/components/parameters/IfMatch")
 
 	tunnelList := objectValue(t, doc.Paths["/v1/tunnels"]["get"], "GET /v1/tunnels")
-	assertPreviewTunnelSecurity(t, tunnelList, "tunnels:read", false, "GET /v1/tunnels")
+	assertTunnelSecurity(t, tunnelList, "tunnels:read", false, "GET /v1/tunnels")
 	assertParameterRefs(t, tunnelList, "#/components/parameters/EventCursor", "#/components/parameters/PageLimit")
 	assertResponseSchema(t, tunnelList, "200", "#/components/schemas/TunnelPageResponse")
 	edgeList := objectValue(t, doc.Paths["/v1/edges"]["get"], "GET /v1/edges")
-	assertPreviewTunnelSecurity(t, edgeList, "tunnels:read", false, "GET /v1/edges")
+	assertTunnelSecurity(t, edgeList, "tunnels:read", false, "GET /v1/edges")
 
 	tunnelCreate := objectValue(t, doc.Paths["/v1/tunnels"]["post"], "POST /v1/tunnels")
-	assertPreviewTunnelSecurity(t, tunnelCreate, "tunnels:write", true, "POST /v1/tunnels")
+	assertTunnelSecurity(t, tunnelCreate, "tunnels:write", true, "POST /v1/tunnels")
 	assertParameterRefs(t, tunnelCreate,
 		"#/components/parameters/IdempotencyKey",
-		"#/components/parameters/MachineIdentity",
-		"#/components/parameters/MachineProof",
+		"#/components/parameters/MachineIdentityOptional",
+		"#/components/parameters/MachineProofOptional",
 	)
 	assertRequestSchema(t, tunnelCreate, "#/components/schemas/TunnelCreateRequest")
 	assertResponseSchema(t, tunnelCreate, "201", "#/components/schemas/TunnelResponse")
-	assertResponseSchema(t, tunnelCreate, "202", "#/components/schemas/PreviewTunnelOperationResponse")
+	assertResponseSchema(t, tunnelCreate, "202", "#/components/schemas/TunnelOperationResponse")
 
 	tunnelItem := doc.Paths["/v1/tunnels/{tunnel_id}"]
 	assertPathParameterRef(t, tunnelItem, "#/components/parameters/TunnelID", "tunnel item")
 	tunnelGet := objectValue(t, tunnelItem["get"], "GET tunnel")
-	assertPreviewTunnelSecurity(t, tunnelGet, "tunnels:read", false, "GET tunnel")
+	assertTunnelSecurity(t, tunnelGet, "tunnels:read", false, "GET tunnel")
 	assertResponseSchema(t, tunnelGet, "200", "#/components/schemas/TunnelResponse")
 	tunnelPatch := objectValue(t, tunnelItem["patch"], "PATCH tunnel")
-	assertPreviewTunnelSecurity(t, tunnelPatch, "tunnels:write", true, "PATCH tunnel")
+	assertTunnelSecurity(t, tunnelPatch, "tunnels:write", true, "PATCH tunnel")
 	assertParameterRefs(t, tunnelPatch, "#/components/parameters/IdempotencyKey", "#/components/parameters/IfMatch")
 	assertRequestSchema(t, tunnelPatch, "#/components/schemas/TunnelPatchRequest")
 	assertResponseSchema(t, tunnelPatch, "200", "#/components/schemas/TunnelResponse")
-	assertResponseSchema(t, tunnelPatch, "202", "#/components/schemas/PreviewTunnelOperationResponse")
+	assertResponseSchema(t, tunnelPatch, "202", "#/components/schemas/TunnelOperationResponse")
 	tunnelDelete := objectValue(t, tunnelItem["delete"], "DELETE tunnel")
-	assertPreviewTunnelSecurity(t, tunnelDelete, "tunnels:write", true, "DELETE tunnel")
+	assertTunnelSecurity(t, tunnelDelete, "tunnels:write", true, "DELETE tunnel")
 	assertParameterRefs(t, tunnelDelete, "#/components/parameters/IdempotencyKey", "#/components/parameters/IfMatch")
 	assertRequestSchema(t, tunnelDelete, "#/components/schemas/TunnelStateMutationRequest")
 	assertResponseSchema(t, tunnelDelete, "200", "#/components/schemas/TunnelResponse")
-	assertResponseSchema(t, tunnelDelete, "202", "#/components/schemas/PreviewTunnelOperationResponse")
+	assertResponseSchema(t, tunnelDelete, "202", "#/components/schemas/TunnelOperationResponse")
 
 	for path, label := range map[string]string{
 		"/v1/tunnels/{tunnel_id}/pause":  "pause",
@@ -520,18 +433,18 @@ func TestOpenAPIFreezesPreviewTunnelV1Endpoints(t *testing.T) {
 		pathItem := doc.Paths[path]
 		assertPathParameterRef(t, pathItem, "#/components/parameters/TunnelID", label)
 		operation := objectValue(t, pathItem["post"], "POST "+label)
-		assertPreviewTunnelSecurity(t, operation, "tunnels:write", true, "POST "+label)
+		assertTunnelSecurity(t, operation, "tunnels:write", true, "POST "+label)
 		assertParameterRefs(t, operation, "#/components/parameters/IdempotencyKey", "#/components/parameters/IfMatch")
 		assertRequestSchema(t, operation, "#/components/schemas/TunnelStateMutationRequest")
 		assertResponseSchema(t, operation, "200", "#/components/schemas/TunnelResponse")
-		assertResponseSchema(t, operation, "202", "#/components/schemas/PreviewTunnelOperationResponse")
+		assertResponseSchema(t, operation, "202", "#/components/schemas/TunnelOperationResponse")
 	}
 
 	tunnelStatus := objectValue(t, doc.Paths["/v1/tunnels/{tunnel_id}/status"]["get"], "GET tunnel status")
-	assertPreviewTunnelSecurity(t, tunnelStatus, "tunnels:read", false, "GET tunnel status")
-	assertResponseSchema(t, tunnelStatus, "200", "#/components/schemas/PreviewTunnelHealthResponse")
+	assertTunnelSecurity(t, tunnelStatus, "tunnels:read", false, "GET tunnel status")
+	assertResponseSchema(t, tunnelStatus, "200", "#/components/schemas/TunnelHealthResponse")
 	tunnelEvents := objectValue(t, doc.Paths["/v1/tunnels/{tunnel_id}/events"]["get"], "GET tunnel events")
-	assertPreviewTunnelSecurity(t, tunnelEvents, "tunnels:read", false, "GET tunnel events")
+	assertTunnelSecurity(t, tunnelEvents, "tunnels:read", false, "GET tunnel events")
 	assertParameterRefs(t, tunnelEvents, "#/components/parameters/EventCursor", "#/components/parameters/PageLimit", "#/components/parameters/LastEventID")
 	assertEventResponse(t, tunnelEvents, "tunnel events")
 }
@@ -546,7 +459,7 @@ func assertCanonicalResourceSchema(t *testing.T, schemas map[string]map[string]a
 		t.Fatalf("%s must reject undeclared properties", name)
 	}
 	properties := objectValue(t, schema["properties"], name+".properties")
-	if objectValue(t, properties["schema"], name+".schema")["const"] != "paperboat.preview-tunnel/v1" {
+	if objectValue(t, properties["schema"], name+".schema")["const"] != "paperboat.tunnel/v1" {
 		t.Fatalf("%s.schema is not the canonical v1 identifier", name)
 	}
 	if objectValue(t, properties["kind"], name+".kind")["const"] != kind {
@@ -557,7 +470,7 @@ func assertCanonicalResourceSchema(t *testing.T, schemas map[string]map[string]a
 	}
 }
 
-func assertPreviewTunnelSecurity(t *testing.T, operation map[string]any, scope string, write bool, name string) {
+func assertTunnelSecurity(t *testing.T, operation map[string]any, scope string, write bool, name string) {
 	t.Helper()
 	security := arrayValue(t, operation["security"], name+".security")
 	if len(security) != 2 {
@@ -575,19 +488,6 @@ func assertPreviewTunnelSecurity(t *testing.T, operation map[string]any, scope s
 		t.Fatalf("%s read must not require CSRF", name)
 	}
 	bearer := objectValue(t, security[1], name+".security[1]")
-	if _, ok := bearer["bearerAccess"]; !ok {
-		t.Fatalf("%s lacks bearer authentication", name)
-	}
-	assertRequiredBearerScope(t, operation, scope, name)
-}
-
-func assertMachinePreviewTunnelSecurity(t *testing.T, operation map[string]any, scope, name string) {
-	t.Helper()
-	security := arrayValue(t, operation["security"], name+".security")
-	if len(security) != 1 {
-		t.Fatalf("%s security must be machine-only, got %#v", name, security)
-	}
-	bearer := objectValue(t, security[0], name+".security[0]")
 	if _, ok := bearer["bearerAccess"]; !ok {
 		t.Fatalf("%s lacks bearer authentication", name)
 	}
@@ -665,7 +565,7 @@ func assertEventResponse(t *testing.T, operation map[string]any, name string) {
 	content := objectValue(t, response["content"], name+".200.content")
 	jsonContent := objectValue(t, content["application/json"], name+".200 JSON")
 	jsonSchema := objectValue(t, jsonContent["schema"], name+".200 JSON schema")
-	if jsonSchema["$ref"] != "#/components/schemas/PreviewTunnelEventPageResponse" {
+	if jsonSchema["$ref"] != "#/components/schemas/TunnelEventPageResponse" {
 		t.Fatalf("%s JSON response = %v", name, jsonSchema["$ref"])
 	}
 	stream := objectValue(t, content["text/event-stream"], name+".200 SSE")
@@ -837,8 +737,8 @@ func TestOpenAPIDocumentCoversPublicAndFrozenTargetPaths(t *testing.T) {
 		"/v1/machines/{machine_id}/config-assignment/consent":          {"post", "delete"},
 		"/v1/machines/{machine_id}/config-assignment/warning":          {"get"},
 		"/v1/machines/{machine_id}/config-rule":                        {"get"},
-		"/v1/previews":                                                 {"get"},
-		"/v1/previews/{preview_id}":                                    {"delete"},
+		"/v1/tunnels":                                                  {"get", "post"},
+		"/v1/tunnels/{tunnel_id}":                                      {"get", "patch", "delete"},
 		"/v1/admin/mint/signing-keys/{key_id}/revoke":                  {"post"},
 		"/v1/admin/control-operations/{operation_id}/recover":          {"post"},
 		"/v1/admin/transactional-mails/{mail_id}/redrive":              {"post"},

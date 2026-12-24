@@ -5,12 +5,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/google/uuid"
 	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
@@ -91,27 +92,6 @@ func TestCertificateDomainDistributionFailureDoesNotRequestRenewal(t *testing.T)
 	}
 }
 
-func TestPreviewDomainWithLiveCertificateStaysReadyWhenAnAttemptFails(t *testing.T) {
-	now := time.Date(2026, 11, 13, 16, 0, 0, 0, time.UTC)
-	row := dbsqlc.PreviewDomain{CertificateState: "ready", CertificateReference: sql.NullString{String: "tcert_1", Valid: true},
-		CertificateExpiresAt: sql.NullTime{Time: now.Add(24 * time.Hour), Valid: true}}
-	for name, test := range map[string]struct {
-		change func(*dbsqlc.PreviewDomain)
-		want   string
-	}{
-		"live ready certificate keeps serving": {func(*dbsqlc.PreviewDomain) {}, "ready"},
-		"expired certificate renews":           {func(r *dbsqlc.PreviewDomain) { r.CertificateExpiresAt.Time = now.Add(-time.Second) }, "renewing"},
-		"already renewing stays renewing":      {func(r *dbsqlc.PreviewDomain) { r.CertificateState = "renewing" }, "renewing"},
-		"first issuance fails":                 {func(r *dbsqlc.PreviewDomain) { r.CertificateState, r.CertificateReference.Valid = "issuing", false }, "failed"},
-	} {
-		r := row
-		test.change(&r)
-		if got := previewCertificateStateAfterFailure(r, now); got != test.want {
-			t.Fatalf("%s: state %q, want %q", name, got, test.want)
-		}
-	}
-}
-
 type placementPendingIssuer struct{ calls atomic.Int32 }
 
 func (i *placementPendingIssuer) Issue(context.Context, tunnelcert.IssueRequest) (tunnelcert.CertificateBundle, error) {
@@ -119,24 +99,22 @@ func (i *placementPendingIssuer) Issue(context.Context, tunnelcert.IssueRequest)
 	return tunnelcert.CertificateBundle{}, tunnelcert.ErrIssuerUnavailable
 }
 
-func TestCertificateWorkerRetriesPreviewPlacementWithoutExitingOnPostgres(t *testing.T) {
+func TestCertificateWorkerSpendsNoOrderOnAnUnservedTemporaryTunnelOnPostgres(t *testing.T) {
 	f := newTRK07PostgresFixture(t)
 	account, host := f.addAccount(t, "certificate-placement")
 	ctx := context.Background()
-	preview, domain := "prv_certificate_placement_"+f.suffix, "dom_certificate_placement_"+f.suffix
-	endpoint := "https://" + testutil.EndpointLabel(preview) + ".preview.example.test"
-	if _, err := f.database.SQL().ExecContext(ctx, `INSERT INTO paperboat.preview_leases(owner_session_kind,id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,target_scheme,target_address,access_mode,lease_deadline) VALUES('foreground',$1,$2,$3,$3,$4,'certificate-owner','http','127.0.0.1:3000','public',now()+interval '1 hour')`, preview, endpoint, account, host); err != nil {
-		t.Fatal(err)
-	}
+	lease, domain := testutil.LeasedTunnel{ID: "tun_certificate_placement_" + f.suffix, Account: account, Machine: host}, "dom_certificate_placement_"+f.suffix
+	lease.Host = testutil.EndpointLabel(lease.ID) + ".tunnels.example.test"
+	lease.Insert(t, f.database.SQL())
 	ws := strings.ReplaceAll(uuid.NewString(), "-", "")
 	if _, err := f.database.SQL().ExecContext(ctx, `INSERT INTO paperboat.workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, "wsd_"+ws, account, ws+".example.test"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.database.SQL().ExecContext(ctx, `INSERT INTO paperboat.preview_domains(id,account_id,preview_id,preview_generation,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,caa_state,conflict_state,workspace_domain_id) VALUES($1,$2,$3,1,$4,'exact','dns:placement','edge.example.test','managed','issuing','ready','clear',$5)`, domain, account, preview, "placement-"+testutil.EndpointLabel(preview)+".example.test", "wsd_"+ws); err != nil {
+	if _, err := f.database.SQL().ExecContext(ctx, `INSERT INTO paperboat.tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,caa_state,conflict_state,workspace_domain_id) VALUES($1,$2,$3,$4,$5,'exact','dns:placement','edge.example.test','managed','issuing','ready','clear',$6)`, domain, account, lease.ID, lease.Route(), "placement-"+lease.Host, "wsd_"+ws); err != nil {
 		t.Fatal(err)
 	}
 	issuer := &placementPendingIssuer{}
-	// The coordinator must read the preview's issuance authority from the same
+	// The coordinator must read the domain's issuance authority from the same
 	// PostgreSQL rows the worker lists; an empty in-memory authority table would
 	// refuse the refresh before placement is checked.
 	store, err := tunnelcert.NewSQLStore(f.database)
@@ -151,65 +129,11 @@ func TestCertificateWorkerRetriesPreviewPlacementWithoutExitingOnPostgres(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	events := make(chan CertificateTelemetryEvent, 8)
-	if err := worker.SetTelemetryObserver(func(_ context.Context, event CertificateTelemetryEvent) {
-		select {
-		case events <- event:
-		default:
-		}
-	}); err != nil {
-		t.Fatal(err)
-	}
-	runCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- worker.Worker(10*time.Millisecond, 100)(runCtx) }()
-	for i := 0; i < 2; i++ {
-		select {
-		case event := <-events:
-			if event.DomainID != domain || event.Outcome != "deferred" {
-				t.Fatalf("pending placement telemetry = %+v", event)
-			}
-		case err := <-done:
-			t.Fatalf("certificate worker exited on pending placement: %v", err)
-		case <-time.After(5 * time.Second):
-			t.Fatal("certificate worker did not retry pending placement")
-		}
-	}
-	cancel()
-	select {
-	case err := <-done:
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("worker cancellation = %v", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("certificate worker did not stop on cancellation")
-	}
-	if issuer.calls.Load() != 0 {
-		t.Fatal("pending placement spent a certificate authority order")
-	}
-	row, err := f.database.Queries().GetPreviewDomainV1(ctx, dbsqlc.GetPreviewDomainV1Params{DomainID: domain, AccountID: account, PreviewID: preview})
-	if err != nil {
-		t.Fatal(err)
-	}
-	failedAt := time.Now().UTC()
-	if err := worker.recordPreviewCertificateFailure(ctx, row, "dns_challenge_unavailable", failedAt); err != nil {
-		t.Fatal(err)
-	}
-	persisted, err := f.database.Queries().GetPreviewDomainV1(ctx, dbsqlc.GetPreviewDomainV1Params{DomainID: domain, AccountID: account, PreviewID: preview})
-	if err != nil || persisted.CertificateState != "failed" || persisted.CertificateFailureCode.String != "dns_challenge_unavailable" || !persisted.CertificateRenewalAttemptedAt.Valid || persisted.Generation != row.Generation+1 {
-		t.Fatalf("durable certificate failure = %+v, err=%v", persisted, err)
-	}
-	worker.now = func() time.Time { return failedAt.Add(59 * time.Second) }
 	if changed, err := worker.Reconcile(ctx, 100); err != nil || changed != 0 {
-		t.Fatalf("cooldown reconciliation changed=%d err=%v", changed, err)
-	}
-	worker.now = func() time.Time { return failedAt.Add(61 * time.Second) }
-	if changed, err := worker.Reconcile(ctx, 100); err != nil || changed != 1 {
-		t.Fatalf("retry after cooldown changed=%d err=%v", changed, err)
+		t.Fatalf("no edge serves the tunnel: changed=%d err=%v, want nothing done", changed, err)
 	}
 	if issuer.calls.Load() != 0 {
-		t.Fatal("cooldown retry bypassed absent-placement authorization")
+		t.Fatal("a tunnel no edge serves spent a certificate authority order")
 	}
 }
 

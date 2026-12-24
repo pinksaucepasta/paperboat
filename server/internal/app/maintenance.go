@@ -33,7 +33,7 @@ var maintenanceWork = map[string]maintenance.Work{
 	// What marks things as gone because they were not heard from.
 	"worker_machines":          maintenance.Settles,
 	"worker_recipe_machines":   maintenance.Settles,
-	"worker_preview_leases":    maintenance.Settles,
+	"worker_tunnel_leases":     maintenance.Settles,
 	"worker_tunnel_expiry":     maintenance.Settles,
 	"worker_stale_nodes":       maintenance.Settles,
 	"worker_edge_sets":         maintenance.Settles,

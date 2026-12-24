@@ -8,11 +8,11 @@ design, and [SECURITY.md](../../SECURITY.md) says how to report a vulnerability.
 
 | What | Who can read it |
 |---|---|
-| Terminals, remote commands, SSH, file transfers, private previews | The two machines. The content is end-to-end encrypted between the `pb` endpoint that starts it and the machine it reaches. A relay, when one is used, forwards ciphertext only. |
+| Terminals, remote commands, SSH, file transfers, private temporary tunnels | The two machines. The content is end-to-end encrypted between the `pb` endpoint that starts it and the machine it reaches. A relay, when one is used, forwards ciphertext only. |
 | Terminals in the web console | Your browser and the machine; the encryption runs in the browser. |
 | An Inbox file downloaded in the web console | Your browser, the machine, and the Paperboat edge and server, which pass it on and do not store it. This is **not** end-to-end; `pb send` is. |
 | ENV values | Your own machines and the machines you send them to. Values are encrypted on your machine before upload. |
-| Public previews and tunnels | The visitor, the Paperboat edge and your machine. HTTPS ends at the edge, which reads each request to route it, then forwards it to your machine encrypted. This is **not** end-to-end. A `tls` route is the exception: the edge forwards the encrypted bytes without ending TLS. |
+| Public tunnels | The visitor, the Paperboat edge and your machine. HTTPS ends at the edge, which reads each request to route it, then forwards it to your machine encrypted. This is **not** end-to-end. A `tls` route is the exception: the edge forwards the encrypted bytes without ending TLS. |
 | Config sync files | Whoever can read your Git repository. Paperboat adds no encryption there. |
 
 ## What the servers see
@@ -29,7 +29,7 @@ To authorize, route, bill and show your machines, the control plane and the edge
 - for config sync, the repository and the paths of skipped and conflicting files, never their contents.
 
 They are not given the commands of `pb exec` in readable form, terminal output, SSH traffic, ENV values, or your
-machines' private keys. The edges read public previews and tunnels, and an Inbox file passes through the edge and
+machines' private keys. The edges read public tunnels, and an Inbox file passes through the edge and
 the server while the console downloads it.
 
 Your machines accept access that the control plane signs. Someone who controlled it could open a terminal as you,
@@ -63,7 +63,7 @@ the machine's own `sshd`.
   replaces the last. No token is ever placed in a URL; the short code `pb login` shows you is only an
   approval handle.
 - API tokens expire and can be limited to named scopes (`pb api-token create --expires … --scope …`). A limited token sees
-  and uses only what its scope covers; every other machine, terminal, preview, tunnel, service or recording does not exist for it.
+  and uses only what its scope covers; every other machine, terminal, tunnel, service or recording does not exist for it.
   Permissions by area (`--permission logs=read`) open the rest of the workspace, never more than you may do yourself.
   It knows of no other workspace, and pb signed in with it gets the addresses and keys of the machines in its scope only.
   The HTTP API they call is described in [server/docs/api.md](../../server/docs/api.md) and the

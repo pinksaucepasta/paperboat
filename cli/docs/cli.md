@@ -1,7 +1,7 @@
 # Using the Paperboat CLI
 
 The [complete command reference](cli/README.md) documents every public `pb` command,
-including terminal sessions, SSH/SCP/SFTP/rsync, previews, tunnels, authentication,
+including terminal sessions, SSH/SCP/SFTP/rsync, tunnels, authentication,
 configuration, environment variables and vaults, teams, sends, hosted edges, diagnostics,
 updates, and runtime management. Each page includes usage, local and inherited
 flags with defaults, and links to its parent and children. Commands with examples
@@ -11,7 +11,7 @@ in their help include those examples in both formats.
 
 ```sh
 pb --help
-pb preview --help
+pb tunnel --help
 pb tunnel create --help
 pb config customize --help
 pb tunnel create --help --json
@@ -23,7 +23,7 @@ from the `cli/` directory of the repository:
 
 ```sh
 man -l docs/man/man1/pb.1
-man -l docs/man/man1/pb-preview.1
+man -l docs/man/man1/pb-tunnel.1
 # Install for your own account, without root:
 make install-man MANDIR="$HOME/.local/share/man"
 man -M "$HOME/.local/share/man" pb
@@ -55,18 +55,16 @@ Every command in this reference also runs directly from the shell. Nested action
 `--config` and `--server` settings. Input validation appears beside the field.
 Long results can be scrolled with Page Up and Page Down.
 
-`pb preview` without a target opens the Share a port screen: the ports in use here and your
-links, new links private unless you change it. `pb preview 3000` starts a
-foreground preview console in a terminal. Its default keys are `o` to open the
-URL, `b` for background handoff, `t` for durable tunnel creation, and `s` or Ctrl+C
-to stop. Background handoff requires a matching updated daemon and preserves the
-URL. Durable creation waits for readiness and creates a new URL. Custom domains
-are not automatically moved between those resources. See the [preview reference](cli/pb_preview.md)
-and [preview and tunnel guide](preview-tunnels.md).
+`pb tunnel` without a target opens the Share a port screen: the ports in use here and your
+links, new links private unless you change it. `pb tunnel 3000` starts a
+foreground temporary tunnel console in a terminal. Its default keys are `o` to open the
+URL, `b` for background handoff, `t` to keep the tunnel for good, and `s` or Ctrl+C
+to stop. The URL and its custom domains stay the same in each case. See the
+[command reference](cli/pb_tunnel.md) and [tunnel guide](tunnels.md).
 
 [Customization](cli/pb_config_customize.md) supports local command shortcuts,
 command defaults, themes, keybindings, menu ordering and visibility, favorites,
-columns and optional preview panels. Changes are staged until saved. See the
+columns and optional tunnel panels. Changes are staged until saved. See the
 [configuration example](../README.md#make-the-cli-yours) for the JSON schema and
 literal argument templates. Account synchronization is deferred.
 
@@ -230,7 +228,7 @@ type its name. Scripts pass `--yes`; without a terminal and without `--yes` noth
 and the command exits with status 2.
 Reset affects local CLI preferences, not account or connection settings.
 
-Follow the command's recovery instructions after interrupted preview/tunnel or
+Follow the command's recovery instructions after interrupted tunnel or
 update operations. See [operational guidance](operations.md), [runbooks](runbooks.md),
 [configuration sync](config-sync.md), and [team lifecycle](team-lifecycle.md) for
 workflow details and boundaries. Generated documentation describes the command

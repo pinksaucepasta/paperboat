@@ -94,7 +94,7 @@ func TestAdmitRecordsOneTypedDenialPerRefusedStream(t *testing.T) {
 
 // A target is logged only when it decodes as a valid binding for its consumer; free-form text never reaches the log.
 func TestFlowTargetDecodesShapeAndProtocol(t *testing.T) {
-	httpBinding := `{"schema":"paperboat.native-private-target/v1","resource_kind":"preview","resource_id":"preview_1","resource_generation":1,"route_id":"route_1","route_generation":1,"target_generation":1,"owner_endpoint_id":"machine_1","protocol":"http","target_scheme":"http","target_address":"127.0.0.1:3000","expires_at":"2000-01-01T00:00:00Z"}`
+	httpBinding := `{"schema":"paperboat.native-private-target/v1","resource_kind":"tunnel","resource_id":"tunnel_2","resource_generation":1,"route_id":"route_1","route_generation":1,"target_generation":1,"owner_endpoint_id":"machine_1","protocol":"http","target_scheme":"http","target_address":"127.0.0.1:3000","expires_at":"2000-01-01T00:00:00Z"}`
 	for _, tc := range []struct {
 		header streamauth.Header
 		want   string

@@ -33,7 +33,7 @@ import (
 func TestMachineHomeActionsFollowConfiguredCapabilities(t *testing.T) {
 	shorttemp.LocalRoot(t) // machineHomeActions reads the machine identity (configuredMachineID) when FileReceive is configured
 	machine := api.UserMachine{ID: "machine_actions", CanManage: true, Capabilities: api.MachineCapabilities{
-		FileReceive: api.MachineCapability{Configured: true}, PreviewLaunch: api.MachineCapability{Configured: true},
+		FileReceive: api.MachineCapability{Configured: true}, TunnelHost: api.MachineCapability{Configured: true},
 	}}
 	actions := machineHomeActions(machine)
 	ids := make([]string, len(actions))

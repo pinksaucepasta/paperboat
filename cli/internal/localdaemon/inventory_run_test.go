@@ -243,11 +243,11 @@ func TestEachWakeReadsOnlyWhatItCanHaveChanged(t *testing.T) {
 		t.Fatalf("presence right after a list: %d machine lists, want none for %v", lists, presenceSpacing)
 	}
 	if got := source.completions.Load(); got != 1 {
-		t.Fatalf("previews and terminals were read %d times, want the start's", got)
+		t.Fatalf("temporary tunnels and terminals were read %d times, want the start's", got)
 	}
 }
 
-// Names follow the machine list without a read, and a removed machine's previews and terminals go with it.
+// Names follow the machine list without a read, and a removed machine's temporary tunnels and terminals go with it.
 func TestCompletionsFollowTheMachineListWithoutAReading(t *testing.T) {
 	source := AuthenticatedMachineSource{}
 	inventory := &Inventory{source: source, completion: localapi.CompletionSnapshot{Schema: localapi.CompletionSchemaV1, ObservedAt: time.Now(), Items: []localapi.CompletionItem{
