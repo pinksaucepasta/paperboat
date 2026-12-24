@@ -7,6 +7,7 @@ const (
 	MaxDeletedTerminals = 100
 )
 
-// ReportLeavesOut reports whether a machine that lists this many terminals, not counting the deleted ones it names, may
-// have more. A terminal missing from such a report is not known to be gone.
-func ReportLeavesOut(listed int) bool { return listed >= MaxListedTerminals }
+// ReportLeavesOut reports whether the machine may have more terminals than a report with this many entries. One missing
+// from it is not known to be gone. The deleted ones count too: a list can hold a terminal that is just being deleted, and
+// counting a named one only costs another round.
+func ReportLeavesOut(entries int) bool { return entries >= MaxListedTerminals }
