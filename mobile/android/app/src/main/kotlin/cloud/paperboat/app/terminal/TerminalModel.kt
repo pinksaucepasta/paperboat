@@ -1,11 +1,8 @@
 package cloud.paperboat.app.terminal
 
-import java.io.ByteArrayOutputStream
-
-// What a replaced terminal keeps above the screen, and how much replay may wait for the view to come back down.
+// What the terminal with the older output keeps above the screen.
 private const val HISTORY_LINES = 20_000
 private const val HISTORY_SCROLLBACK_BYTES = 32 * 1024 * 1024
-private const val MAX_REPLAY_BYTES = 24 * 1024 * 1024
 
 /**
  * One terminal: the libghostty handle and the output that arrived before the first layout.
@@ -31,8 +28,9 @@ class TerminalModel internal constructor(val handle: String) {
   // terminal when it is created. Bounded (512 KiB) like T3 Code's replay ring.
   private var pending: TerminalOutputBuffer? = TerminalOutputBuffer()
 
-  // The core's replay with older output, and what arrived since: it replaces the terminal once nobody is looking back.
-  private var replay: ByteArrayOutputStream? = null
+  // A second terminal with the older output, fed like the shown one: it takes its place once nobody is looking back.
+  private var older = 0L
+  private var olderSizes = HostSizeScanner()
   private var needle = "" // what is being searched for; the terminal is not replaced meanwhile
 
   @Volatile private var viewOwner: Any? = null
@@ -55,7 +53,7 @@ class TerminalModel internal constructor(val handle: String) {
           null
         }
         else -> {
-          holdForReplayLocked(data)
+          if (older != 0L) feedOlder(older, olderSizes, data, cellWidth, cellHeight)
           val replies = feedLocked(data)
           bell = GhosttyBridge.nativeTakeBells(session) > 0
           // New output invalidates a selection, otherwise the copy toolbar drifts off the grid.
@@ -74,7 +72,6 @@ class TerminalModel internal constructor(val handle: String) {
     val responses = synchronized(lock) {
       if (closed) return
       destroyLocked()
-      replay = null
       pending = TerminalOutputBuffer()
       hostSizes.reset()
       grid.forgetHost()
@@ -85,13 +82,28 @@ class TerminalModel internal constructor(val handle: String) {
 
   /**
    * The terminal again with its older output, built by the core. It takes this one's place while the view is at the
-   * bottom with nothing selected; scrolled up, it waits.
+   * bottom with nothing selected; scrolled up, it waits. Called between two calls of [feed], so building it off the
+   * lock misses no output and holds up no frame.
    */
   fun history(data: ByteArray) {
-    synchronized(lock) {
+    val sizes = HostSizeScanner()
+    val width: Int
+    val height: Int
+    val next = synchronized(lock) {
       if (closed || session == 0L) return
-      replay = ByteArrayOutputStream(data.size).apply { write(data) }
-      replaceLocked()
+      width = cellWidth
+      height = cellHeight
+      newTerminalLocked()
+    }
+    if (next == 0L) return
+    GhosttyBridge.nativeKeepScrollback(next, HISTORY_LINES, HISTORY_SCROLLBACK_BYTES)
+    feedOlder(next, sizes, data, width, height)
+    synchronized(lock) {
+      if (older != 0L) GhosttyBridge.nativeDestroy(older)
+      older = next
+      olderSizes = sizes
+      // Closed meanwhile.
+      if (session == 0L) destroyLocked() else replaceLocked()
     }
     changed(null)
   }
@@ -137,7 +149,6 @@ class TerminalModel internal constructor(val handle: String) {
     synchronized(lock) {
       closed = true
       destroyLocked()
-      replay = null
       pending = null
     }
     sink = null
@@ -295,40 +306,25 @@ class TerminalModel internal constructor(val handle: String) {
     return made
   }
 
-  private fun holdForReplayLocked(data: ByteArray) {
-    val held = replay ?: return
-    // Looked back for so long that the replay is stale: the terminal on screen stays.
-    if (held.size() + data.size > MAX_REPLAY_BYTES) replay = null else held.write(data)
-  }
-
-  /**
-   * Replays the history into a new terminal and swaps it in within one frame. What it asks the program, rings or
-   * answers is thrown away.
-   * shortcut: the replay (at most 16 MiB of history) is fed under the lock in one go, so one frame may be late;
-   * upgrade by building it off the lock if phones show a stall.
-   */
-  private fun replaceLocked() {
-    val bytes = replay ?: return
-    if (session == 0L || selecting || needle.isNotEmpty() || GhosttyBridge.nativeScrolledUp(session)) return
-    replay = null
-    val next = newTerminalLocked()
-    if (next == 0L) return
-    GhosttyBridge.nativeKeepScrollback(next, HISTORY_LINES, HISTORY_SCROLLBACK_BYTES)
-    var size: Piece.HostSize? = null
-    for (piece in HostSizeScanner().scan(bytes.toByteArray())) {
+  /** What the older output asks the program or answers is thrown away. */
+  private fun feedOlder(terminal: Long, sizes: HostSizeScanner, data: ByteArray, cellWidth: Int, cellHeight: Int) {
+    for (piece in sizes.scan(data)) {
       when (piece) {
-        is Piece.Output -> GhosttyBridge.nativeFeed(next, piece.data)
-        is Piece.HostSize -> {
-          size = piece
-          GhosttyBridge.nativeResize(next, piece.cols, piece.rows, cellWidth, cellHeight)
-        }
+        is Piece.Output -> GhosttyBridge.nativeFeed(terminal, piece.data)
+        is Piece.HostSize -> GhosttyBridge.nativeResize(terminal, piece.cols, piece.rows, cellWidth, cellHeight)
       }
     }
-    size?.let { grid.host(it.cols, it.rows) }
-    GhosttyBridge.nativeResize(next, grid.cols, grid.rows, cellWidth, cellHeight)
-    GhosttyBridge.nativeTakeBells(next)
+  }
+
+  /** Swaps the terminal with the older output in, within one frame. */
+  private fun replaceLocked() {
+    if (older == 0L || selecting || needle.isNotEmpty() || GhosttyBridge.nativeScrolledUp(session)) return
     GhosttyBridge.nativeDestroy(session)
-    session = next
+    session = older
+    older = 0L
+    applyThemeLocked()
+    GhosttyBridge.nativeResize(session, grid.cols, grid.rows, cellWidth, cellHeight)
+    GhosttyBridge.nativeTakeBells(session)
   }
 
   /** Output in order with the host's size requests: the grid follows each one (see HostSize.kt). */
@@ -352,7 +348,9 @@ class TerminalModel internal constructor(val handle: String) {
 
   private fun destroyLocked() {
     if (session != 0L) GhosttyBridge.nativeDestroy(session)
+    if (older != 0L) GhosttyBridge.nativeDestroy(older)
     session = 0L
+    older = 0L
     selecting = false
     needle = ""
   }
