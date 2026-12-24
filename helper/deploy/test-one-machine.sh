@@ -557,7 +557,7 @@ for line in WORKOS_CLIENT_ID=client_test "WORKOS_REDIRECT_URI=https://app.$other
 done
 grep -q STATUS_ADMIN_TOKEN "$work/console" && fail "the console holds the admin panel's token"
 grep -qx STATUS_ADMIN_TOKEN=status-token-0123456789 "$work/admin" || fail "the admin panel does not get the status page's token"
-pbh admin link | grep -q "https://admin.$domain/" || fail "there is no way into the admin panel"
+pbh admin link | grep -q "setup token" || fail "there is no way into the admin panel"
 console=$(docker ps -qf name=console-)
 sudo sed -i 's|^PAPERBOAT_DOCS_URL=.*|PAPERBOAT_DOCS_URL=https://help.example.test|' "$settings"
 pbh apply >/dev/null
