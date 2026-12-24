@@ -138,10 +138,12 @@ type Handover struct {
 	// Warm is closed once this process has applied its first admissions (runtime and endpoint pulls) and its first
 	// ingress decisions.
 	Warm <-chan struct{}
-	// ExportCertificates returns the active TLS certificates as opaque records for the replacement
-	// (tlscert.Registry.ExportEncoded); ImportCertificates stages the ones a serving process handed
+	// ExportCertificates ends this process's certificate pulls and returns its TLS certificates as opaque records for the
+	// replacement (tlscert.Registry.ExportEncoded); ResumeCertificates pulls again when it did not take over;
+	// ImportCertificates stages the ones a serving process handed
 	// over, before this process starts (tlscert.Registry.ImportEncoded).
 	ExportCertificates func() ([][]byte, error)
+	ResumeCertificates func()
 	ImportCertificates func(ctx context.Context, records [][]byte) tlscert.ImportReport
 }
 

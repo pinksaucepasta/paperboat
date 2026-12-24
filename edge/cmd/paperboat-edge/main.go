@@ -239,7 +239,7 @@ func runContext(processCtx context.Context, args []string, reporters ...*reporti
 	}
 	go reporter.LogUnconfigured(serving, slog.New(slog.NewJSONHandler(os.Stderr, nil)), "paperboat-edge", reporting.UnconfiguredLogInterval)
 	released := make(chan struct{})
-	stopOffer, err := handover.Offer(handoverDir, service.Handover.Epoch, service.Handover.ExportCertificates, func() { close(released) })
+	stopOffer, err := handover.Offer(handoverDir, service.Handover.Epoch, service.Handover.ExportCertificates, func() { close(released) }, service.Handover.ResumeCertificates)
 	if err != nil {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 		defer cancel()
@@ -863,7 +863,11 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	service := edgeruntime.New(cfg, state, telemetryLifecycle, assembly, carrierTrustLifetime, telemetryReady{lifecycle: telemetryLifecycle})
 	service.Reporter = reporter
 	service.Handover = edgeruntime.Handover{Epoch: processEpoch, Drain: assembly.Drain, MoveTerminals: browserTerminalHub.HandOver, SetSilent: client.SetSilent, Warm: edgeruntime.AllClosed(runtimeWorker.Pulled(), ingressAuthority.Warm(), routeWorker.Admitted()),
-		ExportCertificates: certificateRegistry.ExportEncoded,
+		ExportCertificates: func() ([][]byte, error) {
+			certificateWorker.Pause() // from here on the replacement alone takes the certificate steps of this epoch
+			return certificateRegistry.ExportEncoded()
+		},
+		ResumeCertificates: certificateWorker.Resume,
 		ImportCertificates: func(ctx context.Context, records [][]byte) tlscert.ImportReport {
 			return certificateRegistry.ImportEncoded(ctx, cfg.NodeID, processEpoch, records)
 		}}

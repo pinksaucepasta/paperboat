@@ -195,7 +195,7 @@ func TestEdgeHandoverHelperProcess(t *testing.T) {
 		}
 	}
 	released := make(chan struct{})
-	if _, err := handover.Offer(dir, handoverEpoch, registry.ExportEncoded, func() { close(released) }); err != nil {
+	if _, err := handover.Offer(dir, handoverEpoch, registry.ExportEncoded, func() { close(released) }, nil); err != nil {
 		t.Fatal(err)
 	}
 	os.Stdout.WriteString("serving\n")

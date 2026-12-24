@@ -31,6 +31,7 @@ type CertificateDistributionWorker struct {
 	interval     time.Duration
 
 	mu      sync.Mutex
+	running context.Context // what Start was given; nil before Start and after Shutdown
 	cancel  context.CancelFunc
 	done    chan struct{}
 	lastErr error
@@ -61,16 +62,20 @@ func (w *CertificateDistributionWorker) Start(ctx context.Context) error {
 	if err := w.reconcile(ctx); err != nil && !errors.Is(err, control.ErrControlUnavailable) {
 		return err
 	}
-	workerCtx, cancel := context.WithCancel(ctx)
 	w.mu.Lock()
-	if w.cancel != nil || w.done != nil {
-		w.mu.Unlock()
-		cancel()
+	defer w.mu.Unlock()
+	if w.running != nil {
 		return ErrCertificateWorkerInvalid
 	}
-	w.cancel, w.done = cancel, make(chan struct{})
-	done := w.done
-	w.mu.Unlock()
+	w.running = ctx
+	w.loopLocked()
+	return nil
+}
+
+func (w *CertificateDistributionWorker) loopLocked() {
+	workerCtx, cancel := context.WithCancel(w.running)
+	done := make(chan struct{})
+	w.cancel, w.done = cancel, done
 	go func() {
 		defer safego.Report()
 		defer close(done)
@@ -90,7 +95,36 @@ func (w *CertificateDistributionWorker) Start(ctx context.Context) error {
 			}
 		}
 	}()
-	return nil
+}
+
+// Pause ends the pulls while this process hands over: its replacement has the same epoch, and a step only one of them can
+// take must not go to the one that leaves. A step under way is cut; the server sends it again until it has an answer.
+func (w *CertificateDistributionWorker) Pause() { _ = w.stop(context.Background()) }
+
+// Resume pulls again after a hand-over that did not happen.
+func (w *CertificateDistributionWorker) Resume() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.running != nil && w.cancel == nil {
+		w.loopLocked()
+	}
+}
+
+func (w *CertificateDistributionWorker) stop(ctx context.Context) error {
+	w.mu.Lock()
+	cancel, done := w.cancel, w.done
+	w.cancel, w.done = nil, nil
+	w.mu.Unlock()
+	if cancel == nil {
+		return nil
+	}
+	cancel()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (w *CertificateDistributionWorker) Shutdown(ctx context.Context) error {
@@ -101,16 +135,10 @@ func (w *CertificateDistributionWorker) Shutdown(ctx context.Context) error {
 		ctx = context.Background()
 	}
 	w.mu.Lock()
-	cancel, done := w.cancel, w.done
-	w.cancel, w.done = nil, nil
+	w.running = nil
 	w.mu.Unlock()
-	if cancel != nil {
-		cancel()
-		select {
-		case <-done:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
+	if err := w.stop(ctx); err != nil {
+		return err
 	}
 	// The client owns a verifier copy of the control credential in addition to
 	// the receiver's in-memory certificate registry. Wipe both on shutdown,
