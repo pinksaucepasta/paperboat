@@ -8,7 +8,7 @@ server/ee/e2e TestE2ELinkTiming\b	by hand, tools/circle-test.sh e2e -run '^TestE
 internal/hostruntime/tunnellease TestPrivateTCPAccessOwnerHelper\b	child process: TestPrivateTCPAccessListenerClosesWhenItsOwnerProcessIsKilled re-execs the test binary to run it (go cli job)
 TestBrowserTerminalDrainMachine: .*run by edge/internal/runtime	tools/ci-job.sh edge, drain step (child binary of TestBrowserTerminalDrainAcrossUpdates)
 TestActivationHelperTailChild: .*helper process only	tools/ci-job.sh cli, root step (re-exec child of TestActivationHelperHoldsTheLockThroughTheActivationTail)
-TestEdgeHandoverHelperProcess: .*helper process for	tools/ci-job.sh edge (re-exec child of TestEdgeHandoverKeepsThePreviewAndTheHostCarrierUp)
+TestEdgeHandoverHelperProcess: .*helper process for	tools/ci-job.sh edge (re-exec child of TestEdgeHandoverKeepsTheLeaseAndTheHostCarrierUp)
 TestOriginProxyMatrix: .*origin_proxy_matrix\.sh	tools/device-smoke/origin_proxy_matrix.sh on a Docker host (Caddy/Traefik/nginx/Apache in containers; needs Docker, not available in test steps)
 TestQUICCarrierStreamHoldsTheBudgetAtRealRTT: .*race instrumentation	test.yml platform job on Windows (no race detector) on every push to main, and by hand without -race on macOS, Windows and Linux (PR-06)
 TestHoldLeasesForFDStoreHarness: .*guard-fdstore-check	child of tools/guard-fdstore-check.sh (the guard fd-store check in a privileged systemd container, run by hand before a guard change ships)
