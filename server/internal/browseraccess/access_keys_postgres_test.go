@@ -166,8 +166,28 @@ func TestAccessKeyEndsWithItsCreatorsRightPostgres(t *testing.T) {
 	if err != nil || len(keys) != 1 || !keys[0].Stopped {
 		t.Fatalf("list = %+v, %v; want it stopped", keys, err)
 	}
+	// It gives up its name, and does not come back with its creator.
+	own := f.key(f.owner, "tunnel", id, "theirs")
+	back := func(active bool) {
+		f.exec(`UPDATE paperboat.team_members SET active=$3,membership_generation=membership_generation+1 WHERE team_id=$1 AND account_id=$2`, team, f.domain, active)
+	}
+	back(true)
+	if _, err := f.useKey(key.Secret, host, "tunnel", id, route); !errors.Is(err, ErrNotAuthorized) {
+		t.Fatalf("a replaced key works again: %v", err)
+	}
+	// It gives up its place on a full link too; a live key does not.
+	limits.SetForTest(t, limits.Team, func(l *limits.Limits) { l.AccessKeysPerTunnel = 2 })
+	f.key(f.domain, "tunnel", id, "second")
+	if _, err := f.svc.CreateAccessKey(f.ctx, f.owner, "tunnel", id, "third"); !errors.Is(err, ErrAccessKeyLimit) {
+		t.Fatalf("past the limit: %v", err)
+	}
+	back(false)
+	f.key(f.owner, "tunnel", id, "third")
+	back(true)
+	if keys, err := f.svc.ListAccessKeys(f.ctx, f.owner, "tunnel", id); err != nil || len(keys) != 2 || keys[0].Stopped || keys[1].Stopped {
+		t.Fatalf("keys after the creator came back = %+v, %v; want the two live ones", keys, err)
+	}
 	// A closed account's keys end too.
-	own := f.key(f.owner, "tunnel", id, "mine")
 	f.exec(`UPDATE paperboat.users SET status='suspended' WHERE id=$1`, f.owner)
 	if _, err := f.useKey(own.Secret, host, "tunnel", id, route); !errors.Is(err, ErrNotAuthorized) {
 		t.Fatalf("a key outlived its creator's account: %v", err)

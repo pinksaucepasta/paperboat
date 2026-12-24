@@ -120,7 +120,7 @@ func (s *ConfigAssignmentService) ConnectTeamRepository(ctx context.Context, use
 			return err
 		}
 		var others int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM team_config_repositories WHERE team_id=$1 AND external_repository_id<>$2`, teamID, grant.RepositoryID).Scan(&others); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM team_config_repositories WHERE team_id=$1 AND external_repository_id<>$2 AND ended_at IS NULL`, teamID, grant.RepositoryID).Scan(&others); err != nil {
 			return err
 		}
 		if others >= maxTeamConfigRepositories {

@@ -46,21 +46,9 @@ func (s *Service) List(ctx context.Context, userID string) ([]Favorite, error) {
 			if err := workspace.ValidateTx(ctx, tx, userID, scope); err != nil {
 				return err
 			}
-			rows, err := tx.Queries().ListUserFavorites(ctx, userID)
-			if err != nil {
-				return err
-			}
-			items = make([]Favorite, 0, len(rows))
-			for _, row := range rows {
-				visible, err := favoriteVisibleInWorkspace(ctx, tx.Queries(), userID, scope, row.Kind, row.ResourceID)
-				if err != nil {
-					return err
-				}
-				if visible {
-					items = append(items, Favorite{Kind: row.Kind, ResourceID: row.ResourceID, CreatedAt: row.CreatedAt})
-				}
-			}
-			return nil
+			var err error
+			items, err = visibleFavorites(ctx, tx.Queries(), userID, scope)
+			return err
 		})
 		if err != nil {
 			return nil, fmt.Errorf("list favorites: %w", err)
@@ -110,7 +98,10 @@ func (s *Service) Set(ctx context.Context, userID, kind, resourceID string, favo
 			if _, err := tx.Queries().LockUserForFavorites(ctx, userID); err != nil {
 				return err
 			}
-			count, err := tx.Queries().CountUserFavorites(ctx, userID)
+			if err := tx.Queries().DeleteEndedUserFavorites(ctx, userID); err != nil {
+				return err
+			}
+			kept, err := visibleFavorites(ctx, tx.Queries(), userID, scope)
 			if err != nil {
 				return err
 			}
@@ -118,7 +109,7 @@ func (s *Service) Set(ctx context.Context, userID, kind, resourceID string, favo
 			if err != nil || created == 0 {
 				return err
 			}
-			if count >= int64(Max()) {
+			if len(kept) >= Max() {
 				return ErrLimit
 			}
 			return nil
@@ -137,7 +128,10 @@ func (s *Service) Set(ctx context.Context, userID, kind, resourceID string, favo
 		if _, err := tx.Queries().LockUserForFavorites(ctx, userID); err != nil {
 			return err
 		}
-		count, err := tx.Queries().CountUserFavorites(ctx, userID)
+		if err := tx.Queries().DeleteEndedUserFavorites(ctx, userID); err != nil {
+			return err
+		}
+		kept, err := tx.Queries().ListUserFavorites(ctx, userID)
 		if err != nil {
 			return err
 		}
@@ -148,11 +142,30 @@ func (s *Service) Set(ctx context.Context, userID, kind, resourceID string, favo
 		if created == 0 {
 			return nil
 		}
-		if count >= int64(Max()) {
+		if len(kept) >= Max() {
 			return ErrLimit
 		}
 		return nil
 	})
+}
+
+// visibleFavorites is what List shows in scope, and what counts towards Max.
+func visibleFavorites(ctx context.Context, q *dbsqlc.Queries, userID string, scope workspace.Scope) ([]Favorite, error) {
+	rows, err := q.ListUserFavorites(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]Favorite, 0, len(rows))
+	for _, row := range rows {
+		visible, err := favoriteVisibleInWorkspace(ctx, q, userID, scope, row.Kind, row.ResourceID)
+		if err != nil {
+			return nil, err
+		}
+		if visible {
+			items = append(items, Favorite{Kind: row.Kind, ResourceID: row.ResourceID, CreatedAt: row.CreatedAt})
+		}
+	}
+	return items, nil
 }
 
 func favoriteVisibleInWorkspace(ctx context.Context, q *dbsqlc.Queries, userID string, scope workspace.Scope, kind, resourceID string) (bool, error) {

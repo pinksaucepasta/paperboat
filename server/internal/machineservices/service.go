@@ -770,6 +770,12 @@ func machineServiceLimitTx(ctx context.Context, tx *sql.Tx, machine string) erro
 // denial.
 func machineServiceRowMissing(err error) bool { return err == sql.ErrNoRows }
 
+// EndExpiredBrowserPolicies ends the expired policies of environment $1 that are in the way of a new one ($4 is now): the
+// one at hostname $2 and, at $3 policies, all of them. Until then an expired policy can be extended.
+const EndExpiredBrowserPolicies = `UPDATE paperboat.lazy_access_policies SET deleted_at=$4,updated_at=$4,generation=generation+1
+WHERE environment_id=$1 AND deleted_at IS NULL AND expires_at<=$4
+ AND (hostname=$2 OR (SELECT count(*) FROM paperboat.lazy_access_policies WHERE environment_id=$1 AND deleted_at IS NULL)>=$3)`
+
 // ReserveBrowserHostname binds a random public name to the exact machine/port.
 // Authorization belongs to the caller and must precede this allocation.
 func ReserveBrowserHostname(ctx context.Context, tx *sql.Tx, machine string, port int, domain string) (string, error) {

@@ -376,7 +376,7 @@ func (s *Service) saveAccessSession(ctx context.Context, input dbsqlc.CreateUser
 		if token, ok := auth.SDKSessionFromContext(ctx); ok {
 			if err := planlimits.CheckSDKCount(ctx, func(ctx context.Context, q string, args ...any) planlimits.SDKRow {
 				return tx.QueryRow(ctx, q, args...)
-			}, in.UserID, token, "operations"); err != nil {
+			}, in.UserID, token); err != nil {
 				return err
 			}
 		}

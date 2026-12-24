@@ -21,6 +21,14 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 )
 
+// takeExpiredNameTx frees name for another tunnel of the account or team when an expired one holds it. That one can still
+// be extended, so it is kept and goes by its ID.
+func takeExpiredNameTx(ctx context.Context, tx *db.Tx, account string, team sql.NullString, name string, now time.Time) error {
+	_, err := tx.Exec(ctx, `UPDATE tunnels SET name=id,updated_at=$4 WHERE name=$1 AND deleted_at IS NULL AND expires_at<=$4
+ AND CASE WHEN $3::text IS NULL THEN account_id=$2 AND owner_team_id IS NULL ELSE owner_team_id=$3 END`, name, account, team, now)
+	return translate(err)
+}
+
 func updateTunnelFields(ctx context.Context, tx *db.Tx, input PatchRecord, now time.Time) (dbsqlc.Tunnel, error) {
 	var name sql.NullString
 	if input.Name != nil {

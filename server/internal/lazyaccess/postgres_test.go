@@ -327,4 +327,28 @@ func TestUpsertConcurrentCreatesKeepCapPostgres(t *testing.T) {
 	if created != machineservices.MaxBrowserPolicies() || stored != machineservices.MaxBrowserPolicies() {
 		t.Fatalf("created %d, stored %d, want %d each", created, stored, machineservices.MaxBrowserPolicies())
 	}
+	// Expired policies take no place and hold no port: at the limit a new one ends them.
+	free := UpsertRequest{MachineID: machine, Target: Target{Scheme: "http", Address: "127.0.0.1:2999"}, AccessMode: "private", ExpiresAt: time.Now().Add(time.Hour)}
+	if _, err := svc.Upsert(ctx, owner, free); !errors.Is(err, ErrCapacity) {
+		t.Fatalf("one over the limit: %v", err)
+	}
+	expire := func() {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.lazy_access_policies SET created_at=now()-interval '2 hours',updated_at=now()-interval '2 hours',expires_at=now()-interval '1 second' WHERE environment_id=$1 AND deleted_at IS NULL`, environment); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expire()
+	first, err := svc.Upsert(ctx, owner, free)
+	if err != nil {
+		t.Fatalf("beside expired policies: %v", err)
+	}
+	expire()
+	second, err := svc.Upsert(ctx, owner, free)
+	if err != nil || second.ID == first.ID || second.Hostname != first.Hostname {
+		t.Fatalf("the port of an expired policy: %+v %v", second, err)
+	}
+	if listed, err := svc.List(ctx, owner); err != nil || len(listed) != 1 || listed[0].ID != second.ID {
+		t.Fatalf("policies left: %+v %v", listed, err)
+	}
 }

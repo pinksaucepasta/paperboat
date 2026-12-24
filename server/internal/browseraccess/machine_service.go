@@ -34,6 +34,9 @@ func ensureMachineServicePolicy(ctx context.Context, tx *db.Tx, host, account st
 	if _, e = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,168))`, environment); e != nil {
 		return e
 	}
+	if _, e = tx.Exec(ctx, machineservices.EndExpiredBrowserPolicies, environment, host, machineservices.MaxBrowserPolicies(), now); e != nil {
+		return e
+	}
 	var count int
 	if e = tx.QueryRow(ctx, `SELECT count(*) FROM lazy_access_policies WHERE environment_id=$1 AND deleted_at IS NULL`, environment).Scan(&count); e != nil {
 		return e

@@ -56,11 +56,6 @@ func (s *DeviceService) StartAPITokenSession(ctx context.Context, in APITokenSes
 		if err != nil {
 			return err
 		}
-		if err := planlimits.CheckSDKCount(ctx, func(ctx context.Context, q string, args ...any) planlimits.SDKRow {
-			return tx.QueryRow(ctx, q, args...)
-		}, in.Account, in.TokenID, "sessions"); err != nil {
-			return err
-		}
 		now := s.now()
 		session := dbsqlc.CreateClientSessionParams{ID: sessionID, UserID: in.Account, ClientID: s.cfg.ClientID, ClientLabel: in.Label, DeviceType: in.DeviceType, Os: strings.TrimSpace(in.OS), Scopes: scopes, CreatedAt: now, ApprovedAt: now}
 		if err := CreateClientSessionTx(ctx, tx, session, access, refresh, s.tokenPolicy()); err != nil {

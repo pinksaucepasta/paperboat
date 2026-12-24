@@ -245,6 +245,16 @@ func TestAPITokenAuthenticateRejectsExpiredAndInactive(t *testing.T) {
 	if _, err := s.Authenticate(ctx, expiredSecret); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("expired: %v", err)
 	}
+	// Its name is free again, and it stays in the list as ended.
+	if _, _, err := s.Create(ctx, f.member, f.team, CreateInput{Name: "expired"}, ""); err != nil {
+		t.Fatalf("name of an expired token: %v", err)
+	}
+	if ended, err := s.List(ctx, f.member, f.team, StateEnded, 0, ""); err != nil || len(ended.Items) != 1 || ended.Items[0].ID != expired.ID {
+		t.Fatalf("ended tokens %+v %v", ended, err)
+	}
+	if _, _, err := s.Create(ctx, f.member, f.team, CreateInput{Name: "expired"}, ""); !errors.Is(err, ErrNameTaken) {
+		t.Fatalf("name of a live token: %v", err)
+	}
 	_, secret, err := s.Create(ctx, f.member, f.team, CreateInput{Name: "live"}, "")
 	if err != nil {
 		t.Fatal(err)
