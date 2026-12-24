@@ -38,18 +38,10 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/dialog"
 import { isLimitReached, LimitReached } from "@/components/limit-reached"
 import { useTrack } from "@/lib/analytics"
-import { fieldBox, FieldValue } from "@/components/crumb-picker"
+import { WorkspacePicker } from "@/components/workspace-picker"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
 import { NewMachineAccess } from "@/components/team/new-machine-access"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import { roleLabels } from "@/lib/teams"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -131,7 +123,7 @@ function AddMachineChoices({
       {!plain && workspaces && workspaces.length > 1 && (
         <Field className="gap-1.5">
           <FieldLabel>Workspace</FieldLabel>
-          <WorkspaceSelect workspaces={workspaces} value={target} onChange={setTarget} />
+          <WorkspacePicker workspaces={workspaces} value={target} onChange={setTarget} />
         </Field>
       )}
       <AddMachine
@@ -161,45 +153,6 @@ function AddMachineChoices({
         </button>
       )}
     </div>
-  )
-}
-
-/** One line for the destination: the current workspace, with the others a click away. */
-function WorkspaceSelect({
-  workspaces,
-  value,
-  onChange,
-}: {
-  workspaces: Workspace[]
-  value: string
-  onChange: (id: string) => void
-}) {
-  const note = (workspace: Workspace) =>
-    workspace.kind !== "team"
-      ? undefined
-      : workspace.approve_new_machines && workspace.role !== "owner" && workspace.role !== "admin"
-        ? "Needs an owner or admin to accept"
-        : (roleLabels[workspace.role] ?? workspace.role)
-  const selected = workspaces.find((workspace) => workspace.id === value)
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger render={fieldBox} aria-label="Workspace">
-        <FieldValue>
-          <span className="truncate">{selected?.name}</span>
-          {selected && note(selected) && <span className="shrink-0 text-muted-foreground">{note(selected)}</span>}
-        </FieldValue>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="max-h-72">
-        <DropdownMenuRadioGroup value={value} onValueChange={(next) => onChange(String(next))}>
-          {workspaces.map((workspace) => (
-            <DropdownMenuRadioItem key={workspace.id} value={workspace.id}>
-              <span className="min-w-0 flex-1 truncate">{workspace.name}</span>
-              {note(workspace) && <span className="shrink-0 text-xs text-muted-foreground">{note(workspace)}</span>}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
   )
 }
 

@@ -8,7 +8,6 @@ import { useMachines } from "@/lib/api"
 import { formatPlatform } from "@/lib/format"
 import { useLastCount } from "@/lib/last-count"
 import { reachLabel } from "@/lib/machine-reach"
-import { useTimeFormat } from "@/lib/use-time-format"
 import { cn } from "@/lib/utils"
 import { useWorkspaceId } from "@/lib/workspace"
 import { AddMachineDialog } from "@/components/add-machine-dialog"
@@ -30,7 +29,6 @@ import { ListHead, ListTable } from "@/components/list-table"
 export function MachineChooser({ href, action }: { href: (id: string) => string; action?: React.ReactNode }) {
   const router = useRouter()
   const machines = useMachines(true)
-  const { date } = useTimeFormat()
   const [search, setSearch] = useState("")
   const q = useDeferredValue(search.trim().toLowerCase())
   const workspaceId = useWorkspaceId()
@@ -118,13 +116,11 @@ export function MachineChooser({ href, action }: { href: (id: string) => string;
                       >
                         <span className="block truncate-x trim-cap">{machine.alias}</span>
                       </Link>
-                      <StatusDot online={machine.online} letters="small" />
+                      {/* The dot says offline; since when is on the machine's page. */}
+                      <span role="img" aria-label={machine.online ? "Online" : "Offline"}>
+                        <StatusDot online={machine.online} letters="small" />
+                      </span>
                     </div>
-                    {!machine.online && (
-                      <div className="truncate text-xs text-muted-foreground">
-                        {machine.last_seen_at ? `Offline · since ${date(machine.last_seen_at, "day")}` : "Offline"}
-                      </div>
-                    )}
                   </td>
                   <td className="hidden truncate text-muted-foreground sm:table-cell">
                     {machine.reach

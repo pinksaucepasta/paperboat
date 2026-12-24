@@ -86,7 +86,7 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
   return (
     <div className="flex flex-col gap-10">
       <form
-        className="grid gap-4 sm:grid-cols-2"
+        className="grid gap-4 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end lg:[&>[data-slot=field]]:w-52"
         onSubmit={(event) => {
           event.preventDefault()
           if (who && where && portValid) explain.mutate()
@@ -183,7 +183,7 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
           <Button
             type="submit"
             size="lg"
-            className="ml-auto"
+            className="ml-auto lg:ml-0"
             disabled={!who || !where || !portValid || explain.isPending}
           >
             {explain.isPending ? "Testing…" : "Test"}

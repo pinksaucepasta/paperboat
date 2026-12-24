@@ -97,15 +97,20 @@ export function SettingRow({
   label,
   description,
   htmlFor,
+  stack,
   children,
 }: {
   label: React.ReactNode
   description?: React.ReactNode
   htmlFor?: string
+  /** On a phone the control goes under the text, full width: for a wide one beside a long sentence. */
+  stack?: boolean
   children: React.ReactNode
 }) {
   return (
-    <div className="flex items-center justify-between gap-6 border-b border-divider py-3 text-sm">
+    <div
+      className={`flex items-center justify-between gap-6 border-b border-divider py-3 text-sm ${stack ? "max-sm:flex-col max-sm:items-stretch max-sm:gap-2" : ""}`}
+    >
       <div className="flex min-w-0 flex-col gap-0.5">
         <label htmlFor={htmlFor}>{label}</label>
         {/* a div: descriptions can hold a Skeleton (a div), which a <p> would split during server HTML parsing */}

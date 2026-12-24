@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { useApiQuery, workspacesQuery, type Workspace } from "@/lib/api"
 import { attachResource } from "@/lib/teams"
-import { Choice } from "@/components/choice"
+import { WorkspacePicker } from "@/components/workspace-picker"
 import { Section, SettingRow } from "@/components/section"
 import { ResourceAccess } from "@/components/tunnels/resource-access"
 import { Button } from "@/components/button"
@@ -62,31 +62,24 @@ export function ShareWithTeam({
       ))}
       {chosen && (
         <SettingRow
-          label={
-            others.length > 1 ? (
-              <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
-                Share with
-                <Choice
-                  name="share-with-team"
-                  label={chosen.name}
-                  value={chosen.id}
-                  options={others.map((entry) => ({ value: entry.id, label: entry.name }))}
-                  onChange={setTeam}
-                />
-              </span>
-            ) : (
-              `Share with ${chosen.name}`
-            )
-          }
+          label={others.length > 1 ? "Share with a team" : `Share with ${chosen.name}`}
+          stack={others.length > 1}
           description="After sharing, choose what its members can do."
         >
-          <Button
-            variant="outline"
-            disabled={change.isPending}
-            onClick={() => change.mutate({ team: chosen, active: true })}
-          >
-            Share
-          </Button>
+          <div className="flex items-center gap-2">
+            {others.length > 1 && (
+              <div className="min-w-0 flex-1 sm:w-56">
+                <WorkspacePicker id="share-with-team" workspaces={others} value={chosen.id} note={() => undefined} onChange={setTeam} />
+              </div>
+            )}
+            <Button
+              variant="outline"
+              disabled={change.isPending}
+              onClick={() => change.mutate({ team: chosen, active: true })}
+            >
+              Share
+            </Button>
+          </div>
         </SettingRow>
       )}
       {change.isError && (

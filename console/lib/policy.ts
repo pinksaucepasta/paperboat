@@ -373,13 +373,6 @@ export function personName({ user_names }: Pick<Policy["names"], "user_names">, 
 export const madeBy = (user: string, name: string, me?: string) =>
   user.replace(/^user:/, "").toLowerCase() === me?.toLowerCase() ? "You" : name || user.replace(/^user:/, "")
 
-/** " by <who>" for the policy's last save; empty when the server saved it. A personal workspace has one person, so it names nobody. */
-export function savedBy(policy: Policy, me?: string) {
-  if (!policy.updated_by) return ""
-  const who = madeBy(policy.updated_by, personName(policy.names, policy.updated_by), me).replace(/^You$/, "you")
-  return `${policy.workspace === "personal" ? "" : ` by ${who}`}${policy.updated_with_api_token ? ` with API token ${policy.updated_with_api_token}` : ""}${policy.updated_with_recipe ? ` with recipe ${policy.updated_with_recipe}` : ""}`
-}
-
 /** Shown wherever the signed-in member may look but not change the policy. */
 export function readOnlyNote(policy: Policy) {
   if (policy.can_edit === "all") return null

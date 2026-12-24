@@ -37,6 +37,18 @@ export function MachineAddressStack({ machine }: { machine: Machine }) {
   )
 }
 
+/** The machines table's cells: one address each, copied on click. */
+export function MachineNameAddress({ machine }: { machine: Machine }) {
+  const [hostname] = useMachineHostnames(machine.alias)
+  // Until the domain is known the cell holds its place, never "name." alone.
+  return hostname ? <CopyText value={hostname} className="font-mono text-code" /> : <Skeleton className="h-3 w-40" />
+}
+
+export const MachineIP = ({ machine }: { machine: Machine }) =>
+  machine.assigned_ip ? (
+    <CopyText value={machine.assigned_ip} title={computerTitle} className="font-mono text-code text-muted-foreground" />
+  ) : null
+
 /** The machine details' Address: the default-domain address and "+N"; clicking opens every address. */
 export function MachineAddressDetail({ machine }: { machine: Machine }) {
   const hostnames = useMachineHostnames(machine.alias)

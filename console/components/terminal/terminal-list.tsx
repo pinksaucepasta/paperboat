@@ -205,7 +205,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
         {!scope && <col className="hidden w-[16%] md:table-column" />}
         {running && <col className="hidden w-[18%] xl:table-column" />}
         <col className="hidden w-[24%] lg:table-column" />
-        <col className="hidden w-44 sm:table-column" />
+        <col className="hidden w-60 sm:table-column" />
         <col className="w-12" />
       </colgroup>
       <ListHead>
@@ -227,11 +227,11 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
           rows={count}
           list={`terminals:{workspace}:{machine}:${list}`}
           columns={[
-            { bar: "w-48", second: "w-32 sm:hidden" },
+            { bar: "w-48" },
             !scope && { className: "hidden md:table-cell", bar: "w-20" },
             running && { className: "hidden xl:table-cell", bar: "w-16", empty: offline },
             { className: "hidden lg:table-cell", bar: "w-28", empty: offline },
-            { className: "hidden sm:table-cell", bar: "w-24", second: offline ? "w-16" : undefined },
+            { className: "hidden sm:table-cell", bar: "w-24" },
             { empty: true },
           ]}
         />
@@ -366,18 +366,18 @@ function TerminalStatus({
     if (session.target.status !== "offline") return <span className="text-muted-foreground">Machine not answering</span>
     const seen = machines.data?.find((machine) => machine.id === session.target.machine_id)?.last_seen_at
     return (
-      <span className="flex flex-col text-muted-foreground">
+      <span className="flex items-center gap-1.5 text-muted-foreground">
         <Tooltip>
           <TooltipTrigger render={<span className="w-fit" />}>Machine offline</TooltipTrigger>
           <TooltipContent className="max-w-64">
             The terminal comes back when the machine reconnects, and closes after 30 days offline.
           </TooltipContent>
         </Tooltip>
-        {/* The second line holds its place while the machines list (last seen) loads. */}
+        {/* It holds its place while the machines list (last seen) loads. */}
         {seen ? (
-          <span className="text-xs">since {date(seen, now && now - Date.parse(seen) < day ? "time" : "day")}</span>
+          <span className="truncate">· since {date(seen, now && now - Date.parse(seen) < day ? "time" : "day")}</span>
         ) : (
-          machines.isPending && <Skeleton className="my-[3px] h-2.5 w-16" />
+          machines.isPending && <Skeleton className="h-2.5 w-16" />
         )}
       </span>
     )
@@ -489,6 +489,12 @@ function Row({
     >
       <td>
         <div className="flex min-w-0 items-center gap-2">
+          {/* A phone has no Status column: the dot stands for it. */}
+          {open && (
+            <span className="sm:hidden" role="img" aria-label={away ? "Unavailable" : details?.participants?.length ? "In use" : "Running"}>
+              <StatusDot online={!away} />
+            </span>
+          )}
           {open && !away ? (
             // Terminals open in their own tab, like a meeting from a calendar.
             <a
@@ -510,21 +516,6 @@ function Row({
             </Badge>
           )}
         </div>
-        {/* What the hidden columns say, on a phone. */}
-        <div className="mt-1 truncate text-xs text-muted-foreground sm:hidden">
-          {showMachine && `${session.target.name} · `}
-          {away
-            ? offline
-              ? "machine offline"
-              : "machine not answering"
-            : open
-              ? details?.participants?.length
-                ? "in use"
-                : details?.participants
-                  ? "idle"
-                  : "running"
-              : `ended ${lastUsedLabel}`}
-        </div>
       </td>
       {showMachine && <td className="hidden truncate md:table-cell">{session.target.name}</td>}
       {/* Unknown stays blank: what an unreachable terminal runs isn't known while its machine is away. */}
@@ -540,9 +531,8 @@ function Row({
         {open ? (
           <TerminalStatus session={session} details={details} now={now} machines={machines} />
         ) : closedReason(session) ? (
-          <span className="flex flex-col">
-            <span>{closedReason(session)}</span>
-            <span className="text-xs">{lastUsedLabel}</span>
+          <span className="block truncate" title={`${closedReason(session)} · ${lastUsedLabel}`}>
+            {closedReason(session)} · {lastUsedLabel}
           </span>
         ) : (
           lastUsedLabel

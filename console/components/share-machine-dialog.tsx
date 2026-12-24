@@ -1,5 +1,6 @@
 "use client"
 
+import { WorkspacePicker } from "@/components/workspace-picker"
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query"
 import { useRouter } from "next/navigation"
 import { useState } from "react"
@@ -207,7 +208,7 @@ function PickTeam({ machine, onDone }: { machine: Target; onDone: () => void }) 
       {sharedRows && (
         <div className="flex flex-col gap-1">
           <span className="text-xs font-medium">Shared with</span>
-          <ul className="flex flex-col divide-y divide-divider">
+          <ul className="flex max-h-56 flex-col divide-y divide-divider overflow-y-auto">
             {loading && (
               <li className="flex min-h-11 items-center justify-between">
                 <Skeleton className="h-3.5 w-32" />
@@ -247,26 +248,19 @@ function PickTeam({ machine, onDone }: { machine: Target; onDone: () => void }) 
             {loading ? (
               <Skeleton className="h-8 w-full" />
             ) : (
-              <NativeSelect
+              <WorkspacePicker
                 id="share-machine-team"
+                workspaces={offered.map((entry) => entry.team)}
                 value={team?.id ?? ""}
-                disabled={open.length === 0 || share.isPending}
-                onChange={(event) => {
-                  setChosen(event.target.value)
+                placeholder={open.length ? "Choose a team" : "No team can take it now"}
+                disabled={share.isPending}
+                note={(each) => offered.find((entry) => entry.team.id === each.id)?.refused}
+                unavailable={(each) => Boolean(offered.find((entry) => entry.team.id === each.id)?.refused)}
+                onChange={(next) => {
+                  setChosen(next)
                   share.reset()
                 }}
-              >
-                {!team && (
-                  <option value="" disabled>
-                    {open.length ? "Choose a team" : "No team can take it now"}
-                  </option>
-                )}
-                {offered.map(({ team, refused }) => (
-                  <option key={team.id} value={team.id} disabled={Boolean(refused)}>
-                    {refused ? `${team.name} (${refused})` : team.name}
-                  </option>
-                ))}
-              </NativeSelect>
+              />
             )}
             <MembersGet team={team} />
           </Field>

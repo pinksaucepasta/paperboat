@@ -8,7 +8,6 @@ import {
   hasComments,
   parsePolicy,
   readOnlyNote,
-  savedBy,
   savePolicy,
   validatePolicy,
   type Policy,
@@ -65,7 +64,6 @@ export function PolicyEditor({
       <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
         <span className="min-w-40 flex-1">
           Version {policy.version} · saved <Time iso={policy.updated_at} relative />
-          {savedBy(policy, me?.email)}
         </span>
         {editable && (
           <>
