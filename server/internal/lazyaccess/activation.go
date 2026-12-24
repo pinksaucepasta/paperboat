@@ -681,8 +681,6 @@ func validActivationCode(code string) string {
 	}
 }
 
-func mapHeader(etag string) map[string][]string { return map[string][]string{"If-Match": {etag}} }
-
 func activationSessionID() (string, error) {
 	id, err := uuid.NewRandom()
 	if err != nil {

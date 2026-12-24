@@ -206,7 +206,7 @@ for (const way of ["back", "forward", "sidebar", "cancel"])
     async () => {
       await side("Access")
       await page.locator("a, button").filter({ hasText: /^API tokens$/ }).filter({ visible: true }).first().click({ timeout: 12000 })
-      await page.getByRole("link", { name: "Create token" }).filter({ visible: true }).first().click({ timeout: 12000 })
+      await page.getByRole("button", { name: "Create token" }).filter({ visible: true }).first().click({ timeout: 12000 })
       await sleep(1500)
     },
   )
@@ -240,7 +240,7 @@ async function recipeRound(label, originPath, nameSel, fillName, home) {
 await recipeRound("recipe-new", "/recipes/new", null, true, () => viaList("Recipes", "New recipe"))
 await recipeRound("recipe-edit", "/recipes/flow-recipe/edit", null, false, async () => {
   await viaList("Recipes", "flow-recipe")
-  await page.getByRole("link", { name: "Edit", exact: true }).filter({ visible: true }).first().click()
+  await page.getByRole("button", { name: "Edit", exact: true }).filter({ visible: true }).first().click()
   await sleep(1500)
 })
 

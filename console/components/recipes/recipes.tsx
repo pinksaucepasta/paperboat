@@ -26,7 +26,7 @@ export function Recipes() {
   const workspace = useWorkspace()
   const list = useQuery(recipesQuery(workspace?.id ?? ""))
   const create = managesWorkspace(workspace) && (
-    <Button size="lg" render={<Link href={`${base}/new`} />}>
+    <Button size="lg" nativeButton={false} render={<Link href={`${base}/new`} />}>
       <PlusIcon data-icon="inline-start" />
       New recipe
     </Button>

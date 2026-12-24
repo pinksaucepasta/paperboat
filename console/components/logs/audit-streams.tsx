@@ -23,7 +23,6 @@ import { Button } from "@/components/button"
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -290,14 +289,14 @@ function StreamDialog({
           <DialogTitle>
             {secret ? "Signing secret" : `${stream ? "Edit" : "Set up"} ${kinds[kind].title} streaming`}
           </DialogTitle>
-          <DialogDescription>
-            {secret
-              ? "Every request carries Pb-Signature: t=<time>,v1=<HMAC-SHA256 of “t.body” with this secret>."
-              : kinds[kind].about}
-          </DialogDescription>
         </DialogHeader>
         {secret ? (
-          <OneTimeSecret secrets={[{ value: secret, copyLabel: "Copy secret" }]} onDone={() => close(false)} />
+          <>
+            <p className="text-sm text-muted-foreground">
+              Use this secret to check that log entries really come from Paperboat.
+            </p>
+            <OneTimeSecret secrets={[{ value: secret, copyLabel: "Copy secret" }]} onDone={() => close(false)} />
+          </>
         ) : (
           <form
             className="flex flex-col gap-4"

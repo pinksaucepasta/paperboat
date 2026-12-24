@@ -88,9 +88,9 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
               )}
             </EmptyDescription>
           </EmptyHeader>
-          {/* Settings belong to the selected team; a shared machine's team may not be the one selected. */}
-          {!personal && !recordingTeam && ["owner", "admin", "auditor"].includes(workspace?.role ?? "") && (
-            <EmptyContent>
+          <EmptyContent className="w-full max-w-sm">
+            {/* Settings belong to the selected team; a shared machine's team may not be the one selected. */}
+            {!personal && !recordingTeam && ["owner", "admin", "auditor"].includes(workspace?.role ?? "") && (
               <Button
                 variant="outline"
                 size="lg"
@@ -100,21 +100,17 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
               >
                 {workspace?.role === "auditor" ? "Open policy file" : "Add a recording rule"}
               </Button>
-            </EmptyContent>
-          )}
-          {personal && (
-            <EmptyContent className="w-full max-w-sm">
-              <Button
-                variant="outline"
-                size="lg"
-                nativeButton={false}
-                render={<Link href={machine ? `/machines/${encodeURIComponent(machine.id)}/terminals` : "/terminals"} />}
-              >
-                Open Terminals
-              </Button>
-              <CommandBlock command={`pb exec ${machine?.alias ?? "<machine>"} --record -- <command>`} />
-            </EmptyContent>
-          )}
+            )}
+            <Button
+              variant="outline"
+              size="lg"
+              nativeButton={false}
+              render={<Link href={machine ? `/machines/${encodeURIComponent(machine.id)}/terminals` : "/terminals"} />}
+            >
+              Open Terminals
+            </Button>
+            {personal && <CommandBlock command={`pb exec ${machine?.alias ?? "<machine>"} --record -- <command>`} />}
+          </EmptyContent>
         </Empty>
       </div>
     )

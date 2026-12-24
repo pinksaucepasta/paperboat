@@ -232,6 +232,7 @@ export function RecipeEditor({ recipe, start }: { recipe?: Recipe; start?: { nam
             variant="outline"
             size="lg"
             disabled={save.isPending}
+            nativeButton={false}
             render={<Link href={recipe ? `${listPath}/${recipe.name}` : listPath} />}
           >
             Cancel
