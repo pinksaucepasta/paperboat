@@ -406,14 +406,14 @@ func TestAddressReconcilerReservedWithdrawalOnPostgres(t *testing.T) {
 		_, _ = database.Pool().Exec(context.Background(), `DELETE FROM edge_dns_publications WHERE hostname=$1`, host)
 		_, _ = database.Pool().Exec(context.Background(), `DELETE FROM edge_dns_provider_budgets WHERE zone_id=$1`, zone)
 	}()
-	company := newFakeCloudflare()
+	company := testutil.NewFakeCloudflare()
 	provider := newTestDNSRecords(t, database, company)
 	provider.admission = func(string) (AddressAdmission, error) { return NewDatabaseAddressAdmission(database, zone) }
 	made := AddressRecord{Hostname: host, Address: "8.8.8.8", Owner: owner, Generation: 1}
 	if _, err := provider.CreateAddressRecord(context.Background(), made, false); err != nil {
 		t.Fatal(err)
 	}
-	company.forgetRequests()
+	company.ForgetRequests()
 	reconciler, err := NewAddressReconciler(database, provider, &fakeAddressResolver{})
 	if err != nil {
 		t.Fatal(err)
@@ -432,7 +432,7 @@ func TestAddressReconcilerReservedWithdrawalOnPostgres(t *testing.T) {
 		if err := reconciler.Reconcile(context.Background(), desired); !isAddressErrorKind(err, AddressPublicationPending) {
 			t.Fatalf("partial budget result: %v", err)
 		}
-		if company.sent("") != 0 {
+		if company.Sent("") != 0 {
 			t.Fatal("partial budget was consumed by restarting reads")
 		}
 	}
@@ -440,18 +440,18 @@ func TestAddressReconcilerReservedWithdrawalOnPostgres(t *testing.T) {
 	if err := reconciler.Reconcile(context.Background(), desired); !isAddressErrorKind(err, AddressPublicationPending) {
 		t.Fatalf("mutation must await readback: %v", err)
 	}
-	if company.sent("DELETE") != 1 || company.sent("") != 3 { // the zone id is known by now
-		t.Fatalf("withdrawal never progressed: calls=%d deletes=%d", company.sent(""), company.sent("DELETE"))
+	if company.Sent("DELETE") != 1 || company.Sent("") != 3 { // the zone id is known by now
+		t.Fatalf("withdrawal never progressed: calls=%d deletes=%d", company.Sent(""), company.Sent("DELETE"))
 	}
 	credit(addressStepCalls)
 	if err := reconciler.Reconcile(context.Background(), desired); err != nil {
 		t.Fatal(err)
 	}
-	before := company.sent("")
+	before := company.Sent("")
 	if err := reconciler.Reconcile(context.Background(), desired); err != nil {
 		t.Fatal(err)
 	}
-	if company.sent("") != before {
+	if company.Sent("") != before {
 		t.Fatal("unchanged verified publication consumed another provider call")
 	}
 	var tokens float64

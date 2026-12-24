@@ -17,7 +17,7 @@ diagnose() {
   for c in $(docker ps -aq); do docker inspect -f '--- {{.Name}} {{.State.Status}}' "$c"; done || true
   sudo journalctl --no-pager -t paperboat-server -t paperboat-proxy -n 60 | cut -c1-400 || true
 }
-trap 'rc=$?; [ $rc -eq 0 ] || diagnose; docker rm -f pb-test-postgres pb-test-registry pb-test-ca >/dev/null 2>&1 || true; jobs -p | xargs -r kill 2>/dev/null || true; exit $rc' EXIT
+trap 'rc=$?; [ $rc -eq 0 ] || diagnose; docker rm -f pb-test-postgres pb-test-registry pb-test-ca pb-test-dns >/dev/null 2>&1 || true; jobs -p | xargs -r kill 2>/dev/null || true; exit $rc' EXIT
 answers() { # over HTTPS on this machine's port 443, with the certificate checked
   local ca=$state/server/internal-ca.crt
   sudo test -f "$ca" || ca=/etc/ssl/certs/ca-certificates.crt # with --tls acme, as every visitor
@@ -36,6 +36,39 @@ trusting() { # IMAGE NAME: the same image as NAME, trusting that authority as it
   printf 'FROM %s\nCOPY --chmod=0644 ca-certificates.crt /etc/ssl/certs/ca-certificates.crt\n' "$1" >"$work/trust/Dockerfile"
   docker build -q -t "$2" "$work/trust" >/dev/null
 }
+
+step "the owner's own DNS"
+# A name server that takes updates with a key (RFC 2136) and asks the machine's usual ones for everything else. www and the SPF text are the
+# owner's records.
+dns_key=$(openssl rand -base64 32)
+usual=$(awk '$1 == "nameserver" && $2 !~ /:|^127\./ { print $2 ";" }' /run/systemd/resolve/resolv.conf /etc/resolv.conf 2>/dev/null | sort -u | tr '\n' ' ')
+mkdir -p "$work/dns"
+cat >"$work/dns/named.conf" <<NAMED
+key "paperboat" { algorithm hmac-sha256; secret "$dns_key"; };
+options { directory "/zone"; listen-on { $here; }; listen-on-v6 { none; }; recursion yes; allow-recursion { any; }; allow-query { any; };
+  forwarders { ${usual:-8.8.8.8;} }; forward only; dnssec-validation no; };
+zone "$domain" { type primary; file "/zone/zone"; allow-update { key paperboat; }; allow-transfer { key paperboat; }; };
+NAMED
+cat >"$work/dns/zone" <<ZONE
+\$ORIGIN $domain.
+\$TTL 60
+@ IN SOA ns hostmaster 1 3600 600 86400 5
+@ IN NS ns
+@ IN TXT "v=spf1 -all"
+ns IN A $here
+www IN A 198.51.100.9
+ZONE
+chmod -R a+rwX "$work/dns" # the name server runs as its own user
+docker run -d --name pb-test-dns --network host -v "$work/dns:/zone" --entrypoint named internetsystemsconsortium/bind9:9.20 -g -u bind -c /zone/named.conf >/dev/null
+record() { docker exec pb-test-dns dig +short +time=2 +tries=1 "@$here" "${2:-A}" "$1" | sort | tr '\n' ' ' | sed 's/ $//'; }
+until_record() { # NAME ADDRESS WHAT
+  for _ in $(seq 90); do [ "$(record "$1.$domain")" = "$2" ] && return; sleep 1; done
+  fail "$3: $1.$domain is '$(record "$1.$domain")', not '$2'"
+}
+for _ in $(seq 30); do [ "$(record "www.$domain")" = 198.51.100.9 ] && break; sleep 1; done
+sudo rm -f /etc/resolv.conf
+echo "nameserver $here" | sudo tee /etc/resolv.conf >/dev/null
+getent hosts github.com >/dev/null || fail "the name server does not answer for others: $(docker logs pb-test-dns 2>&1 | tail -20)"
 
 step "build pbh and the core server"
 # v1 is installed; v2 has a server that does not start; v3 is good.
@@ -189,8 +222,8 @@ for _ in $(seq 60); do docker exec pb-test-postgres pg_isready -h 127.0.0.1 -U p
 
 step "the settings file"
 sudo install -d -m 0755 /etc/paperboat
-required='PAPERBOAT_CERTIFICATES_DNS_PROVIDER=cloudflare
-PAPERBOAT_CERTIFICATES_DNS_SETTINGS={"api_token":"not-a-token"}
+required='PAPERBOAT_CERTIFICATES_DNS_PROVIDER=rfc2136
+PAPERBOAT_CERTIFICATES_DNS_SETTINGS={"server":"'$here:53'","key_name":"paperboat","key_alg":"hmac-sha256","key":"'$dns_key'"}
 PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT=https://s3.example.test
 PAPERBOAT_DIAGNOSTICS_OBJECT_REGION=test
 PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=diagnostics
@@ -222,7 +255,7 @@ pbh apply --check
 step "pbh apply, which takes nothing from the shell"
 sudo env HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 PAPERBOAT_ROUTE='no route!' PAPERBOAT_SENTRY_ENABLED=perhaps PAPERBOAT_LOG_MAX_SIZE=nonsense pbh apply --tls internal
 answers || fail "the server does not answer"
-docker inspect -f '{{json .Config.Env}}' "$(docker ps -qf name=server-)" | grep -qE 'postgres://|not-a-token|secret-key-value' && fail "a secret is in the container's environment"
+docker inspect -f '{{json .Config.Env}}' "$(docker ps -qf name=server-)" | grep -qF -e postgres:// -e "$dns_key" -e secret-key-value && fail "a secret is in the container's environment"
 
 sudo grep -qs 127.0.0.1:5000 /root/.docker/config.json && fail "the registry login is in the machine's Docker login"
 
@@ -315,6 +348,14 @@ nodes=$(running)
 [ "$(echo "$nodes" | wc -w)" = 2 ] || fail "relay and edge do not both run"
 pbh apply
 [ "$(running)" = "$nodes" ] || fail "an apply without a change replaced the node"
+
+step "every DNS record is made, and the owner's are left alone"
+for name in api app admin any.tunnel any.runtime; do until_record "$name" "$here" "no record was made by hand"; done
+node_name=$(sql "SELECT DISTINCT n.endpoint_host FROM paperboat.control_tunnel_nodes n JOIN paperboat.selfhost_installations i ON i.node_id=n.id WHERE i.state='active' AND i.scope_kind='global'")
+case $node_name in *".$domain") until_record "${node_name%".$domain"}" "$here" "the node's own name" ;; *) fail "the node is known as '$node_name', not by a name" ;; esac
+[ "$(record "www.$domain")" = 198.51.100.9 ] && [ "$(record "$domain" TXT)" = '"v=spf1 -all"' ] || fail "a record of the owner changed"
+pbh doctor | tee "$work/doctor" || true
+grep -q "ok   api.$domain leads to $here" "$work/doctor" || fail "pbh doctor does not check the names"
 
 step "an office behind one address"
 # 600 people hold a connection to the console at once, from a network of their own that counts as public.
