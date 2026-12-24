@@ -618,6 +618,7 @@ function write(w: World, { method, path, body, reason }: Write): unknown {
   if (area === "nodes" && action === "site") change(w.nodes.find((n) => n.id === id), { site: String(body.site) })
   if (area === "nodes" && action === "retire") w.nodes = w.nodes.filter((n) => n.id !== id)
   if (area === "selfhost") return writeSelfhost(w, method, id, action, last, body)
+  if (area === "users" && id === "invitations") return { url: `https://app.boat.example.test/link#token=${"k4Qd92mfXq7ph3ta".repeat(2)}` }
   if (area === "client-update-policy") return body
   if (area === "announcements" && !id) w.announcements.unshift({ ...(body as unknown as S["OperatorAnnouncement"]), id: "ann_new", state: "live", starts_at: ago(0), created_by: "root@example.test", created_at: ago(0), updated_at: ago(0), reads: 0, dismissals: 0 })
   if (area === "announcements" && action === "retract") change(w.announcements.find((a) => a.id === id), { state: "retracted" })

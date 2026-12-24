@@ -1740,6 +1740,7 @@ export const server = createServer((request, response) => {
     const wrote = request.method !== "GET"
     if (selfhosted) {
       const own = selfhost(request.method, path, raw ? JSON.parse(raw) : {}, mail)
+      if (path === "auth/methods" && request.headers.cookie.includes("pb-stub=selfhost-nofactor")) own.second_factor.on = false
       if (own?.refused) return send(own.refused, { error: { code: own.code, message: own.message } })
       if (own !== undefined) return send(200, complete(schemaOf(path, request.method.toLowerCase()), { data: own }))
       // What such a server does not sell it does not have.

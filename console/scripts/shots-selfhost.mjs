@@ -46,11 +46,14 @@ const pages = [
   ["config-add-repository", "/config", inDialog("Connect")],
   ["account", "/account"],
   ["account-password", "/account", async (p) => { await p.locator("#sign-in").locator("..").getByRole("button", { name: "Change" }).click(); await p.getByRole("dialog").waitFor() }],
+  ["account-turn-off", "/account", inDialog("Turn off")],
+  ["account-setup", "/account", inDialog("Set up"), false, "personal", "selfhost-nofactor"],
   ["account-new-codes", "/account", inDialog("Make new ones")],
   ["overview", "/", (p) => p.locator("[data-paperboat-card]").waitFor()],
   ["usage", "/usage"],
   ["team", "/team", undefined, false, "acme"],
   ["invite-links", "/team", all(inDialog("Invite members"), async (p) => { await p.getByLabel("Email addresses").fill("ana@example.test, sam.with.a.long.address@engineering.example.test"); await press("Create 2 invitations")(p); await linkOf("Invitation links")(p) }), false, "acme", "selfhost-nomail"],
+  ["invite-list", "/team", async (p) => { await p.getByRole("tab", { name: /^Invitations/ }).or(p.getByRole("button", { name: /^Invitations/ })).first().click(); await p.getByRole("button", { name: "New link" }).first().waitFor() }, false, "acme", "selfhost-nomail"],
   ["invite-new-link", "/team", async (p) => { await p.getByRole("tab", { name: /^Invitations/ }).or(p.getByRole("button", { name: /^Invitations/ })).first().click(); await press("New link")(p); await linkOf("Invitation link")(p) }, false, "acme", "selfhost-nomail"],
   ["team-storage", "/team?team=acme&tab=storage", undefined, false, "acme"],
   ["team-create", "/team", inDialog("Create team")],
@@ -103,6 +106,7 @@ for (const [look, options] of looks) {
     await page.waitForTimeout(500)
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     if (wide > 0) note(`is ${wide}px wider than the window`)
+    if (await page.evaluate(() => [...document.querySelectorAll("[data-mfa-enroll] button span")].some((el) => el.scrollWidth > el.clientWidth))) note("the authenticator's key is cut")
     await page.screenshot({ path: `${out}/${name}.png`, fullPage: !act })
     await context.close()
   }

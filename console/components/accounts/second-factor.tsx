@@ -41,7 +41,7 @@ export function SecondFactorSetup({ onDone }: { onDone: () => void }) {
         confirm.mutate()
       }}
     >
-      <p className="text-sm text-muted-foreground">Scan with an authenticator app, or type the key.</p>
+      <p className="text-sm text-balance text-muted-foreground">Scan with an authenticator app, or type the key.</p>
       {setup.data ? (
         <AuthenticatorCode secret={setup.data.secret} uri={setup.data.otpauth_url} />
       ) : setup.isError ? (
