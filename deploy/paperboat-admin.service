@@ -6,9 +6,9 @@ After=network-online.target docker.service
 User=pbadmin
 WorkingDirectory=/opt/paperboat-admin/admin
 # admin.env: ADMIN_ORIGIN (the panel's https origin, also a trusted browser origin of the server) ADMIN_PAPERBOAT_SERVER_URL and PAPERBOAT_CONSOLE_CLIENT_IP_KEY (same as the server's, or every visitor counts as this host).
-# Error reports: NEXT_PUBLIC_SENTRY_DSN (the GlitchTip project `admin`; read by tools/admin-prod.sh for the browser bundle and at run time by the server). Unset: nothing is reported.
-# NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE: share of requests and page loads whose trace is sent (0 to 1; unset: 0.1, a bad value: off).
-# NEXT_PUBLIC_STRIPE_DASHBOARD_URL: the Stripe dashboard customers are opened in (read by tools/admin-prod.sh for the browser bundle). Unset: the customer id alone is shown.
+# Error reports: PAPERBOAT_SENTRY_DSN (the GlitchTip project `admin`; read at run time, and by tools/admin-prod.sh for the source maps). Unset: nothing is reported.
+# PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE: share of requests and page loads whose trace is sent (0 to 1; unset: 0.1, a bad value: off).
+# PAPERBOAT_STRIPE_DASHBOARD_URL: the Stripe dashboard customers are opened in. Unset: the customer id alone is shown.
 # slot.env: NEXT_DIST_DIR.
 EnvironmentFile=/etc/paperboat-admin/admin.env
 EnvironmentFile=/opt/paperboat-admin/slot.env
