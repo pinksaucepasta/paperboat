@@ -12,7 +12,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
-	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 )
 
 // The servers of a workspace's own regions (console only, like its regions) and the nodes for everyone (admin panel), and the two requests pbh makes about them: Join with the
@@ -147,7 +146,7 @@ func (h *SelfhostHandlers) registerServers(mux *http.ServeMux, at serverRoutes, 
 	}))
 	// What a server's firewall must let in, before there is a server.
 	read("/ports", h.serverRoute(200, func(http.ResponseWriter, *http.Request, string, selfhost.Scope) (any, error) {
-		return edgeports.ServerPorts(true, true), nil
+		return h.Service.NewServerPorts(at.operator), nil
 	}))
 }
 

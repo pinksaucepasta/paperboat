@@ -221,6 +221,9 @@ func TestANodeForEveryoneWaitsForItsPorts(t *testing.T) {
 	states := map[string]string{}
 	for _, port := range now.Ports.Rules {
 		states[port.Protocol+"/"+port.Ports] = port.State
+		if wanted := port.Ports == "80" || strings.Contains(port.Ports, "-"); port.Optional != wanted {
+			t.Fatalf("%s %s: optional %t", port.Protocol, port.Ports, port.Optional)
+		}
 	}
 	if states["udp/443"] != portClosed || states["tcp/443"] != portOpen {
 		t.Fatalf("ports: %v", states)

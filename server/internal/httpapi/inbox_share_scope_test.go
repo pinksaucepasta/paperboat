@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -33,6 +34,9 @@ const inboxShareRoute = "POST /v1/machines/{machine_id}/inbox/{file_id}/share"
 
 type sourceLine struct{ file, text string }
 
+// serversRoutePattern matches read("/servers", …) and write("PATCH", "/servers/{serverID}", …) of registerServers.
+var serversRoutePattern = regexp.MustCompile(`^\t(?:read|write)\((?:"([A-Z]+)", )?"(/[^"]+)"`)
+
 func routerSource(t *testing.T) []sourceLine {
 	t.Helper()
 	files, err := filepath.Glob("*.go")
@@ -51,6 +55,15 @@ func routerSource(t *testing.T) []sourceLine {
 			t.Fatal(err)
 		}
 		for _, text := range strings.Split(string(data), "\n") {
+			if strings.Contains(text, "at.prefix+pattern") {
+				continue // registerServers adds the routes of the lines below under each prefix
+			}
+			if m := serversRoutePattern.FindStringSubmatch(text); m != nil && file == "selfhost_servers.go" {
+				for _, prefix := range []string{"/v1/selfhost", "/v1/admin/selfhost"} {
+					lines = append(lines, sourceLine{file, `mux.Handle("` + cmp.Or(m[1], "GET") + " " + prefix + m[2] + `"`})
+				}
+				continue
+			}
 			lines = append(lines, sourceLine{file, text})
 		}
 	}
