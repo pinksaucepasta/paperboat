@@ -8,7 +8,7 @@ fail() { echo "WEB IMAGES FAILED: $*" >&2; docker logs "${name:-none}" 2>&1 | ta
 args=(--build-arg PAPERBOAT_VERSION=2026.01.01.1 --build-arg PAPERBOAT_COMMIT="$commit")
 
 docker build -q -t web-test-core "${args[@]}" --build-arg PAPERBOAT_EDITION=core -f "$repo/server/deploy/Dockerfile" "$repo" >/dev/null
-docker run --rm web-test-core /usr/local/bin/paperboat-server schema >/dev/null || fail "the core server does not answer schema"
+grep -qw PAPERBOAT_DOMAIN <<<"$(docker run --rm web-test-core /usr/local/bin/paperboat-server settings)" || fail "the core server does not name its settings"
 docker build -q "${args[@]}" -f "$repo/server/deploy/Dockerfile" "$repo" >/dev/null 2>&1 && fail "a server image was built without an edition"
 
 for app in console admin; do
