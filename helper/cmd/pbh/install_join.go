@@ -78,6 +78,19 @@ func joinError(err error) error {
 	return nil
 }
 
+// checkJoin refuses an install line that this machine cannot use, before anything is changed here: the machine may be a node that runs.
+func checkJoin(ctx context.Context, joiner *containers.Joiner, dir string) error {
+	added, err := selfhost.RuntimeReady(dir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if added {
+		return joinError(joiner.CheckHere(ctx, dir))
+	}
+	_, err = joiner.Target(ctx)
+	return joinError(err)
+}
+
 // prepareJoin asks where the server goes. An earlier try with the same line keeps its identity, one that was meant for something else is
 // dropped. A machine that is a node already is added to the workspace of the line too, and upgraded.
 func prepareJoin(ctx context.Context, joiner *containers.Joiner, fs *flag.FlagSet, dir string) (target containers.JoinTarget, err error) {
