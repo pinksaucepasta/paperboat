@@ -68,7 +68,7 @@ for (const [look, options] of looks) {
   for (const [title, path, act, signedOut, workspace] of pages) {
     const name = `${title}-${look}`
     if (!name.includes(wanted)) continue
-    const context = await browser.newContext({ ...options, reducedMotion: "reduce" })
+    const context = await browser.newContext({ ...options, reducedMotion: "reduce", timezoneId: process.env.TZ })
     context.setDefaultTimeout(15_000)
     const cookies = [
       { name: "pb-stub", value: "selfhost", url: origin },

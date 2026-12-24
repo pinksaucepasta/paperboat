@@ -37,7 +37,7 @@ export function selfhost(method, path, body) {
       items: [{ id: "cfg_dot", provider: "git", external_ref: "git@git.example.test:lisa/dotfiles.git", display_name: "dotfiles", machine_count: 2 }],
       pagination: { total: 1, limit: 20, offset: 0 },
     },
-    "server-version": { version: "2027.01.06", commit: "a".repeat(40) },
+    "server-version": { version: "26.12.4", commit: "a".repeat(40) },
     "selfhost/regions": [{ id: "eu", name: "Europe", machines: 1 }],
     "selfhost/servers": [server],
     "selfhost/shared-servers": [shared],
