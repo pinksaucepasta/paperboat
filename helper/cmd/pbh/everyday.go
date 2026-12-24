@@ -51,7 +51,7 @@ func splitComponent(args []string) (component string, rest []string, err error) 
 // componentContainers are the containers of the parts in dir that component names (all of them when empty), keyed by
 // the part's name. The database runs outside Docker: its container is "".
 func componentContainers(dir, component string) (map[string]string, error) {
-	server, node, db := containers.ServerInstalled(dir), nodeInstalled(dir), databaseIsOurs()
+	server, node, db := containers.ServerInstalled(dir) || containers.PagesInstalled(dir), nodeInstalled(dir), databaseIsOurs()
 	switch {
 	case component == databasePart && !db:
 		return nil, commandError("pbh runs no database on this machine")
@@ -124,12 +124,15 @@ func nodeComponentContainers(dir, component string) (map[string]string, error) {
 }
 
 func serverComponentContainers(dir, component string) (map[string]string, error) {
-	c, err := containers.LoadServerConfig(dir)
+	c, err := containers.LoadProxyConfig(dir)
 	if err != nil {
 		return nil, withMessage("read the server installation failed; run pbh apply", err)
 	}
 	found := map[string]string{}
 	roles := []string{"server", "proxy"}
+	if c.PagesOnly {
+		roles = roles[1:]
+	}
 	if c.Images.Console != "" {
 		roles = append(roles, "console")
 	}
@@ -145,7 +148,7 @@ func serverComponentContainers(dir, component string) (map[string]string, error)
 		}
 	}
 	if len(found) == 0 {
-		return nil, commandError("this server installation does not run the " + component + " (it runs " + strings.Join(roles, ", ") + ")")
+		return nil, commandError("this machine does not run the " + component + " (it runs " + strings.Join(roles, ", ") + ")")
 	}
 	return found, nil
 }

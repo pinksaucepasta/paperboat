@@ -300,6 +300,7 @@ edge_extras() {
 
 helper_extras() {
   if wants OneMachine; then step "one machine set up by pbh apply"; check "$root/helper/deploy/test-one-machine.sh"; fi
+  if wants TwoMachines; then step "the console alone on a second machine"; check "$root/helper/deploy/test-two-machines.sh"; fi
   wants DockerEdge || return 0
   step "docker edge handover (local fixture image)"
   docker pull alpine:3.21 >/dev/null

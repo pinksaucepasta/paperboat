@@ -73,11 +73,25 @@ func (u *UpdateNode) ControlURL() string { return strings.TrimRight(u.node.url, 
 
 // ServerVersion is the release the node's server runs.
 func (u *UpdateNode) ServerVersion(ctx context.Context) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.ControlURL()+"/v1/server-version", nil)
+	return serverVersion(ctx, u.node.http, u.ControlURL())
+}
+
+// ServerVersion is the release the installation's server runs.
+func (m Machine) ServerVersion(ctx context.Context, dir string) (string, error) {
+	client, err := m.Client(dir, time.Minute)
 	if err != nil {
 		return "", err
 	}
-	response, err := u.node.http.Do(req)
+	defer client.CloseIdleConnections()
+	return serverVersion(ctx, client, m.ServerURL)
+}
+
+func serverVersion(ctx context.Context, client *http.Client, server string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server+"/v1/server-version", nil)
+	if err != nil {
+		return "", err
+	}
+	response, err := client.Do(req)
 	if err != nil {
 		return "", err
 	}

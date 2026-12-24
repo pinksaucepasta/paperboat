@@ -515,14 +515,17 @@ func serve(ctx context.Context, dir string, out io.Writer, observe func(context.
 		defer safego.Report()
 		keepProxyCertificate(ctx, dir, out)
 	}()
-	server := func() error { return containers.ServeServer(ctx, dir, out) }
+	server, web := func() error { return containers.ServeServer(ctx, dir, out) }, containers.ServerInstalled(dir)
+	if !web && containers.PagesInstalled(dir) {
+		server, web = func() error { return containers.ServePages(ctx, dir, out) }, true
+	}
 	node := func() error { return serveNode(ctx, dir, out, observe) }
 	_, machine := containers.LoadMachine(dir)
 	switch {
-	case !containers.ServerInstalled(dir) && !nodeInstalled(dir) && machine == nil: // it only watches
+	case !web && !nodeInstalled(dir) && machine == nil: // it only watches
 		<-ctx.Done()
 		return nil
-	case !containers.ServerInstalled(dir):
+	case !web:
 		return node()
 	case !nodeInstalled(dir):
 		return server()
@@ -549,9 +552,9 @@ func reportMachine(ctx context.Context, dir string, out io.Writer) {
 }
 
 // keepProxyCertificate has the server make and renew the certificate of this machine's HTTPS proxy over DNS, so no port has to be
-// open to the internet. Only the server's machine has a proxy.
+// open to the internet. Only a machine with the server or a page has a proxy.
 func keepProxyCertificate(ctx context.Context, dir string, out io.Writer) {
-	if c, err := containers.LoadServerConfig(dir); err != nil || c.TLS != containers.TLSACME {
+	if c, err := containers.LoadProxyConfig(dir); err != nil || c.TLS != containers.TLSACME {
 		return // ServeServer says what is wrong with the configuration
 	}
 	for ctx.Err() == nil {

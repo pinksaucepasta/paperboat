@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"os"
 	"os/exec"
 	"slices"
@@ -27,9 +28,12 @@ type machineInstall struct {
 	code        string // of the install line; the server's own machine makes one itself
 	parts       []installation.Part
 	images      containers.Images
+	pages       *containers.ServerConfig // the console, the admin panel or both, on a machine without the server
+	file        *settings.File
 }
 
-// joinedMachine is who this machine is, nil before it joined. A part that runs here and is not in parts any more is refused.
+// joinedMachine is who this machine is, nil before it joined. A part that runs here and is not in parts any more is refused; only a
+// page can be taken away.
 func joinedMachine(dir, server string, parts []installation.Part) (*containers.Machine, error) {
 	m, err := containers.LoadMachine(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -45,7 +49,7 @@ func joinedMachine(dir, server string, parts []installation.Part) (*containers.M
 		return nil, commandError(fmt.Sprintf("this machine belongs to %s; run pbh uninstall before it joins another server", m.ServerURL))
 	}
 	for _, part := range m.Parts {
-		if !slices.Contains(parts, part) {
+		if !slices.Contains(parts, part) && !containers.IsPage(part) {
 			return nil, commandError(fmt.Sprintf("the %s runs on this machine and pbh cannot take a single part away: put it back into %s, or run pbh uninstall", part, installation.PartsHere))
 		}
 	}
@@ -53,11 +57,27 @@ func joinedMachine(dir, server string, parts []installation.Part) (*containers.M
 }
 
 func applyMachine(ctx context.Context, in machineInstall, out io.Writer) error {
+	if in.pages != nil { // before the line is used up
+		if err := ensureServerImages(ctx, *in.pages, in.file, out); err != nil {
+			return err
+		}
+	}
 	m, ready, err := joinMachine(ctx, &in, out)
 	if err != nil {
 		return err
 	}
+	if in.pages != nil {
+		if err := applyPages(ctx, in, m, ready, out); err != nil {
+			return err
+		}
+		return servePages(ctx, in, out)
+	}
 	runsNode := slices.Contains(in.parts, installation.Node)
+	if containers.PagesInstalled(in.dir) { // the last page was taken away
+		if err := containers.RemovePages(ctx, in.dir, restartService); err != nil {
+			return withMessage("the page was not taken off this machine completely; run pbh apply again", err)
+		}
+	}
 	switch {
 	case !runsNode && !containers.ServerInstalled(in.dir):
 		return installService(ctx) // it reports and watches
@@ -67,6 +87,82 @@ func applyMachine(ctx context.Context, in machineInstall, out io.Writer) error {
 		return updateNodeImages(ctx, in, out)
 	}
 	return setUpNode(ctx, in, m, out)
+}
+
+// applyPages starts the pages of a machine without the server, and its node too when it runs one.
+func applyPages(ctx context.Context, in machineInstall, m containers.Machine, ready bool, out io.Writer) error {
+	if !containers.PagesInstalled(in.dir) && !in.pages.BehindEdge {
+		for _, port := range []string{":80", ":443"} {
+			listener, err := net.Listen("tcp", port)
+			if err != nil {
+				return commandError("port " + port[1:] + " is in use on this machine; the HTTPS proxy needs it, stop what holds it (ss -ltnp) and run pbh apply")
+			}
+			listener.Close()
+		}
+	}
+	if err := containers.SavePages(in.dir, *in.pages, in.controlCA); err != nil {
+		return withMessage("the pages could not be set up: "+err.Error(), err)
+	}
+	if err := restartService(ctx, in.dir); err != nil {
+		return err
+	}
+	switch {
+	case !in.pages.BehindEdge:
+		return nil
+	case ready:
+		return updateNodeImages(ctx, in, out)
+	}
+	return setUpNode(ctx, in, m, out)
+}
+
+// servePages waits until the pages answer here with their certificate and then has the server point their names here. Until then
+// everybody stays with the machine that had them.
+func servePages(ctx context.Context, in machineInstall, out io.Writer) error {
+	address := in.pages.HTTPSAddress()
+	if in.pages.BehindEdge {
+		address = publicHTTPS
+	}
+	fmt.Fprintln(out, "Waiting for the certificate of "+strings.Join(in.pages.Hosts(), " and ")+".")
+	if err := waitPublicHTTPS(ctx, in.dir, *in.pages, address, serverHTTPSTimeout); err != nil {
+		return err
+	}
+	if err := containers.ClaimPages(ctx, in.dir); err != nil {
+		return joinError(err)
+	}
+	for _, host := range in.pages.Hosts() {
+		fmt.Fprintln(out, "https://"+host+" runs on this machine.")
+	}
+	return nil
+}
+
+// pagesHere is what a machine without the server needs for the pages among parts, nil without any.
+func pagesHere(server, controlCA string, parts []installation.Part, images containers.ServerImages) (*containers.ServerConfig, error) {
+	wanted := map[string]*string{}
+	for part, image := range map[installation.Part]*string{installation.Console: &images.Console, installation.Admin: &images.Admin} {
+		if slices.Contains(parts, part) {
+			wanted[string(part)] = image
+		} else {
+			*image = ""
+		}
+	}
+	if len(wanted) == 0 {
+		return nil, nil
+	}
+	wanted["caddy"] = &images.Proxy
+	if err := releaseImages(wanted); err != nil {
+		return nil, err
+	}
+	for part, image := range wanted {
+		if *image == "" {
+			return nil, commandError(fmt.Sprintf("this pbh names no image for the %s; use the release installer", part))
+		}
+	}
+	images.Server = ""
+	c, err := containers.PagesConfig(server, images, controlCA != "", slices.Contains(parts, installation.Node))
+	if err != nil {
+		return nil, commandError(err.Error())
+	}
+	return &c, nil
 }
 
 // joinMachine makes this machine and its parts known to the server and finds its address. ready: its node is set up already.
@@ -117,6 +213,12 @@ func joinMachine(ctx context.Context, in *machineInstall, out io.Writer) (m cont
 			return m, ready, commandError(fmt.Sprintf("the install line does not add %s, which %s names", partNames(missing), installation.PartsHere))
 		}
 		fmt.Fprintf(out, "This machine is known to %s as %s.\n", in.server, name)
+	}
+	gone := slices.DeleteFunc(slices.Clone(m.Parts), func(part installation.Part) bool { return !containers.IsPage(part) || slices.Contains(in.parts, part) })
+	if len(gone) > 0 {
+		if m, err = m.LeavePages(ctx, in.dir, gone); err != nil {
+			return m, ready, joinError(err)
+		}
 	}
 	return m, ready, nil
 }
@@ -203,14 +305,18 @@ func dropNode(ctx context.Context, dir string, out io.Writer) error {
 		return err
 	}
 	errs := []error{containers.Teardown(ctx, dir), removeHostNetwork(ctx, execCommander, defaultHostPaths(dir), out), discardFreshInstall(dir)}
-	c, err := containers.LoadServerConfig(dir)
+	c, err := containers.LoadProxyConfig(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		_, err := removeMainUnit(ctx, systemctlCommand, systemUnitDir) // nothing runs here any more
 		return errors.Join(append(errs, err)...)
 	}
 	if err == nil {
 		c.BehindEdge = false
-		err = containers.SaveServerConfig(dir, c)
+		if c.PagesOnly {
+			err = containers.SavePages(dir, c, "")
+		} else {
+			err = containers.SaveServerConfig(dir, c)
+		}
 	}
 	return errors.Join(append(errs, err, installService(ctx))...)
 }
@@ -247,8 +353,15 @@ func installMachine(ctx context.Context, fs *flag.FlagSet, dir, api, code string
 			}
 		}
 	}
-	server := strings.TrimRight(api, "/")
+	server, err := containers.ServerAddress(api)
+	if err != nil {
+		return commandError(err.Error())
+	}
 	if _, err := joinedMachine(dir, server, parts); err != nil {
+		return err
+	}
+	pages, err := pagesHere(server, ca, parts, containers.ServerImages{})
+	if err != nil {
 		return err
 	}
 	if slices.Contains(parts, installation.Database) {
@@ -279,12 +392,12 @@ func installMachine(ctx context.Context, fs *flag.FlagSet, dir, api, code string
 		return commandError("the log size setting is invalid: " + err.Error())
 	}
 	return withSettings(ctx, dir, file, func() error {
-		return applyMachine(ctx, machineInstall{dir: dir, server: server, controlCA: ca, address: file.Get(installation.Address), code: code, parts: parts, images: images}, out)
+		return applyMachine(ctx, machineInstall{dir: dir, server: server, controlCA: ca, address: file.Get(installation.Address), code: code, parts: parts, images: images, pages: pages, file: file}, out)
 	})
 }
 
 // applyOtherMachine is pbh apply on a machine that does not run the server.
-func applyOtherMachine(ctx context.Context, dir string, file *settings.File, parts []installation.Part, images containers.Images, check, noService, unattended bool, out io.Writer) error {
+func applyOtherMachine(ctx context.Context, dir string, file *settings.File, parts []installation.Part, images containers.Images, pageImages containers.ServerImages, check, noService, unattended bool, out io.Writer) error {
 	if err := runnable(parts, false); err != nil {
 		return err
 	}
@@ -312,6 +425,14 @@ func applyOtherMachine(ctx context.Context, dir string, file *settings.File, par
 			return err
 		}
 	}
+	in := machineInstall{dir: dir, server: server, address: file.Get(installation.Address), parts: parts, images: images, file: file}
+	if m != nil {
+		in.controlCA, in.server = m.ControlCA, m.ServerURL
+	}
+	var err error
+	if in.pages, err = pagesHere(in.server, in.controlCA, parts, pageImages); err != nil {
+		return err
+	}
 	if check || noService {
 		fmt.Fprintln(out, "The settings are good.")
 		return nil
@@ -321,10 +442,6 @@ func applyOtherMachine(ctx context.Context, dir string, file *settings.File, par
 	}
 	if err := checkProxy(ctx, file, out); err != nil {
 		return err
-	}
-	in := machineInstall{dir: dir, server: server, address: file.Get(installation.Address), parts: parts, images: images}
-	if m != nil {
-		in.controlCA = m.ControlCA
 	}
 	return withSettings(ctx, dir, file, func() error {
 		if alone {
@@ -344,9 +461,9 @@ func applyOtherMachine(ctx context.Context, dir string, file *settings.File, par
 
 // runnable refuses parts this pbh cannot run on a machine with or without the server.
 func runnable(parts []installation.Part, server bool) error {
-	can := []installation.Part{installation.Node, installation.Watcher, installation.Database}
+	can := []installation.Part{installation.Node, installation.Watcher, installation.Database, installation.Console, installation.Admin}
 	if server {
-		can = append(can, installation.Storage, installation.Server, installation.Console, installation.Admin)
+		can = append(can, installation.Storage, installation.Server)
 	}
 	for _, part := range parts {
 		if !slices.Contains(can, part) {

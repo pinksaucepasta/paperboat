@@ -116,7 +116,7 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 		if containers.ServerInstalled(*dir) {
 			return commandError("the server runs on this machine and pbh cannot take a single part away: put it back into " + installation.PartsHere + ", or run pbh uninstall")
 		}
-		return applyOtherMachine(ctx, *dir, file, here, node, *check, *noService, *unattended, out)
+		return applyOtherMachine(ctx, *dir, file, here, node, images, *check, *noService, *unattended, out)
 	}
 	upgrade, err := upgradeFromFlags(fs, file.Get)
 	if err != nil {
@@ -181,7 +181,7 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return withMessage("the server image does not say which settings it reads; nothing was changed", err)
 	}
-	extra, err := consoleKey(*dir, c, file, !*check)
+	extra, err := consoleKey(*dir, file, !*check)
 	if err != nil {
 		return commandError(settingsPath + ": " + err.Error())
 	}
@@ -242,6 +242,9 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 				return servedError{err}
 			}
 		}
+		if err := containers.ClaimPages(ctx, *dir); err != nil { // a page that came back from another machine
+			return servedError{joinError(err)}
+		}
 		if err := protect(ctx, *dir, file, c.Images.Server, backups, *unattended, out); err != nil {
 			return servedError{err}
 		}
@@ -256,12 +259,9 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	})
 }
 
-// consoleKey is what the server gets for a console or admin panel on this machine: the key it trusts for the visitors' addresses, unless the
-// file names one, which the console then uses too. Only with write is anything stored.
-func consoleKey(dir string, c containers.ServerConfig, file *settings.File, write bool) (map[string]string, error) {
-	if c.Images.Console == "" && c.Images.Admin == "" {
-		return map[string]string{}, nil
-	}
+// consoleKey is what the server gets for the console and the admin panel, here or on another machine: the key it trusts for the visitors'
+// addresses, unless the file names one, which the pages then use too. Only with write is anything stored.
+func consoleKey(dir string, file *settings.File, write bool) (map[string]string, error) {
 	if key, err := file.Value(containers.ConsoleKeyName); err != nil || key != "" {
 		if err == nil && write {
 			err = containers.WriteConsoleKey(dir, key)

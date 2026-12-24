@@ -214,7 +214,7 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		return err
 	}
 	timeout := serverHTTPSTimeout
-	if in.existing && !in.certificates {
+	if in.existing && !in.certificates && c.Images.Console == in.previous.Images.Console && c.Images.Admin == in.previous.Images.Admin { // else a page may need its certificate
 		timeout = time.Minute
 	}
 	if err := waitPublicHTTPS(ctx, in.dir, *c, c.HTTPSAddress(), timeout); err != nil {
@@ -373,7 +373,11 @@ func waitPublicHTTPS(ctx context.Context, dir string, c containers.ServerConfig,
 			if c.TLS == containers.TLSInternal {
 				hint = "check pbh logs proxy"
 			}
-			return fmt.Errorf("%w: %w", commandError("the server runs, but HTTPS on "+c.APIHost()+" does not answer with a valid certificate: "+hint+", then run pbh apply again"), last)
+			what := "the server runs, but HTTPS on " + c.APIHost()
+			if c.PagesOnly {
+				what = "HTTPS on " + strings.Join(c.Hosts(), " and ")
+			}
+			return fmt.Errorf("%w: %w", commandError(what+" does not answer with a valid certificate: "+hint+", then run pbh apply again"), last)
 		case <-time.After(3 * time.Second):
 		}
 	}

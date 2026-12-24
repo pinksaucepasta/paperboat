@@ -36,7 +36,7 @@ func (c ServerConfig) webParts(dir string) []webPart {
 	here := all[:0]
 	for _, p := range all {
 		if p.image != "" {
-			p.env = append(p.env, proxyEnvironmentArgs(dir)...)
+			p.env = append(append(p.env, c.pageServerArgs(dir)...), proxyEnvironmentArgs(dir)...)
 			here = append(here, p)
 		}
 	}
@@ -58,7 +58,7 @@ func webContainer(owner, role string, slot int) string {
 // neither the server nor the other page may stop with it.
 func webArgs(c ServerConfig, owner string, journald bool, p webPart, slot int) []string {
 	args := []string{"run", "-d", "--name", webContainer(owner, p.role, slot), "--label", ownerLabel + "=" + owner, "--restart", "always",
-		"--network", "host", "--add-host", c.APIHost() + ":127.0.0.1", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+		"--network", "host", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--memory", "1g", "--stop-timeout", "10"}
 	args = append(args, p.env...)
 	args = append(args, "--env", "HOSTNAME=127.0.0.1", "--env", "PORT="+p.ports[slot])
@@ -198,8 +198,12 @@ func (c ServerConfig) ProbePath(host string) string {
 // webSites are the sites of the pages and the file storage in the proxy's configuration.
 func webSites(c ServerConfig, dir string, web map[string]string) string {
 	var out strings.Builder
+	certificate := "" // beside the server its API's site loads it for all of them (caddyfile)
+	if c.PagesOnly {
+		certificate = "import " + certificateInContainer + "/*.caddy\n\t"
+	}
 	for _, p := range c.webParts(dir) {
-		fmt.Fprintf(&out, "%s {\n\treverse_proxy %s {\n\t\tstream_close_delay 10m\n\t}\n}\n", p.host, web[p.role])
+		fmt.Fprintf(&out, "%s {\n\t%sreverse_proxy %s {\n\t\tstream_close_delay 10m\n\t}\n}\n", p.host, certificate, web[p.role])
 	}
 	if c.Storage {
 		// The name is part of what a request is signed with, and Caddy keeps it. /healthz is no file: a path starts with the bucket.
