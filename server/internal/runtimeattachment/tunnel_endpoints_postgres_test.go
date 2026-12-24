@@ -846,7 +846,7 @@ VALUES ($1,$2,$3,decode(repeat('46',32),'hex'),'route.delete','route',$4,'connec
 	}
 	addressChange := func() string {
 		t.Helper()
-		facts, err := repo.ViewFacts(f.ctx, f.account, []string{tunnel})
+		facts, err := repo.ViewFacts(f.ctx, []string{f.account}, []string{tunnel})
 		if err != nil {
 			t.Fatal(err)
 		}

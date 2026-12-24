@@ -13,7 +13,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net"
 	"net/url"
 	"path"
@@ -52,6 +51,7 @@ type API interface {
 	CreateTunnel(context.Context, tunnelapi.RequestContext, CreateTunnelRequest) (MutationResult, error)
 	MakeLasting(ctx context.Context, request tunnelapi.RequestContext, tunnelID, name string, input MutationInput) (MutationResult, error)
 	ListTunnels(context.Context, tunnelapi.RequestContext, string, int) (TunnelPage, error)
+	CountRunningTunnels(context.Context, tunnelapi.RequestContext) (*TunnelCounts, error)
 	GetTunnel(context.Context, tunnelapi.RequestContext, string) (TunnelView, error)
 	PatchTunnel(context.Context, tunnelapi.RequestContext, string, PatchTunnelRequest) (MutationResult, error)
 	CheckSubdomain(ctx context.Context, request tunnelapi.RequestContext, tunnelID, label, protocol string) (SubdomainCheck, error)
@@ -291,9 +291,7 @@ func (s *Service) defaultAccessMode(ctx context.Context, account, scheme string)
 }
 
 func (s *Service) ListTunnels(ctx context.Context, request tunnelapi.RequestContext, rawCursor string, limit int) (TunnelPage, error) {
-	if _, selected := workspace.FromContext(ctx); !selected {
-		ctx = workspace.WithContext(ctx, workspace.Scope{ID: "personal"})
-	}
+	ctx = inWorkspace(ctx)
 	if err := s.authorize(request, false, "read"); err != nil {
 		return TunnelPage{}, err
 	}
@@ -308,34 +306,39 @@ func (s *Service) ListTunnels(ctx context.Context, request tunnelapi.RequestCont
 		}
 		after = &position
 	}
-	rows, err := s.repository.List(ctx, request.Actor.AccountID, after, limit+1)
+	rows, err := s.repository.List(ctx, request.Actor.AccountID, after, limit)
 	if err != nil {
 		return TunnelPage{}, err
 	}
-	hasMore := len(rows) > limit
-	if hasMore {
-		rows = rows[:limit]
+	page := TunnelPage{Total: rows.Total, Counts: rows.Counts}
+	if page.Items, err = tunnelViews(ctx, s.repository, "", rows.Rows); err != nil {
+		return TunnelPage{}, err
 	}
-	// A first page that is not full holds every tunnel, so its length is the total: no second pass over the policy function.
-	total := len(rows)
-	if hasMore || after != nil {
-		if total, err = s.repository.Count(ctx, request.Actor.AccountID); err != nil {
+	if rows.More && len(rows.Rows) > 0 {
+		last := rows.Rows[len(rows.Rows)-1]
+		position := ListPosition{CreatedAt: last.CreatedAt, ID: last.ID,
+			Paused: last.DesiredState == DesiredPaused && workspace.InventoryFiltersFromContext(ctx).State == StateCurrent}
+		if page.NextCursor, err = s.cursors.Encode(workspaceCursorPrincipal(ctx, request.Actor.AccountID), position); err != nil {
 			return TunnelPage{}, err
 		}
 	}
-	page := TunnelPage{Total: total}
-	if page.Items, err = tunnelViews(ctx, s.repository, "", rows); err != nil {
-		return TunnelPage{}, err
-	}
-	if hasMore && len(rows) > 0 {
-		last := rows[len(rows)-1]
-		cursor, cursorErr := s.cursors.Encode(workspaceCursorPrincipal(ctx, request.Actor.AccountID), ListPosition{CreatedAt: last.CreatedAt, ID: last.ID})
-		if cursorErr != nil {
-			return TunnelPage{}, cursorErr
-		}
-		page.NextCursor = cursor
-	}
 	return page, nil
+}
+
+// CountRunningTunnels counts the live and the paused tunnels, whatever state the filters ask for.
+func (s *Service) CountRunningTunnels(ctx context.Context, request tunnelapi.RequestContext) (*TunnelCounts, error) {
+	if err := s.authorize(request, false, "read"); err != nil {
+		return nil, err
+	}
+	return s.repository.CountRunning(inWorkspace(ctx), request.Actor.AccountID)
+}
+
+// inWorkspace is the request's workspace, the personal one when it names none.
+func inWorkspace(ctx context.Context) context.Context {
+	if _, selected := workspace.FromContext(ctx); !selected {
+		return workspace.WithContext(ctx, workspace.Scope{ID: "personal"})
+	}
+	return ctx
 }
 
 func (s *Service) GetTunnel(ctx context.Context, request tunnelapi.RequestContext, tunnelID string) (TunnelView, error) {
@@ -360,13 +363,13 @@ func (s *Service) GetTunnel(ctx context.Context, request tunnelapi.RequestContex
 
 // viewFactsReader is the part of Repository a view needs beyond its row.
 type viewFactsReader interface {
-	ViewFacts(ctx context.Context, accountID string, tunnelIDs []string) (ViewFacts, error)
+	ViewFacts(ctx context.Context, accountIDs, tunnelIDs []string) (ViewFacts, error)
 }
 
 // tunnelViews describes the rows. It sets Target and RouteCount, AddressChange (tunnels that are moving to a new address or
 // whose last move failed) and EffectiveAccess with UpgradeURL: a public tunnel with an HTTP route on the Free plan is signin_required_free
 // (paperboat.workspace_navigation_gated, the edge snapshot's own test).
-// A page can hold tunnels of several owners (a team's, one shared with the viewer): each owner's are asked for together.
+// A page can hold tunnels of several owners (a team's, one shared with the viewer).
 //
 // Region is set on tunnels with public TCP or UDP ports.
 //
@@ -378,49 +381,36 @@ func tunnelViews(ctx context.Context, repository viewFactsReader, viewer string,
 	for _, row := range rows {
 		views = append(views, tunnelView(row))
 	}
-	byOwner := map[string][]string{}
-	for i := range views {
-		byOwner[views[i].AccountID] = append(byOwner[views[i].AccountID], views[i].ID)
+	owners, ids := make([]string, len(rows)), make([]string, len(rows))
+	for i, row := range rows {
+		owners[i], ids[i] = row.AccountID, row.ID
 	}
-	changes, gated, attached, targets := map[string]tunnelshared.AddressChange{}, map[string]bool{}, map[string][]string{}, map[string]RouteTarget{}
-	viewers, regions := map[string]int{}, map[string]EntryRegion{}
-	leases, domains := map[string]leaseFacts{}, map[string][]DomainView{}
-	for owner, ids := range byOwner {
-		found, err := repository.ViewFacts(ctx, owner, ids)
-		if err != nil {
-			return nil, err
-		}
-		maps.Copy(leases, found.Leases)
-		maps.Copy(domains, found.LeaseDomains)
-		maps.Copy(changes, found.AddressChanges)
-		maps.Copy(gated, found.NavigationGated)
-		maps.Copy(attached, found.AttachedTeams)
-		maps.Copy(regions, found.EntryRegions)
-		maps.Copy(targets, found.Targets)
-		maps.Copy(viewers, found.AllowedViewers)
+	facts, err := repository.ViewFacts(ctx, owners, ids)
+	if err != nil {
+		return nil, err
 	}
 	for i := range views {
 		views[i].EffectiveAccess, views[i].UpgradeURL = views[i].AccessMode, ""
-		if gated[views[i].ID] {
+		if facts.NavigationGated[views[i].ID] {
 			views[i].EffectiveAccess, views[i].UpgradeURL = tunnelshared.EffectiveAccessSignInFree, planlimits.BillingURL()
 		}
-		if change, ok := changes[views[i].ID]; ok {
+		if change, ok := facts.AddressChanges[views[i].ID]; ok {
 			views[i].AddressChange = &change
 		}
-		if region, ok := regions[views[i].ID]; ok {
+		if region, ok := facts.EntryRegions[views[i].ID]; ok {
 			views[i].Region = &region.Region
 		}
-		if count, ok := viewers[views[i].ID]; ok {
+		if count, ok := facts.AllowedViewers[views[i].ID]; ok {
 			views[i].AllowedViewers = &count
 		}
-		if found, ok := targets[views[i].ID]; ok {
+		if found, ok := facts.Targets[views[i].ID]; ok {
 			views[i].Target, views[i].RouteCount, views[i].Protocols = &found.Target, found.Routes, found.Protocols
 		}
 		if views[i].AccountID == viewer {
-			views[i].AttachedTeamIDs = attached[views[i].ID]
+			views[i].AttachedTeamIDs = facts.AttachedTeams[views[i].ID]
 		}
-		if lease, ok := leases[views[i].ID]; ok {
-			lease.describe(&views[i], domains[views[i].ID])
+		if lease, ok := facts.Leases[views[i].ID]; ok {
+			lease.describe(&views[i], facts.LeaseDomains[views[i].ID])
 		}
 	}
 	return views, nil

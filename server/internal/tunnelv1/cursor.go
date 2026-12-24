@@ -23,6 +23,7 @@ type tunnelCursorPayload struct {
 	AccountID string    `json:"account_id"`
 	CreatedAt time.Time `json:"created_at"`
 	ID        string    `json:"id"`
+	Paused    bool      `json:"paused,omitempty"`
 }
 
 const (
@@ -42,7 +43,7 @@ func (c *tunnelCursorCodec) Encode(accountID string, position ListPosition) (str
 		return "", tunnelapi.ErrInvalidCursor
 	}
 	payload, err := json.Marshal(tunnelCursorPayload{
-		Version: 1, Kind: "tunnel", AccountID: accountID, CreatedAt: position.CreatedAt.UTC(), ID: position.ID,
+		Version: 1, Kind: "tunnel", AccountID: accountID, CreatedAt: position.CreatedAt.UTC(), ID: position.ID, Paused: position.Paused,
 	})
 	if err != nil || len(payload) > maxTunnelCursorPayload {
 		return "", tunnelapi.ErrInvalidCursor
@@ -78,7 +79,7 @@ func (c *tunnelCursorCodec) Decode(raw, accountID string) (ListPosition, error) 
 	if err := decoder.Decode(&value); err != nil || decoder.Decode(&struct{}{}) != io.EOF || value.Version != 1 || value.Kind != "tunnel" || value.AccountID != accountID || value.ID == "" || value.CreatedAt.IsZero() {
 		return ListPosition{}, tunnelapi.ErrInvalidCursor
 	}
-	return ListPosition{ID: value.ID, CreatedAt: value.CreatedAt.UTC()}, nil
+	return ListPosition{ID: value.ID, CreatedAt: value.CreatedAt.UTC(), Paused: value.Paused}, nil
 }
 
 func (c *tunnelCursorCodec) sign(payload []byte) []byte {

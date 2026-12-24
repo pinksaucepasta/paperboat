@@ -11,40 +11,45 @@ import (
 	"time"
 )
 
-const countTunnelsV1 = `-- name: CountTunnelsV1 :one
-SELECT count(*) FROM tunnels AS c WHERE c.id IN (SELECT paperboat.listed_tunnel_ids($1::text, $2::boolean,
-  $3::text, $4::text, $5::text, $6::text, $7::text, $8::text, NULL, NULL, NULL))
- AND ($9::text IS NULL OR paperboat.api_token_scope_sees_item($9::text, 'tunnel', c.id))
+const countRunningTunnelsV1 = `-- name: CountRunningTunnelsV1 :one
+SELECT count(*) FILTER (WHERE c.desired_state='active' AND (c.expires_at IS NULL OR c.expires_at>now())) AS live,
+       count(*) FILTER (WHERE c.desired_state='paused') AS paused
+FROM tunnels AS c WHERE c.id IN (SELECT paperboat.listed_tunnel_ids($1::text, $2::boolean,
+  $3::text, $4::text, '', $5::text, $6::text, $7::text, NULL, NULL, NULL))
+ AND ($8::text IS NULL OR paperboat.api_token_scope_sees_item($8::text, 'tunnel', c.id))
 `
 
-type CountTunnelsV1Params struct {
+type CountRunningTunnelsV1Params struct {
 	AccountID       string
 	WorkspaceSet    bool
 	WorkspaceTeamID sql.NullString
 	Q               string
-	State           string
 	Lifetime        string
 	Owner           string
 	MachineID       string
 	ScopedToken     sql.NullString
 }
 
-// Every tunnel ListTunnelsV1 can page through with the same filters.
-func (q *Queries) CountTunnelsV1(ctx context.Context, arg CountTunnelsV1Params) (int64, error) {
-	row := q.db.QueryRow(ctx, countTunnelsV1,
+type CountRunningTunnelsV1Row struct {
+	Live   int64
+	Paused int64
+}
+
+// The counts of ListTunnelPageV1, for a list of ended tunnels.
+func (q *Queries) CountRunningTunnelsV1(ctx context.Context, arg CountRunningTunnelsV1Params) (CountRunningTunnelsV1Row, error) {
+	row := q.db.QueryRow(ctx, countRunningTunnelsV1,
 		arg.AccountID,
 		arg.WorkspaceSet,
 		arg.WorkspaceTeamID,
 		arg.Q,
-		arg.State,
 		arg.Lifetime,
 		arg.Owner,
 		arg.MachineID,
 		arg.ScopedToken,
 	)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
+	var i CountRunningTunnelsV1Row
+	err := row.Scan(&i.Live, &i.Paused)
+	return i, err
 }
 
 const getOwnedActiveTunnelHostV1 = `-- name: GetOwnedActiveTunnelHostV1 :one
@@ -170,22 +175,30 @@ func (q *Queries) ListExpiredTunnelsV1(ctx context.Context, arg ListExpiredTunne
 	return items, nil
 }
 
-const listTunnelsV1 = `-- name: ListTunnelsV1 :many
+const listTunnelPageV1 = `-- name: ListTunnelPageV1 :one
 
-SELECT c.id, c.account_id, c.name, c.desired_state, c.access_mode, c.generation, c.stable_endpoint_id, c.stable_endpoint,
-       c.created_by_host_id, c.created_by_actor_id, c.expires_at, c.summary_code, c.summary_transitioned_at, c.created_at,
-       c.updated_at, c.deleted_at, c.access_generation, c.owner_team_id, c.entry_region
-FROM tunnels AS c
-WHERE c.id IN (SELECT paperboat.listed_tunnel_ids($1::text, $2::boolean, $3::text,
-  $4::text, $5::text, $6::text, $7::text, $8::text,
-  $9::timestamptz, $10::text,
-  CASE WHEN $11::text IS NULL THEN $12::integer END)) -- the page is cut after a token's scope
- AND ($11::text IS NULL OR paperboat.api_token_scope_sees_item($11::text, 'tunnel', c.id))
-ORDER BY c.created_at DESC, c.id DESC
-LIMIT $12
+WITH seen AS MATERIALIZED (
+ SELECT c.id, c.account_id, c.created_at, c.desired_state='paused' AS paused,
+  c.desired_state='active' AND (c.expires_at IS NULL OR c.expires_at>now()) AS live
+ FROM tunnels AS c WHERE c.id IN (SELECT paperboat.listed_tunnel_ids($1::text, $2::boolean, $3::text,
+   $4::text, CASE WHEN $5::text IN ('current','live','paused') THEN '' ELSE $5::text END, $6::text,
+   $7::text, $8::text, NULL, NULL, NULL))
+  AND ($9::text IS NULL OR paperboat.api_token_scope_sees_item($9::text, 'tunnel', c.id))
+), wanted AS MATERIALIZED (
+ SELECT s.id, s.account_id, s.created_at, $5::text='current' AND s.paused AS later FROM seen AS s
+ WHERE CASE $5::text WHEN 'current' THEN s.live OR s.paused WHEN 'live' THEN s.live WHEN 'paused' THEN s.paused ELSE true END
+), page AS MATERIALIZED (
+ SELECT w.id, w.account_id, row_number() OVER (ORDER BY w.later, w.created_at DESC, w.id DESC) AS place FROM wanted AS w
+ WHERE $10::text IS NULL OR w.later>$11::boolean
+  OR (w.later=$11::boolean AND (w.created_at, w.id)<($12::timestamptz, $10::text))
+ ORDER BY w.later, w.created_at DESC, w.id DESC LIMIT $13
+)
+SELECT (SELECT count(*) FROM seen WHERE seen.live)::bigint AS live, (SELECT count(*) FROM seen WHERE seen.paused)::bigint AS paused,
+ (SELECT count(*) FROM wanted)::bigint AS total,
+ ARRAY(SELECT page.id FROM page ORDER BY page.place)::text[] AS ids, ARRAY(SELECT page.account_id FROM page ORDER BY page.place)::text[] AS owners
 `
 
-type ListTunnelsV1Params struct {
+type ListTunnelPageV1Params struct {
 	AccountID       string
 	WorkspaceSet    bool
 	WorkspaceTeamID sql.NullString
@@ -194,17 +207,27 @@ type ListTunnelsV1Params struct {
 	Lifetime        string
 	Owner           string
 	MachineID       string
-	AfterCreatedAt  sql.NullTime
-	AfterID         sql.NullString
 	ScopedToken     sql.NullString
+	AfterID         sql.NullString
+	AfterPaused     bool
+	AfterCreatedAt  sql.NullTime
 	RowLimit        int32
+}
+
+type ListTunnelPageV1Row struct {
+	Live   int64
+	Paused int64
+	Total  int64
+	Ids    []string
+	Owners []string
 }
 
 // Tunnel lifecycle queries are kept in their own sqlc input so tunnel API work
 // can evolve independently from the leases and the route API.
-// One page of the tunnels the account may manage, temporary ones too (listed_tunnel_ids, migration 837).
-func (q *Queries) ListTunnelsV1(ctx context.Context, arg ListTunnelsV1Params) ([]Tunnel, error) {
-	rows, err := q.db.Query(ctx, listTunnelsV1,
+// One page of the tunnels the account may manage, temporary ones too (listed_tunnel_ids, migration 997), with how many
+// there are: one permission pass answers both. The state 'current' is what runs, then what is paused.
+func (q *Queries) ListTunnelPageV1(ctx context.Context, arg ListTunnelPageV1Params) (ListTunnelPageV1Row, error) {
+	row := q.db.QueryRow(ctx, listTunnelPageV1,
 		arg.AccountID,
 		arg.WorkspaceSet,
 		arg.WorkspaceTeamID,
@@ -213,11 +236,29 @@ func (q *Queries) ListTunnelsV1(ctx context.Context, arg ListTunnelsV1Params) ([
 		arg.Lifetime,
 		arg.Owner,
 		arg.MachineID,
-		arg.AfterCreatedAt,
-		arg.AfterID,
 		arg.ScopedToken,
+		arg.AfterID,
+		arg.AfterPaused,
+		arg.AfterCreatedAt,
 		arg.RowLimit,
 	)
+	var i ListTunnelPageV1Row
+	err := row.Scan(
+		&i.Live,
+		&i.Paused,
+		&i.Total,
+		&i.Ids,
+		&i.Owners,
+	)
+	return i, err
+}
+
+const listTunnelsByIDV1 = `-- name: ListTunnelsByIDV1 :many
+SELECT id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region FROM tunnels WHERE id = ANY($1::text[]) ORDER BY array_position($1::text[], id)
+`
+
+func (q *Queries) ListTunnelsByIDV1(ctx context.Context, ids []string) ([]Tunnel, error) {
+	rows, err := q.db.Query(ctx, listTunnelsByIDV1, ids)
 	if err != nil {
 		return nil, err
 	}

@@ -84,16 +84,16 @@ type TunnelRepository interface {
 	VerifyHost(context.Context, string, string) error
 	Create(context.Context, CreateRecord) (MutationRecord, error)
 	Get(context.Context, string, string) (dbsqlc.Tunnel, error)
-	List(context.Context, string, *ListPosition, int) ([]dbsqlc.Tunnel, error)
-	Count(context.Context, string) (int, error)
+	List(context.Context, string, *ListPosition, int) (TunnelRows, error)
+	CountRunning(context.Context, string) (*TunnelCounts, error)
 	Patch(context.Context, PatchRecord) (MutationRecord, error)
 	// CheckAddress says what the tunnel's address would be with this label (under the base domain of its stored
 	// endpoint, not the masked one a self-hosted workspace shows) and whether it could take it.
 	CheckAddress(ctx context.Context, accountID, tunnelID, label string) (AddressCheck, error)
 	CheckNewAddress(ctx context.Context, accountID, host string) (AddressCheck, error)
 	SettleAddressMoves(ctx context.Context, input AddressSettleRecord) error
-	// ViewFacts returns, per tunnel id of the account, the address change, whether the Free plan's browser gate applies, the teams it is attached to and where it leads.
-	ViewFacts(ctx context.Context, accountID string, tunnelIDs []string) (ViewFacts, error)
+	// ViewFacts returns, per tunnel id of the accounts, the address change, whether the Free plan's browser gate applies, the teams it is attached to and where it leads.
+	ViewFacts(ctx context.Context, accountIDs, tunnelIDs []string) (ViewFacts, error)
 	MakeLasting(context.Context, LastingRecord) (MutationRecord, error)
 	Transition(context.Context, StateRecord) (MutationRecord, error)
 	ReconcileExpired(context.Context, ExpiryRecord) ([]MutationRecord, error)
@@ -192,6 +192,18 @@ type ExpiryRecord struct {
 type ListPosition struct {
 	CreatedAt time.Time
 	ID        string
+	Paused    bool // in a list of the current tunnels: among the paused ones, which come last
+}
+
+// StateCurrent lists the tunnels that run, then the paused ones.
+const StateCurrent = "current"
+
+// TunnelRows is one page of a list, and how many tunnels the whole list has.
+type TunnelRows struct {
+	Rows   []dbsqlc.Tunnel
+	More   bool
+	Total  int
+	Counts *TunnelCounts // only for the states current, live and paused
 }
 
 type SQLRepository struct {
@@ -274,73 +286,61 @@ func (r *SQLRepository) Get(ctx context.Context, accountID, tunnelID string) (db
 }
 
 // List pages the tunnels, temporary ones too.
-func (r *SQLRepository) List(ctx context.Context, accountID string, after *ListPosition, limit int) ([]dbsqlc.Tunnel, error) {
-	if strings.TrimSpace(accountID) == "" || limit < 1 || limit > tunnelapi.MaximumPageLimit+1 {
-		return nil, ErrInvalidInput
+func (r *SQLRepository) List(ctx context.Context, accountID string, after *ListPosition, limit int) (TunnelRows, error) {
+	if strings.TrimSpace(accountID) == "" || limit < 1 || limit > tunnelapi.MaximumPageLimit {
+		return TunnelRows{}, ErrInvalidInput
 	}
-	var afterCreatedAt sql.NullTime
-	var afterID sql.NullString
+	ws, selected := workspace.FromContext(ctx)
+	filters := workspace.InventoryFiltersFromContext(ctx)
+	params := dbsqlc.ListTunnelPageV1Params{
+		AccountID: accountID, RowLimit: int32(limit + 1), WorkspaceSet: selected, WorkspaceTeamID: nullableString(ws.TeamID), Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: filters.MachineID, Lifetime: filters.Lifetime, ScopedToken: auth.ScopedToken(ctx),
+	}
 	if after != nil {
 		if after.ID == "" || after.CreatedAt.IsZero() {
-			return nil, ErrInvalidInput
+			return TunnelRows{}, ErrInvalidInput
 		}
-		afterCreatedAt = sql.NullTime{Time: after.CreatedAt.UTC(), Valid: true}
-		afterID = nullableString(after.ID)
+		params.AfterCreatedAt = sql.NullTime{Time: after.CreatedAt.UTC(), Valid: true}
+		params.AfterID, params.AfterPaused = nullableString(after.ID), after.Paused
 	}
-	ws, selected := workspace.FromContext(ctx)
-	filters := workspace.InventoryFiltersFromContext(ctx)
-	params := dbsqlc.ListTunnelsV1Params{
-		AccountID: accountID, AfterCreatedAt: afterCreatedAt, AfterID: afterID, RowLimit: int32(limit), WorkspaceSet: selected, WorkspaceTeamID: nullableString(ws.TeamID), Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: filters.MachineID, Lifetime: filters.Lifetime, ScopedToken: auth.ScopedToken(ctx),
-	}
-	items, err := r.listTunnelPage(ctx, params)
+	page, err := r.db.Queries().ListTunnelPageV1(ctx, params)
 	if err != nil {
-		return nil, translate(err)
+		return TunnelRows{}, translate(err)
 	}
-	ids := make([]string, len(items))
-	for i := range items {
-		ids[i] = items[i].ID
+	out := TunnelRows{Total: int(page.Total), More: len(page.Ids) > limit}
+	if out.More {
+		page.Ids, page.Owners = page.Ids[:limit], page.Owners[:limit]
 	}
-	if len(ids) > 0 {
-		owners := make(map[string][]string)
-		for _, item := range items {
-			owners[item.AccountID] = append(owners[item.AccountID], item.ID)
+	switch filters.State {
+	case StateCurrent, "live", DesiredPaused:
+		out.Counts = &TunnelCounts{Live: int(page.Live), Paused: int(page.Paused)}
+	}
+	if len(page.Ids) == 0 {
+		return out, nil
+	}
+	switch filters.State {
+	case "ended", "expired", "stopped", "owner_disconnected", DesiredDeleted: // their health is final
+	default:
+		if err := refreshHealth(ctx, r.db.Pool(), page.Owners, page.Ids, r.now().UTC()); err != nil {
+			return TunnelRows{}, err
 		}
-		for owner, ownedIDs := range owners {
-			if err := RefreshHealth(ctx, r.db.Pool(), owner, ownedIDs, r.now().UTC()); err != nil {
-				return nil, err
-			}
-		}
-		items, err = r.listTunnelPage(ctx, params)
 	}
-	if err == nil {
-		err = r.decoratePublicEndpoints(ctx, items)
+	if out.Rows, err = r.db.Queries().ListTunnelsByIDV1(ctx, page.Ids); err != nil {
+		return TunnelRows{}, translate(err)
 	}
-	return items, translate(err)
+	return out, translate(r.decoratePublicEndpoints(ctx, out.Rows))
 }
 
-// Count is how many tunnels List pages through for the account with the request's workspace and filters.
-func (r *SQLRepository) Count(ctx context.Context, accountID string) (int, error) {
+// CountRunning counts the live and the paused tunnels, whatever state the filters ask for.
+func (r *SQLRepository) CountRunning(ctx context.Context, accountID string) (*TunnelCounts, error) {
 	if strings.TrimSpace(accountID) == "" {
-		return 0, ErrInvalidInput
+		return nil, ErrInvalidInput
 	}
 	ws, selected := workspace.FromContext(ctx)
 	filters := workspace.InventoryFiltersFromContext(ctx)
-	total, err := r.db.Queries().CountTunnelsV1(ctx, dbsqlc.CountTunnelsV1Params{
-		AccountID: accountID, WorkspaceSet: selected, WorkspaceTeamID: nullableString(ws.TeamID), Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: filters.MachineID, Lifetime: filters.Lifetime, ScopedToken: auth.ScopedToken(ctx),
+	counts, err := r.db.Queries().CountRunningTunnelsV1(ctx, dbsqlc.CountRunningTunnelsV1Params{
+		AccountID: accountID, WorkspaceSet: selected, WorkspaceTeamID: nullableString(ws.TeamID), Q: filters.Q, Owner: filters.Owner, MachineID: filters.MachineID, Lifetime: filters.Lifetime, ScopedToken: auth.ScopedToken(ctx),
 	})
-	return int(total), translate(err)
-}
-
-func (r *SQLRepository) listTunnelPage(ctx context.Context, params dbsqlc.ListTunnelsV1Params) ([]dbsqlc.Tunnel, error) {
-	rows, err := r.db.Queries().ListTunnelsV1(ctx, params)
-	if err != nil {
-		return nil, err
-	}
-	items := make([]dbsqlc.Tunnel, len(rows))
-	for i, row := range rows {
-		items[i] = dbsqlc.Tunnel(row)
-	}
-	return items, nil
+	return &TunnelCounts{Live: int(counts.Live), Paused: int(counts.Paused)}, translate(err)
 }
 
 // DefaultTunnelAccess is who can open a new tunnel that names no access mode: the selected workspace's policy.

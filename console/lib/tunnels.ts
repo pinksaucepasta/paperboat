@@ -36,14 +36,14 @@ export type PublicationFilters = { workspace: string; q: string; page: number; s
 
 /**
  * One page of the workspace's tunnels, what runs first, searched, filtered and counted by the
- * server. Without a `state` the ended ones are left out; `counts` says how many each state has. `["tunnels"]` is the
+ * server. Without a `state` the ended ones are left out; `counts` says how many run and how many are paused. `["tunnels"]` is the
  * prefix of this list: refresh it after any change to one.
  */
 export const publicationsQuery = (options: PublicationFilters) =>
   queryOptions({
     queryKey: queryKeys.publications(options.workspace, options),
     queryFn: async ({ signal }) => {
-      let counts = { live: 0, paused: 0, ended: 0 }
+      let counts = { live: 0, paused: 0 }
       const page = await cursorPage<Tunnel, PublicationPage>(
         "tunnels",
         {
@@ -63,6 +63,27 @@ export const publicationsQuery = (options: PublicationFilters) =>
     },
     placeholderData: keepWithinWorkspace(options.workspace),
     refetchInterval: 15_000,
+  })
+
+/**
+ * How many tunnels ended, with the list's search and machine. Apart from the list, which does not wait for it: a team
+ * keeps thousands of them.
+ */
+export const endedTunnelsQuery = (options: { workspace: string; q: string; machine?: string }) =>
+  queryOptions({
+    queryKey: queryKeys.endedTunnels(options.workspace, options),
+    queryFn: async ({ signal }) => {
+      const query = new URLSearchParams({
+        workspace: options.workspace,
+        state: "ended",
+        limit: "1",
+        ...(options.q && { q: options.q }),
+        ...(options.machine && { machine_id: options.machine }),
+      })
+      return (await api<PublicationPage>(`tunnels?${query}`, { signal })).total
+    },
+    placeholderData: keepWithinWorkspace(options.workspace),
+    refetchInterval: 60_000,
   })
 
 /** One page of the workspace's lasting tunnels (deleted ones are left out by the server). */

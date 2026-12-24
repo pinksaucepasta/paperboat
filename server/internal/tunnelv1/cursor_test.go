@@ -15,7 +15,7 @@ func TestTunnelCursorBindsFamilyAndRejectsUnknownFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	position := ListPosition{CreatedAt: time.Date(2026, 8, 30, 10, 0, 0, 0, time.UTC), ID: "tun_1"}
+	position := ListPosition{CreatedAt: time.Date(2026, 8, 30, 10, 0, 0, 0, time.UTC), ID: "tun_1", Paused: true}
 	cursor, err := codec.Encode("acct_1", position)
 	if err != nil {
 		t.Fatal(err)

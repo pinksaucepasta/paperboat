@@ -1,24 +1,38 @@
 -- Tunnel lifecycle queries are kept in their own sqlc input so tunnel API work
 -- can evolve independently from the leases and the route API.
 
--- name: ListTunnelsV1 :many
--- One page of the tunnels the account may manage, temporary ones too (listed_tunnel_ids, migration 837).
-SELECT c.id, c.account_id, c.name, c.desired_state, c.access_mode, c.generation, c.stable_endpoint_id, c.stable_endpoint,
-       c.created_by_host_id, c.created_by_actor_id, c.expires_at, c.summary_code, c.summary_transitioned_at, c.created_at,
-       c.updated_at, c.deleted_at, c.access_generation, c.owner_team_id, c.entry_region
-FROM tunnels AS c
-WHERE c.id IN (SELECT paperboat.listed_tunnel_ids(sqlc.arg(account_id)::text, sqlc.arg(workspace_set)::boolean, sqlc.narg(workspace_team_id)::text,
-  sqlc.arg(q)::text, sqlc.arg(state)::text, sqlc.arg(lifetime)::text, sqlc.arg(owner)::text, sqlc.arg(machine_id)::text,
-  sqlc.narg(after_created_at)::timestamptz, sqlc.narg(after_id)::text,
-  CASE WHEN sqlc.narg(scoped_token)::text IS NULL THEN sqlc.arg(row_limit)::integer END)) -- the page is cut after a token's scope
- AND (sqlc.narg(scoped_token)::text IS NULL OR paperboat.api_token_scope_sees_item(sqlc.narg(scoped_token)::text, 'tunnel', c.id))
-ORDER BY c.created_at DESC, c.id DESC
-LIMIT sqlc.arg(row_limit);
+-- name: ListTunnelPageV1 :one
+-- One page of the tunnels the account may manage, temporary ones too (listed_tunnel_ids, migration 997), with how many
+-- there are: one permission pass answers both. The state 'current' is what runs, then what is paused.
+WITH seen AS MATERIALIZED (
+ SELECT c.id, c.account_id, c.created_at, c.desired_state='paused' AS paused,
+  c.desired_state='active' AND (c.expires_at IS NULL OR c.expires_at>now()) AS live
+ FROM tunnels AS c WHERE c.id IN (SELECT paperboat.listed_tunnel_ids(sqlc.arg(account_id)::text, sqlc.arg(workspace_set)::boolean, sqlc.narg(workspace_team_id)::text,
+   sqlc.arg(q)::text, CASE WHEN sqlc.arg(state)::text IN ('current','live','paused') THEN '' ELSE sqlc.arg(state)::text END, sqlc.arg(lifetime)::text,
+   sqlc.arg(owner)::text, sqlc.arg(machine_id)::text, NULL, NULL, NULL))
+  AND (sqlc.narg(scoped_token)::text IS NULL OR paperboat.api_token_scope_sees_item(sqlc.narg(scoped_token)::text, 'tunnel', c.id))
+), wanted AS MATERIALIZED (
+ SELECT s.id, s.account_id, s.created_at, sqlc.arg(state)::text='current' AND s.paused AS later FROM seen AS s
+ WHERE CASE sqlc.arg(state)::text WHEN 'current' THEN s.live OR s.paused WHEN 'live' THEN s.live WHEN 'paused' THEN s.paused ELSE true END
+), page AS MATERIALIZED (
+ SELECT w.id, w.account_id, row_number() OVER (ORDER BY w.later, w.created_at DESC, w.id DESC) AS place FROM wanted AS w
+ WHERE sqlc.narg(after_id)::text IS NULL OR w.later>sqlc.arg(after_paused)::boolean
+  OR (w.later=sqlc.arg(after_paused)::boolean AND (w.created_at, w.id)<(sqlc.narg(after_created_at)::timestamptz, sqlc.narg(after_id)::text))
+ ORDER BY w.later, w.created_at DESC, w.id DESC LIMIT sqlc.arg(row_limit)
+)
+SELECT (SELECT count(*) FROM seen WHERE seen.live)::bigint AS live, (SELECT count(*) FROM seen WHERE seen.paused)::bigint AS paused,
+ (SELECT count(*) FROM wanted)::bigint AS total,
+ ARRAY(SELECT page.id FROM page ORDER BY page.place)::text[] AS ids, ARRAY(SELECT page.account_id FROM page ORDER BY page.place)::text[] AS owners;
 
--- name: CountTunnelsV1 :one
--- Every tunnel ListTunnelsV1 can page through with the same filters.
-SELECT count(*) FROM tunnels AS c WHERE c.id IN (SELECT paperboat.listed_tunnel_ids(sqlc.arg(account_id)::text, sqlc.arg(workspace_set)::boolean,
-  sqlc.narg(workspace_team_id)::text, sqlc.arg(q)::text, sqlc.arg(state)::text, sqlc.arg(lifetime)::text, sqlc.arg(owner)::text, sqlc.arg(machine_id)::text, NULL, NULL, NULL))
+-- name: ListTunnelsByIDV1 :many
+SELECT * FROM tunnels WHERE id = ANY(sqlc.arg(ids)::text[]) ORDER BY array_position(sqlc.arg(ids)::text[], id);
+
+-- name: CountRunningTunnelsV1 :one
+-- The counts of ListTunnelPageV1, for a list of ended tunnels.
+SELECT count(*) FILTER (WHERE c.desired_state='active' AND (c.expires_at IS NULL OR c.expires_at>now())) AS live,
+       count(*) FILTER (WHERE c.desired_state='paused') AS paused
+FROM tunnels AS c WHERE c.id IN (SELECT paperboat.listed_tunnel_ids(sqlc.arg(account_id)::text, sqlc.arg(workspace_set)::boolean,
+  sqlc.narg(workspace_team_id)::text, sqlc.arg(q)::text, '', sqlc.arg(lifetime)::text, sqlc.arg(owner)::text, sqlc.arg(machine_id)::text, NULL, NULL, NULL))
  AND (sqlc.narg(scoped_token)::text IS NULL OR paperboat.api_token_scope_sees_item(sqlc.narg(scoped_token)::text, 'tunnel', c.id));
 
 -- name: UpdateTunnelFieldsV1 :one
