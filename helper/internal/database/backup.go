@@ -189,6 +189,9 @@ func archiving(ctx context.Context, port int) bool {
 
 // backupsOff removes the schedule and the archiving; the backups that exist stay where they are.
 func backupsOff(ctx context.Context) error {
+	if err := refuseUnfinishedRestore(dataDir); err != nil {
+		return err // it would turn archiving on or off in a database that may still be given up
+	}
 	if err := removeFiles(cronFile); err != nil {
 		return err
 	}

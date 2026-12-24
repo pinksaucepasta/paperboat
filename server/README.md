@@ -184,9 +184,12 @@ Optional features (each group all or nothing): GitHub OAuth for config sync
 teams can connect repositories of their own),
 GlitchTip error reporting (`PAPERBOAT_SENTRY_*`), PostHog (`PAPERBOAT_POSTHOG_*`), operator tokens
 (`PAPERBOAT_STATUS_NODES_TOKEN`,
-`PAPERBOAT_CONSOLE_CLIENT_IP_KEY`), `PAPERBOAT_OPERATOR_EMAIL`, regional server nodes
-(`PAPERBOAT_REGIONAL_*`), release authority keys (`PAPERBOAT_RELEASE_AUTHORITY_*`) and test
+`PAPERBOAT_CONSOLE_CLIENT_IP_KEY`), `PAPERBOAT_OPERATOR_EMAIL`, several server regions
+(`PAPERBOAT_REGIONAL_*`, `server/ee` only), release authority keys (`PAPERBOAT_RELEASE_AUTHORITY_*`) and test
 fixtures (`PAPERBOAT_TEST_FIXTURES_TOKEN`: names under `smoke.<domain>` in the certificate zone).
+
+How long a server without plans keeps its logs: `PAPERBOAT_AUDIT_LOG_DAYS` (365 when unset, at least 30) and
+`PAPERBOAT_NETWORK_LOG_DAYS` (90 when unset, never more than the audit log).
 
 Diagnostics object storage (required in production):
 

@@ -5887,7 +5887,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read the managed nodes and machines the status page and the operators' problems page watch
+         * Read the managed nodes the status page checks, and the ones the server has not heard from
          * @description Uses only its dedicated bearer (PAPERBOAT_STATUS_NODES_TOKEN); the route does not exist without one. It never accepts browser staff authority or CSRF.
          */
         get: operations["get_status_nodes"];
@@ -33070,7 +33070,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The enrolled, enabled managed nodes with an endpoint, one entry per role; every managed machine with its last usage report; and counts of work stuck on the server. */
+            /** @description The enrolled, enabled managed nodes with an endpoint, one entry per role, and the ids of the nodes whose machine has not reported for three minutes. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -33088,23 +33088,7 @@ export interface operations {
                                 host: string;
                                 tcp_port: number;
                             }[];
-                            machines: {
-                                id: string;
-                                name: string;
-                                nodes: string[];
-                                age_seconds: number;
-                                usage: {
-                                    cpu?: number;
-                                    memory?: number;
-                                    files?: number;
-                                    disks?: {
-                                        [key: string]: number;
-                                    };
-                                };
-                            }[];
-                            counts: {
-                                [key: string]: number;
-                            };
+                            quiet: string[];
                         };
                     };
                 };

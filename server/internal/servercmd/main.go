@@ -73,14 +73,20 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return runAdmin(args[2:], stdout, stderr)
 	case "maintenance":
 		return runMaintenance(args[2:], stdout, stderr)
-	case "enroll-node":
-		return runEnrollNode(args[2:], stdout, stderr)
 	case "recovery":
 		return runRecovery(args[2:], os.Stdin, stdout)
 	case "help", "-h", "--help":
 		printUsage(stdout)
 		return nil
 	default:
+		for _, c := range edition.Commands {
+			if c.Name == args[1] {
+				return c.Run(args[2:], stdout, stderr)
+			}
+		}
+		if args[1] == "enroll-node" { // what an operator of several servers types
+			return errors.New("enroll-node: several server machines for one installation are not part of this server (server/ee has them); run Paperboat on one server")
+		}
 		return fmt.Errorf("unknown command %q", args[1])
 	}
 }
@@ -426,6 +432,8 @@ Usage:
   paperboat-server admin machine-code -parts PARTS [-config path]
   paperboat-server maintenance on|off|status [-text TEXT] [-until TIME] [-config path]
   paperboat-server recovery save|show
-  paperboat-server enroll-node -region R -instance slot-NN -host H -config-out PATH
 `)
+	for _, c := range edition.Commands {
+		fmt.Fprintf(w, "  paperboat-server %s\n", c.Usage)
+	}
 }

@@ -1,7 +1,7 @@
 ---
 import Legal from "../../layouts/Legal.astro"
 import Fact from "../../components/Fact.astro"
-import { auditRetention } from "../../site"
+import { auditRetention, flowLogRetention } from "../../site"
 
 const sections: [string, string][] = [
   ["who", "Who we are"],
@@ -27,9 +27,11 @@ const held = [
   ["Files", "Names, sizes and hashes of files sent to an online machine; read live and not stored: an Inbox's file names, sizes and times", "Ask the receiving side, show your Inbox", "Contract"],
   ["Services", "Ports, hosts and subnets you publish; addresses, MAC addresses and names a LAN scan finds", "Show and reach them", "Contract"],
   ["Config sync", "Repository, paths of skipped and conflicting files, your GitHub access, encrypted", "Sync your settings", "Contract"],
-  ["Recordings", "Who, which machine, when, size; the recording itself is not here", "List and play recordings", "Contract"],
+  ["Recordings", "Who, which machine, when, size; for one shared by link, who may open it, with email addresses; a team bucket's keys, encrypted; the recording itself is not here", "List, play and share recordings", "Contract"],
   ["Sign-ins", "Hashed tokens, device type and OS", "Keep you signed in", "Contract"],
   ["Audit events", "Who did what, to what, from where", "Show you and your team what happened", "Contract; legitimate interest"],
+  ["Network logs", "On Pro and Team: who connected to which machine and port, when, how and how much data, with email addresses and machine names", "Show you and your team who connected", "Contract; legitimate interest"],
+  ["AI agents", "Agents connected to our server: which agent, what it may change, and calls waiting for your approval, with their contents", "Let your agent act for you", "Contract"],
   ["ENV", "Variable names and recipients; values only as ciphertext", "Deliver values to your machines", "Contract"],
   ["Usage", "Bytes through our relays and edges", "Limits, fair use, billing", "Contract"],
   ["Billing", "Plan, seats, Stripe ids; card data stays with Stripe", "Charge and meet tax law", "Contract; legal obligation"],
@@ -95,11 +97,16 @@ const held = [
         hold nothing about you, and PostHog works out your approximate country and city from your network address, then discards the
         address. Until you accept, or if you reject, nothing is stored on or read from your device for analytics: PostHog counts the visit
         with a hash of your network address and browser that changes every day, and discards the address. Rejecting deletes the IDs. No
-        session recording, no ad trackers, no selling of data. Do Not Track and Global Privacy Control turn analytics off entirely. Legal
+        session recording, no ad trackers, no selling of data. Do Not Track and Global Privacy Control turn the website's and the console's analytics off. Legal
         basis: your consent for the IDs (ePrivacy Directive art. 5(3), GDPR Art. 6(1)(a)); our legitimate interest in understanding how the
         website is used for the counts without them (GDPR Art. 6(1)(f)). The website sets no cookies; it remembers your choice in your
         browser. The console uses only strictly necessary cookies and
         browser storage, for sign-in, security, preferences and short-lived access to shared terminals and protected tunnels.
+      </p>
+      <p>
+        The console and our server also send PostHog events under your account's ID, such as signing up and first using a feature, without
+        asking first. They hold no email, names or anything you type. The console's stop when you turn off Share usage statistics in
+        Settings, or with Do Not Track or Global Privacy Control. The server's have no switch.
       </p>
     </div>
   </section>
@@ -108,8 +115,8 @@ const held = [
     <h2>Automatic error reports</h2>
     <div class="prose">
       <p>
-        By default, the Paperboat app (pb, on your machines) sends crash and error reports, and anonymous failure counts, to our own
-        error tracker, which we run on our server in Helsinki, Finland. No third-party error-tracking provider receives them. This lets us find and fix failures. A report contains the app version, OS and architecture, the error type, the stack
+        By default, pb on your machines, the Android app and the web console send crash and error reports to our own
+        error tracker, which we run on our server in Helsinki, Finland. No third-party error-tracking provider receives them. pb also sends anonymous failure counts. This lets us find and fix failures. A report contains the app version, OS and architecture, the error type, the stack
         trace, and failure counts by reason. A report can include the machine's Paperboat ID, which we can link to your account.
       </p>
       <p>
@@ -118,7 +125,8 @@ const held = [
         tunnels. Secrets are removed before anything is sent.
       </p>
       <p>
-        To turn reports off, set <code>PB_TELEMETRY=0</code> or run <code>pb config set telemetry off</code>. Local logs keep working. Support
+        To turn reports off, set <code>PB_TELEMETRY=0</code> or run <code>pb config set telemetry off</code>. In the Android app, turn off Send error reports in Settings; the web console's reports have no
+        switch. Local logs keep working. Support
         is best-effort without reports. A bug report is separate: it goes only when you run <code>pb bugreport</code>, and then it is uploaded: a redacted bundle
         (manifest, recent events, redacted events and status; secrets, file contents and terminal output are removed), whose
         categories and size the command prints. <code>pb bugreport --record</code> does the same after you reproduce the problem and,
@@ -141,6 +149,10 @@ const held = [
         authorities when the law requires. Where the law allows, we tell the affected customer. In a team, owners and admins see members, machines and audit
         events.
       </p>
+      <p>
+        An app on somebody's machine that you open over private access, or a tunnel limited to its owner, a team or named people, receives your
+        account ID, email and name.
+      </p>
     </div>
   </section>
 
@@ -151,7 +163,10 @@ const held = [
         <li>Account, team and machine data: until the account is deleted.</li>
         <li>Deleted teams: removed after a grace period of about 30 days, except billing records the law requires us to keep.</li>
         <li>Audit events: {auditRetention[0]} on Free, {auditRetention[1]} on Pro, {auditRetention[2]} on Team.</li>
-        <li>Team recordings in the team's own bucket follow that bucket's settings.</li>
+        <li>Recordings are deleted from a machine 30 days after they start, and from a team's bucket after 60 days.</li>
+        <li>Network logs: {flowLogRetention[1]} on Pro, {flowLogRetention[2]} on Team, none on Free.</li>
+        <li>Bug report bundles: 14 days.</li>
+        <li>AI agent approval requests: removed after a day, the next time your agent asks for one.</li>
         <li>Automatic error reports: up to 90 days, then deleted.</li>
       </ul>
       <p>

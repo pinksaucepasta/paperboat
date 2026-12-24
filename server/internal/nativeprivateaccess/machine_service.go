@@ -56,9 +56,14 @@ func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Reque
 	}()
 	// Grants of one CLI session queue here, so the existing-session lookup and the insert below cannot both miss
 	// and issue two sessions, and the SDK operation count is read after the previous grant's insert.
-	var locked string
-	if e := tx.QueryRowContext(ctx, `SELECT id FROM paperboat.cli_client_sessions WHERE id=$1 AND user_id=$2 FOR NO KEY UPDATE`, in.CLIClientSessionID, in.UserID).Scan(&locked); e != nil {
+	var email, name, token string
+	if e := tx.QueryRowContext(ctx, `SELECT u.primary_email,u.display_name,CASE WHEN c.api_token_id IS NULL AND c.recipe_id IS NULL THEN '' ELSE coalesce(nullif(t.name,''),nullif(r.name,''),'token') END
+ FROM paperboat.cli_client_sessions c JOIN paperboat.users u ON u.id=c.user_id LEFT JOIN paperboat.api_tokens t ON t.id=c.api_token_id LEFT JOIN paperboat.recipes r ON r.id=c.recipe_id
+ WHERE c.id=$1 AND c.user_id=$2 FOR NO KEY UPDATE OF c`, in.CLIClientSessionID, in.UserID).Scan(&email, &name, &token); e != nil {
 		return Target{}, mapResolveError(e)
+	}
+	if token != "" { // it acts as its creator, who is not the one connecting
+		email, name = "", ""
 	}
 	if e := auth.AuthorizeAPITokenSession(ctx, tx, in.UserID, in.CLIClientSessionID, in.ResourceID, "private_access", port); e != nil {
 		if e == auth.ErrOutsideTokenScope {
@@ -89,7 +94,7 @@ func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Reque
 		}
 	}
 	now := r.now()
-	out := Target{AccountID: in.AccountID, UserID: in.UserID, ResourceKind: "machine_service", ResourceID: in.ResourceID, MachineID: in.ResourceID, RouteID: in.RouteID, Protocol: protocol, TargetScheme: protocol, PolicyGeneration: authority.Generation}
+	out := Target{AccountID: in.AccountID, UserID: in.UserID, ResourceKind: "machine_service", ResourceID: in.ResourceID, MachineID: in.ResourceID, RouteID: in.RouteID, Protocol: protocol, TargetScheme: protocol, PolicyGeneration: authority.Generation, Email: email, Name: name, TokenName: token}
 	// No FOR SHARE: a share lock on rows the machine heartbeat rewrites would make the grant wait on every heartbeat.
 	var services []byte
 	var snapshotExpiry time.Time

@@ -378,6 +378,7 @@ app_version
 appears
 append_after_commit
 append_before_commit
+appidentity
 apple
 application
 application_authenticate
@@ -675,6 +676,7 @@ become
 been
 before
 before_id
+began
 begin
 begin_update
 behind
@@ -1491,6 +1493,7 @@ connector_stream
 connector_unavailable
 connector_version
 connectorprotocol
+connects
 conpty
 consent
 consent_remove_failed
@@ -2259,6 +2262,7 @@ encrypted
 encryption
 encryption_key
 encryption_key_ids
+encrypts
 end
 end_behavior
 end_of_stream
@@ -5087,6 +5091,7 @@ paperboat-server
 paperboat-tuf
 paperboat_addon
 paperboat_approved_winget
+paperboat_audit_log_days
 paperboat_billing_stripe_tax
 paperboat_certificates_challenge
 paperboat_certificates_enabled
@@ -5154,6 +5159,7 @@ paperboat_maintenance
 paperboat_mint_active_key_id
 paperboat_mint_signing_keys_file
 paperboat_mint_withdrawn
+paperboat_network_log_days
 paperboat_operator_email
 paperboat_pro
 paperboat_relay_admissions_total
@@ -6117,6 +6123,7 @@ ready_by_direct
 ready_by_relay
 ready_routes
 real
+really
 reason
 reattach
 reauth
@@ -7077,6 +7084,7 @@ seed_base64url
 seek
 seeking
 seen
+sees
 segment
 segments
 select
@@ -7517,6 +7525,7 @@ sshd_config
 sshd_unreachable
 sshnames
 ssl
+sslmode
 sso
 sso-exempt
 sso_addon
@@ -8119,6 +8128,7 @@ token_expires_at
 token_failures_burst
 token_failures_per_minute
 token_id
+token_name
 token_payload
 token_sha256
 token_shape
@@ -8703,6 +8713,7 @@ verified
 verified_edge
 verifier
 verify
+verify-full
 verify-ingress
 verify-published
 verify_workspace_domain
@@ -8902,6 +8913,7 @@ worker_recovery
 worker_reporting_cleanup
 worker_reporting_storage
 worker_selfhost_ingress
+worker_server_names
 worker_service_scope
 worker_stale_nodes
 worker_stall_timeout
