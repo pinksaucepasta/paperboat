@@ -76,7 +76,7 @@ export function CodeField({
       >
         <InputOTPGroup className="w-full">
           {Array.from({ length: digits }, (_, index) => (
-            <InputOTPSlot key={index} index={index} className="aspect-square size-auto w-1/6 text-4xl leading-none font-bold tabular-nums [&_.animate-caret-blink]:h-8" />
+            <InputOTPSlot key={index} index={index} className="aspect-square size-auto w-1/6 font-mono text-2xl leading-none font-semibold [&_.animate-caret-blink]:h-6" />
           ))}
         </InputOTPGroup>
       </InputOTP>
