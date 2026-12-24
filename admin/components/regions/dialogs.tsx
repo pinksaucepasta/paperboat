@@ -49,7 +49,7 @@ export function regionActions(region: Region, removed: () => void): RowAction[] 
     ...(region.enabled
       ? []
       : ([
-          { key: "enable", label: "Turn on", dialog: (c) => <ActionDialog {...c} title={`Turn on ${region.display_name}?`} description="Servers can be added again. Its servers stay out of service until you put each back." target={region.id} submitLabel="Turn on" run={(h) => operatorAction("POST", path(region, "enable"), h, body)} /> },
+          { key: "enable", label: "Turn on", dialog: (c) => <ActionDialog {...c} title={`Turn on ${region.display_name}?`} description="Nodes can be added again. Its nodes stay out of service until you put each back." target={region.id} submitLabel="Turn on" run={(h) => operatorAction("POST", path(region, "enable"), h, body)} /> },
           {
             key: "empty",
             label: "Move people away now",
@@ -63,7 +63,7 @@ export function regionActions(region: Region, removed: () => void): RowAction[] 
             label: "Turn off",
             destructive: true,
             dialog: (c) => (
-              <ActionDialog {...c} title={`Turn off ${region.display_name}?`} description="Its servers go out of service and everyone on them moves to other regions now. You can turn it on again and put the servers back." target={region.id} destructive reason confirmName={region.display_name} submitLabel="Turn off" run={(h) => operatorAction("POST", path(region, "disable"), h, body)} />
+              <ActionDialog {...c} title={`Turn off ${region.display_name}?`} description="Its nodes go out of service and everyone on them moves to other regions now. You can turn it on again and put the nodes back." target={region.id} destructive reason confirmName={region.display_name} submitLabel="Turn off" run={(h) => operatorAction("POST", path(region, "disable"), h, body)} />
             ),
           },
         ] satisfies RowAction[])
@@ -73,7 +73,7 @@ export function regionActions(region: Region, removed: () => void): RowAction[] 
       label: "Remove region",
       destructive: true,
       dialog: (c) => (
-        <ActionDialog {...c} title={`Remove ${region.display_name}?`} description="Only a region without servers that nobody uses can be removed. It can’t be undone." target={region.id} destructive reason confirmName={region.display_name} submitLabel="Remove" run={(h) => operatorAction("DELETE", path(region), h)} onDone={removed} />
+        <ActionDialog {...c} title={`Remove ${region.display_name}?`} description="Only a region without nodes that nobody uses can be removed. It can’t be undone." target={region.id} destructive reason confirmName={region.display_name} submitLabel="Remove" run={(h) => operatorAction("DELETE", path(region), h)} onDone={removed} />
       ),
     },
   ]

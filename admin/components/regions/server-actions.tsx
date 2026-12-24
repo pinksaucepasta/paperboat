@@ -6,10 +6,11 @@ import { ActionDialog } from "@/components/action-dialog"
 import { TextField } from "@/components/fields"
 import { copyAction, type DialogControl, type RowAction } from "@/components/row-menu"
 import { operatorAction, type ActionHeaders } from "@/lib/api"
+import { serverPath } from "@/components/regions/selfhost"
 import { count } from "@/lib/format"
-import { stateOf, sum, updateOf, type Node, type Server } from "@/lib/servers"
+import { onNodes, sum, updateOf, type Node, type SelfhostServer, type Server } from "@/lib/servers"
 
-/** One action on both jobs of a server, one after the other; each keeps its own retry key, so trying again repeats nothing. */
+/** One action on both nodes of a server, one after the other; each keeps its own retry key, so trying again repeats nothing. */
 async function onEach(nodes: Node[], h: ActionHeaders, action: string, body: (n: Node) => object = (n) => ({ revision: n.revision })) {
   for (const n of nodes) await operatorAction("POST", `/v1/admin/nodes/${encodeURIComponent(n.id)}/${action}`, { ...h, target: n.id, key: `${h.key}-${n.id}`.slice(0, 128) }, body(n))
 }
@@ -23,51 +24,55 @@ function CityDialog({ server, ...control }: { server: Server } & DialogControl) 
   )
 }
 
-/** What an admin can do to one of our servers. */
-export function serverActions(server: Server): RowAction[] {
-  const { nodes, installations, name, host } = server
-  const state = stateOf(server)
-  const update = updateOf(server)
+/** Removing a node: why it goes, its ID typed, and one request that takes both its jobs. */
+export function RemoveDialog({ row, ...control }: { row: Server } & Omit<React.ComponentProps<typeof ActionDialog>, "title" | "target" | "submitLabel" | "run">) {
+  const { server, nodes, host, name } = row
   const machines = sum(nodes, (n) => n.carriers)
-  const target = nodes[0]?.id ?? installations[0]?.installation_id ?? host
-  const out = state === "out" || state === "emptying"
-  // Every job of a server has its own update request.
-  // Two servers can be in one city: what is typed must name one of them.
-  const label = host.split(".")[0] || name
-  const waiting = installations.filter((i) => i.update_available)
+  // Two nodes can be in one city: what is typed must name one of them.
+  const label = server?.id ?? (host.split(".")[0] || name)
+  return (
+    <ActionDialog
+      {...control}
+      title={`Remove ${label}?`}
+      description={`${machines > 0 ? `${count(machines, "machine still uses", "machines still use")} it and lose it now: take it out of service first. ` : ""}It can’t come back; add it again as a new node. Uninstall it on the node afterwards.`}
+      target={server?.server_id ?? nodes[0].id}
+      destructive
+      reason
+      confirmName={label}
+      submitLabel="Remove"
+      run={(h) => (server ? operatorAction("DELETE", serverPath(server.server_id), h) : onEach(nodes, h, "retire"))}
+    />
+  )
+}
+
+function UpdateDialog({ server, to, ...control }: { server: SelfhostServer; to: string } & DialogControl) {
+  return <ActionDialog {...control} title={`Update ${server.name} to ${to}?`} description="It starts within a minute and goes back to the old version by itself if the new one does not work." target={server.server_id} submitLabel="Update" run={(h) => operatorAction("POST", `${serverPath(server.server_id)}/update`, h, {})} />
+}
+
+/** What an admin can do to a node: in the row's menu all of it; its panel has Update and Remove of its own. */
+export function serverActions(row: Server, inPanel = false): RowAction[] {
+  const { nodes, server, name, host } = row
+  const on = onNodes(row)
+  const out = on.filter((n) => n.state === "draining" || (n.state === "offline" && !n.ready))
+  const allOut = on.length > 0 && out.length === on.length
+  const update = updateOf(row)
+  const machines = sum(nodes, (n) => n.carriers)
+  const target = nodes[0]?.id ?? server?.server_id ?? host
   return [
-    ...(out
-      ? [{ key: "resume", label: "Put back in service", icon: PlayIcon, dialog: (c: DialogControl) => <ActionDialog {...c} title={`Put ${name} back in service?`} description="It takes machines again as soon as it answers." target={target} submitLabel="Put back" run={(h) => onEach(nodes, h, "resume")} /> }]
+    ...(allOut
+      ? [{ key: "resume", label: "Put back in service", icon: PlayIcon, dialog: (c: DialogControl) => <ActionDialog {...c} title={`Put ${name} back in service?`} description="It takes machines again as soon as it answers." target={target} submitLabel="Put back" run={(h) => onEach(out, h, "resume")} /> }]
       : []),
-    ...(update.available && !update.running
-      ? [
-          {
-            key: "update",
-            label: `Update to ${update.available}`,
-            icon: DownloadSimpleIcon,
-            dialog: (c: DialogControl) => (
-              <ActionDialog
-                {...c}
-                title={`Update ${name} to ${update.available}?`}
-                description="It starts within a minute and goes back to the old version by itself if the new one does not work."
-                target={target}
-                submitLabel="Update"
-                run={async (h) => {
-                  for (const i of waiting) await operatorAction("POST", `/v1/admin/selfhost/installations/${encodeURIComponent(i.installation_id)}/update`, { ...h, target: i.installation_id, key: `${h.key}-${i.installation_id}`.slice(0, 128) })
-                }}
-              />
-            ),
-          },
-        ]
+    ...(!inPanel && server && update.available && !update.running
+      ? [{ key: "update", label: `Update to ${update.available}`, icon: DownloadSimpleIcon, dialog: (c: DialogControl) => <UpdateDialog {...c} server={server} to={update.available!} /> }]
       : []),
     ...(nodes.length > 0
       ? [
-          { key: "city", label: "Set city", icon: MapPinIcon, dialog: (c: DialogControl) => <CityDialog {...c} server={server} /> },
+          { key: "city", label: "Set city", icon: MapPinIcon, dialog: (c: DialogControl) => <CityDialog {...c} server={row} /> },
           { key: "check", label: "Check public address again", icon: ArrowsClockwiseIcon, dialog: (c: DialogControl) => <ActionDialog {...c} title={`Check the public address of ${name}?`} description="We try to reach it from outside, as visitors do." target={target} submitLabel="Check" run={(h) => onEach(nodes.filter((n) => n.ready), h, "verify-ingress")} /> },
         ]
       : []),
     copyAction("address", host),
-    ...(nodes.length > 0 && !out
+    ...(on.length > 0 && !allOut
       ? [
           {
             key: "drain",
@@ -75,32 +80,11 @@ export function serverActions(server: Server): RowAction[] {
             icon: PauseIcon,
             destructive: true,
             dialog: (c: DialogControl) => (
-              <ActionDialog {...c} title={`Take ${name} out of service?`} description={`${machines > 0 ? `${count(machines, "machine moves", "machines move")} to other servers within 90 seconds. ` : ""}You can put it back.`} target={target} destructive reason submitLabel="Take out" run={(h) => onEach(nodes, h, "drain-move")} />
+              <ActionDialog {...c} title={`Take ${name} out of service?`} description={`${machines > 0 ? `${count(machines, "machine moves", "machines move")} to other nodes within 90 seconds. ` : ""}You can put it back.`} target={target} destructive reason submitLabel="Take out" run={(h) => onEach(on, h, "drain-move")} />
             ),
           },
         ]
       : []),
-    {
-      key: "remove",
-      label: "Remove server",
-      icon: TrashIcon,
-      destructive: true,
-      dialog: (c) => (
-        <ActionDialog
-          {...c}
-          title={`Remove ${label}?`}
-          description={`${machines > 0 ? `${count(machines, "machine still uses", "machines still use")} it and lose it now: take it out of service first. ` : ""}It can’t come back; add it again as a new server. Uninstall it on the server afterwards.`}
-          target={target}
-          destructive
-          reason
-          confirmName={label}
-          submitLabel="Remove"
-          run={async (h) => {
-            await onEach(nodes, h, "retire")
-            for (const i of installations) await operatorAction("DELETE", `/v1/admin/selfhost/installations/${encodeURIComponent(i.installation_id)}`, { ...h, target: i.installation_id, key: `${h.key}-${i.installation_id}`.slice(0, 128) })
-          }}
-        />
-      ),
-    },
+    ...(!inPanel ? [{ key: "remove", label: "Remove node", icon: TrashIcon, destructive: true, dialog: (c: DialogControl) => <RemoveDialog {...c} row={row} /> }] : []),
   ]
 }

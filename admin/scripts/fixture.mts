@@ -160,6 +160,20 @@ const installation = (id: string, node_id: string, endpoint_host: string, over: 
   region: "eu",
   ...over,
 })
+// shared/edgeports ServerPorts
+export const portRules = (tunnels: boolean, relay: boolean, closed: string[] = []): S["SelfhostServerPort"][] =>
+  (
+    [
+      ["tcp", "7277", "pairing"],
+      ...(tunnels ? [["tcp", "443", "https"], ["udp", "443", "http3", true], ["tcp", "80", "http", true], ["tcp", "7272", "carrier"], ["udp", "7273", "carrier"], ["tcp", "10000-59999", "tcp_tunnels", true], ["udp", "10000-59999", "udp_tunnels", true]] : []),
+      ...(relay ? [["tcp", "7274", "relay"], ["udp", "7274", "relay_address"], ["udp", "7275", "relay"]] : []),
+    ] as [S["SelfhostServerPort"]["protocol"], string, S["SelfhostServerPort"]["use"], boolean?][]
+  ).map(([protocol, ports, use, optional = false]) => ({ protocol, ports, use, optional, state: closed.includes(`${protocol} ${ports}`) ? "closed" : "open" }))
+/** A node for everyone as its install line added it: one server, two nodes. */
+export const selfhostServer = (id: string, name: string, region: string, node_ids: string[], over: Partial<S["SelfhostServer"]> = {}): S["SelfhostServer"] => ({
+  server_id: `srv_${id}`, id, name, region, address: "203.0.113.7", created_at: ago(30 * day), paired: true, last_seen_at: ago(4000), version: "2026.12.20.1",
+  tunnels: { on: true, ready: true }, relay: { on: true, ready: true }, node_ids, ports: { rules: portRules(true, true), checked_at: ago(5 * minute), checking: false }, ...over,
+})
 const hosts = ["eu-helsinki-1.nodes.example.test", "eu-helsinki-2.nodes.example.test", "eu-frankfurt-1.nodes.example.test"]
 const nodes = [
   node({ id: "relay_1", endpoint_host: hosts[0], roles: ["relay"] }),
@@ -216,9 +230,19 @@ function worldOf(size: "many" | "one" | "none") {
     blocks: some(7, block),
     regions: has ? [region("eu", "Europe", { servers: 3, down: 1 }), ...(size === "many" ? [region("us-east", "US East", { machines: 890, load_percent: 71, bytes_month: 9.4e12 }), region("asia-southeast", "Southeast Asia", { machines: 77, load_percent: 12, bytes_month: 2.2e11, servers: 1 }), region("sa", "South America", { enabled: false, machines: 0, servers: 1, bytes_month: 0, load_percent: undefined })] : [])] : [],
     nodes: has ? structuredClone(size === "many" ? nodes : nodes.slice(0, 2)) : [],
-    installations: has
-      ? nodes.slice(0, size === "many" ? 6 : 2).map((n, i) => installation(`inst_${i}`, n.id, n.endpoint_host, { ready: n.ready, version: n.version, ...(n.version === "2026.12.11.2" && { update_available: "2026.12.20.1" }) }))
+    servers: has
+      ? [
+          selfhostServer("eu-helsinki-1", "Helsinki 1", "eu", ["relay_1", "edge_1"]),
+          ...(size === "many"
+            ? [
+                selfhostServer("eu-helsinki-2", "Helsinki 2", "eu", ["relay_2", "edge_2"], { version: "2026.12.11.2", update_available: "2026.12.20.1" }),
+                selfhostServer("eu-frankfurt-1", "Frankfurt 1", "eu", ["relay_3", "edge_3"], { tunnels: { on: true, ready: false }, relay: { on: true, ready: false } }),
+              ]
+            : []),
+        ]
       : [],
+    join: undefined as S["SelfhostJoin"] | undefined,
+    joining: { region: "", id: "", name: "" },
     mainServers: [
       { id: "srv_1", region: "hel", state: "active", version: "2026.12.20.1", commit: "4f1c2ab", started_at: ago(3 * day), last_seen_at: ago(4000), healthy: true, public_address: "203.0.113.10" },
       ...(size === "many" ? [{ id: "srv_2", region: "hel", state: "draining", version: "2026.12.11.2", commit: "11ab2cd", started_at: ago(12 * day), last_seen_at: ago(4000), healthy: true, public_address: "203.0.113.11" } as const] : []),
@@ -378,11 +402,10 @@ function read(w: World, url: URL, session: string): unknown {
       const part = (machine_id: string, name: string, kind: "database" | "console"): S["MainServer"] => ({ machine_id, name, parts: [kind], version: versions[0], address: "203.0.113.20", last_report_at: ago(4000), silent: false, disks: [], certificates: [], problems: 0 })
       return { machines: w.size === "none" ? [] : [part("m_db", "db-1", "database"), part("m_web", "web-1", "console")], elsewhere: [] } satisfies S["MainServers"]
     }
-    case "selfhost": {
-      if (id === "install-options") return { installer_url: "https://get.example.test/selfhost", node_domain: "nodes.example.test", server_flags: ["--preview-domain", "tunnels.example.test"], claim_port: 7277, inbound: { relay: [], edge: [], both: [] } } satisfies S["SelfhostInstallOptions"]
-      const rows = w.installations.filter((i) => !q("region") || i.region === q("region"))
-      return installationsPage(rows)
-    }
+    case "selfhost":
+      if (id === "ports") return portRules(true, true).map(({ state: _, ...rule }) => rule)
+      if (id === "joins") return w.join ?? refuse(404, "join_not_found", "Join not found.")
+      return w.servers
     case "fleet": {
       const rows = versionsRows(w)
       const machines = rows.reduce((n, r) => n + r.machines, 0)
@@ -504,6 +527,41 @@ function read(w: World, url: URL, session: string): unknown {
 
 export type Write = { method: string; path: string; target: string; reason: string; body: Record<string, unknown> }
 
+/** The join line, and what changes a node for everyone (/v1/admin/selfhost/joins, …/servers/{id}[/update|/port-check]). */
+function writeSelfhost(w: World, method: string, part: string, serverId: string, verb: string | undefined, body: Record<string, unknown>): unknown {
+  if (part === "joins") {
+    w.joining = body as World["joining"]
+    w.join = { join_id: "join1", expires_at: new Date(Date.now() + hour).toISOString() }
+    return { ...w.join, command: "curl -fsSL https://get.example.test/selfhost | PAPERBOAT_JOIN=pbj_0123456789abcdefghijklmnopqrstuvwxyzABCDEF sh -s -- --api https://api.example.test" }
+  }
+  const server = w.servers.find((x) => x.server_id === serverId)
+  if (!server) return refuse(404, "server_not_found", "Server not found.")
+  const own = w.nodes.filter((n) => server.node_ids?.includes(n.id))
+  if (method === "DELETE") {
+    w.servers = w.servers.filter((x) => x !== server)
+    w.nodes = w.nodes.filter((n) => !own.includes(n))
+    return {}
+  }
+  if (verb === "update") return Object.assign(server, { update: { id: "u1", target_version: "2026.12.20.1", state: "downloading", updated_at: ago(0) } })
+  if (verb === "port-check") {
+    server.ports = { ...server.ports, checking: true }
+    setTimeout(() => (server.ports = { rules: portRules(server.tunnels.on, server.relay.on), checked_at: ago(0), checking: false }), 2000)
+    return server
+  }
+  const served = w.servers.some((x) => x !== server && x.region === server.region && x.tunnels.on && x.tunnels.ready)
+  if (body.tunnels === false && !served) return refuse(409, "last_serving_edge", "No other node of this region serves tunnels. Add one first, or turn the region off.")
+  for (const role of ["tunnels", "relay"] as const) {
+    if (!(role in body)) continue
+    const on = Boolean(body[role])
+    server[role] = { on, ready: on }
+    for (const n of own) if (n.roles.includes(role === "relay" ? "relay" : "edge")) Object.assign(n, { state: on ? "active" : "draining", ready: on, carriers: on ? n.carriers : 0 })
+  }
+  if (body.id) server.id = String(body.id)
+  if (body.name) server.name = String(body.name)
+  server.ports = { ...server.ports, rules: portRules(server.tunnels.on, server.relay.on) }
+  return server
+}
+
 /** What a write answers, and its effect on what is read next. */
 function write(w: World, { method, path, body, reason }: Write): unknown {
   const [area, id, action, last] = path.replace("/v1/admin/", "").split("/").map(decodeURIComponent)
@@ -526,16 +584,7 @@ function write(w: World, { method, path, body, reason }: Write): unknown {
   if (area === "nodes" && action === "resume") change(w.nodes.find((n) => n.id === id), { state: "active" })
   if (area === "nodes" && action === "site") change(w.nodes.find((n) => n.id === id), { site: String(body.site) })
   if (area === "nodes" && action === "retire") w.nodes = w.nodes.filter((n) => n.id !== id)
-  if (area === "selfhost" && method === "DELETE") w.installations = w.installations.filter((i) => i.installation_id !== action)
-  if (area === "selfhost" && last === "update") change(w.installations.find((i) => i.installation_id === action), { update: { id: "u1", target_version: "2026.12.20.1", state: "downloading", updated_at: ago(0) } })
-  if (area === "selfhost" && id === "port-checks") return { checks: [{ protocol: "tcp", port: 443, family: "ipv4", reachable: body.address !== "203.0.113.99", detail: "" }] } satisfies S["SelfhostPortChecks"]
-  if (area === "selfhost" && id === "enrollments") {
-    const host = "eu-oslo-1.nodes.example.test"
-    const added = ["relay_9", "edge_9"].map((n) => installation(`inst_${n}`, n, host, { version: "2026.12.20.1" }))
-    w.installations.push(...added)
-    w.nodes.push(node({ id: "relay_9", endpoint_host: host, roles: ["relay"], site: undefined, carriers: 0 }), node({ id: "edge_9", endpoint_host: host, roles: ["edge"], site: undefined, carriers: 0 }))
-    return { installations: added }
-  }
+  if (area === "selfhost") return writeSelfhost(w, method, id, action, last, body)
   if (area === "client-update-policy") return body
   if (area === "announcements" && !id) w.announcements.unshift({ ...(body as unknown as S["OperatorAnnouncement"]), id: "ann_new", state: "live", starts_at: ago(0), created_by: "root@example.test", created_at: ago(0), updated_at: ago(0), reads: 0, dismissals: 0 })
   if (area === "announcements" && action === "retract") change(w.announcements.find((a) => a.id === id), { state: "retracted" })
@@ -565,7 +614,7 @@ function write(w: World, { method, path, body, reason }: Write): unknown {
 
 // The server's own rules (which role, where a write's target comes from, whether it asks why), read from its source, so
 // the fixture refuses what the real guard refuses.
-const policies = [...readFileSync(new URL("../../server/internal/httpapi/operator_handlers.go", import.meta.url), "utf8").matchAll(/^\s*"(GET|POST|PUT|DELETE) (\/v1\/[^"]+)":\s*\{"(\w+)", "([^"]*)", "([^"]*)", "[^"]*", (true|false)\}/gm)].map((m) => ({
+const policies = [...readFileSync(new URL("../../server/internal/httpapi/operator_handlers.go", import.meta.url), "utf8").matchAll(/^\s*"(GET|POST|PUT|PATCH|DELETE) (\/v1\/[^"]+)":\s*\{"(\w+)", "([^"]*)", "([^"]*)", "[^"]*", (true|false)\}/gm)].map((m) => ({
   method: m[1],
   path: new RegExp(`^${m[2].replaceAll(/\{(\w+)\}/g, "(?<$1>[^/]+)")}$`),
   may: m[3],
