@@ -211,7 +211,7 @@ func (s *Service) useInvitationTx(ctx context.Context, tx *db.Tx, use linkUse) (
 			return Outcome{}, false, err
 		}
 	}
-	out, err = s.beginTx(ctx, tx, userID, methodLink, nil)
+	out, err = s.beginTx(ctx, tx, userID, methodLink)
 	if use.teamID != "" {
 		out.JoinedTeam = &auth.JoinedTeam{ID: use.teamID, Name: use.TeamName}
 	}
@@ -227,7 +227,7 @@ func (s *Service) useConfirmTx(ctx context.Context, tx *db.Tx, use linkUse) (Out
 	if err = credentials.People.SetPassword(ctx, tx, userID, use.link.PasswordHash); err != nil {
 		return Outcome{}, err
 	}
-	out, err := s.beginTx(ctx, tx, userID, methodLink, nil)
+	out, err := s.beginTx(ctx, tx, userID, methodLink)
 	out.JoinedTeam = joined
 	return out, err
 }
@@ -245,7 +245,7 @@ func (s *Service) useResetTx(ctx context.Context, tx *db.Tx, use linkUse) (Outco
 			return Outcome{}, err
 		}
 	}
-	out, err := s.beginTx(ctx, tx, use.userID, methodLink, nil)
+	out, err := s.beginTx(ctx, tx, use.userID, methodLink)
 	out.JoinedTeam = joined
 	return out, err
 }

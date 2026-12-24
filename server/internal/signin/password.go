@@ -105,12 +105,8 @@ func (s *Service) spendTx(ctx context.Context, tx *db.Tx, c checked) (bool, erro
 	return true, nil
 }
 
-// Waiting is an unfinished sign-in as the browser holds it.
-type Waiting struct{ Cookie, CSRF string }
-
-// PasswordSignIn answers ErrWrongCredentials for a wrong password, an unknown address and a locked account alike. waiting is
-// a sign-in through a provider that waits for this password, when the person said yes to connecting the provider with it.
-func (s *Service) PasswordSignIn(ctx context.Context, email, password string, waiting Waiting) (Outcome, error) {
+// PasswordSignIn answers ErrWrongCredentials for a wrong password, an unknown address and a locked account alike.
+func (s *Service) PasswordSignIn(ctx context.Context, email, password string) (Outcome, error) {
 	if _, err := s.passwordRules(ctx); err != nil {
 		return Outcome{}, err
 	}
@@ -130,24 +126,7 @@ func (s *Service) PasswordSignIn(ctx context.Context, email, password string, wa
 		if right, err = s.spendTx(ctx, tx, c); err != nil || !right {
 			return err
 		}
-		var connect *identity
-		if waiting != (Waiting{}) {
-			w, err := takeWaitingTx(ctx, tx, waiting.Cookie, stepPassword)
-			if err == nil {
-				err = w.checkCSRF(waiting.CSRF)
-			}
-			if err == nil && w.userID != c.userID {
-				err = ErrExpired // it waits for somebody else
-			}
-			if err == nil {
-				err = dropWaitingTx(ctx, tx, waiting.Cookie)
-			}
-			if err != nil {
-				return err
-			}
-			connect = w.connect
-		}
-		out, err = s.beginTx(ctx, tx, c.userID, methodPassword, connect)
+		out, err = s.beginTx(ctx, tx, c.userID, methodPassword)
 		return err
 	})
 	if errors.Is(err, credentials.ErrLocked) || err == nil && !right {
@@ -188,7 +167,7 @@ func (s *Service) SignUp(ctx context.Context, email, name, password string) (out
 			if err = credentials.People.SetPassword(ctx, tx, userID, hash); err != nil {
 				return err
 			}
-			out, err = s.beginTx(ctx, tx, userID, methodPassword, nil)
+			out, err = s.beginTx(ctx, tx, userID, methodPassword)
 			out.JoinedTeam = joined
 			return err
 		})

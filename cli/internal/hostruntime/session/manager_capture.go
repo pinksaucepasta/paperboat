@@ -87,9 +87,6 @@ func (m *Manager) capture(session *managedSession, process PTYProcess) {
 	observeSessionFailure(session, "delivery", classifySessionFailure("delivery", readErr))
 	observeSessionFailure(session, "command", classifySessionFailure("command", waitErr))
 	m.finishCapture(session, process, result, errors.Join(terminateErr, closeErr), deliveryErr, terminateErr)
-	if session.recordings != nil {
-		_, _ = session.recordings.Stop(session.id, "", recordings.ReasonSessionEnded)
-	}
 }
 
 func (m *Manager) finishCapture(
@@ -100,6 +97,12 @@ func (m *Manager) finishCapture(
 	defer session.operationMu.Unlock()
 	session.opMu.Lock()
 	defer session.opMu.Unlock()
+	defer func() {
+		// A shell started since then ended this one's recording itself; the active one is the new shell's.
+		if session.recordings != nil && (session.process == nil || session.process == process) {
+			_, _ = session.recordings.Stop(session.id, "", recordings.ReasonSessionEnded)
+		}
+	}()
 	if session.process != process {
 		observeSessionFailure(session, "lifecycle", lifecycleErr)
 		return

@@ -184,7 +184,7 @@ func TestTheLineOfANodeForEveryoneNamesIt(t *testing.T) {
 	if _, err = freshInstallConfig(t.Context(), joinFlags(t, s, "--endpoint-host", "node.example.test"), target); err == nil || !strings.Contains(err.Error(), "IPv4 address") {
 		t.Fatalf("a name as the address of a named node: %v", err)
 	}
-	s.node["runtime_domain"] = "preview.example.test"
+	s.node["runtime_domain"] = "x.tunnel.example.test"
 	if target, err = prepareJoin(t.Context(), joinerFor(t, fs), fs, dir); err != nil {
 		t.Fatal(err)
 	}
