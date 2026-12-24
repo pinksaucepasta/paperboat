@@ -159,6 +159,8 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request) (ta
 	authority, e := pickAuthority(rows)
 	if e == ErrDenied && sourceKind == "lan_service" {
 		e = lanServiceDenial(ctx, tx, in.UserID, in.ResourceID, in.ServiceID, port)
+	} else if e == ErrDenied {
+		e = machineservices.SSODueTx(ctx, tx, in.UserID, in.ResourceID, "", 0, ErrDenied)
 	}
 	if e != nil {
 		return Target{}, e
@@ -214,7 +216,7 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request) (ta
 		return Target{}, e
 	}
 	if inserted {
-		if e = r.announceSession(ctx, out.MachineID, authority.TeamID); e != nil {
+		if e = r.announceSession(ctx, out.MachineID, authority.TeamID, in.UserID); e != nil {
 			return Target{}, e
 		}
 	}
@@ -253,7 +255,8 @@ func pickAuthority(rows *sql.Rows) (out machineservices.Authority, resultErr err
 
 // lanServiceDenial names why no authority allows a LAN service grant: a service: rule of a team that has not turned
 // private access on is all that stands in the way (ErrTeamPrivateAccessOff, as for machine ports), a deny covers the port
-// (ErrDeniedByRule), or policy lets the actor reach the service on other ports but not this one (ErrPortNotAllowed); else ErrDenied.
+// (ErrDeniedByRule), policy lets the actor reach the service on other ports but not this one (ErrPortNotAllowed), or
+// only the team's SSO sign-in is missing (teams.ErrSSORequired); else ErrDenied.
 func lanServiceDenial(ctx context.Context, tx *sql.Tx, actor, machine, service string, port int) error {
 	var off, denied, otherPorts bool
 	e := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.team_resource_bindings b JOIN paperboat.workspace_policies w ON w.team_id=b.team_id AND NOT w.allow_private_access
@@ -275,7 +278,7 @@ func lanServiceDenial(ctx context.Context, tx *sql.Tx, actor, machine, service s
 	case otherPorts:
 		return ErrPortNotAllowed
 	}
-	return ErrDenied
+	return machineservices.SSODueTx(ctx, tx, actor, machine, service, port, ErrDenied)
 }
 
 // authorizeSDKService checks an API token's scope or a recipe's reach for a LAN service, as auth.AuthorizeAPITokenSession

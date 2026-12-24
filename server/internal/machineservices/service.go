@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
 	"github.com/pinksaucepasta/paperboat/server/internal/naming"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
@@ -284,6 +285,40 @@ func TeamPrivateAccessOffTx(ctx context.Context, tx *sql.Tx, actor, machine stri
  AND NOT isempty(paperboat.workspace_policy_rule_ports($1,b.team_id,$2,'private_access')))`, actor, machine).Scan(&off)
 	return off, e
 }
+
+// ssoDueSQL: would a team whose SSO sign-in the actor $1 lacks let them reach machine $2 otherwise: on port $3, at its
+// published service $4 on that port, or (port 0) as an exit node.
+const ssoDueSQL = `SELECT EXISTS(SELECT 1 FROM paperboat.team_members member JOIN paperboat.teams t ON t.team_id=member.team_id AND t.deleted_at IS NULL
+ JOIN paperboat.team_resource_bindings b ON b.team_id=t.team_id AND b.active LEFT JOIN paperboat.workspace_policies w ON w.team_id=t.team_id
+ WHERE member.account_id=$1 AND member.active AND NOT paperboat.team_member_sso_ok(t.team_id,$1) AND paperboat.team_paid_entitled(t.team_id)
+ AND NOT EXISTS(SELECT 1 FROM paperboat.service_denies($1,t.team_id,$2,$3::int) d WHERE d.kind='port' AND $4::text='')
+ AND (b.resource_kind='machine' AND b.resource_id=$2 AND CASE WHEN $3::int=0
+   THEN (SELECT m.exit_node_offered FROM paperboat.user_machines m WHERE m.id=$2) AND NOT isempty(paperboat.workspace_policy_rule_ports($1,t.team_id,$2,'exit_node'))
+   ELSE w.allow_private_access AND ($4='' AND paperboat.workspace_policy_rule_ports($1,t.team_id,$2,'private_access') @> $3::int
+    OR EXISTS(SELECT 1 FROM paperboat.machine_port_names n WHERE n.machine_id=$2 AND (n.id=$4 OR $4='' AND n.kind='port' AND n.port=$3::int)
+     AND paperboat.service_policy_ports($1,w.id,member.role,n.id,$2,false) - paperboat.service_policy_ports($1,w.id,member.role,n.id,$2,true) @> $3::int)) END
+  OR $4='' AND b.resource_kind='tunnel' AND EXISTS(SELECT 1 FROM paperboat.tunnels x JOIN paperboat.tunnel_routes r ON r.tunnel_id=x.id
+   JOIN paperboat.team_resource_grants g ON g.team_id=t.team_id AND g.account_id=$1 AND g.resource_kind='tunnel' AND g.resource_id=x.id AND g.active AND g.permission IN ('use','manage')
+   WHERE x.id=b.resource_id AND x.created_by_host_id=$2 AND x.desired_state='active' AND x.deleted_at IS NULL AND (x.expires_at IS NULL OR x.expires_at>now())
+   AND r.protocol='private_tcp' AND r.desired_state='active' AND r.origin_address IN ('127.0.0.1:'||$3::int,'[::1]:'||$3::int))))`
+
+// ssoDue names refusal's cause: teams.ErrSSORequired when only the SSO sign-in is missing. It never lets anybody in.
+func ssoDue(row interface{ Scan(...any) error }, refusal error) error {
+	var due bool
+	if e := row.Scan(&due); e != nil {
+		return e
+	}
+	if due {
+		return teams.ErrSSORequired
+	}
+	return refusal
+}
+
+// SSODueTx is why a grant for port of machine, for its published service, or for its exit node (port 0) is refused.
+func SSODueTx(ctx context.Context, tx *sql.Tx, actor, machine, service string, port int, refusal error) error {
+	return ssoDue(tx.QueryRowContext(ctx, ssoDueSQL, actor, machine, port, service), refusal)
+}
+
 func (s *Service) GetPolicy(ctx context.Context, actor, machine string) (wire.Policy, error) {
 	p := wire.Policy{Schema: "paperboat.machine-service-policy/v1", MachineID: machine}
 	e := s.DB.QueryRowContext(ctx, `SELECT machine_service_policy_generation,personal_auto_enabled FROM paperboat.user_machines WHERE id=$1 AND paperboat.machine_management_allowed($2,id)`, machine, actor).Scan(&p.Generation, &p.PersonalAutoEnabled)

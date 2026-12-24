@@ -134,6 +134,13 @@ func (s *Service) mutate(ctx context.Context, account, team, op, kind string, ex
 				return err
 			}
 			out = t
+			switch kind {
+			case "leave": // as the first answer
+				out = receipt(t)
+			case "delete": // only its owner, whom SSO never locks out; no member is left to ask about
+			default:
+				return SSOGuardTx(ctx, tx, team, account)
+			}
 			return nil
 		}
 		m, err := check(t, account, expected)
@@ -197,6 +204,9 @@ func (s *Service) mutate(ctx context.Context, account, team, op, kind string, ex
 		}
 		if err = AuditTx(ctx, tx, account, team, mutationEvents[kind], op, metadata, changes...); err != nil {
 			return err
+		}
+		if kind == "leave" { // not asked for the SSO sign-in, and no member any more
+			out = receipt(out)
 		}
 		return save(ctx, tx, account, op, digest, out)
 	})
@@ -418,7 +428,7 @@ func (s *Service) Invite(ctx context.Context, account, team string, r InviteRequ
 			if !ok || t.Deleted || !mayGrantRole(m.Role, role) {
 				return ErrForbidden
 			}
-			return nil
+			return SSOGuardTx(ctx, tx, team, account)
 		}
 		m, err := check(t, account, r.ExpectedGeneration)
 		if err != nil {
@@ -500,15 +510,30 @@ func (s *Service) Accept(ctx context.Context, account, id string, r AcceptReques
 			if _, ok := member(current, account); !ok || current.Deleted {
 				return ErrForbidden
 			}
-			out = current
-			return nil
+			out, err = joinedTx(ctx, tx, account, current)
+			return err
 		}
 		if out, err = acceptTx(ctx, tx, account, locked, id, r.OperationID); err != nil {
 			return err
 		}
-		return save(ctx, tx, account, r.OperationID, digest, out)
+		if err = save(ctx, tx, account, r.OperationID, digest, out); err != nil {
+			return err
+		}
+		out, err = joinedTx(ctx, tx, account, out)
+		return err
 	})
 	return out, err
+}
+
+// joinedTx is t as its new member sees it: only that they joined while the SSO sign-in is due, which joining does not ask for.
+func joinedTx(ctx context.Context, tx *db.Tx, account string, t Team) (Team, error) {
+	_, err := SSOCheckTx(ctx, tx, t.TeamID, account)
+	if err == ErrSSORequired {
+		role := viewerRole(t, account)
+		t, err = receipt(t), nil
+		t.MyRole = role
+	}
+	return t, err
 }
 
 // acceptTx makes the recipient of a usable invitation a member. The caller holds the lock of the team locked.

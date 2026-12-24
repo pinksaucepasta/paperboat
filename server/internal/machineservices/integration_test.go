@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/nativeprivateaccess"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
 func TestMachineServicePostgresAuthorityLifecycle(t *testing.T) {
@@ -290,7 +291,15 @@ func TestMachineServicePostgresAuthorityLifecycle(t *testing.T) {
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'tunnel',$2,$3)`, team, "ds-tunnel-"+suffix, owner)
 	exec(`INSERT INTO paperboat.team_resource_grants(team_id,account_id,resource_kind,resource_id,permission,generation,active) VALUES($1,$2,'tunnel',$3,'use',1,true)`, team, other, "ds-tunnel-"+suffix)
 	exec(`UPDATE paperboat.teams SET sso_required=true,sso_session_seconds=3600 WHERE team_id=$1`, team)
-	denied(other, 5432)
+	if _, e = resolver.ResolveNativePrivate(ctx, request(other, 5432)); e != teams.ErrSSORequired {
+		t.Fatalf("the team's tunnel with the SSO sign-in due: %v", e)
+	}
+	denied(other, 5433) // nothing would let them in there: a due sign-in is not the reason, and no way in
+	teamstest.SetMachineAccess(t, store, team, machine, other, "private_access")
+	if _, e = resolver.ResolveNativePrivate(ctx, request(other, 5433)); e != teams.ErrSSORequired {
+		t.Fatalf("a machine's port with the SSO sign-in due: %v", e)
+	}
+	teamstest.SetMachineAccess(t, store, team, machine, other)
 	exec(`UPDATE paperboat.team_members SET sso_verified_at=now() WHERE team_id=$1 AND account_id=$2`, team, other)
 	if shared, e = resolver.ResolveNativePrivate(ctx, request(other, 5432)); e != nil {
 		t.Fatalf("the team's tunnel after the SSO sign-in: %v", e)

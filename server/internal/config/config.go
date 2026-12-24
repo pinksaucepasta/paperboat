@@ -280,7 +280,7 @@ type RateLimits struct {
 	// PrivateNamesPerMinute/Burst: checks of private names from one client network (an office of computers shares one).
 	PrivateNamesPerMinute int `json:"private_names_per_minute"`
 	PrivateNamesBurst     int `json:"private_names_burst"`
-	// BrowserBeginPerMinute/Burst: anonymous browser sign-in starts (one row each, kept two minutes) from one visitor address;
+	// BrowserBeginPerMinute/Burst: anonymous browser sign-in starts (one row each, kept ten minutes) from one visitor address;
 	// BrowserBeginGlobal* the same for all visitors together; BrowserBeginMaxLive caps the rows alive at once, evicting the
 	// oldest decoys first. Past a limit the answer is the one an unknown name gets, so a flood learns nothing.
 	BrowserBeginPerMinute       int `json:"browser_begin_per_minute"`

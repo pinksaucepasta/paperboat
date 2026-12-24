@@ -26,7 +26,7 @@ import (
 )
 
 const (
-	transactionTTL = 120 * time.Second
+	transactionTTL = 10 * time.Minute // a company's sign-in with a second factor, or a new account, takes minutes
 	handoffTTL     = 30 * time.Second
 	decisionTTL    = 10 * time.Second
 )
@@ -938,7 +938,9 @@ func (s *Service) Lookup(ctx context.Context, token, host, returnPath string) (a
 			if !service {
 				return ErrNotAuthorized
 			}
-			a, e = resolveAuthority(ctx, tx, host, account, now, s.MachineServiceDomain)
+			if a, e = resolveAuthority(ctx, tx, host, account, now, s.MachineServiceDomain); e == teams.ErrSSORequired {
+				e = ErrExpired
+			}
 		} else {
 			a, e = resolveBrowserBound(ctx, tx, account, host, target.kind, target.id, target.route, now)
 		}
