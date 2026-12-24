@@ -19,6 +19,17 @@ import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/u
 import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorMessage } from "@/components/error-reference"
 
+/** Whether this page has the Approve button for the machine's waiting changes. */
+export const canApprove = (environment: ConfigEnvironment) =>
+  environment.assignment_version !== undefined &&
+  Boolean(environment.repository_name && environment.remote_revision && environment.review?.length)
+
+/** Whether Pull and Push are offered. */
+export const canForce = (environment: ConfigEnvironment) =>
+  environment.assignment_version !== undefined &&
+  Boolean(environment.repository_name && environment.remote_revision) &&
+  environment.consent_state !== "pending"
+
 /** What can be done to a machine's sync from here; conflicts themselves are resolved in Git, on the machine. */
 export function SyncActions({ environment }: { environment: ConfigEnvironment }) {
   const queryClient = useQueryClient()
@@ -28,8 +39,8 @@ export function SyncActions({ environment }: { environment: ConfigEnvironment })
   const approve = useMutation({ mutationFn: () => approveConfigRevision(environment), onSuccess: refresh })
   if (!fenced) return null
   const pending = environment.consent_state === "pending"
-  const waiting = (environment.review?.length ?? 0) > 0 && Boolean(environment.remote_revision)
-  const force = environment.remote_revision && !pending
+  const waiting = canApprove(environment)
+  const force = canForce(environment)
   const mode = environment.mode
   return (
     <Section title="Manage">

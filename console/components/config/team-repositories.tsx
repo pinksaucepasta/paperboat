@@ -153,6 +153,9 @@ function ConnectDialog({ team, onClose, onDone }: { team: string; onClose: () =>
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogTitle>Connect a repository</DialogTitle>
+        <p className="text-sm text-muted-foreground">
+          GitHub only: the team reads it through GitHub, so members need no account or key of their own.
+        </p>
         {github.isError ? (
           <LoadError what="your GitHub accounts" error={github.error} retry={() => github.refetch()} />
         ) : !github.data ? (
