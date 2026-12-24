@@ -270,6 +270,12 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 			t.Errorf("SSO sign-in due, %s to %s: %v, want %v", c.actor, c.address, err, c.want)
 		}
 	}
+	// Whoever published a service reaches it without a rule.
+	exec(`UPDATE paperboat.machine_port_names SET created_by=$2 WHERE id=$1`, nas, stranger)
+	if _, err := grant(stranger, "machine_lan_service", nas, "192.168.1.20:22"); err != teams.ErrSSORequired {
+		t.Errorf("SSO sign-in due, the publisher: %v", err)
+	}
+	exec(`UPDATE paperboat.machine_port_names SET created_by=$2 WHERE id=$1`, nas, publisher)
 	exec(`UPDATE paperboat.team_members SET sso_exempt=true WHERE team_id=$1 AND account_id=$2`, team, member)
 	if _, err := grant(member, "machine_lan_service", nas, "192.168.1.20:22"); err != nil {
 		t.Fatalf("an exempt member: %v", err)

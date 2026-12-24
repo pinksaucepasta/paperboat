@@ -291,15 +291,19 @@ func TeamPrivateAccessOffTx(ctx context.Context, tx *sql.Tx, actor, machine stri
 const ssoDueSQL = `SELECT EXISTS(SELECT 1 FROM paperboat.team_members member JOIN paperboat.teams t ON t.team_id=member.team_id AND t.deleted_at IS NULL
  JOIN paperboat.team_resource_bindings b ON b.team_id=t.team_id AND b.active LEFT JOIN paperboat.workspace_policies w ON w.team_id=t.team_id
  WHERE member.account_id=$1 AND member.active AND NOT paperboat.team_member_sso_ok(t.team_id,$1) AND paperboat.team_paid_entitled(t.team_id)
- AND NOT EXISTS(SELECT 1 FROM paperboat.service_denies($1,t.team_id,$2,$3::int) d WHERE d.kind='port' AND $4::text='')
+ AND NOT ($4::text='' AND (paperboat.machine_policy_denies_port($1,$2,'private_access',$3::int)
+  OR EXISTS(SELECT 1 FROM paperboat.service_denies($1,t.team_id,$2,$3::int) d WHERE d.kind='port')))
  AND (b.resource_kind='machine' AND b.resource_id=$2 AND CASE WHEN $3::int=0
    THEN (SELECT m.exit_node_offered FROM paperboat.user_machines m WHERE m.id=$2) AND NOT isempty(paperboat.workspace_policy_rule_ports($1,t.team_id,$2,'exit_node'))
-   ELSE w.allow_private_access AND ($4='' AND paperboat.workspace_policy_rule_ports($1,t.team_id,$2,'private_access') @> $3::int
+   ELSE $4='' AND w.allow_private_access AND paperboat.workspace_policy_rule_ports($1,t.team_id,$2,'private_access') @> $3::int
     OR EXISTS(SELECT 1 FROM paperboat.machine_port_names n WHERE n.machine_id=$2 AND (n.id=$4 OR $4='' AND n.kind='port' AND n.port=$3::int)
-     AND paperboat.service_policy_ports($1,w.id,member.role,n.id,$2,false) - paperboat.service_policy_ports($1,w.id,member.role,n.id,$2,true) @> $3::int)) END
-  OR $4='' AND b.resource_kind='tunnel' AND EXISTS(SELECT 1 FROM paperboat.tunnels x JOIN paperboat.tunnel_routes r ON r.tunnel_id=x.id
+     AND NOT paperboat.service_policy_ports($1,w.id,member.role,n.id,$2,true) @> $3::int
+     AND (n.kind<>'port' AND n.created_by=$1 OR w.allow_private_access AND paperboat.service_policy_ports($1,w.id,member.role,n.id,$2,false) @> $3::int)) END
+  OR $4='' AND b.resource_kind='tunnel' AND EXISTS(SELECT 1 FROM paperboat.tunnels x JOIN paperboat.tunnel_routes r ON r.tunnel_id=x.id AND r.deleted_at IS NULL
+   JOIN paperboat.user_machines m ON m.id=x.created_by_host_id AND m.user_id=x.account_id AND m.user_id=b.owner_account
    JOIN paperboat.team_resource_grants g ON g.team_id=t.team_id AND g.account_id=$1 AND g.resource_kind='tunnel' AND g.resource_id=x.id AND g.active AND g.permission IN ('use','manage')
    WHERE x.id=b.resource_id AND x.created_by_host_id=$2 AND x.desired_state='active' AND x.deleted_at IS NULL AND (x.expires_at IS NULL OR x.expires_at>now())
+   AND (x.owner_team_id=t.team_id OR x.owner_team_id IS NULL AND (m.owner_team_id=t.team_id OR m.owner_team_id IS NULL AND x.access_mode='team'))
    AND r.protocol='private_tcp' AND r.desired_state='active' AND r.origin_address IN ('127.0.0.1:'||$3::int,'[::1]:'||$3::int))))`
 
 // ssoDue names refusal's cause: teams.ErrSSORequired when only the SSO sign-in is missing. It never lets anybody in.
