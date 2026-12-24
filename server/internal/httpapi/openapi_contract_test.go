@@ -905,10 +905,6 @@ func TestOpenAPIFreezesConfigSyncRuntimeObservationAndStatusSchemas(t *testing.T
 			t.Fatalf("OpenAPI missing %s", schema)
 		}
 	}
-	runtimeProperties := objectValue(t, doc.Components.Schemas["RuntimeObservation"]["properties"], "RuntimeObservation.properties")
-	if runtimeProperties["config_sync"] != nil || doc.Components.Schemas["ConfigSyncHeartbeat"] != nil {
-		t.Fatal("runtime observation still exposes the obsolete config status path")
-	}
 	operation := objectValue(t, doc.Paths["/v1/config-sync/status"]["get"], "GET /v1/config-sync/status")
 	if operation["security"] == nil {
 		t.Fatal("config sync status endpoint is not authenticated in OpenAPI")

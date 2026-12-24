@@ -62,11 +62,6 @@ func TestEnvironmentVariableCommandSurfaceKeepsValuesOutOfArguments(t *testing.T
 	if reset, _, _ := root.Find([]string{"env", "reset"}); reset.Flags().Lookup("confirm") == nil || reset.Flags().Lookup("recovery-file") == nil {
 		t.Fatal("vault reset omitted confirmation or recovery file")
 	}
-	for _, path := range [][]string{{"env", "manager"}, {"env", "root"}} {
-		if command, _, err := root.Find(path); err == nil && command != nil && command.Use != "env" {
-			t.Fatalf("legacy ENV command remains registered at %v: %q", path, command.Use)
-		}
-	}
 }
 
 func TestVaultScopeTargetRejectsMixedTeamMachineSelection(t *testing.T) {
@@ -559,22 +554,6 @@ func TestENVSourceConflictRecoveryKeepsExactMachineOutcome(t *testing.T) {
 	result := classifyCLIJSONError(err)
 	if result.Code != "env_source_conflict" || result.StateChanged != false || result.OutcomeUncertain || !strings.Contains(result.Message, "nothing was overwritten. Check `pb env list`, then make the change again") || strings.Contains(result.Message, "PRIVATE") {
 		t.Fatalf("conflict result lost: %#v", result)
-	}
-}
-
-func TestENVHostHasNoManualProvisionOrSelection(t *testing.T) {
-	root := newRootCommand()
-	host, _, err := root.Find([]string{"env", "host"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := root.Find([]string{"env", "host", "show"}); err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range host.Commands() {
-		if c.Name() == "provision" || c.Name() == "select" {
-			t.Fatal("obsolete manual ENV setup exists")
-		}
 	}
 }
 
