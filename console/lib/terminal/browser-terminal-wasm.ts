@@ -39,17 +39,31 @@ export type BrowserTerminalEvent = {
 
 /** A request on a machine channel and the answer to an Inbox read (shared/machinechannel on the Go side). */
 export type MachineRequest = {
-  action: "inbox-list" | "inbox-read" | "inbox-delete" | "terminal-details"
+  action: "inbox-list" | "inbox-read" | "inbox-delete" | "inbox-send" | "terminal-details"
   file_id?: string
   offset?: number
   length?: number
   etag?: string
+  send_id?: string
+  machine_id?: string
+  poll?: boolean
   session_ids?: string[]
   lists?: { request_id: string; manifest_digest: string; sealed_manifest: string; sealed_key: string; writer_public: string }[]
   /** The server's signature that this account may ask about `session_ids` (POST terminal-sessions/details) or `lists` (team-inbox/files). */
   grant?: string
 }
+/** How far the machine is with the send `send_id` names; `error` is pb send's code. */
+export type InboxSend = { size: number; sent: number } & (
+  | { state: "starting" | "sending" | "sent" }
+  | { state: "failed"; error?: string }
+  /** The machine is signed in as somebody else or not at all: it sent nothing and will not. */
+  | { state: "not_signed_in"; etag: string; sha256: string }
+)
 export type InboxRange = { name: string; size: number; etag: string; offset: number; length: number }
+
+/** A file another machine holds, read as it is sent: each read continues the last one, or starts over at its offset. */
+export type PipedFile = { name: string; size: number; sha256: string; read(from: number): Promise<Uint8Array<ArrayBuffer>> }
+export type UploadSource = File | PipedFile
 
 export type BrowserTerminalAPI = {
   createIdentity(): Promise<{ id: string; public_key_sha256: string } | { error: string; message: string }>
@@ -70,6 +84,15 @@ export type BrowserTerminalAPI = {
     id: string,
     request: Record<string, unknown>,
   ): Promise<{ result?: unknown; error?: string; message?: string }>
+  /**
+   * Streams the file into a created transfer from `offset`. Called again with the offset it last answered, it resolves
+   * with the next progress (within seconds) until `done`: the machine has the whole file.
+   */
+  uploadFile(
+    id: string,
+    upload: { transfer_id: string; offset: number },
+    file: UploadSource,
+  ): Promise<{ result?: { offset: number; done: boolean }; error?: string; message?: string }>
   /** Inspector channels only (`mode: "inspector"`): one daemon inspector API call. */
   inspectorRequest(
     id: string,
@@ -130,6 +153,22 @@ export type WorkerStopTrigger = "worker-error" | "message-error" | "fatal" | "ca
 // When the page last woke from a freeze (Page Lifecycle `resume`).
 let resumedAt = 0
 if (typeof document !== "undefined") document.addEventListener("resume", () => (resumedAt = performance.now()))
+
+/** A piped file as the worker takes it: it asks the port for the bytes from an offset; no answer in bytes is a failed read. */
+class PortFile {
+  readonly size: number
+  readonly port: MessagePort
+  constructor(file: PipedFile) {
+    const { port1, port2 } = new MessageChannel()
+    port1.onmessage = ({ data }) =>
+      void file.read(data as number).then(
+        (bytes) => port1.postMessage(bytes, [bytes.buffer]),
+        () => port1.postMessage(null),
+      )
+    this.size = file.size
+    this.port = port2
+  }
+}
 
 function nextTask(run: () => void) {
   const { port1, port2 } = new MessageChannel()
@@ -211,9 +250,9 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
       pending.set(id, { resolve: (value) => resolve(value as T), reject, timer, bytes, method })
       pendingBytes += bytes
       try {
-        const transfer = args
-          .filter((arg): arg is Uint8Array => arg instanceof Uint8Array)
-          .map((arg) => arg.buffer as ArrayBuffer)
+        const transfer = args.flatMap((arg): Transferable[] =>
+          arg instanceof Uint8Array ? [arg.buffer as ArrayBuffer] : arg instanceof PortFile ? [arg.port] : [],
+        )
         worker.postMessage({ type: "call", id, method, args, callbackID }, transfer)
       } catch {
         fail("post-failed", method)
@@ -298,13 +337,15 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
     activity: (id) => call("activity", [id]),
     probe: (id) => call("probe", [id]),
     ack: (id, next) => call("ack", [id, next]),
-    hashFile: (file) => call("hashFile", [file]),
+    // Reads the whole file: 2 GB take longer than the default bound, which would stop the worker under every terminal.
+    hashFile: (file) => call("hashFile", [file], 0, undefined, 10 * 60_000),
     fileRequest: (id, request) => {
       const bytes = new TextEncoder().encode(JSON.stringify(request)).byteLength
       if (bytes > 48 << 10)
         return Promise.resolve({ error: "file_limit", message: "The file request exceeds the upload limit." })
       return call("fileRequest", [id, request], bytes)
     },
+    uploadFile: (id, upload, file) => call("uploadFile", [id, upload, file instanceof Blob ? file : new PortFile(file)]),
     inspectorRequest: (id, payload) => {
       const bytes = new TextEncoder().encode(JSON.stringify(payload)).byteLength
       if (bytes > 48 << 10)
