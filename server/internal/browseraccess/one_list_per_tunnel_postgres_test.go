@@ -397,6 +397,83 @@ func TestATeamsAdminNeedsItsSSOSignInForWhoCanOpenPostgres(t *testing.T) {
 	}
 }
 
+// Whoever a team lets in to a tunnel needs that team's SSO sign-in, to open it and to keep it open; not who is let in by
+// email, the owner of a personal tunnel, or whom the team never locks out.
+func TestWhomATeamLetsInNeedsItsSSOSignInPostgres(t *testing.T) {
+	f := newPrivatePolicyFixture(t)
+	f.pro()
+	member, boss := f.domain, f.subdomain
+	team := f.paidTeam("ssoopen", member, boss)
+	f.exec(`UPDATE paperboat.teams SET owner_account=$2,sso_required=true,sso_session_seconds=3600 WHERE team_id=$1`, team, boss)
+	signedIn := func(ago string) {
+		t.Helper()
+		f.exec(`UPDATE paperboat.team_members SET sso_verified_at=now()-$3::interval WHERE team_id=$1 AND account_id=$2`, team, member, ago)
+	}
+	policy := func(id, audience string, emails ...string) {
+		t.Helper()
+		f.exec(`INSERT INTO paperboat.browser_viewer_policies(resource_kind,resource_id,owner_account_id,audience,team_id,allowed_emails,generation,updated_by_account) VALUES('tunnel',$1,$2,$3,CASE WHEN $3='team' THEN $4 END,coalesce($5::text[],'{}'),1,$2)`, id, f.owner, audience, team, emails)
+	}
+	type link struct {
+		id, route, host string
+		maker           bool // its owner opens it without the sign-in
+	}
+	links := map[string]link{}
+	add := func(what, name, mode, owner string, maker bool, users ...string) string {
+		id, route, host := f.tunnelOwned(name, mode, owner)
+		f.bind(team, "tunnel", id, users...)
+		links[what] = link{id, route, host, maker}
+		return id
+	}
+	add("the team's own tunnel", "ssoown", "private", team, false, member, boss)
+	add("a tunnel shared with the team", "ssomode", "team", "", true, member, boss, f.owner)
+	policy(add("a public link for my team", "ssomine", "public", "", true), AudienceTeam)
+	governed := add("a list on the team's private tunnel", "ssolist", "private", team, false, member, boss)
+	policy(governed, AudienceSpecificEmails, "*@company.test", "*@sub.company.test")
+	defer f.exec(`DELETE FROM paperboat.browser_viewer_policies WHERE owner_account_id=$1`, f.owner) // they name the team
+
+	for what, l := range links {
+		authorize := func(token string) error {
+			_, err := f.svc.Authorize(f.ctx, AuthorizeRequest{Token: token, Host: l.host, ResourceKind: "tunnel", ResourceID: l.id, RouteID: l.route})
+			return err
+		}
+		signedIn("0")
+		token, err := f.signIn(member, l.host)
+		if err != nil {
+			t.Errorf("%s: a member who signed in: %v", what, err)
+			continue
+		}
+		if err := authorize(token); err != nil {
+			t.Errorf("%s: kept open: %v", what, err)
+		}
+		signedIn("2 hours")
+		if err := authorize(token); !errors.Is(err, ErrExpired) {
+			t.Errorf("%s: still open after the sign-in ran out: %v, want to sign in again", what, err)
+		}
+		if _, err := f.signIn(member, l.host); !errors.Is(err, teams.ErrSSORequired) {
+			t.Errorf("%s: opened without the sign-in: %v, want the SSO refusal", what, err)
+		}
+		if _, err := f.signIn(boss, l.host); err != nil {
+			t.Errorf("%s: the team's owner: %v", what, err)
+		}
+		if _, err := f.signIn(f.owner, l.host); l.maker && err != nil {
+			t.Errorf("%s: its maker: %v", what, err)
+		}
+	}
+	if _, err := f.signIn(f.owner, links["a list on the team's private tunnel"].host); !errors.Is(err, teams.ErrSSORequired) {
+		t.Errorf("who made the team's tunnel, without the sign-in: %v, want the SSO refusal", err)
+	}
+	list, _, listed := f.tunnel("ssoemail", "public")
+	policy(list, AudienceSpecificEmails, "*@company.test")
+	f.admits(listed, map[string]bool{member: true, f.other: false})
+
+	// An exempt member's opening is recorded, once.
+	f.exec(`UPDATE paperboat.team_members SET sso_exempt=true WHERE team_id=$1 AND account_id=$2`, team, member)
+	for range 2 {
+		f.admits(links["the team's own tunnel"].host, map[string]bool{member: true})
+	}
+	f.want("records of an exempt member", "1", `SELECT count(*)::text FROM paperboat.audit_events WHERE resource_id=$1 AND actor_user_id=$2 AND event_type='sso.bypassed'`, team, member)
+}
+
 // The right to a tunnel's people and keys comes from a team's policy: none of these runs beside a change of one.
 func TestWhoCanOpenWaitsForATeamChangePostgres(t *testing.T) {
 	f := newPrivatePolicyFixture(t)

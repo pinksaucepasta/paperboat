@@ -1,12 +1,14 @@
 package browseraccess
 
 import (
+	"cmp"
 	"context"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
 type requestTarget struct {
@@ -195,7 +197,29 @@ func compareRouteCandidate(left, right routeCandidate) int {
 	return 0
 }
 
+// resolveBrowserBound is resolveBound for somebody who signed in to the resource before: a team's SSO sign-in that ran
+// out since ends that (ErrExpired), and signing in again leads to Issue, which asks for it.
 func resolveBrowserBound(ctx context.Context, tx *db.Tx, account, host, kind, id, route string, now time.Time) (authority, error) {
+	a, err := resolveBound(ctx, tx, account, host, kind, id, route, now)
+	if team := a.ssoTeam(account); err == nil && team != "" {
+		if _, err = teams.SSOCheckTx(ctx, tx, team, account); err == teams.ErrSSORequired {
+			err = ErrExpired
+		}
+	}
+	return a, err
+}
+
+// ssoTeam is the team that lets the account in, whose SSO sign-in it needs then; "" for the owner of a personal link, also
+// one shared with a team, and for a person let in by email. Whoever made a team's link is one of its members here.
+func (a authority) ssoTeam(account string) string {
+	team := cmp.Or(a.policyTeam, a.team)
+	if account == a.owner && (team == "" || a.mode == "team") {
+		return a.ownerTeam
+	}
+	return team
+}
+
+func resolveBound(ctx context.Context, tx *db.Tx, account, host, kind, id, route string, now time.Time) (authority, error) {
 	a, err := resolveResource(ctx, tx, host, kind, id, route, now)
 	if err != nil {
 		return a, err

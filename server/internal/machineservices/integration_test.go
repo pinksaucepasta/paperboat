@@ -282,6 +282,30 @@ func TestMachineServicePostgresAuthorityLifecycle(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	// The team's own tunnel to the port lets the member in without a rule on the machine, with the team's SSO sign-in.
+	teamstest.SetMachineAccess(t, store, team, machine, other)
+	denied(other, 5432)
+	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,desired_state,access_mode,generation,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,owner_team_id) VALUES($1,$2,$1,'active','private',1,'endpoint_'||overlay(overlay(gen_random_uuid()::text placing '4' from 15) placing '8' from 20),'https://'||$1||'.example.test',$3,$2,$4)`, "ds-tunnel-"+suffix, owner, machine, team)
+	exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,priority,protocol,match_type,origin_scheme,origin_address,tls_verification,generation,desired_state,created_by_actor_id,updated_by_actor_id) VALUES($1,$1,'db',2,'private_tcp','catch_all','tcp','127.0.0.1:5432','not_applicable',1,'active',$2,$2)`, "ds-tunnel-"+suffix, owner)
+	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'tunnel',$2,$3)`, team, "ds-tunnel-"+suffix, owner)
+	exec(`INSERT INTO paperboat.team_resource_grants(team_id,account_id,resource_kind,resource_id,permission,generation,active) VALUES($1,$2,'tunnel',$3,'use',1,true)`, team, other, "ds-tunnel-"+suffix)
+	exec(`UPDATE paperboat.teams SET sso_required=true,sso_session_seconds=3600 WHERE team_id=$1`, team)
+	denied(other, 5432)
+	exec(`UPDATE paperboat.team_members SET sso_verified_at=now() WHERE team_id=$1 AND account_id=$2`, team, other)
+	if shared, e = resolver.ResolveNativePrivate(ctx, request(other, 5432)); e != nil {
+		t.Fatalf("the team's tunnel after the SSO sign-in: %v", e)
+	}
+	if _, e = resolver.MachineServiceCurrent(ctx, request(other, 5432), shared.AccessSessionID, shared); e != nil {
+		t.Fatalf("the team's tunnel kept open: %v", e)
+	}
+	exec(`UPDATE paperboat.team_members SET sso_verified_at=now()-interval '2 hours' WHERE team_id=$1 AND account_id=$2`, team, other)
+	if _, e = resolver.MachineServiceCurrent(ctx, request(other, 5432), shared.AccessSessionID, shared); !errors.Is(e, nativeprivateaccess.ErrDenied) {
+		t.Fatalf("the team's tunnel after the sign-in ran out: %v", e)
+	}
+	exec(`UPDATE paperboat.teams SET sso_required=false WHERE team_id=$1`, team)
+	if shared, e = resolver.ResolveNativePrivate(ctx, request(other, 5432)); e != nil {
+		t.Fatal(e)
+	}
 	exec(`UPDATE paperboat.cli_client_sessions SET state='revoked',revoked_at=now() WHERE id=$1`, other)
 	if _, e = resolver.MachineServiceCurrent(ctx, request(other, 5432), shared.AccessSessionID, shared); !errors.Is(e, nativeprivateaccess.ErrDenied) {
 		t.Fatalf("caller revocation %v", e)

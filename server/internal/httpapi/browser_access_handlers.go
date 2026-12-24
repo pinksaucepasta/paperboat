@@ -20,6 +20,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/browseraccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/browseringress"
 	"github.com/pinksaucepasta/paperboat/server/internal/privateaccess"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 type BrowserAccessHandlers struct {
@@ -52,6 +54,8 @@ func browserAccessError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, 401, "authentication_required", "Sign in again.")
 	case expectedHTTPErrorOnly(err, browseraccess.ErrAmbiguousTeamAccess):
 		writeError(w, r, 409, "ambiguous_team_access", "More than one team grants access to this resource. Use a resource with one team grant until team selection is available.")
+	case expectedHTTPErrorOnly(err, teams.ErrSSORequired):
+		writeWorkspaceError(w, r, workspace.ErrSSORequired)
 	case expectedHTTPErrorOnly(err, browseraccess.ErrAccessDenied):
 		writeError(w, r, 403, "forbidden", "This account cannot open this address.")
 	case expectedHTTPErrorOnly(err, browseringress.ErrNoEdgeDecision):
