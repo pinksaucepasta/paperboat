@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
 import { AudienceChoice, audienceOf, audiences, isGated, modeFor, upgradeHref, whoOpens } from "@/components/tunnels/free-browser-gate"
-import { TunnelStatus } from "@/components/tunnels/tunnel-status"
+import { tunnelWords } from "@/components/tunnels/tunnel-status"
 import type { Tunnel } from "@/lib/tunnels"
 
 test("on Free a public link is the owner's; on Pro it is anyone's", () => {
@@ -28,8 +28,8 @@ test("a link says who opens it: its list counts, and a TCP or UDP one is anyone'
 
 test("a tunnel's page names the region that is down; the list, with less room, says that it is", () => {
   const tunnel = { kind: "tunnel", desired_state: "active", summary_code: "region_down", region: { id: "r", name: "Europe", online: false } } as Tunnel
-  expect(renderToStaticMarkup(<TunnelStatus tunnel={tunnel} named />)).toContain("The region Europe is down")
-  expect(renderToStaticMarkup(<TunnelStatus tunnel={tunnel} />)).toContain("Region is down")
+  expect(tunnelWords(tunnel, false, true)).toBe("The region Europe is down")
+  expect(tunnelWords(tunnel, false)).toBe("Region is down")
 })
 
 test("an existing link shows the server's effective access, not its stored mode", () => {
