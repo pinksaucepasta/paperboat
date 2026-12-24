@@ -1161,7 +1161,7 @@ func TestAcquireIsBoundedWithoutACallerDeadline(t *testing.T) {
 	service.slotMu.Lock()
 	service.active = service.config.Policy.Current().MaxConcurrentTransfers
 	service.slotMu.Unlock()
-	err := service.acquire(context.Background())
+	err := service.acquire(context.Background(), nil)
 	var transferErr *Error
 	if !errors.As(err, &transferErr) || transferErr.Code != ResourceLimit {
 		t.Fatalf("acquire with no free slot = %v, want ResourceLimit", err)

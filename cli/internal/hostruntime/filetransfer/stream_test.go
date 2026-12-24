@@ -276,3 +276,32 @@ func TestAWaitForTheLastGenerationHoldsNoSlot(t *testing.T) {
 		t.Fatalf("append: %v", err)
 	}
 }
+
+func TestSegmentOnASlowLinkCommitsByTimeNotOnlyByBytes(t *testing.T) {
+	previousBytes, previousInterval, previousStep := checkpointBytes, checkpointInterval, copyStepBytes
+	checkpointBytes, checkpointInterval, copyStepBytes = 1<<30, 20*time.Millisecond, 512
+	t.Cleanup(func() {
+		checkpointBytes, checkpointInterval, copyStepBytes = previousBytes, previousInterval, previousStep
+	})
+	service, durable, _ := newService(t)
+	data := patternData(4096)
+	created, err := service.Create(context.Background(), requestFor(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := created[0].ID
+	var seen int64
+	body := &watchedBody{data: data}
+	body.before = func(left int) {
+		time.Sleep(5 * time.Millisecond)
+		if left > 0 {
+			seen = max(seen, committed(t, durable, id))
+		}
+	}
+	if _, err := service.AppendSegment(context.Background(), id, 0, body); err != nil {
+		t.Fatal(err)
+	}
+	if seen == 0 || seen >= int64(len(data)) {
+		t.Fatalf("highest offset committed before the end: %d", seen)
+	}
+}
