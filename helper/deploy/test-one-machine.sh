@@ -444,7 +444,7 @@ all_open() { # every name leads here and has a certificate that everybody trusts
 }
 sudo nft -f - <<<'table inet pb_test { chain input { type filter hook input priority -300; tcp dport 80 drop; }; }' # certificates need no port
 change() { { echo "server $here"; cat; echo send; } | docker exec -i pb-test-dns nsupdate -y "hmac-sha256:paperboat:$dns_key"; }
-zone() { docker exec pb-test-dns dig -y "hmac-sha256:paperboat:$dns_key" "@$here" "$domain" axfr | awk '/^[^;]/ { print $1 }' | grep -vE "^(ns\.|www\.)?$domain\.$" | sort -u || true; } # without the owner's records
+zone() { docker exec pb-test-dns dig -y "hmac-sha256:paperboat:$dns_key" "@$here" "$domain" axfr | awk '/^[^;]/ && $4 != "TSIG" { print $1 }' | grep -vE "^(ns\.|www\.)?$domain\.$" | sort -u || true; } # without the owner's records
 zone | sed 's/^/update delete /' | change # what the installation before made
 [ -z "$(zone)" ] || fail "the zone still holds $(zone)"
 docker rm -f pb-test-postgres >/dev/null
