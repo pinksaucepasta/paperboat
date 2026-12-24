@@ -906,6 +906,7 @@ func TestAnswersOfTwoWindowsDoNotFlipThePTYSize(t *testing.T) {
 		}
 		windows.Go(func() {
 			var next uint64
+			var early []byte
 			waiting := true
 			for {
 				event, err := manager.WaitNext(ctx, created.ID, attachment, next)
@@ -913,9 +914,15 @@ func TestAnswersOfTwoWindowsDoNotFlipThePTYSize(t *testing.T) {
 					return
 				}
 				next = event.EndSequence
-				if waiting && bytes.Contains(event.Data, []byte("ready")) {
-					waiting = false
-					ready <- struct{}{}
+				if waiting {
+					early = append(early, event.Data...)
+					// The first window is ready once it has seen the size its own attaching gave: read later, that would
+					// count as a change the key made.
+					_, after, sized := bytes.Cut(early, []byte("\x1b[8;43;130t"))
+					if i == 0 && sized && bytes.Contains(after, []byte("ready")) || i == 1 && bytes.Contains(early, []byte("ready")) {
+						waiting = false
+						ready <- struct{}{}
+					}
 				}
 				if i == 0 {
 					sizes.Add(int32(bytes.Count(event.Data, []byte("\x1b[8;"))))
