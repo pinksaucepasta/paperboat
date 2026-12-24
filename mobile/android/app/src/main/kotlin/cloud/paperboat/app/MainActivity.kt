@@ -77,7 +77,7 @@ class MainActivity : FlutterActivity() {
         if (intent.action == Intent.ACTION_VIEW) {
             // Anyone can make such a link: the app only shows the address and asks, and the core checks it.
             val link = intent.data?.takeIf { it.scheme == "paperboat" && it.host == "server" } ?: return
-            runCatching { link.getQueryParameter("address") }.getOrNull()?.takeIf { it.length in 1..300 }?.let { core?.onServerLink(it) }
+            runCatching { link.getQueryParameter("address") }.getOrNull()?.trim()?.takeIf { it.length in 1..300 }?.let { core?.onServerLink(it) }
             return
         }
         val uris: List<Uri> = runCatching {
