@@ -28,6 +28,7 @@ func browserFileFailure(remoteCode string) (string, string) {
 	case "credential_expired", "not_found_or_forbidden", "stale_generation",
 		"invalid_path", "invalid_size", "batch_limit", "offset_conflict",
 		"state_conflict", "digest_mismatch", "storage_unavailable",
+		"insufficient_storage", "file_too_large", "update_in_progress", "file_read_failed",
 		"resource_limit", "canceled", "delivery_timeout", "recipient_unavailable",
 		"capability_required", "capability_disabled", "invalid_request",
 		"operation_canceled", "deadline_exceeded", "operation_id_conflict",
