@@ -45,6 +45,13 @@ class ServiceImageContractTest(unittest.TestCase):
         self.assertIn('test "$(git rev-parse HEAD)" = "$source_sha"', source["run"])
         self.assertIn('printf \'sha=%s\\n\' "$source_sha" >> "$GITHUB_OUTPUT"', source["run"])
 
+    def test_the_error_trackers_address_may_name_a_port(self):
+        for service in ("server", "relay", "edge"):
+            text = (ROOT / service / "deploy/Dockerfile").read_text()
+            pattern = re.search(r"SENTRY_DSN\}\" \| grep -Eq '([^']+)'", text).group(1)
+            self.assertRegex("https://0a1b@errors.example.test:8443/1", pattern, service)
+            self.assertNotRegex("http://0a1b@errors.example.test/1", pattern, service)
+
     def test_images_build_on_the_tag_and_the_cli_publishes_only_from_the_publish_run_after_the_fleet_check(self):
         release = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
         jobs = release["jobs"]
