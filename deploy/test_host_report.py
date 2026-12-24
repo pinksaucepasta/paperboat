@@ -1,8 +1,6 @@
 import hashlib
 import hmac
 import json
-import os
-import re
 import sys
 import tempfile
 import unittest
@@ -32,14 +30,14 @@ class PostTest(unittest.TestCase):
                 raise answer
             return type("Response", (), {"status": answer, "__enter__": lambda s: s, "__exit__": lambda *a: None})()
         with patch.object(hr.urllib.request.OpenerDirector, "open", open_):
-            hr.post(url, self.file.name, "db", {"usage": {"memory": 1}})
+            hr.post(url, self.file.name, "deploy", {"deploy": {"result": "kept"}})
         return sent
 
     def test_the_report_is_signed_over_its_name_its_time_and_its_body(self):
         request, = self.send(200)
         body = json.loads(request.data)
-        self.assertEqual((request.full_url, body["host"], body["usage"]), ("https://status.example.test/api/report", "db", {"memory": 1}))
-        want = hmac.new(KEY.encode(), f"db\n{body['ts']}\n".encode() + request.data, hashlib.sha256).hexdigest()
+        self.assertEqual((request.full_url, body["host"], body["deploy"]), ("https://status.example.test/api/report", "deploy", {"result": "kept"}))
+        want = hmac.new(KEY.encode(), f"deploy\n{body['ts']}\n".encode() + request.data, hashlib.sha256).hexdigest()
         self.assertEqual(request.get_header("X-status-signature"), want)
 
     def test_a_refusal_or_no_answer_says_so_without_the_key(self):
@@ -67,60 +65,6 @@ class DeployTest(unittest.TestCase):
             hr.report_deploy(cfg, "kept", "w")
             hr.report_deploy({}, "kept", "w")
             self.assertEqual(post.call_count, 2)
-
-
-class UsageTest(unittest.TestCase):
-    def test_cpu_is_the_change_since_the_last_reading(self):
-        self.assertIsNone(hr.cpu_percent(None, (100, 50)))
-        self.assertEqual(hr.cpu_percent((100, 50), (200, 100)), 50)
-        self.assertIsNone(hr.cpu_percent((100, 50), (10, 5)))  # the host restarted
-
-    def test_each_disk_counts_once(self):
-        self.assertEqual(hr.mounts("\n".join([
-            "30 1 8:1 /srv /var/lib/app rw - ext4 /dev/sda1 rw", "22 1 8:1 / / rw shared:1 - ext4 /dev/sda1 rw",
-            "23 22 8:15 / /boot/efi rw - vfat /dev/sda15 rw", "24 22 0:5 / /proc rw - proc proc rw", "26 22 8:16 / /mnt/data rw - xfs /dev/sdb rw"])), ["/", "/mnt/data"])
-
-    @unittest.skipUnless(sys.platform == "linux", "needs Linux")
-    def test_this_machine_gives_what_the_worker_accepts(self):
-        first, cpu = hr.usage(None)
-        self.assertNotIn("cpu", first)
-        for value in (first["memory"], first["files"], *first["disks"].values()):
-            self.assertTrue(0 <= value <= 100)
-        self.assertEqual(len(cpu), 2)
-
-
-class LoopTest(unittest.TestCase):
-    def run_minutes(self, name, minutes, backups):
-        sent, naps = [], []
-
-        def sleep(_):
-            naps.append(1)
-            if len(naps) == minutes:
-                raise KeyboardInterrupt
-        env = {"STATUS_URL": "https://status.example.test", "HOST_NAME": name, "KEY_FILE": "/k"}
-        with patch.dict(os.environ, env), patch.object(hr, "usage", return_value=({"memory": 1}, (1, 1))), patch.object(hr, "backups", backups), \
-                patch.object(hr, "post", lambda url, key, host, fields: sent.append(fields)), patch.object(hr.time, "sleep", sleep), self.assertRaises(KeyboardInterrupt):
-            hr.main()
-        return sent
-
-    def test_only_the_database_reports_backups_and_every_five_minutes(self):
-        sent = self.run_minutes("db", 6, lambda before: ({"last": 5, "problems": {}}, {}))
-        self.assertEqual([i for i, fields in enumerate(sent) if "backup" in fields], [0, 5])
-        self.assertFalse(any("backup" in fields for fields in self.run_minutes("server", 6, None)))
-
-    def test_backups_that_cannot_be_read_do_not_stop_the_rest(self):
-        def broken(before):
-            raise ValueError("x")
-        self.assertEqual(self.run_minutes("db", 1, broken), [{"usage": {"memory": 1}}])
-
-
-class InstallTest(unittest.TestCase):
-    def test_the_installer_names_the_command_the_check_runs(self):
-        here = Path(__file__).parent
-        command = "/usr/bin/pgbackrest --stanza=paperboat info --output=json"
-        self.assertIn(f"NOPASSWD: {command}\"", (here / "host-report-install.sh").read_text())
-        self.assertIn('"/usr/bin/pgbackrest", f"--stanza={STANZA}", "info", "--output=json"', (here / "backup_check.py").read_text())
-        self.assertTrue(re.search(r'^STANZA = "paperboat"$', (here / "backup_check.py").read_text(), re.M))
 
 
 if __name__ == "__main__":

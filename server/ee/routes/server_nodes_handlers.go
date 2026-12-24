@@ -1,17 +1,17 @@
-package httpapi
+package routes
 
 import (
 	"context"
 	"errors"
 	"net/http"
 
+	"github.com/pinksaucepasta/paperboat/server/ee/servernodes"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
+	"github.com/pinksaucepasta/paperboat/server/internal/httpapi"
 )
 
 // registerServerNodes is the operator panel's server-node API; any enrolled node serves it (equal peers).
-func registerServerNodes(mux *http.ServeMux, opts Options) {
-	enroller := opts.ServerNodes
+func registerServerNodes(mux *http.ServeMux, opts httpapi.Options, enroller *servernodes.Enroller) {
 	if enroller == nil {
 		return
 	}
@@ -20,7 +20,7 @@ func registerServerNodes(mux *http.ServeMux, opts Options) {
 		if !ok {
 			return
 		}
-		page, err := servernodes.List(r.Context(), replicaRead(r, enroller.DB), r.URL.Query().Get("after"), limit)
+		page, err := servernodes.List(r.Context(), servernodes.ReplicaRead(r, enroller.DB), r.URL.Query().Get("after"), limit)
 		if errors.Is(err, servernodes.ErrInvalidPage) {
 			writeError(w, r, 400, "invalid_request", "Use a bounded positive limit and a node id cursor.")
 			return

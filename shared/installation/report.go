@@ -47,8 +47,8 @@ type Certificate struct {
 // reports it unchanged. A check every few minutes keeps CheckedAt fresh: an old one is itself a problem.
 const BackupStateFile = "/var/lib/paperboat/backup/state.json"
 
-// Backup is the content of BackupStateFile. Problems is {check: what is wrong}, with the checks of deploy/backup_check.py:
-// backup_archiver, backup_wal, backup_fresh.
+// Backup is the content of BackupStateFile. Problems is {check: what is wrong}, with the checks
+// backup_archiver, backup_wal and backup_fresh.
 type Backup struct {
 	CheckedAt  time.Time         `json:"checked_at"`
 	LastGoodAt *time.Time        `json:"last_good_at,omitempty"`
@@ -91,6 +91,11 @@ var (
 	problemName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
 )
 
+var address = regexp.MustCompile(`^[A-Za-z0-9.:-]{1,253}$`)
+
+// ValidAddress reports whether s can be where a machine is reached: a host name or an IP address.
+func ValidAddress(s string) bool { return address.MatchString(s) }
+
 // text reports whether s is one line of at most limit bytes.
 func text(s string, limit int) bool {
 	return len(s) <= limit && utf8.ValidString(s) && !strings.ContainsFunc(s, unicode.IsControl)
@@ -98,8 +103,8 @@ func text(s string, limit int) bool {
 
 // Validate bounds a report received from a machine.
 func (r Report) Validate() error {
-	if !text(r.Version, 32) || !text(r.Address, 255) {
-		return errors.New("the version or address is too long")
+	if !text(r.Version, 32) || r.Address != "" && !ValidAddress(r.Address) {
+		return errors.New("the version or address is invalid")
 	}
 	if len(r.Nodes) > maxNodes || len(r.Disks) > MaxDisks || len(r.Certificates) > MaxCertificates {
 		return errors.New("too many nodes, disks or certificates")

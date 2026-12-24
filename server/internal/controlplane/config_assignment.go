@@ -56,59 +56,29 @@ type ConfigRepositoryCandidate struct {
 	DefaultBranch string `json:"default_branch"`
 }
 
-type ConfigRepositoryCatalog interface {
-	ListConfigRepositoryCandidates(context.Context, string) ([]ConfigRepositoryCandidate, error)
+// ConfigRepositoryCandidatePage is one page over the person's provider accounts. An account that failed is named in
+// Failed (a list the provider makes) and does not hide the others'.
+type ConfigRepositoryCandidatePage struct {
+	Items      []ConfigRepositoryCandidate `json:"items"`
+	NextCursor string                      `json:"next_cursor"`
+	Failed     any                         `json:"failed_accounts"`
 }
 
-func (f ConfigRepositoryCatalogFunc) ListConfigRepositoryCandidates(ctx context.Context, userID string) ([]ConfigRepositoryCandidate, error) {
-	return f(ctx, userID)
-}
+// ConfigRepositoryCatalog lists a page of the repositories a person may connect.
+type ConfigRepositoryCatalog func(ctx context.Context, userID, cursor string, limit int) (ConfigRepositoryCandidatePage, error)
 
 func (s *ConfigAssignmentService) SetRepositoryCatalog(catalog ConfigRepositoryCatalog) {
 	s.repositoryCatalog = catalog
 }
 
-type ConfigRepositoryCatalogPager struct {
-	List func(context.Context, string) ([]ConfigRepositoryCandidate, error)
-	Page func(context.Context, string, string, int) ([]ConfigRepositoryCandidate, string, error)
-}
-
-func (c ConfigRepositoryCatalogPager) ListConfigRepositoryCandidates(ctx context.Context, account string) ([]ConfigRepositoryCandidate, error) {
-	return c.List(ctx, account)
-}
-func (c ConfigRepositoryCatalogPager) ListConfigRepositoryCandidatePage(ctx context.Context, account, cursor string, limit int) ([]ConfigRepositoryCandidate, string, error) {
-	return c.Page(ctx, account, cursor, limit)
-}
-
-type ConfigRepositoryPageCatalog interface {
-	ListConfigRepositoryCandidatePage(context.Context, string, string, int) ([]ConfigRepositoryCandidate, string, error)
-}
-
-func (s *ConfigAssignmentService) RepositoryCandidateInventory(ctx context.Context, account, cursor string, limit int) ([]ConfigRepositoryCandidate, string, error) {
-	if account == "" || limit < 1 || limit > 100 {
-		return nil, "", ErrAssignmentForbidden
+func (s *ConfigAssignmentService) RepositoryCandidateInventory(ctx context.Context, userID, cursor string, limit int) (ConfigRepositoryCandidatePage, error) {
+	if userID == "" || limit < 1 || limit > 100 {
+		return ConfigRepositoryCandidatePage{}, ErrAssignmentForbidden
 	}
-	catalog, ok := s.repositoryCatalog.(ConfigRepositoryPageCatalog)
-	if !ok {
-		return nil, "", ErrAssignmentUnavailable
+	if s.repositoryCatalog == nil {
+		return ConfigRepositoryCandidatePage{}, ErrAssignmentUnavailable
 	}
-	return catalog.ListConfigRepositoryCandidatePage(ctx, account, cursor, limit)
-}
-func (s *ConfigAssignmentService) RepositoryCandidates(ctx context.Context, userID string) ([]ConfigRepositoryCandidate, error) {
-	if strings.TrimSpace(userID) == "" {
-		return nil, ErrAssignmentForbidden
-	}
-	if s == nil || s.repositoryCatalog == nil {
-		return nil, ErrAssignmentUnavailable
-	}
-	items, err := s.repositoryCatalog.ListConfigRepositoryCandidates(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	if len(items) > 1000 {
-		return nil, ErrAssignmentUnavailable
-	}
-	return items, nil
+	return s.repositoryCatalog(ctx, userID, cursor, limit)
 }
 
 func NewConfigAssignmentService(store *db.DB, writer *audit.Writer, warningRevision string) *ConfigAssignmentService {
@@ -697,5 +667,3 @@ func (s *ConfigAssignmentService) ownedMachineEnvironment(ctx context.Context, u
 	}
 	return machine.EnvironmentID, nil
 }
-
-type ConfigRepositoryCatalogFunc func(context.Context, string) ([]ConfigRepositoryCandidate, error)

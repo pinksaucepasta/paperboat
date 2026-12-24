@@ -1,4 +1,4 @@
-package app
+package servernodes
 
 import (
 	"context"
@@ -7,8 +7,6 @@ import (
 	"log/slog"
 	"sync"
 	"testing"
-
-	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
 )
 
 type levelCounter struct {
@@ -44,7 +42,7 @@ func TestHeartbeatFailureIsOneReportPerStreak(t *testing.T) {
 			t.Fatalf("streak %d: %v", streak, h.counts)
 		}
 	}
-	beat(servernodes.ErrRemoved)
+	beat(ErrRemoved)
 	if h.counts["ERROR operation failed"] != 2 {
 		t.Fatalf("a removed node was reported as a failure: %v", h.counts)
 	}
