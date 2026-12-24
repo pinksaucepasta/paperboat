@@ -105,7 +105,11 @@ function NoAccess({
             </Button>
           ) : (
             <>
-              <Button size="lg" render={<a href={ssoDue ? signInAgainHref(id) : signInHref(id)} />} nativeButton={false}>
+              <Button
+                size="lg"
+                render={<a href={ssoDue ? signInAgainHref(id) : signInHref(id)} />}
+                nativeButton={false}
+              >
                 Sign in
               </Button>
               <p className="text-center text-sm text-muted-foreground">
