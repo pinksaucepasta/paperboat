@@ -142,13 +142,13 @@ func TestTheDNSKeyIsAllTheRecordsNeed(t *testing.T) {
 	const first, second, moved = "93.184.216.41", "93.184.216.42", "93.184.216.43"
 	pages := machine(first, "server", "console", "admin", "storage", "node")
 	node("one", home, first)
-	want("one machine", map[string]string{"api": first, "app": first, "admin": first, "files": first, "*.tunnel": first, "*.runtime": first, home + "-one": first, home + ".tunnel": first})
+	want("one machine", map[string]string{"api": first, "app": first, "admin": first, "s3": first, "*.tunnel": first, "*.runtime": first, home + "-one": first, home + ".tunnel": first})
 
 	added := node("two", away, second)
 	want("a node on another machine", map[string]string{away + "-two": second, away + ".tunnel": second, "*.tunnel": first + " " + second, "*.runtime": first + " " + second, "api": first, home + "-one": first})
 
 	f.exec(`UPDATE paperboat.installation_machines SET address=$2 WHERE machine_id=$1`, pages, moved)
-	want("the first machine has another address", map[string]string{"api": moved, "app": moved, "admin": moved, "files": moved})
+	want("the first machine has another address", map[string]string{"api": moved, "app": moved, "admin": moved, "s3": moved})
 
 	operator := "opr_" + f.stamp
 	f.exec(`INSERT INTO paperboat.operator_accounts(id,email,password_hash,role) VALUES($1,$1||'@example.test','x','admin')`, operator)
