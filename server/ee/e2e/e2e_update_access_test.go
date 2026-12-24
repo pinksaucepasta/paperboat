@@ -69,6 +69,10 @@ func TestE2EUpdateAccess(t *testing.T) {
 		}
 		return nil
 	})
+	e.step("the owner accepts the team's files without asking", func() error {
+		_, err := e.pb(holder, "inbox", "policy", "automatic")
+		return err
+	})
 	reachable := func(from string, bound time.Duration) (took time.Duration, tries int, err error) {
 		started := time.Now()
 		err = waitFor(bound, func() error {
@@ -107,7 +111,7 @@ func TestE2EUpdateAccess(t *testing.T) {
 		t.Errorf("workers: %s has %s, had %s; %s has %s, %s has %s", holder, now, first, second, middle, third, newest)
 	}
 
-	e.step("the middle worker is killed: its computer's next command runs", func() error {
+	killed := func() error {
 		if silent := busy.silent(); silent > 5*time.Second {
 			return fmt.Errorf("%s's own command was already silent for %s", second, silent)
 		}
@@ -120,7 +124,13 @@ func TestE2EUpdateAccess(t *testing.T) {
 			err = fmt.Errorf("it took %s", took)
 		}
 		return err
-	})
+	}
+	// Reported, not fatal: whether access ends on the old worker is told below all the same.
+	if middle == first {
+		t.Error("no middle worker to kill")
+	} else if err := killed(); err != nil {
+		t.Errorf("the middle worker was killed: its computer's next command: %v", err)
+	}
 	busy.stop()
 
 	kinds := []string{"terminal", "ssh", "exec"}
