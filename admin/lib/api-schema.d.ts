@@ -42878,7 +42878,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    parts: ("console" | "admin" | "database" | "node" | "watcher")[];
+                    parts: ("console" | "admin" | "watcher")[];
                 };
             };
         };

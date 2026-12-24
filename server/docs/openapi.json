@@ -73468,14 +73468,12 @@
                 "properties": {
                   "parts": {
                     "type": "array",
-                    "maxItems": 5,
+                    "maxItems": 3,
                     "items": {
                       "type": "string",
                       "enum": [
                         "console",
                         "admin",
-                        "database",
-                        "node",
                         "watcher"
                       ]
                     }

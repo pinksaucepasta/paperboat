@@ -94,12 +94,12 @@ func refused(err error, code string) bool {
 // A code adds one machine, which proves it holds the key it brings and may ask again; a part with one place is never given twice.
 func TestACodeAddsOneMachineOnPostgres(t *testing.T) {
 	ctx, machines := machinesOnPostgres(t)
-	for _, parts := range [][]string{nil, {"node", "node"}, {"mainframe"}, {"storage"}, {"server"}, {"server", "storage"}} {
+	for _, parts := range [][]string{nil, {"node", "node"}, {"mainframe"}, {"storage"}, {"server"}, {"database"}, {"node"}, {"console", "node"}} {
 		if _, _, err := machines.CreateCode(ctx, "operator_1", parts); !errors.Is(err, ErrParts) {
 			t.Errorf("%v: %v", parts, err)
 		}
 	}
-	code, expires, err := machines.CreateCode(ctx, "operator_1", []string{"console", "node"})
+	code, expires, err := machines.CreateCode(ctx, "", []string{"console", "node"})
 	if err != nil || time.Until(expires) > time.Hour || time.Until(expires) < 58*time.Minute {
 		t.Fatalf("expires %s: %v", expires, err)
 	}
@@ -132,7 +132,7 @@ func TestACodeAddsOneMachineOnPostgres(t *testing.T) {
 	if _, err := second.join(ctx, machines, CodePrefix+"nothing"); !refused(err, "join_unknown") {
 		t.Fatalf("an unknown code: %v", err)
 	}
-	later, _, err := machines.CreateCode(ctx, "operator_1", []string{"node"})
+	later, _, err := machines.CreateCode(ctx, "operator_1", []string{"watcher"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +251,7 @@ func claimedNode(t *testing.T, machines *Machines, machine testMachine, address 
 // A machine may say another address until its node is claimed, and never after.
 func TestAClaimedNodeStaysAtItsAddressOnPostgres(t *testing.T) {
 	ctx, machines := machinesOnPostgres(t)
-	code, _, err := machines.CreateCode(ctx, "operator_1", []string{"node"})
+	code, _, err := machines.CreateCode(ctx, "", []string{"node"})
 	if err != nil {
 		t.Fatal(err)
 	}

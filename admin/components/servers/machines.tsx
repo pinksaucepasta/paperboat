@@ -146,8 +146,8 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
   )
 }
 
-// pbh runs the server and its file storage together, on the server's machine only.
-const awayParts = (Object.keys(partNames) as Part[]).filter((part) => part !== "server" && part !== "storage")
+/** What a line adds. A node is added under Regions; the database is there before the server. */
+const offered: Part[] = ["console", "admin", "watcher"]
 
 type Code = { command: string; expires_at: string }
 
@@ -167,11 +167,6 @@ function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open
           <p className="text-sm text-muted-foreground">
             It works once, until <Time iso={code.expires_at} />.
           </p>
-          {parts.includes("database") && (
-            <p className="text-sm text-muted-foreground">
-              The database has to be on the machine first: run <span className="font-mono text-code">pbh</span> there and choose Only the database.
-            </p>
-          )}
           {pages.length > 0 && (
             <p className="text-sm text-muted-foreground">
               Moving it from the server’s machine? It stays there until the new machine is ready. Then take{" "}
@@ -195,7 +190,7 @@ function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open
     >
       <fieldset className="flex flex-col gap-2 text-sm">
         <legend className="mb-2 font-medium">What it runs</legend>
-        {awayParts.map((part) => (
+        {offered.map((part) => (
           <label key={part} className="flex items-center gap-2">
             <Checkbox checked={parts.includes(part)} onCheckedChange={(on) => setParts(on === true ? [...parts, part] : parts.filter((each) => each !== part))} />
             {partNames[part]}

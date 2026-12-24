@@ -52,8 +52,10 @@ PAPERBOAT_DIAGNOSTICS_ACCESS_KEY_FILE=/root/secrets/s3-access
 PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE=/root/secrets/s3-secret
 ```
 
-- **One part on a machine of its own:** in the admin panel, Main servers, Add machine, choose the part and run the line it
-  shows on the machine. The server and its file storage stay together on the server's machine. The console and the admin panel need ports 80 and 443 open there; nothing else of the server runs on it.
+- **The console, the admin panel or the watcher on a machine of its own:** in the admin panel, Main servers, Add machine,
+  choose it and run the line it shows on the machine. The console and the admin panel need ports 80 and 443 open there;
+  nothing else of the server runs on it. A node is added under Regions; a database of its own is set up before the server
+  (`docs/self-hosting.md`).
 - **Moving the console or the admin panel:** 1. Run that line on the new machine; the old one keeps the name until the page
   answers on the new one. 2. Take the part out of `PAPERBOAT_PARTS` on the server's machine and run `pbh apply`.
   Back: put the part in again there and run `pbh apply`, then remove the other machine under Main servers.

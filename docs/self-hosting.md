@@ -31,6 +31,8 @@ Setup asks, in this order:
 4. **Your e-mail.** It is the first admin's address and the one certificates are made for.
 5. **Where the parts run.** "Everything on this machine", or choose them yourself.
 6. **The database.** Paperboat installs PostgreSQL on this machine, or uses one you already have (17 or newer).
+   To give the database a machine of its own, first run `pbh` there and choose "Only the database here", then paste
+   the line it prints in this step. That machine looks after itself: run `pbh update` on it for a new version.
 7. **A mail server.** You can skip it.
 
 It then shows what you will get. Set it up, save the settings and stop, or go back to any line. Esc stops and
