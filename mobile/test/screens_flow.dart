@@ -341,6 +341,55 @@ Future<List<String>> screensFlow(
     await shot('16-details-offline');
   });
 
+  // New service on a machine, each of its four forms, and what the Services tab lists.
+  await step(() async {
+    core = home()
+      ..onMachines = () async => MachineList([
+        Machine.fromJson({
+          'id': 'm1',
+          'alias': 'nas',
+          'online': true,
+          'platform': 'linux',
+          'deviceType': 'server',
+          'canManage': true,
+          'canTerminal': true,
+          'apps': [
+            {
+              'name': 'jellyfin',
+              'port': 8096,
+              'host': 'jellyfin.nas.example.test',
+            },
+          ],
+          'lanServices': [
+            {
+              'id': 's1',
+              'name': 'printer',
+              'kind': 'host',
+              'target': '192.168.1.20',
+              'ports': '80',
+              'address': '100.127.128.5',
+              'host': 'printer.nas.example.test',
+            },
+          ],
+        }),
+      ], localDomain: 'example.test');
+    await boot(core);
+    await tap(machineNamed('nas'));
+    await tap(find.textContaining('Services').first);
+    await shot('36-services');
+    await tap(find.text('New service'));
+    await shot('36b-new-service-empty');
+    await tester.enterText(find.byType(TextField).first, '8096');
+    await shot('36c-new-service-app');
+    await tap(find.text('Device'));
+    await tester.enterText(find.byType(TextField).first, '192.168.1.20');
+    await shot('36d-new-service-device');
+    await tap(find.text('Network'));
+    await shot('36e-new-service-network');
+    await tap(find.text('Exit node'));
+    await shot('36f-new-service-exit');
+  });
+
   await step(() async {
     core = home()
       ..listError = failure(

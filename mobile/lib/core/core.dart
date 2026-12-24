@@ -57,6 +57,20 @@ abstract class Core {
   /// Asks the publishing machine to send a published host a Wake-on-LAN packet.
   Future<void> wakeService(String serviceId);
 
+  /// Publishes a port of a machine (`kind: 'port'`), or a device (`host`) or network (`subnet`) near it, and returns
+  /// its address. An empty [name] is made from the target.
+  Future<String> publishService(
+    String machineId, {
+    required String kind,
+    String name = '',
+    int port = 0,
+    String target = '',
+    String ports = '',
+  });
+
+  /// Offers a machine as an exit node, or stops offering it.
+  Future<void> setExitOffer(String machineId, bool offered);
+
   Future<ExitNodes> exitNodes();
 
   /// Sends every app's internet traffic through [machineId], or '' for none.
