@@ -107,8 +107,10 @@ function serviceParts(own: MainServers, server: Part, mail: Part): Part[] {
   const storage: Part | undefined = away
     ? { key: "storage", name: "File storage", href: "/servers", note: away.address, state: away.reachable ? "Running" : "Not answering", tone: away.reachable ? "ok" : "now" }
     : on("storage", "File storage")
+  // A server that answers shows its machine's load; one that does not says so.
   const running = on("server", "Server")
-  return [running ? { ...running, state: server.state === "Running" ? running.state : server.state, tone: server.tone === "ok" ? running.tone : server.tone } : server, on("database", "Database"), on("console", "Console"), storage, mail].filter((part) => part !== undefined)
+  const first = running && server.tone === "ok" ? running : { ...server, note: running?.note ?? server.note }
+  return [first, on("database", "Database"), on("console", "Console"), storage, mail].filter((part) => part !== undefined)
 }
 
 /** The parts of the service, each with its state. */
