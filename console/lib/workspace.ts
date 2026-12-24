@@ -41,7 +41,7 @@ export function useWorkspaceId(): string {
 }
 
 /** Calls `onSwitch` when another workspace is selected, here or in another tab; not for the first one shown. */
-export function useWorkspaceSwitch(onSwitch: () => void) {
+export function useWorkspaceSwitch(onSwitch: (workspace: string) => void) {
   const switched = useEffectEvent(onSwitch)
   useEffect(() => {
     let shown = read()
@@ -49,7 +49,7 @@ export function useWorkspaceSwitch(onSwitch: () => void) {
       const next = read()
       if (next === shown) return
       shown = next
-      switched()
+      switched(next)
     })
   }, [])
 }
@@ -66,9 +66,11 @@ const things: [RegExp, string][] = [
 
 /**
  * Where a page is once another workspace is selected: one thing's page goes to its list, and a list keeps only its tab.
- * The picked machine, page number, search and open item in its address are the old workspace's.
+ * The picked machine, page number, search and open item in its address are the old workspace's. A link that names the
+ * workspace just selected (`?workspace=`, the phone app's) stays where it points.
  */
-export function afterSwitch(url: URL): string {
+export function afterSwitch(url: URL, selected?: string): string {
+  if (selected && url.searchParams.get("workspace") === selected) return url.pathname + url.search
   const list = things.find(([thing]) => thing.test(url.pathname))?.[1]
   if (list) return list
   const kept = new URLSearchParams([...url.searchParams].filter(([key]) => key === "tab" || key === "view")).toString()

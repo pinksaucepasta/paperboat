@@ -47,7 +47,7 @@ import { endedAt, TunnelStatus, tunnelState } from "@/components/tunnels/tunnel-
 import { TunnelViewers } from "@/components/tunnels/viewer-access"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { DangerZone, Section, SectionHeading } from "@/components/section"
+import { DangerRow, DangerZone, Section, SectionHeading } from "@/components/section"
 import { ErrorMessage } from "@/components/error-reference"
 import { useRemember } from "@/lib/recents"
 import { LinkActions, LinkAddress, LinkHeader, LinkPageSkeleton, OnMachine } from "@/components/tunnels/link-page"
@@ -249,12 +249,14 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
       </section>
 
       {!temporary && (
-        <DangerZone
-          title="Delete tunnel"
-          description={web ? "Its address and public hostnames stop working for good." : "Its address stops working for good."}
-          action="Delete"
-          onAction={openDelete}
-        />
+        <DangerZone>
+          <DangerRow
+            title="Delete tunnel"
+            description={web ? "Its address and public hostnames stop working for good." : "Its address stops working for good."}
+            action="Delete"
+            onAction={openDelete}
+          />
+        </DangerZone>
       )}
       {dialogs}
     </>

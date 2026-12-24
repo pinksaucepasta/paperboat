@@ -2,12 +2,10 @@ package tunnelcert
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"syscall"
@@ -57,176 +55,10 @@ func (r waitingTXTResolver) LookupTXT(ctx context.Context, _ string) ([]string, 
 	return nil, ctx.Err()
 }
 
-func TestCloudflareDNSProviderUsesWriteOnlyReferenceAndCleansUp(t *testing.T) {
-	const token = "cloudflare-secret-token"
-	var gotAuth string
-	var gotBody struct {
-		Type    string `json:"type"`
-		Name    string `json:"name"`
-		Content string `json:"content"`
-		TTL     int    `json:"ttl"`
-		Proxied bool   `json:"proxied"`
-	}
-	var deletePath string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotAuth = r.Header.Get("Authorization")
-		if r.Method == http.MethodPost {
-			if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
-				t.Fatal(err)
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"success":true,"result":{"id":"record_123"}}`))
-			return
-		}
-		deletePath = r.URL.Path
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"success":true,"result":null}`))
-	}))
-	defer server.Close()
-	resolver := &testTXTResolver{values: [][]string{nil, {"expected-value"}}}
-	provider, err := NewCloudflareDNSProvider(CloudflareDNSConfig{BaseURL: server.URL + "/client/v4/", ZoneID: "zone_123", TokenReference: "secret/cloudflare", TokenSource: testSecretSource{value: []byte(token)}, Resolver: resolver, PropagationWait: 100 * time.Millisecond, PollInterval: time.Millisecond})
-	if err != nil {
-		t.Fatal(err)
-	}
-	record, err := provider.Present(context.Background(), DNS01Record{Domain: "tunnel.example.test", Name: "_acme-challenge.tunnel.example.test", Value: "expected-value", TTL: time.Minute})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if record.ProviderID != "record_123" || gotAuth != "Bearer "+token || gotBody.Type != "TXT" || gotBody.Name != "_acme-challenge.tunnel.example.test" || gotBody.Content != "expected-value" || gotBody.TTL != 60 || gotBody.Proxied {
-		t.Fatalf("record=%+v auth=%q body=%+v", record, gotAuth, gotBody)
-	}
-	if err := provider.Wait(context.Background(), record); err != nil {
-		t.Fatal(err)
-	}
-	if err := provider.Cleanup(context.Background(), record); err != nil {
-		t.Fatal(err)
-	}
-	if deletePath != "/client/v4/zones/zone_123/dns_records/record_123" {
-		t.Fatalf("delete path=%q", deletePath)
-	}
-}
-
-func TestCloudflareDNSProviderNeverReturnsCredentialOrResponseBody(t *testing.T) {
-	const token = "sensitive-cloudflare-token"
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = w.Write([]byte(`{"success":false,"errors":[{"message":"` + token + `"}]}`))
-	}))
-	defer server.Close()
-	provider, err := NewCloudflareDNSProvider(CloudflareDNSConfig{BaseURL: server.URL, ZoneID: "zone_123", TokenReference: "secret/cloudflare", TokenSource: testSecretSource{value: []byte(token)}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = provider.Present(context.Background(), DNS01Record{Domain: "tunnel.example.test", Name: "_acme-challenge.tunnel.example.test", Value: "value", TTL: time.Minute})
-	if err == nil || strings.Contains(err.Error(), token) || strings.Contains(err.Error(), "success") {
-		t.Fatalf("unsafe provider error=%v", err)
-	}
-}
-
-func TestCloudflareDNSProviderPreservesRequestCausesWithoutExposingText(t *testing.T) {
-	const privateCauseText = "private transport diagnostic"
-	transportCause := errors.New(privateCauseText)
-	readCause := errors.New("private response read diagnostic")
-	closeCause := errors.New("private response close diagnostic")
-	validBody := `{"success":true,"result":{"id":"record_123"}}`
-	tests := []struct {
-		name      string
-		transport func(*http.Request) (*http.Response, error)
-		cause     error
-		status    int
-		wantCalls int
-		wantJSON  bool
-	}{
-		{
-			name: "exhausted transport retries",
-			transport: func(*http.Request) (*http.Response, error) {
-				return nil, transportCause
-			},
-			cause: transportCause, wantCalls: 2,
-		},
-		{
-			name: "response read",
-			transport: func(request *http.Request) (*http.Response, error) {
-				return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: &providerTestBody{reader: failingReader{err: readCause}}, Request: request}, nil
-			},
-			cause: readCause, wantCalls: 1,
-		},
-		{
-			name: "response close",
-			transport: func(request *http.Request) (*http.Response, error) {
-				return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: &providerTestBody{reader: strings.NewReader(validBody), closeErr: closeCause}, Request: request}, nil
-			},
-			cause: closeCause, wantCalls: 1,
-		},
-		{
-			name: "invalid JSON response",
-			transport: func(request *http.Request) (*http.Response, error) {
-				return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("private malformed provider response")), Request: request}, nil
-			},
-			wantJSON: true, wantCalls: 1,
-		},
-		{
-			name: "provider status",
-			transport: func(request *http.Request) (*http.Response, error) {
-				return &http.Response{StatusCode: http.StatusServiceUnavailable, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"message":"private provider response"}`)), Request: request}, nil
-			},
-			status: http.StatusServiceUnavailable, wantCalls: 2,
-		},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			calls := 0
-			provider, err := NewCloudflareDNSProvider(CloudflareDNSConfig{
-				BaseURL: "http://127.0.0.1/client/v4/", ZoneID: "zone_123", TokenReference: "secret/cloudflare",
-				TokenSource: testSecretSource{value: []byte("token")},
-				HTTPClient: &http.Client{Transport: providerRoundTripper(func(request *http.Request) (*http.Response, error) {
-					calls++
-					return test.transport(request)
-				})},
-				MaxAttempts: 2,
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, err = provider.Present(context.Background(), DNS01Record{Domain: "tunnel.example.test", Name: "_acme-challenge.tunnel.example.test", Value: "value", TTL: time.Minute})
-			if err == nil || calls != test.wantCalls {
-				t.Fatalf("Present calls=%d err=%v", calls, err)
-			}
-			if test.cause != nil && !errors.Is(err, test.cause) {
-				t.Fatalf("error does not retain original cause: %v", err)
-			}
-			if test.wantJSON {
-				var syntaxError *json.SyntaxError
-				if !errors.As(err, &syntaxError) {
-					t.Fatalf("invalid JSON cause was not retained: %v", err)
-				}
-			}
-			if test.status != 0 {
-				var diagnosticStatus interface{ DiagnosticStatus() int }
-				if !errors.As(err, &diagnosticStatus) || diagnosticStatus.DiagnosticStatus() != test.status {
-					t.Fatalf("provider status diagnostic = %v, want %d", diagnosticStatus, test.status)
-				}
-			}
-			for _, secret := range []string{privateCauseText, readCause.Error(), closeCause.Error(), "private provider response", "private malformed provider response"} {
-				if strings.Contains(err.Error(), secret) {
-					t.Fatalf("error exposed private detail %q: %v", secret, err)
-				}
-			}
-		})
-	}
-}
-
-func TestCloudflareDNSProviderWaitPreservesFinalLookupCause(t *testing.T) {
+func TestDNSRecordsWaitPreservesFinalLookupCause(t *testing.T) {
 	lookupCause := errors.New("private DNS resolver diagnostic")
-	provider, err := NewCloudflareDNSProvider(CloudflareDNSConfig{
-		BaseURL: "http://127.0.0.1/client/v4/", ZoneID: "zone_123", TokenReference: "secret/cloudflare",
-		TokenSource: testSecretSource{value: []byte("token")}, Resolver: failingTXTResolver{err: lookupCause},
-		PropagationWait: 5 * time.Millisecond, PollInterval: time.Millisecond,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = provider.Wait(context.Background(), DNS01Record{Domain: "tunnel.example.test", Name: "_acme-challenge.tunnel.example.test", Value: "value", TTL: time.Minute, ProviderID: "record_123"})
+	provider := &DNSRecords{resolver: failingTXTResolver{err: lookupCause}, propagationWait: 5 * time.Millisecond, pollInterval: time.Millisecond}
+	err := provider.Wait(context.Background(), DNS01Record{Domain: "tunnel.example.test", Name: "_acme-challenge.tunnel.example.test", Value: "value", TTL: time.Minute, ProviderID: "record_123"})
 	if err == nil || !errors.Is(err, ErrDNSChallengePending) || !errors.Is(err, lookupCause) {
 		t.Fatalf("Wait error=%v, want pending plus the final resolver cause", err)
 	}
@@ -234,16 +66,9 @@ func TestCloudflareDNSProviderWaitPreservesFinalLookupCause(t *testing.T) {
 		t.Fatalf("Wait exposed resolver detail: %v", err)
 	}
 
-	provider, err = NewCloudflareDNSProvider(CloudflareDNSConfig{
-		BaseURL: "http://127.0.0.1/client/v4/", ZoneID: "zone_123", TokenReference: "secret/cloudflare",
-		TokenSource: testSecretSource{value: []byte("token")}, Resolver: failingTXTResolver{err: &net.DNSError{
-			Err: "private resolver response", Name: "_acme-challenge.tunnel.example.test", IsNotFound: true, UnwrapErr: syscall.EIO,
-		}},
-		PropagationWait: 5 * time.Millisecond, PollInterval: time.Millisecond,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	provider = &DNSRecords{resolver: failingTXTResolver{err: &net.DNSError{
+		Err: "private resolver response", Name: "_acme-challenge.tunnel.example.test", IsNotFound: true, UnwrapErr: syscall.EIO,
+	}}, propagationWait: 5 * time.Millisecond, pollInterval: time.Millisecond}
 	err = provider.Wait(context.Background(), DNS01Record{Domain: "tunnel.example.test", Name: "_acme-challenge.tunnel.example.test", Value: "value", TTL: time.Minute, ProviderID: "record_123"})
 	if err == nil || !errors.Is(err, ErrDNSChallengePending) || !errors.Is(err, syscall.EIO) {
 		t.Fatalf("Wait error=%v, want pending plus independent NXDOMAIN cause", err)
@@ -253,7 +78,7 @@ func TestCloudflareDNSProviderWaitPreservesFinalLookupCause(t *testing.T) {
 	}
 }
 
-func TestCloudflareDNSProviderWaitKeepsOrdinaryPropagationPendingExpected(t *testing.T) {
+func TestDNSRecordsWaitKeepsOrdinaryPropagationPendingExpected(t *testing.T) {
 	tests := []struct {
 		name     string
 		resolver TXTResolver
@@ -263,15 +88,8 @@ func TestCloudflareDNSProviderWaitKeepsOrdinaryPropagationPendingExpected(t *tes
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			provider, err := NewCloudflareDNSProvider(CloudflareDNSConfig{
-				BaseURL: "http://127.0.0.1/client/v4/", ZoneID: "zone_123", TokenReference: "secret/cloudflare",
-				TokenSource: testSecretSource{value: []byte("token")}, Resolver: test.resolver,
-				PropagationWait: 5 * time.Millisecond, PollInterval: time.Millisecond,
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			err = provider.Wait(context.Background(), DNS01Record{Domain: "tunnel.example.test", Name: "_acme-challenge.tunnel.example.test", Value: "value", TTL: time.Minute, ProviderID: "record_123"})
+			provider := &DNSRecords{resolver: test.resolver, propagationWait: 5 * time.Millisecond, pollInterval: time.Millisecond}
+			err := provider.Wait(context.Background(), DNS01Record{Domain: "tunnel.example.test", Name: "_acme-challenge.tunnel.example.test", Value: "value", TTL: time.Minute, ProviderID: "record_123"})
 			if err != ErrDNSChallengePending {
 				t.Fatalf("Wait error=%v, want direct pending deferral", err)
 			}
@@ -279,17 +97,10 @@ func TestCloudflareDNSProviderWaitKeepsOrdinaryPropagationPendingExpected(t *tes
 	}
 }
 
-func TestCloudflareDNSProviderWaitPreservesParentCancellationCause(t *testing.T) {
+func TestDNSRecordsWaitPreservesParentCancellationCause(t *testing.T) {
 	parentCause := errors.New("private parent cancellation diagnostic")
 	resolver := waitingTXTResolver{started: make(chan struct{}, 1)}
-	provider, err := NewCloudflareDNSProvider(CloudflareDNSConfig{
-		BaseURL: "http://127.0.0.1/client/v4/", ZoneID: "zone_123", TokenReference: "secret/cloudflare",
-		TokenSource: testSecretSource{value: []byte("token")}, Resolver: resolver,
-		PropagationWait: time.Second, PollInterval: time.Second,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	provider := &DNSRecords{resolver: resolver, propagationWait: time.Second, pollInterval: time.Second}
 	ctx, cancel := context.WithCancelCause(context.Background())
 	done := make(chan error, 1)
 	go func() {

@@ -30,8 +30,7 @@ func productionEnv() (map[string]string, map[string]string) {
 		"PAPERBOAT_CERTIFICATES_DISTRIBUTION_CREDENTIAL_REFERENCE": "secret://edge/distribution",
 		"PAPERBOAT_CERTIFICATES_DISTRIBUTION_TIMEOUT":              "2m",
 		"PAPERBOAT_CERTIFICATES_DNS_PROVIDER":                      "cloudflare",
-		"PAPERBOAT_CERTIFICATES_DNS_TOKEN_REFERENCE":               "secret://cloudflare/dns",
-		"PAPERBOAT_CERTIFICATES_DNS_ZONE_ID":                       "zone-infrastructure",
+		"PAPERBOAT_CERTIFICATES_DNS_SETTINGS":                      `{"api_token":"dns-token"}`,
 		"PAPERBOAT_CERTIFICATES_ENABLED":                           "true",
 		"PAPERBOAT_CERTIFICATES_ISSUER":                            "letsencrypt",
 		"PAPERBOAT_CERTIFICATES_LOCK_TTL":                          "5m",
@@ -42,7 +41,6 @@ func productionEnv() (map[string]string, map[string]string) {
 		"PAPERBOAT_CERTIFICATES_OWNER_ID":                          "server_example",
 		"PAPERBOAT_CERTIFICATES_POLL_INTERVAL":                     "10s",
 		"PAPERBOAT_CERTIFICATES_PROPAGATION_TIMEOUT":               "5m",
-		"PAPERBOAT_CERTIFICATES_PUBLIC_DNS_ZONE_ID":                "zone-publications",
 		"PAPERBOAT_CERTIFICATES_RETRY_BASE":                        "1m",
 		"PAPERBOAT_CERTIFICATES_RETRY_MAX":                         "2m",
 		"PAPERBOAT_CLI_VERIFICATION_URL":                           "https://app.example-site.test/cli/authorize",
@@ -173,7 +171,7 @@ var productionDerived = []string{
 
 // productionGoldenDropped are golden fields this change deleted or added on purpose.
 var productionGoldenDropped = map[string][]string{
-	"":            {"domain", "state_directory", "regional_domain", "regional_dns_zone_id", "regional_https_address"}, // the last three are server/ee's
+	"":            {"domain", "state_directory", "regional_domain", "regional_https_address"}, // the last two are server/ee's
 	"access":      {"route_subdomain_prefix"},
 	"secrets":     {"github_app_private_key"},
 	"config_sync": {"home_override", "shutdown_grace_period", "shutdown_report_timeout"},

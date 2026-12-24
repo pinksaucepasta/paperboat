@@ -376,6 +376,7 @@ var countNames = map[string][2]string{
 	"stuck_operations":         {"operation is stuck", "operations are stuck"},
 	"unsent_mail":              {"email could not be sent", "emails could not be sent"},
 	"uncertain_billing":        {"billing change has an unknown outcome", "billing changes have an unknown outcome"},
+	"dns_records_kept":         {"old certificate text stays in DNS beside a record Paperboat did not make", "old certificate texts stay in DNS beside records Paperboat did not make"},
 	"nodes_near_traffic_limit": {"node is near its monthly traffic limit", "nodes are near their monthly traffic limit"},
 }
 

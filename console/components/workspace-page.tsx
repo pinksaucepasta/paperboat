@@ -12,9 +12,9 @@ import { openedUrl } from "@/components/list-toolbar"
 export function WorkspacePage({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const [switches, setSwitches] = useState(0)
-  useWorkspaceSwitch(() => {
+  useWorkspaceSwitch((selected) => {
     const url = new URL(window.location.href)
-    const to = afterSwitch(url)
+    const to = afterSwitch(url, selected)
     // The address changes before the page starts again, which reads it.
     if (new URL(to, url).pathname === url.pathname) window.history.replaceState(null, "", to)
     else router.replace(to)

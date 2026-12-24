@@ -1286,6 +1286,19 @@ type DiagnosticUploadIntent struct {
 	FailureReferences  []string
 }
 
+type DnsRecord struct {
+	ID         string
+	Zone       string
+	Name       string
+	Type       string
+	Value      string
+	OwnerID    string
+	Generation int64
+	CreatedAt  time.Time
+	AddedAt    sql.NullTime
+	KeptAt     sql.NullTime
+}
+
 type EdgeDnsProviderBudget struct {
 	ZoneID       string
 	Tokens       float64
@@ -1836,6 +1849,17 @@ type InspectorNativeAdmission struct {
 	NativeCLISessionID sql.NullString
 	NativeMachineID    sql.NullString
 	ExpiresAt          time.Time
+}
+
+type InstallationCertificate struct {
+	MachineID      string
+	Request        []byte
+	Names          []string
+	CertificatePem string
+	IssuedRequest  []byte
+	NotAfter       sql.NullTime
+	Attempts       int32
+	NextAttemptAt  time.Time
 }
 
 type InstallationEdition struct {

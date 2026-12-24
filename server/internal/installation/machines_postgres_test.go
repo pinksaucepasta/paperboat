@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
@@ -54,7 +53,7 @@ func machinesOnPostgres(t *testing.T) (context.Context, *Machines) {
 	if _, err := store.Pool().Exec(ctx, `INSERT INTO paperboat.operator_accounts(id,email,password_hash,status,role) VALUES('operator_1','operator_1@example.test','x','active','admin') ON CONFLICT DO NOTHING`); err != nil {
 		t.Fatal(err)
 	}
-	return ctx, &Machines{Store: store, Nodes: selfhost.New(store, "0123456789abcdef0123456789abcdef"), Audit: audit.NewWriter(store), Now: time.Now, TunnelDomain: "tunnel.example.test"}
+	return ctx, &Machines{Store: store, Nodes: selfhost.New(store, "0123456789abcdef0123456789abcdef"), Now: time.Now, TunnelDomain: "tunnel.example.test"}
 }
 
 type testMachine struct {
@@ -161,26 +160,92 @@ func TestACodeAddsOneMachineOnPostgres(t *testing.T) {
 	}
 }
 
-// The server's own machine joins with a code made on it; after a restore on another machine that one takes over.
+// The server's own machine joins with a code made on it; after a restore on another machine that one takes over, and the machine that
+// is gone leaves with its node, which could hold the address of the new one.
 func TestTheServersMachineTakesOverOnPostgres(t *testing.T) {
 	ctx, machines := machinesOnPostgres(t)
-	old, restored := newTestMachine(t), newTestMachine(t)
-	for _, machine := range []testMachine{old, restored} {
-		code, _, err := machines.CreateCode(ctx, "", []string{"server", "database", "watcher"})
+	old, database, restored := newTestMachine(t), newTestMachine(t), newTestMachine(t)
+	for _, join := range []struct {
+		machine testMachine
+		parts   []string
+	}{{old, []string{"server", "watcher", "node"}}, {database, []string{"database", "watcher"}}} {
+		code, _, err := machines.CreateCode(ctx, "", join.parts)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := machine.join(ctx, machines, code); err != nil {
+		if _, err := join.machine.join(ctx, machines, code); err != nil {
 			t.Fatal(err)
 		}
 	}
+	node := claimedNode(t, machines, old, "203.0.113.7")
+	code, _, err := machines.CreateCode(ctx, "", []string{"server", "database", "node"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	there := func() (machine bool, state string) {
+		t.Helper()
+		if err := machines.Store.Pool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.installation_machines WHERE machine_id=$1 AND 'server'=ANY(parts)),
+ (SELECT state FROM paperboat.selfhost_installations WHERE id=$2)`, old.id, node).Scan(&machine, &state); err != nil {
+			t.Fatal(err)
+		}
+		return machine, state
+	}
+	// A join that is refused changes nothing: a code that is over, and one that fails after the old machine was taken out.
+	exec := func(query string) {
+		t.Helper()
+		if _, err := machines.Store.Pool().Exec(context.Background(), query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`UPDATE paperboat.installation_join_codes SET expires_at=expires_at-interval '2 hours' WHERE used_at IS NULL`)
+	if _, err := restored.join(ctx, machines, code); !refused(err, "join_expired") {
+		t.Fatalf("a code that is over: %v", err)
+	}
+	exec(`UPDATE paperboat.installation_join_codes SET expires_at=expires_at+interval '2 hours' WHERE used_at IS NULL`)
+	exec(`ALTER TABLE paperboat.installation_machines ADD CONSTRAINT test_refuses CHECK (address<>'203.0.113.99')`)
+	t.Cleanup(func() { exec(`ALTER TABLE paperboat.installation_machines DROP CONSTRAINT IF EXISTS test_refuses`) })
+	if _, err := restored.joinAt(ctx, machines, code, "203.0.113.99"); err == nil {
+		t.Fatal("the join did not fail")
+	}
+	if machine, state := there(); !machine || state != "active" {
+		t.Fatalf("a refused join left the old server %v, its node %s", machine, state)
+	}
+	for range 2 { // the same request may come again
+		if _, err := restored.join(ctx, machines, code); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if machine, state := there(); machine || state != "removed" {
+		t.Fatalf("the old machine is there %v, its node is %s", machine, state)
+	}
 	var parts []string
-	if err := machines.Store.Pool().QueryRow(ctx, `SELECT parts FROM paperboat.installation_machines WHERE machine_id=$1`, old.id).Scan(&parts); err != nil || !slices.Equal(parts, []string{"watcher"}) {
-		t.Fatalf("the old machine keeps %v %v", parts, err)
+	if err := machines.Store.Pool().QueryRow(ctx, `SELECT parts FROM paperboat.installation_machines WHERE machine_id=$1`, database.id).Scan(&parts); err != nil || !slices.Equal(parts, []string{"watcher"}) {
+		t.Fatalf("the machine that had the database keeps %v %v", parts, err)
 	}
 	if err := machines.Remove(ctx, "operator_1", restored.id); !errors.Is(err, ErrRunsServer) {
 		t.Fatalf("the server's machine was removed: %v", err)
 	}
+}
+
+// claimedNode gives machine a node that was claimed at address.
+func claimedNode(t *testing.T, machines *Machines, machine testMachine, address string) string {
+	t.Helper()
+	node, key := "node_"+machine.id, make([]byte, 32)
+	copy(key, machine.id)
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := machines.Store.Pool().Exec(context.Background(), query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,region,failure_domain,roles,transports,capacity_observed_at,registry_expires_at)
+ VALUES($1,$1,'1.0','epoch',$2,443,444,'registered',false,'main','rack',ARRAY['relay'],ARRAY['derp_quic','derp_wss'],now(),now())`, node, address)
+	t.Cleanup(func() { exec(`DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, node) })
+	exec(`INSERT INTO paperboat.selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete)
+ VALUES($1,$1,$2,$2,'\x00','rack 1','relay','global','global',$1,true)`, node, key)
+	t.Cleanup(func() { exec(`DELETE FROM paperboat.selfhost_installations WHERE id=$1`, node) })
+	exec(`UPDATE paperboat.installation_machines SET node_public_key=$2 WHERE machine_id=$1`, machine.id, key)
+	return node
 }
 
 // A machine may say another address until its node is claimed, and never after.
@@ -196,22 +261,7 @@ func TestAClaimedNodeStaysAtItsAddressOnPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	node, key := "node_"+machine.id, make([]byte, 32)
-	copy(key, machine.id)
-	exec := func(query string, args ...any) {
-		t.Helper()
-		if _, err := machines.Store.Pool().Exec(context.Background(), query, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,region,failure_domain,roles,transports,capacity_observed_at,registry_expires_at)
- VALUES($1,$1,'1.0','epoch','203.0.113.8',443,444,'registered',false,'main','rack',ARRAY['relay'],ARRAY['derp_quic','derp_wss'],now(),now())`, node)
-	t.Cleanup(func() { exec(`DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, node) })
-	exec(`INSERT INTO paperboat.selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete)
- VALUES($1,$1,$2,$2,'\x00','rack 1','relay','global','global',$1,true)`, node, key)
-	t.Cleanup(func() { exec(`DELETE FROM paperboat.selfhost_installations WHERE id=$1`, node) })
-	exec(`UPDATE paperboat.installation_machines SET node_public_key=$2 WHERE machine_id=$1`, machine.id, key)
-
+	claimedNode(t, machines, machine, "203.0.113.8")
 	if _, err := machine.joinAt(ctx, machines, code, "203.0.113.9"); !refused(err, "join_refused") {
 		t.Fatalf("a claimed node moved: %v", err)
 	}

@@ -1,7 +1,9 @@
 "use client"
 
+import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip"
 import { useState } from "react"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Tooltip } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
 /** One bar: `text` is its value as read out, `parts` what it is stacked from, bottom first. */
@@ -13,12 +15,19 @@ export type Bar = {
   parts?: { key: string; label: string; fill: string; value: number; text: string }[]
 }
 
+// The sticky page header covers this much of the window's top.
+const headerHeight = () => {
+  const root = getComputedStyle(document.documentElement)
+  return parseFloat(root.getPropertyValue("--header-height")) * parseFloat(root.fontSize)
+}
+
 /**
  * A number per hour, day or week as bars (stacked when they have parts); a bar's height is its value. Pointing at, touching
  * or stepping to a bar with the arrow keys reads out its exact values.
  */
 export function BarChart({ title, bars, className }: { title: string; bars: Bar[]; className: string }) {
   const [active, setActive] = useState<number>()
+  const [slider, setSlider] = useState<HTMLDivElement | null>(null)
   const last = bars.length - 1
   const peak = Math.max(1, ...bars.map((bar) => bar.value))
   const at = active === undefined ? undefined : bars[Math.min(active, last)]
@@ -41,6 +50,7 @@ export function BarChart({ title, bars, className }: { title: string; bars: Bar[
   return (
     <BarChartFrame className={className} from={bars[0].label} to={last > 0 ? bars[last].label : undefined}>
       <div
+        ref={setSlider}
         role="slider"
         aria-label={title}
         aria-valuemin={0}
@@ -81,27 +91,35 @@ export function BarChart({ title, bars, className }: { title: string; bars: Bar[
           </div>
         ))}
       </div>
+      {/* Above its bar, or below when the header leaves no room, and never past the window's sides. */}
       {at && active !== undefined && (
-        // Slid by its own share of the width, so it stays inside the chart at both ends.
-        <div
-          className="pointer-events-none absolute bottom-full z-10 mb-1.5 flex w-36 flex-col gap-1 rounded-md bg-popover p-2.5 text-xs text-popover-foreground shadow-md ring-1 ring-foreground/10"
-          style={{
-            left: `${((active + 0.5) / bars.length) * 100}%`,
-            transform: `translateX(-${((active + 0.5) / bars.length) * 100}%)`,
-          }}
-          data-bar-readout
-        >
-          <span className="flex justify-between gap-3">
-            <span className="text-muted-foreground">{at.label}</span>
-            <span className="font-medium">{at.text}</span>
-          </span>
-          {at.parts?.map((part) => (
-            <span key={part.key} className="flex items-center justify-between gap-3">
-              <BarPart label={part.label} fill={part.fill} />
-              <span>{part.text}</span>
-            </span>
-          ))}
-        </div>
+        <Tooltip open>
+          <TooltipPrimitive.Portal>
+            <TooltipPrimitive.Positioner
+              anchor={slider?.children[Math.min(active, last)]}
+              side="top"
+              sideOffset={6}
+              collisionPadding={{ top: headerHeight() + 4, right: 8, bottom: 8, left: 8 }}
+              className="pointer-events-none isolate z-50"
+            >
+              <TooltipPrimitive.Popup
+                className="flex w-36 flex-col gap-1 rounded-md bg-popover p-2.5 text-xs text-popover-foreground shadow-md ring-1 ring-foreground/10"
+                data-bar-readout
+              >
+                <span className="flex justify-between gap-3">
+                  <span className="text-muted-foreground">{at.label}</span>
+                  <span className="font-medium">{at.text}</span>
+                </span>
+                {at.parts?.map((part) => (
+                  <span key={part.key} className="flex items-center justify-between gap-3">
+                    <BarPart label={part.label} fill={part.fill} />
+                    <span>{part.text}</span>
+                  </span>
+                ))}
+              </TooltipPrimitive.Popup>
+            </TooltipPrimitive.Positioner>
+          </TooltipPrimitive.Portal>
+        </Tooltip>
       )}
     </BarChartFrame>
   )

@@ -78,7 +78,7 @@ func TestServingNodesAreTheSameInDNSAndAttach(t *testing.T) {
 	a, b, c := "wc_a_"+f.stamp, "wc_b_"+f.stamp, "wc_c_"+f.stamp
 	f.sync()
 	published := map[string]bool{}
-	for _, address := range f.public.calls[0].Addresses {
+	for _, address := range f.published.calls[0].Addresses {
 		published[ipOf[address]] = true
 	}
 	for name, pair := range map[string][]string{"one": {a, b}, "two": {c, a}} {

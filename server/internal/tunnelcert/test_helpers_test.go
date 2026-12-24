@@ -23,6 +23,6 @@ func newMemoryDistributionActionStore() *MemoryDistributionActionStore {
 	return &MemoryDistributionActionStore{actions: map[string]DistributionAction{}}
 }
 
-func newCloudflareAddressAdmission() *cloudflareAddressAdmission {
-	return &cloudflareAddressAdmission{concurrent: make(chan struct{}, 2), tokens: cloudflareAddressBurst, updated: time.Now()}
+func newAddressAdmission() *memoryAddressAdmission {
+	return &memoryAddressAdmission{concurrent: make(chan struct{}, 2), tokens: addressBurst, updated: time.Now()}
 }

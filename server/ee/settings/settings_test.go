@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 
@@ -121,33 +120,20 @@ func TestRedactedJSONDoesNotExposeProviderSecrets(t *testing.T) {
 	}
 }
 
-// The core does not know the regions' names, so its settings file refuses them.
-func TestOnlyThisEditionReadsTheRegionalNames(t *testing.T) {
-	for _, extension := range []config.Extension{nil, New()} {
-		names, err := config.Names(extension)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := slices.Contains(names.Plain, "PAPERBOAT_REGIONAL_DNS_ZONE_ID"); got != (extension != nil) {
-			t.Errorf("extension %T: names the regional DNS zone = %v", extension, got)
-		}
-	}
-}
-
 // The names of several server regions are this edition's: read from the one file and environment, checked, and part of
 // what an enrolled server receives.
 func TestRegionalNamesAreReadCheckedAndHandedToANewServer(t *testing.T) {
-	cfg, err := load(t, `{"environment":"test","regional_dns_zone_id":"zone-from-file"}`,
+	cfg, err := load(t, `{"environment":"test"}`,
 		map[string]string{"PAPERBOAT_REGIONAL_DOMAIN": "regions.example.test", "PAPERBOAT_REGIONAL_HTTPS_ADDRESS": ":8443"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := Of(cfg)
-	if s.RegionalDomain != "regions.example.test" || s.RegionalDNSZoneID != "zone-from-file" || s.RegionalHTTPSAddress != ":8443" {
+	if s.RegionalDomain != "regions.example.test" || s.RegionalHTTPSAddress != ":8443" {
 		t.Fatalf("regional settings = %+v", s)
 	}
 	bundle, err := json.Marshal(cfg)
-	if err != nil || !strings.Contains(string(bundle), `"regional_domain":"regions.example.test"`) || !strings.Contains(string(bundle), `"regional_dns_zone_id":"zone-from-file"`) {
+	if err != nil || !strings.Contains(string(bundle), `"regional_domain":"regions.example.test"`) {
 		t.Fatalf("a new server's configuration lacks the regional names: %v", err)
 	}
 	for domain, ok := range map[string]bool{"": true, "regions.example.test": true, "192.0.2.1": false, "Regions.example.test": false, "one-label": false} {

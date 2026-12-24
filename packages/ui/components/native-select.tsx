@@ -6,7 +6,7 @@ export function NativeSelect({ className, children, ...props }: React.ComponentP
   return (
     <span className={cn("relative flex", className)}>
       <select
-        className="h-7 w-full min-w-0 appearance-none truncate rounded-md border border-input bg-input/20 pr-7 pl-2 text-sm md:text-xs/relaxed outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:opacity-50 dark:bg-input/30 [&>option]:bg-popover [&>option]:text-popover-foreground"
+        className="h-8 w-full min-w-0 appearance-none truncate rounded-md border border-input bg-input/20 pr-7 pl-2.5 text-xs/relaxed outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:opacity-50 dark:bg-input/30 [&>option]:bg-popover [&>option]:text-popover-foreground"
         {...props}
       >
         {children}

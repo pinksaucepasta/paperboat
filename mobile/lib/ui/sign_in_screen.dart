@@ -114,16 +114,23 @@ class _SignInScreenState extends State<SignInScreen> {
     if (mounted) setState(() => _browser = opened);
   }
 
-  /// A link's address opens the server dialog filled in: the person reads it and agrees, or not.
+  /// The server dialog is open: a link must not put another over it, under the same button.
+  bool _choosing = false;
+
+  /// A link's address opens the server dialog filled in: the person reads it and agrees, or not. One that arrives
+  /// during a sign-in or while the dialog is open is forgotten.
   void _takeServerLink() {
     final link = _models.serverLink.value;
-    if (link == null || !mounted || _step != _Step.idle) return;
+    if (link == null || !mounted) return;
     _models.serverLink.value = null;
+    if (_choosing || _step == _Step.starting || _step == _Step.waiting) return;
+    setState(() => _step = _Step.idle);
     unawaited(_chooseServer(link));
   }
 
   Future<void> _chooseServer([String? link]) async {
     final models = _models;
+    _choosing = true;
     await showAppDialog<void>(
       context,
       builder: (_) => AppScope(
@@ -131,6 +138,7 @@ class _SignInScreenState extends State<SignInScreen> {
         child: _ServerDialog(link: link),
       ),
     );
+    _choosing = false;
     // The dialog's scope is its own route's; the sign-in screen redraws the chosen server.
     if (mounted) setState(() {});
   }
@@ -431,8 +439,8 @@ class _ServerDialogState extends State<_ServerDialog> {
             autofocus: widget.link == null,
             keyboardType: TextInputType.url,
             // A link's address is read in full, not scrolled out of sight.
-            minLines: 1,
-            maxLines: widget.link == null ? 1 : 4,
+            maxLines: widget.link == null ? 1 : null,
+            textInputAction: TextInputAction.done,
             autocorrect: false,
             decoration: InputDecoration(
               border: const OutlineInputBorder(),

@@ -172,6 +172,7 @@ func validProductionConfig() Config {
 	cfg.Diagnostics.ObjectBucket = "paperboat-diagnostics"
 	cfg.Secrets.DiagnosticsAccessKey = "diagnostics-access-key"
 	cfg.Secrets.DiagnosticsSecretKey = "diagnostics-secret-key"
+	cfg.Secrets.CertificateDNSSettings = `{"api_token":"dns-secret-value"}`
 	cfg.Certificates = Certificates{
 		Enabled:                         true,
 		DirectoryURL:                    "https://acme.example.test/directory",
@@ -180,9 +181,6 @@ func validProductionConfig() Config {
 		AccountKeyReference:             "secret://acme/account",
 		MasterKeyReference:              "secret://paperboat/master",
 		DNSProvider:                     "cloudflare",
-		DNSZoneID:                       "zone_01",
-		PublicDNSZoneID:                 "zone_01",
-		DNSTokenReference:               "secret://cloudflare/dns",
 		ChallengeZone:                   "challenges.example.test",
 		CAAResolver:                     "127.0.0.1:53",
 		DistributionCredentialReference: "secret://edge/distribution",
@@ -348,6 +346,7 @@ func TestCertificatesValidationRequiresReferenceOnlyProductionInputs(t *testing.
 	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "certificates.") {
 		t.Fatalf("enabled certificates accepted incomplete configuration: %v", err)
 	}
+	cfg.Secrets.CertificateDNSSettings = `{"api_token":"dns-secret-value"}`
 	cfg.Certificates = Certificates{
 		Enabled:                         true,
 		DirectoryURL:                    "https://acme.example.test/directory",
@@ -356,9 +355,6 @@ func TestCertificatesValidationRequiresReferenceOnlyProductionInputs(t *testing.
 		AccountKeyReference:             "secret://acme/account",
 		MasterKeyReference:              "secret://paperboat/master",
 		DNSProvider:                     "cloudflare",
-		DNSZoneID:                       "zone_01",
-		PublicDNSZoneID:                 "zone_01",
-		DNSTokenReference:               "secret://cloudflare/dns",
 		ChallengeZone:                   "challenges.example.test",
 		CAAResolver:                     "127.0.0.1:53",
 		DistributionCredentialReference: "secret://edge/distribution",
@@ -383,14 +379,11 @@ func TestCertificatesEnvironmentReferencesOverlayWithoutSecretFields(t *testing.
 				"PAPERBOAT_CERTIFICATES_ACCOUNT_KEY_REFERENCE":             "secret://acme/account",
 				"PAPERBOAT_CERTIFICATES_MASTER_KEY_REFERENCE":              "secret://paperboat/master",
 				"PAPERBOAT_CERTIFICATES_DNS_PROVIDER":                      "cloudflare",
-				"PAPERBOAT_CERTIFICATES_DNS_ZONE_ID":                       "zone_01",
-				"PAPERBOAT_CERTIFICATES_PUBLIC_DNS_ZONE_ID":                "zone_public",
-				"PAPERBOAT_CERTIFICATES_DNS_TOKEN_REFERENCE":               "secret://cloudflare/dns",
+				"PAPERBOAT_CERTIFICATES_DNS_SETTINGS":                      `{"api_token":"dns-secret-value"}`,
 				"PAPERBOAT_CERTIFICATES_CAA_RESOLVER":                      "127.0.0.1:53",
 				"PAPERBOAT_CERTIFICATES_DISTRIBUTION_CREDENTIAL_REFERENCE": "secret://edge/distribution",
 				"PAPERBOAT_CERTIFICATES_OWNER_ID":                          "server_01",
 				"PAPERBOAT_CERTIFICATES_MANAGE_EDGE_WILDCARDS":             "true",
-				"PAPERBOAT_CERTIFICATES_CLOUDFLARE_API_URL":                "http://127.0.0.1:8443/client/v4/",
 			}
 			value, ok := values[name]
 			return value, ok
@@ -405,11 +398,8 @@ func TestCertificatesEnvironmentReferencesOverlayWithoutSecretFields(t *testing.
 	if !cfg.Certificates.ManageEdgeWildcards {
 		t.Fatal("PAPERBOAT_CERTIFICATES_MANAGE_EDGE_WILDCARDS was not read")
 	}
-	if cfg.Certificates.CloudflareAPIURL != "http://127.0.0.1:8443/client/v4/" {
-		t.Fatal("PAPERBOAT_CERTIFICATES_CLOUDFLARE_API_URL was not read")
-	}
-	if !strings.Contains(cfg.RedactedJSON(), `"public_dns_zone_id": "zone_public"`) {
-		t.Fatal("public zone must be independently configured")
+	if settings, err := cfg.DNSSettings(); err != nil || settings["api_token"] != "dns-secret-value" {
+		t.Fatalf("DNS settings: %d fields, %v", len(settings), err)
 	}
 	if strings.Contains(cfg.RedactedJSON(), "secret-value") {
 		t.Fatal("certificate configuration unexpectedly exposed a secret value")

@@ -233,6 +233,7 @@ github.com/pinksaucepasta/paperboat/edge/tools/metric-schema
 github.com/pinksaucepasta/paperboat/helper/cmd/pbh
 github.com/pinksaucepasta/paperboat/helper/internal/containers
 github.com/pinksaucepasta/paperboat/helper/internal/database
+github.com/pinksaucepasta/paperboat/helper/internal/proxycert
 github.com/pinksaucepasta/paperboat/helper/internal/report
 github.com/pinksaucepasta/paperboat/helper/internal/selfupdate
 github.com/pinksaucepasta/paperboat/helper/internal/settings

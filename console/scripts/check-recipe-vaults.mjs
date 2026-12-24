@@ -61,7 +61,8 @@ try {
   const first = (await api(`${recipes}/${name}`)).data.recipe
   log(first.revision === 1 && Buffer.from(first.public_key ?? "", "base64").length === 32, "the recipe stores its token's public key", `revision ${first.revision}`)
 
-  await page.getByRole("button", { name: "I saved it" }).click()
+  await page.getByRole("checkbox", { name: "I saved it" }).check()
+  await page.getByRole("button", { name: "Done" }).click()
   await page.getByRole("link", { name: "Edit", exact: true }).first().click()
   await page.locator("#recipe-file:visible").fill(body("// edited in the console\n"))
   await page.getByRole("button", { name: "Save changes" }).click()
@@ -79,7 +80,8 @@ try {
   log(!/vault keys were not wrapped/.test(text), "rotating wraps the vault to the new token's key", /not wrapped/.test(text) ? text.slice(0, 200) : "")
   const rotated = (await api(`${recipes}/${name}`)).data.recipe
   log(rotated.public_key && rotated.public_key !== first.public_key, "the recipe's public key changed with its token")
-  await dialog.getByRole("button", { name: "I saved it" }).click()
+  await dialog.getByRole("checkbox", { name: "I saved it" }).check()
+  await dialog.getByRole("button", { name: "Done" }).click()
 } finally {
   await api(`${recipes}/${name}`).then(async ({ data }) => {
     if (!data) return
