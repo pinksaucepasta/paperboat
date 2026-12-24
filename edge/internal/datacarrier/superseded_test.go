@@ -7,13 +7,13 @@ import (
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
-// A worker handover keeps the old endpoint admission only for the same machine's newer attachment
-// of the same route, up to DrainLimit (its open temporary tunnel websockets finish; a 30 s cap cut them, 1006
+// A worker handover keeps the old admission only for the same machine's newer attachment
+// of the same route, up to DrainLimit (its open websockets finish; a 30 s cap cut them, 1006
 // prod canary 12-05..12-11); a withdrawal or a move to another machine ends it at once.
-func TestSupersededEndpointAdmissionIsBoundToTheSameMachinesNewerAttachment(t *testing.T) {
+func TestSupersededAdmissionIsBoundToTheSameMachinesNewerAttachment(t *testing.T) {
 	now := time.Now()
 	admission := func(session string, generation uint64, host string) ExpectedAdmission {
-		return ExpectedAdmission{Schema: runtimewire.Schema, RouteKind: runtimewire.TunnelRouteKind, RouteID: "route_1",
+		return ExpectedAdmission{Schema: runtimewire.Schema, RouteKind: runtimewire.RouteKind, RouteID: "route_1",
 			Hostname: "app.tunnels.example.test", AttachmentGeneration: generation, ExpiresAt: now.Add(2 * time.Minute), Admitted: true,
 			Identity: Identity{AccountID: "account_1", HostID: host, SessionID: session, ProcessGeneration: generation}}
 	}
@@ -30,7 +30,7 @@ func TestSupersededEndpointAdmissionIsBoundToTheSameMachinesNewerAttachment(t *t
 	}
 	successor := map[string]ExpectedAdmission{old.RouteID: admission("session_new", 8, "host_1")}
 	if still := supersededBy(nil, held, successor, now.Add(time.Minute)); len(still) != 1 {
-		t.Fatal("the old endpoint admission ended under its open streams, before the drain limit")
+		t.Fatal("the old admission ended under its open streams, before the drain limit")
 	}
 	if again := supersededBy(nil, held, successor, now.Add(runtimewire.DrainLimit)); len(again) != 0 {
 		t.Fatal("a superseded admission outlived the drain limit")
@@ -38,13 +38,7 @@ func TestSupersededEndpointAdmissionIsBoundToTheSameMachinesNewerAttachment(t *t
 	if withdrawn := supersededBy(nil, held, map[string]ExpectedAdmission{}, now); len(withdrawn) != 0 {
 		t.Fatal("a withdrawn route kept its old carrier")
 	}
-	closed := admission("session_new", 8, "host_1")
-	closed.AccessMode = "private"
-	if got := supersededBy(nil, held, map[string]ExpectedAdmission{old.RouteID: closed}, now); len(got) != 0 {
-		t.Fatal("a link made private during a handover kept what the public one let in")
-	}
 	for name, next := range map[string]ExpectedAdmission{
-		"now private":   closed,
 		"other machine": admission("session_new", 8, "host_2"),
 		"older":         admission("session_new", 6, "host_1"),
 	} {

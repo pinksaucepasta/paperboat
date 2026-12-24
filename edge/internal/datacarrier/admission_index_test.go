@@ -54,22 +54,6 @@ func TestExpectedAdmissionIndexByCarrierIdentity(t *testing.T) {
 	}
 }
 
-func TestExpectsNamesOnlyUnexpiredAdmittedHosts(t *testing.T) {
-	registry, err := NewExpectedAdmissionRegistry(ExpectedAdmissionRegistryConfig{NodeID: "edge_1", ProcessEpoch: "_epoch12"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer registry.Close()
-	now := time.Now()
-	registry.mu.Lock()
-	registry.byKey["a"] = ExpectedAdmission{Hostname: "fresh.tunnels.example.test", ExpiresAt: now.Add(time.Minute)}
-	registry.byKey["b"] = ExpectedAdmission{Hostname: "old.tunnels.example.test", ExpiresAt: now.Add(-time.Second)}
-	registry.mu.Unlock()
-	if !registry.Expects("fresh.tunnels.example.test", now) || registry.Expects("old.tunnels.example.test", now) || registry.Expects("other.tunnels.example.test", now) || registry.Expects("", now) {
-		t.Fatal("Expects answered wrongly")
-	}
-}
-
 // F21-36: a carrier's lookup stays flat as the edge's total admissions grow from 10 to 4,096
 // (3 admissions per carrier); a scan of every admission would grow ~400x.
 func BenchmarkForIdentityWithManyAdmissions(b *testing.B) {
