@@ -154,6 +154,7 @@ func TestTheDNSKeyIsAllTheRecordsNeed(t *testing.T) {
 	f.exec(`INSERT INTO paperboat.operator_accounts(id,email,password_hash,role) VALUES($1,$1||'@example.test','x','admin')`, operator)
 	t.Cleanup(func() { f.exec(`DELETE FROM paperboat.operator_accounts WHERE id=$1`, operator) })
 	service := selfhost.New(f.store, strings.Repeat("k", 32))
+	f.exec(`UPDATE paperboat.operator_regions SET enabled=false WHERE id=$1`, away) // the last node of an open region stays
 	if err = service.RemoveServer(ctx, operator, selfhost.Scope{}, added, true); err != nil {
 		t.Fatal(err)
 	}
