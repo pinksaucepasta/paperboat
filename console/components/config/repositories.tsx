@@ -16,6 +16,7 @@ import {
 import { githubStatusQuery, useGitHubConnect } from "@/lib/github"
 import { useLastCount } from "@/lib/last-count"
 import { usePageParam } from "@/lib/use-page-param"
+import { FieldName } from "@/components/fields"
 import { ListPager } from "@/components/list-pager"
 import { LoadError } from "@/components/load-error"
 import { ConfirmAction } from "@/components/list-toolbar"
@@ -326,9 +327,7 @@ function GitUrlForm(props: { url?: string; branch?: string; onDone: () => void; 
         <Input id="repository-url" autoFocus value={url} onChange={(event) => setUrl(event.target.value)} />
       </Field>
       <Field className="gap-1.5">
-        <FieldLabel htmlFor="repository-name">
-          Name <span className="ml-auto font-normal text-muted-foreground">Optional</span>
-        </FieldLabel>
+        <FieldName htmlFor="repository-name" optional>Name</FieldName>
         <Input id="repository-name" value={name} onChange={(event) => setName(event.target.value)} />
       </Field>
       <Field className="gap-1.5">

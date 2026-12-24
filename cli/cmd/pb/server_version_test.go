@@ -89,7 +89,7 @@ func (f *joinFixture) join(t *testing.T) string {
 func TestJoiningTakesTheServersVersionFirst(t *testing.T) {
 	f := newJoinFixture(t)
 	out := f.join(t)
-	if !strings.Contains(out, "This server runs "+hostVersion+". Installing that version of pb first.") || !slices.Equal(f.asked, []string{hostVersion}) || f.restarts != 1 {
+	if !strings.Contains(out, serverHost(f.server.URL)+" runs "+hostVersion+", older than this pb ("+ownVersion+"). Installing that older version of pb first.") || !slices.Equal(f.asked, []string{hostVersion}) || f.restarts != 1 {
 		t.Fatalf("asked %v, restarts %d:\n%s", f.asked, f.restarts, out)
 	}
 	// The pb started next is told; it never asks for the same version again.

@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/appidentity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
@@ -38,6 +39,10 @@ func (h *Host) BindOwnerUpdateGate(capability []byte) error {
 			return
 		}
 		result, err := h.updateGate.HandleUpdateGate(r.Context(), request)
+		if errors.Is(err, hostdproto.ErrUpdateGateDrainTimeout) {
+			http.Error(w, "open file transfers", http.StatusConflict)
+			return
+		}
 		if err != nil {
 			http.Error(w, "update gate unavailable", http.StatusServiceUnavailable)
 			return

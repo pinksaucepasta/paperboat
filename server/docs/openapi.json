@@ -78713,6 +78713,83 @@
         "description": "server_id appears once it is added; failure says why the last try failed."
       }
     },
+    "/v1/selfhost/installation/certificate": {
+      "post": {
+        "operationId": "selfhost_installation_certificate",
+        "summary": "pbh: the certificate of this machine's HTTPS proxy",
+        "security": [],
+        "description": "Answers with the names of the parts this machine runs. With a signing request (PEM, P-256 key, exactly these names) the server orders a certificate over DNS and renews it with the same request; the private key stays on the machine. certificate_pem is missing until it is there: ask again every minute. certificate_names_changed: the parts of the machine changed. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request": {
+                    "type": "string",
+                    "maxLength": 6000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "names"
+                      ],
+                      "properties": {
+                        "names": {
+                          "type": "array",
+                          "maxItems": 7,
+                          "items": {
+                            "type": "string",
+                            "maxLength": 253
+                          }
+                        },
+                        "certificate_pem": {
+                          "type": "string",
+                          "maxLength": 100000
+                        },
+                        "expires_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/selfhost/installation/join": {
       "post": {
         "operationId": "selfhost_installation_join",

@@ -14,7 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
-// registerInstallationMachines adds the routes of the machines that run this installation: two for pbh, which signs what it sends,
+// registerInstallationMachines adds the routes of the machines that run this installation: those for pbh, which signs what it sends,
 // and those of the admin panel.
 func registerInstallationMachines(mux *http.ServeMux, opts Options) {
 	machines := opts.InstallationMachines
@@ -28,6 +28,11 @@ func registerInstallationMachines(mux *http.ServeMux, opts Options) {
 	mux.Handle("POST /v1/selfhost/installation/node", installationRequest(func(r *http.Request, body []byte) (any, error) {
 		return map[string]any{}, machines.ClaimNode(r.Context(), r, body)
 	}))
+	if certificates := opts.InstallationCertificates; certificates != nil {
+		mux.Handle("POST /v1/selfhost/installation/certificate", installationRequest(func(r *http.Request, body []byte) (any, error) {
+			return certificates.Certificate(r.Context(), r, body)
+		}))
+	}
 	if opts.OperatorAuth == nil {
 		return
 	}
@@ -106,6 +111,8 @@ func installationError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, http.StatusBadRequest, "validation_failed", sentence(err))
 	case errors.Is(err, installed.ErrRunsElsewhere):
 		writeError(w, r, http.StatusConflict, "part_runs_elsewhere", "Another machine already runs this part. Remove it there first.")
+	case errors.Is(err, installed.ErrCertificateNames):
+		writeError(w, r, http.StatusConflict, "certificate_names_changed", "The signing request is not for this machine's names. Ask for the names and send a new one.")
 	case errors.Is(err, installed.ErrRunsServer):
 		writeError(w, r, http.StatusConflict, "machine_runs_server", "This machine runs the server. It cannot be removed.")
 	case errors.Is(err, installed.ErrMachineNotFound):

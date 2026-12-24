@@ -12,7 +12,6 @@ import 'format.dart';
 import 'lists.dart';
 import 'machine_actions.dart';
 import 'machine_info.dart';
-import 'new_service.dart';
 import 'services_list.dart';
 
 /// One machine's page, as the console's: its name and status on top; send files, browser and details as app-bar icons;
@@ -155,12 +154,6 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
               onPressed: () => openTerminal(context, m, newSession: true),
               icon: const Icon(Icons.add),
               label: const Text('New terminal'),
-            )
-          : m.canManage && m.phone == null && _tabs.index == 1
-          ? FloatingActionButton.extended(
-              onPressed: () => showNewService(context, m),
-              icon: const Icon(Icons.add),
-              label: const Text('New service'),
             )
           : null,
       body: Center(

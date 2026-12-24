@@ -254,7 +254,9 @@ class AppModels {
       case OpenFilesEvent():
         filesWanted.value = true;
       case final ServerLinkEvent e:
-        serverLink.value = e.address;
+        // Trimmed here, so what is shown is what is used; a blank one would mean "back to Paperboat's server".
+        final address = e.address.trim();
+        if (address.isNotEmpty) serverLink.value = address;
       case final SessionEvent e:
         _reset();
         session.signedOut(notice: e.message);

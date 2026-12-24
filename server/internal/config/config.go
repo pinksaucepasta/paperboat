@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/admission"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
+	"github.com/pinksaucepasta/paperboat/shared/dnsrecords"
 	"github.com/pinksaucepasta/paperboat/shared/edgelimits"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/peeridentity"
@@ -387,7 +388,6 @@ type Preview struct {
 // is mounted.
 type TestFixtures struct {
 	Domain string `json:"domain"`
-	ZoneID string `json:"zone_id"`
 }
 
 type Tunnel struct {
@@ -430,14 +430,9 @@ type Certificates struct {
 	AccountKeyReference string `json:"account_key_reference"`
 	MasterKeyReference  string `json:"master_key_reference"`
 	DNSProvider         string `json:"dns_provider"`
-	// CloudflareAPIURL is the DNS provider's API base; empty is Cloudflare's own (tests point it at a local fake).
-	CloudflareAPIURL  string `json:"cloudflare_api_url"`
-	DNSZoneID         string `json:"dns_zone_id"`
-	PublicDNSZoneID   string `json:"public_dns_zone_id"`
-	DNSTokenReference string `json:"dns_token_reference"`
-	ChallengeZone     string `json:"challenge_zone"`
-	// DNSWriteBase, when set, confines every Cloudflare write to TXT records at or under this name
-	// (a staging server sharing a token with a production zone).
+	ChallengeZone       string `json:"challenge_zone"`
+	// DNSWriteBase, when set, confines every DNS write to TXT records at or under this name
+	// (a staging server sharing a key with a production zone).
 	DNSWriteBase string `json:"dns_write_base"`
 	// ManageEdgeWildcards makes the server publish the preview and runtime wildcard names (A/AAAA of every ready,
 	// non-draining managed edge). A hand-made wildcard record makes the first publication conflict until it is deleted.
@@ -594,9 +589,9 @@ type Secrets struct {
 	// GitHubAppPrivateKey (PEM) signs the App's requests for tokens of a team's config repositories.
 	GitHubAppPrivateKey   string `json:"github_app_private_key"`
 	EdgeControlCredential string `json:"edge_control_credential"`
-	// CertificateDNSToken is the Cloudflare DNS token (PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE) used when no
-	// certificates.dns_token_reference is given.
-	CertificateDNSToken string `json:"-"`
+	// CertificateDNSSettings is the key at the DNS company as a JSON object of its fields (shared/dnsrecords), for example
+	// {"api_token":"..."}. It is in the JSON so an enrolled server node gets it.
+	CertificateDNSSettings string `json:"certificate_dns_settings,omitempty"`
 	// CertificateReferences maps a certificate reference the server derived (state:acme_account_key, ...) to its
 	// value; it is resolved before the PAPERBOAT_CERT_SECRET_* environment names. It is in the JSON so an enrolled
 	// server node gets the same keys.
@@ -1103,6 +1098,13 @@ func (c Config) Validate() error {
 	if err := c.Certificates.Validate(c.Environment); err != nil {
 		errs = append(errs, err)
 	}
+	if c.UsesDNS() || c.Certificates.Enabled && c.Certificates.ChallengeType() == CertificateChallengeDNS01 {
+		if settings, err := c.DNSSettings(); err != nil {
+			errs = append(errs, err)
+		} else if _, err := dnsrecords.Open(c.Certificates.DNSProvider, settings, nil); err != nil {
+			errs = append(errs, fmt.Errorf("PAPERBOAT_CERTIFICATES_DNS_SETTINGS: %w", err))
+		}
+	}
 	if len(c.Secrets.SessionKeys) == 0 || c.Secrets.EncryptionKey == "" {
 		errs = append(errs, fmt.Errorf("session and encryption secrets are required"))
 	}
@@ -1175,9 +1177,6 @@ func (c Certificates) Validate(environment Environment) error {
 			errs = append(errs, fmt.Errorf("certificates.%s is required and must be a safe reference: set PAPERBOAT_STATE_DIRECTORY to generate it", name))
 		}
 	}
-	if c.ChallengeType() == CertificateChallengeDNS01 && !validCertificateReference(c.DNSTokenReference) {
-		errs = append(errs, fmt.Errorf("certificates.dns_token_reference is required and must be a safe reference: set PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE to a file holding the Cloudflare DNS token"))
-	}
 	switch c.ChallengeType() {
 	case CertificateChallengeDNS01:
 		errs = append(errs, c.validateDNS01()...)
@@ -1203,6 +1202,20 @@ func (c Certificates) Validate(environment Environment) error {
 	return errors.Join(errs...)
 }
 
+// UsesDNS reports whether this server makes DNS records.
+func (c Config) UsesDNS() bool {
+	return c.Certificates.Enabled && c.Secrets.CertificateDNSSettings != ""
+}
+
+// DNSSettings are the fields of the key at the DNS company.
+func (c Config) DNSSettings() (map[string]string, error) {
+	var settings map[string]string
+	if json.Unmarshal([]byte(c.Secrets.CertificateDNSSettings), &settings) != nil { // the error could quote the key
+		return nil, errors.New("PAPERBOAT_CERTIFICATES_DNS_SETTINGS must be a JSON object of the DNS company's fields, for example {\"api_token\":\"...\"}")
+	}
+	return settings, nil
+}
+
 // CertificateChallengeDNS01 and CertificateChallengeHTTP01 are the only ACME
 // challenge types. http-01 is a staging path: it is refused in production.
 const (
@@ -1219,18 +1232,12 @@ func (c Certificates) ChallengeType() string {
 	return c.Challenge
 }
 
-// validateDNS01 checks the Cloudflare zones and challenge delegation that only
+// validateDNS01 checks the DNS company and challenge delegation that only
 // the DNS-01 challenge needs.
 func (c Certificates) validateDNS01() []error {
 	var errs []error
-	if strings.TrimSpace(c.DNSProvider) != "cloudflare" {
-		errs = append(errs, fmt.Errorf("certificates.dns_provider must be cloudflare"))
-	}
-	if !validConfigMetadata(c.DNSZoneID, 128) {
-		errs = append(errs, fmt.Errorf("certificates.dns_zone_id is required: set PAPERBOAT_CERTIFICATES_DNS_ZONE_ID to the Cloudflare zone id"))
-	}
-	if !validConfigMetadata(c.PublicDNSZoneID, 128) {
-		errs = append(errs, fmt.Errorf("certificates.public_dns_zone_id is required"))
+	if _, ok := dnsrecords.Lookup(c.DNSProvider); !ok {
+		errs = append(errs, fmt.Errorf("certificates.dns_provider (PAPERBOAT_CERTIFICATES_DNS_PROVIDER) %q is not a DNS company Paperboat can use", c.DNSProvider))
 	}
 	if !validEndpointBaseDomain(c.ChallengeZone) {
 		errs = append(errs, fmt.Errorf("certificates.challenge_zone must be a DNS hostname"))

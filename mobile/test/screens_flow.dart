@@ -348,7 +348,7 @@ Future<List<String>> screensFlow(
     await shot('03b-sign-in-server-link');
   });
 
-  // New service on a machine, each of its four forms, and what the Services tab lists.
+  // What a machine publishes, and a machine that publishes nothing.
   await step(() async {
     core = home()
       ..onMachines = () async => MachineList([
@@ -377,24 +377,30 @@ Future<List<String>> screensFlow(
               'address': '100.127.128.5',
               'host': 'printer.nas.example.test',
             },
+            {
+              'id': 's2',
+              'name': 'desk-pc',
+              'kind': 'host',
+              'target': '192.168.1.30',
+              'ports': '22,3389',
+              'address': '100.127.128.7',
+              'host': 'desk-pc.nas.example.test',
+            },
           ],
         }),
+        laptop,
       ], localDomain: 'example.test');
     await boot(core);
     await tap(machineNamed('nas'));
     await tap(find.textContaining('Services').first);
     await shot('36-services');
-    await tap(find.text('New service'));
-    await shot('36b-new-service-empty');
-    await tester.enterText(find.byType(TextField).first, '8096');
-    await shot('36c-new-service-app');
-    await tap(find.text('Device'));
-    await tester.enterText(find.byType(TextField).first, '192.168.1.20');
-    await shot('36d-new-service-device');
-    await tap(find.text('Network'));
-    await shot('36e-new-service-network');
-    await tap(find.text('Exit node'));
-    await shot('36f-new-service-exit');
+    await tester.pageBack();
+    await settle();
+    await tap(machineNamed('laptop'));
+    await tap(find.textContaining('Services').first);
+    await shot('36b-services-empty');
+    await tap(find.byTooltip('Open in browser'));
+    await shot('36c-browser-nothing-published');
   });
 
   await step(() async {
