@@ -79,8 +79,8 @@ func joinError(err error) error {
 }
 
 // prepareJoin asks where the server goes and sets that as the installation's region and name, with both roles: the console chooses
-// what runs. An earlier try with the same line keeps its identity, one that was meant for something else is dropped. A machine that
-// is added already is only upgraded.
+// what runs. An earlier try with the same line keeps its identity, one that was meant for something else is dropped. A machine that is a
+// node already is added to the workspace of the line too, and upgraded.
 func prepareJoin(ctx context.Context, joiner *containers.Joiner, fs *flag.FlagSet, dir string) error {
 	chosen := false
 	fs.Visit(func(f *flag.Flag) { chosen = chosen || f.Name == "relay" || f.Name == "edge" || f.Name == "both" })
@@ -92,11 +92,7 @@ func prepareJoin(ctx context.Context, joiner *containers.Joiner, fs *flag.FlagSe
 		return err
 	}
 	if added {
-		var refused containers.ResponseError
-		if _, err := containers.InstallationEpochs(ctx, dir); errors.As(err, &refused) && refused.Status == 401 {
-			return commandError("this machine was removed from Paperboat. Run `sudo pbh uninstall --remove-data`, then the install line again")
-		}
-		return nil
+		return joinError(joiner.AddHere(ctx, dir))
 	}
 	target, err := joiner.Target(ctx)
 	if err != nil {

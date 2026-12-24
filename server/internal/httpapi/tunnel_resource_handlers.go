@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/publicationdns"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
@@ -588,6 +589,8 @@ func writeTunnelResourceError(w http.ResponseWriter, r *http.Request, err error)
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "domain_not_in_workspace", "This hostname is not under a domain of this workspace. Add the domain on the Domains page (or pb domain add <domain>), verify it, then use any name one level under it.", "unchanged", false, "add_workspace_domain"
 	case expectedHTTPErrorOnly(err, workspacedomain.ErrNotVerified):
 		status, code, message, outcome, retryable, action = http.StatusConflict, "domain_not_verified", "This hostname's domain is not verified yet. Add its DNS records (Domains page or pb domain show <domain>), then check again.", "unchanged", true, "verify_workspace_domain"
+	case expectedHTTPErrorOnly(err, publicationdns.ErrSelfhostPlacementRequired):
+		status, code, message, outcome, retryable, action = http.StatusConflict, "region_not_available", "No node of this region can be reached from the internet yet. A new node is checked within a minute; its page under Network shows which ports are closed. Then add the domain again.", "unchanged", true, "retry"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrAbusedService):
 		status, code, message, outcome, retryable, action = http.StatusConflict, "confirm_abused_service", err.Error(), "unchanged", false, "send_origin_acknowledge_abuse_risk"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrPortHostname):

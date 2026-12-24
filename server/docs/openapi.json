@@ -23878,63 +23878,6 @@
           }
         }
       },
-      "SharedServer": {
-        "type": "object",
-        "additionalProperties": false,
-        "description": "A node somebody else added and lets your workspace use.",
-        "required": [
-          "server_id",
-          "name",
-          "owner_name",
-          "region",
-          "region_name",
-          "address",
-          "ready",
-          "tunnels",
-          "relay"
-        ],
-        "properties": {
-          "server_id": {
-            "type": "string",
-            "maxLength": 128
-          },
-          "name": {
-            "type": "string",
-            "maxLength": 80
-          },
-          "owner_name": {
-            "type": "string",
-            "maxLength": 160
-          },
-          "region": {
-            "type": "string",
-            "maxLength": 63
-          },
-          "region_name": {
-            "type": "string",
-            "maxLength": 80
-          },
-          "address": {
-            "type": "string",
-            "maxLength": 64
-          },
-          "version": {
-            "type": "string",
-            "maxLength": 32
-          },
-          "ready": {
-            "type": "boolean"
-          },
-          "tunnels": {
-            "type": "boolean",
-            "description": "Your own switch."
-          },
-          "relay": {
-            "type": "boolean",
-            "description": "Your own switch."
-          }
-        }
-      },
       "MainServer": {
         "type": "object",
         "additionalProperties": false,
@@ -25250,7 +25193,7 @@
         "properties": {
           "on": {
             "type": "boolean",
-            "description": "What the owner chose."
+            "description": "The workspace's own switch. The server can still run the role for others who have it."
           },
           "ready": {
             "type": "boolean"
@@ -25368,7 +25311,7 @@
             "minLength": 1,
             "maxLength": 40,
             "pattern": "^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$",
-            "description": "The ID its owner typed; unique in the workspace, can change at any time."
+            "description": "The ID as it was typed; the same for everyone who has the server, can change at any time."
           },
           "name": {
             "type": "string",
@@ -75189,7 +75132,7 @@
     "/v1/selfhost/servers/{serverID}/share-code": {
       "post": {
         "operationId": "post_v1_selfhost_servers_serverid_share_code",
-        "summary": "Make a code that lets another account use your node",
+        "summary": "Make a code that adds your server to another workspace",
         "description": "One use, 15 minutes.",
         "security": [
           {
@@ -75206,6 +75149,27 @@
               "type": "string",
               "maxLength": 128
             }
+          },
+          {
+            "name": "scope_kind",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "account",
+                "team"
+              ]
+            },
+            "description": "Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority."
+          },
+          {
+            "name": "scope_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Required for team; account defaults to the signed-in actor."
           }
         ],
         "responses": {
@@ -75241,151 +75205,6 @@
                 }
               }
             }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/v1/selfhost/servers/{serverID}/accounts": {
-      "get": {
-        "operationId": "get_v1_selfhost_servers_serverid_accounts",
-        "summary": "Who else uses your node",
-        "security": [
-          {
-            "cookieSession": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "serverID",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Result in a data envelope.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "type": "array",
-                      "maxItems": 256,
-                      "items": {
-                        "type": "object",
-                        "additionalProperties": false,
-                        "required": [
-                          "account_ref",
-                          "name",
-                          "since"
-                        ],
-                        "properties": {
-                          "account_ref": {
-                            "type": "string",
-                            "maxLength": 64
-                          },
-                          "name": {
-                            "type": "string",
-                            "maxLength": 160
-                          },
-                          "since": {
-                            "type": "string",
-                            "format": "date-time"
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/v1/selfhost/servers/{serverID}/accounts/{account_ref}": {
-      "delete": {
-        "operationId": "delete_v1_selfhost_servers_serverid_accounts_account_ref",
-        "summary": "End another account's use of your node",
-        "security": [
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "serverID",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          },
-          {
-            "name": "account_ref",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Done."
           },
           "400": {
             "$ref": "#/components/responses/Error"
@@ -75457,16 +75276,11 @@
                       "type": "object",
                       "additionalProperties": false,
                       "required": [
-                        "owner_name",
                         "node_name",
                         "region",
                         "region_in_use"
                       ],
                       "properties": {
-                        "owner_name": {
-                          "type": "string",
-                          "maxLength": 160
-                        },
                         "node_name": {
                           "type": "string",
                           "maxLength": 80
@@ -75507,68 +75321,37 @@
           "503": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "scope_kind",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "account",
+                "team"
+              ]
+            },
+            "description": "Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority."
+          },
+          {
+            "name": "scope_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Required for team; account defaults to the signed-in actor."
+          }
+        ]
       }
     },
     "/v1/selfhost/shared-servers": {
-      "get": {
-        "operationId": "get_v1_selfhost_shared_servers",
-        "summary": "Nodes of others you use",
-        "security": [
-          {
-            "cookieSession": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Result in a data envelope.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "type": "array",
-                      "maxItems": 256,
-                      "items": {
-                        "$ref": "#/components/schemas/SharedServer"
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      },
       "post": {
         "operationId": "post_v1_selfhost_shared_servers",
-        "summary": "Use a node with a code",
-        "description": "Error codes: share_code_invalid, already_shared.",
+        "summary": "Add a server with a code",
+        "description": "The workspace has the server from now on, like everyone else who has it. Error codes: share_code_invalid, already_shared.",
         "security": [
           {
             "cookieSession": [],
@@ -75607,7 +75390,7 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/SharedServer"
+                      "$ref": "#/components/schemas/SelfhostServer"
                     }
                   }
                 }
@@ -75634,142 +75417,31 @@
           },
           "503": {
             "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/v1/selfhost/shared-servers/{serverID}": {
-      "patch": {
-        "operationId": "patch_v1_selfhost_shared_servers_serverid",
-        "summary": "Change your switches or your name for the region",
-        "security": [
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "serverID",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "tunnels": {
-                    "type": "boolean"
-                  },
-                  "relay": {
-                    "type": "boolean"
-                  },
-                  "region_name": {
-                    "type": "string",
-                    "maxLength": 80
-                  }
-                }
-              }
-            }
           }
         },
-        "responses": {
-          "200": {
-            "description": "Result in a data envelope.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/SharedServer"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      },
-      "delete": {
-        "operationId": "delete_v1_selfhost_shared_servers_serverid",
-        "summary": "Stop using this node",
-        "security": [
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
         "parameters": [
           {
-            "name": "serverID",
-            "in": "path",
-            "required": true,
+            "name": "scope_kind",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "account",
+                "team"
+              ]
+            },
+            "description": "Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority."
+          },
+          {
+            "name": "scope_id",
+            "in": "query",
             "schema": {
               "type": "string",
               "maxLength": 128
-            }
+            },
+            "description": "Required for team; account defaults to the signed-in actor."
           }
-        ],
-        "responses": {
-          "204": {
-            "description": "Done."
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
+        ]
       }
     },
     "/v1/admin/main-servers": {
@@ -78039,7 +77711,7 @@
     "/v1/selfhost/servers": {
       "get": {
         "operationId": "get_v1_selfhost_servers",
-        "summary": "List your own servers",
+        "summary": "List your servers",
         "security": [
           {
             "cookieSession": []
@@ -78104,13 +77776,13 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "Every server of the workspace by name, with what it runs and what the last port check saw."
+        "description": "Every server the workspace has by name, whoever else has it too, with what it runs and what the last port check saw."
       }
     },
     "/v1/selfhost/servers/{serverID}": {
       "get": {
         "operationId": "get_v1_selfhost_servers_server_id",
-        "summary": "Read one of your own servers",
+        "summary": "Read one of your servers",
         "security": [
           {
             "cookieSession": []
@@ -78125,6 +77797,27 @@
               "type": "string",
               "maxLength": 128
             }
+          },
+          {
+            "name": "scope_kind",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "account",
+                "team"
+              ]
+            },
+            "description": "Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority."
+          },
+          {
+            "name": "scope_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Required for team; account defaults to the signed-in actor."
           }
         ],
         "responses": {
@@ -78159,7 +77852,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "An unknown server and one of another workspace answer alike."
+        "description": "An unknown server and one the workspace does not have answer alike."
       },
       "patch": {
         "operationId": "patch_v1_selfhost_servers_server_id",
@@ -78179,6 +77872,27 @@
               "type": "string",
               "maxLength": 128
             }
+          },
+          {
+            "name": "scope_kind",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "account",
+                "team"
+              ]
+            },
+            "description": "Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority."
+          },
+          {
+            "name": "scope_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Required for team; account defaults to the signed-in actor."
           }
         ],
         "responses": {
@@ -78222,7 +77936,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "Turning a role off moves its work to other servers first; the server stops it at until. pbh follows at its next check-in.",
+        "description": "ID and name are the server's, for everyone who has it. tunnels and relay are the workspace's own switches: turning one off moves its work to its other servers, and when nobody else needs the role the server stops it at until. pbh follows at its next check-in.",
         "requestBody": {
           "required": true,
           "content": {
@@ -78236,7 +77950,7 @@
       },
       "delete": {
         "operationId": "delete_v1_selfhost_servers_server_id",
-        "summary": "Remove one of your own servers",
+        "summary": "Remove one of your servers",
         "security": [
           {
             "cookieSession": [],
@@ -78252,6 +77966,27 @@
               "type": "string",
               "maxLength": 128
             }
+          },
+          {
+            "name": "scope_kind",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "account",
+                "team"
+              ]
+            },
+            "description": "Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority."
+          },
+          {
+            "name": "scope_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Required for team; account defaults to the signed-in actor."
           }
         ],
         "responses": {
@@ -78295,7 +78030,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "Removes the server and both its roles from the workspace at once."
+        "description": "Takes the server out of the workspace at once. It goes on for the others who have it. With nobody left it stops relay and tunnels and stays paired; an install line run on it adds it again."
       }
     },
     "/v1/selfhost/servers/{serverID}/update": {
@@ -78317,6 +78052,27 @@
               "type": "string",
               "maxLength": 128
             }
+          },
+          {
+            "name": "scope_kind",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "account",
+                "team"
+              ]
+            },
+            "description": "Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority."
+          },
+          {
+            "name": "scope_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Required for team; account defaults to the signed-in actor."
           }
         ],
         "responses": {
@@ -78360,7 +78116,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "pbh on the server starts it at its next check-in."
+        "description": "pbh on the server starts it at its next check-in. It updates the server for everyone who has it."
       }
     },
     "/v1/selfhost/servers/{serverID}/port-check": {
@@ -78382,6 +78138,27 @@
               "type": "string",
               "maxLength": 128
             }
+          },
+          {
+            "name": "scope_kind",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "account",
+                "team"
+              ]
+            },
+            "description": "Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority."
+          },
+          {
+            "name": "scope_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Required for team; account defaults to the signed-in actor."
           }
         ],
         "responses": {
@@ -78952,7 +78729,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "Without an address: where the token's server goes, asked before anything is installed. With this machine's claim address and code: the control plane claims it at that address as whoever made the token, whose right is checked again. Refusals are join_unknown, join_used, join_expired, join_region_removed, join_not_allowed, join_unreachable (try again once the port is open) and join_refused; the message says what to do. Rate limited per address.",
+        "description": "Without an address: where the token's server goes, asked before anything is installed. With this machine's claim address and code: the control plane claims it at that address as whoever made the token, whose right is checked again. With this machine's runtime credential as a bearer token and no address: the machine is a node of this server already, and the workspace of the token uses it from now on. Refusals are join_unknown, join_used, join_expired, join_region_removed, join_not_allowed, join_unreachable (try again once the port is open) and join_refused; the message says what to do. Rate limited per address.",
         "requestBody": {
           "required": true,
           "content": {

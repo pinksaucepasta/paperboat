@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fakeRegistryDocker answers `login` with what refuse says and records every call, its standard input and its configuration.
@@ -65,5 +66,29 @@ func TestTheRegistryOfAnImage(t *testing.T) {
 		if got := imageRegistry(image); got != want {
 			t.Errorf("%s: %s", image, got)
 		}
+	}
+}
+
+func TestTheLoginOfAKilledPullIsRemoved(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	left, busy := filepath.Join(os.TempDir(), registryLoginDir+"1"), filepath.Join(os.TempDir(), registryLoginDir+"2")
+	for _, dir := range []string{left, busy} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-2 * time.Hour)
+	if err := os.Chtimes(left, old, old); err != nil {
+		t.Fatal(err)
+	}
+	RemoveStaleLogins()
+	if _, err := os.Stat(left); err == nil {
+		t.Error("the login of a killed pull stayed")
+	}
+	if _, err := os.Stat(busy); err != nil {
+		t.Error("the login of a running pull was removed")
 	}
 }

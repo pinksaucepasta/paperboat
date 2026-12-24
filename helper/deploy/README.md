@@ -11,7 +11,7 @@ curl -fsSL https://get.pprbt.dev/selfhost | sh -s -- --edge
 curl -fsSL https://get.pprbt.dev/selfhost | sh -s -- --both
 ```
 
-The installer is one fixed script. It finds the newest `selfhost-<version>` GitHub release, downloads the package
+The installer is one fixed script. It takes the version GitHub marks Latest (a release that only our own servers try never is), the `selfhost-<version>` release of it, downloads the package
 for this CPU with the release's `SHA256SUMS` and `SHA256SUMS.sig`, verifies the signature with the release key
 embedded in the script (installing `ssh-keygen` from OpenSSH through the system package manager when it is missing;
 it never skips verification), checks the package SHA256, installs `pbh`, installs Docker Engine from Docker's official apt repository (its signing key pinned to Docker's published fingerprint, no script run) when Docker is missing or leaves an installed Docker 20.10 or newer alone, pulls
@@ -162,7 +162,8 @@ The signed package carries `images.json`: every container image of the release w
 (`PAPERBOAT_SELFHOST_IMAGES` at the package build; release.yml takes the digests from the run that pushed the images).
 `pbh` keeps it beside its binary and runs exactly those images; a list of another release, or an image named only by its
 tag, is refused before anything changes. An operator can name another image with `--relay-image`, `--edge-image`,
-`--server-image` or `--proxy-image`. The initial public-address API uses `PAPERBOAT_SELFHOST_ADDRESS_URL`.
+`--server-image` or `--proxy-image`, always by its content: `NAME@sha256:…`, or the ID (`sha256:…`) of an image that is only
+on that machine. The initial public-address API uses `PAPERBOAT_SELFHOST_ADDRESS_URL`.
 Image configuration is atomic and owner-only; the claim and certificate identity
 remain owned by the shared installation supervisor.
 

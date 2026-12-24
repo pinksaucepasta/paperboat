@@ -4,8 +4,11 @@ import hashlib
 import json
 from pathlib import Path
 import os
+import re
 import subprocess
+import sys
 import tempfile
+import textwrap
 import unittest
 
 from cryptography.hazmat.primitives import serialization
@@ -167,6 +170,31 @@ class TUFWorkflowSignerTest(unittest.TestCase):
             extra.unlink()
             (artifacts / products[1]).write_bytes(b"")
             self.assertNotEqual(validate(), 0, "empty product accepted")
+
+    def test_the_second_release_reads_only_pbs_targets(self):
+        """The signed list also holds self-host bundles and every kept version; the steps that compare pb's five assets skip both."""
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        steps = {tag: textwrap.dedent("          " + re.search(rf"<<'{tag}'[^\n]*\n\s*(.*?)\n\s*{tag}\n", workflow, re.S).group(1)) for tag in ("PYCOMMITTED", "PYPUBLISHED")}
+        names = ["pb-darwin-arm64", "pb-linux-amd64", "pb-linux-arm64", "pb-windows-amd64.exe", "pb-windows-arm64.exe"]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "assets").mkdir()
+            (root / "manifest.json").write_text("{}")
+            for name in names:
+                (root / "assets" / name).write_text(name)
+            digest = lambda text: {"sha256": hashlib.sha256(text.encode()).hexdigest()}
+            targets = {name: {"custom": {"version": "2026.12.23.1", "asset_name": name, "repository": "example/paperboat"}, "hashes": digest(name), "length": len(name)} for name in names}
+            for other in ("selfhost/2026.12.22.1/paperboat-selfhost-linux-amd64.tar.gz", "next/selfhost/2026.12.23.1/paperboat-selfhost-linux-amd64.tar.gz", "versions/2026.12.22.1.json"):
+                targets[other] = {"custom": {"repository": "example/paperboat"}, "hashes": digest(other), "length": 1}
+            (root / "targets.json").write_text(json.dumps({"signed": {"targets": targets}}))
+
+            def run(tag, version):
+                env = {**os.environ, "RELEASE_VERSION": version, "RELEASE_CHANNEL": "stable", "PAPERBOAT_GITHUB_REPOSITORY": "example/paperboat", "SUPERVISOR_MAINTENANCE": "false"}
+                done = subprocess.run([sys.executable, "-c", steps[tag], root / "targets.json", root / "assets", root / "manifest.json"], env=env, capture_output=True, text=True)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                return done.stdout
+            self.assertIn("already_published=false", run("PYCOMMITTED", "2026.12.24.1"))
+            self.assertEqual(run("PYPUBLISHED", "2026.12.23.1").count("matches its signed TUF target"), 5)
 
     def test_release_workflow_builds_unsigned_windows_products_with_native_evidence(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())

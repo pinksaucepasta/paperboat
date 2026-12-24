@@ -120,14 +120,17 @@ func updateCommand(ctx context.Context, args []string, out io.Writer) error {
 	if shortStop {
 		install = append(install, "--short-stop")
 	}
-	steps, err := updateStepsFor(ctx, feed, *dir, *target, func(state, detail, reference string) {
+	unlock, err := beginUpdate(*dir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	u := unfinishedUpdate{To: *target, Args: append(installArgs(*dir), install...), Limit: installReleaseTimeout + upgrade.Duration()}
+	steps, err := updateStepsFor(feed, *dir, u, func(state, detail, reference string) {
 		fmt.Fprintf(out, "update %s: %s %s %s\n", *target, state, detail, reference)
 	})
 	if err != nil {
 		return err
-	}
-	steps.install = func(ctx context.Context, binary string) error {
-		return installRelease(ctx, binary, append(installArgs(*dir), install...), installReleaseTimeout+upgrade.Duration())
 	}
 	if err := runUpdate(ctx, steps); err != nil {
 		return withMessage("the update did not finish; the step lines above give the exact error and the previous version is restored when it had started", err)

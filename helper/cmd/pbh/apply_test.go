@@ -32,7 +32,7 @@ func serverEnvText(t *testing.T, extra ...string) string {
 
 // applyIn runs pbh apply on an isolated state directory, without the service.
 func applyIn(dir string, extra ...string) error {
-	return run(context.Background(), append([]string{"apply", "--no-service", "--state-dir", dir, "--server-image", "example.test/server:1", "--proxy-image", "caddy:2"}, extra...), io.Discard)
+	return run(context.Background(), append([]string{"apply", "--no-service", "--state-dir", dir, "--server-image", "example.test/server:1" + testDigest, "--proxy-image", "caddy:2" + testDigest}, extra...), io.Discard)
 }
 
 const testDatabaseURL = "postgres://paperboat:pw@db.example.test:5432/paperboat?sslmode=verify-full"
@@ -60,7 +60,7 @@ func TestApplyKeepsSecretsOutOfWhatTheContainerIsStartedWith(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, err := containers.LoadServerConfig(dir)
-	if err != nil || c.Domain != "pb.example.test" || c.Images.Server != "example.test/server:1" {
+	if err != nil || c.Domain != "pb.example.test" || c.Images.Server != "example.test/server:1"+testDigest {
 		t.Fatalf("config %+v %v", c, err)
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, containers.ServerConfigFile))
@@ -97,13 +97,13 @@ func TestApplyFollowsTheFileButNeverToAnotherDomain(t *testing.T) {
 	next := strings.Replace(text, "PAPERBOAT_DIAGNOSTICS_ACCESS_KEY=minioadmin", "PAPERBOAT_DIAGNOSTICS_ACCESS_KEY=rotated", 1)
 	next = strings.Replace(next, "PAPERBOAT_WORKOS_CLIENT_ID=client_123\n", "", 1)
 	useSettings(t, strings.Replace(next, "ops@example.test", "else@example.test", 1))
-	if err := applyIn(dir, "--server-image", "example.test/server:2"); err != nil {
+	if err := applyIn(dir, "--server-image", "example.test/server:2"+testDigest); err != nil {
 		t.Fatal(err)
 	}
 	if secretValue(t, dir, "diagnostics-access-key") != "rotated" || secretValue(t, dir, "workos-client-id") != "" || secretValue(t, dir, "database-dsn") != testDatabaseURL {
 		t.Fatal("the secrets do not follow the settings file")
 	}
-	if c, err := containers.LoadServerConfig(dir); err != nil || c.Images.Server != "example.test/server:2" || c.Email != "else@example.test" {
+	if c, err := containers.LoadServerConfig(dir); err != nil || c.Images.Server != "example.test/server:2"+testDigest || c.Email != "else@example.test" {
 		t.Fatalf("after the change %+v %v", c, err)
 	}
 	useSettings(t, strings.Replace(text, "pb.example.test", "other.example.test", 1))
