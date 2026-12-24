@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -1013,6 +1014,18 @@ VALUES ($1,$2,$3,decode(repeat('46',32),'hex'),'route.delete','route',$4,'connec
 // their real code against one contract. PAPERBOAT_UPDATE_GOLDEN=<that testdata directory> rewrites it.
 const engineRouteGolden = "../../../shared/runtimeattachment/testdata/engine_route_snapshot.json"
 
+// engineRouteRunValues are the parts of a row that are new in every run; the golden holds fixed ones, so rewriting it
+// changes only what the server really sends differently.
+var engineRouteRunValues = []struct {
+	pattern *regexp.Regexp
+	fixed   string
+}{
+	{regexp.MustCompile(`tunnelep_\d+`), "tunnelep_1"},
+	{regexp.MustCompile(`[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}`), "00000000-0000-4000-8000-000000000001"},
+	{regexp.MustCompile(`sha256:[0-9a-f]{64}`), "sha256:" + strings.Repeat("0a", 32)},
+	{regexp.MustCompile(`"assignment_generation": \d+`), `"assignment_generation": 1`},
+}
+
 func checkEngineRouteGolden(t *testing.T, item map[string]any) {
 	t.Helper()
 	encoded, err := json.MarshalIndent(map[string]any{"complete": true, "routes": []any{item}}, "", "  ")
@@ -1020,6 +1033,9 @@ func checkEngineRouteGolden(t *testing.T, item map[string]any) {
 		t.Fatal(err)
 	}
 	if dir := os.Getenv("PAPERBOAT_UPDATE_GOLDEN"); dir != "" {
+		for _, value := range engineRouteRunValues {
+			encoded = value.pattern.ReplaceAll(encoded, []byte(value.fixed))
+		}
 		if err := os.WriteFile(filepath.Join(dir, filepath.Base(engineRouteGolden)), append(encoded, '\n'), 0o644); err != nil {
 			t.Fatal(err)
 		}
