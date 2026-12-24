@@ -117,6 +117,48 @@ func TestBrowserTerminalStreamSendsAScreenOnRequest(t *testing.T) {
 	}
 }
 
+// A pb or app terminal hears the title and the program from its own stream too: the app names its tab after them.
+func TestNativeTerminalStreamReportsTheTitle(t *testing.T) {
+	root := t.TempDir()
+	adapter, err := pty.NewAdapter(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions, err := session.NewManager(session.ManagerConfig{Launch: func(command pty.Command) (session.PTYProcess, error) { return adapter.Start(command) }, MaxSessions: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sessions.Shutdown(context.Background())
+	created, err := sessions.Create(context.Background(), session.CreateRequest{Name: "title", Command: pty.Command{Path: "/bin/sh", Args: []string{"-c", `printf '\033]2;building\007'; exec sleep 60`}, CWD: root, Dimensions: pty.Dimensions{Columns: 80, Rows: 24}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	phone := session.Participant{AttachmentID: "att_phone", AccountID: "acct_owner", ClientID: "client_phone", Role: "owner", ConnectedAt: time.Now().UTC()}
+	attached, err := sessions.AttachLiveParticipantAtGeneration(created.ID, phone, created.Generation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream := &terminalOutputStream{manager: sessions, sessionID: created.ID, attachmentID: phone.AttachmentID, attachmentLease: attached.AttachmentLease, checkpointSent: true, accountID: phone.AccountID, clientID: phone.ClientID, generation: created.Generation}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for {
+		frame, err := stream.Next(ctx)
+		if frame.Release != nil {
+			frame.Release()
+		}
+		var event *StreamEvent
+		if err == nil {
+			continue
+		}
+		if !errors.As(err, &event) {
+			t.Fatalf("the stream ended before it told the title: %v", err)
+		}
+		if bytes.Contains(event.Payload, []byte(`"title":"building"`)) {
+			return
+		}
+	}
+}
+
 type countingSnapshots struct {
 	session.Service
 	calls atomic.Int64

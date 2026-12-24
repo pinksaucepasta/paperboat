@@ -195,6 +195,7 @@ class _Card extends StatelessWidget {
             machine,
             sessionId: terminal.id,
             name: terminal.name,
+            named: terminal.named,
           ),
           child: Container(
             width: min(200, MediaQuery.sizeOf(context).width * 0.6),
@@ -205,7 +206,7 @@ class _Card extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  terminal.name,
+                  terminal.label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: text.titleSmall,

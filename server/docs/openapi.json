@@ -1910,6 +1910,7 @@
         "required": [
           "id",
           "name",
+          "named",
           "machine",
           "state",
           "target",
@@ -1927,6 +1928,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "named": {
+            "type": "boolean",
+            "description": "A person chose the name; Paperboat made it up otherwise"
           },
           "machine": {
             "type": "string"
@@ -19545,6 +19550,10 @@
           "name": {
             "type": "string"
           },
+          "named": {
+            "type": "boolean",
+            "description": "A person chose the name; Paperboat made it up otherwise"
+          },
           "machine": {
             "type": "string"
           },
@@ -19574,6 +19583,7 @@
         "required": [
           "id",
           "name",
+          "named",
           "machine",
           "is_default",
           "state",

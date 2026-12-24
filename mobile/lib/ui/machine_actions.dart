@@ -25,6 +25,7 @@ Future<void> openTerminal(
   Machine machine, {
   String? sessionId,
   String name = '',
+  bool named = false,
   bool newSession = false,
 }) async {
   final lists = AppScope.of(context).lists;
@@ -34,6 +35,7 @@ Future<void> openTerminal(
         machineId: machine.id,
         sessionId: sessionId,
         name: name,
+        named: named,
         newSession: newSession,
       ),
     ),

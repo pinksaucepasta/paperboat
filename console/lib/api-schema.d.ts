@@ -11817,6 +11817,8 @@ export interface components {
         SharedTerminalSession: {
             id: string;
             name: string;
+            /** @description A person chose the name; Paperboat made it up otherwise */
+            named: boolean;
             machine: string;
             /** @enum {unknown} */
             state: "running" | "closed" | "unavailable" | "closing" | "failed";
@@ -16503,6 +16505,8 @@ export interface components {
         TerminalSessionCreated: {
             id: string;
             name: string;
+            /** @description A person chose the name; Paperboat made it up otherwise */
+            named: boolean;
             machine: string;
             is_default: boolean;
             state: string;

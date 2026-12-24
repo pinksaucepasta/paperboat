@@ -18,6 +18,10 @@ sealed class CoreEvent {
             ? DateTime.fromMillisecondsSinceEpoch(asInt(j['lastContact']))
             : null,
       ),
+      'terminal.details' => TerminalDetailsEvent(
+        asText(j['handle']) ?? '',
+        TerminalDetails.fromJson(j),
+      ),
       'transfer' => TransferEvent(Transfer.fromJson(j)),
       'inbox' => const InboxEvent(),
       'share' => ShareEvent([
@@ -68,6 +72,13 @@ final class TerminalEvent extends CoreEvent {
 
   /// While a silent link is kept: when the machine was last heard.
   final DateTime? lastContact;
+}
+
+/// What an open terminal shows now: its title, folder and program.
+final class TerminalDetailsEvent extends CoreEvent {
+  const TerminalDetailsEvent(this.handle, this.details);
+  final String handle;
+  final TerminalDetails details;
 }
 
 final class TransferEvent extends CoreEvent {

@@ -322,16 +322,25 @@ class MachineList {
 
 @immutable
 class TerminalSession {
-  const TerminalSession({required this.id, required this.name, this.createdAt});
+  const TerminalSession({
+    required this.id,
+    required this.name,
+    this.named = false,
+    this.createdAt,
+  });
 
   factory TerminalSession.fromJson(Json j) => TerminalSession(
     id: asText(j['id']) ?? '',
     name: asText(j['name']) ?? '',
+    named: j['named'] == true,
     createdAt: DateTime.tryParse(asText(j['createdAt']) ?? ''),
   );
 
   final String id;
   final String name;
+
+  /// A person chose [name].
+  final bool named;
   final DateTime? createdAt;
 }
 
@@ -341,6 +350,7 @@ class TerminalRow {
   const TerminalRow({
     required this.id,
     required this.name,
+    this.named = false,
     required this.machineId,
     this.machine = '',
     this.state = '',
@@ -354,6 +364,7 @@ class TerminalRow {
   factory TerminalRow.fromJson(Json j) => TerminalRow(
     id: asText(j['id']) ?? '',
     name: asText(j['name']) ?? '',
+    named: j['named'] == true,
     machineId: asText(j['machineId']) ?? '',
     machine: asText(j['machine']) ?? '',
     state: asText(j['state']) ?? '',
@@ -368,6 +379,7 @@ class TerminalRow {
   TerminalRow describe(TerminalDetails d) => TerminalRow(
     id: id,
     name: name,
+    named: named,
     machineId: machineId,
     machine: machine,
     state: switch (d.attached) {
@@ -384,6 +396,9 @@ class TerminalRow {
 
   final String id;
   final String name;
+
+  /// A person chose [name].
+  final bool named;
   final String machineId;
 
   /// The machine's name.
@@ -398,6 +413,33 @@ class TerminalRow {
 
   /// Someone else's terminal, shared with this account.
   final bool shared;
+
+  /// What it is called on screen (terminalLabel).
+  String get label => terminalLabel(
+    name,
+    named: named,
+    shows: TerminalDetails(
+      title: title ?? '',
+      folder: folder,
+      running: running ?? '',
+    ),
+  );
+}
+
+/// What a terminal is called on screen, as in the console (console/lib/terminal/details.ts terminalLabel): the name a
+/// person gave it, else the title its program set, else the program and its folder, else the name it was given.
+String terminalLabel(
+  String name, {
+  required bool named,
+  TerminalDetails? shows,
+}) {
+  if (named || shows == null) return name;
+  if (shows.title.isNotEmpty) return shows.title;
+  if (shows.running.isEmpty) return name;
+  final folder = shows.folder
+      .split(RegExp(r'[/\\]'))
+      .lastWhere((part) => part.isNotEmpty, orElse: () => shows.folder);
+  return folder.isEmpty ? shows.running : '${shows.running} · $folder';
 }
 
 /// What a terminal shows, as its machine says over the encrypted stream (`terminals.details`).
@@ -495,17 +537,22 @@ class TerminalOpen {
     required this.handle,
     required this.sessionId,
     required this.sessionName,
+    this.named = false,
   });
 
   factory TerminalOpen.fromJson(Json j) => TerminalOpen(
     handle: asText(j['handle']) ?? '',
     sessionId: asText(j['sessionId']) ?? '',
     sessionName: asText(j['sessionName']) ?? '',
+    named: j['named'] == true,
   );
 
   final String handle;
   final String sessionId;
   final String sessionName;
+
+  /// A person chose [sessionName].
+  final bool named;
 }
 
 @immutable

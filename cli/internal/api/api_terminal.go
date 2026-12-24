@@ -63,6 +63,7 @@ type TerminalSession struct {
 	Machine           string           `json:"machine"`
 	ID                string           `json:"id"`
 	Name              string           `json:"name"`
+	Named             bool             `json:"named"` // a person chose Name
 	IsDefault         bool             `json:"is_default"`
 	State             string           `json:"state"`
 	AttachedCount     *int             `json:"attached_count"`

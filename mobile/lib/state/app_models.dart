@@ -263,6 +263,8 @@ class AppModels {
         vpn.set(e.state);
       case final TerminalEvent e:
         terminals.onEvent(e);
+      case final TerminalDetailsEvent e:
+        terminals.onDetails(e);
       case final TransferEvent e:
         files.onTransfer(e.transfer);
       case InboxEvent():

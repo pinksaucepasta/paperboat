@@ -100,6 +100,47 @@ void main() {
     expect(find.textContaining('end-to-end encrypted'), findsNothing);
   });
 
+  testWidgets('the tab is called by what the terminal shows, at one width', (
+    tester,
+  ) async {
+    final core = coreOf(await openTerminal(tester));
+    expect(tester.getSize(find.text('shell 1')).width, 140);
+    void shows(String title) => core.emit(
+      TerminalDetailsEvent(
+        'h1',
+        TerminalDetails(title: title, folder: '/home/a/api', running: 'vim'),
+      ),
+    );
+    for (final (title, label) in [
+      ('A long title that a program chose to set', null),
+      ('', 'vim · api'),
+    ]) {
+      shows(title);
+      await settle(tester);
+      final text = find.text(label ?? title);
+      expect(tester.getSize(text).width, 140);
+    }
+  });
+
+  test('a name a person chose wins over what the terminal shows', () {
+    const shows = TerminalDetails(
+      title: 'Claude Code',
+      folder: 'C:\\work\\api\\',
+      running: 'claude',
+    );
+    expect(terminalLabel('deploy', named: true, shows: shows), 'deploy');
+    expect(terminalLabel('calm', named: false, shows: shows), 'Claude Code');
+    expect(
+      terminalLabel(
+        'calm',
+        named: false,
+        shows: TerminalDetails(folder: shows.folder, running: 'pwsh'),
+      ),
+      'pwsh · api',
+    );
+    expect(terminalLabel('calm', named: false), 'calm');
+  });
+
   test('a path the app does not know is not shown', () {
     final event = CoreEvent.parse({
       'type': 'terminal',

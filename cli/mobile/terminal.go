@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 )
 
@@ -102,7 +103,7 @@ func (c *Core) terminalSessions(a arguments) (any, error) {
 		if session.State == "ended" || session.State == "closed" {
 			continue
 		}
-		out = append(out, map[string]any{"id": session.ID, "name": session.Name, "createdAt": session.CreatedAt.UTC().Format(time.RFC3339)})
+		out = append(out, map[string]any{"id": session.ID, "name": session.Name, "named": session.Named, "createdAt": session.CreatedAt.UTC().Format(time.RFC3339)})
 	}
 	return map[string]any{"sessions": out}, nil
 }
@@ -129,6 +130,7 @@ func (c *Core) terminalOpen(a arguments) (any, error) {
 	if machine.PolicyOff("terminal") {
 		return nil, failure("forbidden", "Your access rules do not allow terminals on "+machine.Alias+". Ask the workspace owner.", nil)
 	}
+	named := false
 	if sessionID == "" {
 		// A device is not a machine, so the create-and-connect shortcut (which names the source machine) does not
 		// apply; create the session, then ask for its descriptor (resolver.connect with a session id).
@@ -136,7 +138,7 @@ func (c *Core) terminalOpen(a arguments) (any, error) {
 		if err != nil {
 			return nil, cmp.Or(c.tooOld(err), apiFailure("Paperboat could not start a terminal on "+machine.Alias, err))
 		}
-		sessionID, name = created.ID, created.Name
+		sessionID, name, named = created.ID, created.Name, created.Named
 	}
 	t := &terminal{core: c, handle: "t_" + uuid.NewString(), machineID: machine.ID, machineName: machine.Alias, sessionID: sessionID, sessionName: name, generation: uint64(max(machine.InstallationGeneration, 0)), kick: make(chan struct{}, 1), wrote: make(chan struct{}, 1), cols: 80, rows: 24, queue: resolver.NewTerminalInputQueue(256)}
 	t.ctx, t.cancel = context.WithCancel(c.lifetime)
@@ -156,7 +158,7 @@ func (c *Core) terminalOpen(a arguments) (any, error) {
 	c.terminals[t.handle] = t
 	c.mu.Unlock()
 	go t.run(s)
-	return map[string]any{"handle": t.handle, "sessionId": sessionID, "sessionName": name, "platform": machine.Platform}, nil
+	return map[string]any{"handle": t.handle, "sessionId": sessionID, "sessionName": name, "named": named, "platform": machine.Platform}, nil
 }
 
 func (c *Core) withTerminal(handle string, do func(*terminal) error) error {
@@ -417,6 +419,11 @@ func (t *terminal) supervised(s *session, raw tunnel.Conn) *tunnel.ReconnectingC
 	})
 }
 
+// described passes on what the session shows, live: its tab is named after it.
+func (t *terminal) described(d terminaldetails.Session) {
+	t.core.emit("terminal.details", map[string]any{"handle": t.handle, "title": d.Title, "folder": firstNonEmpty(d.CurrentDirectory, d.StartedIn), "running": d.ForegroundProcess})
+}
+
 // supervisedBy is supervised with its reattach given: the next link, whether the same attachment resumed, or why not.
 func (t *terminal) supervisedBy(raw tunnel.Conn, reattach func(context.Context) (tunnel.Conn, bool, error)) *tunnel.ReconnectingConn {
 	var supervisor atomic.Pointer[tunnel.ReconnectingConn]
@@ -471,7 +478,7 @@ func (t *terminal) supervisedBy(raw tunnel.Conn, reattach func(context.Context) 
 		}
 	}
 	conn := tunnel.NewObservedReconnectingConn(t.ctx, raw, tunnel.ReattachAttempts(1), time.Second, reconnect, nil, nil,
-		tunnel.TelemetryContext{MachineID: t.machineID}, tunnel.WithReconnectObserver(observe))
+		tunnel.TelemetryContext{MachineID: t.machineID}, tunnel.WithReconnectObserver(observe), tunnel.WithDescription(t.described))
 	supervisor.Store(conn)
 	return conn
 }

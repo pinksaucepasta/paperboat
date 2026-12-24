@@ -483,8 +483,6 @@ func (s *terminalOutputStream) Next(ctx context.Context) (protocol.BinaryFrame, 
 	}
 	if s.keyUpdates != nil {
 		for {
-			// Only browser terminals (this key-update stream) get participant events: released CLI
-			// terminals end the connection on an event they do not know.
 			if err := s.participantsEvent(); err != nil {
 				return protocol.BinaryFrame{}, err
 			}
@@ -542,9 +540,9 @@ func (s *terminalOutputStream) Next(ctx context.Context) (protocol.BinaryFrame, 
 	if !s.liveChecked(time.Now()) {
 		return protocol.BinaryFrame{}, ErrStreamClosed
 	}
-	if s.pendingRecording != nil {
-		event := s.pendingRecording
-		s.pendingRecording = nil
+	if s.pendingEvent != nil {
+		event := s.pendingEvent
+		s.pendingEvent = nil
 		return protocol.BinaryFrame{}, event
 	}
 	for {
@@ -571,7 +569,7 @@ func (s *terminalOutputStream) Next(ctx context.Context) (protocol.BinaryFrame, 
 				return protocol.BinaryFrame{}, ErrStreamClosed
 			}
 			if snapshot.State != session.Exited && snapshot.State != session.Closed {
-				if err := s.recordingEvent(snapshot); err != nil {
+				if err := s.changeEvent(snapshot); err != nil {
 					return protocol.BinaryFrame{}, err
 				}
 				s.idleWait = min(2*s.idleWait, terminalIdleObservationMaximum)
@@ -642,8 +640,8 @@ func (s *terminalOutputStream) liveChecked(now time.Time) bool {
 	if err != nil {
 		return false
 	}
-	if event := s.recordingEvent(snapshot); event != nil {
-		s.pendingRecording = event // sent before the next output
+	if event := s.changeEvent(snapshot); event != nil {
+		s.pendingEvent = event // sent before the next output
 	}
 	s.liveCheckedAt = now
 	return true

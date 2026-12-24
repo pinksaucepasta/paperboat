@@ -75,7 +75,13 @@ class TerminalsList extends StatelessWidget {
     if (!m.terminalReady) {
       return showWhyBlocked(context, m, files: false);
     }
-    await openTerminal(context, m, sessionId: t.id, name: t.name);
+    await openTerminal(
+      context,
+      m,
+      sessionId: t.id,
+      name: t.name,
+      named: t.named,
+    );
   }
 
   @override
@@ -114,7 +120,7 @@ class TerminalsList extends StatelessWidget {
           machine ?? models.machines.byId(t.machineId),
         );
         return ListItem(
-          title: t.name,
+          title: t.label,
           subtitle: [
             if (machine == null) t.machine,
             if (t.folder.isNotEmpty)

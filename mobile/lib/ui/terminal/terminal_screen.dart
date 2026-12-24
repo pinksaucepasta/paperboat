@@ -46,6 +46,7 @@ class TerminalScreen extends StatefulWidget {
     required this.machineId,
     this.sessionId,
     this.name = '',
+    this.named = false,
     this.newSession = false,
   });
 
@@ -57,6 +58,9 @@ class TerminalScreen extends StatefulWidget {
 
   /// The name of [sessionId], when the caller knows it.
   final String name;
+
+  /// A person chose [name].
+  final bool named;
   final bool newSession;
 
   @override
@@ -111,6 +115,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
           machine,
           sessionId: widget.sessionId,
           name: widget.name,
+          named: widget.named,
         );
       } else {
         final running = await models.terminals.resumable(machine.id);
@@ -118,6 +123,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
           machine,
           sessionId: running?.id,
           name: running?.name ?? '',
+          named: running?.named ?? false,
         );
       }
     } catch (e) {
@@ -230,17 +236,14 @@ class _TerminalScreenState extends State<TerminalScreen> {
   }
 
   Future<void> _detach(TerminalTab tab, String machine) async {
-    showMessage(
-      context,
-      '${tab.name.isEmpty ? 'The terminal' : tab.name} keeps running on $machine',
-    );
+    showMessage(context, '${tab.label} keeps running on $machine');
     await _closeTab(tab, end: false);
   }
 
   Future<void> _confirmEnd(TerminalTab tab, String machine) async {
     final sure = await confirm(
       context,
-      title: 'Close ${tab.name.isEmpty ? 'this terminal' : tab.name}?',
+      title: 'Close ${tab.label}?',
       body:
           'The shell on $machine ends for everyone, along with anything running in it.',
       action: 'Close terminal',
@@ -644,8 +647,7 @@ class _TabChip extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label:
-          '${tab.name.isEmpty ? 'Terminal' : tab.name}, ${_phaseWord(tab.phase)}',
+      label: '${tab.label}, ${_phaseWord(tab.phase)}',
       excludeSemantics: true,
       onTap: onTap,
       child: InkWell(
@@ -663,10 +665,11 @@ class _TabChip extends StatelessWidget {
             children: [
               StatusDot(on: true, color: dot, letters: DotLetters.mixed),
               const SizedBox(width: Space.x2),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 140),
+              // One width, so that a title that changes moves no tab.
+              SizedBox(
+                width: 140,
                 child: Text(
-                  tab.name.isEmpty ? 'Terminal' : tab.name,
+                  tab.label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppText.mono(size: 13, weight: selected ? 600 : 400)
