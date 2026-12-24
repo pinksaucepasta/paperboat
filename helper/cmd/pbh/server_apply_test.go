@@ -72,7 +72,7 @@ func (h *serverHarness) systemctl(_ context.Context, _ string, args ...string) (
 			if strings.Contains(c.Images.Server, "bad") {
 				state = "failed"
 			}
-			data, _ := json.Marshal(containers.ServerStatus{State: state, ServerImage: c.Images.Server, Detail: "migration failed", At: time.Now().UTC()})
+			data, _ := json.Marshal(containers.ServerStatus{State: state, ServerImage: c.Images.Server, Detail: "migration failed", Started: time.Now().UTC()})
 			_ = containers.WritePrivateFile(filepath.Join(h.dir, "server", "status.json"), data)
 		}
 	}
@@ -114,6 +114,30 @@ func TestServerFirstInstallThatDoesNotServeLeavesNothingAndDisablesTheService(t 
 	}
 	if h.count("disable --now") != 1 {
 		t.Fatalf("the service stays enabled across a reboot: %v", h.calls)
+	}
+}
+
+// The service that is being stopped may still write a state after the restart began: it is not the new one's.
+func TestAnApplyWaitsForTheServiceItStarted(t *testing.T) {
+	h := newServerHarness(t)
+	const image = "example.test/server:2"
+	write := func(state string, started time.Time) {
+		data, err := json.Marshal(containers.ServerStatus{State: state, ServerImage: image, At: time.Now().UTC(), Started: started})
+		if err = errors.Join(err, containers.WritePrivateFile(filepath.Join(h.dir, "server", "status.json"), data)); err != nil {
+			t.Error(err)
+		}
+	}
+	since := time.Now()
+	write("failed", since.Add(-time.Minute))
+	time.AfterFunc(200*time.Millisecond, func() { write("ready", time.Now().UTC()) })
+	if served, err := waitServerReady(t.Context(), h.dir, image, since, 10*time.Second, io.Discard); err != nil || !served {
+		t.Fatalf("served %t: %v", served, err)
+	}
+	if err := installService(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if unit, err := os.ReadFile(serviceUnitFile); err != nil || !strings.Contains(string(unit), "\nKillMode=mixed\n") {
+		t.Fatalf("a stop signals the docker commands of pbh too: %v\n%s", err, unit)
 	}
 }
 

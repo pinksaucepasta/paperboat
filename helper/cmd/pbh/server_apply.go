@@ -351,7 +351,7 @@ func waitServerReady(ctx context.Context, dir, image string, since time.Time, ti
 	said, restore := "", time.Time{}
 	for {
 		status, err := containers.ReadServerStatus(dir)
-		if err == nil && !status.At.Before(since) && status.ServerImage == image {
+		if err == nil && !status.Started.Before(since) && status.ServerImage == image {
 			if !status.RestorePoint.IsZero() && !status.RestorePoint.Equal(restore) {
 				restore = status.RestorePoint
 				fmt.Fprintln(out, "Restore point (UTC, before the first migration):", restore.Format(time.RFC3339))
