@@ -422,7 +422,10 @@ func (m chooserModel) top() []string {
 	styles := stylesForContext(m.options.Context)
 	var lines []string
 	for _, line := range m.header() {
-		lines = append(lines, truncateLine(line, m.width))
+		if line = truncateLine(line, m.width); m.options.Title != "" { // it stands above a question, not at the top of the home screen
+			line = styles.help.Render(line)
+		}
+		lines = append(lines, line)
 	}
 	if len(lines) > 0 && m.options.Title != "" {
 		lines = append(lines, "")

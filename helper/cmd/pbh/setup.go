@@ -51,7 +51,7 @@ func terminalAsker(ctx context.Context, out io.Writer) asker {
 	resolver, answered, esc := net.DefaultResolver, new(string), new("stop")
 	return asker{
 		choose: func(title, about, selected string, rows []selector.Item) (string, error) {
-			row, err := selector.Choose(selector.Options{Context: ctx, Header: dimmed(ctx, *answered), Title: title, Subtitle: about, Items: rows, Selected: selected, Output: out, Select: "choose", Back: *esc})
+			row, err := selector.Choose(selector.Options{Context: ctx, Header: *answered, Title: title, Subtitle: about, Items: rows, Selected: selected, Output: out, Select: "choose", Back: *esc})
 			return row.ID, err
 		},
 		text: func(title, about, initial string, good func(string) error) (string, error) {
@@ -65,7 +65,7 @@ func terminalAsker(ctx context.Context, out io.Writer) asker {
 				}
 				return list
 			}
-			_, err := selector.Choose(selector.Options{Context: ctx, Header: dimmed(ctx, *answered), Title: title, Subtitle: "Space ticks, Enter goes on.", Items: shown(), Output: out, Select: "go on", Back: *esc,
+			_, err := selector.Choose(selector.Options{Context: ctx, Header: *answered, Title: title, Subtitle: "Space ticks, Enter goes on.", Items: shown(), Output: out, Select: "go on", Back: *esc,
 				Refuse: refuse, Cycle: func(id string, _ int) []selector.Item { ticked[id] = !ticked[id]; return shown() }})
 			return err
 		},
@@ -95,13 +95,6 @@ func terminalAsker(ctx context.Context, out io.Writer) asker {
 		answered:  answered,
 		esc:       esc,
 	}
-}
-
-func dimmed(ctx context.Context, text string) string {
-	if text == "" {
-		return ""
-	}
-	return selector.HelpStyle(ctx).Render(text)
 }
 
 // show puts what is answered above the next question, never a secret (question.shown).
