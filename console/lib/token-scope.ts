@@ -95,29 +95,30 @@ export const tokenAreas: { id: keyof AreaPermissions; title: string; readOnly?: 
   { id: "regions_domains", title: "Regions and domains" },
 ]
 
-/** Every permission of a limited token, one line each: the areas with Read or Change, then the machine actions with their machines. */
+/** Every permission of a limited token, one line each: its areas with Read or Change, and what it may do on which machines. */
 export function permissionLines({
   scope,
   permissions,
-}: Pick<APIToken, "scope" | "permissions">): [name: string, value: string][] {
+}: Pick<APIToken, "scope" | "permissions">): Record<"areas" | "onMachines", [name: string, value: string][]> {
   const targets = new Map<string, Set<string>>()
   for (const { allow, dst } of scope ?? [])
     for (const action of allow) targets.set(action, new Set([...(targets.get(action) ?? []), ...dst]))
-  return [
-    ...tokenAreas.flatMap(({ id, title }): [string, string][] =>
+  return {
+    areas: tokenAreas.flatMap(({ id, title }): [string, string][] =>
       permissions?.[id] ? [[title, permissions[id] === "change" ? "Change" : "Read"]] : [],
     ),
-    ...[...targets].map(([action, dst]): [string, string] => [
+    onMachines: [...targets].map(([action, dst]) => [
       actionLabels[action] ?? action,
       dst.has("machine:*") ? "All machines" : [...dst].map(targetName).join(", "),
     ]),
-  ]
+  }
 }
 
 /** "Full access" or "Limited · 6 permissions". */
 export function accessSummary(token: Pick<APIToken, "scope" | "permissions">) {
   if (!token.scope && !token.permissions) return "Full access"
-  const count = permissionLines(token).length
+  const { areas, onMachines } = permissionLines(token)
+  const count = areas.length + onMachines.length
   return `Limited · ${count} ${count === 1 ? "permission" : "permissions"}`
 }
 

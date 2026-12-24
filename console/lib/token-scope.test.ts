@@ -52,13 +52,17 @@ test("a limited token is sent only the parts that were chosen", () => {
       { dst: ["machine:*"], allow: ["files"] },
     ],
   }
-  expect(permissionLines(token)).toEqual([
-    ["Machines", "Read"],
-    ["Members", "Change"],
-    ["Terminal", "tag:prod"],
-    ["Run commands", "tag:prod, laptop"],
-    ["Files", "All machines"],
-  ])
+  expect(permissionLines(token)).toEqual({
+    areas: [
+      ["Machines", "Read"],
+      ["Members", "Change"],
+    ],
+    onMachines: [
+      ["Terminal", "tag:prod"],
+      ["Run commands", "tag:prod, laptop"],
+      ["Files", "All machines"],
+    ],
+  })
   expect(accessSummary(token)).toBe("Limited · 5 permissions")
   expect(accessSummary({ permissions: { logs: "read" } })).toBe("Limited · 1 permission")
   expect(accessSummary({})).toBe("Full access")

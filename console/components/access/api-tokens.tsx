@@ -264,17 +264,28 @@ function TokenTable({
             ],
           ]}
         >
-          <ul className="w-full" aria-label="Permissions" data-token-permissions>
-            {permissionLines(open).map(([name, value], index) => (
-              <li key={index} className="flex justify-between gap-6 border-b border-divider py-1.5">
-                <span className="shrink-0">{name}</span>
-                <span className="min-w-0 text-right break-words text-muted-foreground">{value}</span>
-              </li>
-            ))}
-          </ul>
+          <Permissions label="Areas" lines={permissionLines(open).areas} />
+          <Permissions label="On machines" lines={permissionLines(open).onMachines} />
         </LogDrawer>
       )}
     </>
+  )
+}
+
+function Permissions({ label, lines }: { label: string; lines: [name: string, value: string][] }) {
+  if (lines.length === 0) return null
+  return (
+    <section className="w-full not-first:mt-4" data-token-permissions>
+      <h3 className="pb-1.5 font-medium">{label}</h3>
+      <ul className="border-t border-divider">
+        {lines.map(([name, value]) => (
+          <li key={name} className="flex justify-between gap-6 border-b border-divider py-1.5">
+            <span className="shrink-0">{name}</span>
+            <span className="min-w-0 text-right break-words text-muted-foreground">{value}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
