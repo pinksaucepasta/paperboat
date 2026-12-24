@@ -27,6 +27,7 @@ import {
   type Shell,
 } from "@/lib/enrollment"
 import { awaitPresence } from "@/lib/presence"
+import { FieldName } from "@/components/fields"
 import { CommandBlock } from "@/components/command-block"
 import { PickMachine } from "@/components/share-machine-dialog"
 import { Button } from "@/components/ui/button"
@@ -338,7 +339,9 @@ function AddMachine({
       {!plain && (
         <div className="flex flex-col gap-3 border-t border-divider pt-4">
           <Field data-invalid={Boolean(problem)} className="gap-1.5">
-            <OptionalLabel htmlFor="machine-name">Name</OptionalLabel>
+            <FieldName htmlFor="machine-name" optional>
+              Name
+            </FieldName>
             <Input
               id="machine-name"
               placeholder="Uses the computer’s name"
@@ -353,15 +356,6 @@ function AddMachine({
         </div>
       )}
     </div>
-  )
-}
-
-function OptionalLabel({ htmlFor, children }: { htmlFor: string; children: React.ReactNode }) {
-  return (
-    <FieldLabel htmlFor={htmlFor} className="flex items-baseline justify-between">
-      {children}
-      <span className="text-xs font-normal text-muted-foreground">Optional</span>
-    </FieldLabel>
   )
 }
 

@@ -10,7 +10,7 @@ import { DeviceTypePicker } from "@/components/device-type-picker"
 import { useMachineEdit } from "@/components/machine-edit"
 import { MachineDot } from "@/components/machine-status"
 import { RemoveMachineDialog } from "@/components/machine-remove"
-import { DangerZone as DangerZonePanel } from "@/components/section"
+import { DangerRow, DangerZone as DangerZonePanel } from "@/components/section"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 import { PageTitle } from "@/components/page-main"
@@ -96,12 +96,13 @@ export function DangerZone({ machine }: { machine: Machine }) {
   if (!machine.can_manage) return null
 
   return (
-    <DangerZonePanel
-      title="Remove machine"
-      description="It loses access right away and its open sessions end."
-      action="Remove"
-      onAction={() => setConfirming(true)}
-    >
+    <DangerZonePanel>
+      <DangerRow
+        title="Remove machine"
+        description="It loses access right away and its open sessions end."
+        action="Remove"
+        onAction={() => setConfirming(true)}
+      />
       {confirming && (
         <RemoveMachineDialog
           machine={machine}
