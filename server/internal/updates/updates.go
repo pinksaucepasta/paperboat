@@ -184,7 +184,7 @@ func (s *Service) leader(ctx context.Context, from querier) (leading, error) {
 	var at *time.Time
 	var raw []byte
 	err := from.QueryRow(ctx, `SELECT m.machine_id,m.name,r.checked_at,r.server FROM paperboat.installation_machines m
- LEFT JOIN paperboat.installation_update_reports r USING (machine_id) WHERE 'server'=ANY(m.parts)`).Scan(&out.id, &out.name, &at, &raw)
+ LEFT JOIN paperboat.installation_update_reports r USING (machine_id) WHERE 'server'=ANY(m.parts) ORDER BY m.joined_at,m.machine_id LIMIT 1`).Scan(&out.id, &out.name, &at, &raw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, nil
 	}
@@ -270,7 +270,7 @@ func (s *Service) machinesCheck(ctx context.Context, leader leading) (Check, err
 // backupCheck reads what the database's machine reported about its backups (installation_machines.report).
 func (s *Service) backupCheck(ctx context.Context) (Check, error) {
 	var raw []byte
-	err := s.Store.Pool().QueryRow(ctx, `SELECT coalesce(report->'backup','null') FROM paperboat.installation_machines WHERE 'database'=ANY(parts)`).Scan(&raw)
+	err := s.Store.Pool().QueryRow(ctx, `SELECT coalesce(report->'backup','null') FROM paperboat.installation_machines WHERE 'database'=ANY(parts) ORDER BY joined_at,machine_id LIMIT 1`).Scan(&raw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Check{"backup", true, "pbh does not run the database, so it makes no backup of it before the update."}, nil
 	}
@@ -362,7 +362,7 @@ func (s *Service) Start(ctx context.Context, in Start) (installation.UpdateRun, 
 		return none, err
 	}
 	for _, check := range checks.Checks {
-		if check.OK {
+		if check.OK || check.Name == "images" && in.By == byPbh { // pbh asked for the images of the version it names
 			continue
 		}
 		if check.Name != "room" || !checks.ShortStop {
@@ -389,7 +389,9 @@ func runID(id string) bool {
 // create stores a run with its steps and takes its first step.
 func (s *Service) create(ctx context.Context, r run, event string, steps func(*db.Tx) ([]step, error)) (installation.UpdateRun, error) {
 	err := s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := onlyOne(ctx, tx); err != nil {
+		if err := onlyOne(ctx, tx, r.id); errors.Is(err, errKnown) {
+			return nil
+		} else if err != nil {
 			return err
 		}
 		planned, err := steps(tx)
@@ -418,14 +420,20 @@ func (s *Service) create(ctx context.Context, r run, event string, steps func(*d
 	return s.view(ctx, r.id)
 }
 
-// onlyOne makes starts wait for each other and refuses a second update.
-func onlyOne(ctx context.Context, tx *db.Tx) error {
+// errKnown is a start that was sent twice.
+var errKnown = errors.New("this update was started already")
+
+// onlyOne makes starts wait for each other and refuses a second update. started is the id of a new one.
+func onlyOne(ctx context.Context, tx *db.Tx, started string) error {
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('installation_updates',0))`); err != nil {
 		return err
 	}
-	var running bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.installation_updates WHERE state='running')`).Scan(&running); err != nil {
+	var known, running bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.installation_updates WHERE run_id=$1),EXISTS(SELECT 1 FROM paperboat.installation_updates WHERE state='running')`, started).Scan(&known, &running); err != nil {
 		return err
+	}
+	if known {
+		return errKnown
 	}
 	if running {
 		return ErrRunning
@@ -459,7 +467,7 @@ func (s *Service) Continue(ctx context.Context, operator, id string) (installati
 // resume lets the last run go on after change.
 func (s *Service) resume(ctx context.Context, operator, id, event string, change func(context.Context, *db.Tx, run) error) (installation.UpdateRun, error) {
 	err := s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := onlyOne(ctx, tx); err != nil {
+		if err := onlyOne(ctx, tx, ""); err != nil {
 			return err
 		}
 		r, err := s.run(ctx, tx, "")

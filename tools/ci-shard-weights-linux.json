@@ -32,7 +32,6 @@
  "./internal/peertransport/native": 305,
  "./internal/peertransport/peerquic": 5,
  "./internal/peertransport/tailnet": 119,
- "./internal/selector": 7,
  "./internal/statusbar": 7,
  "./internal/tunnel": 47,
  "./tools": 25,
