@@ -55,7 +55,10 @@ func refreshHealth(ctx context.Context, executor healthExecutor, accountIDs, tun
  -- Operations (what --wait polls) settle only once every live holder edge serves the route, so a
  -- visitor's first request on either edge of the pair is answered; the summary keeps any-holder.
  count(r.id)>0 AND bool_and(coalesce(probe.all_ready,false)) AS all_ready
+ -- A route at a name the tunnel does not hold (its domain is not bound yet, or lapsed) is published nowhere, so no edge can
+ -- ever report it ready: the tunnel is as healthy as its other routes.
  FROM locked t LEFT JOIN tunnel_routes r ON r.tunnel_id=t.id AND r.desired_state='active' AND r.deleted_at IS NULL
+ AND EXISTS(SELECT 1 FROM tunnels own CROSS JOIN LATERAL paperboat.tunnel_has_name(own.id,COALESCE(r.match_hostname,'*.'||r.wildcard_suffix,substring(own.stable_endpoint from 9))) WHERE own.id=t.id)
  LEFT JOIN LATERAL (SELECT bool_and(paperboat.endpoint_route_ready(er.id,$3,false)) AS ready,
  bool_and(paperboat.endpoint_route_ready(er.id,$3,true)) AS all_ready, false AS failed
  FROM endpoint_routes er JOIN endpoints e ON e.id=er.endpoint_id AND e.tunnel_id=t.id AND e.desired_state='active'
