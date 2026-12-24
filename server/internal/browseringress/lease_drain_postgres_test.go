@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
+	wire "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"os"
 	"strings"
 	"testing"
@@ -83,16 +84,18 @@ func (openQuota) CheckWorkspaceBandwidthTx(context.Context, *db.Tx, string, time
 	return true, nil
 }
 
+func (f leaseFixture) route() string { return testutil.LeasedTunnel{ID: f.lease}.Route() }
+
 // serves reports whether the edge gets its decision for a viewer who signed in to a tunnel of mode.
 func (f leaseFixture) serves(t *testing.T, mode string) bool {
 	t.Helper()
 	now := time.Now().UTC()
 	d, err := (&Service{DB: f.store, Quota: openQuota{}}).Resolve(f.ctx, browseraccess.Authorization{AccountID: f.owner, OwnerAccountID: f.owner, ResourceKind: "tunnel", ResourceID: f.lease,
-		RouteID: f.lease, ResourceGeneration: 1, RouteGeneration: 1, ViewerPolicyGeneration: 1, Hostname: f.host, AccessMode: mode, GrantID: "grant_" + f.lease, GrantGeneration: 1, MembershipGeneration: 1,
+		RouteID: f.route(), ResourceGeneration: 1, RouteGeneration: 1, ViewerPolicyGeneration: 1, Hostname: f.host, AccessMode: mode, GrantID: "grant_" + f.lease, GrantGeneration: 1, MembershipGeneration: 1,
 		IssuedAt: now, ExpiresAt: now.Add(10 * time.Second)}, f.node, f.epoch)
 	if err != nil {
 		t.Log(err)
-	} else if d.Binding.Audience != mode || d.PrincipalID != f.owner || d.Binding.RouteID != f.lease {
+	} else if d.Binding.Audience != mode || d.PrincipalID != f.owner || d.Binding.RouteID != f.route() {
 		t.Fatalf("decision for a viewer of a %s tunnel = %+v", mode, d)
 	}
 	return err == nil
@@ -131,9 +134,18 @@ func TestListOnAPublicTemporaryTunnelServesPageLoadDecisionsOnlyPostgres(t *test
 		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.billing_workspaces WHERE id='personal:'||$1`, f.owner)
 	})
 	f.exec(`INSERT INTO paperboat.browser_viewer_policies(resource_kind,resource_id,route_id,owner_account_id,audience,allowed_emails,generation,updated_by_account,created_at,updated_at) VALUES('tunnel',$1,'rte_'||$1||'_default',$2,'specific_emails','{guest@partner.test}',4,$2,$3,$3)`, f.lease, f.owner, f.now)
-	d, err := ingressprojection.SQLIngressSource{DB: f.store}.Lease(f.ctx, f.node, f.epoch, "public", f.lease, f.host)
-	if err != nil || d.PolicyGeneration != 4 || d.Binding.PublicationID != f.lease || d.Binding.RouteID != f.lease {
-		t.Fatalf("page load decision = %+v, %v; want the list's generation", d, err)
+	decisions, err := ingressprojection.SQLIngressSource{DB: f.store, ReadOnly: true}.Edge(f.ctx, f.node, f.epoch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found []wire.IngressDecision
+	for _, d := range decisions {
+		if d.Binding.Hostname == f.host {
+			found = append(found, d)
+		}
+	}
+	if len(found) != 1 || found[0].PolicyGeneration != 4 || found[0].Binding.Audience != "public" || found[0].Binding.RouteID != f.route() {
+		t.Fatalf("page load decision = %+v; want the public one at the list's generation", found)
 	}
 	for _, mode := range []string{"private", "team"} {
 		if f.serves(t, mode) {
@@ -143,16 +155,16 @@ func TestListOnAPublicTemporaryTunnelServesPageLoadDecisionsOnlyPostgres(t *test
 }
 
 // A browser viewer's decision on an edge rests on that edge serving the route, not on the tunnel's readiness
-// (ready_at), which waits for every holder and the host's retry: india/anvit 2026-12-17 02:40Z served a new one
+// (its summary), which waits for every holder and the host's retry: india/anvit 2026-12-17 02:40Z served a new one
 // ~6 s after us-west-1. Same rule as the public decision.
 func TestTemporaryTunnelServedByThisEdgeBeforeReadinessPostgres(t *testing.T) {
 	f := newLeaseFixture(t, "team")
-	f.exec(`UPDATE paperboat.tunnel_leases SET ready_at=NULL WHERE tunnel_id=$1`, f.lease)
+	f.exec(`UPDATE paperboat.tunnels SET summary_code='pending' WHERE id=$1`, f.lease)
 	if !f.serves(t, "team") {
 		t.Fatal("the edge serving the tunnel got no decision before readiness")
 	}
 	// Only that edge: one that has not reported serving the route has no row and no decision.
-	f.exec(`UPDATE paperboat.endpoint_edge_assignments SET observed_ready=false WHERE route_id=$1`, f.lease)
+	f.exec(`UPDATE paperboat.endpoint_edge_assignments SET observed_ready=false WHERE route_id=$1`, f.route())
 	if f.serves(t, "team") {
 		t.Fatal("an edge that does not serve the tunnel got a decision")
 	}

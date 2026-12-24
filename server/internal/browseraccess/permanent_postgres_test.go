@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/accessrules"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -62,12 +61,12 @@ func (f *privatePolicyFixture) want(what, want, query string, args ...any) {
 	}
 }
 
-// leaseState is what a temporary tunnel's lease and its own endpoint say.
-const leaseState = `SELECT coalesce((SELECT CASE WHEN l.converted_at IS NULL THEN 'temporary' WHEN l.serves_until IS NULL THEN 'both' ELSE 'draining' END
- FROM paperboat.tunnel_leases l WHERE l.tunnel_id=$1),'none')||' '||(SELECT desired_state FROM paperboat.endpoints WHERE tunnel_id=$1 AND kind='lease')`
+// leaseState is what a tunnel's lease and its own endpoint say.
+const leaseState = `SELECT CASE WHEN EXISTS(SELECT 1 FROM paperboat.tunnel_leases WHERE tunnel_id=$1) THEN 'temporary' ELSE 'lasting' END
+ ||' '||(SELECT desired_state FROM paperboat.endpoints WHERE tunnel_id=$1)`
 
 // A temporary tunnel made permanent keeps its id, address, people, IP rules, domain and certificate, and nobody is signed
-// out: its temporary route serves until the edges serve the lasting one, and a sign-in is good on both.
+// out: its route and edges go on serving as they were, so only the lease goes.
 func TestMakeLastingPostgres(t *testing.T) {
 	f := newPrivatePolicyFixture(t)
 	id, host := f.leased("perm", "private", "")
@@ -77,7 +76,7 @@ func TestMakeLastingPostgres(t *testing.T) {
 	f.exec(`UPDATE paperboat.tunnels SET expires_at=now()+interval '30 minutes' WHERE id=$1`, id)
 	f.exec(`UPDATE paperboat.tunnel_routes SET preserve_host=false,host_override='app.test' WHERE id=$1`, route)
 	f.exec(`UPDATE paperboat.runtime_carrier_attachments SET agent_capabilities=ARRAY['endpoints','tunnel_endpoints'] WHERE machine_id=$1`, f.machine)
-	f.exec(`UPDATE paperboat.control_tunnel_nodes SET tunnel_endpoints_epoch=process_epoch,region='test',failure_domain='test',roles=ARRAY['edge'],transports=ARRAY['http3','http2'],capacity_observed_at=now(),registry_expires_at=now()+interval '1 hour' WHERE id=(SELECT edge_node_id FROM paperboat.endpoint_edge_assignments WHERE route_id=$1)`, id)
+	f.exec(`UPDATE paperboat.control_tunnel_nodes SET tunnel_endpoints_epoch=process_epoch,region='test',failure_domain='test',roles=ARRAY['edge'],transports=ARRAY['http3','http2'],capacity_observed_at=now(),registry_expires_at=now()+interval '1 hour' WHERE id=(SELECT edge_node_id FROM paperboat.endpoint_edge_assignments WHERE endpoint_id=$1)`, id)
 	f.exec(`INSERT INTO paperboat.access_ip_rules(resource_kind,resource_id,allow_cidrs,updated_by) VALUES('tunnel',$1,ARRAY['192.0.2.0/24'],$2)`, id, f.owner)
 	f.exec(`INSERT INTO paperboat.workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, "wsd_"+f.suffix, f.owner, name)
 	f.exec(`INSERT INTO paperboat.tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,certificate_reference,certificate_expires_at,caa_state,conflict_state,workspace_domain_id)
@@ -127,58 +126,29 @@ VALUES($1,$2,$3,$4,$5,'exact','dns:test','edge.example.test','managed','ready','
 	f.want("IP rules", "{192.0.2.0/24}", `SELECT allow_cidrs::text FROM paperboat.access_ip_rules WHERE resource_kind='tunnel' AND resource_id=$1`, id)
 	f.want("domain", domain+" ready reference", `SELECT id||' '||certificate_state||' '||certificate_reference FROM paperboat.tunnel_domains WHERE tunnel_id=$1 AND deleted_at IS NULL`, id)
 	f.want("listed as a lasting tunnel", id, `SELECT paperboat.listed_tunnel_ids($1,false,NULL,$2,'','lasting','','',NULL,NULL,1)`, f.owner, id)
-	// Made permanent just before its limit, its lease does not end with the old limit.
-	f.want("lease", "true", `SELECT lease_deadline>now()+interval '4 minutes' FROM paperboat.tunnel_leases WHERE tunnel_id=$1`, id)
+	// Made permanent just before its limit, it has no lease left to end with the old limit.
+	f.want("lease", "lasting active", leaseState, id)
 
 	open := func(id, route string) error {
 		_, err := f.svc.Authorize(f.ctx, AuthorizeRequest{Token: guest, Host: host, ResourceKind: "tunnel", ResourceID: id, RouteID: route})
 		return err
 	}
-	for _, name := range []string{id, route} {
-		if err := open(id, name); err != nil {
-			t.Errorf("the signed-in guest on route %s: %v", name, err)
-		}
+	if err := open(id, route); err != nil {
+		t.Errorf("the signed-in guest on the tunnel made permanent: %v", err)
 	}
 	if other, otherRoute, _ := f.tunnel("other", "private"); open(other, otherRoute) == nil {
 		t.Error("the guest's sign-in opened another tunnel")
 	}
-
-	// The temporary route ends only after every edge serves the lasting one, and then the streams' time.
-	service := f.tunnels()
-	settle := func() {
-		t.Helper()
-		if err := service.SettleLasting(f.ctx); err != nil {
-			t.Fatal(err)
-		}
-	}
-	settle()
-	f.want("before the edge serves the lasting route", "both active", leaseState, id)
-	f.want("edges given the lasting route", "1", `SELECT count(*) FROM paperboat.endpoint_edge_assignments WHERE route_id=$1 AND desired='active'`, route)
-	f.exec(`UPDATE paperboat.endpoint_edge_assignments SET observed_ready=true,observed_at=now() WHERE route_id=$1`, route)
-	settle()
-	f.want("once the edge serves the lasting route", "draining active", leaseState, id)
-	f.exec(`UPDATE paperboat.tunnel_leases SET serves_until=now()-interval '1 second' WHERE tunnel_id=$1`, id)
-	settle()
-	f.want("after the streams' time", "none removed", leaseState, id)
-	f.want("the domain after the temporary route", domain+" ready", `SELECT id||' '||certificate_state FROM paperboat.tunnel_domains WHERE tunnel_id=$1 AND deleted_at IS NULL`, id)
-	if err := open(id, route); err != nil {
-		t.Errorf("the signed-in guest after the temporary route ended: %v", err)
-	}
+	// The edge goes on serving the same route on the same assignment.
+	f.want("the edge still serves it", "1 true", `SELECT count(*) OVER ()||' '||observed_ready FROM paperboat.endpoint_edge_assignments WHERE route_id=$1 AND desired='active'`, route)
 	f.admits(host, map[string]bool{f.owner: true, f.listed: true, f.other: false})
 }
 
-// The temporary route of a tunnel just made lasting has the settings it started with, so any change to the tunnel ends it at
-// once. Its people are read from the same rows by both routes: whoever is taken off loses both.
-func TestTunnelChangeEndsItsTemporaryRoutePostgres(t *testing.T) {
+// Whoever is taken off a tunnel made permanent loses the sign-in from before.
+func TestChangingAMadeLastingTunnelsPeopleOrAccessEndsSignInsPostgres(t *testing.T) {
 	f := newPrivatePolicyFixture(t)
-	for name, change := range map[string]string{
-		"access":     `UPDATE paperboat.tunnels SET access_mode='team' WHERE id=$1`,
-		"time limit": `UPDATE paperboat.tunnels SET expires_at=now()+interval '1 hour' WHERE id=$1`,
-		"pause":      `UPDATE paperboat.tunnels SET desired_state='paused' WHERE id=$1`,
-		"settings":   `UPDATE paperboat.tunnels SET generation=generation+1 WHERE id=$1`,
-		"people":     "",
-	} {
-		id, host := f.leased(strings.ReplaceAll(name, " ", ""), "private", "")
+	for _, name := range []string{"access", "people"} {
+		id, host := f.leased(name, "private", "")
 		route := leasedRoute(id)
 		if _, err := f.set("tunnel", id, route, AudienceSpecificEmails, 0, "guest@partner.test"); err != nil {
 			t.Fatal(err)
@@ -190,20 +160,13 @@ func TestTunnelChangeEndsItsTemporaryRoutePostgres(t *testing.T) {
 		if err := f.makeLasting(f.owner, id, "", name+f.suffix); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		f.want(name+": before the change", "both active", leaseState, id)
-		if change != "" {
-			f.exec(change, id)
-			f.want(name+": after the change", "none removed", leaseState, id)
+		if name == "access" {
+			f.exec(`UPDATE paperboat.tunnels SET access_mode='team' WHERE id=$1`, id)
 		} else if _, err := f.set("tunnel", id, route, AudienceSpecificEmails, 1, "someone-else@partner.test"); err != nil {
 			t.Fatal(err)
 		}
-		if name != "people" && name != "access" {
-			continue
-		}
-		for _, r := range []string{id, route} {
-			if _, err := f.svc.Authorize(f.ctx, AuthorizeRequest{Token: guest, Host: host, ResourceKind: "tunnel", ResourceID: id, RouteID: r}); err == nil {
-				t.Errorf("%s: the earlier sign-in still opens route %s", name, r)
-			}
+		if _, err := f.svc.Authorize(f.ctx, AuthorizeRequest{Token: guest, Host: host, ResourceKind: "tunnel", ResourceID: id, RouteID: route}); err == nil {
+			t.Errorf("%s: the earlier sign-in still opens the tunnel", name)
 		}
 	}
 }
