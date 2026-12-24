@@ -1,6 +1,7 @@
 package database
 
 import (
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -22,6 +23,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/helper/internal/steps"
 )
 
 // Our own cluster, beside whatever PostgreSQL the machine already has, which is never touched.
@@ -186,7 +189,7 @@ func ensureCluster(ctx context.Context, out io.Writer) (int, error) {
 			break
 		}
 	}
-	fmt.Fprintf(out, "Creating the database on port %d ...\n", port)
+	steps.Say(out, "Creating the database")
 	// The BUILT-IN locale provider: text order and case must not depend on the C library of this operating system. A
 	// restore may land on another distribution, where libc collations sort differently and silently break indexes.
 	_, err = run(ctx, command{}, "pg_createcluster", "--port", strconv.Itoa(port), "--locale", "C.UTF-8", "--encoding", "UTF8",
@@ -441,17 +444,16 @@ func logsIn(ctx context.Context, port int, password string) bool {
 	return err == nil
 }
 
-// existingDatabase is a connection string the owner gave, checked: connection for the server, and the same as psql's environment and
-// passfile line, so that no part of it is on a command line.
+// existingDatabase is a connection string the owner gave as psql's environment and passfile line, so that no part of it is on a
+// command line.
 type existingDatabase struct {
-	connection string
-	env        []string
-	pass       string
+	env  []string
+	pass string
 }
 
 // parseExisting accepts only what a connection needs, each setting once: psql and the server's driver could disagree about which of two
-// they use. A database on another machine must prove who it is (sslmode=verify-full), or anyone on the way could answer in its place and
-// get the password and all data.
+// they use. How the connection is protected is the owner's choice: sslmode goes to psql as given, and without one psql and the driver both
+// encrypt only when the database offers it ("prefer").
 func parseExisting(connection string) (existingDatabase, error) {
 	const form = "give the database as postgres://user:password@host:port/database"
 	u, parseErr := url.Parse(connection)
@@ -493,19 +495,18 @@ func parseExisting(connection string) (existingDatabase, error) {
 	if ipErr != nil && !hostName.MatchString(values["PGHOST"]) || address.Zone() != "" {
 		return existingDatabase{}, errors.New("the database's host must be one name or address")
 	}
-	if !address.IsLoopback() && values["PGHOST"] != "localhost" {
-		switch values["PGSSLMODE"] {
-		case "":
-			values["PGSSLMODE"] = "verify-full"
-			query.Set("sslmode", "verify-full")
-			u.RawQuery = query.Encode()
-		case "verify-full":
-		default:
-			return existingDatabase{}, fmt.Errorf("the database is on another machine, so sslmode must be verify-full, not %s: it encrypts, and checks that it is really that database. "+
-				"With a certificate of your own, name its authority with sslrootcert=/path", values["PGSSLMODE"])
-		}
-		if values["PGSSLROOTCERT"] == "" {
-			values["PGSSLROOTCERT"] = "system" // what the server's driver does; psql would look for a file in root's home
+	// psql has to trust whom the server's driver trusts, and would otherwise look for a file in root's home.
+	const nobody = "/nonexistent"
+	switch root := values["PGSSLROOTCERT"]; values["PGSSLMODE"] {
+	case "verify-full":
+		values["PGSSLROOTCERT"] = cmp.Or(root, "system")
+	case "verify-ca": // psql refuses "system" with it
+		values["PGSSLROOTCERT"] = cmp.Or(root, "/etc/ssl/certs/ca-certificates.crt")
+	case "require":
+		values["PGSSLROOTCERT"] = cmp.Or(root, nobody)
+	default: // psql would check the certificate against a file, the driver does not; "system" means verify-full to both
+		if root != "system" {
+			values["PGSSLROOTCERT"] = nobody
 		}
 	}
 	if values["PGCONNECT_TIMEOUT"] == "" {
@@ -519,7 +520,7 @@ func parseExisting(connection string) (existingDatabase, error) {
 	}
 	slices.Sort(env)
 	escape := strings.NewReplacer(`\`, `\\`, `:`, `\:`)
-	return existingDatabase{connection: u.String(), env: env, pass: "*:*:*:*:" + escape.Replace(password) + "\n"}, nil
+	return existingDatabase{env: env, pass: "*:*:*:*:" + escape.Replace(password) + "\n"}, nil
 }
 
 func mapValues(m map[string]string) []string {
@@ -541,32 +542,31 @@ const existingQuery = `select current_setting('server_version_num')::int,
 
 // CheckExisting checks a database the owner brings: reachable, PostgreSQL 17 or newer, tables may be made in it, and it
 // is empty or already a Paperboat.
-// The result is the connection string to use: the given one, with sslmode=verify-full when it said nothing about a remote database.
-func CheckExisting(ctx context.Context, connection string) (string, error) {
+func CheckExisting(ctx context.Context, connection string) error {
 	given, err := parseExisting(connection)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if err := ensurePackages(ctx, nil, "postgresql-client-"+pgVersion); err != nil {
-		return "", err
+		return err
 	}
 	dir, err := os.MkdirTemp("", "paperboat-psql-")
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer os.RemoveAll(dir)
 	passfile := filepath.Join(dir, "pass")
 	if err := os.WriteFile(passfile, []byte(given.pass), 0o600); err != nil {
-		return "", err
+		return err
 	}
 	bounded, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	out, err := run(bounded, command{stdin: existingQuery, env: append(given.env, "PGPASSFILE="+passfile)},
 		pgBin+"/psql", "-X", "-Atq", "-w", "-v", "ON_ERROR_STOP=1", "-F", " ")
 	if err != nil {
-		return "", fmt.Errorf("connect to the database: %w", err)
+		return fmt.Errorf("connect to the database: %w", err)
 	}
-	return given.connection, judgeExisting(out)
+	return judgeExisting(out)
 }
 
 func judgeExisting(out string) error {

@@ -19,6 +19,7 @@ name for each node and region. It never touches a record it did not make.
 | TCP | 80, 443, 7272, 7274, 7277 |
 | UDP | 443, 7273, 7274, 7275 |
 | TCP and UDP | 10000 to 59999 (public TCP and UDP tunnels) |
+| ICMP | all (recommended: for ping, and IPv6 needs it for large packets) |
 
 ## Install
 
@@ -31,29 +32,29 @@ It installs `pbh` and starts setup. Run the same command again to go on with a s
 
 ## Setup
 
-Choose **Set up my own Paperboat**. Setup then asks:
+Choose **New installation**. Setup then asks:
 
-1. **Where the parts run.** "Everything on this machine", or "Let me choose".
-2. **Your domain.**
-3. **The company that manages its DNS**, and that company's key. Setup tests the key.
-4. **Your e-mail.** It is the first admin's address and the one certificates are made for.
-5. **Where the database is and where the files are kept.** With everything on this machine both are here, and setup
-   does not ask. To use a PostgreSQL you already have (17 or newer) or your own S3 storage, choose the line
-   **Database** or **File storage** in the list at the end.
-   To give the database a machine of its own, first run `pbh` there and choose "Only the database here", then paste
-   the command it prints in this step. That machine looks after itself: run `pbh update` on it for a new version.
-6. **Backups**, if the database is on this machine: how often, whether to send every change too, where they go and
-   for how many days.
-7. **A mail server.** You can skip it.
+1. **What should run on this machine?** Everything, or tick the parts that run next to the server.
+2. **Which domain should Paperboat use?**
+3. **Where is its DNS managed?** Then that company's token, which setup checks.
+4. **What is your email address?** It is the first admin's address and the one certificates are made for.
+5. **How often should the database be backed up?** Then whether to save every change too, for how many days, and where.
+6. **Do you want to add a mail server?** You can skip it.
 
-If your shell uses a web proxy, setup asks about that first.
+If your shell uses a proxy to reach the internet, setup takes it over. The list at the end shows it as **Internet proxy**, where you
+can change it or take it out.
 
-It then shows what you will get. Set it up, save the settings and stop, or choose a line to change it. Esc stops and
-changes nothing.
+It then shows your answers. Install now, save and finish later, or change an answer. Esc goes back one question; on the
+first one it stops and changes nothing.
 
-The last screen shows a one-time link into the admin panel, the addresses of the console and the admin panel, how to
-add a computer, and what your provider's firewall must let in. If you set up backups, you also get your **recovery
-key**, shown only this once. Keep it somewhere else: nobody can restore a backup without it.
+With everything on this machine, the database and the files are here too. To use a PostgreSQL you already have (17 or newer)
+or your own S3 storage, change the line **Database** or **File storage**. Your connection string is used exactly as you give it:
+without `sslmode` in it, the connection is encrypted only if your database offers it, and its certificate is not checked. With
+`sslmode=verify-full` it is.
+
+The last screen shows a one-time link into the admin panel, the addresses of the admin panel and the console, and the ports
+your provider's firewall must let in. If you set up backups, it also shows your **recovery key**, only this once. Store it
+somewhere else: nobody can restore a backup without it.
 
 ## First sign-in
 
@@ -95,9 +96,10 @@ pb tunnel 3000                  # a public address for port 3000 here, until you
 servers**, choose **Add machine**, tick what it runs, and run the command it gives you on the new machine.
 If the admin panel is to go there from the start, run `pbh admin machine console,admin` on the server's machine: it prints that command.
 
-**The database on its own machine**: run the install command there first, choose **Set up my own Paperboat**, then
-**Only the database here**. It prints a command. On the server's machine, choose the parts yourself in setup, leave the
-database out, and paste that command when setup asks for the database.
+**The database on its own machine**: run the install command there first, choose **Join my existing
+installation** and **Database**. It ends with a **connection string**, which also contains the certificate and
+the backup keys: keep it private. When you set up the server, choose **Let me choose**, untick **Database**, and paste it when setup asks
+for your database's connection string. The database's machine looks after itself: run `pbh update` on it for a new version.
 
 ## Change a setting later
 
@@ -109,7 +111,7 @@ pbh apply --check   # check the file without changing anything
 pbh apply           # put it into effect
 ```
 
-A web proxy goes in `PAPERBOAT_HTTP_PROXY`, `PAPERBOAT_HTTPS_PROXY` and `PAPERBOAT_NO_PROXY`.
+An internet proxy goes in `PAPERBOAT_HTTP_PROXY`, `PAPERBOAT_HTTPS_PROXY` and `PAPERBOAT_NO_PROXY`.
 
 ## Other websites on this machine
 
@@ -148,7 +150,7 @@ old one keeps serving and you see why. `pbh update --to VERSION` goes to a versi
 The backups hold the database: accounts, computers and settings. Recordings and other files are not in them, so copy
 the file storage yourself.
 
-**On a new machine**: switch the old one off, run the install command and choose **Restore my Paperboat from a backup**.
+**On a new machine**: switch the old one off, run the install command and choose **Restore from a backup**.
 Say where the backups are, give the recovery key and pick the newest state or a moment. It installs the version that
 made the backup and checks it before the new machine takes over. When it asks, copy the old machine's files over.
 

@@ -15,6 +15,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
+	"github.com/pinksaucepasta/paperboat/helper/internal/steps"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
@@ -143,7 +144,7 @@ func servePages(ctx context.Context, in machineInstall, out io.Writer) error {
 	if in.pages.BehindEdge {
 		address = publicHTTPS
 	}
-	fmt.Fprintln(out, "Waiting for the certificate of "+strings.Join(in.pages.Hosts(), " and ")+".")
+	steps.Say(out, "Getting the certificates")
 	if err := waitPublicHTTPS(ctx, in.dir, *in.pages, address, serverHTTPSTimeout); err != nil {
 		return err
 	}
@@ -151,7 +152,7 @@ func servePages(ctx context.Context, in machineInstall, out io.Writer) error {
 		return joinError(err)
 	}
 	for _, host := range in.pages.Hosts() {
-		fmt.Fprintln(out, "https://"+host+" runs on this machine.")
+		fmt.Fprintln(out, "Ready: https://"+host)
 	}
 	return nil
 }
@@ -233,7 +234,7 @@ func joinMachine(ctx context.Context, in *machineInstall, out io.Writer) (m cont
 		if missing := m.Missing(in.parts); len(missing) > 0 {
 			return m, ready, commandError(fmt.Sprintf("the install command does not add %s, which %s names", partNames(missing), installation.PartsHere))
 		}
-		fmt.Fprintf(out, "This machine is known to %s as %s.\n", in.server, name)
+		fmt.Fprintf(out, "Machine added as %s\n", name)
 	}
 	gone := slices.DeleteFunc(slices.Clone(m.Parts), func(part installation.Part) bool { return !containers.IsPage(part) || slices.Contains(in.parts, part) })
 	if len(gone) > 0 {
@@ -314,10 +315,10 @@ func setUpNode(ctx context.Context, in machineInstall, m containers.Machine, out
 		return err
 	}
 	if !containers.ServerInstalled(in.dir) { // on the server's machine it is the last line of pbh apply
-		fmt.Fprintln(out, cloudFirewall(c, false))
+		fmt.Fprint(out, openPorts(c, out))
 	}
 	return completeJoin(ctx, func(ctx context.Context, _, code string) error { return m.ClaimNode(ctx, in.dir, code) }, in.dir,
-		"The node of this machine is added. The admin panel shows it under Main servers.", out)
+		"Node added", out)
 }
 
 // dropNode removes a node that nobody claimed. The server of this machine, which waited behind it, serves port 443 itself again.
@@ -387,7 +388,7 @@ func installMachine(ctx context.Context, fs *flag.FlagSet, dir, api, code string
 	}
 	if slices.Contains(parts, installation.Database) {
 		if _, _, err := databaseClients(file); err != nil || !databaseIn(file) {
-			return commandError("this command adds a database that is already set up on the machine: run pbh here first, choose Only the database, then run the command again")
+			return commandError("this command adds a database that is already set up on the machine: run pbh here first, choose Join my existing installation and Database, then run the command again")
 		}
 	}
 	if err := errors.Join(file.Set(installation.PartsHere, partNames(parts)), file.Set(installation.ServerAddress, server)); err != nil {

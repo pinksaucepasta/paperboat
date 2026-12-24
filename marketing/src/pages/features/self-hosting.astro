@@ -66,7 +66,7 @@ const commands: [string, string][] = [
 
   <div slot="visual" class="stage">
     <div class="solo">
-      <Term title="your server" lines={["$ curl -fsSL \\", `    ${selfhostInstallUrl} | sh`, "What do you want to do?", "> Set up my own Paperboat", "  Restore my Paperboat from a backup"]} />
+      <Term title="your server" lines={["$ curl -fsSL \\", `    ${selfhostInstallUrl} | sh`, "What do you want to do?", "> New installation", "  Restore from a backup"]} />
     </div>
   </div>
 
@@ -91,7 +91,7 @@ const commands: [string, string][] = [
     <p>Setup makes the DNS records and certificates itself. At the end it prints a one-time link to create the first admin, and a recovery key for your backups.</p>
     <Fragment slot="stage">
       <div class="solo">
-        <Term title="your server" lines={["This is what you get", "> Set it up", "  Save the file and stop", "  Domain        boat.example.com", "  First admin   you@example.com"]} />
+        <Term title="your server" lines={["Ready to install", "> Install now", "  Save and finish later", "  Domain        boat.example.com", "  Email         you@example.com"]} />
       </div>
     </Fragment>
   </Row>

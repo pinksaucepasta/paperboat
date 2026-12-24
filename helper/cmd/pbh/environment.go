@@ -119,7 +119,7 @@ func keepNoTelemetry(file *settings.File) error {
 	return file.Set(installation.Telemetry, "off")
 }
 
-// shellProxy is the web proxy of the shell pbh was started from: the questions offer it, nothing else uses it.
+// shellProxy is the internet proxy of the shell pbh was started from: setup and restore take it over, nothing else uses it.
 var shellProxy string
 
 // useOwnEnvironment replaces the environment, before anything reads it.
@@ -155,13 +155,18 @@ func lineProxy(fs *flag.FlagSet) (string, error) {
 	}
 	proxy := strings.TrimSpace(string(data))
 	if !containers.ValidProxy(proxy) {
-		return "", usage("the web proxy must look like http://HOST:PORT")
+		return "", usage("the internet proxy must look like http://HOST:PORT")
 	}
 	return proxy, useProxy(proxy)
 }
 
-// useProxy has this pbh use proxy from now on.
+// useProxy has this pbh use proxy from now on, "" none.
 func useProxy(proxy string) error {
+	for _, name := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"} {
+		if err := os.Unsetenv(name); err != nil {
+			return err
+		}
+	}
 	for _, line := range containers.ProxyEnvironment(func(name string) string {
 		if name == installation.HTTPProxy || name == installation.HTTPSProxy {
 			return proxy
@@ -200,7 +205,7 @@ func keepLine(proxy string, out io.Writer) error {
 	if !keepProxy {
 		return nil
 	}
-	fmt.Fprintf(out, "Paperboat uses the web proxy of this shell. It stands in %s.\n", settingsPath)
+	fmt.Fprintf(out, "Internet proxy saved in %s\n", settingsPath)
 	return nil
 }
 
@@ -220,7 +225,7 @@ func checkProxy(ctx context.Context, file *settings.File, out io.Writer) error {
 	bounded, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	if used, err := containers.DockerUsesProxy(bounded); err == nil && !used {
-		fmt.Fprintf(out, "Docker does not use your web proxy, so it may not download the images. Write this into /etc/docker/daemon.json with the values of %s, then run: sudo systemctl restart docker\n"+
+		fmt.Fprintf(out, "Docker does not use your internet proxy, so it may not download the images. Write this into /etc/docker/daemon.json with the values of %s, then run: sudo systemctl restart docker\n"+
 			"  {\"proxies\": {\"http-proxy\": \"…\", \"https-proxy\": \"…\"}}\n", settingsPath)
 	}
 	return nil

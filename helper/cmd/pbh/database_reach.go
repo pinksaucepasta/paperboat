@@ -49,7 +49,7 @@ func readDatabaseCode(value string) (c databaseCode, ok bool, err error) {
 		err = json.Unmarshal(data, &c)
 	}
 	if err != nil || c.Connection == "" || len(c.CA) == 0 || c.Keys.BackupPassphrase == "" {
-		return c, true, errors.New("the database's code is not complete; copy the whole command that pbh printed on its machine")
+		return c, true, errors.New("the connection string is not complete; copy all of it from the database's machine")
 	}
 	return c, true, nil
 }
@@ -88,9 +88,10 @@ func placeCertificates(value string, place func(name string, data []byte) (path 
 		query.Set(p[0], path)
 		changed = true
 	}
-	if changed {
-		u.RawQuery = query.Encode()
+	if !changed {
+		return value, nil
 	}
+	u.RawQuery = query.Encode()
 	return u.String(), nil
 }
 
@@ -113,7 +114,7 @@ func reachDatabase(ctx context.Context, value string, check bool, place func(nam
 		return "", commandError("the database cannot be used: " + err.Error())
 	}
 	if check {
-		if connection, err = checkExisting(ctx, connection); err != nil {
+		if err := checkExisting(ctx, connection); err != nil {
 			return "", withMessage("the database cannot be used: "+err.Error(), err)
 		}
 	}
@@ -187,6 +188,9 @@ func applyDatabaseAlone(ctx context.Context, file *settings.File, unattended boo
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "\nThe database runs. On the server's machine run pbh, answer that you have a database elsewhere, and paste this command. Whoever has it can read everything:\n\n%s\n\n", code)
+	fmt.Fprintf(out, "\n%s %s\n%s\n%s\n\n%s\n\n", heading(out, "Your database is ready."),
+		dim(out, "When you set up the server, choose \"Let me choose\", untick"),
+		dim(out, "Database and paste this connection string. It also contains the certificate and the backup keys,"),
+		dim(out, "so keep it private."), code)
 	return nil
 }

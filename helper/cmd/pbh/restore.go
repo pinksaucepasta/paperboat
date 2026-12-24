@@ -129,16 +129,17 @@ type restore struct {
 }
 
 func (r *restore) run(ctx context.Context) error {
-	fmt.Fprintln(r.out, "Switch the old machine off first, if it still runs: two of the same Paperboat must never run at once.")
+	fmt.Fprintln(r.out, "Turn the old machine off first. Both must never run at once.")
 	elsewhere := r.given.Get(databaseSetting)+r.given.Get(databaseSetting+"_FILE") != ""
 	if r.interactive {
 		if shellProxy != "" {
-			if err := r.ask.proxy(ctx, r.given); err != nil {
+			if err := setProxy(r.given, shellProxy); err != nil {
 				return err
 			}
+			fmt.Fprintln(r.out, "Internet proxy, found in your shell:", shownProxy(r.given))
 		}
-		where, err := r.ask.choose("What do you have?", "", "backups", []selector.Item{{ID: "backups", Title: "The backups pbh made"},
-			{ID: "database", Title: "A database elsewhere, which is there or already restored"}})
+		where, err := r.ask.choose("What do you want to restore from?", "", "backups", []selector.Item{{ID: "backups", Title: "Backups made by pbh"},
+			{ID: "database", Title: "A database I already have"}})
 		if err != nil {
 			return err
 		}
@@ -147,15 +148,15 @@ func (r *restore) run(ctx context.Context) error {
 				return err
 			}
 		}
-		for about := "It starts with pbrk- and was shown when the backups were set up."; ; {
-			text, err := r.ask.secret("Your recovery key", about)
+		for wrong := ""; ; {
+			text, err := r.ask.secret("What is your recovery key?", "It starts with pbrk-. You got it when you turned on backups.", wrong)
 			if err != nil {
 				return err
 			}
 			if r.key, err = database.ParseRecoveryKey(text); err == nil {
 				break
 			}
-			about = err.Error()
+			wrong = err.Error()
 		}
 	}
 	if elsewhere {
@@ -165,8 +166,8 @@ func (r *restore) run(ctx context.Context) error {
 }
 
 func (r *restore) askDatabase(ctx context.Context) error {
-	for about := "postgres://user:password@host:5432/paperboat, or the command that pbh printed on the database's machine."; ; {
-		value, err := r.ask.secret("How is the database reached?", about)
+	for wrong := ""; ; {
+		value, err := r.ask.secret(databaseQuestion, databaseForm, wrong)
 		if err != nil {
 			return err
 		}
@@ -176,12 +177,12 @@ func (r *restore) askDatabase(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		about = err.Error()
+		wrong = err.Error()
 	}
 }
 
 func (r *restore) fromBackups(ctx context.Context) error {
-	fmt.Fprintln(r.out, "Preparing the database on this machine.")
+	fmt.Fprintln(r.out, "Preparing the database")
 	if _, err := installDatabase(ctx, r.out); err != nil {
 		return withMessage("the database could not be set up: "+err.Error(), err)
 	}
@@ -213,7 +214,7 @@ func (r *restore) fromBackups(ctx context.Context) error {
 			return err
 		}
 	}
-	fmt.Fprintf(r.out, "Restoring %s. This brings back the database: accounts, computers and settings. Your files come back only if you kept them.\n", shownMoment(r.at))
+	fmt.Fprintf(r.out, "Restoring %s. Files are not included.\n", shownMoment(r.at))
 	restored, err := database.Restore(ctx, r.out, backups, r.key, r.at)
 	if err != nil {
 		return withMessage("the database could not be restored: "+err.Error(), err)
@@ -229,19 +230,19 @@ func (r *restore) fromBackups(ctx context.Context) error {
 }
 
 func (r *restore) choosePoint(points []database.Point) error {
-	rows := []selector.Item{{ID: "latest", Title: "The newest state", Description: "with every change that was sent after the last backup"}}
+	rows := []selector.Item{{ID: "latest", Title: "The newest"}}
 	for i, p := range points {
 		rows = append(rows, selector.Item{ID: strconv.Itoa(i), Title: shownMoment(p.Time), Description: describePoint(p)})
 	}
-	rows = append(rows, selector.Item{ID: "own", Title: "Another moment", Description: "anything after the oldest backup"})
-	chosen, err := r.ask.choose("Which state do you want back?", "The newest backup has "+describePoint(points[0])+".", "latest", rows)
+	rows = append(rows, selector.Item{ID: "own", Title: "Another moment"})
+	chosen, err := r.ask.choose("Which state do you want back?", "Newest backup: "+describePoint(points[0])+".", "latest", rows)
 	switch {
 	case err != nil:
 		return err
 	case chosen == "latest":
 		return nil
 	case chosen == "own":
-		text, err := r.ask.text("Which moment?", "In this machine's time, such as 2026-12-22 14:30.", "", func(v string) error {
+		text, err := r.ask.text("Which moment do you want back?", "In this machine's time, such as 2026-12-22 14:30.", "", func(v string) error {
 			_, err := parseMoment(v, time.Now())
 			return err
 		})
@@ -289,7 +290,7 @@ func (r *restore) goOn(ctx context.Context, restored *database.Restored, backups
 		// The database had a machine of its own, and so its own settings, which are not in it.
 		alone := databaseAlone(r.given)
 		if r.interactive {
-			answer, err := r.ask.choose("The server of this Paperboat ran on another machine. Does it still?", "", "", yesOrNo("Yes, only the database comes back here", "No, everything comes here"))
+			answer, err := r.ask.choose("Is the server still running on another machine?", "", "", yesOrNo("Yes, restore only the database", "No, restore everything"))
 			if err != nil {
 				return err
 			}
@@ -474,8 +475,8 @@ func (r *restore) waitForFiles(file *settings.File) error {
 		fmt.Fprintf(r.out, "The files are not in the backup. If you kept the old machine's folder, stop Paperboat and put it at %s.\n", folder)
 		return nil
 	}
-	_, err := r.ask.choose("Do you have the old machine's files?", "Copy its folder "+folder+" to the same place here now, then go on. Without it, recordings and other files show as missing.", "go",
-		[]selector.Item{{ID: "go", Title: "Go on"}})
+	_, err := r.ask.choose("Copy your files from the old machine", "Copy "+folder+" to the same place on this machine. Without it, recordings and files are missing.", "go",
+		[]selector.Item{{ID: "go", Title: "Continue"}})
 	return err
 }
 
@@ -484,7 +485,7 @@ func (r *restore) newAddress(file *settings.File) error {
 	old, next := file.Get(installation.Address), r.given.Get(installation.Address)
 	if old != "" && next == "" && r.interactive {
 		var err error
-		if next, err = r.ask.text("Where do others reach this machine?", "The old one was at "+old+". Leave it empty to have the public address found.", "", func(v string) error {
+		if next, err = r.ask.text("What is this machine's address?", "Leave it empty to find the public one automatically. The old one was "+old+".", "", func(v string) error {
 			if v = strings.TrimSpace(v); v != "" && !installation.ValidAddress(v) {
 				return errors.New("write an address or a name")
 			}

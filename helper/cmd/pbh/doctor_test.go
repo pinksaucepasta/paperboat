@@ -54,7 +54,7 @@ func TestDoctorOnTheServersMachineClaimsNothingAboutTheProvidersFirewall(t *test
 	if strings.Contains(out.String(), "reachable from") {
 		t.Errorf("claims a look from outside:\n%s", out)
 	}
-	for _, want := range []string{"ok   test port 25000/tcp is open on this machine", "ok   TCP 7272 (tunnel) is open on this machine", "firewall can't be checked from this machine", "allow inbound TCP 7277, 443, 80, 7272, 10000-59999 and UDP 443, 7273, 10000-59999 from"} {
+	for _, want := range []string{"ok   test port 25000/tcp is open on this machine", "ok   TCP 7272 (tunnel) is open on this machine", "firewall can't be checked from this machine", "allow inbound TCP 80, 443, 7272, 7277, 10000-59999 and UDP 443, 7273, 10000-59999 from"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
@@ -85,7 +85,7 @@ func TestDoctorReportsAWrongOutgoingRangeAndAClosedHostFirewall(t *testing.T) {
 	if err := runDoctor(t.Context(), tunnelConfig(), deps, out); err == nil {
 		t.Fatalf("doctor passed:\n%s", out)
 	}
-	for _, want := range []string{"outgoing port range is \"32768 60999\"", "iptables host firewall does not allow TCP 7277, 443, 80, 7272, 10000-59999 and UDP 443, 7273, 10000-59999"} {
+	for _, want := range []string{"outgoing port range is \"32768 60999\"", "iptables host firewall does not allow TCP 80, 443, 7272, 7277, 10000-59999 and UDP 443, 7273, 10000-59999"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}

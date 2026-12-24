@@ -3,6 +3,7 @@ package selector
 import (
 	"context"
 	"image/color"
+	"io"
 	"os"
 	"runtime"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/term"
 	"github.com/pinksaucepasta/paperboat/shared/tuilook"
 )
 
@@ -32,6 +34,7 @@ type styleSet struct {
 	help           lipgloss.Style
 	filter         lipgloss.Style
 	error          lipgloss.Style
+	success        lipgloss.Style
 }
 
 // styleKey is everything a styleSet depends on, so a frame costs one map lookup.
@@ -93,6 +96,7 @@ func buildStyles(tui tuilook.Look, mono bool) styleSet {
 	}
 	if tui.Theme != "mono" {
 		styles.error = styles.error.Foreground(lipgloss.Color("1"))
+		styles.success = styles.success.Foreground(lipgloss.Color("2"))
 	}
 	return styles
 }
@@ -170,6 +174,17 @@ func HelpStyle(ctx context.Context) lipgloss.Style { return stylesForContext(ctx
 
 // ErrorStyle returns the context-specific style for validation and failure text.
 func ErrorStyle(ctx context.Context) lipgloss.Style { return stylesForContext(ctx).error }
+
+// SuccessStyle returns the context-specific style for the tick of finished work.
+func SuccessStyle(ctx context.Context) lipgloss.Style { return stylesForContext(ctx).success }
+
+// Styled is text for a line that is printed outside a menu: in style when out is a terminal, otherwise exactly as it is.
+func Styled(out io.Writer, style lipgloss.Style, text string) string {
+	if file, ok := out.(*os.File); !ok || !term.IsTerminal(file.Fd()) {
+		return text
+	}
+	return lipgloss.Sprint(style.Render(text)) // Sprint keeps to the colors this terminal has
+}
 
 // Compact reports whether the shared TUI hides optional descriptions.
 func Compact(ctx context.Context) bool {

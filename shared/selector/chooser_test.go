@@ -286,3 +286,31 @@ func TestEmptyMenuNamesNoRowKeys(t *testing.T) {
 		t.Fatal("a key that needs a row left an empty menu")
 	}
 }
+
+// Space ticks a row and keeps the menu; Enter goes on.
+func TestSpaceTicksAndEnterGoesOn(t *testing.T) {
+	ticked := false
+	rows := func() []Item {
+		return []Item{{ID: "console", Title: map[bool]string{true: "[x] Console", false: "[ ] Console"}[ticked], Ticks: true}}
+	}
+	model := newChooser(Options{Title: "Parts", Items: rows(), Cycle: func(string, int) []Item { ticked = !ticked; return rows() }})
+	model.resize(80, 24)
+	model, command := press(t, model, tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
+	if view := model.render(); command != nil || !strings.Contains(view, "[x] Console") {
+		t.Fatalf("space did not tick:\n%s", view)
+	}
+	if _, command = press(t, model, tea.KeyPressMsg{Code: tea.KeyEnter}); command == nil {
+		t.Fatal("Enter did not go on")
+	}
+}
+
+func TestAProblemStandsUnderTheRowsUntilAKey(t *testing.T) {
+	model := newChooser(Options{Title: "Where", Items: []Item{{ID: "a", Title: "A"}, {ID: "b", Title: "B"}}, Problem: "The token does not work."})
+	model.resize(80, 24)
+	if !strings.Contains(model.render(), "The token does not work.") {
+		t.Fatal(model.render())
+	}
+	if model, _ = press(t, model, tea.KeyPressMsg{Code: tea.KeyDown}); strings.Contains(model.render(), "The token") {
+		t.Fatal("the problem stays")
+	}
+}

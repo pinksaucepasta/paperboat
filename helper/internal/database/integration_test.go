@@ -67,7 +67,7 @@ func TestIntegration(t *testing.T) {
 		fail(os.WriteFile("/root/ca.crt", ca, 0o644))
 		say(dsn)
 	case "check-existing":
-		if _, err := CheckExisting(ctx, os.Getenv("IT_DSN")); err != nil {
+		if err := CheckExisting(ctx, os.Getenv("IT_DSN")); err != nil {
 			say("refused: " + err.Error())
 		} else {
 			say("ok")

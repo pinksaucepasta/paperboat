@@ -158,9 +158,9 @@ func setupEdgeGuard(ctx context.Context, run commander, paths hostPaths, record 
 	}
 	record.Guard = skipped == ""
 	if record.Guard {
-		fmt.Fprintln(out, "Per-address connection limits on TCP/UDP 443, the carrier and relay ports and the public TCP range: on (nftables, public interfaces only). UDP to a public tunnel port nobody uses is dropped.")
+		fmt.Fprintln(out, "Per-address connection limits: on")
 	} else {
-		fmt.Fprintln(out, "Per-address connection limits are off: "+skipped+".")
+		fmt.Fprintln(out, "Per-address connection limits: off, "+skipped)
 	}
 	return nil
 }

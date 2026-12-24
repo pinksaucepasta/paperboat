@@ -10,7 +10,7 @@ cleanup() {
   rc=$?
   trap - EXIT
   [ "$rc" = 0 ] || docker exec "$id-a" sh -c 'tail -n 20 /var/log/postgresql/*.log /var/log/pgbackrest/*.log' >&2 || true
-  docker rm -f "$id-a" "$id-b" "$id-c" "$id-sftp" "$id-tls" >/dev/null 2>&1 || true
+  docker rm -f "$id-a" "$id-b" "$id-c" "$id-sftp" "$id-tls" "$id-plain" >/dev/null 2>&1 || true
   [ ! -s "$work/garage-name" ] || docker rm -f "$(cat "$work/garage-name")" >/dev/null 2>&1 || true
   docker network rm "$id" >/dev/null 2>&1 || true
   sudo rm -rf "$work"
@@ -209,6 +209,13 @@ for c in b c; do docker cp "$work/db-ca.crt" "$id-$c:/root/ca.crt"; done
 it b check-existing "IT_DSN=$(echo "$remote" | sed s/verify-full/disable/)" | grep -q refused || fail "connected without TLS"
 it b check-existing "IT_DSN=$remote" | grep -q refused || fail "connected without checking the certificate"
 it c check-existing "IT_DSN=$remote&sslrootcert=/root/ca.crt" | grep -q refused || fail "another address connected"
+
+step "a database of the owner without TLS"
+docker run -d --name "$id-plain" --network "$id" -e POSTGRES_PASSWORD=pw postgres:17 >/dev/null
+for _ in $(seq 60); do docker exec "$id-plain" pg_isready -h 127.0.0.1 -U postgres -q && break; sleep 1; done
+plain="postgres://postgres:pw@$(address plain):5432/postgres"
+[ "$(it b check-existing "IT_DSN=$plain")" = ok ] || fail "a string without sslmode was refused: $(cat "$work/out")"
+it b check-existing "IT_DSN=$plain?sslmode=require" | grep -q refused || fail "sslmode=require connected without TLS"
 
 step "uninstall"
 on a mkdir /var/lib/postgresql/17/paperboat.before-restore

@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/helper/internal/steps"
 )
 
 const (
@@ -69,7 +71,7 @@ func SetBackups(ctx context.Context, out io.Writer, b Backups, keys MachineKeys,
 		err = applySetup(ctx, out, b, keys)
 	case had != nil: // the first time
 		if err = applySetup(ctx, out, b, keys); err == nil {
-			fmt.Fprintln(out, "Making the first full backup ...")
+			steps.Say(out, "Making the first backup")
 			err = backup(ctx, out, release, fullBackup)
 		}
 	default:
@@ -138,7 +140,7 @@ func fillPlace(ctx context.Context, out io.Writer, b Backups, n int, keys Machin
 		return err
 	}
 	start := time.Now().Add(-time.Minute)
-	fmt.Fprintln(out, "Making a full backup to the new place ...")
+	fmt.Fprintln(out, "Making a backup in the new place")
 	// Every place is tried; one that is away must not fail the new one, so what counts is what arrived there.
 	backupErr := backup(ctx, out, release, fullBackup)
 	info, err := repositories(ctx)

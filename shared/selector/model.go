@@ -25,6 +25,7 @@ type Item struct {
 	Action      bool
 	Favorite    bool
 	Hidden      bool // listed only once something is typed
+	Ticks       bool // space ticks this row in place (Options.Cycle), Enter goes on
 	Cycles      bool // Enter and ←/→ change this row in place (Options.Cycle)
 }
 

@@ -14,7 +14,7 @@ cell() { # name expected-exit(zero|nonzero|nonzero-or-zero: a cloud firewall may
     echo "FAIL $name: exit $rc (wanted $want, /$pattern/)"; printf '%s\n' "$out" | tail -6; bad=1
   else echo "ok   $name"; fi
 }
-cell check-host zero 'Supported self-host operating system' sudo -n pbh check-host
+cell check-host zero 'This machine is supported' sudo -n pbh check-host
 cell version zero '^pbh 20[0-9]{2}\.' pbh version
 cell help zero 'check-host' pbh help
 cell status zero 'Active: active' sudo -n pbh status

@@ -224,7 +224,7 @@ func runDoctor(ctx context.Context, c selfhost.Config, d doctorDeps, out io.Writ
 		report(state.Verified, "the control plane verified "+c.EndpointHost+" reaches this node", ingressAdvice(c.EndpointHost, state.Reason))
 	}
 	if d.ownServer {
-		fmt.Fprintln(out, cloudFirewall(c, true))
+		fmt.Fprintln(out, cloudFirewall(c))
 	}
 	if problems > 0 {
 		return commandError(fmt.Sprintf("%d problem(s) found; fix them and rerun pbh doctor", problems))

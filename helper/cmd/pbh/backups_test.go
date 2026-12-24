@@ -189,11 +189,13 @@ func TestADatabaseOnItsOwnMachine(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "server", "data"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	checkExisting = func(_ context.Context, connection string) (string, error) {
+	checked := false
+	checkExisting = func(_ context.Context, connection string) error {
 		if !strings.Contains(connection, "10.0.0.4:5432") || !strings.Contains(connection, "sslrootcert=") {
 			t.Errorf("checked %s", connection)
 		}
-		return connection + "&checked=1", nil
+		checked = true
+		return nil
 	}
 	server := parseSettings(t, "PAPERBOAT_PARTS=server\n"+databaseSetting+"="+code+"\n")
 	extra := map[string]string{}
@@ -201,7 +203,7 @@ func TestADatabaseOnItsOwnMachine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if files["database-ca"] != "the-ca" || !strings.Contains(extra[databaseSetting], "checked=1") || !strings.Contains(extra[databaseSetting], "database-ca") {
+	if files["database-ca"] != "the-ca" || !checked || !strings.Contains(extra[databaseSetting], "database-ca") {
 		t.Fatalf("the server gets %q and %v", extra[databaseSetting], files)
 	}
 	if shown := shownDatabase(server); shown != "PostgreSQL at 10.0.0.4:5432" {
@@ -221,12 +223,12 @@ func TestADatabaseOnItsOwnMachine(t *testing.T) {
 
 func TestSetupAsksUntilThePlaceWorks(t *testing.T) {
 	key := writeInput(t, "id", "a key")
-	a := &answers{t: t, refusePlace: 1, given: [][2]string{{"How often", "own"}, {"When?", "0 */6 * * *"}, {"Also send", "no"}, {"How many days", "7"},
-		{"Where are the backups", "disk"}, {"Folder on this machine", "/mnt/gone"}, {"Folder inside", ""}, // refused, so asked again
-		{"Where are the backups", "sftp"}, {"Name or address", "nas.example.com"}, {"User name", "boat"}, {"Private SSH", key}, {"Port of", ""}, {"Folder inside", ""},
-		{"Is this the key", "no"}, // somebody else answers there
-		{"Where are the backups", "ENTER"}, {"Name or address", "ENTER"}, {"User name", "ENTER"}, {"Private SSH", "ENTER"}, {"Port of", "ENTER"}, {"Folder inside", "ENTER"},
-		{"Is this the key", "yes"}}}
+	a := &answers{t: t, refusePlace: 1, given: [][2]string{{"How often", "own"}, {"When should", "0 */6 * * *"}, {"Also save", "no"}, {"How many days", "7"},
+		{"Where should backups", "disk"}, {"Which folder", "/mnt/gone"}, {"Which subfolder", ""}, // refused, so asked again
+		{"Where should backups", "sftp"}, {"What is the SFTP", "nas.example.com"}, {"What is the username", "boat"}, {"Where is the private", key}, {"Which port", ""}, {"Which subfolder", ""},
+		{"Is this the right key", "no"}, // somebody else answers there
+		{"Where should backups", "ENTER"}, {"What is the SFTP", "ENTER"}, {"What is the username", "ENTER"}, {"Where is the private", "ENTER"}, {"Which port", "ENTER"}, {"Which subfolder", "ENTER"},
+		{"Is this the right key", "yes"}}}
 	file := parseSettings(t, "PAPERBOAT_PARTS=server,database\n")
 	if err := os.WriteFile(key, []byte("-----BEGIN OPENSSH PRIVATE KEY-----\nx\n-----END OPENSSH PRIVATE KEY-----\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -240,12 +242,12 @@ func TestSetupAsksUntilThePlaceWorks(t *testing.T) {
 	if file.Get("PAPERBOAT_BACKUP_TO_HOST_KEY") != testHostKey || file.Get("PAPERBOAT_BACKUP_TO_DIR") != "" {
 		t.Errorf("the file:\n%s", file.Text())
 	}
-	if shown := shownBackups(file); shown != "at 0 */6 * * *, kept 7 days, to the SFTP server nas.example.com" {
+	if shown := shownBackups(file); shown != "at 0 */6 * * *, 7 days, SFTP server nas.example.com" {
 		t.Error(shown)
 	}
 	// Never: everything about backups goes. Esc: nothing changes.
 	before := file.Text()
-	if err := (&answers{t: t, given: [][2]string{{"How often", "ENTER"}, {"When?", "ESC"}}}).asker().backups(t.Context(), file); err == nil || file.Text() != before {
+	if err := (&answers{t: t, given: [][2]string{{"How often", "ENTER"}, {"When should", "ESC"}}}).asker().backups(t.Context(), file); err == nil || file.Text() != before {
 		t.Errorf("Esc: %v", err)
 	}
 	if err := (&answers{t: t, given: [][2]string{{"How often", "none"}}}).asker().backups(t.Context(), file); err != nil {

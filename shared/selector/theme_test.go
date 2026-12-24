@@ -100,7 +100,7 @@ func TestNoColorEnvironmentStripsEveryThemeColor(t *testing.T) {
 	}
 	t.Setenv("NO_COLOR", "1")
 	styles := stylesForContext(ctx)
-	for name, style := range map[string]lipgloss.Style{"title": styles.title, "accent": styles.accent, "action": styles.action, "filter": styles.filter, "error": styles.error} {
+	for name, style := range map[string]lipgloss.Style{"title": styles.title, "accent": styles.accent, "action": styles.action, "filter": styles.filter, "error": styles.error, "success": styles.success} {
 		if _, ok := style.GetForeground().(lipgloss.NoColor); !ok {
 			t.Errorf("NO_COLOR left a %s foreground: %#v", name, style.GetForeground())
 		}

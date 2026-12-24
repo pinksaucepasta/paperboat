@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/database"
 	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
+	"github.com/pinksaucepasta/paperboat/helper/internal/steps"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/dnsrecords/companies"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
@@ -250,7 +251,7 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	}
 	return withSettings(ctx, *dir, file, func() error {
 		if c.Storage && !*noService {
-			fmt.Fprintln(out, "Starting the file storage.")
+			steps.Say(out, "Starting the file storage")
 			if err := containers.StartStorage(ctx, *dir); err != nil {
 				return withMessage("the file storage did not start: "+err.Error()+" (pbh logs storage)", err)
 			}
@@ -293,12 +294,18 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 		if err := protect(ctx, *dir, file, c.Images.Server, backups, *unattended, out); err != nil {
 			return servedError{err}
 		}
+		ports := ""
 		if c.BehindEdge {
 			node, err := selfhost.ReadConfig(*dir)
 			if err != nil {
 				return servedError{withMessage("read the node's installation in "+*dir+" failed", err)}
 			}
-			fmt.Fprintln(out, cloudFirewall(node, true))
+			ports = openPorts(node, out)
+		}
+		if !existing && !*unattended {
+			lastLines(c, ports, out)
+		} else {
+			fmt.Fprint(out, ports)
 		}
 		return nil
 	})

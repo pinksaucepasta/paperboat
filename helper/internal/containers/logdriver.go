@@ -231,9 +231,7 @@ func SetupJournal(ctx context.Context, setting func(string) string, out io.Write
 			}
 		}
 	}
-	used := directorySize(journalDir)
-	fmt.Fprintf(out, "Logs: host journal, capped at %s and never below %s free on its disk (now room for %s; set %s and %s to change).\n",
-		gib(limits.MaxSize), gib(limits.KeepFree), gib(journalRoom(limits, used, free)), MaxSizeEnv, KeepFreeEnv)
+	fmt.Fprintf(out, "Logs: up to %s, %s stays free\n", gib(min(limits.MaxSize, journalRoom(limits, directorySize(journalDir), free))), gib(limits.KeepFree))
 	if !journaldAvailable(ctx) {
 		fmt.Fprintln(out, "Logs: WARNING: the Docker daemon has no journald log driver; containers keep rotated json files, lost when a container is recreated.")
 		return false, nil

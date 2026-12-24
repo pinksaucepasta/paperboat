@@ -38,8 +38,12 @@ func configureInputStyles(input *textinput.Model, ctx context.Context) {
 	input.SetStyles(styles)
 }
 
-func promptFooter(ctx context.Context, width int, confirm, cancel string) string {
-	return selector.Footer(width, selector.Binding(ctx, "select", confirm), selector.Leave(ctx, cancel))
+// promptFooter names what Esc does; without a word for it Esc and Ctrl+C both cancel.
+func promptFooter(ctx context.Context, width int, confirm, back string) string {
+	if back != "" {
+		return selector.Footer(width, selector.Binding(ctx, "select", confirm), selector.Binding(ctx, "back", back))
+	}
+	return selector.Footer(width, selector.Binding(ctx, "select", confirm), selector.Leave(ctx, "cancel"))
 }
 
 func promptWidth(width int) int {
@@ -68,6 +72,18 @@ func promptText(style lipgloss.Style, value string, width int) []string {
 		lines[index] = style.Render(line)
 	}
 	return lines
+}
+
+// promptHeader is the text above a title, its lines kept, and an empty line.
+func promptHeader(style lipgloss.Style, value string, width int) []string {
+	if value == "" {
+		return nil
+	}
+	lines := strings.Split(value, "\n")
+	for index, line := range lines {
+		lines[index] = style.Render(promptLine(line, width))
+	}
+	return append(lines, "")
 }
 
 func promptInputWidth(width int) int {

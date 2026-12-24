@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/helper/internal/steps"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 )
 
@@ -24,7 +25,7 @@ var joinRetry = 10 * time.Second
 func addJoinFlags(fs *flag.FlagSet) {
 	fs.String("api", "", "address of the Paperboat server that made the install command")
 	fs.String("join-file", "", "file with the install command's join token; the installer writes it")
-	fs.String("proxy-file", "", "file with this network's web proxy, such as http://proxy.example.com:3128; the installer writes it, and pbh keeps it in the settings file")
+	fs.String("proxy-file", "", "file with this network's internet proxy, such as http://proxy.example.com:3128; the installer writes it, and pbh keeps it in the settings file")
 }
 
 // joinLine is the --api and the token of an install line, both empty without one.
@@ -123,7 +124,7 @@ func completeJoin(ctx context.Context, add func(ctx context.Context, address, co
 	if err != nil && !errors.Is(err, selfhost.ErrClaimed) {
 		return err
 	}
-	fmt.Fprintln(out, "Adding this node to Paperboat.")
+	steps.Say(out, "Adding the node")
 	said := ""
 	for {
 		if err == nil {
