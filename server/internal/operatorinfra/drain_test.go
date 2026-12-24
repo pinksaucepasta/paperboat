@@ -137,6 +137,9 @@ func TestOperatorDrainMoveWakesAttachedMachines(t *testing.T) {
 	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='node.emptied' AND resource_id=$1`, node.ID).Scan(&audits); err != nil || audits != 1 {
 		t.Fatalf("drain-move audit rows=%d err=%v", audits, err)
 	}
+	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_usage_verification_keys(key_id,edge_node_id,public_key,not_before,expires_at) VALUES($1,$2,sha256('usage'),now(),now()+interval '1 day')`, "key_"+node.ID, node.ID); err != nil {
+		t.Fatal(err)
+	}
 	// Drain and move of a retired node is refused.
 	retired, err := s.MutateNode(ctx, admin, "retire-"+node.ID, NodeMutation{Action: "retire", NodeID: node.ID, Revision: moved.Node.Revision, Reason: "case:test"})
 	if err != nil || retired.Node.State != "retired" {
@@ -144,6 +147,10 @@ func TestOperatorDrainMoveWakesAttachedMachines(t *testing.T) {
 	}
 	if _, err = s.MutateNode(ctx, admin, "drain-move-again-"+node.ID, NodeMutation{Action: "drain-move", NodeID: node.ID, Revision: retired.Node.Revision, Reason: "case:test"}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("drain-move of a retired node: %v", err)
+	}
+	var revoked bool
+	if err = store.SQL().QueryRowContext(ctx, `SELECT revoked_at IS NOT NULL FROM paperboat.control_usage_verification_keys WHERE edge_node_id=$1`, node.ID).Scan(&revoked); err != nil || !revoked {
+		t.Fatalf("a removed node's usage key is still active: %v", err)
 	}
 }
 
