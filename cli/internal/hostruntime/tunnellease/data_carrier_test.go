@@ -1,7 +1,6 @@
 package tunnellease
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -138,15 +137,6 @@ func TestDataCarrierLeaseHubCloseBeforeRegistrationDoesNotBlock(t *testing.T) {
 		t.Fatal("hub close blocked before first registration")
 	}
 }
-
-func (*failingLeaseOrigin) Write(payload []byte) (int, error) {
-	return len(payload), nil
-}
-func (*failingLeaseOrigin) Close() error { return nil }
-
-type leaseTestOrigin struct{ bytes.Buffer }
-
-func (*leaseTestOrigin) Close() error { return nil }
 
 type leaseCarrierPair struct {
 	active *connector.ActiveDataCarrier
