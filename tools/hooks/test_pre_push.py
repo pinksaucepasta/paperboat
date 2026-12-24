@@ -58,6 +58,7 @@ class PrePushTest(unittest.TestCase):
         self.write("README.md", "x\n")
         self.write_policy_stub()
         self.write_lint_stub()
+        self.write("tools/error-words.py", "")  # a word list that is never stale
         self.base = self.commit("base")
 
     def write(self, path, text):
@@ -119,7 +120,7 @@ class PrePushTest(unittest.TestCase):
         self.assertIn("a/lint.go:3:6: func unused is unused", result.stderr.splitlines()[-1])
 
     def test_a_stale_generated_file_is_refused_only_when_the_push_touches_its_inputs(self):
-        self.write("tools/error-words.py", "import sys; print('shared/redact/errorwords.txt is out of date'); sys.exit(1)\n")
+        self.write("tools/error-words.py", "import sys; print('the word list is out of date'); sys.exit(1)\n")
         self.write("server/Makefile", "generate-check:\n\t@echo generated sqlc output is stale; exit 1\n")
         before = self.commit("both generated files are stale")
         hook = self.ci_hook(self.CI_STAND_IN)
@@ -133,11 +134,11 @@ class PrePushTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("run `make -C server generate`", result.stderr)
         self.assertIn("generated sqlc output is stale", result.stderr.splitlines()[-1])
-        self.assertNotIn("errorwords.txt", result.stderr)
+        self.assertNotIn("the word list", result.stderr)
         self.write("cli/a/b.go", "package a\n\nfunc B() int { return A() }\n")
         result = self.push_ci(hook, self.commit("a Go file"), migration)
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("errorwords.txt is out of date", result.stderr.splitlines()[-1])
+        self.assertIn("the word list is out of date", result.stderr.splitlines()[-1])
 
     def test_an_unformatted_web_file_is_refused_with_the_command_that_fixes_it(self):
         # A stand-in Prettier: "formatted" is a file without a double space.
