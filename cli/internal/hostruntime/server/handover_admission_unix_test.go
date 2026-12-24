@@ -247,7 +247,8 @@ func TestHostdHandoverAdmitsEveryDispatchAndKeepsForegroundLease(t *testing.T) {
 	// New generation: pending native commit, its worker active and serving the
 	// shared listener next to the old one (worker_unix.go before commit).
 	next := startHandoverGeneration(t, ctx, "runtime-next", shared, func() bool { return !committed.Load() }, leaseDir)
-	if !next.registry.LocalOwnerAcquired(lease.OwnerSessionID) {
+	// Only an acquired local owner can be taken for a tunnel.
+	if _, err := next.registry.OwnerSessionDoneForTarget("account_01", "machine_01", lease.OwnerSessionID, tunnellease.OwnerSessionLocalLease, tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}); err != nil {
 		t.Fatal("new generation does not hold the foreground owner before the CLI reaches it")
 	}
 	turn.set(old.queue, next.queue)

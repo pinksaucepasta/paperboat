@@ -26,9 +26,9 @@ func (a *streamCredentialAuthorizer) Authorize(_ context.Context, frame protocol
 func TestCredentialStreamAuthorizerValidatesNativePrivateBindingBeforeDispatch(t *testing.T) {
 	now := time.Now().UTC()
 	expiresAt := now.Add(time.Minute).Truncate(time.Second)
-	binding := nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "tunnel", ResourceID: "tun_1", ResourceGeneration: 2, RouteID: "route_1", RouteGeneration: 3, TargetGeneration: 4, OwnerEndpointID: "machine_1", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:5432", ExpiresAt: expiresAt}
+	binding := nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "machine_service", ResourceID: "tun_1", ResourceGeneration: 2, RouteID: "route_1", RouteGeneration: 3, TargetGeneration: 4, OwnerEndpointID: "machine_1", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:5432", ExpiresAt: expiresAt}
 	target, _ := json.Marshal(binding)
-	claims := hostauth.Claims{CredentialClass: "native_private", MachineID: "machine_1", ResourceKind: "tunnel", ResourceID: "tun_1", ExpectedGeneration: 2, RouteID: "route_1", RouteGeneration: 3, TargetGeneration: 4, Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:5432", ExpiresAt: expiresAt.Unix()}
+	claims := hostauth.Claims{CredentialClass: "native_private", MachineID: "machine_1", ResourceKind: "machine_service", ResourceID: "tun_1", ExpectedGeneration: 2, RouteID: "route_1", RouteGeneration: 3, TargetGeneration: 4, Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:5432", ExpiresAt: expiresAt.Unix()}
 	for name, testCase := range map[string]struct {
 		mutate    func(*hostauth.Claims)
 		wantError bool
