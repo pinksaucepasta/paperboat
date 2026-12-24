@@ -30,7 +30,7 @@ var ErrServiceLimit = errors.New("workspace service limit reached")
 // publishing on the machine. ErrDenied means the actor does not manage the machine.
 var ErrPublishDenied = errors.New("publishing services is denied by policy")
 
-// ErrNoMAC refuses waking a service that is not a host service with a MAC address from discovery.
+// ErrNoMAC refuses waking a service that is not a host service whose MAC its machine has learned.
 var ErrNoMAC = errors.New("service has no MAC address")
 
 // NameTakenError refuses a name the machine (or the workspace, for all-machines and top-level names) already uses

@@ -586,6 +586,45 @@ func TestDiscoveryAndWakeOnPostgres(t *testing.T) {
 	if requests, e = f.s.LANRequests(f.ctx, f.machine); e != nil || len(requests.Wakes) != 0 {
 		t.Fatalf("wake handed over twice: %+v %v", requests, e)
 	}
+	// A host published while its device was off has no MAC: the publishing machine is asked for it, and only its
+	// answer for that target is stored, once. A later scan that sees the address teaches it too.
+	box := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "box", Target: "192.168.1.30", Ports: "22", MachineID: f.machine})
+	tv := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "tv", Target: "192.168.1.31", Ports: "22", MachineID: f.machine})
+	requests, e = f.s.LANRequests(f.ctx, f.machine)
+	if e != nil || len(requests.MACs) != 2 {
+		t.Fatalf("unknown MACs %+v %v", requests, e)
+	}
+	learned := wire.LearnedMAC{ServiceID: box.ID, Target: "192.168.1.30", MAC: "aa:bb:cc:dd:ee:30"}
+	if e = f.s.RecordMAC(f.ctx, f.machine+"-other", learned); !errors.Is(e, machineservices.ErrNotRequested) {
+		t.Fatalf("MAC from another machine: %v", e)
+	}
+	wrong := learned
+	wrong.Target = "192.168.1.31"
+	if e = f.s.RecordMAC(f.ctx, f.machine, wrong); !errors.Is(e, machineservices.ErrNotRequested) {
+		t.Fatalf("MAC for another address: %v", e)
+	}
+	for _, mac := range []string{learned.MAC, "aa:bb:cc:dd:ee:99"} {
+		learned.MAC = mac
+		if e = f.s.RecordMAC(f.ctx, f.machine, learned); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if got := f.get(box.ID).MAC; got != "aa:bb:cc:dd:ee:30" {
+		t.Fatalf("learned MAC %q", got)
+	}
+	f.exec(`UPDATE paperboat.machine_lan_discoveries SET requested_at=now()-interval '1 minute' WHERE machine_id=$1`, f.machine)
+	if e = f.s.RequestDiscovery(f.ctx, f.owner, f.machine, false); e != nil {
+		t.Fatal(e)
+	}
+	requests, _ = f.s.LANRequests(f.ctx, f.machine)
+	if e = f.s.RecordDiscovery(f.ctx, f.machine, wire.DiscoveryReport{RequestedAt: requests.Discovery.RequestedAt, Items: []wire.Neighbor{
+		{IP: "192.168.1.31", MAC: "aa:bb:cc:dd:ee:31", Names: []string{}, Sources: []string{"arp"}, MDNSServices: []wire.MDNSService{}, LastSeen: now},
+	}}); e != nil {
+		t.Fatal(e)
+	}
+	if got := f.get(tv.ID).MAC; got != "aa:bb:cc:dd:ee:31" {
+		t.Fatalf("scanned MAC %q", got)
+	}
 	// A failed scan keeps no neighbours; an offline machine is not asked.
 	f.exec(`UPDATE paperboat.machine_lan_discoveries SET requested_at=now()-interval '1 minute' WHERE machine_id=$1`, f.machine)
 	if e = f.s.RequestDiscovery(f.ctx, f.owner, f.machine, false); e != nil {

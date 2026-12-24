@@ -17526,8 +17526,13 @@ export interface components {
                 mac: string;
                 target: string;
             }[];
+            /** @description Host services whose MAC is unknown: report each once the neighbour table holds it. */
+            macs: {
+                service_id: string;
+                target: string;
+            }[];
         };
-        /** @description A discovery result (requested_at with items, or error), or a common-port check result (probe alone). Body at most 256 KiB. */
+        /** @description A discovery result (requested_at with items, or error), a common-port check result (probe alone), or the MAC of a host service (learned alone). Body at most 256 KiB. */
         RuntimeDiscoveryReport: {
             /** Format: date-time */
             requested_at?: string;
@@ -17543,6 +17548,13 @@ export interface components {
                 /** @description UDP ports whose service answered a question in its own protocol (DNS, NTP). */
                 open_udp_ports: number[];
                 error?: string;
+                /** @description The target's MAC from the machine's neighbour table, when it holds it. */
+                mac?: string;
+            };
+            learned?: {
+                service_id: string;
+                target: string;
+                mac: string;
             };
         };
         FileListGrantsResponse: {
@@ -42224,7 +42236,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description no_mac: only a host service with a MAC address from discovery can be woken. */
+            /** @description no_mac: only a host service whose MAC its machine has learned can be woken. */
             409: {
                 headers: {
                     [name: string]: unknown;

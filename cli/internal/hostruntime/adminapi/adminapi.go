@@ -48,7 +48,7 @@ const (
 	OpTrust             Op = "trust"               // re-run the machine guard's browser certificate trust (its own domain; no args)
 	// This installation's own host worker only (refusal): macOS hides the neighbour table from, and may keep the local
 	// network from, a program that does not run as root.
-	OpLANScan Op = "lan-scan" // look for hosts on this Mac's networks (takes only warm; macOS only)
+	OpLANScan Op = "lan-scan" // look for hosts on this Mac's networks (warm, or one neighbour's MAC; macOS only)
 	OpLANOpen Op = "lan-open" // open a socket to one host of this Mac's own networks and hand it over (macOS only)
 	// Administrator (root; SYSTEM or an elevated Administrators member on Windows) only.
 	OpUninstall  Op = "uninstall"   // stop both children and the machine guard, then answer; the root CLI then purges the guard and runs hostinstall.Uninstall
@@ -185,9 +185,11 @@ type RecipeBound struct {
 	OwnerAccountID string `json:"owner_account_id,omitempty"`
 }
 
-// LANScanArgs is all a caller chooses about a scan: never an address, an interface or a command.
+// LANScanArgs is all a caller chooses about a scan: never an interface or a command. MACOf asks for one neighbour's
+// MAC instead of a scan; paperboatd answers only for a host on this machine's own subnets.
 type LANScanArgs struct {
-	Warm bool `json:"warm"`
+	Warm  bool       `json:"warm"`
+	MACOf netip.Addr `json:"mac_of,omitzero"`
 }
 
 // LANOpenArgs names one host this machine already admitted: TCP or UDP for a socket connected to it, or Wake for the socket its
@@ -207,6 +209,7 @@ type LANOpened struct {
 // LANScan is OpLANScan's result, bounded by lanscan.MaxItems and lanscan.MaxReport.
 type LANScan struct {
 	Items []services.Neighbor `json:"items"`
+	MAC   string              `json:"mac,omitempty"` // MACOf's answer
 }
 
 // Response is the answer. Error is a user-facing sentence; Code is stable for the CLI.

@@ -38,7 +38,7 @@ func serviceError(w http.ResponseWriter, r *http.Request, e error) {
 	case expectedHTTPErrorOnly(e, machineservices.ErrNotInSubnet):
 		writeError(w, r, 422, "not_in_subnet", "That address is not in this published subnet. Use an address inside its range, or publish the host as its own service.")
 	case expectedHTTPErrorOnly(e, machineservices.ErrNoMAC):
-		writeError(w, r, 409, "no_mac", "Only a host service with a MAC address can be woken. Scan the machine's LAN while the host is awake (pb discover), then publish it again.")
+		writeError(w, r, 409, "no_mac", "Only a host service can be woken, once its machine has seen it on. Turn the device on once, then wake it.")
 	case expectedHTTPErrorOnly(e, machineservices.ErrDiscoveryBusy):
 		w.Header().Set("Retry-After", strconv.Itoa(int(machineservices.DiscoveryInterval.Seconds())))
 		writeError(w, r, 429, "rate_limited", "This machine was scanned less than 30 seconds ago. Wait a moment and scan again.")
@@ -314,7 +314,7 @@ func runtimeLANRequests(identities machineRequestVerifier, s *machineservices.Se
 }
 
 // runtimeDiscoveries serves POST /v1/runtime-discoveries from the machine itself: a discovery's neighbours (or why
-// it failed), or with probe set a host service's common-port check result.
+// it failed), with probe set a host service's common-port check result, or with learned set a host service's MAC.
 func runtimeDiscoveries(identities machineRequestVerifier, s *machineservices.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		noStore(w)
@@ -331,6 +331,8 @@ func runtimeDiscoveries(identities machineRequestVerifier, s *machineservices.Se
 		in, e := wire.ValidateDiscoveryReport(in)
 		if e == nil && in.Probe != nil {
 			e = s.RecordProbe(r.Context(), machine, *in.Probe)
+		} else if e == nil && in.Learned != nil {
+			e = s.RecordMAC(r.Context(), machine, *in.Learned)
 		} else if e == nil {
 			e = s.RecordDiscovery(r.Context(), machine, in)
 		}

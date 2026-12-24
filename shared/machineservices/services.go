@@ -166,12 +166,21 @@ const (
 )
 
 // DiscoveryReport is what a machine posts to /v1/runtime-discoveries: its neighbours for a discovery, or why the
-// scan failed; or, with Probe set (and nothing else), the result of a host service's common-port check.
+// scan failed; or, with Probe set (and nothing else), the result of a host service's common-port check; or, with
+// Learned set (and nothing else), the MAC of a host service that had none.
 type DiscoveryReport struct {
 	RequestedAt time.Time    `json:"requested_at"`
 	Items       []Neighbor   `json:"items"`
 	Error       string       `json:"error,omitempty"`
 	Probe       *ProbeReport `json:"probe,omitempty"`
+	Learned     *LearnedMAC  `json:"learned,omitempty"`
+}
+
+// LearnedMAC is the MAC the publishing machine's neighbour table holds for a host service's target.
+type LearnedMAC struct {
+	ServiceID string `json:"service_id"`
+	Target    string `json:"target"`
+	MAC       string `json:"mac"`
 }
 
 // ProbeReport is the open ports a machine found on a host service's target (ProbeRequest), or why it could not check.
@@ -184,15 +193,24 @@ type ProbeReport struct {
 	// OpenUDPPorts are the ports whose protocol the host answered (DNS, NTP).
 	OpenUDPPorts []int  `json:"open_udp_ports"`
 	Error        string `json:"error,omitempty"`
+	// MAC is the target's, when the machine's neighbour table holds it.
+	MAC string `json:"mac,omitempty"`
 }
 
 // LANRequests is what a machine fetches from /v1/runtime-lan-requests when its lan_requests topic moves: a pending
-// discovery to run, host services whose common ports to check (probe_host), and the wake requests to send
-// (fetching them hands them over).
+// discovery to run, host services whose common ports to check (probe_host), the wake requests to send
+// (fetching them hands them over) and the host services whose MAC is still unknown.
 type LANRequests struct {
 	Discovery *DiscoveryRequest `json:"discovery"`
 	Probes    []ProbeRequest    `json:"probes"`
 	Wakes     []WakeRequest     `json:"wakes"`
+	MACs      []MACRequest      `json:"macs"`
+}
+
+// MACRequest asks the publishing machine to report Target's MAC once its neighbour table holds it.
+type MACRequest struct {
+	ServiceID string `json:"service_id"`
+	Target    string `json:"target"`
 }
 
 // ProbeRequest asks the publishing machine to try a fixed short list of common TCP and UDP ports on Target (one
@@ -567,6 +585,16 @@ var mdnsType = lazyre.New(`^_[a-z0-9-]{1,15}\._(tcp|udp)$`)
 // ValidateDiscoveryReport checks a machine's discovery report and returns it canonical (addresses and MACs in
 // their canonical text, published_service_id cleared: the server sets it).
 func ValidateDiscoveryReport(in DiscoveryReport) (DiscoveryReport, error) {
+	if l := in.Learned; l != nil {
+		mac, ok := hostMAC(l.MAC)
+		if !ok || in.Probe != nil || !in.RequestedAt.IsZero() || in.Items != nil || in.Error != "" || l.ServiceID == "" || len(l.ServiceID) > 64 || l.Target == "" || len(l.Target) > maxNameHint {
+			return in, ErrInvalid
+		}
+		learned := *l
+		learned.MAC = mac
+		in.Learned = &learned
+		return in, nil
+	}
 	if in.Probe != nil {
 		p := in.Probe
 		if !in.RequestedAt.IsZero() || in.Items != nil || in.Error != "" || p.ServiceID == "" || len(p.ServiceID) > 64 || p.Target == "" || len(p.Target) > maxNameHint || p.RequestedAt.IsZero() ||
@@ -577,6 +605,15 @@ func ValidateDiscoveryReport(in DiscoveryReport) (DiscoveryReport, error) {
 			if port < 1 || port > 65535 {
 				return in, ErrInvalid
 			}
+		}
+		if p.MAC != "" {
+			mac, ok := hostMAC(p.MAC)
+			if !ok {
+				return in, ErrInvalid
+			}
+			probe := *p
+			probe.MAC = mac
+			in.Probe = &probe
 		}
 		return in, nil
 	}
@@ -634,6 +671,15 @@ func ValidateDiscoveryReport(in DiscoveryReport) (DiscoveryReport, error) {
 	}
 	in.Items = out
 	return in, nil
+}
+
+// hostMAC reads the hardware address of one network card (never zero, broadcast or multicast) in canonical text.
+func hostMAC(s string) (string, bool) {
+	mac, err := net.ParseMAC(s)
+	if err != nil || len(mac) != 6 || mac[0]&1 != 0 || strings.Trim(mac.String(), "0:") == "" {
+		return "", false
+	}
+	return mac.String(), true
 }
 
 // NameHint and MDNSHint report whether a report may carry this name or service: one hint that fails is left out by the

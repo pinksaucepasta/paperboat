@@ -22973,18 +22973,40 @@
               ]
             },
             "description": "Wake-on-LAN packets to send; fetching hands them over."
+          },
+          "macs": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "service_id": {
+                  "type": "string"
+                },
+                "target": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "service_id",
+                "target"
+              ]
+            },
+            "description": "Host services whose MAC is unknown: report each once the neighbour table holds it."
           }
         },
         "required": [
           "discovery",
           "probes",
-          "wakes"
+          "wakes",
+          "macs"
         ]
       },
       "RuntimeDiscoveryReport": {
         "type": "object",
         "additionalProperties": false,
-        "description": "A discovery result (requested_at with items, or error), or a common-port check result (probe alone). Body at most 256 KiB.",
+        "description": "A discovery result (requested_at with items, or error), a common-port check result (probe alone), or the MAC of a host service (learned alone). Body at most 256 KiB.",
         "properties": {
           "requested_at": {
             "type": "string",
@@ -23041,6 +23063,11 @@
               "error": {
                 "type": "string",
                 "maxLength": 512
+              },
+              "mac": {
+                "type": "string",
+                "maxLength": 23,
+                "description": "The target's MAC from the machine's neighbour table, when it holds it."
               }
             },
             "required": [
@@ -23049,6 +23076,30 @@
               "target",
               "open_ports",
               "open_udp_ports"
+            ]
+          },
+          "learned": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "service_id": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "target": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 253
+              },
+              "mac": {
+                "type": "string",
+                "maxLength": 23
+              }
+            },
+            "required": [
+              "service_id",
+              "target",
+              "mac"
             ]
           }
         }
@@ -72040,7 +72091,7 @@
             "description": "not_found"
           },
           "409": {
-            "description": "no_mac: only a host service with a MAC address from discovery can be woken."
+            "description": "no_mac: only a host service whose MAC its machine has learned can be woken."
           }
         },
         "parameters": [

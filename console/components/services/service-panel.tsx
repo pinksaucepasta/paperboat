@@ -115,7 +115,7 @@ export function ServicePanel({
             <Address address={service.address} url={browserUrl(service)} other={other} />
             <Connect address={service.address} ports={service.ports} checking={service.ports_checking} machine={alias} />
             <Ports service={service} />
-            {service.mac && <Wake service={service} />}
+            <Wake service={service} />
           </>
         ) : (
           <>
@@ -323,6 +323,14 @@ function Ports({ service }: { service: Service }) {
 
 function Wake({ service }: { service: Service }) {
   const wake = useWake(service)
+  if (!service.mac)
+    return (
+      <PanelSection title="Wake">
+        <p className="text-muted-foreground">
+          Turn {service.name} on once so {service.machine_alias} can learn how to wake it.
+        </p>
+      </PanelSection>
+    )
   return (
     <PanelSection title="Wake">
       <div className="flex items-center justify-between gap-4">

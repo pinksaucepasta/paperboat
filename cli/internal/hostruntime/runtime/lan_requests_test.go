@@ -42,6 +42,7 @@ func TestLANRequestsRunWakeProbeAndDiscovery(t *testing.T) {
 				"discovery": map[string]any{"requested_at": requestedAt, "warm": true},
 				"wakes":     []map[string]any{{"service_id": "svc_1", "mac": "aa:bb:cc:dd:ee:01", "target": "192.168.1.20"}, {"service_id": "svc_2", "mac": "nope", "target": "192.168.1.21"}},
 				"probes":    []map[string]any{{"service_id": "svc_3", "target": "192.168.1.30", "requested_at": requestedAt}},
+				"macs":      []map[string]any{{"service_id": "svc_4", "target": "192.168.1.40"}, {"service_id": "svc_5", "target": "192.168.1.41"}},
 			}})
 			return
 		}
@@ -76,6 +77,12 @@ func TestLANRequestsRunWakeProbeAndDiscovery(t *testing.T) {
 			woke = append(woke, mac.String()+"@"+target.String())
 			return nil
 		},
+		neighbor: func(_ context.Context, target netip.Addr) (string, error) {
+			if target.String() == "192.168.1.41" { // still off
+				return "", nil
+			}
+			return "aa:bb:cc:dd:ee:30", nil
+		},
 	}
 	if _, err := service.pull(context.Background()); err != nil {
 		t.Fatal(err)
@@ -88,7 +95,7 @@ func TestLANRequestsRunWakeProbeAndDiscovery(t *testing.T) {
 		t.Fatalf("posted = %v", posted)
 	}
 	probe, _ := reports[0]["probe"].(map[string]any)
-	if probe["service_id"] != "svc_3" || probe["requested_at"] != requestedAt.Format(time.RFC3339) || fmt.Sprint(probe["open_ports"]) != "[22 80]" || fmt.Sprint(probe["open_udp_ports"]) != "[53]" {
+	if probe["mac"] != "aa:bb:cc:dd:ee:30" || probe["service_id"] != "svc_3" || probe["requested_at"] != requestedAt.Format(time.RFC3339) || fmt.Sprint(probe["open_ports"]) != "[22 80]" || fmt.Sprint(probe["open_udp_ports"]) != "[53]" {
 		t.Fatalf("probe report = %v", reports[0])
 	}
 	items, _ := reports[1]["items"].([]any)
@@ -98,6 +105,13 @@ func TestLANRequestsRunWakeProbeAndDiscovery(t *testing.T) {
 	item := items[0].(map[string]any)
 	if item["ip"] != "192.168.1.20" || fmt.Sprint(item["names"]) != "[nas]" || fmt.Sprint(item["mdns_services"]) != "[map[port:22 type:_ssh._tcp]]" {
 		t.Fatalf("item = %v", item)
+	}
+	// The host that answers is reported once; the one still off stays on the list.
+	service.learnPass(context.Background())
+	service.learnPass(context.Background())
+	reports = posted["/v1/runtime-discoveries"]
+	if len(reports) != 3 || fmt.Sprint(reports[2]["learned"]) != "map[mac:aa:bb:cc:dd:ee:30 service_id:svc_4 target:192.168.1.40]" {
+		t.Fatalf("learned reports = %v", reports[2:])
 	}
 }
 

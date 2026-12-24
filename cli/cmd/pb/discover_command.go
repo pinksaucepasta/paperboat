@@ -126,9 +126,8 @@ func publishHint(alias string, n api.Neighbor) string {
 
 func wakeCobraCommand() *cobra.Command {
 	command := &cobra.Command{Use: "wake <service>", Short: "Wake a published LAN host with Wake-on-LAN", Long: `Ask the machine that published a LAN host to send it a Wake-on-LAN magic packet. The
-machine must be online on the same network as the host, and the host's MAC address must
-be known: it is recorded when you publish a host that pb discover has seen. <service> is
-<name>.<machine> or its id.`, Example: "  pb wake nas.homelab",
+machine must be online on the same network as the host. It learns how to wake the host the
+first time it sees it turned on. <service> is <name>.<machine> or its id.`, Example: "  pb wake nas.homelab",
 		Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
 			client, err := backendClient(actionContext(command, args))
 			if err != nil {
@@ -141,7 +140,7 @@ be known: it is recorded when you publish a host that pb discover has seen. <ser
 			if err := client.WakeService(command.Context(), found.ID); err != nil {
 				var refused *api.APIError
 				if errors.As(err, &refused) && refused.Status == http.StatusConflict && refused.Code == "no_mac" {
-					return refusalError(fmt.Sprintf("%s has no MAC address to wake: run pb discover %s, then publish the host again so its MAC is recorded", found.FQDN, found.MachineAlias))
+					return refusalError(fmt.Sprintf("Turn %s on once so %s can learn how to wake it.", found.Name, found.MachineAlias))
 				}
 				return friendlyCommandError(err)
 			}

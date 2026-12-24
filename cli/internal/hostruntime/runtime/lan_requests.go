@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"sync"
 	"time"
 
@@ -28,11 +29,15 @@ const (
 	lanRequestPoll  = 30 * time.Second // while the machine-events loop is unhealthy
 	lanWakesPerPull = 16
 	lanProbesAtOnce = 4
+	lanMACsAtOnce   = 64
+	lanMACEvery     = time.Minute
+	lanMACWait      = 10 * time.Second
 )
 
 // lanRequestService runs the LAN work the server queues for this machine (topic lan_requests): discovery (neighbour
 // table + mDNS, optional warm), Wake-on-LAN and the common-port check of a published host. Discovery
 // and check results go back on POST /v1/runtime-discoveries; a wake has no result (nothing answers a magic packet).
+// It also learns the MAC of published hosts that have none, so they can be woken later.
 type lanRequestService struct {
 	client      *api.Client
 	operationID func() (string, error)
@@ -41,10 +46,12 @@ type lanRequestService struct {
 	probe       func(ctx context.Context, host string) (tcp, udp []int, err error)
 	wake        func(mac net.HardwareAddr, target netip.Addr) error
 	lookup      func(ctx context.Context, host string) ([]netip.Addr, error)
+	neighbor    func(ctx context.Context, target netip.Addr) (string, error)
 
-	mu     sync.Mutex
-	cancel context.CancelFunc
-	done   chan struct{}
+	mu      sync.Mutex
+	unknown []wire.MACRequest // published hosts whose MAC the server does not have, from the last fetch
+	cancel  context.CancelFunc
+	done    chan struct{}
 }
 
 func newLANRequestService(base *url.URL, transport http.RoundTripper, credentials api.MachineAuthSource, operationID func() (string, error), events *machineevents.Hub) *lanRequestService {
@@ -53,7 +60,7 @@ func newLANRequestService(base *url.URL, transport http.RoundTripper, credential
 	client.SetMachineAuth(credentials)
 	prober := lanscan.NewProber()
 	prober.Dial = dialLAN
-	return &lanRequestService{client: client, operationID: operationID, events: events.Subscribe(machineevents.TopicLANRequests), scan: scanLAN, probe: prober.Probe, wake: wakeLAN,
+	return &lanRequestService{client: client, operationID: operationID, events: events.Subscribe(machineevents.TopicLANRequests), scan: scanLAN, probe: prober.Probe, wake: wakeLAN, neighbor: macOf,
 		lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip4", host)
 		}, done: make(chan struct{})}
@@ -70,6 +77,12 @@ func (s *lanRequestService) Start(ctx context.Context) error {
 	go func() {
 		defer safego.Report()
 		defer close(s.done)
+		var learner sync.WaitGroup
+		defer learner.Wait()
+		learner.Go(func() {
+			defer safego.Report()
+			s.learnMACs(run)
+		})
 		failures := 0
 		for {
 			pass, stop := context.WithTimeout(run, 5*time.Minute) // ≥ 16 wakes, one fetch of port checks, one scan and their reports
@@ -129,6 +142,9 @@ func (s *lanRequestService) runProbes(ctx context.Context, probes []wire.ProbeRe
 			defer func() { <-slots }()
 			open, udp, err := s.probe(ctx, probe.Target)
 			report := wire.DiscoveryReport{Probe: &wire.ProbeReport{ServiceID: probe.ServiceID, Target: probe.Target, RequestedAt: probe.RequestedAt, OpenPorts: append([]int{}, open...), OpenUDPPorts: append([]int{}, udp...), Error: failureText(err)}}
+			if err == nil {
+				report.Probe.MAC = s.macOf(ctx, probe.Target)
+			}
 			results[i] = s.report(ctx, func(operation string) error { return s.client.ReportLANDiscovery(ctx, operation, report) })
 		}()
 	}
@@ -147,6 +163,9 @@ func (s *lanRequestService) pull(ctx context.Context) (more bool, resultErr erro
 	if err != nil {
 		return false, fmt.Errorf("fetch the queued LAN requests: %w", err)
 	}
+	s.mu.Lock()
+	s.unknown = requests.MACs[:min(len(requests.MACs), lanMACsAtOnce)]
+	s.mu.Unlock()
 	var failures error
 	for _, wake := range requests.Wakes[:min(len(requests.Wakes), lanWakesPerPull)] {
 		if err := s.runWake(ctx, wake); err != nil {
@@ -180,20 +199,79 @@ func (s *lanRequestService) runWake(ctx context.Context, wake wire.WakeRequest) 
 	if err != nil {
 		return fmt.Errorf("the service's MAC address %q is not valid", wake.MAC)
 	}
-	target, err := netip.ParseAddr(wake.Target)
-	if err != nil && !nativeprivate.HostName(wake.Target) {
-		return fmt.Errorf("%w: %q is not an IP address or a host name Paperboat resolves", lanscan.ErrRefusedTarget, wake.Target)
-	}
+	target, err := s.targetAddr(ctx, wake.Target)
 	if err != nil {
-		resolveCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		addrs, lookupErr := s.lookup(resolveCtx, wake.Target)
-		cancel()
-		if lookupErr != nil || len(addrs) == 0 {
-			return fmt.Errorf("resolve %s on this machine to pick its network: %w", wake.Target, errors.Join(lookupErr, lanscan.ErrRefusedTarget))
-		}
-		target = addrs[0]
+		return err
 	}
 	return s.wake(mac, target)
+}
+
+// targetAddr is the address of a host service's target, a name resolved on this machine.
+func (s *lanRequestService) targetAddr(ctx context.Context, target string) (netip.Addr, error) {
+	if addr, err := netip.ParseAddr(target); err == nil {
+		return addr, nil
+	}
+	if !nativeprivate.HostName(target) {
+		return netip.Addr{}, fmt.Errorf("%w: %q is not an IP address or a host name Paperboat resolves", lanscan.ErrRefusedTarget, target)
+	}
+	resolveCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	addrs, err := s.lookup(resolveCtx, target)
+	if err != nil || len(addrs) == 0 {
+		return netip.Addr{}, fmt.Errorf("resolve %s on this machine to pick its network: %w", target, errors.Join(err, lanscan.ErrRefusedTarget))
+	}
+	return addrs[0], nil
+}
+
+// macOf is the MAC this machine's neighbour table holds for a host service's target, "" while it has none.
+func (s *lanRequestService) macOf(ctx context.Context, target string) string {
+	ctx, cancel := context.WithTimeout(ctx, lanMACWait)
+	defer cancel()
+	addr, err := s.targetAddr(ctx, target)
+	if err != nil {
+		return "" // the port check and the wake report a target that does not resolve
+	}
+	mac, err := s.neighbor(ctx, addr)
+	if err != nil {
+		diagnosticlog.TryWarn("a published device's MAC address could not be read")
+		return ""
+	}
+	return mac
+}
+
+// learnMACs reports the MAC of each published host that has none once this machine sees it: a device that was off
+// when it was published is learned the first time it is on.
+func (s *lanRequestService) learnMACs(ctx context.Context) {
+	ticker := time.NewTicker(lanMACEvery)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.learnPass(ctx)
+		}
+	}
+}
+
+func (s *lanRequestService) learnPass(ctx context.Context) {
+	s.mu.Lock()
+	unknown := slices.Clone(s.unknown)
+	s.mu.Unlock()
+	for _, request := range unknown {
+		mac := s.macOf(ctx, request.Target)
+		if mac == "" {
+			continue
+		}
+		report := wire.DiscoveryReport{Learned: &wire.LearnedMAC{ServiceID: request.ServiceID, Target: request.Target, MAC: mac}}
+		if err := s.report(ctx, func(operation string) error { return s.client.ReportLANDiscovery(ctx, operation, report) }); err != nil {
+			diagnosticlog.TryWarn("a published device's MAC address could not be reported")
+			continue
+		}
+		s.mu.Lock()
+		s.unknown = slices.DeleteFunc(s.unknown, func(other wire.MACRequest) bool { return other.ServiceID == request.ServiceID })
+		s.mu.Unlock()
+	}
 }
 
 // failureText is the bounded message sent to the server for a failed step ("" when it worked).
