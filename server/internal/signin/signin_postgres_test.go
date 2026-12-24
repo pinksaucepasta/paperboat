@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
+	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinlinks"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
@@ -49,6 +50,9 @@ func testService(t *testing.T) (*Service, context.Context) {
 	if _, err = store.Pool().Exec(context.Background(), `INSERT INTO paperboat.operator_accounts(id,email,password_hash,role,status) VALUES('operator_test','operator_test@test.invalid','unused test login','admin','disabled') ON CONFLICT (id) DO NOTHING`); err != nil {
 		t.Fatal(err)
 	}
+	limits := config.Default().Billing.Limits // a server with its own accounts sells nothing
+	limits.NoPlans = true
+	planlimits.Configure(limits, "")
 	keys := []string{"test-session-key-for-own-accounts"}
 	authService := auth.NewService(store, nil, nil, keys, true, console)
 	authService.UseOwnAccounts()

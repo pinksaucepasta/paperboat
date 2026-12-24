@@ -61,9 +61,9 @@ func (p pocketID) call(client *http.Client, method, path string, in, out any) {
 func (p pocketID) person(email string, verified bool) *http.Client {
 	p.t.Helper()
 	var user struct{ ID string }
-	p.call(nil, "POST", "/api/users", map[string]any{"username": strings.Split(email, "@")[0], "email": email, "emailVerified": verified, "firstName": "Lisa", "lastName": "Miller", "displayName": "Lisa Miller"}, &user)
+	p.call(nil, "POST", "/api/admin/users", map[string]any{"username": strings.Split(email, "@")[0], "email": email, "emailVerified": verified, "firstName": "Lisa", "lastName": "Miller", "displayName": "Lisa Miller"}, &user)
 	var link struct{ Token string }
-	p.call(nil, "POST", "/api/users/"+user.ID+"/one-time-access-token", map[string]any{"ttl": "10m"}, &link)
+	p.call(nil, "POST", "/api/admin/users/"+user.ID+"/one-time-access-token", map[string]any{"ttl": "10m"}, &link)
 	jar, _ := cookiejar.New(nil)
 	browser := &http.Client{Transport: p.transport, Timeout: 10 * time.Second, Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	p.call(browser, "POST", "/api/one-time-access-token", map[string]any{"token": link.Token}, nil)
@@ -116,8 +116,8 @@ func TestPocketID(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.RemoveProvider(context.Background(), "operator_test", p.ID) })
-	pocket.call(nil, "POST", "/api/clients", map[string]any{"id": client, "name": "Paperboat", "callbackURLs": []string{p.CallbackURL, p.AdminCallbackURL}, "pkceEnabled": true, "skipConsent": true, "credentials": map[string]any{}}, nil)
-	pocket.call(nil, "POST", "/api/clients/"+client+"/secrets", map[string]any{"secret": secret}, nil)
+	pocket.call(nil, "POST", "/api/admin/clients", map[string]any{"id": client, "name": "Paperboat", "callbackURLs": []string{p.CallbackURL, p.AdminCallbackURL}, "pkceEnabled": true, "skipConsent": true, "credentials": map[string]any{}}, nil)
+	pocket.call(nil, "POST", "/api/admin/clients/"+client+"/secrets", map[string]any{"secret": secret}, nil)
 	s.set(t, func(r *signinrules.Rules) { r.Registrations = signinrules.RegistrationsEveryone })
 	console := func(browser *http.Client) (Outcome, error) {
 		t.Helper()
