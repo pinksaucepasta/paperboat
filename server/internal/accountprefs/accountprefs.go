@@ -60,7 +60,7 @@ type Service struct {
 
 func New(store *db.DB) *Service { return &Service{db: store} }
 
-// UseOwnRelays: every relay belongs to whoever runs the server, so transfers are always Unlimited.
+// UseOwnRelays says that every relay belongs to whoever runs the server, so transfers are always Unlimited.
 func (s *Service) UseOwnRelays() { s.ownRelays = true }
 
 func (s *Service) Get(ctx context.Context, accountID string) (Preferences, error) {

@@ -267,6 +267,7 @@ github.com/pinksaucepasta/paperboat/server/internal/accountingauthority
 github.com/pinksaucepasta/paperboat/server/internal/accountprefs
 github.com/pinksaucepasta/paperboat/server/internal/activity
 github.com/pinksaucepasta/paperboat/server/internal/admission
+github.com/pinksaucepasta/paperboat/server/internal/agenttokens
 github.com/pinksaucepasta/paperboat/server/internal/announcements
 github.com/pinksaucepasta/paperboat/server/internal/apitokens
 github.com/pinksaucepasta/paperboat/server/internal/app
@@ -282,6 +283,7 @@ github.com/pinksaucepasta/paperboat/server/internal/carrierauth
 github.com/pinksaucepasta/paperboat/server/internal/clientupdate
 github.com/pinksaucepasta/paperboat/server/internal/config
 github.com/pinksaucepasta/paperboat/server/internal/controlplane
+github.com/pinksaucepasta/paperboat/server/internal/credentials
 github.com/pinksaucepasta/paperboat/server/internal/customernotices
 github.com/pinksaucepasta/paperboat/server/internal/db
 github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc
@@ -349,6 +351,9 @@ github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment
 github.com/pinksaucepasta/paperboat/server/internal/secrets
 github.com/pinksaucepasta/paperboat/server/internal/selfhost
 github.com/pinksaucepasta/paperboat/server/internal/servercmd
+github.com/pinksaucepasta/paperboat/server/internal/signin
+github.com/pinksaucepasta/paperboat/server/internal/signinlinks
+github.com/pinksaucepasta/paperboat/server/internal/signinrules
 github.com/pinksaucepasta/paperboat/server/internal/supportreport
 github.com/pinksaucepasta/paperboat/server/internal/teambucket
 github.com/pinksaucepasta/paperboat/server/internal/teaminbox
@@ -406,7 +411,6 @@ github.com/pinksaucepasta/paperboat/shared/installline
 github.com/pinksaucepasta/paperboat/shared/jwks
 github.com/pinksaucepasta/paperboat/shared/lanaddr
 github.com/pinksaucepasta/paperboat/shared/lazyre
-github.com/pinksaucepasta/paperboat/shared/leasedispatch
 github.com/pinksaucepasta/paperboat/shared/logging
 github.com/pinksaucepasta/paperboat/shared/machinechannel
 github.com/pinksaucepasta/paperboat/shared/machinename

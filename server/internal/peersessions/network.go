@@ -142,7 +142,7 @@ type NetworkService struct {
 	ownRelays bool
 }
 
-// UseOwnRelays: every relay belongs to whoever runs the server, so an Unlimited file transfer may cross any of them.
+// UseOwnRelays says that every relay belongs to whoever runs the server, so an Unlimited file transfer may cross any of them.
 func (s *NetworkService) UseOwnRelays() { s.ownRelays = true }
 
 func NewNetworkService(store *db.DB, signer interface {
