@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/telemetry"
 	"github.com/pinksaucepasta/paperboat/shared/jwks"
 )
@@ -187,6 +189,45 @@ func TestRelaySubjectsLeaseShapesPostgres(t *testing.T) {
 	}
 	if got := n.count(`SELECT count(*) FROM paperboat.relay_subject_sets WHERE node_id=$1`, n.id); got != 1 {
 		t.Fatalf("stored lists = %d, want the digest relay's one", got)
+	}
+}
+
+// Who leaves a team without an open session still has a relay grant that pairs with the team's machines: both lease
+// answers revoke it. Who stays keeps theirs.
+func TestRelaySubjectsDropTheGrantsOfARemovedMemberPostgres(t *testing.T) {
+	n := newRelaySubjectsNode(t, "relay_left")
+	left, stays, team := n.account, n.account+"_stays", "rl-"+fmt.Sprint(time.Now().UnixNano())
+	n.exec(t.Context(), `INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, stays)
+	n.exec(t.Context(), `INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, stays)
+	n.exec(t.Context(), `INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true),($1,$3,1,'member',true)`, team, left, stays)
+	n.identity("ep_left", 1, 40)
+	n.account = stays
+	n.identity("ep_stays", 1, 40)
+	n.account = left
+	members := []relaySubject{{AccountID: left, EndpointID: "ep_left"}, {AccountID: stays, EndpointID: "ep_stays"}}
+	held := []relaySubject{{AccountID: left, EndpointID: "ep_left", Generation: 40}, {AccountID: stays, EndpointID: "ep_stays", Generation: 40}}
+	check := func(when string, want map[string]int64) {
+		t.Helper()
+		digest := n.mustObserve(members, relaySubjectsDigestOf(t, members))
+		older := n.mustObserve(held, "")
+		if got := floors(digest.Revocations); !maps.Equal(got, want) {
+			t.Fatalf("%s a digest relay is told %v, want %v", when, got, want)
+		}
+		if got := floors(older.Revocations); !maps.Equal(got, want) {
+			t.Fatalf("%s a relay that sends generations is told %v, want %v", when, got, want)
+		}
+	}
+	check("before the removal", map[string]int64{})
+	for range 2 { // removing somebody who is gone cuts nothing again
+		if err := n.store.InTx(t.Context(), func(ctx context.Context, tx *db.Tx) error {
+			if err := teams.LockFor(ctx, tx, team); err != nil {
+				return err
+			}
+			return teams.RemoveMemberTx(ctx, tx, team, left)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		check("after the removal", map[string]int64{"ep_left": 41})
 	}
 }
 
