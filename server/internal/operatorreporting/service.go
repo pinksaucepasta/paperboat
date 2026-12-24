@@ -79,13 +79,32 @@ type trackerIssue struct {
 
 // ListIssues is one page of the configured projects' issues, the newest first.
 func (s *Service) ListIssues(ctx context.Context, cursor string, limit int) (IssuePage, error) {
+	return s.list(ctx, url.Values{}, cursor, limit)
+}
+
+// Latest is the configured projects' issues that match search ("is:unresolved"), the last seen first. An answer without
+// counts or times is no answer: everything in it would look new.
+func (s *Service) Latest(ctx context.Context, search string) ([]Issue, error) {
+	page, err := s.list(ctx, url.Values{"query": {search}, "sort": {"-last_seen"}}, "", 100)
+	if err != nil {
+		return nil, err
+	}
+	for _, v := range page.Issues {
+		if v.Count < 1 || v.FirstSeen.IsZero() || v.LastSeen.IsZero() {
+			return nil, fmt.Errorf("%w: its issues have no count or times", ErrUnavailable)
+		}
+	}
+	return page.Issues, nil
+}
+
+func (s *Service) list(ctx context.Context, query url.Values, cursor string, limit int) (IssuePage, error) {
 	page := IssuePage{Issues: []Issue{}}
 	if !validCursor(cursor) || limit < 1 || limit > 100 {
 		return page, ErrInvalid
 	}
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	query := url.Values{"limit": {strconv.Itoa(limit)}}
+	query.Set("limit", strconv.Itoa(limit))
 	ours := map[trackerProject]bool{}
 	for _, slug := range s.Projects {
 		var p trackerProject

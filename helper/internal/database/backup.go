@@ -121,7 +121,7 @@ func changePlaces(ctx context.Context, out io.Writer, old, next Backups, added [
 		step.Places = append(slices.Clone(kept), p)
 		if err := fillPlace(ctx, out, step, len(step.Places), keys, release); err != nil {
 			restore := applySetup(context.WithoutCancel(ctx), out, old, keys, release)
-			err = fmt.Errorf("the new %s did not take a backup, the old configuration stays: %w", p.describe(), err)
+			err = fmt.Errorf("the new %s did not take a backup, the old configuration stays: %w", p.Describe(), err)
 			if restore != nil {
 				return errors.Join(err, fmt.Errorf("writing the old configuration back reported: %w", restore))
 			}
@@ -376,8 +376,8 @@ func check(ctx context.Context, out io.Writer, release string, b Backups, step s
 // state is /var/lib/paperboat/backup/state.json. It holds no secrets, host or bucket names, or tool output.
 type state struct {
 	CheckedAt  string            `json:"checked_at"`
-	LastGoodAt string            `json:"last_good_at"`
-	FailedAt   string            `json:"failed_at"`
+	LastGoodAt string            `json:"last_good_at,omitempty"`
+	FailedAt   string            `json:"failed_at,omitempty"`
 	Message    string            `json:"message"`
 	Problems   map[string]string `json:"problems"`
 }

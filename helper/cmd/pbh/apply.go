@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -61,6 +62,8 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	addUpgradeFlags(fs)
 	dir := fs.String("state-dir", defaultState, "protected installation directory")
 	noService := fs.Bool("no-service", false, "write the configuration without starting anything (isolated testing)")
+	unattended := fs.Bool("unattended", false, "nobody reads what this prints: show no key and no password (updates)")
+	restoring := fs.Bool("restoring", false, "only start the server and see that it is ready; pbh restore uses it before it goes on with a restored database")
 	images := containers.ServerImages{}
 	fs.StringVar(&images.Server, "server-image", "", "server container image (default: the one this pbh release lists)")
 	fs.StringVar(&images.Proxy, "proxy-image", "", "Caddy container image (default: the one this pbh release lists)")
@@ -107,7 +110,7 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 		if containers.ServerInstalled(*dir) {
 			return commandError("the server runs on this machine and pbh cannot take a single part away: put it back into " + installation.PartsHere + ", or run pbh uninstall")
 		}
-		return applyOtherMachine(ctx, *dir, file, here, node, *check, *noService, out)
+		return applyOtherMachine(ctx, *dir, file, here, node, *check, *noService, *unattended, out)
 	}
 	upgrade, err := upgradeFromFlags(fs, file.Get)
 	if err != nil {
@@ -142,12 +145,25 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 		}
 	}
 	c.BehindEdge = slices.Contains(here, installation.Node)
+	c.Storage = slices.Contains(here, installation.Storage)
 	c.Domain, c.Email = file.Get("PAPERBOAT_DOMAIN"), file.Get("PAPERBOAT_OPERATOR_EMAIL")
 	if existing && c.Domain != previous.Domain {
 		return commandError(fmt.Sprintf("PAPERBOAT_DOMAIN is %s on this installation and cannot change", previous.Domain))
 	}
+	backups, err := backupsIn(file)
+	if err != nil {
+		return err
+	}
+	if !*restoring && !*check && !*noService {
+		if err := database.Unfinished(); err != nil {
+			return withMessage("a restore was cut off: run pbh restore --undo to return to what was here before", err)
+		}
+	}
 	api := "https://" + c.APIHost()
 	if _, err := joinedMachine(*dir, api, here); err != nil {
+		return err
+	}
+	if err := checkProxy(ctx, file, out); err != nil {
 		return err
 	}
 	if !*noService {
@@ -166,6 +182,7 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	if err := addDNS(file, extra); err != nil {
 		return commandError(settingsPath + ": " + err.Error())
 	}
+	var certificates map[string]string
 	if slices.Contains(here, installation.Database) {
 		dsn, err := databaseHere(ctx, *dir, file, !*check && !*noService, out)
 		if err != nil {
@@ -174,26 +191,52 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 		if dsn != "" {
 			extra[databaseSetting] = dsn
 		}
+	} else if certificates, err = databaseElsewhere(ctx, *dir, file, !*noService && (!*check || existing), extra); err != nil {
+		return err
+	}
+	if err := addStorage(*dir, c, file, *check, extra); err != nil {
+		return err
 	}
 	env, err := serverSettings(file, extra, containers.ServerSecretsDir(*dir), known)
 	if err != nil {
 		return commandError(settingsPath + ": " + err.Error())
 	}
+	maps.Copy(env.secrets, certificates)
 	if *check {
 		return checkSettings(ctx, *dir, c, env, out)
 	}
-	if err := applyServerInstall(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, envFile: env,
-		upgrade: upgrade, schemaSkewOK: fs.Lookup("schema-skew-ok").Value.String() == "true"}, *noService, out); err != nil {
-		return err
-	}
-	if err := containers.WriteShownSettings(*dir, shownSettings(file, known)); err != nil || *noService {
-		return err
-	}
-	machine := machineInstall{dir: *dir, server: api, address: file.Get(installation.Address), parts: here, images: node}
-	if c.TLS == containers.TLSInternal {
-		machine.controlCA = containers.ProxyCAFile(*dir)
-	}
-	return applyMachine(ctx, machine, out)
+	return withSettings(ctx, *dir, file, func() error {
+		if c.Storage && !*noService {
+			fmt.Fprintln(out, "Starting the file storage.")
+			if err := containers.StartStorage(ctx, *dir); err != nil {
+				return withMessage("the file storage did not start: "+err.Error()+" (pbh logs storage)", err)
+			}
+		}
+		if err := applyServerInstall(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, envFile: env,
+			upgrade: upgrade, restoring: *restoring, databaseHere: databaseIn(file), schemaSkewOK: fs.Lookup("schema-skew-ok").Value.String() == "true"}, *noService, out); err != nil {
+			return err
+		}
+		if err := containers.WriteShownSettings(*dir, shownSettings(file, known)); err != nil || *noService || *restoring {
+			return err
+		}
+		machine := machineInstall{dir: *dir, server: api, address: file.Get(installation.Address), parts: here, images: node}
+		if c.TLS == containers.TLSInternal {
+			machine.controlCA = containers.ProxyCAFile(*dir)
+		}
+		// The server serves: nothing after this may take it back.
+		if err := applyMachine(ctx, machine, out); err != nil {
+			return servedError{err}
+		}
+		if c.BehindEdge { // the edge starts only now, and nobody gets in before it listens
+			if err := waitPublicHTTPS(ctx, *dir, c, publicHTTPS, serverHTTPSTimeout); err != nil {
+				return servedError{err}
+			}
+		}
+		if err := protect(ctx, *dir, file, c.Images.Server, backups, *unattended, out); err != nil {
+			return servedError{err}
+		}
+		return nil
+	})
 }
 
 // consoleKey is what the server gets for a console on this machine: the key it trusts for the visitors' addresses, unless the
@@ -251,6 +294,42 @@ func addDNS(file *settings.File, extra map[string]string) error {
 	extra["PAPERBOAT_CERTIFICATES_DNS_PROVIDER"], extra["PAPERBOAT_CERTIFICATES_DNS_SETTINGS"] = name, string(key)
 	return nil
 }
+
+// addStorage gives the server the place of its files: the storage pbh runs here, or the owner's own S3.
+func addStorage(dir string, c containers.ServerConfig, file *settings.File, check bool, extra map[string]string) error {
+	for _, s := range file.All() {
+		name := strings.TrimSuffix(s.Name, "_FILE")
+		if !strings.HasPrefix(name, installation.StorageToS3Prefix) {
+			continue
+		}
+		if !containers.KnownStorageSetting(name) {
+			return commandError(fmt.Sprintf("%s: line %d: there is no setting %s", settingsPath, s.Line, s.Name))
+		}
+		if c.Storage {
+			return commandError(fmt.Sprintf("%s: %s names the file storage on this machine and %s another one: take one of them out", settingsPath, installation.PartsHere, s.Name))
+		}
+	}
+	if !c.Storage {
+		own, err := containers.OwnStorage(file.Value)
+		if err != nil {
+			return commandError(settingsPath + ": " + err.Error())
+		}
+		maps.Copy(extra, own)
+		return nil
+	}
+	if _, err := os.Stat(containers.StorageFolder(dir)); check && err != nil {
+		return nil // it is made when it is set up
+	}
+	keys, err := containers.PrepareStorage(dir)
+	if err != nil {
+		return err
+	}
+	maps.Copy(extra, keys.ServerSettings(c.FilesHost()))
+	return nil
+}
+
+// publicHTTPS is where the edge of this machine listens for everybody.
+const publicHTTPS = "127.0.0.1:443"
 
 const databaseSetting = "PAPERBOAT_DATABASE_DSN"
 

@@ -110,7 +110,8 @@ also carries `total` (rows matching the filters, capped at 100000 with `total_ca
 - `/v1/admin/blocks` (operations: addresses; admin: networks too) with `q`, `state=ended`: everything shut out now.
 - `/v1/admin/regions` and `/nodes?region=` (operations): our regions with servers, machines, traffic since the first of the
   month (UTC) and load, and a region's nodes; the edge and the relay on one server share `endpoint_host`.
-- `/v1/admin/selfhost/installations?scope_kind=account|team&scope_id=` (operations): a customer's own servers, to look at only.
+- `/v1/admin/selfhost/installations` (operations): our own servers. A customer's are under `/v1/admin/accounts/{id}/servers` and
+  `/v1/admin/teams/{id}/servers`, and opening them is recorded.
 - `/v1/admin/audit` (admin): the whole audit log, newest first, in the shape the customers' logs have
   (docs/teams-business.md) plus the operator's `note`. Filters `by=staff`, `actor` (id, token or email), `action`
   (comma-separated; `machine` is every `machine.…`), `about` (an account, team, machine, or anything an event names),

@@ -125,6 +125,10 @@ func New(opts Options) (*App, error) {
 	if certificateRuntime != nil && (opts.CertificateWorker != nil || opts.CertificateDistribution != nil) {
 		return nil, fmt.Errorf("certificate runtime cannot be combined with legacy certificate options")
 	}
+	// Plan times decide what is deleted: only a server without plans takes them from the settings file.
+	if b := opts.Config.Business; opts.Edition.Parts != nil && (b.AuditLog != 0 || b.NetworkLog != 0) {
+		return nil, errors.New("PAPERBOAT_AUDIT_LOG_DAYS and PAPERBOAT_NETWORK_LOG_DAYS are for a server without plans; this one keeps each plan's own times, so remove them")
+	}
 	store, err := db.Open(opts.Config.Database)
 	if err != nil {
 		return nil, err
@@ -881,6 +885,10 @@ func New(opts Options) (*App, error) {
 	if edgeControlService != nil {
 		installationProblems.Managed = edgeControlService.ListStatusMachines
 	}
+	errorTracker := operatorreporting.New(operatorreporting.Config{BaseURL: opts.Config.Reporting.APIBaseURL, Organization: opts.Config.Reporting.Organization, Projects: opts.Config.Reporting.Projects, Token: opts.Config.Secrets.SentryAPIToken})
+	if errorTracker != nil {
+		installationProblems.Tracker = errorTracker.Latest
+	}
 	installationUpdates := &updates.Service{Store: store, Machines: installationMachines, Audit: auditWriter, Answers: selfhostService.VerifyIngress, Version: buildinfo.Version, Now: time.Now}
 	router := httpapi.NewRouter(httpapi.Options{
 		SignIn:                   signIn,
@@ -899,7 +907,7 @@ func New(opts Options) (*App, error) {
 		OperatorInfrastructure:   infrastructureService,
 		Middleware:               parts.Middleware,
 		OperatorAnalytics:        posthogquery.New(posthogquery.Config{Host: opts.Config.Analytics.PostHogHost, ProjectID: opts.Config.Analytics.PostHogProjectID, Key: opts.Config.Secrets.PostHogPersonalKey}),
-		OperatorReporting:        operatorreporting.New(operatorreporting.Config{BaseURL: opts.Config.Reporting.APIBaseURL, Organization: opts.Config.Reporting.Organization, Projects: opts.Config.Reporting.Projects, Token: opts.Config.Secrets.SentryAPIToken}),
+		OperatorReporting:        errorTracker,
 		Operator:                 operatorService,
 		OperatorAuth:             operatorAuthService,
 		OperatorHealth:           telemetryHealth,

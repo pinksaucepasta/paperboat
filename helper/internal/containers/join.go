@@ -36,7 +36,7 @@ func (e JoinRefused) Passing() bool { return e.Code == "join_unreachable" }
 
 // NewJoiner checks api, the HTTPS address of the server that made the install line. caPath is as in newNodeClient.
 func NewJoiner(api, token, caPath string) (*Joiner, error) {
-	api, err := serverAddress(api)
+	api, err := ServerAddress(api)
 	if err != nil {
 		return nil, err
 	}
@@ -48,12 +48,13 @@ func NewJoiner(api, token, caPath string) (*Joiner, error) {
 	return &Joiner{url: api, token: token, http: client}, nil
 }
 
-// serverAddress takes nothing but https://HOST or https://HOST:PORT: codes and keys go there.
-func serverAddress(api string) (string, error) {
+// ServerAddress takes nothing but https://HOST or https://HOST:PORT, and writes the host in lower case: codes and keys go there.
+func ServerAddress(api string) (string, error) {
 	parsed, err := url.Parse(strings.TrimRight(api, "/"))
 	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.Path != "" || parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" {
 		return "", errors.New("the server address must look like https://HOST")
 	}
+	parsed.Host = strings.ToLower(parsed.Host)
 	return parsed.String(), nil
 }
 
