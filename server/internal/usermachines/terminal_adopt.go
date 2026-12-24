@@ -72,8 +72,11 @@ func (s *Service) AdoptOfflineTerminalSession(ctx context.Context, userID, userM
 		ownerTeamID := sql.NullString{}
 		if scoped && scope.TeamID != "" {
 			ownerTeamID = sql.NullString{String: scope.TeamID, Valid: true}
-		} else if !scoped && machine.OwnerTeamID.Valid {
+		} else if !scoped {
 			ownerTeamID = machine.OwnerTeamID
+			if err := launchTeamTx(ctx, tx, userID, ownerTeamID); err != nil {
+				return err
+			}
 		}
 		for attempts := 0; attempts < 32; attempts++ {
 			name, err := naming.Session(s.nameRandom)

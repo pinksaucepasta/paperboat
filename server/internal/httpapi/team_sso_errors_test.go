@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -34,6 +35,23 @@ func TestTeamSSORequiredMapsEverywhere(t *testing.T) {
 		write(w, httptest.NewRequest("POST", "/v1/browser-access/issue", nil), teams.ErrSSORequired)
 		if w.Code != 403 || !strings.Contains(w.Body.String(), `"team_sso_required"`) {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
+		}
+	}
+	// A writer that knows nothing of it passes the cause on, as an unexpected failure or as a refusal of its own.
+	for _, status := range []int{403, 500, 503} {
+		for name, write := range map[string]func(http.ResponseWriter, *http.Request){
+			"writeError": func(w http.ResponseWriter, r *http.Request) {
+				writeError(w, r, status, "x_unavailable", "Retry.", fmt.Errorf("ask: %w", workspace.ErrSSORequired))
+			},
+			"writeTunnelErrorFull": func(w http.ResponseWriter, r *http.Request) {
+				writeTunnelErrorFull(w, r, status, "x_unavailable", "x_unavailable", "Retry.", "failed", true, "retry", nil, teams.ErrSSORequired)
+			},
+		} {
+			w := httptest.NewRecorder()
+			write(w, httptest.NewRequest("GET", "/v1/workspaces/team/recipes", nil))
+			if w.Code != 403 || !strings.Contains(w.Body.String(), `"team_sso_required"`) || !strings.Contains(w.Body.String(), "your company's SSO") {
+				t.Errorf("%s %d: %d %s", name, status, w.Code, w.Body.String())
+			}
 		}
 	}
 }

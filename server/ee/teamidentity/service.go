@@ -116,11 +116,28 @@ type teamRow struct {
 	required, jit       bool
 	mappedOnly          bool
 	sso, scim           bool
+	// reads: the member may read the status (audit.read).
+	reads bool
 }
 
 // authorizeTx returns the team and whether account may manage it (security.manage); auditors
 // may read the status. It holds the team lock for the rest of the transaction.
 func authorizeTx(ctx context.Context, tx *db.Tx, account, team string, manage bool) (teamRow, bool, error) {
+	t, canManage, err := teamRowTx(ctx, tx, account, team)
+	if err != nil {
+		return t, false, err
+	}
+	if err := teams.SSOGuardTx(ctx, tx, team, account); err != nil {
+		return t, false, err
+	}
+	if !canManage && (manage || !t.reads) {
+		return t, false, ErrForbidden
+	}
+	return t, canManage, nil
+}
+
+// teamRowTx is the team as its member account sees it, and whether the member may manage it.
+func teamRowTx(ctx context.Context, tx *db.Tx, account, team string) (teamRow, bool, error) {
 	var t teamRow
 	if err := teams.LockFor(ctx, tx, team); err != nil {
 		return t, false, err
@@ -132,19 +149,30 @@ func authorizeTx(ctx context.Context, tx *db.Tx, account, team string, manage bo
 	if err != nil || role == nil {
 		return t, false, ErrNotFound
 	}
-	canManage := teams.Allowed(*role, teams.PermissionSecurityManage)
-	if !canManage && (manage || !teams.Allowed(*role, teams.PermissionAuditRead)) {
-		return t, false, ErrForbidden
-	}
+	t.reads = teams.Allowed(*role, teams.PermissionAuditRead)
 	t.sso, t.scim, err = planlimits.AddonsTx(ctx, tx, team)
-	return t, canManage, err
+	return t, teams.Allowed(*role, teams.PermissionSecurityManage), err
 }
 
 // Status reads the team's SSO and directory state as last synced from WorkOS.
 func (s *Service) Status(ctx context.Context, account, team string) (Status, error) {
+	return s.status(ctx, team, func(ctx context.Context, tx *db.Tx) (teamRow, bool, error) {
+		return authorizeTx(ctx, tx, account, team, false)
+	})
+}
+
+// changed answers a change that was saved with the status after it. The change itself can end the account's access
+// (Require SSO switched on, its own exemption removed), and it is still told what it did.
+func (s *Service) changed(ctx context.Context, account, team string) (Status, error) {
+	return s.status(ctx, team, func(ctx context.Context, tx *db.Tx) (teamRow, bool, error) {
+		return teamRowTx(ctx, tx, account, team)
+	})
+}
+
+func (s *Service) status(ctx context.Context, team string, read func(context.Context, *db.Tx) (teamRow, bool, error)) (Status, error) {
 	out := Status{}
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		t, canManage, err := authorizeTx(ctx, tx, account, team, false)
+		t, canManage, err := read(ctx, tx)
 		if err != nil {
 			return err
 		}
@@ -352,7 +380,7 @@ func (s *Service) UpdateSSO(ctx context.Context, account, team string, in SSOSet
 	if err != nil {
 		return Status{}, err
 	}
-	return s.Status(ctx, account, team)
+	return s.changed(ctx, account, team)
 }
 
 func (s *Service) readyForRequiredTx(ctx context.Context, tx *db.Tx, team string, t teamRow) error {
@@ -435,7 +463,7 @@ func (s *Service) SetExempt(ctx context.Context, account, team, member string, e
 	if err != nil {
 		return Status{}, err
 	}
-	return s.Status(ctx, account, team)
+	return s.changed(ctx, account, team)
 }
 
 // DirectorySettings maps directory groups to roles ("" removes a mapping) and sets whether only
@@ -497,7 +525,7 @@ func (s *Service) UpdateDirectory(ctx context.Context, account, team string, in 
 	if err != nil {
 		return Status{}, err
 	}
-	return s.Status(ctx, account, team)
+	return s.changed(ctx, account, team)
 }
 
 func (s *Service) record(ctx context.Context, account, team, action string, metadata map[string]any) error {

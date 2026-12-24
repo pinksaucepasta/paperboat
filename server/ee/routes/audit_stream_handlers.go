@@ -6,8 +6,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/ee/auditstream"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
-	"github.com/pinksaucepasta/paperboat/server/internal/teams"
-	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 // Audit log streaming to a SIEM (PLAN F19-10). Reads need audit.read; changes audit.stream.
@@ -65,8 +63,6 @@ func auditStream(s *auditstream.Service, action string) http.HandlerFunc {
 			writeError(w, r, 403, "forbidden", auditstream.ErrForbidden.Error())
 		case errors.Is(err, auditstream.ErrNeedsTeam):
 			writeError(w, r, 409, "team_plan_required", "Audit log streaming is part of the Team plan.")
-		case errors.Is(err, teams.ErrSSORequired):
-			writeWorkspaceError(w, r, workspace.ErrSSORequired)
 		default:
 			writeError(w, r, 503, "audit_stream_unavailable", "Audit log streaming is unavailable. Try again.", err)
 		}

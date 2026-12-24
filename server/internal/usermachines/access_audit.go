@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
 // PLAN F19-07: every machine access (terminal, exec, managed SSH, files) and every refusal is in
@@ -79,7 +80,7 @@ func (s *Service) machineForCapability(ctx context.Context, q *dbsqlc.Queries, i
 		}
 	case errors.Is(err, auth.ErrOutsideReach):
 		s.recordAccessDenied(ctx, q, in, "outside_recipe_reach")
-	case errors.Is(err, sql.ErrNoRows):
+	case errors.Is(err, sql.ErrNoRows), errors.Is(err, teams.ErrSSORequired):
 		s.recordAccessDenied(ctx, q, in, "")
 	}
 	return row, err

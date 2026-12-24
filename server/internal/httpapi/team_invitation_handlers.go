@@ -76,8 +76,6 @@ func registerTeamInvitationRoutes(mux *http.ServeMux, service teamAPI, read, wri
 			writeError(w, r, 400, "invalid_request", "Provide a valid operation_id.")
 		case errors.Is(err, teams.ErrSuspended):
 			writeError(w, r, 409, "team_suspended", teams.ErrSuspended.Error())
-		case errors.Is(err, teams.ErrSSORequired):
-			writeError(w, r, 403, "team_sso_required", ssoRequiredMessage)
 		case errors.Is(err, teams.ErrDomainNotVerified):
 			writeError(w, r, 400, "invitation_domain_not_verified", teams.ErrDomainNotVerified.Error())
 		case errors.Is(err, teams.ErrSeatRequired):

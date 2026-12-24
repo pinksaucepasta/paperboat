@@ -715,6 +715,9 @@ func (s *Service) SetTerminalSessionTransferDestination(ctx context.Context, use
 		row, err := s.machineForCapability(ctx, tx.Queries(), dbsqlc.GetUserMachineForCapabilityParams{
 			ID: machineID, UserID: userID, Capability: "files",
 		})
+		if errors.Is(err, teams.ErrSSORequired) {
+			return err
+		}
 		if errors.Is(err, sql.ErrNoRows) || row.State == "revoked" || row.State == "disconnected" || row.State == "deleted" || row.SeatState != "occupied" {
 			return ErrTransferDestinationInvalid
 		}

@@ -230,7 +230,7 @@ func writeErrorDetails(w http.ResponseWriter, r *http.Request, status int, code,
 	if refusal := phoneRefusal(r, status, code); refusal != "" {
 		status, code, message = http.StatusConflict, "machine_is_a_phone", refusal
 	}
-	if ssoRefusal(r, status, code) {
+	if ssoRefusal(r, status, code, causes...) {
 		status, code, message, causes = http.StatusForbidden, "team_sso_required", ssoRequiredMessage, nil
 	}
 	if busy := saturation(r, causes); status == http.StatusInternalServerError && busy != "" {

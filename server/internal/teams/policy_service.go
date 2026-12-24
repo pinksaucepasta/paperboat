@@ -149,6 +149,9 @@ func scopeTx(ctx context.Context, tx *db.Tx, account, ws string) (policyScope, e
 	if !ok || t.Deleted {
 		return policyScope{}, ErrForbidden
 	}
+	if err := SSOGuardTx(ctx, tx, ws, account); err != nil {
+		return policyScope{}, err
+	}
 	if t.OwnerAccount == account {
 		m.Role = "owner"
 	}
