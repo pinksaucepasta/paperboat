@@ -30,6 +30,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { SectionHeading } from "@/components/section"
 import { ErrorMessage } from "@/components/error-reference"
+import { ListToolbar } from "@/components/list-toolbar"
 import { useShellState } from "@/lib/use-shell-state"
 
 export function TeamPage() {
@@ -106,6 +107,8 @@ function Teams() {
     if (createRequested) router.replace("/team", { scroll: false })
   }, [createRequested, router])
   const teams = workspaces.data?.filter((workspace) => workspace.kind === "team") ?? []
+  const [search, setSearch] = useShellState("team/team-page.tsx:search", "")
+  const found = teams.filter((team) => team.name.toLowerCase().includes(search.trim().toLowerCase()))
   const me = useApiQuery(meQuery).data
   const sells = useFeature("billing")
   // The list also holds invitations you sent; only those addressed to you belong here.
@@ -170,13 +173,17 @@ function Teams() {
             </Button>
           </div>
         ) : (
-          <div className="flex flex-col divide-y divide-divider border-y border-divider">
-            {teams.map((team) => (
+          <>
+          <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search teams" }} />
+          {/* An account can be in a hundred teams: the list scrolls, the page stays. */}
+          <div className="flex max-h-96 flex-col divide-y divide-divider overflow-y-auto border-y border-divider">
+            {found.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No teams match</p>}
+            {found.map((team) => (
               <button
                 key={team.id}
                 type="button"
                 onClick={() => setWorkspace(team.id)}
-                className="flex h-16 items-center gap-3 px-3 text-left text-sm hover:bg-surface"
+                className="flex h-16 shrink-0 items-center gap-3 px-3 text-left text-sm hover:bg-surface"
               >
                 <Avatar className="size-9 rounded-md">
                   <AvatarFallback className="rounded-md bg-primary/12 font-semibold text-primary dark:text-foreground">
@@ -195,6 +202,7 @@ function Teams() {
               </button>
             ))}
           </div>
+          </>
         )}
       </section>
 
