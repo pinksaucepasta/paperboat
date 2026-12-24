@@ -370,7 +370,7 @@ def regions_shown(t, account, sides, homes):
 
     eu = sides[0]
     session = t.browser(account, name='regions')
-    with t.step('the console shows both regions on Network and on the machine page', independent=True):
+    with t.step('the console shows both regions on the machine page', independent=True):
         relays, edges = hosted_relays(t, eu.device), hosted_edges(t, eu.device)
         for region in homes:
             t.check(region in relays and region in edges, f'region {region!r} is missing from pb relay or edge list')

@@ -499,7 +499,10 @@ func validLoginName(name string) bool {
 
 func errorResponse(err error) Response {
 	var bad badRequestError
+	var coded *Error
 	switch {
+	case errors.As(err, &coded):
+		return Response{Code: coded.Code, Error: coded.Message}
 	case errors.As(err, &bad):
 		return Response{Code: CodeBadRequest, Error: bad.message}
 	case errors.Is(err, statedir.ErrNotInstalled):

@@ -47,5 +47,5 @@ func accountDeletionLink(consoleURL string) (string, error) {
 	if err != nil || console.Host == "" || console.Scheme != "https" && console.Scheme != "http" || console.User != nil {
 		return "", errors.New("the Paperboat server did not publish its console address; update pb or contact the server operator")
 	}
-	return console.String() + "/settings/account", nil
+	return console.String() + "/account/delete", nil
 }

@@ -26,7 +26,7 @@ func adminUpdate(command *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	return printUpdateResult(command, adminapi.OpUpdateNow, response)
+	return finishUpdate(command, adminapi.OpUpdateNow, response)
 }
 
 // askUpdate sends one update request. A service without root cannot replace pb: the refusal carries the install line.
@@ -304,5 +304,5 @@ func adminUpdateFrom(command *cobra.Command, input string) error {
 	if err != nil {
 		return err
 	}
-	return printUpdateResult(command, adminapi.OpUpdateFrom, response)
+	return finishUpdate(command, adminapi.OpUpdateFrom, response)
 }

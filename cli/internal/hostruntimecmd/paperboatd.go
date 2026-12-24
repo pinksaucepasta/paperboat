@@ -21,10 +21,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/diskspace"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
@@ -309,7 +311,7 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 			delete(d.stopping, host)
 			if !requested {
 				d.paused = false // it ended by itself: a crash, which the update confirmation must see
-				d.hostFailure = fmt.Sprintf("the host child ended (exit %d)", host.ExitCode())
+				d.hostFailure = hostExit(d.now().Sub(started), host.ExitCode())
 			}
 			d.mu.Unlock()
 			if requested {
@@ -417,6 +419,21 @@ func (d *paperboatd) hold(ctx context.Context, fn func() error) error {
 	d.mu.Unlock()
 	d.nudge()
 	return err
+}
+
+// hostExit says how the host child ended by itself; a rolled-back update names it.
+func hostExit(ran time.Duration, code int) string {
+	how := "ended at once"
+	if ran >= 3*time.Second {
+		how = "exited after " + ran.Round(time.Second).String()
+	}
+	return fmt.Sprintf("the host child %s (exit status %d)", how, code)
+}
+
+func (d *paperboatd) lastHostFailure() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.hostFailure
 }
 
 // hostReady reports the running host child's "ready" line (it serves: daemoncmd hostChildReady).
@@ -548,8 +565,13 @@ func (d *paperboatd) Repair(ctx context.Context) error {
 
 // updateAnswer makes a pb this service cannot replace a refusal the CLI prints as it is.
 func updateAnswer(result json.RawMessage, err error) (json.RawMessage, error) {
-	if errors.Is(err, rootupdate.ErrUnsupported) {
+	switch {
+	case errors.Is(err, rootupdate.ErrUnsupported):
 		return nil, paperboatdRefusal(err.Error())
+	case errors.Is(err, rootupdate.ErrInProgress), errors.Is(err, installlock.ErrBusy):
+		return nil, &adminapi.Error{Code: adminapi.CodeUpdateBusy, Message: err.Error()}
+	case diskspace.IsFull(err) && !errors.Is(err, rootupdate.ErrRestoreFailed):
+		return nil, &adminapi.Error{Code: adminapi.CodeDiskFull, Message: "there is not enough free disk space to install the update, so nothing was changed; free some space and run pb update again"}
 	}
 	return result, err
 }
@@ -1172,6 +1194,7 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 				Eligible:         d.updateEligible,
 				LoginUserSID:     record.SID,
 				Paused:           d.updatePaused,
+				HostFailure:      d.lastHostFailure,
 				Probe:            d.updateProbe,
 				AutomaticDefault: d.automaticDefault,
 			}))
