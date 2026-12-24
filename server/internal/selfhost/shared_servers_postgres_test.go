@@ -507,8 +507,8 @@ func TestRemovingANodeThatDrainsLeavesNothing(t *testing.T) {
 		}
 	}
 	left := func() string {
-		return f.one(`SELECT (SELECT count(*) FROM paperboat.tunnel_public_ports WHERE owner='account:'||$1 AND released_at IS NULL)||' ports, '||
- (SELECT count(*) FROM paperboat.relay_pool_handovers WHERE node_id=$2 AND account_id=$1)||' relay ends'`, f.lisa, f.relay)
+		return f.one(`SELECT (SELECT count(*) FROM paperboat.tunnel_public_ports WHERE pool='account:'||$3||':eu' AND owner='account:'||$1 AND released_at IS NULL)||' ports, '||
+ (SELECT count(*) FROM paperboat.relay_pool_handovers WHERE node_id=$2 AND account_id=$1)||' relay ends'`, f.lisa, f.relay, f.bob)
 	}
 	if _, deadline := f.nodeState(f.edge); deadline == nil || left() != "1 ports, 0 relay ends" {
 		t.Fatalf("while it drains: %v, %s", deadline, left())
