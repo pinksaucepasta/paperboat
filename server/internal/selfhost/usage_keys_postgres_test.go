@@ -61,6 +61,14 @@ func TestANodeRenewsItsUsageKeyUntilItIsRemoved(t *testing.T) {
 	if got := check(renewed.ID, next); got == nil || !got.Renew || valid() != "2" {
 		t.Fatalf("a key renewed itself: %+v", got)
 	}
+	for range maxUsageKeys {
+		_, _ = f.service.UsageKeyCheck(ctx, f.credentialOfNodes, renewed.ID, newKey())
+	}
+	if _, err := f.service.UsageKeyCheck(ctx, f.credentialOfNodes, renewed.ID, newKey()); !errors.Is(err, ErrLimit) {
+		t.Fatalf("a node made keys without end: %v", err)
+	}
+	before := valid()
+
 	// A key made while the server's clock was ahead starts in the future: its reports are refused, so it is due.
 	later = time.Now()
 	if got := check(renewed.ID, ""); got == nil || !got.Renew {
@@ -90,7 +98,7 @@ func TestANodeRenewsItsUsageKeyUntilItIsRemoved(t *testing.T) {
 	if err = retire.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	if err = <-refused; !errors.Is(err, ErrUnauthorized) || valid() != "2" {
+	if err = <-refused; !errors.Is(err, ErrUnauthorized) || valid() != before {
 		t.Fatalf("a node retired meanwhile got a key: %v, %s valid keys", err, valid())
 	}
 	f.exec(`UPDATE paperboat.control_tunnel_nodes SET state='ready' WHERE id=$1`, f.edge)
