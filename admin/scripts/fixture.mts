@@ -95,8 +95,8 @@ const tunnel = (i: number): S["OperatorTunnel"] => ({
 
 const report = (i: number): S["AbuseReport"] => ({
   id: `abuse_${reference(`r${i}`).slice(8)}`,
-  hostname: pick(["secure-login-verify.tunnels.example.test", "free-games.tunnels.example.test", "invoice-2231.tunnels.example.test"], i),
-  url: `https://${pick(["secure-login-verify", "free-games", "invoice-2231"], i)}.tunnels.example.test/account/confirm?id=${i}`,
+  hostname: pick(["secure-login-verify.tunnels.example.test", "free-games.tunnels.example.test", "parcel-2231.tunnels.example.test"], i),
+  url: `https://${pick(["secure-login-verify", "free-games", "parcel-2231"], i)}.tunnels.example.test/account/confirm?id=${i}`,
   reason: pick(["phishing", "malware", "spam", "other"] as const, i),
   details: pick(["It copies our bank’s sign-in page and asks for the card PIN. Customers got the link by text message this morning.", "The download is flagged by three scanners.", ""], i),
   reporter_email: i % 2 ? "" : "abuse@bank.example.com",
@@ -109,7 +109,7 @@ const report = (i: number): S["AbuseReport"] => ({
 const block = (i: number): S["OperatorBlock"] => ({
   id: `blk_${i}`,
   kind: i % 2 ? "ip" : "address",
-  value: i % 2 ? pick(["198.51.100.0/24", "2001:db8:44::/48", "192.0.2.7"], i) : pick(["invoice-2231.tunnels.example.test", "casino-bonus.tunnels.example.test"], i / 2),
+  value: i % 2 ? pick(["198.51.100.0/24", "2001:db8:44::/48", "192.0.2.7"], i) : pick(["parcel-2231.tunnels.example.test", "casino-bonus.tunnels.example.test"], i / 2),
   reason: pick(["Copies a bank’s sign-in page", "Thousands of sign-ups in an hour", "Spreads malware"], i),
   legal: i === 2,
   ...(i % 2 === 0 && { owner: person(i + 4) }),
@@ -175,10 +175,10 @@ const event = (i: number): S["OperatorAuditEvent"] => {
   const kinds: Partial<S["OperatorAuditEvent"]>[] = [
     { action: "user.banned", phrase: "banned", area: "account", target: { kind: "account", id: "usr_1003", name: mail(3), display_name: names[3] }, reason: "Sent phishing mail from two machines", note: "Third report this week.", changes: [{ field: "status", before: "active", after: "banned" }] },
     { action: "region.changed", phrase: "changed the region", area: "operators", target: { kind: "region", id: "eu", name: "Europe" }, changes: [{ field: "display_name", before: "EU", after: "Europe" }] },
-    { action: "hostname.blocked", phrase: "blocked the address", area: "network", target: { kind: "hostname", id: "invoice-2231.tunnels.example.test", name: "invoice-2231.tunnels.example.test" }, reason: "Copies a bank’s sign-in page" },
+    { action: "hostname.blocked", phrase: "blocked the address", area: "network", target: { kind: "hostname", id: "parcel-2231.tunnels.example.test", name: "parcel-2231.tunnels.example.test" }, reason: "Copies a bank’s sign-in page" },
     { action: "machine.removed", phrase: "removed the machine", area: "machines", actor: { kind: "user", id: "usr_1000", email: mail(0), display_name: names[0] }, target: { kind: "machine", id: "host_309", name: "raspberrypi-9" } },
     { action: "operator.disabled", phrase: "disabled the operator", area: "operators", target: { kind: "operator", id: "operator_x", name: "former@example.test", display_name: "Peter Novak" }, result: "denied", reason: "forbidden" },
-    { action: "node.drained", phrase: "finished emptying the server", area: "operators", actor: { kind: "system", id: "" }, target: { kind: "node", id: "relay_2", name: hosts[1] } },
+    { action: "node.drained", phrase: "finished emptying the node", area: "operators", actor: { kind: "system", id: "" }, target: { kind: "node", id: "relay_2", name: hosts[1] } },
   ]
   return {
     id: `evt_${i}`,
@@ -254,7 +254,7 @@ function worldOf(size: "many" | "one" | "none") {
       ? ([
           { id: "ann_1", kind: "banner", title: "Short maintenance on Sunday", body: "Tunnels pause for about a minute between 06:00 and 06:10 UTC.", severity: "warning", dismissible: true, audience_kind: "all", starts_at: ago(3 * hour), ends_at: new Date(Date.now() + 2 * day).toISOString(), created_by: "root@example.test", created_at: ago(4 * hour), updated_at: ago(4 * hour), state: "live", reads: 0, dismissals: 214 },
           { id: "ann_2", kind: "notice", title: "New region: Southeast Asia", body: "Machines nearby use it by themselves.", link_url: "/network/regions", severity: "info", dismissible: true, audience_kind: "plan", audience_value: "team", starts_at: ago(6 * day), created_by: "root@example.test", created_at: ago(6 * day), updated_at: ago(6 * day), state: "live", reads: 1290, dismissals: 0 },
-          { id: "ann_3", kind: "notice", title: "Please update your server oslo-1", body: "It runs 2026.11.28.1, 2026.12.20.1 is out.", severity: "info", dismissible: true, audience_kind: "team", audience_value: "team_200", starts_at: ago(9 * day), ends_at: ago(2 * day), created_by: "ops@example.test", created_at: ago(9 * day), updated_at: ago(9 * day), state: "ended", reads: 3, dismissals: 0 },
+          { id: "ann_3", kind: "notice", title: "Please update your node oslo-1", body: "It runs 2026.11.28.1, 2026.12.20.1 is out.", severity: "info", dismissible: true, audience_kind: "team", audience_value: "team_200", starts_at: ago(9 * day), ends_at: ago(2 * day), created_by: "ops@example.test", created_at: ago(9 * day), updated_at: ago(9 * day), state: "ended", reads: 3, dismissals: 0 },
         ] as S["OperatorAnnouncement"][]).slice(0, size === "many" ? 3 : 1)
       : [],
     mails: (size === "many" ? [{ id: "ntc_1", kind: "terms_change", audience_kind: "all", subject: "Our terms change on 1 February", html: "", recipients: 18432, created_by: "root@example.test", created_at: ago(20 * day) }] : []) as S["OperatorNotice"][],
@@ -280,7 +280,8 @@ function ownServer(w: World): World {
   const nodes = places.flatMap(([id, name, , version]) => (["relay", "edge"] as const).map((role) => node({ id: `${role}_${id}`, endpoint_host: `${id}-1.nodes.example.test`, roles: [role], region_id: id, edge_pool: id, site: name, version, carriers: 6, load_percent: 6 })))
   const installations = nodes.map((n, i) => installation(`inst_${i}`, n.id, n.endpoint_host, { region: n.region_id, version: n.version }))
   const mainServers = w.mainServers.slice(0, 1).map((server) => ({ ...server, region: "fra", version: "2026.12.30" }))
-  return { ...w, machines, users, teams, regions, nodes, installations, mainServers, tunnels: w.tunnels.slice(0, 3), reports: [], blocks: [], problems: [], fixed: [] }
+  const announcements = w.announcements.filter((a) => a.audience_kind !== "plan")
+  return { ...w, announcements, machines, users, teams, regions, nodes, installations, mainServers, tunnels: w.tunnels.slice(0, 3), reports: [], blocks: [], problems: [], fixed: [] }
 }
 
 const versionsRows = (w: World): S["OperatorFleetVersionRow"][] =>
@@ -479,7 +480,7 @@ function read(w: World, url: URL, session: string): unknown {
     case "sentry":
       return paged("issues", Array.from({ length: w.size === "none" ? 0 : 7 }, (_, i): S["SentryIssue"] => ({ project: pick(["paperboat-server", "paperboat-native", "paperboat-console"], i), id: String(9100 + i), short_id: pick(["PAPERBOAT-SERVER", "PAPERBOAT-NATIVE", "PAPERBOAT-CONSOLE"], i) + `-${41 + i}`, url: `https://errors.example.test/org/issues/${9100 + i}`, level: pick(["error", "warning", "fatal"], i), status: i === 4 ? "resolved" : "unresolved", count: [214, 31, 2, 9, 77, 1, 5][i], first_seen: ago((i + 1) * 2 * day), last_seen: ago(i * 3 * hour + 4 * minute) })), url, (x) => x.id, "cursor")
     case "support": {
-      const kinds = [["terminal", "open", "machine_unreachable"], ["paperboat-server", "http_tunnels", "region_unavailable"], ["paperboat-server", "http_billing", "payment_provider_unavailable"], ["cli", "install", "download_failed"]]
+      const kinds = [["terminal", "open", "machine_unreachable"], ["paperboat-server", "http_tunnels", "region_unavailable"], ["paperboat-server", "http_files", "storage_unavailable"], ["cli", "install", "download_failed"]]
       const shown = Array.from({ length: w.size === "none" ? 0 : w.size === "one" ? 1 : 9 }, (_, i): S["OperatorSupportReference"] & { request: string } => {
         const [component, operation, code] = pick(kinds, i)
         return { support_reference: i ? reference(`err${i}`) : reference("err"), owner: i % 5 === 3 ? { id: "", name: "", email: "" } : person(i % 4), last_seen: ago(20 * minute + i * 47 * minute), reports: i ? 1 : 3, component, operation, code, release: pick(versions, i), request: `request_${reference(`req${i % 7}`).slice(8)}` }
