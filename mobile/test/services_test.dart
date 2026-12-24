@@ -127,7 +127,7 @@ void main() {
     tester,
   ) async {
     final core = await wakeRow(tester, const WakeStatus(mac: _mac));
-    expect(find.text(caveat), findsOneWidget);
+    expect(find.text(caveat), findsNothing);
     core.wake = {'s1': const WakeStatus(mac: _mac, state: 'waiting')};
     await tester.ensureVisible(find.text('Wake'));
     await tester.tap(find.text('Wake'));
@@ -136,6 +136,7 @@ void main() {
     expect(core.calls, contains('service.wake s1'));
     expect(find.byType(Dialog), findsNothing);
     expect(find.text('Checking for printer…'), findsOneWidget);
+    expect(find.text(caveat), findsOneWidget);
     expect(enabled(tester, 'Waking…'), isFalse);
 
     core.wake = {'s1': const WakeStatus(mac: _mac, state: 'on')};
@@ -186,10 +187,20 @@ void main() {
     );
     expect(enabled(tester, 'Wake'), isFalse);
     expect(
-      find.text('nas is offline, so printer can’t be reached or woken.'),
+      find.text('nas is offline, so its services can’t be reached or woken.'),
       findsOneWidget,
     );
+    expect(find.textContaining('so printer'), findsNothing);
     expect(find.text('printer is on.'), findsNothing);
+    expect(find.text(caveat), findsNothing);
+  });
+
+  testWidgets('offline, a device with no known network card adds no line', (
+    tester,
+  ) async {
+    await wakeRow(tester, const WakeStatus(), online: false);
+    expect(find.textContaining('on once'), findsNothing);
+    expect(find.textContaining('is offline'), findsOneWidget);
   });
 
   testWidgets('a device whose network card is unknown says what to do', (

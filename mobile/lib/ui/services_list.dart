@@ -97,6 +97,17 @@ class _ServicesListState extends State<ServicesList> {
     return ListView(
       padding: const EdgeInsets.symmetric(vertical: Space.x2),
       children: [
+        // Once for the whole list, not under each device.
+        if (!machine.online)
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: Space.x4,
+              vertical: Space.x2,
+            ),
+            child: Text(
+              '${machine.alias} is offline, so its services can’t be reached or woken.',
+            ),
+          ),
         if (_failed != null && _wake.isEmpty)
           LoadError(what: 'Wake-on-LAN', message: _failed, onRetry: _read),
         if (machine.apps.isNotEmpty) const SectionHeader('Apps'),
@@ -196,9 +207,9 @@ class _Wake extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (status.mac.isEmpty)
-            Text(_noMacLine(machine, service), style: muted)
-          else ...[
+          if (status.mac.isEmpty) ...[
+            if (!offline) Text(_noMacLine(machine, service), style: muted),
+          ] else ...[
             Row(
               children: [
                 Expanded(
@@ -220,15 +231,16 @@ class _Wake extends StatelessWidget {
                 ),
               ],
             ),
+          ],
+          // Only where Wake was pressed: now, or lately enough that the server still says what became of it.
+          if (!offline &&
+              status.mac.isNotEmpty &&
+              (asking || status.state.isNotEmpty))
             Text(
               'Works only if Wake-on-LAN is on in the device’s settings, usually over a cable.',
               style: muted,
             ),
-          ],
-          if (offline) ...[
-            const SizedBox(height: Space.x2),
-            Text(_offlineLine(machine, service)),
-          ] else if (status.mac.isNotEmpty && status.state.isNotEmpty) ...[
+          if (!offline && status.mac.isNotEmpty && status.state.isNotEmpty) ...[
             const SizedBox(height: Space.x2),
             Semantics(liveRegion: true, child: _result(name, muted)),
           ],
