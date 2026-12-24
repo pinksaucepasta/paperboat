@@ -52,17 +52,13 @@ func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine
 		return nil, ErrTerminalStatesInvalid
 	}
 	ids, states, generations := make([]string, 0, len(in)), make([]string, 0, len(in)), make([]int64, 0, len(in))
-	listed := 0
 	for _, o := range in {
 		if !terminalJoinID.MatchString(o.ID) || !slices.Contains(hostTerminalStates, o.State) || o.Generation > math.MaxInt64 {
 			return nil, ErrTerminalStatesInvalid
 		}
-		if o.State != "deleted" {
-			listed++
-		}
 		ids, states, generations = append(ids, o.ID), append(states, o.State), append(generations, int64(o.Generation))
 	}
-	leavesOut := terminalprotocol.ReportLeavesOut(listed)
+	leavesOut := terminalprotocol.ReportLeavesOut(len(in))
 	closedReason := strings.ReplaceAll(terminalSnapshotClosedReasonSQL, "$2", "o.state")
 	_, err := s.db.Pool().Exec(ctx, `WITH settled AS (UPDATE user_machine_terminal_session_operations op SET state='applied',completed_at=now(),updated_at=now(),last_error=NULL
  WHERE op.user_machine_id=$2 AND op.state='pending'

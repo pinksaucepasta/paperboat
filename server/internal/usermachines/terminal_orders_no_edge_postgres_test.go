@@ -202,9 +202,14 @@ func TestAFullReportSettlesOnlyDeletesTheHostNamesPostgres(t *testing.T) {
 	if orders = report(named); len(orders) != 20 || unsettled() != 20 {
 		t.Fatalf("after the host named %d as deleted: %d orders, %d pending; want 20 and 20", terminalprotocol.MaxDeletedTerminals, len(orders), unsettled())
 	}
-	// One below the limit lists everything, also with a deleted one named beside it: missing is gone.
-	below := append(slices.Clone(full[1:]), TerminalStateObservation{ID: orders[0].ID, State: "deleted"})
-	if orders = report(below); len(orders) != 0 || unsettled() != 0 {
+	// A full list can hold a session that is just being deleted: it is still full.
+	deleting := slices.Clone(full)
+	deleting[0].State = "deleted"
+	if orders = report(deleting); len(orders) != 20 || unsettled() != 20 {
+		t.Fatalf("a full list with one being deleted: %d orders, %d pending; want 20 and 20", len(orders), unsettled())
+	}
+	// One below the limit is everything the host has: missing is gone.
+	if orders = report(full[1:]); len(orders) != 0 || unsettled() != 0 {
 		t.Fatalf("a report that is not full: %d orders, %d pending; want none", len(orders), unsettled())
 	}
 }
