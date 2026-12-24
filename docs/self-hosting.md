@@ -26,7 +26,7 @@ name for each node and region. It never touches a record it did not make.
 curl -fsSL https://get.pprbt.dev/selfhost | sh
 ```
 
-It installs `pbh` and starts setup. Run the same line again to go on with a setup you did not finish.
+It installs `pbh` and starts setup. Run the same command again to go on with a setup you did not finish.
 `pbh setup` changes an answer later.
 
 ## Setup
@@ -40,7 +40,7 @@ Choose **Set up my own Paperboat**. Setup then asks:
 5. **The database and the file storage**, if they are not on this machine: a PostgreSQL you already have (17 or
    newer), your own S3 storage.
    To give the database a machine of its own, first run `pbh` there and choose "Only the database here", then paste
-   the line it prints in this step. That machine looks after itself: run `pbh update` on it for a new version.
+   the command it prints in this step. That machine looks after itself: run `pbh update` on it for a new version.
 6. **Backups**, if the database is on this machine: how often, whether to send every change too, where they go and
    for how many days.
 7. **A mail server.** You can skip it.
@@ -79,11 +79,11 @@ computer.
 **More places for tunnels and relay**: in the admin panel open **Regions**, choose a region, then **Add node**.
 
 **The console, the admin panel, tunnels and relay, or the watcher elsewhere**: in the admin panel open **Main
-servers**, choose **Add machine**, tick what it runs, and run the line it gives you on the new machine.
+servers**, choose **Add machine**, tick what it runs, and run the command it gives you on the new machine.
 
-**The database on its own machine**: run the install line there first, choose **Set up my own Paperboat**, then
+**The database on its own machine**: run the install command there first, choose **Set up my own Paperboat**, then
 **Only the database here**. It prints a line. On the server's machine, choose the parts yourself in setup, leave the
-database out, and paste that line when setup asks for the database.
+database out, and paste that command when setup asks for the database.
 
 ## Change a setting later
 
@@ -119,7 +119,7 @@ old one keeps serving and you see why. `pbh update --to VERSION` goes to a versi
 The backups hold the database: accounts, computers and settings. Recordings and other files are not in them, so copy
 the file storage yourself.
 
-**On a new machine**: switch the old one off, run the install line and choose **Restore my Paperboat from a backup**.
+**On a new machine**: switch the old one off, run the install command and choose **Restore my Paperboat from a backup**.
 Say where the backups are, give the recovery key and pick the newest state or a moment. It installs the version that
 made the backup and checks it before the new machine takes over. When it asks, copy the old machine's files over.
 

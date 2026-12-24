@@ -196,7 +196,7 @@ export const teleport: Product = {
     source: sources.pricing,
   },
   switching: [
-    { text: "Install Paperboat on each machine with the one-line installer and sign in. Teleport can keep running while you move machines over." },
+    { text: "Install Paperboat on each machine with the one-command installer and sign in. Teleport can keep running while you move machines over." },
     { text: "Use pb ssh or the generated SSH host names where you used tsh ssh.", code: "pb ssh studio" },
     { text: "Start long-running work in a Paperboat terminal, and turn on recording for the terminals you want kept." },
     { text: "Keep Teleport for Kubernetes, databases and desktops, or for anything your auditors require it for." },

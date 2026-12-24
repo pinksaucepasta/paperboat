@@ -35,7 +35,7 @@ Every machine from this recipe pulls the `dotfiles` config repo when it joins, s
 
 In GitHub Actions the token is a repository secret. One step runs the install one-liner with `PB_RECIPE` in its environment, and the next step is whatever the job does. While the job runs, port 3000 has a public link for two hours.
 
-The install never prompts, because nobody is there to answer. It needs root or passwordless sudo, and if it has neither it fails straight away. A CI job stuck on a password prompt for an hour is worse than one that fails. It also checks that `PB_RECIPE` looks like a token before it downloads anything, and running it twice is harmless: the second run says the machine is already paired and exits. That last part matters for cloud-init, where the same line in user-data can run again on a reboot. The token goes into `docker run -e PB_RECIPE` the same way, and into sandbox platforms, agent machines and pull request review boxes.
+The install never prompts, because nobody is there to answer. It needs root or passwordless sudo, and if it has neither it fails straight away. A CI job stuck on a password prompt for an hour is worse than one that fails. It also checks that `PB_RECIPE` looks like a token before it downloads anything, and running it twice is harmless: the second run says the machine is already paired and exits. That last part matters for cloud-init, where the same command in user-data can run again on a reboot. The token goes into `docker run -e PB_RECIPE` the same way, and into sandbox platforms, agent machines and pull request review boxes.
 
 ## What a leaked token can reach
 

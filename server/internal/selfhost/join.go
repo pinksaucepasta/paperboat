@@ -36,8 +36,8 @@ type JoinError struct{ Code, Message string }
 func (e *JoinError) Error() string { return e.Message }
 
 const (
-	joinAgain       = "Open Network, then your region, choose Add node and run the new line."
-	joinAgainGlobal = "Open Regions in the admin panel, then the region, choose Add node and run the new line."
+	joinAgain       = "Open Network, then your region, choose Add node and run the new command."
+	joinAgainGlobal = "Open Regions in the admin panel, then the region, choose Add node and run the new command."
 )
 
 // forScope is e for whoever runs the line of scope: a node for everyone is added in the admin panel.
@@ -46,17 +46,17 @@ func (e *JoinError) forScope(kind string) *JoinError {
 		return e
 	}
 	if e == errJoinRight {
-		return &JoinError{e.Code, "Whoever made this install line may no longer add nodes. Ask an admin for a new one."}
+		return &JoinError{e.Code, "Whoever made this install command may no longer add nodes. Ask an admin for a new one."}
 	}
 	return &JoinError{e.Code, strings.Replace(e.Message, joinAgain, joinAgainGlobal, 1)}
 }
 
 var (
-	errJoinUnknown = &JoinError{"join_unknown", "This install line is not valid. " + joinAgain}
-	errJoinUsed    = &JoinError{"join_used", "This install line was already used for another node. " + joinAgain}
-	errJoinExpired = &JoinError{"join_expired", "This install line has expired: it is good for one hour. " + joinAgain}
+	errJoinUnknown = &JoinError{"join_unknown", "This install command is not valid. " + joinAgain}
+	errJoinUsed    = &JoinError{"join_used", "This install command was already used for another node. " + joinAgain}
+	errJoinExpired = &JoinError{"join_expired", "This install command has expired: it is good for one hour. " + joinAgain}
 	errJoinRegion  = &JoinError{"join_region_removed", "The region this node was meant for was removed. Create it again. " + joinAgain}
-	errJoinRight   = &JoinError{"join_not_allowed", "Whoever made this install line may no longer add nodes to this workspace. Ask an admin of the workspace for a new one."}
+	errJoinRight   = &JoinError{"join_not_allowed", "Whoever made this install command may no longer add nodes to this workspace. Ask an admin of the workspace for a new one."}
 )
 
 // Join is a server that is being added, as the console follows it.
@@ -100,7 +100,7 @@ func (s *Service) CreateJoin(ctx context.Context, actor string, scope Scope, reg
 			return err
 		}
 		if open >= joinOpenMax {
-			return &regionError{message: fmt.Sprintf("%d nodes are waiting to be added already. Finish those first, or wait until their install lines expire.", open), base: ErrLimit}
+			return &regionError{message: fmt.Sprintf("%d nodes are waiting to be added already. Finish those first, or wait until their install commands expire.", open), base: ErrLimit}
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO paperboat.selfhost_join_tokens(id,token_hash,scope_kind,scope_id,region,slug,name,created_by,operator_id,expires_at)
  VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $3<>'global' THEN $8 END,CASE WHEN $3='global' THEN $8 END,$9)`,
@@ -253,7 +253,7 @@ func (s *Service) JoinServer(ctx context.Context, token, address, code string) e
 	}
 	// Only the port pbh answers claims on: a token does not make this server dial others.
 	if _, port, splitErr := net.SplitHostPort(address); splitErr != nil || port != strconv.Itoa(edgeports.Claim) {
-		return &JoinError{"join_refused", fmt.Sprintf("Paperboat adds a node at its TCP port %d. Run the install line without --claim-listen.", edgeports.Claim)}
+		return &JoinError{"join_refused", fmt.Sprintf("Paperboat adds a node at its TCP port %d. Run the install command without --claim-listen.", edgeports.Claim)}
 	}
 	_, err = s.Enroll(ctx, j.maker, EnrollRequest{Address: address, Code: code, Scope: j.scope, join: j}, j.global())
 	if errors.Is(err, ErrUnauthorized) {
@@ -296,12 +296,12 @@ func (s *Service) CheckNode(ctx context.Context, token, credential string) error
 	return s.nodeLine(ctx, token, credential, true)
 }
 
-var errOnlyChecked = errors.New("the install line can be used")
+var errOnlyChecked = errors.New("the install command can be used")
 
 func (s *Service) nodeLine(ctx context.Context, token, credential string, check bool) error {
 	node, err := s.runtimeNode(ctx, credential)
 	if errors.Is(err, ErrUnauthorized) {
-		return &JoinError{"join_refused", "This Paperboat server does not know this machine any more. Run `pbh uninstall --remove-data` on it, then the install line again."}
+		return &JoinError{"join_refused", "This Paperboat server does not know this machine any more. Run `pbh uninstall --remove-data` on it, then the install command again."}
 	}
 	if err != nil {
 		return err
@@ -319,7 +319,7 @@ func (s *Service) nodeLine(ctx context.Context, token, credential string, check 
 	case everyone || !server.Valid:
 		return s.joinEnded(ctx, j, &JoinError{"join_refused", "This machine is a node for everyone on this Paperboat server already."}, "")
 	case j.global(): // it was never checked as a node for everyone is: its ports, its name, its region
-		return s.joinEnded(ctx, j, &JoinError{"join_refused", "This machine is a node of a workspace already. Run `pbh uninstall --remove-data` on it, then the install line again."}, "")
+		return s.joinEnded(ctx, j, &JoinError{"join_refused", "This machine is a node of a workspace already. Run `pbh uninstall --remove-data` on it, then the install command again."}, "")
 	}
 	// lockScope's lock, taken before the serializable transaction: inside it, the checks would read what was there before the wait.
 	err = s.database.InTxUnderSessionLock(ctx, j.scope.lockKey(), scopeLockSeed, func(ctx context.Context, tx *db.Tx) error {
@@ -406,7 +406,7 @@ func (s *Service) joinNode(ctx context.Context, tx *db.Tx, j *joining, server st
 // mayTakeOver checks what adding a new node checks, for a node in region that nobody has any more.
 func mayTakeOver(ctx context.Context, tx *db.Tx, j *joining, region string) error {
 	if region != j.region {
-		return &JoinError{"join_refused", fmt.Sprintf("This machine is a node in region %s, and this install line is for region %s. Run `pbh uninstall --remove-data` on it, then the install line again.", region, j.region)}
+		return &JoinError{"join_refused", fmt.Sprintf("This machine is a node in region %s, and this install command is for region %s. Run `pbh uninstall --remove-data` on it, then the install command again.", region, j.region)}
 	}
 	var known bool
 	var has int
@@ -432,21 +432,21 @@ func joinFailure(err error, address string) error {
 	case err == nil || errors.As(err, &refused):
 		return err
 	case errors.Is(err, ErrExpired):
-		return &JoinError{"join_refused", "Adding this node took too long. Run the install line again."}
+		return &JoinError{"join_refused", "Adding this node took too long. Run the install command again."}
 	case errors.Is(err, ErrUnauthorized):
-		return &JoinError{"join_refused", fmt.Sprintf("Another machine answers at %s. Run the install line with --endpoint-host and this node’s own public IP address.", address)}
+		return &JoinError{"join_refused", fmt.Sprintf("Another machine answers at %s. Run the install command with --endpoint-host and this node’s own public IP address.", address)}
 	case errors.Is(err, ErrUnreachable) || errors.As(err, &node) && node.status == 0:
 		return &JoinError{"join_unreachable", fmt.Sprintf("Paperboat can’t reach this node at %s. Open TCP %d in your cloud provider’s firewall.", address, edgeports.Claim)}
 	case errors.As(err, &closed):
 		return &JoinError{"join_unreachable", closed.joinMessage()}
 	case errors.Is(err, ErrNodeAddress):
-		return &JoinError{"join_refused", fmt.Sprintf("%s is not an IPv4 address Paperboat can use. Run the install line with --endpoint-host and the node’s IPv4 address.", address)}
+		return &JoinError{"join_refused", fmt.Sprintf("%s is not an IPv4 address Paperboat can use. Run the install command with --endpoint-host and the node’s IPv4 address.", address)}
 	case errors.As(err, &region):
 		return &JoinError{"join_refused", region.message}
 	case errors.Is(err, ErrRevoked), errors.Is(err, ErrUsed):
-		return &JoinError{"join_refused", "This machine was added before. Run `pbh uninstall --remove-data` on it, then the install line again."}
+		return &JoinError{"join_refused", "This machine was added before. Run `pbh uninstall --remove-data` on it, then the install command again."}
 	case errors.Is(err, ErrInvalid):
-		return &JoinError{"join_refused", fmt.Sprintf("%s is not a public address Paperboat can use. Run the install line with --endpoint-host and the node’s public IP address.", address)}
+		return &JoinError{"join_refused", fmt.Sprintf("%s is not a public address Paperboat can use. Run the install command with --endpoint-host and the node’s public IP address.", address)}
 	}
 	return err
 }

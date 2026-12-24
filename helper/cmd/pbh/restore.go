@@ -165,7 +165,7 @@ func (r *restore) run(ctx context.Context) error {
 }
 
 func (r *restore) askDatabase(ctx context.Context) error {
-	for about := "postgres://user:password@host:5432/paperboat, or the line that pbh printed on the database's machine."; ; {
+	for about := "postgres://user:password@host:5432/paperboat, or the command that pbh printed on the database's machine."; ; {
 		value, err := r.ask.secret("How is the database reached?", about)
 		if err != nil {
 			return err
@@ -647,7 +647,7 @@ func undoRestore(ctx context.Context, dir string, out io.Writer) error {
 		return withMessage("the database could not be returned: "+err.Error(), err)
 	}
 	if fresh {
-		fmt.Fprintln(out, "The restored database is gone from this machine; the backups are as they were. To try again run pbh uninstall --remove-data, then the install line.")
+		fmt.Fprintln(out, "The restored database is gone from this machine; the backups are as they were. To try again run pbh uninstall --remove-data, then the install command.")
 		return nil
 	}
 	fmt.Fprintln(out, "The database from before the restore is back.")

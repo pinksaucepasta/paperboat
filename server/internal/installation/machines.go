@@ -50,21 +50,21 @@ const (
 )
 
 var (
-	ErrParts           = errors.New("name the parts the machine runs, each once; a line of the admin panel adds the console, the admin panel or the watcher")
+	ErrParts           = errors.New("name the parts the machine runs, each once; a command of the admin panel adds the console, the admin panel or the watcher")
 	ErrRunsElsewhere   = errors.New("another machine runs this part")
 	ErrRunsServer      = selfhost.ErrMachineRunsServer
 	ErrMachineNotFound = selfhost.ErrMachineNotFound
 	ErrMachine         = errors.New("the machine's description is invalid")
 
-	errCodeUnknown = &selfhost.JoinError{Code: "join_unknown", Message: "This install line is not valid. " + joinAgain}
-	errCodeUsed    = &selfhost.JoinError{Code: "join_used", Message: "This install line was already used for another machine. " + joinAgain}
-	errCodeGone    = &selfhost.JoinError{Code: "join_used", Message: "This install line was already used, and what it added no longer runs on this machine. " + joinAgain}
-	errCodeExpired = &selfhost.JoinError{Code: "join_expired", Message: "This install line has expired: it is good for one hour. " + joinAgain}
+	errCodeUnknown = &selfhost.JoinError{Code: "join_unknown", Message: "This install command is not valid. " + joinAgain}
+	errCodeUsed    = &selfhost.JoinError{Code: "join_used", Message: "This install command was already used for another machine. " + joinAgain}
+	errCodeGone    = &selfhost.JoinError{Code: "join_used", Message: "This install command was already used, and what it added no longer runs on this machine. " + joinAgain}
+	errCodeExpired = &selfhost.JoinError{Code: "join_expired", Message: "This install command has expired: it is good for one hour. " + joinAgain}
 
 	versionPattern = regexp.MustCompile(`^[A-Za-z0-9._+-]{1,64}$`)
 )
 
-const joinAgain = "In the admin panel open Main servers, choose Add a machine and run the new line."
+const joinAgain = "In the admin panel open Main servers, choose Add a machine and run the new command."
 
 // many reports a part that several machines may run at once; every other part has one place.
 func many(part string) bool {

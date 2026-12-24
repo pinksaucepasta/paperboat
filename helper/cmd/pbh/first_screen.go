@@ -22,7 +22,7 @@ func firstScreen(ctx context.Context, dir string, c containers.ServerConfig, dat
 	}
 	fmt.Fprintf(out, "Admin panel  https://%s\n", c.AdminHost())
 	if c.Images.Console != "" {
-		fmt.Fprintf(out, "Console      https://%s\n\nAdd a computer: in the console, choose Add a machine and run the line it shows on that computer.\n", c.ConsoleHost())
+		fmt.Fprintf(out, "Console      https://%s\n\nAdd a computer: in the console, choose Add a machine and run the command it shows on that computer.\n", c.ConsoleHost())
 	} else {
 		fmt.Fprintf(out, "\nAdd a computer: install pb on it, then run: pb login --server https://%s\n", c.APIHost())
 	}

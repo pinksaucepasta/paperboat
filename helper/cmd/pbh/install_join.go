@@ -22,8 +22,8 @@ const joinPatience = 10 * time.Minute // for a firewall that is being opened; th
 var joinRetry = 10 * time.Second
 
 func addJoinFlags(fs *flag.FlagSet) {
-	fs.String("api", "", "address of the Paperboat server that made the install line")
-	fs.String("join-file", "", "file with the install line's join token; the installer writes it")
+	fs.String("api", "", "address of the Paperboat server that made the install command")
+	fs.String("join-file", "", "file with the install command's join token; the installer writes it")
 	fs.String("proxy-file", "", "file with this network's web proxy, such as http://proxy.example.com:3128; the installer writes it, and pbh keeps it in the settings file")
 }
 
@@ -40,11 +40,11 @@ func joinLine(fs *flag.FlagSet) (api, token string, err error) {
 		return "", "", nil
 	}
 	if api == "" || path == "" {
-		return "", "", usage("--api and --join-file go together; copy the whole install line again")
+		return "", "", usage("--api and --join-file go together; copy the whole install command again")
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return "", "", withMessage("read the join token failed; run the install line again", err)
+		return "", "", withMessage("read the join token failed; run the install command again", err)
 	}
 	return api, strings.TrimSpace(string(data)), nil
 }
@@ -61,7 +61,7 @@ func joinerFromFlags(fs *flag.FlagSet) (*containers.Joiner, error) {
 	}
 	joiner, err := containers.NewJoiner(api, token, ca)
 	if err != nil {
-		return nil, withMessage("the install line is incomplete; copy it again", err)
+		return nil, withMessage("the install command is incomplete; copy it again", err)
 	}
 	return joiner, nil
 }
@@ -73,7 +73,7 @@ func joinError(err error) error {
 		return commandError(refused.Message)
 	}
 	if err != nil {
-		return withMessage("could not ask Paperboat about this install line; check this node's network and run the line again", err)
+		return withMessage("could not ask Paperboat about this install command; check this node's network and run the command again", err)
 	}
 	return nil
 }
@@ -147,7 +147,7 @@ func completeJoin(ctx context.Context, add func(ctx context.Context, address, co
 			if said == "" {
 				return ctx.Err()
 			}
-			return commandError(said + " Then run the install line again.")
+			return commandError(said + " Then run the install command again.")
 		case <-time.After(joinRetry):
 		}
 		err = nil

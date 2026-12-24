@@ -400,7 +400,7 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 		return err
 	}
 	if !existing && joiner == nil {
-		return commandError("nothing is installed here yet. Add this machine with an install line: in the console under Network, your region, Add node, or in the admin panel under Regions, the region, Add node. For a Paperboat of your own run pbh setup")
+		return commandError("nothing is installed here yet. Add this machine with an install command: in the console under Network, your region, Add node, or in the admin panel under Regions, the region, Add node. For a Paperboat of your own run pbh setup")
 	}
 	selected := []string{"relay", "tunnel"}
 	if existing {
@@ -489,7 +489,7 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 		return nil
 	}
 	if joiner == nil {
-		fmt.Fprintln(out, "The service is installed, but this machine is not added to Paperboat yet: run its install line again.")
+		fmt.Fprintln(out, "The service is installed, but this machine is not added to Paperboat yet: run its install command again.")
 		return nil
 	}
 	done := "This node is added. The console shows it, and there you choose what it runs."

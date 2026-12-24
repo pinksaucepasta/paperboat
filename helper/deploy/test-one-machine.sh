@@ -187,11 +187,11 @@ export PB_REPO=example/paperboat PB_VERSION=$v1
 line='curl -fsSL https://get.example.test/selfhost | sh'
 for _ in $(seq 20); do curl -fsS -o /dev/null https://get.example.test/selfhost 2>/dev/null && break; sleep 0.5; done
 install_line() { # on a machine without a terminal
-  setsid sh -c "$line" </dev/null >"$work/line" 2>&1 || { cat "$work/line"; fail "the install line"; }
+  setsid sh -c "$line" </dev/null >"$work/line" 2>&1 || { cat "$work/line"; fail "the install command"; }
   grep -q "pbh setup" "$work/line" || fail "it does not say how setup starts: $(cat "$work/line")"
 }
 asked() { # TEXT: the line on a terminal shows TEXT; then Esc
-  python3 - "$line" "$1" <<'TERMINAL' >"$work/line" 2>&1 || { cat "$work/line"; fail "the install line does not ask '$1'"; }
+  python3 - "$line" "$1" <<'TERMINAL' >"$work/line" 2>&1 || { cat "$work/line"; fail "the install command does not ask '$1'"; }
 import fcntl, os, pty, select, struct, sys, termios, time
 line, want = sys.argv[1:]
 pid, terminal = pty.fork()
@@ -213,17 +213,17 @@ sys.exit(0 if found and b"Nothing was changed" in shown else 1)
 TERMINAL
 }
 
-step "the install line on an empty machine asks what to set up"
+step "the install command on an empty machine asks what to set up"
 asked "What do you want to do?"
 [ -x /usr/local/bin/pbh ] && [ ! -e "$settings" ] && ! systemctl cat paperboat-selfhost >/dev/null 2>&1 || fail "a setup that was left changed more than pbh"
 
-step "the line again goes on with a setup that was not finished"
+step "the command again goes on with a setup that was not finished"
 sudo install -d -m 0755 /etc/paperboat
 echo "PAPERBOAT_PARTS=server,console" | sudo install -m 0600 /dev/stdin "$settings"
 asked "Which domain should Paperboat use?"
 sudo rm -r /etc/paperboat
 
-step "the line without a terminal"
+step "the command without a terminal"
 install_line
 
 step "a database"
@@ -278,11 +278,11 @@ step "an image named by its tag is refused"
 if pbh apply --force --server-image "$image:2" 2>"$work/refused"; then fail "a tag was accepted"; fi
 grep -q sha256 "$work/refused" || fail "the refusal does not say what to give: $(cat "$work/refused")"
 
-step "the install line leaves a Paperboat that runs alone"
+step "the install command leaves a Paperboat that runs alone"
 began=$(systemctl show -p ActiveEnterTimestampMonotonic paperboat-selfhost)
-if sh -c "$line" >"$work/line" 2>&1; then fail "the install line went on: $(cat "$work/line")"; fi
+if sh -c "$line" >"$work/line" 2>&1; then fail "the install command went on: $(cat "$work/line")"; fi
 grep -q "pbh update" "$work/line" || fail "it does not name the command for a newer version: $(cat "$work/line")"
-[ "$(systemctl show -p ActiveEnterTimestampMonotonic paperboat-selfhost)" = "$began" ] || fail "the install line restarted the service"
+[ "$(systemctl show -p ActiveEnterTimestampMonotonic paperboat-selfhost)" = "$began" ] || fail "the install command restarted the service"
 
 step "a changed setting rolls out beside the serving server"
 echo "PAPERBOAT_MAIL_SITE_URL=https://site.example.test" | sudo tee -a "$settings" >/dev/null

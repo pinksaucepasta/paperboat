@@ -125,10 +125,10 @@ func setup(ctx context.Context, out io.Writer) error {
 		case "restore":
 			return restoreCommand(ctx, nil, out)
 		case "machine":
-			fmt.Fprintln(out, "In its admin panel open Main servers and choose Add a machine. Run the line it shows here.")
+			fmt.Fprintln(out, "In its admin panel open Main servers and choose Add a machine. Run the command it shows here.")
 			return nil
 		case "account":
-			fmt.Fprintln(out, "In the console open Network, your region, and choose Add node. Run the line it shows here.")
+			fmt.Fprintln(out, "In the console open Network, your region, and choose Add node. Run the command it shows here.")
 			return nil
 		}
 		if file, err = settings.Parse("# My Paperboat. After a change by hand run: pbh apply\n"); err != nil {
@@ -528,7 +528,7 @@ func (a asker) database(ctx context.Context, file *settings.File) error {
 			return err
 		}
 	}
-	about := "PostgreSQL 17 or newer: postgres://user:password@host:5432/paperboat. Or the line that pbh printed on the database's machine."
+	about := "PostgreSQL 17 or newer: postgres://user:password@host:5432/paperboat. Or the command that pbh printed on the database's machine."
 	for {
 		dsn, err := a.secret("How is your database reached?", about)
 		if err != nil {

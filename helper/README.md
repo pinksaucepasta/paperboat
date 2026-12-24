@@ -2,7 +2,7 @@
 
 `pbh` installs and manages a self-hosted Paperboat relay and/or tunnel edge on one Linux host. The
 relay carries your machines' connections when they cannot reach each other directly; the edge serves
-your tunnels. Add a node in the console (Network, your region, Add node): it gives you one line to run on the machine,
+your tunnels. Add a node in the console (Network, your region, Add node): it gives you one command to run on the machine,
 which installs pbh and adds the node to that region. Then you choose there what it runs.
 
 Requirements: Ubuntu 22.04/24.04/26.04 or Debian 12/13 on amd64 or arm64, systemd, Docker (the installer adds it
@@ -11,7 +11,7 @@ from Docker's official apt repository when missing), and public inbound connecti
 ## Install
 
 ```sh
-curl -fsSL https://get.pprbt.dev/selfhost | PAPERBOAT_JOIN=<token> sh -s -- --api <server>  # copy the whole line from the console
+curl -fsSL https://get.pprbt.dev/selfhost | PAPERBOAT_JOIN=<token> sh -s -- --api <server>  # copy the whole command from the console
 curl -fsSL https://get.pprbt.dev/selfhost | sh                                      # a new machine: asks what to set up
 pbh update                                                                    # the newest version later, keeps your data
 ```
@@ -53,10 +53,10 @@ PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE=/root/secrets/s3-secret
 ```
 
 - **The console, the admin panel or the watcher on a machine of its own:** in the admin panel, Main servers, Add machine,
-  choose it and run the line it shows on the machine. The console and the admin panel need ports 80 and 443 open there;
+  choose it and run the command it shows on the machine. The console and the admin panel need ports 80 and 443 open there;
   nothing else of the server runs on it. A node is added under Regions; a database of its own is set up before the server
   (`docs/self-hosting.md`).
-- **Moving the console or the admin panel:** 1. Run that line on the new machine; the old one keeps the name until the page
+- **Moving the console or the admin panel:** 1. Run that command on the new machine; the old one keeps the name until the page
   answers on the new one. 2. Take the part out of `PAPERBOAT_PARTS` on the server's machine and run `pbh apply`.
   Back: put the part in again there and run `pbh apply`, then remove the other machine under Main servers.
   Without a DNS provider in the settings you point the name at the new machine yourself, before step 1.
@@ -141,7 +141,7 @@ Run `pbh help` for the list and `pbh <command> --help` for flags and examples.
 
 | Command | What it does |
 |---|---|
-| `pbh install` | Add this machine as a node with an install line, or upgrade the node and its systemd service (`paperboat-selfhost.service`). |
+| `pbh install` | Add this machine as a node with an install command, or upgrade the node and its systemd service (`paperboat-selfhost.service`). |
 | `pbh status` | Show the service state. |
 | `pbh logs [--follow] [part]` | Show the logs of the parts on this machine, or of one: `server`, `console`, `admin`, `proxy`, `storage`, `relay`, `edge`, `database`. Bounded by `--lines` and `--since` (the database's log file by `--lines`). |
 | `pbh journal [part]` | Size the host journal that keeps the containers' logs (`PAPERBOAT_LOG_MAX_SIZE`, default 32G; `PAPERBOAT_LOG_KEEP_FREE`, default 10G); install runs it too. Named a container part, print its Docker logging as JSON. |
