@@ -366,7 +366,7 @@ func startNetworkScan(command *cobra.Command, client *api.Client, machineID stri
 		}
 		output := &homeOutput{}
 		result := scanResult{done: true}
-		result.err = runHomeChild(ctx, &parent, []string{"discover", machineID, "--json"}, strings.NewReader(""), output, io.Discard)
+		result.err = runHomeChild(ctx, &parent, []string{"discover", machineID, "--warm", "--json"}, strings.NewReader(""), output, io.Discard)
 		if result.err == nil {
 			result.err = json.Unmarshal([]byte(output.String()), &result.Discovered)
 		}
