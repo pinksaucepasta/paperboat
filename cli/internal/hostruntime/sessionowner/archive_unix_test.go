@@ -5,6 +5,8 @@ package sessionowner
 import (
 	"context"
 	"errors"
+	"fmt"
+	runtimeconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
@@ -85,7 +87,7 @@ func TestArchivedHistoryAdmitsNewTerminalWithoutNativeStartup(t *testing.T) {
 	if e = durable.Close(); e != nil {
 		t.Fatal(e)
 	}
-	reader, e := NewArchiveReader(catalog.Root, active, 4)
+	reader, e := NewArchiveReader(catalog.Root, active)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -156,6 +158,22 @@ func TestArchivedHistoryAdmitsNewTerminalWithoutNativeStartup(t *testing.T) {
 	}
 	if e = unlock(); e != nil {
 		t.Fatal(e)
+	}
+	// Closed terminals stay in the history: more of them than may run at once must not make it unreadable.
+	if durable, e = store.Open(ctx, store.Config{Root: old.StoreRoot()}); e != nil {
+		t.Fatal(e)
+	}
+	for i := range runtimeconfig.DefaultResources.MaxSessions {
+		record.ID, record.Name = fmt.Sprintf("closed-%d", i), fmt.Sprintf("closed-%d", i)
+		if e = durable.CreateSession(ctx, record); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if e = durable.Close(); e != nil {
+		t.Fatal(e)
+	}
+	if metadata, e = reader(ctx, old.Generation); e != nil || len(metadata.Snapshots) != runtimeconfig.DefaultResources.MaxSessions+1 {
+		t.Fatalf("long history: %d sessions, %v", len(metadata.Snapshots), e)
 	}
 	foreign := old
 	foreign.Generation = generation(3)

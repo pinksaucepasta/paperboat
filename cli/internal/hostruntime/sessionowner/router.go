@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -205,6 +207,7 @@ type routerImage struct {
 	snapshots []session.Snapshot
 	byID      map[string]routedSession
 	counts    map[string]uint64
+	hung      map[string]bool // generations whose owner did not answer; byID keeps what they were last known to hold
 }
 
 func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, error) {
@@ -218,6 +221,7 @@ func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, 
 		snapshots: make([]session.Snapshot, 0),
 		byID:      make(map[string]routedSession),
 		counts:    make(map[string]uint64),
+		hung:      make(map[string]bool),
 	}
 	generations := sortedOwnerKeys(owners)
 	for _, generation := range generations {
@@ -232,7 +236,7 @@ func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, 
 				return routerImage{}, err
 			}
 			if metadata.Generation != generation {
-				return routerImage{}, session.ErrOwnerUnavailable
+				return routerImage{}, ownerUnavailable("archive names another generation")
 			}
 			archived, out.V0 = metadata.Available, metadata.Snapshots
 			if archived {
@@ -249,8 +253,18 @@ func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, 
 				// A hung owner is temporarily removed from routing, never killed:
 				// its shells may still be running. Retry health after the cooldown.
 				r.mu.Lock()
-				if !time.Now().Before(r.unavailable[generation]) {
+				cooling := time.Now().Before(r.unavailable[generation])
+				if !cooling {
 					r.unavailable[generation] = time.Now().Add(ownerRetryInterval)
+				}
+				// Only an owner that could not start has lost its shells; one that hangs keeps its terminals' IDs.
+				if cooling || errors.Is(err, context.DeadlineExceeded) {
+					image.hung[generation] = true
+					for id, routed := range r.sessions {
+						if _, exists := image.byID[id]; !exists && routed.generation == generation {
+							image.byID[id] = routed
+						}
+					}
 				}
 				r.mu.Unlock()
 				continue
@@ -262,24 +276,30 @@ func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, 
 			out.V0, counts = snapshots, resources
 		}
 		if out.V0 == nil {
-			return routerImage{}, session.ErrOwnerUnavailable
+			return routerImage{}, ownerUnavailable("owner list missing")
 		}
 		// One owner holds at most the session limit of live sessions; closed records are retained
 		// for display and do not count. A list beyond the retained bound is malformed.
 		if len(out.V0) > maxRetainedRecordsPerOwner {
 			return routerImage{}, session.ErrResourceLimit
 		}
+		own := make(map[string]bool, len(out.V0))
 		for _, snapshot := range out.V0 {
 			if snapshot.ID == "" || snapshot.Name == "" {
-				return routerImage{}, session.ErrOwnerUnavailable
+				return routerImage{}, ownerUnavailable("session without a name")
 			}
-			if _, exists := image.byID[snapshot.ID]; exists {
-				return routerImage{}, session.ErrOwnerUnavailable
+			if own[snapshot.ID] {
+				return routerImage{}, ownerUnavailable("owner names one session twice")
 			}
-			for _, existing := range image.snapshots {
-				if existing.Name == snapshot.Name {
-					return routerImage{}, session.ErrSessionExists
+			own[snapshot.ID] = true
+			// Two owners holding one session, or one name, is that session's trouble: it must not refuse every new
+			// terminal of the machine. The copy with a process stands; of two alike, the active owner's.
+			if other, exists := image.byID[snapshot.ID]; exists {
+				live, otherLive := holdsProcess(snapshot.State), holdsProcess(other.state)
+				if otherLive && !live || live == otherLive && generation != active {
+					continue
 				}
+				image.snapshots = slices.DeleteFunc(image.snapshots, func(s session.Snapshot) bool { return s.ID == snapshot.ID })
 			}
 			if len(image.byID) >= maxRetainedRecordsPerOwner*r.maxOwners {
 				return routerImage{}, session.ErrResourceLimit
@@ -303,6 +323,15 @@ func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, 
 		return image.snapshots[i].Name < image.snapshots[j].Name
 	})
 	return image, nil
+}
+
+// ownerUnavailable is session.ErrOwnerUnavailable with the check that refused, for the local diagnostics.
+func ownerUnavailable(reason string) error {
+	return fmt.Errorf("%w: %s", session.ErrOwnerUnavailable, reason)
+}
+
+func holdsProcess(state session.State) bool {
+	return state != session.Closed && state != session.Exited && state != session.Deleted
 }
 
 // Bound the whole health/inventory exchange, like derphttp.Client.connect's
@@ -362,7 +391,7 @@ func (r *Router) installIndex(image routerImage) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.revision != image.revision {
-		return session.ErrOwnerUnavailable
+		return ownerUnavailable("catalog changed")
 	}
 	r.sessions = image.byID
 	return nil
@@ -383,6 +412,10 @@ func (r *Router) create(ctx context.Context, body json.RawMessage) (json.RawMess
 	if err != nil {
 		return nil, err
 	}
+	if routed, exists := image.byID[args.Request.ID]; exists && image.hung[routed.generation] {
+		// A second, empty shell under this ID would hide the one that still runs there.
+		return nil, ownerUnavailable("owner of session did not answer")
+	}
 	for _, snapshot := range image.snapshots {
 		if snapshot.Name == args.Request.Name {
 			return nil, session.ErrSessionExists
@@ -394,7 +427,7 @@ func (r *Router) create(ctx context.Context, body json.RawMessage) (json.RawMess
 	active, _, _ := r.catalogSnapshot()
 	owner, ok := image.owners[active]
 	if !ok {
-		return nil, session.ErrOwnerUnavailable
+		return nil, ownerUnavailable("active owner missing")
 	}
 	response, err := owner.Call(ctx, "Create", body)
 	if err != nil {
@@ -652,11 +685,11 @@ func (r *Router) ensureOwner(ctx context.Context, generation string, expected Ow
 		return Owner{}, ownerStartFailure{cause: err}
 	}
 	if owner.Call == nil || !validOwnerIdentity(generation, owner.Descriptor, owner.Identity) {
-		return Owner{}, session.ErrOwnerUnavailable
+		return Owner{}, ownerUnavailable("owner identity")
 	}
 	if owner.Descriptor == expected.Descriptor {
 		if !identityEmpty(expected.Identity) && owner.Identity != expected.Identity {
-			return Owner{}, session.ErrOwnerUnavailable
+			return Owner{}, ownerUnavailable("owner identity changed")
 		}
 		return owner, nil
 	}
@@ -666,7 +699,7 @@ func (r *Router) ensureOwner(ctx context.Context, generation string, expected Ow
 	active, owners, _ := r.catalogSnapshot()
 	activeOwner, exists := owners[active]
 	if !exists || !currentSourceTransition(expected.Descriptor, owner.Descriptor, activeOwner.Descriptor) {
-		return Owner{}, session.ErrOwnerUnavailable
+		return Owner{}, ownerUnavailable("owner source changed")
 	}
 	return owner, nil
 }
