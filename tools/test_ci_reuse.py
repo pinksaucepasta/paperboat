@@ -231,7 +231,7 @@ class PackageKeys(unittest.TestCase):
     def test_the_error_word_list_reruns_every_group_that_compiles_redact_and_not_smoke_or_the_console(self):
         # every module's tests and the builds of pb and the mobile core link shared/redact; smoke reads one Go file and the console builds only the WASM
         # (the fixture's relay, helper and server go.mod do not require shared, which the real ones do: they are not in this set here)
-        self.assertEqual(self.changed("shared/redact/errorwords.txt"), set(ci_reuse.GROUPS) - {"smoke", "console", "admin", "relay", "helper", "server"})
+        self.assertEqual(self.changed("shared/redact/errorwords.txt"), set(ci_reuse.GROUPS) - {"smoke", "console", "admin", "core-web", "relay", "helper", "server"})
         sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
         self.assertEqual(self.changed("shared/lib/data.txt") & {"smoke", "console"}, {"smoke", "console"})  # any other shared data file reruns both
 
