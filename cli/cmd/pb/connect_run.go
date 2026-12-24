@@ -448,9 +448,11 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 			if execRecordingRefusal(err) != "" {
 				return false, err
 			}
-			// An older target's refusal is permanent: name it now instead of retrying until the dial budget ends.
-			err = explainMachineVersionSkew(ctx, backend, resolvedMachine, backend.Workspace(), err)
-			if attempt == d.cfg.Connect.DialRetries || !retryableInitialConnectError(err) {
+			var retry bool
+			retry, err = retryInitialConnect(attempt, d.cfg.Connect.DialRetries, err, func(err error) error {
+				return explainMachineVersionSkew(ctx, backend, resolvedMachine, backend.Workspace(), err)
+			})
+			if !retry {
 				break
 			}
 			if useStatusBar {
@@ -1012,6 +1014,15 @@ func connectTelemetry(cfg *config.Config, warnings io.Writer) (telemetry.Sink, f
 		cliout.Warning(warnings, fmt.Sprintf("local event log unavailable; check its storage permissions. Support reference: %s.", fault.SupportReference))
 	}
 	return telemetry.NopSink{}, func() {}
+}
+
+// retryInitialConnect is whether a failed first dial is tried again; the error it ends with is explained. An older
+// machine's refusal looks like a short network failure, so only used-up retries tell them apart.
+func retryInitialConnect(attempt, retries int, err error, explain func(error) error) (bool, error) {
+	if attempt < retries && retryableInitialConnectError(err) {
+		return true, err
+	}
+	return false, explain(err)
 }
 
 func retryableInitialConnectError(err error) bool {

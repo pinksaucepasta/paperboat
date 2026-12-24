@@ -151,7 +151,9 @@ func TestE2EUpdateAccess(t *testing.T) {
 	allTick := func() (err error) {
 		for from, streams := range open {
 			for kind, stream := range streams {
-				if silent := stream.silent(); silent > 3*time.Second {
+				if over := stream.over(); over != nil {
+					err = errors.Join(err, fmt.Errorf("%s's %s: %w", from, kind, over))
+				} else if silent := stream.silent(); silent > 3*time.Second {
 					err = errors.Join(err, fmt.Errorf("%s's %s is silent for %s: %s", from, kind, silent.Round(time.Millisecond), stream.tail()))
 				}
 			}
@@ -260,6 +262,9 @@ func (e *e2eCore) newStreams(from, to string, before map[string]time.Duration) m
 		terminal := e.tick(from, to, "terminal")
 		defer terminal.stop()
 		err := waitFor(45*time.Second, func() error {
+			if over := terminal.over(); over != nil {
+				return over
+			}
 			if terminal.lastAt().IsZero() {
 				return errors.New("no answer: " + terminal.tail())
 			}
@@ -308,6 +313,7 @@ type ticking struct {
 	first, last time.Time
 	printed     []byte
 	stop        context.CancelFunc
+	ended       error // set once pb itself has ended
 }
 
 func (s *ticking) Write(p []byte) (int, error) {
@@ -327,6 +333,16 @@ func (s *ticking) Write(p []byte) (int, error) {
 func (s *ticking) firstAt() time.Time { s.mu.Lock(); defer s.mu.Unlock(); return s.first }
 func (s *ticking) lastAt() time.Time  { s.mu.Lock(); defer s.mu.Unlock(); return s.last }
 func (s *ticking) tail() string       { s.mu.Lock(); defer s.mu.Unlock(); return string(s.printed) }
+
+// over is why the stream's pb is no longer running, with what it printed last; waitFor does not wait on for it.
+func (s *ticking) over() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ended == nil {
+		return nil
+	}
+	return backoffStop{fmt.Errorf("pb ended (%w): %s", s.ended, s.printed)}
+}
 
 func (s *ticking) silent() time.Duration { return time.Since(s.lastAt()) }
 
@@ -350,7 +366,15 @@ func (e *e2eCore) tick(from, to, kind string) *ticking {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	go func() { _ = cmd.Wait() }()
+	go func() {
+		err := cmd.Wait()
+		if err == nil {
+			err = errors.New("exit status 0")
+		}
+		s.mu.Lock()
+		s.ended = err
+		s.mu.Unlock()
+	}()
 	if kind == "terminal" {
 		go func() { // typed again until the shell is there to read it
 			for ctx.Err() == nil && s.lastAt().IsZero() {

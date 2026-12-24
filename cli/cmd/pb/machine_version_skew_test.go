@@ -71,19 +71,28 @@ func TestRefusedStreamNamesAnOlderMachine(t *testing.T) {
 	}
 }
 
-// An older machine's refusal is permanent: the initial-connect loop must not retry it (the same wrapped
-// peer_transport_unavailable otherwise counts as a transient transport failure), and a second look-up must not wrap it again.
-func TestVersionSkewRefusalIsNotRetried(t *testing.T) {
+// A short network failure to a machine with another pb is retried like any other; the version is named once the retries
+// are used up, and a second look-up does not wrap it again.
+func TestVersionSkewIsNamedOnceTheRetriesAreUsedUp(t *testing.T) {
 	transient := &localapi.RemoteError{StatusCode: 503, Code: "peer_transport_unavailable"}
-	if !retryableInitialConnectFailure(transient) {
-		t.Fatal("the bare transport failure stopped being retryable")
+	explain := func(err error) error {
+		return explainMachineVersionSkew(t.Context(), fakeMachineVersion{version: "dev-x"}, api.UserMachine{ID: "m"}, "", err)
 	}
-	skew := &machineVersionSkewError{message: "m runs pb a, older than this pb b; update it", cause: transient}
-	if retryableInitialConnectFailure(skew) || retryableInitialConnectFailure(fmt.Errorf("dial: %w", skew)) {
-		t.Fatal("a version-skew refusal is retried")
+	for attempt := range 2 {
+		if retry, err := retryInitialConnect(attempt, 2, transient, explain); !retry || err != error(transient) {
+			t.Fatalf("attempt %d: retry=%t, %v", attempt, retry, err)
+		}
 	}
-	if got := explainMachineVersionSkew(t.Context(), fakeMachineVersion{version: "dev-x"}, api.UserMachine{ID: "m"}, "team_1", skew); got != error(skew) {
+	retry, err := retryInitialConnect(2, 2, transient, explain)
+	var skew *machineVersionSkewError
+	if retry || !errors.As(err, &skew) || !errors.Is(err, transient) {
+		t.Fatalf("after the last attempt: retry=%t, %v", retry, err)
+	}
+	if got := explain(err); got != err {
 		t.Fatalf("an explained refusal was wrapped again: %v", got)
+	}
+	if retry, err := retryInitialConnect(0, 2, &localapi.RemoteError{StatusCode: 403, Code: "peer_stream_unavailable"}, explain); retry || !errors.As(err, &skew) {
+		t.Fatalf("a refusal that is not transient: retry=%t, %v", retry, err)
 	}
 }
 
