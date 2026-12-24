@@ -261,6 +261,7 @@ github.com/pinksaucepasta/paperboat/server/ee/testfixtures
 github.com/pinksaucepasta/paperboat/server/ee/workos
 github.com/pinksaucepasta/paperboat/server/internal/abusereports
 github.com/pinksaucepasta/paperboat/server/internal/access
+github.com/pinksaucepasta/paperboat/server/internal/accessrights
 github.com/pinksaucepasta/paperboat/server/internal/accessrules
 github.com/pinksaucepasta/paperboat/server/internal/accountdeletion
 github.com/pinksaucepasta/paperboat/server/internal/accountingauthority

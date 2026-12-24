@@ -67,6 +67,7 @@ accessor
 accessor_discovery
 accessor_public_key
 accessor_thumbprint
+accessrights
 accessrules
 account
 account-key
@@ -3810,6 +3811,7 @@ linux_macos_command
 list
 list_all
 list_default
+list_ended
 list_installations
 list_inventory
 list_max
@@ -4823,6 +4825,7 @@ open_at_login
 open_ports
 open_ssh
 open_streams
+open_to_access_rules
 open_udp_ports
 openat
 opened
