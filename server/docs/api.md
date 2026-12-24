@@ -88,7 +88,8 @@ ownership, readiness, authorization and recovery.
 who may open a tunnel in a browser: one policy that every web route of it follows, also one added later. Writes require the owner or
 authorized resource manager and `expected_generation` (use `0` for the first save), from a
 browser session with CSRF protection or a `pb` sign-in with the
-`tunnels:write` scope (reads: `tunnels:read`). API tokens are refused.
+`tunnels:write` scope (reads: `tunnels:read`). API tokens, `pb` sessions made from one and recipes are refused
+(`403 viewer_policy_needs_person`); they can close a tunnel with its `access_mode`.
 Audiences are `owner`, `team`, `specific_emails`, `email_domain`, or `public`; owners
 always retain access. A tunnel with `access_mode` `team` takes none: its members' grants say who opens it. An `allowed_emails` entry of `specific_emails` is an exact address or
 `*@domain`, which admits every address at exactly that domain (never a subdomain). The

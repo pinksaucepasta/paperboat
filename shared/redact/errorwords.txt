@@ -295,6 +295,7 @@ allowed_platforms
 allowed_scopes
 allowed_skew_seconds
 allowed_values
+allowed_viewers
 allowing
 allows
 alone
@@ -4972,6 +4973,7 @@ other_process
 other_proxy
 other_user
 others
+otherwise
 otpauth_uri
 otpauth_url
 out
@@ -8733,6 +8735,7 @@ viewer_key
 viewer_policy_conflict
 viewer_policy_generation
 viewer_policy_missing
+viewer_policy_needs_person
 viewer_policy_owner_changed
 viewer_policy_unavailable
 viewerallow

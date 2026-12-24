@@ -212,3 +212,51 @@ func TestAccessCommandNamingAModeEndsTheList(t *testing.T) {
 		}
 	}
 }
+
+// The server shows a tunnel's list to a person only: with an API token pb still closes the tunnel, and says what it cannot
+// see. Changing people is refused before anything changes.
+func TestAccessCommandWithAnAPITokenClosesButSeesNoPeople(t *testing.T) {
+	for _, tc := range []struct{ args, writes, out, refusal string }{
+		{"tun_1", "", "you and the 2 on its list", ""},
+		{"tun_1 private", "PATCH", "Who can open it: only you", ""},
+		{"tun_1 private --allow a@example.test", "", "", "signed-in person"},
+	} {
+		tunnel, people, writes := validCommandTunnel(), 2, []string{}
+		tunnel.Protocols, tunnel.AllowedViewers = []string{"http"}, &people
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			answer := func(value any) { _ = json.NewEncoder(w).Encode(map[string]any{"data": value}) }
+			w.Header().Set("Content-Type", "application/json")
+			if r.Method != http.MethodGet {
+				writes = append(writes, r.Method)
+			}
+			w.Header().Set("ETag", tunnel.ETag)
+			switch {
+			case strings.HasPrefix(r.URL.Path, "/v1/browser-access/policies/"):
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"error":{"code":"viewer_policy_needs_person","message":"Only a signed-in person can see it."}}`))
+			case r.Method == http.MethodPatch:
+				people, tunnel.AccessMode = 0, "private"
+				operation := validCommandOperation("tunnel", tunnel.ID)
+				operation.State, operation.Phase, operation.Progress = "succeeded", "ready", 100
+				answer(api.TunnelMutation{Tunnel: tunnel, Operation: operation})
+			default:
+				answer(tunnel)
+			}
+		}))
+		command := linkAccessCommand()
+		command.SetContext(withTunnelDependencies(t.Context(), func(d *tunnelDependencies) {
+			d.client = func(*cobra.Command) (*api.Client, error) {
+				return api.New(server.URL, config.Credential{AccessToken: "token"}, server.Client()), nil
+			}
+			d.resolve = func(context.Context, *api.Client, string) (string, error) { return tunnel.ID, nil }
+		}))
+		var out strings.Builder
+		command.SetOut(&out)
+		command.SetArgs(strings.Fields(tc.args))
+		err := command.Execute()
+		server.Close()
+		if (err != nil) != (tc.refusal != "") || err != nil && !strings.Contains(err.Error(), tc.refusal) || strings.Join(writes, " ") != tc.writes || !strings.Contains(out.String(), tc.out) {
+			t.Errorf("%s: %q, wrote %v, %v", tc.args, out.String(), writes, err)
+		}
+	}
+}

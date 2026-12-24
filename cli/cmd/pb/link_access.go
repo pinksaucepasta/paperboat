@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -95,7 +96,9 @@ type linkAccess struct {
 	People     []string `json:"people"`
 	Rules      bool     `json:"open_to_access_rules,omitempty"` // private, and a team's access rules let others in too
 	policy     api.ViewerPolicy
-	web        bool // only a tunnel that serves HTTP has a list of people
+	refused    error // the server shows its list to a person only, not to an API token
+	others     int   // how many its list lets in
+	web        bool  // only a tunnel that serves HTTP has a list of people
 }
 
 func (a linkAccess) limited() bool {
@@ -106,13 +109,15 @@ func (a linkAccess) text() string {
 	who := "only you"
 	if len(a.People) > 0 {
 		who = strings.Join(append([]string{"you"}, a.People...), ", ") + ", after signing in"
+	} else if a.others > 0 {
+		who = fmt.Sprintf("you and the %d on its list, which an API token cannot see", a.others)
 	}
 	switch {
 	case a.AccessMode == "team":
 		return "Who can open it: teammates you grant access"
 	case a.Rules:
 		return "Who can open it: " + openToRules
-	case a.AccessMode == "private" || len(a.People) > 0 || a.limited() || a.SignIn:
+	case a.AccessMode == "private" || len(a.People) > 0 || a.others > 0 || a.limited() || a.SignIn:
 		return "Who can open it: " + who
 	}
 	return "Who can open it: anyone with the link"
@@ -148,6 +153,9 @@ func linkAccessCommand() *cobra.Command {
 			}
 			if len(add)+len(remove) > 0 && !access.web {
 				return localArgumentError("only a web tunnel has a list of people")
+			}
+			if len(add)+len(remove) > 0 && access.refused != nil {
+				return access.refused // before anything changes
 			}
 			if mode != "" { // also when it has that mode: the server ends its list of people with it
 				if access, err = changeLinkMode(command, access, mode); err != nil {
@@ -215,6 +223,9 @@ func readLinkAccess(command *cobra.Command, selector string) (linkAccess, error)
 	out.ID, out.AccessMode = tunnel.ID, tunnel.AccessMode
 	out.SignIn = tunnel.EffectiveAccess == tunnelv1.EffectiveAccessSignInFree
 	out.Rules = tunnel.OpenToAccessRules
+	if tunnel.AllowedViewers != nil {
+		out.others = *tunnel.AllowedViewers
+	}
 	out.web = slices.Contains(tunnel.Protocols, "http")
 	return out, out.readPeople(ctx, client)
 }
@@ -224,6 +235,12 @@ func (a *linkAccess) readPeople(ctx context.Context, client *api.Client) error {
 		return nil
 	}
 	policy, err := client.GetViewerPolicy(ctx, a.ID)
+	var refusal *api.APIError
+	if errors.As(err, &refusal) && refusal.Code == "viewer_policy_needs_person" {
+		a.refused = err
+		return nil
+	}
+	a.others = 0
 	if err != nil {
 		return err
 	}

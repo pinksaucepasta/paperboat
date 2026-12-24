@@ -68,6 +68,9 @@ func (s *Service) GetViewerPolicy(ctx context.Context, actor, kind, id string) (
 	var out ViewerPolicy
 	now := s.now()
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := teams.LockReads(ctx, tx); err != nil {
+			return err
+		}
 		target, err := loadPolicyTarget(ctx, tx, kind, id, now)
 		if err != nil {
 			return err
@@ -268,6 +271,9 @@ func loadPolicyTarget(ctx context.Context, tx *db.Tx, kind, id string, now time.
 // see only read them.
 func requirePolicyManager(ctx context.Context, tx *db.Tx, actor, id string, person, see bool) error {
 	right, _, _, err := tunnelstore.AccessRight(ctx, tx, actor, id, person)
+	if errors.Is(err, accessrights.ErrNoRight) {
+		return ErrNotAuthorized
+	}
 	if err != nil {
 		return err
 	}

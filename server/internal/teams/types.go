@@ -23,6 +23,7 @@ var (
 	ErrMachineAliasConflict = errors.New("machine alias already exists in the destination; rename the machine before transferring it")
 	ErrMachinePublication   = errors.New("stop the public temporary tunnels and make the others private/team or delete them before transferring this machine")
 	ErrMachineTeamResources = errors.New("end the team's tunnels on this machine before moving it to a personal account")
+	ErrMachineOtherTeam     = errors.New("a tunnel of another team runs on this machine; stop it if it is temporary, delete it otherwise, then move the machine")
 	ErrMachineOwnerLeft     = errors.New("the person who enrolled this machine is no longer in the team; remove the machine instead")
 	ErrBillingActive        = errors.New("cancel the team subscription before deleting the team")
 	ErrExpired              = errors.New("team invitation expired or already used")

@@ -138,6 +138,8 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 				writeError(w, r, http.StatusConflict, "machine_publication_active", teams.ErrMachinePublication.Error())
 			case expectedHTTPErrorOnly(err, teams.ErrMachineTeamResources):
 				writeError(w, r, http.StatusConflict, "machine_team_resources_active", teams.ErrMachineTeamResources.Error())
+			case expectedHTTPErrorOnly(err, teams.ErrMachineOtherTeam):
+				writeError(w, r, http.StatusConflict, "machine_team_resources_active", teams.ErrMachineOtherTeam.Error())
 			case expectedHTTPErrorOnly(err, teams.ErrMachineOwnerLeft):
 				writeError(w, r, http.StatusConflict, "machine_owner_not_member", teams.ErrMachineOwnerLeft.Error())
 			case expectedHTTPErrorOnly(err, teams.ErrAlreadyMember):
