@@ -178,6 +178,7 @@ func TestStartedAgainWithoutFresh(t *testing.T) {
 func TestGoingToTheServersVersionAsksBeforeGoingDown(t *testing.T) {
 	previous := adminDo
 	t.Cleanup(func() { adminDo = previous })
+	confirmedUpdate(t, hostVersion)
 	var agreed []string
 	adminDo = func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
 		var args adminapi.ToServerVersionArgs

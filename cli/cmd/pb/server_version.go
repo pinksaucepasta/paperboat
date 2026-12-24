@@ -220,10 +220,7 @@ func finishUpdate(command *cobra.Command, op adminapi.Op, response adminapi.Resp
 	if json.Unmarshal(response.Result, &outcome) != nil || outcome.Result != "restarting" || json.Unmarshal(response.Result, &result) != nil {
 		return printUpdateResult(command, op, response)
 	}
-	end := func(bool) {}
-	if !updateJSON(command) {
-		end = hostruntimecmd.StartWaitStep(command.ErrOrStderr(), "Updating Paperboat from "+outcome.From+" to "+outcome.To+"...")
-	}
+	end, _ := updateStep(command, "Updating Paperboat from "+outcome.From+" to "+outcome.To+"...", "This takes 1 to 2 minutes and terminals keep running.")
 	err := waitConfirmed(command.Context(), outcome.To, outcome.At)
 	end(err == nil)
 	if err != nil {

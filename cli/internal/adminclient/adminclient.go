@@ -92,6 +92,14 @@ func Default() Escalator {
 	}
 }
 
+type beforeRerunKey struct{}
+
+// BeforeRerun makes Do run stop before an elevated re-run under ctx: a live progress line would draw over the
+// password prompt.
+func BeforeRerun(ctx context.Context, stop func()) context.Context {
+	return context.WithValue(ctx, beforeRerunKey{}, stop)
+}
+
 // Do calls paperboatd. For a role refusal it escalates (see Decide); a service that is not running, or any other
 // refusal, comes back as *Refusal with the service's sentence. When the command was re-run elevated, the error is
 // RerunExit and the caller must stop and return it.
@@ -152,6 +160,9 @@ func (e Escalator) escalate(ctx context.Context, roleErr *adminapi.RoleError) er
 	case ActionOtherAccount:
 		return &Refusal{Message: OtherAccountMessage(roleErr.LoginUser), Cause: roleErr}
 	case ActionRerun:
+		if stop, ok := ctx.Value(beforeRerunKey{}).(func()); ok {
+			stop()
+		}
 		executable, err := e.absExecutable()
 		if err != nil {
 			return &Refusal{Message: "This needs an administrator, and Paperboat could not find its own program to re-run it.", Cause: errors.Join(roleErr, err)}
