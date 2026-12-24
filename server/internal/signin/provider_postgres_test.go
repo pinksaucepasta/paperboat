@@ -443,7 +443,7 @@ func TestASuspendedTeamInvitesNobody(t *testing.T) {
 	if _, err := s.Invite(ctx, operator, email, team, "member"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Store.Pool().Exec(ctx, `UPDATE paperboat.teams SET suspended=true WHERE team_id=$1`, team); err != nil {
+	if _, err := s.Store.Pool().Exec(ctx, `UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by='operator_test' WHERE team_id=$1`, team); err != nil {
 		t.Fatal(err)
 	}
 	f.claims = map[string]any{"sub": "subject-" + email, "email": email, "email_verified": true}
