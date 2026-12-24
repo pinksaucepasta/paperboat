@@ -12,7 +12,6 @@ import (
 // registerOperatorAnalytics serves the product-analytics read proxy. All routes sit behind the operator guard, so
 // every read is audited; the PostHog key never leaves the server and callers pick only an app and a day range.
 func registerOperatorAnalytics(mux *http.ServeMux, opts Options) {
-	mux.Handle("GET /v1/admin/analytics/status", operatorRoute(opts, analyticsStatus(opts.OperatorAnalytics)))
 	mux.Handle("GET /v1/admin/analytics/site", operatorRoute(opts, analyticsRead(opts.OperatorAnalytics, siteRead)))
 	mux.Handle("GET /v1/admin/analytics/console", operatorRoute(opts, analyticsRead(opts.OperatorAnalytics, consoleRead)))
 }
@@ -23,12 +22,6 @@ func siteRead(ctx context.Context, s *posthogquery.Service, days int) (any, erro
 
 func consoleRead(ctx context.Context, s *posthogquery.Service, days int) (any, error) {
 	return s.Console(ctx, days)
-}
-
-func analyticsStatus(service *posthogquery.Service) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, SuccessResponse{Data: service.Status()})
-	})
 }
 
 func analyticsRead(service *posthogquery.Service, read func(context.Context, *posthogquery.Service, int) (any, error)) http.Handler {

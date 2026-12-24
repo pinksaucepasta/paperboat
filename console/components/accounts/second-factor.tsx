@@ -3,8 +3,9 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { accountCall, type FactorSetup, type RecoveryCodes as Codes } from "@/lib/accounts"
-import { Failed, TextInput } from "@/components/accounts/parts"
+import { Failed } from "@/components/accounts/parts"
 import { AuthenticatorCode } from "@/components/authenticator-code"
+import { CodeField } from "@/components/code-field"
 import { RecoveryCodes } from "@/components/recovery-codes"
 import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -48,7 +49,7 @@ export function SecondFactorSetup({ onDone }: { onDone: () => void }) {
       ) : (
         <Skeleton className="size-48 self-center" />
       )}
-      <TextInput label="6-digit code" inputMode="numeric" autoComplete="one-time-code" required value={code} onChange={setCode} />
+      <CodeField value={code} onChange={setCode} error={confirm.error} />
       <Failed error={confirm.error} />
       <Button type="submit" size="lg" disabled={!setup.data || confirm.isPending}>
         Confirm

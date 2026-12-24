@@ -165,12 +165,6 @@ func TestRefusesUnlistedRangesAndMissingConfiguration(t *testing.T) {
 	if _, err := unset.Console(context.Background(), 7); !errors.Is(err, ErrNotConfigured) {
 		t.Fatalf("nil service err=%v", err)
 	}
-	if st := New(Config{Host: "https://posthog.example.test"}).Status(); st.Configured {
-		t.Fatalf("host without project and key must not count as configured: %+v", st)
-	}
-	if st := s.Status(); !st.Configured || st.Host == "" || !strings.HasSuffix(st.URL, "/project/123") {
-		t.Fatalf("status=%+v", st)
-	}
 }
 
 func TestQueryNeverFollowsARedirectWithTheKey(t *testing.T) {

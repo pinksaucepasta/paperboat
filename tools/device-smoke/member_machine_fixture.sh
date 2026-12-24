@@ -21,7 +21,7 @@ ct ./pb install --json >/dev/null
 pbx=/usr/local/bin/pb
 # a systemd container has no keyring: the member's session credentials go to a file (teammate_login.py copies this setting)
 shown=$(ct "$pbx config show --json")
-echo "$shown" | python3 -c 'import json,sys; d=json.load(sys.stdin); d=d.get("data",d); print(json.dumps({"server_url": d["server_url"], "auth": {"allow_file_fallback": True}}))' |
+echo "$shown" | python3 -c 'import json,sys; d=json.load(sys.stdin); d=d.get("data",d); print(json.dumps({"server_url": d["server"], "auth": {"allow_file_fallback": True}}))' |
   ssh "$host" "$CT_DOCKER exec -i -u $CT_USER $name sh -c 'mkdir -p $CT_HOME/.config/paperboat && cat > $CT_HOME/.config/paperboat/config.json'"
 # the member's CLI session is the controlled teammate profile (teammate_signin.py), apart from the device's own identity;
 # /home/pbt/pbm runs pb as that profile (team_two_account.py --member-pb)

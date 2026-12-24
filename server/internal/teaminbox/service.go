@@ -106,18 +106,14 @@ type Page struct {
 }
 
 type Service struct {
-	buckets       Buckets
-	transfer      serverconfig.FileTransferPolicy
-	db            *db.DB
-	now           func() time.Time
-	encryptionKey string
-	smtpFactory   func(SMTPConfig) (ReceiptSender, error)
-	vaultIssuer   string
+	buckets     Buckets
+	transfer    serverconfig.FileTransferPolicy
+	db          *db.DB
+	now         func() time.Time
+	vaultIssuer string
 	// sharingKeys reads account vault sharing keys; tests replace it instead of building signed vaults.
 	sharingKeys func(context.Context, *db.Tx, []string) (map[string][]byte, error)
 }
-
-func (s *Service) ConfigureEncryptionKey(key string) { s.encryptionKey = key }
 
 type Policy struct {
 	Acceptance   string `json:"acceptance"`
@@ -129,7 +125,7 @@ func New(store *db.DB, transfer serverconfig.FileTransferPolicy) (*Service, erro
 	if store == nil || transfer.MaxBatchFiles < 1 {
 		return nil, ErrInvalid
 	}
-	s := &Service{db: store, transfer: transfer, now: func() time.Time { return time.Now().UTC() }, smtpFactory: func(config SMTPConfig) (ReceiptSender, error) { return NewSMTPReceiptSender(config) }}
+	s := &Service{db: store, transfer: transfer, now: func() time.Time { return time.Now().UTC() }}
 	s.sharingKeys = s.vaultSharingKeys
 	return s, nil
 }

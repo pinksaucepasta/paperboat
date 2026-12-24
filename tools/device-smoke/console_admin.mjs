@@ -13,8 +13,8 @@ if (!origin) {
   process.exit(1)
 }
 const [email, password, key] = readFileSync(process.env.OPERATOR_CRED, "utf8").split("\n").map((line) => line.trim())
-const pages = ["/", "/overview", "/users", "/teams", "/machines", "/billing", "/money", "/analytics", "/health", "/health?tab=capacity", "/health?tab=traffic", "/fleet",
-  "/fleet?tab=floor", "/infrastructure", "/security", "/abuse", "/abuse?tab=networks", "/support", "/announcements", "/announcements?tab=email", "/status", "/sentry", "/audit", "/operators", "/keys"]
+const pages = ["/", "/overview", "/overview?tab=problems", "/overview?tab=status", "/errors", "/errors?tab=tracker", "/users", "/teams", "/machines", "/abuse", "/abuse?tab=blocked",
+  "/regions", "/servers", "/releases", "/announcements", "/analytics", "/audit", "/settings", "/settings?tab=operators", "/settings?tab=plans", "/settings?tab=me", "/settings?tab=emergency"]
 const details = ["/machines", "/teams", "/users"]
 let failed = 0
 const log = (ok, step, detail = "") => {
@@ -39,7 +39,7 @@ const page = await context.newPage()
 let broken = []
 page.on("response", (r) => {
   const path = new URL(r.url()).pathname
-  // "no break-glass run yet" is a 404 the Keys page shows as its empty state (components/breakglass.tsx)
+  // "no break-glass run yet" is a 404 Settings, Emergency shows as its empty state (components/settings/emergency.tsx)
   if (path.startsWith("/api/") && r.status() >= 400 && !(r.status() === 404 && path === "/api/v1/admin/breakglass/runs/latest")) broken.push(`${r.request().method()} ${path.replace(/[A-Za-z]+_[A-Za-z0-9-]{8,}/g, ":id")} ${r.status()}`)
 })
 page.on("pageerror", (e) => broken.push("page error: " + String(e.message).split("\n")[0].slice(0, 120)))

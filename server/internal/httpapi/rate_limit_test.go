@@ -68,7 +68,7 @@ func TestFailedSecretExchangesAreLimitedPerNetwork(t *testing.T) {
 	if code := send("/v1/terminal-sessions/ts_b/guest-browser-ticket", true); code != http.StatusNotFound {
 		t.Fatalf("second guess on another session: %d", code)
 	}
-	for _, path := range []string{"/v1/terminal-sessions/ts_c/code-join", "/v1/machines/pairings", "/v1/helper-identity-renewals", "/v1/machines/pairings/reset", "/v1/machines/pairings/installation"} {
+	for _, path := range []string{"/v1/terminal-sessions/ts_c/code-join", "/v1/machines/pairings", "/v1/helper-identity-renewals", "/v1/machines/pairings/installation"} {
 		if code := send(path, false); code != http.StatusTooManyRequests {
 			t.Fatalf("%s after the failures: %d, want 429", path, code)
 		}

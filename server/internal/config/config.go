@@ -433,8 +433,8 @@ type Certificates struct {
 	// DNSWriteBase, when set, confines every DNS write to TXT records at or under this name
 	// (a staging server sharing a key with a production zone).
 	DNSWriteBase string `json:"dns_write_base"`
-	// ManageEdgeWildcards makes the server publish the tunnel and runtime wildcard names (A/AAAA of every ready,
-	// non-draining managed edge). A hand-made wildcard record makes the first publication conflict until it is deleted.
+	// ManageEdgeWildcards makes the server make all its address records: the tunnel and runtime wildcard names (A/AAAA of every ready,
+	// non-draining managed edge) and the names of its nodes, regions and own parts. On with a DNS key unless the environment names it. A hand-made wildcard record makes the first publication conflict until it is deleted.
 	ManageEdgeWildcards             bool          `json:"manage_edge_wildcards"`
 	CAAResolver                     string        `json:"caa_resolver"`
 	DistributionCredentialReference string        `json:"distribution_credential_reference"`
@@ -657,6 +657,10 @@ func Load(ctx context.Context, opts LoadOptions) (Config, error) {
 	// Production refuses to run without managed certificates, so they are on there unless the environment says.
 	if _, set := opts.LookupEnv("PAPERBOAT_CERTIFICATES_ENABLED"); !set && cfg.Environment == EnvironmentProduction {
 		cfg.Certificates.Enabled = true
+	}
+	// Whoever gives the server a DNS key makes no record by hand. A staging server's key may make no address records at all.
+	if _, set := opts.LookupEnv("PAPERBOAT_CERTIFICATES_MANAGE_EDGE_WILDCARDS"); !set && cfg.UsesDNS() && cfg.Certificates.DNSWriteBase == "" {
+		cfg.Certificates.ManageEdgeWildcards = true
 	}
 	if err := cfg.loadGeneratedSecrets(); err != nil {
 		return Config{}, err

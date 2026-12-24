@@ -88,7 +88,6 @@ type Service struct {
 	// edgeSessions is the session last attached to each edge node, so the log can say that it changed; guarded by hubsMu.
 	edgeSessions map[string]attachedSession
 	hubsChanged  chan struct{}
-	served       bool
 	// tunnelsServed: every edge of the attachment serves this agent's tunnels as endpoint routes
 	// (PLAN 3a step 4); tunnelsChanged is closed and replaced when it changes.
 	tunnelsServed  bool

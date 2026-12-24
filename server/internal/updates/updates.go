@@ -376,7 +376,7 @@ func (s *Service) Start(ctx context.Context, in Start) (installation.UpdateRun, 
 	if err != nil {
 		return none, err
 	}
-	run := run{id: in.RunID, version: in.Version, state: "running", by: in.By, shortStop: checks.ShortStop, stopAfterServer: in.StopAfterServer, hold: time.Duration(leader.server.HoldSeconds) * time.Second}
+	run := run{id: in.RunID, version: in.Version, state: "running", by: in.By, shortStop: checks.ShortStop, stopAfterServer: in.StopAfterServer, hold: time.Duration(leader.server.HoldSeconds) * time.Second, trafficSteps: leader.server.TrafficSteps}
 	return s.create(ctx, run, "update.started", func(tx *db.Tx) ([]step, error) { return s.plan(ctx, tx, leader, settings) })
 }
 
@@ -399,8 +399,8 @@ func (s *Service) create(ctx context.Context, r run, event string, steps func(*d
 			return err
 		}
 		r.started = s.Now().UTC()
-		if _, err = tx.Exec(ctx, `INSERT INTO paperboat.installation_updates(run_id,version,state,started_by,short_stop,stop_after_server,only_region,hold_seconds,started_at)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, r.id, r.version, r.state, r.by, r.shortStop, r.stopAfterServer, r.onlyRegion, int(r.hold/time.Second), r.started); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO paperboat.installation_updates(run_id,version,state,started_by,short_stop,stop_after_server,only_region,hold_seconds,traffic_steps,started_at)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, r.id, r.version, r.state, r.by, r.shortStop, r.stopAfterServer, r.onlyRegion, int(r.hold/time.Second), r.trafficSteps, r.started); err != nil {
 			return err
 		}
 		for i, p := range planned {
@@ -517,7 +517,7 @@ func (s *Service) UpdateRegion(ctx context.Context, operator, region string) (in
 		return installation.UpdateRun{}, err
 	}
 	hold := time.Duration(max(leader.server.HoldSeconds, 1)) * time.Second
-	r := run{id: "upd_" + uuid.NewString(), version: s.Version, state: "running", by: operator, onlyRegion: region, hold: hold}
+	r := run{id: "upd_" + uuid.NewString(), version: s.Version, state: "running", by: operator, onlyRegion: region, hold: hold, trafficSteps: max(leader.server.TrafficSteps, 1)}
 	return s.create(ctx, r, "update.region_started", func(tx *db.Tx) ([]step, error) {
 		all, err := s.plan(ctx, tx, leader, Settings{})
 		if err != nil {

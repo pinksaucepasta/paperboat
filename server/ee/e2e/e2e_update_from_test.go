@@ -120,12 +120,21 @@ func (e *e2eCore) updateFrom(machine, file string) (map[string]any, string, erro
 	return result, out, nil
 }
 
-// installing checks update-from's answer: paperboatd verified and installed the build and restarts onto it (the
-// outcome is confirmed or rolled back after the restart, rootupdate.ConfirmOrRollback).
-func installing(result map[string]any, want string) error {
+// installed checks update-from's answer: paperboatd verified and installed the build, and pb stayed until the restart
+// confirmed it (rootupdate.ConfirmOrRollback).
+func installed(result map[string]any, want string) error {
 	data, _ := result["data"].(map[string]any)
-	if ok, _ := result["ok"].(bool); !ok || data["result"] != "restarting" || data["to"] != want {
-		return fmt.Errorf("pb update --from answered %v, want ok:true result restarting to %q", result, want)
+	if ok, _ := result["ok"].(bool); !ok || data["result"] != "updated" || data["to"] != want {
+		return fmt.Errorf("pb update --from answered %v, want ok:true result updated to %q", result, want)
+	}
+	return nil
+}
+
+// wentBack checks the answer for a broken build: pb stayed through the rollback and says the version did not change.
+func wentBack(result map[string]any) error {
+	failure, _ := result["error"].(map[string]any)
+	if ok, _ := result["ok"].(bool); ok || failure["code"] != "update_rolled_back" || failure["state_changed"] != false {
+		return fmt.Errorf("pb update --from answered %v, want ok:false code update_rolled_back, state unchanged", result)
 	}
 	return nil
 }
@@ -228,7 +237,7 @@ func (e *e2eCore) updateFromBroken(machine, peer, fault string) error {
 	if err != nil {
 		return err
 	}
-	if err := installing(result, candidateVersion(fault)); err != nil {
+	if err := wentBack(result); err != nil {
 		return err
 	}
 	return waitFor(updateRolledBackWait, func() error {
@@ -251,7 +260,7 @@ func (e *e2eCore) updateFromHealthy(machine, peer string) error {
 	if err != nil {
 		return err
 	}
-	if err := installing(result, want); err != nil {
+	if err := installed(result, want); err != nil {
 		return err
 	}
 	// Confirmed once the host child said ready and stayed ready for the stability window (one minute).
@@ -343,7 +352,7 @@ func (e *e2eCore) updateStopped(machine string) error {
 	if err != nil {
 		return err
 	}
-	if err := installing(result, want); err != nil {
+	if err := installed(result, want); err != nil {
 		return err
 	}
 	offline := func() error {

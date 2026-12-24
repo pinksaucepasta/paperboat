@@ -96,7 +96,7 @@ var commandHelpDetails = map[string]string{
 	"pb config customize validate":            "Check the current preference document for invalid keys, values, and command expansions. Validation does not execute a shortcut or change preferences.",
 	"pb config force":                         "Force one pull or push direction for the named machine, optionally limited to a path. This bypasses the normal conflict choice for that scope; the confirmation names the direction.",
 	"pb config path":                          "Print the active CLI configuration file path. The result identifies local settings, not a synchronized repository or ENV vault file.",
-	"pb config show":                          "Show effective local configuration after defaults and file settings are applied. Credentials and ENV secret values are not included in this output.",
+	"pb config show":                          "Show effective local configuration after defaults and file settings are applied. Lines that pb config set cannot change say where they are set. Credentials and ENV secret values are not included in this output.",
 	"pb config status":                        "Report synchronization state and any pending review or conflict for one machine or all assignments. Use this before approving or forcing a direction.",
 	"pb config status-bar":                    "Inspect, set, preview, or reset local status-bar preferences. These settings affect interactive terminal display and do not modify remote shell state.",
 	"pb config status-bar preview":            "Render the current status bar at the requested width without opening a remote session. Use it to check truncation and theme choices before connecting.",

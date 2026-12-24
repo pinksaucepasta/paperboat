@@ -11,7 +11,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
@@ -84,10 +86,10 @@ var serverProbe = func(ctx context.Context, address, host, path string, roots *x
 }
 
 // installServer is applyServerInstall for a machine that may run a node too. The edge there asks its server over HTTPS before it
-// opens port 443, and the certificate for that comes only through port 443. So until the node is set up the server's own proxy has the
-// port and gets the certificates; then it moves behind the edge, which hands it the later renewals.
+// opens port 443, and without a DNS company the certificate for that comes only through port 443. So until the node is set up the
+// server's own proxy has the port and gets the certificates; then it moves behind the edge, which hands it the later renewals.
 func installServer(ctx context.Context, in serverInstall, noService bool, out io.Writer) error {
-	if !in.config.BehindEdge || in.config.TLS != containers.TLSACME || noService || in.restoring {
+	if !in.config.BehindEdge || noService || in.restoring {
 		return applyServerInstall(ctx, in, noService, out)
 	}
 	ready, err := selfhost.RuntimeReady(in.dir)
@@ -95,6 +97,16 @@ func installServer(ctx context.Context, in serverInstall, noService bool, out io
 		return err
 	}
 	if ready {
+		return applyServerInstall(ctx, in, noService, out)
+	}
+	if !in.existing { // the edge takes ports 80 and 443 later: who holds one is said now, not by an edge that does not start
+		alone := in.config
+		alone.BehindEdge = false
+		if err := hostCheck(alone, false); err != nil {
+			return err
+		}
+	}
+	if in.config.TLS != containers.TLSACME || in.config.OverDNS {
 		return applyServerInstall(ctx, in, noService, out)
 	}
 	in.config.BehindEdge, in.certificates = false, true
@@ -132,7 +144,7 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		return commandError("the log size setting is invalid: " + err.Error() + "; fix it in the settings file and run pbh apply again")
 	}
 	if !in.existing {
-		if err := hostCheck(*c, c.TLS == containers.TLSACME && !in.restoring); err != nil {
+		if err := hostCheck(*c, c.TLS == containers.TLSACME && !in.restoring && !c.OverDNS); err != nil {
 			return err
 		}
 	}
@@ -214,7 +226,7 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		return err
 	}
 	timeout := serverHTTPSTimeout
-	if in.existing && !in.certificates {
+	if in.existing && !in.certificates && !c.OverDNS { // over DNS the first one may still be on its way, as after a restore
 		timeout = time.Minute
 	}
 	if err := waitPublicHTTPS(ctx, in.dir, *c, c.HTTPSAddress(), timeout); err != nil {
@@ -281,7 +293,7 @@ func registryLogin(file *settings.File) (*containers.RegistryLogin, error) {
 }
 
 // checkServerHost runs before a first install changes anything: the ports Caddy and the server bind are free, and
-// the API name resolves (Let's Encrypt reaches this host through it).
+// the API name resolves (Let's Encrypt reaches this host through it), unless the server makes that record itself.
 func checkServerHost(c containers.ServerConfig, public bool) error {
 	addresses := []string{":80", ":443", "127.0.0.1:8080", "127.0.0.1:8081"} // 8081: an upgrade's new server
 	if c.BehindEdge {                                                        // the edge's own ports are checked with the node
@@ -290,7 +302,11 @@ func checkServerHost(c containers.ServerConfig, public bool) error {
 	for _, address := range addresses {
 		listener, err := net.Listen("tcp", address)
 		if err != nil {
-			return commandError(fmt.Sprintf("port %s is in use on this host; the server's HTTPS proxy and API need it, stop what holds it (ss -ltnp) and rerun", strings.TrimPrefix(address, ":")))
+			port := strings.TrimPrefix(address, ":")
+			if errors.Is(err, syscall.EADDRINUSE) && (port == "80" || port == "443") {
+				return commandError(fmt.Sprintf("port %s is taken by %s. Paperboat needs ports 80 and 443 for itself: stop that program or use another machine, then run pbh apply again", port, portHolder(port)))
+			}
+			return commandError(fmt.Sprintf("port %s is in use on this host; the server's HTTPS proxy and API need it, stop what holds it (ss -ltnp) and rerun", port))
 		}
 		listener.Close()
 	}
@@ -305,6 +321,17 @@ func checkServerHost(c containers.ServerConfig, public bool) error {
 		}
 	}
 	return nil
+}
+
+var listeningProgram = regexp.MustCompile(`users:\(\("([^"]+)"`)
+
+// portHolder is the program that listens on the TCP port, as ss names it to root.
+func portHolder(port string) string {
+	listed, err := execCommander(context.Background(), "ss", "-Hltnp", "sport = :"+port)
+	if found := listeningProgram.FindStringSubmatch(listed); err == nil && found != nil {
+		return found[1]
+	}
+	return "another program"
 }
 
 // waitServerReady waits for the service to report this server image ready, printing an upgrade's steps, and fails as
@@ -369,7 +396,10 @@ func waitPublicHTTPS(ctx context.Context, dir string, c containers.ServerConfig,
 		}
 		select {
 		case <-wait.Done():
-			hint := fmt.Sprintf("check that %s points at this host and that ports 80 and 443 are open to the internet (Let's Encrypt connects to them), or that the key of "+installation.DNSProvider+" works (pbh logs server)", strings.Join(c.Hosts(), " and "))
+			hint := fmt.Sprintf("check that %s points at this host and that ports 80 and 443 are open to the internet (Let's Encrypt connects to them)", strings.Join(c.Hosts(), " and "))
+			if c.OverDNS {
+				hint = "check that the key in " + installation.DNSPrefix + "* works (pbh logs server)"
+			}
 			if c.TLS == containers.TLSInternal {
 				hint = "check pbh logs proxy"
 			}
@@ -393,19 +423,8 @@ func proxyRoots(ctx context.Context, dir string) (*x509.CertPool, error) {
 }
 
 func printServerDone(out io.Writer, in serverInstall) {
-	c := in.config
-	if in.existing {
-		fmt.Fprintf(out, "Paperboat is up to date with its settings; https://%s is healthy.\n", c.APIHost())
-		return
-	}
-	fmt.Fprintf(out, "Paperboat server installed: https://%s\nSign in with %s: that account is the first operator.\n", c.APIHost(), c.Email)
-	if !in.databaseHere {
-		fmt.Fprintln(out, "Have the database backed up where it runs: pbh does not do it.")
-	}
-	if c.TLS == containers.TLSInternal {
-		// Only the CA certificate (public) is printed or copied, never the proxy's key.
-		ca := containers.ProxyCAFile(in.dir)
-		fmt.Fprintf(out, "Certificates come from this server's own CA, which every client must trust. On a Linux client:\n  sudo cp %s /usr/local/share/ca-certificates/paperboat.crt && sudo update-ca-certificates\nOn edges and relays pass it as pbh install --control-ca %s.\n", ca, ca)
+	if in.existing { // a first install ends with firstScreen
+		fmt.Fprintf(out, "Paperboat is up to date with its settings; https://%s is healthy.\n", in.config.APIHost())
 	}
 }
 

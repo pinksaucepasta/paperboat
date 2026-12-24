@@ -265,3 +265,26 @@ func TestDoctorReportsEveryFilteringLayer(t *testing.T) {
 		t.Errorf("no-firewall line missing:\n%s", out)
 	}
 }
+
+func TestDoctorNamesTheRecordThatIsMissingOrLeadsElsewhere(t *testing.T) {
+	records := map[string][]string{"api.example.test": {"203.0.113.7"}, "admin.example.test": {"198.51.100.9"}}
+	lookup := func(_ context.Context, host string) ([]string, error) {
+		if found := records[host]; found != nil {
+			return found, nil
+		}
+		return nil, &net.DNSError{Name: host, IsNotFound: true}
+	}
+	var out strings.Builder
+	hosts := []string{"api.example.test", "app.example.test", "admin.example.test"}
+	if problems := checkNames(t.Context(), hosts, "203.0.113.7", lookup, &out); problems != 2 {
+		t.Fatalf("%d problems: %s", problems, out.String())
+	}
+	for _, want := range []string{"ok   api.example.test leads to 203.0.113.7", "FIX  app.example.test has no DNS record", "FIX  admin.example.test leads to 198.51.100.9, not to this machine (203.0.113.7)"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %q in %s", want, out.String())
+		}
+	}
+	if problems := checkNames(t.Context(), hosts[2:], "", lookup, io.Discard); problems != 0 {
+		t.Error("a machine whose address is not known was judged by it")
+	}
+}

@@ -27,18 +27,27 @@ type Settings struct {
 	Rules       signinrules.Rules `json:"rules"`
 	YourAddress string            `json:"your_address"`
 	Mail        bool              `json:"mail"`
+	// PasswordOnly is how many people could not sign in any more with passwords off.
+	PasswordOnly int `json:"password_only"`
 }
+
+const countPasswordOnly = `SELECT count(*) FROM paperboat.users u WHERE ` + signinrules.PasswordOnly
 
 func (s *Service) Settings(ctx context.Context) (Settings, error) {
 	rules, err := signinrules.Read(ctx, s.Store.Pool())
-	return Settings{Rules: rules, YourAddress: audit.ClientFrom(ctx).IP, Mail: s.Mail.Enabled()}, err
+	if err != nil {
+		return Settings{}, err
+	}
+	out := Settings{Rules: rules, YourAddress: audit.ClientFrom(ctx).IP, Mail: s.Mail.Enabled()}
+	err = s.Store.Pool().QueryRow(ctx, countPasswordOnly).Scan(&out.PasswordOnly)
+	return out, err
 }
 
 func adminEventTx(ctx context.Context, tx *db.Tx, admin, event, kind, id string, changes ...audit.Change) error {
 	return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: admin, ActorType: audit.ActorAdmin, EventType: event, ResourceType: kind, ResourceID: id, Changes: changes})
 }
 
-// SaveRules stores the rules unless they lock out whoever saves them, or every admin. confirmed: everyone may register and
+// SaveRules stores the rules unless they lock out whoever saves them, or every admin: who turns passwords off has a provider of their own. confirmed: everyone may register and
 // joins a team, and the admin said yes to that.
 func (s *Service) SaveRules(ctx context.Context, admin string, rules signinrules.Rules, confirmed bool) (Settings, error) {
 	rules, err := rules.Clean()
@@ -52,6 +61,7 @@ func (s *Service) SaveRules(ctx context.Context, admin string, rules signinrules
 	if rules.Registrations == signinrules.RegistrationsEveryone && rules.JoinTeamID != "" && !confirmed {
 		return Settings{}, ErrEveryoneJoins
 	}
+	out := Settings{Rules: rules, YourAddress: address, Mail: s.Mail.Enabled()}
 	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := lockSettingsTx(ctx, tx); err != nil {
 			return err
@@ -60,11 +70,14 @@ func (s *Service) SaveRules(ctx context.Context, admin string, rules signinrules
 		if err != nil {
 			return err
 		}
-		if !rules.Password {
-			if found, err := operatorauth.AdminWithProviderTx(ctx, tx, ""); err != nil {
+		if before.Password && !rules.Password {
+			var connected bool
+			if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM operator_accounts a JOIN user_identities i ON i.user_id=a.user_id
+ JOIN sign_in_providers p ON i.provider='oidc:'||p.id AND p.enabled WHERE a.id=$1)`, admin).Scan(&connected); err != nil {
 				return err
-			} else if !found {
-				return ErrLastAdminSignIn
+			}
+			if !connected {
+				return ErrConnectFirst
 			}
 		}
 		if rules.JoinTeamID != "" {
@@ -85,9 +98,12 @@ func (s *Service) SaveRules(ctx context.Context, admin string, rules signinrules
 				return err
 			}
 		}
+		if err = tx.QueryRow(ctx, countPasswordOnly).Scan(&out.PasswordOnly); err != nil {
+			return err
+		}
 		return adminEventTx(ctx, tx, admin, "sign_in.rules_changed", "sign_in", "sign-in", ruleChanges(before, rules)...)
 	})
-	return Settings{Rules: rules, YourAddress: address, Mail: s.Mail.Enabled()}, err
+	return out, err
 }
 
 // lockSettingsTx lets one change to how admins sign in be judged at a time: two at once could each leave the other's way.

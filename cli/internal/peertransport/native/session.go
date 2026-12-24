@@ -42,7 +42,6 @@ type Session struct {
 	closing       atomic.Bool
 	unconfirmed   atomic.Bool // dropped because the server never confirmed it (watchConfirmation)
 	err           error
-	scopeMu       sync.Mutex
 	carrier       *admission.Lease
 
 	// A shared session (Owner.DialShared) is one QUIC association many callers open streams on. The association itself
