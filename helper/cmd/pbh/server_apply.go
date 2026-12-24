@@ -226,7 +226,9 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		return err
 	}
 	timeout := serverHTTPSTimeout
-	if in.existing && !in.certificates && !c.OverDNS { // over DNS the first one may still be on its way, as after a restore
+	// A page that is new here may need its certificate, and over DNS the first one may still be on its way, as after a restore.
+	samePages := c.Images.Console == in.previous.Images.Console && c.Images.Admin == in.previous.Images.Admin
+	if in.existing && !in.certificates && !c.OverDNS && samePages {
 		timeout = time.Minute
 	}
 	if err := waitPublicHTTPS(ctx, in.dir, *c, c.HTTPSAddress(), timeout); err != nil {
@@ -300,15 +302,9 @@ func checkServerHost(c containers.ServerConfig, public bool) error {
 		addresses = append(addresses[2:], c.HTTPSAddress())
 	}
 	for _, address := range addresses {
-		listener, err := net.Listen("tcp", address)
-		if err != nil {
-			port := strings.TrimPrefix(address, ":")
-			if errors.Is(err, syscall.EADDRINUSE) && (port == "80" || port == "443") {
-				return commandError(fmt.Sprintf("port %s is taken by %s. Paperboat needs ports 80 and 443 for itself: stop that program or use another machine, then run pbh apply again", port, portHolder(port)))
-			}
-			return commandError(fmt.Sprintf("port %s is in use on this host; the server's HTTPS proxy and API need it, stop what holds it (ss -ltnp) and rerun", port))
+		if err := portFree(address); err != nil {
+			return err
 		}
-		listener.Close()
 	}
 	if !public {
 		return nil // a private install's names resolve where its clients are (LAN DNS, hosts files)
@@ -321,6 +317,19 @@ func checkServerHost(c containers.ServerConfig, public bool) error {
 		}
 	}
 	return nil
+}
+
+// portFree refuses a TCP port that something on this machine has already.
+func portFree(address string) error {
+	listener, err := net.Listen("tcp", address)
+	if err == nil {
+		return listener.Close()
+	}
+	port := strings.TrimPrefix(address, ":")
+	if errors.Is(err, syscall.EADDRINUSE) && (port == "80" || port == "443") {
+		return commandError(fmt.Sprintf("port %s is taken by %s. Paperboat needs ports 80 and 443 for itself: stop that program or use another machine, then run pbh apply again", port, portHolder(port)))
+	}
+	return commandError(fmt.Sprintf("port %s is in use on this host; the server's HTTPS proxy and API need it, stop what holds it (ss -ltnp) and rerun", port))
 }
 
 var listeningProgram = regexp.MustCompile(`users:\(\("([^"]+)"`)
@@ -403,7 +412,11 @@ func waitPublicHTTPS(ctx context.Context, dir string, c containers.ServerConfig,
 			if c.TLS == containers.TLSInternal {
 				hint = "check pbh logs proxy"
 			}
-			return fmt.Errorf("%w: %w", commandError("the server runs, but HTTPS on "+c.APIHost()+" does not answer with a valid certificate: "+hint+", then run pbh apply again"), last)
+			what := "the server runs, but HTTPS on " + c.APIHost()
+			if c.PagesOnly {
+				what = "HTTPS on " + strings.Join(c.Hosts(), " and ")
+			}
+			return fmt.Errorf("%w: %w", commandError(what+" does not answer with a valid certificate: "+hint+", then run pbh apply again"), last)
 		case <-time.After(3 * time.Second):
 		}
 	}
@@ -432,7 +445,7 @@ func printServerDone(out io.Writer, in serverInstall) {
 type serverFiles map[string][]byte // nil value: the file did not exist
 
 func snapshotServerFiles(dir string, secrets map[string]string) (serverFiles, error) {
-	paths := []string{filepath.Join(dir, containers.ServerConfigFile), containers.ServerEnvFile(dir)}
+	paths := []string{filepath.Join(dir, containers.ServerConfigFile), containers.ServerEnvFile(dir), containers.PageSettingsFile(dir, "console"), containers.PageSettingsFile(dir, "admin")}
 	for name := range secrets {
 		paths = append(paths, filepath.Join(containers.ServerSecretsDir(dir), name))
 	}

@@ -58,7 +58,7 @@ also when `N` has no entry in `/etc/passwd` (set `HOME` to a directory it can wr
   without one. `pb connect` and `pb exec` need neither.
 - **Recipes** (`PB_RECIPE`): the values go to that user's own startup files and config directory instead of `/etc`, so
   other users of the container do not get them.
-- **Updates**: a new image, or the install line run again as that user, then a restart.
+- **Updates**: a new image, or the install command run again as that user, then a restart.
 
 ## Building the image
 

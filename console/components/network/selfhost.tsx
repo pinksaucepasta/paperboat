@@ -121,7 +121,7 @@ export function RemovedServerDialog({ name, onClose }: { name: string; onClose: 
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogTitle>{name} removed</DialogTitle>
         <p className="text-sm text-muted-foreground">pbh stays on the machine until someone runs this there:</p>
-        <CommandBlock command="sudo pbh uninstall --remove-data" />
+        <CommandBlock command="pbh uninstall --remove-data" />
       </DialogContent>
     </Dialog>
   )

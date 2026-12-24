@@ -23,14 +23,17 @@ export function reportsShownError(error: unknown): boolean {
   return !(error.status === 0 || error.status === 502 || error.status === 503 || error.status === 504)
 }
 
+/** Refusals of what the person typed (a wrong password or code, a password the rules refuse): nothing for support to look up. */
+const typos = new Set(["wrong_credentials", "wrong_code", "invalid_credentials", "invalid_code", "mfa_invalid", "password_common", "password_rules"])
+
 /**
  * Whether the reference shown for `error` finds anything: the server's own, or one minted for an error without it. Minted
  * ones are found by their tag when reported (above). What the browser made with no answer from Paperboat (the offline
  * notice, code network or timeout, status 0) is never reported and never reached the server: a reference for it finds
  * nothing, so none is shown. The same holds for a refusal the console worded itself (a 4xx it made, a team bucket or
- * machine connection that failed in the browser).
+ * machine connection that failed in the browser), and for what the person can only have mistyped.
  */
 export function mintsFindableReference(error: unknown): boolean {
   if (!(error instanceof ApiError)) return true
-  return Boolean(error.reference) || reportsShownError(error)
+  return !typos.has(error.code) && (Boolean(error.reference) || reportsShownError(error))
 }

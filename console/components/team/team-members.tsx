@@ -672,7 +672,7 @@ function InvitationsTable({
           <col className="hidden w-28 sm:table-column" />
           <col className="hidden w-28 md:table-column" />
           <col className="hidden w-28 md:table-column" />
-          <col className="w-44" />
+          <col className="w-40 sm:w-44" />
         </colgroup>
         <ListHead>
             <th>Email</th>
@@ -708,7 +708,7 @@ function InvitationsTable({
                 <td className="hidden text-muted-foreground md:table-cell">
                   <Time iso={invitation.expires_at} relative />
                 </td>
-                <td className="text-right">
+                <td className="text-right max-sm:px-0!">
                   <Button
                     variant="ghost"
                     disabled={!teamLive.mail || resend.isPending}

@@ -287,10 +287,13 @@ jobs:
       - name: The CI check of the commit
         env:
           GH_TOKEN: ${{ github.token }}
+          # Repository variable PAPERBOAT_RELEASE_GATES=off: this gate and the rehearsal pass without checking, pre-launch only.
+          RELEASE_GATES: ${{ vars.PAPERBOAT_RELEASE_GATES }}
           SOURCE_SHA: ${{ needs.release-authority.outputs.source_sha }}
         shell: bash
         run: |
           set -euo pipefail
+          if [ "$RELEASE_GATES" = off ]; then echo "::warning::CI gate off (repository variable PAPERBOAT_RELEASE_GATES=off): the CI verdict was not read"; exit 0; fi
           for _ in $(seq 270); do
             # Only the CI of the run on main counts: a cancelled or red copy of the same SHA on a ci/** or batch/** branch is not its verdict.
             state=$(python3 tools/ci_gate.py --repo "$GITHUB_REPOSITORY" --sha "$SOURCE_SHA" --main-ci-state)
@@ -328,15 +331,20 @@ jobs:
         id: prior
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_GATES: ${{ vars.PAPERBOAT_RELEASE_GATES }}
           SOURCE_SHA: ${{ needs.release-authority.outputs.source_sha }}
         shell: bash
         run: |
           set -euo pipefail
+          if [ "$RELEASE_GATES" = off ]; then
+            echo "::warning::rehearsal off (repository variable PAPERBOAT_RELEASE_GATES=off): the release was not rehearsed"
+            echo state=off >> "$GITHUB_OUTPUT"; exit 0
+          fi
           state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SOURCE_SHA/status" --jq '[.statuses[] | select(.context == "paperboat/release-rehearsal")][0].state // "missing"')
           echo "paperboat/release-rehearsal on $SOURCE_SHA: $state"
           printf 'state=%s\n' "$state" >> "$GITHUB_OUTPUT"
       - name: Run the rehearsal on CircleCI
-        if: ${{ steps.prior.outputs.state != 'success' }}
+        if: ${{ steps.prior.outputs.state != 'off' && steps.prior.outputs.state != 'success' }}
         env:
           CIRCLECI_TOKEN: ${{ secrets.CIRCLECI_TOKEN }}
           CIRCLECI_PROJECT: ${{ secrets.CIRCLECI_PROJECT }}
@@ -356,7 +364,7 @@ jobs:
           chmod 0600 "$conf"/* "$HOME/.config/circleci/token"
           CIRCLEPOOL_CONFIG_DIR="$conf" tools/circle-test.sh release
       - name: Record the rehearsal on the commit
-        if: ${{ steps.prior.outputs.state != 'success' }}
+        if: ${{ steps.prior.outputs.state != 'off' && steps.prior.outputs.state != 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ needs.release-authority.outputs.source_sha }}

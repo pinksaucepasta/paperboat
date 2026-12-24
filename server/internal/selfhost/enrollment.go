@@ -32,7 +32,7 @@ type EnrollRequest struct {
 	Address string       `json:"address"`
 	Code    string       `json:"code"`
 	Scope   Scope        `json:"scope"`
-	join    *joining     // the install line it joins with
+	join    *joining     // the install command it joins with
 	machine *machineNode // the machine of the installation whose node this is
 }
 type Component struct {
@@ -324,7 +324,7 @@ func (s *Service) inspect(ctx context.Context, actor string, in EnrollRequest, o
 		return nil, ErrInvalid
 	}
 	if scope.Kind != "global" && s.Names != nil && s.Names.owns(inspection.EndpointHost) {
-		return nil, invalidRegion("%s is a name for this Paperboat server's own nodes. Run the install line with --endpoint-host and this node's own address or name.", inspection.EndpointHost)
+		return nil, invalidRegion("%s is a name for this Paperboat server's own nodes. Run the install command with --endpoint-host and this node's own address or name.", inspection.EndpointHost)
 	}
 	block, _ := pem.Decode([]byte(inspection.InfrastructureTLSCertificate))
 	if block == nil {
@@ -359,7 +359,7 @@ func (s *Service) inspect(ctx context.Context, actor string, in EnrollRequest, o
 			misnamed = !sameHost(inspection.EndpointHost, dialed)
 		}
 		if misnamed || len(inspection.Components) != 2 || inspection.Components[0].Region != j.region || inspection.Components[1].Region != j.region {
-			return nil, invalidRegion("This machine was installed for something else. Run `sudo pbh uninstall` on it, then the install line again.")
+			return nil, invalidRegion("This machine was installed for something else. Run `pbh uninstall` on it, then the install command again.")
 		}
 	}
 	if in.machine != nil && !in.machine.matches(inspection) {

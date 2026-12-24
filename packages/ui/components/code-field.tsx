@@ -74,9 +74,9 @@ export function CodeField({
         pasteTransformer={(text) => text.replace(/\D/g, "")}
         onComplete={() => input.current?.form?.requestSubmit()}
       >
-        <InputOTPGroup>
+        <InputOTPGroup className="w-full">
           {Array.from({ length: digits }, (_, index) => (
-            <InputOTPSlot key={index} index={index} className="size-8 text-sm" />
+            <InputOTPSlot key={index} index={index} className="size-8 w-auto flex-1 text-sm" />
           ))}
         </InputOTPGroup>
       </InputOTP>

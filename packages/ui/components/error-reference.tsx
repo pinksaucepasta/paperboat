@@ -6,14 +6,12 @@ import { errorReference, errorText } from "@/lib/error-reference"
 import { mintsFindableReference, reportShownError } from "@/lib/sentry-report"
 import { CopyIcons, useCopy } from "@/components/copy-button"
 
-/** "Reference: support_…" with a Copy button: the id to send to support, shown under every error. */
-export function ErrorReference({ error, reference }: { error?: unknown; reference?: string }) {
+/** "Reference: support_…" with a Copy button: the id to send to support, shown under every error but a typo (mintsFindableReference). */
+export function ErrorReference({ error }: { error: unknown }) {
   // The id is minted at first render and kept, so every render of one error shows the same one.
-  const [shown] = useState(() => reference ?? (mintsFindableReference(error) ? errorReference(error) : undefined))
+  const [shown] = useState(() => (mintsFindableReference(error) ? errorReference(error) : undefined))
   const { copied, copy } = useCopy(shown ?? "")
-  useEffect(() => {
-    if (reference === undefined) reportShownError(error)
-  }, [error, reference])
+  useEffect(() => reportShownError(error), [error])
   if (!shown) return null
   return (
     <span className="mt-1 flex max-w-full items-center gap-x-1.5 text-xs font-normal text-muted-foreground">

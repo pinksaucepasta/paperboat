@@ -116,7 +116,7 @@ export function MySignIn() {
             Change
           </Button>
         </SettingRow>
-        <SettingRow label="Email" description={me && `${me.email}, ${roles[me.role]}`}>
+        <SettingRow label="Email" description={me && <span className="block truncate" title={me.email}>{`${me.email}, ${roles[me.role]}`}</span>}>
           {null}
         </SettingRow>
         <SettingRow label="Password" description="12 or more characters.">

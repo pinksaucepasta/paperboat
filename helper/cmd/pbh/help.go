@@ -15,7 +15,7 @@ Usage: pbh <command> [flags]
 Parts: ` + strings.Join(everyPart, ", ") + ` (the database when pbh runs it).
 
 Commands:
-  install         add this machine with an install line, or upgrade the node that runs here
+  install         add this machine with an install command, or upgrade the node that runs here
   setup           ask what to set up here, or show the settings to change (also plain pbh)
   apply           make this machine what /etc/paperboat/paperboat.env says (--check only checks)
   restore         bring Paperboat back from a backup, or take it back in time (--to)
@@ -40,9 +40,9 @@ Add --debug to any command to also print its structured diagnostic records.
 // commandHelp is the paragraph printed above a command's flags by `pbh <command> --help`.
 var commandHelp = map[string]string{
 	"install": `Add this machine to Paperboat as a node, or upgrade the node that runs here. There is one way to add one: copy the install
-line and run it on the machine. For your workspace it is in the console (Network, your region, Add node), for everyone on a
-Paperboat in its admin panel (Regions, the region, Add node). The line carries --api and a join token that works once, for one
-hour. The node gets its region and name from it, and what it runs is chosen where the line came from. Run the line again when it
+command and run it on the machine. For your workspace it is in the console (Network, your region, Add node), for everyone on a
+Paperboat in its admin panel (Regions, the region, Add node). The command carries --api and a join token that works once, for one
+hour. The node gets its region and name from it, and what it runs is chosen where the command came from. Run the command again when it
 was cut off. On a machine that has a node, pbh install upgrades it in place and keeps its data (pbh update does that with the
 newest release). For a Paperboat of your own use pbh setup. Needs root (it re-runs itself with sudo) unless --no-service is given.`,
 	"setup": `Ask what this machine becomes: your own Paperboat, one restored from a backup, or a part of one. The answers go into
@@ -125,8 +125,8 @@ with a tunnel edge or relay that it can serve public tunnel ports: the outgoing 
 the ports this node listens on (carrier, relay, claim, TCP and UDP 443) and the public port range, per-address connection limits, and a reachability test of a
 test port from the control plane. Each failed check names the fix. Installations without a tunnel
 need no host setup and report so. Fails when nothing is installed in --state-dir.`,
-	"check-host": `Check that this operating system and architecture are supported, and with an install line's --api and
-join token that this machine can use the line (as root, when it is a node already). Changes nothing.`,
+	"check-host": `Check that this operating system and architecture are supported, and with an install command's --api and
+join token that this machine can use the command (as root, when it is a node already). Changes nothing.`,
 	"uninstall": `Stop the service and remove its containers, host firewall rules and the pbh
 executables. Protected identity,
 credentials and configuration are kept for a reinstall unless --remove-data is given, which deletes them

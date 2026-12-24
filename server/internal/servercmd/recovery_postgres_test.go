@@ -13,7 +13,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-func TestTheLockedKeysAndSettingsComeBackOnPostgres(t *testing.T) {
+// testDatabase is the migrated test database, which the commands under test open too.
+func testDatabase(t *testing.T) *db.DB {
+	t.Helper()
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
 		t.Skip("requires isolated PostgreSQL")
@@ -21,25 +23,30 @@ func TestTheLockedKeysAndSettingsComeBackOnPostgres(t *testing.T) {
 	if err := db.ValidateIsolatedTestDSN(dsn, os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
 	store, err := db.Open(config.Database{Driver: "postgres", DSN: dsn})
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = store.Close() })
+	if err := db.Migrate(context.Background(), store); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PAPERBOAT_DATABASE_DSN", dsn)
+	return store
+}
+
+func TestTheLockedKeysAndSettingsComeBackOnPostgres(t *testing.T) {
+	store := testDatabase(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
 	t.Cleanup(func() {
 		if _, err := store.Pool().Exec(context.Background(), `DELETE FROM paperboat.installation_recovery`); err != nil {
 			t.Error(err)
 		}
-		_ = store.Close()
 	})
-	if err := db.Migrate(context.Background(), store); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := store.Pool().Exec(ctx, `DELETE FROM paperboat.installation_recovery`); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PAPERBOAT_DATABASE_DSN", dsn)
 	if err := runRecovery([]string{"show"}, nil, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "does not hold") {
 		t.Fatalf("a database without them: %v", err)
 	}

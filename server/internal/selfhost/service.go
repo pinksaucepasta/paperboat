@@ -28,12 +28,12 @@ import (
 var (
 	ErrInvalid      = errors.New("invalid self-hosted server request")
 	ErrUnauthorized = errors.New("self-hosted server authority rejected")
-	ErrExpired      = errors.New("the installation code expired; run the install line again")
+	ErrExpired      = errors.New("the installation code expired; run the install command again")
 	ErrUsed         = errors.New("installation already belongs to another scope")
 	ErrRevoked      = errors.New("installation removed; reinstall before enrollment")
 	ErrLimit        = errors.New("self-hosted server limit reached")
 	ErrUnreachable  = errors.New("server could not be verified at this address; check address, port and enrollment code")
-	ErrNodeName     = fmt.Errorf("%w: this node does not have the name the server gave it; add it with the install line of the admin panel", ErrInvalid)
+	ErrNodeName     = fmt.Errorf("%w: this node does not have the name the server gave it; add it with the install command of the admin panel", ErrInvalid)
 	ErrNodeAddress  = fmt.Errorf("%w: a node for everyone needs an IPv4 address", ErrInvalid)
 )
 

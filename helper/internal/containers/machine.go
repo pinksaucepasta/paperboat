@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
@@ -36,6 +37,7 @@ type Machine struct {
 	Parts     []installation.Part `json:"parts"`                // what the server knows it runs
 	Node      *NodeSetup          `json:"node,omitempty"`       // nil without a node
 	Address   string              `json:"address,omitempty"`    // where the server knows it
+	Taking    []installation.Part `json:"taking,omitempty"`     // pages whose names still have to come here (ClaimPages)
 }
 
 // NodeSetup is what the server says about the node of this machine.
@@ -155,12 +157,26 @@ func JoinInstallation(ctx context.Context, dir string, m Machine, code, name, ad
 		Data struct {
 			Parts []installation.Part `json:"parts"`
 			Node  *NodeSetup          `json:"node"`
+			Key   string              `json:"client_address_key"`
 		} `json:"data"`
 	}
 	in := map[string]string{"code": code, "public_key": base64.RawURLEncoding.EncodeToString(m.Key.Public().(ed25519.PublicKey)),
 		"name": name, "address": address, "version": version}
 	if err := m.post(ctx, dir, "/v1/selfhost/installation/join", in, &out); err != nil {
 		return m, err
+	}
+	if out.Data.Key != "" {
+		if len(out.Data.Key) > 512 || strings.ContainsFunc(out.Data.Key, unicode.IsControl) {
+			return m, errors.New("the server's answer to this machine is invalid")
+		}
+		if err := WriteConsoleKey(dir, out.Data.Key); err != nil {
+			return m, err
+		}
+	}
+	for _, part := range out.Data.Parts {
+		if IsPage(part) && !slices.Contains(m.Parts, part) {
+			m.Taking = append(m.Taking, part)
+		}
 	}
 	m.Parts, m.Node, m.Address = out.Data.Parts, out.Data.Node, address
 	return m, m.save(dir)

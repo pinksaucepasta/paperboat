@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -87,6 +88,7 @@ type serverRuntime struct {
 	slot     string            // the serving slot
 	web      map[string]string // where the console and the admin panel answer, by role
 	out      io.Writer
+	retiring sync.WaitGroup // the previous server, which ends its open connections beside the new one
 	// restorePoint is when this run's first migration started: the database as it was before it is the point to
 	// restore to (the database host keeps its own point-in-time backups; pbh takes none).
 	restorePoint time.Time
@@ -146,6 +148,8 @@ func ServeServer(ctx context.Context, dir string, out io.Writer) (result error) 
 		defer cancel()
 		result = errors.Join(result, stopServerContainers(cleanup, s.owner, true))
 	}()
+	work, stop := context.WithCancel(ctx)
+	defer func() { stop(); s.retiring.Wait() }()
 	if c.Storage {
 		go s.keepStorage(ctx)
 	}
@@ -163,7 +167,7 @@ func ServeServer(ctx context.Context, dir string, out io.Writer) (result error) 
 			return err
 		}
 	} else if s.servingSpec(ctx) != s.spec(LiveServerInputs(dir)) {
-		if err := s.upgrade(ctx); err != nil {
+		if err := s.upgrade(work); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -187,11 +191,7 @@ func (s *serverRuntime) adopt(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	fmt.Fprintln(s.out, "Adopted the serving Paperboat server.")
-	s.startWeb(ctx)
-	if err := s.route(ctx, serverRoute{Serving: s.address(s.slot)}, true); err != nil {
-		return true, err
-	}
-	if err := s.retireWeb(ctx); err != nil {
+	if err := s.serveWeb(ctx, serverRoute{Serving: s.address(s.slot)}); err != nil {
 		return true, err
 	}
 	if err := stopOwned(ctx, slotContainer(s.owner, otherSlot(s.slot)), s.owner, serverStopSeconds); err != nil {
@@ -227,11 +227,7 @@ func (s *serverRuntime) coldStart(ctx context.Context) error {
 	if err := s.migrate(ctx, false); err != nil {
 		return err
 	}
-	s.startWeb(ctx)
-	if err := s.route(ctx, serverRoute{Serving: s.address(s.slot)}, true); err != nil {
-		return err
-	}
-	if err := s.retireWeb(ctx); err != nil {
+	if err := s.serveWeb(ctx, serverRoute{Serving: s.address(s.slot)}); err != nil {
 		return err
 	}
 	fmt.Fprintln(s.out, "HTTPS proxy serves https://"+s.c.APIHost())
@@ -262,8 +258,10 @@ func (s *serverRuntime) supervise(ctx context.Context) error {
 			return ctx.Err()
 		case <-ticker.C:
 		}
-		if err := s.running(ctx, slotContainer(s.owner, s.slot), "server"); err != nil {
-			return err
+		if !s.c.PagesOnly {
+			if err := s.running(ctx, slotContainer(s.owner, s.slot), "server"); err != nil {
+				return err
+			}
 		}
 		if err := s.running(ctx, serverContainer(s.owner, "proxy"), "proxy"); err != nil {
 			return err
@@ -667,8 +665,10 @@ func proxyArgs(dir string, c ServerConfig, owner string, journald bool) []string
 		"--read-only", "--tmpfs", "/config:rw,nosuid,nodev,size=16m", "--tmpfs", "/tmp:rw,nosuid,nodev,size=16m",
 		"--mount", "type=volume,src=" + proxyVolume(owner) + ",dst=/data",
 		"--mount", mountBind(caddyfilePath(dir), "/etc/caddy/Caddyfile", true),
-		"--mount", mountBind(ProxyCertificateDir(dir), certificateInContainer, true),
-		"--mount", mountBind(ReleasesRoot, releasesInContainer, true)}
+		"--mount", mountBind(ProxyCertificateDir(dir), certificateInContainer, true)}
+	if !c.PagesOnly {
+		args = append(args, "--mount", mountBind(ReleasesRoot, releasesInContainer, true))
+	}
 	args = append(append(args, besideServer()...), proxyEnvironmentArgs(dir)...)
 	args = append(args, ContainerLogging(journald, "proxy").dockerArgs()...)
 	return append(args, c.Images.Proxy)

@@ -65,8 +65,12 @@ type ServerConfig struct {
 	// OverDNS: the server makes the certificate of the proxy over DNS (proxycert), so the proxy asks nobody for one and needs no port
 	// open to the internet.
 	OverDNS bool `json:"certificates_over_dns,omitempty"`
+	// Console is the console's name when the settings give it another one than app.<Domain> (PAPERBOAT_BROWSER_LOGIN_ORIGIN).
+	Console string `json:"console_host,omitempty"`
 	// Storage: pbh runs the file storage here, which browsers and computers reach through the proxy.
 	Storage bool `json:"storage,omitempty"`
+	// PagesOnly: the server runs on another machine; here are only the console, the admin panel or both, and their proxy (pages.go).
+	PagesOnly bool `json:"pages_only,omitempty"`
 }
 
 // localHTTPS is where the proxy listens behind the edge.
@@ -141,8 +145,11 @@ func (c ServerConfig) APIHost() string { return "api." + c.Domain }
 // Hosts are the names the proxy serves. get.<domain> hands out the installer and the signed releases: only Paperboat's own
 // server, where the release workflow publishes them, has it. Every other installation gets releases from there.
 func (c ServerConfig) Hosts() []string {
-	hosts := []string{c.APIHost()}
-	if publishesReleases() {
+	var hosts []string
+	if !c.PagesOnly {
+		hosts = append(hosts, c.APIHost())
+	}
+	if !c.PagesOnly && publishesReleases() {
 		hosts = append(hosts, "get."+c.Domain)
 	}
 	if c.Images.Console != "" {
@@ -198,14 +205,20 @@ func (c ServerConfig) Validate() error {
 	if !ValidDomain(c.Domain) {
 		return errors.New("PAPERBOAT_DOMAIN must be a lowercase DNS name such as paperboat.example.com")
 	}
-	if !ValidEmail(c.Email) {
+	if c.PagesOnly && c.Images.Console == "" && c.Images.Admin == "" {
+		return errors.New("neither the console nor the admin panel runs here")
+	}
+	if !c.PagesOnly && !ValidEmail(c.Email) {
 		return errors.New("PAPERBOAT_OPERATOR_EMAIL must be a plain address such as ops@example.com")
 	}
 	if c.TLS != TLSACME && c.TLS != TLSInternal {
 		return errors.New("--tls must be acme or internal")
 	}
-	if !imagePattern.MatchString(c.Images.Server) || !imagePattern.MatchString(c.Images.Proxy) {
+	if !c.PagesOnly && !imagePattern.MatchString(c.Images.Server) || !imagePattern.MatchString(c.Images.Proxy) {
 		return errors.New("the server and proxy images are missing or invalid")
+	}
+	if c.Console != "" && !ValidDomain(c.Console) {
+		return errors.New("PAPERBOAT_BROWSER_LOGIN_ORIGIN must begin with https:// and a lowercase DNS name")
 	}
 	for _, image := range []string{c.Images.Console, c.Images.Admin} {
 		if image != "" && !imagePattern.MatchString(image) {
@@ -330,7 +343,7 @@ func serverEnvironment(dir string, c ServerConfig, address string, in ServerInpu
 	// so the server trusts loopback and nothing else; this --env comes after the operator's file, so it wins.
 	env = append(env, "PAPERBOAT_TRUSTED_PROXY_CIDRS=127.0.0.1/32,::1/128")
 	// The server's events name the host it runs on (NodeName); inside its container the host name is not its own.
-	if name := NodeName(dir); name != "" {
+	if name := hostLabel(); name != "" {
 		env = append(env, reporting.NodeNameEnv+"="+name)
 	}
 	// The image embeds Paperboat's own error-reporting DSN: a self-hosted server reports nothing unless its owner's
@@ -431,7 +444,10 @@ log edge_control {
 func caddyfile(c ServerConfig, route serverRoute) string {
 	upstream := strings.ReplaceAll(route.upstream(), "\n", "\n\t")
 	api := importCertificate + "\n\t" + strings.ReplaceAll(apiRules, "\n", "\n\t") + upstream
-	global := "email " + c.Email + "\n\tadmin " + proxyAdmin
+	global := "admin " + proxyAdmin
+	if c.Email != "" {
+		global = "email " + c.Email + "\n\t" + global
+	}
 	if c.TLS == TLSInternal {
 		// Caddy's own CA signs every site; the container has no trust store to install it into.
 		global += "\n\tlocal_certs\n\tskip_install_trust"
@@ -459,6 +475,9 @@ func caddyfile(c ServerConfig, route serverRoute) string {
 	}
 	if len(automatic) > 1 {
 		global += "\n\t" + strings.Join(automatic, " ")
+	}
+	if c.PagesOnly {
+		return "{\n\t" + global + "\n}\n"
 	}
 	file := fmt.Sprintf("{\n\t%s\n}\n%s {\n\t%s\n}\n", global, c.APIHost(), api)
 	if !publishesReleases() {

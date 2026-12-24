@@ -6241,8 +6241,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Make the install line of a node for everyone
-         * @description The line installs pbh and adds the machine as a node of the region, for everyone. It carries a token for one node that is good for one hour; only its hash is stored, so the line cannot be read again. Whoever made it must still be an active admin when it is used.
+         * Make the install command of a node for everyone
+         * @description The command installs pbh and adds the machine as a node of the region, for everyone. It carries a token for one node that is good for one hour; only its hash is stored, so the command cannot be read again. Whoever made it must still be an active admin when it is used.
          */
         post: operations["post_v1_admin_selfhost_joins"];
         delete?: never;
@@ -10118,7 +10118,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Make the line that adds a machine
+         * Make the command that adds a machine
          * @description Error codes: part_runs_elsewhere.
          */
         post: operations["post_v1_admin_main_servers_join_codes"];
@@ -10527,7 +10527,7 @@ export interface paths {
         post?: never;
         /**
          * Remove one of your servers
-         * @description Takes the server out of the workspace at once. It goes on for the others who have it. With nobody left it stops relay and tunnels and stays paired; an install line run on it adds it again.
+         * @description Takes the server out of the workspace at once. It goes on for the others who have it. With nobody left it stops relay and tunnels and stays paired; an install command run on it adds it again.
          */
         delete: operations["delete_v1_selfhost_servers_server_id"];
         options?: never;
@@ -10609,8 +10609,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Make the install line for a new server
-         * @description The line installs pbh and adds the server to the region. It carries a token for one server that is good for one hour; only its hash is stored, so the line cannot be read again.
+         * Make the install command for a new server
+         * @description The command installs pbh and adds the server to the region. It carries a token for one server that is good for one hour; only its hash is stored, so the command cannot be read again.
          */
         post: operations["post_v1_selfhost_joins"];
         delete?: never;
@@ -10699,6 +10699,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/selfhost/installation/pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * pbh: this machine serves the console or admin panel, or stopped running it
+         * @description serve: the pages answer here with their certificate, so their names may point to this machine. The server connects to port 443 of the machine first (join_unreachable). Until then the machine that had a page keeps its name. leave: pages this machine no longer runs. A page is taken only from the server's machine, or by it (part_runs_elsewhere). Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature.
+         */
+        post: operations["selfhost_installation_pages"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/selfhost/join": {
         parameters: {
             query?: never;
@@ -10709,7 +10729,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * pbh: add this server with its install line's token
+         * pbh: add this server with its install command's token
          * @description Without an address: where the token's server goes, asked before anything is installed. With this machine's claim address and code: the control plane claims it at that address as whoever made the token, whose right is checked again. With this machine's runtime credential as a bearer token and no address: the machine is a node of this server already, and the workspace of the token uses it from now on. Refusals are join_unknown, join_used, join_expired, join_region_removed, join_not_allowed, join_unreachable (try again once the port is open) and join_refused; the message says what to do. Rate limited per address.
          */
         post: operations["selfhost_join"];
@@ -11985,10 +12005,10 @@ export interface components {
             features: string[];
             /**
              * Format: uri
-             * @description The address an install line gives the installer as PB_SERVER; absent on the server pb is built for.
+             * @description The address an install command gives the installer as PB_SERVER; absent on the server pb is built for.
              */
             installer_server_url?: string;
-            /** @description The release an install line gives the installer as PB_VERSION; absent when the installer takes the newest. */
+            /** @description The release an install command gives the installer as PB_VERSION; absent when the installer takes the newest. */
             installer_version?: string;
         };
         ErrorResponse: {
@@ -17828,7 +17848,7 @@ export interface components {
             server_id?: string;
             /** @description Why the last try failed; pbh keeps trying while it can. */
             failure?: string;
-            /** @description The install line. Only in the answer that creates it. */
+            /** @description The install command. Only in the answer that creates it. */
             command?: string;
             ports?: components["schemas"]["SelfhostServerPorts"];
         };
@@ -42422,7 +42442,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    parts: ("server" | "console" | "admin" | "database" | "storage" | "node" | "watcher")[];
+                    parts: ("console" | "admin" | "watcher")[];
                 };
             };
         };
@@ -43899,6 +43919,8 @@ export interface operations {
                                 tunnel_domain: string;
                                 runtime_domain: string;
                             };
+                            /** @description Only for a machine that got a console or admin panel: the key it signs its visitors' addresses with. */
+                            client_address_key?: string;
                         };
                     };
                 };
@@ -43923,6 +43945,42 @@ export interface operations {
             content: {
                 "application/json": {
                     code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: Record<string, never>;
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            502: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    selfhost_installation_pages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    serve?: ("console" | "admin")[];
+                    leave?: ("console" | "admin")[];
                 };
             };
         };

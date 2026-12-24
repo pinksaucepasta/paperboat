@@ -118,7 +118,7 @@ try {
 
   // ---- sign-in
   p = await signedIn()
-  await step("a page asks for sign-in and is opened afterwards; a wrong password says so with its reference", async () => {
+  await step("a page asks for sign-in and is opened afterwards; a wrong password says so, without a reference: it is no fault of ours", async () => {
     await p.goto(`${ORIGIN}/teams`)
     await p.waitForURL(/\/login/)
     await p.fill("#email", "root@example.test")
@@ -126,7 +126,7 @@ try {
     await p.fill("#password", "wrong")
     await p.getByRole("button", { name: "Continue" }).click()
     const said = await p.locator("[data-login-error]").textContent()
-    expect(said.includes("Sign-in failed") && said.includes("support_"), `said ${said}`)
+    expect(said.includes("Sign-in failed") && !said.includes("support_"), `said ${said}`)
     await p.fill("#password", "correct horse battery")
     await p.getByRole("button", { name: "Continue" }).click()
     await p.getByLabel("6-digit code").fill("123456") // the sixth digit sends it
@@ -143,6 +143,10 @@ try {
     await p.fill("#name", "Nadia Brandt")
     await p.fill("#password", "a sufficiently long password")
     await p.getByRole("button", { name: "Set password and continue" }).click()
+    for (const width of [360, 1440]) {
+      await p.setViewportSize({ width, height: 1000 })
+      expect(await p.locator("[data-mfa-enroll] button span").evaluate((el) => el.scrollWidth <= el.clientWidth), `the authenticator's key is cut at ${width}`)
+    }
     await p.getByLabel("6-digit code").fill("123456")
     await p.locator("[data-recovery-codes]").waitFor()
     expect(await p.getByRole("button", { name: "Open the panel" }).isDisabled(), "it goes on before the codes were saved")

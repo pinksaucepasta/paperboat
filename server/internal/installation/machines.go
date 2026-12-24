@@ -37,6 +37,8 @@ type Machines struct {
 	Now   func() time.Time
 	// The names tunnels get, which a node must know before it starts.
 	TunnelDomain, RuntimeDomain string
+	// ClientAddressKey is what a console or admin panel signs its visitors' addresses with (config ConsoleClientIPKey).
+	ClientAddressKey string
 }
 
 const (
@@ -48,24 +50,30 @@ const (
 )
 
 var (
-	ErrParts           = errors.New("name the parts the machine runs, each once; the file storage only runs beside the server")
+	ErrParts           = errors.New("name the parts the machine runs, each once; a command of the admin panel adds the console, the admin panel or the watcher")
 	ErrRunsElsewhere   = errors.New("another machine runs this part")
 	ErrRunsServer      = selfhost.ErrMachineRunsServer
 	ErrMachineNotFound = selfhost.ErrMachineNotFound
 	ErrMachine         = errors.New("the machine's description is invalid")
 
-	errCodeUnknown = &selfhost.JoinError{Code: "join_unknown", Message: "This install line is not valid. " + joinAgain}
-	errCodeUsed    = &selfhost.JoinError{Code: "join_used", Message: "This install line was already used for another machine. " + joinAgain}
-	errCodeExpired = &selfhost.JoinError{Code: "join_expired", Message: "This install line has expired: it is good for one hour. " + joinAgain}
+	errCodeUnknown = &selfhost.JoinError{Code: "join_unknown", Message: "This install command is not valid. " + joinAgain}
+	errCodeUsed    = &selfhost.JoinError{Code: "join_used", Message: "This install command was already used for another machine. " + joinAgain}
+	errCodeGone    = &selfhost.JoinError{Code: "join_used", Message: "This install command was already used, and what it added no longer runs on this machine. " + joinAgain}
+	errCodeExpired = &selfhost.JoinError{Code: "join_expired", Message: "This install command has expired: it is good for one hour. " + joinAgain}
 
 	versionPattern = regexp.MustCompile(`^[A-Za-z0-9._+-]{1,64}$`)
 )
 
-const joinAgain = "In the admin panel open Main servers, choose Add a machine and run the new line."
+const joinAgain = "In the admin panel open Main servers, choose Add a machine and run the new command."
 
 // many reports a part that several machines may run at once; every other part has one place.
 func many(part string) bool {
 	return part == string(installation.Node) || part == string(installation.Watcher)
+}
+
+// notOffered reports a part that no line of Main servers adds: a node is added under Regions, the database before the server is set up.
+func notOffered(part string) bool {
+	return part != string(installation.Watcher) && !page(part)
 }
 
 func validParts(parts []string) bool {
@@ -83,7 +91,7 @@ func validParts(parts []string) bool {
 // server's own machine (paperboat-server admin machine-code): the machine that joins with it takes its parts over from one that is
 // gone, as after a restore.
 func (m *Machines) CreateCode(ctx context.Context, operator string, parts []string) (text string, expires time.Time, err error) {
-	if !validParts(parts) {
+	if !validParts(parts) || operator != "" && slices.ContainsFunc(parts, notOffered) {
 		return "", expires, ErrParts
 	}
 	secret := make([]byte, 32)
@@ -146,10 +154,12 @@ func lockMachines(ctx context.Context, tx *sql.Tx) error {
 
 func single(parts []string) []string { return slices.DeleteFunc(slices.Clone(parts), many) }
 
-// onlyHere refuses parts that have one place and already run somewhere.
+// onlyHere refuses parts that have one place and already run somewhere. A page may leave the server's machine: it runs on both until
+// the new one serves it (Pages).
 func onlyHere(ctx context.Context, tx *sql.Tx, parts []string) error {
 	var taken bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.installation_machines WHERE parts && $1::text[])`, single(parts)).Scan(&taken); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.installation_machines WHERE parts && $1::text[] OR parts && $2::text[] AND 'server'<>ALL(parts))`,
+		withoutPages(single(parts)), pagesOf(parts)).Scan(&taken); err != nil {
 		return err
 	}
 	if taken {
@@ -208,6 +218,8 @@ type Joined struct {
 	MachineID string   `json:"machine_id,omitempty"`
 	Parts     []string `json:"parts"`
 	Node      *Node    `json:"node,omitempty"`
+	// ClientAddressKey is for a machine that got a console or admin panel, which signs its visitors' addresses with it.
+	ClientAddressKey string `json:"client_address_key,omitempty"`
 }
 
 type Node struct {
@@ -249,6 +261,16 @@ func (m *Machines) Join(ctx context.Context, r *http.Request, body []byte, in Jo
 		}
 		code, err := m.code(ctx, tx, in.Code)
 		again := code.user == id
+		if err == nil && again { // the same line again gives back only what the machine still has: a page may have moved away since
+			if code.parts, err = stillRuns(ctx, tx, id, code.parts); err == nil && len(code.parts) == 0 {
+				err = errCodeGone
+			}
+		}
+		whole := code.operator == "" && slices.Contains(code.parts, string(installation.Server)) // set up as one, or restored
+		standby := pagesOf(code.parts)
+		if whole {
+			standby = []string{}
+		}
 		switch {
 		case err != nil:
 			return err
@@ -256,8 +278,10 @@ func (m *Machines) Join(ctx context.Context, r *http.Request, body []byte, in Jo
 			return errCodeUsed
 		case again: // its parts are its own already
 		case code.operator == "":
-			if err = m.removeReplacedServer(ctx, tx, id, code.parts); err == nil {
+			if err = m.removeReplacedServer(ctx, tx, id, code.parts); err == nil && whole {
 				err = takeOver(ctx, tx, id, code.parts)
+			} else if err == nil {
+				err = takeOver(ctx, tx, id, withoutPages(code.parts))
 			}
 		default:
 			err = onlyHere(ctx, tx, code.parts)
@@ -270,14 +294,18 @@ func (m *Machines) Join(ctx context.Context, r *http.Request, body []byte, in Jo
 		}
 		// A machine that is in already gets the new parts beside those it has.
 		var now []byte
-		if err := tx.QueryRowContext(ctx, `INSERT INTO paperboat.installation_machines(machine_id,name,parts,public_key,address,version) VALUES($1,$2,$3,$4,$5,$6)
+		if err := tx.QueryRowContext(ctx, `INSERT INTO paperboat.installation_machines(machine_id,name,parts,public_key,address,version,standby) VALUES($1,$2,$3,$4,$5,$6,$7)
  ON CONFLICT (machine_id) DO UPDATE SET name=excluded.name,address=excluded.address,version=excluded.version,
-  parts=ARRAY(SELECT DISTINCT unnest(installation_machines.parts||excluded.parts) ORDER BY 1) RETURNING to_json(parts)`,
-			id, in.Name, code.parts, []byte(key), in.Address, in.Version).Scan(&now); err != nil {
+  parts=ARRAY(SELECT DISTINCT unnest(installation_machines.parts||excluded.parts) ORDER BY 1),
+  standby=installation_machines.standby||ARRAY(SELECT p FROM unnest(excluded.standby) p WHERE p<>ALL(installation_machines.parts)) RETURNING to_json(parts)`,
+			id, in.Name, code.parts, []byte(key), in.Address, in.Version, standby).Scan(&now); err != nil {
 			return err
 		}
 		if err := json.Unmarshal(now, &out.Parts); err != nil {
 			return err
+		}
+		if code.operator != "" && len(standby) > 0 {
+			out.ClientAddressKey = m.ClientAddressKey
 		}
 		if out.Node, err = m.node(ctx, tx, id, out.Parts); err != nil || again {
 			return err
@@ -291,6 +319,15 @@ func (m *Machines) Join(ctx context.Context, r *http.Request, body []byte, in Jo
 		return Joined{}, err
 	}
 	return out, nil
+}
+
+// stillRuns are those of parts that machine id has.
+func stillRuns(ctx context.Context, tx *sql.Tx, id string, parts []string) (still []string, err error) {
+	var data []byte
+	if err = tx.QueryRowContext(ctx, `SELECT to_json(ARRAY(SELECT p FROM unnest(parts) p WHERE p=ANY($2::text[]) ORDER BY 1)) FROM paperboat.installation_machines WHERE machine_id=$1`, id, parts).Scan(&data); err == nil {
+		err = json.Unmarshal(data, &still)
+	}
+	return still, err
 }
 
 // sameAddress refuses another address for machine id once its node is claimed: the node is reached at the one it was claimed at.
