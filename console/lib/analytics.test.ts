@@ -5,10 +5,9 @@ Object.assign(globalThis, {
   location: { host: "console.example.test", origin: "https://console.example.test" },
   sessionStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) },
 })
-process.env.NEXT_PUBLIC_POSTHOG_KEY = "phc_test"
-process.env.NEXT_PUBLIC_POSTHOG_HOST = "https://analytics.example.test"
-// Its own copy: the module reads the build's key once, and another test may have loaded it without one.
-const { client, pageleave, pageview, routePath, track } = (await import(`${import.meta.dir}/analytics.ts?keyed`)) as typeof import("@/lib/analytics")
+// What /runtime-config.js sets in a browser; the tests have a `window` (lib/test-setup.ts).
+globalThis.__PB_CONFIG__ = { posthogKey: "phc_test", posthogHost: "https://analytics.example.test" }
+const { client, pageleave, pageview, routePath, track } = await import("@/lib/analytics")
 
 const sent: { url: string; body: Record<string, unknown> }[] = []
 const realFetch = globalThis.fetch

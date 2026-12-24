@@ -16,7 +16,7 @@ images_json=$(printf '%s\n' "$images" | awk -v version="$version" '
   NF != 2 || $1 !~ /^[a-z][a-z-]*$/ || seen[$1]++ || $2 !~ /^[A-Za-z0-9][A-Za-z0-9._:\/-]*@sha256:[0-9a-f]+$/ || length($2) - index($2, "@") != 71 { print "Not an image with its sha256 digest: " $0 > "/dev/stderr"; bad = 1; exit }
   { list = list (list == "" ? "" : ",") "\"" $1 "\":\"" $2 "\"" }
   END { if (bad) exit 2; printf "{\"version\":\"%s\",\"images\":{%s}}\n", version, list }') || exit 2
-for part in server edge relay caddy; do
+for part in server server-ee console admin edge relay caddy; do
   case "$images_json" in *"\"$part\":"*) ;; *) echo "The image list has no $part." >&2; exit 2;; esac
 done
 case "$address_url" in https://*) ;; *) echo 'Address endpoint must use HTTPS.' >&2; exit 2;; esac
