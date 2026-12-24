@@ -1,6 +1,6 @@
 "use client"
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
 import { managesWorkspace, type Workspace } from "@/lib/api"
@@ -19,7 +19,6 @@ import { ErrorMessage } from "@/components/error-reference"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { StatusDot } from "@/components/status-dot"
 import { NodeShare } from "@/components/network/node-sharing"
-import { nodeUsersQuery } from "@/lib/node-sharing"
 import { ServerPortsSection } from "@/components/network/server-ports"
 import { ServerRuns, useOutage } from "@/components/network/server-runs"
 import { serverState } from "@/components/network/server-table"
@@ -46,9 +45,6 @@ export function ServerPanel({
   const state = serverState(server, useNow())
   const outage = useOutage(server, servers, workspace)
   const [removing, setRemoving] = useState(false)
-  // Removing it ends it for every account that uses it, so the question says so.
-  const users = useQuery({ ...nodeUsersQuery(server.server_id), enabled: manage }).data ?? []
-  const others = users.length > 0 ? "It goes from every account that uses it. " : ""
   const lost = [outage("tunnels"), outage("relay")].filter(Boolean).join(" ")
   return (
     <>
@@ -84,7 +80,7 @@ export function ServerPanel({
         open={removing}
         onOpenChange={setRemoving}
         title={`Remove ${server.name}?`}
-        description={`${others}${lost ? `${lost} ` : ""}It stops at once. To delete Paperboat from it, run “sudo pbh uninstall --remove-data --confirm-remove-data” there.`}
+        description={`${lost ? `${lost} ` : ""}It leaves this account only. pbh stays on the machine until someone runs “sudo pbh uninstall --remove-data --confirm-remove-data” there.`}
         action="Remove server"
         pending="Removing…"
         confirmName={server.name}

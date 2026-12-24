@@ -9,10 +9,11 @@ const ahead = (ms) => new Date(now + ms).toISOString()
 export const selfhostFeatures = ["own_accounts", "mail", "server_storage", "personal_bucket"]
 
 const recovery_codes = Array.from({ length: 10 }, (_, i) => `k4${i}d-92mf-xq7p-h3ta`)
-const shared = { server_id: "srv_shared", name: "hetzner-1", owner_name: "Bob Kumar", region: "eu", region_name: "Europe", address: "203.0.113.40", version: "2026.12.30", ready: true, tunnels: true, relay: true }
 const server = {
   server_id: "srv_mine", id: "eu-1", name: "Frankfurt 1", region: "eu", address: "203.0.113.20", version: "2026.12.30", runs: { tunnels: true, relay: true },
 }
+// A node added by its code is listed like any other.
+const added = { ...server, server_id: "srv_added", id: "hetzner-1", name: "hetzner-1", address: "203.0.113.40" }
 const signedIn = { state: "signed_in" }
 
 /** By method and path (after /v1/). A password sign-in's answer follows its email, to reach every step. */
@@ -39,9 +40,7 @@ export function selfhost(method, path, body) {
     },
     "server-version": { version: "26.12.4", commit: "a".repeat(40) },
     "selfhost/regions": [{ id: "eu", name: "Europe", machines: 1 }],
-    "selfhost/servers": [server],
-    "selfhost/shared-servers": [shared],
-    [`selfhost/servers/${server.server_id}/accounts`]: [{ account_ref: "ref_1", name: "Bob Kumar", since: ago(40 * day) }],
+    "selfhost/servers": [server, added],
   }
   if (method === "GET") return gets[path]
   if (path === "auth/password/sign-in")
@@ -49,7 +48,7 @@ export function selfhost(method, path, body) {
   if (path === "auth/links/inspect") return { kind: "invitation", expires_at: ahead(day), email: "lisa@example.test", team_name: "Acme", needs_name: true, needs_password: true }
   if (path === "auth/second-factor/setup") return { secret: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", otpauth_url: "otpauth://totp/Paperboat:lisa?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Paperboat" }
   if (path === "auth/second-factor/setup/confirm") return { recovery_codes }
-  if (path === "selfhost/share-codes/inspect") return { owner_name: "Bob Kumar", node_name: "hetzner-1", region: "eu", region_in_use: true }
+  if (path === "selfhost/share-codes/inspect") return { node_name: "hetzner-1", region: "eu", region_in_use: true }
   if (path === `selfhost/servers/${server.server_id}/share-code`) return { code: "Q4M2-7KXA", expires_at: ahead(15 * 60_000) }
   if (path.startsWith("auth/")) return signedIn
 }

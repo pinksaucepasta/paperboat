@@ -9,8 +9,6 @@ import { AddServerDialog } from "@/components/network/add-server-dialog"
 import { RemoveRegionAction, RenameRegionDialog } from "@/components/network/region-dialogs"
 import { ServerPanel } from "@/components/network/server-panel"
 import { ServerTable } from "@/components/network/server-table"
-import { AddedNodes } from "@/components/network/node-sharing"
-import { sharedNodesQuery } from "@/lib/node-sharing"
 import { LoadError } from "@/components/load-error"
 import { StatusDot } from "@/components/status-dot"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
@@ -34,8 +32,6 @@ export function RegionPage({ id }: { id?: string }) {
   const all = useApiQuery({ ...serversQuery(scope), enabled })
   const servers = all.data?.filter((server) => server.region === id) ?? []
   const selected = servers.find((server) => server.server_id === open)
-  const shared = useApiQuery({ ...sharedNodesQuery, enabled: enabled && workspace?.kind === "personal" })
-  const added = shared.data?.filter((node) => node.region === id) ?? []
   // The two lists come one after the other: a server can name a region the first does not have yet.
   const region: Region | undefined =
     regions.data?.find((item) => item.id === id) ??
@@ -102,7 +98,7 @@ export function RegionPage({ id }: { id?: string }) {
               />
             ) : loading || servers.length > 0 ? (
               <ServerTable servers={servers} loading={loading} onOpen={(server) => setOpen(server.server_id)} />
-            ) : added.length > 0 ? null : (
+            ) : (
               <Empty className="rounded-none border-y border-solid border-divider py-12">
                 <EmptyHeader>
                   <EmptyMedia variant="icon">
@@ -118,7 +114,6 @@ export function RegionPage({ id }: { id?: string }) {
                 <EmptyContent>{add}</EmptyContent>
               </Empty>
             )}
-            {added.length > 0 && <AddedNodes nodes={added} />}
           </section>
         )}
         {manage && (region || loading) && (

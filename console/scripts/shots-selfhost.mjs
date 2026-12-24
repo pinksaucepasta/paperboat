@@ -50,7 +50,7 @@ const pages = [
   ["team-storage", "/team?team=acme&tab=storage", undefined, false, "acme"],
   ["team-create", "/team", inDialog("Create team")],
   ["billing-gone", "/billing"],
-  ["network-regions", "/network/regions", (p) => p.getByText("hetzner-1").first().waitFor()],
+  ["network-regions", "/network/regions", (p) => p.getByText("Europe").first().waitFor()],
   ["node-code", "/network/regions", all(inDialog("Add node"), async (p) => { await press("Code")(p); await p.locator("#share-code").fill("Q4M2-7KXA"); await press("Continue")(p); await p.getByText("Whoever runs this node").waitFor() })],
   ["node-panel", "/network/regions/eu", async (p) => { await p.getByText("Frankfurt 1").first().click(); await p.getByRole("button", { name: "Add to another account" }).waitFor() }],
   ["node-share-code", "/network/regions/eu", async (p) => { await p.getByText("Frankfurt 1").first().click(); await press("Add to another account")(p); await p.getByText("Code for one account").waitFor() }],
