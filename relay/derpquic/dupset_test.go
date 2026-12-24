@@ -299,3 +299,94 @@ func TestADroppedSendDoesNotMakeAMemberActive(t *testing.T) {
 		t.Fatal("a dropped send from the older connection took the route")
 	}
 }
+
+// Updates in a row: the peer's WireGuard session stays with the worker that has its keys, however many newer ones register
+// and send, and its next handshake goes there too. Before, a new worker's registration took the packets, and a handshake
+// that reached it replaced the session, which ended the streams the older worker still served.
+func TestAPeerKeepsTheWorkerItHasItsSessionWith(t *testing.T) {
+	f := newFixture(t)
+	s, address, _ := f.start("127.0.0.1:0")
+	ka, kb := key.NewNode().Public(), key.NewNode().Public()
+	ca, cb := certificate(t), certificate(t)
+	ga, gb := f.grant(ka, ca, "a"), f.grant(kb, cb, "b")
+	pairScopes(&ga, &gb)
+	a := f.client(address, ca, ga)
+	connect(t, a)
+	first := f.client(address, cb, gb)
+	connect(t, first)
+	initiation, response, data := append([]byte{1, 0, 0, 0}, make([]byte, 144)...), append([]byte{2, 0, 0, 0}, make([]byte, 88)...), append([]byte{4, 0, 0, 0}, make([]byte, 60)...)
+	send := func(from *Client, to key.NodePublic, packet []byte) {
+		t.Helper()
+		if err := from.Send(to, packet); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send(a, kb, initiation)
+	receive(t, first, ka, initiation)
+	send(first, ka, response)
+	receive(t, a, kb, response)
+
+	var newer *Client
+	for generation := uint64(2); generation <= 3; generation++ { // two updates
+		gb.Generation = generation
+		newer = f.client(address, cb, gb)
+		connect(t, newer)
+		send(a, kb, data)
+		receive(t, first, ka, data)
+		if err := newer.SendControl(ka, []byte("the new worker sends")); err != nil {
+			t.Fatal(err)
+		}
+		receive(t, a, kb, []byte("the new worker sends"))
+		send(a, kb, data)
+		receive(t, first, ka, data)
+		send(a, kb, initiation) // the session's two minutes are over
+		receive(t, first, ka, initiation)
+		send(first, ka, response)
+		receive(t, a, kb, response)
+	}
+
+	first.Close()
+	eventually(t, func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		d := s.dups[routeKey(kb, [32]byte{})]
+		return d != nil && len(d.members) == 2
+	})
+	send(a, kb, initiation)
+	receive(t, newer, ka, initiation)
+}
+
+// A killed worker stays registered until its connection times out: the peer's next handshake after holderSilent without a
+// sign of it goes to the new worker, while a live one that lost the first keeps the peer.
+func TestASilentWorkerLosesThePeer(t *testing.T) {
+	k, peer, now := key.NewNode().Public(), key.NewNode().Public(), time.Now()
+	initiation, data := []byte{1, 0, 0, 0, 9}, []byte{4, 0, 0, 0, 9}
+	for _, alive := range []bool{false, true} {
+		s := bareServer()
+		p := conns(s, k, 2)
+		s.noteSendLocked(p[0]) // the old worker is the active one too
+		p[0].noteSessionLocked(peer, initiation, now)
+		pick := func(packet []byte, after time.Duration) *peerConn {
+			return s.sessionHolderLocked(k, peer, packet, now.Add(after))
+		}
+		if pick(data, 0) != p[0] || pick(initiation, 0) != p[0] || pick(initiation, holderSilent-1) != p[0] {
+			t.Fatal("the session's worker lost the peer at once")
+		}
+		if alive {
+			p[0].ended.bytesIn.Add(1)
+		}
+		want := p[1]
+		if alive {
+			want = p[0]
+		}
+		if pick(initiation, holderSilent) != want {
+			t.Fatalf("alive %v: the handshake went to the wrong worker", alive)
+		}
+	}
+	s := bareServer()
+	p := conns(s, k, 2)
+	p[0].noteSessionLocked(peer, initiation, now)
+	if s.sessionHolderLocked(k, peer, data, now.Add(sessionLife)) != p[1] {
+		t.Fatal("a session that ended still holds the peer")
+	}
+}

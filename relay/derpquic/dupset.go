@@ -2,6 +2,7 @@ package derpquic
 
 import (
 	"slices"
+	"time"
 
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=keyed-peer-connection-registry
 	"tailscale.com/types/key"
@@ -14,6 +15,11 @@ import (
 // newest registration is active; a member that sends becomes active; when the active one leaves, the most recent
 // sender still registered (else the newest member) is promoted. Unlike Tailscale the set is capped at
 // maxRouteConnections: past it the oldest member is ended.
+//
+// A peer that has a WireGuard session with one member keeps getting that member (sessionHolderLocked): the session's keys
+// are that worker's alone. Sent to another one, its packets were lost until the holder happened to send, and a handshake
+// there replaced the session, which ended every stream the older worker still served (2026-12-24: the second of two
+// updates in a row stopped open terminals and pb ssh for good). Tailscale never has two processes in use on one key.
 
 // dupSet is every connection of a route key that has more than one (Tailscale dupClientSet); nil in the common case.
 type dupSet struct {
@@ -129,4 +135,71 @@ func (s *Server) registeredConnsLocked() []*peerConn {
 		conns = append(conns, p)
 	}
 	return conns
+}
+
+const (
+	// sessionLife is how long a WireGuard session lasts without a new handshake (RejectAfterTime).
+	sessionLife = 3 * time.Minute
+	// holderSilent is how long a member may leave a handshake without sending anything at all before the peer's next one
+	// goes to another: a live worker answers, a killed one stays registered until its connection times out.
+	holderSilent = 3 * time.Second
+)
+
+// peerSession is a member's WireGuard session with one peer.
+type peerSession struct {
+	at    time.Time // the member's last handshake message to the peer
+	asked time.Time // the peer's first handshake since the member was last heard; zero without one
+	heard uint64    // the member's bytes received at asked
+}
+
+func wireGuardInitiation(b []byte) bool { return len(b) > 4 && b[0] == 1 && b[1]|b[2]|b[3] == 0 }
+func wireGuardResponse(b []byte) bool   { return len(b) > 4 && b[0] == 2 && b[1]|b[2]|b[3] == 0 }
+
+// noteSessionLocked records that p opened or answered a WireGuard handshake with the peer of route dst.
+func (p *peerConn) noteSessionLocked(dst key.NodePublic, data []byte, now time.Time) {
+	if !wireGuardInitiation(data) && !wireGuardResponse(data) {
+		return
+	}
+	for k, session := range p.sessions {
+		if now.Sub(session.at) >= sessionLife {
+			delete(p.sessions, k)
+		}
+	}
+	if p.sessions == nil {
+		p.sessions = make(map[key.NodePublic]*peerSession)
+	}
+	p.sessions[dst] = &peerSession{at: now}
+}
+
+// sessionHolderLocked is the connection of route that a packet from the peer of route src goes to: the member the peer has
+// its WireGuard session with, else the active one.
+func (s *Server) sessionHolderLocked(route, src key.NodePublic, data []byte, now time.Time) *peerConn {
+	active, d := s.peers[route], s.dups[route]
+	if d == nil {
+		return active
+	}
+	var holder *peerConn
+	var session *peerSession
+	for _, q := range d.members {
+		if held := q.sessions[src]; held != nil && now.Sub(held.at) < sessionLife && (session == nil || held.at.After(session.at)) {
+			holder, session = q, held
+		}
+	}
+	if holder == nil {
+		return active
+	}
+	if !wireGuardInitiation(data) {
+		return holder
+	}
+	if heard := holder.ended.bytesIn.Load(); session.asked.IsZero() || heard != session.heard {
+		session.asked, session.heard = now, heard
+	} else if now.Sub(session.asked) >= holderSilent {
+		delete(holder.sessions, src)
+		if active != holder {
+			return active
+		}
+		others := slices.DeleteFunc(slices.Clone(d.members), func(q *peerConn) bool { return q == holder })
+		return others[len(others)-1]
+	}
+	return holder
 }

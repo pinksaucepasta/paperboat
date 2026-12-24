@@ -661,7 +661,7 @@ func (m *Mesh) deliver(l *meshLink, p meshPacket) {
 	s := m.s
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	q := s.peers[p.dst]
+	q := s.sessionHolderLocked(p.dst, p.peer, p.data, now)
 	switch {
 	case q == nil:
 		m.loopRefused.Add(1)
