@@ -56,9 +56,7 @@ func (s *DeviceService) StartAPITokenSession(ctx context.Context, in APITokenSes
 		if err != nil {
 			return err
 		}
-		if err := planlimits.CheckSDKCount(ctx, func(ctx context.Context, q string, args ...any) planlimits.SDKRow {
-			return tx.QueryRow(ctx, q, args...)
-		}, in.Account, in.TokenID, "sessions"); err != nil {
+		if err := s.placeForTokenSessionTx(ctx, tx, in.Account, in.TokenID); err != nil {
 			return err
 		}
 		now := s.now()
@@ -82,6 +80,34 @@ func (s *DeviceService) StartAPITokenSession(ctx context.Context, in APITokenSes
 		return TokenSet{}, err
 	}
 	return TokenSet{AccessToken: access, RefreshToken: refresh, TokenType: "Bearer", ExpiresIn: int(s.cfg.AccessTokenLifetime / time.Second), Scope: scopes, CLIClientSessionID: sessionID}, nil
+}
+
+// placeForTokenSessionTx refuses one more sign-in with the token past the limit, after it ended the token's sign-ins that
+// nobody used for a day, oldest first, until there is a place: a CI job signs in on every run and never signs out. A
+// paired machine's login stays.
+func (s *DeviceService) placeForTokenSessionTx(ctx context.Context, tx *db.Tx, account, token string) error {
+	for {
+		full := planlimits.CheckSDKCount(ctx, func(ctx context.Context, q string, args ...any) planlimits.SDKRow {
+			return tx.QueryRow(ctx, q, args...)
+		}, account, token, "sessions")
+		var limit *planlimits.SDKLimitError
+		if !errors.As(full, &limit) {
+			return full
+		}
+		var idle string
+		err := tx.QueryRow(ctx, `SELECT c.id FROM cli_client_sessions c WHERE c.api_token_id=$1 AND c.user_machine_id IS NULL
+ AND coalesce(c.last_used_at,c.created_at)<=$2 AND `+planlimits.UsableTokenSession+`
+ ORDER BY coalesce(c.last_used_at,c.created_at),c.id LIMIT 1 FOR UPDATE OF c`, token, s.now().Add(-24*time.Hour)).Scan(&idle)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return full
+		}
+		if err != nil {
+			return err
+		}
+		if err := s.revokeTx(ctx, tx, idle, "api_token_sign_in_limit"); err != nil {
+			return err
+		}
+	}
 }
 
 type apiTokenKey struct{}

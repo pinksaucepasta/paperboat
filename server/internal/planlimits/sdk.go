@@ -14,10 +14,11 @@ import (
 type SDKLimitError struct {
 	Kind       string
 	RetryAfter time.Duration
+	Full       bool // too many at once, not too many a minute
 }
 
 func (e *SDKLimitError) Error() string {
-	return fmt.Sprintf("SDK %s limit reached; wait or close an active session/operation", e.Kind)
+	return fmt.Sprintf("API token %s limit reached", e.Kind)
 }
 
 type sdkRates struct{ sessions, descriptors *ratelimit.Limiter }
@@ -48,6 +49,11 @@ func AllowSDKRequest(account, token, kind string) error {
 // SDKRow is shared by pgx and database/sql transaction adapters.
 type SDKRow interface{ Scan(...any) error }
 
+// UsableTokenSession holds for a session c while either of its credentials works: with both expired nothing brings it back.
+const UsableTokenSession = `c.state='active' AND c.revoked_at IS NULL
+ AND (EXISTS(SELECT 1 FROM paperboat.cli_refresh_tokens r WHERE r.cli_client_session_id=c.id AND r.state='active' AND r.expires_at>now())
+  OR EXISTS(SELECT 1 FROM paperboat.cli_access_tokens a WHERE a.cli_client_session_id=c.id AND a.revoked_at IS NULL AND a.expires_at>now()))`
+
 // CheckSDKCount serializes reservations with their insert transaction. An operation holds its reservation
 // while its admission is live (expires_at, minutes) until a signed destination outcome or a revocation
 // releases it early. Without the expiry bound, an operation no destination ever ends (a terminal, a client
@@ -60,12 +66,9 @@ func CheckSDKCount(ctx context.Context, query func(context.Context, string, ...a
 		return err
 	}
 	limits := current.Load().limits.SDK
-	// A session counts while either of its credentials works: with both expired nothing brings it back.
 	// token is an API token id (sessions and operations) or a recipe id (operations).
 	perToken, perAccount := limits.SessionsPerToken, limits.SessionsPerAccount
-	from := `FROM paperboat.cli_client_sessions c JOIN paperboat.api_tokens t ON t.id=c.api_token_id WHERE c.user_id=$1 AND c.state='active' AND c.revoked_at IS NULL AND t.revoked_at IS NULL AND t.expires_at>now()
- AND (EXISTS(SELECT 1 FROM paperboat.cli_refresh_tokens r WHERE r.cli_client_session_id=c.id AND r.state='active' AND r.expires_at>now())
-  OR EXISTS(SELECT 1 FROM paperboat.cli_access_tokens a WHERE a.cli_client_session_id=c.id AND a.revoked_at IS NULL AND a.expires_at>now()))`
+	from := `FROM paperboat.cli_client_sessions c JOIN paperboat.api_tokens t ON t.id=c.api_token_id WHERE c.user_id=$1 AND t.revoked_at IS NULL AND t.expires_at>now() AND ` + UsableTokenSession
 	owner := `t.id`
 	if kind == "operations" {
 		perToken, perAccount, owner = limits.OperationsPerToken, limits.OperationsPerAccount, `coalesce(c.api_token_id,c.recipe_id)`
@@ -76,7 +79,7 @@ func CheckSDKCount(ctx context.Context, query func(context.Context, string, ...a
 		return err
 	}
 	if tokenCount >= perToken || accountCount >= perAccount {
-		return &SDKLimitError{Kind: kind, RetryAfter: time.Second}
+		return &SDKLimitError{Kind: kind, RetryAfter: time.Second, Full: true}
 	}
 	return nil
 }
