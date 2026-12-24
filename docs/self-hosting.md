@@ -8,9 +8,9 @@ You run the whole of Paperboat on your own machine, under your own domain. `pbh`
 and a user that can use `sudo`. Docker Engine is installed for you when it is missing.
 
 **A domain**, or a part of one such as `boat.example.com`, with its DNS at a company Paperboat knows (setup lists
-them), and an API key from that company. Below your domain Paperboat uses `api.`, `app.`, `admin.`, `files.`,
-`*.tunnel.` and `*.runtime.`, and a name for each node and region. It makes, changes and deletes these DNS records
-itself, and never touches a record it did not make.
+them), and an API key from that company. The key is required: Paperboat makes every DNS record itself, and you never
+make one by hand. It uses `api.`, `app.`, `admin.`, `files.`, `*.tunnel.` and `*.runtime.` below your domain, and a
+name for each node and region. It never touches a record it did not make.
 
 **Open ports** in your provider's firewall, for a machine that runs everything:
 
@@ -20,21 +20,68 @@ itself, and never touches a record it did not make.
 | UDP | 443, 7273, 7274, 7275 |
 | TCP and UDP | 10000 to 59999 (public TCP and UDP tunnels) |
 
-## Set it up
+## Install
 
-Setup asks, in this order:
+```sh
+curl -fsSL https://get.pprbt.dev/selfhost | sh
+```
 
-1. **What to do.** Choose "Set up my own Paperboat".
+It installs `pbh` and starts setup. Run the same line again to go on with a setup you did not finish.
+`sudo pbh setup` changes an answer later.
+
+## Setup
+
+Choose **Set up my own Paperboat**. Setup then asks:
+
+1. **Where the parts run.** "Everything on this machine", or choose them yourself.
 2. **Your domain.**
-3. **The company that manages its DNS**, and that company's key. Setup tests the key by adding, reading and
-   deleting a record.
+3. **The company that manages its DNS**, and that company's key. Setup tests the key.
 4. **Your e-mail.** It is the first admin's address and the one certificates are made for.
-5. **Where the parts run.** "Everything on this machine", or choose them yourself.
-6. **The database.** Paperboat installs PostgreSQL on this machine, or uses one you already have (17 or newer).
+5. **The database and the file storage**, if they are not on this machine: a PostgreSQL you already have (17 or
+   newer), your own S3 storage.
+6. **Backups**, if the database is on this machine: how often, whether to send every change too, where they go and
+   for how many days.
 7. **A mail server.** You can skip it.
+
+If your shell uses a web proxy, setup asks about that first.
 
 It then shows what you will get. Set it up, save the settings and stop, or go back to any line. Esc stops and
 changes nothing.
+
+The last screen shows a one-time link into the admin panel, the addresses of the console and the admin panel, how to
+add a computer, and what your provider's firewall must let in. If you set up backups, you also get your **recovery
+key**, shown only this once. Keep it somewhere else: nobody can restore a backup without it.
+
+## First sign-in
+
+Open the link from the last screen. Choose a password and set up the second factor in any authenticator app. The same
+account signs in to the console at `app.<your domain>` and to the admin panel at `admin.<your domain>`.
+
+At first only invited people can join. Change that, and add sign-in providers, in the admin panel under **Settings**,
+**Sign-in**. For a provider you need its issuer address, and a client ID and secret from an app you create there; the
+admin panel shows the callback addresses to enter.
+
+Locked out, or the link ran out? Run `sudo pbh admin link` on the server. It prints a new link that works once, for
+one hour.
+
+## Add a computer and your phone
+
+**A computer** (Linux, macOS or Windows): in the console choose **Add a machine** and run the line it shows on that
+computer.
+
+**The phone app**: on the sign-in screen choose **Use a different server**, enter `https://api.<your domain>`, then
+**Use server**.
+
+## A second machine
+
+**More places for tunnels and relay**: in the admin panel open **Regions**, choose a region, then **Add node**.
+
+**The console, the admin panel, tunnels and relay, or the watcher elsewhere**: in the admin panel open **Main
+servers**, choose **Add machine**, tick what it runs, and run the line it gives you on the new machine.
+
+**The database on its own machine**: run the install line there first, choose **Set up my own Paperboat**, then
+**Only the database here**. It prints a line. On the server's machine, choose the parts yourself in setup, leave the
+database out, and paste that line when setup asks for the database.
 
 ## Change a setting later
 
@@ -46,26 +93,43 @@ sudo pbh apply --check   # check the file without changing anything
 sudo pbh apply           # put it into effect
 ```
 
-## First sign-in
+A web proxy goes in `PAPERBOAT_HTTP_PROXY`, `PAPERBOAT_HTTPS_PROXY` and `PAPERBOAT_NO_PROXY`.
+
+## Updates
+
+Press **Update** on the **Updates** page of the admin panel, or run this on the server:
 
 Setup ends with a link into the admin panel at `admin.<your domain>`. It works once, for one hour, and makes the first
 admin. For a new one, or later to let a locked-out admin back in:
 
 ```sh
-sudo pbh admin link
+sudo pbh update
 ```
 
-## Add a computer and your phone
+Every machine is updated, one after the other, and terminals keep running. Automatic updates are off; you can turn on
+a weekly one on the same page.
 
-**A computer** (Linux, macOS or Windows): in the console at `app.<your domain>`, choose **Add a machine** and run
-the line it shows on that computer.
+On the server, the new version starts beside the old one and takes over step by step. If it does not stay healthy, the
+old one keeps serving and you see why. `sudo pbh update --to VERSION` goes to a version you name, also an older one.
 
-**The phone app**: on the sign-in screen choose **Use a different server**, enter `https://api.<your domain>`, then
-**Use server**.
+## Backups and restore
+
+The backups hold the database: accounts, computers and settings. Recordings and other files are not in them, so copy
+the file storage yourself.
+
+**On a new machine**: switch the old one off, run the install line and choose **Restore my Paperboat from a backup**.
+Say where the backups are, give the recovery key and pick the newest state or a moment. It installs the version that
+made the backup and checks it before the new machine takes over. When it asks, copy the old machine's files over.
+
+**Back in time** on a running server, with your own moment:
+
+```sh
+sudo pbh restore --to '2026-12-22 14:30'
+```
 
 ## Mail
 
-Without a mail server Paperboat sends no mail. To add one, answer yes in setup, or add these to the settings file
+Without a mail server Paperboat sends no mail, and shows invitation and reset links for you to copy. To add one, answer yes in setup, or add these to the settings file
 and run `sudo pbh apply`:
 
 ```sh
