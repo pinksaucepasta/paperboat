@@ -26,6 +26,13 @@ const stars = [
   [88, 58, 1.5, -4.5],
 ]
 
+/** Left, top and width in px, how far into its wingbeat each bird starts. */
+const birds = [
+  [0, 10, 13, 0],
+  [20, 2, 11, -0.5],
+  [26, 20, 10, -1.1],
+]
+
 /** The overview's second card on a server without billing: thanks and its version over a sea the boat sails on. */
 export function PaperboatCard() {
   const version = useApiQuery(serverVersionQuery).data?.version
@@ -46,7 +53,16 @@ export function PaperboatCard() {
             </svg>
           </>
         ) : (
-          <div className="sky-sun" />
+          <>
+            <div className="sky-sun" />
+            <div className="sky-flock">
+              {birds.map(([left, top, width, delay]) => (
+                <svg key={left} className="sky-bird" style={{ left, top, width, animationDelay: `${delay}s` }} viewBox="0 0 24 10">
+                  <path d="M1 3Q7 0 12 8Q17 0 23 3" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              ))}
+            </div>
+          </>
         )}
       </div>
       <p className="relative text-xl leading-6 font-semibold tracking-tight">

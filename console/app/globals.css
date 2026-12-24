@@ -3,8 +3,8 @@
 @source "../";
 
 /*
- * The sea on the overview (components/paperboat-card.tsx): a quiet sky by the viewer's hour, sun or moon and stars, two smooth
- * waves and the boat crossing slowly. Only transform and opacity move, so nothing jitters.
+ * The sea on the overview (components/paperboat-card.tsx): a quiet sky by the viewer's hour, sun and birds or moon and stars,
+ * two smooth waves and the boat crossing slowly. Only transform and opacity move, so nothing jitters.
  */
 .sky {
   container-type: size;
@@ -30,7 +30,7 @@
   --wave-a: #ffffff12;
   --wave-d: #1b2747;
 }
-/* High by day, low behind the waves at dawn and dusk. */
+/* High by day, lower at dawn and dusk. */
 .sky-sun {
   position: absolute;
   right: 34px;
@@ -43,15 +43,15 @@
 }
 .sky[data-sky="dawn"] .sky-sun,
 .sky[data-sky="dusk"] .sky-sun {
-  right: 56px;
-  top: 92px;
+  right: 48px;
+  top: 58px;
   width: 36px;
   height: 36px;
   background: #ffe0b0;
   box-shadow: 0 0 36px 12px #ffd9a266;
 }
 .sky[data-sky="dusk"] .sky-sun {
-  top: 94px;
+  top: 62px;
   background: #ffb98a;
   box-shadow: 0 0 36px 12px #ff9f6e59;
 }
@@ -76,6 +76,52 @@
   }
   to {
     opacity: 0.85;
+  }
+}
+/* Three birds come in right of the words, climb out on the right and stay away about 20 s. */
+.sky-flock {
+  position: absolute;
+  left: 0;
+  top: 64px;
+  width: 100%;
+  height: 32px;
+  color: #ffffffd0;
+  animation: sky-fly 50s linear -11s infinite;
+  will-change: transform;
+}
+@keyframes sky-fly {
+  0% {
+    transform: translate3d(58cqw, 2px, 0);
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  60% {
+    transform: translate3d(104cqw, -26px, 0);
+    opacity: 1;
+  }
+  to {
+    transform: translate3d(104cqw, -26px, 0);
+    opacity: 0;
+  }
+}
+.sky-bird {
+  position: absolute;
+  animation: sky-flap 1.6s ease-in-out infinite alternate;
+}
+@keyframes sky-flap {
+  from {
+    transform: scaleY(1);
+  }
+  to {
+    transform: scaleY(0.6);
+  }
+}
+/* A narrower card has words where the birds would fly. */
+@container (width < 250px) {
+  .sky-flock {
+    display: none;
   }
 }
 /* Each wave is wider than the card by one tile and slides back by exactly one, so the loop has no seam. */
@@ -129,8 +175,13 @@
 @media (prefers-reduced-motion: reduce) {
   .sky-wave,
   .sky-sail,
-  .sky-star {
+  .sky-star,
+  .sky-flock,
+  .sky-bird {
     animation: none;
+  }
+  .sky-flock {
+    transform: translateX(70cqw);
   }
   .sky-sail {
     transform: translateX(70cqw);
