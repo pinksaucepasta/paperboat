@@ -234,6 +234,17 @@ func TestTheFileWorksWithoutTheDatabase(t *testing.T) {
 	}
 }
 
+// The file is put back before the database heard of its end: that end is not stored as one.
+func TestAFilePutBackHasNotEnded(t *testing.T) {
+	s := New(nil, "", quiet)
+	for _, file := range []*File{{}, nil, {}} {
+		s.apply(nil, file, true)
+	}
+	if s.fileEnded || !on(s) {
+		t.Fatalf("ended %t, on %t", s.fileEnded, on(s))
+	}
+}
+
 // Work stops while maintenance is on, comes back afterwards, and what marks things as gone waits longer.
 func TestHoldStopsWork(t *testing.T) {
 	s := New(nil, "", quiet)
