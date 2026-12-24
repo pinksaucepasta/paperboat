@@ -584,6 +584,9 @@ func judgeExisting(out string) error {
 	return nil
 }
 
+// Installed reports whether pbh made a database on this machine.
+func Installed() bool { return exists(etcDir) }
+
 // Uninstall removes what pbh made for the database. keepData stops the database and its schedule and keeps the data and
 // the backup configuration; otherwise the cluster goes too. Backups at their places and installed packages stay.
 func Uninstall(ctx context.Context, keepData bool) error {

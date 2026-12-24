@@ -241,10 +241,12 @@ func (b Bundle) Write(roots ...string) error {
 			return err
 		}
 	}
+	var written []string
 	for path, content := range b.Files {
 		if err := containers.WritePrivateFile(path, content); err != nil {
-			return fmt.Errorf("write %s: %w", path, err)
+			return errors.Join(fmt.Errorf("write %s: %w", path, err), removeFiles(written...))
 		}
+		written = append(written, path)
 	}
 	return nil
 }

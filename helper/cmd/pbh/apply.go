@@ -217,7 +217,7 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 				return withMessage("the file storage did not start: "+err.Error()+" (pbh logs storage)", err)
 			}
 		}
-		if err := applyServerInstall(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, envFile: env,
+		if err := installServer(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, envFile: env,
 			upgrade: upgrade, restoring: *restoring, databaseHere: databaseIn(file), schemaSkewOK: fs.Lookup("schema-skew-ok").Value.String() == "true"}, *noService, out); err != nil {
 			return err
 		}
