@@ -109,6 +109,7 @@ done
 command -v nft >/dev/null || sudo apt-get install -y -q nftables >/dev/null
 docker build -q -t "$image:1" "$work/$v1" >/dev/null
 docker build -q -t "$registry/server-ee:1" "$work/hosted" >/dev/null
+trusting "$registry/server-ee:1" "$registry/server-ee:1"
 docker build -q -t "$image:2" --label second=image "$work/$v1" >/dev/null # another image, so another digest
 docker build -q -t "$image:$v3" "$work/$v3" >/dev/null
 for tag in 1 2 "$v3"; do trusting "$image:$tag" "$image:$tag"; done # it asks that authority for the certificates
