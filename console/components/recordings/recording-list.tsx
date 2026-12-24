@@ -260,7 +260,7 @@ function Row({
           {live && (
             <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
               <span className="size-1.5 rounded-full bg-destructive" aria-hidden />
-              Recording
+              <span className="max-sm:sr-only">Recording</span>
             </span>
           )}
           {recording.share && (
@@ -270,7 +270,7 @@ function Row({
               data-recording-shared={recording.share.audience}
             >
               <ShareNetworkIcon className="size-3.5" />
-              Shared
+              <span className="max-sm:sr-only">Shared</span>
             </span>
           )}
           {deleted && <span className="ml-auto shrink-0 text-xs text-muted-foreground">Deleted</span>}

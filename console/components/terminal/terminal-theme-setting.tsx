@@ -35,7 +35,7 @@ export function TerminalThemeSection() {
       >
         <DropdownMenu>
           <DropdownMenuTrigger
-            render={<Button id="terminal-theme" variant="outline" disabled={!signedIn || save.isPending} className="w-48 justify-start gap-2.5" />}
+            render={<Button id="terminal-theme" variant="outline" disabled={!signedIn || save.isPending} className="w-36 justify-start gap-2.5 sm:w-48" />}
           >
             <TerminalThemeSwatch theme={resolveTerminalTheme(current, appearance)} />
             {nameOf(current)}
