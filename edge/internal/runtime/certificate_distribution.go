@@ -56,6 +56,8 @@ func (w *CertificateDistributionWorker) Start(ctx context.Context) error {
 	if w == nil || w.client == nil || w.receiver == nil || ctx == nil {
 		return ErrCertificateWorkerInvalid
 	}
+	// A refused step ends the start on purpose: the server does not send it again by itself, so another try here would
+	// find nothing to do and take over without that certificate. The next process inherits it from the serving one.
 	if err := w.reconcile(ctx); err != nil && !errors.Is(err, control.ErrControlUnavailable) {
 		return err
 	}
@@ -164,10 +166,12 @@ func (w *CertificateDistributionWorker) apply(ctx context.Context, envelope tlsc
 	}
 	if applyErr != nil {
 		code := boundedCertificateWorkerCode(applyErr)
+		// First, because a start failure's line shows the first text: which step, and why.
+		refused := errors.New("certificate step refused: " + envelope.Action + ": " + code)
 		if ackErr := w.client.Ack(ctx, envelope, "failed", code); ackErr != nil {
-			return errors.Join(ErrCertificateWorkerAction, applyErr, ackErr)
+			return errors.Join(refused, ErrCertificateWorkerAction, applyErr, ackErr)
 		}
-		return errors.Join(ErrCertificateWorkerAction, applyErr)
+		return errors.Join(refused, ErrCertificateWorkerAction, applyErr)
 	}
 	if err := w.client.Ack(ctx, envelope, status, ""); err != nil {
 		return err
