@@ -238,17 +238,21 @@ func (s *Service) Forgot(ctx context.Context, email string) error {
 		return ErrMailOff
 	}
 	defer floor(ctx, time.Now())
-	email = canonicalInput(email)
 	return s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// As at sign-up, every form of an address is one account; the mail goes to the form the account has.
+		canonical, err := emailpolicy.Normalize(ctx, tx, email)
+		if err != nil {
+			return err
+		}
 		var userID string
-		err := tx.QueryRow(ctx, `SELECT u.id FROM users u JOIN user_credentials c ON c.user_id=u.id WHERE lower(u.primary_email)=$1 AND u.status='active'`, email).Scan(&userID)
+		err = tx.QueryRow(ctx, `SELECT u.id FROM users u JOIN user_credentials c ON c.user_id=u.id WHERE (u.canonical_email=$1 OR paperboat.canonical_email_address(u.primary_email)=$1) AND u.status='active'`, canonical).Scan(&userID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		if may, err := mayMailTx(ctx, tx, "forgot", email); err != nil || !may {
+		if may, err := mayMailTx(ctx, tx, "forgot", canonical); err != nil || !may {
 			return err
 		}
 		_, _, err = s.resetLinkTx(ctx, tx, userID, "forgot")

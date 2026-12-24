@@ -78,6 +78,7 @@ func (s *Service) InspectLink(ctx context.Context, token, browser string) (out L
 type LinkUse struct {
 	Token, Name, Password string
 	Browser               string // the cookie of the browser that signed up
+	AdminPanel            bool   // the request comes from the admin panel's address: only there a link opens the panel
 }
 
 // UseLink does what the link is for, once.
@@ -93,6 +94,9 @@ func (s *Service) UseLink(ctx context.Context, in LinkUse) (Outcome, error) {
 		}
 	}
 	admin := info.Kind == signinlinks.Admin || info.Kind == signinlinks.FirstAdmin
+	if admin && !in.AdminPanel {
+		return Outcome{}, ErrForbidden
+	}
 	if !admin {
 		if _, err = s.passwordRules(ctx); err != nil {
 			return Outcome{}, err
@@ -281,7 +285,7 @@ func (s *Service) useFirstAdminTx(ctx context.Context, tx *db.Tx, use linkUse) (
 			return Outcome{}, err
 		}
 		err = credentials.People.SetPassword(ctx, tx, userID, use.hash)
-	} else {
+	} else if _, err = s.confirmAddressTx(ctx, tx, userID); err == nil {
 		err = s.newPasswordTx(ctx, tx, userID, use.hash)
 	}
 	if err != nil {

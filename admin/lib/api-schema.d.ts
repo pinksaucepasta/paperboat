@@ -9889,7 +9889,7 @@ export interface paths {
         put?: never;
         /**
          * Use a one-time link: first admin, new password, invitation, confirmed address
-         * @description It works once. A new password ends every sign-in of that person. Error codes: link_invalid, link_expired, wrong_credentials, name_required, password_rules, password_common, address_not_allowed, password_sign_in_off.
+         * @description It works once. A new password ends every sign-in of that person. A link into the admin panel (kinds first_admin and admin) works only from the admin panel's origin; elsewhere the answer is 403 and the link stays good. Error codes: link_invalid, link_expired, wrong_credentials, name_required, password_rules, password_common, address_not_allowed, password_sign_in_off.
          */
         post: operations["post_v1_auth_links_use"];
         delete?: never;

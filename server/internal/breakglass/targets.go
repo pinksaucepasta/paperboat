@@ -37,7 +37,7 @@ var sealedTargets = []struct{ table, column string }{
 	{"tunnel_routes", "sealed_rules"},
 }
 
-// revocations end every credential an account holds (the statements of operatoractions revokeUserAuthority, over
+// revocations end every credential an account holds (the statements of operatoractions RevokeUserAuthority, over
 // all accounts instead of one). Each only touches rows created before the stage began, so a person who signs in
 // again during the run keeps the new session.
 var revocations = []struct{ name, table, live, created, set string }{

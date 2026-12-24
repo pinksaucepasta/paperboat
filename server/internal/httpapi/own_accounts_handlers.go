@@ -279,7 +279,7 @@ func registerOwnAccountSignIn(open openRoute, opts Options) {
 		if !operatorSecretBody(w, r, 4096, &in) || in.Token == "" {
 			return signin.ErrInvalid
 		}
-		out, err := s.UseLink(r.Context(), signin.LinkUse{Token: in.Token, Name: in.Name, Password: in.Password, Browser: opts.Auth.ProviderCookie(r)})
+		out, err := s.UseLink(r.Context(), signin.LinkUse{Token: in.Token, Name: in.Name, Password: in.Password, Browser: opts.Auth.ProviderCookie(r), AdminPanel: r.Header.Get("Origin") == s.AdminOrigin})
 		if err != nil {
 			return err
 		}

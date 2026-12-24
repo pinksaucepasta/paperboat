@@ -247,7 +247,12 @@ func TestTheAdminLinkOpensThePanelFromAnywhere(t *testing.T) {
 	if _, err := s.Operators.Login(ctx, email, testPassword); !errors.Is(err, operatorauth.ErrAddress) {
 		t.Fatalf("the password from outside: %v", err)
 	}
-	out, err := s.UseLink(ctx, LinkUse{Token: link(false)})
+	// The console gets no session of the panel, and the link stays good.
+	first := link(false)
+	if _, err := s.UseLink(ctx, LinkUse{Token: first}); err != ErrForbidden {
+		t.Fatalf("from the console's address: %v", err)
+	}
+	out, err := s.UseLink(ctx, LinkUse{Token: first, AdminPanel: true})
 	if err != nil || out.Operator == nil || out.Session != nil || out.State != stepFactorSetup {
 		t.Fatalf("%+v %v", out, err)
 	}
@@ -272,14 +277,14 @@ func TestTheAdminLinkOpensThePanelFromAnywhere(t *testing.T) {
 	if _, err = s.Store.Pool().Exec(ctx, `UPDATE paperboat.user_credentials SET locked_until=now()+interval '1 hour' WHERE user_id=$1`, id); err != nil {
 		t.Fatal(err)
 	}
-	if again, err := s.UseLink(ctx, LinkUse{Token: link(false)}); err != nil || again.State != stepFactor {
+	if again, err := s.UseLink(ctx, LinkUse{Token: link(false), AdminPanel: true}); err != nil || again.State != stepFactor {
 		t.Fatalf("while locked: %+v %v", again, err)
 	}
 	var locked bool
 	if err = s.Store.Pool().QueryRow(ctx, `SELECT locked_until IS NOT NULL FROM paperboat.user_credentials WHERE user_id=$1`, id).Scan(&locked); err != nil || locked {
 		t.Fatalf("the link ends the lock: %v %v", locked, err)
 	}
-	if again, err := s.UseLink(ctx, LinkUse{Token: link(true)}); err != nil || again.State != stepFactorSetup {
+	if again, err := s.UseLink(ctx, LinkUse{Token: link(true), AdminPanel: true}); err != nil || again.State != stepFactorSetup {
 		t.Fatalf("a lost second factor: %+v %v", again, err)
 	}
 	if _, err = s.Operators.Authenticate(ctx, out.Operator.Token, "", false); !errors.Is(err, operatorauth.ErrInvalid) {

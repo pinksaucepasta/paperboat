@@ -359,7 +359,7 @@ func accountAction(ctx context.Context, tx *db.Tx, actor, target string, ban boo
 		if err := operatorauth.AccountEndsTx(ctx, tx, target); err != nil {
 			return mapStaffError(err) // the last admin stays
 		}
-		if err := revokeUserAuthority(ctx, tx, target, "account_suspended"); err != nil {
+		if err := RevokeUserAuthority(ctx, tx, target, "account_suspended"); err != nil {
 			return err
 		}
 	}
@@ -367,13 +367,14 @@ func accountAction(ctx context.Context, tx *db.Tx, actor, target string, ban boo
 	return nil
 }
 
-// revokeUserAuthority ends the account's sessions and tokens: browser sessions and access grants, CLI sessions with
+// RevokeUserAuthority ends the account's sessions and tokens: browser sessions and access grants, CLI sessions with
 // their tokens, personal API tokens, recipes, pending device grants and machine access sessions. The state changes are
 // the ones the revoke triggers publish to hosts (migrations 202/203), so open SSH sessions end within seconds. Peer
 // network certificates are not revoked here: a new one needs a live CLI session, and an endpoint that is already
 // connected keeps its identity until the certificate expires (account deletion revokes them).
-// A ban and an operator's session revoke share it; only the ban also changes the account's status.
-func revokeUserAuthority(ctx context.Context, tx *db.Tx, target, reason string) error {
+// A ban, an operator's session revoke and the first confirmation of an address share it; only the ban also changes the
+// account's status.
+func RevokeUserAuthority(ctx context.Context, tx *db.Tx, target, reason string) error {
 	for _, statement := range []struct {
 		query      string
 		withReason bool // the query's $2 is the revocation reason
@@ -425,7 +426,7 @@ func sessionsRevokeAction(ctx context.Context, tx *db.Tx, target, session string
 		*out = Result{ResourceID: target, State: status, Version: version}
 		return endSession(ctx, tx, target, session)
 	}
-	if err := revokeUserAuthority(ctx, tx, target, "operator_revoked"); err != nil {
+	if err := RevokeUserAuthority(ctx, tx, target, "operator_revoked"); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE users SET version=version+1,updated_at=now() WHERE id=$1`, target); err != nil {

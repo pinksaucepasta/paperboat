@@ -480,6 +480,18 @@ func TestTheFirstConfirmedAddressEndsEverythingFromBefore(t *testing.T) {
 	if _, err := s.Store.Pool().Exec(ctx, `INSERT INTO paperboat.api_tokens(id,account_id,name,secret_hash,expires_at) VALUES($1,$2,'ci',$3,now()+interval '1 day')`, "tok_"+uuid.NewString(), id, credentials.Hash(id)); err != nil {
 		t.Fatal(err)
 	}
+	// A computer they joined, with its login, a session into it and its certificate.
+	for _, query := range []string{
+		`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id,desired_state,desired_version,applied_state,applied_version,created_at,updated_at) VALUES($1||'_env',$1||'_env',$1,'active',1,'ready',1,now(),now())`,
+		`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1||'_m',$1,$1||'_env','m','linux','amd64','/w','online','occupied',true,1)`,
+		`INSERT INTO paperboat.cli_client_sessions(id,user_id,user_machine_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1||'_cli',$1,$1||'_m','pb','computer','cli','linux','{}','active',now(),now())`,
+		`INSERT INTO paperboat.user_machine_access_sessions(credential_kind,id,user_machine_id,user_id,environment_id,cli_client_session_id,http_base_url,helper_terminal_session_id,expires_at,capabilities,operation_id) VALUES('control_plane_signed',$1||'_access',$1||'_m',$1,$1||'_env',$1||'_cli','https://machine.example.test','jti_'||$1,now()+interval '1 hour',ARRAY['terminal'],'op_'||$1)`,
+		`INSERT INTO paperboat.peer_endpoint_certificates(fingerprint,user_id,endpoint_id,role,generation,serial,certificate,quic_public_key,issued_at,expires_at,key_id,signer_public_key) VALUES(sha256(convert_to('q'||$1,'UTF8')),$1,$1||'_m','machine',1,1,decode(repeat('00',200),'hex'),sha256(convert_to('k'||$1,'UTF8')),now(),now()+interval '1 day','key',sha256(convert_to('s'||$1,'UTF8')))`,
+	} {
+		if _, err := s.Store.Pool().Exec(ctx, query, id); err != nil {
+			t.Fatal(err)
+		}
+	}
 	var link string
 	if err := s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
 		link, err = signinlinks.CreateTx(ctx, tx, signinlinks.Link{Kind: signinlinks.Reset, Email: email, UserID: id, Mailed: true, CreatedBy: "forgot", ExpiresAt: time.Now().Add(time.Minute)})
@@ -492,8 +504,64 @@ func TestTheFirstConfirmedAddressEndsEverythingFromBefore(t *testing.T) {
 		t.Fatalf("no second factor of somebody else is asked for: %+v %v", out, err)
 	}
 	if n := s.count(t, `SELECT (SELECT count(*) FROM paperboat.user_identities WHERE user_id=$1)+(SELECT count(*) FROM paperboat.user_totp WHERE user_id=$1)+(SELECT count(*) FROM paperboat.user_recovery_codes WHERE user_id=$1)
- +(SELECT count(*) FROM paperboat.agent_tokens WHERE user_id=$1)+(SELECT count(*) FROM paperboat.api_tokens WHERE account_id=$1 AND revoked_at IS NULL)`, id); n != 0 {
+ +(SELECT count(*) FROM paperboat.agent_tokens WHERE user_id=$1)+(SELECT count(*) FROM paperboat.api_tokens WHERE account_id=$1 AND revoked_at IS NULL)
+ +(SELECT count(*) FROM paperboat.cli_client_sessions WHERE user_id=$1 AND state='active')+(SELECT count(*) FROM paperboat.user_machine_access_sessions WHERE user_id=$1 AND state='active')
+ +(SELECT count(*) FROM paperboat.peer_endpoint_certificates WHERE user_id=$1 AND revoked_at IS NULL)`, id); n != 0 {
 		t.Fatalf("%d ways in from before are left", n)
+	}
+}
+
+// The first admin's address may have an account that somebody else made: they take it over without its second factor and logins.
+func TestTheFirstAdminTakesOverAnUnconfirmedAccount(t *testing.T) {
+	s, ctx := testService(t)
+	id, email := s.account(t, ctx)
+	s.enroll(t, ctx, Person{UserID: id})
+	if _, err := s.Store.Pool().Exec(ctx, `INSERT INTO paperboat.user_identities(user_id,provider,provider_subject,email) VALUES($1,'oidc:test',$1,'')`, id); err != nil {
+		t.Fatal(err)
+	}
+	undo := errors.New("undo") // the other admins of the test database stay
+	err := s.Teams.InMembershipTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE operator_accounts SET status='disabled' WHERE status='active'`); err != nil {
+			return err
+		}
+		hash, err := credentials.HashPassword(ctx, "the first admin's own password")
+		if err != nil {
+			return err
+		}
+		out, err := s.useFirstAdminTx(ctx, tx, linkUse{LinkInfo: LinkInfo{Email: email, userID: id}, hash: hash})
+		if err != nil || out.State != stepFactorSetup || out.Operator == nil {
+			t.Errorf("no second factor of somebody else is asked for: %+v %v", out, err)
+		}
+		if err != nil {
+			return err
+		}
+		var left int
+		var confirmed bool
+		if err = tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM user_identities WHERE user_id=$1)+(SELECT count(*) FROM user_totp WHERE user_id=$1),email_verified FROM users WHERE id=$1`, id).Scan(&left, &confirmed); err != nil || left != 0 || !confirmed {
+			t.Errorf("left %d confirmed %t: %v", left, confirmed, err)
+		}
+		return undo
+	})
+	if !errors.Is(err, undo) {
+		t.Fatal(err)
+	}
+}
+
+// An account with one form of an address stands in the way of a sign-up with another, so both forms find it.
+func TestAForgottenPasswordFindsEveryFormOfTheAddress(t *testing.T) {
+	s, ctx := testService(t)
+	id, email := s.account(t, ctx)
+	tagged := strings.Replace(email, "@", "+tag@", 1)
+	if _, err := s.Store.Pool().Exec(ctx, `UPDATE paperboat.users SET primary_email=$2 WHERE id=$1`, id, tagged); err != nil {
+		t.Fatal(err)
+	}
+	s.Mail = config.Default().Mail
+	s.Mail.SMTPHost, s.Mail.From = "smtp.example.test", "Paperboat <noreply@example.test>"
+	if err := s.Forgot(ctx, email); err != nil {
+		t.Fatal(err)
+	}
+	if n := s.count(t, `SELECT count(*) FROM paperboat.sign_in_links WHERE user_id=$1 AND kind='reset' AND email=$2`, id, tagged); n != 1 {
+		t.Fatalf("%d links to the account's own address", n)
 	}
 }
 

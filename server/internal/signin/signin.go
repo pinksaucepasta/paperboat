@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/operatoractions"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
@@ -237,18 +238,13 @@ func (s *Service) confirmAddressTx(ctx context.Context, tx *db.Tx, userID string
 	}
 	for _, query := range []string{
 		`DELETE FROM user_identities WHERE user_id=$1`,
-		`UPDATE api_tokens SET revoked_at=now(),revoked_by='address_confirmed' WHERE account_id=$1 AND revoked_at IS NULL`,
-		`UPDATE recipes SET revoked_at=now(),revoked_by='address_confirmed' WHERE account_id=$1 AND revoked_at IS NULL`,
-		`UPDATE cli_client_sessions SET state='revoked',revoked_at=now(),revocation_reason='address_confirmed',version=version+1 WHERE user_id=$1 AND state='active' AND (api_token_id IS NOT NULL OR recipe_id IS NOT NULL)`,
+		`UPDATE peer_endpoint_certificates SET revoked_at=now(),revocation_reason='account_revoked' WHERE user_id=$1 AND revoked_at IS NULL`,
 	} {
 		if _, err := tx.Exec(ctx, query, userID); err != nil {
 			return nil, err
 		}
 	}
-	if err := endAgentsTx(ctx, tx, userID); err != nil {
-		return nil, err
-	}
-	if err := s.endSignInsTx(ctx, tx, userID, ""); err != nil {
+	if err := operatoractions.RevokeUserAuthority(ctx, tx, userID, "address_confirmed"); err != nil {
 		return nil, err
 	}
 	return auth.ConfirmAddressTx(ctx, tx, userID)
