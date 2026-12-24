@@ -6355,6 +6355,7 @@ relay_failover
 relay_grants
 relay_health_listener_unavailable
 relay_inventory_unavailable
+relay_last
 relay_latency
 relay_latency_failed
 relay_lease
@@ -6445,6 +6446,7 @@ remove_account_ids
 remove_after_offline
 remove_at
 remove_installation
+remove_machine
 remove_people
 remove_server
 remove_unused_entries
@@ -8259,6 +8261,7 @@ tuf_index_sha256
 tuf_index_target
 tufroot
 tui
+tuilook
 tunnel
 tunnel-domain
 tunnel_address_burst
@@ -8330,6 +8333,7 @@ tunnelrouterules
 tunnels
 tunnels_account_id_name_personal
 tunnels_account_id_name_team
+tunnels_last
 tunnels_stable_endpoint_key
 tunnelv1
 turn

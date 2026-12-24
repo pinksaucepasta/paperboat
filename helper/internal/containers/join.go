@@ -36,16 +36,25 @@ func (e JoinRefused) Passing() bool { return e.Code == "join_unreachable" }
 
 // NewJoiner checks api, the HTTPS address of the server that made the install line. caPath is as in newNodeClient.
 func NewJoiner(api, token, caPath string) (*Joiner, error) {
-	parsed, err := url.Parse(strings.TrimRight(api, "/"))
-	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.Path != "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return nil, errors.New("the server address must look like https://HOST")
+	api, err := serverAddress(api)
+	if err != nil {
+		return nil, err
 	}
 	// The server connects back to this machine before it answers (selfhost.Service.Enroll, 45 s).
 	client, err := controlClient(caPath, time.Minute)
 	if err != nil {
 		return nil, err
 	}
-	return &Joiner{url: parsed.String(), token: token, http: client}, nil
+	return &Joiner{url: api, token: token, http: client}, nil
+}
+
+// serverAddress takes nothing but https://HOST or https://HOST:PORT: codes and keys go there.
+func serverAddress(api string) (string, error) {
+	parsed, err := url.Parse(strings.TrimRight(api, "/"))
+	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.Path != "" || parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" {
+		return "", errors.New("the server address must look like https://HOST")
+	}
+	return parsed.String(), nil
 }
 
 // Target asks where the server goes; a token that cannot be used is refused before anything is installed.

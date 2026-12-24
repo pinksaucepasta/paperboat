@@ -4,7 +4,8 @@ type Update = { state: string; current_version?: string; target_version?: string
 
 /** What the machine list says beside a version. `action` names the button that starts the update. */
 export type UpdateView =
-  | { kind: "busy" | "problem"; label: string }
+  | { kind: "busy"; label: string }
+  | { kind: "problem"; label: string }
   | { kind: "offer"; label: string; action: "Update" | "Update now" }
 
 const held = new Map([
@@ -13,7 +14,7 @@ const held = new Map([
   ["waiting_transfer", "Waiting for a file transfer"],
 ])
 
-export function updateView(update: Update | undefined): UpdateView | null {
+export function updateView(update: Update | null | undefined): UpdateView | null {
   if (!update) return null
   const { state, error_code: code, target_version: target, current_version: current } = update
   if (state === "deferred" && code === "version_unknown")

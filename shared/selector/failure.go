@@ -9,7 +9,6 @@ import (
 	"sync"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 )
 
 type selectorFailure struct{ cause error }
@@ -128,13 +127,14 @@ func writeScreen(output io.Writer, sequence string) {
 		}
 	}
 }
+
+// ReportFailure is told about a screen failure that no caller receives. A program sets it once, before its first
+// screen; nil reports nothing.
+var ReportFailure func(context.Context, error)
+
 func observeFailure(ctx context.Context, err error) {
-	if err == nil || errorreport.HTTPAttemptObserved(err) {
-		return
-	}
-	fault := errorreport.ProjectFault(ctx, "paperboat-cli", "command", "lifecycle", "local_access_failed", err)
-	if fault.Outcome != "canceled" {
-		errorreport.Current().ObserveFailure(ctx, "paperboat-cli", "command", "lifecycle", "local_access_failed", err)
+	if err != nil && ReportFailure != nil {
+		ReportFailure(ctx, err)
 	}
 }
 

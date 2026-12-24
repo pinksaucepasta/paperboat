@@ -10303,7 +10303,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/updates/{run_id}/retry": {
+    "/v1/admin/updates/runs/{run_id}/retry": {
         parameters: {
             query?: never;
             header?: never;
@@ -10316,14 +10316,14 @@ export interface paths {
          * Try the failed step again
          * @description Error codes: update_running.
          */
-        post: operations["post_v1_admin_updates_run_id_retry"];
+        post: operations["post_v1_admin_updates_runs_run_id_retry"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/updates/{run_id}/continue": {
+    "/v1/admin/updates/runs/{run_id}/continue": {
         parameters: {
             query?: never;
             header?: never;
@@ -10336,7 +10336,7 @@ export interface paths {
          * Go on with the other regions
          * @description Error codes: update_running.
          */
-        post: operations["post_v1_admin_updates_run_id_continue"];
+        post: operations["post_v1_admin_updates_runs_run_id_continue"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11089,7 +11089,7 @@ export interface paths {
         put?: never;
         /**
          * pbh: have the node of this machine claimed for everyone
-         * @description The server connects to the machine at address with its claim code. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature. join_unreachable passes once the port is open.
+         * @description The server connects to the machine at the address it joined with, with its claim code. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature. join_unreachable passes once the port is open.
          */
         post: operations["selfhost_installation_node"];
         delete?: never;
@@ -43770,7 +43770,7 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    post_v1_admin_updates_run_id_retry: {
+    post_v1_admin_updates_runs_run_id_retry: {
         parameters: {
             query?: never;
             header: {
@@ -43804,7 +43804,7 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    post_v1_admin_updates_run_id_continue: {
+    post_v1_admin_updates_runs_run_id_continue: {
         parameters: {
             query?: never;
             header: {
@@ -45695,7 +45695,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    address: string;
                     code: string;
                 };
             };
