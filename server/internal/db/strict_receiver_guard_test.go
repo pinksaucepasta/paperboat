@@ -35,7 +35,6 @@ var strictDecoders = map[string]string{
 	"internal/httpapi/selfhost_handlers.go:selfhostDecodeStrict":                   "console-only bodies (region routes, enrollment; no CLI or helper calls them and the web app is always current)",
 	"internal/mint/mint.go:strictCredentialJSON":                                   "server-minted credential claims",
 	"internal/tunnelapi/common.go:Decode":                                          "server-minted signed cursor",
-	"internal/tunnellease/service.go:Decode":                                       "server-minted signed cursor",
 	"internal/releaseauthority/service.go:Decode":                                  "threshold-signed release bundle",
 	"internal/releases/current.go:validAssetTargetCustom":                          "our own TUF publication; released updaters before 2026.11.18 refuse unknown fields",
 	"internal/servernodes/enroll.go:ServeHTTP":                                     "server-node bootstrap between server builds of one deploy",
