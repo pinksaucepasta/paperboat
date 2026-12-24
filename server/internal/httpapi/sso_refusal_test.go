@@ -25,6 +25,7 @@ func TestARefusalNamesTheMissingTeamSSO(t *testing.T) {
 	}{
 		{"/machines/m_team", "machine_not_found", 404, false, 403, "team_sso_required"},
 		{"/machines/m_team", "machine_offline", 409, false, 403, "team_sso_required"},
+		{"/machines/m_team", "machine_installation_invalid", 409, false, 403, "team_sso_required"},
 		{"/tunnels/t_team", "tunnel_not_found", 404, true, 403, "team_sso_required"},
 		{"/services/s_team", "service_not_found", 404, false, 403, "team_sso_required"},
 		{"/machines/m_other", "machine_not_found", 404, false, 404, "machine_not_found"},

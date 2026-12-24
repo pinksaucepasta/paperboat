@@ -1,6 +1,10 @@
 package usermachines
 
-import "context"
+import (
+	"context"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+)
 
 // SSODue is whether the machine, tunnel or service (empty: none asked about) belongs to a team of the account's that
 // waits for its SSO sign-in, so a refusal of it means that sign-in. The account's own machine and tunnel never do, and
@@ -16,4 +20,17 @@ func (s *Service) SSODue(ctx context.Context, account, machine, tunnel, service 
     AND EXISTS(SELECT 1 FROM paperboat.team_resource_bindings b WHERE b.team_id=t.team_id AND b.resource_kind='tunnel' AND b.resource_id=x.id AND b.active))))
   OR EXISTS(SELECT 1 FROM paperboat.machine_port_names n WHERE n.id=$4 AND n.owner_team_id=t.team_id)))`, account, machine, tunnel, service).Scan(&due)
 	return due, err
+}
+
+// nameSSORefusal is teams.ErrSSORequired when refused, setup's or pairing's refusal of a team's machine, only means that
+// the account's sign-in there is due. Those routes name no machine, so the HTTP layer cannot ask.
+func (s *Service) nameSSORefusal(ctx context.Context, account, machine string, refused error) error {
+	due, err := s.SSODue(ctx, account, machine, "", "")
+	if err != nil {
+		return err
+	}
+	if due {
+		return teams.ErrSSORequired
+	}
+	return refused
 }

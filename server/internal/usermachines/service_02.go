@@ -158,6 +158,7 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 		in.RuntimeVersions = json.RawMessage(`{}`)
 	}
 	var result UserMachine
+	var refusedID string // the team machine this account may not manage now
 	// Setup may occupy a seat: it queues on the account's machine lock before its snapshot, as approve does.
 	err := planlimits.InTxHolding(ctx, s.db, planlimits.Scope{Account: userID}, planlimits.Machines, func(ctx context.Context, tx *db.Tx) error {
 		if err := teams.Lock(ctx, tx); err != nil {
@@ -175,6 +176,7 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 					return err
 				}
 				if !canManage {
+					refusedID = row.ID
 					return ErrMachineIdentityConflict
 				}
 			}
@@ -274,6 +276,9 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 		return UserMachine{}, ErrMachineNameConflict
 	}
 
+	if refusedID != "" {
+		return UserMachine{}, s.nameSSORefusal(ctx, userID, refusedID, err)
+	}
 	if err == nil {
 		result.Installation = &ClientInstallation{ControlURL: s.issuer, HelperListenAddress: fmt.Sprintf("127.0.0.1:%d", s.helperListenPort)}
 	}

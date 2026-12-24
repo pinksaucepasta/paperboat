@@ -26,7 +26,7 @@ const ssoRequiredMessage = "This team requires signing in through your company's
 // ssoRefusal is whether a refusal with status and code only means that the caller's SSO sign-in in the team is due.
 func ssoRefusal(r *http.Request, status int, code string) bool {
 	machine, tunnel, service := r.PathValue("machine_id"), r.PathValue("tunnel_id"), r.PathValue("service_id")
-	if machine == "" && tunnel == "" && service == "" || status != http.StatusNotFound && status != http.StatusForbidden && code != "machine_offline" ||
+	if machine == "" && tunnel == "" && service == "" || status != http.StatusNotFound && status != http.StatusForbidden && code != "machine_offline" && code != "machine_installation_invalid" ||
 		code == "insufficient_scope" || code == "team_sso_required" || strings.HasPrefix(code, "outside_") {
 		return false
 	}

@@ -1,6 +1,7 @@
 package usermachines
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
 // A team that requires SSO lets an admin manage its machines only with a valid sign-in. Taking a machine out stays open,
@@ -105,5 +107,70 @@ func TestManagingATeamsMachineAsksForItsSSOPostgres(t *testing.T) {
 	}
 	if err := service.Disconnect(ctx, admin, id("disconnected")); err != nil {
 		t.Errorf("disconnect without the sign-in: %v", err)
+	}
+}
+
+// Setting up or pairing a team's machine again names the sign-in that is due, not another account's identity; somebody
+// the team no longer lets manage it hears what they heard before.
+func TestSettingUpATeamsMachineAgainAsksForItsSSOPostgres(t *testing.T) {
+	store := testStore(t)
+	ctx, suffix := t.Context(), fmt.Sprint(time.Now().UnixNano())
+	boss, admin, team := "usr_sso_boss_"+suffix, "usr_sso_again_"+suffix, "sso-again-"+suffix
+	deviceTypeFixture(t, store, boss, suffix)
+	deviceTypeFixture(t, store, admin, suffix)
+	service := deviceTypeService(t, store)
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key := newIntegrationPublicIdentityKey(t)
+	setup := func() error {
+		_, err := service.Setup(ctx, admin, SetupInput{Alias: "again", Platform: "linux", Architecture: "amd64", WorkspaceRoot: "/home/paperboat", PublicIdentityKey: key, RuntimeVersions: json.RawMessage(`{"pb":"test"}`)})
+		return err
+	}
+	attempt := 0
+	pair := func(token bool) error {
+		t.Helper()
+		attempt++
+		name := fmt.Sprintf("sso-again-%d-%s", attempt, suffix)
+		input := PairingInput{Alias: "again", Platform: "linux", Architecture: "amd64", WorkspaceRoot: "/home/paperboat", PublicIdentityKey: key, RuntimeVersions: json.RawMessage(`{"pb":"test"}`), Verifier: "verifier-of-at-least-32-characters-" + name}
+		if token {
+			start, err := service.StartEnrollment(ctx, admin, name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			input.EnrollmentToken = start.BootstrapToken
+			_, err = service.CreatePairing(ctx, input)
+			return err
+		}
+		pairing, err := service.CreatePairing(ctx, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = service.Approve(ctx, admin, pairing.UserCode)
+		return err
+	}
+	if err := setup(); err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation,sso_required,sso_session_seconds) VALUES($1,$2,1,true,3600)`, team, boss)
+	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'admin',true)`, team, boss, admin)
+	exec(`UPDATE paperboat.user_machines SET owner_team_id=$2,state='online',online=true,observed_capabilities=configured_capabilities WHERE public_identity_key=$1`, key, team)
+	refused := func(when string, want error) {
+		t.Helper()
+		for what, err := range map[string]error{"setup": setup(), "install command": pair(true), "approved pairing": pair(false)} {
+			if !errors.Is(err, want) {
+				t.Errorf("%s, %s: %v, want %v", when, what, err, want)
+			}
+		}
+	}
+	refused("sign-in due", teams.ErrSSORequired)
+	exec(`UPDATE paperboat.team_members SET role='member',sso_verified_at=now() WHERE team_id=$1 AND account_id=$2`, team, admin)
+	refused("no admin any more", ErrMachineIdentityConflict)
+	exec(`UPDATE paperboat.team_members SET role='admin' WHERE team_id=$1 AND account_id=$2`, team, admin)
+	if err := setup(); err != nil {
+		t.Errorf("signed in: %v", err)
 	}
 }

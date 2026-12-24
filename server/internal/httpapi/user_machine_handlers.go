@@ -57,6 +57,8 @@ func userMachinePairings(service *usermachines.Service) http.HandlerFunc {
 				writeError(w, r, http.StatusForbidden, "machine_plan_inactive", "The machine plan is inactive or its billing period has ended. Update billing and create a new install command.")
 			case errors.Is(err, usermachines.ErrSeatUnavailable):
 				writeError(w, r, http.StatusConflict, "machine_seat_unavailable", "No machine seat is available. Free a seat or update the plan, then create a new install command.")
+			case errors.Is(err, teams.ErrSSORequired):
+				writeWorkspaceError(w, r, workspace.ErrSSORequired)
 			case errors.Is(err, usermachines.ErrMachineIdentityConflict):
 				writeError(w, r, http.StatusConflict, "machine_identity_conflict", "This machine identity belongs to another account.")
 			case errors.Is(err, usermachines.ErrMachineNameConflict):
@@ -130,6 +132,8 @@ func machineSetup(service *usermachines.Service) http.HandlerFunc {
 			writeError(w, r, http.StatusUnauthorized, "recipe_invalid", "This recipe token is not valid: the recipe was revoked or the token was mistyped.")
 		case errors.Is(err, usermachines.ErrInvalidSetup):
 			writeError(w, r, http.StatusBadRequest, "invalid_machine_setup", "Machine setup details are invalid or unsupported.")
+		case errors.Is(err, teams.ErrSSORequired):
+			writeWorkspaceError(w, r, workspace.ErrSSORequired)
 		case errors.Is(err, usermachines.ErrMachineIdentityConflict):
 			writeError(w, r, http.StatusConflict, "machine_identity_conflict", "This machine identity is already registered to another account.")
 		case errors.Is(err, usermachines.ErrMachineNameConflict):
