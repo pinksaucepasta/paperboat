@@ -438,6 +438,7 @@ arm
 around
 arp
 array
+arrive
 arrived
 artifact
 artifact_hash
@@ -1337,6 +1338,7 @@ composition
 computer
 computer_belongs_to
 computer_not_added
+computers
 concurrent
 concurrent_update
 condition
@@ -1599,12 +1601,14 @@ correlation_id
 correlation_runtime
 correlation_trace
 corrupt
+cors
 could
 could_not_read
 couldn't
 count
 counter
 counter_epoch
+counters
 counts
 cover
 cpu_high
@@ -1732,6 +1736,7 @@ database
 database_busy
 database_disk_full
 database_operation
+databases
 datacarrier
 datagram
 datagram_checksum
@@ -2259,6 +2264,7 @@ encrypted
 encryption
 encryption_key
 encryption_key_ids
+encrypts
 end
 end_behavior
 end_of_stream
@@ -3009,6 +3015,7 @@ hex
 hh
 hidden
 hide
+higher
 hijack
 histogram
 histogram_count
@@ -3931,6 +3938,7 @@ long
 long-poll
 longer
 look
+looked
 looking
 lookup
 lookup_failed
@@ -3938,6 +3946,7 @@ lookup_key
 loop_refused
 loopback
 loopback_cidr
+lose
 loss_pct
 loss_percent
 loss_timer
@@ -4578,6 +4587,7 @@ no_access
 no_active_writer
 no_admissions
 no_authorized_common_node
+no_bucket
 no_context
 no_daemon
 no_desktop
@@ -4720,6 +4730,7 @@ oauth_token_url
 object
 object_bucket
 object_endpoint
+object_internal_address
 object_region
 objects
 observation
@@ -5038,6 +5049,7 @@ ownership
 ownership_mode
 ownership_transfer
 owns
+ownstorage
 p50_ms
 p999_ms
 p99_ms
@@ -5435,6 +5447,8 @@ personal
 personal_access_token
 personal_auto_enabled
 personal_bucket
+personal_buckets
+personal_inbox
 personal_recording
 personal_subscription
 pf
@@ -5447,6 +5461,7 @@ pg_ctlcluster
 pg_dropcluster
 pg_lsclusters
 pg_table
+pg_wal
 pgbackrest
 pgx
 phone
@@ -6117,6 +6132,7 @@ ready_by_direct
 ready_by_relay
 ready_routes
 real
+really
 reason
 reattach
 reauth
@@ -7517,6 +7533,7 @@ sshd_config
 sshd_unreachable
 sshnames
 ssl
+sslmode
 sso
 sso-exempt
 sso_addon
@@ -7643,6 +7660,7 @@ stops
 storage
 storage_down
 storage_failures
+storage_high
 storage_unavailable
 store
 store_capacity_exceeded
@@ -7658,7 +7676,6 @@ storedfiles
 storedmanifest
 stores
 storesqlc
-storing
 strategies
 strategy
 streak_failures
@@ -8484,6 +8501,7 @@ unsupported_value
 unterminated
 until
 until_revoked_v1
+untouched
 untrusted
 unusable
 unused
@@ -8703,6 +8721,7 @@ verified
 verified_edge
 verifier
 verify
+verify-full
 verify-ingress
 verify-published
 verify_workspace_domain
