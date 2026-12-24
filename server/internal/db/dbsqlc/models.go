@@ -1969,6 +1969,7 @@ type InstallationUpdate struct {
 	StopAfterServer bool
 	OnlyRegion      string
 	HoldSeconds     int32
+	TrafficSteps    int32
 	StartedAt       time.Time
 	FinishedAt      sql.NullTime
 }
