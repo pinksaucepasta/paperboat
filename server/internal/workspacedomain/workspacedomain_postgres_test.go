@@ -339,7 +339,7 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 		}
 		// One label under it that another workspace verified as its own domain is that workspace's.
 		child := "app." + hostname
-		if _, err := tx.Exec(ctx, `INSERT INTO paperboat.workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, "wsd_child_"+suffix, stranger, child); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO paperboat.workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, "wsd_child"+suffix, stranger, child); err != nil {
 			return err
 		}
 		if _, err := Covering(ctx, tx, owner, teamArg(workspace.Scope{}), child); !errors.Is(err, ErrNotCovered) {
@@ -348,7 +348,7 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 		if _, err := Covering(ctx, tx, stranger, teamArg(workspace.Scope{}), child); err != nil {
 			return fmt.Errorf("the child's own workspace = %w", err)
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM paperboat.workspace_domains WHERE id=$1`, "wsd_child_"+suffix); err != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM paperboat.workspace_domains WHERE id=$1`, "wsd_child"+suffix); err != nil {
 			return err
 		}
 		return nil
