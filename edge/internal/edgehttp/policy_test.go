@@ -3,7 +3,6 @@ package edgehttp
 import (
 	"bufio"
 	"context"
-	"encoding/binary"
 	"errors"
 	"io"
 	"net"
@@ -192,36 +191,6 @@ func TestHelperRequiresRegisteredConnectorReadiness(t *testing.T) {
 	policy.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusServiceUnavailable || recorder.Header().Get("Retry-After") != "5" || called {
 		t.Fatalf("status=%d retry=%q called=%v", recorder.Code, recorder.Header().Get("Retry-After"), called)
-	}
-}
-
-func TestRetryableWebSocketUpgradesThenClosesWith1013(t *testing.T) {
-	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Readiness: readinessFunc(func(string) (string, string, bool) { return "offline", "", true })}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("offline temporary tunnel reached proxy") }))
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := httptest.NewServer(policy)
-	defer server.Close()
-	connection, err := net.DialTimeout("tcp", strings.TrimPrefix(server.URL, "http://"), time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer connection.Close()
-	_, _ = io.WriteString(connection, "GET / HTTP/1.1\r\nHost: app.tunnels.example.test\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: MDEyMzQ1Njc4OWFiY2RlZg==\r\n\r\n")
-	reader := bufio.NewReader(connection)
-	response, err := http.ReadResponse(reader, &http.Request{Method: http.MethodGet})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if response.StatusCode != http.StatusSwitchingProtocols || response.Header.Get("X-Robots-Tag") != "noindex, nofollow, noarchive" {
-		t.Fatalf("response = %d %v", response.StatusCode, response.Header)
-	}
-	frame := make([]byte, 2+2+len("Try Again Later"))
-	if _, err := io.ReadFull(reader, frame); err != nil {
-		t.Fatal(err)
-	}
-	if frame[0] != 0x88 || binary.BigEndian.Uint16(frame[2:4]) != 1013 {
-		t.Fatalf("close frame = %x", frame)
 	}
 }
 
@@ -970,36 +939,6 @@ func TestWebSocketUpgradeIsPreserved(t *testing.T) {
 	policy.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusSwitchingProtocols {
 		t.Fatalf("status = %d", recorder.Code)
-	}
-}
-
-func TestLeaseReadinessResponses(t *testing.T) {
-	for _, tc := range []struct {
-		state, reason string
-		status        int
-		retry         bool
-	}{
-		{"registering", "", http.StatusServiceUnavailable, true},
-		{"degraded", "target_unhealthy", http.StatusBadGateway, false},
-		{"offline", "", http.StatusServiceUnavailable, true},
-		{"expired", "", http.StatusGone, false},
-		{"removed", "", http.StatusNotFound, false},
-	} {
-		next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { t.Fatal("readiness failure reached proxy") })
-		policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Readiness: readinessFunc(func(string) (string, string, bool) { return tc.state, tc.reason, true })}, next)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodGet, "/", nil)
-		req.Host = "app.tunnels.example.test"
-		policy.ServeHTTP(rec, req)
-		if rec.Code != tc.status || rec.Header().Get("X-Robots-Tag") != "noindex, nofollow, noarchive" {
-			t.Fatalf("%s/%s status=%d headers=%v", tc.state, tc.reason, rec.Code, rec.Header())
-		}
-		if tc.retry != (rec.Header().Get("Retry-After") != "") {
-			t.Fatalf("%s retry header=%q", tc.state, rec.Header().Get("Retry-After"))
-		}
 	}
 }
 

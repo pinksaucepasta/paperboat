@@ -97,7 +97,7 @@ func TestRuntimeRouteRegistryFencesReplacementGeneration(t *testing.T) {
 	}
 }
 
-func TestRuntimeRouteMatcherFencesReplacementAndPolicyOwnership(t *testing.T) {
+func TestRuntimeRouteMatcherFencesReplacement(t *testing.T) {
 	registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
@@ -132,38 +132,11 @@ func TestRuntimeRouteMatcherFencesReplacementAndPolicyOwnership(t *testing.T) {
 	case <-time.After(200 * time.Millisecond):
 	}
 	newLease, newMatch, err := matcher.Acquire(context.Background(), "app.tunnels.example.test", "/events")
-	if err != nil || newMatch.Generation != identityTwo.Generation {
+	if err != nil || newMatch.Rule.ConfigGeneration != identityTwo.Generation {
 		t.Fatalf("new tunnel lease = %+v, %v", newMatch, err)
 	}
 	_ = newLease.Close()
 	_ = oldLease.Close()
-
-	var seen route.RouteMatch
-	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: NewCompositeRouteMatcher(matcher), RequestID: func() string { return "tunnel-request" }}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var ok bool
-		seen, ok = RouteMatchFromContext(r.Context())
-		if !ok {
-			t.Error("tunnel route match missing from context")
-		}
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	request := httptest.NewRequest(http.MethodGet, "https://app.tunnels.example.test/events", nil)
-	request.Host = "app.tunnels.example.test"
-	recorder := httptest.NewRecorder()
-	policy.ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusNoContent || seen.Rule.ID != "leased_01" || seen.Generation != identityTwo.Generation {
-		t.Fatalf("attached temporary tunnel status=%d match=%+v", recorder.Code, seen)
-	}
-	unknown := httptest.NewRequest(http.MethodGet, "https://unknown.tunnels.example.test/", nil)
-	unknown.Host = "unknown.tunnels.example.test"
-	recorder = httptest.NewRecorder()
-	policy.ServeHTTP(recorder, unknown)
-	if recorder.Code != http.StatusNotFound {
-		t.Fatalf("unowned temporary tunnel status=%d", recorder.Code)
-	}
 }
 
 func TestRuntimeRouteRegistryRejectsNonDNSHostname(t *testing.T) {

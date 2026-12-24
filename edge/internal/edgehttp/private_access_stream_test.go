@@ -237,7 +237,7 @@ func edgePrivateAccessRequest(now time.Time) connectorprotocol.PrivateAccessRequ
 	return connectorprotocol.PrivateAccessRequest{
 		AccountID: "account_1", ResourceKind: "tunnel", ResourceID: "tunnel_1", RouteID: "tunnel_1",
 		Audience: "paperboat-tunnel-http", MachineID: "machine_1", SessionID: "installation_1", InstallationGeneration: 1,
-		ExpiresAt: now.Add(time.Minute), Nonce: "nonce_1", CarrierSessionID: "session_1",
+		ExpiresAt: now.Add(time.Minute), Nonce: "nonce_1", CarrierSessionID: "session_1", ConnectorID: "connector_1",
 		RouteGeneration: 1, ProcessGeneration: 2, ConfigGeneration: 3, SessionGeneration: 4, AssignmentGeneration: 5,
 		EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_1", Protocol: "http", Method: http.MethodConnect,
 		Host: "private.tunnels.example.test", Path: "/", IdempotencyKey: "access_1", RequestID: "request_1", CorrelationID: "correlation_1",
