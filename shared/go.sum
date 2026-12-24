@@ -123,8 +123,6 @@ github.com/bketelsen/crypt v0.0.3-0.20200106085610-5cbc8cc4026c/go.mod h1:MKsuJm
 github.com/boombuler/barcode v1.0.1-0.20190219062509-6c824513bacc/go.mod h1:paBWMcWSl3LHKBqUq+rly7CNSldXjb2rDl3JlRe0mD8=
 github.com/boombuler/barcode v1.0.2 h1:79yrbttoZrLGkL/oOI8hBrUKucwOL0oOjUgEguGMcJ4=
 github.com/boombuler/barcode v1.0.2/go.mod h1:paBWMcWSl3LHKBqUq+rly7CNSldXjb2rDl3JlRe0mD8=
-github.com/cellebyte/go-pph v0.0.2 h1:e00cmGn29GmJ0Lk0o+64SVEGSkJVpL+Akw2yVoIaHWA=
-github.com/cellebyte/go-pph v0.0.2/go.mod h1:fRfh4EH92x2WMvibmMYs4yy4Bub1uXGx55bUeOyz4fc=
 github.com/cenkalti/backoff/v4 v4.0.2/go.mod h1:eEew/i+1Q6OrCDZh3WiXYv3+nJwBASZ8Bog/87DQnVg=
 github.com/cenkalti/backoff/v4 v4.3.0 h1:MyRJ/UdXutAwSAT+s3wNd7MfTIcy71VQueUuFK343L8=
 github.com/cenkalti/backoff/v4 v4.3.0/go.mod h1:Y3VNntkOUPxTVeUxJ/G5vcM//AlwfmyYozVcomhLiZE=
@@ -596,8 +594,6 @@ github.com/libdns/porkbun v1.1.0 h1:X763NqXjW26VEl7GvBtF/3CGeuGt9JqoQ35mwIlx40E=
 github.com/libdns/porkbun v1.1.0/go.mod h1:JL6NfXkkSlLr24AI5Fv0t3/Oa6PXOSOerVsOmr8+URs=
 github.com/libdns/powerdns v0.1.4 h1:QdQ+FL2t5ky2UYiWSodbz2HOwQkCWpd+WGa4OoWGpBk=
 github.com/libdns/powerdns v0.1.4/go.mod h1:kTRi2e4sCcValWW6iWwyfcvFXvlxl1mn83vDAgq8bhA=
-github.com/libdns/pph v0.0.3 h1:Wh7be7+8/IpxziCaK2396S6EeML5Zwpg8/4VjknNeUc=
-github.com/libdns/pph v0.0.3/go.mod h1:Z6F9XxtDV6Z5/kHEsGW2Dkvkd884fC/2AkXqMjIPjqY=
 github.com/libdns/regfish v0.2.0 h1:36juROqvwPibV9CDtN4mPKak7U50Hx6Qge84qadAj50=
 github.com/libdns/regfish v0.2.0/go.mod h1:iIwoGfeCCic9tldGjndhX1Px6QK0XPpvLywdV4B1kg4=
 github.com/libdns/rfc2136 v1.0.1 h1:aiztZgzI2cd9FAtBNPILz01mQcZs1jMqJ467KKI4UQ0=

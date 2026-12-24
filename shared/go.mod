@@ -81,7 +81,6 @@ require (
 	github.com/libdns/parspack v0.1.0
 	github.com/libdns/porkbun v1.1.0
 	github.com/libdns/powerdns v0.1.4
-	github.com/libdns/pph v0.0.3
 	github.com/libdns/regfish v0.2.0
 	github.com/libdns/rfc2136 v1.0.1
 	github.com/libdns/route53 v1.6.3
@@ -146,7 +145,6 @@ require (
 	github.com/aws/smithy-go v1.28.9 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/boombuler/barcode v1.0.2 // indirect
-	github.com/cellebyte/go-pph v0.0.2 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/charmbracelet/ultraviolet v0.0.0-20261008173134-6b8d4baf91b4 // indirect

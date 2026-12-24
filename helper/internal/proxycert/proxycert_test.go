@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"math/big"
 	"net/http"
@@ -36,6 +37,7 @@ func TestTheProxyGetsACertificateForItsNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	names, ready, foreign, seen := []string{"api.example.test"}, false, false, ""
+	kept := map[string]string{} // the server answers with the certificate it has
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		seen += string(body)
@@ -56,7 +58,8 @@ func TestTheProxyGetsACertificateForItsNames(t *testing.T) {
 				_, _ = w.Write([]byte(`{"error":{"code":"certificate_names_changed","message":"Names changed."}}`))
 				return
 			}
-			if ready {
+			order := in.Request + fmt.Sprint(foreign)
+			if ready && kept[order] == "" {
 				var key any = request.PublicKey
 				if foreign {
 					key = authority.Public()
@@ -66,7 +69,10 @@ func TestTheProxyGetsACertificateForItsNames(t *testing.T) {
 				if err != nil {
 					t.Error(err)
 				}
-				data["certificate_pem"] = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+				kept[order] = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+			}
+			if ready {
+				data["certificate_pem"] = kept[order]
 			}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
