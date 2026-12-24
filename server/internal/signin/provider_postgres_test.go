@@ -293,6 +293,12 @@ func TestAProviderNamesOnlySafeAddresses(t *testing.T) {
 func (s *Service) admin(t *testing.T, ctx context.Context) (userID, operatorID string) {
 	t.Helper()
 	userID, _ = s.account(t, ctx)
+	return userID, s.grant(t, ctx, userID)
+}
+
+// grant makes the account an admin for this test.
+func (s *Service) grant(t *testing.T, ctx context.Context, userID string) (operatorID string) {
+	t.Helper()
 	if err := s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
 		operatorID, err = operatorauth.GrantTx(ctx, tx, userID, "admin")
 		return err
@@ -302,7 +308,7 @@ func (s *Service) admin(t *testing.T, ctx context.Context) (userID, operatorID s
 	t.Cleanup(func() {
 		_, _ = s.Store.Pool().Exec(context.Background(), `UPDATE paperboat.operator_accounts SET status='disabled' WHERE id=$1`, operatorID)
 	})
-	return userID, operatorID
+	return operatorID
 }
 
 func TestTheLastAdminWhoCanSignInStays(t *testing.T) {
