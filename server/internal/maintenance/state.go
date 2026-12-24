@@ -60,10 +60,11 @@ type State struct {
 	changed   chan struct{} // closed on every change
 	listening bool          // a notification comes for every change of the row
 	others    map[string]func()
+	conn      *pgx.Conn // the listening connection, kept between sessions; only the listener uses it
 }
 
-// Also calls heard for every notification on another channel: one connection of each server listens for all of them. Call it before
-// the listener starts.
+// Also calls heard for every notification on another channel, and when notifications may have been missed: one connection of each
+// server listens for all of them. Call it before the listener starts.
 func (s *State) Also(channel string, heard func()) {
 	if s.others == nil {
 		s.others = map[string]func(){}
@@ -186,7 +187,7 @@ func (s *State) refresh(ctx context.Context, readsRow bool) error {
 	}
 	s.apply(nil, file, true)
 	if !readsRow {
-		return nil
+		return s.recordFileEnd(ctx)
 	}
 	r, err := readRow(ctx, s.db)
 	if err != nil {
@@ -220,8 +221,8 @@ func (s *State) recordFileEnd(ctx context.Context) error {
 	return nil
 }
 
-// ListenFor runs one LISTEN session of at most d on the direct pool. The switch is read when it starts and on every
-// notification.
+// ListenFor runs one LISTEN session of at most d. The connection stays for the next session, so nothing is lost in between
+// (machineevents.Hub does the same). A new connection reads the switch and calls everybody of Also: what was said before is unknown.
 func (s *State) ListenFor(ctx context.Context, d time.Duration) error {
 	session, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
@@ -233,37 +234,60 @@ func (s *State) ListenFor(ctx context.Context, d time.Duration) error {
 }
 
 func (s *State) listen(ctx context.Context) error {
-	conn, err := s.db.Direct().Acquire(ctx)
-	if err != nil {
-		return fmt.Errorf("maintenance listener: acquire: %w", err)
-	}
-	defer conn.Release()
-	defer s.told(false)
-	for _, name := range append(slices.Collect(maps.Keys(s.others)), channel) {
-		if _, err = conn.Exec(ctx, "LISTEN "+name); err != nil {
-			_ = conn.Conn().Close(context.Background())
-			return fmt.Errorf("maintenance listener: listen: %w", err)
+	if s.conn != nil {
+		// A connection that died without a word would stay silent for as long as TCP keepalive allows: ask once a session.
+		check, cancel := context.WithTimeout(ctx, readLimit)
+		err := s.conn.Ping(check)
+		cancel()
+		if err != nil {
+			s.hangUp()
 		}
 	}
-	for {
+	if s.conn == nil {
+		pooled, err := s.db.Direct().Acquire(ctx)
+		if err != nil {
+			return fmt.Errorf("maintenance listener: acquire: %w", err)
+		}
+		s.conn = pooled.Hijack() // it outlives a session and must not hold up the pool's Close
+		for _, name := range append(slices.Collect(maps.Keys(s.others)), channel) {
+			if _, err = s.conn.Exec(ctx, "LISTEN "+name); err != nil {
+				s.hangUp()
+				return fmt.Errorf("maintenance listener: listen: %w", err)
+			}
+		}
 		if err = s.poll(ctx); err != nil {
-			_ = conn.Conn().Close(context.Background()) // one that still listens must not go back to the pool
+			s.hangUp()
 			return err
 		}
-		s.told(true)
-		heard, err := conn.Conn().WaitForNotification(ctx)
-		for err == nil && s.others[heard.Channel] != nil {
-			s.others[heard.Channel]()
-			heard, err = conn.Conn().WaitForNotification(ctx)
+		for _, heard := range s.others {
+			heard()
 		}
+		s.told(true)
+	}
+	for {
+		notification, err := s.conn.WaitForNotification(ctx)
 		if err != nil {
-			_ = conn.Conn().Close(context.Background()) // one that still listens must not go back to the pool
-			if ctx.Err() != nil {
-				return nil
+			if s.conn.IsClosed() || !errors.Is(err, context.DeadlineExceeded) {
+				s.hangUp()
 			}
 			return fmt.Errorf("maintenance listener: wait: %w", err)
 		}
+		if heard := s.others[notification.Channel]; heard != nil {
+			heard()
+		} else if err = s.poll(ctx); err != nil {
+			s.hangUp()
+			return err
+		}
 	}
+}
+
+// hangUp closes the listening connection; the next session makes a new one.
+func (s *State) hangUp() {
+	s.told(false)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_ = s.conn.Close(ctx)
+	s.conn = nil
 }
 
 func (s *State) told(listening bool) {

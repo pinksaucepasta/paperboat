@@ -1026,7 +1026,9 @@ func New(opts Options) (*App, error) {
 		serverWorkers = append(serverWorkers, progress.Gate("analytics_capture", analyticsCapture.Run),
 			progress.Gate("analytics_tail", func(ctx context.Context) error { return posthogcapture.Tail(ctx, analyticsCapture, store.Pool()) }))
 	}
-	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_installation_updates", listenerWorker(24*time.Second, installationUpdates.Work), progress))
+	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_installation_updates", func(ctx context.Context) error {
+		return listenerWorker(24*time.Second, installationUpdates.Worker())(ctx)
+	}, progress))
 	// Owners (and operators, for global nodes) hear in the bell when a self-hosted node is outdated or below its floor.
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_node_update_notices", periodicTunnelWorker(10*time.Minute, func(ctx context.Context) error {
 		return selfhostService.NotifyNodeUpdates(ctx, func(ctx context.Context, component, version string) (string, string) {
