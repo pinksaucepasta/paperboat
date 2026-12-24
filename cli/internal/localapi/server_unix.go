@@ -1285,9 +1285,7 @@ func writeError(writer http.ResponseWriter, status int, requestID, code, message
 // writeErrorReference is writeError for a failure whose error may carry the reference another producer recorded it
 // under (a server's answer, supportref.FromError): pb shows and reports that one instead of its own; "" when none.
 func writeErrorReference(writer http.ResponseWriter, status int, requestID, code, message, reference string) {
-	if len(message) > 512 {
-		message = message[:512]
-	}
+	message = FitText(message)
 	writer.Header().Set("Content-Type", "application/json")
 	writer.Header().Set("X-Paperboat-Protocol", ProtocolV1)
 	writer.WriteHeader(status)

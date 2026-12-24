@@ -37,6 +37,29 @@ func (r *Read) InWorkspace(key string) {
 	r.where = append(r.where, `activity_workspace_id=`+r.arg(key))
 }
 
+// Own limits a read to what one person did, and to what happened on machines of theirs since each is theirs.
+type Own struct {
+	Account  string
+	Machines []string
+	Since    []time.Time // of the machine at the same place
+}
+
+// OnlyOwn limits r to own. SQL and match say the same, as in Filter.
+func (r *Read) OnlyOwn(own Own) {
+	machines := r.arg(own.Machines)
+	r.where = append(r.where, `(actor_user_id=`+r.arg(own.Account)+` OR activity_machine_id=ANY(`+machines+`::text[]) AND created_at>=(`+
+		r.arg(own.Since)+`::timestamptz[])[array_position(`+machines+`::text[],activity_machine_id)])`)
+	terms := []int32{Term(TermActor, own.Account)}
+	for _, machine := range own.Machines {
+		terms = append(terms, Term(TermMachine, machine))
+	}
+	r.terms = append(r.terms, terms)
+	r.match = append(r.match, func(e *Head) bool {
+		at := slices.Index(own.Machines, e.MachineID)
+		return e.ActorUserID == own.Account || at >= 0 && !e.CreatedAt.Before(own.Since[at])
+	})
+}
+
 // Filter adds a condition, once in SQL for the rows (each ? is arg) and once in Go for unpacked events: they must agree.
 // When a matching event always has one of terms, naming them lets the read skip chunks.
 func (r *Read) Filter(sql string, arg any, match func(*Head) bool, terms ...int32) {

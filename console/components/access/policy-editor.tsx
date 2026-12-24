@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
+import { meQuery, useApiQuery } from "@/lib/api"
 import {
   configSyncProblems,
   hasComments,
@@ -9,17 +10,13 @@ import {
   readOnlyNote,
   savedBy,
   savePolicy,
-  setDefaultAccess,
   validatePolicy,
-  type DefaultAccess,
   type Policy,
   type Validation,
 } from "@/lib/policy"
 import { ChangesDialog } from "@/components/access/changes-dialog"
-import { Choice } from "@/components/choice"
 import { SchemaHelp } from "@/components/schema-help"
 import { Time } from "@/components/time"
-import { audienceOf, audiences, useBrowserGated } from "@/components/tunnels/free-browser-gate"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorMessage } from "@/components/error-reference"
@@ -44,6 +41,7 @@ export function PolicyEditor({
   onSaved: () => void
 }) {
   const editable = policy.can_edit === "all"
+  const me = useApiQuery(meQuery).data
   const [checked, setChecked] = useState(text)
   const [reviewing, setReviewing] = useShellState("access/policy-editor.tsx:reviewing", false)
   useEffect(() => {
@@ -67,7 +65,7 @@ export function PolicyEditor({
       <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
         <span className="min-w-40 flex-1">
           Version {policy.version} · saved <Time iso={policy.updated_at} relative />
-          {savedBy(policy)}
+          {savedBy(policy, me?.email)}
         </span>
         {editable && (
           <>
@@ -107,7 +105,6 @@ export function PolicyEditor({
             " It has no effect until “allow_private_access” is true in this file."}
         </p>
       )}
-      <DefaultAccessRow text={text} onChange={editable ? onChange : undefined} />
       <CodeArea value={text} onChange={editable ? onChange : undefined} />
       {(dirty || !validation.isPending || validation.isFetching) && (
         <ValidationResult
@@ -118,6 +115,7 @@ export function PolicyEditor({
       )}
       {reviewing && (
         <ChangesDialog
+          names={policy.names}
           workspace={workspace}
           title="Review changes"
           verb="Save"
@@ -152,42 +150,7 @@ export function PolicyEditorSkeleton() {
           Review changes
         </Button>
       </div>
-      <DefaultAccessRow />
       <Skeleton className="h-[32rem] rounded-lg" />
-    </div>
-  )
-}
-
-/**
- * Who can open a new tunnel when nobody chooses: the file's "default_access", changed in its text (absent while it loads).
- * The file has it for tunnels with and without a time limit; here they are one, and set together.
- */
-function DefaultAccessRow({ text, onChange }: { text?: string; onChange?: (text: string) => void }) {
-  const gated = useBrowserGated()
-  const file = text === undefined ? undefined : parsePolicy(text)
-  const { previews = "public", tunnels = "public" } = file?.default_access ?? {}
-  // Where the plan limits browsers, private and public are both "Only me": the one the file has is offered.
-  const modes = gated ? ([tunnels === "private" ? "private" : "public", "team"] as const) : (["private", "public", "team"] as const)
-  const options = modes.map((mode) => ({ value: mode, ...audiences[audienceOf(mode, gated)] }))
-  return (
-    <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm" data-default-access>
-      <span className="text-muted-foreground">Who can open a new tunnel, unless its creator chooses</span>
-      {text === undefined ? (
-        <Skeleton className="h-3 w-40" />
-      ) : (
-        <Choice
-          name="default-access"
-          title="Who can open a new tunnel"
-          label={previews === tunnels ? undefined : "Set apart in the file"}
-          value={previews === tunnels ? tunnels : ""}
-          options={onChange && file ? options : options.filter((option) => option.value === tunnels)}
-          onChange={(mode) => {
-            const once = setDefaultAccess(text, "previews", mode as DefaultAccess["previews"])
-            const next = once && setDefaultAccess(once, "tunnels", mode as DefaultAccess["previews"])
-            if (next !== undefined) onChange?.(next)
-          }}
-        />
-      )}
     </div>
   )
 }

@@ -1,23 +1,21 @@
-import { afterEach, expect, test } from "bun:test"
-import { readTeamConfigDefault } from "@/lib/config-sync"
+import { expect, test } from "bun:test"
+import { configSyncRule, errorDetail, machinesStop } from "@/lib/config-sync"
 
-const realFetch = globalThis.fetch
-afterEach(() => {
-  globalThis.fetch = realFetch
+test("a team repository's copied rule names its address and branch for every machine", () => {
+  expect(JSON.parse(configSyncRule({ url: "https://github.example.test/acme/dotfiles.git", default_branch: "trunk" }))).toEqual({
+    dst: ["machine:*"],
+    repository: "https://github.example.test/acme/dotfiles.git",
+    branch: "trunk",
+  })
 })
 
-const answer = (status: number, body: unknown) => {
-  globalThis.fetch = (async () => Response.json(body, { status })) as unknown as typeof fetch
-}
-
-// After Remove, the refetch answers 404. As an error, React Query kept the removed default on screen, and every
-// further Remove was refused "changed; refresh and retry". A missing default is data: none.
-test("a team with no config default reads as none, not as an error", async () => {
-  answer(404, { error: { code: "not_found_or_forbidden", message: "Configuration default is unavailable." } })
-  expect(await readTeamConfigDefault("team-1")).toBeNull()
+test("removing a team repository says how many machines stop syncing it", () => {
+  expect(machinesStop(1)).toBe("1 machine stops syncing this repository. Files already on them stay.")
+  expect(machinesStop(3)).toBe("3 machines stop syncing this repository. Files already on them stay.")
 })
 
-test("other failures stay errors", async () => {
-  answer(503, { error: { code: "configuration_default_unavailable", message: "Configuration default is temporarily unavailable." } })
-  expect(readTeamConfigDefault("team-1")).rejects.toMatchObject({ status: 503 })
+test("an unreachable repository blames the team's connection only where the machine uses it", () => {
+  expect(errorDetail({ error_code: "repository_unreachable", adopted_team_id: "acme" })).toContain("team’s GitHub connection")
+  expect(errorDetail({ error_code: "repository_unreachable" })).toBeUndefined()
+  expect(errorDetail({ error_code: "repository_not_allowed" })).toContain("pb config sync apply")
 })

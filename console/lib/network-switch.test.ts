@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
-import { drainInstallation, liveOf, resumeInstallation, switchEdgesStoppingLive, type Installation } from "@/lib/network"
+import { sampleFor } from "@/lib/api-sample"
+import { changeServer, liveOf, switchEdgesStoppingLive, ufwLine, type Server } from "@/lib/network"
 import { ApiError } from "@/lib/api"
 
 const realFetch = globalThis.fetch
@@ -59,29 +60,25 @@ test("a refusal that names nothing stops nothing and is shown as it is", async (
   await expect(switchEdgesStoppingLive("personal", choice)).rejects.toMatchObject({ code: "previews_running" })
 })
 
-test("the pair is saved as regions, and drain and resume name the installation and the move", async () => {
+test("the pair is saved as regions, and a server is changed by its own ID", async () => {
   const sent: string[] = []
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, "http://console.test")
     sent.push(`${init?.method} ${url.pathname.replace("/api/v1/", "")} ${init?.body ?? ""}`)
-    if (url.pathname.includes("selfhost/installations"))
-      return json(200, {
-        data: {
-          installation_id: "inst/1", node_id: "n", endpoint_host: "h.example.test", name: "n", region: "home", capability: "tunnel",
-          ready: false, draining: true, trust_notice: "", scope_kind: "account", scope_id: "u", enrollment_state: "enrolled",
-        },
-      })
+    if (url.pathname.includes("selfhost/servers")) return json(200, { data: sampleFor("GET /v1/selfhost/servers/{serverID}") })
     return json(200, { data: { kind: "self_hosted", primary: region("r1"), fallback: region("r2") } })
   }) as typeof fetch
   await switchEdgesStoppingLive("personal", choice)
-  const installation = { installation_id: "inst/1" } as Installation
-  await drainInstallation(installation, true)
-  await drainInstallation(installation, false)
-  await resumeInstallation(installation)
+  await changeServer({ server_id: "srv/1" } as Server, { tunnels: false })
   expect(sent).toEqual([
     'PUT edges/pair {"kind":"self_hosted","primary_region":"r1","fallback_region":"r2"}',
-    'POST selfhost/installations/inst%2F1/drain {"move":true}',
-    'POST selfhost/installations/inst%2F1/drain {"move":false}',
-    "POST selfhost/installations/inst%2F1/resume {}",
+    'PATCH selfhost/servers/srv%2F1 {"tunnels":false}',
   ])
+})
+
+test("the ufw line names every port once per protocol", () => {
+  const port = (protocol: "tcp" | "udp", ports: string) => ({ protocol, ports, use: "relay" as const })
+  expect(ufwLine([port("tcp", "443"), port("tcp", "10000-59999"), port("udp", "443"), port("tcp", "443")])).toBe(
+    "sudo ufw allow proto tcp to any port 443,10000:59999 && sudo ufw allow proto udp to any port 443",
+  )
 })

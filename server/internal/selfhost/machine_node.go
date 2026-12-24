@@ -1,0 +1,175 @@
+package selfhost
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net"
+	"slices"
+	"strconv"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/shared/edgeports"
+)
+
+// A machine an admin added (installation.Machines) runs at most one node, for everyone on this server. The server decided where it
+// stands, its region and its name; the machine only proves with the claim that the node is there. The machine's row names the
+// node's key from the transaction that creates the node on, so removing the machine always finds it.
+
+var (
+	ErrMachineNotFound   = errors.New("machine not found")
+	ErrMachineRunsServer = errors.New("this machine runs the server")
+
+	errMachineSetup = &JoinError{"join_refused", "The node of this machine is not set up as the server said. Run pbh apply again."}
+	errMachineNode  = &JoinError{"join_refused", "This machine has a node already. Remove the machine in the admin panel under Main servers, then add it again."}
+	errMachineName  = &JoinError{"join_refused", "Another node has the name of this machine’s node. Remove one of them in the admin panel."}
+)
+
+// machineNode is what the server gave the machine: a claim that says anything else is refused.
+type machineNode struct{ id, name, address, region, host string }
+
+// MachineHost is the name of the node of machine id in region, "" when this server makes no DNS names: then it is the machine's
+// address.
+func (s *Service) MachineHost(region, id string) string {
+	if s.Names == nil {
+		return ""
+	}
+	return s.Names.NodeName(region, id[len(id)-8:])
+}
+
+func (s *Service) readMachine(ctx context.Context, from interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}, id, lock string) (m machineNode, key []byte, err error) {
+	err = from.QueryRowContext(ctx, `SELECT name,address,coalesce(node_region,''),node_public_key FROM paperboat.installation_machines
+ WHERE machine_id=$1 AND 'node'=ANY(parts)`+lock, id).Scan(&m.name, &m.address, &m.region, &key)
+	if errors.Is(err, sql.ErrNoRows) {
+		return m, nil, ErrMachineNotFound
+	}
+	m.id = id
+	if m.host = s.MachineHost(m.region, id); m.host == "" {
+		m.host = m.address
+	}
+	return m, key, err
+}
+
+// ClaimMachine claims the node of machine id, whose pbh made code. The caller proved that the machine asks.
+func (s *Service) ClaimMachine(ctx context.Context, id, code string) error {
+	machine, _, err := s.readMachine(ctx, s.database.SQL(), id, "")
+	if err != nil {
+		return err
+	}
+	address := net.JoinHostPort(machine.address, strconv.Itoa(edgeports.Claim))
+	_, err = s.Enroll(ctx, "", EnrollRequest{Address: address, Code: code, Scope: Scope{Kind: "global"}, machine: &machine}, true)
+	if errors.Is(err, ErrMachineNotFound) {
+		return err
+	}
+	return joinFailure(err, address)
+}
+
+// matches reports whether the node is what the server gave the machine: both roles, in its region, under its name.
+func (m *machineNode) matches(i Inspection) bool {
+	return len(i.Components) == 2 && i.Components[0].Region == m.region && i.Components[1].Region == m.region && i.EndpointHost == m.host
+}
+
+// bindMachine ties the node with key to its machine, in the transaction that creates the node and under the scope lock, as
+// RemoveMachine. holders are the other nodes under the same name.
+func (s *Service) bindMachine(ctx context.Context, tx *sql.Tx, m *machineNode, key []byte, holders []string) error {
+	now, bound, err := s.readMachine(ctx, tx, m.id, " FOR UPDATE")
+	if err != nil {
+		return err
+	}
+	if now != *m { // it joined again meanwhile
+		return errMachineSetup
+	}
+	var old []string
+	if bound != nil && !bytes.Equal(bound, key) {
+		var claimed bool
+		if old, claimed, err = machineInstallations(ctx, tx, bound); err != nil {
+			return err
+		}
+		if claimed {
+			return errMachineNode
+		}
+		for _, id := range old { // a try that never worked; pbh starts over with a new node
+			if err = removeTx(ctx, tx, id, "", Scope{Kind: "global"}); err != nil {
+				return err
+			}
+		}
+	}
+	for _, id := range holders {
+		if !slices.Contains(old, id) {
+			return errMachineName
+		}
+	}
+	return oneRow(tx.ExecContext(ctx, `UPDATE paperboat.installation_machines SET node_public_key=$2 WHERE machine_id=$1`, m.id, key))
+}
+
+func oneRow(result sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n != 1 {
+		return errors.Join(err, ErrMachineNotFound)
+	}
+	return nil
+}
+
+// machineInstallations are the active parts of the node with key, and whether it was ever claimed completely.
+func machineInstallations(ctx context.Context, tx *sql.Tx, key []byte) (ids []string, claimed bool, err error) {
+	var raw []byte
+	err = tx.QueryRowContext(ctx, `SELECT coalesce(json_agg(id ORDER BY id),'[]'),coalesce(bool_or(claim_complete),false) FROM paperboat.selfhost_installations
+ WHERE installation_public_key=$1 AND scope_kind='global' AND state='active'`, key).Scan(&raw, &claimed)
+	if err == nil {
+		err = json.Unmarshal(raw, &ids)
+	}
+	return ids, claimed, err
+}
+
+// RemoveMachine removes machine id and its node in one step. A claim of the node that is under way finds neither afterwards.
+func (s *Service) RemoveMachine(ctx context.Context, operator, id string) (returnErr error) {
+	tx, err := s.database.SQL().BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { returnErr = withTransactionRollbackFailure("remove_machine", returnErr, tx.Rollback()) }()
+	scope := Scope{Kind: "global"}
+	if _, err = s.authorizeScope(ctx, operator, scope, true, true); err != nil {
+		return err
+	}
+	if err = lockScope(ctx, tx, scope); err != nil {
+		return err
+	}
+	var name string
+	var key []byte
+	var server bool
+	err = tx.QueryRowContext(ctx, `SELECT name,node_public_key,'server'=ANY(parts) FROM paperboat.installation_machines WHERE machine_id=$1 FOR UPDATE`, id).Scan(&name, &key, &server)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return ErrMachineNotFound
+	case err != nil:
+		return err
+	case server:
+		return ErrMachineRunsServer
+	}
+	if len(key) == ed25519.PublicKeySize {
+		installations, _, err := machineInstallations(ctx, tx, key)
+		if err != nil {
+			return err
+		}
+		for _, installation := range installations {
+			if err = removeTx(ctx, tx, installation, operator, scope); err != nil {
+				return err
+			}
+		}
+	}
+	if err = oneRow(tx.ExecContext(ctx, `DELETE FROM paperboat.installation_machines WHERE machine_id=$1`, id)); err != nil {
+		return err
+	}
+	if err = audit.WriteSQLTx(ctx, tx, audit.Event{ActorUserID: operator, ActorType: audit.ActorAdmin, EventType: "main_server.removed", ResourceType: "main_server", ResourceID: id, TargetName: name}); err != nil {
+		return err
+	}
+	return portTaken(tx.Commit())
+}

@@ -21,7 +21,7 @@ import (
 )
 
 const recipeColumns = `r.id, r.token_id, r.account_id, coalesce(r.team_id,''), r.name, r.revision, r.source,
- r.canonical, r.sealed, 'user:'||u.primary_email, r.created_at, r.updated_at, r.expires_at, r.last_used_at, r.rotated_at, r.revoked_at,
+ r.canonical, r.sealed, 'user:'||u.primary_email, u.display_name, r.created_at, r.updated_at, r.expires_at, r.last_used_at, r.rotated_at, r.revoked_at,
  coalesce(r.max_machines,0), coalesce(r.public_key,''::bytea), (SELECT count(*) FROM recipe_machines rm JOIN live_user_machines m ON m.id=rm.machine_id WHERE rm.recipe_id=r.id)`
 
 // Create stores a new recipe for actor in ws. A repeated create with the same token id and auth
@@ -376,7 +376,7 @@ func scanRecipe(tx *db.Tx, row pgx.Row) (Recipe, error) {
 	var teamID string
 	var canonical []byte
 	var lastUsed, rotated, revoked sql.NullTime
-	if err := row.Scan(&r.ID, &r.TokenID, &r.AccountID, &teamID, &r.Name, &r.Revision, &r.Source, &canonical, &sealed, &r.CreatedBy,
+	if err := row.Scan(&r.ID, &r.TokenID, &r.AccountID, &teamID, &r.Name, &r.Revision, &r.Source, &canonical, &sealed, &r.CreatedBy, &r.CreatedByName,
 		&r.CreatedAt, &r.UpdatedAt, &r.ExpiresAt, &lastUsed, &rotated, &revoked, &r.MaxMachines, &r.PublicKey, &r.Machines); err != nil {
 		return Recipe{}, err
 	}

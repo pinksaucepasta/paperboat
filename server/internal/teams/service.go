@@ -253,12 +253,6 @@ func (s *Service) Mutate(ctx context.Context, account, team string, r MutationRe
 			}
 			_, err := tx.Exec(ctx, `UPDATE teams SET display_name=$2 WHERE team_id=$1`, team, r.Name)
 			return err
-		case "machine_approval":
-			if !Allowed(actor.Role, PermissionSettingsManage) || r.ApproveNewMachines == nil {
-				return ErrForbidden
-			}
-			_, err := tx.Exec(ctx, `UPDATE teams SET approve_new_machines=$2 WHERE team_id=$1`, team, *r.ApproveNewMachines)
-			return err
 		case "env_names":
 			if !Allowed(actor.Role, PermissionSettingsManage) || r.ENVNamesListable == nil {
 				return ErrForbidden
@@ -360,7 +354,11 @@ func DeleteTeamTx(ctx context.Context, tx *db.Tx, team string) error {
 	if err := revokeDepartingResourcesTx(ctx, tx, team, ""); err != nil {
 		return err
 	}
-	for _, q := range []string{`UPDATE team_terminal_session_grants SET active=false,generation=generation+1 WHERE team_id=$1 AND active`, `UPDATE teams SET deleted_at=now() WHERE team_id=$1`, `UPDATE team_members SET active=false,membership_generation=membership_generation+1 WHERE team_id=$1 AND active`, `UPDATE team_resource_grants SET active=false,generation=generation+1 WHERE team_id=$1 AND active`, `UPDATE team_resource_bindings SET active=false,generation=generation+1 WHERE team_id=$1 AND active`, `UPDATE team_invitations SET cancelled_at=now() WHERE team_id=$1 AND accepted_at IS NULL AND cancelled_at IS NULL`, `DELETE FROM environment_vault_team_grants WHERE team_id=$1`, `DELETE FROM environment_vault_team_members WHERE team_id=$1`, `DELETE FROM environment_vault_scopes WHERE owner_kind='team' AND owner_id=$1`, `DELETE FROM environment_vault_teams WHERE team_id=$1`, `DELETE FROM recording_keys WHERE team_id=$1`, `DELETE FROM session_recordings WHERE team_id=$1`,
+	for _, q := range []string{
+		// Its nodes serve nobody else any more, and it leaves the nodes of others. First: its members' relays change with it.
+		`SELECT paperboat.selfhost_end_shares_v1(server_id,interval '0') FROM selfhost_servers WHERE scope_kind='team' AND scope_id=$1`,
+		`SELECT paperboat.selfhost_leave_all_v1('team',$1)`,
+		`UPDATE team_terminal_session_grants SET active=false,generation=generation+1 WHERE team_id=$1 AND active`, `UPDATE teams SET deleted_at=now() WHERE team_id=$1`, `UPDATE team_members SET active=false,membership_generation=membership_generation+1 WHERE team_id=$1 AND active`, `UPDATE team_resource_grants SET active=false,generation=generation+1 WHERE team_id=$1 AND active`, `UPDATE team_resource_bindings SET active=false,generation=generation+1 WHERE team_id=$1 AND active`, `UPDATE team_invitations SET cancelled_at=now() WHERE team_id=$1 AND accepted_at IS NULL AND cancelled_at IS NULL`, `DELETE FROM environment_vault_team_grants WHERE team_id=$1`, `DELETE FROM environment_vault_team_members WHERE team_id=$1`, `DELETE FROM environment_vault_scopes WHERE owner_kind='team' AND owner_id=$1`, `DELETE FROM environment_vault_teams WHERE team_id=$1`, `DELETE FROM recording_keys WHERE team_id=$1`, `DELETE FROM session_recordings WHERE team_id=$1`,
 		// The usage page's names and what late reports are matched to; retention removes the sums (deletedUsageTables).
 		`DELETE FROM bandwidth_paths WHERE workspace_id='team:'||$1`, `DELETE FROM native_usage_authorities WHERE workspace_id='team:'||$1`} {
 		if _, err := tx.Exec(ctx, q, team); err != nil {

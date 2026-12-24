@@ -45,6 +45,14 @@
       "additionalProperties": false,
       "description": "One rule choosing the config sync repository for the machines in dst.",
       "properties": {
+        "allow_other_repository": {
+          "default": true,
+          "description": "Whether the owner of a machine may choose another repository for it: false refuses that; a team setting.",
+          "examples": [
+            false
+          ],
+          "type": "boolean"
+        },
         "branch": {
           "default": "main",
           "description": "The Git branch to sync.",
@@ -115,7 +123,7 @@
         "previews": {
           "$ref": "#/$defs/accessMode",
           "default": "public",
-          "description": "Access of new previews; a TCP preview is always private.",
+          "description": "Access of new tunnels with a time limit (previews); a TCP one is always private.",
           "examples": [
             "private"
           ]
@@ -123,7 +131,7 @@
         "tunnels": {
           "$ref": "#/$defs/accessMode",
           "default": "public",
-          "description": "Access of new tunnels; a TCP tunnel that would get team is private.",
+          "description": "Access of new tunnels without a time limit; a TCP one that would get team is private.",
           "examples": [
             "team"
           ]
@@ -482,6 +490,14 @@
       ],
       "type": "boolean"
     },
+    "approve_new_machines": {
+      "default": true,
+      "description": "Whether machines that members add to the team wait until an owner or admin accepts them; a personal workspace refuses this key.",
+      "examples": [
+        false
+      ],
+      "type": "boolean"
+    },
     "config_sync": {
       "description": "Which config sync repository machines use, chosen by tag; the first matching rule wins, an explicit per-machine choice comes before it, and the machine owner still applies it.",
       "examples": [
@@ -502,7 +518,7 @@
     },
     "default_access": {
       "$ref": "#/$defs/defaultAccess",
-      "description": "Who can open a new preview or tunnel when the person creating it does not choose; an explicit choice wins, and it changes nothing that exists already.",
+      "description": "Who can open a new tunnel when the person creating it does not choose: previews is for tunnels with a time limit, tunnels for those without; an explicit choice wins, and it changes nothing that exists already.",
       "examples": [
         {
           "previews": "private",
@@ -538,6 +554,15 @@
         "emails"
       ],
       "pattern": "^(anyone|emails|off)$",
+      "type": "string"
+    },
+    "recording_start": {
+      "default": "anyone",
+      "description": "Who may start recording a team terminal by hand: anyone in it, or only owners and admins; rules with record do not need it, and a personal workspace refuses this key.",
+      "examples": [
+        "admins"
+      ],
+      "pattern": "^(anyone|admins)$",
       "type": "string"
     },
     "rules": {

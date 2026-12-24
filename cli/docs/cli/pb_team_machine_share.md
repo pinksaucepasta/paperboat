@@ -6,7 +6,7 @@ Share your personal machine with a team; grants are separate. A team that approv
 
 Share your personal machine with the team. You keep ownership; sharing alone lets nobody
 use the machine, so add a grant with pb team machine grant. If the team requires approval for
-new machines (pb team machine approval), the machine waits until an owner or admin accepts it.
+new machines (approve_new_machines in its access policy), the machine waits until an owner or admin accepts it.
 The change applies to the team as it is now. A script that must not act on a team it has not
 seen can pass --generation with the number from pb team get: any other generation is refused.
 

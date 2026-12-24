@@ -33,6 +33,9 @@ func observedWorker(reporter *supportreport.Service, name string, worker workers
 		tracker = progress[0]
 	}
 	tracker.Register(name)
+	if tracker != nil && tracker.Gate != nil {
+		worker = tracker.Gate(name, worker)
+	}
 	return func(ctx context.Context) (err error) {
 		if reporter == nil {
 			ctx = tracker.Context(ctx, name)

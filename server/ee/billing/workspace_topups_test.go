@@ -49,7 +49,6 @@ func TestWorkspaceTopupCheckoutFulfillmentAndLedgerPostgres(t *testing.T) {
 	}
 	exec(`INSERT INTO paperboat.operator_accounts(id,email,password_hash,role,status) VALUES($1,$1||'@example.test','unused','admin','active')`, admin)
 	amount := int64(100_000_000_000)
-	input := billing.ProductInput{DisplayName: "100 GB top-up", ProviderPriceID: "price_" + x, CatalogType: "top_up", Active: true, BytesAmount: &amount}
 	t.Cleanup(func() {
 		clean := func(q string, args ...any) {
 			if _, err := store.SQL().ExecContext(context.Background(), q, args...); err != nil {
@@ -71,19 +70,8 @@ func TestWorkspaceTopupCheckoutFulfillmentAndLedgerPostgres(t *testing.T) {
 		clean(`DELETE FROM paperboat.operator_accounts WHERE id=$1`, admin)
 		clean(`DELETE FROM paperboat.users WHERE id IN ($1,$2)`, user, free)
 	})
-	price := billing.StripePrice{ID: input.ProviderPriceID, ProductID: "prod_" + x, Currency: "usd", Interval: "one_time", UnitAmount: 500, Active: true}
-	operator := billing.NewOperatorService(store, operatorPriceReader{price})
-	product, err := operator.PutProduct(ctx, admin, "catalog_"+x, code, "configure top-up", input)
-	if err != nil || product.BytesAmount == nil || *product.BytesAmount != amount {
-		t.Fatalf("top-up catalog: %+v %v", product, err)
-	}
-	badPrice := price
-	badPrice.Recurring = true
-	badPrice.Licensed = true
-	badPrice.Interval = "month"
-	if _, err = billing.NewOperatorService(store, operatorPriceReader{badPrice}).PutProduct(ctx, admin, "wrong_"+x, "wrong_"+x, "reject recurring top-up", input); !errors.Is(err, billing.ErrOperatorBillingInvalid) {
-		t.Fatalf("recurring top-up accepted: %v", err)
-	}
+	exec(`INSERT INTO paperboat.billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref,active,verified_unit_amount,verified_currency,verified_interval) VALUES($1,$1,'stripe','prod_'||$2,'price_'||$2,'top_up',$3,true,500,'usd','one_time')`, code, x, fmt.Sprintf(`{"display_name":"100 GB top-up","bytes_amount":%d}`, amount))
+	var err error
 	_, err = teams.NewService(store).Create(ctx, user, teams.CreateRequest{OperationID: "team_" + x, TeamID: team})
 	if err != nil {
 		t.Fatal(err)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -64,7 +65,13 @@ func TestOfflineSessionsStartFromTheHostsSignedScopes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer clientOwner.Close()
-	serverOwner, err := native.NewOwner(native.Config{Authority: serverAuthority, TLS: serverTLS, AdmitOffline: admit})
+	var maintained atomic.Bool
+	serverOwner, err := native.NewOwner(native.Config{Authority: serverAuthority, TLS: serverTLS, AdmitOffline: admit, Maintenance: func(context.Context) error {
+		if maintained.Load() {
+			return errors.New("maintenance")
+		}
+		return nil
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,16 +116,49 @@ func TestOfflineSessionsStartFromTheHostsSignedScopes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	refused, err := session.OpenOffline(t.Context(), header)
+	refusal := func(want string) {
+		t.Helper()
+		refused, err := session.OpenOffline(t.Context(), header)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = refused.SetReadDeadline(time.Now().Add(5 * time.Second))
+		line, _ := io.ReadAll(refused)
+		_ = refused.Close()
+		if string(line) != streamauth.SSHRefusalPrefix+want+"\r\n" {
+			t.Fatalf("refused ssh stream sent %q", line)
+		}
+	}
+	refusal("no_access")
+	// Under maintenance an open stream goes on and a new one is refused, over the same connection.
+	openHeader, err := streamauth.NewOffline("op_open", "exec", "stream_open", time.Now().Add(time.Minute), 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = refused.SetReadDeadline(time.Now().Add(5 * time.Second))
-	line, _ := io.ReadAll(refused)
-	_ = refused.Close()
-	if string(line) != streamauth.SSHRefusalPrefix+"no_access\r\n" {
-		t.Fatalf("refused ssh stream sent %q", line)
+	open, err := session.OpenOffline(t.Context(), openHeader)
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer open.Close()
+	goesOn := func() {
+		t.Helper()
+		_ = open.SetDeadline(time.Now().Add(5 * time.Second))
+		got := make([]byte, 4)
+		if _, err := open.Write([]byte("ping")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadFull(open, got); err != nil || string(got) != "ping" {
+			t.Fatalf("the open stream answered %q %v", got, err)
+		}
+	}
+	goesOn()
+	maintained.Store(true)
+	goesOn()
+	if err := echo("exec"); err == nil {
+		t.Fatal("a session started during maintenance")
+	}
+	refusal("maintenance")
+	maintained.Store(false)
 	mu.Lock()
 	backlogFull = true
 	mu.Unlock()
@@ -130,7 +170,7 @@ func TestOfflineSessionsStartFromTheHostsSignedScopes(t *testing.T) {
 	want := []struct {
 		capability string
 		allowed    bool
-	}{{"exec", true}, {"terminal", true}, {"managed_ssh", false}, {"exec", true}}
+	}{{"exec", true}, {"terminal", true}, {"managed_ssh", false}, {"exec", true}, {"exec", true}}
 	if len(decisions) != len(want) {
 		for _, d := range decisions {
 			t.Logf("decision %s allowed=%v", d.Capability, d.Allowed)

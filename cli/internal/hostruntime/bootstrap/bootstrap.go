@@ -489,6 +489,9 @@ func requestOnce(ctx context.Context, client *http.Client, method, target string
 		if refused := api.PlanLimitRefusal(response.StatusCode, envelope.Error.Code, envelope.Error.Details); refused != nil {
 			return joinBootstrapErrors(refused, closeBootstrapResponse(response))
 		}
+		if refused := api.MaintenanceRefusal(response.StatusCode, envelope.Error.Code, envelope.Error.Details); refused != nil {
+			return joinBootstrapErrors(refused, closeBootstrapResponse(response))
+		}
 		outcome := ErrInvalid
 		switch envelope.Error.Code {
 		case "enrollment_token_expired":

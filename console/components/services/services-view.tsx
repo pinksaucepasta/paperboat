@@ -15,7 +15,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useDeferredValue, useState } from "react"
 import { toast } from "sonner"
-import { useApiQuery, useWorkspace, type Machine, type Workspace } from "@/lib/api"
+import { meQuery, useApiQuery, useWorkspace, type Machine, type Workspace } from "@/lib/api"
 import { copyWithToast } from "@/lib/clipboard"
 import { cursorPageSize } from "@/lib/cursor-pages"
 import { useLastCount } from "@/lib/last-count"
@@ -307,6 +307,7 @@ function Row({
   onOpen: () => void
 }) {
   const ws = useWorkspace()?.id ?? ""
+  const me = useApiQuery(meQuery).data
   const service = useShownService(listed)
   const queryClient = useQueryClient()
   const [dialog, setDialog] = useShellState<"rename" | "port" | "open-port" | "remove" | null>(
@@ -399,7 +400,7 @@ function Row({
           )}
         </td>
       )}
-      {team && <td className="hidden truncate text-muted-foreground xl:table-cell">{service.created_by.display_name}</td>}
+      {team && <td className="hidden truncate text-muted-foreground xl:table-cell">{service.created_by.id === me?.id ? "You" : service.created_by.display_name}</td>}
       <td className="text-right">{actions}</td>
     </ListRow>
   )

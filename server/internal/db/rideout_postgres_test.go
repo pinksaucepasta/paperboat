@@ -20,7 +20,8 @@ import (
 
 // restartProxy stands between the server and the test database and plays a database restart: outage drops every
 // connection and refuses new ones for a while; cutAfter forwards the next message containing its bytes and then
-// cuts that connection before the answer comes back, so the write landed but the client cannot know it.
+// cuts that connection before the answer comes back, so the write landed but the client cannot know it. It drops cancel
+// requests: pgx sends one on a new connection when the old one breaks, and it would end the cut write if that still ran.
 type restartProxy struct {
 	target, addr string
 	mu           sync.Mutex
@@ -29,6 +30,9 @@ type restartProxy struct {
 	cutAfter     atomic.Pointer[[]byte]
 	landed       atomic.Pointer[chan struct{}] // closed once the server has answered the cut message
 }
+
+// cancelRequest starts a PostgreSQL CancelRequest: length 16, code 80877102.
+var cancelRequest = []byte("\x00\x00\x00\x10\x04\xd2\x16\x2e")
 
 // commitMessage is pgx's COMMIT: a simple-protocol Query message ('Q', length 11, "commit\0").
 var commitMessage = []byte("Q\x00\x00\x00\x0bcommit\x00")
@@ -92,6 +96,9 @@ func (p *restartProxy) pipe(client net.Conn) {
 	buf := make([]byte, 64<<10)
 	for {
 		n, err := client.Read(buf)
+		if bytes.HasPrefix(buf[:n], cancelRequest) {
+			return
+		}
 		if n > 0 {
 			marker := p.cutAfter.Load()
 			cut := marker != nil && bytes.Contains(buf[:n], *marker) && p.cutAfter.CompareAndSwap(marker, nil)
@@ -320,6 +327,10 @@ func TestCommitThatMayHaveLandedIsNotReplayedOnPostgres(t *testing.T) {
 	store, proxy, table := openBehindRestartProxy(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
+	// A slow write is still running when the client gives up: it lands all the same.
+	if _, err := store.Pool().Exec(ctx, `ALTER TABLE `+table+` ADD CHECK (pg_sleep(0.3)::text IS NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
 	attempts := 0
 	proxy.cutOn(commitMessage)
 	err := store.InTx(ctx, func(ctx context.Context, tx *Tx) error {

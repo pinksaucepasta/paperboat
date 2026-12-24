@@ -27,6 +27,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/app"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
@@ -46,6 +47,10 @@ func TestE2EServe(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if err := db.ValidateIsolatedTestDSN(dsn, os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
 		t.Fatal(err)
+	}
+	// The release this server says it is, so the version of pb it names (public update-policy); unset: it names none.
+	if version := os.Getenv("PAPERBOAT_E2E_SERVER_VERSION"); version != "" {
+		buildinfo.Version = version
 	}
 	base, listen := os.Getenv("PAPERBOAT_E2E_URL"), os.Getenv("PAPERBOAT_E2E_LISTEN")
 	internal := os.Getenv("PAPERBOAT_E2E_INTERNAL")

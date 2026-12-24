@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"reflect"
 
 	"strings"
@@ -75,7 +76,16 @@ type Result struct {
 	name    string         // what the target is called, for the audit event of what no table names
 	targets []audit.Target // what else the action reached
 }
+
+// Action is a kind of action an edition adds. Only an admin runs one, and it always needs a reason.
+type Action struct {
+	Event, Resource string
+	Fits            func(Input) bool
+	Run             func(ctx context.Context, tx *db.Tx, actor, target, reason string, in Input, out *Result) error
+	Metadata        func(Input, Result) map[string]any // what its audit event says besides state and version; may be nil
+}
 type Service struct {
+	added       map[string]Action // filled while routes are registered, before serving
 	store       *db.DB
 	audit       *audit.Writer
 	mail        config.TransactionalMail
@@ -90,10 +100,30 @@ func (s *Service) ConfigureMail(policy config.TransactionalMail, enabled bool) {
 	s.mail, s.mailEnabled = policy, enabled
 }
 
+// Add adds a kind of action to the core's.
+func (s *Service) Add(kind string, action Action) {
+	if s.added == nil {
+		s.added = map[string]Action{}
+	}
+	s.added[kind] = action
+}
+
 func (s *Service) Execute(ctx context.Context, actorID, key, kind, target, reason string, input Input) (Result, error) {
 	actorID, key, kind, target, reason = strings.TrimSpace(actorID), strings.TrimSpace(key), strings.TrimSpace(kind), strings.TrimSpace(target), strings.TrimSpace(reason)
-	if s == nil || s.store == nil || actorID == "" || len(key) < 8 || len(key) > 256 || target == "" || len(target) > 256 || reason == "" && events[kind].reason || len(reason) > audit.MaxText || len(input.Note) > audit.MaxText || !validKind(kind) || !inputFits(kind, input) {
+	if s == nil || s.store == nil || actorID == "" || len(key) < 8 || len(key) > 256 || target == "" || len(target) > 256 || len(reason) > audit.MaxText || len(input.Note) > audit.MaxText {
 		return Result{}, ErrInvalid
+	}
+	core := validKind(kind)
+	var added Action
+	if core {
+		if reason == "" && events[kind].reason || !inputFits(kind, input) {
+			return Result{}, ErrInvalid
+		}
+	} else {
+		var known bool
+		if added, known = s.added[kind]; !known || reason == "" || !added.Fits(input) {
+			return Result{}, ErrInvalid
+		}
 	}
 	request, _ := json.Marshal(struct {
 		Kind, Target, Reason string
@@ -113,7 +143,7 @@ func (s *Service) Execute(ctx context.Context, actorID, key, kind, target, reaso
 			}
 			return err
 		}
-		if status != "active" || !allowed(role, kind) {
+		if status != "active" || core && !allowed(role, kind) || !core && role != "admin" {
 			return ErrForbidden
 		}
 		var oldHash, raw []byte
@@ -143,16 +173,8 @@ func (s *Service) Execute(ctx context.Context, actorID, key, kind, target, reaso
 			if err != nil {
 				return err
 			}
-		case "entitlement_grant", "entitlement_revoke":
-			if err = entitlementAction(ctx, tx, actorID, kind, target, reason, input, &result); err != nil {
-				return err
-			}
 		case "ip_block_add", "ip_block_remove":
 			if err = ipBlockAction(ctx, tx, actorID, kind, target, reason, input, &result); err != nil {
-				return err
-			}
-		case "plan_grant", "plan_revoke":
-			if err = grantAction(ctx, tx, kind, target, input, &result); err != nil {
 				return err
 			}
 		case "account_sessions_revoke":
@@ -195,6 +217,10 @@ func (s *Service) Execute(ctx context.Context, actorID, key, kind, target, reaso
 				return mapTunnelError(transitionErr)
 			}
 			result = Result{ResourceID: record.Tunnel.ID, State: record.Tunnel.DesiredState, Version: record.Tunnel.Generation}
+		default:
+			if err = added.Run(ctx, tx, actorID, target, reason, input, &result); err != nil {
+				return err
+			}
 		}
 		receipt := result
 		receipt.SetupToken = ""
@@ -207,6 +233,12 @@ func (s *Service) Execute(ctx context.Context, actorID, key, kind, target, reaso
 		if kind == "account_sessions_revoke" && input.SessionID != "" {
 			event.EventType = "user.session_ended"
 			event.Targets = []audit.Target{{Type: "session", ID: input.SessionID}}
+		}
+		if !core {
+			event.EventType, event.ResourceType, event.ResourceID = added.Event, added.Resource, target
+			if added.Metadata != nil {
+				maps.Copy(event.Metadata, added.Metadata(input, result))
+			}
 		}
 		if events[kind].sent {
 			event.Reason = reason
@@ -282,6 +314,9 @@ func sameOperatorError(current, sentinel error) bool {
 func operatorNoRowsOnly(err error) bool {
 	return operatorExpectedErrorOnly(err, pgx.ErrNoRows)
 }
+
+// NoRowsOnly is shared with the actions an edition adds: err says there is no row, and nothing else.
+var NoRowsOnly = operatorNoRowsOnly
 
 func accountAction(ctx context.Context, tx *db.Tx, actor, target string, ban bool, revision int64, out *Result) error {
 	if ban && actor == target {
@@ -417,10 +452,6 @@ var events = map[string]struct {
 	"account_ban":              {"user.banned", true, true},
 	"account_unban":            {"user.unbanned", false, false},
 	"account_sessions_revoke":  {"user.signed_out_everywhere", true, false},
-	"plan_grant":               {"plan.granted", true, false},
-	"plan_revoke":              {"plan.grant_ended", true, false},
-	"entitlement_grant":        {"allowance.granted", true, false},
-	"entitlement_revoke":       {"allowance.ended", true, false},
 	"ip_block_add":             {"ip.blocked", true, false},
 	"ip_block_remove":          {"ip.unblocked", false, false},
 	"team_ban":                 {"team.banned", true, true},
@@ -441,7 +472,7 @@ func allowed(role, kind string) bool {
 	if isStaffKind(kind) {
 		return role == "admin"
 	}
-	if kind == "account_ban" || kind == "account_unban" || kind == "account_sessions_revoke" || isGrantKind(kind) || isEntitlementKind(kind) || isIPBlockKind(kind) || kind == "team_ban" || kind == "team_unban" {
+	if kind == "account_ban" || kind == "account_unban" || kind == "account_sessions_revoke" || isIPBlockKind(kind) || kind == "team_ban" || kind == "team_unban" {
 		return role == "admin"
 	}
 	return role == "admin" || role == "operations"
@@ -456,9 +487,6 @@ func resourceType(kind string) string {
 	if strings.HasPrefix(kind, "account_") {
 		return "account"
 	}
-	if isGrantKind(kind) || isEntitlementKind(kind) {
-		return "billing_workspace"
-	}
 	if isIPBlockKind(kind) {
 		return "ip_block"
 	}
@@ -466,6 +494,18 @@ func resourceType(kind string) string {
 		return "team"
 	}
 	return "tunnel"
+}
+
+// auditMetadata is what the audit event says besides who, what and why.
+func auditMetadata(kind string, in Input, result Result) map[string]any {
+	metadata := map[string]any{"state": result.State, "version": result.Version}
+	if kind == "ip_block_add" {
+		metadata["ends_at"] = in.EndsAt
+	}
+	if kind == "account_ban" || kind == "team_ban" {
+		metadata["subscriptions"] = subscriptionsMode(in)
+	}
+	return metadata
 }
 func mapTeamError(err error) error {
 	switch {

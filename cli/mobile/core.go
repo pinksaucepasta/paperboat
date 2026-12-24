@@ -18,6 +18,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -29,9 +30,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/controlbackoff"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/capver"
+	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -96,6 +99,10 @@ type Core struct {
 	// receiveFailure is the last failed collection of files sent to this device, as inbox.list shows it ("" once one
 	// starts again): receiving runs in the background, so nothing else would show it.
 	receiveFailure string
+	// maintenance is what the server says while it is under maintenance, nil while it is not (maintenance.go).
+	maintenance       *maintenanceState
+	maintenanceAsking bool
+	brake             *controlbackoff.Transport
 	// signingOut is set while signOut stops and wipes: no call may load the saved sign-in into a new session then.
 	signingOut bool
 	// updateRequired: the server refused this app version; the app says so until it is updated.
@@ -154,6 +161,9 @@ func New(dataDir, serverURL, deviceName string, platform Platform) (*Core, error
 	}
 	if c.deviceName == "" {
 		c.deviceName = "Android phone"
+	}
+	if server, err := url.Parse(issuer); err == nil {
+		c.http.Transport = c.serverTransport(c.http.Transport, server.Host)
 	}
 	_ = inbox.RemoveStaleStaging(c.inboxDir(), staleStaging) // downloads a killed app left half-written; never blocks start
 	useInterfacesFrom(platform)
@@ -225,7 +235,8 @@ func (c *Core) methods() map[string]handler {
 		"terminals.details":     c.terminalsDetails,
 		"tunnels.list":          c.tunnelsList,
 		"console.url":           c.consoleURL,
-		"usage.get":             c.usageGet, // usage.go
+		"server.features":       c.serverFeatures, // lists.go
+		"usage.get":             c.usageGet,       // usage.go
 		"terminal.open":         c.terminalOpen,
 		"terminal.reconnect": func(a arguments) (any, error) {
 			return nil, c.withTerminal(a.str("handle"), func(t *terminal) error { t.reconnectNow(); return nil })
@@ -382,7 +393,7 @@ func (c *Core) report(area string, err error) (reference string, sent bool) {
 	userCode := ""
 	if errors.As(err, &u) {
 		switch u.code {
-		case "cancelled", "access_denied", "expired", "signed_out", "forbidden", "not_found", "refused", "busy", "reconnecting", "closed", "invalid_request",
+		case "cancelled", "access_denied", maintenance.Code, "expired", "signed_out", "forbidden", "not_found", "refused", "busy", "reconnecting", "closed", "invalid_request",
 			"machine_offline", "machine_update_required", "file_too_large", "conflict", "update_required":
 			return "", false
 		}
@@ -463,6 +474,13 @@ func (c *Core) shown(area string, err error) *userError {
 		u = &copied
 	} else {
 		u = &userError{code: "internal", message: stepName(area) + " failed. Try again.", cause: err}
+	}
+	// Whatever step it refused, it is the app's state: that is said, and the app is told again in case it just opened.
+	var refused *api.APIError
+	if errors.As(u, &refused) && refused.Code == maintenance.Code {
+		u.code, u.message, u.reference = maintenance.Code, maintenanceSentence, ""
+		c.emitMaintenance()
+		return u
 	}
 	if reference, _ := c.report(area, u); u.reference == "" { // user outcomes get none: they are not reported
 		u.reference = reference

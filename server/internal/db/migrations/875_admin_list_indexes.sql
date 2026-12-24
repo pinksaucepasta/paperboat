@@ -25,8 +25,6 @@ DROP INDEX CONCURRENTLY IF EXISTS paperboat.support_report_occurrences_newest;
 CREATE INDEX CONCURRENTLY support_report_occurrences_newest ON paperboat.support_report_occurrences (created_at DESC, id DESC);
 DROP INDEX CONCURRENTLY IF EXISTS paperboat.diagnostic_upload_intents_failures;
 CREATE INDEX CONCURRENTLY diagnostic_upload_intents_failures ON paperboat.diagnostic_upload_intents USING gin (failure_references) WHERE state = 'uploaded';
-DROP INDEX CONCURRENTLY IF EXISTS paperboat.diagnostic_upload_intents_correlation;
-CREATE INDEX CONCURRENTLY diagnostic_upload_intents_correlation ON paperboat.diagnostic_upload_intents (correlation_id) WHERE state = 'uploaded';
 DROP INDEX CONCURRENTLY IF EXISTS paperboat.support_report_occurrences_request;
 CREATE INDEX CONCURRENTLY support_report_occurrences_request ON paperboat.support_report_occurrences (request_id) WHERE request_id <> '';
 DROP INDEX CONCURRENTLY IF EXISTS paperboat.support_report_occurrences_correlation;
@@ -35,7 +33,6 @@ CREATE INDEX CONCURRENTLY support_report_occurrences_correlation ON paperboat.su
 -- +goose Down
 DROP INDEX CONCURRENTLY IF EXISTS paperboat.support_report_occurrences_newest;
 DROP INDEX CONCURRENTLY IF EXISTS paperboat.diagnostic_upload_intents_failures;
-DROP INDEX CONCURRENTLY IF EXISTS paperboat.diagnostic_upload_intents_correlation;
 DROP INDEX CONCURRENTLY IF EXISTS paperboat.support_report_occurrences_request;
 DROP INDEX CONCURRENTLY IF EXISTS paperboat.support_report_occurrences_correlation;
 DROP INDEX CONCURRENTLY IF EXISTS paperboat.users_newest;

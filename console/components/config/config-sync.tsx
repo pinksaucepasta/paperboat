@@ -14,6 +14,7 @@ import {
   configRuleQuery,
   configStatusQuery,
   directionLabels,
+  errorDetail,
   reasonLabel,
   sourceLabels,
   syncState,
@@ -23,7 +24,8 @@ import {
 import { formatBytes } from "@/lib/format"
 import { useLastCount } from "@/lib/last-count"
 import { GitHubConnection } from "@/components/config/github-connection"
-import { ConfigRepositories, TeamConfigDefaults } from "@/components/config/repositories"
+import { ConfigRepositories } from "@/components/config/repositories"
+import { TeamRepositories } from "@/components/config/team-repositories"
 import { SyncActions } from "@/components/config/sync-actions"
 import { useListScope } from "@/components/list-scope"
 import { ListToolbar } from "@/components/list-toolbar"
@@ -53,10 +55,10 @@ export function MachineConfigSync() {
  */
 export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   const { scope, machine } = useListScope(tabMachine)
-  // Your GitHub account and repositories belong to Personal; a team shows its own default instead.
+  // Your GitHub account and repositories belong to Personal; a team shows the ones it connected instead.
   const workspace = useWorkspace()
   const personal = workspace?.kind !== "team"
-  // A team's owners and admins pick its default from their own repositories, so they see their GitHub account here too.
+  // A team's owners and admins connect its repositories with their own GitHub account, so they see it here too.
   const teamAdmin = workspace?.kind === "team" && (workspace.role === "owner" || workspace.role === "admin")
   const [search, setSearch] = useShellState("config/config-sync.tsx:search", "")
   const q = useDeferredValue(search.trim())
@@ -73,7 +75,7 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
     }),
     enabled: Boolean(workspace),
   })
-  // A team lists the machines on its default repository. A machine of the team can sync its owner's own one instead,
+  // A team lists the machines on its repositories. A machine of the team can sync its owner's own one instead,
   // which its page says too.
   const own = Boolean(scope) && !personal && listed.data?.total === 0
   const ownStatus = useApiQuery({
@@ -134,7 +136,7 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
       ) : (
         <NotSetUp />
       )}
-      <TeamConfigDefaults />
+      {teamAdmin && <TeamRepositories team={workspace.id} />}
       {personal && <ConfigRepositories />}
       {(personal || teamAdmin) && <GitHubConnection />}
     </div>
@@ -357,7 +359,13 @@ function MachineSync({ environment }: { environment: ConfigEnvironment }) {
   const conflicts = environment.conflicts ?? []
   const review = environment.review ?? []
   const skipped = environment.skipped ?? []
-  const actions = actionLabels(environment.recovery_actions ?? [])
+  const rule = useQuery(configRuleQuery(environment.machine_id, workspace)).data
+  // A policy that keeps the machine to its rule's repository leaves no other to choose.
+  const locked = rule?.matched && !rule.allow_other_repository
+  const actions = actionLabels(
+    (environment.recovery_actions ?? []).filter((action) => !(locked && action === "choose_repository")),
+  )
+  const detail = errorDetail(environment)
   return (
     <div className="flex flex-col gap-10">
       <div className="flex flex-col gap-1.5">
@@ -372,6 +380,7 @@ function MachineSync({ environment }: { environment: ConfigEnvironment }) {
             </span>
           )}
         </span>
+        {detail && <p className="text-sm">{detail}</p>}
         {actions.length > 0 && <p className="text-sm text-muted-foreground">To fix: {actions.join("; ")}.</p>}
       </div>
 
@@ -446,6 +455,10 @@ function PolicyRule({ machineId, workspace, source }: { machineId: string; works
         <Detail label="Branch">{rule.branch || "main"}</Detail>
         <Detail label="Policy">{rule.team_id ? "Team policy" : "Your policy"}</Detail>
       </dl>
+      {rule.read_only && <p className="text-sm text-muted-foreground">From the team, read only.</p>}
+      {!rule.allow_other_repository && (
+        <p className="text-sm text-muted-foreground">The team’s access policy chooses this machine’s repository.</p>
+      )}
       {source === "machine" && (
         <p className="text-sm text-muted-foreground">This machine uses its own choice, which comes before the rule.</p>
       )}

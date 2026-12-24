@@ -13,11 +13,14 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/app"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/installation"
 	"github.com/pinksaucepasta/paperboat/server/internal/mintwithdrawal"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
@@ -61,10 +64,16 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return runDBRoleDefaults(args[2:], stdout, stderr)
 	case "schema":
 		return runSchema(args[2:], stdout, stderr)
+	case "settings":
+		return runSettings(args[2:], stdout)
 	case "admin":
 		return runAdmin(args[2:], stdout, stderr)
+	case "maintenance":
+		return runMaintenance(args[2:], stdout, stderr)
 	case "enroll-node":
 		return runEnrollNode(args[2:], stdout, stderr)
+	case "recovery":
+		return runRecovery(args[2:], os.Stdin, stdout)
 	case "help", "-h", "--help":
 		printUsage(stdout)
 		return nil
@@ -73,7 +82,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	}
 }
 
-const adminUsage = "usage: paperboat-server admin mint-key withdraw [flags] | admin operator-setup-token [-config path]"
+const adminUsage = "usage: paperboat-server admin mint-key withdraw [flags] | admin operator-setup-token [-config path] | admin machine-code -parts PARTS [-config path]"
 
 // runAdminWithdrawMintKey takes a mint signing key out of service on every running server (F21-08).
 func runAdminWithdrawMintKey(args []string, stdout, stderr io.Writer) error {
@@ -109,6 +118,9 @@ func runAdminWithdrawMintKey(args []string, stdout, stderr io.Writer) error {
 }
 
 func runAdmin(args []string, stdout, stderr io.Writer) error {
+	if len(args) > 0 && args[0] == "machine-code" {
+		return runAdminMachineCode(args[1:], stdout, stderr)
+	}
 	if len(args) > 0 && args[0] == "operator-setup-token" {
 		return runAdminOperatorSetupToken(args[1:], stdout, stderr)
 	}
@@ -121,6 +133,34 @@ func runAdmin(args []string, stdout, stderr io.Writer) error {
 	default:
 		return errors.New(adminUsage)
 	}
+}
+
+// runAdminMachineCode prints a code that adds a machine with these parts: pbh asks for one to add the server's own machine, before
+// there is an admin.
+func runAdminMachineCode(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("admin machine-code", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	configPath := fs.String("config", "", "path to JSON config file")
+	parts := fs.String("parts", "", "the parts the machine runs, separated by commas")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := loadConfig(*configPath)
+	if err != nil {
+		return err
+	}
+	store, err := db.Open(cfg.Database)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	machines := &installation.Machines{Store: store, Audit: audit.NewWriter(nil), Now: time.Now}
+	code, _, err := machines.CreateCode(context.Background(), "", strings.Split(*parts, ","))
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(stdout, code)
+	return err
 }
 
 // runAdminOperatorSetupToken prints what the first operator enters on the admin panel's sign-in page.
@@ -203,6 +243,23 @@ func runSchema(args []string, stdout, stderr io.Writer) error {
 	}{database, image, append([]int64{}, postDeploy...)})
 }
 
+// runSettings prints, as JSON, the names this build reads and which of them are secret. pbh asks the image before it changes
+// anything, so it needs no list of its own and refuses a name this server does not know. It reads no configuration.
+func runSettings(args []string, stdout io.Writer) error {
+	if len(args) != 0 {
+		return errors.New("settings does not accept arguments")
+	}
+	var extension config.Extension
+	if edition.Settings != nil {
+		extension = edition.Settings()
+	}
+	names, err := config.Names(extension)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(stdout).Encode(names)
+}
+
 // runDBRoleDefaults stores the session settings as defaults of the connecting role. Run it once as the application
 // role before a deployment sets database.startup_params to false; it needs no migrations.
 func runDBRoleDefaults(args []string, stdout, stderr io.Writer) error {
@@ -283,10 +340,8 @@ func runServe(args []string, stdout, stderr io.Writer) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	server, err := app.New(app.Options{
-		Config:  cfg,
-		Edition: edition,
-		Logger:  logger,
+	server, err := app.StartInMaintenance(ctx, cfg, logger, func() (*app.App, error) {
+		return app.New(app.Options{Config: cfg, Edition: edition, Logger: logger})
 	})
 	if err != nil {
 		return err
@@ -306,8 +361,12 @@ Usage:
   paperboat-server migrate [--pre-deploy] [-config path]
   paperboat-server db-role-defaults [-config path]
   paperboat-server schema [-config path]
+  paperboat-server settings
   paperboat-server admin mint-key withdraw [flags]
   paperboat-server admin operator-setup-token [-config path]
+  paperboat-server admin machine-code -parts PARTS [-config path]
+  paperboat-server maintenance on|off|status [-text TEXT] [-until TIME] [-config path]
+  paperboat-server recovery save|show
   paperboat-server enroll-node -region R -instance slot-NN -host H -config-out PATH
 `)
 }

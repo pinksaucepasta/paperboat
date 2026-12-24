@@ -29,14 +29,11 @@ import (
 )
 
 type EnrollRequest struct {
-	Address string `json:"address"`
-	Code    string `json:"code"`
-	Scope   Scope  `json:"scope"`
-	// ExpectRegion and ExpectCapability ("relay" or "tunnel") make the claim refuse a machine that was not installed
-	// for what the owner is adding: the installer carried a region and a role, and the dialog checks it got them.
-	// Both are optional; when given, the machine must advertise exactly one component and it must match.
-	ExpectRegion     string `json:"expect_region,omitempty"`
-	ExpectCapability string `json:"expect_capability,omitempty"`
+	Address string       `json:"address"`
+	Code    string       `json:"code"`
+	Scope   Scope        `json:"scope"`
+	join    *joining     // the owner's server the machine becomes; nil for Paperboat's own nodes
+	machine *machineNode // the machine of the installation whose node this is
 }
 type Component struct {
 	Capability     string `json:"capability"`
@@ -118,7 +115,7 @@ func parseCode(code string) ([]byte, string, error) {
 	}
 	return pin, parts[2], nil
 }
-func (s *Service) claimTarget(ctx context.Context, address string) (host, addressPort string, err error) {
+func claimTarget(ctx context.Context, address string, allowed func(netip.Addr) bool) (host, addressPort string, err error) {
 	if address == "" || len(address) > 300 || strings.ContainsAny(address, "/@?#\\ ") {
 		return "", "", ErrInvalid
 	}
@@ -141,7 +138,7 @@ func (s *Service) claimTarget(ctx context.Context, address string) (host, addres
 		return "", "", ErrUnreachable
 	}
 	for _, ip := range ips {
-		if !s.ingressIP(ip) {
+		if !allowed(ip) {
 			return "", "", ErrInvalid
 		}
 	}
@@ -291,14 +288,11 @@ func (s *Service) inspect(ctx context.Context, actor string, in EnrollRequest, o
 	if e != nil {
 		return nil, e
 	}
-	if (in.ExpectRegion != "" && !validRegion(in.ExpectRegion)) || (in.ExpectCapability != "" && in.ExpectCapability != "relay" && in.ExpectCapability != "tunnel") {
-		return nil, ErrInvalid
-	}
 	pin, secret, e := parseCode(in.Code)
 	if e != nil {
 		return nil, e
 	}
-	host, address, e := s.claimTarget(ctx, in.Address)
+	host, address, e := claimTarget(ctx, in.Address, s.ingressFor(scope.Kind))
 	claimAddress := address
 	if s.DialAddress != nil {
 		address, e = s.DialAddress(ctx, in.Address)
@@ -326,7 +320,7 @@ func (s *Service) inspect(ctx context.Context, actor string, in EnrollRequest, o
 		return nil, e
 	}
 	inspection.Signature = sig
-	if inspection.Version != 1 || inspection.Nonce != nonce || !validLabel(inspection.Name, 80) || !s.validHost(inspection.EndpointHost) || len(inspection.Components) < 1 || len(inspection.Components) > 2 {
+	if inspection.Version != 1 || inspection.Nonce != nonce || !validLabel(inspection.Name, 80) || !validHost(inspection.EndpointHost, s.ingressFor(scope.Kind)) || len(inspection.Components) < 1 || len(inspection.Components) > 2 {
 		return nil, ErrInvalid
 	}
 	block, _ := pem.Decode([]byte(inspection.InfrastructureTLSCertificate))
@@ -353,8 +347,14 @@ func (s *Service) inspect(ctx context.Context, actor string, in EnrollRequest, o
 			}
 		}
 	}
-	if e = checkEnrollExpectation(in, inspection); e != nil {
-		return nil, e
+	if j := in.join; j != nil {
+		// pbh installed what the token told it (JoinTarget): both roles, in the token's region.
+		if len(inspection.Components) != 2 || inspection.Components[0].Region != j.region || inspection.Components[1].Region != j.region {
+			return nil, invalidRegion("This machine was installed for something else. Run `sudo pbh uninstall` on it, then the install line again.")
+		}
+	}
+	if in.machine != nil && !in.machine.matches(inspection) {
+		return nil, errMachineSetup
 	}
 	return &inspected{scope: scope, inspection: inspection, client: client, target: target, claimAddress: claimAddress, secret: secret, pin: pin, closeIdle: transport.CloseIdleConnections}, nil
 }
@@ -398,7 +398,7 @@ func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, op
 			return nil, e
 		}
 	}
-	components, claimID, created, e := s.reserve(ctx, actor, scope, inspection, n.pin, in.ExpectRegion, addresses)
+	components, claimID, created, e := s.reserve(ctx, actor, scope, inspection, n.pin, in.join, in.machine, n.claimAddress, addresses)
 	if e != nil {
 		return nil, e
 	}
@@ -455,7 +455,7 @@ func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, op
 	}
 	return s.ListScoped(ctx, actor, scope, operator)
 }
-func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Inspection, pin []byte, expectRegion string, addresses []string) (registered []RegisteredComponent, resultClaimID string, created bool, returnErr error) {
+func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Inspection, pin []byte, join *joining, machine *machineNode, claimAddress string, addresses []string) (registered []RegisteredComponent, resultClaimID string, created bool, returnErr error) {
 	tx, e := s.database.SQL().BeginTx(ctx, nil)
 	if e != nil {
 		return nil, "", false, e
@@ -471,14 +471,20 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 	if e = lockScope(ctx, tx, scope); e != nil {
 		return nil, "", false, e
 	}
+	var holders []string
 	// A global node's name is its DNS name, checked under a lock on the name: a workspace's server holding it refuses
 	// the enrolment; a global node holding it is replaced once this one's claim verifies (supersede).
 	if scope.Kind == "global" && s.Names != nil {
-		if _, e = nameHolders(ctx, tx, i.EndpointHost, key); e != nil {
+		if holders, e = nameHolders(ctx, tx, i.EndpointHost, key); e != nil {
 			return nil, "", false, e
 		}
 	}
-	if e = checkReserveRegions(ctx, tx, scope, i, expectRegion); e != nil {
+	if machine != nil {
+		if e = s.bindMachine(ctx, tx, machine, key, holders); e != nil {
+			return nil, "", false, e
+		}
+	}
+	if e = checkReserveRegions(ctx, tx, scope, i, join); e != nil {
 		return nil, "", false, e
 	}
 	var existing int
@@ -495,6 +501,17 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 	}
 	if existing == 0 && scoped+len(i.Components) > 256 {
 		return nil, "", false, ErrLimit
+	}
+	name, server := i.Name, sql.NullString{}
+	if machine != nil {
+		name = machine.name
+	}
+	if join != nil {
+		name = join.name
+		if server.String, e = join.reserveServer(ctx, tx, key, claimAddress, s.now()); e != nil {
+			return nil, "", false, e
+		}
+		server.Valid = true
 	}
 	claimID := "claim_" + randomIdentity()
 	out := []RegisteredComponent{}
@@ -570,7 +587,7 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 		if e != nil {
 			return nil, "", false, e
 		}
-		_, e = tx.ExecContext(ctx, `INSERT INTO paperboat.selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,endpoint_addresses) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, r.InstallationID, r.NodeID, []byte(key), digest(r.RuntimeCredential), ciphertext, i.Name, c.Capability, scope.Kind, scope.ID, claimID, addresses)
+		_, e = tx.ExecContext(ctx, `INSERT INTO paperboat.selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,endpoint_addresses,server_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, r.InstallationID, r.NodeID, []byte(key), digest(r.RuntimeCredential), ciphertext, name, c.Capability, scope.Kind, scope.ID, claimID, addresses, server)
 		if e != nil {
 			return nil, "", false, e
 		}
@@ -645,6 +662,9 @@ func (s *Service) completeClaim(ctx context.Context, actor string, scope Scope, 
 	if n, e := done.RowsAffected(); e != nil || n == 0 {
 		return errors.Join(e, ErrNodeReplaced)
 	}
+	if _, e = tx.ExecContext(ctx, `UPDATE paperboat.selfhost_join_tokens SET used_at=$2 WHERE used_at IS NULL AND server_id=(SELECT server_id FROM paperboat.selfhost_installations WHERE claim_id=$1 LIMIT 1)`, claimID, s.now().UTC()); e != nil {
+		return e
+	}
 	for _, id := range old {
 		if e = removeTx(ctx, tx, id, actor, scope); e != nil {
 			return e
@@ -690,58 +710,9 @@ func validComponent(c Component) bool {
 	return validRegion(c.Region) && validLabel(c.FailureDomain, 128)
 }
 
-// enrollRole is the name a user knows a capability by, and the pbh install flag that makes one.
-func enrollRole(capability string) string {
-	if capability == "tunnel" {
-		return "edge"
-	}
-	return "relay"
-}
-
-// withArticle is a role name in a sentence ("an edge", "a relay").
-func withArticle(role string) string {
-	if role == "edge" {
-		return "an edge"
-	}
-	return "a " + role
-}
-
-// checkEnrollExpectation refuses a machine that is not what the claim expected, before anything is reserved: it must
-// advertise exactly one component, and that component must have the expected region and role. A machine that runs both
-// roles is refused as well (the dialog adds one role; the other would be enrolled unasked). The messages name regions
-// and roles the machine itself reported, nothing else about it.
-func checkEnrollExpectation(in EnrollRequest, i Inspection) error {
-	if in.ExpectRegion == "" && in.ExpectCapability == "" {
-		return nil
-	}
-	if len(i.Components) != 1 {
-		flags := ""
-		if in.ExpectCapability != "" {
-			flags += " --" + enrollRole(in.ExpectCapability)
-		}
-		if in.ExpectRegion != "" {
-			flags += " --region " + in.ExpectRegion
-		}
-		return invalidRegion("This machine runs both a relay and an edge, but only one is being added: run pbh install%s on it again.", flags)
-	}
-	c := i.Components[0]
-	if in.ExpectRegion != "" && c.Region != in.ExpectRegion {
-		return invalidRegion("This machine was installed for region %s, not %s: run pbh install --region %s on it again.", c.Region, in.ExpectRegion, in.ExpectRegion)
-	}
-	if in.ExpectCapability != "" && c.Capability != in.ExpectCapability {
-		region := c.Region
-		if in.ExpectRegion != "" {
-			region = in.ExpectRegion
-		}
-		return invalidRegion("This machine was installed as %s, not %s: run pbh install --%s --region %s on it again.", withArticle(enrollRole(c.Capability)), withArticle(enrollRole(in.ExpectCapability)), enrollRole(in.ExpectCapability), region)
-	}
-	return nil
-}
-
-// checkReserveRegions runs under the scope lock. A claim for an expected region refuses when that region is gone (it
-// was removed after the dialog opened). A component that would start a new implicit region refuses when its slug is
+// checkReserveRegions runs under the scope lock. A server that joins refuses when its region is gone. A component that would start a new implicit region refuses when its slug is
 // another region's display name, so two regions never share a name.
-func checkReserveRegions(ctx context.Context, tx *sql.Tx, scope Scope, i Inspection, expectRegion string) error {
+func checkReserveRegions(ctx context.Context, tx *sql.Tx, scope Scope, i Inspection, join *joining) error {
 	if scope.Kind == "global" {
 		// Paperboat's own node: its install region is an operator region (created enabled on first use), which puts it
 		// in that region's serving set, wildcard DNS and drains.
@@ -760,15 +731,12 @@ func checkReserveRegions(ctx context.Context, tx *sql.Tx, scope Scope, i Inspect
 		}
 		return nil
 	}
-	if expectRegion != "" {
-		known, _, err := regionKnown(ctx, tx, scope, expectRegion)
-		if err != nil {
-			return err
+	if join != nil {
+		known, _, err := regionKnown(ctx, tx, scope, join.region)
+		if err == nil && !known {
+			err = errJoinRegion
 		}
-		if !known {
-			return invalidRegion("Region %s was removed: create it again, then add this machine.", expectRegion)
-		}
-		return nil
+		return err
 	}
 	for _, c := range i.Components {
 		known, _, err := regionKnown(ctx, tx, scope, c.Region)

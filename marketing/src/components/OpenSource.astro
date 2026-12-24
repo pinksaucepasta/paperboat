@@ -10,15 +10,16 @@ const folders = [
   ["cli", "pb and the daemon on your machines", "MIT"],
   ["relay", "Fallback relay, sees only sealed bytes", "MIT"],
   ["edge", "Serves tunnels", "MIT"],
-  ["helper", "pbh, sets up your own relays and edges", "MIT"],
+  ["helper", "pbh, sets up your own region", "MIT"],
   ["shared", "Wire protocols and common code", "MIT"],
   ["server", "Control plane: accounts, teams, policy", "AGPL-3.0"],
+  ["server/ee", "Single sign-on, our billing, audit log sending", "Commercial"],
   ["console", "The web console", "AGPL-3.0"],
 ]
 const points: [string, string, string?][] = [
   ["Read what runs on your machines", "pb, the relay and the edge are MIT. Audit them, build them yourself, fork them."],
-  ["The server stays open too", "The control plane and console are AGPL-3.0, so a changed copy run as a service has to publish its changes."],
-  ["Run your own relays and edges", "pbh sets them up on servers you choose, and traffic through them is never metered.", "/features/self-hosting/"],
+  ["The server is open too", "The control plane and console are AGPL-3.0. One folder, server/ee, is public to read but needs a commercial licence in production."],
+  ["Run your own region", "One line adds a server of yours, and traffic through it is never metered.", "/features/self-hosting/"],
 ]
 ---
 

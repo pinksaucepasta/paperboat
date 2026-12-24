@@ -4,9 +4,9 @@
 package selfupdate
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,7 +19,6 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
-	"github.com/theupdateframework/go-tuf/v2/metadata"
 	"github.com/theupdateframework/go-tuf/v2/metadata/config"
 	"github.com/theupdateframework/go-tuf/v2/metadata/updater"
 )
@@ -29,13 +28,13 @@ var ErrSignature = errors.New("the self-host release does not match its signed r
 
 // TargetName is the TUF target of the self-host bundle for one version and Linux architecture.
 func TargetName(version, arch string) string {
-	return "selfhost/" + version + "/paperboat-selfhost-linux-" + arch + ".tar.gz"
+	return "selfhost/" + version + "/" + releaseindex.SelfhostAsset(arch)
 }
 
 // Verify checks bundle (a local file) against the TUF target for version and arch in the repository at
 // repositoryURL (…/tuf), whose metadata is trusted from root. cacheDir keeps the client's metadata between runs.
-func Verify(ctx context.Context, repositoryURL string, root []byte, cacheDir, version, arch, bundle string, client *http.Client) error {
-	info, _, err := Target(ctx, repositoryURL, root, cacheDir, version, arch, client)
+func Verify(ctx context.Context, repositoryURL string, root []byte, cacheDir, version, arch, channel, bundle string, client *http.Client) error {
+	signed, err := Target(ctx, repositoryURL, root, cacheDir, version, arch, channel, client)
 	if err != nil {
 		return err
 	}
@@ -45,11 +44,11 @@ func Verify(ctx context.Context, repositoryURL string, root []byte, cacheDir, ve
 	}
 	defer file.Close()
 	digest := sha256.New()
-	length, err := io.Copy(digest, io.LimitReader(file, info.Length+1))
+	length, err := io.Copy(digest, io.LimitReader(file, signed.Length+1))
 	if err != nil {
 		return err
 	}
-	if length != info.Length || !bytes.Equal(digest.Sum(nil), info.Hashes["sha256"]) {
+	if length != signed.Length || hex.EncodeToString(digest.Sum(nil)) != signed.SHA256 {
 		return fmt.Errorf("%w: length or sha256 differs", ErrSignature)
 	}
 	return nil
@@ -87,41 +86,56 @@ func refreshed(ctx context.Context, repositoryURL string, root []byte, cacheDir 
 	return tuf, nil
 }
 
-// Target refreshes the signed metadata and returns the bundle's target and the download URL signed into it
-// (the GitHub release that carries the bundle). The URL is only where the bytes are; Verify checks them.
-func Target(ctx context.Context, repositoryURL string, root []byte, cacheDir, version, arch string, client *http.Client) (*metadata.TargetFiles, string, error) {
+// Target refreshes the signed metadata and returns the bundle it names for version: where its bytes are (a GitHub release),
+// their length and their sha256; Verify checks them. The newest bundle of a channel is a target of its own; every stable
+// version, however old, is in that version's signed file (releaseindex.VersionTargetPath).
+func Target(ctx context.Context, repositoryURL string, root []byte, cacheDir, version, arch, channel string, client *http.Client) (releaseindex.VersionAsset, error) {
 	tuf, err := refreshed(ctx, repositoryURL, root, cacheDir, client)
 	if err != nil {
-		return nil, "", err
+		return releaseindex.VersionAsset{}, err
 	}
 	name := TargetName(version, arch)
-	if _, stable := tuf.GetTopLevelTargets()[name]; !stable && releaseindex.Channel() == releaseindex.ChannelNext {
-		name = releaseindex.NextPrefix + name // a machine routed to next also installs the next channel's bundle
+	signed := tuf.GetTopLevelTargets()
+	if signed[name] == nil {
+		if info := signed[releaseindex.VersionTargetPath(version)]; info != nil && info.Custom != nil {
+			release, err := releaseindex.FetchVersion(ctx, client, version, *info.Custom, info.Length, info.Hashes["sha256"])
+			if err != nil {
+				return releaseindex.VersionAsset{}, err
+			}
+			bundle, ok := release.Assets[releaseindex.SelfhostAsset(arch)]
+			if !ok {
+				return releaseindex.VersionAsset{}, fmt.Errorf("%w: release %s has no bundle for linux-%s", ErrSignature, version, arch)
+			}
+			return bundle, nil
+		}
+		if channel == releaseindex.ChannelNext {
+			name = releaseindex.NextPrefix + name // the next channel also installs the next channel's bundle
+		}
 	}
-	info, err := tuf.GetTargetInfo(name)
-	if err != nil || info == nil {
-		return nil, "", fmt.Errorf("%w: %s is not a signed target", ErrSignature, name)
+	info := signed[name]
+	if info == nil || len(info.Hashes["sha256"]) != sha256.Size {
+		return releaseindex.VersionAsset{}, fmt.Errorf("%w: %s is not a signed target", ErrSignature, name)
 	}
 	var custom struct {
 		Repository string `json:"repository"`
 		URL        string `json:"url"`
 	}
 	if info.Custom == nil || json.Unmarshal(*info.Custom, &custom) != nil || !releaseindex.ValidDownloadURL(custom.URL, custom.Repository, "selfhost-"+version, path.Base(TargetName(version, arch))) {
-		return nil, "", fmt.Errorf("%w: %s names no valid release download URL", ErrSignature, name)
+		return releaseindex.VersionAsset{}, fmt.Errorf("%w: %s names no valid release download URL", ErrSignature, name)
 	}
-	return info, custom.URL, nil
+	return releaseindex.VersionAsset{URL: custom.URL, SHA256: hex.EncodeToString(info.Hashes["sha256"]), Length: info.Length}, nil
 }
 
-// Latest is the newest self-host version the signed metadata carries a bundle for on arch, in this machine's
-// release channel (releaseindex.Channel): stable, or for a machine routed to next, the newer of stable and next.
-func Latest(ctx context.Context, repositoryURL string, root []byte, cacheDir, arch string, client *http.Client) (string, error) {
+// Latest is the newest self-host version the signed metadata carries a bundle for on arch in channel: stable, or for next the
+// newer of stable and next.
+func Latest(ctx context.Context, repositoryURL string, root []byte, cacheDir, arch, channel string, client *http.Client) (string, error) {
 	tuf, err := refreshed(ctx, repositoryURL, root, cacheDir, client)
 	if err != nil {
 		return "", err
 	}
 	latest := ""
 	for name := range tuf.GetTopLevelTargets() {
-		if releaseindex.Channel() == releaseindex.ChannelNext {
+		if channel == releaseindex.ChannelNext {
 			name = strings.TrimPrefix(name, releaseindex.NextPrefix)
 		}
 		version := strings.TrimPrefix(name, "selfhost/")

@@ -3,7 +3,7 @@
 import { LockSimpleIcon, PencilSimpleIcon, PlayIcon, RecordIcon, ShareNetworkIcon, TerminalIcon, TerminalWindowIcon, UsersThreeIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useState } from "react"
-import { ApiError, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
+import { ApiError, meQuery, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { formatBytes } from "@/lib/format"
 import {
   formatDuration,
@@ -15,7 +15,7 @@ import {
   type Recording,
   type RecordingKeys,
 } from "@/lib/recordings"
-import { teamQuery } from "@/lib/teams"
+import { memberNames, teamQuery } from "@/lib/teams"
 import { usePageParam } from "@/lib/use-page-param"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { cn } from "@/lib/utils"
@@ -25,7 +25,7 @@ import { ListToolbar, useUrlFilter } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { EnvUnlock } from "@/components/environment/env-unlock"
-import { RecordingAccess } from "@/components/recordings/recording-access"
+import { useRecordingKeyActions } from "@/components/recordings/recording-access"
 import { RenameRecordingDialog, useRecordingNames, useRecordingTitle, useVaultUnlocked } from "@/components/recordings/recording-names"
 import { ShareRecordingDialog } from "@/components/recordings/share-recording"
 import { RowMenus, type Entry } from "@/components/row-menus"
@@ -55,10 +55,11 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
   const pages = usePageParam(`${teamId}|${scope ?? ""}|${kind ?? ""}`)
   const query = useApiQuery(recordingsQuery(teamId, scope ?? undefined, pages.page, kind))
   const team = useApiQuery({ ...teamQuery(teamId), enabled: Boolean(teamId) && !personal })
-  const emails = new Map(team.data?.members.map((member) => [member.account_id, member.email ?? member.account_id]))
+  const members = team.data ? memberNames(team.data) : new Map<string, string>()
 
   const unlocked = useVaultUnlocked()
   const [asked, setAsked] = useState(false)
+  const key = useRecordingKeyActions(teamId)
 
   if (query.error instanceof ApiError && query.error.code === "team_plan_required") return <TeamsOnly />
   const rows = query.data?.recordings ?? []
@@ -67,7 +68,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
   if (query.isSuccess && query.data.total === 0 && !kind)
     return (
       <div className="flex flex-col gap-4">
-        <RecordingAccess teamId={teamId} />
+        {key.notices}
         <Empty className="py-16" data-recordings-empty>
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -81,15 +82,18 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
                   <code className="font-mono text-code whitespace-nowrap">pb exec --record</code>, to replay it here.
                 </>
               ) : (
-                "Terminals and commands recorded by a team rule or by their owner show up here."
+                <>
+                  Add a <code className="font-mono text-code">record</code> rule in the policy file, or press Start
+                  recording in a terminal.
+                </>
               )}
             </EmptyDescription>
           </EmptyHeader>
           {/* Settings belong to the selected team; a shared machine's team may not be the one selected. */}
           {!personal && !recordingTeam && ["owner", "admin", "auditor"].includes(workspace?.role ?? "") && (
             <EmptyContent>
-              <Button variant="outline" size="lg" nativeButton={false} render={<Link href="/team?tab=recordings" />}>
-                Recording settings
+              <Button variant="outline" size="lg" nativeButton={false} render={<Link href="/access" />}>
+                Open policy file
               </Button>
             </EmptyContent>
           )}
@@ -99,7 +103,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
 
   return (
     <section className="flex flex-col gap-3">
-      <RecordingAccess teamId={teamId} />
+      {key.notices}
       <ListToolbar
         filters={[
           {
@@ -117,6 +121,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
             Show names
           </Button>
         )}
+        {key.menu}
       </ListToolbar>
       {locked && asked && <EnvUnlock title="Names are encrypted. Enter your environment password to see them." />}
       {!(query.isError && !query.data) && (
@@ -133,7 +138,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
           <ListHead>
               <th>Recording</th>
               {!scope && <th className="hidden md:table-cell">Machine</th>}
-              <th className="hidden xl:table-cell">Person</th>
+              {!personal && <th className="hidden xl:table-cell">Person</th>}
               <th className="hidden sm:table-cell">Started</th>
               <th className="hidden md:table-cell">Duration</th>
               <th className="hidden text-right xl:table-cell">Size</th>
@@ -146,7 +151,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
                 columns={[
                   { bar: "w-40", second: "w-24" },
                   !scope && { className: "hidden md:table-cell", bar: "w-24" },
-                  { className: "hidden xl:table-cell", bar: "w-32" },
+                  !personal && { className: "hidden xl:table-cell", bar: "w-32" },
                   { className: "hidden sm:table-cell", bar: "w-28" },
                   { className: "hidden md:table-cell", bar: "w-14" },
                   { className: "hidden xl:table-cell", bar: "w-12" },
@@ -157,7 +162,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
           ) : (
             <tbody className="divide-y divide-divider border-b border-divider">
               {rows.map((recording) => (
-                <Row key={recording.id} recording={recording} keys={query.data} showMachine={!scope} emails={personal ? undefined : emails} />
+                <Row key={recording.id} recording={recording} keys={query.data} showMachine={!scope} members={personal ? undefined : members} />
               ))}
             </tbody>
           )}
@@ -180,27 +185,28 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
   )
 }
 
-/** emails is undefined in the personal workspace, where every recording is yours. */
+/** members is undefined in the personal workspace, where every recording is yours and nobody is named. */
 function Row({
   recording,
   keys,
   showMachine,
-  emails,
+  members,
 }: {
   recording: Recording
   keys?: RecordingKeys
   showMachine: boolean
-  emails?: Map<string, string>
+  members?: Map<string, string>
 }) {
   const { relative, now } = useTimeFormat(60_000)
+  const me = useApiQuery(meQuery).data
   const live = recording.state === "recording"
   const deleted = recording.state === "deleted"
   const ended = recording.ended_at ? Date.parse(recording.ended_at) : now
   // The person recorded: the one who started it by hand, else everyone attached while it ran.
   const people = recording.started_by ? [recording.started_by] : recording.accounts
-  const who = emails ? people.map((account) => emails.get(account) ?? account) : ["You"]
+  const who = people.map((account) => (account === me?.id ? "You" : (members?.get(account) ?? account)))
   const href = `/recordings/${encodeURIComponent(recording.id)}`
-  const person = who.join(", ") || "Unknown"
+  const person = members && (who.join(", ") || "Unknown")
   const exec = recording.kind === "exec"
   const KindIcon = exec ? TerminalIcon : TerminalWindowIcon
   const names = useRecordingNames(recording, keys)
@@ -238,17 +244,20 @@ function Row({
             <span className="truncate text-xs text-muted-foreground">
               {/* What the hidden columns would say, on a phone. */}
               {showMachine && <span className="md:hidden">{recording.machine_name} · </span>}
-              <span className="xl:hidden">{person}</span>
-              <span className="sm:hidden"> · {relative(recording.started_at)}</span>
+              {person && <span className="xl:hidden">{person}</span>}
+              <span className="sm:hidden">
+                {person && " · "}
+                {relative(recording.started_at)}
+              </span>
               {detail.length > 0 && (
                 <>
-                  <span className="xl:hidden"> · </span>
+                  <span className={person ? "xl:hidden" : "sm:hidden"}> · </span>
                   {detail.join(" · ")}
                 </>
               )}
               {ran && (
                 <>
-                  <span className={detail.length > 0 ? undefined : "xl:hidden"}> · </span>
+                  <span className={detail.length > 0 ? undefined : person ? "xl:hidden" : "sm:hidden"}> · </span>
                   <span className="font-mono" title={ran} data-recording-ran>
                     {ran}
                   </span>
@@ -276,7 +285,7 @@ function Row({
         </div>
       </td>
       {showMachine && <td className="hidden truncate md:table-cell">{recording.machine_name}</td>}
-      <td className="hidden truncate text-muted-foreground xl:table-cell">{person}</td>
+      {person && <td className="hidden truncate text-muted-foreground xl:table-cell">{person}</td>}
       <td className="hidden text-muted-foreground sm:table-cell">
         <Time iso={recording.started_at} relative />
       </td>
