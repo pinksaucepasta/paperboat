@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/admission"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"reflect"
@@ -83,7 +84,7 @@ func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Reque
 			if off, offErr := machineservices.TeamPrivateAccessOffTx(ctx, tx, in.UserID, in.ResourceID); offErr == nil && off {
 				return Target{}, machineservices.ErrTeamPrivateAccessOff
 			}
-			return Target{}, ErrDenied
+			return Target{}, machineservices.SSODueTx(ctx, tx, in.UserID, in.ResourceID, "", port, ErrDenied)
 		}
 		return Target{}, e
 	}
@@ -145,7 +146,7 @@ func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Reque
 		return Target{}, e
 	}
 	if inserted {
-		if e = r.announceSession(ctx, out.MachineID, authority.TeamID); e != nil {
+		if e = r.announceSession(ctx, out.MachineID, authority.TeamID, in.UserID); e != nil {
 			return Target{}, e
 		}
 	}
@@ -156,9 +157,13 @@ func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Reque
 // session of one machine bumps the same topic row (see usermachines.renewPeerNetwork). A machine always knows its own
 // account's computers, but a team member with no standing right on it only while a session of theirs lasts: without the
 // peer_network topic, the one its signed network renews on, it kept closing their connections once the first had expired.
-func (r *SQLResolver) announceSession(ctx context.Context, machineID, teamID string) error {
+// A team's session opened without its SSO sign-in by somebody who may is recorded (teams.SSOGuardTx).
+func (r *SQLResolver) announceSession(ctx context.Context, machineID, teamID, account string) error {
 	publish := `SELECT paperboat.publish_access_session_topic($1::text[])`
 	if teamID != "" {
+		if err := r.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return teams.SSOGuardTx(ctx, tx, teamID, account) }); err != nil {
+			return err
+		}
 		publish = `SELECT paperboat.publish_team_access_session_topics($1::text[])`
 	}
 	_, err := r.database.ExecContext(ctx, publish, "{"+machineID+"}")

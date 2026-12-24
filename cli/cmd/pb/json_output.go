@@ -288,6 +288,10 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 			result.Code, result.Category, result.StateChanged, result.Retryable = localapi.TokenScopeCode, "authorization_or_entitlement", false, false
 			result.Recovery = "Use an API token whose scope includes this machine and action, or sign in with `pb login`."
 		}
+		if typed.Code == api.TeamSSORequiredCode {
+			result.Code, result.Category, result.StateChanged, result.Retryable = api.TeamSSORequiredCode, "authorization_or_entitlement", false, false
+			result.Recovery = "Run `pb login` and sign in through your company's identity provider, then retry."
+		}
 		if typed.Code == localapi.RecipeReachCode {
 			result.Code, result.Category, result.StateChanged, result.Retryable = localapi.RecipeReachCode, "authorization_or_entitlement", false, false
 			result.Recovery = "Add this machine and action to the recipe's \"reach\" list and run `pb recipe update`."

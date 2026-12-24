@@ -938,7 +938,9 @@ func (s *Service) Lookup(ctx context.Context, token, host, returnPath string) (a
 			if !service {
 				return ErrNotAuthorized
 			}
-			a, e = resolveAuthority(ctx, tx, host, account, now, s.MachineServiceDomain)
+			if a, e = resolveAuthority(ctx, tx, host, account, now, s.MachineServiceDomain); e == teams.ErrSSORequired {
+				e = ErrExpired
+			}
 		} else {
 			a, e = resolveBrowserBound(ctx, tx, account, host, target.kind, target.id, target.route, now)
 		}

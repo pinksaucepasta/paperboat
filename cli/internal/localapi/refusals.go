@@ -54,11 +54,11 @@ const AuthenticationRequiredCode = "authentication_required"
 // Refusal reports whether a local API code is a refusal whose message is shown as it is: the
 // connection was refused before anything was sent or started, and retrying does not help.
 func Refusal(code string) bool {
-	return code == TokenScopeCode || code == RecipeReachCode || code == UpdateRequiredCode || code == maintenance.Code
+	return code == TokenScopeCode || code == RecipeReachCode || code == api.TeamSSORequiredCode || code == UpdateRequiredCode || code == maintenance.Code
 }
 
 // writeServerRefusal answers a failed peer operation with the refusal its error carries (an API token
-// scope that does not cover the target, an update the control plane requires, a path that is not
+// scope that does not cover the target, a team's SSO sign-in that is due, an update the control plane requires, a path that is not
 // eligible), so the caller can name it and the action instead of a generic connectivity failure. It
 // reports whether it answered.
 func writeServerRefusal(writer http.ResponseWriter, requestID string, err error) bool {
@@ -68,7 +68,7 @@ func writeServerRefusal(writer http.ResponseWriter, requestID string, err error)
 	case errors.Is(err, api.ErrUnauthenticated):
 		writeErrorReference(writer, http.StatusUnauthorized, requestID, AuthenticationRequiredCode, "this machine is signed out of Paperboat", reference)
 		return true
-	case errors.As(err, &refused) && (refused.Code == TokenScopeCode || refused.Code == RecipeReachCode):
+	case errors.As(err, &refused) && (refused.Code == TokenScopeCode || refused.Code == RecipeReachCode || refused.Code == api.TeamSSORequiredCode):
 		writeErrorReference(writer, http.StatusForbidden, requestID, refused.Code, api.PublicMessage(refused.Code), reference)
 		return true
 	case errors.As(err, &refused) && refused.Code == UpdateRequiredCode && safeText(refused.Message):

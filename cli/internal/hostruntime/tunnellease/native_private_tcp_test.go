@@ -11,6 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
 )
 
@@ -18,6 +19,25 @@ type nativePrivateGrantIssuerFunc func(context.Context, api.NativePrivateGrantRe
 
 func (f nativePrivateGrantIssuerFunc) IssueNativePrivateGrant(ctx context.Context, request api.NativePrivateGrantRequest) (api.NativePrivateGrant, error) {
 	return f(ctx, request)
+}
+
+// A machine's port says so too when only the team's SSO sign-in is missing: the browser page shows the refusal's words.
+func TestAMachinesPortSaysTheSSOSignInIsDue(t *testing.T) {
+	access, err := NewNativePrivateTCPAccess(NativePrivateTCPAccessConfig{
+		Grants: nativePrivateGrantIssuerFunc(func(context.Context, api.NativePrivateGrantRequest) (api.NativePrivateGrant, error) {
+			return api.NativePrivateGrant{}, &api.APIError{Status: 403, Code: api.TeamSSORequiredCode}
+		}),
+		DialSession: func(context.Context, string, uint64) (NativePrivateSession, error) {
+			return nil, errors.New("must not dial")
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var refusal *lanroute.Refusal
+	if _, err = access.DialMachine(t.Context(), "machine_1", 5432); !errors.As(err, &refusal) || refusal.Err != lanroute.ErrSignInDue || !errors.Is(err, ErrPrivateTCPAccessForbidden) || refusal.DiagnosticStage() != "grant_issue" {
+		t.Fatalf("dial = %v", err)
+	}
 }
 
 func TestNativePrivateTCPAccessClassifiesControlPlaneDenial(t *testing.T) {

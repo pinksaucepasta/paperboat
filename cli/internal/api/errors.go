@@ -215,6 +215,9 @@ var teamLimitNouns = map[string]string{
 	"terminal_session": "shared terminal sessions", "member": "members", "invitation": "pending invitations", "team": "teams for this account",
 }
 
+// TeamSSORequiredCode is the server's refusal while only the team's SSO sign-in is missing.
+const TeamSSORequiredCode = "team_sso_required"
+
 func PublicMessage(code string) string { return publicAPIMessages[code] }
 
 // PublicCode projects only audited protocol codes. The raw Code remains
