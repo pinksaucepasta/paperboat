@@ -15,7 +15,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useDeferredValue, useState } from "react"
 import { toast } from "sonner"
-import { meQuery, useApiQuery, useWorkspace, type Machine, type Workspace } from "@/lib/api"
+import { meQuery, useApiQuery, useMachine, useWorkspace, type Machine, type Workspace } from "@/lib/api"
 import { copyWithToast } from "@/lib/clipboard"
 import { cursorPageSize } from "@/lib/cursor-pages"
 import { useLastCount } from "@/lib/last-count"
@@ -316,6 +316,8 @@ function Row({
   )
   const close = () => setDialog(null)
   const wake = useWake(service, true)
+  // The workspace's list has no machine for its rows; a device that can be woken asks for its sharing machine.
+  const sharing = useMachine(service.mac ? service.machine_id : null).data
   const url = browserUrl(service)
   const ssh =
     service.address && connectLines(service.address, service.ports).find((line) => line.port === 22)?.text
@@ -332,7 +334,7 @@ function Row({
       ? [entry("Open on port…", ArrowSquareOutIcon, () => setDialog("open-port"))]
       : []),
     ...(service.mac
-      ? [{ ...entry("Wake", PowerIcon, () => wake.mutate()), disabled: machine?.online === false }]
+      ? [{ ...entry("Wake", PowerIcon, () => wake.mutate()), disabled: sharing?.online === false }]
       : []),
     ...(service.can_manage
       ? ([
