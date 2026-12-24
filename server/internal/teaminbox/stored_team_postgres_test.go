@@ -31,6 +31,9 @@ func TestPostgresStoredSendIsForTheTeamsMembersOfNow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := f.s.PutStored(f.ctx, f.sender, second.RequestID, f.metadata()); err != nil {
+		t.Fatal(err)
+	}
 	const sees, sends = "sees the other side", "sends into the bucket" // sending also needs the team to be paid for
 	calls := []struct {
 		name, kind string
