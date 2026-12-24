@@ -12908,7 +12908,7 @@ export interface components {
             resource_id: string;
             lazy_runtime?: components["schemas"]["LazyRuntimeObservation"];
             machine_services?: components["schemas"]["MachineServicesSnapshot"];
-            /** @description The host's own terminal sessions and their lifecycle states. Sessions lists show a host-confirmed running session as running without an edge probe. */
+            /** @description The host's own terminal sessions and their lifecycle states: at most 1024, the oldest ended ones left out, and up to 100 it has just deleted. Sessions lists show a host-confirmed running session as running without an edge probe. */
             terminal_sessions?: {
                 id: string;
                 /** @enum {unknown} */

@@ -37,6 +37,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
+	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/updateobservation"
 )
 
@@ -409,6 +410,7 @@ type runtimeObservationSender struct {
 	// ordered again until it finishes, so stragglers stay at most one per session.
 	orderingMu             sync.Mutex
 	ordering               map[string]bool
+	deletedTerminals       []string // deleted by order and not reported yet, at most MaxDeletedTerminals; guarded by orderingMu
 	capabilities           []string
 	capabilitiesController *machineCapabilityController
 	environmentFaultMu     sync.Mutex
@@ -427,6 +429,7 @@ type observationSnapshot struct {
 	now    time.Time
 	// terminals are the sessions the body lists, with their states; the server's orders are applied only to these.
 	terminals map[string]session.State
+	deleted   []string                           // the deleted terminals the body names, forgotten once the server took it
 	services  *clientapi.MachineServicesSnapshot // the port announcement the body carries; nil when it carries none
 }
 
@@ -450,11 +453,7 @@ func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Dur
 			updaterState = &status
 		}
 	}
-	terminalStates := s.terminalStates()
-	listed := make(map[string]session.State, len(terminalStates))
-	for _, state := range terminalStates {
-		listed[state.ID] = state.State
-	}
+	terminalStates, listed, deleted := s.terminalStates()
 	services := s.machineServicesObservationWithin(ctx, within)
 	if s.leavesMachineServices(time.Now()) {
 		services = nil
@@ -470,7 +469,7 @@ func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Dur
 		Availability       *availability.Observation          `json:"availability,omitempty"`
 		RuntimeDiagnostics *runtimeDiagnosticsObservation     `json:"runtime_diagnostics,omitempty"`
 		Update             *runtimeUpdateObservation          `json:"update,omitempty"`
-		TerminalSessions   []terminalStateObservation         `json:"terminal_sessions"` // [] too: deletes then settle
+		TerminalSessions   []terminalStateObservation         `json:"terminal_sessions"` // [] too: deletes then settle; null when unknown
 	}{
 		MachineServices:    services,
 		LazyRuntime:        s.lazyRuntimeObservation(),
@@ -487,7 +486,7 @@ func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Dur
 	if err != nil {
 		return observationSnapshot{}, err
 	}
-	return observationSnapshot{body: body, digest: timelessDigest(body), now: now, terminals: listed, services: services}, nil
+	return observationSnapshot{body: body, digest: timelessDigest(body), now: now, terminals: listed, deleted: deleted, services: services}, nil
 }
 
 // observationChanged reports whether the local state differs from the last observation the server accepted.
@@ -612,6 +611,7 @@ func (s *runtimeObservationSender) sendObservation(ctx context.Context, resendFo
 	s.sentMu.Lock()
 	s.sentDigest = snapshot.digest
 	s.sentMu.Unlock()
+	s.forgetDeletedTerminals(snapshot.deleted)
 	s.unsettled.Store(flushed != nil || observationRejected(responseBody))
 	s.applyMachineServicesPolicy(responseBody)
 	if machineServicesRejected(responseBody) {
@@ -753,27 +753,57 @@ type terminalStateObservation struct {
 }
 
 const (
-	// maxTerminalSessionOrders bounds one answer: the server orders only sessions the report listed.
-	maxTerminalSessionOrders = 1024
+	// maxTerminalSessionOrders bounds one answer: the sessions the report listed and some deletes of unlisted ones.
+	maxTerminalSessionOrders = terminalprotocol.MaxListedTerminals + terminalprotocol.MaxDeletedTerminals
 	// maxParallelTerminalOrders bounds the sessions closed at once (each may wait for its shell to end).
 	maxParallelTerminalOrders = 8
 )
 
 // terminalStates is each session's lifecycle state and process generation; a change (create, exit, close, restart) is
-// sent at the next state poll. Who is attached stays on the machine (shared/terminaldetails).
-func (s *runtimeObservationSender) terminalStates() []terminalStateObservation {
+// sent at the next state poll. Who is attached stays on the machine (shared/terminaldetails). It also returns the listed
+// states by ID, and the terminals deleted by order since the last report, which out names as deleted.
+func (s *runtimeObservationSender) terminalStates() (out []terminalStateObservation, listed map[string]session.State, deleted []string) {
 	if s.terminals == nil {
-		return nil
+		return nil, nil, nil
 	}
-	out := []terminalStateObservation{}
-	for _, snapshot := range s.terminals.List() {
+	s.orderingMu.Lock()
+	deleted = slices.Clone(s.deletedTerminals)
+	s.orderingMu.Unlock()
+	snapshots := s.terminals.List()
+	if snapshots == nil {
+		return nil, nil, nil // the list could not be read: an empty one would tell the server that every terminal is gone
+	}
+	out, listed = make([]terminalStateObservation, 0, len(snapshots)+len(deleted)), make(map[string]session.State, len(snapshots))
+	for _, snapshot := range snapshots {
 		out = append(out, terminalStateObservation{ID: snapshot.ID, State: snapshot.State, Generation: snapshot.Generation})
+		listed[snapshot.ID] = snapshot.State
 	}
-	return out
+	for _, id := range deleted {
+		if _, still := listed[id]; !still {
+			out = append(out, terminalStateObservation{ID: id, State: session.Deleted})
+		}
+	}
+	return out, listed, deleted
+}
+
+// rememberDeletedTerminal keeps id for the next report. One there is no room for is ordered again, and then unknown.
+func (s *runtimeObservationSender) rememberDeletedTerminal(id string) {
+	s.orderingMu.Lock()
+	defer s.orderingMu.Unlock()
+	if len(s.deletedTerminals) < terminalprotocol.MaxDeletedTerminals && !slices.Contains(s.deletedTerminals, id) {
+		s.deletedTerminals = append(s.deletedTerminals, id)
+	}
+}
+
+func (s *runtimeObservationSender) forgetDeletedTerminals(reported []string) {
+	s.orderingMu.Lock()
+	defer s.orderingMu.Unlock()
+	s.deletedTerminals = slices.DeleteFunc(s.deletedTerminals, func(id string) bool { return slices.Contains(reported, id) })
 }
 
 // applyTerminalSessionOrders closes or deletes the sessions the server's answer names (a user closed or deleted them;
-// the server asks no edge to do it), among those the observation listed. Orders run in parallel, at most
+// the server asks no edge to do it). A close is for a session the observation listed; a delete also for one it left out,
+// and the next report names what was deleted. Orders run in parallel, at most
 // maxParallelTerminalOrders at a time, and the wait ends with ctx (the observation's timeout): an order still running
 // then finishes on its own, and its session is not ordered again meanwhile. A session that is starting or restarting
 // is left for a later answer (Close refuses it). A failure is reported, and the server orders it again in its next
@@ -804,8 +834,8 @@ func (s *runtimeObservationSender) applyTerminalSessionOrders(ctx context.Contex
 dispatch:
 	for _, order := range answer.Data.Orders {
 		state, found := listed[order.ID]
-		if !found || state == session.Creating || state == session.Restarting || !s.startOrdering(order.ID) {
-			continue // only a listed session that Close accepts, and not one whose last order still runs
+		if !found && order.Action != "delete" || state == session.Creating || state == session.Restarting || !s.startOrdering(order.ID) {
+			continue // not one that Close refuses or whose last order still runs
 		}
 		select {
 		case slots <- struct{}{}:
@@ -817,8 +847,13 @@ dispatch:
 		go func() {
 			defer func() { <-slots; s.finishOrdering(order.ID); wg.Done() }()
 			err := s.applyTerminalSessionOrder(ctx, order.ID, order.Action)
+			gone := errors.Is(err, session.ErrSessionUnknown) // what the server wants is already true
+			if order.Action == "delete" && (err == nil || gone) {
+				s.rememberDeletedTerminal(order.ID)
+				err, gone = nil, false // the server still has to learn it
+			}
 			switch {
-			case errors.Is(err, session.ErrSessionUnknown): // already gone: what the server wants is true
+			case gone:
 			case err != nil:
 				errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "runtime_observation", "reconciliation", "internal_failure", fmt.Errorf("%s terminal session %s the server ordered: %w", order.Action, order.ID, err))
 			default:
@@ -865,7 +900,9 @@ func (s *runtimeObservationSender) applyTerminalSessionOrder(ctx context.Context
 	if action != "close" && action != "delete" {
 		return fmt.Errorf("unknown action %q", action)
 	}
-	if _, err := s.terminals.Close(ctx, id); err != nil || action == "close" {
+	_, err := s.terminals.Close(ctx, id)
+	leftOut := action == "delete" && errors.Is(err, session.ErrSessionUnknown) // Close finds only listed ones, Delete all
+	if action == "close" || err != nil && !leftOut {
 		return err
 	}
 	return s.terminals.Delete(id)
