@@ -20,7 +20,7 @@ const before =
 const after =
   "wide 漢字 text that wraps over the thirty columns of this window\r\n\x1b[32mgreen\x1b[0m\r\n\x1b[?1049h\x1b[2J\x1b[H\x1b[7meditor\x1b[0m\r\n~\r\n~ last prompt"
 // What the machine's screen serializes to there, without scrollback (printed by that Go test).
-const goldenScreen = "__GOLDEN__"
+const goldenScreen = "\x1b[8;8;30tline 28\r\nline 29\r\nline 30\r\nwide 漢字 text that wraps over the thirty columns of this window\r\n\x1b[32mgreen\x1b[1B\x1b[5D\x1b[0m\x1b[?1049h\x1b[H\x1b[7meditor\r\n\x1b[0m~\r\n~ last prompt"
 
 const chunk = (start: number, text: string, columns: number, rows: number): HistoryChunk => ({
   start: String(start),

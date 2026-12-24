@@ -265,7 +265,9 @@ terminal at once: the renderer, the WASM runtime and the server's start run side
 and the connection opens when the start answers, without waiting for `/sharing`. All tabs stay connected. A tab splits
 into panes, each its own terminal (`lib/terminal/panes.ts`); tabs, panes and sizes are remembered per account and
 workspace in this browser (ids and sizes only). Every pane is a connection, so each counts toward the plan's
-browser-terminal limit. `scripts/check-terminal-panes.mjs` checks splits against the stub. Not yet exercised
+browser-terminal limit. `scripts/check-terminal-panes.mjs` checks splits against the stub. The owner's older output
+loads after the attach (`lib/terminal/history.ts`) and the bar searches it; `scripts/check-terminal-history.mjs`
+checks both. Not yet exercised
 against a live machine from this console; that needs a signed-in browser on the console origin.
 
 Server gaps the UI works around:
