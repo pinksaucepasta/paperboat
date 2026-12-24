@@ -64,7 +64,8 @@ rm -rf "$work"; mkdir -p "$work"/{secrets,probe,console}; chmod 700 "$work"; cd 
 cp "$repo"/tools/probe/status_report.py probe/
 pw=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
 (umask 077; printf %s "$pw" > secrets/pg; printf 'postgres://paperboat:%s@127.0.0.1:55432/paperboat?sslmode=disable' "$pw" > secrets/db
-  for f in workos dns access secret; do printf 'rehearsal-%s' "$f" > secrets/$f; done)
+  for f in workos access secret; do printf 'rehearsal-%s' "$f" > secrets/$f; done
+  printf '{"api_token":"rehearsal-dns"}' > secrets/dns)
 docker run -d --name rh-postgres -p 127.0.0.1:55432:5432 -e POSTGRES_DB=paperboat -e POSTGRES_USER=paperboat \
   -e POSTGRES_PASSWORD_FILE=/run/secrets/pg \
   -v "$work/secrets/pg:/run/secrets/pg:ro" postgres:17 >/dev/null
