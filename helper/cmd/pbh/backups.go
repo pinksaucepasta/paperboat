@@ -71,7 +71,7 @@ func machineKeys(given *database.MachineKeys, unattended bool, out io.Writer) (d
 		return keys, err
 	}
 	// Shown before it is used: a key that was only used would be lost with this command.
-	fmt.Fprintf(out, "Recovery key      %s\n                  Shown only once. Store it somewhere else.\n", recovery.Text())
+	fmt.Fprintf(out, "Recovery key      %s\n                  %s\n", recovery.Text(), dim(out, "Shown only once. Store it somewhere else."))
 	return keys, saveMachineKeys(keys)
 }
 

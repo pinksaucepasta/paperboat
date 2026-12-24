@@ -163,8 +163,8 @@ func cloudFirewall(c selfhost.Config) string {
 	return "Your provider's own firewall can't be checked from this machine. If it has one (security group, security list, VPC firewall), " + cloudRule(hostFirewallRules(c)) + "."
 }
 
-// openPorts ends an installation: what the provider's firewall has to let in, for people to read.
-func openPorts(c selfhost.Config) string {
+// openPorts ends an installation: what the provider's firewall has to let in, for people to read on out.
+func openPorts(c selfhost.Config, out io.Writer) string {
 	ports, tunnels := map[string][]int{}, ""
 	for _, r := range hostFirewallRules(c) {
 		if port, err := strconv.Atoi(r.Ports); err == nil {
@@ -173,16 +173,16 @@ func openPorts(c selfhost.Config) string {
 			tunnels = strings.Replace(r.Ports, ":", "-", 1)
 		}
 	}
-	var out strings.Builder
-	screenLine(&out, "Ports to open", "Open these in your provider's firewall.")
-	screenLine(&out, "", "TCP      "+portList(ports["tcp"]))
-	screenLine(&out, "", "UDP      "+portList(ports["udp"]))
+	var text strings.Builder
+	screenLine(&text, "Ports to open", dim(out, "Open these in your provider's firewall."))
+	screenLine(&text, "", "TCP      "+portList(ports["tcp"]))
+	screenLine(&text, "", "UDP      "+portList(ports["udp"]))
 	if tunnels != "" {
-		screenLine(&out, "", "Both     "+tunnels+"   For public TCP and UDP tunnels")
+		screenLine(&text, "", "Both     "+tunnels+"   "+dim(out, "For public TCP and UDP tunnels"))
 	}
-	screenLine(&out, "", "ICMP     all   Recommended: for ping, and IPv6 needs it")
-	screenLine(&out, "", "               for large packets")
-	return out.String()
+	screenLine(&text, "", "ICMP     all   "+dim(out, "Recommended: for ping, and IPv6 needs it"))
+	screenLine(&text, "", "               "+dim(out, "for large packets"))
+	return text.String()
 }
 
 // portList is in ascending order, neighbours joined: "443, 7273-7275".

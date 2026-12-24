@@ -9,31 +9,32 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/steps"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 )
 
 // firstScreen ends the first install: how to get in, and what to do next.
 func firstScreen(ctx context.Context, dir string, c containers.ServerConfig, databaseHere bool, out io.Writer) {
-	var link, refusal bytes.Buffer
+	var made, refusal bytes.Buffer
 	steps.Last(out)
-	fmt.Fprint(out, "\nPaperboat is ready\n\n")
+	fmt.Fprint(out, "\n"+heading(out, "Paperboat is ready")+"\n\n")
 	// The server serves by now: a link that cannot be made is a line to run, not a failed install.
-	if err := containers.AdminLink(ctx, dir, "", false, &link, &refusal); err != nil {
-		screenLine(out, "Admin panel", "https://"+c.AdminHost())
+	if err := containers.AdminLink(ctx, dir, "", false, &made, &refusal); err != nil {
+		screenLine(out, "Admin panel", link(out, "https://"+c.AdminHost()))
 		screenLine(out, "", fmt.Sprintf("The one-time link failed (%s). Run: pbh admin link", strings.TrimSpace(refusal.String()+" "+err.Error())))
 	} else {
-		first, _, _ := strings.Cut(link.String(), "\n")
-		screenLine(out, "Admin panel", first)
-		screenLine(out, "", "One-time link, valid for one hour.")
+		first, _, _ := strings.Cut(made.String(), "\n")
+		screenLine(out, "Admin panel", link(out, first))
+		screenLine(out, "", dim(out, "One-time link, valid for one hour."))
 	}
 	if c.Images.Console != "" {
-		screenLine(out, "Console", "https://"+c.ConsoleHost())
+		screenLine(out, "Console", link(out, "https://"+c.ConsoleHost()))
 	}
 	if !databaseHere {
 		screenLine(out, "Database", "Back it up yourself: pbh does not.")
 	}
 	if c.TLS == containers.TLSInternal { // only the CA certificate (public) is named, never the proxy's key
 		screenLine(out, "CA certificate", containers.ProxyCAFile(dir))
-		screenLine(out, "", "Every computer must trust it.")
+		screenLine(out, "", dim(out, "Every computer must trust it."))
 	}
 }
 
@@ -45,6 +46,19 @@ func lastLines(c containers.ServerConfig, ports string, out io.Writer) {
 	} else {
 		screenLine(out, "Add a computer", "pb login --server https://"+c.APIHost())
 	}
+}
+
+// heading, link and dim are the menus' looks for the last screen; what goes to a file or a pipe stays plain text.
+func heading(out io.Writer, text string) string {
+	return selector.Styled(steps.Under(out), selector.TitleStyle(context.Background()), text)
+}
+
+func link(out io.Writer, text string) string {
+	return selector.Styled(steps.Under(out), selector.AccentStyle(context.Background()), text)
+}
+
+func dim(out io.Writer, text string) string {
+	return selector.Styled(steps.Under(out), selector.HelpStyle(context.Background()), text)
 }
 
 func screenLine(out io.Writer, label, value string) { fmt.Fprintf(out, "%-18s%s\n", label, value) }

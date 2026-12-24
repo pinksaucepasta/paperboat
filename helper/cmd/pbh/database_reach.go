@@ -188,6 +188,9 @@ func applyDatabaseAlone(ctx context.Context, file *settings.File, unattended boo
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "\nYour database is ready. When you set up the server, choose \"Let me choose\", untick\nDatabase and paste this connection string. It also contains the certificate and the backup keys,\nso keep it private.\n\n%s\n\n", code)
+	fmt.Fprintf(out, "\n%s %s\n%s\n%s\n\n%s\n\n", heading(out, "Your database is ready."),
+		dim(out, "When you set up the server, choose \"Let me choose\", untick"),
+		dim(out, "Database and paste this connection string. It also contains the certificate and the backup keys,"),
+		dim(out, "so keep it private."), code)
 	return nil
 }

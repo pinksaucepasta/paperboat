@@ -315,7 +315,7 @@ func setUpNode(ctx context.Context, in machineInstall, m containers.Machine, out
 		return err
 	}
 	if !containers.ServerInstalled(in.dir) { // on the server's machine it is the last line of pbh apply
-		fmt.Fprint(out, openPorts(c))
+		fmt.Fprint(out, openPorts(c, out))
 	}
 	return completeJoin(ctx, func(ctx context.Context, _, code string) error { return m.ClaimNode(ctx, in.dir, code) }, in.dir,
 		"Node added", out)

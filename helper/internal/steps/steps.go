@@ -2,10 +2,13 @@
 package steps
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"strings"
 	"sync"
+
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 )
 
 // Screen writes to a terminal. A step stays open until something else is written.
@@ -18,6 +21,14 @@ type Screen struct {
 
 func New(out io.Writer) *Screen { return &Screen{out: out} }
 
+// Under is what a Screen writes to, or out itself: the terminal, when there is one.
+func Under(out io.Writer) io.Writer {
+	if s, ok := out.(*Screen); ok {
+		return s.out
+	}
+	return out
+}
+
 // Say begins a step. Only a Screen ticks it; any other writer gets the line.
 func Say(out io.Writer, step string) {
 	s, ok := out.(*Screen)
@@ -27,7 +38,7 @@ func Say(out io.Writer, step string) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.end("✓")
+	s.end(s.tick())
 	s.open = step
 	fmt.Fprint(s.out, "  "+step+" ...")
 }
@@ -37,7 +48,7 @@ func Last(out io.Writer) {
 	if s, ok := out.(*Screen); ok {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		s.end("✓")
+		s.end(s.tick())
 		s.last = true
 	}
 }
@@ -51,13 +62,13 @@ func (s *Screen) Close(failed bool) {
 		s.end("✗")
 		return
 	}
-	s.end("✓")
+	s.end(s.tick())
 }
 
 func (s *Screen) Write(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.end("✓")
+	s.end(s.tick())
 	if s.last || strings.HasPrefix(string(p), "\n") {
 		return s.out.Write(p)
 	}
@@ -68,6 +79,10 @@ func (s *Screen) Write(p []byte) (int, error) {
 	}
 	_, err := io.WriteString(s.out, text)
 	return len(p), err
+}
+
+func (s *Screen) tick() string {
+	return selector.Styled(s.out, selector.SuccessStyle(context.Background()), "✓")
 }
 
 func (s *Screen) end(mark string) {
