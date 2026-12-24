@@ -40,6 +40,8 @@
   --color-path-edge: var(--path-edge);
   --color-ring: var(--ring);
   --color-input: var(--input);
+  /* Fills made from the input colour keep their own lighter value: only borders got darker. */
+  --background-color-input: var(--input-fill);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
   --color-success: var(--success);
@@ -108,7 +110,8 @@
    * 0.86% white on the dark one (L* 8.9). Same perceived strength in both themes.
    */
   --surface-pattern: url("data:image/svg+xml,%3Csvg width='40' height='40' viewBox='0 0 40 40' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='%23000000' fill-opacity='0.0116' fill-rule='evenodd'%3E%3Cpath d='M0 40L40 0H20L0 20M40 40V20L20 40'/%3E%3C/g%3E%3C/svg%3E");
-  --input: oklch(0.918 0 0);
+  --input: oklch(0.87 0 0);
+  --input-fill: oklch(0.918 0 0);
   --ring: var(--brand-from);
   --chart-1: oklch(0.809 0.105 262);
   --chart-2: oklch(0.68 0.17 263);
@@ -154,7 +157,8 @@
   --divider: oklch(0.235 0 0);
   --surface: oklch(0.215 0 0);
   --surface-pattern: url("data:image/svg+xml,%3Csvg width='40' height='40' viewBox='0 0 40 40' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='%23ffffff' fill-opacity='0.0086' fill-rule='evenodd'%3E%3Cpath d='M0 40L40 0H20L0 20M40 40V20L20 40'/%3E%3C/g%3E%3C/svg%3E");
-  --input: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 16%);
+  --input-fill: oklch(1 0 0 / 10%);
   --ring: var(--brand-from);
   --sidebar: oklch(0.165 0 0);
   --sidebar-foreground: oklch(0.97 0 0);
