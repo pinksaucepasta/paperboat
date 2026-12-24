@@ -24,7 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 )
 
 // removedScenario is a signed-in computer whose daemon the server refuses (401): the real daemon, local API and

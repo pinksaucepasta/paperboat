@@ -10,7 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 )
 
 // authDependencies are the edges of sign-in, pairing from a recipe and pairing a machine that tests replace: the

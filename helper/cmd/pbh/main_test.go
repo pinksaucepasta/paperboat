@@ -65,7 +65,7 @@ func TestHelpDescribesEveryCommand(t *testing.T) {
 	if err := run(context.Background(), []string{"help"}, &top); err != nil {
 		t.Fatal(err)
 	}
-	for _, command := range []string{"install", "apply", "selfhost code", "status", "doctor", "uninstall", "serve", "check-host", "version", "logs", "journal", "restart", "update", "update-apply"} {
+	for _, command := range []string{"install", "apply", "admin link", "selfhost code", "status", "doctor", "uninstall", "serve", "check-host", "version", "logs", "journal", "restart", "update", "update-apply"} {
 		if !strings.Contains(top.String(), command) {
 			t.Fatalf("pbh help does not list %q", command)
 		}
@@ -76,7 +76,7 @@ func TestHelpDescribesEveryCommand(t *testing.T) {
 			t.Fatalf("pbh help line is longer than 100 characters: %q", line)
 		}
 	}
-	for _, args := range [][]string{{"install", "--help"}, {"apply", "--help"}, {"selfhost", "code", "--help"}, {"status", "--help"}, {"doctor", "--help"}, {"uninstall", "--help"}, {"serve", "--help"}, {"logs", "--help"}, {"journal", "--help"}, {"restart", "--help"}, {"update", "--help"}, {"update-apply", "--help"}} {
+	for _, args := range [][]string{{"install", "--help"}, {"apply", "--help"}, {"admin", "link", "--help"}, {"selfhost", "code", "--help"}, {"status", "--help"}, {"doctor", "--help"}, {"uninstall", "--help"}, {"serve", "--help"}, {"logs", "--help"}, {"journal", "--help"}, {"restart", "--help"}, {"update", "--help"}, {"update-apply", "--help"}} {
 		var out bytes.Buffer
 		if err := run(context.Background(), args, &out); err != nil {
 			t.Fatalf("%v: %v", args, err)

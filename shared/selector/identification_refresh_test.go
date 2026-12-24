@@ -5,7 +5,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"context"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"strings"
 	"syscall"
@@ -13,9 +12,7 @@ import (
 )
 
 func TestLiveChoicesPreserveSelectionAndFilter(t *testing.T) {
-	var faults []errorreport.Fault
-	restore := errorreport.InstallFaultObserver(func(_ context.Context, f errorreport.Fault) { faults = append(faults, f) })
-	defer restore()
+	faults := observeReported(t)
 	reference := supportref.New()
 	ctx := supportref.WithContext(context.Background(), reference)
 	input := textinput.New()
@@ -34,12 +31,12 @@ func TestLiveChoicesPreserveSelectionAndFilter(t *testing.T) {
 	if !strings.Contains(m.render(), "showing the last known state") {
 		t.Fatal("failed refresh presented stale metadata as current")
 	}
-	if len(faults) != 1 || faults[0].Errno != int(syscall.EIO) || faults[0].SupportReference != reference {
-		t.Fatalf("refresh failure not correlated: %+v", faults)
+	if len(*faults) != 1 || !errors.Is((*faults)[0].err, syscall.EIO) || supportref.FromContext((*faults)[0].ctx) != reference {
+		t.Fatalf("refresh failure not correlated: %+v", *faults)
 	}
 	updated, _ = m.Update(choicesRefreshed{err: syscall.EIO})
 	m = updated.(chooserModel)
-	if len(faults) != 1 {
+	if len(*faults) != 1 {
 		t.Fatal("refresh episode duplicated observation")
 	}
 	selected, _ = m.choices.Selected()
@@ -63,15 +60,27 @@ func TestLiveChoicesPreserveSelectionAndFilter(t *testing.T) {
 }
 
 func TestRefreshRecoveryAllowsNextFailureEpisode(t *testing.T) {
-	var faults []errorreport.Fault
-	restore := errorreport.InstallFaultObserver(func(_ context.Context, f errorreport.Fault) { faults = append(faults, f) })
-	defer restore()
+	faults := observeReported(t)
 	m := chooserModel{options: Options{Context: context.Background()}, choices: NewModel(nil, 8), input: textinput.New()}
 	for _, msg := range []choicesRefreshed{{err: syscall.EIO}, {items: []Item{{ID: "one"}}}, {err: syscall.EIO}} {
 		updated, _ := m.Update(msg)
 		m = updated.(chooserModel)
 	}
-	if len(faults) != 2 {
-		t.Fatalf("recovery did not reset episode: %d", len(faults))
+	if len(*faults) != 2 {
+		t.Fatalf("recovery did not reset episode: %d", len(*faults))
 	}
+}
+
+type reportedFailure struct {
+	ctx context.Context
+	err error
+}
+
+func observeReported(t *testing.T) *[]reportedFailure {
+	t.Helper()
+	var reported []reportedFailure
+	previous := ReportFailure
+	ReportFailure = func(ctx context.Context, err error) { reported = append(reported, reportedFailure{ctx, err}) }
+	t.Cleanup(func() { ReportFailure = previous })
+	return &reported
 }

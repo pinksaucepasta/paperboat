@@ -18,7 +18,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
+	"github.com/pinksaucepasta/paperboat/shared/tuilook"
 )
 
 func TestPersistentScreenIsOwnedAcrossNestedControls(t *testing.T) {
@@ -483,17 +483,13 @@ func TestViewUsesCellMotionMouse(t *testing.T) {
 }
 
 func TestMousePreferenceOffDisablesMouseReporting(t *testing.T) {
-	ctx := preferences.WithContext(context.Background(), preferences.Document{Version: 1, TUI: preferences.TUI{Mouse: "off"}})
+	ctx := tuilook.WithContext(context.Background(), tuilook.Look{Mouse: "off"})
 	if mode := NewView(ctx, "x").MouseMode; mode != tea.MouseModeNone {
 		t.Fatalf("mouse off left mode %v", mode)
 	}
 	model := chooserModel{options: Options{Context: ctx, Title: "Machines"}, choices: NewModel([]Item{{ID: "one"}}, 8), width: 80, height: 24}
 	if mode := model.View().MouseMode; mode != tea.MouseModeNone {
 		t.Fatalf("chooser ignores the mouse preference: %v", mode)
-	}
-	invalid := preferences.Document{Version: 1, TUI: preferences.TUI{Mouse: "sometimes"}}
-	if err := preferences.Validate(invalid); err == nil {
-		t.Fatal("an unknown mouse value was accepted")
 	}
 }
 
