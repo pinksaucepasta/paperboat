@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -116,6 +117,18 @@ func TestASharedTerminalAsksItsViewerForTheTeamsSSOPostgres(t *testing.T) {
 			got["details"+named] = ask(viewer, "GET", "/sharing/"+shared+named)
 			got["connect"+named] = ask(viewer, "POST", "/connect/"+shared+named)
 		}
+		got["transaction"] = outcome(store.InTx(t.Context(), func(ctx context.Context, tx *db.Tx) error {
+			err := workspace.ValidateTx(ctx, tx, viewer, workspace.Scope{ID: team, TeamID: team})
+			if errors.Is(err, teams.ErrSSORequired) && !errors.Is(err, workspace.ErrForbidden) {
+				return errors.New("not the workspace's own refusal")
+			}
+			return err
+		}))
+		// The one shared by email is listed all along; the count is of what is listed.
+		items, total, err := machines.TerminalSessionInventory(t.Context(), viewer, usermachines.InventoryOptions{Limit: 50})
+		if listed := map[string]int{"sso": 1, "ok": 3}[want]; err != nil || len(items) != listed || total != listed {
+			t.Errorf("%s: %d listed, a count of %d, %v, want %d", when, len(items), total, err, listed)
+		}
 		for what, answer := range got {
 			if answer != want {
 				t.Errorf("%s, %s: %s, want %s", when, what, answer, want)
@@ -143,12 +156,48 @@ func TestASharedTerminalAsksItsViewerForTheTeamsSSOPostgres(t *testing.T) {
 	exec(`UPDATE teams SET sso_required=false WHERE team_id=$1`, team)
 	check("SSO not required", "ok")
 
-	// What is not shared with an account stays unknown to it, whatever its SSO.
+	// An exempt member needs no sign-in; opening the team's browser link is recorded once, looking at it is not.
 	exec(`UPDATE teams SET sso_required=true WHERE team_id=$1`, team)
+	exec(`UPDATE team_members SET sso_exempt=true WHERE team_id=$1 AND account_id=$2`, team, viewer)
+	exec(`INSERT INTO sessions(id,user_id,session_hash,csrf_hash,expires_at) VALUES($1,$1,$1,'test',now()+interval '1 hour')`, viewer)
+	gateway := &browserterminal.Gateway{Tickets: browserterminal.TicketStore{DB: store}, Authorizer: routedAuthorizer{browserterminal.MachineAuthorizer{Service: machines}}, AllowedOrigins: []string{"https://console.example.test"}}
+	for want := range 3 {
+		if want > 0 {
+			if _, _, _, err := gateway.Issue(t.Context(), viewer, viewer, linked, "https://console.example.test", base64.RawURLEncoding.EncodeToString(make([]byte, 32))); err != nil {
+				t.Fatal(err)
+			}
+		} else if got := browser(viewer, linked); got != "ok" {
+			t.Fatalf("an exempt member's browser link: %s", got)
+		}
+		var recorded int
+		if err := store.SQL().QueryRowContext(t.Context(), `SELECT count(*) FROM audit_events WHERE resource_id=$1 AND actor_user_id=$2 AND event_type='sso.bypassed'`, team, viewer).Scan(&recorded); err != nil || recorded != min(want, 1) {
+			t.Fatalf("%d records after opening it %d times, %v", recorded, want, err)
+		}
+	}
+	exec(`UPDATE team_members SET sso_exempt=false WHERE team_id=$1 AND account_id=$2`, team, viewer)
+	if _, _, _, err := gateway.Issue(t.Context(), viewer, viewer, linked, "https://console.example.test", base64.RawURLEncoding.EncodeToString(make([]byte, 32))); outcome(err) != "sso" {
+		t.Fatalf("a ticket without the sign-in: %v, want the SSO refusal", err)
+	}
+	if _, err := teams.NewService(store).ResolveTerminalSession(t.Context(), owner, shared); !errors.Is(err, teams.ErrNotFound) {
+		t.Fatalf("the owner's own terminal as a share: %v, want not found", err)
+	}
+
+	// What is not shared with an account stays unknown to it, whatever its SSO.
 	exec(`UPDATE team_terminal_session_grants SET active=false WHERE terminal_session_id=$1`, shared)
 	if got := ask(viewer, "GET", "/sharing/"+shared); !strings.HasPrefix(got, "404") {
 		t.Errorf("a terminal no longer shared: %s, want 404", got)
 	}
+}
+
+// routedAuthorizer is the real one for a machine that an edge carries.
+type routedAuthorizer struct {
+	browserterminal.MachineAuthorizer
+}
+
+func (a routedAuthorizer) ResolveRole(ctx context.Context, account, session string) (browserterminal.Decision, error) {
+	decision, err := a.MachineAuthorizer.ResolveRole(ctx, account, session)
+	decision.HostWSSURL = "wss://machine.example.test/v1/browser-terminal"
+	return decision, err
 }
 
 func outcome(err error) string {
