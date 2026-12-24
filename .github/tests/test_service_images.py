@@ -1,6 +1,8 @@
 """Guard the public image action inputs consumed by the runtime build."""
 from pathlib import Path
 import re
+import subprocess
+import sys
 import unittest
 
 import yaml
@@ -27,6 +29,16 @@ class ServiceImageContractTest(unittest.TestCase):
         self.assertEqual(arguments["PAPERBOAT_SENTRY_DSN"], "${{ vars[matrix.sentry_variable] }}")
         self.assertEqual(arguments["PAPERBOAT_EDITION"], "${{ matrix.edition }}")
         self.assertEqual(arguments["PAPERBOAT_VERSION"], "${{ inputs.release_tag || github.ref_name }}")
+        # A server built without it does not start in production; the release checks it before anything is built.
+        self.assertEqual(arguments["PAPERBOAT_DEFAULT_RELEASE_BASE_URL"], "${{ needs.release-authority.outputs.release_base_url }}")
+        authority = workflow["jobs"]["release-authority"]
+        self.assertEqual(authority["outputs"]["release_base_url"], "${{ steps.endpoints.outputs.release_base_url }}")
+        endpoints = next(step["run"] for step in authority["steps"] if step.get("id") == "endpoints")
+        script = endpoints.split("<<'PY' >> \"$GITHUB_OUTPUT\"\n", 1)[1].rsplit("PY", 1)[0]
+        values = {"SERVER_URL": "https://api.example.test", "RELEASE_URL": "https://get.example.test/tuf", "RELEASE_HOST": "host.example.test"}
+        check = lambda env: subprocess.run([sys.executable, "-c", script], env=env, capture_output=True, text=True)
+        self.assertIn("release_base_url=https://get.example.test\n", check(values).stdout)
+        self.assertIn("PAPERBOAT_DEFAULT_RELEASE_URL is required", check({**values, "RELEASE_URL": ""}).stderr)
         self.assertIn("org.opencontainers.image.revision=${{ steps.source.outputs.sha }}",
                       build["with"]["labels"].splitlines())
         source = next(step for step in job["steps"] if step.get("id") == "source")

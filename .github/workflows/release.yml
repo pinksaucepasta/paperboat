@@ -103,6 +103,7 @@ jobs:
       maintenance: ${{ steps.source.outputs.maintenance }}
       server_url: ${{ steps.endpoints.outputs.server_url }}
       release_url: ${{ steps.endpoints.outputs.release_url }}
+      release_base_url: ${{ steps.endpoints.outputs.release_base_url }}
       release_host: ${{ steps.endpoints.outputs.release_host }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -203,6 +204,7 @@ jobs:
               raise SystemExit('PAPERBOAT_RELEASE_HOST must be a canonical SSH host name or IPv4 address')
           print(f'server_url={server}')
           print(f'release_url={release}')
+          print('release_base_url=' + release.removesuffix('/tuf'))
           print(f'release_host={host}')
           PY
       - name: Configure protected origin read identity
@@ -1669,7 +1671,7 @@ jobs:
             PAPERBOAT_VERSION=${{ inputs.release_tag || github.ref_name }}
             PAPERBOAT_COMMIT=${{ steps.source.outputs.sha }}
             PAPERBOAT_SENTRY_DSN=${{ vars[matrix.sentry_variable] }}
-            PAPERBOAT_DEFAULT_RELEASE_BASE_URL=${{ vars.PAPERBOAT_RELEASE_BASE_URL }}
+            PAPERBOAT_DEFAULT_RELEASE_BASE_URL=${{ needs.release-authority.outputs.release_base_url }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ steps.source.outputs.sha }}
