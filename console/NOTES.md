@@ -262,8 +262,12 @@ console engine (WTerm + Ghostty, end-to-end encrypted through the WASM worker in
 the terminal and People panel). "New terminal" on a machine opens `/terminals/new`; the page's "+" adds another terminal
 on the same machine, and the arrow beside it (or a right click or long press on "+") one on any machine. Both show the
 terminal at once: the renderer, the WASM runtime and the server's start run side by side, keys typed meanwhile are held,
-and the connection opens when the start answers, without waiting for `/sharing`. All tabs stay connected. Tabs live
-in the page (reload keeps the shown terminal only, like the mobile app). Not yet exercised
+and the connection opens when the start answers, without waiting for `/sharing`. All tabs stay connected. A tab splits
+into panes, each its own terminal (`lib/terminal/panes.ts`); tabs, panes and sizes are remembered per account and
+workspace in this browser (ids and sizes only). Every pane is a connection, so each counts toward the plan's
+browser-terminal limit. `scripts/check-terminal-panes.mjs` checks splits against the stub. The owner's older output
+loads after the attach (`lib/terminal/history.ts`) and the bar searches it; `scripts/check-terminal-history.mjs`
+checks both. Not yet exercised
 against a live machine from this console; that needs a signed-in browser on the console origin.
 
 Server gaps the UI works around:
@@ -521,8 +525,9 @@ Tailscale-grade machine page would also need, reported by the daemon and stored 
 
 ## Product analytics (PostHog)
 
-`lib/analytics.ts`: explicit events, no SDK, no autocapture, no session replay, no cookies. Build env:
-`NEXT_PUBLIC_POSTHOG_KEY` and `NEXT_PUBLIC_POSTHOG_HOST` (public browser key; in `.env.local`, never in git).
+`lib/analytics.ts`: explicit events, no SDK, no autocapture, no session replay, no cookies. Run-time env:
+`PAPERBOAT_POSTHOG_KEY` and `PAPERBOAT_POSTHOG_HOST` (public browser key, handed to the browser by
+`/runtime-config.js`, `packages/ui/lib/runtime-config.ts`; in `.env.local`, never in git).
 Without them, with Do Not Track or Global Privacy Control, or with Settings → Privacy → "Share usage
 statistics" off (per browser), nothing is sent; a blocked request is ignored. The marketing site, the console and the
 server send to the same PostHog project; every event carries `app` = `site`, `console` or `server` to split them.

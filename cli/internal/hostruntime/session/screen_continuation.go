@@ -1,6 +1,8 @@
 package session
 
 import (
+	"runtime"
+
 	xterm "github.com/gitpod-io/xterm-go"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
@@ -9,11 +11,20 @@ import (
 // newScreen is the host's copy of a session's screen, sent to every window that attaches. On Windows a resize leaves
 // the scrollback alone, as ConPTY does: rows pulled back out of it are lost under ConPTY's repaint.
 func newScreen(size pty.Dimensions, goos string) *xterm.Terminal {
-	options := []xterm.Option{xterm.WithCols(int(size.Columns)), xterm.WithRows(int(size.Rows)), xterm.WithScrollback(browserScreenScrollbackLines)}
+	options := []xterm.Option{xterm.WithCols(int(size.Columns)), xterm.WithRows(int(size.Rows)), xterm.WithScrollback(browserScreenScrollbackLines),
+		// Without these the size questions and the title stack never reach terminal_questions.go and the screen.
+		xterm.WithWindowOptions(xterm.WindowOptions{GetWinSizePixels: true, GetCellSizePixels: true, GetWinSizeChars: true, PushTitle: true, PopTitle: true})}
 	if goos == "windows" {
 		options = append(options, xterm.WithWindowsPty(xterm.WindowsPty{Backend: "conpty"}))
 	}
 	return xterm.New(options...)
+}
+
+// startScreen gives a starting program an empty screen.
+func (s *managedSession) startScreen() {
+	s.screen = newScreen(s.command.Dimensions, runtime.GOOS)
+	s.continuation.reset()
+	s.questions.watch(s.screen, s.fanout.Count)
 }
 
 // screenContinuation retains only an unfinished VT control string or UTF-8

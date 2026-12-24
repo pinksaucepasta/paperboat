@@ -42,7 +42,7 @@ void main() {
 
     test('offline with a last-seen time says how long ago', () {
       final seen = now.subtract(const Duration(hours: 3));
-      expect(machineStatus(machine(seen: seen), now), 'Last seen 3 h ago');
+      expect(machineStatus(machine(seen: seen), now), 'Last seen 3 hours ago');
     });
 
     test('offline without a last-seen time is Offline', () {
@@ -61,16 +61,21 @@ void main() {
       expect(relativeTime(now, now), 'just now');
       expect(
         relativeTime(now.subtract(const Duration(minutes: 5)), now),
-        '5 min ago',
+        '5 minutes ago',
       );
       expect(
         relativeTime(now.subtract(const Duration(days: 2)), now),
-        '2 d ago',
+        '2 days ago',
       );
       expect(
         relativeTime(now.subtract(const Duration(days: 65)), now),
-        '2 mo ago',
+        '2 months ago',
       );
+      expect(
+        relativeTime(now.subtract(const Duration(days: 1)), now),
+        'yesterday',
+      );
+      expect(untilText(now.add(const Duration(hours: 3)), now), 'in 3 hours');
     });
   });
 

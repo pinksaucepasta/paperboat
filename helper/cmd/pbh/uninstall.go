@@ -166,7 +166,7 @@ func runUninstall(ctx context.Context, env uninstallEnv, removeData bool, out io
 	} else {
 		fmt.Fprintln(out, "Self-host containers and service removed; protected identity, credentials and configuration retained for reinstall.")
 	}
-	fmt.Fprintln(out, "Remove this server in the console too: Network, its region, the server, Remove.")
+	fmt.Fprintln(out, "Remove this node in the console too: Network, its region, the node, Remove.")
 	return nil
 }
 

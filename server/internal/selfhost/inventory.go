@@ -51,17 +51,28 @@ func (o InventoryOptions) normalized() (InventoryOptions, error) {
 	return o, nil
 }
 
+// installationMineSQL joins, as mine, the workspace through which the reader has installation i: every account that has a node lists it as
+// its own. $1 is operator, $2 the reader; $3 says whether only the workspace $4,$5 is wanted.
+const (
+	installationMineSQL = ` LEFT JOIN (SELECT DISTINCT ON (s.installation_id) s.installation_id,s.scope_kind,s.scope_id FROM paperboat.selfhost_node_scopes s
+ WHERE s.scope_id IS DISTINCT FROM s.server_id AND (NOT $3::boolean OR (s.scope_kind=$4::text AND s.scope_id=$5::text))
+  AND ($1::boolean OR paperboat.selfhost_scope_visible(s.scope_kind,s.scope_id,$2::text))
+ ORDER BY s.installation_id,s.owner DESC,s.scope_kind,s.scope_id) mine ON mine.installation_id=i.id`
+	installationWorkspaceSQL = `coalesce(mine.scope_kind,i.scope_kind) AS scope_kind,coalesce(mine.scope_id,i.scope_id) AS scope_id`
+	installationListedSQL    = `i.state='active' AND CASE WHEN $1::boolean AND (NOT $3::boolean OR $4::text='global') THEN NOT $3::boolean OR i.scope_kind='global'
+ ELSE mine.installation_id IS NOT NULL END`
+)
+
 const installationInventorySQL = `WITH visible AS (
- SELECT i.id,i.node_id,coalesce(n.endpoint_host,'') AS endpoint_host,coalesce(n.region,'') AS region,i.name,i.capability,i.scope_kind,i.scope_id,i.claim_complete,i.created_at,n.last_heartbeat_at,
+ SELECT i.id,i.node_id,coalesce(n.endpoint_host,'') AS endpoint_host,coalesce(n.region,'') AS region,i.name,i.capability,` + installationWorkspaceSQL + `,i.claim_complete,i.created_at,n.last_heartbeat_at,
  (n.state='draining' OR (n.state='offline' AND n.drain_deadline IS NOT NULL)) AS draining,CASE WHEN (n.state='draining' OR (n.state='offline' AND n.drain_deadline IS NOT NULL)) THEN n.drain_deadline END AS drain_deadline,
  coalesce(c.version,'') AS version,
  u.id AS update_id,u.target_version AS update_target,u.state AS update_state,u.detail AS update_detail,u.support_reference AS update_reference,u.updated_at AS update_at,
  ` + installationReadySQL + ` AS ready
  FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
  LEFT JOIN paperboat.node_capacity c ON c.node_id=i.node_id
- LEFT JOIN paperboat.selfhost_update_requests u ON u.node_id=i.node_id
- WHERE i.state='active' AND ($1 OR (i.scope_kind<>'global' AND paperboat.selfhost_scope_visible(i.scope_kind,i.scope_id,$2)))
- AND (NOT $3 OR(i.scope_kind=$4 AND i.scope_id=$5))
+ LEFT JOIN paperboat.selfhost_update_requests u ON u.node_id=i.node_id` + installationMineSQL + `
+ WHERE ` + installationListedSQL + `
 ), filtered AS (
  SELECT * FROM visible WHERE ($6='' OR position(lower($6) in lower(name || ' ' || endpoint_host || ' ' || id || ' ' || node_id))>0)
  AND ($7='' OR capability=$7) AND ($8='' OR claim_complete=($8='enrolled'))
@@ -130,7 +141,7 @@ func (s *Service) ListScopedInventory(ctx context.Context, actor string, scope S
 		}
 		i.TrustNotice = "Native private traffic remains end-to-end encrypted."
 		if i.Capability == "tunnel" {
-			i.TrustNotice = "Browser HTTP TLS terminates on this server; origin TLS pass-through remains origin-terminated."
+			i.TrustNotice = "Browser HTTP TLS terminates on this node; origin TLS pass-through remains origin-terminated."
 		}
 		out.Installations = append(out.Installations, i)
 		created = append(created, at)
@@ -169,9 +180,10 @@ func (s *Service) GetInstallation(ctx context.Context, actor, id string, operato
 		return i, ErrInvalid
 	}
 	var complete bool
-	err := s.database.SQL().QueryRowContext(ctx, `SELECT i.id,i.node_id,coalesce(n.endpoint_host,''),coalesce(n.region,''),i.name,i.capability,i.scope_kind,i.scope_id,i.claim_complete,
+	err := s.database.SQL().QueryRowContext(ctx, `SELECT i.id,i.node_id,coalesce(n.endpoint_host,''),coalesce(n.region,''),i.name,i.capability,`+installationWorkspaceSQL+`,i.claim_complete,
  `+installationReadySQL+`,n.last_heartbeat_at,`+installationDrainSQL+`
- FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.id=$1 AND i.state='active' AND (($2 AND i.scope_kind='global') OR (NOT $2 AND i.scope_kind<>'global' AND paperboat.selfhost_scope_visible(i.scope_kind,i.scope_id,$3)))`, id, operator, actor).Scan(&i.InstallationID, &i.NodeID, &i.EndpointHost, &i.Region, &i.Name, &i.Capability, &i.ScopeKind, &i.ScopeID, &complete, &i.Ready, &i.LastHeartbeat, &i.Draining, &i.DrainDeadline)
+ FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id`+installationMineSQL+`
+ WHERE i.id=$6 AND i.state='active' AND CASE WHEN $1::boolean THEN i.scope_kind='global' ELSE mine.installation_id IS NOT NULL END`, operator, actor, false, "", "", id).Scan(&i.InstallationID, &i.NodeID, &i.EndpointHost, &i.Region, &i.Name, &i.Capability, &i.ScopeKind, &i.ScopeID, &complete, &i.Ready, &i.LastHeartbeat, &i.Draining, &i.DrainDeadline)
 	if err == sql.ErrNoRows {
 		return i, ErrInstallationNotFound
 	}
@@ -184,7 +196,7 @@ func (s *Service) GetInstallation(ctx context.Context, actor, id string, operato
 	}
 	i.TrustNotice = "Native private traffic remains end-to-end encrypted."
 	if i.Capability == "tunnel" {
-		i.TrustNotice = "Browser HTTP TLS terminates on this server; origin TLS pass-through remains origin-terminated."
+		i.TrustNotice = "Browser HTTP TLS terminates on this node; origin TLS pass-through remains origin-terminated."
 	}
 	return i, nil
 }

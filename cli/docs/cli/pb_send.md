@@ -23,7 +23,7 @@ command waits for the recipient's decision (--no-wait asks and exits) and exits 
 if it is declined. The command succeeds only once the receiver has verified
 and recorded the files. --unlimited lifts the size limit by sending only directly between the
 two machines or through your own relay, and waits while neither is available; without it your
-account's transfer mode applies.
+account's transfer mode applies. A self-hosted server has no size limit.
 
 JSON output is supported with --json.
 
@@ -49,7 +49,7 @@ pb send [path...] [--to <machine>] [flags]
       --no-wait          when the recipient approves sends by hand, ask and exit instead of waiting (nothing is sent; the request stays in their list)
       --session string   terminal session ID for destination context
       --to string        destination machine name or ID
-      --unlimited        send any size, only directly or through your own relay; waits while neither is available (default: your account's transfer mode)
+      --unlimited        send any size, only directly or through your own relay; waits while neither is available (default: your account's transfer mode; a self-hosted server has no size limit)
 ```
 
 ### Options inherited from parent commands

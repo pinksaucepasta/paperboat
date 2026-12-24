@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -422,6 +423,9 @@ func publishWithPolicy(repo, version, artifacts string, qualificationEvidencePat
 		index := releaseIndex{Schema: "paperboat.release-index/v1", ReleaseID: "rel_" + version, Version: version, Channel: channel, Severity: severity, CreatedAt: createdAt, Platform: platform, Architecture: architecture, BinaryFormat: format, Targets: []componentTarget{component}, HostdAPIMin: 1, HostdAPIMax: 2, RuntimeAPIMin: 1, RuntimeAPIMax: 2, RolloutPolicyRevision: deploymentPlan.PolicyRevision, SupervisorMaintenance: supervisorMaintenance, Stability: stability, NativeTested: nativeTested, TestedWindowsBuilds: testedBuilds, OpenSSHPackageID: openSSHID, OpenSSHApprovedVersion: openSSHVersion, ManifestSHA256: manifestSHA256, DeploymentPlanSHA256: deploymentPlanSHA256, DeploymentPlan: &planCopy}
 		index.MinimumVersion = previousIndex.MinimumVersion
 		index.RevokedVersions = append([]string(nil), previousIndex.RevokedVersions...)
+		if plan := previousIndex.DeploymentPlan; plan != nil && plan.RolloutState == releasepolicy.RolloutStateQuarantined && !slices.Contains(index.RevokedVersions, previousIndex.Version) {
+			index.RevokedVersions = append(index.RevokedVersions, previousIndex.Version) // a quarantined release stays withdrawn after the next one
+		}
 		custom := assetTargetCustom{Schema: "paperboat.tuf-asset/v1", Kind: "github-release-asset", Version: version, Platform: platform, Architecture: architecture, Format: format, AssetName: assetName, Repository: githubRepository, URL: downloadURL, SHA256: digest, Length: info.Length, ReleaseIndex: index}
 		customBody, err := json.Marshal(custom)
 		if err != nil {

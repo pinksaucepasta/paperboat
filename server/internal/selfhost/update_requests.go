@@ -16,7 +16,7 @@ import (
 )
 
 // ErrUpdateRunning means the node is already updating; one request at a time.
-var ErrUpdateRunning = errors.New("this server is already updating; wait for it to finish")
+var ErrUpdateRunning = errors.New("this node is already updating; wait for it to finish")
 
 // ErrUpdateNotRunning means a report for a request that is finished, replaced or another node's.
 var ErrUpdateNotRunning = errors.New("this update is not running on this node")
@@ -41,7 +41,7 @@ const finishedUpdateStates = `('succeeded','rolled_back','failed')`
 
 // RequestUpdate asks the node behind an installation to update to target at its next check-in. Only someone who
 // may change the installation (its scope's owner or admin; an operator for global nodes) may ask.
-func (s *Service) RequestUpdate(ctx context.Context, actor, installationID string, operator bool, target string) (out UpdateStatus, returnErr error) {
+func (s *Service) RequestUpdate(ctx context.Context, actor, installationID string, operator bool, target string) (out UpdateStatus, err error) {
 	if actor == "" {
 		return out, ErrUnauthorized
 	}
@@ -50,7 +50,7 @@ func (s *Service) RequestUpdate(ctx context.Context, actor, installationID strin
 	}
 	var scope Scope
 	var node string
-	err := s.database.SQL().QueryRowContext(ctx, `SELECT scope_kind,scope_id,node_id FROM paperboat.selfhost_installations WHERE id=$1 AND state='active'`, installationID).Scan(&scope.Kind, &scope.ID, &node)
+	err = s.database.SQL().QueryRowContext(ctx, `SELECT scope_kind,scope_id,node_id FROM paperboat.selfhost_installations WHERE id=$1 AND state='active'`, installationID).Scan(&scope.Kind, &scope.ID, &node)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, ErrInstallationNotFound
 	}
@@ -63,12 +63,28 @@ func (s *Service) RequestUpdate(ctx context.Context, actor, installationID strin
 	if _, err = s.authorizeScope(ctx, actor, scope, true, operator); err != nil {
 		return out, err
 	}
+	return s.requestUpdate(ctx, actor, scope, installationID, node, target)
+}
+
+// requestUpdate asks for actor, who may change the node in scope.
+func (s *Service) requestUpdate(ctx context.Context, actor string, scope Scope, installationID, node, target string) (out UpdateStatus, returnErr error) {
 	now := s.now().UTC()
 	tx, err := s.database.SQL().BeginTx(ctx, nil)
 	if err != nil {
 		return out, err
 	}
 	defer func() { returnErr = withTransactionRollbackFailure("request_update", returnErr, tx.Rollback()) }()
+	if scope.Kind != "global" {
+		var server sql.NullString
+		if err = tx.QueryRowContext(ctx, `SELECT server_id FROM paperboat.selfhost_installations WHERE id=$1`, installationID).Scan(&server); err != nil {
+			return out, err
+		}
+		if server.Valid { // an installation can be without a server
+			if err = lockServerSQL(ctx, tx, server.String, scope); err != nil {
+				return out, err
+			}
+		}
+	}
 	err = tx.QueryRowContext(ctx, `INSERT INTO paperboat.selfhost_update_requests(node_id,id,target_version,requested_by,state,created_at,updated_at)
 VALUES($1,$2,$3,$4,'requested',$5,$5)
 ON CONFLICT (node_id) DO UPDATE SET id=EXCLUDED.id,target_version=EXCLUDED.target_version,requested_by=EXCLUDED.requested_by,
@@ -81,7 +97,7 @@ RETURNING id,target_version,state,updated_at`, node, "upd_"+uuid.NewString(), ta
 	if err != nil {
 		return out, err
 	}
-	if err = auditServer(ctx, tx, "server.update_requested", installationID, actor, audit.Change{Field: "version", After: target}); err != nil {
+	if err = auditServer(ctx, tx, "server.update_requested", installationID, actor, scope, audit.Change{Field: "version", After: target}); err != nil {
 		return out, err
 	}
 	return out, tx.Commit()

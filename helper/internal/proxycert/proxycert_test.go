@@ -60,7 +60,7 @@ func TestTheProxyGetsACertificateForItsNames(t *testing.T) {
 			}
 			order := in.Request + fmt.Sprint(foreign)
 			if ready && kept[order] == "" {
-				var key any = request.PublicKey
+				key := request.PublicKey
 				if foreign {
 					key = authority.Public()
 				}

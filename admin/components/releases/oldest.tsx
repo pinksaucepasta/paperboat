@@ -16,9 +16,9 @@ type Part = { id: string; name: string; below: string; effect: string }
 
 const parts: Part[] = [
   { id: "pb", name: "pb", below: "On the machines of users", effect: "Older ones are told to update the next time they are used." },
-  { id: "edge", name: "Edge", below: "Servers for tunnels", effect: "Older servers are refused within a minute and told how to update." },
-  { id: "relay", name: "Relay", below: "Servers for connections that can’t be direct", effect: "Older servers are refused within a minute and told how to update." },
-  { id: "pbh", name: "pbh", below: "Installs and updates those servers", effect: "Older ones are told to update." },
+  { id: "edge", name: "Edge", below: "Nodes for tunnels", effect: "Older nodes are refused within a minute and told how to update." },
+  { id: "relay", name: "Relay", below: "Nodes for connections that can’t be direct", effect: "Older nodes are refused within a minute and told how to update." },
+  { id: "pbh", name: "pbh", below: "Installs and updates those nodes", effect: "Older ones are told to update." },
 ]
 const pathOf = (part: Part) => `/v1/admin/client-update-policy${part.id === "pb" ? "" : `?component=${part.id}`}`
 

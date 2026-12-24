@@ -8,6 +8,7 @@ import {
   changeServer,
   refreshNetwork,
   removeServer,
+  scopeOf,
   updateServer,
   updating,
   validRegionId,
@@ -19,6 +20,7 @@ import { CopyRow } from "@/components/copy-button"
 import { ErrorMessage } from "@/components/error-reference"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { StatusDot } from "@/components/status-dot"
+import { NodeShare } from "@/components/network/node-sharing"
 import { ServerPortsSection } from "@/components/network/server-ports"
 import { ServerRuns, useOutage } from "@/components/network/server-runs"
 import { serverState } from "@/components/network/server-table"
@@ -43,6 +45,7 @@ export function ServerPanel({
 }) {
   const queryClient = useQueryClient()
   const manage = managesWorkspace(workspace)
+  const scope = scopeOf(workspace)
   const state = serverState(server, useNow())
   const outage = useOutage(server, servers, workspace)
   const [removing, setRemoving] = useState(false)
@@ -62,15 +65,16 @@ export function ServerPanel({
           <CopyRow value={server.address} className="h-9 surface px-3.5 font-mono text-code" />
         </PanelSection>
         <ServerRuns server={server} servers={servers} workspace={workspace} />
-        <ServerPortsSection server={server} manage={manage} />
-        <Version server={server} manage={manage} />
-        {manage && <Labels server={server} />}
+        <ServerPortsSection scope={scope} server={server} manage={manage} />
+        <Version scope={scope} server={server} manage={manage} />
+        {manage && <Labels scope={scope} server={server} />}
+        {manage && <NodeShare scope={scope} server={server} />}
         {manage && (
           <PanelSection title="Remove">
             <div className="flex items-center justify-between gap-4">
               <p className="text-muted-foreground">Takes it out of this workspace now.</p>
               <Button variant="destructive" size="lg" onClick={() => setRemoving(true)}>
-                Remove server
+                Remove node
               </Button>
             </div>
           </PanelSection>
@@ -80,12 +84,12 @@ export function ServerPanel({
         open={removing}
         onOpenChange={setRemoving}
         title={`Remove ${server.name}?`}
-        description={`${lost ? `${lost} ` : ""}It stops at once.`}
-        action="Remove server"
+        description={`${lost ? `${lost} ` : ""}It leaves this account only.`}
+        action="Remove node"
         pending="Removing…"
         confirmName={server.name}
         mutation={{
-          mutationFn: () => removeServer(server),
+          mutationFn: () => removeServer(scope, server),
           onSuccess: async () => {
             await refreshNetwork(queryClient)
             onRemoved(server.name)
@@ -102,16 +106,16 @@ export function RemovedServerDialog({ name, onClose }: { name: string; onClose: 
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogTitle>{name} removed</DialogTitle>
-        <p className="text-sm text-muted-foreground">To delete Paperboat from it, run this on the server:</p>
+        <p className="text-sm text-muted-foreground">pbh stays on the machine until someone runs this there:</p>
         <CommandBlock command="sudo pbh uninstall --remove-data" />
       </DialogContent>
     </Dialog>
   )
 }
 
-function Version({ server, manage }: { server: Server; manage: boolean }) {
+function Version({ scope, server, manage }: { scope: ReturnType<typeof scopeOf>; server: Server; manage: boolean }) {
   const queryClient = useQueryClient()
-  const update = useMutation({ mutationFn: () => updateServer(server), onSuccess: () => refreshNetwork(queryClient) })
+  const update = useMutation({ mutationFn: () => updateServer(scope, server), onSuccess: () => refreshNetwork(queryClient) })
   if (!server.version) return null
   return (
     <PanelSection title="Version">
@@ -136,14 +140,14 @@ function Version({ server, manage }: { server: Server; manage: boolean }) {
 }
 
 /** The server's name and ID. No address carries the ID, so both can change at any time. */
-function Labels({ server }: { server: Server }) {
+function Labels({ scope, server }: { scope: ReturnType<typeof scopeOf>; server: Server }) {
   const queryClient = useQueryClient()
   const [name, setName] = useState(server.name)
   const [id, setId] = useState(server.id)
   const wrong = !validRegionId(id)
   const changed = name.trim() !== server.name || id !== server.id
   const save = useMutation({
-    mutationFn: () => changeServer(server, { name: name.trim(), id }),
+    mutationFn: () => changeServer(scope, server, { name: name.trim(), id }),
     onSuccess: async () => {
       await refreshNetwork(queryClient)
       toast.success("Saved")

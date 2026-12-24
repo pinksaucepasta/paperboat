@@ -149,7 +149,7 @@ func TestDoctorReportsEndpointHostVerificationWithTheFix(t *testing.T) {
 	for reason, want := range map[string]string{
 		"unresolved":        "add an A/AAAA record",
 		"unreachable":       "open TCP 443",
-		"identity_mismatch": "points at another server",
+		"identity_mismatch": "points at another machine",
 		"pending":           "wait a minute",
 	} {
 		deps, out := doctorFixture(t, "60000 65535", map[string]string{"nft list table inet " + edgeGuardTable: ""}, containers.PortProbe{Reachable: true, Detail: "connected"}, nil)

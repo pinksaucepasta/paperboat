@@ -3220,7 +3220,6 @@ type SelfhostServerAccount struct {
 	ServerID    string
 	ScopeKind   string
 	ScopeID     string
-	AccountRef  string
 	RunsTunnels bool
 	RunsRelay   bool
 	CreatedAt   time.Time
@@ -4047,19 +4046,21 @@ type UsageAccountingAuthority struct {
 }
 
 type User struct {
-	ID               string
-	WorkosSubject    string
-	PrimaryEmail     string
-	DisplayName      string
-	Status           string
-	Version          int64
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
-	Role             string
-	EmailVerified    bool
-	CanonicalEmail   sql.NullString
-	FileTransferMode string
-	EnvNamesListable bool
+	ID                    string
+	WorkosSubject         string
+	PrimaryEmail          string
+	DisplayName           string
+	Status                string
+	Version               int64
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
+	Role                  string
+	EmailVerified         bool
+	CanonicalEmail        sql.NullString
+	FileTransferMode      string
+	EnvNamesListable      bool
+	TerminalTheme         string
+	PreferencesGeneration int64
 }
 
 type UserFavorite struct {

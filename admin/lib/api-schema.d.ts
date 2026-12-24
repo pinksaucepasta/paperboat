@@ -2925,7 +2925,7 @@ export interface paths {
         };
         /**
          * Wait for a change to the signed-in person's machine list
-         * @description The console holds one long poll per tab. generation is opaque: send back the last one. The answer comes at once when it is missing or no longer current, otherwise when any machine the person can list in any workspace (their own machines and phones, their teams' machines, machines shared with them) goes online or offline, is added, renamed or removed, or changes its update state, or when the list itself changes with a membership or policy, or after 25 seconds with the same generation. It never contains machine data: the client reads the list again. A phone's online state is derived from its last use and does not wake the wait. A browser session holds at most 6 waits at once and an account 24. A session that ended while it waited is answered 401.
+         * @description The console holds one long poll per tab. generation is opaque: send back the last one. The answer comes at once when it is missing or no longer current, otherwise when any machine the person can list in any workspace (their own machines and phones, their teams' machines, machines shared with them) goes online or offline, is added, renamed or removed, or changes its update state, or when the list itself changes with a membership or policy, or one of the person's preferences changes, or after 25 seconds with the same generation. It never contains machine data: the client reads the list again. A phone's online state is derived from its last use and does not wake the wait. A browser session holds at most 6 waits at once and an account 24. A session that ended while it waited is answered 401.
          */
         get: operations["get_v1_machines_events"];
         put?: never;
@@ -4445,7 +4445,7 @@ export interface paths {
         put?: never;
         /**
          * Team create
-         * @description Reserve a Team identifier and create Stripe Checkout for purchased seats. No Team, owner membership or billing workspace exists until authoritative successful payment. The owner consumes one purchased seat. Retry the identical operation; no success-page fulfillment.
+         * @description Reserve a Team identifier and create Stripe Checkout for purchased seats. No Team, owner membership or billing workspace exists until authoritative successful payment. The owner consumes one purchased seat. Retry the identical operation; no success-page fulfillment. A server with its own accounts sells nothing: it takes operation_id, team_id and name only and makes the team at once (201). Error codes there: team_creation_admins_only, team_reserved.
          */
         post: operations["team_create"];
         delete?: never;
@@ -9789,7 +9789,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in with a password
-         * @description Error codes: wrong_credentials, sign_in_locked, address_not_allowed, password_sign_in_off.
+         * @description A wrong password, an unknown address and an account that is locked after five wrong tries get the same answer. A sign-in that a provider callback left with email_belongs_to_account is completed by it. Error codes: wrong_credentials, address_not_allowed, password_sign_in_off.
          */
         post: operations["post_v1_auth_password_sign_in"];
         delete?: never;
@@ -9809,7 +9809,7 @@ export interface paths {
         put?: never;
         /**
          * Make an account
-         * @description An address that already has an account gets the same answer as a new one, and a mail. Error codes: registrations_off, not_on_registration_list, password_common, address_not_allowed.
+         * @description With a mail server an address that already has an account gets the same answer as a new one, and a mail; the account is made when the mailed link is used. Without one the account is made at once. Error codes: registrations_off, not_on_registration_list, password_rules, password_common, name_required, address_not_allowed, password_sign_in_off, account_exists.
          */
         post: operations["post_v1_auth_password_sign_up"];
         delete?: never;
@@ -9889,7 +9889,7 @@ export interface paths {
         put?: never;
         /**
          * Use a one-time link: first admin, new password, invitation, confirmed address
-         * @description It works once. A new password ends every sign-in of that person. Error codes: link_invalid, link_expired, password_common.
+         * @description It works once. A new password ends every sign-in of that person. Error codes: link_invalid, link_expired, wrong_credentials, name_required, password_rules, password_common, address_not_allowed, password_sign_in_off.
          */
         post: operations["post_v1_auth_links_use"];
         delete?: never;
@@ -9929,7 +9929,7 @@ export interface paths {
         put?: never;
         /**
          * Start setting up a second factor
-         * @description Error codes: second_factor_on.
+         * @description For somebody signed in, and for a sign-in at second_factor_setup, whose cookie and CSRF token count here. Error codes: second_factor_on.
          */
         post: operations["post_v1_auth_second_factor_setup"];
         delete?: never;
@@ -9949,7 +9949,7 @@ export interface paths {
         put?: never;
         /**
          * Confirm the second factor
-         * @description Error codes: wrong_code, sign_in_locked.
+         * @description A sign-in at second_factor_setup is complete with it. Error codes: wrong_code, sign_in_locked, second_factor_off.
          */
         post: operations["post_v1_auth_second_factor_setup_confirm"];
         delete?: never;
@@ -10009,7 +10009,7 @@ export interface paths {
         put?: never;
         /**
          * Start a sign-in with a provider
-         * @description Error codes: address_not_allowed.
+         * @description It sets a cookie that binds the way back to this browser. connect needs a session and its CSRF token. Error codes: address_not_allowed, provider_unreachable.
          */
         post: operations["post_v1_auth_providers_provider_id_start"];
         delete?: never;
@@ -10029,7 +10029,7 @@ export interface paths {
         put?: never;
         /**
          * Finish a sign-in with a provider
-         * @description email_belongs_to_account: sign in with the password once, then the provider is connected. Error codes: sign_in_expired, provider_refused, email_belongs_to_account, registrations_off, not_on_registration_list, address_not_allowed.
+         * @description email_belongs_to_account: sign in with the password once, then the provider is connected. Error codes: sign_in_expired, provider_refused, email_belongs_to_account, registrations_off, not_on_registration_list, address_not_allowed. email_belongs_to_account sets a cookie; send the password sign-in from the same browser. provider_in_use: another person here has that account. forbidden: this person has no role in the admin panel.
          */
         post: operations["post_v1_auth_providers_provider_id_callback"];
         delete?: never;
@@ -10379,45 +10379,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Make a code that lets another account use your node
+         * Make a code that adds your server to another workspace
          * @description One use, 15 minutes.
          */
         post: operations["post_v1_selfhost_servers_serverid_share_code"];
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/selfhost/servers/{serverID}/accounts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Who else uses your node */
-        get: operations["get_v1_selfhost_servers_serverid_accounts"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/selfhost/servers/{serverID}/accounts/{account_ref}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** End another account's use of your node */
-        delete: operations["delete_v1_selfhost_servers_serverid_accounts_account_ref"];
         options?: never;
         head?: never;
         patch?: never;
@@ -10450,36 +10416,17 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Nodes of others you use */
-        get: operations["get_v1_selfhost_shared_servers"];
+        get?: never;
         put?: never;
         /**
-         * Use a node with a code
-         * @description Error codes: share_code_invalid, already_shared.
+         * Add a server with a code
+         * @description The workspace has the server from now on, like everyone else who has it. Error codes: share_code_invalid, already_shared.
          */
         post: operations["post_v1_selfhost_shared_servers"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
-        trace?: never;
-    };
-    "/v1/selfhost/shared-servers/{serverID}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Stop using this node */
-        delete: operations["delete_v1_selfhost_shared_servers_serverid"];
-        options?: never;
-        head?: never;
-        /** Change your switches or your name for the region */
-        patch: operations["patch_v1_selfhost_shared_servers_serverid"];
         trace?: never;
     };
     "/v1/admin/main-servers": {
@@ -10924,8 +10871,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List your own servers
-         * @description Every server of the workspace by name, with what it runs and what the last port check saw.
+         * List your servers
+         * @description Every server the workspace has by name, whoever else has it too, with what it runs and what the last port check saw.
          */
         get: operations["get_v1_selfhost_servers"];
         put?: never;
@@ -10944,22 +10891,22 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read one of your own servers
-         * @description An unknown server and one of another workspace answer alike.
+         * Read one of your servers
+         * @description An unknown server and one the workspace does not have answer alike.
          */
         get: operations["get_v1_selfhost_servers_server_id"];
         put?: never;
         post?: never;
         /**
-         * Remove one of your own servers
-         * @description Removes the server and both its roles from the workspace at once.
+         * Remove one of your servers
+         * @description Takes the server out of the workspace at once. It goes on for the others who have it. With nobody left it stops relay and tunnels and stays paired; an install line run on it adds it again.
          */
         delete: operations["delete_v1_selfhost_servers_server_id"];
         options?: never;
         head?: never;
         /**
          * Rename a server or change what it runs
-         * @description Turning a role off moves its work to other servers first; the server stops it at until. pbh follows at its next check-in.
+         * @description ID and name are the server's, for everyone who has it. tunnels and relay are the workspace's own switches: turning one off moves its work to its other servers, and when nobody else needs the role the server stops it at until. pbh follows at its next check-in.
          */
         patch: operations["patch_v1_selfhost_servers_server_id"];
         trace?: never;
@@ -10975,7 +10922,7 @@ export interface paths {
         put?: never;
         /**
          * Update a server to the newest release
-         * @description pbh on the server starts it at its next check-in.
+         * @description pbh on the server starts it at its next check-in. It updates the server for everyone who has it.
          */
         post: operations["post_v1_selfhost_servers_server_id_update"];
         delete?: never;
@@ -11135,7 +11082,7 @@ export interface paths {
         put?: never;
         /**
          * pbh: add this server with its install line's token
-         * @description Without an address: where the token's server goes, asked before anything is installed. With this machine's claim address and code: the control plane claims it at that address as whoever made the token, whose right is checked again. Refusals are join_unknown, join_used, join_expired, join_region_removed, join_not_allowed, join_unreachable (try again once the port is open) and join_refused; the message says what to do. Rate limited per address.
+         * @description Without an address: where the token's server goes, asked before anything is installed. With this machine's claim address and code: the control plane claims it at that address as whoever made the token, whose right is checked again. With this machine's runtime credential as a bearer token and no address: the machine is a node of this server already, and the workspace of the token uses it from now on. Refusals are join_unknown, join_used, join_expired, join_region_removed, join_not_allowed, join_unreachable (try again once the port is open) and join_refused; the message says what to do. Rate limited per address.
          */
         post: operations["selfhost_join"];
         delete?: never;
@@ -11179,6 +11126,166 @@ export interface paths {
          */
         put: operations["admin_put_maintenance"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/agent-requests/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What an AI agent asks for
+         * @description The console's page /agents/authorize?request=… shows it. Error codes: agent_request_closed.
+         */
+        get: operations["get_v1_auth_agent_requests_request_id"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/agent-requests/{request_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let an AI agent connect
+         * @description Once. Error codes: agent_request_closed, address_not_allowed.
+         */
+        post: operations["post_v1_auth_agent_requests_request_id_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/agent-requests/{request_id}/deny": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refuse an AI agent
+         * @description Once. Error codes: agent_request_closed.
+         */
+        post: operations["post_v1_auth_agent_requests_request_id_deny"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/.well-known/oauth-authorization-server": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where AI agents get their tokens
+         * @description RFC 8414. Only on a server with its own accounts; elsewhere the sign-in provider gives these tokens.
+         */
+        get: operations["get_oauth_authorization_server"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth2/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register an AI agent
+         * @description RFC 7591, without a client secret. A person decides later whether it may connect. Only on a server with its own accounts; elsewhere the sign-in provider gives these tokens.
+         */
+        post: operations["post_oauth2_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth2/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ask a person to let an AI agent connect
+         * @description Sends the browser to the console's page /agents/authorize?request=…, or back to the agent with an error. PKCE with S256 is required. Only on a server with its own accounts; elsewhere the sign-in provider gives these tokens.
+         */
+        get: operations["get_oauth2_authorize"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth2/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tokens for an AI agent
+         * @description authorization_code with its PKCE verifier, or refresh_token. Each code and refresh token works once; one that comes again ends the connection. Only on a server with its own accounts; elsewhere the sign-in provider gives these tokens.
+         */
+        post: operations["post_oauth2_token"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth2/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End an AI agent's connection
+         * @description RFC 7009: an unknown token is no error. Only on a server with its own accounts; elsewhere the sign-in provider gives these tokens.
+         */
+        post: operations["post_oauth2_revoke"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11843,6 +11950,8 @@ export interface components {
         SharedTerminalSession: {
             id: string;
             name: string;
+            /** @description A person chose the name; Paperboat made it up otherwise */
+            named: boolean;
             machine: string;
             /** @enum {unknown} */
             state: "running" | "closed" | "unavailable" | "closing" | "failed";
@@ -12221,6 +12330,12 @@ export interface components {
             privacy_url?: string;
             /** @description The optional things this server has, such as billing, team_sso or mail (shared/serverfeature lists them). Show or offer such a thing only when its name is here, and ignore a name you do not know. A request for a missing endpoint answers 404 not_on_this_server. */
             features: string[];
+            /** @description The operator's own PostHog project, published only by a server with its own accounts that connected one; the console sends usage statistics there and nowhere else. */
+            usage_statistics?: {
+                /** Format: uri */
+                host: string;
+                key: string;
+            };
             /** @description The no-refund wording a buyer accepts before any purchase, and its version; clients show text and send version as terms_version. */
             purchase_consent?: {
                 version: string;
@@ -13884,15 +13999,17 @@ export interface components {
         TeamCreateRequest: {
             operation_id: string;
             team_id: string;
-            seats: number;
+            seats?: number;
             /** @enum {string} */
-            interval: "month" | "year";
+            interval?: "month" | "year";
             /** Format: uri */
-            success_url: string;
+            success_url?: string;
             /** Format: uri */
-            cancel_url: string;
+            cancel_url?: string;
             /** @description Version of the no-refund consent the buyer accepted; the current one is purchase_consent.version in client configuration. Other values return 400 terms_consent_required. */
-            terms_version: string;
+            terms_version?: string;
+            /** @description Only on a server with its own accounts. */
+            name?: string;
         };
         TeamMutationRequest: {
             operation_id: string;
@@ -13936,6 +14053,11 @@ export interface components {
             email?: string;
             /** @description The recipient already had this pending invitation; it was refreshed and re-sent. */
             resent?: boolean;
+            /**
+             * Format: uri
+             * @description On a server without mail: the link to send by hand. Shown once.
+             */
+            url?: string;
         };
         TeamGrantRequest: {
             operation_id: string;
@@ -16028,6 +16150,8 @@ export interface components {
             file_transfer_mode: "automatic" | "unlimited";
             /** @description Commands on your machines may list the names (never values) of your personal-workspace ENV (`pb env names`). On by default. */
             env_names_listable: boolean;
+            /** @description The account's default terminal theme: a theme's id, or automatic (Paperboat Dark or Light to suit the console's or app's appearance). A browser or phone with a choice of its own shows that instead; one that does not have the theme shows automatic. */
+            terminal_theme: string;
         };
         AccountPreferencesResponse: {
             data: components["schemas"]["AccountPreferences"];
@@ -16038,6 +16162,7 @@ export interface components {
             /** @enum {string} */
             file_transfer_mode?: "automatic" | "unlimited";
             env_names_listable?: boolean;
+            terminal_theme?: string;
         };
         WorkspaceDomain: {
             id: string;
@@ -16541,6 +16666,8 @@ export interface components {
         TerminalSessionCreated: {
             id: string;
             name: string;
+            /** @description A person chose the name; Paperboat made it up otherwise */
+            named: boolean;
             machine: string;
             is_default: boolean;
             state: string;
@@ -16692,7 +16819,7 @@ export interface components {
             role: "admin" | "support" | "billing" | "operations";
             mfa: components["schemas"]["OperatorMfaState"];
             /** @description The optional things this server has, the same list as in GET /v1/client-configuration. The panel leaves out the parts for the others. */
-            features: ("analytics" | "audit_streams" | "billing" | "config_sync" | "error_tracker" | "mail" | "own_accounts" | "personal_bucket" | "releases" | "server_nodes" | "server_storage" | "status_page" | "team_scim" | "team_sso")[];
+            features: ("analytics" | "audit_streams" | "billing" | "error_tracker" | "github" | "mail" | "own_accounts" | "personal_bucket" | "releases" | "server_nodes" | "server_storage" | "status_page" | "team_scim" | "team_sso")[];
         };
         OperatorStatus: {
             /** Format: date-time */
@@ -17654,7 +17781,7 @@ export interface components {
         };
         SignInStep: {
             /**
-             * @description What comes next. The session cookie holds how far this sign-in is; signed_in makes it a full one.
+             * @description What comes next. The session cookie holds how far this sign-in is; signed_in makes it a full one. A sign-in that opened the admin panel goes on at /v1/operator/mfa.
              * @enum {string}
              */
             state: "signed_in" | "second_factor" | "second_factor_setup" | "confirm_email";
@@ -17663,11 +17790,13 @@ export interface components {
                 team_id: string;
                 name: string;
             };
+            /** @description Only when the admin panel was opened (a link for an admin, or a provider with the purpose admin_panel): the CSRF token of that session, as after signing in there. */
+            csrf_token?: string;
         };
-        /** @description What a one-time link is for. */
+        /** @description What a one-time link is for. first_admin and admin open the admin panel and lead to its address. A password is optional for admin: it sets a new one. */
         SignInLink: {
             /** @enum {string} */
-            kind: "first_admin" | "reset" | "invitation" | "confirm_email";
+            kind: "first_admin" | "admin" | "reset" | "invitation" | "confirm_email";
             /** Format: date-time */
             expires_at: string;
             email?: string;
@@ -17739,6 +17868,11 @@ export interface components {
              * @description To enter at the provider.
              */
             callback_url: string;
+            /**
+             * Format: uri
+             * @description To enter at the provider too, for signing in to the admin panel.
+             */
+            admin_callback_url: string;
         };
         SignInProviderInput: {
             name: string;
@@ -17813,21 +17947,6 @@ export interface components {
                 ok: boolean;
                 message: string;
             }[];
-        };
-        /** @description A node somebody else added and lets your workspace use. */
-        SharedServer: {
-            server_id: string;
-            name: string;
-            owner_name: string;
-            region: string;
-            region_name: string;
-            address: string;
-            version?: string;
-            ready: boolean;
-            /** @description Your own switch. */
-            tunnels: boolean;
-            /** @description Your own switch. */
-            relay: boolean;
         };
         /** @description A machine that runs a part of this installation, as its pbh reports it. */
         MainServer: {
@@ -18212,7 +18331,7 @@ export interface components {
             machine_count: number;
         };
         SelfhostServerRole: {
-            /** @description What the owner chose. */
+            /** @description The workspace's own switch. The server can still run the role for others who have it. */
             on: boolean;
             ready: boolean;
             /**
@@ -18248,7 +18367,7 @@ export interface components {
         SelfhostServer: {
             /** @description Never changes. */
             server_id: string;
-            /** @description The ID its owner typed; unique in the workspace, can change at any time. */
+            /** @description The ID as it was typed; the same for everyone who has the server, can change at any time. */
             id: string;
             name: string;
             region: string;
@@ -28638,6 +28757,19 @@ export interface operations {
                     };
                 };
             };
+            /** @description The team is there (a server with its own accounts). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            team_id: string;
+                        };
+                    };
+                };
+            };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
@@ -38410,6 +38542,7 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     report_team_inbox_transfer_progress: {
@@ -43757,7 +43890,12 @@ export interface operations {
     };
     post_v1_selfhost_servers_serverid_share_code: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority. */
+                scope_kind?: "account" | "team";
+                /** @description Required for team; account defaults to the signed-in actor. */
+                scope_id?: string;
+            };
             header?: never;
             path: {
                 serverID: string;
@@ -43790,73 +43928,14 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    get_v1_selfhost_servers_serverid_accounts: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                serverID: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Result in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            account_ref: string;
-                            name: string;
-                            /** Format: date-time */
-                            since: string;
-                        }[];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    delete_v1_selfhost_servers_serverid_accounts_account_ref: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                serverID: string;
-                account_ref: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Done. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
     post_v1_selfhost_share_codes_inspect: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority. */
+                scope_kind?: "account" | "team";
+                /** @description Required for team; account defaults to the signed-in actor. */
+                scope_id?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -43877,7 +43956,6 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: {
-                            owner_name: string;
                             node_name: string;
                             region: string;
                             /** @description You already have this region: the two back each other up. */
@@ -43895,38 +43973,14 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    get_v1_selfhost_shared_servers: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Result in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["SharedServer"][];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
     post_v1_selfhost_shared_servers: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority. */
+                scope_kind?: "account" | "team";
+                /** @description Required for team; account defaults to the signed-in actor. */
+                scope_id?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -43946,73 +44000,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["SharedServer"];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    delete_v1_selfhost_shared_servers_serverid: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                serverID: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Done. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    patch_v1_selfhost_shared_servers_serverid: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                serverID: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    tunnels?: boolean;
-                    relay?: boolean;
-                    region_name?: string;
-                };
-            };
-        };
-        responses: {
-            /** @description Result in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["SharedServer"];
+                        data: components["schemas"]["SelfhostServer"];
                     };
                 };
             };
@@ -45273,7 +45261,12 @@ export interface operations {
     };
     get_v1_selfhost_servers_server_id: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority. */
+                scope_kind?: "account" | "team";
+                /** @description Required for team; account defaults to the signed-in actor. */
+                scope_id?: string;
+            };
             header?: never;
             path: {
                 serverID: string;
@@ -45301,7 +45294,12 @@ export interface operations {
     };
     delete_v1_selfhost_servers_server_id: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority. */
+                scope_kind?: "account" | "team";
+                /** @description Required for team; account defaults to the signed-in actor. */
+                scope_id?: string;
+            };
             header?: never;
             path: {
                 serverID: string;
@@ -45332,7 +45330,12 @@ export interface operations {
     };
     patch_v1_selfhost_servers_server_id: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority. */
+                scope_kind?: "account" | "team";
+                /** @description Required for team; account defaults to the signed-in actor. */
+                scope_id?: string;
+            };
             header?: never;
             path: {
                 serverID: string;
@@ -45367,7 +45370,12 @@ export interface operations {
     };
     post_v1_selfhost_servers_server_id_update: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority. */
+                scope_kind?: "account" | "team";
+                /** @description Required for team; account defaults to the signed-in actor. */
+                scope_id?: string;
+            };
             header?: never;
             path: {
                 serverID: string;
@@ -45398,7 +45406,12 @@ export interface operations {
     };
     post_v1_selfhost_servers_server_id_port_check: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority. */
+                scope_kind?: "account" | "team";
+                /** @description Required for team; account defaults to the signed-in actor. */
+                scope_id?: string;
+            };
             header?: never;
             path: {
                 serverID: string;
@@ -45804,6 +45817,319 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_v1_auth_agent_requests_request_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @description The agent's own word, not checked. */
+                            client_name: string;
+                            /** @description Where the answer goes: scheme and host. */
+                            redirect_address: string;
+                            /** Format: date-time */
+                            expires_at: string;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_auth_agent_requests_request_id_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @description The agent's address with the answer; open it. */
+                            url: string;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_auth_agent_requests_request_id_deny: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @description The agent's address with the answer; open it. */
+                            url: string;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_oauth_authorization_server: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    post_oauth2_register: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    client_name?: string;
+                    redirect_uris: string[];
+                } & {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Result. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        client_id: string;
+                        client_name?: string;
+                        redirect_uris?: string[];
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description An OAuth error. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        error_description?: string;
+                    };
+                };
+            };
+            /** @description An OAuth error. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        error_description?: string;
+                    };
+                };
+            };
+        };
+    };
+    get_oauth2_authorize: {
+        parameters: {
+            query: {
+                client_id: string;
+                redirect_uri: string;
+                response_type: string;
+                code_challenge: string;
+                code_challenge_method: string;
+                state?: string;
+                resource?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description To the console or back to the agent. */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_oauth2_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    grant_type: string;
+                    client_id: string;
+                    code?: string;
+                    redirect_uri?: string;
+                    code_verifier?: string;
+                    refresh_token?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        access_token: string;
+                        token_type: string;
+                        expires_in: number;
+                        refresh_token: string;
+                    };
+                };
+            };
+            /** @description An OAuth error. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        error_description?: string;
+                    };
+                };
+            };
+            /** @description An OAuth error. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        error_description?: string;
+                    };
+                };
+            };
+        };
+    };
+    post_oauth2_revoke: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An OAuth error. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        error_description?: string;
+                    };
+                };
+            };
+            /** @description An OAuth error. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        error_description?: string;
+                    };
                 };
             };
         };

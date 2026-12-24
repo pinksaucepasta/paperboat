@@ -253,6 +253,15 @@ func versionRevoked(version string, revoked []string) bool {
 	return false
 }
 
+// Permits reports whether version may still be installed: not withdrawn, and not below the oldest permitted one. The index of the
+// newest release says it for every older one too.
+func (i Index) Permits(version string) bool {
+	if i.Version == version && (i.Revoked || i.DeploymentPlan != nil && i.DeploymentPlan.RolloutState == releasepolicy.RolloutStateQuarantined) {
+		return false
+	}
+	return !versionRevoked(version, i.RevokedVersions) && (i.MinimumVersion == "" || compareVersion(version, i.MinimumVersion) >= 0)
+}
+
 // Eligible is retained as a strict compatibility wrapper. Without a live
 // failure-domain observation it always refuses selection, preventing old
 // callers from silently reverting to wildcard eligibility.

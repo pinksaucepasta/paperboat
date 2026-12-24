@@ -1,158 +1,61 @@
 "use client"
 
-import { CaretDownIcon, PlusIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react"
-import { useQueries, useQueryClient } from "@tanstack/react-query"
+import { WarningCircleIcon } from "@phosphor-icons/react"
 import Link from "next/link"
-import { useEffect, useRef, useState } from "react"
-import { idempotencyKey, useMachine, useWorkspace, type Machine } from "@/lib/api"
-import { closeTerminal, startShell, terminalKeys, terminalQuery, type StartedShell } from "@/lib/terminal/queries"
+import { useState } from "react"
+import { createPortal } from "react-dom"
+import { meQuery, useApiQuery, useMachine } from "@/lib/api"
+import { paneIds } from "@/lib/terminal/panes"
+import { useHydrated } from "@/lib/use-hydrated"
 import { cn } from "@/lib/utils"
+import { useWorkspaceId } from "@/lib/workspace"
 import { ErrorMessage } from "@/components/error-reference"
 import { isLimitReached, LimitReached } from "@/components/limit-reached"
-import { canHostTerminal, MachineMenuContent } from "@/components/terminal/new-terminal"
-import { Frame, TabHeader, TerminalPage, TopBar } from "@/components/terminal/terminal-page"
+import { PaneArea, useNarrow } from "@/components/terminal/pane-layout"
+import { layoutKey, type Pane, type Tab, type Target } from "@/components/terminal/pane-state"
+import { NewTab, TabChip } from "@/components/terminal/tab-strip"
+import { ClosePane, Frame, TabHeader, TerminalPage, TopBar, type PaneControls } from "@/components/terminal/terminal-page"
+import { chipId, panelId, useTerminals } from "@/components/terminal/use-terminals"
 import { Button } from "@/components/ui/button"
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-} from "@/components/ui/context-menu"
-import { Popover, PopoverTrigger } from "@/components/ui/popover"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { Skeleton } from "@/components/ui/skeleton"
 
-/** Height of the tab strip; the terminal frames below it subtract it and the bar above from the viewport (see Frame). */
+/** Height of the tab strip. */
 const stripHeight = "2.25rem"
-/** A finger held this long on "+" opens the machine menu, like a right click. */
-const longPressMs = 500
 
-type Target = { id: string; name: string }
-
-type Tab = {
-  key: string
-  /** The terminal's id; "" while its shell is being started. */
-  id: string
-  /** What a tab opened here was started with; a tab opened by its address has none of these. */
-  machine?: Target
-  workspace?: string
-  /** Idempotency key of the start: a repeated request is the same shell. */
-  request?: string
-  shell?: StartedShell
-  error?: unknown
-}
-
-const openedTab = (id: string): Tab => ({ key: id, id })
-const startingTab = (machine: Target, workspace: string): Tab => {
-  const request = idempotencyKey()
-  return { key: request, id: "", machine, workspace, request }
-}
-
-const chipId = (key: string) => `terminal-tab-${key}`
-const panelId = (key: string) => `terminal-panel-${key}`
+type Props = { id?: string; /** Opens with a new terminal on this machine. */ start?: { machine: string; workspace: string } }
 
 /**
- * Terminals as tabs on one page, like the Paperboat app's: the shown terminal's bar, a strip of the open terminals and a
- * "+" that starts another on the same machine (the arrow beside it, on any machine). The new tab and its terminal are
- * there at once and take keys; the shell joins them when the machine has started it. Every tab stays connected while
- * another is shown, so switching never reconnects. Closing a tab only leaves it; the shell keeps running (the power
- * button in its bar ends it).
+ * Terminals as tabs on one page, like the Paperboat app's: the bar of the pane with the keyboard, a strip of the open
+ * terminals and a "+" that starts another on the same machine (the arrow beside it, on any machine). A tab splits into
+ * panes, right and down, each its own terminal. A new terminal is there at once and takes keys; the shell joins it when
+ * the machine has started it. Every terminal stays connected while another is shown, so switching never reconnects.
+ * Closing a tab or a pane only leaves it; the shell keeps running (the power button in its bar ends it).
  */
-export function TerminalTabs({ id, start }: { id?: string; /** Opens with a new terminal on this machine. */ start?: { machine: string; workspace: string } }) {
-  const queryClient = useQueryClient()
-  const workspace = useWorkspace()?.id ?? "personal"
-  const [tabs, setTabs] = useState<Tab[]>(() =>
-    id ? [openedTab(id)] : start ? [startingTab({ id: start.machine, name: "" }, start.workspace)] : [],
-  )
-  const [active, setActive] = useState(tabs[0]?.key)
+export function TerminalTabs(props: Props) {
+  // What this browser remembers is read once, on the client, under the account and workspace it was saved for.
+  const hydrated = useHydrated()
+  const me = useApiQuery(meQuery)
+  const workspace = useWorkspaceId()
+  if (!hydrated || me.isPending) {
+    return (
+      <Frame>
+        <TopBar>
+          <Skeleton className="h-4 w-32" />
+        </TopBar>
+        <div className="flex-1 bg-muted/40" />
+      </Frame>
+    )
+  }
+  return <Terminals {...props} layout={me.data && layoutKey(me.data.id, workspace)} />
+}
+
+function Terminals({ id, start, layout }: Props & { layout?: string }) {
+  const terminals = useTerminals(id, start, layout)
+  const { open, tab: current, info, here, blocked, target } = terminals
+  const narrow = useNarrow()
   const [header, setHeader] = useState<HTMLElement | null>(null)
-  // Where the keyboard goes after a change of tab: the terminal, or the strip while it is walked with the keyboard.
-  const [focus, setFocus] = useState<{ on: "tab" | "terminal" } | null>(null)
-  // A link to another terminal while this page is open shows it as a tab too.
-  const [routeId, setRouteId] = useState(id)
-  if (id !== routeId) {
-    setRouteId(id)
-    const known = tabs.find((tab) => tab.id === id)
-    if (id && !known) setTabs([...tabs, openedTab(id)])
-    if (id) setActive(known?.key ?? id)
-  }
 
-  const shown = tabs.find((tab) => tab.key === active)
-  // Only names and machines are read here; each terminal's page keeps its own session fresh.
-  const sessions = useQueries({
-    queries: tabs.map((tab) => ({ ...terminalQuery(tab.id), enabled: Boolean(tab.id), refetchInterval: false as const })),
-  })
-  const info = tabs.map((tab, index) => {
-    const session = sessions[index].data
-    const machine = tab.machine ?? (session && { id: session.target.machine_id, name: session.target.name })
-    return { tab, machine, name: session?.name ?? tab.shell?.name ?? (tab.request ? "New terminal" : "Terminal") }
-  })
-  const here = info.find(({ tab }) => tab.key === active)?.machine
-  const several = new Set(info.map(({ machine }) => machine?.id)).size > 1
-
-  const launched = useRef(new Set<string>())
-  const closed = useRef(new Set<string>())
-  useEffect(() => {
-    for (const { key, id: started, machine, request, error, workspace: startIn } of tabs) {
-      if (started || error || !machine || !request || launched.current.has(request)) continue
-      launched.current.add(request)
-      const update = (change: Partial<Tab>) => setTabs((now) => now.map((tab) => (tab.key === key ? { ...tab, ...change } : tab)))
-      startShell(machine.id, startIn ?? "personal", request).then(
-        (shell) => {
-          void queryClient.invalidateQueries({ queryKey: terminalKeys.list })
-          // Closed before it had a shell: nobody has seen this one, so it is not left running.
-          if (closed.current.has(key)) void closeTerminal(machine.id, shell.id).catch(() => undefined)
-          else update({ id: shell.id, shell })
-        },
-        (reason: unknown) => update({ error: reason }),
-      )
-    }
-  }, [tabs, queryClient])
-
-  // The address follows the shown tab, so a reload or a shared link opens that terminal.
-  useEffect(() => {
-    const path = shown?.id && `/terminals/${encodeURIComponent(shown.id)}`
-    if (path && window.location.pathname !== path) window.history.replaceState(null, "", path)
-  }, [shown?.id])
-
-  useEffect(() => {
-    if (!active) return
-    const chip = document.getElementById(chipId(active))
-    // The whole tab, with its close button.
-    chip?.parentElement?.scrollIntoView({ block: "nearest", inline: "nearest" })
-    if (focus?.on === "tab") chip?.focus()
-    // On a touch screen focus would bring up the keyboard; there a tap on the terminal asks for it.
-    else if (focus && !matchMedia("(pointer: coarse)").matches)
-      document.getElementById(panelId(active))?.querySelector<HTMLElement>(".terminal-host textarea")?.focus()
-  }, [active, focus])
-
-  const select = (key: string, on: "tab" | "terminal") => {
-    setActive(key)
-    setFocus({ on })
-  }
-  const add = (machine: Target, startIn = workspace) => {
-    const tab = startingTab(machine, startIn)
-    setTabs((now) => [...now, tab])
-    select(tab.key, "terminal")
-  }
-  const close = (key: string, on: "tab" | "terminal") => {
-    if (tabs.length < 2) return
-    const at = tabs.findIndex((tab) => tab.key === key)
-    const rest = tabs.filter((tab) => tab.key !== key)
-    closed.current.add(key)
-    setTabs(rest)
-    if (key === active) select(rest[Math.min(at, rest.length - 1)].key, on)
-    else setFocus({ on })
-  }
-  const closeOthers = (key: string) => {
-    for (const tab of tabs) if (tab.key !== key) closed.current.add(tab.key)
-    setTabs(tabs.filter((tab) => tab.key === key))
-    select(key, "terminal")
-  }
-  const retry = (key: string) =>
-    setTabs((now) => now.map((tab) => (tab.key === key ? { ...tab, request: idempotencyKey(), error: undefined } : tab)))
-
-  if (!tabs.length) {
+  if (!current) {
     return (
       <Frame>
         <TopBar />
@@ -160,36 +63,42 @@ export function TerminalTabs({ id, start }: { id?: string; /** Opens with a new 
       </Frame>
     )
   }
+  const { tabs } = open
+  const chips = tabs.map((tab) => ({ tab, ...info.get(tab.pane)! }))
+  const several = new Set(chips.map(({ machine }) => machine?.id)).size > 1
   return (
-    <div
-      className="flex h-svh flex-col bg-background"
-      style={{ "--terminal-tabs": `calc(var(--header-height) + ${stripHeight})` } as React.CSSProperties}
-    >
+    <div className="flex h-svh flex-col bg-background">
       {/* The shown terminal's bar comes here (see TopBar). */}
       <div ref={setHeader} className="h-(--header-height) shrink-0" />
       <div className="flex shrink-0 items-center gap-1 border-b border-divider px-2" style={{ height: stripHeight }}>
         <div role="tablist" aria-label="Terminals" className="no-scrollbar flex min-w-0 items-center gap-1 overflow-x-auto">
-          {info.map(({ tab, machine, name }, index) => (
+          {chips.map(({ tab, pane, machine, name, named }, index) => (
             <TabChip
               key={tab.key}
               tabKey={tab.key}
-              name={name}
+              terminal={{ id: pane.id, name, named }}
               machine={machine}
               showMachine={several}
-              selected={tab.key === active}
+              selected={tab === current}
               closable={tabs.length > 1}
-              onSelect={() => select(tab.key, "terminal")}
-              onClose={(on) => close(tab.key, on)}
-              onCloseOthers={() => closeOthers(tab.key)}
-              onNew={machine && (() => add(machine, tab.workspace))}
+              onSelect={() => terminals.selectTab(tab.key)}
+              onClose={(on) => terminals.closeWhere([tab.key], on)}
+              onCloseOthers={() => terminals.closeWhere(tabs.filter((one) => one !== tab).map((one) => one.key))}
+              onNew={machine && (() => terminals.add(machine, info.get(tab.pane)!.pane.workspace))}
+              onSplit={machine && !(tab === current && blocked) ? (direction) => terminals.split(tab.key, direction) : undefined}
+              onNextPane={paneIds(tab.tree).length > 1 ? () => terminals.nextPane(tab.key) : undefined}
               onStep={(to) => {
                 const next = to === "first" ? 0 : to === "last" ? -1 : (index + to) % tabs.length
-                select(tabs.at(next)!.key, "tab")
+                terminals.selectTab(tabs.at(next)!.key, "tab")
               }}
             />
           ))}
         </div>
-        <NewTab here={here} onNew={(machine) => add(machine, machine.id === here?.id ? shown?.workspace : undefined)} />
+        <NewTab
+          here={target}
+          blocked={blocked}
+          onNew={(machine) => terminals.add(machine, machine.id === here?.id ? terminals.shown?.pane.workspace : undefined)}
+        />
       </div>
       <div className="relative min-h-0 flex-1">
         {tabs.map((tab) => (
@@ -199,215 +108,96 @@ export function TerminalTabs({ id, start }: { id?: string; /** Opens with a new 
             id={panelId(tab.key)}
             role="tabpanel"
             aria-labelledby={chipId(tab.key)}
-            className={cn("absolute inset-0", tab.key !== active && "invisible")}
-            inert={tab.key !== active}
+            className={cn("absolute inset-0", tab !== current && "invisible")}
+            inert={tab !== current}
           >
-            <TabHeader value={{ slot: header, shown: tab.key === active }}>
-              {tab.error ? (
-                <StartFailed machine={tab.machine} error={tab.error} onRetry={() => retry(tab.key)} />
-              ) : (
-                <TerminalPage
-                  id={tab.id}
-                  machine={tab.machine}
-                  shell={tab.shell}
-                  active={tab.key === active}
-                  onEnded={tabs.length > 1 ? () => close(tab.key, "terminal") : undefined}
-                />
-              )}
-            </TabHeader>
+            <PaneArea
+              tab={tab}
+              shown={tab === current}
+              narrow={narrow}
+              element={(pane) => info.get(pane)?.pane.element}
+              onSizes={(path, sizes) => terminals.resize(tab.key, path, sizes)}
+              onDividerReleased={terminals.keyboardHere}
+            />
           </div>
         ))}
       </div>
+      {/* One flat list, so that no change of layout mounts a terminal again; each is drawn in its pane's element. */}
+      {open.panes.map((pane) => (
+        <PaneView
+          key={pane.key}
+          pane={pane}
+          tab={tabs.find((tab) => paneIds(tab.tree).includes(pane.key))!}
+          current={current}
+          narrow={narrow}
+          header={header}
+          terminals={terminals}
+        />
+      ))}
     </div>
   )
 }
 
-/**
- * One tab. The arrow keys, Home and End walk the strip, Delete closes; right click, a long press or the keyboard's menu
- * key opens its actions. Its width is fixed, so a name that arrives later moves nothing.
- */
-function TabChip({
-  tabKey,
-  name,
-  machine,
-  showMachine,
-  selected,
-  closable,
-  onSelect,
-  onClose,
-  onCloseOthers,
-  onNew,
-  onStep,
+function PaneView({
+  pane,
+  tab,
+  current,
+  narrow,
+  header,
+  terminals,
 }: {
-  tabKey: string
-  name: string
-  machine?: Target
-  /** The open tabs are on more than one machine. */
-  showMachine: boolean
-  selected: boolean
-  closable: boolean
-  onSelect: () => void
-  onClose: (focus: "tab" | "terminal") => void
-  onCloseOthers: () => void
-  onNew?: () => void
-  onStep: (to: 1 | -1 | "first" | "last") => void
+  pane: Pane
+  tab: Tab
+  current: Tab
+  narrow: boolean
+  header: HTMLElement | null
+  terminals: ReturnType<typeof useTerminals>
 }) {
-  const steps: Record<string, 1 | -1 | "first" | "last"> = { ArrowRight: 1, ArrowLeft: -1, Home: "first", End: "last" }
-  // An action chosen from the menu decides where focus goes; leaving the menu returns it to the tab.
-  const chosen = useRef(false)
-  const choose = (action: () => void) => () => {
-    chosen.current = true
-    action()
+  const several = paneIds(tab.tree).length > 1
+  const active = tab === current && tab.pane === pane.key
+  const controls: PaneControls = {
+    split: active && !terminals.blocked ? (direction) => terminals.split(tab.key, direction) : undefined,
+    zoom: several && !narrow ? terminals.zoom : undefined,
+    zoomed: tab.zoomed,
+    close: several ? () => terminals.close(pane.key) : undefined,
   }
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger
-        role="presentation"
-        className={cn(
-          "flex h-7 w-44 shrink-0 items-center sm:w-56 rounded-md text-sm text-muted-foreground transition-colors hover:text-foreground",
-          selected && "bg-accent text-foreground",
+  return createPortal(
+    <div
+      data-pane={pane.id}
+      data-pane-active={active || undefined}
+      // The pane without the keyboard is a little dimmed.
+      className={cn("h-full", several && !active && "[&_.terminal-host]:opacity-60")}
+      onPointerDownCapture={(event) => {
+        if (active) return
+        terminals.select(pane.key)
+        // A press beside the terminal (its line, its margin) moves the keyboard too.
+        const element = event.currentTarget
+        element.addEventListener("click", () => terminals.keyboardHere(), { once: true })
+      }}
+      onFocusCapture={(event) => {
+        // A terminal takes the focus as it starts; only the pane with the keyboard keeps it.
+        if (active || !(event.target instanceof HTMLTextAreaElement)) return
+        const own = terminals.shown?.pane.element.querySelector<HTMLElement>(".terminal-host textarea")
+        if (own) own.focus()
+        else event.target.blur()
+      }}
+    >
+      <TabHeader value={{ slot: header, shown: active, pane: controls }}>
+        {pane.error ? (
+          <StartFailed machine={pane.machine} error={pane.error} onRetry={() => terminals.retry(pane.key)} />
+        ) : (
+          <TerminalPage
+            id={pane.id}
+            machine={pane.machine}
+            shell={pane.shell}
+            active={active}
+            onEnded={terminals.open.panes.length > 1 ? () => terminals.close(pane.key) : undefined}
+          />
         )}
-        // The middle button closes a tab, as in a browser.
-        onAuxClick={(event) => event.button === 1 && closable && onClose("terminal")}
-      >
-        <button
-          type="button"
-          role="tab"
-          id={chipId(tabKey)}
-          aria-selected={selected}
-          aria-controls={panelId(tabKey)}
-          tabIndex={selected ? 0 : -1}
-          title={showMachine && machine ? `${name} on ${machine.name}` : name}
-          onClick={onSelect}
-          onKeyDown={(event) => {
-            if (event.key === "Delete" && closable) onClose("tab")
-            else if (event.key in steps) onStep(steps[event.key])
-            else return
-            event.preventDefault()
-          }}
-          className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-md px-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-inset"
-        >
-          <span className="truncate">{name}</span>
-          {showMachine && machine && <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{machine.name}</span>}
-        </button>
-        {closable && (
-          <button
-            type="button"
-            // The keyboard closes with Delete on the tab itself.
-            tabIndex={-1}
-            aria-label={`Close ${name} tab`}
-            onClick={() => onClose("terminal")}
-            className="mr-1 rounded-sm p-1 text-muted-foreground outline-none hover:bg-foreground/10 hover:text-foreground"
-          >
-            <XIcon className="size-3" />
-          </button>
-        )}
-      </ContextMenuTrigger>
-      <ContextMenuContent
-        className="max-w-72"
-        finalFocus={() => {
-          const acted = chosen.current
-          chosen.current = false
-          return acted ? false : document.getElementById(chipId(tabKey))
-        }}
-      >
-        <ContextMenuItem disabled={!onNew} onClick={onNew && choose(onNew)}>
-          <PlusIcon />
-          <span className="truncate">New terminal{machine?.name && ` on ${machine.name}`}</span>
-        </ContextMenuItem>
-        <ContextMenuSeparator />
-        <ContextMenuItem disabled={!closable} onClick={choose(() => onClose("terminal"))}>
-          <XIcon />
-          Close tab
-        </ContextMenuItem>
-        <ContextMenuItem inset disabled={!closable} onClick={choose(onCloseOthers)}>
-          Close other tabs
-        </ContextMenuItem>
-      </ContextMenuContent>
-    </ContextMenu>
-  )
-}
-
-/** "+" for the shown terminal's machine, and the menu of all machines beside it. */
-function NewTab({ here, onNew }: { here?: Target; onNew: (machine: Target) => void }) {
-  const [open, setOpen] = useState(false)
-  const { data: machine, isError } = useMachine(here?.id)
-  // Someone else's terminal, or a machine that went offline: "+" asks for a machine instead.
-  const blocked = !here || isError || (machine && !canHostTerminal(machine))
-  const chosen = useRef(false)
-  const press = useRef<{ timer: number; held: boolean }>({ timer: 0, held: false })
-  const endPress = (event: React.TouchEvent) => {
-    window.clearTimeout(press.current.timer)
-    // The tap that ends a long press must not start a terminal as well.
-    if (press.current.held) event.preventDefault()
-    press.current.held = false
-  }
-  const label = blocked ? "New terminal" : `New terminal on ${here.name || machine?.alias || "this machine"}`
-
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <div className="flex shrink-0 items-center">
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                aria-label="New terminal"
-                className="touch-manipulation text-muted-foreground select-none hover:text-foreground"
-                onClick={() => (blocked ? setOpen(true) : onNew({ id: here.id, name: here.name || machine?.alias || "" }))}
-                onContextMenu={(event) => {
-                  event.preventDefault()
-                  setOpen(true)
-                }}
-                onTouchStart={() => {
-                  press.current = {
-                    held: false,
-                    timer: window.setTimeout(() => {
-                      press.current.held = true
-                      setOpen(true)
-                    }, longPressMs),
-                  }
-                }}
-                onTouchMove={() => window.clearTimeout(press.current.timer)}
-                onTouchEnd={endPress}
-                onTouchCancel={endPress}
-              />
-            }
-          >
-            <PlusIcon />
-          </TooltipTrigger>
-          <TooltipContent side="bottom">{label}</TooltipContent>
-        </Tooltip>
-        <PopoverTrigger
-          render={
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label="Choose a machine"
-              className="w-5 text-muted-foreground hover:text-foreground"
-            />
-          }
-        >
-          <CaretDownIcon className="size-3" />
-        </PopoverTrigger>
-      </div>
-      <MachineMenuContent
-        open={open}
-        current={here?.id}
-        // The new terminal takes the focus; leaving the menu returns it to the arrow.
-        finalFocus={() => {
-          const acted = chosen.current
-          chosen.current = false
-          return !acted
-        }}
-        onChoose={(choice: Machine) => {
-          chosen.current = true
-          setOpen(false)
-          onNew({ id: choice.id, name: choice.alias })
-        }}
-      />
-    </Popover>
+      </TabHeader>
+    </div>,
+    pane.element,
+    pane.key,
   )
 }
 
@@ -423,6 +213,7 @@ function StartFailed({ machine, error, onRetry }: { machine?: Target; error: unk
         <main className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
           <p className="font-medium">{title}</p>
           <LimitReached error={error} />
+          <ClosePane />
         </main>
       ) : (
         <Problem title={title} detail={<ErrorMessage error={error} />} retry={onRetry} />
@@ -443,6 +234,7 @@ function Problem({ title, detail, retry }: { title: string; detail: React.ReactN
           All terminals
         </Button>
       </div>
+      <ClosePane />
     </main>
   )
 }

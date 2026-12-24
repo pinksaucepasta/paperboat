@@ -2,8 +2,8 @@
 
 `pbh` installs and manages a self-hosted Paperboat relay and/or tunnel edge on one Linux host. The
 relay carries your machines' connections when they cannot reach each other directly; the edge serves
-your tunnels. Add a server in the console (Network, your region, Add server): it gives you one line to run on the server,
-which installs pbh and adds the server to that region. Then you choose there what it runs.
+your tunnels. Add a node in the console (Network, your region, Add node): it gives you one line to run on the machine,
+which installs pbh and adds the node to that region. Then you choose there what it runs.
 
 Requirements: Ubuntu 22.04/24.04/26.04 or Debian 12/13 on amd64 or arm64, systemd, Docker (the installer adds it
 from Docker's official apt repository when missing), and public inbound connectivity.
@@ -16,7 +16,7 @@ curl -fsSL https://get.pprbt.dev/selfhost | sh                                  
 sudo pbh update                                                                    # the newest version later, keeps your data
 ```
 
-The token is for one server and lasts one hour. The console shows which ports the server's firewall must let in, and checks
+The token is for one node and lasts one hour. The console shows which ports the node's firewall must let in, and checks
 them from outside once it is added.
 Ports, certificates, DNS and flood protection are described in [deploy/README.md](deploy/README.md).
 
@@ -82,7 +82,7 @@ Flags are pbh's own behaviour only:
 |---|---|
 | `--check` | Check the settings and say what would change. |
 | `--tls acme` (default) / `--tls internal` | `acme`: Let's Encrypt. `internal`: the proxy's own CA, for private or LAN installs Let's Encrypt cannot reach for the API and download names (the server's own certificates still need the Cloudflare zone). Install copies the CA to `/var/lib/paperboat-selfhost/server/internal-ca.crt`: trust it on every client, and pass it to edges and relays as `pbh install --control-ca`. |
-| `--server-image`, `--proxy-image` | Container images; the defaults are this release's own. |
+| `--server-image`, `--proxy-image` | Container images by their content (`NAME@sha256:…`, or a local image's ID); the defaults are this release's own. |
 | `--hold`, `--steps`, `--force`, `--schema-skew-ok` | How an upgrade rolls out (below). |
 
 Edges and relays that enrol with this server must have public IP addresses: a production server refuses to claim a
@@ -92,7 +92,7 @@ certificates of the API and download names; it does not make a private network c
 ### Upgrades
 
 One command upgrades a server, ours and yours alike: `pbh update` (the newest signed release, or `--to VERSION`,
-which may also go back), `pbh apply --server-image REF` for a build that is not a signed release, or `pbh apply`
+which may also go back), `pbh apply --server-image NAME@sha256:…` for a build that is not a signed release, or `pbh apply`
 after a change of the settings file. The new server never replaces the serving one in place:
 
 1. **Check, before anything changes.** The new server image checks its whole configuration with the settings

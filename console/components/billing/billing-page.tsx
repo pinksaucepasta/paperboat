@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react"
 import { ApiError, idempotencyKey, useApiQuery, useWorkspace, type Workspace } from "@/lib/api"
 import {
   billingProductsQuery,
+  yearlySaving,
   allowanceWindow,
   formatAllowance,
   planEnded,
@@ -33,6 +34,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { confirmFor, PaymentConfirming, PaymentLate } from "@/components/billing/payment-pending"
 import { PurchaseTerms, usePurchaseTerms } from "@/components/billing/purchase-terms"
+import { YearlyLabel } from "@/components/billing/yearly-label"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { ErrorMessage } from "@/components/error-reference"
 import { RememberedEmpty } from "@/components/remembered-empty"
@@ -190,7 +192,7 @@ function Plan({
         )}
       </Row>
       {failed ? (
-        <div className="flex items-center justify-between gap-6 border-b border-divider py-3 text-sm">
+        <div className="flex items-center justify-between gap-6 border-b border-divider py-2.5 text-sm">
           <span className="text-destructive">
             {benefits && time.now && Date.parse(benefits) > time.now
               ? `Payment failed. Paid features stay until ${time.date(benefits, "date")}.`
@@ -257,7 +259,9 @@ function Plans({
 }) {
   const time = useTimeFormat()
   const subscribe = billing.granted
-  const [interval, intervalToggle] = usePlanInterval()
+  const [interval, intervalToggle] = usePlanInterval(
+    yearlySaving(products.data, workspace.kind === "team" ? "team_subscription" : "personal_subscription"),
+  )
   const terms = usePurchaseTerms()
   const loading = <PlansSkeleton team={workspace.kind === "team"} />
   if (products.isPending) return loading
@@ -370,7 +374,7 @@ const productCard = (product: BillingProduct) => ({
   extras: extras[product.catalog_type as keyof typeof extras] ?? [],
 })
 
-function usePlanInterval() {
+function usePlanInterval(off?: number) {
   const [interval, setPeriod] = useShellState<BillingInterval>("billing/billing-page.tsx:interval", "month")
   const toggle = (
     <ToggleGroup
@@ -381,7 +385,7 @@ function usePlanInterval() {
     >
       {Object.entries(intervals).map(([value, label]) => (
         <ToggleGroupItem key={value} value={value}>
-          {label}
+          {value === "year" ? <YearlyLabel off={off} /> : label}
         </ToggleGroupItem>
       ))}
     </ToggleGroup>
@@ -522,13 +526,13 @@ function BillingSkeleton() {
         <div className="flex min-h-14 items-center justify-between gap-x-6 border-b border-divider py-2 text-sm">
           <span className="flex items-center gap-2">
             <Skeleton className="size-6" />
-            <Skeleton className="h-7 w-24" />
+            <Skeleton className="h-8 w-24" />
             <span className="text-muted-foreground">GB</span>
             <Skeleton className="size-6" />
           </span>
           <span className="flex items-center gap-3">
             <Skeleton className="h-3 w-8" />
-            <Skeleton className="h-7 w-12" />
+            <Skeleton className="h-8 w-12" />
           </span>
         </div>
         {/* A div: a skeleton is a div, and one inside a <p> is invalid HTML (a hydration error now that this renders on the server). */}

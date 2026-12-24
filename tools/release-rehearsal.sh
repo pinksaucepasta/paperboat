@@ -25,8 +25,11 @@ fail() { echo "REHEARSAL FAILED: $*" >&2; sudo journalctl -u paperboat-selfhost 
 domain=rehearsal.test api=api.rehearsal.test pbh_state=/var/lib/paperboat-selfhost
 proxy_image="caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7" # release.yml's pinned Caddy
 
+step "the console, admin and core server images, started and stopped"
+"$repo/tools/test-web-images.sh" || fail "web images"
+
 step "images (server from $commit) and pbh"
-build_server() { docker build -q -t "$1" --build-arg PAPERBOAT_VERSION="$2" --build-arg PAPERBOAT_COMMIT="$commit" \
+build_server() { docker build -q -t "$1" --build-arg PAPERBOAT_EDITION=ee --build-arg PAPERBOAT_VERSION="$2" --build-arg PAPERBOAT_COMMIT="$commit" \
   --build-arg PAPERBOAT_DEFAULT_RELEASE_BASE_URL="https://get.$domain" -f "$repo/server/deploy/Dockerfile" "$repo" >/dev/null; }
 build_server paperboat-server:new 2026.01.01.2
 build_server paperboat-server:current 2026.01.01.1 # its own version, so an answer names the server that gave it
@@ -45,6 +48,11 @@ for _ in $(seq 30); do curl -fsS -o /dev/null http://127.0.0.1:5000/v2/ 2>/dev/n
 docker push -q "$current" >/dev/null
 current_digest=$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$current" | sed -n 's#^127.0.0.1:5000/.*@##p' | head -n1)
 [[ "$current_digest" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "the registry gave no digest: $current_digest"
+# pbh takes an image only by its content. The new server comes from the registry too; India has none, so the node images go by ID.
+docker tag paperboat-server:new 127.0.0.1:5000/paperboat-server:new && docker push -q 127.0.0.1:5000/paperboat-server:new >/dev/null
+server_new=127.0.0.1:5000/paperboat-server:new@$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' 127.0.0.1:5000/paperboat-server:new | sed -n 's#^127.0.0.1:5000/.*@##p' | head -n1)
+id() { docker image inspect -f '{{.Id}}' "$1"; }
+relay_old=$(id rehearsal-relay:old) relay_new=$(id rehearsal-relay:new) edge_old=$(id rehearsal-edge:old) edge_new=$(id rehearsal-edge:new)
 printf '{"version":"2026.01.01.1","images":{"server":"%s@%s","caddy":"%s"}}\n' "$current" "$current_digest" "$proxy_image" > /tmp/images.json
 (cd "$repo/helper" && CGO_ENABLED=0 go build -trimpath -o /tmp/pbh -ldflags "-X main.version=2026.01.01.1 -X main.commit=$commit \
   -X main.defaultAddressURL=https://$api/selfhost/address -X main.defaultReleaseURL=https://get.$domain/tuf" ./cmd/pbh)
@@ -56,7 +64,8 @@ rm -rf "$work"; mkdir -p "$work"/{secrets,probe,console}; chmod 700 "$work"; cd 
 cp "$repo"/tools/probe/status_report.py probe/
 pw=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
 (umask 077; printf %s "$pw" > secrets/pg; printf 'postgres://paperboat:%s@127.0.0.1:55432/paperboat?sslmode=disable' "$pw" > secrets/db
-  for f in workos dns access secret; do printf 'rehearsal-%s' "$f" > secrets/$f; done)
+  for f in workos access secret; do printf 'rehearsal-%s' "$f" > secrets/$f; done
+  printf '{"api_token":"rehearsal-dns"}' > secrets/dns)
 docker run -d --name rh-postgres -p 127.0.0.1:55432:5432 -e POSTGRES_DB=paperboat -e POSTGRES_USER=paperboat \
   -e POSTGRES_PASSWORD_FILE=/run/secrets/pg \
   -v "$work/secrets/pg:/run/secrets/pg:ro" postgres:17 >/dev/null
@@ -66,6 +75,7 @@ printf '127.0.0.1 %s get.%s\n' "$api" "$domain" | sudo tee -a /etc/hosts >/dev/n
 # The server's one settings file: plain settings, secrets inline and as NAME_FILE (pbh copies them owner-only).
 cat > server.env <<EOF
 PAPERBOAT_PARTS=server
+PAPERBOAT_ADDRESS=$(hostname -I | cut -d' ' -f1)
 PAPERBOAT_DOMAIN=$domain
 PAPERBOAT_OPERATOR_EMAIL=ops@$domain
 PAPERBOAT_DATABASE_DSN_FILE=$work/secrets/db
@@ -102,7 +112,9 @@ mkdir -p ~/.ssh && printf 'Host rh-india\n  HostName %s\n  User root\n  Identity
 docker cp /tmp/pbh rh-india:/tmp/pbh
 inside 'install -D -m 0755 /tmp/pbh /usr/local/lib/paperboat-selfhost/pbh && install -m 0755 /tmp/pbh /usr/local/bin/pbh'
 docker save rehearsal-relay:old rehearsal-relay:new rehearsal-edge:old rehearsal-edge:new | docker exec -i rh-india docker load >/dev/null
-ssh rh-india "pbh install --both --endpoint-host $india_ip --relay-image rehearsal-relay:old --edge-image rehearsal-edge:old" > india-install.log 2>&1 ||
+[ "$(ssh rh-india "docker image inspect -f '{{.Id}}' rehearsal-relay:old rehearsal-relay:new rehearsal-edge:old rehearsal-edge:new")" = "$(printf '%s\n' "$relay_old" "$relay_new" "$edge_old" "$edge_new")" ] ||
+  fail "India's Docker gives the loaded images other IDs"
+ssh rh-india "pbh install --both --endpoint-host $india_ip --relay-image $relay_old --edge-image $edge_old" > india-install.log 2>&1 ||
   { tail -30 india-install.log; fail "pbh install --both on India"; }
 # An unclaimed node runs no relay or edge container yet (the claim starts them): pbh's images.json is what it runs.
 india_read="python3 -c \"import json; d = json.load(open('/var/lib/paperboat-selfhost/images.json')); print('india-relay', d['relay']); print('india-edge', d['tunnel'])\""
@@ -130,7 +142,7 @@ r=\$1; relay=\$2; edge=\$3
 docker rm -f rh-\$r-relay rh-\$r-edge >/dev/null 2>&1 || true
 docker create --name rh-\$r-relay "\$relay" >/dev/null # a stand-in only names its image: created, never started
 docker create --name rh-\$r-edge "\$edge" >/dev/null
-if [ -e $work/break-\$r ] && [ "\$relay" = rehearsal-relay:new ]; then touch $work/broken-\$r; else rm -f $work/broken-\$r; fi
+if [ -e $work/break-\$r ] && [ "\$relay" = $relay_new ]; then touch $work/broken-\$r; else rm -f $work/broken-\$r; fi
 EOF
 cat > console.sh <<EOF
 #!/bin/sh
@@ -150,7 +162,7 @@ case "$*" in *info*) printf '[{"status":{"code":0,"message":"ok"},"backup":[{"ti
 EOF
 chmod +x checks.sh region.sh console.sh pgbackrest.sh
 mkdir -p console/a && echo previous > console/a/index.html && echo a > console/slot && ./console.sh previous >/dev/null
-for r in eu us; do ./region.sh $r rehearsal-relay:old rehearsal-edge:old; done
+for r in eu us; do ./region.sh $r "$relay_old" "$edge_old"; done
 
 python3 - "$work" "$india_read" <<'EOF'
 import json, sys
@@ -167,7 +179,7 @@ cfg = {"require_main": False, "server_host": "local", "directory": work, "api_ho
        "checks": f"{work}/checks.sh",
        "regions": [{"name": "india", "host": "rh-india", "revision": "sudo -n " + revision, "images": india}] +
                   [{"name": n, "host": "local", "revision": revision,
-                    "images": f"docker ps -a --filter name=rh-{n}- --format '{{{{.Names}}}} {{{{.Image}}}}'",
+                    "images": f"docker ps -a --no-trunc --filter name=rh-{n}- --format '{{{{.Names}}}} {{{{.Image}}}}'",
                     "install": f"{work}/region.sh {n} {{relay}} {{edge}}"} for n in ("eu", "us")]}
 open(f"{work}/release.json", "w").write(json.dumps(cfg, indent=1))
 EOF
@@ -175,28 +187,28 @@ EOF
 release() { # release <log> <server image>: exit status of deploy/release.py
   local rc=0
   python3 -u "$repo/deploy/release.py" --config release.json --commit "$commit" --server-image "$2" \
-    --relay-image rehearsal-relay:new --edge-image rehearsal-edge:new 2>&1 | grep -v 'rotated json files' | tee "$1" || true
+    --relay-image "$relay_new" --edge-image "$edge_new" 2>&1 | grep -v 'rotated json files' | tee "$1" || true
   rc=$(python3 -c "import json,sys; s=json.load(open('release-state/$commit.json'))['steps']; print(0 if list(s.values())[-1]=='ok' and len(s)==5 else 1)")
   return "$rc"
 }
-image_of() { docker ps -a --filter "name=^$1\$" --format '{{.Image}}'; }
+image_of() { docker ps -a --no-trunc --filter "name=^$1\$" --format '{{.Image}}'; }
 serving() { sh -c "$(python3 -c "import sys; sys.path.insert(0, '$repo/deploy'); import release; print(release.SERVING_IMAGE)")"; }
 # split: pbh wrote the 5% route and Caddy runs it (pbh writes the file, then reloads: the first answer from the new
 # server through Paperboat-Route: next marks the reload done).
 split() { for _ in $(seq 900); do sudo grep -q 'lb_policy cookie' "$pbh_state/server/Caddyfile" && break; sleep 0.5; done
   for _ in $(seq 60); do [ "$(version -H 'Paperboat-Route: next')" = 2026.01.01.2 ] && return; sleep 0.5; done; }
-servers() { docker ps --filter label=io.paperboat.pbh-owner --format '{{.Names}} {{.Image}}' | grep -- '-server-' | sort || true; }
+servers() { docker ps --no-trunc --filter label=io.paperboat.pbh-owner --format '{{.Names}} {{.Image}}' | grep -- '-server-' | sort || true; }
 steps() { python3 -c "import json; print(json.dumps(json.load(open('release-state/$commit.json'))['steps']))"; }
 
 step "run 1: the checks red during the 5% step, rolled back"
 ( split; for _ in $(seq 10); do version -H 'Paperboat-Route: next'; done > next-red.txt; touch broken-server ) &
 breaker=$!
-release run-red.log paperboat-server:new && fail "a red check passed"
+release run-red.log "$server_new" && fail "a red check passed"
 wait $breaker || true; rm -f broken-server
 steps | grep -q '"server": "red: .*rolled back"' || fail "run 1 did not stop at server with a rollback: $(steps)"
 grep -qx 2026.01.01.2 next-red.txt || fail "run 1: Paperboat-Route: next did not reach the new server: $(sort next-red.txt | uniq -c)"
 grep -q 'update --abort\|stopped by pbh update --abort' run-red.log || fail "run 1: pbh was not asked to stop"
-[ "$(serving)" = "$current" ] || fail "run 1 left $(serving) serving"
+[ "$(serving)" = "$current@$current_digest" ] || fail "run 1 left $(serving) serving"
 [ "$(servers | wc -l)" = 1 ] && servers | grep -qF " $current" || fail "run 1 left these servers: $(servers)"
 sudo grep -q lb_policy "$pbh_state/server/Caddyfile" && fail "run 1 left an upgrade route"
 [ "$(version)" = 2026.01.01.1 ] || fail "run 1: the current server does not answer"
@@ -216,7 +228,7 @@ step "run 2: good build, every step"
   c=$(sort -n traffic.txt | head -n1 | awk '{print $2}')
   for _ in $(seq 50); do version -H "Cookie: pb_server=$c"; done | sort | uniq -c > sticky.txt ) &
 sampler=$!
-release run-good.log paperboat-server:new || fail "the good build did not pass every step: $(steps)"
+release run-good.log "$server_new" || fail "the good build did not pass every step: $(steps)"
 wait $sampler || true
 echo "the proxy's Caddyfile during the 5% step:"; cat caddyfile-upgrade.txt
 echo "Paperboat-Route: next (version per answer):"; cat next.txt
@@ -227,26 +239,26 @@ new_share=$(awk '$3 == "2026.01.01.2" {print $1}' traffic.txt); total=$(awk '{s+
   fail "the new server's share of $total new clients was not about 5%: $(cat traffic.txt)"
 echo "sticky (versions of 50 requests with the new server's cookie):"; cat sticky.txt
 grep -qx ' *50 2026.01.01.2' sticky.txt || fail "a client with the new server's cookie was placed elsewhere"
-[ "$(serving)" = paperboat-server:new ] || fail "run 2: $(serving) is configured, not the new build"
-[ "$(servers | wc -l)" = 1 ] && servers | grep -q ' paperboat-server:new$' || fail "run 2 left these servers: $(servers)"
+[ "$(serving)" = "$server_new" ] || fail "run 2: $(serving) is configured, not the new build"
+[ "$(servers | wc -l)" = 1 ] && servers | grep -qF " $server_new" || fail "run 2 left these servers: $(servers)"
 [ "$(version)" = 2026.01.01.2 ] || fail "run 2: the new server does not answer"
 sudo grep -q lb_policy "$pbh_state/server/Caddyfile" && fail "run 2 left an upgrade route"
-for r in eu us; do [ "$(image_of rh-$r-edge)" = rehearsal-edge:new ] || fail "run 2: $r is not on the new edge"; done
+for r in eu us; do [ "$(image_of rh-$r-edge)" = "$edge_new" ] || fail "run 2: $r is not on the new edge"; done
 echo "India's images after pbh install of the new ones:"; india_images
-india_images | grep -q -- '-relay rehearsal-relay:new$' && india_images | grep -q -- '-edge rehearsal-edge:new$' ||
+india_images | grep -q -- "-relay $relay_new\$" && india_images | grep -q -- "-edge $edge_new\$" ||
   fail "run 2: India's pbh did not move to the new relay and edge"
 ssh rh-india 'systemctl is-active --quiet paperboat-selfhost.service' || fail "run 2: India's pbh is not active"
 grep -qx "$commit" console/"$(cat console/slot)"/index.html || fail "run 2: the console does not serve the release"
 rm -rf release-state
 
 step "run 3: EU's new edge breaks, red at regions"
-for r in india eu us; do ./region.sh $r rehearsal-relay:old rehearsal-edge:old; done
+for r in india eu us; do ./region.sh $r "$relay_old" "$edge_old"; done
 us_before=$(docker inspect -f '{{.Id}}' rh-us-edge)
 touch break-eu
-release run-eu.log paperboat-server:new && fail "a broken EU passed"
+release run-eu.log "$server_new" && fail "a broken EU passed"
 steps | grep -q '"regions": "red: .*rolled back"' || fail "run 3 did not stop at regions with a rollback: $(steps)"
-india_images | grep -q -- '-edge rehearsal-edge:new$' || fail "run 3: India is not on the new edge"
-[ "$(image_of rh-eu-edge)" = rehearsal-edge:old ] && [ "$(image_of rh-eu-relay)" = rehearsal-relay:old ] || fail "run 3: EU was not rolled back"
+india_images | grep -q -- "-edge $edge_new\$" || fail "run 3: India is not on the new edge"
+[ "$(image_of rh-eu-edge)" = "$edge_old" ] && [ "$(image_of rh-eu-relay)" = "$relay_old" ] || fail "run 3: EU was not rolled back"
 [ "$(docker inspect -f '{{.Id}}' rh-us-edge)" = "$us_before" ] || fail "run 3: US was touched"
 grep -q '"console"' release-state/"$commit".json && fail "run 3 went on to the console"
 rm -f break-eu

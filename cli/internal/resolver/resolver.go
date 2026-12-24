@@ -336,6 +336,9 @@ type TerminalTarget struct {
 	ReplayHistory bool
 	AfterSequence int
 	SequenceSink  func(int)
+	// OutputSink, if set, is told of every read: its length, and the output sequence it ends at (0 when the read is
+	// not the session's output or its end is unknown).
+	OutputSink    func(n int, end uint64)
 	ReplayGapSink func(requested, earliest, latest uint64)
 	// LaunchWarningSink receives launch notices from the target, such as
 	// "environment_pending". The terminal started regardless.

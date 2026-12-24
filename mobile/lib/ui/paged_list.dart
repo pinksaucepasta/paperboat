@@ -554,11 +554,7 @@ class _Row extends StatelessWidget {
               icon: const Icon(Icons.more_vert),
               onSelected: (a) => switch (a) {
                 _LinkAction.open => item.onTap?.call(),
-                _LinkAction.copy => copyText(
-                  context,
-                  item.url,
-                  opens ? 'link' : 'address',
-                ),
+                _LinkAction.copy => copyText(context, item.url, 'address'),
                 _LinkAction.share => _share(context),
               },
               itemBuilder: (_) => [
@@ -567,9 +563,9 @@ class _Row extends StatelessWidget {
                     value: _LinkAction.open,
                     child: Text('Open in browser'),
                   ),
-                PopupMenuItem(
+                const PopupMenuItem(
                   value: _LinkAction.copy,
-                  child: Text(opens ? 'Copy link' : 'Copy address'),
+                  child: Text('Copy address'),
                 ),
                 const PopupMenuItem(
                   value: _LinkAction.share,

@@ -58,13 +58,13 @@ def main():
     original = receiver('path')['path']
     policy = invoke(binary, 'inbox', 'policy', '--json')
     setup = ("from pathlib import Path\nimport json,tempfile\n"
-             "root=Path.home()/'Paperboat'\nroot.mkdir(exist_ok=True)\n"
+             "root=Path.home()\n"
              "print(json.dumps({'custom':tempfile.mkdtemp(prefix=" + repr(name)
-             + ",dir=root),'default':str(root/'Inbox')}))\n")
+             + ",dir=root),'default':str(" + windows_target.UNIX_INBOX + ")}))\n")
     if args.target_windows_pb:
-        setup = ("$root=Join-Path $env:USERPROFILE 'Paperboat';[void](New-Item -ItemType Directory -Force $root);"
+        setup = ("$root=$env:USERPROFILE;"
                  "$d=Join-Path $root (%s+[guid]::NewGuid().ToString('N').Substring(0,8));[void](New-Item -ItemType Directory $d);"
-                 "@{custom=$d;default=(Join-Path $root 'Inbox')}|ConvertTo-Json -Compress" % q(name))
+                 "@{custom=$d;default=%s}|ConvertTo-Json -Compress" % (q(name), windows_target.INBOX))
         paths = json.loads(remote_powershell(binary, args.target, setup))
     else:
         paths = json.loads(remote(binary, args.target, setup))
@@ -120,7 +120,7 @@ def main():
                 if args.target_windows_pb:
                     remote_powershell(binary, args.target,
                         "foreach($r in @(%s)){foreach($f in @(%s)){Remove-Item -LiteralPath (Join-Path $r $f) -Force -ErrorAction SilentlyContinue}};"
-                        "$c=%s;if((Split-Path -Parent $c) -ne (Join-Path $env:USERPROFILE 'Paperboat') -or -not (Split-Path -Leaf $c).StartsWith(%s)){throw 'refusing to remove a directory this check did not create'};"
+                        "$c=%s;if((Split-Path -Parent $c) -ne $env:USERPROFILE -or -not (Split-Path -Leaf $c).StartsWith(%s)){throw 'refusing to remove a directory this check did not create'};"
                         "Remove-Item -LiteralPath $c -Recurse -Force"
                         % (','.join(map(q, [original, paths['custom'], paths['default']])), ','.join(map(q, files)),
                            q(paths['custom']), q(name)))
@@ -129,7 +129,7 @@ def main():
                                + repr([original, paths['custom'], paths['default']]) + "\n"
                                "for root in roots:\n for filename in " + repr(files)
                                + ":\n  assert filename.startswith(" + repr(name) + ")\n  (Path(root)/filename).unlink(missing_ok=True)\n"
-                               "custom=Path(" + repr(paths['custom']) + ")\nassert custom.parent==Path.home()/'Paperboat' and custom.name.startswith("
+                               "custom=Path(" + repr(paths['custom']) + ")\nassert custom.parent==Path.home() and custom.name.startswith("
                                + repr(name) + ")\nshutil.rmtree(custom)\n")
                     remote(binary, args.target, cleanup)
             except Exception as cleanup_error:

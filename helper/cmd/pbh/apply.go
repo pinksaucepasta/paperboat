@@ -67,7 +67,7 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	unattended := fs.Bool("unattended", false, "nobody reads what this prints: show no key and no password (updates)")
 	restoring := fs.Bool("restoring", false, "only start the server and see that it is ready; pbh restore uses it before it goes on with a restored database")
 	images := containers.ServerImages{}
-	fs.StringVar(&images.Server, "server-image", "", "server container image (default: the one this pbh release lists)")
+	fs.StringVar(&images.Server, "server-image", "", "server container image, NAME@sha256:DIGEST or a local image ID (default: the one this pbh release lists)")
 	fs.StringVar(&images.Proxy, "proxy-image", "", "Caddy container image (default: the one this pbh release lists)")
 	fs.StringVar(&images.Console, "console-image", "", "console container image (default: the one this pbh release lists)")
 	fs.StringVar(&images.Admin, "admin-image", "", "admin panel container image (default: the one this pbh release lists)")
@@ -244,10 +244,10 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	})
 }
 
-// consoleKey is what the server gets for a console on this machine: the key it trusts for the visitors' addresses, unless the
+// consoleKey is what the server gets for a console or admin panel on this machine: the key it trusts for the visitors' addresses, unless the
 // file names one, which the console then uses too. Only with write is anything stored.
 func consoleKey(dir string, c containers.ServerConfig, file *settings.File, write bool) (map[string]string, error) {
-	if c.Images.Console == "" {
+	if c.Images.Console == "" && c.Images.Admin == "" {
 		return map[string]string{}, nil
 	}
 	if key, err := file.Value(containers.ConsoleKeyName); err != nil || key != "" {

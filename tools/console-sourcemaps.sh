@@ -3,7 +3,7 @@
 # browser scripts in <dist>/static and the server and edge bundles in <dist>/server), then removes every source map from
 # what the console host will receive (<dist>/static, <dist>/server and public). Run by tools/console-prod.sh on the unpacked build.
 # Usage: tools/console-sourcemaps.sh <build dir> <dist dir name> <release>
-# Environment: PB_SOURCEMAP_PROJECT (default console), NEXT_PUBLIC_SENTRY_DSN (the app's DSN: its host is the GlitchTip to upload to; PB_GLITCHTIP_URL
+# Environment: PB_SOURCEMAP_PROJECT (default console), PAPERBOAT_SENTRY_DSN (the app's DSN: its host is the GlitchTip to upload to; PB_GLITCHTIP_URL
 # overrides it), PB_GLITCHTIP_TOKEN_FILE (default ~/.config/glitchtip/token), SENTRY_CLI (another sentry-cli, for tests).
 # A skipped or failed upload warns and exits 0. Only a map that cannot be removed fails, so none is ever published.
 set -eu
@@ -39,9 +39,9 @@ sentry_cli() {
 
 upload() {
   [ -n "$(find "$static" "$server" -name '*.js.map' 2>/dev/null | head -n 1)" ] || { warn "the build has no source maps"; return 0; }
-  url=${PB_GLITCHTIP_URL:-$(printf %s "${NEXT_PUBLIC_SENTRY_DSN:-}" | sed -n 's#^https://[^@/]*@\([^/]*\)/.*#https://\1#p')}
+  url=${PB_GLITCHTIP_URL:-$(printf %s "${PAPERBOAT_SENTRY_DSN:-}" | sed -n 's#^https://[^@/]*@\([^/]*\)/.*#https://\1#p')}
   case $url in
-    '') warn "no GlitchTip address (set NEXT_PUBLIC_SENTRY_DSN in the console's env, or PB_GLITCHTIP_URL)"; return 0 ;;
+    '') warn "no GlitchTip address (set PAPERBOAT_SENTRY_DSN in the console's env, or PB_GLITCHTIP_URL)"; return 0 ;;
   esac
   file=${PB_GLITCHTIP_TOKEN_FILE:-$HOME/.config/glitchtip/token}
   token=$(cat "$file" 2>/dev/null) || token=

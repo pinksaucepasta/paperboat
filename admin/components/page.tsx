@@ -32,9 +32,10 @@ export function RecordHeader({ title, facts, children }: { title?: React.ReactNo
             <Skeleton className="my-0.5 h-4 w-72 max-w-full" />
           ) : (
             shown.map((fact, index) => (
-              <span key={index} className="flex min-w-0 items-center gap-2">
-                <span className="min-w-0 wrap-anywhere">{fact}</span>
-                {index < shown.length - 1 && <span aria-hidden>·</span>}
+              // The dot is part of the fact's text, so on a wrapped fact it follows the last word.
+              <span key={index} className="min-w-0 wrap-anywhere">
+                {fact}
+                {index < shown.length - 1 && <span aria-hidden className="ml-2">·</span>}
               </span>
             ))
           )}

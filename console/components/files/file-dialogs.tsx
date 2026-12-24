@@ -435,7 +435,7 @@ function SendNote({
     : closed.length
       ? `${closed.length === 1 ? `${closed[0].label} is` : "Some phones are"} offline. ${holder} keeps the files for up to 7 days and hands them over when you open Paperboat there. ${holder} must be on at that time.`
       : selected.length === 1 && selected[0].kind === "machine"
-        ? `Files land in ${selected[0].label}’s Paperboat Inbox, in its Downloads folder.`
+        ? `Files land in ${selected[0].machine.platform === "darwin" ? "~/Paperboat/Inbox" : "Downloads/Paperboat"} on ${selected[0].label}, unless another folder was chosen there.`
         : undefined
   return text && <p className="text-xs text-muted-foreground">{text}</p>
 }

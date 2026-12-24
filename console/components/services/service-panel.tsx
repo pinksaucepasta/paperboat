@@ -31,6 +31,7 @@ import {
   type SubnetHost,
 } from "@/lib/services"
 import { sshName } from "@/lib/ssh-names"
+import { addressTips, computerTitle, phoneAddress, phoneTitle } from "@/lib/machine-addresses"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { CommandBlock } from "@/components/command-block"
 import { CopyRow, CopyText } from "@/components/copy-button"
@@ -149,7 +150,7 @@ function describe(service: Service): string {
   return `${service.target} near ${service.machine_alias}`
 }
 
-/** The address that works everywhere, first; then the same service by name for the browser. */
+/** The service by name, then its computer and phone IPs. */
 function Address({
   address,
   url,
@@ -162,17 +163,10 @@ function Address({
   /** The same service's name under Paperboat's domain, when the first is under your own. */
   other?: string
 }) {
+  const phone = phoneAddress(address)
   return (
     <PanelSection title="Address">
       <dl className="flex flex-col gap-4">
-        {address && (
-          <div className="flex flex-col gap-1">
-            <dd>
-              <CopyRow value={address} className="surface h-11 px-3.5 font-mono text-base font-medium" />
-            </dd>
-            <dt className="text-xs text-muted-foreground">Any app on your computers</dt>
-          </div>
-        )}
         {(url ?? pattern) && (
           <div className="flex flex-col gap-1">
             <dd className="flex items-center gap-1">
@@ -188,15 +182,26 @@ function Address({
                 {url && <OpenLink href={`https://${other}`} />}
               </dd>
             )}
-            <dt className="text-xs text-muted-foreground">
-              Browser
-            </dt>
+            <dt className="text-xs text-muted-foreground">Address</dt>
           </div>
         )}
+        {address && <Ip name="Computer IP" tip={addressTips.computer} value={address} />}
+        {phone && <Ip name="Phone IP" tip={addressTips.phone} value={phone} />}
       </dl>
     </PanelSection>
   )
 }
+
+const Ip = ({ name, tip, value }: { name: string; tip: string; value: string }) => (
+  <div className="flex flex-col gap-1">
+    <dd>
+      <CopyRow value={value} className="surface h-9 px-3.5 font-mono text-code" />
+    </dd>
+    <dt className="text-xs text-muted-foreground">
+      {name}. {tip}
+    </dt>
+  </div>
+)
 
 const OpenLink = ({ href }: { href: string }) => (
   <Button
@@ -495,7 +500,10 @@ function SubnetHosts({ service, onOpen }: { service: Service; onOpen: (host: Sub
                 {items.map((host) => (
                   <li key={host.ip} className="relative flex min-h-14 items-center gap-4 px-3 hover:bg-surface">
                     <div className="flex min-w-0 flex-1 flex-col items-start">
-                      <CopyText value={host.address} className="font-mono text-code font-medium" />
+                      <CopyText value={host.address} title={computerTitle} className="font-mono text-code font-medium" />
+                      {phoneAddress(host.address) && (
+                        <CopyText value={phoneAddress(host.address)!} title={phoneTitle} className="font-mono text-xs text-muted-foreground" />
+                      )}
                       <button
                         type="button"
                         onClick={() => onOpen(host)}
