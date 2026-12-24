@@ -42,7 +42,6 @@ func registerInstallationMachines(mux *http.ServeMux, opts Options) {
 	if opts.OperatorAuth == nil {
 		return
 	}
-	installer := strings.TrimRight(opts.Config.ReleaseBaseURL, "/") + "/selfhost"
 	mux.Handle("POST /v1/admin/main-servers/join-codes", operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Parts []string `json:"parts"`
@@ -56,11 +55,10 @@ func registerInstallationMachines(mux *http.ServeMux, opts Options) {
 			installationError(w, r, err)
 			return
 		}
-		// The code is in the environment: a command line can be read by everyone on the machine.
 		writeJSON(w, http.StatusCreated, SuccessResponse{Data: struct {
 			Command   string    `json:"command"`
 			ExpiresAt time.Time `json:"expires_at"`
-		}{"curl -fsSL " + installer + " | PAPERBOAT_JOIN=" + code + " sh -s -- --api " + machines.Nodes.ControlURL, expires}})
+		}{installed.InstallCommand(opts.Config.ReleaseBaseURL, code, machines.Nodes.ControlURL), expires}})
 	})))
 	mux.Handle("DELETE /v1/admin/main-servers/{machine_id}", operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, _ := principalFromContext(r.Context())

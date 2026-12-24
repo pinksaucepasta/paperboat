@@ -1691,6 +1691,30 @@ jobs:
           path: ${{ runner.temp }}/${{ matrix.service }}.digest
           if-no-files-found: error
           retention-days: 30
+      # From the layers just built (same builder). They are uploaded to our error tracker with tools/console-sourcemaps.sh and
+      # fit only the very scripts that are in the image, so both are compared.
+      - name: Keep the pages' source maps, which the image does not have
+        if: matrix.service == 'console' || matrix.service == 'admin'
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}/${{ matrix.service }}@${{ steps.image.outputs.digest }}
+          DOCKERFILE: ${{ matrix.dockerfile }}
+          COMMIT: ${{ steps.source.outputs.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          maps="$RUNNER_TEMP/sourcemaps"
+          docker buildx build --platform linux/amd64 --target sourcemaps --build-arg "PAPERBOAT_COMMIT=$COMMIT" -f "$DOCKERFILE" --output "type=local,dest=$maps" .
+          test -n "$(find "$maps/static" -name '*.js.map' -print -quit)"
+          docker run --rm --entrypoint sh "$IMAGE" -c 'cd .next && test -z "$(find . -name "*.map" -print -quit)" && find static server -type f -print0 | sort -z | xargs -0 sha256sum' > "$RUNNER_TEMP/image.sums"
+          (cd "$maps" && sha256sum --check --quiet --strict "$RUNNER_TEMP/image.sums")
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: matrix.service == 'console' || matrix.service == 'admin'
+        with:
+          name: paperboat-sourcemaps-${{ matrix.service }}
+          path: ${{ runner.temp }}/sourcemaps
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 30
 
   service-containers-public:
     name: Public service images pull without credentials

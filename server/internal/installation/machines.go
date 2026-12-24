@@ -87,6 +87,15 @@ func validParts(parts []string) bool {
 	return len(parts) > 0 && (!seen[string(installation.Storage)] || seen[string(installation.Server)])
 }
 
+// CommandLine made a code with `pbh admin machine` on the server's machine, before anybody can sign in to the admin panel. The code is
+// checked and works like one from the admin panel.
+const CommandLine = "pbh admin machine"
+
+// InstallCommand is what is run on the new machine. The code is in the environment: a command line can be read by everyone there.
+func InstallCommand(releaseURL, code, apiURL string) string {
+	return "curl -fsSL " + strings.TrimRight(releaseURL, "/") + "/selfhost | PAPERBOAT_JOIN=" + code + " sh -s -- --api " + apiURL
+}
+
 // CreateCode makes the code of the line that adds a machine with parts. It cannot be read again. Without an operator it is for the
 // server's own machine (paperboat-server admin machine-code): the machine that joins with it takes its parts over from one that is
 // gone, as after a restore.
@@ -198,8 +207,8 @@ func takeOver(ctx context.Context, tx *sql.Tx, machine string, parts []string) e
 
 func record(ctx context.Context, tx *sql.Tx, operator, event, id, name string) error {
 	actor := audit.ActorAdmin
-	if operator == "" { // pbh on the server's own machine
-		actor = audit.ActorSystem
+	if operator == "" || operator == CommandLine { // pbh on the server's own machine
+		operator, actor = "", audit.ActorSystem
 	}
 	return audit.WriteSQLTx(ctx, tx, audit.Event{ActorUserID: operator, ActorType: actor, EventType: event, ResourceType: "main_server", ResourceID: id, TargetName: name})
 }

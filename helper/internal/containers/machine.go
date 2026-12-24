@@ -221,18 +221,28 @@ func LocalCode(ctx context.Context, dir string, parts []installation.Part) (stri
 	return code, nil
 }
 
+// MachineCommand has the server on this machine print the install command for another machine that runs parts to out, or its reason
+// against it to refusal.
+func MachineCommand(ctx context.Context, dir, parts string, out, refusal io.Writer) error {
+	return serverAdmin(ctx, dir, out, refusal, "machine-code", "-command", "-parts", parts)
+}
+
 // AdminLink has the server on this machine print a one-time link into the admin panel to out, or its reason against it to refusal.
 func AdminLink(ctx context.Context, dir, email string, resetSecondFactor bool, out, refusal io.Writer) error {
-	args := []string{"exec", ServerContainer(dir, "server"), "/usr/local/bin/paperboat-server", "admin", "link"}
+	args := []string{"link"}
 	if email != "" {
 		args = append(args, "-email", email)
 	}
 	if resetSecondFactor {
 		args = append(args, "-reset-second-factor")
 	}
+	return serverAdmin(ctx, dir, out, refusal, args...)
+}
+
+func serverAdmin(ctx context.Context, dir string, out, refusal io.Writer, args ...string) error {
 	bounded, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(bounded, "docker", args...)
+	cmd := exec.CommandContext(bounded, "docker", append([]string{"exec", ServerContainer(dir, "server"), "/usr/local/bin/paperboat-server", "admin"}, args...)...)
 	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = out, refusal, 2*time.Second
 	return cmd.Run()
 }
