@@ -11,7 +11,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
@@ -87,7 +89,7 @@ var serverProbe = func(ctx context.Context, address, host, path string, roots *x
 // opens port 443, and without a DNS company the certificate for that comes only through port 443. So until the node is set up the
 // server's own proxy has the port and gets the certificates; then it moves behind the edge, which hands it the later renewals.
 func installServer(ctx context.Context, in serverInstall, noService bool, out io.Writer) error {
-	if !in.config.BehindEdge || in.config.TLS != containers.TLSACME || in.config.OverDNS || noService || in.restoring {
+	if !in.config.BehindEdge || noService || in.restoring {
 		return applyServerInstall(ctx, in, noService, out)
 	}
 	ready, err := selfhost.RuntimeReady(in.dir)
@@ -95,6 +97,16 @@ func installServer(ctx context.Context, in serverInstall, noService bool, out io
 		return err
 	}
 	if ready {
+		return applyServerInstall(ctx, in, noService, out)
+	}
+	if !in.existing { // the edge takes ports 80 and 443 later: who holds one is said now, not by an edge that does not start
+		alone := in.config
+		alone.BehindEdge = false
+		if err := hostCheck(alone, false); err != nil {
+			return err
+		}
+	}
+	if in.config.TLS != containers.TLSACME || in.config.OverDNS {
 		return applyServerInstall(ctx, in, noService, out)
 	}
 	in.config.BehindEdge, in.certificates = false, true
@@ -290,7 +302,11 @@ func checkServerHost(c containers.ServerConfig, public bool) error {
 	for _, address := range addresses {
 		listener, err := net.Listen("tcp", address)
 		if err != nil {
-			return commandError(fmt.Sprintf("port %s is in use on this host; the server's HTTPS proxy and API need it, stop what holds it (ss -ltnp) and rerun", strings.TrimPrefix(address, ":")))
+			port := strings.TrimPrefix(address, ":")
+			if errors.Is(err, syscall.EADDRINUSE) && (port == "80" || port == "443") {
+				return commandError(fmt.Sprintf("port %s is taken by %s. Paperboat needs ports 80 and 443 for itself: stop that program or use another machine, then run pbh apply again", port, portHolder(port)))
+			}
+			return commandError(fmt.Sprintf("port %s is in use on this host; the server's HTTPS proxy and API need it, stop what holds it (ss -ltnp) and rerun", port))
 		}
 		listener.Close()
 	}
@@ -305,6 +321,17 @@ func checkServerHost(c containers.ServerConfig, public bool) error {
 		}
 	}
 	return nil
+}
+
+var listeningProgram = regexp.MustCompile(`users:\(\("([^"]+)"`)
+
+// portHolder is the program that listens on the TCP port, as ss names it to root.
+func portHolder(port string) string {
+	listed, err := execCommander(context.Background(), "ss", "-Hltnp", "sport = :"+port)
+	if found := listeningProgram.FindStringSubmatch(listed); err == nil && found != nil {
+		return found[1]
+	}
+	return "another program"
 }
 
 // waitServerReady waits for the service to report this server image ready, printing an upgrade's steps, and fails as
