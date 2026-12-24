@@ -38,10 +38,6 @@ func (c *composedLeaseClient) Create(_ context.Context, request tunnellease.Leas
 	return lease, nil
 }
 
-func (c *composedLeaseClient) Renew(_ context.Context, lease tunnellease.Lease, _ string) (tunnellease.Lease, error) {
-	return lease, nil
-}
-
 func (c *composedLeaseClient) Stop(context.Context, tunnellease.Lease, string) error { return nil }
 
 type composedCarrier struct{}
@@ -97,7 +93,7 @@ func readyForegroundSession(waitResult error) *foregroundSession {
 		ready: tunnellease.Lease{
 			ID: "prv_1", AccountID: "acct_1",
 			OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", AccessMode: "public", Endpoint: "https://quiet.tunnel.test", EndpointState: "ready",
-			LeaseDeadline: now.Add(time.Hour), State: "ready", AllocationState: "ready", EdgeState: "ready", OriginState: "ready",
+			LeaseDeadline: now.Add(time.Hour), State: "ready",
 			ETag: `"tunnel:1"`, Target: tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, CreatedAt: now,
 		},
 		readyDone: make(chan struct{}), stopDone: make(chan struct{}), waitResult: waitResult,
@@ -211,8 +207,8 @@ func TestForegroundComposesCanonicalSessionAfterActualListenerPort(t *testing.T)
 	client := &composedLeaseClient{lease: tunnellease.Lease{
 		ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1",
 		AccessMode: "public", Endpoint: "https://quiet.tunnel.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), State: "ready",
-		AllocationState: "ready", EdgeState: "ready", OriginState: "ready", CreatedAt: now, LastRenewedAt: now,
-		ETag: `"ptv1:tunnel:cHJ2XzE:1"`,
+		CreatedAt: now, LastRenewedAt: now,
+		Generation: 1, ETag: `"ptv1:tunnel:cHJ2XzE:1"`,
 	}}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
