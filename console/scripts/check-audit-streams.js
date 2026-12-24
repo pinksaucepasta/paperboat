@@ -61,7 +61,7 @@
         `${title}: the dialog asks for the destination`,
         kind === "https"
           ? fields.includes("stream-url") && fields.includes("stream-header_name")
-          : ["stream-url", "stream-region", "stream-bucket", "stream-access_key_id", "stream-secret_access_key"].every((f) => fields.includes(f)),
+          : ["stream-endpoint", "stream-region", "stream-bucket", "stream-access_key_id", "stream-secret_access_key"].every((f) => fields.includes(f)),
         fields.join(","),
       )
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))

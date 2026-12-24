@@ -182,3 +182,20 @@ func TestUpdateRequiredNamesTheFloorFromTheServersDetails(t *testing.T) {
 		}
 	}
 }
+
+// The clock_skew message agrees with `pb doctor`: a clock set back by minutes delays connections until it catches up.
+func TestClockSkewMessageNamesTheSetBackDelay(t *testing.T) {
+	got := publicAPIMessages["clock_skew"]
+	if !strings.Contains(got, "NTP") || !strings.Contains(got, "until it catches up") {
+		t.Fatalf("clock_skew message: %q", got)
+	}
+}
+
+// A refusal to publish a service says why, not only that the state changed.
+func TestServiceRefusalsSayTheirReason(t *testing.T) {
+	for _, code := range []string{"name_taken", "name_is_machine", "target_refused", "publish_denied", "limit_reached"} {
+		if got := apiErrorMessageFor(code, http.StatusConflict, nil); got == apiErrorMessage("", http.StatusConflict) {
+			t.Errorf("%s = %q, want its reason", code, got)
+		}
+	}
+}

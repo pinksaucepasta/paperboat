@@ -1,7 +1,7 @@
 // Package testfixtures is the narrow server-side surface the final re-check's CI runner calls with one dedicated
 // token: a paid team for a throwaway account, and temporary DNS records in a confined test domain. It can do nothing
 // else: the team calls touch only the team derived from the account's email, the DNS calls only records it created
-// itself (marked by a comment) under the configured domain, every call is rate limited and audited as a system actor.
+// itself (noted under their own owner) under the configured domain, every call is rate limited and audited as a system actor.
 package testfixtures
 
 import (
@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
+	"github.com/pinksaucepasta/paperboat/shared/dnsrecords"
 )
 
 var (
@@ -31,11 +32,11 @@ var (
 	maxMembers         = 8
 )
 
-// DNS is the Cloudflare zone the test domain lives in.
+// DNS keeps the records at the DNS company (tunnelcert.DNSRecords).
 type DNS interface {
-	Create(ctx context.Context, zoneID string, record Record) (string, error)
-	Get(ctx context.Context, zoneID, id string) (Record, bool, error)
-	Delete(ctx context.Context, zoneID, id string) error
+	Create(ctx context.Context, owner string, record dnsrecords.Record) (string, error)
+	Made(ctx context.Context, owner, id string) (dnsrecords.Record, bool, error)
+	Delete(ctx context.Context, owner, id string) error
 }
 
 type Config struct {
@@ -43,8 +44,7 @@ type Config struct {
 	Audit  *audit.Writer
 	Token  string
 	Domain string // records may only be named under this domain, e.g. smoke.example.test
-	ZoneID string // the Cloudflare zone that holds Domain
-	DNS    DNS
+	DNS    DNS    // nil: no test DNS
 }
 
 type Service struct {

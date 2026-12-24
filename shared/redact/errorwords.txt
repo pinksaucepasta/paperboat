@@ -122,6 +122,7 @@ acl
 acme
 acme_account_key
 acme_behind_tunnel
+acme_challenge
 acme_timeout
 acquire
 acquire_timeout
@@ -296,6 +297,7 @@ already_member
 already_resolved
 already_shared
 already_signed_in
+also
 alt
 alternate_screen
 always
@@ -612,6 +614,7 @@ awaiting_enrollment
 awaiting_payment
 awaits
 away
+aws
 aws4_request
 back
 backend
@@ -1099,6 +1102,7 @@ certificate_invalid
 certificate_issuance_failed
 certificate_lifecycle
 certificate_master_key
+certificate_names_changed
 certificate_operation_failed
 certificate_owner_id
 certificate_pem
@@ -1275,7 +1279,6 @@ closed_to_make_room
 closing
 cloud
 cloudflare
-cloudflare_api_url
 clusters
 cmd
 cname
@@ -1639,7 +1642,6 @@ created_by_actor_id
 created_by_email
 created_by_host_id
 created_by_name
-created_on
 createengine
 createrestrictedtoken
 creates
@@ -2026,14 +2028,13 @@ dns_pending
 dns_propagation
 dns_provider
 dns_record
+dns_records_kept
 dns_sanity
 dns_temporary
 dns_timeout
-dns_token_reference
 dns_unavailable
 dns_verification
 dns_write_base
-dns_zone_id
 dnscap
 dnsfile
 dnsrecords
@@ -3365,6 +3366,8 @@ install_source
 install_updater
 install_with
 installation
+installation_certificate_failed
+installation_certificates
 installation_clock_wrong
 installation_config_ciphertext
 installation_failure_not_recorded
@@ -5427,7 +5430,6 @@ per-address
 per-process
 per_address
 per_collector_timeout_millis
-per_page
 per_publication
 per_second
 percent
@@ -5935,6 +5937,7 @@ proxy
 proxy-protocol
 proxy_authorization
 proxy_protocol
+proxycert
 proxycommand
 proxyprotocol
 pto_count
@@ -5953,7 +5956,6 @@ public_address
 public_api
 public_base_url
 public_browser
-public_dns_zone_id
 public_host
 public_http_listen_address
 public_https_listen_address
@@ -6348,7 +6350,6 @@ region_routing
 region_write
 regional
 regional_admission_denied
-regional_dns_zone_id
 regional_domain
 regional_https_address
 regional_prepare
@@ -6654,6 +6655,7 @@ resolution_id
 resolve
 resolved
 resolver
+resolvers
 resolves
 resolving
 resource
@@ -6723,7 +6725,6 @@ result
 result-file
 result_ciphertext
 result_code
-result_info
 results
 resume
 resume_attachment
@@ -8052,6 +8053,7 @@ terms_version
 test
 test_dns_not_configured
 test_failed
+test_fixture
 test_fixtures
 test_fixtures_token
 test_fixtures_unauthorized
@@ -8195,7 +8197,6 @@ total_gaps_over_100_ms
 total_gaps_over_33_ms
 total_gaps_over_50_ms
 total_ms
-total_pages
 total_responses_over_200_ms
 total_responses_over_500_ms
 total_segments
@@ -8906,6 +8907,7 @@ worker_fenced
 worker_fleet_snapshot
 worker_generation
 worker_id
+worker_installation_certificates
 worker_installation_health
 worker_installation_updates
 worker_interval
@@ -9043,9 +9045,7 @@ your
 zero
 zip
 zone
-zone_id
 zone_token
-zones
 zsh
 zstd
 zstd_frames

@@ -7,14 +7,23 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 
+/** A field's label. An optional field says so at the right of it, the same way everywhere. */
+export function FieldName({ optional, children, ...props }: React.ComponentProps<typeof FieldLabel> & { optional?: boolean }) {
+  return (
+    <FieldLabel {...props} className="w-full justify-between">
+      <span>{children}</span>
+      {optional && <span className="font-normal text-muted-foreground">Optional</span>}
+    </FieldLabel>
+  )
+}
+
 /** A field of a form: its label, the control and one muted hint. */
 function Labelled({ id, label, optional, hint, wrong, children }: { id: string; label: React.ReactNode; optional?: boolean; hint?: string; wrong?: boolean; children: React.ReactNode }) {
   return (
     <Field className="gap-1.5">
-      <FieldLabel htmlFor={id} className="w-full justify-between">
-        <span>{label}</span>
-        {optional && <span className="font-normal text-muted-foreground">Optional</span>}
-      </FieldLabel>
+      <FieldName htmlFor={id} optional={optional}>
+        {label}
+      </FieldName>
       {children}
       {hint && (
         <p id={`${id}-hint`} className={cn("text-xs", wrong ? "text-destructive" : "text-muted-foreground")}>
@@ -28,7 +37,8 @@ function Labelled({ id, label, optional, hint, wrong, children }: { id: string; 
 type Common = { label: React.ReactNode; hint?: string; /** The hint says what is wrong. */ wrong?: boolean; optional?: boolean }
 
 export function TextField({ label, value, onChange, hint, wrong, optional, ...rest }: Common & { value: string; onChange: (v: string) => void } & Omit<React.ComponentProps<typeof Input>, "onChange" | "value">) {
-  const id = useId()
+  const made = useId()
+  const id = rest.id ?? made
   return (
     <Labelled id={id} label={label} optional={optional} hint={hint} wrong={wrong}>
       <Input id={id} value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={wrong} aria-describedby={hint ? `${id}-hint` : undefined} {...rest} />
@@ -37,7 +47,8 @@ export function TextField({ label, value, onChange, hint, wrong, optional, ...re
 }
 
 export function LongField({ label, value, onChange, hint, wrong, optional, ...rest }: Common & { value: string; onChange: (v: string) => void } & Omit<React.ComponentProps<typeof Textarea>, "onChange" | "value">) {
-  const id = useId()
+  const made = useId()
+  const id = rest.id ?? made
   return (
     <Labelled id={id} label={label} optional={optional} hint={hint} wrong={wrong}>
       <Textarea id={id} value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={wrong} aria-describedby={hint ? `${id}-hint` : undefined} {...rest} />

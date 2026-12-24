@@ -3,6 +3,7 @@ import { MachineShell, MachineSkeleton } from "@/components/machine-shell"
 import { MachineTabView } from "@/components/machine-tab-view"
 import { Skeleton } from "@/components/ui/skeleton"
 import { CrumbLink, PageHeader } from "@/components/page-header"
+import { WorkspaceFromLink } from "@/components/usage/workspace-from-link"
 import { WithSession } from "@/components/with-session"
 import { ShellScope } from "@/lib/use-shell-state"
 import { queryKeys } from "@/lib/query-keys"
@@ -10,9 +11,15 @@ import { readGeneration, readMachine } from "@/lib/server/prefetch"
 
 export default function MachineLayout({ params, children }: LayoutProps<"/machines/[machineId]">) {
   return (
-    <Suspense fallback={<MachineFallback />}>
-      <Machine params={params}>{children}</Machine>
-    </Suspense>
+    <>
+      {/* Outside the machine: in another workspace there is none to show until this has switched. */}
+      <Suspense>
+        <WorkspaceFromLink />
+      </Suspense>
+      <Suspense fallback={<MachineFallback />}>
+        <Machine params={params}>{children}</Machine>
+      </Suspense>
+    </>
   )
 }
 

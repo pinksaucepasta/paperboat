@@ -22,7 +22,7 @@ export const fieldBox = (
   <Button
     type="button"
     variant="outline"
-    className="w-full min-w-0 justify-between border-input bg-input/20 px-2 text-sm font-normal md:text-xs/relaxed dark:bg-input/30"
+    className="w-full min-w-0 justify-between border-input bg-input/20 px-2.5 font-normal dark:bg-input/30"
   />
 )
 
@@ -39,7 +39,7 @@ export function FieldValue({ children }: { children: React.ReactNode }) {
 /** The same box for a field that has only one answer: nothing to open, so muted and without a caret. */
 export function FixedField({ children }: { children: React.ReactNode }) {
   return (
-    <p className="flex h-7 items-center truncate rounded-md border border-input bg-input/20 px-2 text-sm text-muted-foreground md:text-xs/relaxed dark:bg-input/30">
+    <p className="flex h-8 items-center truncate rounded-md border border-input bg-input/20 px-2.5 text-xs/relaxed text-muted-foreground dark:bg-input/30">
       {children}
     </p>
   )

@@ -10,7 +10,7 @@ import { sections } from "@/lib/sections"
 import { LoadError } from "@/components/load-error"
 import { StatusDot } from "@/components/status-dot"
 import { RevokeRecipe, RotateRecipe } from "@/components/recipes/recipe-actions"
-import { DangerZone, Row, Section, SectionHeading } from "@/components/section"
+import { DangerRow, DangerZone, Row, Section, SectionHeading } from "@/components/section"
 import { ListSkeleton, SectionSkeleton } from "@/components/skeletons"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
@@ -87,12 +87,14 @@ export function RecipePage({ name }: { name: string }) {
         )}
       </section>
       {manage && (
-        <DangerZone
-          title="Revoke this recipe"
-          description="Its token stops working and its machines are removed."
-          action="Revoke"
-          onAction={() => setDialog("revoke")}
-        />
+        <DangerZone>
+          <DangerRow
+            title="Revoke this recipe"
+            description="Its token stops working and its machines are removed."
+            action="Revoke"
+            onAction={() => setDialog("revoke")}
+          />
+        </DangerZone>
       )}
       {dialog === "rotate" && (
         <RotateRecipe workspace={workspace.id} recipe={recipe} onClose={() => setDialog(undefined)} />
