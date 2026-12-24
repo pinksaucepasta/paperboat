@@ -28,7 +28,7 @@ const mix = (a: string, b: string, f: number) =>
     )
     .join("")
 
-export const hourOf = (at: Date) => at.getHours() + at.getMinutes() / 60
+export const hourOf = (at = new Date()) => at.getHours() + at.getMinutes() / 60
 
 /** One arc across the free right half, from `from` for `length` hours: highest in the middle. */
 function arc(hour: number, from: number, length: number) {

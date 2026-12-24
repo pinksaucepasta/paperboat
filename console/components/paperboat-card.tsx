@@ -21,7 +21,7 @@ const wings =
 /** One flight: how many birds, how high, which way, how fast and how each flaps is new every time. */
 function fly(layer: HTMLDivElement) {
   const width = layer.clientWidth
-  const hour = hourOf(new Date())
+  const hour = hourOf()
   // By day, and only on a card wide enough to keep them right of the words.
   if (hour <= 5.5 || hour >= 18.8 || width < 250) return
   const right = Math.random() < 0.5

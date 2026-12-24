@@ -18,7 +18,7 @@ test("only the hosted service reports to us", async () => {
 test("an error report of an installation that is somebody's own is dropped before it is sent", async () => {
   const { onlyFromOurs } = await import("@/lib/sentry-options")
   const event = { type: undefined, message: "probe" }
-  const keep = (e: typeof event) => e
+  const keep = <T,>(e: T) => e
   expect(await onlyFromOurs({ beforeSend: keep }, async () => false).beforeSend!(event, {})).toBeNull()
   expect(await onlyFromOurs({ beforeSend: keep }, async () => true).beforeSend!(event, {})).toBe(event)
 })
