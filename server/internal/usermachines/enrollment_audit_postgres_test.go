@@ -31,7 +31,7 @@ func TestEnrollmentFailsWhenItsAuditEventCannotBeWrittenPostgres(t *testing.T) {
 		t.Fatalf("enrollment with a failing audit write: %v", err)
 	}
 	var pairings int
-	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.user_machine_pairings WHERE user_id=$1`, owner).Scan(&pairings); err != nil || pairings != 0 {
+	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.user_machine_pairings WHERE bootstrap_owner_account=$1`, owner).Scan(&pairings); err != nil || pairings != 0 {
 		t.Fatalf("%d pairings left behind: %v", pairings, err)
 	}
 }
