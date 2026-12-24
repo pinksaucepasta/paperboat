@@ -91,7 +91,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	}
 }
 
-const adminUsage = "usage: paperboat-server admin mint-key withdraw [flags] | admin operator-setup-token [-config path] | admin link [-email address] [-reset-second-factor] [-config path] | admin machine-code -parts PARTS [-config path]"
+const adminUsage = "usage: paperboat-server admin mint-key withdraw [flags] | admin operator-setup-token [-config path] | admin link [-email address] [-reset-second-factor] [-config path] | admin machine-code -parts PARTS [-command] [-config path]"
 
 // runAdminWithdrawMintKey takes a mint signing key out of service on every running server (F21-08).
 func runAdminWithdrawMintKey(args []string, stdout, stderr io.Writer) error {
@@ -148,12 +148,13 @@ func runAdmin(args []string, stdout, stderr io.Writer) error {
 }
 
 // runAdminMachineCode prints a code that adds a machine with these parts: pbh asks for one to add the server's own machine, before
-// there is an admin.
+// there is an admin. With -command it prints the whole install command for another machine (pbh admin machine).
 func runAdminMachineCode(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("admin machine-code", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	configPath := fs.String("config", "", "path to JSON config file")
 	parts := fs.String("parts", "", "the parts the machine runs, separated by commas")
+	command := fs.Bool("command", false, "print the install command for another machine")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -167,9 +168,19 @@ func runAdminMachineCode(args []string, stdout, stderr io.Writer) error {
 	}
 	defer store.Close()
 	machines := &installation.Machines{Store: store, Now: time.Now}
-	code, _, err := machines.CreateCode(context.Background(), "", strings.Split(*parts, ","))
+	maker := ""
+	if *command {
+		maker = installation.CommandLine
+	}
+	code, _, err := machines.CreateCode(context.Background(), maker, strings.Split(*parts, ","))
+	if errors.Is(err, installation.ErrRunsElsewhere) {
+		return errors.New("another machine already runs this part; remove it there first")
+	}
 	if err != nil {
 		return err
+	}
+	if *command {
+		code = installation.InstallCommand(cfg.ReleaseBaseURL, code, strings.TrimRight(config.NormalizeIssuer(cfg.HTTP.PublicBaseURL), "/"))
 	}
 	_, err = fmt.Fprintln(stdout, code)
 	return err
@@ -458,7 +469,7 @@ Usage:
   paperboat-server admin mint-key withdraw [flags]
   paperboat-server admin operator-setup-token [-config path]
   paperboat-server admin link [-email address] [-reset-second-factor] [-config path]
-  paperboat-server admin machine-code -parts PARTS [-config path]
+  paperboat-server admin machine-code -parts PARTS [-command] [-config path]
   paperboat-server maintenance on|off|status [-text TEXT] [-until TIME] [-config path]
   paperboat-server recovery save|show
 `)

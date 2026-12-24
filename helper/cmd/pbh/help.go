@@ -20,6 +20,7 @@ Commands:
   apply           make this machine what /etc/paperboat/paperboat.env says (--check only checks)
   restore         bring Paperboat back from a backup, or take it back in time (--to)
   admin link      print a one-time link into the admin panel, for the first or a locked-out admin
+  admin machine   print the install command for the machine of the console, the admin panel or the watcher
   maintenance     on, off or status: nothing works for users while it is on, and everything says why
   status          show the paperboat-selfhost service state
   logs            show the logs of the parts here, or of one (--follow, --since, --lines)
@@ -85,6 +86,11 @@ Examples:
   pbh restore --to '2026-12-22 14:30'`,
 	"admin link": `Print a one-time link into the admin panel: for the first admin while there is none, otherwise for an admin who is
 locked out. It works once, for one hour. Run it on the machine of the server. Needs root (it re-runs itself with sudo).`,
+	"admin machine": `Print the command that adds another machine for the console, the admin panel or the watcher, as "Add a machine" in the
+admin panel does: for when the admin panel itself goes there. It works once, for one hour. Run it on the machine of the server.
+Needs root (it re-runs itself with sudo).
+Example:
+  pbh admin machine console,admin`,
 	"maintenance": `Switch maintenance on or off, or show it. While it is on nothing works for users, and the console, pb and tunnels say
 why; it never ends by itself. When the database does not answer, on works for the server of this machine alone and says so. Run it on
 the machine of the server. Needs root (it re-runs itself with sudo).

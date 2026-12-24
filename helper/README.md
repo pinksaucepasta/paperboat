@@ -143,6 +143,7 @@ Run `pbh help` for the list and `pbh <command> --help` for flags and examples.
 | `pbh apply` | Make this machine what the settings file says; `--check` only checks. |
 | `pbh restore` | Bring Paperboat back from a backup, or take it back in time (`--to`). |
 | `pbh admin link` | Print a one-time link into the admin panel, for the first or a locked-out admin. |
+| `pbh admin machine PARTS` | Print the install command for the machine of the `console`, the `admin` panel or the `watcher`, for when the admin panel is not there yet to give it. |
 | `pbh maintenance` | `on`, `off` or `status`: nothing works for users while it is on, and everything says why. |
 | `pbh status` | Show the service state. |
 | `pbh logs [--follow] [part]` | Show the logs of the parts on this machine, or of one: `server`, `console`, `admin`, `proxy`, `storage`, `relay`, `edge`, `database`. Bounded by `--lines` and `--since` (the database's log file by `--lines`). |

@@ -129,6 +129,12 @@ func TestACodeAddsOneMachineOnPostgres(t *testing.T) {
 	if _, _, err := machines.CreateCode(ctx, "operator_1", []string{"console"}); !errors.Is(err, ErrRunsElsewhere) {
 		t.Fatalf("a second console: %v", err)
 	}
+	// pbh admin machine: the checks of the admin panel, without somebody who is signed in.
+	for parts, want := range map[string]error{"console": ErrRunsElsewhere, "node": ErrParts, "admin": nil} {
+		if _, _, err := machines.CreateCode(ctx, CommandLine, []string{parts}); !errors.Is(err, want) {
+			t.Fatalf("a code for %s from the command line: %v", parts, err)
+		}
+	}
 	if _, err := second.join(ctx, machines, CodePrefix+"nothing"); !refused(err, "join_unknown") {
 		t.Fatalf("an unknown code: %v", err)
 	}

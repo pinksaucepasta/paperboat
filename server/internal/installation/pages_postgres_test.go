@@ -51,7 +51,7 @@ func TestThePagesMoveWithoutAGapOnPostgres(t *testing.T) {
 	named(server.id)
 
 	early := line("operator_1", "console")
-	used := line("operator_1", "console", "watcher")
+	used := line(CommandLine, "console", "watcher") // as from the admin panel: the page gets the key too
 	joined, err := other.join(ctx, machines, used)
 	if err != nil || joined.ClientAddressKey != "the-key" || !slices.Equal(joined.Parts, []string{"console", "watcher"}) {
 		t.Fatalf("%+v %v", joined, err)
