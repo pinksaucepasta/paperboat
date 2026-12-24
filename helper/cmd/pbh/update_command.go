@@ -26,7 +26,7 @@ func updateCommand(ctx context.Context, args []string, out io.Writer) error {
 	dir := fs.String("state-dir", defaultState, "installation state directory")
 	yes := fs.Bool("yes", false, "update without asking")
 	target := fs.String("to", "", "the signed release VERSION to update to (default: the newest on a server's machine, the server's own version on a node; an older one goes back)")
-	serverImage := fs.String("server-image", "", "server installations: roll out this server image, a build that is not a signed release")
+	serverImage := fs.String("server-image", "", "server installations: roll out this server image (NAME@sha256:…), a build that is not a signed release")
 	abort := fs.Bool("abort", false, "server installations: stop the running upgrade; every request goes back to the serving server")
 	addUpgradeFlags(fs)
 	if done, err := parseFlags(fs, args, out); done {

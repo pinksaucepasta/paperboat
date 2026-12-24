@@ -298,6 +298,9 @@ func updateTask(ctx context.Context, args []string, out io.Writer) error {
 		say(installation.TaskSucceeded, "", "")
 		return nil
 	}
+	if err := serverMayAsk(*dir, *target, time.Now()); err != nil {
+		return fail(err)
+	}
 	server := containers.ServerInstalled(*dir)
 	if server {
 		if err := roomNow(ctx, *dir, *shortStop); err != nil {

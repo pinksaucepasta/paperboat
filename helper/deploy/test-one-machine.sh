@@ -38,7 +38,7 @@ for role in relay edge; do
 done
 command -v nft >/dev/null || sudo apt-get install -y -q nftables >/dev/null
 docker build -q -t "$image:1" "$work" >/dev/null
-docker tag "$image:1" "$image:2"
+docker build -q -t "$image:2" --label second=image "$work" >/dev/null # another image, so another digest
 for _ in $(seq 30); do curl -fsS -u reader:registry-token -o /dev/null http://127.0.0.1:5000/v2/ && break; sleep 1; done
 docker login -u reader --password-stdin 127.0.0.1:5000 <<<registry-token >/dev/null 2>&1
 docker push -q "$image:1" >/dev/null
@@ -46,6 +46,7 @@ docker push -q "$image:2" >/dev/null
 docker push -q "$registry/relay:1" >/dev/null
 docker push -q "$registry/edge:1" >/dev/null
 docker logout 127.0.0.1:5000 >/dev/null
+second=$image:2@$(docker image inspect -f '{{index .RepoDigests 0}}' "$image:2" | sed 's/.*@//')
 listed() { echo "$registry/$1:1@$(docker image inspect -f '{{index .RepoDigests 0}}' "$registry/$1:1" | sed 's/.*@//')"; }
 printf '{"version":"development","images":{"server":"%s","relay":"%s","edge":"%s","caddy":"%s"}}\n' "$(listed server)" "$(listed relay)" "$(listed edge)" "$proxy" >"$work/images.json"
 docker rmi -f "$image:1" "$image:2" >/dev/null # so pbh has to fetch them; relay and edge are public images, which need no login
@@ -100,9 +101,13 @@ before=$(docker ps -qf name=server-)
 pbh apply
 [ "$(docker ps -qf name=server-)" = "$before" ] || fail "an apply without a change replaced the server"
 
+step "an image named by its tag is refused"
+if pbh apply --force --server-image "$image:2" 2>"$work/refused"; then fail "a tag was accepted"; fi
+grep -q sha256 "$work/refused" || fail "the refusal does not say what to give: $(cat "$work/refused")"
+
 step "a changed setting rolls out beside the serving server"
 echo "PAPERBOAT_MAIL_SITE_URL=https://site.example.test" | sudo tee -a "$settings" >/dev/null
-pbh apply --force --server-image "$image:2"
+pbh apply --force --server-image "$second"
 answers || fail "the server does not answer after the change"
 [ "$(docker ps -qf name=server-)" != "$before" ] || fail "the change did not reach the server"
 
@@ -115,13 +120,13 @@ answers || fail "a refused apply stopped the server"
 step "a node beside the server"
 sudo sed -i '/PAPERBOAT_TYPO/d; s/^PAPERBOAT_PARTS=.*/PAPERBOAT_PARTS=server,node/' "$settings"
 echo "PAPERBOAT_ADDRESS=$(hostname -I | cut -d' ' -f1)" | sudo tee -a "$settings" >/dev/null # a private one
-pbh apply --force --server-image "$image:2"
+pbh apply --force --server-image "$second"
 answers || fail "the server does not answer behind the edge"
 [ -n "$(sudo ss -Hltnp 'sport = :443' | grep paperboat-edge)" ] || fail "port 443 is not the edge's: $(sudo ss -ltnp 'sport = :443')"
 running() { docker ps -q --filter ancestor="$registry/relay:1" --filter ancestor="$registry/edge:1" | sort; }
 nodes=$(running)
 [ "$(echo "$nodes" | wc -w)" = 2 ] || fail "relay and edge do not both run"
-pbh apply --server-image "$image:2"
+pbh apply --server-image "$second"
 [ "$(running)" = "$nodes" ] || fail "an apply without a change replaced the node"
 
 step "uninstall leaves nothing"
