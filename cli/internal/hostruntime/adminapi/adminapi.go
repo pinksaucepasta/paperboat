@@ -57,6 +57,12 @@ const (
 	OpBindOwner  Op = "bind-owner"  // the login user's pb login pins its account for managed SSH (Windows)
 )
 
+// Codes of a refused update that pb --json passes on; rootupdate changed nothing.
+const (
+	CodeUpdateBusy = "update_busy"
+	CodeDiskFull   = "insufficient_disk_space"
+)
+
 // Role is the caller's class as the server sees it.
 type Role string
 

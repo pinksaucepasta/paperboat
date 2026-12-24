@@ -21,7 +21,7 @@ import { CaptureDetail, CaptureRow, durationMs, OpenRow, type Replay } from "@/c
 import { ConfirmAction, ListToolbar, UrlScope, useUrlFilter } from "@/components/list-toolbar"
 import type { ListFilter } from "@/components/filters"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
@@ -152,7 +152,7 @@ function State({
         <EmptyDescription>{detail}</EmptyDescription>
       </EmptyHeader>
       {children ?? (
-        <Button variant="outline" size="sm" render={<Link href="/tunnels" />} nativeButton={false}>
+        <Button variant="outline" render={<Link href="/tunnels" />} nativeButton={false}>
           All tunnels
         </Button>
       )}
@@ -339,7 +339,7 @@ function Inspector({
           }
         >
           {channel.canReplay && (
-            <Button size="sm" onClick={() => void policy(true, true)}>
+            <Button onClick={() => void policy(true, true)}>
               Turn on capture
             </Button>
           )}

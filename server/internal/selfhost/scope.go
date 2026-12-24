@@ -375,7 +375,7 @@ func (s *Service) remove(ctx context.Context, id, actor string, authorizedScope 
 		return err
 	}
 	defer func() { returnErr = withTransactionRollbackFailure("remove_installation", returnErr, tx.Rollback()) }()
-	if err = lockTeamWrite(ctx, tx, actor, authorizedScope); err != nil {
+	if err = lockTeamWrite(findSQL(ctx, tx), actor, authorizedScope); err != nil {
 		return err
 	}
 	if err = removeTx(ctx, tx, id, actor, authorizedScope); err != nil {
@@ -421,23 +421,27 @@ func removeTx(ctx context.Context, tx *sql.Tx, id, actor string, authorizedScope
 	return revokeIneligible(ctx, tx, scope)
 }
 
-// lockAdmin keeps the admin who made the line of a node for everyone an admin until the node is stored, as lockTeamWrite does for a team.
-func lockAdmin(ctx context.Context, tx *sql.Tx, operator string) error {
-	var id string
-	err := tx.QueryRowContext(ctx, `SELECT id FROM paperboat.operator_accounts WHERE id=$1 AND status='active' AND role='admin' FOR SHARE`, operator).Scan(&id)
+// lockMaker keeps whoever made the install line active until the node is stored, and an admin when the node is for everyone.
+func lockMaker(find finder, j *joining) error {
+	query := `SELECT 1 FROM paperboat.users WHERE id=$1 AND status='active' FOR SHARE`
+	if j.global() {
+		query = `SELECT 1 FROM paperboat.operator_accounts WHERE id=$1 AND status='active' AND role='admin' FOR SHARE`
+	}
+	err := find(query, j.maker)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrUnauthorized
 	}
 	return err
 }
 
-func lockTeamWrite(ctx context.Context, tx *sql.Tx, actor string, scope Scope) error {
+// lockTeamWrite keeps actor a manager of the team until the transaction ends.
+func lockTeamWrite(find finder, actor string, scope Scope) error {
 	if scope.Kind != "team" {
 		return nil
 	}
-	var role, owner string
-	err := tx.QueryRowContext(ctx, `SELECT m.role,t.owner_account FROM paperboat.teams t JOIN paperboat.team_members m USING(team_id) WHERE t.team_id=$1 AND m.account_id=$2 AND m.active AND t.deleted_at IS NULL FOR SHARE OF t,m`, scope.ID, actor).Scan(&role, &owner)
-	if err == sql.ErrNoRows || err == nil && role != "admin" && owner != actor {
+	err := find(`SELECT 1 FROM paperboat.teams t JOIN paperboat.team_members m USING(team_id) WHERE t.team_id=$1 AND m.account_id=$2 AND m.active AND t.deleted_at IS NULL
+ AND (m.role='admin' OR t.owner_account=$2) FOR SHARE OF t,m`, scope.ID, actor)
+	if errors.Is(err, sql.ErrNoRows) {
 		return ErrUnauthorized
 	}
 	return err

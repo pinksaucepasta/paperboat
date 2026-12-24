@@ -1,6 +1,6 @@
 import { ProhibitIcon } from "@phosphor-icons/react"
 import Link from "next/link"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 
 /** A page of an optional thing, opened by its address on a server that lacks it. */

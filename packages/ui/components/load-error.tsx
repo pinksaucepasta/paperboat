@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { isFinalRefusal } from "@/lib/api-error"
 import { cn } from "@/lib/utils"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { ErrorReference } from "@/components/error-reference"
 import { InPlaceOf } from "@/components/skeletons"
 
@@ -49,7 +49,7 @@ export function LoadError({
       ) : (
         <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
           {sentence}
-          <Button variant="outline" size="sm" disabled={trying} onClick={() => void again()}>
+          <Button variant="outline" disabled={trying} onClick={() => void again()}>
             {trying ? "Retrying…" : "Retry"}
           </Button>
         </span>

@@ -16,7 +16,7 @@ import { StatusDot } from "@/components/status-dot"
 import { LoadError } from "@/components/load-error"
 import { SectionHeading } from "@/components/section"
 import { TableRowsSkeleton } from "@/components/skeletons"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { ListHead, ListRow, ListTable } from "@/components/list-table"
 

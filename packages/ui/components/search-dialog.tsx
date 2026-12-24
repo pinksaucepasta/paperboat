@@ -3,7 +3,7 @@
 import { CircleNotchIcon } from "@phosphor-icons/react"
 import type { Icon } from "@phosphor-icons/react/lib"
 import { SearchButton } from "@/components/search-button"
-import { CommandDialog, CommandEmpty, CommandItem, CommandList } from "@/components/ui/command"
+import { CommandDialog, CommandEmpty, CommandItem, CommandList } from "@/components/command"
 
 /** The header's search button and the box it (or ⌘K / Ctrl+K) opens. Its content is mounted per opening. */
 export function SearchDialog({

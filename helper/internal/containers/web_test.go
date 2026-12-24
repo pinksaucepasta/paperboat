@@ -17,7 +17,7 @@ func TestTheConsoleAndTheAdminPanelAreServedOnlyWhereTheyRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	sites := webSites(c, dir, map[string]string{"console": "127.0.0.1:3101", "admin": "127.0.0.1:3200"})
-	for _, want := range []string{"app.pb.example.test {\n\treverse_proxy 127.0.0.1:3101 {", "admin.pb.example.test {\n\treverse_proxy 127.0.0.1:3200 {"} {
+	for _, want := range []string{"app.pb.example.test {\n\t" + importCertificate + "\n\treverse_proxy 127.0.0.1:3101 {", "admin.pb.example.test {\n\t" + importCertificate + "\n\treverse_proxy 127.0.0.1:3200 {"} {
 		if !strings.Contains(sites, want) {
 			t.Errorf("no %q in\n%s", want, sites)
 		}
@@ -49,7 +49,7 @@ func TestTheConsoleAndTheAdminPanelAreServedOnlyWhereTheyRun(t *testing.T) {
 
 func TestTheFileStorageHasItsOwnName(t *testing.T) {
 	c := ServerConfig{Domain: "boat.example.test", Storage: true}
-	if sites := webSites(c, t.TempDir(), nil); !strings.Contains(sites, "files.boat.example.test {") || !strings.Contains(sites, "reverse_proxy "+storageS3) || !slices.Contains(c.Hosts(), c.FilesHost()) {
+	if sites := webSites(c, t.TempDir(), nil); !strings.Contains(sites, "files.boat.example.test {\n\t"+importCertificate+"\n") || !strings.Contains(sites, "reverse_proxy "+storageS3) || !slices.Contains(c.Hosts(), c.FilesHost()) {
 		t.Errorf("%q", sites)
 	}
 }

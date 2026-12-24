@@ -26,6 +26,6 @@ func TestPaperboatdStatusCarriesTheHostChildStartFailure(t *testing.T) {
 	waitFor(t, "the failure cleared", func() bool { return d.Status(context.Background()).HostFailure == "" })
 	hosts[0].exit()
 	waitFor(t, "the exit in status", func() bool {
-		return strings.Contains(d.Status(context.Background()).HostFailure, "the host child ended (exit 1)")
+		return strings.Contains(d.Status(context.Background()).HostFailure, "the host child ended at once (exit status 1)")
 	})
 }

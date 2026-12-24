@@ -3,7 +3,7 @@
 import { UploadSimpleIcon } from "@phosphor-icons/react"
 import { useRef, useState } from "react"
 import { cn } from "@/lib/utils"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/dialog"
 
 /**
  * Upload files to the terminal's machine: drop them or choose them. They land in the machine's

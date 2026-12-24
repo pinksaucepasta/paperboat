@@ -5,7 +5,7 @@ import { useEffect, useState, useSyncExternalStore } from "react"
 import { accountCall, type LinkInfo, type SignInResult } from "@/lib/accounts"
 import { AfterSignIn, useSignInResult } from "@/components/accounts/after-sign-in"
 import { AccountCard, Failed, NewPassword, TextInput } from "@/components/accounts/parts"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
 
 let linkToken: string | undefined

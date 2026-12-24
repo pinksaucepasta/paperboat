@@ -20,7 +20,7 @@ export function HeaderBar({ children, actions }: { children: React.ReactNode; ac
   return (
     <header className="sticky top-0 z-30 flex h-(--header-height) shrink-0 items-center gap-2 border-b bg-background/80 px-4 backdrop-blur md:px-6">
       {/* Phones only: the sidebar is a sheet there. */}
-      <SidebarTrigger size="icon" className="-ml-2 md:hidden [&_svg]:size-5" />
+      <SidebarTrigger size="icon-lg" className="-ml-2 md:hidden [&_svg]:size-5" />
       <Breadcrumb className="min-w-0 flex-1">
         <BreadcrumbList className="flex-nowrap text-sm">
           {crumbs.map((crumb, index) => (

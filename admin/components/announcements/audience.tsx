@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { ChoiceField, optionsOf, TextField } from "@/components/fields"
 import { personName, RecordLink, teamHref, teamName, userHref } from "@/components/links"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { useDebounced } from "@/hooks/use-debounced"
 import { useApiQuery, useFeature, type Data, type Schemas } from "@/lib/api"
 import { planName } from "@/lib/customers"
@@ -58,7 +58,7 @@ function PersonField({ kind, value, onChange }: { kind: string; value: string; o
     return (
       <div className="flex items-center justify-between gap-3 rounded-md bg-surface py-1.5 pr-1.5 pl-3 text-sm" data-audience-chosen>
         <span className="min-w-0 truncate">{person ? [person.name, person.below].filter(Boolean).join(", ") : one.isError ? "Couldn’t load who it is" : "Loading…"}</span>
-        <Button type="button" variant="ghost" size="sm" onClick={() => onChange("")}>
+        <Button type="button" variant="ghost" onClick={() => onChange("")}>
           Change
         </Button>
       </div>

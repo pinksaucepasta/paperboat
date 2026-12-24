@@ -7,7 +7,7 @@ import { inVault, samePlace, type Place } from "@/lib/envvault/places"
 import { listNamedVaults, namedVaultsKey } from "@/lib/recipe-vaults"
 import { MachinePicker } from "@/components/machine-picker"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { useShellState } from "@/lib/use-shell-state"
 
 const windows = (machine: Machine | undefined) => machine?.platform.toLowerCase() === "windows"

@@ -323,6 +323,9 @@ func (s *Service) inspect(ctx context.Context, actor string, in EnrollRequest, o
 	if inspection.Version != 1 || inspection.Nonce != nonce || !validLabel(inspection.Name, 80) || !validHost(inspection.EndpointHost, s.ingressFor(scope.Kind)) || len(inspection.Components) < 1 || len(inspection.Components) > 2 {
 		return nil, ErrInvalid
 	}
+	if scope.Kind != "global" && s.Names != nil && s.Names.owns(inspection.EndpointHost) {
+		return nil, invalidRegion("%s is a name for this Paperboat server's own nodes. Run the install line with --endpoint-host and this node's own address or name.", inspection.EndpointHost)
+	}
 	block, _ := pem.Decode([]byte(inspection.InfrastructureTLSCertificate))
 	if block == nil {
 		return nil, ErrInvalid
@@ -348,9 +351,14 @@ func (s *Service) inspect(ctx context.Context, actor string, in EnrollRequest, o
 		}
 	}
 	if j := in.join; j != nil {
-		// pbh installed what the token told it (JoinTarget): both roles, in the token's region, under the name of a node for everyone.
-		named := j.global() && s.Names != nil && inspection.EndpointHost != s.joinHost(j)
-		if named || len(inspection.Components) != 2 || inspection.Components[0].Region != j.region || inspection.Components[1].Region != j.region {
+		// pbh installed what the token told it (JoinTarget): both roles, in the token's region, and a node for everyone under the name it was
+		// given, or without names under the address it answers at.
+		misnamed := j.global() && inspection.EndpointHost != s.joinHost(j)
+		if j.global() && s.Names == nil {
+			dialed, _, _ := net.SplitHostPort(claimAddress)
+			misnamed = !sameHost(inspection.EndpointHost, dialed)
+		}
+		if misnamed || len(inspection.Components) != 2 || inspection.Components[0].Region != j.region || inspection.Components[1].Region != j.region {
 			return nil, invalidRegion("This machine was installed for something else. Run `sudo pbh uninstall` on it, then the install line again.")
 		}
 	}
@@ -432,7 +440,12 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 	if _, e = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, i.InstallationKey); e != nil {
 		return nil, "", e
 	}
-	if e = lockTeamWrite(ctx, tx, actor, scope); e != nil {
+	if join != nil {
+		if e = lockMaker(findSQL(ctx, tx), join); e != nil {
+			return nil, "", e
+		}
+	}
+	if e = lockTeamWrite(findSQL(ctx, tx), actor, scope); e != nil {
 		return nil, "", e
 	}
 	if e = lockScope(ctx, tx, scope); e != nil {
@@ -444,11 +457,6 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 		}
 	}
 	if scope.Kind == "global" {
-		if join != nil {
-			if e = lockAdmin(ctx, tx, join.maker); e != nil {
-				return nil, "", e
-			}
-		}
 		if e = s.hostFree(ctx, tx, i.EndpointHost, key); e != nil {
 			return nil, "", e
 		}
@@ -591,7 +599,7 @@ func (s *Service) hostFree(ctx context.Context, tx *sql.Tx, host string, key []b
 	}
 	var taken bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.selfhost_installations x JOIN paperboat.control_tunnel_nodes n ON n.id=x.node_id
- WHERE x.state='active' AND n.endpoint_host=$1 AND x.installation_public_key<>$2)`, host, key).Scan(&taken)
+ WHERE x.scope_kind='global' AND x.state='active' AND n.endpoint_host=$1 AND x.installation_public_key<>$2)`, host, key).Scan(&taken)
 	if err == nil && taken {
 		err = errMachineName
 	}

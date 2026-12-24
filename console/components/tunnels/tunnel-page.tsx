@@ -45,7 +45,7 @@ import { TunnelHostnames } from "@/components/tunnels/tunnel-hostnames"
 import { portRows, portService, PortTarget, TunnelPorts } from "@/components/tunnels/tunnel-ports"
 import { endedAt, TunnelStatus, tunnelState } from "@/components/tunnels/tunnel-status"
 import { TunnelViewers } from "@/components/tunnels/viewer-access"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { DangerRow, DangerZone, Section, SectionHeading } from "@/components/section"
 import { ErrorMessage } from "@/components/error-reference"
@@ -68,7 +68,7 @@ export function TunnelPage({ id }: { id: string }) {
         {query.isError ? (
           <div className="flex flex-col items-center gap-4 py-24 text-center text-sm text-muted-foreground">
             <ErrorMessage error={query.error} />
-            <Button variant="outline" size="sm" render={<Link href="/tunnels" />} nativeButton={false}>
+            <Button variant="outline" render={<Link href="/tunnels" />} nativeButton={false}>
               All tunnels
             </Button>
           </div>

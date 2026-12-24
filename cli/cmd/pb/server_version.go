@@ -169,13 +169,13 @@ func joinVersion(ctx context.Context, w io.Writer, version string) (err error) {
 	case "up_to_date":
 		return nil
 	case "restarting":
-		return waitJoined(ctx, version, outcome.At)
+		return waitConfirmed(ctx, version, outcome.At)
 	}
 	return errors.New(outcome.sentence())
 }
 
-// waitJoined waits until the service confirmed version, or went back.
-func waitJoined(ctx context.Context, version string, started time.Time) error {
+// waitConfirmed waits until the service confirmed version, or went back.
+func waitConfirmed(ctx context.Context, version string, started time.Time) error {
 	ctx, cancel := context.WithTimeout(ctx, joinConfirmLimit)
 	defer cancel()
 	ticker := time.NewTicker(joinConfirmPoll)
@@ -187,16 +187,56 @@ func waitJoined(ctx context.Context, version string, started time.Time) error {
 			switch state.Last.Result {
 			case "updated":
 				return nil
-			case "rolled_back", "failed":
-				return fmt.Errorf("pb %s did not work on this computer, so it is back on %s: %s", version, state.Version, state.Last.Error)
+			case "rolled_back":
+				rolledBack := updateRolledBack{to: version, reason: state.Last.Error}
+				return &adminclient.Refusal{Message: rolledBack.Error(), Cause: rolledBack}
+			case "failed":
+				return &adminclient.Refusal{Message: "The update to " + version + " failed: " + state.Last.Error}
 			}
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("pb %s did not finish starting; `pb update status` shows how it went", version)
+			return &adminclient.Refusal{Message: "pb " + version + " did not finish starting; `pb update status` shows how it went.", Cause: ctx.Err()}
 		case <-ticker.C:
 		}
 	}
+}
+
+// updateRolledBack is an update the service undid: the new version did not become ready and the previous one runs again.
+type updateRolledBack struct{ to, reason string }
+
+func (e updateRolledBack) Error() string {
+	return "The new version " + e.to + " did not become ready, so the previous version was restored: " + e.reason
+}
+
+// FailedStep is what stopped the update, as it appears in Error.
+func (e updateRolledBack) FailedStep() string { return e.reason }
+
+// finishUpdate prints an update answer; for one that restarts the service it first waits until the new version is
+// confirmed or undone, so the person is told which.
+func finishUpdate(command *cobra.Command, op adminapi.Op, response adminapi.Response) error {
+	var outcome updateOutcome
+	result := map[string]any{}
+	if json.Unmarshal(response.Result, &outcome) != nil || outcome.Result != "restarting" || json.Unmarshal(response.Result, &result) != nil {
+		return printUpdateResult(command, op, response)
+	}
+	end := func(bool) {}
+	if !updateJSON(command) {
+		end = hostruntimecmd.StartWaitStep(command.ErrOrStderr(), "Updating Paperboat from "+outcome.From+" to "+outcome.To+"...")
+	}
+	err := waitConfirmed(command.Context(), outcome.To, outcome.At)
+	end(err == nil)
+	if err != nil {
+		return err
+	}
+	result["result"] = "updated"
+	delete(result, "message")
+	raw, err := json.Marshal(result)
+	if err != nil {
+		return err
+	}
+	response.Result = raw
+	return printUpdateResult(command, op, response)
 }
 
 // installLineFor is the install line that brings version, for a pb that cannot replace itself: no administrator, no service,
@@ -264,6 +304,8 @@ func (o updateOutcome) sentence() string {
 		if o.From != "" {
 			return "Paperboat is already on " + o.From + "."
 		}
+	case "updated":
+		return "Updated Paperboat from " + o.From + " to " + o.To + "."
 	case "restarting":
 		if o.From != "" && o.To != "" {
 			return "Updating Paperboat from " + o.From + " to " + o.To + "; the service restarts now. Run `pb update status` to see the result."
@@ -292,7 +334,7 @@ func actionToServerVersion(command *cobra.Command) error {
 			return err
 		}
 	}
-	return printUpdateResult(command, adminapi.OpToServerVersion, response)
+	return finishUpdate(command, adminapi.OpToServerVersion, response)
 }
 
 func toServerVersion(command *cobra.Command, agreed string) (adminapi.Response, error) {
