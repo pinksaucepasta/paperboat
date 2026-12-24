@@ -448,6 +448,8 @@ try {
     try {
       await touch.goto(`${ORIGIN}/regions/eu`)
       await touch.getByRole("button", { name: "Helsinki 2" }).tap()
+      // A tap while the sheet still slides in can miss its button, as a finger's would.
+      await touch.waitForFunction(() => document.querySelector('[role="dialog"]')?.getAnimations({ subtree: true }).every((a) => a.playState !== "running") && !document.querySelector('[role="dialog"][data-starting-style]'))
       await touch.getByRole("button", { name: "Ready", exact: true }).tap()
       await touch.locator('[data-slot="tooltip-content"]').getByText("Ready").waitFor()
     } finally {

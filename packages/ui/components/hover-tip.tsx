@@ -1,7 +1,7 @@
 "use client"
 
 import { cn } from "cn"
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 /** A tooltip over a dot or a cut text that also opens on focus and, as a tooltip alone does not, on a tap. */
@@ -21,11 +21,14 @@ export function HoverTip({
   children?: React.ReactNode
 }) {
   const [open, setOpen] = useState(false)
+  // A finger does not hover: what a tap opened stays until a tap elsewhere, not until the layout moves under it.
+  const touched = useRef(false)
   return (
-    <Tooltip open={open} onOpenChange={setOpen}>
+    <Tooltip open={open} onOpenChange={(next, details) => (!next && touched.current && details.reason === "trigger-hover" ? details.cancel() : setOpen(next))}>
       <TooltipTrigger
         render={trigger}
         closeOnClick={false}
+        onPointerDown={(e) => (touched.current = e.pointerType === "touch")}
         onClick={() => setOpen(true)}
         aria-label={label}
         className={cn("relative z-10 -m-1.5 inline-flex rounded-sm p-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/30", className)}
