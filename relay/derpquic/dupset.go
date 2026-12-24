@@ -1,6 +1,8 @@
 package derpquic
 
 import (
+	"context"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -70,6 +72,18 @@ func (s *Server) registerLocked(route key.NodePublic, p *peerConn) (dropped *pee
 		s.unregisterLocked(dropped)
 	}
 	return dropped
+}
+
+// logShared tells of one more connection for a key that has members of them now, and of one ended by the cap: a line per
+// second each, so a storm of reconnects does not fill the log.
+func (s *Server) logShared(g Grant, members int, dropped bool) {
+	attrs := []slog.Attr{slog.Int("connections", members), slog.Uint64("generation", g.Generation), slog.String("account_id", g.AccountID), slog.String("endpoint_id", g.EndpointID)}
+	if members > 1 && oncePerSecond(&s.lastSharedLog) {
+		slog.LogAttrs(context.Background(), slog.LevelInfo, "relay key has several connections", attrs...)
+	}
+	if dropped && oncePerSecond(&s.lastDroppedLog) {
+		slog.LogAttrs(context.Background(), slog.LevelInfo, "relay connection dropped, too many for its key", attrs...)
+	}
 }
 
 // noteSendLocked records an authorized send of p and makes p, a member of a route with several connections, the
