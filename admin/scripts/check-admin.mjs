@@ -118,7 +118,7 @@ try {
 
   // ---- sign-in
   p = await signedIn()
-  await step("a page asks for sign-in and is opened afterwards; a wrong password says so with its reference", async () => {
+  await step("a page asks for sign-in and is opened afterwards; a wrong password says so, without a reference: it is no fault of ours", async () => {
     await p.goto(`${ORIGIN}/teams`)
     await p.waitForURL(/\/login/)
     await p.fill("#email", "root@example.test")
@@ -126,7 +126,7 @@ try {
     await p.fill("#password", "wrong")
     await p.getByRole("button", { name: "Continue" }).click()
     const said = await p.locator("[data-login-error]").textContent()
-    expect(said.includes("Sign-in failed") && said.includes("support_"), `said ${said}`)
+    expect(said.includes("Sign-in failed") && !said.includes("support_"), `said ${said}`)
     await p.fill("#password", "correct horse battery")
     await p.getByRole("button", { name: "Continue" }).click()
     await p.getByLabel("6-digit code").fill("123456") // the sixth digit sends it

@@ -184,7 +184,7 @@ export function LoginForm() {
                 ? "This link no longer works. Ask for a new one."
                 : error.message}
           </span>
-          {error instanceof ApiError && error.reference && <ErrorReference reference={error.reference} />}
+          <ErrorReference error={error} />
         </div>
       )}
       {step !== "codes" && (
