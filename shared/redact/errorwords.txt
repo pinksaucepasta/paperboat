@@ -1334,7 +1334,6 @@ complete
 complete_claim
 complete_maintenance
 completed
-completed_at
 completer
 completion
 completion_list
@@ -1359,9 +1358,7 @@ config-out
 config_apply
 config_compare
 config_compare_host_unavailable
-config_compare_invalid
 config_compare_stale
-config_compare_unavailable
 config_conflict
 config_content_hash
 config_environment
@@ -2773,7 +2770,6 @@ freeze
 fresh
 freshness
 from
-from_address
 from_segment
 from_sequence
 from_sshd
@@ -3187,7 +3183,6 @@ identity_public_key
 identity_renewal
 identity_renewed
 identity_required
-identity_signature
 identity_state
 identity_unavailable
 identitybootstrap
@@ -3998,7 +3993,6 @@ machine_device_type_failed
 machine_down
 machine_edge_unavailable
 machine_enrolled
-machine_enrollment
 machine_environment_unavailable
 machine_events
 machine_events_answer
@@ -5087,10 +5081,6 @@ pairing_install_material
 pairing_lifetime
 pairing_owner_unavailable
 pairing_platform_unsupported
-pairing_reset_conflict
-pairing_reset_denied
-pairing_reset_invalid
-pairing_reset_unavailable
 pairs
 panel
 panic
@@ -5305,7 +5295,6 @@ password_ciphertext
 password_common
 password_rules
 password_sign_in_off
-password_stored
 password_updated
 password_vault
 passwordless
@@ -6650,7 +6639,6 @@ retire
 retire_idle
 retired
 retired_machine_id
-retired_machine_ids
 retract
 retracted
 retried
@@ -7456,7 +7444,6 @@ ssh_session_ended
 ssh_session_refused
 ssh_session_started
 ssh_target_not_ready
-ssh_target_port
 ssh_turned_off
 ssh_unreachable
 ssh_user
@@ -8051,7 +8038,6 @@ tls_error
 tls_handshake
 tls_handshake_rate
 tls_hostname
-tls_mode
 tls_name_conflict
 tls_not_found
 tls_pin
