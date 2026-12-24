@@ -359,11 +359,13 @@ func configAssignmentClear(service *controlplane.ConfigAssignmentService) http.H
 			if writeConfigAssignmentFailure(w, r, err, "Config assignment could not be cleared.") {
 				return
 			}
-			status := 400
+			status, code := 400, "assignment_clear_failed"
 			if errors.Is(err, controlplane.ErrAssignmentConflict) {
 				status = 409
+			} else if errors.Is(err, controlplane.ErrAssignmentForbidden) {
+				status, code = 404, "not_found_or_forbidden"
 			}
-			writeError(w, r, status, "assignment_clear_failed", "Config assignment could not be cleared.")
+			writeError(w, r, status, code, "Config assignment could not be cleared.")
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)

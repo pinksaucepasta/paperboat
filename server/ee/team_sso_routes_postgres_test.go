@@ -49,7 +49,7 @@ var ssoOpenRoutes = map[string]string{
 	"GET /v1/lazy-policies":                               "one's own machines",
 	"GET /v1/private-names/{name}":                        "says whether a name is a private one, to anybody",
 	"POST /v1/terminal-sessions/details":                  "leaves the team's terminals out",
-	"POST /v1/team-inbox/files":                           "leaves the team's requests out",
+	"POST /v1/machines/setup":                             "one's own computer in Personal, whatever the workspace",
 	"DELETE /v1/inspector/credentials/{credential_id}":    "giving one's own credential back",
 	"DELETE /v1/machines/{machine_id}":                    "removing a machine",
 	"POST /v1/machines/{machine_id}/disconnect":           "disconnecting a machine",
@@ -84,7 +84,7 @@ var ssoElsewhere = map[string]string{
 	"/v1/team-roles": ssoPublic, "/v1/trust/": ssoPublic, "/v1/test-fixtures/": ssoPublic, "/v1/webhooks/": ssoPublic, "GET /v1/edges": ssoPublic, "GET /v1/relays": ssoPublic,
 	"/oauth2/": ssoSignIn, "/v1/auth/": ssoSignIn, "/v1/browser-access/i": ssoSignIn,
 	"/v1/operator/": ssoOperator, "/v1/operations/status/nodes": ssoOperator,
-	"/v1/account": ssoOwn, "/v1/me": ssoOwn, "/v1/e2ee/": ssoOwn, "/v1/endpoints/": ssoOwn, "/v1/github/": ssoOwn, "/v1/mcp-": ssoOwn, "/v1/peer-": ssoOwn, "/v1/operations/{operation_id}": ssoOwn,
+	"/v1/account": ssoOwn, "/v1/me": ssoOwn, "/v1/e2ee/": ssoOwn, "/v1/endpoints/": ssoOwn, "/v1/github/": ssoOwn, "/v1/mcp-": ssoOwn, "/v1/peer-": ssoOwn,
 	"/v1/billing/workspaces/personal": ssoOwn, "/v1/diagnostic-upload-intents": ssoOwn, "/v1/transfer-destination-default": ssoOwn, "/v1/apps/{app_id}/device": ssoOwn, "/v1/apps/{app_id}/deliveries/{delivery_id}/held": ssoOwn, "GET /v1/selfhost/ports": ssoPublic, "/v1/app-deliveries": ssoOwn,
 	"/v1/file-transfer-sessions/release": ssoOwn, "/v1/operation-access-sessions/release": ssoOwn,
 	"/v1/environment-vault": ssoOwnVault, "/v1/environment/grants": ssoOwnVault, "GET /v1/environment/scopes": ssoOwnVault, "POST /v1/environment/teams": ssoOwnVault,
@@ -105,6 +105,7 @@ var ssoInWorkspace = map[string]bool{
 	"GET /v1/environment/scopes/{kind}/{owner_id}": true, "PUT /v1/environment/scopes/{kind}/{owner_id}": true,
 	"GET /v1/environment/scopes/{owner_kind}/{owner_id}/records": true, "PUT /v1/environment/scopes/{owner_kind}/{owner_id}/records": true,
 	"GET /v1/environment/scopes/{owner_kind}/{owner_id}/records/{record_id}": true,
+	"GET /v1/team-inbox/manifest-grants":                                     true, "POST /v1/team-inbox/files": true, // of the account's own list they leave the team's requests out
 }
 
 // ssoWalked are walked although the start of their path is in ssoElsewhere.
@@ -241,7 +242,7 @@ func ssoBodies() map[string]string {
 		"POST /v1/machines/{machine_id}/replace":                                   `{"retired_machine_id":"ssowalk_own"}`,
 		"POST /v1/machines/{machine_id}/ssh-certificate":                           `{"machine_generation":1,"public_key":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}`,
 		"POST /v1/machines/{machine_id}/ssh-descriptor":                            `{"source_machine_id":"ssowalk_own",` + op + `}`,
-		"POST /v1/machines/{machine_id}/ssh-host-keys/{set_id}/promote":            `{"machine_generation":1,"expected_fingerprint":"SHA256:` + strings.TrimRight(raw(32), "=") + `"}`,
+		"POST /v1/machines/{machine_id}/ssh-host-keys/{set_id}/promote":            `{"machine_generation":1,"expected_fingerprint":"SHA256:` + strings.Repeat("A", 42) + `E"}`,
 		"PUT /v1/machines/{machine_id}/ssh-target":                                 `{"machine_generation":1,"os_user":"dev","port":22}`,
 		"POST /v1/machines/{machine_id}/tunnels":                                   `{"workspace":"` + ssoTeam + `","name":"new","access_mode":"team","origin":{"scheme":"http","address":"127.0.0.1:3000"}}`,
 		"PUT /v1/recordings/{recording_id}/name":                                   `{"name_sealed":"` + raw(64) + `"}`,
@@ -390,7 +391,7 @@ func newSSOWalk(t *testing.T) *ssoWalk {
 	t.Cleanup(func() { _ = server.Store().Close() })
 	w := &ssoWalk{t: t, server: server, bodies: ssoBodies(), queries: ssoQueries(), paths: strings.NewReplacer("/v1/config-repositories/{repository_id}", "/v1/config-repositories/ssowalk_repository",
 		"{team_id}", ssoTeam, "{ws}", ssoTeam, "{owner_id}", ssoTeam, "{owner_kind}", "team", "/scopes/{kind}", "/scopes/team", "/audit-streams/{kind}", "/audit-streams/https",
-		"{machine_id}", ssoMachine, "{machine}", ssoMachine, "{session_id}", ssoTerminal, "{invitation_id}", "ssowalk_invitation", "{service_id}", "ssowalk_service", "{route_id}", "ssowalk_route", "{domain_id}", ssoDomain, "{request_id}", "ssowalk_request",
+		"{machine_id}", ssoMachine, "{machine}", ssoMachine, "{session_id}", ssoTerminal, "{invitation_id}", "ssowalk_invitation", "{service_id}", "ssowalk_service", "{route_id}", "ssowalk_route", "{domain_id}", ssoDomain, "{request_id}", "ssowalk_request", "{operation_id}", "ssowalk_operation",
 		"{environment_id}", "env_ssowalk", "{enrollment_id}", "ssowalk_enrollment", "{recording_id}", ssoRecording, "{approval_id}", "ssowalk_approval", "{set_id}", "keyset_00000000-0000-4000-8000-000000000001",
 		"{file_id}", "ssowalk_file", "{app_id}", "machine_ssowalk_phone", "{user_code}", "WALK2345", "{policy_id}", "ssowalk_policy", "{credential_id}", "ssowalk_credential", "{resource_kind}", "tunnel", "{resource_id}", ssoTunnel, "{key_id}", "ssowalk_key", "{id}", "ssowalk_token", "{account_id}", ssoBoss,
 		"{tunnel_id}", ssoTunnel, "{tunnelID}", ssoTunnel, "{regionID}", "eu", "{serverID}", "ssowalk_server", "{installationID}", "ssowalk_installation", "{joinID}", "ssowalk_join",
@@ -436,6 +437,7 @@ func newSSOWalk(t *testing.T) *ssoWalk {
  VALUES('ssowalk_own',$1,'env_ssowalk_own','own-box','linux','amd64','/workspace','online','occupied',true,ARRAY['tunnel_host'],ARRAY['tunnel_host'])`, ssoAdmin)
 	w.exec(`INSERT INTO paperboat.tunnels(id,account_id,owner_team_id,name,access_mode,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,$3,'walk','team',$4,$5,'ssowalk_own',$2)`, ssoTunnel, ssoAdmin, ssoTeam, endpoint, "https://"+testutil.EndpointLabel(endpoint)+".example.test")
 	w.exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,origin_scheme,origin_address,created_by_actor_id,updated_by_actor_id) VALUES('ssowalk_route',$1,'web','http','catch_all','http','127.0.0.1:3000',$2,$2)`, ssoTunnel, ssoAdmin)
+	w.exec(`INSERT INTO paperboat.operations(id,account_id,idempotency_key,request_hash,operation_type,resource_kind,resource_id,correlation_id) VALUES('ssowalk_operation',$1,'ssowalk_operation',sha256('walk'),'route.patch','route','ssowalk_route','walk')`, ssoAdmin)
 	w.exec(`INSERT INTO paperboat.inspector_credentials(credential_id,token_hash,account_id,owner_account_id,resource_kind,resource_id,route_id,action,resource_generation,route_generation,target_generation,issued_at,expires_at)
  SELECT 'ssowalk_credential',sha256('walk'),$2,$2,'tunnel',t.id,r.id,'inspect',t.generation,r.generation,r.generation,now(),now()+interval '5 minutes' FROM paperboat.tunnels t JOIN paperboat.tunnel_routes r ON r.tunnel_id=t.id WHERE t.id=$1`, ssoTunnel, ssoAdmin)
 	w.exec(`INSERT INTO paperboat.team_inbox_requests(request_id,operation_id,team_id,sender_account,recipient_account,source_machine_id,destination_machine_id,batch_id,manifest_digest,sealed_manifest,file_count,total_bytes,status,decision_kind,policy_generation,expires_at)
@@ -475,7 +477,8 @@ const ssoRefusal = "403 team_sso_required"
 var ssoLeaks = []string{ssoMachine, ssoOwnMachine, "brought-box", "ssowalk_policy", "ssowalk_repository", "team-dotfiles", ssoTerminal, ssoTunnel, ssoRecording, ssoDomain, "team-box", "sso-walk.example.test", "ssowalk_service", "ssowalk_request", "ssowalk_server", "ssowalk_installation"}
 
 // otherSignIn is a refusal of the way the request was signed in: the console's where pb is asked, or the other way round.
-var otherSignIn = regexp.MustCompile(`^(401 unauthenticated|403 (origin_failed|insufficient_scope|browser_session_required))\b`)
+// The page of a shared terminal reads the browser's sign-in only.
+var otherSignIn = regexp.MustCompile(`^(401 unauthenticated|403 (origin_failed|insufficient_scope|browser_session_required)|404 terminal_access_required)\b`)
 
 // refused is why the route, asked by the admin from the console and from pb, did not ask for the sign-in; empty when it
 // did both times, or once and the other time does not take that kind of session.
