@@ -58,6 +58,7 @@ var (
 
 	errCodeUnknown = &selfhost.JoinError{Code: "join_unknown", Message: "This install line is not valid. " + joinAgain}
 	errCodeUsed    = &selfhost.JoinError{Code: "join_used", Message: "This install line was already used for another machine. " + joinAgain}
+	errCodeGone    = &selfhost.JoinError{Code: "join_used", Message: "This install line was already used, and what it added no longer runs on this machine. " + joinAgain}
 	errCodeExpired = &selfhost.JoinError{Code: "join_expired", Message: "This install line has expired: it is good for one hour. " + joinAgain}
 
 	versionPattern = regexp.MustCompile(`^[A-Za-z0-9._+-]{1,64}$`)
@@ -261,7 +262,9 @@ func (m *Machines) Join(ctx context.Context, r *http.Request, body []byte, in Jo
 		code, err := m.code(ctx, tx, in.Code)
 		again := code.user == id
 		if err == nil && again { // the same line again gives back only what the machine still has: a page may have moved away since
-			code.parts, err = stillRuns(ctx, tx, id, code.parts)
+			if code.parts, err = stillRuns(ctx, tx, id, code.parts); err == nil && len(code.parts) == 0 {
+				err = errCodeGone
+			}
 		}
 		whole := code.operator == "" && slices.Contains(code.parts, string(installation.Server)) // set up as one, or restored
 		standby := pagesOf(code.parts)
