@@ -528,8 +528,8 @@ func (e *e2eCore) pebbleRoots() error {
 }
 
 // blockDirect drops traffic between every pair of machines, so native connections must go through the relay. All UDP but a
-// name lookup and what goes to the relay and the edge: a direct path was still found over an address other than the machine's
-// own one (2026-12-24: pb ping said direct with only those blocked).
+// name lookup and what goes to the relay, the edge and a published LAN: a direct path was still found over an address
+// other than the machine's own one (2026-12-24: pb ping said direct with only those blocked).
 func (e *e2eCore) blockDirect() error { return e.directRules("-I") }
 
 // unblockDirect removes blockDirect's rules.
@@ -550,6 +550,8 @@ func (e *e2eCore) directRules(action string) error {
 		for _, port := range allowed { // inserted later, so before the drop
 			rules = append(rules, []string{"iptables", action, "OUTPUT", "-p", "udp", "--dport", port, "-j", "ACCEPT"})
 		}
+		// The publisher's own LAN stays: no other machine has a way there, so it is no direct path.
+		rules = append(rules, []string{"iptables", action, "OUTPUT", "-p", "udp", "-d", lanSubnet, "-j", "ACCEPT"})
 		for _, rule := range rules {
 			if _, err := e.docker(machine, rule...); err != nil {
 				return err
