@@ -69,6 +69,7 @@ sudo install -d -m 0755 /etc/paperboat
 sudo install -m 0600 /dev/stdin "$settings" <<SETTINGS
 # my Paperboat
 PAPERBOAT_PARTS=server
+PAPERBOAT_ADDRESS=$(hostname -I | cut -d' ' -f1)
 PAPERBOAT_SERVER_IMAGE=$image
 PAPERBOAT_REGISTRY_USER=reader
 PAPERBOAT_REGISTRY_TOKEN=wrong
@@ -135,7 +136,6 @@ pbh apply --force --server-image "$second" --console-image "$(docker image inspe
 
 step "a node beside the server"
 sudo sed -i 's/^PAPERBOAT_PARTS=.*/PAPERBOAT_PARTS=server,console,admin,node/' "$settings"
-echo "PAPERBOAT_ADDRESS=$(hostname -I | cut -d' ' -f1)" | sudo tee -a "$settings" >/dev/null # a private one
 pbh apply --force --server-image "$second"
 answers || fail "the server does not answer behind the edge"
 [ "$(page app)" = page-console:1 ] || fail "the console does not answer behind the edge"

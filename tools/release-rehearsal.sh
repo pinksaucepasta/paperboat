@@ -74,6 +74,7 @@ printf '127.0.0.1 %s get.%s\n' "$api" "$domain" | sudo tee -a /etc/hosts >/dev/n
 # The server's one settings file: plain settings, secrets inline and as NAME_FILE (pbh copies them owner-only).
 cat > server.env <<EOF
 PAPERBOAT_PARTS=server
+PAPERBOAT_ADDRESS=$(hostname -I | cut -d' ' -f1)
 PAPERBOAT_DOMAIN=$domain
 PAPERBOAT_OPERATOR_EMAIL=ops@$domain
 PAPERBOAT_DATABASE_DSN_FILE=$work/secrets/db
