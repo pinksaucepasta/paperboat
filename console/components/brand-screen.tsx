@@ -51,7 +51,7 @@ export function Heading({ title, text }: { title: string; text: React.ReactNode 
 /** A finished request: an icon, what happened and what to do next. */
 export function Outcome({ icon, title, children }: { icon: React.ReactNode; title: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-3 text-center">
+    <div className="flex w-full flex-col items-center gap-3 text-center">
       {icon}
       <h1 className="font-heading text-2xl font-semibold tracking-[-0.02em]">{title}</h1>
       {/* Full width, so an error's long reference is cut inside it instead of widening the page. */}
