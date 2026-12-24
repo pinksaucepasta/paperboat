@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -176,5 +177,36 @@ func TestOneBadCertificateMessageCostsOnlyItself(t *testing.T) {
 	page = page[:1]
 	if err := worker.Start(t.Context()); err != nil {
 		t.Fatalf("a message left out ends the start: %v", err)
+	}
+}
+
+// The same for the connections of the tunnels: one the registry cannot take does not stop the changes of the others.
+func TestOneBadTunnelConnectionCostsOnlyItself(t *testing.T) {
+	publicKey, thumbprint := durableWorkerIdentity(t)
+	good, bad := durableWorkerAssignmentForTunnel(publicKey, thumbprint, "good"), durableWorkerAssignmentForTunnel(publicKey, thumbprint, "bad")
+	fine := bad.ConfigContentHash
+	bad.ConfigContentHash = "sha256:ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+	admissions, err := datacarrier.NewDurableAdmissionRegistry(datacarrier.DurableAdmissionRegistryConfig{NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := &workerSnapshotSource{}
+	reporter, faults := recordFaults(t)
+	worker := &RouteWorker{
+		Registry: route.NewRegistry(""), Source: source, Observer: &appendRouteObserver{}, State: node.New("edge_1"), Reporter: reporter,
+		NodeID: "edge_1", ProcessEpoch: "edge_epoch_1", Carrier: &workerCarrierProbe{}, DurableAdmissions: admissions,
+		Ready: func(context.Context, []route.RouteRule) error { return nil }, Pulse: make(chan time.Time), DrainTimeout: time.Second,
+	}
+	for _, held := range []int{1, 1, 2} {
+		if held == 2 {
+			bad.ConfigContentHash = fine
+		}
+		source.snapshot = control.RouteSnapshot{Routes: []control.RouteAssignment{good, bad}, Complete: true, Canonical: true}
+		if err := worker.reconcile(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := admissions.Snapshot(); len(got) != held || !slices.ContainsFunc(got, func(a datacarrier.DurableAdmission) bool { return a.RouteID == good.RouteID }) || len(*faults) != 1 {
+			t.Fatalf("held %+v with %d reports, want %d with 1", got, len(*faults), held)
+		}
 	}
 }

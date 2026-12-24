@@ -1,12 +1,15 @@
 package datacarrier
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/tls"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -158,6 +161,8 @@ func (r *DurableAdmissionRegistry) ProcessEpoch() string {
 
 // Replace installs one complete canonical assignment set. Draining and
 // detached rows are retained for inspection but never authorize new streams.
+// An admission it cannot take (invalid, older than the held one, or contradicting another) is left out and named in
+// an AdmissionsLeftOut; what is held of that assignment stays.
 func (r *DurableAdmissionRegistry) Replace(admissions []DurableAdmission, now time.Time) error {
 	if r == nil {
 		return ErrDurableAdmissionInvalid
@@ -176,26 +181,61 @@ func (r *DurableAdmissionRegistry) Replace(admissions []DurableAdmission, now ti
 		}
 	}
 	r.mu.RUnlock()
+	var cause error
+	leftOut := make(map[string]string) // route by assignment
+	leaveOut := func(admission DurableAdmission, err error) {
+		cause = cmp.Or(cause, err)
+		leftOut[assignmentFenceKey(admission)] = admission.RouteID
+	}
+	byIdentity := make(map[string][]DurableAdmission)
 	for _, admission := range admissions {
 		if err := admission.Validate(r.nodeID, r.processEpoch, now); err != nil {
-			return err
+			leaveOut(admission, err)
+			continue
 		}
 		if held := currentGenerations[assignmentFenceKey(admission)]; admission.AssignmentGeneration < held && !currentAdmissions[admission] {
 			// Opaque server ids and numbers only: the operator reads which assignment went backwards.
-			return fmt.Errorf("%w: assignment %s of route %s is at generation %d, held %d", ErrDurableAdmissionConflict, admission.AssignmentID, admission.RouteID, admission.AssignmentGeneration, held)
+			leaveOut(admission, fmt.Errorf("%w: assignment %s of route %s is at generation %d, held %d", ErrDurableAdmissionConflict, admission.AssignmentID, admission.RouteID, admission.AssignmentGeneration, held))
+			continue
+		}
+		key := durableIdentityKey(admission.Identity)
+		byIdentity[key] = append(byIdentity[key], admission)
+	}
+	for key, group := range byIdentity {
+		entry := newDurableAdmissionEntry(group[0])
+		routes := make(map[string]int, len(group))
+		contradictory := false
+		for _, admission := range group {
+			routes[admission.RouteID]++
+			contradictory = contradictory || !entry.sameVerifier(admission)
+		}
+		for _, admission := range group {
+			switch {
+			case contradictory:
+				leaveOut(admission, fmt.Errorf("%w: identity has conflicting verifier material", ErrDurableAdmissionConflict))
+			case routes[admission.RouteID] > 1:
+				leaveOut(admission, fmt.Errorf("%w: duplicate route assignment", ErrDurableAdmissionConflict))
+			default:
+				entry.byRoute[admission.RouteID] = admission
+			}
+		}
+		if len(entry.byRoute) != 0 {
+			next[key] = entry
+		}
+	}
+	for admission := range currentAdmissions {
+		if _, listed := leftOut[assignmentFenceKey(admission)]; !listed {
+			continue
 		}
 		key := durableIdentityKey(admission.Identity)
 		entry, exists := next[key]
 		if !exists {
-			entry = durableAdmissionEntry{identity: admission.Identity, edgeProcessEpoch: admission.EdgeProcessEpoch, machineIdentityPublicKey: admission.MachineIdentityPublicKey, machineIdentityThumbprint: admission.MachineIdentityThumbprint, byRoute: make(map[string]DurableAdmission)}
-		} else if entry.machineIdentityPublicKey != admission.MachineIdentityPublicKey || entry.machineIdentityThumbprint != admission.MachineIdentityThumbprint || entry.edgeProcessEpoch != admission.EdgeProcessEpoch {
-			return fmt.Errorf("%w: identity has conflicting verifier material", ErrDurableAdmissionConflict)
+			entry = newDurableAdmissionEntry(admission)
+			next[key] = entry
 		}
-		if _, duplicate := entry.byRoute[admission.RouteID]; duplicate {
-			return fmt.Errorf("%w: duplicate route assignment", ErrDurableAdmissionConflict)
+		if _, taken := entry.byRoute[admission.RouteID]; !taken && entry.sameVerifier(admission) {
+			entry.byRoute[admission.RouteID] = admission
 		}
-		entry.byRoute[admission.RouteID] = admission
-		next[key] = entry
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -207,7 +247,27 @@ func (r *DurableAdmissionRegistry) Replace(admissions []DurableAdmission, now ti
 		close(r.changed)
 		r.changed = nil
 	}
+	if cause != nil {
+		return &AdmissionsLeftOut{RouteIDs: slices.Collect(maps.Values(leftOut)), cause: cause}
+	}
 	return nil
+}
+
+// AdmissionsLeftOut is Replace's error when it could not take some of the admissions. All others are installed.
+type AdmissionsLeftOut struct {
+	RouteIDs []string
+	cause    error // the first one's
+}
+
+func (e *AdmissionsLeftOut) Error() string { return e.cause.Error() }
+func (e *AdmissionsLeftOut) Unwrap() error { return e.cause }
+
+func newDurableAdmissionEntry(a DurableAdmission) durableAdmissionEntry {
+	return durableAdmissionEntry{identity: a.Identity, edgeProcessEpoch: a.EdgeProcessEpoch, machineIdentityPublicKey: a.MachineIdentityPublicKey, machineIdentityThumbprint: a.MachineIdentityThumbprint, byRoute: make(map[string]DurableAdmission)}
+}
+
+func (e durableAdmissionEntry) sameVerifier(a DurableAdmission) bool {
+	return e.machineIdentityPublicKey == a.MachineIdentityPublicKey && e.machineIdentityThumbprint == a.MachineIdentityThumbprint && e.edgeProcessEpoch == a.EdgeProcessEpoch
 }
 
 func (r *DurableAdmissionRegistry) Snapshot() []DurableAdmission {

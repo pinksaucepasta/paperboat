@@ -868,10 +868,13 @@ func (w *RouteWorker) reconcileAccessor(ctx context.Context) error {
 		if len(leftOut) != 0 && len(mapped) == 0 {
 			return cause // not one bad entry (this node's clock or carrier certificate): what the edge holds stays
 		}
-		w.refused.report(ctx, w.Reporter, "tunnel_admission", "private_connections_left_out", leftOut, cause)
-		if err = w.AccessorAdmissions.Replace(mapped, time.Now().UTC()); err != nil {
+		var refused *datacarrier.AdmissionsLeftOut
+		if err = w.AccessorAdmissions.Replace(mapped, time.Now().UTC()); errors.As(err, &refused) {
+			leftOut, cause = append(leftOut, refused.RouteIDs...), errors.Join(cause, err)
+		} else if err != nil {
 			return err
 		}
+		w.refused.report(ctx, w.Reporter, "tunnel_admission", "private_connections_left_out", leftOut, cause)
 		w.noteAdmitted(false, true)
 	}
 	return nil
@@ -998,7 +1001,7 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) error {
 			if admissionErr != nil {
 				return admissionErr
 			}
-			if err := w.DurableAdmissions.Replace(admissions, time.Now().UTC()); err != nil {
+			if err := w.admit(ctx, admissions); err != nil {
 				return err
 			}
 			w.canonicalPendingAdmissions = true
@@ -1067,7 +1070,7 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) error {
 				if admissionErr != nil {
 					return admissionErr
 				}
-				if err := w.DurableAdmissions.Replace(admissions, time.Now().UTC()); err != nil {
+				if err := w.admit(ctx, admissions); err != nil {
 					return err
 				}
 				w.canonicalPendingAdmissions = true
@@ -1106,7 +1109,7 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) error {
 			if activeAdmissionErr != nil {
 				return activeAdmissionErr
 			}
-			if err := w.DurableAdmissions.Replace(activeAdmissions, time.Now().UTC()); err != nil {
+			if err := w.admit(ctx, activeAdmissions); err != nil {
 				return err
 			}
 			w.canonicalPendingAdmissions = len(probeFailures) != 0
@@ -1138,7 +1141,7 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) error {
 					if admissionErr != nil {
 						return admissionErr
 					}
-					if err := w.DurableAdmissions.Replace(admissions, time.Now().UTC()); err != nil {
+					if err := w.admit(ctx, admissions); err != nil {
 						return err
 					}
 					w.canonicalPendingAdmissions = true
@@ -1150,7 +1153,7 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) error {
 				if admissionErr != nil {
 					return admissionErr
 				}
-				if err := w.DurableAdmissions.Replace(admissions, time.Now().UTC()); err != nil {
+				if err := w.admit(ctx, admissions); err != nil {
 					return err
 				}
 			}
@@ -1659,6 +1662,21 @@ func canonicalPendingAdmissionAssignments(candidate, previous, desired []control
 // first saw both. The server authorizes its carrier as long (runtimeattachment.previousCarrierGrace).
 const replacedWorkerGrace = 30 * time.Second
 
+// admit installs the admissions of the tunnels' connections. One the registry cannot take is reported and costs only its
+// own route.
+func (w *RouteWorker) admit(ctx context.Context, admissions []datacarrier.DurableAdmission) error {
+	err := w.DurableAdmissions.Replace(admissions, time.Now().UTC())
+	var refused *datacarrier.AdmissionsLeftOut
+	var routes []string
+	if errors.As(err, &refused) {
+		routes = refused.RouteIDs
+	} else if err != nil {
+		return err
+	}
+	w.refused.report(ctx, w.Reporter, "tunnel_admission", "tunnel_connections_left_out", routes, err)
+	return nil
+}
+
 // pendingAdmissions admits the candidates and the previous assignments still needed next to them; a replaced worker's
 // only until its grace ends, however often the candidate is retried.
 func (w *RouteWorker) pendingAdmissions(candidate, previous, desired []control.RouteAssignment) ([]datacarrier.DurableAdmission, error) {
@@ -2138,7 +2156,7 @@ func (w *RouteWorker) fenceChangedViewerPolicy(ctx context.Context, desired, sel
 	if err != nil {
 		return err
 	}
-	if err := w.DurableAdmissions.Replace(admissions, time.Now().UTC()); err != nil {
+	if err := w.admit(ctx, admissions); err != nil {
 		return err
 	}
 	w.canonicalPendingAdmissions = true

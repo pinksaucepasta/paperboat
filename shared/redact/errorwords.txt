@@ -8260,6 +8260,7 @@ tunnel_cleanup
 tunnel_config_generations
 tunnel_config_snapshot
 tunnel_conflict
+tunnel_connections_left_out
 tunnel_create
 tunnel_create_failed
 tunnel_create_partial
