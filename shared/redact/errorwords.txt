@@ -6609,6 +6609,7 @@ responses
 responses_over_200_ms
 responses_over_500_ms
 responsive
+rest
 restart
 restart_event_stream
 restart_pagination
@@ -8391,6 +8392,7 @@ under_30s
 under_7d
 underscore
 underscores
+understood
 undo
 undocumented
 undoing
@@ -8794,6 +8796,7 @@ way
 web
 webhook
 webhook_url
+website
 websites
 websocket
 websocket_ticket
