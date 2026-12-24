@@ -106,6 +106,14 @@ func TestAReportBecomesAProblemAndOneMailOnPostgres(t *testing.T) {
 	if err != nil || answer.Watch == nil || answer.Watch.Mail.Password != "not-a-real-password" || !slices.Contains(answer.Watch.To, address) {
 		t.Fatalf("watcher: %+v %v", answer.Watch, err)
 	}
+	// Without a mail server the watcher is told that, not left with nothing to go by.
+	execute(`UPDATE paperboat.installation_machines SET report_signed_at=NULL WHERE machine_id=$1`, watcher)
+	service.Mail.SMTPHost = ""
+	req, body = request(watcher, installation.Report{Version: "2026.12.30"})
+	if answer, err = service.Report(ctx, req, body); err != nil || answer.Watch == nil || answer.Watch.Mail.Host != "" {
+		t.Fatalf("watcher without mail: %+v %v", answer.Watch, err)
+	}
+	service.Mail.SMTPHost = "smtp.example.test"
 	req, body = request(watcher, installation.Report{Version: "2026.12.30", Disks: []installation.Disk{{Path: "/", UsedBytes: 2, Bytes: 1}}})
 	if _, err := service.Report(ctx, req, body); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("an impossible disk: %v", err)

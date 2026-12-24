@@ -122,6 +122,13 @@ func TestTheWatcherTellsAfterThreeMinutesOnceAndWhenItIsBack(t *testing.T) {
 	if err := errors.Join(look(0, false), look(5*time.Minute, false)); err != nil || len(sent) != 0 {
 		t.Fatalf("without a mail server: %v %v", sent, err)
 	}
+	// A server that says it has no mail server: nothing is sent, and the watcher knows it cannot tell anybody.
+	if CannotTell(o.StateDir) {
+		t.Fatal("the server has said nothing yet")
+	}
+	if err := errors.Join(w.keep(installation.Watch{}), look(9*time.Minute, false)); err != nil || len(sent) != 0 || !CannotTell(o.StateDir) {
+		t.Fatalf("mail off: %v %v %v", sent, err, CannotTell(o.StateDir))
+	}
 	if err := w.keep(installation.Watch{Mail: installation.WatchMail{Host: "smtp.example.test", Password: "not-a-real-password"}, To: []string{"a@example.test", "b@example.test"}}); err != nil {
 		t.Fatal(err)
 	}
