@@ -12,8 +12,6 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
-	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
-	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
 type inspectorAuthorityStub struct {
@@ -44,11 +42,6 @@ func TestInspectorEdgeAccessTraversesExactOwnerCarrier(t *testing.T) {
 	if err := registry.AttachReplica(edgeCarrier, "key", "thumb", replicaState(rule, 3, rule.AssignmentID, "region_01", time.Millisecond, 2)); err != nil {
 		t.Fatal(err)
 	}
-	leased, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "epoch_0001"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer leased.Close()
 	authority := &inspectorAuthorityStub{access: control.InspectorAccess{
 		CredentialID: "iac_test", OwnerAccountID: identity.AccountID, MachineID: identity.HostID,
 		ResourceKind: "tunnel", ResourceID: identity.TunnelID, RouteID: rule.RouteID,
@@ -61,7 +54,7 @@ func TestInspectorEdgeAccessTraversesExactOwnerCarrier(t *testing.T) {
 		if !errors.Is(cause, io.ErrUnexpectedEOF) && !errors.Is(cause, io.EOF) {
 			t.Errorf("original response cause lost: %v", cause)
 		}
-	}, Authority: authority, Carriers: registry, LeaseCarriers: leased}
+	}, Authority: authority, Carriers: registry}
 	done := make(chan error, 1)
 	go func() {
 		for attempt := range 2 {
@@ -111,43 +104,20 @@ func TestInspectorEdgeAccessTraversesExactOwnerCarrier(t *testing.T) {
 	}
 }
 
-// A temporary tunnel's route rides on its machine's runtime carrier and has no connector of its own: the server names it
-// by the tunnel, and a team tunnel's stream opens only on that decision.
+// A temporary tunnel is inspected over the same carrier path as any tunnel: the server names its default route.
 func TestInspectorReachesATemporaryTunnel(t *testing.T) {
-	_, decision := browserTestMatch()
-	decision.Binding.Lifecycle = connectorprotocol.TunnelEphemeral
-	decision.Binding.PublicationID, decision.Binding.RouteID = "tunnel_leased", "tunnel_leased"
-	admission := testLeaseCarrierAdmission(decision, "team")
-	admission.ExpiresAt = time.Now().Add(time.Minute)
-	expected, err := datacarrier.NewExpectedAdmissionRegistry(datacarrier.ExpectedAdmissionRegistryConfig{NodeID: admission.EdgeNodeID, ProcessEpoch: admission.EdgeProcessEpoch})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer expected.Close()
-	if err := expected.Replace([]datacarrier.ExpectedAdmission{admission}, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	identity := admission.Identity
-	edgeCarrier, _ := testEdgeLeaseCarrierPair(t, identity, expected)
-	leased, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{ProcessEpoch: admission.EdgeProcessEpoch})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer leased.Close()
-	if err := leased.AttachAdmission(admission, edgeCarrier); err != nil {
-		t.Fatal(err)
-	}
-	access := control.InspectorAccess{OwnerAccountID: identity.AccountID, MachineID: identity.HostID, ResourceKind: "tunnel", ResourceID: admission.TunnelID, RouteID: "rte_tunnel_leased_default", ExpiresAt: admission.ExpiresAt,
-		Carrier: control.InspectorCarrier{AccountID: identity.AccountID, MachineID: identity.HostID, TunnelID: identity.TunnelID, ConnectorID: identity.ConnectorID, SessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, Generation: identity.Generation,
-			RouteID: admission.RouteID, AssignmentID: admission.RouteID, AssignmentGeneration: admission.AttachmentGeneration, RouteGeneration: admission.RouteRevision, ConfigContentHash: admission.ConfigContentHash, EdgeNodeID: admission.EdgeNodeID, EdgeProcessEpoch: admission.EdgeProcessEpoch}}
-	handler := &InspectorEdgeAccess{LeaseCarriers: leased}
-	stream, err := handler.openInspectorStream(context.Background(), access, "request_inspect")
+	identity := testEdgeLeaseIdentity(1, 1)
+	edgeCarrier, _ := testEdgeLeaseCarrierPair(t, identity)
+	carriers, _, rule := temporaryTunnel(t, edgeCarrier, "app.tunnels.example.test", "team")
+	carrier := control.InspectorCarrier{AccountID: identity.AccountID, MachineID: identity.HostID, TunnelID: identity.TunnelID, ConnectorID: identity.ConnectorID, SessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, Generation: identity.Generation,
+		RouteID: rule.RouteID, AssignmentID: rule.AssignmentID, AssignmentGeneration: rule.AssignmentGeneration, RouteGeneration: rule.RouteGeneration, ConfigContentHash: rule.ConfigContentHash, EdgeNodeID: rule.Node, EdgeProcessEpoch: rule.EdgeProcessEpoch}
+	stream, err := carriers.openInspectorStream(context.Background(), carrier, "request_inspect")
 	if err != nil {
 		t.Fatalf("inspector stream of a temporary tunnel: %v", err)
 	}
 	_ = stream.Close()
-	access.Carrier.AssignmentGeneration++
-	if _, err := handler.openInspectorStream(context.Background(), access, "request_inspect"); !errors.Is(err, ErrRuntimeRouteRegistryStale) {
+	carrier.AssignmentGeneration++
+	if _, err := carriers.openInspectorStream(context.Background(), carrier, "request_inspect"); !errors.Is(err, ErrDataCarrierRouteUnavailable) {
 		t.Fatalf("a carrier the server names with another generation: %v", err)
 	}
 }
@@ -155,10 +125,8 @@ func TestInspectorReachesATemporaryTunnel(t *testing.T) {
 func TestInspectorEdgeAccessDeniesBeforeCarrierAndBoundsBody(t *testing.T) {
 	registry, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 	defer registry.Close()
-	leased, _ := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "epoch_0001"})
-	defer leased.Close()
 	authority := &inspectorAuthorityStub{err: errors.New("denied")}
-	handler := &InspectorEdgeAccess{Authority: authority, Carriers: registry, LeaseCarriers: leased}
+	handler := &InspectorEdgeAccess{Authority: authority, Carriers: registry}
 
 	missing := httptest.NewRecorder()
 	handler.ServeHTTP(missing, httptest.NewRequest(http.MethodGet, "https://app.tunnels.example.test/.paperboat/inspector/v1/records?kind=tunnel&resource=tunnel_replica&route=route_replica", nil))

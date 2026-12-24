@@ -58,7 +58,7 @@ func TestFailedForwardIsOneEventUnderThePagesReference(t *testing.T) {
 	defer registry.Close()
 	var mu sync.Mutex
 	var observed []string
-	shared := newSharedTLSListener(raw, &takedownAuthority{}, registry, func(string) bool { return false }, "", nil, nil, func(_ context.Context, phase string, _ error) {
+	shared := newSharedTLSListener(raw, &takedownAuthority{}, registry, func(string) bool { return false }, "", nil, func(_ context.Context, phase string, _ error) {
 		mu.Lock()
 		observed = append(observed, phase)
 		mu.Unlock()

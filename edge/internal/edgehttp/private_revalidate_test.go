@@ -29,7 +29,7 @@ func newExpiredPrivateFixture(t *testing.T) expiredPrivateFixture {
 	identity.AccountID, identity.TunnelID, identity.ConnectorID, identity.HostID, identity.SessionID = id("user"), id("machine"), id("machine"), id("machine"), id("session")
 	request := edgePrivateAccessRequest(now)
 	request.AccountID, request.MachineID, request.CarrierSessionID = identity.AccountID, "machine_22222222-2222-4222-8222-222222222222", identity.SessionID
-	request.ResourceID, request.RouteID, request.OperationID = id("tunnel"), id("route"), id("operation")
+	request.ResourceID, request.RouteID = id("tunnel"), id("route")
 	request.SessionID, request.IdempotencyKey, request.RequestID, request.CorrelationID = id("session"), id("operation"), id("request"), id("correlation")
 	request.ResourceKind, request.ResourceID, request.ConnectorID, request.Audience = "tunnel", identity.TunnelID, identity.ConnectorID, "paperboat-tunnel-http"
 	request.ProcessGeneration, request.ConfigGeneration = identity.ProcessGeneration, identity.Generation

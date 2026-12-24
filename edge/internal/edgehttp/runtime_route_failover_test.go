@@ -16,9 +16,8 @@ import (
 )
 
 func failoverRoute(server *datacarrier.Server, generation uint64) RuntimeRoute {
-	return RuntimeRoute{RouteID: "route_endpoint", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public",
-		EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server, AttachmentGeneration: generation,
-		TunnelID: "tunnel_endpoint", ConfigContentHash: "sha256:hash", Endpoint: "https://app.tunnels.example.test",
+	return RuntimeRoute{RouteID: "route_endpoint", Hostname: "app.tunnels.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server, AttachmentGeneration: generation,
+		ConfigContentHash: "sha256:hash", Endpoint: "https://app.tunnels.example.test",
 		ExpiresAt: time.Now().Add(time.Hour), MachineIdentityPublicKey: "machine_key", MachineIdentityThumbprint: "machine_thumbprint"}
 }
 

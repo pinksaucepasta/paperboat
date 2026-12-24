@@ -82,14 +82,10 @@ func testGatewayDispatchesDurableRoute(t *testing.T, host string) {
 		}
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("from-carrier")), Request: request}, nil
 	})
-	var leaseCalls, legacyCalls int
-	leased := durablePolicyRoundTripFunc(func(*http.Request) (*http.Response, error) {
-		leaseCalls++
-		return nil, errors.New("tunnel transport must not receive durable route")
-	})
+	var legacyCalls int
 	legacy := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { legacyCalls++ })
 	config := Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes}
-	policy, err := NewGatewayWithTransports(config, "127.0.0.1:1", leased, canonical)
+	policy, err := NewGatewayWithTransports(config, "127.0.0.1:1", canonical)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,8 +100,8 @@ func testGatewayDispatchesDurableRoute(t *testing.T, host string) {
 	if recorder.Code != http.StatusOK || recorder.Body.String() != "from-carrier" {
 		t.Fatalf("status=%d body=%q", recorder.Code, recorder.Body.String())
 	}
-	if canonicalCalls != 1 || leaseCalls != 0 || legacyCalls != 0 {
-		t.Fatalf("canonical=%d temporary tunnel=%d legacy=%d", canonicalCalls, leaseCalls, legacyCalls)
+	if canonicalCalls != 1 || legacyCalls != 0 {
+		t.Fatalf("canonical=%d legacy=%d", canonicalCalls, legacyCalls)
 	}
 	loop := httptest.NewRequest(http.MethodGet, "https://"+host+"/loop?x=1", nil)
 	loop.Host = host

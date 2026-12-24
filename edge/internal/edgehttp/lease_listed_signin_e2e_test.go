@@ -9,8 +9,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
 type countingRoundTripper struct {
@@ -31,13 +29,7 @@ func TestListedPublicLeaseAnonymousVisitorGetsSignInNotOrigin(t *testing.T) {
 		const host = "listed.tunnels.example.test"
 		identity := testEdgeLeaseIdentity(1, 1)
 		server, client := testEdgeLeaseCarrierPair(t, identity)
-		registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := registry.Attach(RuntimeRoute{RouteID: "route_listed", Hostname: host, Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server, TunnelID: "tunnel_listed", ExpiresAt: time.Now().Add(time.Minute)}); err != nil {
-			t.Fatal(err)
-		}
+		carriers, routes, _ := temporaryTunnel(t, server, host, "public")
 		var originHits atomic.Int32
 		ctx, cancel := context.WithCancel(t.Context())
 		go func() {
@@ -52,7 +44,7 @@ func TestListedPublicLeaseAnonymousVisitorGetsSignInNotOrigin(t *testing.T) {
 				}), 4096, time.Second)
 			}
 		}()
-		inner, err := NewRuntimeRouteTransport(RuntimeRouteTransportConfig{Registry: registry, StreamOpenTimeout: time.Second})
+		inner, err := NewDataCarrierRouteTransport(DataCarrierRouteTransportConfig{Registry: carriers, StreamOpenTimeout: time.Second})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -61,10 +53,10 @@ func TestListedPublicLeaseAnonymousVisitorGetsSignInNotOrigin(t *testing.T) {
 		gateway, err := NewGatewayWithTransports(Config{
 			TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
 			MaxHeaderBytes: 4096, MaxBodyBytes: 4096,
-			Routes:        NewCompositeRouteMatcher(NewRuntimeRouteMatcher(registry)),
+			Routes:        routes,
 			BrowserAccess: &BrowserAccess{Authority: &browserAuthorityTest{decision: decision}},
 			RouteListed:   func(h, _ string) bool { return marked && h == host },
-		}, "127.0.0.1:1", transport, nil)
+		}, "127.0.0.1:1", transport)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -86,7 +78,7 @@ func TestListedPublicLeaseAnonymousVisitorGetsSignInNotOrigin(t *testing.T) {
 			t.Fatalf("unmarked public temporary tunnel: %d origin %d %q", response.Code, originHits.Load(), response.Body.String())
 		}
 		cancel()
-		registry.Close()
+		_ = carriers.Close()
 		server.Close()
 		client.Close()
 	}

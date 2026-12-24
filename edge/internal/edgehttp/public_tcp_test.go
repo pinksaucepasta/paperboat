@@ -43,7 +43,7 @@ func TestForwardPublicTCPValidatesAuthorityAndPreservesHalfClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	if err := registry.Attach(carrier); err != nil {
+	if err := registry.AttachReplica(carrier, "key", "thumb", replicaState(replicaRule(), carrier.Identity().Generation, "assignment_1", "region_01", time.Millisecond, 8)); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
@@ -123,7 +123,7 @@ func TestForwardPublicTCPRejectsInvalidTargetBeforeOpeningCarrier(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	if err := registry.Attach(carrier); err != nil {
+	if err := registry.AttachReplica(carrier, "key", "thumb", replicaState(replicaRule(), carrier.Identity().Generation, "assignment_1", "region_01", time.Millisecond, 8)); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
@@ -306,7 +306,7 @@ func TestForwardPublicTCPOnAnEngineCarrierSendsNoDecisionPreface(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	if err := registry.Attach(carrier); err != nil {
+	if err := registry.AttachReplica(carrier, "key", "thumb", replicaState(replicaRule(), carrier.Identity().Generation, "assignment_1", "region_01", time.Millisecond, 8)); err != nil {
 		t.Fatal(err)
 	}
 	registry.mu.Lock()

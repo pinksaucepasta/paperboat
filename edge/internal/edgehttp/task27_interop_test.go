@@ -22,10 +22,9 @@ import (
 	"testing"
 	"time"
 
-	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
-
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
+	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
@@ -287,12 +286,14 @@ func TestTask27CrossRepositoryLazyActivation(t *testing.T) {
 	if err := decision.Validate(decision.IssuedAt); err != nil {
 		t.Fatalf("fixture decision invalid: %v", err)
 	}
-	registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "epoch_task27_12345678"})
+	carriers, err := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer registry.Close()
-	transport, err := NewRuntimeRouteTransport(RuntimeRouteTransportConfig{Registry: registry, StreamOpenTimeout: 3 * time.Second})
+	defer carriers.Close()
+	routes := route.NewRegistry("runtime.example.test")
+	defer routes.Close()
+	transport, err := NewDataCarrierRouteTransport(DataCarrierRouteTransportConfig{Registry: carriers, StreamOpenTimeout: 3 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,9 +334,16 @@ func TestTask27CrossRepositoryLazyActivation(t *testing.T) {
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
-		return registry.Attach(RuntimeRoute{RouteID: "tunnel_task27", Hostname: host, Kind: runtimewire.TunnelRouteKind, Revision: 1, Server: server, TunnelID: "tunnel_task27", AccessMode: "private", EdgeNodeID: "edge_task27", EdgeProcessEpoch: "epoch_task27_12345678", ExpiresAt: time.Now().Add(time.Hour)})
+		rule := route.RouteRule{ID: "tunnel_task27", RouteID: "tunnel_task27", Target: "tunnel_task27", Temporary: true, Kind: route.TunnelHTTPSWSS, Protocol: "http", Hostname: host, MatchType: route.MatchExact, PathPrefix: "/", AccessMode: "private", ObservedState: "ready",
+			AccountID: identity.AccountID, HostID: identity.HostID, TunnelID: identity.TunnelID, ConnectorID: identity.ConnectorID, ConnectorSessionID: identity.SessionID, ConnectorProcessGeneration: identity.ProcessGeneration, ConfigGeneration: identity.Generation, Generation: 1,
+			RouteGeneration: 1, AssignmentID: "assignment_task27", AssignmentGeneration: 1, ViewerPolicyGeneration: 2, ConfigContentHash: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+			Node: "edge_task27", EdgeProcessEpoch: "epoch_task27_12345678", EdgeFailureDomain: "region_01"}
+		if err := carriers.AttachReplica(server, "key", "thumb", replicaState(rule, identity.Generation, rule.AssignmentID, "region_01", time.Millisecond, 8)); err != nil {
+			return err
+		}
+		return routes.ApplyGeneration(activationCtx, 1, []route.RouteRule{rule}, func(context.Context, []route.RouteRule) error { return nil }, 0)
 	}
-	gateway, err := NewGatewayWithTransports(Config{BrowserAccess: &BrowserAccess{Authority: authority, LazyAuthority: authority}, TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewCompositeRouteMatcher(NewRuntimeRouteMatcher(registry)), RequestID: func() string { return "request_task27" }}, "127.0.0.1:1", transport, nil)
+	gateway, err := NewGatewayWithTransports(Config{BrowserAccess: &BrowserAccess{Authority: authority, LazyAuthority: authority}, TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes, RequestID: func() string { return "request_task27" }}, "127.0.0.1:1", transport)
 	if err != nil {
 		t.Fatal(err)
 	}

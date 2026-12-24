@@ -58,7 +58,7 @@ func TestHTTP3HandshakeWaitsForACarrierAPeerAlreadyHolds(t *testing.T) {
 	}
 	routes, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 	defer routes.Close()
-	shared := newSharedTLSListener(raw, noDecisions{}, routes, matcher.HasHTTPSHostname, "", matcher.HasHTTPSHostname, nil, nil)
+	shared := newSharedTLSListener(raw, noDecisions{}, routes, matcher.HasHTTPSHostname, "", matcher.HasHTTPSHostname, nil)
 	defer shared.Close()
 	shared.holdableName = func(string) bool { return true }
 	shared.SetForwarding(ForwardHooks{Forwarder: heldByPeer{names: map[string]bool{host: true}}})
@@ -86,7 +86,7 @@ func TestHTTP3HandshakeWaitsForACarrierAPeerAlreadyHolds(t *testing.T) {
 
 	attached := make(chan error, 1)
 	time.AfterFunc(500*time.Millisecond, func() {
-		attached <- leases.Attach(RuntimeRoute{RouteID: "route_attaching", Hostname: host, Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "epoch_0001", Revision: 1, Server: carrier, TunnelID: "tunnel_attaching", ExpiresAt: time.Now().Add(time.Minute)})
+		attached <- leases.Attach(RuntimeRoute{RouteID: "route_attaching", Hostname: host, Kind: runtimewire.RouteKind, EdgeProcessEpoch: "epoch_0001", Revision: 1, AttachmentGeneration: 1, Server: carrier, ExpiresAt: time.Now().Add(time.Minute)})
 	})
 	clientTLS.ServerName = host
 	clientTLS.NextProtos = []string{http3.NextProtoH3}

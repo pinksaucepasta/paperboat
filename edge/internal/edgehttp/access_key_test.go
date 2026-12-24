@@ -98,7 +98,7 @@ func newKeyLink(t *testing.T, mode string, gated func() bool) *keyLink {
 	policy, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 8192, MaxBodyBytes: 4096, Routes: routes,
 		BrowserAccess:   &BrowserAccess{Authority: link.authority},
 		NavigationGated: func(h string) bool { return mode == "public" && h == link.host && gated() }},
-		"127.0.0.1:1", durablePolicyRoundTripFunc(func(*http.Request) (*http.Response, error) { return nil, io.EOF }), app)
+		"127.0.0.1:1", app)
 	if err != nil {
 		t.Fatal(err)
 	}

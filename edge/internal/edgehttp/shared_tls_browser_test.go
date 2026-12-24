@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
@@ -13,14 +12,10 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
-	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
@@ -165,7 +160,7 @@ func TestSharedTLSAuthorityOutageAndRecovery(t *testing.T) {
 			}
 			authority.set(decisions...)
 			authority.unavailable.Store(true)
-			manager, err := NewPublicTCPListeners(PublicTCPListenerConfig{ListenHost: "127.0.0.1", InfrastructureHostname: "infrastructure.test", Authority: authority, Routes: registry, LeaseHTTPSAuthority: func(context.Context, string) error { return control.ErrBrowserDenied }})
+			manager, err := NewPublicTCPListeners(PublicTCPListenerConfig{ListenHost: "127.0.0.1", InfrastructureHostname: "infrastructure.test", Authority: authority, Routes: registry})
 			if err != nil {
 				raw.Close()
 				t.Fatal(err)
@@ -267,18 +262,11 @@ func TestSharedTLSReservedIPNoSNIRequiresHTTPSBinding(t *testing.T) {
 }
 
 func TestSharedTLSRuntimeCarrierAuthority(t *testing.T) {
-	testSharedTLSAdmittedCarrierAuthority(t, "runtime")
+	testSharedTLSRuntimeCarrierAuthority(t)
 }
 
-func TestSharedTLSRestrictedLeaseCarrierAuthority(t *testing.T) {
-	for _, mode := range []string{"private", "team", "public", "unadmitted"} {
-		t.Run(mode, func(t *testing.T) { testSharedTLSAdmittedCarrierAuthority(t, mode) })
-	}
-}
-
-func testSharedTLSAdmittedCarrierAuthority(t *testing.T, mode string) {
+func testSharedTLSRuntimeCarrierAuthority(t *testing.T) {
 	t.Helper()
-
 	const host = "machine.runtime.example.test"
 	clientTLS, serverTLS, _, _, _ := task24Certificates(t, host)
 	clientTLS.ServerName = host
@@ -294,37 +282,17 @@ func testSharedTLSAdmittedCarrierAuthority(t *testing.T, mode string) {
 	identity := testEdgeLeaseIdentity(1, 1)
 	carrier, _ := testEdgeLeaseCarrierPair(t, identity)
 	value := RuntimeRoute{RouteID: "runtime_route", Hostname: host, Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Identity: identity, Server: carrier, ExpiresAt: time.Now().Add(150 * time.Millisecond)}
-	if mode == "runtime" || mode == "unadmitted" {
-		if mode == "unadmitted" {
-			value.Kind = runtimewire.TunnelRouteKind
-			value.AccessMode = "private"
-			value.AttachmentGeneration = 0
-		}
-		if err = registry.Attach(value); err != nil {
-			t.Fatal(err)
-		}
-	} else {
-		d := publicTCPDecision(time.Now().UTC(), 443)
-		d.Binding.AccountID, d.Binding.HostID, d.Binding.TunnelID = identity.AccountID, identity.HostID, identity.TunnelID
-		d.ConnectorID, d.SessionID = identity.ConnectorID, identity.SessionID
-		d.ProcessGeneration, d.ConfigGeneration = identity.ProcessGeneration, identity.Generation
-		d.EdgeProcessEpoch, d.Binding.Hostname = value.EdgeProcessEpoch, host
-		d.Binding.RouteID, d.Binding.RouteGeneration, d.Binding.PublicationID = value.RouteID, value.Revision, "tunnel_tls"
-		d.ExpiresAt = value.ExpiresAt
-		admission := testLeaseCarrierAdmission(d, mode)
-		if err = registry.AttachAdmission(admission, carrier); err != nil {
-			t.Fatal(err)
-		}
+	if err = registry.Attach(value); err != nil {
+		t.Fatal(err)
 	}
 	durable, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 	defer durable.Close()
 	authority := &sharedTLSOutageAuthority{}
 	matcher := NewRuntimeRouteMatcher(registry)
-	shared := newSharedTLSListener(raw, authority, durable, matcher.HasHTTPSHostname, "infrastructure.test", matcher.HasAdmittedHTTPSHostname, nil, nil)
-	assertSharedTLSCarrierAuthority(t, raw, shared, authority, clientTLS, serverTLS, value.ExpiresAt,
-		mode != "unadmitted" && mode != "public", func() error {
-			return registry.Detach(value.RouteID, identity, value.Revision)
-		})
+	shared := newSharedTLSListener(raw, authority, durable, matcher.HasHTTPSHostname, "infrastructure.test", matcher.HasHTTPSHostname, nil)
+	assertSharedTLSCarrierAuthority(t, raw, shared, authority, clientTLS, serverTLS, value.ExpiresAt, true, func() error {
+		return registry.Detach(value.RouteID, identity, value.Revision)
+	})
 }
 
 func assertSharedTLSCarrierAuthority(t *testing.T, raw net.Listener, shared net.Listener,
@@ -373,158 +341,39 @@ func assertSharedTLSCarrierAuthority(t *testing.T, raw net.Listener, shared net.
 	}
 }
 
-func TestSharedTLSColdLeaseRefreshesExactAuthority(t *testing.T) {
-	// "replaced once": the host attaches the route again while its first authorization runs (F7-08: a temporary tunnel's first
-	// visit then got 404); the current entry is authorized and served. "replaced admission" keeps replacing it: refused.
-	// "outage page": the same outage on an edge that serves pages for names it does not serve: a 503, never the 404.
-	for _, mode := range []string{"ready", "withdrawn", "outage", "outage page", "opaque conflict", "replaced admission", "replaced once", "unknown"} {
-		t.Run(mode, func(t *testing.T) {
-			var replaced atomic.Bool
-			const host = "cold.tunnels.example.test"
-			identity := testEdgeLeaseIdentity(1, 1)
-			carrier, peer := testEdgeLeaseCarrierPair(t, identity)
-			defer carrier.Close()
-			defer peer.Close()
-			leases, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "epoch_0001"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer leases.Close()
-			value := RuntimeRoute{RouteID: "route_cold", Hostname: host, Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "epoch_0001", Revision: 1, Server: carrier, TunnelID: "tunnel_cold", ExpiresAt: time.Now().Add(time.Minute)}
-			if mode != "unknown" {
-				if err := leases.Attach(value); err != nil {
-					t.Fatal(err)
-				}
-			}
-			matcher := NewRuntimeRouteMatcher(leases)
-			d := publicTCPDecision(time.Now().UTC(), 443)
-			d.Binding.Protocol = "http"
-			d.Binding.OriginScheme = "http"
-			d.Binding.PathPrefix = "/"
-			d.Binding.ListenerID = ""
-			d.Binding.PublicPort = 0
-			d.Binding.Lifecycle = connectorprotocol.TunnelEphemeral
-			d.Binding.Hostname = host
-			d.Binding.PublicationID = value.TunnelID
-			d.Binding.RouteID = value.RouteID
-			d.Binding.AccountID = identity.AccountID
-			d.Binding.TunnelID = identity.TunnelID
-			d.Binding.HostID = identity.HostID
-			d.ConnectorID = identity.ConnectorID
-			d.SessionID = identity.SessionID
-			d.ProcessGeneration = identity.ProcessGeneration
-			d.ConfigGeneration = identity.Generation
-			var calls atomic.Int32
-			controlServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				n := calls.Add(1)
-				decisions := []connectorprotocol.IngressDecision{}
-				if n > 1 {
-					if strings.HasPrefix(mode, "outage") {
-						w.WriteHeader(503)
-						return
-					}
-					if mode == "ready" || mode == "opaque conflict" || mode == "replaced admission" || mode == "replaced once" {
-						decisions = append(decisions, d)
-					}
-					if mode == "opaque conflict" {
-						conflict := d
-						conflict.Binding.Lifecycle = connectorprotocol.TunnelDurable
-						conflict.Binding.Protocol = "tls"
-						conflict.Binding.OriginScheme = "tcp"
-						conflict.Binding.PathPrefix = ""
-						conflict.Binding.ListenerID = "listener_tls_443"
-						conflict.Binding.PublicPort = 443
-						decisions = append(decisions, conflict)
-					}
-				}
-				json.NewEncoder(w).Encode(map[string]any{"complete": true, "decisions": decisions})
-			}))
-			defer controlServer.Close()
-			controlClient, err := control.NewHTTPClient(control.HTTPConfig{BaseURL: controlServer.URL, Client: controlServer.Client(), Credential: strings.Repeat("x", 32), Timeout: exchangeBudget})
-			if err != nil {
-				t.Fatal(err)
-			}
-			authority := &control.IngressAuthority{Client: controlClient, NodeID: d.EdgeNodeID, ProcessEpoch: d.EdgeProcessEpoch}
-			if _, err = authority.Snapshot(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			raw, err := net.Listen("tcp", "127.0.0.1:0")
-			if err != nil {
-				t.Fatal(err)
-			}
-			routes, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
-			defer routes.Close()
-			leaseHTTPSAuthority := func(ctx context.Context, hostname string) error {
-				return matcher.AuthorizePublicHTTPS(ctx, hostname, func(ctx context.Context, admission RuntimeRoute) (connectorprotocol.IngressDecision, error) {
-					decision, err := authority.ResolveLease(ctx, admission.TunnelID, admission.Hostname, admission.Revision, connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: admission.Identity.AccountID, TunnelID: admission.Identity.TunnelID, ConnectorID: admission.Identity.ConnectorID, SessionID: admission.Identity.SessionID, ProcessGeneration: admission.Identity.ProcessGeneration, Generation: admission.Identity.Generation, RouteID: admission.RouteID, RequestID: "tunnel-authority", Kind: "http"})
-					// The server dropped the publication: its carrier is withdrawn here too, which ends the wait for a decision.
-					if mode == "withdrawn" && err != nil {
-						if err := leases.Detach(admission.RouteID, admission.Identity, admission.Revision); err != nil {
-							t.Fatal(err)
-						}
-					}
-					if (mode == "replaced admission" || mode == "replaced once" && !replaced.Swap(true)) && err == nil {
-						if err := leases.Detach(admission.RouteID, admission.Identity, admission.Revision); err != nil {
-							t.Fatal(err)
-						}
-						if err := leases.Attach(admission); err != nil {
-							t.Fatal(err)
-						}
-					}
-					return decision, err
-				})
-			}
-			shared := newSharedTLSListener(raw, authority, routes, matcher.HasHTTPSHostname, "", nil, leaseHTTPSAuthority, nil)
-			clientTLS, serverTLS, _, _, _ := task24Certificates(t, host)
-			clientTLS.ServerName = host
-			server := &http.Server{TLSConfig: serverTLS, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })}
-			defer server.Close()
-			if mode == "outage page" {
-				shared.ServeUnknownNamesWithPage(serverTLS)
-				go server.ServeTLS(shared, "", "")
-				client := &http.Client{Timeout: exchangeBudget, Transport: &http.Transport{TLSClientConfig: clientTLS, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-					return (&net.Dialer{}).DialContext(ctx, "tcp", raw.Addr().String())
-				}}}
-				response, err := client.Get("https://" + host + "/")
-				if err != nil {
-					t.Fatal(err)
-				}
-				response.Body.Close()
-				if response.StatusCode != http.StatusServiceUnavailable || response.Header.Get("X-Paperboat-Error") != "control_unavailable" || response.Header.Get(referenceHeader) == "" {
-					t.Fatalf("lookup failure answered %d %q, want 503 control_unavailable with a reference", response.StatusCode, response.Header.Get("X-Paperboat-Error"))
-				}
-				return
-			}
-			go server.ServeTLS(shared, "", "")
-			conn, err := dialTLS(raw.Addr().String(), clientTLS)
-			if err == nil {
-				conn.Close()
-			}
-			if (mode == "ready" || mode == "replaced once") && err != nil {
-				t.Fatalf("first ready temporary tunnel TLS handshake failed: %v", err)
-			}
-			if mode != "ready" && mode != "replaced once" && err == nil {
-				t.Fatal("denied temporary tunnel or opaque protocol conflict accepted HTTPS")
-			}
-			wantCalls := int32(2)
-			if mode == "unknown" {
-				wantCalls = 1
-			}
-			// The second request is made after the handshake returns to the client; wait for it, then
-			// require that no more arrive.
-			for deadline := time.Now().Add(exchangeBudget); calls.Load() < wantCalls && time.Now().Before(deadline); {
-				time.Sleep(5 * time.Millisecond)
-			}
-			time.Sleep(50 * time.Millisecond)
-			if calls.Load() != wantCalls {
-				t.Fatalf("authority requests=%d want%d", calls.Load(), wantCalls)
-			}
-		})
+// A name with a route here whose authority lookup fails is answered 503 control_unavailable, never the not-found page.
+func TestSharedTLSRoutedNameAuthorityOutageIsAServicePage(t *testing.T) {
+	const host = "cold.tunnels.example.test"
+	raw, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	routes, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
+	defer routes.Close()
+	authority := &sharedTLSOutageAuthority{}
+	authority.unavailable.Store(true)
+	shared := newSharedTLSListener(raw, authority, routes, func(string) bool { return true }, "", nil, nil)
+	clientTLS, serverTLS, _, _, _ := task24Certificates(t, host)
+	clientTLS.ServerName = host
+	shared.ServeUnknownNamesWithPage(serverTLS)
+	server := &http.Server{TLSConfig: serverTLS, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })}
+	defer server.Close()
+	go server.ServeTLS(shared, "", "")
+	client := &http.Client{Timeout: exchangeBudget, Transport: &http.Transport{TLSClientConfig: clientTLS, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "tcp", raw.Addr().String())
+	}}}
+	response, err := client.Get("https://" + host + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusServiceUnavailable || response.Header.Get("X-Paperboat-Error") != "control_unavailable" || response.Header.Get(referenceHeader) == "" {
+		t.Fatalf("lookup failure answered %d %q, want 503 control_unavailable with a reference", response.StatusCode, response.Header.Get("X-Paperboat-Error"))
 	}
 }
 
 func TestSharedTLSRestrictedDurableCarrierAuthority(t *testing.T) {
-	for _, mode := range []string{"private", "team", "public", "unadmitted", "foreign_config", "withdrawn", "unbound"} {
+	for _, mode := range []string{"private", "team", "public", "unadmitted", "foreign_config", "withdrawn"} {
 		t.Run(mode, func(t *testing.T) {
 			const host = "service.customer.test"
 			clientTLS, serverTLS, _, _, _ := task24Certificates(t, host)
@@ -539,7 +388,7 @@ func TestSharedTLSRestrictedDurableCarrierAuthority(t *testing.T) {
 			rule := replicaRule()
 			rule.Hostname, rule.PathPrefix, rule.MatchType = host, "/application", route.MatchExact
 			rule.Target, rule.OriginScheme, rule.AccessMode = rule.RouteID, "http", mode
-			if mode == "unadmitted" || mode == "foreign_config" || mode == "withdrawn" || mode == "unbound" {
+			if mode == "unadmitted" || mode == "foreign_config" || mode == "withdrawn" {
 				rule.AccessMode = "private"
 			}
 			if mode == "withdrawn" {
@@ -560,11 +409,7 @@ func TestSharedTLSRestrictedDurableCarrierAuthority(t *testing.T) {
 			if mode == "foreign_config" {
 				state.RouteBindings[0].ConfigContentHash = "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
 			}
-			if mode == "unbound" {
-				if err = durable.AttachBound(carrier, "machine-key", "machine-thumb"); err != nil {
-					t.Fatal(err)
-				}
-			} else if mode != "unadmitted" {
+			if mode != "unadmitted" {
 				if err = durable.AttachReplica(carrier, "machine-key", "machine-thumb", state); err != nil {
 					t.Fatal(err)
 				}
@@ -572,7 +417,7 @@ func TestSharedTLSRestrictedDurableCarrierAuthority(t *testing.T) {
 			authority := &sharedTLSOutageAuthority{}
 			// Restricted routes have no public forwarding grant; use the same
 			// admitted-carrier owner as production assembly.
-			shared := newSharedTLSListener(raw, authority, durable, rules.HasHTTPSHostname, "infrastructure.test", func(host string) bool { return durable.HasAdmittedHTTPSHostname(host, rules) }, nil, nil)
+			shared := newSharedTLSListener(raw, authority, durable, rules.HasHTTPSHostname, "infrastructure.test", func(host string) bool { return durable.HasAdmittedHTTPSHostname(host, rules) }, nil)
 			assertSharedTLSCarrierAuthority(t, raw, shared, authority, clientTLS, serverTLS, time.Time{}, mode == "private" || mode == "team", func() error { return durable.Detach(carrier) })
 		})
 	}
@@ -840,7 +685,7 @@ func TestSharedTLSNameAdmittedAfterTakeoverIsServedNotAnswered404(t *testing.T) 
 			defer registry.Close()
 			var checks atomic.Int32
 			admitted := func(string) bool { return tc.admitAtCheck > 0 && int(checks.Add(1)) >= tc.admitAtCheck }
-			shared := newSharedTLSListener(raw, &takedownAuthority{}, registry, func(string) bool { return false }, "", admitted, nil, nil)
+			shared := newSharedTLSListener(raw, &takedownAuthority{}, registry, func(string) bool { return false }, "", admitted, nil)
 			shared.ServeUnknownNamesWithPage(serverTLS)
 			shared.routeGrace = func() time.Duration { return tc.grace }
 			shared.holdableName = func(string) bool { return true }
@@ -881,7 +726,6 @@ func (a *lateDecisionAuthority) Snapshot(context.Context) ([]connectorprotocol.I
 	d := publicTCPDecision(time.Now().UTC(), 443)
 	d.Binding.Protocol, d.Binding.OriginScheme, d.Binding.PathPrefix = "http", "http", "/"
 	d.Binding.ListenerID, d.Binding.PublicPort, d.Binding.Hostname = "", 0, a.host
-	d.Binding.Lifecycle = connectorprotocol.TunnelEphemeral
 	return []connectorprotocol.IngressDecision{d}, nil
 }
 
@@ -902,8 +746,7 @@ func TestSharedTLSPublicLeaseDecisionAfterTakeoverIsServed(t *testing.T) {
 	registry, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 	defer registry.Close()
 	authority := &lateDecisionAuthority{host: match.Host, after: 4}
-	shared := newSharedTLSListener(raw, authority, registry, func(string) bool { return true }, "", func(string) bool { return false },
-		func(context.Context, string) error { return nil }, nil)
+	shared := newSharedTLSListener(raw, authority, registry, func(string) bool { return true }, "", func(string) bool { return false }, nil)
 	shared.ServeUnknownNamesWithPage(serverTLS)
 	shared.routeGrace = func() time.Duration { return time.Minute }
 	shared.holdableName = func(string) bool { return true }
@@ -920,6 +763,31 @@ func TestSharedTLSPublicLeaseDecisionAfterTakeoverIsServed(t *testing.T) {
 	response.Body.Close()
 	if response.StatusCode != http.StatusNoContent || authority.snapshots.Load() <= authority.after {
 		t.Fatalf("status %d after %d snapshots, want 204 once the decision appeared (after %d)", response.StatusCode, authority.snapshots.Load(), authority.after)
+	}
+}
+
+// refreshOnlyAuthority's kept snapshot lacks the decision; only asking the server again finds it.
+type refreshOnlyAuthority struct {
+	noDecisions
+	server *lateDecisionAuthority
+}
+
+func (a refreshOnlyAuthority) RefreshForHost(ctx context.Context, hostname string) ([]connectorprotocol.IngressDecision, error) {
+	return a.server.SnapshotForHost(ctx, hostname)
+}
+
+// A route that arrived before the server's decision about it: the held visitor makes the edge ask the server again.
+func TestSharedTLSAsksAgainForARoutedNameWithoutDecision(t *testing.T) {
+	const host = "app.tunnels.example.test"
+	registry, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
+	defer registry.Close()
+	l := prepareSharedTLSListener(nil, refreshOnlyAuthority{server: &lateDecisionAuthority{host: host}}, registry, func(string) bool { return true }, "", func(string) bool { return false }, nil)
+	defer l.cancel()
+	visitor, held := net.Pipe()
+	defer visitor.Close()
+	defer held.Close()
+	if !l.awaitAdmission(held, host, false, true) {
+		t.Fatal("the name was not authorized from the server's fresh answer")
 	}
 }
 

@@ -1,6 +1,7 @@
 package edgehttp
 
 import (
+	"bufio"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
+	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
@@ -136,31 +138,38 @@ func TestTRK35PrivateAccessProofRevocationAndExpiryFailClosed(t *testing.T) {
 func TestTRK35UnsafeLeaseReplayFailsClosedWithoutResourceDisclosure(t *testing.T) {
 	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
 		t.Run(method, func(t *testing.T) {
+			server, client := testEdgeLeaseCarrierPair(t, testEdgeLeaseIdentity(1, 1))
+			carriers, _, rule := temporaryTunnel(t, server, "app.tunnels.example.test", "public")
+			transport, err := NewDataCarrierRouteTransport(DataCarrierRouteTransportConfig{Registry: carriers, ResponseHeaderTimeout: 5 * time.Second})
+			if err != nil {
+				t.Fatal(err)
+			}
 			var calls atomic.Int32
-			var bodies []string
-			var mu sync.Mutex
-			transport := retryLeaseTransport{next: roundTripFunc(func(request *http.Request) (*http.Response, error) {
-				calls.Add(1)
-				body, err := io.ReadAll(request.Body)
-				if err != nil {
-					return nil, err
+			bodies := make(chan string, 4)
+			go func() {
+				for {
+					stream, _, err := client.AcceptStream(t.Context())
+					if err != nil {
+						return
+					}
+					calls.Add(1)
+					if request, err := http.ReadRequest(bufio.NewReader(stream)); err == nil {
+						body, _ := io.ReadAll(request.Body)
+						bodies <- string(body)
+					}
+					_ = stream.Close() // the carrier gives no answer
 				}
-				mu.Lock()
-				bodies = append(bodies, string(body))
-				mu.Unlock()
-				return nil, io.EOF
-			})}
+			}()
 			request := httptest.NewRequest(method, "http://app.tunnels.example.test/private", strings.NewReader("credential-bearing-payload"))
-			if _, err := transport.RoundTrip(request); !errors.Is(err, io.EOF) {
-				t.Fatalf("unsafe replay error = %v, want io.EOF", err)
+			request = request.WithContext(context.WithValue(request.Context(), routeMatchContextKey{}, route.RouteMatch{Rule: rule, Host: rule.Hostname}))
+			if _, err := transport.RoundTrip(request); !errors.Is(err, ErrDataCarrierRouteTransport) {
+				t.Fatalf("unsafe replay error = %v", err)
 			}
 			if got := calls.Load(); got != 1 {
 				t.Fatalf("unsafe method was replayed %d times", got)
 			}
-			mu.Lock()
-			defer mu.Unlock()
-			if len(bodies) != 1 || bodies[0] != "credential-bearing-payload" {
-				t.Fatalf("unsafe request body observations = %q", bodies)
+			if body := <-bodies; body != "credential-bearing-payload" {
+				t.Fatalf("unsafe request body observations = %q", body)
 			}
 		})
 	}

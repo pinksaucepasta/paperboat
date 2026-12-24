@@ -9,38 +9,17 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
-
-	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
-// TestGatewayRoutesAttachedLeaseToCarrierTransport proves the complete live
+// TestGatewayRoutesTemporaryTunnelToCarrierTransport proves the complete live
 // public-tunnel path. A route published in the canonical tunnel registry is
 // selected by the strict gateway matcher and forwarded over its authenticated
 // carrier, rather than falling through to the legacy upstream (which would
 // return a plain 404).
-func TestGatewayRoutesAttachedLeaseToCarrierTransport(t *testing.T) {
+func TestGatewayRoutesTemporaryTunnelToCarrierTransport(t *testing.T) {
 	identity := testEdgeLeaseIdentity(1, 1)
 	server, client := testEdgeLeaseCarrierPair(t, identity)
-	registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{
-		BaseDomain:   "tunnels.example.test",
-		ProcessEpoch: "edge_epoch_1",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer registry.Close()
-	if err := registry.Attach(RuntimeRoute{
-		RouteID:          "tunnel_live",
-		Hostname:         "app.tunnels.example.test",
-		Kind:             runtimewire.TunnelRouteKind,
-		AccessMode:       "public",
-		EdgeProcessEpoch: "edge_epoch_1",
-		Revision:         1,
-		Server:           server,
-	}); err != nil {
-		t.Fatal(err)
-	}
-
+	carriers, routes, rule := temporaryTunnel(t, server, "app.tunnels.example.test", "public")
 	serveDone := make(chan error, 1)
 	var originSaw http.Header
 	go func() {
@@ -49,7 +28,7 @@ func TestGatewayRoutesAttachedLeaseToCarrierTransport(t *testing.T) {
 			serveDone <- acceptErr
 			return
 		}
-		if open.RouteID != "tunnel_live" || open.Kind != "https" || open.AccountID != identity.AccountID || open.TunnelID != identity.TunnelID || open.ConnectorID != identity.ConnectorID || open.SessionID != identity.SessionID || open.Generation != identity.Generation {
+		if open.RouteID != rule.RouteID || open.Kind != "http" || open.AccountID != identity.AccountID || open.TunnelID != identity.TunnelID || open.ConnectorID != identity.ConnectorID || open.SessionID != identity.SessionID || open.Generation != identity.Generation {
 			_ = stream.Close()
 			serveDone <- errors.New("unexpected tunnel carrier stream metadata")
 			return
@@ -65,10 +44,7 @@ func TestGatewayRoutesAttachedLeaseToCarrierTransport(t *testing.T) {
 		}), 4096, time.Second)
 	}()
 
-	transport, err := NewRuntimeRouteTransport(RuntimeRouteTransportConfig{
-		Registry:          registry,
-		StreamOpenTimeout: time.Second,
-	})
+	transport, err := NewDataCarrierRouteTransport(DataCarrierRouteTransportConfig{Registry: carriers, StreamOpenTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,9 +53,9 @@ func TestGatewayRoutesAttachedLeaseToCarrierTransport(t *testing.T) {
 		RuntimeBaseDomain: "runtime.example.test",
 		MaxHeaderBytes:    4096,
 		MaxBodyBytes:      4096,
-		Routes:            NewCompositeRouteMatcher(NewRuntimeRouteMatcher(registry)),
+		Routes:            routes,
 		RequestID:         func() string { return "tunnel-live-request" },
-	}, "127.0.0.1:1", transport, nil)
+	}, "127.0.0.1:1", transport)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,14 +96,7 @@ func TestGatewayRoutesAttachedLeaseToCarrierTransport(t *testing.T) {
 func TestGatewayCarriesGRPCTEHeaderAndTrailersOverHTTP2(t *testing.T) {
 	identity := testEdgeLeaseIdentity(1, 1)
 	server, client := testEdgeLeaseCarrierPair(t, identity)
-	registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer registry.Close()
-	if err := registry.Attach(RuntimeRoute{RouteID: "tunnel_live", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
-		t.Fatal(err)
-	}
+	carriers, routes, _ := temporaryTunnel(t, server, "app.tunnels.example.test", "public")
 	serveDone := make(chan error, 1)
 	go func() {
 		stream, _, acceptErr := client.AcceptStream(context.Background())
@@ -148,15 +117,15 @@ func TestGatewayCarriesGRPCTEHeaderAndTrailersOverHTTP2(t *testing.T) {
 			writer.Header().Set("Grpc-Status", "0")
 		}), 4096, time.Second)
 	}()
-	transport, err := NewRuntimeRouteTransport(RuntimeRouteTransportConfig{Registry: registry, StreamOpenTimeout: time.Second})
+	transport, err := NewDataCarrierRouteTransport(DataCarrierRouteTransportConfig{Registry: carriers, StreamOpenTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
 	gateway, err := NewGatewayWithTransports(Config{
 		TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewCompositeRouteMatcher(NewRuntimeRouteMatcher(registry)),
+		MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes,
 		RequestID: func() string { return "grpc-request" },
-	}, "127.0.0.1:1", transport, nil)
+	}, "127.0.0.1:1", transport)
 	if err != nil {
 		t.Fatal(err)
 	}

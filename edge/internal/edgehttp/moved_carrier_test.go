@@ -37,7 +37,7 @@ func TestSharedTLSNewVisitorOfMovedNameGoesToItsNewEdge(t *testing.T) {
 			registry, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 			defer registry.Close()
 			held := func(string) bool { return true } // the name's carrier is attached here
-			shared := newSharedTLSListener(raw, &takedownAuthority{}, registry, held, "", held, nil, nil)
+			shared := newSharedTLSListener(raw, &takedownAuthority{}, registry, held, "", held, nil)
 			shared.moved = func(string) bool { return test.moved }
 			dir := &startingDir{seed: make(chan struct{})}
 			close(dir.seed)
@@ -132,7 +132,7 @@ func TestDurableTunnelMovesWithItsOwnCarrier(t *testing.T) {
 	identity := assignedCarrier(rule)
 	identity.TunnelID = "tunnel_other"
 	other, _ := testEdgeLeaseCarrierPair(t, identity)
-	if err := registry.Attach(other); err != nil {
+	if err := registry.AttachReplica(other, "key", "thumb", replicaState(replicaRule(), other.Identity().Generation, "assignment_1", "region_01", time.Millisecond, 8)); err != nil {
 		t.Fatal(err)
 	}
 	routes := route.NewRegistry("runtime.example.test")
