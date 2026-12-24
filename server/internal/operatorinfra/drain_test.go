@@ -409,3 +409,55 @@ func TestBrokenIPv6PathLeavesAndReturnsAlone(t *testing.T) {
 	check(4, "")
 	check(1, v6)
 }
+
+// Only an active admin takes a node out of service or puts it back.
+func TestOnlyAnActiveAdminDrainsOrResumesANode(t *testing.T) {
+	s, store, admin, node, _ := drainFixture(t)
+	ctx := context.Background()
+	for _, change := range []string{`role='operations'`, `role='support'`, `role='billing'`, `role='admin',status='disabled'`} {
+		if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.operator_accounts SET `+change+` WHERE id=$1`, admin); err != nil {
+			t.Fatal(err)
+		}
+		for _, action := range []string{"drain", "drain-move", "resume", "retire"} {
+			_, err := s.MutateNode(ctx, admin, action+"-refused-"+node.ID, NodeMutation{Action: action, NodeID: node.ID, Revision: node.Revision, Reason: "case:test"})
+			if !errors.Is(err, ErrForbidden) {
+				t.Fatalf("%s with %s: %v", action, change, err)
+			}
+		}
+	}
+	var state string
+	if err := store.SQL().QueryRowContext(ctx, `SELECT state FROM paperboat.control_tunnel_nodes WHERE id=$1`, node.ID).Scan(&state); err != nil || state != node.State {
+		t.Fatalf("a refused action changed the node: %s %v", state, err)
+	}
+}
+
+// A node that is no longer heard from, or whose registration ran out, is never shown as ready.
+func TestStaleNodeIsNeverShownReady(t *testing.T) {
+	s, store, admin, node, _ := drainFixture(t)
+	ctx := context.Background()
+	for _, c := range []struct {
+		heartbeat, expires string
+		ready              bool
+	}{
+		{"now()", "now()+interval '1 hour'", true},
+		{"now()-interval '1 hour'", "now()+interval '1 hour'", false},
+		{"now()", "now()-interval '1 second'", false},
+	} {
+		if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.control_tunnel_nodes SET state='ready',ready=true,last_heartbeat_at=`+c.heartbeat+`,registry_expires_at=`+c.expires+` WHERE id=$1`, node.ID); err != nil {
+			t.Fatal(err)
+		}
+		nodes, err := s.ListNodes(ctx, admin, node.RegionID, "", 10)
+		if err != nil || len(nodes.Items) != 1 || nodes.Items[0].Ready != c.ready {
+			t.Fatalf("heartbeat %s, expires %s: %+v %v", c.heartbeat, c.expires, nodes.Items, err)
+		}
+		// The list starts just before this test's region.
+		regions, err := s.ListRegions(ctx, admin, node.RegionID[:len(node.RegionID)-1], 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := slices.IndexFunc(regions.Items, func(r Region) bool { return r.ID == node.RegionID })
+		if at < 0 || (regions.Items[at].Down == 0) != c.ready {
+			t.Fatalf("heartbeat %s, expires %s: regions %+v", c.heartbeat, c.expires, regions.Items)
+		}
+	}
+}
