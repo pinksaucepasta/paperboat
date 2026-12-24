@@ -115,6 +115,8 @@ async function collect(fetch: (before: string) => Promise<HistoryPage | null>, s
     if (!page || !page.chunks.length || page.chunks.at(-1)!.end !== next) break
     chunks.unshift(...page.chunks)
     count(page.chunks)
+    // A machine that does not go back would be asked for ever.
+    if (BigInt(page.next_before) >= BigInt(next)) break
     next = page.next_before
   }
   return { ...first, chunks, whole: chunks.length > 0 && chunks[0].start === "0" }
