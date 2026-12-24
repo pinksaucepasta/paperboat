@@ -569,6 +569,23 @@ class ListRow extends StatelessWidget {
                 _LinkAction.share => _share(context),
               },
               itemBuilder: (_) => [
+                // The word behind the row's dot, beside the name.
+                if (_dotOnly.contains(item.state))
+                  PopupMenuItem(
+                    enabled: false,
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            item.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        Text(' · ${item.state}'),
+                      ],
+                    ),
+                  ),
                 if (opens)
                   const PopupMenuItem(
                     value: _LinkAction.open,
@@ -593,6 +610,8 @@ class ListRow extends StatelessWidget {
                 DotName(
                   item.title,
                   state: item.state,
+                  // A row with no menu has no other place for the word.
+                  tapSays: item.url.isEmpty,
                   on: item.tone == Tone.good,
                   color: item.tone == Tone.warn ? cs.warning : null,
                   style: text.titleMedium?.copyWith(
