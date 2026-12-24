@@ -178,7 +178,9 @@ test("only a whole secret is one", () => {
 
 test("a shared recording's page opens without a session and tells nobody its address", async () => {
   // Read, not imported: other tests of the run replace next/server for good.
-  const [, matcher] = /matcher: \["(.+)"\]/.exec(await Bun.file(new URL("../proxy.ts", import.meta.url)).text())!
+  const [, matcher] = /matcher: \[\s*"(.+)",?\s*\]/.exec(
+    await Bun.file(new URL("../proxy.ts", import.meta.url)).text(),
+  )!
   const gated = new RegExp(`^${matcher}$`)
   expect(gated.test("/r/rsh_1")).toBe(false)
   expect(gated.test("/recordings/rec_1")).toBe(true)
