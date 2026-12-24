@@ -9,7 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
@@ -119,7 +119,7 @@ func runHomeSelection(command *cobra.Command, home *homeData, selection selector
 		return nil
 	case "login":
 		defer home.reset()
-		return executeInteractiveCommand(command, []string{"auth", "login"})
+		return executeInteractiveCommand(command, []string{"login"})
 	case "setup", "add-machine":
 		defer home.expire()
 		return executeInteractiveCommand(command, map[string][]string{"setup": {"setup"}, "add-machine": {"machine", "add"}}[kind])
@@ -153,7 +153,7 @@ func runHomeAction(command *cobra.Command, home *homeData, action string) error 
 	case "settings":
 		defer home.reset()
 		return actionHomeSettings(command)
-	case "previews":
+	case "share":
 		return actionShare(command)
 	case "services":
 		return actionHomeServices(command)

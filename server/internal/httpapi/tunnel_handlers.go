@@ -13,12 +13,15 @@ import (
 	"time"
 
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
+	sharedtunnel "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 const maxTunnelRequest = 1 << 20
@@ -26,7 +29,7 @@ const maxTunnelRequest = 1 << 20
 // tunnelCreate is intentionally separate from the ordinary account handlers.
 // The only source of HostID is a successful signed machine proof. No body or
 // caller-supplied host header is inspected for ownership.
-func tunnelCreate(service tunnelv1.API, identities machineRequestVerifier) http.HandlerFunc {
+func tunnelCreate(service tunnelv1.API, identities machineRequestVerifier, addressLimiter *ratelimit.Limiter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, ok := readTunnelRequestBody(w, r)
 		if !ok {
@@ -37,17 +40,17 @@ func tunnelCreate(service tunnelv1.API, identities machineRequestVerifier) http.
 			writeTunnelError(w, r, fmt.Errorf("%w: invalid tunnel create document", tunnelv1.ErrInvalidInput))
 			return
 		}
-		hash, err := previewtunnelapi.RequestHash(body)
+		hash, err := tunnelapi.RequestHash(body)
 		if err != nil {
 			writeTunnelError(w, r, fmt.Errorf("%w: %v", tunnelv1.ErrInvalidInput, err))
 			return
 		}
-		idempotencyKey, err := previewtunnelapi.ParseIdempotencyKey(r.Header)
+		idempotencyKey, err := tunnelapi.ParseIdempotencyKey(r.Header)
 		if err != nil {
 			writeTunnelError(w, r, err)
 			return
 		}
-		var request previewtunnelapi.RequestContext
+		var request tunnelapi.RequestContext
 		if tunnelMachineHeadersPresent(r) {
 			var valid bool
 			request, valid = tunnelMachineRequestContext(w, r, body, idempotencyKey, identities)
@@ -57,10 +60,10 @@ func tunnelCreate(service tunnelv1.API, identities machineRequestVerifier) http.
 		} else {
 			_, authenticated := principalFromContext(r.Context())
 			if !authenticated {
-				writePreviewTunnelError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.", "unchanged", false, "authenticate")
+				writeTunnelAPIError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.", "unchanged", false, "authenticate")
 				return
 			}
-			writePreviewTunnelError(w, r, http.StatusUnauthorized, "machine_identity_required", "Create tunnels on the enrolled target with its local Paperboat runtime. Shared machine grants allow existing private/team tunnel management, not remote creation.", "unchanged", false, "run_on_authorized_host")
+			writeTunnelAPIError(w, r, http.StatusUnauthorized, "machine_identity_required", "Create tunnels on the enrolled target with its local Paperboat runtime. Shared machine grants allow existing private/team tunnel management, not remote creation.", "unchanged", false, "run_on_authorized_host")
 			return
 		}
 		bound, _, _, bindErr := BindWorkspaceSelector(r, document.Workspace, document.Workspace != nil || r.URL.Query().Has("workspace"))
@@ -70,6 +73,12 @@ func tunnelCreate(service tunnelv1.API, identities machineRequestVerifier) http.
 		}
 		r = bound
 		input := document.request()
+		if input.Subdomain != "" { // a refusal says that the name is taken, as an address change does
+			if ok, wait := addressLimiter.Allow("tunnel-address:" + request.Actor.AccountID); !ok {
+				writeRateLimited(w, r, wait)
+				return
+			}
+		}
 		input.MutationInput = tunnelv1.MutationInput{IdempotencyKey: idempotencyKey, RequestHash: hash}
 		result, err := service.CreateTunnel(r.Context(), request, input)
 		if err != nil {
@@ -91,81 +100,47 @@ func tunnelMachineHeadersPresent(r *http.Request) bool {
 // tunnelMachineRequestContext verifies the canonical host request and derives
 // every actor identity from the verified claims. It deliberately does not
 // manufacture a browser principal or use a CLI client-session ID as HostID.
-func tunnelMachineRequestContext(w http.ResponseWriter, r *http.Request, body []byte, idempotencyKey string, identities machineRequestVerifier) (previewtunnelapi.RequestContext, bool) {
+func tunnelMachineRequestContext(w http.ResponseWriter, r *http.Request, body []byte, idempotencyKey string, identities machineRequestVerifier) (tunnelapi.RequestContext, bool) {
 	if identities == nil {
-		writePreviewTunnelError(w, r, http.StatusUnauthorized, "machine_identity_required", "Create tunnels on the enrolled target with its local Paperboat runtime. Shared machine grants allow existing private/team tunnel management, not remote creation.", "unchanged", false, "run_on_authorized_host")
-		return previewtunnelapi.RequestContext{}, false
+		writeTunnelAPIError(w, r, http.StatusUnauthorized, "machine_identity_required", "Create tunnels on the enrolled target with its local Paperboat runtime. Shared machine grants allow existing private/team tunnel management, not remote creation.", "unchanged", false, "run_on_authorized_host")
+		return tunnelapi.RequestContext{}, false
 	}
 	bearer, bearerOK := bearerToken(r)
 	if !bearerOK {
-		writePreviewTunnelError(w, r, http.StatusUnauthorized, "unauthenticated", "A machine identity is required.", "unchanged", false, "run_on_authorized_host")
-		return previewtunnelapi.RequestContext{}, false
+		writeTunnelAPIError(w, r, http.StatusUnauthorized, "unauthenticated", "A machine identity is required.", "unchanged", false, "run_on_authorized_host")
+		return tunnelapi.RequestContext{}, false
 	}
 	identity := strings.TrimSpace(r.Header.Get("X-Paperboat-Machine-Identity"))
 	if identity == "" || identity != bearer {
-		writePreviewTunnelError(w, r, http.StatusUnauthorized, "machine_identity_invalid", "The signed host identity could not be verified.", "unchanged", false, "run_on_authorized_host")
-		return previewtunnelapi.RequestContext{}, false
+		writeTunnelAPIError(w, r, http.StatusUnauthorized, "machine_identity_invalid", "The signed host identity could not be verified.", "unchanged", false, "run_on_authorized_host")
+		return tunnelapi.RequestContext{}, false
 	}
 	proof, err := base64url.Decode(strings.TrimSpace(r.Header.Get("X-Paperboat-Machine-Proof")))
 	if err != nil || len(proof) == 0 {
-		writePreviewTunnelError(w, r, http.StatusUnauthorized, "machine_identity_invalid", "The signed host identity could not be verified.", "unchanged", false, "run_on_authorized_host")
-		return previewtunnelapi.RequestContext{}, false
+		writeTunnelAPIError(w, r, http.StatusUnauthorized, "machine_identity_invalid", "The signed host identity could not be verified.", "unchanged", false, "run_on_authorized_host")
+		return tunnelapi.RequestContext{}, false
 	}
 	claims, err := identities.VerifyMachineRequest(r.Context(), identity, proof, r.Method, r.URL.Path, body)
 	if err != nil {
-		writePreviewMachineProofFailure(w, r, err)
-		return previewtunnelapi.RequestContext{}, false
+		writeTunnelMachineProofFailure(w, r, err)
+		return tunnelapi.RequestContext{}, false
 	}
 	if claims.UserID == "" || claims.MachineID == "" || claims.InstallationGeneration <= 0 || claims.OperationID != idempotencyKey {
 		logHTTPRejection(r, http.StatusUnauthorized, "machine_identity_invalid", nil)
-		writePreviewTunnelError(w, r, http.StatusUnauthorized, "machine_identity_invalid", "The signed host identity could not be verified.", "unchanged", false, "run_on_authorized_host")
-		return previewtunnelapi.RequestContext{}, false
+		writeTunnelAPIError(w, r, http.StatusUnauthorized, "machine_identity_invalid", "The signed host identity could not be verified.", "unchanged", false, "run_on_authorized_host")
+		return tunnelapi.RequestContext{}, false
 	}
 	if principal, ok := principalFromContext(r.Context()); ok && principal.User.ID != "" && principal.User.ID != claims.UserID {
-		writePreviewTunnelError(w, r, http.StatusForbidden, "forbidden", "You are not allowed to access this tunnel.", "unchanged", false, "authenticate_with_required_scope")
-		return previewtunnelapi.RequestContext{}, false
+		writeTunnelAPIError(w, r, http.StatusForbidden, "forbidden", "You are not allowed to access this tunnel.", "unchanged", false, "authenticate_with_required_scope")
+		return tunnelapi.RequestContext{}, false
 	}
-	return previewtunnelapi.RequestContext{
-		Actor: previewtunnelapi.Actor{
+	return tunnelapi.RequestContext{
+		Actor: tunnelapi.Actor{
 			AccountID: claims.UserID, ActorID: claims.UserID, MachineID: claims.MachineID, HostID: claims.MachineID,
 			Role: "user", Scopes: []string{"tunnels:write"},
 		},
 		RequestID: requestIDFromContext(r.Context()), CorrelationID: serverdiagnostics.CorrelationID(r.Context()),
 	}, true
-}
-
-func tunnelList(service tunnelv1.API) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		request, ok := tunnelRequestFromHTTP(w, r)
-		if !ok {
-			return
-		}
-		filters, valid := readCursorInventoryQuery(w, r, []string{tunnelv1.DesiredActive, tunnelv1.DesiredPaused, tunnelv1.DesiredDeleted}, "machine_id")
-		if !valid {
-			return
-		}
-		machineID, valid := readMachineIDFilter(w, r)
-		if !valid {
-			return
-		}
-		if r.URL.Query().Has("offset") {
-			writeError(w, r, 400, "invalid_inventory_query", "Use cursor for this collection.")
-			return
-		}
-		r = r.WithContext(workspace.WithInventoryFilters(r.Context(), workspace.InventoryFilters{Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: machineID}))
-		limit, err := previewtunnelapi.PageLimit(r.URL.Query().Get("limit"))
-		if err != nil {
-			writeTunnelError(w, r, fmt.Errorf("%w: %v", tunnelv1.ErrInvalidInput, err))
-			return
-		}
-		page, err := service.ListTunnels(r.Context(), request, r.URL.Query().Get("cursor"), limit)
-		if err != nil {
-			writeTunnelError(w, r, err)
-			return
-		}
-		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: page})
-	}
 }
 
 func tunnelGet(service tunnelv1.API) http.HandlerFunc {
@@ -185,11 +160,9 @@ func tunnelGet(service tunnelv1.API) http.HandlerFunc {
 	}
 }
 
-// tunnelPatch applies one tunnel patch. An address change (subdomain) also takes a token from addressLimiter,
-// keyed by the account, so a client cannot churn or scan the public names; a nil limiter allows everything.
-// previewMakePermanent turns a preview into a tunnel (tunnelv1 MakePreviewPermanent). A preview renews its generation
-// every few seconds and the preview is checked under its lock, so the request needs no If-Match.
-func previewMakePermanent(service tunnelv1.API) http.HandlerFunc {
+// tunnelMakeLasting takes the time limit off a temporary tunnel (tunnelv1 MakeLasting). It is checked under its lock, so
+// the request needs no If-Match.
+func tunnelMakeLasting(service tunnelv1.API) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, ok := readTunnelRequestBody(w, r)
 		if !ok {
@@ -202,7 +175,7 @@ func previewMakePermanent(service tunnelv1.API) http.HandlerFunc {
 			writeTunnelError(w, r, fmt.Errorf("%w: invalid make-permanent document", tunnelv1.ErrInvalidInput))
 			return
 		}
-		key, err := previewtunnelapi.ParseIdempotencyKey(r.Header)
+		key, err := tunnelapi.ParseIdempotencyKey(r.Header)
 		if err != nil {
 			writeTunnelError(w, r, err)
 			return
@@ -211,8 +184,8 @@ func previewMakePermanent(service tunnelv1.API) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		hash := sha256.Sum256([]byte(r.PathValue("preview_id") + "\n" + document.Name))
-		result, err := service.MakePreviewPermanent(r.Context(), request, r.PathValue("preview_id"), document.Name, tunnelv1.MutationInput{IdempotencyKey: key, RequestHash: hash})
+		hash := sha256.Sum256([]byte(tunnelIDFromPath(r) + "\n" + document.Name))
+		result, err := service.MakeLasting(r.Context(), request, tunnelIDFromPath(r), document.Name, tunnelv1.MutationInput{IdempotencyKey: key, RequestHash: hash})
 		if err != nil {
 			writeTunnelError(w, r, err)
 			return
@@ -221,6 +194,8 @@ func previewMakePermanent(service tunnelv1.API) http.HandlerFunc {
 	}
 }
 
+// tunnelPatch applies one tunnel patch. An address change (subdomain) also takes a token from addressLimiter,
+// keyed by the account, so a client cannot churn or scan the public names; a nil limiter allows everything.
 func tunnelPatch(service tunnelv1.API, identities machineRequestVerifier, addressLimiter *ratelimit.Limiter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, ok := readTunnelRequestBody(w, r)
@@ -232,17 +207,17 @@ func tunnelPatch(service tunnelv1.API, identities machineRequestVerifier, addres
 			writeTunnelError(w, r, fmt.Errorf("%w: invalid tunnel patch document", tunnelv1.ErrInvalidInput))
 			return
 		}
-		hash, err := previewtunnelapi.RequestHash(body)
+		hash, err := tunnelapi.RequestHash(body)
 		if err != nil {
 			writeTunnelError(w, r, fmt.Errorf("%w: %v", tunnelv1.ErrInvalidInput, err))
 			return
 		}
-		idempotencyKey, err := previewtunnelapi.ParseIdempotencyKey(r.Header)
+		idempotencyKey, err := tunnelapi.ParseIdempotencyKey(r.Header)
 		if err != nil {
 			writeTunnelError(w, r, err)
 			return
 		}
-		generation, err := previewtunnelapi.ParseIfMatch(r.Header, "tunnel", tunnelIDFromPath(r))
+		generation, err := tunnelapi.ParseIfMatch(r.Header, "tunnel", tunnelIDFromPath(r))
 		if err != nil {
 			writeTunnelError(w, r, err)
 			return
@@ -272,8 +247,9 @@ func tunnelPatch(service tunnelv1.API, identities machineRequestVerifier, addres
 	}
 }
 
-// tunnelSubdomainAvailability tells the owner whether the tunnel could take ?subdomain= as its address; a per-account
-// limiter (the address changes' rates) bounds it, since it answers which public names are taken.
+// tunnelSubdomainAvailability tells the owner whether the tunnel in the path, or a new one without, could take ?subdomain=
+// as its address; a per-account limiter (the address changes' rates) bounds it, since it answers which public names are
+// taken.
 func tunnelSubdomainAvailability(service tunnelv1.API, addressLimiter *ratelimit.Limiter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		request, ok := tunnelRequestFromHTTP(w, r)
@@ -285,7 +261,8 @@ func tunnelSubdomainAvailability(service tunnelv1.API, addressLimiter *ratelimit
 			writeRateLimited(w, r, wait)
 			return
 		}
-		value, err := service.CheckSubdomain(r.Context(), request, tunnelIDFromPath(r), r.URL.Query().Get("subdomain"))
+		query := r.URL.Query()
+		value, err := service.CheckSubdomain(r.Context(), request, tunnelIDFromPath(r), query.Get("subdomain"), query.Get("protocol"))
 		if err != nil {
 			writeTunnelError(w, r, err)
 			return
@@ -304,19 +281,27 @@ func tunnelResume(service tunnelv1.API, identities machineRequestVerifier) http.
 }
 
 func tunnelDelete(service tunnelv1.API, identities machineRequestVerifier) http.HandlerFunc {
-	return tunnelStateMutationHandler(identities, service.DeleteTunnel)
+	return func(w http.ResponseWriter, r *http.Request) {
+		remove := service.DeleteTunnel
+		if r.Header.Get(sharedtunnel.EndLeaseHeader) != "" { // only its lease was to end, and it has none; said to who proved to be the machine
+			remove = func(context.Context, tunnelapi.RequestContext, string, tunnelv1.MutationInput) (tunnelv1.MutationResult, error) {
+				return tunnelv1.MutationResult{}, tunnellease.ErrPermanent
+			}
+		}
+		tunnelStateMutationHandler(identities, remove)(w, r)
+	}
 }
 
 // tunnelMutationRequest takes the host actor from a verified machine proof when the request carries one (the
 // service then allows only tunnels that host created), else the authenticated account principal.
-func tunnelMutationRequest(w http.ResponseWriter, r *http.Request, body []byte, idempotencyKey string, identities machineRequestVerifier) (previewtunnelapi.RequestContext, bool) {
+func tunnelMutationRequest(w http.ResponseWriter, r *http.Request, body []byte, idempotencyKey string, identities machineRequestVerifier) (tunnelapi.RequestContext, bool) {
 	if tunnelMachineHeadersPresent(r) {
 		return tunnelMachineRequestContext(w, r, body, idempotencyKey, identities)
 	}
 	return tunnelRequestFromHTTP(w, r)
 }
 
-type tunnelStateMutationFunc func(context.Context, previewtunnelapi.RequestContext, string, tunnelv1.MutationInput) (tunnelv1.MutationResult, error)
+type tunnelStateMutationFunc func(context.Context, tunnelapi.RequestContext, string, tunnelv1.MutationInput) (tunnelv1.MutationResult, error)
 
 func tunnelStateMutationHandler(identities machineRequestVerifier, mutate tunnelStateMutationFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -332,17 +317,17 @@ func tunnelStateMutationHandler(identities machineRequestVerifier, mutate tunnel
 			writeTunnelError(w, r, fmt.Errorf("%w: state mutation body must be an empty JSON object", tunnelv1.ErrInvalidInput))
 			return
 		}
-		hash, err := previewtunnelapi.RequestHash(body)
+		hash, err := tunnelapi.RequestHash(body)
 		if err != nil {
 			writeTunnelError(w, r, fmt.Errorf("%w: %v", tunnelv1.ErrInvalidInput, err))
 			return
 		}
-		idempotencyKey, err := previewtunnelapi.ParseIdempotencyKey(r.Header)
+		idempotencyKey, err := tunnelapi.ParseIdempotencyKey(r.Header)
 		if err != nil {
 			writeTunnelError(w, r, err)
 			return
 		}
-		generation, err := previewtunnelapi.ParseIfMatch(r.Header, "tunnel", tunnelIDFromPath(r))
+		generation, err := tunnelapi.ParseIfMatch(r.Header, "tunnel", tunnelIDFromPath(r))
 		if err != nil {
 			writeTunnelError(w, r, err)
 			return
@@ -379,17 +364,27 @@ func tunnelStatus(service tunnelv1.API) http.HandlerFunc {
 }
 
 type tunnelCreateDocument struct {
-	Workspace  *string              `json:"workspace,omitempty"`
-	Name       string               `json:"name"`
-	AccessMode string               `json:"access_mode"`
-	Origin     tunnelOriginDocument `json:"origin"`
-	ExpiresAt  *time.Time           `json:"expires_at"`
+	Workspace  *string               `json:"workspace,omitempty"`
+	Name       string                `json:"name"`
+	Subdomain  string                `json:"subdomain,omitempty"`
+	AccessMode string                `json:"access_mode"`
+	Origin     tunnelOriginDocument  `json:"origin"`
+	UDPOrigin  *tunnelOriginDocument `json:"udp_origin,omitempty"`
+	ExpiresAt  *time.Time            `json:"expires_at"`
+	Region     string                `json:"region,omitempty"`
 }
 
 func (d tunnelCreateDocument) request() tunnelv1.CreateTunnelRequest {
-	return tunnelv1.CreateTunnelRequest{Name: d.Name, AccessMode: d.AccessMode, ExpiresAt: d.ExpiresAt, Origin: tunnelv1.OriginRequest{
-		Scheme: d.Origin.Scheme, Address: d.Origin.Address, PreserveHost: d.Origin.PreserveHost, HostOverride: d.Origin.HostOverride, AcknowledgeAbuseRisk: d.Origin.Acknowledge,
-	}}
+	input := tunnelv1.CreateTunnelRequest{Name: d.Name, Subdomain: d.Subdomain, AccessMode: d.AccessMode, ExpiresAt: d.ExpiresAt, Region: d.Region, Origin: d.Origin.request()}
+	if d.UDPOrigin != nil {
+		udp := d.UDPOrigin.request()
+		input.UDPOrigin = &udp
+	}
+	return input
+}
+
+func (d tunnelOriginDocument) request() tunnelv1.OriginRequest {
+	return tunnelv1.OriginRequest{Scheme: d.Scheme, Address: d.Address, PreserveHost: d.PreserveHost, HostOverride: d.HostOverride, AcknowledgeAbuseRisk: d.Acknowledge}
 }
 
 type tunnelOriginDocument struct {
@@ -455,22 +450,22 @@ func (d tunnelPatchDocument) request() (tunnelv1.PatchTunnelRequest, error) {
 	return tunnelv1.PatchTunnelRequest{Name: d.Name, AccessMode: d.AccessMode, Subdomain: d.Subdomain, ExpiresAt: expiresAt, ExpirySet: expirySet}, nil
 }
 
-func tunnelRequestFromHTTP(w http.ResponseWriter, r *http.Request) (previewtunnelapi.RequestContext, bool) {
+func tunnelRequestFromHTTP(w http.ResponseWriter, r *http.Request) (tunnelapi.RequestContext, bool) {
 	principal, ok := principalFromContext(r.Context())
 	if !ok {
-		writePreviewTunnelError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.", "unchanged", false, "authenticate")
-		return previewtunnelapi.RequestContext{}, false
+		writeTunnelAPIError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.", "unchanged", false, "authenticate")
+		return tunnelapi.RequestContext{}, false
 	}
 	return tunnelRequestContext(principal, r), true
 }
 
-func tunnelRequestContext(principal principal, r *http.Request) previewtunnelapi.RequestContext {
-	actor := previewtunnelapi.Actor{AccountID: principal.User.ID, ActorID: principal.User.ID, Role: string(principal.User.Role)}
+func tunnelRequestContext(principal principal, r *http.Request) tunnelapi.RequestContext {
+	actor := tunnelapi.Actor{AccountID: principal.User.ID, ActorID: principal.User.ID, Role: string(principal.User.Role)}
 	if principal.Client != nil {
 		actor.MachineID = principal.Client.SessionID
 		actor.Scopes = append([]string(nil), principal.Client.Scopes...)
 	}
-	return previewtunnelapi.RequestContext{
+	return tunnelapi.RequestContext{
 		Actor: actor, RequestID: serverdiagnostics.RequestID(r.Context()), CorrelationID: serverdiagnostics.CorrelationID(r.Context()),
 	}
 }
@@ -478,7 +473,7 @@ func tunnelRequestContext(principal principal, r *http.Request) previewtunnelapi
 func readTunnelRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxTunnelRequest+1))
 	if err != nil || len(body) > maxTunnelRequest {
-		writePreviewTunnelError(w, r, http.StatusBadRequest, "invalid_request", "Tunnel request is invalid.", "unchanged", false, "fix_request")
+		writeTunnelAPIError(w, r, http.StatusBadRequest, "invalid_request", "Tunnel request is invalid.", "unchanged", false, "fix_request")
 		return nil, false
 	}
 	return body, true
@@ -546,69 +541,89 @@ func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
 		writeWorkspaceError(w, r, err)
 		return
 	}
-	if writePreviewTunnelLimitReached(w, r, err) {
+	if writeTunnelLimitReached(w, r, err) {
+		return
+	}
+	if expectedHTTPErrorOnly(err, tunnelv1.ErrDomainConflict, tunnelv1.ErrDomainQuarantined, workspacedomain.ErrNotCovered, workspacedomain.ErrNotVerified) {
+		writeTunnelResourceError(w, r, err) // a custom hostname
 		return
 	}
 	switch {
-	case expectedHTTPErrorOnly(err, previewtunnelstore.ErrTeamSubscriptionRequired):
-		writePreviewTunnelError(w, r, http.StatusForbidden, "team_subscription_required", "An active team subscription is required to publish in this workspace. Ask a team owner or admin to manage team billing, or select Personal and retry. No resource was created.", "unchanged", false, "manage_team_billing", err)
+	case expectedHTTPErrorOnly(err, tunnelstore.ErrTeamSubscriptionRequired):
+		writeTunnelAPIError(w, r, http.StatusForbidden, "team_subscription_required", "An active team subscription is required to publish in this workspace. Ask a team owner or admin to manage team billing, or select Personal and retry. No resource was created.", "unchanged", false, "manage_team_billing", err)
+	case expectedHTTPErrorOnly(err, tunnelstore.ErrSelfhostLeaseDomainRequired):
+		writeTunnelAPIError(w, r, http.StatusBadRequest, "tunnel_domain_required", "Self-hosted workspaces require a customer-owned tunnel domain. Configure a custom tunnel domain, or stop active publications and switch the workspace to managed edges.", "unchanged", false, "configure_tunnel_domain_or_pool", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrMachinePublicationDenied):
-		writePreviewTunnelError(w, r, http.StatusForbidden, "publication_not_granted", "Machine management permits existing private/team tunnels. Public publication and connector enrollment require an explicit target-local owner action.", "unchanged", false, "use_target_local_owner", err)
-	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrIfMatchRequired):
-		writePreviewTunnelError(w, r, http.StatusPreconditionRequired, "if_match_required", "If-Match is required for this tunnel mutation.", "unchanged", false, "fetch_current_tunnel", err)
-	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrInvalidETag):
-		writePreviewTunnelError(w, r, http.StatusBadRequest, "invalid_etag", "If-Match does not identify this tunnel.", "unchanged", false, "fetch_current_tunnel", err)
-	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrInvalidCursor):
-		writePreviewTunnelError(w, r, http.StatusBadRequest, "invalid_cursor", "The tunnel cursor is invalid.", "unchanged", false, "restart_pagination", err)
-	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrIdempotencyRequired):
-		writePreviewTunnelError(w, r, http.StatusBadRequest, "idempotency_required", "Idempotency-Key is required.", "unchanged", false, "retry_with_idempotency_key", err)
-	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrInvalidIdempotency):
-		writePreviewTunnelError(w, r, http.StatusBadRequest, "invalid_idempotency_key", "Idempotency-Key is invalid.", "unchanged", false, "send_valid_idempotency_key", err)
+		writeTunnelAPIError(w, r, http.StatusForbidden, "publication_not_granted", publicationNotGranted, "unchanged", false, "ask_owner", err)
+	case expectedHTTPErrorOnly(err, tunnellease.ErrPermanent):
+		writeTunnelAPIError(w, r, http.StatusConflict, "tunnel_permanent", "The tunnel was made permanent: it stays open without this command.", "unchanged", false, "none", err)
+	case expectedHTTPErrorOnly(err, tunnelapi.ErrIfMatchRequired):
+		writeTunnelAPIError(w, r, http.StatusPreconditionRequired, "if_match_required", "If-Match is required for this tunnel mutation.", "unchanged", false, "fetch_current_tunnel", err)
+	case expectedHTTPErrorOnly(err, tunnelapi.ErrInvalidETag):
+		writeTunnelAPIError(w, r, http.StatusBadRequest, "invalid_etag", "If-Match does not identify this tunnel.", "unchanged", false, "fetch_current_tunnel", err)
+	case expectedHTTPErrorOnly(err, tunnelapi.ErrInvalidCursor):
+		writeTunnelAPIError(w, r, http.StatusBadRequest, "invalid_cursor", "The tunnel cursor is invalid.", "unchanged", false, "restart_pagination", err)
+	case expectedHTTPErrorOnly(err, tunnelapi.ErrIdempotencyRequired):
+		writeTunnelAPIError(w, r, http.StatusBadRequest, "idempotency_required", "Idempotency-Key is required.", "unchanged", false, "retry_with_idempotency_key", err)
+	case expectedHTTPErrorOnly(err, tunnelapi.ErrInvalidIdempotency):
+		writeTunnelAPIError(w, r, http.StatusBadRequest, "invalid_idempotency_key", "Idempotency-Key is invalid.", "unchanged", false, "send_valid_idempotency_key", err)
 	case hostTeamOwned(err) != nil:
-		writePreviewTunnelError(w, r, http.StatusForbidden, "machine_team_owned", hostTeamOwnedMessage(hostTeamOwned(err).Team), "unchanged", false, "grant_machine_tunnel_access", err)
-	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrHostActorRequired, previewtunnelapi.ErrForbidden, tunnelv1.ErrHostNotFound):
-		writePreviewTunnelError(w, r, http.StatusForbidden, "forbidden", "You are not allowed to perform this tunnel operation.", "unchanged", false, "authenticate_with_required_host", err)
+		writeTunnelAPIError(w, r, http.StatusForbidden, "machine_team_owned", hostTeamOwnedMessage(hostTeamOwned(err).Team), "unchanged", false, "grant_machine_tunnel_access", err)
+	case expectedHTTPErrorOnly(err, tunnelapi.ErrHostActorRequired, tunnelapi.ErrForbidden, tunnelv1.ErrHostNotFound, tunnellease.ErrOwnerDenied, tunnelstore.ErrOwnerNotFound):
+		writeTunnelAPIError(w, r, http.StatusForbidden, "forbidden", "You are not allowed to perform this tunnel operation.", "unchanged", false, "authenticate_with_required_host", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrNotFound):
-		writePreviewTunnelError(w, r, http.StatusNotFound, "tunnel_not_found", "The tunnel was not found.", "unchanged", false, "refresh", err)
+		writeTunnelAPIError(w, r, http.StatusNotFound, "tunnel_not_found", "The tunnel was not found.", "unchanged", false, "refresh", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrGenerationConflict):
-		writePreviewTunnelError(w, r, http.StatusPreconditionFailed, "generation_conflict", "The tunnel changed before this update was applied.", "unchanged", false, "fetch_current_tunnel", err)
+		writeTunnelAPIError(w, r, http.StatusPreconditionFailed, "generation_conflict", "The tunnel changed before this update was applied.", "unchanged", false, "fetch_current_tunnel", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrIdempotencyConflict):
-		writePreviewTunnelError(w, r, http.StatusConflict, "idempotency_conflict", "The idempotency key was already used for different tunnel input.", "unchanged", false, "retry_with_new_idempotency_key", err)
+		writeTunnelAPIError(w, r, http.StatusConflict, "idempotency_conflict", "The idempotency key was already used for different tunnel input.", "unchanged", false, "retry_with_new_idempotency_key", err)
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrHostnameModeConflict):
+		writeTunnelAPIError(w, r, http.StatusConflict, "tunnel_conflict", "This hostname already uses TLS pass-through on port 443. Remove the conflicting publication or choose another hostname.", "unchanged", false, "choose_different_hostname", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrConflict):
-		writePreviewTunnelError(w, r, http.StatusConflict, "tunnel_conflict", "The tunnel could not be changed because it conflicts with current state.", "unchanged", false, "refresh_and_retry", err)
-	case expectedHTTPErrorOnly(err, tunnelv1.ErrPreviewNotFound):
-		writePreviewTunnelError(w, r, http.StatusNotFound, "preview_not_found", "The preview was not found.", "unchanged", false, "refresh", err)
-	case expectedHTTPErrorOnly(err, tunnelv1.ErrPreviewEnded):
-		writePreviewTunnelError(w, r, http.StatusConflict, "preview_ended", "This preview has ended, so it cannot be made permanent. Create a tunnel instead.", "unchanged", false, "create_new_tunnel", err)
-	case expectedHTTPErrorOnly(err, tunnelv1.ErrPreviewOwnerOnly):
-		writePreviewTunnelError(w, r, http.StatusForbidden, "preview_owner_required", "Only the person who shared this preview can make it permanent.", "unchanged", false, "ask_preview_owner", err)
-	case errors.Is(err, tunnelv1.ErrPreviewNotPermanent):
-		writePreviewTunnelError(w, r, http.StatusBadRequest, "preview_not_permanent", "This preview cannot be made permanent: a tunnel does not serve a shared file, and a TCP tunnel has no list of people.", "unchanged", false, "create_new_tunnel", err)
+		writeTunnelAPIError(w, r, http.StatusConflict, "tunnel_conflict", "The tunnel could not be changed because it conflicts with current state.", "unchanged", false, "refresh_and_retry", err)
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrTemporary):
+		writeTemporaryTunnel(w, r, err)
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrTemporaryEnded, tunnelstore.ErrTunnelLeaseExpired, tunnelstore.ErrTunnelLeaseDeadlineExceeded):
+		writeTunnelAPIError(w, r, http.StatusConflict, "tunnel_ended", "This tunnel has ended. Create a new one instead.", "unchanged", false, "create_new_tunnel", err)
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrLastingOwnerOnly):
+		writeTunnelAPIError(w, r, http.StatusForbidden, "tunnel_owner_required", "Only the person who shared this tunnel can make it permanent.", "unchanged", false, "ask_tunnel_owner", err)
+	case errors.Is(err, tunnelv1.ErrCannotLast):
+		writeTunnelAPIError(w, r, http.StatusBadRequest, "tunnel_not_permanent", "This one cannot be made permanent: a shared file always ends, and a TCP tunnel has no list of people.", "unchanged", false, "create_new_tunnel", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrNameConflict):
-		writePreviewTunnelError(w, r, http.StatusConflict, "tunnel_name_conflict", "A tunnel with this name already exists in the account.", "unchanged", false, "choose_another_name", err)
+		writeTunnelAPIError(w, r, http.StatusConflict, "tunnel_name_conflict", "A tunnel with this name already exists in the account.", "unchanged", false, "choose_another_name", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrTerminalState):
-		writePreviewTunnelError(w, r, http.StatusConflict, "tunnel_deleted", "The tunnel is deleted and cannot be changed.", "unchanged", false, "create_new_tunnel", err)
+		writeTunnelAPIError(w, r, http.StatusConflict, "tunnel_deleted", "The tunnel is deleted and cannot be changed.", "unchanged", false, "create_new_tunnel", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrOperationInProgress):
-		writePreviewTunnelError(w, r, http.StatusConflict, "operation_in_progress", "An earlier tunnel operation is still in progress.", "uncertain", true, "inspect_operation", err)
+		writeTunnelAPIError(w, r, http.StatusConflict, "operation_in_progress", "An earlier tunnel operation is still in progress.", "uncertain", true, "inspect_operation", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrSubdomainInvalid):
-		writePreviewTunnelError(w, r, http.StatusBadRequest, "invalid_subdomain", subdomainRule(err), "unchanged", false, "choose_another_subdomain", err)
+		writeTunnelAPIError(w, r, http.StatusBadRequest, "invalid_subdomain", subdomainRule(err), "unchanged", false, "choose_another_subdomain", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrSubdomainReserved):
-		writePreviewTunnelError(w, r, http.StatusBadRequest, "subdomain_reserved", "This name is reserved. Choose another.", "unchanged", false, "choose_another_subdomain", err)
+		writeTunnelAPIError(w, r, http.StatusBadRequest, "subdomain_reserved", "This name is reserved. Choose another.", "unchanged", false, "choose_another_subdomain", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrSubdomainTaken):
-		writePreviewTunnelError(w, r, http.StatusConflict, "subdomain_taken", "This name is already taken. Choose another.", "unchanged", false, "choose_another_subdomain", err)
+		writeTunnelAPIError(w, r, http.StatusConflict, "subdomain_taken", "This name is already taken. Choose another.", "unchanged", false, "choose_another_subdomain", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrAddressUnavailable):
-		writePreviewTunnelError(w, r, http.StatusBadRequest, "address_not_available", "This tunnel is served on your own domain, so it has no Paperboat address to change. Add a hostname under a verified workspace domain instead: pb domain add, pb domain verify, then pb tunnel domain add <tunnel> <hostname> --route <route>.", "unchanged", false, "use_custom_domain", err)
+		writeTunnelAPIError(w, r, http.StatusBadRequest, "address_not_available", tunnelv1.FixedAddressMessage, "unchanged", false, "use_custom_domain", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrAddressChangePending):
-		writePreviewTunnelError(w, r, http.StatusConflict, "address_change_pending", "This tunnel is already moving to a new address. Wait for it to finish, then try again.", "unchanged", false, "retry_later", err)
+		writeTunnelAPIError(w, r, http.StatusConflict, "address_change_pending", "This tunnel is already moving to a new address. Wait for it to finish, then try again.", "unchanged", false, "retry_later", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrAddressBlocked):
-		writePreviewTunnelError(w, r, http.StatusForbidden, "address_blocked", "This tunnel's address is blocked by Paperboat and cannot be changed.", "unchanged", false, "contact_support", err)
+		writeTunnelAPIError(w, r, http.StatusForbidden, "address_blocked", "This tunnel's address is blocked by Paperboat and cannot be changed.", "unchanged", false, "contact_support", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrAbusedService):
-		writePreviewTunnelError(w, r, http.StatusConflict, "confirm_abused_service", err.Error(), "unchanged", false, "send_origin_acknowledge_abuse_risk", err)
+		writeTunnelAPIError(w, r, http.StatusConflict, "confirm_abused_service", err.Error(), "unchanged", false, "send_origin_acknowledge_abuse_risk", err)
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrRegionChoice):
+		writeTunnelAPIError(w, r, http.StatusBadRequest, "region_not_available", err.Error(), "unchanged", false, "choose_another_region", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrInvalidInput):
-		writePreviewTunnelError(w, r, http.StatusBadRequest, "invalid_request", "Tunnel request is invalid.", "unchanged", false, "fix_request", err)
+		writeTunnelAPIError(w, r, http.StatusBadRequest, "invalid_request", "Tunnel request is invalid.", "unchanged", false, "fix_request", err)
 	default:
-		writePreviewTunnelError(w, r, http.StatusInternalServerError, "internal_error", "Internal server error.", "uncertain", true, "retry", err)
+		writeTunnelAPIError(w, r, http.StatusInternalServerError, "internal_error", "Internal server error.", "uncertain", true, "retry", err)
 	}
+}
+
+// publicationNotGranted answers somebody who may manage a machine or tunnel of another account.
+const publicationNotGranted = "You manage this through sharing, so you cannot open it to more people. Choose private access (a new tunnel can also use team access), or ask its owner."
+
+// writeTemporaryTunnel refuses what a temporary tunnel does not take: its settings and its one route are its command's.
+func writeTemporaryTunnel(w http.ResponseWriter, r *http.Request, err error) {
+	writeTunnelAPIError(w, r, http.StatusConflict, "tunnel_temporary", "This tunnel is temporary, so its settings and route cannot be changed. Make it permanent first.", "unchanged", false, "make_permanent", err)
 }
 
 // subdomainRule is the validation message after "subdomain is invalid: ".

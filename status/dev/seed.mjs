@@ -1,5 +1,5 @@
 // Local demo data for the page: 90 days of uptime, incidents in three months, upcoming maintenance, and fresh passing reports.
-// usage: node dev/seed.mjs [degraded-unit] > seed.sql   (then wrangler d1 execute --local --file seed.sql; GET /cdn-cgi/handler/scheduled)
+// usage: node --import ./test/sockets.ts dev/seed.mjs [degraded-unit] > seed.sql   (then wrangler d1 execute --local --file seed.sql; GET /cdn-cgi/handler/scheduled)
 import base from "../config/components.ts"
 import { withNodes } from "../lib/nodes.ts"
 // the demo's managed nodes, as the server's inventory would list them
@@ -31,10 +31,10 @@ inc("inc-b", "Relay in Frankfurt slow to accept connections", "resolved", ["rela
   ["investigating", "Machines that cannot connect directly may take longer to connect.", 0],
   ["monitoring", "We shifted load to the second relay and are watching latency.", 90],
   ["resolved", "Latency is back to normal. Direct connections were never affected.", 180]])
-inc("inc-c", "Previews returned errors for some tunnels", "resolved", ["edges"], 47, 2, [
-  ["investigating", "Some preview and tunnel URLs return a 502 error.", 0],
+inc("inc-c", "Temporary tunnels returned errors for some tunnels", "resolved", ["edges"], 47, 2, [
+  ["investigating", "Some tunnel URLs return a 502 error.", 0],
   ["identified", "One edge was out of memory. We restarted it.", 40],
-  ["resolved", "Previews and tunnels are working again.", 120]])
+  ["resolved", "Tunnels are working again.", 120]])
 if (process.argv[2] === "open") inc("inc-open", "The console is slower than usual", "monitoring", ["console"], 0.04, 1, [
   ["investigating", "Pages in the console load slower than usual. Everything still works.", 0],
   ["monitoring", "We have added capacity and are watching the recovery.", 30]])

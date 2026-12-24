@@ -2,25 +2,24 @@
 import Icon from "./Icon.astro"
 /** Every feature as one cell of a hairline grid, then the install cell. */
 import Install from "./Install.astro"
-import Upcoming from "./Upcoming.astro"
 import { features } from "../features"
 
 // In the order people reach for them; the line is the short one this grid has room for.
 const cells: [string, string][] = [
   ["terminal", "A shell that keeps running when you close the laptop."],
-  ["private-access", "An HTTPS address for every port, just for you."],
-  ["previews", "Put localhost on a public link in one command."],
+  ["private-access", "Every port and the network around it, just for you."],
+  ["tunnels", "Put a web app, TCP or UDP online in one command."],
   ["ssh", "ssh, scp and rsync to every machine, no keys to copy."],
   ["files", "Send files to any machine. They land in its Inbox."],
   ["env", "Secrets on every machine, encrypted on yours."],
   ["recipes", "One machine or hundreds, ready from the start."],
-  ["tunnels", "A permanent public address, on your own domain."],
+  ["mcp", "Let AI agents use your machines, with your say."],
   ["teams", "Share machines, one permission at a time."],
   ["console", "All your machines, terminals and links in a browser tab."],
   ["exec", "Run a command on another machine, get the result back."],
   ["config-sync", "The same dotfiles everywhere, from your own Git repo."],
   ["recordings", "Record a terminal or pb exec session and play it back later."],
-  ["self-hosting", "Run your own relay and tunnel server."],
+  ["self-hosting", "Run your own region. Its traffic is never counted."],
 ]
 const items = cells.map(([slug, line]) => {
   const feature = features.find((item) => item.slug === slug)
@@ -48,7 +47,6 @@ const items = cells.map(([slug, line]) => {
     </div>
     <Install tone="dark" />
   </div>
-  <Upcoming />
 </div>
 
 <style>

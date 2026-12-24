@@ -154,8 +154,7 @@ def rows(args):
     out.append(r)
 
     r = Row('C150', 'env rotate cancel'); r.help(); r.invalid(hint='invalid|confirm|Usage')
-    account = json.loads(run('auth', 'status', '--json')[1])['account']['id']
-    code, o, e = run('env', 'rotate', 'cancel', '--confirm', 'CANCEL ENV ROTATE ' + account, '--json')
+    code, o, e = run('env', 'rotate', 'cancel', '--yes', '--json')
     r.expect('nothing' in (o + e).lower() or 'no rotation' in (o + e).lower() or '"ok":true' in o.replace(' ', ''),
              'cancel with no rotation in progress does not say there is nothing to cancel')
     out.append(r)

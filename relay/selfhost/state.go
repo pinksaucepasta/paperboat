@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -23,7 +24,6 @@ type Config struct {
 	EndpointHost  string      `json:"endpoint_host"`
 	Listen        string      `json:"listen"`
 	Components    []Component `json:"components"`
-	PreviewDomain string      `json:"preview_domain,omitempty"`
 	TunnelDomain  string      `json:"tunnel_domain,omitempty"`
 	RuntimeDomain string      `json:"runtime_domain,omitempty"`
 	BrowserAccess bool        `json:"browser_access,omitempty"`
@@ -43,7 +43,21 @@ type state struct {
 	Claim           *ClaimRequest `json:"claim,omitempty"`
 	Receipt         *Receipt      `json:"receipt,omitempty"`
 	RuntimeReady    bool          `json:"runtime_ready"`
+	// Off are the installed capabilities its owner turned off (SetRoles): claimed, but not run.
+	Off []string `json:"off,omitempty"`
 }
+
+// runs reports whether capability is installed and not turned off.
+func (s state) runs(capability string) bool {
+	return !slices.Contains(s.Off, capability) && s.installs(capability)
+}
+
+func (s state) installs(capability string) bool {
+	return slices.ContainsFunc(s.Config.Components, func(c Component) bool { return c.Capability == capability })
+}
+
+// ErrClaimed means the installation belongs to someone already.
+var ErrClaimed = errors.New("installation is already claimed; manage it in the dashboard")
 
 func validateConfig(c Config) error {
 	if strings.TrimSpace(c.Name) == "" || c.Name != strings.TrimSpace(c.Name) || len(c.Name) > 80 || strings.ContainsAny(c.Name, "\r\n\x00") {
@@ -60,7 +74,7 @@ func validateConfig(c Config) error {
 		return errors.New("claim listen port must be a number from 1 to 65535")
 	}
 	// The claim listener and the edge's and relay's loopback listeners share the node's TCP ports with the components.
-	reserved := map[int]bool{edgeports.EdgeHealth: true, edgeports.EdgePrivateHTTPS: true, edgeports.RelayHealth: true, edgeports.RelayTunnel: true}
+	reserved := map[int]bool{edgeports.EdgeHealth: true, edgeports.EdgePrivateHTTPS: true, edgeports.RelayHealth: true, edgeports.RelayTunnel: true, edgeports.LocalHTTPS: true}
 	if n, err := strconv.Atoi(claimPort); err == nil {
 		reserved[n] = true
 	}
@@ -191,6 +205,15 @@ func TLSCertificate(dir string) (tls.Certificate, error) {
 	return tls.LoadX509KeyPair(filepath.Join(dir, "tls.crt"), filepath.Join(dir, "tls.key"))
 }
 
+// ClaimHost is where the control plane reaches this machine to claim it: its own address. A node with a DNS name has none under that name
+// before it is claimed; its failure domain is the address it was installed at.
+func ClaimHost(c Config) string {
+	if net.ParseIP(c.EndpointHost) == nil && len(c.Components) > 0 && net.ParseIP(c.Components[0].FailureDomain) != nil {
+		return c.Components[0].FailureDomain
+	}
+	return c.EndpointHost
+}
+
 // CreateCode replaces any outstanding unclaimed code. The secret is never saved.
 func CreateCode(dir string) (code, address string, expiry time.Time, err error) {
 	lock, err := lockState(dir)
@@ -203,7 +226,7 @@ func CreateCode(dir string) (code, address string, expiry time.Time, err error) 
 		return
 	}
 	if s.Claim != nil {
-		return "", "", time.Time{}, errors.New("installation is already claimed; manage it in the dashboard")
+		return "", "", time.Time{}, ErrClaimed
 	}
 	secret := make([]byte, 32)
 	if _, err = rand.Read(secret); err != nil {
@@ -227,7 +250,7 @@ func CreateCode(dir string) (code, address string, expiry time.Time, err error) 
 		return
 	}
 	_, port, _ := net.SplitHostPort(s.Config.Listen)
-	address = net.JoinHostPort(s.Config.EndpointHost, port)
+	address = net.JoinHostPort(ClaimHost(s.Config), port)
 	code = fmt.Sprintf("pbh1.%s.%s", encoding.EncodeToString(pin), encoding.EncodeToString(secret))
 	return
 }

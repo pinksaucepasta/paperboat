@@ -1,6 +1,16 @@
 "use client"
 
-import { CircleNotchIcon, UploadSimpleIcon, XIcon } from "@phosphor-icons/react"
+import Link from "next/link"
+import { useEffect, useRef, type ReactNode } from "react"
+import {
+  ArrowDownIcon,
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ArrowUpIcon,
+  CircleNotchIcon,
+  UploadSimpleIcon,
+  XIcon,
+} from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
 import type { TerminalConnection } from "@/lib/terminal/use-terminal-connection"
 import type { MobileKey } from "@/lib/terminal/mobile-keys"
@@ -8,15 +18,15 @@ import { terminalThemeStyle, type TerminalTheme } from "@/lib/terminal/themes"
 import { LimitReached } from "@/components/limit-reached"
 import { Button } from "@/components/ui/button"
 
-const mobileKeys: { label: string; key: MobileKey | "CTRL" | "ALT"; description: string }[] = [
+const mobileKeys: { label: ReactNode; key: MobileKey | "CTRL" | "ALT"; description: string }[] = [
   { label: "esc", key: "ESC", description: "Escape" },
   { label: "tab", key: "TAB", description: "Tab" },
   { label: "ctrl", key: "CTRL", description: "Control for the next key" },
   { label: "alt", key: "ALT", description: "Alt for the next key" },
-  { label: "←", key: "LEFT", description: "Left arrow" },
-  { label: "↑", key: "UP", description: "Up arrow" },
-  { label: "↓", key: "DOWN", description: "Down arrow" },
-  { label: "→", key: "RIGHT", description: "Right arrow" },
+  { label: <ArrowLeftIcon className="mx-auto size-3.5" />, key: "LEFT", description: "Left arrow" },
+  { label: <ArrowUpIcon className="mx-auto size-3.5" />, key: "UP", description: "Up arrow" },
+  { label: <ArrowDownIcon className="mx-auto size-3.5" />, key: "DOWN", description: "Down arrow" },
+  { label: <ArrowRightIcon className="mx-auto size-3.5" />, key: "RIGHT", description: "Right arrow" },
   { label: "/", key: "/", description: "Slash" },
   { label: "-", key: "-", description: "Hyphen" },
   { label: "home", key: "HOME", description: "Home" },
@@ -36,6 +46,7 @@ export function TerminalSurface({
   theme,
   machineName,
   onLeave,
+  recordingId,
   className,
 }: {
   connection: TerminalConnection
@@ -44,9 +55,12 @@ export function TerminalSurface({
   machineName: string
   /** Where "stopped" states send people, such as back to the terminal list. */
   onLeave?: { label: string; action: () => void }
+  /** A recording made in this terminal, to play once it has closed. */
+  recordingId?: string
   className?: string
 }) {
   const { phase, error, upload, role, mobile, paste } = connection
+  const keysRef = useAboveKeyboard()
   const busy = phase === "connecting" || phase === "reconnecting"
   const stopped = phase === "denied" || phase === "closed" || phase === "transport-error" || phase === "limit"
   // Overlays take the theme's colours, so they belong to the terminal rather than the page.
@@ -126,6 +140,11 @@ export function TerminalSurface({
                 {phase === "transport-error" && (
                   <Button size="sm" onClick={connection.reconnect}>
                     Reconnect
+                  </Button>
+                )}
+                {phase === "closed" && recordingId && (
+                  <Button size="sm" nativeButton={false} render={<Link href={`/recordings/${encodeURIComponent(recordingId)}`} />}>
+                    Play recording
                   </Button>
                 )}
                 {onLeave && (
@@ -234,8 +253,9 @@ export function TerminalSurface({
       {/* Keys phones lack, shown only on touch screens and only to people who can type, while there is a shell. */}
       {role !== "viewer" && phase !== "closed" && (
         <div
-          className="no-scrollbar hidden shrink-0 gap-1 overflow-x-auto border-t px-2 py-1.5 pointer-coarse:flex"
-          style={{ borderColor: overlay.borderColor }}
+          ref={keysRef}
+          className="no-scrollbar relative z-10 hidden shrink-0 gap-1 overflow-x-auto border-t px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] pointer-coarse:flex"
+          style={{ borderColor: overlay.borderColor, background: theme.background }}
           role="group"
           aria-label="Extra keys"
         >
@@ -272,6 +292,32 @@ export function TerminalSurface({
       )}
     </div>
   )
+}
+
+/**
+ * Lifts a row at the bottom of the page over a phone's keyboard, which covers the page without resizing it. As in the
+ * app the terminal keeps its size: a new one at every keyboard would make the shell draw its screen again.
+ */
+function useAboveKeyboard() {
+  const row = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const seen = window.visualViewport
+    if (!seen) return
+    const lift = () => {
+      const element = row.current
+      if (!element?.parentElement) return
+      // Zoomed in with two fingers, the bottom of the view is not a keyboard.
+      const covered = seen.scale > 1.01 ? 0 : element.parentElement.getBoundingClientRect().bottom - seen.offsetTop - seen.height
+      element.style.transform = covered > 1 ? `translateY(${-covered}px)` : ""
+    }
+    seen.addEventListener("resize", lift)
+    seen.addEventListener("scroll", lift)
+    return () => {
+      seen.removeEventListener("resize", lift)
+      seen.removeEventListener("scroll", lift)
+    }
+  }, [])
+  return row
 }
 
 function uploadLabel(progress: NonNullable<TerminalConnection["upload"]["progress"]>): string {

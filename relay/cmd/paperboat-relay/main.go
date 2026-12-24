@@ -27,6 +27,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/jwks"
 	"github.com/pinksaucepasta/paperboat/shared/logging"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
@@ -67,6 +68,7 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 	fs.SetOutput(io.Discard)
 	listen := fs.String("listen", "", "UDP listen address")
 	wssListen := fs.String("wss-listen", "", "WSS/TCP listen address")
+	publicListen := fs.String("public-wss-listen", "", "the node's public HTTPS address, for WSS alone (no STUN), when no edge has it; empty: none")
 	tunnelListen := fs.String("tunnel-listen", "", fmt.Sprintf("loopback carrier-tunnel input from the co-located edge (127.0.0.1:%d); empty: none", edgeports.RelayTunnel))
 	cert := fs.String("tls-cert", "", "TLS certificate file")
 	private := fs.String("tls-key", "", "TLS private key file")
@@ -150,7 +152,7 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 		if !roots.AppendCertsFromPEM(raw) {
 			return errors.New("control CA contains no certificates")
 		}
-		controlHTTP = &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}}}
+		controlHTTP = &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DialContext: httptransport.DialIPv4First, TLSHandshakeTimeout: 10 * time.Second, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}}}
 	}
 	var controlTrace func(context.Context, string) (string, string, func(string, string))
 	if reporter != nil {
@@ -165,9 +167,7 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 		return err
 	}
 	defer control.Close()
-	startup, stopStartup := context.WithTimeout(processCtx, 5*time.Second)
-	lease, err := control.Start(startup)
-	stopStartup()
+	lease, err := control.StartWhenServing(processCtx)
 	if err != nil {
 		return serviceFailure{error: err, definition: "service_start"}
 	}
@@ -208,6 +208,13 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 			return serviceFailure{error: fmt.Errorf("bind relay carrier-tunnel listener: %w", err), definition: "service_start"}
 		}
 		defer tunnel.Close()
+	}
+	var public net.Listener
+	if *publicListen != "" {
+		if public, err = net.Listen("tcp", *publicListen); err != nil {
+			return serviceFailure{error: fmt.Errorf("bind relay public HTTPS listener: %w", err), definition: "service_start"}
+		}
+		defer public.Close()
 	}
 	wssTLS := derpquic.WSSServerTLS(pair)
 	httpServer := &http.Server{Handler: httpaccess.Wrap(httpaccess.Options{Server: "relay_wss", Report: reporter.HTTPFailure}, versionHandler(server.WSSHandler())), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 16 << 10}
@@ -288,12 +295,15 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 			return serviceFailure{error: err, definition: "service_build"}
 		}
 	}
-	errs := make(chan error, 5)
+	errs := make(chan error, 6)
 	go func() {
 		defer safego.Report()
 		errs <- server.Serve(ctx, socket, &tls.Config{Certificates: []tls.Certificate{pair}})
 	}()
 	go func() { defer safego.Report(); errs <- httpServer.Serve(tls.NewListener(tcp, wssTLS)) }()
+	if public != nil {
+		go func() { defer safego.Report(); errs <- httpServer.Serve(tls.NewListener(public, wssTLS)) }()
+	}
 	if tunnel != nil {
 		// The same WSS service behind the edge's HTTPS tunnel: same TLS, same handler, the client's real address.
 		go func() {

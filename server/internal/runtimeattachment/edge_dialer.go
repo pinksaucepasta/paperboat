@@ -99,7 +99,7 @@ func (d EdgeDialer) DialContext(ctx context.Context, network, addr string) (net.
 func (d EdgeDialer) edges(ctx context.Context, host string) (bool, []EdgeCandidate, error) {
 	rows, err := d.DB.Pool().Query(ctx, `SELECT n.id,host(n.public_ingress_ipv4),host(n.public_ingress_ipv6)
 FROM control_routes r
-LEFT JOIN runtime_carrier_attachments a ON a.route_id=r.id
+LEFT JOIN runtime_carrier_attachments a ON a.route_id=r.id AND a.drain_until IS NULL
 LEFT JOIN control_tunnel_nodes n ON n.id=a.edge_node_id AND n.process_epoch=a.edge_process_epoch AND n.state<>'draining'
  AND n.public_ingress_verified_at IS NOT NULL AND paperboat.runtime_carrier_valid(r.id,n.id,n.process_epoch,true)
 WHERE r.kind='runtime_https_wss' AND r.public_host=$1

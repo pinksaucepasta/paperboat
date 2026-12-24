@@ -2,9 +2,6 @@ import 'package:flutter/foundation.dart';
 
 import 'models.dart';
 
-/// Where `inbox.save` put a received file.
-typedef SavedFile = ({String name, String folder});
-
 /// Another phone of the account, signed in with the app: files can be sent to it, open or closed.
 @immutable
 class Phone {

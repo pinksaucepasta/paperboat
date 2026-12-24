@@ -12,7 +12,7 @@ WHERE tunnel_id = sqlc.arg(tunnel_id)
 SELECT id, account_id, name, desired_state, access_mode, generation,
        stable_endpoint_id, stable_endpoint, created_by_host_id,
        created_by_actor_id, expires_at, summary_code,
-       summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id
+       summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region
 FROM tunnels
 WHERE id = sqlc.arg(tunnel_id) AND account_id = sqlc.arg(account_id)
 FOR UPDATE;
@@ -102,18 +102,14 @@ SELECT pg_advisory_xact_lock(1885686836);
 
 -- name: CreateTunnelRouteV1 :one
 WITH public_port AS MATERIALIZED (
-  -- The other protocol's number of this tunnel first (one owner per number), else the lowest nobody holds.
+  -- The other protocol's number of this tunnel first (one owner per number), else a free one (free_public_port_v1).
   SELECT coalesce((
     SELECT claim.port FROM tunnel_public_ports claim
-    WHERE claim.tunnel_id = sqlc.arg(tunnel_id) AND NOT EXISTS (
-      SELECT 1 FROM tunnel_routes r WHERE r.public_tcp_port = claim.port AND r.protocol = sqlc.arg(protocol)::text AND r.desired_state <> 'deleted')
+    WHERE claim.tunnel_id = sqlc.arg(tunnel_id) AND claim.released_at IS NULL AND NOT EXISTS (
+      SELECT 1 FROM tunnel_routes r WHERE r.tunnel_id = claim.tunnel_id AND r.public_tcp_port = claim.port AND r.protocol = sqlc.arg(protocol)::text AND r.desired_state <> 'deleted')
     ORDER BY EXISTS (SELECT 1 FROM tunnel_routes r WHERE r.public_tcp_port = claim.port AND r.tunnel_id = claim.tunnel_id AND r.desired_state = 'active') DESC, claim.port
     LIMIT 1
-  ), (
-    SELECT candidate FROM generate_series(sqlc.arg(public_tcp_port_min)::integer, sqlc.arg(public_tcp_port_max)::integer) AS candidate
-    WHERE NOT EXISTS (SELECT 1 FROM tunnel_public_ports WHERE port = candidate)
-    ORDER BY candidate LIMIT 1
-  ))::integer AS port
+  ), paperboat.free_public_port_v1(sqlc.arg(tunnel_id)::text, sqlc.arg(public_tcp_port_min)::integer, sqlc.arg(public_tcp_port_max)::integer, sqlc.arg(origin_address)::text))::integer AS port
   WHERE sqlc.arg(protocol)::text IN ('tcp', 'udp')
 )
 INSERT INTO tunnel_routes
@@ -212,7 +208,7 @@ WHERE id = sqlc.arg(tunnel_id)
 RETURNING id, account_id, name, desired_state, access_mode, generation,
           stable_endpoint_id, stable_endpoint, created_by_host_id,
           created_by_actor_id, expires_at, summary_code,
-          summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id;
+          summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region;
 
 -- name: ListTunnelDomainsV1 :many
 SELECT tunnel_domains.*
@@ -262,6 +258,13 @@ VALUES
    sqlc.arg(expected_records)::jsonb, sqlc.arg(now), sqlc.arg(workspace_domain_id))
 RETURNING *;
 
+-- name: ListLeaseDomainsV1 :many
+-- The domains of temporary tunnels; an ended one still tells which names it gave up.
+SELECT d.*
+FROM tunnel_domains d JOIN tunnels t ON t.id = d.tunnel_id
+WHERE d.tunnel_id = ANY(sqlc.arg(tunnel_ids)::text[]) AND (d.deleted_at IS NULL OR d.deleted_at = t.deleted_at)
+ORDER BY d.tunnel_id, d.hostname;
+
 -- name: DeleteTunnelDomainV1 :one
 UPDATE tunnel_domains
 SET conflict_state = 'quarantined',
@@ -276,36 +279,24 @@ RETURNING *;
 
 -- name: CreateTunnelLogEntryV1 :one
 INSERT INTO tunnel_log_entries
-  (id, account_id, tunnel_id, preview_id, route_id, connector_id, session_id, level,
+  (id, account_id, tunnel_id, route_id, connector_id, session_id, level,
    component, code, message, metadata, correlation_id, occurred_at)
 VALUES
   (sqlc.arg(id), sqlc.arg(account_id), sqlc.arg(tunnel_id),
-   sqlc.narg(preview_id), sqlc.narg(route_id), sqlc.narg(connector_id), sqlc.narg(session_id),
+   sqlc.narg(route_id), sqlc.narg(connector_id), sqlc.narg(session_id),
    sqlc.arg(level), sqlc.arg(component), sqlc.arg(code), sqlc.arg(message),
    sqlc.arg(metadata)::jsonb, sqlc.arg(correlation_id), sqlc.arg(occurred_at))
-RETURNING id, account_id, tunnel_id, preview_id, route_id, connector_id, session_id,
+RETURNING id, account_id, tunnel_id, route_id, connector_id, session_id,
           level, component, code, message, metadata, correlation_id,
           occurred_at, cursor_sequence;
 
 -- name: ListTunnelLogsV1 :many
 SELECT id, account_id, tunnel_id, route_id, connector_id, session_id, level,
-       preview_id,
        component, code, message, metadata, correlation_id, occurred_at,
        cursor_sequence
 FROM tunnel_log_entries
 WHERE account_id = sqlc.arg(account_id)
   AND tunnel_id = sqlc.arg(tunnel_id)
-  AND cursor_sequence > sqlc.arg(after_sequence)
-ORDER BY cursor_sequence ASC
-LIMIT sqlc.arg(row_limit);
-
--- name: ListPreviewLogsV1 :many
-SELECT id, account_id, tunnel_id, preview_id, route_id, connector_id, session_id,
-       level, component, code, message, metadata, correlation_id, occurred_at,
-       cursor_sequence
-FROM tunnel_log_entries
-WHERE account_id = sqlc.arg(account_id)
-  AND preview_id = sqlc.arg(preview_id)
   AND cursor_sequence > sqlc.arg(after_sequence)
 ORDER BY cursor_sequence ASC
 LIMIT sqlc.arg(row_limit);

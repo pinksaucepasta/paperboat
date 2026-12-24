@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 )
 
@@ -20,8 +21,8 @@ var (
 	ErrNotFound             = errors.New("team resource not found")
 	ErrConflict             = errors.New("team changed; refresh and retry")
 	ErrMachineAliasConflict = errors.New("machine alias already exists in the destination; rename the machine before transferring it")
-	ErrMachinePublication   = errors.New("stop public previews and make public tunnels private/team or delete them before transferring this machine")
-	ErrMachineTeamResources = errors.New("end the team's previews and tunnels on this machine before moving it to a personal account")
+	ErrMachinePublication   = errors.New("stop the public temporary tunnels and make the others private/team or delete them before transferring this machine")
+	ErrMachineTeamResources = errors.New("end the team's tunnels on this machine before moving it to a personal account")
 	ErrMachineOwnerLeft     = errors.New("the person who enrolled this machine is no longer in the team; remove the machine instead")
 	ErrBillingActive        = errors.New("cancel the team subscription before deleting the team")
 	ErrExpired              = errors.New("team invitation expired or already used")
@@ -72,16 +73,16 @@ func (e *LimitError) Noun() string {
 	case "team":
 		return "teams for this account"
 	}
-	return "previews and tunnels"
+	return "tunnels"
 }
 
 // CheckResourceCapTx refuses binding one more entry of kind when the team already holds its plan's team ceiling
-// for that group (config.PlanLimits, the one place limits live): machines count against Machines, previews,
-// tunnels and lazy policies against Publications, shared terminal sessions against BrowserTerminals. Ended
-// terminal sessions are inactive; an ended preview, one made permanent (its tunnel counts) or a deleted tunnel
-// keeps an active binding, so none of them counts.
+// for that group (config.PlanLimits, the one place limits live): machines count against Machines, tunnels
+// and lazy policies against Publications, shared terminal sessions against BrowserTerminals. Ended
+// terminal sessions are inactive; a deleted tunnel and a temporary one that ended keep an active
+// binding, so neither counts.
 func CheckResourceCapTx(ctx context.Context, tx *db.Tx, team, kind string) error {
-	planKind, kinds := planlimits.Publications, []string{"preview", "tunnel", "lazy_policy"}
+	planKind, kinds := planlimits.Publications, []string{"tunnel", "lazy_policy"}
 	switch kind {
 	case "machine":
 		planKind, kinds = planlimits.Machines, []string{"machine"}
@@ -90,9 +91,7 @@ func CheckResourceCapTx(ctx context.Context, tx *db.Tx, team, kind string) error
 	}
 	var count int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM team_resource_bindings b WHERE b.team_id=$1 AND b.active AND b.resource_kind=ANY($2)
-		AND NOT (b.resource_kind='preview' AND NOT EXISTS(SELECT 1 FROM preview_leases p WHERE p.id=b.resource_id AND p.terminal_state='active'
-			AND NOT EXISTS(SELECT 1 FROM preview_handovers h WHERE h.preview_id=p.id)))
-		AND NOT (b.resource_kind='tunnel' AND NOT EXISTS(SELECT 1 FROM tunnels t WHERE t.id=b.resource_id AND t.deleted_at IS NULL))`, team, kinds).Scan(&count); err != nil {
+		AND (b.resource_kind<>'tunnel' OR EXISTS(SELECT 1 FROM tunnels t WHERE t.id=b.resource_id AND t.deleted_at IS NULL AND `+endpoints.UnlapsedTunnel+`))`, team, kinds).Scan(&count); err != nil {
 		return err
 	}
 	limit, err := planlimits.TeamCeilingFor(ctx, tx, team, planKind)
@@ -156,7 +155,7 @@ type Team struct {
 	storedGrants map[string]int   // stored grants per account, for ViewFor
 	// MyRole is the viewer's role in the team ("" when not a current member).
 	MyRole string `json:"my_role,omitempty"`
-	// ApproveNewMachines: machines that members add wait for an owner or admin.
+	// ApproveNewMachines: machines that members add wait for an owner or admin (approve_new_machines in the policy file).
 	ApproveNewMachines bool `json:"approve_new_machines"`
 	// AllowPrivateAccess: members may reach the ports of machines shared into the team, given a
 	// private_access grant. Off until an owner or admin turns it on.
@@ -217,8 +216,6 @@ type MutationRequest struct {
 	AccountID          string `json:"account_id"`
 	Role               string `json:"role"`
 	Confirmation       string `json:"confirmation"`
-	// ApproveNewMachines is the value for the machine_approval action.
-	ApproveNewMachines *bool `json:"approve_new_machines,omitempty"`
 	// AllowPrivateAccess is the value for the private_access action.
 	AllowPrivateAccess *bool `json:"allow_private_access,omitempty"`
 	// ENVNamesListable is the value for the env_names action.
@@ -244,6 +241,9 @@ type Invitation struct {
 	Generation   uint64    `json:"generation"`
 	// Resent: the recipient already had this pending invitation; it was refreshed and re-sent.
 	Resent bool `json:"resent,omitempty"`
+	// URL is the link to send by hand, on a server with its own accounts and without a mail server. It is told once and is
+	// in no receipt: invite again for a new one.
+	URL string `json:"url,omitempty"`
 }
 type GrantRequest struct {
 	OperationID        string `json:"operation_id"`
@@ -298,9 +298,9 @@ func currentMember(t Team, account string) (Member, bool) {
 }
 
 // policyResourceAction reports whether the team policy, not a grant row, decides permission on
-// a resource of kind: inspect and replay on previews and tunnels.
+// a resource of kind: inspect and replay on tunnels.
 func policyResourceAction(kind, permission string) bool {
-	return (kind == "preview" || kind == "tunnel") && (permission == "inspect" || permission == "replay")
+	return kind == "tunnel" && (permission == "inspect" || permission == "replay")
 }
 
 // permits reports whether a stored grant permission satisfies a wanted action.
@@ -312,9 +312,9 @@ func permits(kind, granted, wanted string) bool {
 		return (wanted == "read" && (granted == "read" || granted == "write")) || (wanted == "write" && granted == "write")
 	}
 	if wanted == "inspect" || wanted == "replay" {
-		return (kind == "preview" || kind == "tunnel") && granted == wanted
+		return kind == "tunnel" && granted == wanted
 	}
-	return (kind == "preview" || kind == "tunnel" || kind == "lazy_policy") && ((wanted == "use" && (granted == "use" || granted == "manage")) || (wanted == "manage" && granted == "manage"))
+	return (kind == "tunnel" || kind == "lazy_policy") && ((wanted == "use" && (granted == "use" || granted == "manage")) || (wanted == "manage" && granted == "manage"))
 }
 
 // Team IDs are also hostname labels; account and resource IDs are opaque.

@@ -3,6 +3,7 @@ package edgehttp
 import (
 	"context"
 	"errors"
+	"io"
 	"testing"
 	"time"
 
@@ -20,8 +21,8 @@ func TestDurableReplicaSelectionEligibilityLatencyAndDeterministicTie(t *testing
 	rule := replicaRule()
 	fastIdentity := replicaIdentity("host_fast", "connector_fast", "session_fast", 3)
 	slowIdentity := replicaIdentity("host_slow", "connector_slow", "session_slow", 3)
-	fast, fastClient := testEdgePreviewCarrierPair(t, fastIdentity)
-	slow, slowClient := testEdgePreviewCarrierPair(t, slowIdentity)
+	fast, fastClient := testEdgeLeaseCarrierPair(t, fastIdentity)
+	slow, slowClient := testEdgeLeaseCarrierPair(t, slowIdentity)
 	defer fast.Close()
 	defer fastClient.Close()
 	defer slow.Close()
@@ -99,8 +100,8 @@ func TestDurableReplicaOldSessionCleanupCannotRemoveReplacement(t *testing.T) {
 	}
 	defer registry.Close()
 	identity := replicaIdentity("host_one", "connector_one", "session_same", 4)
-	oldServer, oldClient := testEdgePreviewCarrierPair(t, identity)
-	newServer, newClient := testEdgePreviewCarrierPair(t, identity)
+	oldServer, oldClient := testEdgeLeaseCarrierPair(t, identity)
+	newServer, newClient := testEdgeLeaseCarrierPair(t, identity)
 	defer oldClient.Close()
 	defer newClient.Close()
 	defer newServer.Close()
@@ -134,8 +135,8 @@ func TestDurableReplicaExactAssignmentSelectsOnlyAuthorizedConnector(t *testing.
 	rule := replicaRule()
 	firstIdentity := replicaIdentity("host_first", "connector_first", "session_first", rule.ConfigGeneration)
 	secondIdentity := replicaIdentity("host_second", "connector_second", "session_second", rule.ConfigGeneration)
-	first, firstClient := testEdgePreviewCarrierPair(t, firstIdentity)
-	second, secondClient := testEdgePreviewCarrierPair(t, secondIdentity)
+	first, firstClient := testEdgeLeaseCarrierPair(t, firstIdentity)
+	second, secondClient := testEdgeLeaseCarrierPair(t, secondIdentity)
 	defer first.Close()
 	defer firstClient.Close()
 	defer second.Close()
@@ -205,8 +206,8 @@ func TestDurableReplicaPublicRequestUsesSelectedReplicaDecision(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	representative, _ := testEdgePreviewCarrierPair(t, replicaIdentity(rule.HostID, rule.ConnectorID, rule.ConnectorSessionID, 3))
-	sibling, siblingClient := testEdgePreviewCarrierPair(t, replicaIdentity("host_fast", "connector_fast", "session_fast", 3))
+	representative, _ := testEdgeLeaseCarrierPair(t, replicaIdentity(rule.HostID, rule.ConnectorID, rule.ConnectorSessionID, 3))
+	sibling, siblingClient := testEdgeLeaseCarrierPair(t, replicaIdentity("host_fast", "connector_fast", "session_fast", 3))
 	if err := registry.AttachReplica(representative, "key-a", "thumb-a", replicaState(rule, 3, rule.AssignmentID, "zone_a", 20*time.Millisecond, 4)); err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +216,7 @@ func TestDurableReplicaPublicRequestUsesSelectedReplicaDecision(t *testing.T) {
 	}
 	opened := make(chan error, 1)
 	go func() {
-		stream, err := registry.OpenRouteStream(context.Background(), rule, "request_sibling")
+		stream, _, err := registry.openWithTimeout(context.Background(), context.Background(), rule, "request_sibling", "", nil)
 		if stream != nil {
 			defer stream.Close()
 		}
@@ -251,9 +252,9 @@ func TestDurableReplicaSkipsDrainingAndRetriesFailedOpen(t *testing.T) {
 		return errors.New("refused")
 	})
 	fastIdentity := replicaIdentity("host_fast", "connector_fast", "session_fast", 3)
-	fast, fastClient := testEdgePreviewCarrierPair(t, fastIdentity)
-	refusing, _ := testEdgePreviewCarrierPair(t, replicaIdentity("host_refusing", "connector_refusing", "session_refusing", 3), denied)
-	slow, slowClient := testEdgePreviewCarrierPair(t, replicaIdentity("host_slow", "connector_slow", "session_slow", 3))
+	fast, fastClient := testEdgeLeaseCarrierPair(t, fastIdentity)
+	refusing, _ := testEdgeLeaseCarrierPair(t, replicaIdentity("host_refusing", "connector_refusing", "session_refusing", 3), denied)
+	slow, slowClient := testEdgeLeaseCarrierPair(t, replicaIdentity("host_slow", "connector_slow", "session_slow", 3))
 	for _, replica := range []struct {
 		server  *datacarrier.Server
 		latency time.Duration
@@ -276,7 +277,7 @@ func TestDurableReplicaSkipsDrainingAndRetriesFailedOpen(t *testing.T) {
 	}
 	opened := make(chan error, 1)
 	go func() {
-		stream, err := registry.OpenRouteStream(context.Background(), rule, "request_retry")
+		stream, _, err := registry.openWithTimeout(context.Background(), context.Background(), rule, "request_retry", "", nil)
 		if stream != nil {
 			defer stream.Close()
 		}
@@ -304,7 +305,7 @@ func TestDurableReplicaServesAnOlderRuleFromACarrierOnANewerRouteGeneration(t *t
 	}
 	defer registry.Close()
 	rule := replicaRule()
-	server, client := testEdgePreviewCarrierPair(t, replicaIdentity("host_a", "connector_a", "session_a", 3))
+	server, client := testEdgeLeaseCarrierPair(t, replicaIdentity("host_a", "connector_a", "session_a", 3))
 	defer server.Close()
 	defer client.Close()
 	state := replicaState(rule, 3, "assignment_a", "zone_a", time.Millisecond, 10)
@@ -322,5 +323,71 @@ func TestDurableReplicaServesAnOlderRuleFromACarrierOnANewerRouteGeneration(t *t
 	newer.RouteGeneration += 2
 	if _, err := registry.entryFor(newer, "request_new_rule"); !errors.Is(err, ErrDataCarrierRouteUnavailable) {
 		t.Fatalf("rule newer than the carrier: %v, want unavailable", err)
+	}
+}
+
+// A newer carrier of the same machine (a worker handover) gets the new requests once the old one's host says goaway,
+// while a stream already open on the old one goes on.
+func TestDurableNewerCarrierTakesNewRequestsWhileOpenStreamsFinish(t *testing.T) {
+	rule := replicaRule()
+	rule.AccessMode = "public"
+	registry, err := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer registry.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	open := func(client *testCarrierClient, requestID string) (io.ReadWriteCloser, *testCarrierStream) {
+		t.Helper()
+		opened := make(chan io.ReadWriteCloser, 1)
+		go func() {
+			stream, _, err := registry.openWithTimeout(ctx, context.Background(), rule, requestID, "", nil)
+			if err != nil {
+				t.Error(err)
+			}
+			opened <- stream
+		}()
+		accepted, _, err := client.AcceptStream(ctx)
+		if err != nil {
+			t.Fatalf("%s: carrier accepted no stream: %v", requestID, err)
+		}
+		return <-opened, accepted
+	}
+	oldIdentity := replicaIdentity("host_pinned", "connector_pinned", "session_old", 3)
+	old, oldClient := testEdgeLeaseCarrierPair(t, oldIdentity)
+	if err := registry.AttachReplica(old, "key", "thumb", replicaState(rule, 3, rule.AssignmentID, "region_01", time.Millisecond, 4)); err != nil {
+		t.Fatal(err)
+	}
+	edgeSide, hostSide := open(oldClient, "request_before")
+	defer edgeSide.Close()
+	defer hostSide.Close()
+
+	newer, newClient := testEdgeLeaseCarrierPair(t, replicaIdentity("host_pinned", "connector_pinned", "session_new", 3))
+	if err := registry.AttachReplica(newer, "key", "thumb", replicaState(rule, 3, rule.AssignmentID, "region_01", time.Millisecond, 4)); err != nil {
+		t.Fatal(err)
+	}
+	goaway, err := oldClient.OpenStream(ctx, connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: oldIdentity.AccountID, TunnelID: oldIdentity.TunnelID, ConnectorID: oldIdentity.ConnectorID, SessionID: oldIdentity.SessionID, ProcessGeneration: oldIdentity.ProcessGeneration, Generation: oldIdentity.Generation, RouteID: rule.RouteID, RequestID: "request_goaway", Kind: connectorprotocol.Goaway})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := connectorprotocol.WriteGoawayNotice(goaway, connectorprotocol.GoawayHostDraining, time.Now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-old.Draining():
+	case <-ctx.Done():
+		t.Fatal("old carrier did not drain")
+	}
+	nextEdge, nextHost := open(newClient, "request_after")
+	defer nextEdge.Close()
+	defer nextHost.Close()
+
+	if _, err := io.WriteString(hostSide, "still here"); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]byte, len("still here"))
+	if _, err := io.ReadFull(edgeSide, got); err != nil || string(got) != "still here" {
+		t.Fatalf("the open stream on the old carrier: %q %v", got, err)
 	}
 }

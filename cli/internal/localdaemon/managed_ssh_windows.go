@@ -62,7 +62,7 @@ func StartManagedSSH(ctx context.Context, cfg ManagedSSHConfig, machines []api.U
 	clientConfiguration := cachedClientConfiguration(client.ClientConfiguration, func() time.Time { return clientConfigurationNow() })
 	install := func(refreshCtx context.Context, machines []api.UserMachine) error {
 		// The endings come from discovery and may change: read at most every clientConfigurationTTL.
-		names, err := managedSSHNames(refreshCtx, clientConfiguration)
+		names, err := cfg.names(refreshCtx, clientConfiguration, machines)
 		if err != nil {
 			return err
 		}

@@ -263,6 +263,6 @@ func attachmentToRule(a Attachment) RouteRule {
 		wildcardSuffix = strings.TrimPrefix(hostname, "*.")
 		hostname = ""
 	}
-	state := a.PreviewState
-	return RouteRule{ID: a.ID, Revision: a.Revision, Generation: generation, Environment: a.Environment, Node: a.Node, Kind: a.Kind, MatchType: matchType, Hostname: hostname, WildcardSuffix: wildcardSuffix, PathPrefix: a.PathPrefix, Priority: a.Priority, Target: a.Target, Protocol: a.Protocol, OriginScheme: a.OriginScheme, PreserveHost: a.PreserveHost, HostOverride: a.HostOverride, DesiredState: a.DesiredState, ObservedState: state, Reason: a.PreviewReason}
+	state := a.State
+	return RouteRule{ID: a.ID, Revision: a.Revision, Generation: generation, Environment: a.Environment, Node: a.Node, Kind: a.Kind, MatchType: matchType, Hostname: hostname, WildcardSuffix: wildcardSuffix, PathPrefix: a.PathPrefix, Priority: a.Priority, Target: a.Target, Protocol: a.Protocol, OriginScheme: a.OriginScheme, PreserveHost: a.PreserveHost, HostOverride: a.HostOverride, DesiredState: a.DesiredState, ObservedState: state, Reason: a.Reason}
 }

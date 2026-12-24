@@ -114,25 +114,3 @@ func (s *Session) bindScope(conn net.Conn, resource, capability, direction strin
 	}
 	return &scopeConn{Conn: conn, lease: lease, stop: lease.Bind(conn)}, nil
 }
-
-// One HTTP/3 association is admitted for one access resource. Revocation closes
-// the association, including blocked CONNECT reads, through the shared owner.
-func (s *Session) bindHTTP3Scope(resource, direction string, expires time.Time) error {
-	k := scopeKey{resource, "private_access", direction}
-	s.scopeMu.Lock()
-	defer s.scopeMu.Unlock()
-	if s.http3Scope != nil {
-		if *s.http3Scope != k {
-			return tailnet.ErrAdmission
-		}
-		return nil
-	}
-	lease, err := s.admitScope(k, expires)
-	if err != nil {
-		_ = s.quic.Close()
-		return err
-	}
-	s.http3Scope = &k
-	lease.Bind(s.quic)
-	return nil
-}

@@ -8,7 +8,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
-	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
 // Operator management kinds act on operator accounts, not customer resources: they take no revision (operators
@@ -17,7 +16,8 @@ func isStaffKind(kind string) bool { return strings.HasPrefix(kind, "operator_")
 
 // auditResource is what the audit event is about: for an invitation the new operator, otherwise the target.
 func auditResource(kind, target string, result Result) string {
-	if kind == "operator_create" || kind == "ip_block_add" {
+	// Made by the action, or a host name as it is stored, not as it was typed.
+	if kind == "operator_create" || kind == "ip_block_add" || strings.HasPrefix(kind, "publication_") {
 		return result.ResourceID
 	}
 	return target
@@ -34,6 +34,9 @@ func inputFits(kind string, in Input) bool {
 	case "ip_block_remove":
 		return reflect.DeepEqual(in, Input{})
 	}
+	if in.Note != "" && !events[kind].sent || in.ReportID != "" && kind != "publication_block" {
+		return false
+	}
 	if in.Legal && kind != "publication_block" && kind != "publication_unblock" {
 		return false // only a hostname takedown has a legal flag
 	}
@@ -43,29 +46,28 @@ func inputFits(kind string, in Input) bool {
 	if in.Subscriptions != "" && !slices.Contains([]string{"keep", "period_end", "immediate"}, in.Subscriptions) || len(in.BlockIPs) > MaxBanIPBlocks {
 		return false
 	}
-	if isEntitlementKind(kind) {
-		return in.Revision == 0 && !in.Legal && in.Email == "" && in.Role == "" && in.SessionID == "" && in.ProductCode == "" && in.Days == 0 && in.Quantity == 0 &&
-			(kind == "entitlement_grant") == (in.Entitlement != "") && (kind == "entitlement_grant" || (in.Amount == 0 && in.EndsAt == "")) && (kind == "entitlement_revoke") == (in.GrantID != "")
+	if kind == "account_sessions_revoke" && len(in.SessionID) <= 128 {
+		in.SessionID = "" // empty: every one
 	}
 	if !isStaffKind(kind) {
 		noOperatorFields := in.Email == "" && in.Role == "" && in.SessionID == "" && in.Entitlement == "" && in.Amount == 0 && in.EndsAt == "" && in.GrantID == ""
-		grant := in.ProductCode != "" || in.Days != 0 || in.Quantity != 0
-		switch kind {
-		case "plan_grant":
-			return in.Revision >= 1 && noOperatorFields && in.ProductCode != "" && in.Days >= 1 && in.Days <= maxGrantDays && in.Quantity >= 0 && in.Quantity <= teams.MaximumMembers()
-		default:
-			return in.Revision >= 1 && noOperatorFields && !grant
-		}
+		return in.Revision >= 1 && noOperatorFields && in.ProductCode == "" && in.Days == 0 && in.Quantity == 0
 	}
 	create, revoke := kind == "operator_create", kind == "operator_sessions_revoke"
 	return in.Revision == 0 && !in.Legal && (create || (in.Email == "" && in.Role == "")) && (revoke || in.SessionID == "") && (!revoke || in.SessionID != "") && (!create || (in.Email != "" && in.Role != ""))
 }
 
-func staffAction(ctx context.Context, tx *db.Tx, actor, kind, target string, in Input, out *Result) error {
+func (s *Service) staffAction(ctx context.Context, tx *db.Tx, actor, kind, target string, in Input, out *Result) error {
 	var err error
 	switch kind {
 	case "operator_create":
 		var invitation operatorauth.Invitation
+		if s.changed != nil {
+			if invitation, err = operatorauth.InviteAccountTx(ctx, tx, in.Email, in.Role); err == nil {
+				*out = Result{ResourceID: invitation.OperatorID, State: "active"}
+			}
+			break
+		}
 		if invitation, err = operatorauth.InviteTx(ctx, tx, in.Email, in.Role); err == nil {
 			expires := invitation.ExpiresAt
 			*out = Result{ResourceID: invitation.OperatorID, State: "invited", SetupToken: invitation.Token, ExpiresAt: &expires}
@@ -76,7 +78,13 @@ func staffAction(ctx context.Context, tx *db.Tx, actor, kind, target string, in 
 			*out = Result{ResourceID: target, State: state}
 		}
 	case "operator_mfa_reset":
-		if err = operatorauth.ResetMFATx(ctx, tx, actor, target); err == nil {
+		if err = operatorauth.ResetMFATx(ctx, tx, actor, target); err == nil && s.changed != nil {
+			var userID string
+			if err = tx.QueryRow(ctx, `SELECT user_id FROM operator_accounts WHERE id=$1`, target).Scan(&userID); err == nil {
+				err = s.changed(ctx, tx, userID)
+			}
+		}
+		if err == nil {
 			*out = Result{ResourceID: target, State: "mfa_reset"}
 		}
 	case "operator_sessions_revoke":

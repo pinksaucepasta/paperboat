@@ -12,8 +12,9 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
+	tunnelshared "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 // fakeResourceRepository keeps service policy tests independent from
@@ -52,10 +53,8 @@ type fakeResourceRepository struct {
 	deleteDomainResult ResourceMutationRecord
 	deleteDomainErr    error
 
-	tunnelLogs     []dbsqlc.ListTunnelLogsV1Row
+	tunnelLogs     []dbsqlc.TunnelLogEntry
 	tunnelLogsErr  error
-	previewLogs    []dbsqlc.TunnelLogEntry
-	previewLogsErr error
 	lastLogAccount string
 	lastLogScope   string
 	lastLogAfter   int64
@@ -69,6 +68,10 @@ func (f *fakeResourceRepository) VerifyHost(context.Context, string, string) err
 func (f *fakeResourceRepository) ListResourceRoutes(_ context.Context, accountID, tunnelID string, after *ListPosition, limit int) ([]dbsqlc.TunnelRoute, error) {
 	f.listRoutesAccount, f.listRoutesTunnel, f.listRoutesAfter, f.listRoutesLimit = accountID, tunnelID, after, limit
 	return f.listRoutes, f.listRoutesErr
+}
+
+func (f *fakeResourceRepository) EntryRegion(context.Context, string) (EntryRegion, error) {
+	return EntryRegion{Region: tunnelshared.Region{ID: "eu", Name: "Europe", Online: true}, host: "eu.tunnels.example.test"}, nil
 }
 
 func (f *fakeResourceRepository) GetResourceRoute(context.Context, string, string, string) (dbsqlc.TunnelRoute, error) {
@@ -121,14 +124,9 @@ func (f *fakeResourceRepository) DeleteResourceDomain(context.Context, DomainRec
 	return f.deleteDomainResult, f.deleteDomainErr
 }
 
-func (f *fakeResourceRepository) ListResourceTunnelLogs(_ context.Context, accountID, scopeID string, after int64, limit int) ([]dbsqlc.ListTunnelLogsV1Row, error) {
+func (f *fakeResourceRepository) ListResourceTunnelLogs(_ context.Context, accountID, scopeID string, after int64, limit int) ([]dbsqlc.TunnelLogEntry, error) {
 	f.lastLogAccount, f.lastLogScope, f.lastLogAfter, f.lastLogLimit = accountID, scopeID, after, limit
 	return f.tunnelLogs, f.tunnelLogsErr
-}
-
-func (f *fakeResourceRepository) ListResourcePreviewLogs(_ context.Context, accountID, scopeID string, after int64, limit int) ([]dbsqlc.TunnelLogEntry, error) {
-	f.lastLogAccount, f.lastLogScope, f.lastLogAfter, f.lastLogLimit = accountID, scopeID, after, limit
-	return f.previewLogs, f.previewLogsErr
 }
 
 func resourceServiceForTest(t *testing.T, repo *fakeResourceRepository) *ResourceService {
@@ -441,7 +439,7 @@ func TestResourceServiceListCursorsAreScopedAndTailBounded(t *testing.T) {
 	}
 	otherAccount := testRequest(false)
 	otherAccount.Actor.AccountID = "acct_2"
-	if _, err := service.ListRoutes(context.Background(), otherAccount, "tun_1", page.NextCursor, 1); !errors.Is(err, previewtunnelapi.ErrInvalidCursor) {
+	if _, err := service.ListRoutes(context.Background(), otherAccount, "tun_1", page.NextCursor, 1); !errors.Is(err, tunnelapi.ErrInvalidCursor) {
 		t.Fatalf("cross-account cursor error = %v", err)
 	}
 	repo.listRoutes = repo.listRoutes[:1]
@@ -479,10 +477,10 @@ func TestResourceServicePublicTCPDomainUsesDNSWithoutHTTPTLS(t *testing.T) {
 	}
 }
 
-func resourceLog(sequence int64, message, correlation string, preview bool) dbsqlc.TunnelLogEntry {
+func resourceLog(sequence int64, message, correlation string, leased bool) dbsqlc.TunnelLogEntry {
 	entry := dbsqlc.TunnelLogEntry{ID: fmt.Sprintf("log_%d", sequence), AccountID: "acct_1", Level: "info", Component: "control", Code: "route_updated", Message: message, Metadata: []byte(`{"attempt":2,"nested":{"state":"ready"}}`), CorrelationID: correlation, OccurredAt: testNow, CursorSequence: sql.NullInt64{Int64: sequence, Valid: true}}
-	if preview {
-		entry.PreviewID = sql.NullString{String: "pre_1", Valid: true}
+	if leased {
+		entry.TunnelID = sql.NullString{String: "pre_1", Valid: true}
 	} else {
 		entry.TunnelID = sql.NullString{String: "tun_1", Valid: true}
 	}
@@ -490,7 +488,7 @@ func resourceLog(sequence int64, message, correlation string, preview bool) dbsq
 }
 
 func TestResourceServiceLogsAreBoundedResumableAndRedacted(t *testing.T) {
-	repo := &fakeResourceRepository{tunnelLogs: []dbsqlc.ListTunnelLogsV1Row{{ID: "log_1", AccountID: "acct_1", TunnelID: sql.NullString{String: "tun_1", Valid: true}, Level: "info", Component: "control", Code: "route_updated", Message: "route persisted", Metadata: []byte(`{"attempt":2,"nested":{"state":"ready"}}`), CorrelationID: "corr_1", OccurredAt: testNow, CursorSequence: sql.NullInt64{Int64: 3, Valid: true}}}}
+	repo := &fakeResourceRepository{tunnelLogs: []dbsqlc.TunnelLogEntry{{ID: "log_1", AccountID: "acct_1", TunnelID: sql.NullString{String: "tun_1", Valid: true}, Level: "info", Component: "control", Code: "route_updated", Message: "route persisted", Metadata: []byte(`{"attempt":2,"nested":{"state":"ready"}}`), CorrelationID: "corr_1", OccurredAt: testNow, CursorSequence: sql.NullInt64{Int64: 3, Valid: true}}}}
 	service := resourceServiceForTest(t, repo)
 	page, err := service.ListTunnelLogs(context.Background(), testRequest(false), "tun_1", "", 2)
 	if err != nil || len(page.Items) != 1 || page.NextCursor != "" || repo.lastLogAccount != "acct_1" || repo.lastLogScope != "tun_1" || repo.lastLogLimit != 3 {
@@ -499,16 +497,9 @@ func TestResourceServiceLogsAreBoundedResumableAndRedacted(t *testing.T) {
 	if page.Items[0].Metadata["attempt"] != json.Number("2") || page.Items[0].Cursor != "3" {
 		t.Fatalf("safe log projection = %+v", page.Items[0])
 	}
-	repo.previewLogs = []dbsqlc.TunnelLogEntry{resourceLog(8, "preview ready", "corr_2", true)}
-	previewRequest := testRequest(false)
-	previewRequest.Actor.Scopes = append(previewRequest.Actor.Scopes, "previews:read")
-	previewPage, err := service.ListPreviewLogs(context.Background(), previewRequest, "pre_1", "", 1)
-	if err != nil || len(previewPage.Items) != 1 || previewPage.NextCursor != "" || repo.lastLogScope != "pre_1" {
-		t.Fatalf("preview logs = %+v repo=%+v err=%v", previewPage, repo, err)
-	}
 	for _, message := range []string{"origin failed: https://user:pass@example.test", "request failed: Bearer abc", "BEGIN PRIVATE KEY"} {
 		repo.tunnelLogs[0].Message = message
-		if _, err := service.ListTunnelLogs(context.Background(), testRequest(false), "tun_1", "", 1); !errors.Is(err, previewtunnelapi.ErrUnsafeMetadata) {
+		if _, err := service.ListTunnelLogs(context.Background(), testRequest(false), "tun_1", "", 1); !errors.Is(err, tunnelapi.ErrUnsafeMetadata) {
 			t.Errorf("unsafe log %q error = %v", message, err)
 		}
 	}

@@ -44,7 +44,7 @@ func (l *acceptSignalListener) Accept() (net.Conn, error) {
 }
 
 // After a restart in a control-plane outage the first exec waited 35 s: the stable daemon starts its components in
-// order, and the observation and preview-recovery components wait out 10-20 s request timeouts before the
+// order, and the observation and tunnel-recovery components wait out 10-20 s request timeouts before the
 // control_plane listener opened. The listener must open while they still wait, and Start must return: hostd reports
 // ready after it, and `pb daemon restart` waits for that ready (30 s) while the machine serves from its cached state.
 func TestControlPlaneServesWhileAControlPlaneComponentStillStarts(t *testing.T) {
@@ -61,7 +61,7 @@ func TestControlPlaneServesWhileAControlPlaneComponentStillStarts(t *testing.T) 
 		ConfigApply:               configapply.ConformanceHandler{},
 		SessionLauncherFactory:    testSessionLauncherFactory("/bin/sh", []string{"-l"}, []string{"PATH=/usr/bin:/bin"}),
 		RuntimeObservationService: blocked,
-		PreviewRecovery:           blocked,
+		LeaseRecovery:             blocked,
 		ManagedSSHService:         managedSSH,
 	})
 	if err != nil {

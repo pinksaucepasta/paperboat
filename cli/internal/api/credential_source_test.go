@@ -15,9 +15,9 @@ type renewableCredentialSource func() (config.Credential, error)
 
 func (f renewableCredentialSource) Credential() (config.Credential, error) { return f() }
 
-func TestPreviewPollUsesCurrentAccountCredential(t *testing.T) {
+func TestLeasePollUsesCurrentAccountCredential(t *testing.T) {
 	now := time.Now().UTC()
-	lease := PreviewLease{Schema: PreviewTunnelSchemaV1, Kind: "preview_lease", ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1", OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: PreviewLeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public", EndpointState: "custom_domain_not_ready", LeaseDeadline: now.Add(time.Hour), State: "connecting", AllocationState: "pending", EdgeState: "pending", OriginState: "unknown", CreatedAt: now, LastRenewedAt: now}
+	lease := TunnelLease{ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1", OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public", EndpointState: "custom_domain_not_ready", LeaseDeadline: now.Add(time.Hour), State: "connecting", CreatedAt: now, LastRenewedAt: now, Generation: 1, ETag: `"ptv1:tunnel:cHJ2XzE:1"`}
 	current := "old-access"
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -26,24 +26,24 @@ func TestPreviewPollUsesCurrentAccountCredential(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		w.Header().Set("ETag", `"ptv1:preview_lease:cHJ2XzE:1"`)
-		writePreviewLeaseEnvelope(t, w, lease)
+		w.Header().Set("ETag", `"ptv1:tunnel:cHJ2XzE:1"`)
+		writeTunnelLeaseEnvelope(t, w, lease)
 	}))
 	defer server.Close()
 	client := New(server.URL, config.Credential{AccessToken: current}, nil)
 	sourceErr := error(nil)
 	client.SetCredentialSource(renewableCredentialSource(func() (config.Credential, error) { return config.Credential{AccessToken: current}, sourceErr }))
-	if _, err := client.GetPreviewLease(context.Background(), lease.ID); err != nil {
+	if _, err := client.GetTunnelLease(context.Background(), lease.ID); err != nil {
 		t.Fatal(err)
 	}
-	// The old access token expires while the same preview command waits for DNS.
+	// The old access token expires while the same temporary tunnel command waits for DNS.
 	current = "renewed-access"
-	if _, err := client.GetPreviewLease(context.Background(), lease.ID); err != nil {
-		t.Fatal("ongoing preview retained expired bearer", err)
+	if _, err := client.GetTunnelLease(context.Background(), lease.ID); err != nil {
+		t.Fatal("ongoing temporary tunnel retained expired bearer", err)
 	}
 	sourceErr = errors.New("credential custody unavailable")
 	before := requests
-	if _, err := client.GetPreviewLease(context.Background(), lease.ID); !errors.Is(err, sourceErr) {
+	if _, err := client.GetTunnelLease(context.Background(), lease.ID); !errors.Is(err, sourceErr) {
 		t.Fatal("credential failure lost", err)
 	}
 	if requests != before {
@@ -65,7 +65,7 @@ func TestMachineProofRequestDoesNotDependOnAccountRefresh(t *testing.T) {
 		t.Error("machine route requested account credentials")
 		return config.Credential{}, errors.New("unavailable")
 	}))
-	if err := client.doWithHeaders(context.Background(), http.MethodPost, "/v1/previews", map[string]string{}, nil, http.Header{"Idempotency-Key": {"create-key"}}); err != nil {
+	if err := client.doWithHeaders(context.Background(), http.MethodPost, "/v1/tunnels", map[string]string{}, nil, http.Header{"Idempotency-Key": {"create-key"}}); err != nil {
 		t.Fatal(err)
 	}
 }

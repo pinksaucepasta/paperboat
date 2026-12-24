@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
@@ -67,7 +69,7 @@ type HostEnrollment struct {
 }
 
 // errUnavailableUserMode answers root-only operations when paperboatd is not root.
-var errUnavailableUserMode = errors.New("unavailable: the service does not run as root")
+var errUnavailableUserMode = adminapi.ErrNotRoot
 
 // errPaperboatdRefused marks a start the machine's owner has to fix (an install, a setting, a second start).
 var errPaperboatdRefused = errors.New("paperboatd refused to start")
@@ -564,6 +566,22 @@ func (d *paperboatd) UpdateNow(ctx context.Context) (json.RawMessage, error) {
 	return updateAnswer(rootupdate.Now(ctx))
 }
 
+// ToServerVersion is OpToServerVersion: up or, once agreed, down to the version this computer's server names.
+func (d *paperboatd) ToServerVersion(ctx context.Context, args adminapi.ToServerVersionArgs) (json.RawMessage, error) {
+	if !d.ownsInstall() {
+		return nil, errUnavailableUserMode
+	}
+	return updateAnswer(rootupdate.ToServer(ctx, args.Agreed))
+}
+
+// JoinVersion is OpJoinVersion (administrator): the version of the server a computer that belongs nowhere joins next.
+func (d *paperboatd) JoinVersion(ctx context.Context, args adminapi.JoinVersionArgs) (json.RawMessage, error) {
+	if !d.ownsInstall() {
+		return nil, errUnavailableUserMode
+	}
+	return updateAnswer(rootupdate.Join(ctx, args.Version))
+}
+
 func (d *paperboatd) UpdateState(ctx context.Context) (json.RawMessage, error) {
 	if !d.ownsInstall() {
 		return nil, errUnavailableUserMode
@@ -970,6 +988,19 @@ func (d *paperboatd) updateMachineID(ctx context.Context) (string, error) {
 	return identity.MachineID, nil
 }
 
+// updateBelongs is rootupdate's Belongs: signed out still belongs, and a host child that does not answer is an error.
+func (d *paperboatd) updateBelongs(ctx context.Context) (bool, error) {
+	identity, err := d.hostIdentity(ctx)
+	return identity.Registered, err
+}
+
+// askServerPolicy reads the public update policy of this computer's server (rootupdate AskServer): no sign-in goes with it,
+// and a redirect to another server is not followed.
+func askServerPolicy(ctx context.Context, server string) (api.UpdatePolicy, error) {
+	return api.FetchUpdatePolicy(ctx, server, &http.Client{Transport: api.SharedTransport(), Timeout: 15 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }})
+}
+
 // updateEligible is rootupdate's Eligible: the owner did not disable paperboatd's service (start at boot), the host
 // child is ready and the computer is signed in (user decision 2026-12-07; e2e update matrix S10/P3).
 func (d *paperboatd) updateEligible(ctx context.Context) bool {
@@ -1135,6 +1166,9 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 				BeforeRestart:    guardFailClosed,
 				RestartBlocked:   hostinstall.UpdateRestartBlocked,
 				MachineID:        d.updateMachineID,
+				Belongs:          d.updateBelongs,
+				Server:           func() string { return strings.TrimRight(d.current().ControlURL, "/") },
+				AskServer:        askServerPolicy,
 				Eligible:         d.updateEligible,
 				LoginUserSID:     record.SID,
 				Paused:           d.updatePaused,

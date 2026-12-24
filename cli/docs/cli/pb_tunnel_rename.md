@@ -1,10 +1,10 @@
 ## pb tunnel rename
 
-Rename a durable tunnel
+Rename a tunnel
 
 ### Synopsis
 
-Rename a durable tunnel, selected by ID or current name. The name is only a label: the
+Rename a tunnel, selected by ID or current name. The name is only a label: the
 tunnel's address, routes, connectors and access rules do not change. To change the address
 itself, use pb tunnel address.
 
@@ -45,5 +45,5 @@ pb tunnel rename <tunnel> <name> [flags]
 
 ### SEE ALSO
 
-* [pb tunnel](pb_tunnel.md)	 - Share a port on an address that stays the same
+* [pb tunnel](pb_tunnel.md)	 - Share a local app, and manage every link you made
 

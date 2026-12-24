@@ -38,6 +38,8 @@ func reserveInvitationSeatTx(ctx context.Context, tx *db.Tx, team string) error 
 	}
 	if overridden {
 		capacity = override
+	} else if planlimits.NoPlans() {
+		return nil // no seats are sold; the member ceiling applies
 	}
 	if used >= capacity {
 		return ErrSeatRequired

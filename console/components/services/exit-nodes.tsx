@@ -1,218 +1,177 @@
 "use client"
 
-import { PlusIcon, SignpostIcon } from "@phosphor-icons/react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { ArrowRightIcon } from "@phosphor-icons/react"
+import { useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useState } from "react"
-import { useMachine, useMachines, useWorkspace, type Machine } from "@/lib/api"
-import { useLastCount } from "@/lib/last-count"
+import { toast } from "sonner"
+import { loadedMachines, useMachines, useWorkspace, type Machine, type Workspace } from "@/lib/api"
+import { isPhone } from "@/lib/phones"
 import { allowRuleHref } from "@/lib/policy-rule"
-import { queryKeys } from "@/lib/query-keys"
-import { setExitNode } from "@/lib/services"
-import { useShellHtml } from "@/lib/use-shell-state"
-import { useWorkspaceId } from "@/lib/workspace"
-import { CommandBlock } from "@/components/add-machine-dialog"
-import { ErrorMessage } from "@/components/error-reference"
-import { LoadError } from "@/components/load-error"
-import { MachineDot } from "@/components/machine-status"
-import { RememberedEmpty } from "@/components/remembered-empty"
-import { SectionHeading, SettingRow } from "@/components/section"
-import { TableRowsSkeleton } from "@/components/skeletons"
+import { exitNodeChanged, setExitNode } from "@/lib/services"
+import { CommandBlock } from "@/components/command-block"
+import { ConfirmAction } from "@/components/list-toolbar"
+import { StatusDot } from "@/components/status-dot"
+import { PanelSection } from "@/components/panel-section"
+import { Segmented } from "@/components/services/service-types"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { Switch } from "@/components/ui/switch"
+import { SheetHeader, SheetTitle } from "@/components/ui/sheet"
 
-/** Offers one machine as an exit node and, once it is, says how to use it, what goes through it and who may. */
-export function ExitNode({ machine, loading = false }: { machine: Machine; loading?: boolean }) {
-  const queryClient = useQueryClient()
+/**
+ * The workspace's exit nodes, online first. `live` reads every machine and keeps doing so; without it, or until that
+ * answers, the lists already in this browser say it (the Machines page's first page of them comes with its HTML).
+ */
+export function useExitNodes(live: boolean) {
+  const client = useQueryClient()
+  const ws = useWorkspace()?.id
+  const machines = useMachines(30_000, live)
+  const known = machines.data ?? (ws ? loadedMachines(client, ws) : [])
+  const offered = new Map(
+    known.filter((machine) => machine.exit_node_offered && !isPhone(machine)).map((machine) => [machine.id, machine]),
+  )
+  return {
+    items: [...offered.values()].sort((a, b) => Number(b.online) - Number(a.online) || a.alias.localeCompare(b.alias)),
+    error: machines.data ? null : machines.error,
+    refetch: machines.refetch,
+  }
+}
+
+/** What a computer runs to browse through the machine. */
+export const exitCommand = (machine: Machine, workspace: Workspace | undefined) =>
+  `pb exit use ${machine.alias}${workspace?.kind === "team" ? ` --workspace ${workspace.id}` : ""}`
+
+/** What to choose, one after the other: an arrow icon between them on screen, "then" for a screen reader. */
+const Steps = ({ of }: { of: string[] }) => (
+  <span className="flex flex-wrap items-center gap-x-1.5">
+    {of.map((step, index) => (
+      <span key={step} className="flex items-center gap-1.5">
+        {index > 0 && (
+          <>
+            <ArrowRightIcon aria-hidden className="size-[1em] shrink-0 text-muted-foreground" />
+            <span className="sr-only">, then </span>
+          </>
+        )}
+        <span>{step}</span>
+      </span>
+    ))}
+  </span>
+)
+
+/** An exit node, opened from its row: how to use it, who may, and the way to stop offering it. */
+export function ExitNodePanel({ machine, onStopped }: { machine: Machine; onStopped: () => void }) {
   const workspace = useWorkspace()
   const team = workspace?.kind === "team"
   const admin = workspace?.role === "owner" || workspace?.role === "admin"
-  const toggle = useMutation({
-    mutationFn: (next: boolean) => setExitNode(machine.id, next),
-    onSuccess: ({ offered }) => {
-      queryClient.setQueryData<Machine>(queryKeys.machine(machine.id), (current) =>
-        current ? { ...current, exit_node_offered: offered } : current,
-      )
-      // The list of exit nodes on the Services tab.
-      return queryClient.invalidateQueries({ queryKey: queryKeys.machines(workspace?.id ?? ""), exact: true })
-    },
-  })
-  const offered = toggle.isPending ? toggle.variables : machine.exit_node_offered === true
+  const [from, setFrom] = useState<"computer" | "phone">("computer")
+  const [stopping, setStopping] = useState(false)
   return (
-    <div className="flex flex-col text-sm">
-      <SettingRow
-        label="Offer this machine as an exit node"
-        htmlFor={`exit-node-${machine.id}`}
-        description="Then you can browse the internet through it, from wherever you are."
-      >
-        <Switch
-          id={`exit-node-${machine.id}`}
-          aria-label="Offer this machine as an exit node"
-          checked={offered}
-          disabled={loading || !machine.can_manage || toggle.isPending}
-          onCheckedChange={(next) => toggle.mutate(next)}
-        />
-      </SettingRow>
-      {toggle.isError && (
-        <p className="py-3 text-destructive">
-          <ErrorMessage error={toggle.error} />
+    <>
+      <SheetHeader className="gap-1 border-b border-divider p-6 pr-14">
+        <SheetTitle className="truncate text-base">{machine.alias}</SheetTitle>
+        <p className="flex h-[1lh] items-center gap-2 text-sm text-muted-foreground">
+          <span className="trim-cap">Exit node · {machine.online ? "Online" : "Offline"}</span>
+          <StatusDot online={machine.online} />
         </p>
-      )}
-      {offered && !loading && (
-        <div className="flex flex-col gap-4 pt-4">
-          <div className="flex flex-col gap-1.5">
-            <p>On the computer you browse from</p>
-            <CommandBlock command={`pb exit use ${machine.alias}${team ? ` --workspace ${workspace.id}` : ""}`} />
-            <p className="mt-1.5">To go back to your own network</p>
-            <CommandBlock command="pb exit off" />
-            <p className="mt-1.5 text-muted-foreground">
-              Or choose {machine.alias} or None under Exit Node in the Paperboat menu bar or tray app.
-            </p>
-          </div>
-          <div className="flex flex-col gap-0.5">
-            <p>On your phone</p>
-            <p className="text-muted-foreground">
-              In the Paperboat app, turn on the VPN and choose {machine.alias} under Exit node.
-            </p>
-          </div>
-          <div className="flex flex-col gap-0.5">
-            <p>What goes through it</p>
-            <p className="text-muted-foreground">
-              Web browsing and apps that use the system proxy. Other apps stay on your own network; on a phone, every app
-              goes through it. If {machine.alias} is offline, that traffic stops instead of going out directly.
-            </p>
-            <p className="text-xs text-muted-foreground">
-              For an app that asks for a proxy address, <code className="font-mono">pb exit status</code> shows a SOCKS5
-              one.
-            </p>
-          </div>
-          {team && (
-            <div className="flex items-center justify-between gap-4">
-              <p className="text-muted-foreground">Its owner, and people an access rule allows, can use it.</p>
-              {admin && (
-                <Button
-                  variant="outline"
-                  size="lg"
-                  render={<Link href={allowRuleHref(workspace.id, "exit_node", `machine:${machine.alias}`)} />}
-                  nativeButton={false}
-                >
-                  Allow others
-                </Button>
-              )}
-            </div>
+      </SheetHeader>
+      <div className="flex flex-col gap-8 overflow-y-auto p-6 text-sm">
+        <PanelSection
+          title="Use it from"
+          info={
+            <>
+              <span>Computer: browsers and apps that use the system proxy. Phone: every app.</span>
+              <span>If {machine.alias} goes offline, that traffic stops.</span>
+            </>
+          }
+        >
+          <Segmented
+            label="Use it from"
+            value={from}
+            options={{ computer: "Computer", phone: "Phone" }}
+            onChange={setFrom}
+          />
+          {from === "computer" ? (
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2">
+              <dt className="text-muted-foreground">On</dt>
+              <dd>
+                <CommandBlock command={exitCommand(machine, workspace)} label="Copy the command to use it" />
+              </dd>
+              <dd className="col-start-2 text-xs text-muted-foreground">
+                It prints the SOCKS5 address, for apps that ignore the system proxy.
+              </dd>
+              <dt className="text-muted-foreground">Off</dt>
+              <dd>
+                <CommandBlock command="pb exit off" label="Copy the command to stop using it" />
+              </dd>
+            </dl>
+          ) : (
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2">
+              <dt className="text-muted-foreground">On</dt>
+              <dd>
+                <Steps of={["Paperboat app", "VPN on", "Exit node", machine.alias]} />
+              </dd>
+              <dt className="text-muted-foreground">Off</dt>
+              <dd>
+                <Steps of={["Exit node", "None"]} />
+              </dd>
+            </dl>
           )}
-        </div>
-      )}
-    </div>
+        </PanelSection>
+        <PanelSection title="Who can use it">
+          <div className="flex items-center justify-between gap-4">
+            <p className="text-muted-foreground">
+              {team ? "Its owner, and whoever an access rule allows" : "Only you"}
+            </p>
+            {team && admin && (
+              <Button
+                variant="outline"
+                size="lg"
+                render={<Link href={allowRuleHref(workspace.id, "exit_node", `machine:${machine.alias}`)} />}
+                nativeButton={false}
+              >
+                Allow others
+              </Button>
+            )}
+          </div>
+        </PanelSection>
+        {machine.can_manage && (
+          <Button variant="outline" size="lg" className="self-start" onClick={() => setStopping(true)}>
+            Stop offering
+          </Button>
+        )}
+      </div>
+      <StopOffering machine={machine} open={stopping} onOpenChange={setStopping} onStopped={onStopped} />
+    </>
   )
 }
 
-/** The machines of the workspace you can browse through, on the Services tab. `onOffer` opens New service on that choice. */
-export function ExitNodes({ onOffer }: { onOffer: () => void }) {
-  const machines = useMachines(30_000)
-  const [openId, setOpen] = useState<string | null>(null)
-  const open = useMachine(openId).data
-  const offered = machines.data
-    ?.filter((machine) => machine.exit_node_offered)
-    .sort((a, b) => Number(b.online) - Number(a.online) || a.alias.localeCompare(b.alias))
-  const workspaceId = useWorkspaceId()
-  const lastRows = useLastCount(`exit-nodes:${workspaceId}`, offered?.length)
-  const shellHtml = useShellHtml()
-  // Whether there were none last time: they load as the empty state then, not as a table.
-  const lastEmpty = useLastCount(`exit-nodes-empty:${workspaceId}:`, offered && Number(offered.length === 0))
-  const offer = (
-    <Button size="lg" variant="outline" onClick={onOffer}>
-      <PlusIcon data-icon="inline-start" />
-      Offer a machine
-    </Button>
-  )
-  const form = (empty: boolean) => (
-    <div className="flex flex-col gap-3">
-      <SectionHeading
-        title="Exit nodes"
-        info={{
-          title: "Browse through a machine",
-          body: "Your web browsing goes out to the internet from there, as if you were sitting at it.",
-        }}
-        action={!empty && offer}
-      />
-      {empty ? (
-        <Empty className="py-10">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <SignpostIcon />
-            </EmptyMedia>
-            <EmptyTitle>Browse through a machine</EmptyTitle>
-            <EmptyDescription>
-              An exit node is a machine your web browsing goes out through, as if you were sitting at it.
-            </EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>{offer}</EmptyContent>
-        </Empty>
-      ) : (
-        <table className="w-full table-fixed border-t border-divider text-sm">
-          <colgroup>
-            <col />
-            <col className="hidden w-[20%] sm:table-column" />
-            <col className="w-36" />
-          </colgroup>
-          <thead className="sr-only">
-            <tr>
-              <th>Machine</th>
-              <th className="hidden sm:table-cell">Status</th>
-              <th>Use</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-divider border-b border-divider">
-            {machines.isPending && (
-              <TableRowsSkeleton
-                rows={lastRows || 1}
-                columns={[{ bar: "w-28", dot: true }, { className: "hidden sm:table-cell", bar: "w-14" }, { empty: true }]}
-              />
-            )}
-            {offered?.map((machine) => (
-              <tr key={machine.id} className="[&>td]:h-14 [&>td]:px-3">
-                <td>
-                  <div className="flex h-[1lh] min-w-0 items-center gap-2">
-                    <Link href={`/machines/${machine.id}/services#exit-node`} className="min-w-0 font-medium hover:underline">
-                      <span className="block truncate-x trim-cap">{machine.alias}</span>
-                    </Link>
-                    <MachineDot machine={machine} />
-                  </div>
-                </td>
-                <td className="hidden text-muted-foreground sm:table-cell">{machine.online ? "Online" : "Offline"}</td>
-                <td className="text-right">
-                  <Button variant="outline" aria-label={`How to use ${machine.alias}`} onClick={() => setOpen(machine.id)}>
-                    How to use it
-                  </Button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </div>
-  )
+export function StopOffering({
+  machine,
+  open,
+  onOpenChange,
+  onStopped,
+}: {
+  machine: Machine
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onStopped?: () => void
+}) {
+  const queryClient = useQueryClient()
   return (
-    <section id="exit-nodes-list" className="flex flex-col gap-3">
-      {shellHtml ? (
-        <RememberedEmpty name="exit-nodes-empty" empty={form(true)}>
-          {form(false)}
-        </RememberedEmpty>
-      ) : (
-        form(offered ? offered.length === 0 : machines.isPending && lastEmpty === 1)
-      )}
-      {machines.isError && <LoadError what="exit nodes" error={machines.error} retry={() => machines.refetch()} />}
-      <Dialog open={Boolean(open)} onOpenChange={(next) => !next && setOpen(null)}>
-        <DialogContent className="gap-4 sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Browse through {open?.alias}</DialogTitle>
-          </DialogHeader>
-          {open && <ExitNode machine={open} />}
-        </DialogContent>
-      </Dialog>
-    </section>
+    <ConfirmAction
+      open={open}
+      onOpenChange={onOpenChange}
+      title={`Stop offering ${machine.alias} as an exit node?`}
+      description="Whoever browses through it has no internet until they turn it off."
+      action="Stop offering"
+      pending="Stopping…"
+      mutation={{
+        mutationFn: () => setExitNode(machine.id, false),
+        onSuccess: ({ offered }) => {
+          onStopped?.()
+          exitNodeChanged(queryClient, machine.id, offered)
+          toast.success(`${machine.alias} is no longer an exit node`)
+        },
+      }}
+    />
   )
 }

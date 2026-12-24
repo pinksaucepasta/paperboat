@@ -325,7 +325,7 @@ class WindowsChecksRunner(unittest.TestCase):
                 probe = root / ('probe%d' % code)
                 probe.write_text('#!/bin/sh\necho "$2 $4"\nexit %d\n' % code)
                 probe.chmod(0o700)
-                line = json.dumps({'state': 'preview_protocol_required', 'url': 'https://u.example.test', 'marker': 'M',
+                line = json.dumps({'state': 'temporary_protocol_required', 'url': 'https://u.example.test', 'marker': 'M',
                                    'gate': str(root / 'verified'), 'failure_gate': str(root / 'failed')})
                 self.assertEqual('https://u.example.test M\n', windows_checks.protocol_gate(probe)(line))
                 self.assertEqual([gate], sorted(item.name for item in root.iterdir() if not item.name.startswith('probe')))
@@ -548,7 +548,7 @@ class WindowsChecksRunner(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(['FINAL_FIXTURES_URL', 'FINAL_FIXTURES_TOKEN_FILE', 'SMOKE_DNS_ZONE'],
                              windows_checks.missing(table['tunnel-domain'][1], self.args()))
-            self.assertEqual(['--team'], windows_checks.missing(table['team-commands'][1], self.args(team='')))
+            self.assertEqual(['--team', 'SMOKE_MAIL_URL'], windows_checks.missing(table['team-commands'][1], self.args(team='')))
             self.assertEqual([], windows_checks.missing(table['account-inventory'][1], self.args()))
 
 
@@ -663,7 +663,7 @@ class WindowsTargetScripts(unittest.TestCase):
         import tempfile
         import windows_target
         with tempfile.TemporaryDirectory() as home:
-            inbox = pathlib.Path(home) / 'Paperboat' / 'Inbox'
+            inbox = pathlib.Path(home) / 'Downloads' / 'Paperboat'
             inbox.mkdir(parents=True)
             expected = {}
             for name, data in (('smoke-a.bin', b'aaa'), ('smoke-b.bin', b'bbb')):
@@ -706,7 +706,7 @@ class WindowsTargetPlumbing(unittest.TestCase):
                 patch.object(winhost, 'pb_path', lambda: 'pb'):
             import transfer_modes_windows
             importlib.reload(transfer_modes_windows)
-            script = 'sha256sum ~/Paperboat/Inbox/a.bin 2>/dev/null | cut -d" " -f1; echo $HOME'
+            script = 'sha256sum ~/Downloads/Paperboat/a.bin 2>/dev/null | cut -d" " -f1; echo $HOME'
             argv = transfer_modes_windows.target_argv(script)
         sys.modules.pop('transfer_modes_windows', None)
         self.assertEqual(script, shlex.split(' '.join(argv))[-1])  # what the remote shell hands to bash -c
@@ -840,10 +840,10 @@ class ExecFamily(unittest.TestCase):
             local.close()
 
 
-class PreviewFamily(unittest.TestCase):
+class TemporaryFamily(unittest.TestCase):
     def test_exposed_is_the_identity_on_unix_and_an_ssh_forward_on_windows(self):
-        import preview_lifecycle
-        with patch.dict(os.environ, {}, clear=True), preview_lifecycle.exposed(1234) as port:
+        import temporary_lifecycle
+        with patch.dict(os.environ, {}, clear=True), temporary_lifecycle.exposed(1234) as port:
             self.assertEqual(1234, port)
         calls = []
 
@@ -864,7 +864,7 @@ class PreviewFamily(unittest.TestCase):
         device = winhost.WindowsDevice(target='user@host', pb_exe=EXE, password='secret')
         with patch.dict(os.environ, {'PB_SMOKE_WINDOWS_PB': EXE}), patch('subprocess.Popen', popen), \
                 patch.object(winhost, '_device', lambda exe: device), \
-                patch.object(device, 'listening', lambda port: True), preview_lifecycle.exposed(4321) as port:
+                patch.object(device, 'listening', lambda port: True), temporary_lifecycle.exposed(4321) as port:
             self.assertTrue(20000 <= port < 60000)
             forward = calls[0]
             self.assertEqual(['sshpass', '-e', 'ssh'], forward[:3])
@@ -889,8 +889,8 @@ class PreviewFamily(unittest.TestCase):
                     pass
 
     def test_ported_family_uses_the_shared_origin_and_device_pb(self):
-        for name in ('tunnel_manage', 'tunnel_lifecycle', 'preview_manage', 'preview_access', 'preview_lifecycle',
-                     'preview_inspect', 'preview_protocols', 'tunnel_public_protocols'):
+        for name in ('tunnel_manage', 'tunnel_lifecycle', 'tunnel_manage', 'temporary_access', 'temporary_lifecycle',
+                     'temporary_inspect', 'temporary_protocols', 'tunnel_public_protocols'):
             source = (pathlib.Path(__file__).parent / (name + '.py')).read_text()
             self.assertNotIn("/usr/local/bin/pb'", source, name)
             self.assertIn('winhost', source, name)
@@ -1942,10 +1942,10 @@ class TeamFamily(unittest.TestCase):
             finally:
                 events.append(('closed', port))
 
-        check.pbj = lambda *args: events.append(args) or {'endpoint': 'https://audit.example.test', 'id': 'tunnel_1'}
+        check.pbj = lambda *args: events.append(args) or {'stable_endpoint': 'https://audit.example.test', 'id': 'tunnel_1'}
         with patch.object(winhost, 'device', lambda: SimpleNamespace(forward=forward)):
             self.assertEqual(('https://audit.example.test', 'tunnel_1'), team_business.tunnel(check, '8099'))
-            self.assertEqual([('open', 8099), ('preview', '18099', '--background')], events)
+            self.assertEqual([('open', 8099), ('tunnel', '18099', '--background')], events)
             check.close()
         self.assertEqual(('closed', 8099), events[-1])
 
@@ -2020,7 +2020,7 @@ class TeamFamily(unittest.TestCase):
         self.assertEqual('PASS', windows_checks.verdict(code, printed))
         self.assertEqual('FAIL', windows_checks.verdict(1, printed.replace('PASS  F12-05', 'FAIL  F12-05')))
 
-    def test_two_account_preview_origin_is_a_device_listener_that_is_always_stopped(self):
+    def test_two_account_temporary_origin_is_a_device_listener_that_is_always_stopped(self):
         events = []
 
         class Origin:
@@ -2035,13 +2035,13 @@ class TeamFamily(unittest.TestCase):
             (['auth', 'status'], lambda command, words: (0, {'account': {'id': command}})),
             (['team', 'get'], (0, {'generation': 3, 'members': [{'account_id': 'windows-teammate', 'active': True}]})),
             (['tunnel', 'create'], (1, {'error': {'code': 'refused'}})),
-            (['preview', '41234'], lambda command, words: (events.append('preview') or 1, {'error': {'code': 'refused'}})),
+            (['tunnel', '41234'], lambda command, words: (events.append('temporary') or 1, {'error': {'code': 'refused'}})),
         ]
         with patch.object(winhost, 'device', lambda: SimpleNamespace(origin=lambda body: Origin())):
             code, printed, calls = self.two_account(replies, '--skip', 'share,approval,approval_rows,suspension,transfer')
         self.assertEqual(1, code)
-        self.assertEqual(['start', 'preview', 'stop'], events)
-        self.assertIn('FAIL  F12-05 attach preview', printed)
+        self.assertEqual(['start', 'temporary', 'stop'], events)
+        self.assertIn('FAIL  F12-05 attach temporary', printed)
 
     def test_runner_rows_and_fixtures(self):
         import windows_checks
@@ -2135,7 +2135,7 @@ class RemainingFamilyPlumbing(unittest.TestCase):
 
     def test_ported_scripts_take_pb_from_winhost_and_the_runner_names_them(self):
         import windows_checks
-        for name in self.PORTED + ('config_team_default',):
+        for name in self.PORTED + ('config_team_rule',):
             source = (pathlib.Path(__file__).parent / (name + '.py')).read_text()
             self.assertNotIn("/usr/local/bin/pb'", source, name)
             self.assertNotIn('subprocess.run([str(PB)', source, name)
@@ -2143,18 +2143,16 @@ class RemainingFamilyPlumbing(unittest.TestCase):
         args = WindowsChecksRunner().args()
         table = windows_checks.checks(args)
         scripts = {argv[0] for argv, _ in table.values()}
-        for name in self.PORTED + ('config_team_default',):
+        for name in self.PORTED + ('config_team_rule',):
             self.assertTrue(name + '.py' in scripts or name == 'auth_lifecycle', name)
         self.assertEqual('auth_lifecycle_approved.py', table['auth-lifecycle'][0][0])
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(['STATE', 'PW_CHROMIUM'], windows_checks.missing(table['auth-lifecycle'][1], args))
         self.assertEqual(['--empty_team'], windows_checks.missing(table['workspace-switch'][1], args))
-        args.config_repository = ''  # the default is SMOKE_CONFIG_REPO of the machine's targets.json: a run without one names the gap
-        self.assertEqual(['--config_repository'], windows_checks.missing(table['config-team-default'][1], args))
         for check in ('status-bar', 'completion', 'bugreport', 'inventory-freshness', 'session-limit', 'doctor', 'send-self',
                       'config-customize', 'cli-paging', 'network-inventory'):
             self.assertEqual([], windows_checks.missing(table[check][1], args), check)
-        self.assertEqual('PASS', windows_checks.verdict(0, 'PASS F11-04 team-default-set - version 3\n{"x": {"ok": true}}\n'))
+        self.assertEqual('PASS', windows_checks.verdict(0, 'PASS F11-04 team-rule-save - shared and saved\n{"x": {"ok": true}}\n'))
         self.assertEqual('FAIL', windows_checks.verdict(0, 'PASS a - b\nFAIL c - d\n'))
 
     def test_completion_snippet_does_not_stop_on_cobras_stderr_directive_line(self):
@@ -2337,12 +2335,12 @@ class RemainingFamilyPlumbing(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             terminal_lifecycle.wait_windows_shell(Silent(), timeout=1)
 
-    def test_edge_restart_previews_imports_its_origin_from_preview_lifecycle(self):
-        import edge_restart_previews  # the module's imports resolve (serve() left preview_survival in 91440c787)
-        self.assertTrue(callable(edge_restart_previews.stoppable_origin))
+    def test_edge_restart_temporaries_imports_its_origin_from_temporary_lifecycle(self):
+        import edge_restart_temporaries  # the module's imports resolve (serve() left temporary_survival in 91440c787)
+        self.assertTrue(callable(edge_restart_temporaries.stoppable_origin))
 
-    def test_edge_restart_pin_requires_every_preview_to_serve_from_the_edge_ip(self):
-        import edge_restart_previews as erp
+    def test_edge_restart_pin_requires_every_temporary_to_serve_from_the_edge_ip(self):
+        import edge_restart_temporaries as erp
         with tempfile.TemporaryDirectory() as directory:
             done = pathlib.Path(directory, 'done')
             done.write_text('')
@@ -2352,11 +2350,11 @@ class RemainingFamilyPlumbing(unittest.TestCase):
                 seen.append((endpoint, ip))
                 return 'M' if endpoint != 'https://b.example.test' else ''
             with patch.object(erp, 'pinned_body', fetch), patch.object(erp.time, 'sleep', lambda s: None):
-                served, failed = erp.pin_every_preview(['https://a.example.test', 'https://b.example.test'], 'M', '192.0.2.1', done, serve_s=0)
+                served, failed = erp.pin_every_temporary(['https://a.example.test', 'https://b.example.test'], 'M', '192.0.2.1', done, serve_s=0)
             self.assertEqual(([0], [1]), (list(served), failed))
             self.assertTrue(all(ip == '192.0.2.1' for _, ip in seen))
             # the restart never finishes: nothing is claimed served
-            served, failed = erp.pin_every_preview(['https://a.example.test'], 'M', '192.0.2.1', pathlib.Path(directory, 'never'), wait_s=0)
+            served, failed = erp.pin_every_temporary(['https://a.example.test'], 'M', '192.0.2.1', pathlib.Path(directory, 'never'), wait_s=0)
             self.assertEqual(({}, [0]), (served, failed))
 
     def test_pb_text_keeps_the_stdin_of_the_local_call(self):

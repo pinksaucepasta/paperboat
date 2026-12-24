@@ -12,13 +12,16 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 )
 
 type Service struct {
 	db          *db.DB
 	mail        config.TransactionalMail
 	mailEnabled bool
-	policy      config.WorkspacePolicy
+	// links: an invitation is a one-time link that also makes the account (package signinlinks).
+	links  bool
+	policy config.WorkspacePolicy
 }
 
 func NewService(store *db.DB) *Service {
@@ -29,6 +32,9 @@ func NewService(store *db.DB) *Service {
 // ConfigurePolicy supplies the workspace policy limits before serving requests.
 func (s *Service) ConfigurePolicy(p config.WorkspacePolicy) { s.policy = p }
 
+// UseLinks makes invitations one-time links, on a server with its own accounts.
+func (s *Service) UseLinks() { s.links = true }
+
 // ConfigureMail supplies deployment policy before serving requests.
 func (s *Service) ConfigureMail(policy config.TransactionalMail, enabled bool) {
 	s.mail = policy
@@ -38,6 +44,12 @@ func (s *Service) ConfigureMail(policy config.TransactionalMail, enabled bool) {
 // Lock serializes team-touching writes; call it first in the transaction (see db.LockTeamWrites).
 func Lock(ctx context.Context, tx *db.Tx) error {
 	return db.LockTeamWrites(ctx, tx)
+}
+
+// LockReads orders a transaction that reads any team's state (who may do this) against every team writer, but not against
+// others like it; call it first in the transaction (see db.LockTeamReads).
+func LockReads(ctx context.Context, tx *db.Tx) error {
+	return db.LockTeamReads(ctx, tx)
 }
 
 // LockFor serializes writes of one team against that team's writers only (see db.LockTeamWritesFor), so unrelated
@@ -70,21 +82,51 @@ func (s *Service) inMembershipTx(ctx context.Context, fn func(context.Context, *
 	return s.db.InTxUnderSessionLock(ctx, membershipLockKey, membershipLockSeed, fn)
 }
 
+// InMembershipTx is the transaction for making an account that may join a team with it (package signin).
+func (s *Service) InMembershipTx(ctx context.Context, fn func(context.Context, *db.Tx) error) error {
+	return s.inMembershipTx(ctx, fn)
+}
+
 // LockTeam serializes writes that touch only this team (see db.LockTeamWritesFor).
 func LockTeam(ctx context.Context, tx *db.Tx, team string) error {
 	return db.LockTeamWritesFor(ctx, tx, team)
 }
-func AuditTx(ctx context.Context, tx *db.Tx, account, team, action, operation string, metadata map[string]any) error {
+
+// mutationEvents names the audit event of each kind of team change (mutate).
+var mutationEvents = map[string]string{
+	"rename": "team.renamed", "delete": "team.deleted", "transfer": "team.ownership_transferred",
+	"private_access": "team.private_access_changed",
+	"env_names":      "environment.names_setting_changed", "attach": "team.tunnels_changed", "grant": "team.access_granted",
+	"role": "member.role_changed", "remove": "member.removed", "leave": "member.left", "cancel_invite": "invitation.cancelled",
+	"machine_grant": "machine.access_granted", "machine_share": "machine.shared", "machine_unshare": "machine.unshared",
+	"machine_request": "machine.team_requested", "machine_approve": "machine.team_accepted", "machine_decline": "machine.team_declined",
+	"machine_remove": "machine.team_removed", "machine_transfer_to_team": "machine.moved_to_team",
+	"machine_transfer_to_personal": "machine.moved_to_personal",
+	"terminal_session_grant":       "terminal.shared", "terminal_session_end": "terminal.share_ended",
+}
+
+// changedSettings are a team's settings before and after a change.
+func changedSettings(before, after Team) []audit.Change {
+	return audit.Changed(
+		audit.Change{Field: "name", Before: before.DisplayName, After: after.DisplayName},
+		audit.Change{Field: "owner", Before: before.OwnerAccount, After: after.OwnerAccount},
+		audit.Change{Field: "approve_new_machines", Before: before.ApproveNewMachines, After: after.ApproveNewMachines},
+		audit.Change{Field: "allow_private_access", Before: before.AllowPrivateAccess, After: after.AllowPrivateAccess},
+		audit.Change{Field: "env_names_listable", Before: before.ENVNamesListable, After: after.ENVNamesListable},
+	)
+}
+
+func AuditTx(ctx context.Context, tx *db.Tx, account, team, event, operation string, metadata map[string]any, changes ...audit.Change) error {
 	metadata, err := activityMetadata(metadata, true)
 	if err != nil {
 		return err
 	}
-	return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: "team." + action, ResourceType: "team", ResourceID: team, IdempotencyKey: account + ":" + operation, Metadata: metadata})
+	return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: event, ResourceType: "team", ResourceID: team, IdempotencyKey: account + ":" + operation, Metadata: metadata, Changes: changes})
 }
 
 // ReadTx reads a team and locks its row, for a change that depends on what it read.
 func ReadTx(ctx context.Context, tx *db.Tx, id string) (Team, error) {
-	return readTx(ctx, tx, id, " FOR UPDATE", false)
+	return readTxFor(ctx, tx, id, " FOR UPDATE", false, nil)
 }
 
 // readForWriteTx is ReadTx for a write that decides on a few accounts only: it locks the team row the same way and
@@ -99,17 +141,13 @@ func readForWriteTx(ctx context.Context, tx *db.Tx, id string, accounts []string
 }
 
 // readSummaryTx reads a team without locking it, inside a read-only snapshot, and without its member, grant
-// and machine rows: it carries their counts, and clients page the rows (pages.go).
-func readSummaryTx(ctx context.Context, tx *db.Tx, id string) (Team, error) {
-	return readTx(ctx, tx, id, "", true)
+// and machine rows: it carries their counts, and clients page the rows (pages.go). viewer is whom ViewFor may show it to.
+func readSummaryTx(ctx context.Context, tx *db.Tx, id, viewer string) (Team, error) {
+	return readTxFor(ctx, tx, id, "", true, []string{viewer})
 }
 
 // grantRowFilter selects the stored grants a team shows; the team ENV's and inspect/replay grants are the policy's.
 const grantRowFilter = `resource_kind<>'env' AND permission NOT IN ('inspect','replay')`
-
-func readTx(ctx context.Context, tx *db.Tx, id, lock string, summary bool) (Team, error) {
-	return readTxFor(ctx, tx, id, lock, summary, nil)
-}
 
 func readTxFor(ctx context.Context, tx *db.Tx, id, lock string, summary bool, accounts []string) (Team, error) {
 	out := Team{TeamID: id, Members: []Member{}, Grants: []Grant{}, Machines: []MachineBinding{}, MachineGrants: []MachineGrant{}, MachineRequests: []MachineAdmission{}, TerminalSessionGrants: []TerminalSessionGrant{}}
@@ -137,7 +175,7 @@ func readTxFor(ctx context.Context, tx *db.Tx, id, lock string, summary bool, ac
 			out.storedGrants[g.AccountID]++
 		}
 	}
-	teamPolicy, err := teamPolicyTx(ctx, tx, id)
+	teamPolicy, err := teamPolicyTx(ctx, tx, id, accounts)
 	if err != nil {
 		return out, err
 	}
@@ -190,6 +228,16 @@ func mapTeamReadNotFound(err error) error {
 // AuthorizeTx requires Lock first. Decisions describe current authoritative state;
 // consumers must revalidate generations before forwarding or using cached access.
 func AuthorizeTx(ctx context.Context, tx *db.Tx, account, team, kind, id, permission string) (Decision, error) {
+	return authorizeTx(ctx, tx, account, team, kind, id, permission, " FOR UPDATE OF t")
+}
+
+// AuthorizeSharedTx is AuthorizeTx without the team's row lock, for a check that runs at a script's request rate: such checks
+// of one team do not queue behind each other. The read fence still orders it against the team's writers.
+func AuthorizeSharedTx(ctx context.Context, tx *db.Tx, account, team, kind, id, permission string) (Decision, error) {
+	return authorizeTx(ctx, tx, account, team, kind, id, permission, "")
+}
+
+func authorizeTx(ctx context.Context, tx *db.Tx, account, team, kind, id, permission, lock string) (Decision, error) {
 	var accountActive bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND status='active')`, account).Scan(&accountActive); err != nil {
 		return Decision{}, err
@@ -208,12 +256,12 @@ func AuthorizeTx(ctx context.Context, tx *db.Tx, account, team, kind, id, permis
 	if !paid {
 		return d, ErrForbidden
 	}
-	// Only the caller's membership and this resource's rows decide; the team row is locked as ReadTx locks it.
+	// Only the caller's membership and this resource's rows decide.
 	d = Decision{TeamID: team, AccountID: account, ResourceKind: kind, ResourceID: id, Permission: permission}
 	var member bool
 	err := tx.QueryRow(ctx, `SELECT t.generation,coalesce(m.membership_generation,0),coalesce(CASE WHEN t.owner_account=$2 THEN 'owner' ELSE m.role END,''),
  t.deleted_at IS NULL AND NOT t.suspended AND coalesce(m.active,false)
- FROM teams t LEFT JOIN team_members m ON m.team_id=t.team_id AND m.account_id=$2 WHERE t.team_id=$1 FOR UPDATE OF t`, team, account).Scan(&d.TeamGeneration, &d.MembershipGeneration, &d.Role, &member)
+ FROM teams t LEFT JOIN team_members m ON m.team_id=t.team_id AND m.account_id=$2 WHERE t.team_id=$1`+lock, team, account).Scan(&d.TeamGeneration, &d.MembershipGeneration, &d.Role, &member)
 	if err != nil {
 		return Decision{}, mapTeamReadNotFound(err)
 	}
@@ -228,12 +276,9 @@ func AuthorizeTx(ctx context.Context, tx *db.Tx, account, team, kind, id, permis
 	if err != nil {
 		return d, err
 	}
-	if kind == "preview" || kind == "tunnel" || kind == "lazy_policy" {
+	if kind == "tunnel" || kind == "lazy_policy" {
 		var current bool
-		query := `SELECT EXISTS(SELECT 1 FROM tunnels r JOIN team_resource_bindings b ON b.resource_id=r.id AND b.owner_account=r.account_id WHERE b.team_id=$1 AND b.resource_kind='tunnel' AND r.id=$2 AND r.deleted_at IS NULL)`
-		if kind == "preview" {
-			query = `SELECT EXISTS(SELECT 1 FROM preview_leases r JOIN team_resource_bindings b ON b.resource_id=r.id AND b.owner_account=r.account_id WHERE b.team_id=$1 AND b.resource_kind='preview' AND r.id=$2 AND r.terminal_state='active' AND r.lease_deadline>now())`
-		}
+		query := `SELECT EXISTS(SELECT 1 FROM tunnels t JOIN team_resource_bindings b ON b.resource_id=t.id AND b.owner_account=t.account_id WHERE b.team_id=$1 AND b.resource_kind='tunnel' AND t.id=$2 AND t.deleted_at IS NULL AND ` + endpoints.UnlapsedTunnel + `)`
 		if kind == "lazy_policy" {
 			query = `SELECT EXISTS(SELECT 1 FROM lazy_access_policies r JOIN team_resource_bindings b ON b.resource_id=r.id AND b.owner_account=r.account_id WHERE b.team_id=$1 AND b.resource_kind='lazy_policy' AND r.id=$2 AND r.deleted_at IS NULL AND r.expires_at>now())`
 		}
@@ -245,7 +290,7 @@ func AuthorizeTx(ctx context.Context, tx *db.Tx, account, team, kind, id, permis
 		}
 	}
 	if kind == "env" || policyResourceAction(kind, permission) {
-		// The team ENV and preview/tunnel inspect/replay follow the team policy; a policy save
+		// The team ENV and tunnel inspect/replay follow the team policy; a policy save
 		// advances GrantGeneration, which fences what was authorized under the old version.
 		var allowed bool
 		var version uint64
@@ -406,7 +451,7 @@ func (s *Service) Get(ctx context.Context, account, team string) (Team, error) {
 	var out Team
 	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var err error
-		out, err = readSummaryTx(ctx, tx, team)
+		out, err = readSummaryTx(ctx, tx, team, account)
 		if err != nil {
 			return err
 		}
@@ -451,7 +496,7 @@ func (s *Service) List(ctx context.Context, account string) ([]Team, error) {
 			return &LimitError{Kind: "team", Used: len(ids), Limit: MaximumTeamsPerAccount()}
 		}
 		for _, id := range ids {
-			t, err := readSummaryTx(ctx, tx, id)
+			t, err := readSummaryTx(ctx, tx, id, account)
 			if err != nil {
 				return err
 			}

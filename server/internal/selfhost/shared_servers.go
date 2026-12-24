@@ -1,0 +1,397 @@
+package selfhost
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/base32"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
+	"github.com/pinksaucepasta/paperboat/server/internal/nodedrain"
+	"github.com/pinksaucepasta/paperboat/shared/relaylimits"
+)
+
+// Several accounts and teams can have one server, each for its own tunnels and relay traffic: whoever has it makes a code that works once,
+// and whoever uses the code has it too. All of them may do the same with it (serverScope): name, version, ports and address are the
+// server's, the two switches and removing it are each one's own. One of them is in the server's own row (selfhost_servers), the others in
+// selfhost_server_accounts; selfhost_server_scopes is all of them, and nothing but selfhost_hand_over_v1 depends on who is where. Traffic
+// passes one check (selfhost_node_usable_v1, migration 960). The machine itself is never told: it runs what any of them needs.
+//
+// Nobody learns who else has a server.
+
+var (
+	// ErrShareCode is the one answer for a code that is unknown, used, expired, or whose maker may no longer give it.
+	ErrShareCode = errors.New("This code does not work. It is good for one use, within 15 minutes. Ask whoever gave it to you for a new one.")
+	// ErrAlreadyShared leaves the code unused.
+	ErrAlreadyShared = errors.New("You can already use this node.")
+)
+
+const (
+	shareCodeLifetime = 15 * time.Minute
+	shareCodeBytes    = 10 // 80 random bits, 16 characters
+	shareCodesOpen    = 20 // unused codes of one server
+	sharesPerServer   = 256
+	sharesPerScope    = 256
+)
+
+var shareCodeEncoding = base32.NewEncoding("0123456789ABCDEFGHJKMNPQRSTVWXYZ").WithPadding(base32.NoPadding)
+
+// ShareCode is a code as its maker sees it, once.
+type ShareCode struct {
+	Code      string    `json:"code"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// ShareOffer is what a code gives, shown before it is used.
+type ShareOffer struct {
+	NodeName string `json:"node_name"`
+	Region   string `json:"region"`
+	// RegionInUse: the workspace has this region already, so its servers there and this one back each other up.
+	RegionInUse bool `json:"region_in_use"`
+}
+
+// normalShareCode is a code as it was made, however it was typed.
+func normalShareCode(typed string) string {
+	return strings.NewReplacer("-", "", " ", "", "O", "0", "I", "1", "L", "1").Replace(strings.ToUpper(typed))
+}
+
+// CreateShareCode makes a code for server id. Only its hash is kept.
+func (s *Service) CreateShareCode(ctx context.Context, actor string, scope Scope, id string) (ShareCode, error) {
+	scope, err := s.serverScope(ctx, actor, scope, id, true, false)
+	if err != nil {
+		return ShareCode{}, err
+	}
+	raw := make([]byte, shareCodeBytes)
+	rand.Read(raw)
+	code := shareCodeEncoding.EncodeToString(raw)
+	out := ShareCode{Code: code[:4] + "-" + code[4:8] + "-" + code[8:12] + "-" + code[12:], ExpiresAt: s.now().UTC().Add(shareCodeLifetime)}
+	err = s.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := requireTeamManager(ctx, tx, actor, scope); err != nil {
+			return err
+		}
+		if err := lockServer(ctx, tx, id, scope); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM paperboat.selfhost_share_codes WHERE server_id=$1 AND expires_at<=$2`, id, s.now().UTC()); err != nil {
+			return err
+		}
+		var open int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM paperboat.selfhost_share_codes WHERE server_id=$1`, id).Scan(&open); err != nil {
+			return err
+		}
+		if open >= shareCodesOpen {
+			return &regionError{message: fmt.Sprintf("%d codes for this node are still unused. Wait until they expire.", open), base: ErrLimit}
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO paperboat.selfhost_share_codes(code_hash,server_id,scope_kind,scope_id,created_by,expires_at) VALUES($1,$2,$3,$4,$5,$6)`, digest(code), id, scope.Kind, scope.ID, actor, out.ExpiresAt)
+		return err
+	})
+	if err != nil {
+		return ShareCode{}, err
+	}
+	return out, nil
+}
+
+// lockServer serializes everything that decides who has a server and what it runs. scope has to have it.
+func lockServer(ctx context.Context, tx *db.Tx, id string, scope Scope) error {
+	return lockServerRow(id, scope, func(query string, args ...any) error {
+		var one int
+		return tx.QueryRow(ctx, query, args...).Scan(&one)
+	})
+}
+
+// lockServerSQL is lockServer in a database/sql transaction.
+func lockServerSQL(ctx context.Context, tx *sql.Tx, id string, scope Scope) error {
+	return lockServerRow(id, scope, func(query string, args ...any) error {
+		var one int
+		return tx.QueryRowContext(ctx, query, args...).Scan(&one)
+	})
+}
+
+func lockServerRow(id string, scope Scope, find func(query string, args ...any) error) error {
+	err := find(`SELECT 1 FROM paperboat.selfhost_servers WHERE server_id=$1 FOR UPDATE`, id)
+	if err == nil { // read under the lock
+		err = find(`SELECT 1 FROM paperboat.selfhost_server_scopes WHERE server_id=$1 AND scope_kind=$2 AND scope_id=$3`, id, scope.Kind, scope.ID)
+	}
+	if errors.Is(err, sql.ErrNoRows) { // pgx's own matches it too
+		return ErrServerNotFound
+	}
+	return err
+}
+
+// offered is the server an unused code is for. The maker's right to share it is checked again here, not only when the code was made.
+type offered struct {
+	server, maker, name, region string
+	by                          Scope // where it was made
+}
+
+func (s *Service) openShareCode(ctx context.Context, typed string) (offered, []byte, error) {
+	var o offered
+	code := normalShareCode(typed)
+	if len(code) != shareCodeEncoding.EncodedLen(shareCodeBytes) {
+		return o, nil, ErrShareCode
+	}
+	hash := digest(code)
+	err := s.database.SQL().QueryRowContext(ctx, `SELECT v.server_id,c.created_by,v.name,v.region,c.scope_kind,c.scope_id FROM paperboat.selfhost_share_codes c
+ JOIN paperboat.selfhost_servers v ON v.server_id=c.server_id JOIN paperboat.users u ON u.id=c.created_by AND u.status='active'
+ WHERE c.code_hash=$1 AND c.expires_at>$2`, hash, s.now().UTC()).Scan(&o.server, &o.maker, &o.name, &o.region, &o.by.Kind, &o.by.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return o, nil, ErrShareCode
+	}
+	if err != nil {
+		return o, nil, err
+	}
+	if _, err = s.authorizeScope(ctx, o.maker, o.by, true, false); errors.Is(err, ErrUnauthorized) {
+		return o, nil, ErrShareCode
+	}
+	return o, hash, err
+}
+
+// InspectShareCode says what a code gives scope, and leaves it unused.
+func (s *Service) InspectShareCode(ctx context.Context, actor string, scope Scope, code string) (ShareOffer, error) {
+	scope, err := s.regionScope(ctx, actor, scope, true)
+	if err != nil {
+		return ShareOffer{}, err
+	}
+	o, _, err := s.openShareCode(ctx, code)
+	if err != nil {
+		return ShareOffer{}, err
+	}
+	out := ShareOffer{NodeName: o.name, Region: o.region}
+	err = s.database.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.selfhost_regions WHERE scope_kind=$1 AND scope_id=$2 AND slug=$3) OR EXISTS(SELECT 1 FROM (`+regionNodesSQL+`) x WHERE region=$3)`,
+		scope.Kind, scope.ID, o.region).Scan(&out.RegionInUse)
+	return out, err
+}
+
+// AddSharedServer uses a code: scope has the server too from now on. The code works once; a refusal
+// for any reason leaves it unused.
+func (s *Service) AddSharedServer(ctx context.Context, actor string, scope Scope, code string) (Server, error) {
+	scope, err := s.regionScope(ctx, actor, scope, true)
+	if err != nil {
+		return Server{}, err
+	}
+	o, hash, err := s.openShareCode(ctx, code)
+	if err != nil {
+		return Server{}, err
+	}
+	err = s.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := requireTeamManager(ctx, tx, actor, scope); err != nil {
+			return err
+		}
+		if err := lockServer(ctx, tx, o.server, o.by); errors.Is(err, ErrServerNotFound) {
+			return ErrShareCode
+		} else if err != nil {
+			return err
+		}
+		used, err := tx.Exec(ctx, `DELETE FROM paperboat.selfhost_share_codes WHERE code_hash=$1 AND server_id=$2 AND expires_at>$3`, hash, o.server, s.now().UTC())
+		if err != nil {
+			return err
+		}
+		if used.RowsAffected() != 1 {
+			return ErrShareCode
+		}
+		return s.useServer(ctx, tx, actor, scope, o.server, o.name)
+	})
+	if err != nil {
+		return Server{}, portTaken(err)
+	}
+	edgeset.DrainWakesLogged(ctx, s.database)
+	return s.readServer(ctx, scope, o.server)
+}
+
+// useServer adds scope to those who have server id, under its lock. ErrAlreadyShared changes nothing.
+func (s *Service) useServer(ctx context.Context, tx *db.Tx, actor string, scope Scope, id, name string) error {
+	var added bool
+	var here, mine int
+	if err := tx.QueryRow(ctx, `SELECT coalesce(bool_or(server_id=$1 AND scope_kind=$2 AND scope_id=$3),false),count(*) FILTER (WHERE server_id=$1),count(*) FILTER (WHERE scope_kind=$2 AND scope_id=$3)
+ FROM paperboat.selfhost_server_scopes WHERE server_id=$1 OR (scope_kind=$2 AND scope_id=$3)`, id, scope.Kind, scope.ID).Scan(&added, &here, &mine); err != nil {
+		return err
+	}
+	if added {
+		return ErrAlreadyShared
+	}
+	if here >= sharesPerServer || mine >= sharesPerScope {
+		return &regionError{message: fmt.Sprintf("A node can serve at most %d accounts, and an account can use at most %d nodes.", sharesPerServer, sharesPerScope), base: ErrLimit}
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO paperboat.selfhost_server_accounts(server_id,scope_kind,scope_id) VALUES($1,$2,$3)`, id, scope.Kind, scope.ID); err != nil {
+		return err
+	}
+	for _, capability := range bothRoles {
+		if _, err := settleRole(ctx, tx, id, capability, scope, true); err != nil {
+			return err
+		}
+	}
+	return s.auditShare(ctx, tx, "server.shared_added", id, name, actor, scope)
+}
+
+// auditShare writes what actor did in scope about a server, in scope's own activity: the others see nothing of it.
+func (s *Service) auditShare(ctx context.Context, tx *db.Tx, event, server, name, actor string, scope Scope, changes ...audit.Change) error {
+	return audit.NewWriter(s.database).WriteTx(ctx, tx, shareEvent(event, server, name, actor, scope, changes...))
+}
+
+func shareEvent(event, server, name, actor string, scope Scope, changes ...audit.Change) audit.Event {
+	actorType := audit.ActorUser
+	if scope.Kind == "global" {
+		actorType = audit.ActorAdmin
+	}
+	return audit.Event{ActorUserID: actor, ActorType: actorType, EventType: event, ResourceType: "selfhost_installation", ResourceID: server, // the kind whose activity goes to the scope in the metadata
+		TargetName: name, Changes: changes, Metadata: map[string]any{"name": name, "scope_kind": scope.Kind, "scope_id": scope.ID}}
+}
+
+var bothRoles = []string{"tunnel", "relay"}
+
+// changeShare runs change under the server's lock and settles the roles it returns for scope. The caller has authorized actor.
+func (s *Service) changeShare(ctx context.Context, actor string, scope Scope, id string, change func(context.Context, *db.Tx) ([]string, error)) error {
+	var drained []string
+	err := s.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		drained = nil // the transaction may be replayed
+		if err := requireTeamManager(ctx, tx, actor, scope); err != nil {
+			return err
+		}
+		if err := lockServer(ctx, tx, id, scope); err != nil {
+			return err
+		}
+		roles, err := change(ctx, tx)
+		if err != nil {
+			return err
+		}
+		for _, capability := range roles {
+			var here, on bool
+			if err = tx.QueryRow(ctx, `SELECT count(*)>0,coalesce(bool_or(CASE $4::text WHEN 'tunnel' THEN runs_tunnels ELSE runs_relay END),false)
+ FROM paperboat.selfhost_server_scopes WHERE server_id=$1 AND scope_kind=$2 AND scope_id=$3`, id, scope.Kind, scope.ID, capability).Scan(&here, &on); err != nil {
+				return err
+			}
+			node, err := settleRole(ctx, tx, id, capability, scope, on)
+			if err != nil {
+				return err
+			}
+			if node != "" {
+				drained = append(drained, node)
+			}
+			if !here { // unlike a switch turned off, nothing of scope's goes on until the drain ends, also when it began before
+				if err = leaveRole(ctx, tx, id, capability, scope); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return portTaken(err)
+	}
+	s.afterRoleChange(ctx, scope, drained...)
+	return nil
+}
+
+// serverRunsSQL is whether anyone who has the server aliased v needs a role of it.
+const (
+	serverRunsTunnelsSQL = `(v.runs_tunnels OR EXISTS(SELECT 1 FROM paperboat.selfhost_server_accounts sa WHERE sa.server_id=v.server_id AND sa.runs_tunnels))`
+	serverRunsRelaySQL   = `(v.runs_relay OR EXISTS(SELECT 1 FROM paperboat.selfhost_server_accounts sa WHERE sa.server_id=v.server_id AND sa.runs_relay))`
+)
+
+// settleRole makes a server do what everyone who uses it wants, after scope's switch for capability was stored as on, under the server's
+// lock. The last one to turn a role off drains its node, whose id is returned to wake its machines after the commit. While others go on
+// using it, nothing of theirs is touched: only scope's work leaves.
+func settleRole(ctx context.Context, tx *db.Tx, server, capability string, scope Scope, on bool) (drained string, err error) {
+	var node string
+	var wanted, draining bool
+	runs := serverRunsTunnelsSQL
+	if capability == "relay" {
+		runs = serverRunsRelaySQL
+	}
+	err = tx.QueryRow(ctx, `SELECT n.id,`+runs+`,n.drain_deadline IS NOT NULL FROM paperboat.selfhost_servers v JOIN paperboat.selfhost_installations i ON i.server_id=v.server_id AND i.state='active' AND i.capability=$2
+ JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE v.server_id=$1 AND n.state<>'retired'`, server, capability).Scan(&node, &wanted, &draining)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil // adding it stopped half way: there is no such role to change
+	}
+	if err != nil {
+		return "", err
+	}
+	if wanted && draining {
+		if err = nodedrain.Resume(ctx, tx, node); err != nil {
+			return "", err
+		}
+	}
+	switch {
+	case !wanted && !draining:
+		// Whoever turned it off last keeps it until the drain ends (selfhost_node_scopes); the others left before.
+		last := "tunnels_last"
+		if capability == "relay" {
+			last = "relay_last"
+		}
+		if _, err = tx.Exec(ctx, `UPDATE paperboat.selfhost_servers SET `+last+`=$2 WHERE server_id=$1`, server, scope.Kind+":"+scope.ID); err != nil {
+			return "", err
+		}
+		return node, drainAndMove(ctx, tx, node)
+	case scope.Kind == "global": // no workspace's pool follows a node for everyone
+		return "", nil
+	case on:
+		return "", startUsing(ctx, tx, node, capability, scope)
+	case wanted:
+		if capability == "tunnel" {
+			if err = repinPlacements(ctx, tx, node, &scope); err != nil {
+				return "", err
+			}
+		}
+		err = leaveRole(ctx, tx, server, capability, scope)
+	}
+	return "", err
+}
+
+func leaveRole(ctx context.Context, tx *db.Tx, server, capability string, scope Scope) error {
+	_, err := tx.Exec(ctx, `SELECT paperboat.selfhost_leave_v1($1,$2,$3,$4,make_interval(secs=>$5::float8))`, server, capability, scope.Kind, scope.ID, relaylimits.PoolHandoverGrace.Seconds())
+	return err
+}
+
+// startUsing takes a server's edge into the workspace's pool when the region is one of its pair, or its relay into its peers' relays.
+func startUsing(ctx context.Context, tx *db.Tx, node, capability string, scope Scope) error {
+	if capability == "tunnel" {
+		ws := edgeset.Scope{Kind: scope.Kind, ID: scope.ID}
+		if err := edgeset.LockWorkspace(ctx, tx, ws); err != nil {
+			return err
+		}
+		if err := syncTunnelPool(ctx, tx, ws); err != nil {
+			return err
+		}
+		return edgeset.EnqueueWake(ctx, tx, ws)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM paperboat.relay_pool_handovers WHERE node_id=$1 AND paperboat.node_pool_eligible(node_id,account_id,'relay')`, node); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, revokeIneligibleSQL, scope.Kind, scope.ID)
+	return err
+}
+
+// afterRoleChange follows a committed change. Everything that keeps workspaces apart is in the transaction; this only makes the change
+// felt sooner, so a failure is logged and the periodic work catches up.
+func (s *Service) afterRoleChange(ctx context.Context, scope Scope, drained ...string) {
+	// Left out of the transaction because it can be refused: a public port of scope may be taken where its tunnel has to move. That is
+	// for scope to solve, and must not keep it on a server it stopped using.
+	err := s.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if scope.Kind == "global" {
+			return nil
+		}
+		ws := edgeset.Scope{Kind: scope.Kind, ID: scope.ID}
+		if err := edgeset.LockWorkspace(ctx, tx, ws); err != nil {
+			return err
+		}
+		return syncTunnelPool(ctx, tx, ws)
+	})
+	if err != nil {
+		slog.WarnContext(ctx, "selfhost_pool_not_followed", "scope_kind", scope.Kind, "error", err)
+	}
+	edgeset.DrainWakesLogged(ctx, s.database)
+	for _, node := range drained {
+		if err := nodedrain.Wake(ctx, s.database.Pool(), node); err != nil {
+			slog.WarnContext(ctx, "selfhost_drain_move_wake_failed", "node", node, "error", err)
+		}
+	}
+}

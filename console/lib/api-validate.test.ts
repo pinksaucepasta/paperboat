@@ -94,7 +94,7 @@ describe("operations", () => {
     expect(operationFor("GET", "no/such/path")).toBeUndefined()
   })
   test("a tunnel rename answered 202 with its operation is a documented answer, not an unreadable one", () => {
-    const operation = sample(sharedSchema("PreviewTunnelOperation"))
+    const operation = sample(sharedSchema("TunnelOperation"))
     expect(checkResponse("PATCH", "tunnels/tunnel_1", operation)).toBeUndefined()
     expect(checkResponse("PATCH", "tunnels/tunnel_1", sample(sharedSchema("Tunnel")))).toBeUndefined()
     expect(checkResponse("PATCH", "tunnels/tunnel_1", { id: 1 })).toContain("matches none of the shapes")
@@ -102,7 +102,7 @@ describe("operations", () => {
   test("an undocumented path is not checked", () => expect(checkResponse("GET", "no/such/path", "anything")).toBeUndefined())
   test("a documented literal path is never checked as the `{id}` path beside it", () => {
     // What production answered when the console showed "data.id is missing" on Connect a repository.
-    expect(checkResponse("GET", "config-repositories/candidates?workspace=personal&limit=20", { items: [], next_cursor: "" })).toBeUndefined()
+    expect(checkResponse("GET", "config-repositories/candidates?workspace=personal&limit=20", { items: [], failed_accounts: [], next_cursor: "" })).toBeUndefined()
     for (const [path, item] of Object.entries(openapi.paths)) {
       for (const method of Object.keys(item)) {
         const found = operationFor(method.toUpperCase(), path.slice("/v1/".length).replace(/\{[^}]+\}/g, "an-id"))

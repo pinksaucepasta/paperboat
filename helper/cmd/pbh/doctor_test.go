@@ -44,6 +44,23 @@ func TestDoctorPassesWhenEverythingIsOpen(t *testing.T) {
 	}
 }
 
+// The server's probes of its own machine never pass the provider's firewall, so an answer there proves nothing about it.
+func TestDoctorOnTheServersMachineClaimsNothingAboutTheProvidersFirewall(t *testing.T) {
+	deps, out := doctorFixture(t, "60000 65535", map[string]string{"nft list table inet " + edgeGuardTable: ""}, containers.PortProbe{Reachable: true, Detail: "connected"}, nil)
+	deps.ownServer = true
+	if err := runDoctor(t.Context(), tunnelConfig(), deps, out); err != nil {
+		t.Fatalf("err = %v\n%s", err, out)
+	}
+	if strings.Contains(out.String(), "reachable from") {
+		t.Errorf("claims a look from outside:\n%s", out)
+	}
+	for _, want := range []string{"ok   test port 25000/tcp is open on this machine", "ok   TCP 7272 (tunnel) is open on this machine", "firewall can't be checked from this machine", "allow inbound TCP 7277, 443, 80, 7272, 10000-59999 and UDP 443, 7273, 10000-59999 from"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+}
+
 func TestDoctorNamesTheMissingRule(t *testing.T) {
 	for detail, want := range map[string]string{
 		"timeout":     "cloud firewall",
@@ -68,7 +85,7 @@ func TestDoctorReportsAWrongOutgoingRangeAndAClosedHostFirewall(t *testing.T) {
 	if err := runDoctor(t.Context(), tunnelConfig(), deps, out); err == nil {
 		t.Fatalf("doctor passed:\n%s", out)
 	}
-	for _, want := range []string{"outgoing port range is \"32768 60999\"", "iptables host firewall does not allow TCP 7277, 443, 7272, 10000-59999 and UDP 443, 7273, 10000-59999"} {
+	for _, want := range []string{"outgoing port range is \"32768 60999\"", "iptables host firewall does not allow TCP 7277, 443, 80, 7272, 10000-59999 and UDP 443, 7273, 10000-59999"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
@@ -149,7 +166,7 @@ func TestDoctorReportsEndpointHostVerificationWithTheFix(t *testing.T) {
 	for reason, want := range map[string]string{
 		"unresolved":        "add an A/AAAA record",
 		"unreachable":       "open TCP 443",
-		"identity_mismatch": "points at another server",
+		"identity_mismatch": "points at another machine",
 		"pending":           "wait a minute",
 	} {
 		deps, out := doctorFixture(t, "60000 65535", map[string]string{"nft list table inet " + edgeGuardTable: ""}, containers.PortProbe{Reachable: true, Detail: "connected"}, nil)

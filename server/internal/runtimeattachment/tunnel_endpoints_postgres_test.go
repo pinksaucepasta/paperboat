@@ -10,8 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -19,6 +17,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -36,7 +37,7 @@ import (
 
 // PLAN 3a step 4.1: a tunnel moves onto the endpoint engine only when its agent and every edge the
 // agent holds carriers to serve tunnel endpoints, and only while all its routes are HTTP; its route
-// is then assigned to each edge over the agent's runtime carrier, never as a preview admission.
+// is then assigned to each edge over the agent's runtime carrier, never as a tunnel admission.
 func TestTunnelsMoveOntoTheEngineOnlyWhenAgentAndEdgesServeThemOnPostgres(t *testing.T) {
 	f := newAgentFixture(t, "tunnelep")
 	tunnel, route, tcpRoute := "tunnel_"+f.prefix, "route_"+f.prefix, "route_tcp_"+f.prefix
@@ -100,27 +101,27 @@ VALUES($1,1,sha256(convert_to($1::text,'UTF8')),convert_to(json_build_object('ro
 	}
 	f.key = base64.RawURLEncoding.EncodeToString(ed25519.NewKeyFromSeed(seedBytes).Public().(ed25519.PublicKey))
 	f.exec(t, `UPDATE user_machines SET public_identity_key=$2 WHERE id=$1`, f.machine, f.key)
-	// An agent that serves previews only keeps its tunnel on the connector.
+	// An agent that serves temporary tunnels only keeps its tunnel on the connector.
 	attach([]string{runtimewire.CapabilityEndpoints})
 	sync()
 	if endpoint, _, _ := state(); endpoint {
 		t.Fatal("tunnel moved for an agent without tunnel endpoints")
 	}
-	// The agent serves tunnels, but its edges only serve previews: still the connector.
-	if _, err := f.service.Pull(f.ctx, f.edge, []string{runtimewire.CapabilityEndpoints}); err != nil {
+	// The agent serves tunnels, but its edges only serve temporary tunnels: still the connector.
+	if _, err := pull(f.service, f.ctx, f.edge, []string{runtimewire.CapabilityEndpoints}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.service.Pull(f.ctx, f.backupEdge, []string{runtimewire.CapabilityEndpoints}); err != nil {
+	if _, err := pull(f.service, f.ctx, f.backupEdge, []string{runtimewire.CapabilityEndpoints}); err != nil {
 		t.Fatal(err)
 	}
-	if a := attach(both); a.TunnelEndpointsServed || !a.EndpointsServed {
-		t.Fatalf("served before the edges serve tunnels: endpoints=%v tunnels=%v", a.EndpointsServed, a.TunnelEndpointsServed)
+	if a := attach(both); a.TunnelEndpointsServed {
+		t.Fatal("served before the edges serve tunnels")
 	}
 	if endpoint, _, _ := state(); endpoint {
 		t.Fatal("tunnel moved before the edges serve tunnel endpoints")
 	}
 	// One edge serves tunnels, the other not yet: still the connector.
-	if _, err := f.service.Pull(f.ctx, f.edge, both); err != nil {
+	if _, err := pull(f.service, f.ctx, f.edge, both); err != nil {
 		t.Fatal(err)
 	}
 	if a := attach(both); a.TunnelEndpointsServed {
@@ -130,7 +131,7 @@ VALUES($1,1,sha256(convert_to($1::text,'UTF8')),convert_to(json_build_object('ro
 		t.Fatal("tunnel moved while one edge does not serve tunnel endpoints")
 	}
 	// Both edges serve tunnels: the tunnel is an endpoint with its route on both edges.
-	if _, err := f.service.Pull(f.ctx, f.backupEdge, both); err != nil {
+	if _, err := pull(f.service, f.ctx, f.backupEdge, both); err != nil {
 		t.Fatal(err)
 	}
 	carrier := attach(both)
@@ -476,7 +477,7 @@ VALUES ($1,$2,$3,decode(repeat('43',32),'hex'),'tunnel.create','tunnel',$4,'conn
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first, second := wire.IngressVersion(decisions, nil, nil, nil, nil, nil, nil), wire.IngressVersion(again, nil, nil, nil, nil, nil, nil); len(decisions) == 0 || first != second {
+	if first, second := wire.IngressVersion(decisions, nil, nil, nil, nil, nil, nil, ""), wire.IngressVersion(again, nil, nil, nil, nil, nil, nil, ""); len(decisions) == 0 || first != second {
 		t.Fatalf("ingress version moved between idle pulls: %d decisions, %s then %s", len(decisions), first, second)
 	}
 	// F1: a drained edge keeps the routes it holds until its drain deadline (a plain drain and a drain-move's
@@ -515,13 +516,13 @@ VALUES ($1,$2,$3,decode(repeat('43',32),'hex'),'tunnel.create','tunnel',$4,'conn
 		t.Fatalf("route answer moved between idle pulls: %v %v\n%s\n%s", errA, errB, encodedA, encodedB)
 	}
 	checkWorkerHandover(t, f, control, route)
-	// Tunnel routes reach the edge with its route snapshot, never as preview admissions.
-	values, err := f.service.Pull(f.ctx, f.edge, both)
+	// Tunnel routes reach the edge with its route snapshot, never as tunnel admissions.
+	values, err := pull(f.service, f.ctx, f.edge, both)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, v := range values {
-		if v.EndpointID == tunnel || v.Binding.RouteID == route {
+		if v.Binding.RouteID == route {
 			t.Fatalf("tunnel route sent as a runtime admission: %+v", v)
 		}
 	}
@@ -559,16 +560,16 @@ VALUES ($1,$2,$3,decode(repeat('43',32),'hex'),'tunnel.create','tunnel',$4,'conn
 	if endpoint, routes, _ := state(); !endpoint || len(routes) != 1 {
 		t.Fatal("tunnel did not return to the engine once its TCP route was removed")
 	}
-	// A deleted tunnel leaves the engine, and so do the tunnels of an agent that stops serving them.
-	f.exec(t, `UPDATE tunnels SET desired_state='deleted',deleted_at=now() WHERE id=$1`, tunnel)
+	// A paused tunnel leaves the engine and is back once started.
+	f.exec(t, `UPDATE tunnels SET desired_state='paused' WHERE id=$1`, tunnel)
 	sync()
 	if endpoint, _, _ := state(); endpoint {
-		t.Fatal("deleted tunnel still on the engine")
+		t.Fatal("paused tunnel still on the engine")
 	}
-	f.exec(t, `UPDATE tunnels SET desired_state='active',deleted_at=NULL WHERE id=$1`, tunnel)
+	f.exec(t, `UPDATE tunnels SET desired_state='active' WHERE id=$1`, tunnel)
 	sync()
 	if endpoint, _, _ := state(); !endpoint {
-		t.Fatal("restored tunnel not back on the engine")
+		t.Fatal("started tunnel not back on the engine")
 	}
 	// A custom domain on an engine tunnel gets certificate targets from the engine's ready edge assignments:
 	// the certificate worker read only connector-path route assignments, so such a domain never got an
@@ -675,7 +676,7 @@ VALUES ($1,$2,$3,decode(repeat('44',32),'hex'),'domain.create','domain_binding',
 	routeOperation := "op_route_" + f.prefix
 	f.exec(t, `INSERT INTO operations (id,account_id,idempotency_key,request_hash,operation_type,resource_kind,resource_id,phase,state,progress,outcome,correlation_id,created_at,updated_at)
 VALUES ($1,$2,$3,decode(repeat('42',32),'hex'),'route.create','route',$4,'connecting','running',50,'changed',$5,now(),now())`, routeOperation, f.account, "idem_"+routeOperation, route, "cor_"+routeOperation)
-	routeStore, err := previewtunnelstore.New(f.database)
+	routeStore, err := tunnelstore.New(f.database)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -688,9 +689,43 @@ VALUES ($1,$2,$3,decode(repeat('42',32),'hex'),'route.create','route',$4,'connec
 	if operation, err := routeStore.GetOperation(f.ctx, f.account, routeOperation); err != nil || operation.State != "succeeded" {
 		t.Fatalf("engine route operation = %+v, %v; want succeeded once its engine edges serve it", operation, err)
 	}
+	// A tunnel whose second edge never connects: that edge stops counting once its carrier had its time, and the waiting
+	// client's own question settles the operation, not the edges' next full report minutes later.
+	routeStore.ConfigureTunnelHealth(func(ctx context.Context, account, tunnel string) error {
+		return tunnelv1.RefreshHealth(ctx, f.database.Pool(), account, []string{tunnel}, time.Now().UTC())
+	})
+	tunnelOperation := "op_tunnel_" + f.prefix
+	f.exec(t, `INSERT INTO operations (id,account_id,idempotency_key,request_hash,operation_type,resource_kind,resource_id,phase,state,progress,outcome,correlation_id,created_at,updated_at)
+VALUES ($1,$2,$3,decode(repeat('45',32),'hex'),'tunnel.create','tunnel',$4,'connecting','running',50,'changed',$5,now(),now())`, tunnelOperation, f.account, "idem_"+tunnelOperation, tunnel, "cor_"+tunnelOperation)
+	f.exec(t, `UPDATE control_tunnel_nodes SET last_heartbeat_at=now(),registry_expires_at=now()+interval '1 hour',carriers_reported_at=now() WHERE id IN ($1,$2)`, f.node, f.backupNode)
+	f.exec(t, `UPDATE endpoint_edge_assignments SET observed_ready=false WHERE edge_node_id=$1`, f.backupNode)
+	f.exec(t, `UPDATE runtime_carrier_attachments SET ready=false,ever_ready=false,attached_at=now() WHERE edge_node_id=$1`, f.backupNode)
+	if operation, err := routeStore.GetOperation(f.ctx, f.account, tunnelOperation); err != nil || operation.State != "running" {
+		t.Fatalf("tunnel.create while the second edge connects = %+v, %v; want running", operation, err)
+	}
+	f.exec(t, `UPDATE runtime_carrier_attachments SET attached_at=now()-interval '1 minute' WHERE edge_node_id=$1`, f.backupNode)
+	if operation, err := routeStore.GetOperation(f.ctx, f.account, tunnelOperation); err != nil || operation.State != "succeeded" {
+		t.Fatalf("tunnel.create with a second edge that never connected = %+v, %v; want succeeded", operation, err)
+	}
+	f.exec(t, `UPDATE runtime_carrier_attachments SET ready=true,ever_ready=true WHERE edge_node_id=$1`, f.backupNode)
+	f.exec(t, `UPDATE endpoint_edge_assignments SET observed_ready=true,observed_at=now() WHERE edge_node_id=$1`, f.backupNode)
+	// Deleting a route that never became ready waits for the other routes to read ready: they are unchanged, so no edge
+	// reports them, and the summary the deleted route held back is projected by the question too.
+	gone, deleteOperation := "route_gone_"+f.prefix, "op_delete_"+f.prefix
+	f.exec(t, `INSERT INTO tunnel_routes(id,tunnel_id,name,priority,protocol,match_type,origin_scheme,origin_address,tls_verification,generation,desired_state,deleted_at,created_by_actor_id,updated_by_actor_id,created_at,updated_at) VALUES($1,$2,'gone',4,'private_tcp','catch_all','tcp','127.0.0.1:5433','not_applicable',1,'deleted',now()-interval '1 day',$3,$3,now()-interval '2 days',now()-interval '1 day')`, gone, tunnel, f.account)
+	f.exec(t, `INSERT INTO operations (id,account_id,idempotency_key,request_hash,operation_type,resource_kind,resource_id,phase,state,progress,outcome,correlation_id,created_at,updated_at)
+VALUES ($1,$2,$3,decode(repeat('46',32),'hex'),'route.delete','route',$4,'connecting','running',50,'changed',$5,now(),now())`, deleteOperation, f.account, "idem_"+deleteOperation, gone, "cor_"+deleteOperation)
+	f.exec(t, `UPDATE tunnels SET summary_code='pending' WHERE id=$1`, tunnel)
+	// Another route's local service that is down holds nothing back: the edges serve that route.
+	f.exec(t, `INSERT INTO tunnel_route_origin_health(route_id,machine_id,tunnel_id,state,code,observed_at) VALUES($1,$2,$3,'unreachable','refused',now())
+ ON CONFLICT(route_id,machine_id) DO UPDATE SET state='unreachable',code='refused',observed_at=now()`, route, f.machine, tunnel)
+	if operation, err := routeStore.GetOperation(f.ctx, f.account, deleteOperation); err != nil || operation.State != "succeeded" {
+		t.Fatalf("route.delete once the other routes serve = %+v, %v; want succeeded", operation, err)
+	}
+	f.exec(t, `DELETE FROM tunnel_route_origin_health WHERE route_id=$1`, route)
 	// An operator edge's usage report for an engine route is bound to the route the edge serves, at the
 	// tunnel route generation and agent environment its ingress decision carried: the usage endpoint read
-	// only connector, preview and carrier paths and refused every engine report (staging, 4/s).
+	// only connector, tunnel and carrier paths and refused every engine report (staging, 4/s).
 	var environment string
 	var generation int64
 	if err := f.database.SQL().QueryRowContext(f.ctx, `SELECT m.environment_id,r.generation FROM user_machines m, tunnel_routes r WHERE m.id=$1 AND r.id=$2`, f.machine, route).Scan(&environment, &generation); err != nil {
@@ -924,7 +959,7 @@ VALUES ($1,$2,$3,decode(repeat('42',32),'hex'),'route.create','route',$4,'connec
 	blockedMove := "blocked-" + endpointID[:8]
 	patch(blockedMove)
 	f.exec(t, `UPDATE tunnel_address_holds SET until=now()-interval '1 second' WHERE hostname=$1`, blockedMove+".tunnels.example.test")
-	if _, err := f.database.SQL().ExecContext(f.ctx, `SELECT paperboat.claim_managed_hostname($1,'preview','pre_moving')`, blockedMove+".tunnels.example.test"); err == nil {
+	if _, err := f.database.SQL().ExecContext(f.ctx, `SELECT paperboat.claim_managed_hostname($1,'temporary tunnel','pre_moving')`, blockedMove+".tunnels.example.test"); err == nil {
 		t.Fatal("a new resource claimed a name the edges may still serve for the move")
 	}
 	var reserved string
@@ -938,10 +973,15 @@ VALUES ($1,$2,$3,decode(repeat('42',32),'hex'),'route.create','route',$4,'connec
 		t.Fatalf("a block during a move: address change %q, want %q, address %q", got, want, endpoint())
 	}
 	f.exec(t, `DELETE FROM publication_blocks WHERE hostname=$1`, renamed)
+	attach([]string{runtimewire.CapabilityEndpoints})
+	if endpoint, _, _ := state(); endpoint {
+		t.Fatal("tunnel stayed on the engine after its agent stopped serving tunnels")
+	}
+	attach([]string{runtimewire.CapabilityEndpoints, runtimewire.CapabilityTunnelEndpoints})
 	// A tunnel paused (or deleted) during a move has no edge to confirm the name: the move is undone at once and its
 	// operation fails, instead of waiting out the timeout (or hanging).
 	for _, state := range []string{"paused", "deleted"} {
-		f.exec(t, `UPDATE tunnels SET desired_state='active',deleted_at=NULL WHERE id=$1`, tunnel)
+		f.exec(t, `UPDATE tunnels SET desired_state='active' WHERE id=$1`, tunnel)
 		sync()
 		allReady()
 		label := state + "-" + endpointID[:8]
@@ -965,12 +1005,6 @@ VALUES ($1,$2,$3,decode(repeat('42',32),'hex'),'route.create','route',$4,'connec
 		if strings.Contains(holds(), "incoming") || opState != "failed" || endpoint() != "https://"+renamed {
 			t.Fatalf("%s during a move: holds %q operation %q address %q", state, holds(), opState, endpoint())
 		}
-	}
-	f.exec(t, `UPDATE tunnels SET desired_state='active',deleted_at=NULL WHERE id=$1`, tunnel)
-	sync()
-	attach([]string{runtimewire.CapabilityEndpoints})
-	if endpoint, _, _ := state(); endpoint {
-		t.Fatal("tunnel stayed on the engine after its agent stopped serving tunnels")
 	}
 }
 

@@ -187,6 +187,41 @@ func TestRevokeDeletesThePersistedCertificate(t *testing.T) {
 	}
 }
 
+// An account left the node while its edge was off: the new process serves the certificate from disk, and the server's revoke names this
+// process. It takes that certificate only.
+func TestRevokeTakesARestoredCertificateOffTheDisk(t *testing.T) {
+	store, err := NewDiskStore(filepath.Join(t.TempDir(), "certificates"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	left, kept := testBinding("left.example.test", 1), testBinding("kept.example.test", 1)
+	left.DomainID, kept.DomainID = "domain_left", "domain_kept"
+	before := persistentRegistry(t, store, persistNow, nil)
+	activateFor(t, before, left, testBundle(t, left.Hostname, persistNow, 1))
+	activateFor(t, before, kept, testBundle(t, kept.Hostname, persistNow, 2))
+	if err := before.Close(); err != nil {
+		t.Fatal(err)
+	}
+	after := persistentRegistry(t, store, persistNow, nil)
+	if report := restoreFrom(t, after, store, left.EdgeNodeID); report.Imported != 2 {
+		t.Fatalf("restore = %+v", report)
+	}
+	now := left
+	now.EdgeProcessEpoch, now.AssignmentGeneration = "epoch_0002", 7
+	if err := after.Revoke(context.Background(), now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := after.GetCertificate(tlsClientHello(left.Hostname)); !errors.Is(err, ErrCertificateMissing) {
+		t.Fatalf("the certificate that left is still served: %v", err)
+	}
+	if _, err := after.GetCertificate(tlsClientHello(kept.Hostname)); err != nil {
+		t.Fatalf("the other certificate went too: %v", err)
+	}
+	if records, _, _ := store.Load(); len(records) != 1 {
+		t.Fatalf("%d certificates on disk, want the kept one", len(records))
+	}
+}
+
 type failingPersistence struct{}
 
 func (failingPersistence) Save(string, []byte) error { return errors.New("disk full") }

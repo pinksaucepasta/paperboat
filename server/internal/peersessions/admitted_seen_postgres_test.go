@@ -56,7 +56,7 @@ VALUES('control_plane_signed',$1,$2,$3,'env_'||$2,$4,'',now()+$5::interval,'acti
 	}
 	now := time.Now().UTC()
 	ids := []string{"seen_expired_" + x, "seen_live_" + x, "seen_recent_" + x, "seen_foreign_" + x}
-	if err := service.markAdmittedSessions(ctx, NetworkConfigRequest{UserID: user, EndpointID: cli}, ids, now); err != nil {
+	if err := markAdmittedSessions(ctx, service.store.SQL(), NetworkConfigRequest{UserID: user, EndpointID: cli}, ids, now); err != nil {
 		t.Fatal(err)
 	}
 	seen := func(id string) sql.NullTime {

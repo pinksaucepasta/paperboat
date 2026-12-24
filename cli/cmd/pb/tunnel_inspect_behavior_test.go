@@ -3,14 +3,13 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/google/uuid"
 	"net/http"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/spf13/cobra"
+	"github.com/google/uuid"
 )
 
 func daemonListHandler(t *testing.T, hits *atomic.Int32, grant *string, status int, body string) http.HandlerFunc {
@@ -200,45 +199,6 @@ func TestTunnelReplayShowsSideEffects(t *testing.T) {
 	}
 }
 
-func TestPreviewAliasExposesSameInspectorControls(t *testing.T) {
-	client, fixture := newInspectorTestServer(t, http.StatusOK, inspectorTestRouteJSON)
-	var hits atomic.Int32
-	daemon := inspectorTestDaemon(t, func(writer http.ResponseWriter, request *http.Request) {
-		hits.Add(1)
-		query := request.URL.Query()
-		if query.Get("resource") != "preview_01" || query.Get("route") != "preview_01" {
-			t.Errorf("preview scope = %v", query)
-		}
-		writer.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprint(writer, `{"schema":"paperboat.inspector/v1","kind":"capture_page","resource_id":"preview_01","records":[],"next_cursor":""}`)
-	})
-	ctx := wireInspectorTestClients(daemon, client)
-	preview := previewCobraCommandV1()
-	var output strings.Builder
-	preview.SetOut(&output)
-	preview.SetErr(&output)
-	preview.SetArgs([]string{"inspect", "preview_01"})
-	if err := preview.ExecuteContext(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(output.String(), "No captures") {
-		t.Fatalf("alias output = %q", output.String())
-	}
-	if len(fixture.issued) != 1 || fixture.issued[0]["resource_kind"] != "preview" || fixture.issued[0]["action"] != "inspect" {
-		t.Fatalf("alias issuance scope = %v", fixture.issued)
-	}
-}
-
-func TestPreviewAndTunnelCommandTrees(t *testing.T) {
-	for path, root := range map[string]func() *cobra.Command{"tunnel": tunnelCobraCommandV1, "preview": previewCobraCommandV1} {
-		for _, child := range []string{"inspect", "replay"} {
-			if command, _, err := root().Find([]string{child}); err != nil || command == nil {
-				t.Fatalf("%s %s missing: %v", path, child, err)
-			}
-		}
-	}
-}
-
 func TestTunnelReplayTransportFailurePreservesGeneratedRecoveryKey(t *testing.T) {
 	client, _ := newInspectorTestServer(t, http.StatusOK, inspectorTestRouteJSON)
 	var hits atomic.Int32
@@ -271,7 +231,7 @@ func TestTunnelReplayTransportFailurePreservesGeneratedRecoveryKey(t *testing.T)
 	}
 }
 
-// F7-07: a preview whose capture was never enabled (or was purged) has no captures; listing says so.
+// F7-07: a temporary tunnel whose capture was never enabled (or was purged) has no captures; listing says so.
 func TestTunnelInspectListWithCaptureNeverEnabledShowsNoCaptures(t *testing.T) {
 	client, _ := newInspectorTestServer(t, http.StatusOK, inspectorTestRouteJSON)
 	var hits atomic.Int32

@@ -10,6 +10,7 @@ import { EditMachineDialog } from "@/components/machine-edit"
 import { RemoveMachineDialog } from "@/components/machine-remove"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { copyWithToast } from "@/lib/clipboard"
+import { phoneAddress } from "@/lib/machine-addresses"
 import { useShellState } from "@/lib/use-shell-state"
 import { errorToastOf } from "@/components/error-reference"
 
@@ -48,21 +49,25 @@ function useMachineMenu(machine: Machine) {
 
   const copy = (value: string, what: string) => () => void copyWithToast(value, what)
   const [hostname] = useMachineHostnames(machine.alias)
+  const phone = phoneAddress(machine.assigned_ip)
 
-  const terminal = {
-    label: "New terminal",
-    icon: TerminalIcon,
-    disabled: !canHostTerminal(machine),
-    onSelect: () => openNewTerminal(machine, workspace?.id ?? "personal"),
-  }
   const entries: Entry[] = [
-    { kind: "item", ...terminal },
+    {
+      kind: "item",
+      label: "New terminal",
+      icon: TerminalIcon,
+      disabled: !canHostTerminal(machine),
+      onSelect: () => openNewTerminal(machine, workspace?.id ?? "personal"),
+    },
     { kind: "separator" },
     ...(hostname
       ? [{ kind: "item" as const, label: "Copy address", icon: CopyIcon, onSelect: copy(hostname, "Address") }]
       : []),
     ...(machine.assigned_ip
-      ? [{ kind: "item" as const, label: "Copy IP", icon: CopyIcon, onSelect: copy(machine.assigned_ip, "IP") }]
+      ? [{ kind: "item" as const, label: "Copy computer IP", icon: CopyIcon, onSelect: copy(machine.assigned_ip, "Computer IP") }]
+      : []),
+    ...(phone
+      ? [{ kind: "item" as const, label: "Copy phone IP", icon: CopyIcon, onSelect: copy(phone, "Phone IP") }]
       : []),
     ...(machine.reach
       ? []
@@ -109,7 +114,7 @@ function useMachineMenu(machine: Machine) {
       {dialog === "remove" && <RemoveMachineDialog machine={machine} onClose={() => setDialog(null)} />}
     </>
   )
-  return { terminal, entries, dialogs }
+  return { entries, dialogs }
 }
 
 /**
@@ -123,11 +128,10 @@ export function MachineRowMenus({
   machine: Machine
   row: (actions: React.ReactNode) => React.ReactElement
 }) {
-  const { terminal, entries, dialogs } = useMachineMenu(machine)
+  const { entries, dialogs } = useMachineMenu(machine)
   return (
     <RowMenus
       label={`Actions for ${machine.alias}`}
-      action={{ ...terminal, label: `New terminal on ${machine.alias}` }}
       entries={entries}
       dialogs={dialogs}
       row={row}

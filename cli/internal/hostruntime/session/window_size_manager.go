@@ -34,7 +34,7 @@ func (m *Manager) applyWindowSizeObservedLocked(session *managedSession) {
 	}
 }
 
-// noteWindowActivity is called for every input from an attachment. Typing makes the attachment's window the one
+// noteWindowActivity is called for every input a person typed. Typing makes the attachment's window the one
 // that sets the PTY size; if that changes the controller the size is applied off the input path, which never waits
 // for opMu (output capture holds it per chunk).
 func (m *Manager) noteWindowActivity(session *managedSession, attachmentID string) {

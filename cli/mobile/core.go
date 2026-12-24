@@ -18,6 +18,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -29,9 +30,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/controlbackoff"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/capver"
+	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -45,6 +48,8 @@ type Platform interface {
 	Event(json string)
 	TerminalOutput(handle string, data []byte)
 	TerminalReset(handle string)
+	// TerminalHistory replaces the terminal with one made from data, which holds older output too (terminal_history.go).
+	TerminalHistory(handle string, data []byte)
 	// Interfaces lists the network interfaces as JSON (interfaces.go): Android denies Go's own listing to apps.
 	Interfaces() (string, error)
 }
@@ -78,7 +83,9 @@ type Core struct {
 	downloading int64
 	vpn         *vpnStack
 	inventory   inventory
-	dns         []string // the underlying network's DNS servers, for forwarding
+	ownMu       sync.Mutex
+	ownChecked  map[string]ownName // by <alias>.<own domain>, the machines of the last listing (own_domain.go)
+	dns         []string           // the underlying network's DNS servers, for forwarding
 	// privateDNS is the hostname Android's Private DNS is set to on the underlying network (strict mode), or "": Android
 	// then sends every query to it over TLS and none to the VPN, so machine names cannot resolve (AOSP
 	// DnsManager.java 384-390; tailscale/tailscale#915). The VPN state says so, on or off.
@@ -94,6 +101,10 @@ type Core struct {
 	// receiveFailure is the last failed collection of files sent to this device, as inbox.list shows it ("" once one
 	// starts again): receiving runs in the background, so nothing else would show it.
 	receiveFailure string
+	// maintenance is what the server says while it is under maintenance, nil while it is not (maintenance.go).
+	maintenance       *maintenanceState
+	maintenanceAsking bool
+	brake             *controlbackoff.Transport
 	// signingOut is set while signOut stops and wipes: no call may load the saved sign-in into a new session then.
 	signingOut bool
 	// updateRequired: the server refused this app version; the app says so until it is updated.
@@ -152,6 +163,9 @@ func New(dataDir, serverURL, deviceName string, platform Platform) (*Core, error
 	}
 	if c.deviceName == "" {
 		c.deviceName = "Android phone"
+	}
+	if server, err := url.Parse(issuer); err == nil {
+		c.http.Transport = c.serverTransport(c.http.Transport, server.Host)
 	}
 	_ = inbox.RemoveStaleStaging(c.inboxDir(), staleStaging) // downloads a killed app left half-written; never blocks start
 	useInterfacesFrom(platform)
@@ -212,6 +226,7 @@ func (c *Core) methods() map[string]handler {
 		"machine.setDeviceType": c.setDeviceType,
 		"machine.rename":        c.renameMachine,
 		"service.wake":          c.wakeService,
+		"service.wakeStatus":    c.wakeStatus,
 		"exit.list":             c.exitList, // exit.go
 		"exit.set":              c.exitSet,
 		"vpn.routes":            c.vpnRoutes,
@@ -221,16 +236,18 @@ func (c *Core) methods() map[string]handler {
 		"terminal.sessions":     c.terminalSessions,
 		"terminals.list":        c.terminalsList,
 		"terminals.details":     c.terminalsDetails,
-		"previews.list":         c.previewsList,
 		"tunnels.list":          c.tunnelsList,
 		"console.url":           c.consoleURL,
-		"usage.get":             c.usageGet, // usage.go
+		"server.features":       c.serverFeatures, // lists.go
+		"usage.get":             c.usageGet,       // usage.go
 		"terminal.open":         c.terminalOpen,
 		"terminal.reconnect": func(a arguments) (any, error) {
 			return nil, c.withTerminal(a.str("handle"), func(t *terminal) error { t.reconnectNow(); return nil })
 		},
 		"terminal.close":         c.terminalClose,
 		"terminal.end":           c.terminalEnd,
+		"terminal.theme":         c.terminalTheme,
+		"terminal.setTheme":      c.terminalSetTheme,
 		"phones.list":            c.phonesList, // files_phones.go
 		"files.cancel":           c.transferCancel,
 		"files.retry":            c.transferRetry,
@@ -261,7 +278,7 @@ func (c *Core) state(arguments) (any, error) {
 	updateRequired := c.updateRequired
 	c.mu.Unlock()
 	out := map[string]any{"signedIn": false, "vpn": c.vpnState(), "serverUrl": c.issuer, "customServer": c.customServer,
-		"localDomain":    c.inventory.localDomain(), // the names the app may open over plain http (browser.open)
+		"localDomains":   c.inventory.localDomains(), // the names the app may open over plain http (browser.open)
 		"updateRequired": updateRequired, "errorReports": !reportsOff.Load()}
 	if s, err := c.currentSession(); err == nil {
 		out["signedIn"] = true
@@ -381,7 +398,7 @@ func (c *Core) report(area string, err error) (reference string, sent bool) {
 	userCode := ""
 	if errors.As(err, &u) {
 		switch u.code {
-		case "cancelled", "access_denied", "expired", "signed_out", "forbidden", "not_found", "refused", "busy", "reconnecting", "closed", "invalid_request",
+		case "cancelled", "access_denied", maintenance.Code, "expired", "signed_out", "forbidden", "not_found", "refused", "busy", "reconnecting", "closed", "invalid_request",
 			"machine_offline", "machine_update_required", "file_too_large", "conflict", "update_required":
 			return "", false
 		}
@@ -463,6 +480,13 @@ func (c *Core) shown(area string, err error) *userError {
 	} else {
 		u = &userError{code: "internal", message: stepName(area) + " failed. Try again.", cause: err}
 	}
+	// Whatever step it refused, it is the app's state: that is said, and the app is told again in case it just opened.
+	var refused *api.APIError
+	if errors.As(u, &refused) && refused.Code == maintenance.Code {
+		u.code, u.message, u.reference = maintenance.Code, maintenanceSentence, ""
+		c.emitMaintenance()
+		return u
+	}
 	if reference, _ := c.report(area, u); u.reference == "" { // user outcomes get none: they are not reported
 		u.reference = reference
 	}
@@ -505,8 +529,6 @@ func stepName(area string) string {
 		return "Setting up the certificate"
 	case "terminals":
 		return "Listing terminals"
-	case "previews":
-		return "Listing previews"
 	case "tunnels":
 		return "Listing tunnels"
 	case "console":

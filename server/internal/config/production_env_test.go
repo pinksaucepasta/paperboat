@@ -13,7 +13,7 @@ import (
 
 // productionEnv carries every name production's server.env set on 2026-12-14 (names only; every value is a
 // placeholder that keeps the relationships between production's values: one infrastructure domain, a separate
-// console/brand domain, a separate preview/tunnel domain and a separate local-access domain).
+// console/brand domain, a separate tunnel domain and a separate local-access domain).
 func productionEnv() (map[string]string, map[string]string) {
 	env := map[string]string{
 		"PAPERBOAT_ENV":                                            "production",
@@ -30,8 +30,7 @@ func productionEnv() (map[string]string, map[string]string) {
 		"PAPERBOAT_CERTIFICATES_DISTRIBUTION_CREDENTIAL_REFERENCE": "secret://edge/distribution",
 		"PAPERBOAT_CERTIFICATES_DISTRIBUTION_TIMEOUT":              "2m",
 		"PAPERBOAT_CERTIFICATES_DNS_PROVIDER":                      "cloudflare",
-		"PAPERBOAT_CERTIFICATES_DNS_TOKEN_REFERENCE":               "secret://cloudflare/dns",
-		"PAPERBOAT_CERTIFICATES_DNS_ZONE_ID":                       "zone-infrastructure",
+		"PAPERBOAT_CERTIFICATES_DNS_SETTINGS":                      `{"api_token":"dns-token"}`,
 		"PAPERBOAT_CERTIFICATES_ENABLED":                           "true",
 		"PAPERBOAT_CERTIFICATES_ISSUER":                            "letsencrypt",
 		"PAPERBOAT_CERTIFICATES_LOCK_TTL":                          "5m",
@@ -42,7 +41,6 @@ func productionEnv() (map[string]string, map[string]string) {
 		"PAPERBOAT_CERTIFICATES_OWNER_ID":                          "server_example",
 		"PAPERBOAT_CERTIFICATES_POLL_INTERVAL":                     "10s",
 		"PAPERBOAT_CERTIFICATES_PROPAGATION_TIMEOUT":               "5m",
-		"PAPERBOAT_CERTIFICATES_PUBLIC_DNS_ZONE_ID":                "zone-publications",
 		"PAPERBOAT_CERTIFICATES_RETRY_BASE":                        "1m",
 		"PAPERBOAT_CERTIFICATES_RETRY_MAX":                         "2m",
 		"PAPERBOAT_CLI_VERIFICATION_URL":                           "https://app.example-site.test/cli/authorize",
@@ -63,16 +61,13 @@ func productionEnv() (map[string]string, map[string]string) {
 		"PAPERBOAT_GITHUB_APP_SLUG":                                "paperboat-example",
 		"PAPERBOAT_GITHUB_CLIENT_ID_FILE":                          "/run/secrets/paperboat_github_client_id",
 		"PAPERBOAT_GITHUB_CLIENT_SECRET_FILE":                      "/run/secrets/paperboat_github_client_secret",
-		"PAPERBOAT_HEALTH_REPORT_TOKEN_FILE":                       "/run/secrets/paperboat_health_report_token",
 		"PAPERBOAT_HTTP_ADDRESS":                                   "0.0.0.0:8080",
 		"PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN":                       "local-example.test",
 		"PAPERBOAT_SSH_ENDINGS":                                    "box-example.test,exampleboat",
 		"PAPERBOAT_MACHINES_URL":                                   "https://app.example-site.test/machines",
 		"PAPERBOAT_MAIL_ABUSE_MAILBOX":                             "abuse@mail.example-site.test",
 		"PAPERBOAT_MAIL_CONSOLE_ORIGIN":                            "https://app.example-site.test",
-		"PAPERBOAT_MAIL_ENDPOINT":                                  "https://api.resend.com/emails",
 		"PAPERBOAT_MAIL_FROM":                                      "Paperboat <noreply@mail.example-site.test>",
-		"PAPERBOAT_MAIL_RECORD_ONLY":                               "1",
 		"PAPERBOAT_MAIL_SITE_URL":                                  "https://example-site.test",
 		"PAPERBOAT_MINT_ACTIVE_KEY_ID":                             "current",
 		"PAPERBOAT_MINT_SIGNING_KEYS_FILE":                         "/run/secrets/paperboat_mint_signing_keys",
@@ -82,12 +77,15 @@ func productionEnv() (map[string]string, map[string]string) {
 		"PAPERBOAT_POSTHOG_HOST":                                   "https://eu.posthog.com",
 		"PAPERBOAT_POSTHOG_PERSONAL_API_KEY_FILE":                  "/run/secrets/paperboat_posthog_personal_api_key",
 		"PAPERBOAT_POSTHOG_PROJECT_ID":                             "12345",
-		"PAPERBOAT_PREVIEW_BASE_DOMAIN":                            "apps-example.test",
 		"PAPERBOAT_PROVIDERS_FAKE_MODE":                            "true",
 		"PAPERBOAT_PUBLIC_BASE_URL":                                "https://api.example.test",
 		"PAPERBOAT_RELEASE_BASE_URL":                               "https://get.example.test",
 		"PAPERBOAT_RELEASE_DIRECTORY":                              "/srv/paperboat-releases/current",
-		"PAPERBOAT_RESEND_API_KEY_FILE":                            "/run/secrets/resend_api_key",
+		"PAPERBOAT_SMTP_HOST":                                      "smtp.example.test",
+		"PAPERBOAT_SMTP_PORT":                                      "465",
+		"PAPERBOAT_SMTP_USERNAME":                                  "mail-user",
+		"PAPERBOAT_SMTP_IDEMPOTENCY_HEADER":                        "Example-Idempotency-Key",
+		"PAPERBOAT_SMTP_PASSWORD_FILE":                             "/run/secrets/smtp_password",
 		"PAPERBOAT_RUNTIME_BASE_DOMAIN":                            "runtime.example.test",
 		"PAPERBOAT_SENTRY_API_BASE_URL":                            "https://tracker.example.test",
 		"PAPERBOAT_SENTRY_API_TOKEN_FILE":                          "/run/secrets/paperboat_sentry_api_token",
@@ -119,12 +117,12 @@ func productionEnv() (map[string]string, map[string]string) {
 		"/run/secrets/diagnostics_secret_key":             "diagnostics-secret-placeholder",
 		"/run/secrets/paperboat_edge_control_credential":  "edge-control-credential-placeholder-0123456789",
 		"/run/secrets/paperboat_encryption_key":           "encryption-key-placeholder-0123456789abcdef",
+		"/run/secrets/paperboat_github_app_private_key":   "github-app-private-key-placeholder",
 		"/run/secrets/paperboat_github_client_id":         "github-client-id",
 		"/run/secrets/paperboat_github_client_secret":     "github-client-secret",
-		"/run/secrets/paperboat_health_report_token":      "health-report-token-placeholder-0123456789",
 		"/run/secrets/paperboat_mint_signing_keys":        "current:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
 		"/run/secrets/paperboat_posthog_personal_api_key": "phx_placeholder",
-		"/run/secrets/resend_api_key":                     "re_placeholder",
+		"/run/secrets/smtp_password":                      "smtp-password-placeholder",
 		"/run/secrets/paperboat_sentry_api_token":         "sntrys_placeholder",
 		"/run/secrets/paperboat_sentry_dsn":               "https://public@sentry.example.test/1",
 		"/run/secrets/paperboat_session_keys":             "session-key-placeholder-0123456789abcdef",
@@ -161,20 +159,21 @@ var productionDerived = []string{
 	"PAPERBOAT_CERTIFICATES_ACME_TIMEOUT", "PAPERBOAT_CERTIFICATES_CLEANUP_TIMEOUT", "PAPERBOAT_CERTIFICATES_DISTRIBUTION_TIMEOUT",
 	"PAPERBOAT_CERTIFICATES_LOCK_TTL", "PAPERBOAT_CERTIFICATES_MAX_ATTEMPTS", "PAPERBOAT_CERTIFICATES_MAX_LIFETIME",
 	"PAPERBOAT_CERTIFICATES_POLL_INTERVAL", "PAPERBOAT_CERTIFICATES_PROPAGATION_TIMEOUT", "PAPERBOAT_CERTIFICATES_RETRY_BASE",
-	"PAPERBOAT_CERTIFICATES_RETRY_MAX", "PAPERBOAT_DIAGNOSTICS_RETENTION", "PAPERBOAT_MAIL_ENDPOINT", "PAPERBOAT_SENTRY_LOGS_ENABLED",
+	"PAPERBOAT_CERTIFICATES_RETRY_MAX", "PAPERBOAT_DIAGNOSTICS_RETENTION", "PAPERBOAT_SENTRY_LOGS_ENABLED",
 	"PAPERBOAT_SENTRY_METRICS_ENABLED", "PAPERBOAT_STRIPE_BASE_URL", "PAPERBOAT_WORKOS_BASE_URL",
-	// derived from PAPERBOAT_DOMAIN, the API address and the console origin (the preview, tunnel, allowed-origin, site and mail-sender names stay explicit, as in production)
+	// derived from PAPERBOAT_DOMAIN, the API address and the console origin (the tunnel, allowed-origin, site and mail-sender names stay explicit, as in production)
 	"PAPERBOAT_CLI_VERIFICATION_URL", "PAPERBOAT_MACHINES_URL", "PAPERBOAT_MAIL_CONSOLE_ORIGIN",
 	"PAPERBOAT_RUNTIME_BASE_DOMAIN", "PAPERBOAT_CERTIFICATES_CHALLENGE_ZONE",
 	"PAPERBOAT_TEST_FIXTURES_DOMAIN", "PAPERBOAT_TEST_FIXTURES_ZONE_ID",
 	// never read by the server
-	"PAPERBOAT_PROVIDERS_FAKE_MODE", "PAPERBOAT_GITHUB_APP_PRIVATE_KEY_FILE",
+	"PAPERBOAT_PROVIDERS_FAKE_MODE",
 }
 
 // productionGoldenDropped are golden fields this change deleted or added on purpose.
 var productionGoldenDropped = map[string][]string{
-	"":            {"domain", "state_directory"},
+	"":            {"domain", "state_directory", "regional_domain", "regional_https_address"}, // the last two are server/ee's
 	"access":      {"route_subdomain_prefix"},
+	"secrets":     {"github_app_private_key"},
 	"config_sync": {"home_override", "shutdown_grace_period", "shutdown_report_timeout"},
 }
 
@@ -195,8 +194,8 @@ func TestProductionConfigUnchanged(t *testing.T) {
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Mail.SiteURL != "https://example-site.test" || !slices.Contains(cfg.HTTP.AllowedOrigins, "https://example-site.test") || cfg.Preview.BaseDomain != "apps-example.test" || cfg.Tunnel.BaseDomain != "apps-example.test" {
-		t.Fatalf("production's explicit names changed: site %q origins %v preview %q tunnel %q", cfg.Mail.SiteURL, cfg.HTTP.AllowedOrigins, cfg.Preview.BaseDomain, cfg.Tunnel.BaseDomain)
+	if cfg.Mail.SiteURL != "https://example-site.test" || !slices.Contains(cfg.HTTP.AllowedOrigins, "https://example-site.test") || cfg.Tunnel.BaseDomain != "apps-example.test" {
+		t.Fatalf("production's explicit names changed: site %q origins %v tunnel %q", cfg.Mail.SiteURL, cfg.HTTP.AllowedOrigins, cfg.Tunnel.BaseDomain)
 	}
 	got, want := goldenView(t, cfg), map[string]any{}
 	b, err := os.ReadFile("testdata/production_config.json")

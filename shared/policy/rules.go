@@ -6,7 +6,7 @@ import (
 )
 
 // compileRule checks one rule and adds its grants to allow or deny. Every dst of a rule must
-// be of one family (machines, one preview/tunnel, or ENV), and every action must apply to it.
+// be of one family (machines, tunnels, or ENV), and every action must apply to it.
 func compileRule(c *collector, allow, deny *builder, x *index, groups map[string][]string, tags map[string][]string, p string, idx int, r Rule) {
 	before := len(c.errs)
 	list, denies := r.Actions()
@@ -25,11 +25,6 @@ func compileRule(c *collector, allow, deny *builder, x *index, groups map[string
 	ports := rulePorts(c, p, family, actions, r.Ports, denies)
 	if len(c.errs) > before {
 		return
-	}
-	for _, t := range targets {
-		if tunnel, ok := x.permanent[t]; ok {
-			targets = append(targets, tunnel)
-		}
 	}
 	b := map[bool]*builder{false: allow, true: deny}[denies]
 	for _, a := range accounts {
@@ -144,12 +139,12 @@ func ruleTargets(c *collector, x *index, tags map[string][]string, p string, dst
 			for _, id := range ids {
 				add(Target{Kind: "machine", ID: id})
 			}
-		case "preview", "tunnel":
+		case "tunnel":
 			f = "resource"
 			if r, ok := x.resources[e]; ok {
-				add(Target{Kind: kind, ID: r.ID})
+				add(Target{Kind: "tunnel", ID: r.ID})
 			} else {
-				c.add(ep, "unknown_"+kind, "%s %q is not in this workspace", kind, name)
+				c.add(ep, "unknown_tunnel", "tunnel %q is not in this workspace", name)
 			}
 		case "service":
 			f = "service"
@@ -180,13 +175,13 @@ func ruleTargets(c *collector, x *index, tags map[string][]string, p string, dst
 				add(Target{Kind: "env", ID: x.inv.TeamID})
 			}
 		default:
-			c.add(ep, "invalid_target", "%q is not a target; use machine:<alias>, machine:*, tag:<name>, preview:<name>, tunnel:<name>, service:<machine>/<name> or env:team", e)
+			c.add(ep, "invalid_target", "%q is not a target; use machine:<alias>, machine:*, tag:<name>, tunnel:<name>, service:<machine>/<name> or env:team", e)
 			continue
 		}
 		if family == "" {
 			family = f
 		} else if f != family {
-			c.add(ep, "mixed_targets", "one rule's dst must be all machines/tags, all previews/tunnels, all services, or env:team; split it into two rules")
+			c.add(ep, "mixed_targets", "one rule's dst must be all machines/tags, all tunnels, all services, or env:team; split it into two rules")
 		}
 	}
 	return family, out

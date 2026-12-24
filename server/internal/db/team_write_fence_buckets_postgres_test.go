@@ -129,8 +129,24 @@ func TestTeamReadsDoNotSerializePostgres(t *testing.T) {
 		t.Fatal("a team read did not wait for the team's write")
 	}
 	release()
+	// Readers of any team's state (a terminal, an access session) pass each other and wait for every team's writers.
+	release = holdFence(t, store, db.LockTeamReads)
+	if err := tryFence(store, db.LockTeamReads); err != nil {
+		t.Fatalf("a read of any team waited for another one: %v", err)
+	}
+	for name, lock := range map[string]func(context.Context, *db.Tx) error{"a team's write": writesFor(teamA), "the global write": db.LockTeamWrites} {
+		if err := tryFence(store, lock); err == nil {
+			t.Fatalf("%s did not wait for a read of any team", name)
+		}
+	}
+	release()
+	release = holdFence(t, store, writesFor(teamA))
+	if err := tryFence(store, db.LockTeamReads); err == nil {
+		t.Fatal("a read of any team did not wait for a team's write")
+	}
+	release()
 	release = holdFence(t, store, db.LockTeamWrites)
-	for name, lock := range map[string]func(context.Context, *db.Tx) error{"team read": readsFor(teamA), "write outside teams": lockNoTeams} {
+	for name, lock := range map[string]func(context.Context, *db.Tx) error{"team read": readsFor(teamA), "read of any team": db.LockTeamReads, "write outside teams": lockNoTeams} {
 		if err := tryFence(store, lock); err == nil {
 			t.Fatalf("a %s did not wait for the global write", name)
 		}

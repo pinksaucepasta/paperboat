@@ -6,17 +6,17 @@ import { Fragment, type ReactNode } from "react"
 import { ApiError, useMachine } from "@/lib/api"
 import { hostOf, isWebAddress } from "@/lib/tunnels"
 import { CopyIcons, useCopy } from "@/components/copy-button"
-import { Detail } from "@/components/machine-overview"
+import { Detail } from "@/components/detail"
 import { SectionHeading } from "@/components/section"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 
 /*
- * The page of a preview and of a tunnel: the link and its state, what people come to do with it, then who can open
+ * The page of a tunnel, temporary or lasting: the link and its state, what people come to do with it, then who can open
  * it, and the facts last. Both pages are built from these parts, so they read the same.
  */
 
-/** The top of the page. A preview has no name, so its link is the title; a tunnel's name is, with the link under it. */
+/** The top of the page. A temporary tunnel's link is its title; a lasting one's name is, with the link under it. */
 export function LinkHeader({
   title,
   link,
@@ -43,17 +43,20 @@ export function LinkHeader({
   )
 }
 
+/** An address that breaks, where it is too long for the line, after a dot or an IPv6 group: not in a word, nor before its port. */
+export function AddressText({ value }: { value: string }) {
+  if (/^[\d.]+(:\d+)?$/.test(value)) return value
+  return value.split(value.startsWith("[") ? /(?<=[^\]]:)/ : /(?<=\.)/).map((part, index) => (
+    <Fragment key={index}>
+      {index > 0 && <wbr />}
+      {part}
+    </Fragment>
+  ))
+}
+
 /** The address, opened on click; a host:port is only text. */
 export function LinkAddress({ href, className }: { href: string; className?: string }) {
-  // A long address breaks after a dot, not inside a word.
-  const text = hostOf(href)
-    .split(/(?<=\.)/)
-    .map((part, index) => (
-      <Fragment key={index}>
-        {part}
-        <wbr />
-      </Fragment>
-    ))
+  const text = <AddressText value={hostOf(href)} />
   if (!isWebAddress(href)) return <span className={`min-w-0 font-mono wrap-anywhere ${className ?? ""}`}>{text}</span>
   return (
     <a
@@ -68,13 +71,13 @@ export function LinkAddress({ href, className }: { href: string; className?: str
 }
 
 /** Copy link, then Open: what most visits are for. */
-export function LinkActions({ href }: { href: string }) {
+export function LinkActions({ href, command }: { href: string; /** It is a pb command, not an address. */ command?: boolean }) {
   const { copied, copy } = useCopy(href)
   return (
     <>
       <Button variant="secondary" size="lg" onClick={copy}>
         <CopyIcons copied={copied} />
-        {copied ? "Copied" : isWebAddress(href) ? "Copy link" : "Copy address"}
+        {copied ? "Copied" : isWebAddress(href) ? "Copy link" : command ? "Copy command" : "Copy address"}
       </Button>
       {isWebAddress(href) && (
         <Button size="lg" render={<a href={href} target="_blank" rel="noopener" />} nativeButton={false}>
@@ -86,9 +89,9 @@ export function LinkActions({ href }: { href: string }) {
   )
 }
 
-/** "on homelab", linked to that machine's tab; a placeholder until its name is known, and
+/** "on homelab", linked to that machine's Tunnels tab; a placeholder until its name is known, and
  *  "a machine" when it could not be read, so what is below stays put. */
-export function OnMachine({ id, tab }: { id: string; tab: "previews" | "tunnels" }) {
+export function OnMachine({ id }: { id: string }) {
   const { data: machine, isPending, error } = useMachine(id)
   // Not found: a machine that is gone or not shared with you, so nothing is said about it.
   const unread = error && !(error instanceof ApiError && error.status === 404)
@@ -102,7 +105,7 @@ export function OnMachine({ id, tab }: { id: string; tab: "previews" | "tunnels"
     <span>
       on{" "}
       <Link
-        href={`/machines/${encodeURIComponent(id)}/${tab}`}
+        href={`/machines/${encodeURIComponent(id)}/tunnels`}
         className="text-foreground underline-offset-4 hover:underline"
       >
         {machine?.alias ?? "a machine"}
@@ -112,7 +115,7 @@ export function OnMachine({ id, tab }: { id: string; tab: "previews" | "tunnels"
 }
 
 /** The current answer to "who can open it", with what it means beside it; `choice` makes it changeable. */
-export function AudienceRow({ label, detail, choice }: { label: string; detail: string; choice?: ReactNode }) {
+export function AudienceRow({ label, detail, choice }: { label: string; detail?: string; choice?: ReactNode }) {
   return (
     <div className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-divider py-3 text-sm">
       {choice ?? <span className="font-medium">{label}</span>}

@@ -64,10 +64,10 @@ func TestWithheldRouteForOurFailureIsNamedToTheEdge(t *testing.T) {
 	ctx := context.Background()
 	var unavailable []wire.IngressUnavailable
 	edge := SQLIngressSource{edge: true, Unavailable: &unavailable}
-	edge.rowFailed(ctx, "accounting", "route_acct", "acct.preview.test", accountingauthority.ErrUnavailable)
+	edge.rowFailed(ctx, "accounting", "route_acct", "acct.tunnel.test", accountingauthority.ErrUnavailable)
 	edge.rowFailed(ctx, "entitlement", "route_payer", "payer.example.test", sql.ErrNoRows)
 	edge.rowFailed(ctx, "projection", "route_own", "denied.example.test", wire.ErrIngressDenied)
-	if len(unavailable) != 2 || unavailable[0].Hostname != "acct.preview.test" || unavailable[1].Hostname != "payer.example.test" {
+	if len(unavailable) != 2 || unavailable[0].Hostname != "acct.tunnel.test" || unavailable[1].Hostname != "payer.example.test" {
 		t.Fatalf("unavailable names %+v", unavailable)
 	}
 	admittedRoute(ctx, "route_acct")

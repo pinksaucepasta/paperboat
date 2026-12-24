@@ -15,16 +15,16 @@ func TestDomainDerivesPublicNames(t *testing.T) {
 		}
 		return cfg
 	}
-	// One domain D: previews and tunnels on preview.D (one domain for both), everything else beside it.
+	// One domain D: tunnels on tunnel.D, everything else beside it.
 	cfg := load(map[string]string{"PAPERBOAT_ENV": "production", "PAPERBOAT_DOMAIN": "example.com"})
 	for _, pair := range [][2]string{
-		{cfg.Preview.BaseDomain, "preview.example.com"},
-		{cfg.Tunnel.BaseDomain, "preview.example.com"},
+		{cfg.Tunnel.BaseDomain, "tunnel.example.com"},
 		{cfg.HTTP.PublicBaseURL, "https://api.example.com"},
 		{cfg.HTTP.BrowserLoginOrigin, "https://app.example.com"},
 		{cfg.CLIAuth.VerificationURL, "https://app.example.com/cli/authorize"},
 		{cfg.CLIAuth.MachinesURL, "https://app.example.com/machines"},
 		{cfg.Mail.ConsoleOrigin, "https://app.example.com"},
+		{cfg.HTTP.AdminOrigin, "https://admin.example.com"},
 		{cfg.Mail.SiteURL, ""}, // the apex is the operator's own site, never derived into a marketing site: mail links the console
 		{cfg.Mail.From, "Paperboat <noreply@mail.example.com>"},
 		{cfg.Mail.AbuseMailbox, ""}, // published to clients: never invented
@@ -38,10 +38,10 @@ func TestDomainDerivesPublicNames(t *testing.T) {
 			t.Errorf("derived %q, want %q", pair[0], pair[1])
 		}
 	}
-	if !slices.Equal(cfg.HTTP.AllowedOrigins, []string{"https://app.example.com"}) {
+	if !slices.Equal(cfg.HTTP.AllowedOrigins, []string{"https://app.example.com", "https://admin.example.com"}) {
 		t.Errorf("allowed origins %v", cfg.HTTP.AllowedOrigins)
 	}
-	// Nothing derived overlaps: the console and the runtime domain sit outside the preview domain.
+	// Nothing derived overlaps: the console and the runtime domain sit outside the tunnel domain.
 	if err := cfg.Validate(); err != nil && strings.Contains(err.Error(), "browser_login_origin") {
 		t.Errorf("the derived console origin was refused: %v", err)
 	}
@@ -55,19 +55,19 @@ func TestDomainDerivesPublicNames(t *testing.T) {
 		"PAPERBOAT_DOMAIN": "example-apps.net", "PAPERBOAT_PUBLIC_BASE_URL": "https://api.example.com",
 		"PAPERBOAT_BROWSER_LOGIN_ORIGIN": "https://console.example.org,https://admin.example.com",
 	})
-	if over.Preview.BaseDomain != "preview.example-apps.net" || over.Tunnel.BaseDomain != "preview.example-apps.net" || over.RuntimeBaseDomain != "runtime.example.com" ||
+	if over.Tunnel.BaseDomain != "tunnel.example-apps.net" || over.RuntimeBaseDomain != "runtime.example.com" ||
 		over.LocalAccessBaseDomain != "local.example.com" || over.Mail.SiteURL != "" ||
 		over.CLIAuth.VerificationURL != "https://console.example.org/cli/authorize" ||
 		!slices.Equal(over.HTTP.AllowedOrigins, []string{"https://console.example.org", "https://admin.example.com"}) {
-		t.Errorf("overrides not kept: %+v %+v %v", over.Preview, over.Mail, over.HTTP.AllowedOrigins)
+		t.Errorf("overrides not kept: %+v %+v %v", over.Tunnel, over.Mail, over.HTTP.AllowedOrigins)
 	}
 	if allowed := load(map[string]string{"PAPERBOAT_DOMAIN": "example.com", "PAPERBOAT_ALLOWED_ORIGINS": "https://only.example.org"}); !slices.Equal(allowed.HTTP.AllowedOrigins, []string{"https://only.example.org"}) {
 		t.Errorf("allowed origins override lost: %v", allowed.HTTP.AllowedOrigins)
 	}
 	// A console on a label customers can take stays refused.
-	inside := load(map[string]string{"PAPERBOAT_DOMAIN": "example.com", "PAPERBOAT_BROWSER_LOGIN_ORIGIN": "https://myapp.preview.example.com"})
+	inside := load(map[string]string{"PAPERBOAT_DOMAIN": "example.com", "PAPERBOAT_BROWSER_LOGIN_ORIGIN": "https://myapp.tunnel.example.com"})
 	if err := inside.Validate(); err == nil || !strings.Contains(err.Error(), "browser_login_origin must not be inside") {
-		t.Errorf("a console inside the preview domain was accepted: %v", err)
+		t.Errorf("a console inside the tunnel domain was accepted: %v", err)
 	}
 	if dev := load(nil); dev.HTTP.PublicBaseURL != Default().HTTP.PublicBaseURL || dev.Domain != "" {
 		t.Error("no domain must keep the development defaults")
@@ -105,19 +105,15 @@ func TestParentDomainStopsAtPublicSuffixes(t *testing.T) {
 	}
 }
 
-// The preview and tunnel domains can be set by environment, as production does with its own names; they win over the
+// The tunnel domain can be set by environment, as production does with its own name; it wins over the
 // derivation from PAPERBOAT_DOMAIN.
-func TestPreviewAndTunnelDomainsCanBeSetByEnvironment(t *testing.T) {
-	cfg := loadFixture(t, map[string]string{"PAPERBOAT_DOMAIN": "example.com", "PAPERBOAT_PREVIEW_BASE_DOMAIN": "p.example.net", "PAPERBOAT_TUNNEL_BASE_DOMAIN": "t.example.net"}, nil)
-	if cfg.Preview.BaseDomain != "p.example.net" || cfg.Tunnel.BaseDomain != "t.example.net" {
-		t.Fatalf("preview %q tunnel %q", cfg.Preview.BaseDomain, cfg.Tunnel.BaseDomain)
+func TestTunnelDomainCanBeSetByEnvironment(t *testing.T) {
+	cfg := loadFixture(t, map[string]string{"PAPERBOAT_DOMAIN": "example.com", "PAPERBOAT_TUNNEL_BASE_DOMAIN": "t.example.net"}, nil)
+	if cfg.Tunnel.BaseDomain != "t.example.net" {
+		t.Fatalf("tunnel domain %q", cfg.Tunnel.BaseDomain)
 	}
 	if cfg.HTTP.PublicBaseURL != "https://api.example.com" {
 		t.Fatalf("the API name no longer follows PAPERBOAT_DOMAIN: %q", cfg.HTTP.PublicBaseURL)
-	}
-	cfg = loadFixture(t, map[string]string{"PAPERBOAT_DOMAIN": "example.com", "PAPERBOAT_PREVIEW_BASE_DOMAIN": "p.example.net"}, nil)
-	if cfg.Tunnel.BaseDomain != "p.example.net" {
-		t.Fatalf("an unset tunnel domain follows the preview domain: %q", cfg.Tunnel.BaseDomain)
 	}
 }
 
@@ -160,5 +156,21 @@ func TestSSHEndingsAreOrderedAndChecked(t *testing.T) {
 		if !refused(cfg) || cfg.ValidateClientDiscovery() == nil {
 			t.Errorf("%q was accepted", endings)
 		}
+	}
+}
+
+// Both addresses stand in the install lines people paste into a shell.
+func TestAnAddressThatIsNotSafeInAnInstallLineIsRefused(t *testing.T) {
+	for _, bad := range []string{"https://a.example.com;id", "https://a$(id).example.com", "https://a.example.com\u2019"} {
+		cfg := Default()
+		cfg.HTTP.PublicBaseURL, cfg.ReleaseBaseURL = bad, bad
+		if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "http.public_base_url") || !strings.Contains(err.Error(), "release_base_url") {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+	cfg := Default()
+	cfg.HTTP.PublicBaseURL, cfg.ReleaseBaseURL = "https://[2001:db8::1]:8443", "https://get.example.com:8443"
+	if err := cfg.Validate(); err != nil && (strings.Contains(err.Error(), "public_base_url") || strings.Contains(err.Error(), "release_base_url")) {
+		t.Error(err)
 	}
 }

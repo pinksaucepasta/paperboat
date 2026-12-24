@@ -10,8 +10,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanscan"
 )
 
-// lanScan is lanscan.Scan (a test seam).
-var lanScan = lanscan.Scan
+// lanScan and lanLookup are lanscan's (test seams).
+var lanScan, lanLookup = lanscan.Scan, lanscan.Lookup
 
 // LANScan is OpLANScan, on a Mac only: macOS 27 gives a program below ours an empty neighbour table without an error,
 // and keeps the local network from it until the person allows it. A root launchd daemon is exempt from both (Apple
@@ -19,6 +19,10 @@ var lanScan = lanscan.Scan
 func (d *paperboatd) LANScan(ctx context.Context, args adminapi.LANScanArgs) (adminapi.LANScan, error) {
 	if runtime.GOOS != "darwin" || !d.platform.Root() {
 		return adminapi.LANScan{}, adminapi.ErrNotRoot
+	}
+	if args.MACOf.IsValid() {
+		mac, err := lanLookup(ctx, args.MACOf)
+		return adminapi.LANScan{MAC: mac}, err
 	}
 	if !d.scanning.TryLock() {
 		return adminapi.LANScan{}, errors.New("a scan of this network is already running")

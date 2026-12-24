@@ -30,6 +30,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
+	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
@@ -65,6 +66,7 @@ func (f *fakePlatform) SecretDelete(string) error        { return nil }
 func (f *fakePlatform) Event(line string)                { f.events = append(f.events, line) }
 func (f *fakePlatform) TerminalOutput(string, []byte)    {}
 func (f *fakePlatform) TerminalReset(string)             {}
+func (f *fakePlatform) TerminalHistory(string, []byte)   {}
 func (f *fakePlatform) Interfaces() (string, error) {
 	if f.interfaces != "" {
 		return f.interfaces, nil
@@ -580,7 +582,7 @@ func TestChosenServerOnlyPinsItsOwnDomain(t *testing.T) {
 // the device once compared with "active", so no machine ever offered a terminal or took files (pbvm2, 2026-12-15).
 func TestMachineRowOffersTerminalAndFilesLikeTheConsole(t *testing.T) {
 	// One machine exactly as the test server listed it to its account.
-	const listed = `{"permissions":["terminal","exec","managed_ssh","files","preview_manage","tunnel_manage","private_access"],
+	const listed = `{"permissions":["terminal","exec","managed_ssh","files","tunnel_manage","private_access"],
 		"id":"machine_83d685c7","alias":"mobiletest-m1","state":"online","online":true,"platform":"linux",
 		"capabilities":{"file_receive":{"configured":true,"observed":true},"terminal_host":{"configured":true,"observed":true}},
 		"assigned_ip":"127.100.1.1"}`
@@ -683,7 +685,7 @@ func testGateway(t *testing.T, c *Core) (*gateway, func() string) {
 	t.Cleanup(service.Close)
 	var mu sync.Mutex
 	last := ""
-	g := &gateway{core: c, certs: map[string]*tls.Certificate{}, dialMachine: func(ctx context.Context, machineID string, port int) (net.Conn, error) {
+	g := &gateway{core: c, certs: map[string]*tls.Certificate{}, cas: map[string]*splitdns.CA{}, dialMachine: func(ctx context.Context, machineID string, port int) (net.Conn, error) {
 		mu.Lock()
 		last = machineID + ":" + strconv.Itoa(port)
 		mu.Unlock()

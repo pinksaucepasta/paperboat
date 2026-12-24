@@ -7,15 +7,18 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit/audittest"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
@@ -46,7 +49,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	writer := audit.NewWriter(store)
 	machines := usermachines.New(store, writer, usermachines.Policy{}, nil)
-	mail := config.TransactionalMail{From: "sender@example.test", ConsoleOrigin: "https://console.example.test"}
+	mail := config.TransactionalMail{SMTPHost: "smtp.example.test", From: "sender@example.test", ConsoleOrigin: "https://console.example.test"}
 	return &fixture{t: t, store: store, writer: writer, svc: New(store, machines, mail), suffix: fmt.Sprint(time.Now().UnixNano())}
 }
 
@@ -80,7 +83,7 @@ func (f *fixture) user(name string) auth.User {
 	id := name + "_" + f.suffix
 	email := id + "@example.test"
 	f.exec(`INSERT INTO users(id,workos_subject,primary_email,status) VALUES($1,$2,$3,'active')`, id, "subj_"+id, email)
-	return auth.User{ID: id, WorkOSSubject: "subj_" + id, PrimaryEmail: email, Status: "active"}
+	return auth.User{ID: id, ProviderSubject: "subj_" + id, PrimaryEmail: email, Status: "active"}
 }
 
 // seedPersonal gives the account one of each personal thing the deletion must handle.
@@ -97,12 +100,11 @@ func (f *fixture) seedPersonal(u auth.User) (machine string) {
 	machine = "machine_" + u.ID
 	f.exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$1,'m-'||md5($1),'linux','amd64','/workspace','online','occupied',true,1)`, machine, u.ID)
 	f.exec(`INSERT INTO user_favorites(user_id,kind,resource_id) VALUES($1,'machine',$2)`, u.ID, machine)
-	f.exec(`INSERT INTO user_identities(user_id,provider,provider_subject,email) VALUES($1,'workos',$2,$3)`, u.ID, u.WorkOSSubject, u.PrimaryEmail)
+	f.exec(`INSERT INTO user_identities(user_id,provider,provider_subject,email) VALUES($1,'workos',$2,$3)`, u.ID, u.ProviderSubject, u.PrimaryEmail)
 	f.exec(`INSERT INTO account_e2ee_keys(key_id,user_id,public_key,fingerprint) VALUES($1,$2,$3,$3)`, e2eeKeyID(u), u.ID, digest("pk_"+u.ID))
 	f.exec(`INSERT INTO environment_vault_scopes(owner_kind,owner_id,machine_id,key_epoch,revision,document_id,envelope,writer_public,workspace_id)
 		VALUES('personal',$1,'',1,1,$2,'\x01',$3,'personal')`, u.ID, "sha256:"+hex.EncodeToString(digest("doc_"+u.ID)), digest("writer_"+u.ID))
-	f.exec(`INSERT INTO preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,lease_deadline,allocation_state,edge_state,origin_state)
-		VALUES($1,'https://preview-'||md5($1)||'.example.test',$2,$2,$3,'sess','foreground','http','127.0.0.1:3000',now()+interval '1 hour','ready','ready','ready')`, "prev_"+u.ID, u.ID, machine)
+	testutil.LeasedTunnel{ID: "lease_" + u.ID, Host: "temporary-" + uuidFor(u.ID) + ".example.test", Account: u.ID, Machine: machine, Ready: true}.Insert(f.t, f.store.SQL())
 	f.exec(`INSERT INTO tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id)
 		VALUES($1,$2,'docs',$3,'https://tunnel-'||md5($1)||'.example.test',$4,$2)`, "tun_"+u.ID, u.ID, "endpoint_"+uuidFor(u.ID), machine)
 	f.exec(`INSERT INTO billing_workspaces(id,user_id,provider_subscription_id,state) VALUES($1,$2,$3,'active')`, "bw_"+u.ID, u.ID, "sub_"+u.ID)
@@ -110,7 +112,7 @@ func (f *fixture) seedPersonal(u auth.User) (machine string) {
 		VALUES($1,$2,$3,'cli',1,1,decode(repeat('00',200),'hex'),$4,$5,now(),now()+interval '1 day',$6)`, digest("quic_"+u.ID), u.ID, "peer_"+u.ID, digest("qpk_"+u.ID), digest("signer_"+u.ID), e2eeKeyID(u))
 	f.exec(`INSERT INTO peer_network_identities(user_id,endpoint_id,role,endpoint_generation,machine_generation,key_generation,wireguard_public_key,quic_certificate_fingerprint,virtual_address,created_at,updated_at)
 		VALUES($1,$2,'cli',1,0,1,$3,$4,$5::inet,now(),now())`, u.ID, "peer_"+u.ID, digest("wg_"+u.ID), digest("quic_"+u.ID), f.virtualAddress())
-	if err := f.writer.Write(f.t.Context(), audit.Event{ActorUserID: u.ID, ActorType: audit.ActorUser, EventType: "user_machine.renamed", ResourceType: "user_machine", ResourceID: machine, Metadata: map[string]any{}}); err != nil {
+	if err := f.writer.Write(f.t.Context(), audit.Event{ActorUserID: u.ID, ActorType: audit.ActorUser, EventType: "machine.renamed", ResourceType: "user_machine", ResourceID: machine, Metadata: map[string]any{}}); err != nil {
 		f.t.Fatal(err)
 	}
 	return machine
@@ -169,8 +171,12 @@ func TestAccountDeletionErasesPersonalData(t *testing.T) {
 	f.exec(`INSERT INTO environment_vault_scopes(owner_kind,owner_id,machine_id,key_epoch,revision,document_id,envelope,writer_public,workspace_id)
 		VALUES('personal',$1,'',1,1,$2,'\x01',$3,'team_workspace')`, u.ID, "sha256:"+hex.EncodeToString(digest("teamdoc_"+u.ID)), digest("teamwriter_"+u.ID))
 	f.exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$1,'other','linux','amd64','/workspace','online','occupied',true,1)`, "m2_"+u.ID, u.ID)
+	f.exec(`INSERT INTO personal_buckets(account_id,endpoint,region,bucket,access_key_id,secret,checked_at) VALUES($1,'https://s3.example.test','test-region','own-bucket','test-access','\x00',now())`, u.ID)
 	ownedAlone := f.seedTeam(u, "Solo team")
 	inOther := f.seedTeam(other, "Other team", u.ID)
+	f.exec(`INSERT INTO transactional_mail_outbox(mail_id,payload,state) VALUES($1,jsonb_build_object('to',jsonb_build_array($2::text)),'failed')`, "mail_"+u.ID, u.PrimaryEmail)
+	tagged := strings.Replace(u.PrimaryEmail, "@", "+tag@", 1)
+	f.exec(`INSERT INTO sign_in_links(token_hash,kind,email,mailed,created_by,expires_at) VALUES(sha256(convert_to($1,'UTF8')),'confirm_email',$1,true,'sign-up',now()+interval '1 hour')`, tagged)
 	if pv, err := f.svc.Preview(t.Context(), u, time.Now()); err != nil || pv.EnvVaults != 2 {
 		t.Fatalf("preview ENV scopes = %d (err %v), want the personal and the team-workspace layer", pv.EnvVaults, err)
 	}
@@ -188,12 +194,14 @@ func TestAccountDeletionErasesPersonalData(t *testing.T) {
 		"API token revoked":                {`SELECT count(*) FROM api_tokens WHERE account_id=$1 AND revoked_at IS NULL`, 0},
 		"recipe revoked":                   {`SELECT count(*) FROM recipes WHERE account_id=$1 AND revoked_at IS NULL`, 0},
 		"machines deleted":                 {`SELECT count(*) FROM user_machines WHERE user_id=$1 AND deleted_at IS NULL`, 0},
+		"mail to them removed":             {`SELECT count(*) FROM transactional_mail_outbox WHERE mail_id='mail_'||$1`, 0},
 		"favorites removed":                {`SELECT count(*) FROM user_favorites WHERE user_id=$1`, 0},
 		"identity links removed":           {`SELECT count(*) FROM user_identities WHERE user_id=$1`, 0},
+		"own bucket removed":               {`SELECT count(*) FROM personal_buckets WHERE account_id=$1`, 0},
 		"E2EE keys removed":                {`SELECT count(*) FROM account_e2ee_keys WHERE user_id=$1`, 0},
 		"peer identities removed":          {`SELECT count(*) FROM peer_network_identities WHERE user_id=$1`, 0},
 		"personal ENV removed":             {`SELECT count(*) FROM environment_vault_scopes WHERE owner_kind='personal' AND owner_id=$1`, 0},
-		"previews stopped":                 {`SELECT count(*) FROM preview_leases WHERE account_id=$1 AND terminal_state='active'`, 0},
+		"temporary tunnels ended":          {`SELECT count(*) FROM tunnel_leases l JOIN tunnels t ON t.id=l.tunnel_id WHERE t.account_id=$1 AND l.end_reason IS NULL`, 0},
 		"tunnels deleted":                  {`SELECT count(*) FROM tunnels WHERE account_id=$1 AND deleted_at IS NULL`, 0},
 		"single-member team deleted":       {`SELECT count(*) FROM teams WHERE team_id=$1 AND deleted_at IS NULL`, 0},
 		"membership of other team removed": {`SELECT count(*) FROM team_members WHERE team_id=$1 AND account_id=$2 AND active`, 0},
@@ -215,6 +223,9 @@ func TestAccountDeletionErasesPersonalData(t *testing.T) {
 	}
 	if got := f.count(`SELECT count(*) FROM audit_events WHERE actor_type='deleted_user' AND actor_email IS NULL AND actor_user_id IS NULL`); got == 0 {
 		t.Error("the anonymized audit event is missing")
+	}
+	if n := f.count(`SELECT count(*) FROM sign_in_links WHERE email=$1`, tagged); n != 0 {
+		t.Error("a sign-in link to another form of the address is still there")
 	}
 	var status, email string
 	if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT status, primary_email FROM users WHERE id=$1`, u.ID).Scan(&status, &email); err != nil {
@@ -285,8 +296,8 @@ type fixedVerifier struct {
 	subject, email string
 }
 
-func (v fixedVerifier) VerifyCallback(context.Context, auth.CallbackInput) (auth.WorkOSProfile, error) {
-	return auth.WorkOSProfile{Subject: v.subject, Email: v.email, EmailVerified: true, DisplayName: "Again"}, nil
+func (v fixedVerifier) VerifyCallback(context.Context, auth.CallbackInput) (auth.SignInProfile, error) {
+	return auth.SignInProfile{Subject: v.subject, Email: v.email, EmailVerified: true, DisplayName: "Again"}, nil
 }
 
 // FIX-TEAMLOCK2: a deletion waits for its own account's ENV and teams, never for another account's. With
@@ -366,5 +377,92 @@ func TestAccountDeletionWaitsOnlyForItsOwnAccount(t *testing.T) {
 	release()
 	if err := <-deleted; err != nil {
 		t.Fatalf("deletion after its account's ENV transaction ended: %v", err)
+	}
+}
+
+// A deleted account leaves packed events as it leaves rows: they stay, without the actor, and nobody else's change.
+func TestAccountDeletionReachesPackedAuditEvents(t *testing.T) {
+	f := newFixture(t)
+	u, other := f.user("erase_packed"), f.user("erase_packed_other")
+	// A chunk holds one workspace: ten teams make more chunks than one run of the job takes.
+	teams := make([]string, 10)
+	for i := range teams {
+		teams[i] = f.seedTeam(other, "Packed team", u.ID)
+		for _, actor := range []string{u.ID, other.ID, u.ID} {
+			if err := f.writer.Write(t.Context(), audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "environment.changed", ResourceType: "team", ResourceID: teams[i]}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	audittest.AgeAndPack(t, f.store)
+	if n := f.count(`SELECT count(*) FROM audit_events WHERE resource_id=ANY($1)`, teams); n != 0 {
+		t.Fatalf("%d events were not packed", n)
+	}
+	read := func(of string) (events []audit.Row) {
+		t.Helper()
+		if err := f.store.InReadOnlySnapshot(t.Context(), func(ctx context.Context, tx *db.Tx) error {
+			events = nil
+			for _, team := range teams {
+				r := audit.Read{OldestFirst: true, Until: time.Now().Add(-24 * time.Hour)}
+				r.InWorkspace("team:" + team)
+				if of != "" {
+					r.Filter(`actor_user_id=?`, of, func(e *audit.Head) bool { return e.ActorUserID == of }, audit.Term(audit.TermActor, of))
+				}
+				page, err := r.PageTx(ctx, tx, 100)
+				if err != nil {
+					return err
+				}
+				events = append(events, page...)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return events
+	}
+	want := read("")
+	if len(want) != 30 || want[0].ActorUserID != u.ID || want[1].ActorUserID != other.ID || len(read(u.ID)) != 20 {
+		t.Fatalf("packed events before the deletion:\n%+v", want)
+	}
+	if err := f.svc.Delete(t.Context(), u, time.Now(), u.PrimaryEmail); err != nil {
+		t.Fatal(err)
+	}
+	for i := range want {
+		if want[i].ActorUserID == u.ID {
+			want[i].ActorType, want[i].ActorUserID, want[i].ActorEmail = "deleted_user", "", ""
+		}
+	}
+	// Whatever the job has done so far, nothing readable names the account.
+	check := func(state string, wantChunks int) {
+		t.Helper()
+		if got := read(""); !slices.Equal(got, want) {
+			t.Fatalf("events:\n%+v\nwant\n%+v", got, want)
+		}
+		if got := read(u.ID); len(got) != 0 {
+			t.Fatalf("%d events are still found by the account", len(got))
+		}
+		if n := f.count(`SELECT count(*) FROM audit_chunks WHERE terms && ARRAY[$1::int]`, audit.Term(audit.TermActor, u.ID)); n != wantChunks {
+			t.Fatalf("%d chunks name the account, want %d", n, wantChunks)
+		}
+		if n := f.jobs(u.ID)[audit.DeletedActorJob+":"+state]; n != 1 {
+			t.Fatalf("jobs = %v, want the chunks' one %s", f.jobs(u.ID), state)
+		}
+	}
+	check("queued", 10)
+	// The job is run although it used up its attempts, and a new worker goes on where the first one stopped.
+	f.exec(`DELETE FROM account_deletion_jobs WHERE user_id<>$1 OR kind<>$2`, u.ID, audit.DeletedActorJob)
+	f.exec(`UPDATE account_deletion_jobs SET attempts=$1`, maxJobAttempts)
+	for _, step := range []struct {
+		state  string
+		chunks int
+	}{{"queued", 2}, {"done", 0}} {
+		if err := f.svc.Worker(nil, nil).Dispatch(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		check(step.state, step.chunks)
+	}
+	// The same change is refused outside a deletion.
+	if _, err := f.store.SQL().ExecContext(t.Context(), `UPDATE audit_chunks SET events=events`); err == nil {
+		t.Fatal("a chunk was changed")
 	}
 }

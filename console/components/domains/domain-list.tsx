@@ -3,9 +3,10 @@
 import { CheckCircleIcon, CircleNotchIcon, PlusIcon, TrashIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
-import { useApiQuery, useWorkspace } from "@/lib/api"
+import { managesWorkspace, useApiQuery, useWorkspace } from "@/lib/api"
+import { useZone } from "@/lib/dns-zone"
 import { cleanDomain, domainPattern } from "@/lib/domains"
 import {
   addWorkspaceDomain,
@@ -16,6 +17,7 @@ import {
   type Tone,
   type WorkspaceDomain,
 } from "@/lib/workspace-domains"
+import { queryKeys } from "@/lib/query-keys"
 import { cn } from "@/lib/utils"
 import { DnsHealth, DnsRecords } from "@/components/domains/dns-records"
 import { ConfirmAction } from "@/components/list-toolbar"
@@ -26,18 +28,20 @@ import { SectionHeading } from "@/components/section"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Field, FieldError, FieldLabel } from "@/components/ui/field"
+import { Field, FieldError, FieldLabel, FieldTitle } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
+import { ListHead, ListRow, ListTable } from "@/components/list-table"
 
 /*
- * Domains you add to the workspace once (ngrok reserved domains, Vercel team domains): verified by
- * one _acme-challenge CNAME, then any name under them serves tunnels and previews with HTTPS from
- * the domain's certificate. Custom domains are Public.
+ * Domains you add to the workspace once (ngrok reserved domains, Vercel team domains), each for one purpose. For tunnels:
+ * verified by one _acme-challenge CNAME, then any name under it serves tunnels with HTTPS from the domain's
+ * certificate. For private access: your machines' names under it, which only the workspace's computers and phones open.
  */
 
 export function State({ tone, label }: { tone: Tone; label: string }) {
@@ -63,11 +67,9 @@ export function State({ tone, label }: { tone: Tone; label: string }) {
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
 
 function usedBy(domain: WorkspaceDomain) {
-  const tunnels = domain.used_by.filter((use) => use.kind === "tunnel").length
-  const previews = domain.used_by.length - tunnels
+  if (domain.purpose === "private") return "Your machines and services"
   const uses = [
-    tunnels && plural(tunnels, "tunnel hostname", "tunnel hostnames"),
-    previews && plural(previews, "preview", "previews"),
+    domain.used_by.length && plural(domain.used_by.length, "tunnel hostname", "tunnel hostnames"),
     domain.used_by_others && plural(domain.used_by_others, "you can’t see", "you can’t see"),
   ]
   return uses.filter(Boolean).join(", ") || "Not used yet"
@@ -92,15 +94,13 @@ const columns = (
       <col className="w-[24%]" />
       <col className="w-12" />
     </colgroup>
-    <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-      <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+    <ListHead>
         <th>Domain</th>
         <th className="hidden sm:table-cell">Access</th>
         <th className="hidden md:table-cell">Used by</th>
         <th>Status</th>
         <th aria-label="Actions" />
-      </tr>
-    </thead>
+      </ListHead>
   </>
 )
 
@@ -113,21 +113,30 @@ export function DomainList() {
   const [open, setOpen] = useShellState<string>("domains/domain-list.tsx:open")
   const lastRows = useLastCount(`network/domains:${workspace?.id ?? ""}`, list.data?.length)
   const selected = list.data?.find((domain) => domain.id === open)
+  // The workspace says which domain machine names are shown under; it is read again when that domain changes here.
+  const queryClient = useQueryClient()
+  const own = list.data?.find((domain) => domain.purpose === "private")
+  const ownState = list.data && (own ? `${own.hostname} ${domainStatus(own).label}` : "")
+  useEffect(() => {
+    if (ownState !== undefined) void queryClient.invalidateQueries({ queryKey: queryKeys.workspaces })
+  }, [ownState, queryClient])
 
   return (
     <section id="domains" className="flex flex-col gap-3">
       <SectionHeading
         title="Your domains"
         action={
-          <Button size="lg" onClick={() => setAdding(true)}>
-            <PlusIcon data-icon="inline-start" />
-            Add domain
-          </Button>
+          managesWorkspace(workspace) && (
+            <Button size="lg" onClick={() => setAdding(true)}>
+              <PlusIcon data-icon="inline-start" />
+              Add domain
+            </Button>
+          )
         }
       />
 
       {(list.isPending || (list.data && list.data.length > 0)) && (
-        <table className="w-full table-fixed text-sm">
+        <ListTable>
           {columns}
           <tbody className="divide-y divide-divider border-b border-divider">
             {list.isPending ? (
@@ -147,12 +156,14 @@ export function DomainList() {
               ))
             )}
           </tbody>
-        </table>
+        </ListTable>
       )}
       {list.isError && <LoadError what="domains" error={list.error} retry={() => list.refetch()} />}
       {list.data?.length === 0 && (
         <p className="text-sm text-muted-foreground">
-          Add your own domain once, then use any name under it for your tunnels and previews.
+          {managesWorkspace(workspace)
+            ? "Add your own domain once, then use names under it for your tunnels or your machines."
+            : "None yet. An owner or admin of the team can add one."}
         </p>
       )}
 
@@ -192,7 +203,7 @@ function DomainRow({ domain, onOpen }: { domain: WorkspaceDomain; onOpen: () => 
       label={`Actions for ${domain.hostname}`}
       entries={menu}
       row={(actions) => (
-        <tr className="group relative transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3">
+        <ListRow>
           <td>
             <button
               type="button"
@@ -203,14 +214,14 @@ function DomainRow({ domain, onOpen }: { domain: WorkspaceDomain; onOpen: () => 
             </button>
           </td>
           <td className="hidden sm:table-cell">
-            <Access kind="Public" />
+            <Access kind={domain.purpose === "private" ? "Private" : "Public"} />
           </td>
           <td className="hidden truncate text-muted-foreground md:table-cell">{usedBy(domain)}</td>
           <td>
             <State tone={status.tone} label={status.label} />
           </td>
           <td className="text-right">{actions}</td>
-        </tr>
+        </ListRow>
       )}
       dialogs={<RemoveDomain domain={domain} open={removing} onOpenChange={setRemoving} />}
     />
@@ -235,7 +246,7 @@ function RemoveDomain({
       open={open}
       onOpenChange={onOpenChange}
       title={`Remove ${domain.hostname}?`}
-      description="Tunnels and previews can no longer use names under it. Your DNS records stay at your provider."
+      description={`${domain.purpose === "private" ? "Your machines stop answering under it and keep their Paperboat names." : "Tunnels can no longer use names under it."} Your DNS records stay at your provider.`}
       action="Remove domain"
       pending="Removing…"
       mutation={{
@@ -252,6 +263,7 @@ function RemoveDomain({
 
 /** A domain's panel: the DNS records with live status, the certificate, and what uses it. */
 function DomainPanel({ domain, onRemoved }: { domain: WorkspaceDomain; onRemoved: () => void }) {
+  const manage = managesWorkspace(useWorkspace())
   const workspace = useWorkspace()
   const queryClient = useQueryClient()
   const [removing, setRemoving] = useState(false)
@@ -262,6 +274,7 @@ function DomainPanel({ domain, onRemoved }: { domain: WorkspaceDomain; onRemoved
     onError: (error) => errorToast("Couldn’t check DNS", error),
   })
   const verified = domain.state === "verified"
+  const zone = useZone(domain.hostname)
   return (
     <>
       <SheetHeader className="gap-1 border-b border-divider p-6">
@@ -280,7 +293,17 @@ function DomainPanel({ domain, onRemoved }: { domain: WorkspaceDomain; onRemoved
             </div>
           }
         >
-          {!verified && <p className="text-sm text-muted-foreground">Add these records at your DNS provider.</p>}
+          {(!verified || zone) && (
+            <p className="text-sm text-muted-foreground">
+              {verified ? "Records" : "Add these records"} at your DNS provider
+              {zone && (
+                <>
+                  , in <span className="font-mono text-code text-foreground">{zone}</span>
+                </>
+              )}
+              .
+            </p>
+          )}
           <DnsRecords domain={domain} />
           {domain.dns_failure && <p className="text-sm text-destructive">{domain.dns_failure.message}</p>}
           {domain.last_checked_at && (
@@ -290,85 +313,107 @@ function DomainPanel({ domain, onRemoved }: { domain: WorkspaceDomain; onRemoved
           )}
         </PanelSection>
 
-        <PanelSection title="Certificate">
-          <p className="text-sm text-muted-foreground">
-            {domain.certificate.state === "ready" && domain.certificate.expires_at ? (
-              <>
-                Covers {domain.hostname} and every name under it until <Time iso={domain.certificate.expires_at} />.
-              </>
-            ) : domain.certificate.state === "failed" ? (
-              <span className="text-destructive">
-                {domain.certificate.failure?.message ?? "Couldn’t be issued yet."}
-              </span>
-            ) : verified ? (
-              "Being issued for the domain and every name under it."
-            ) : (
-              "Issued once the domain is verified."
-            )}
-          </p>
-        </PanelSection>
+        {domain.purpose === "private" ? <PrivateNames domain={domain} /> : <PublicNames domain={domain} />}
 
-        <PanelSection title="Used by">
-          {inUse(domain) ? (
-            <ul className="flex flex-col divide-y divide-divider border-y border-divider">
-              {domain.used_by.map((use) => (
-                <li key={`${use.kind}-${use.hostname}`} className="flex min-h-11 items-center gap-3 text-sm">
-                  <span className="min-w-0 flex-1 truncate font-mono text-code">{use.hostname}</span>
-                  {use.kind === "tunnel" ? (
-                    <Link
-                      href={`/tunnels/${encodeURIComponent(use.id)}`}
-                      className="truncate text-muted-foreground hover:text-foreground"
-                    >
-                      Tunnel {use.name}
-                    </Link>
-                  ) : (
-                    <Link href="/previews" className="truncate text-muted-foreground hover:text-foreground">
-                      Preview
-                    </Link>
-                  )}
-                </li>
-              ))}
-              {domain.used_by_others > 0 && (
-                <li className="flex min-h-11 items-center text-sm text-muted-foreground">
-                  {domain.used_by.length ? "and " : ""}
-                  {plural(domain.used_by_others, "other", "others")} you can’t see
-                </li>
-              )}
-            </ul>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              {verified ? (
-                <>
-                  Use names like <span className="font-mono text-code text-foreground">app.{domain.hostname}</span> in a
-                  tunnel’s Public hostnames or a new preview.
-                </>
-              ) : (
-                "Tunnels and previews can use names under it once it’s verified."
-              )}
-            </p>
-          )}
-        </PanelSection>
-
-        <div className="flex flex-wrap items-center gap-4 rounded-lg bg-destructive/5 p-4 dark:bg-destructive/10">
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <p className="text-sm font-medium">Remove domain</p>
-            <p className="text-sm text-muted-foreground">
-              {inUse(domain)
-                ? "Remove the hostnames that use it first."
-                : "Your DNS records stay at your provider."}
-            </p>
+        {manage && (
+          <div className="flex flex-wrap items-center gap-4 rounded-lg bg-destructive/5 p-4 dark:bg-destructive/10">
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <p className="text-sm font-medium">Remove domain</p>
+              <p className="text-sm text-muted-foreground">
+                {inUse(domain)
+                  ? "Remove the hostnames that use it first."
+                  : "Your DNS records stay at your provider."}
+              </p>
+            </div>
+            <Button
+              variant="secondary"
+              disabled={inUse(domain)}
+              className="bg-background text-destructive hover:bg-background/70 dark:bg-white/10 dark:hover:bg-white/15"
+              onClick={() => setRemoving(true)}
+            >
+              Remove
+            </Button>
           </div>
-          <Button
-            variant="secondary"
-            disabled={inUse(domain)}
-            className="bg-background text-destructive hover:bg-background/70 dark:bg-white/10 dark:hover:bg-white/15"
-            onClick={() => setRemoving(true)}
-          >
-            Remove
-          </Button>
-        </div>
+        )}
       </div>
       <RemoveDomain domain={domain} open={removing} onOpenChange={setRemoving} onRemoved={onRemoved} />
+    </>
+  )
+}
+
+/** The names a private domain gives, once its DNS leads there. */
+function PrivateNames({ domain }: { domain: WorkspaceDomain }) {
+  return (
+    <PanelSection title="Names">
+      <div className="flex flex-col gap-3 text-sm text-muted-foreground">
+        <p>
+          <span className="font-mono text-code text-foreground">homelab.{domain.hostname}</span> opens homelab on this
+          workspace’s computers and phones. Paperboat names keep working.
+        </p>
+        <p>Names with a DNS record of their own, like www, stay as they are.</p>
+        <p>On a phone, install the domain’s certificate once, from the Paperboat app.</p>
+      </div>
+    </PanelSection>
+  )
+}
+
+/** A tunnels domain's certificate, and what uses its names. */
+function PublicNames({ domain }: { domain: WorkspaceDomain }) {
+  const verified = domain.state === "verified"
+  return (
+    <>
+      <PanelSection title="Certificate">
+        <p className="text-sm text-muted-foreground">
+          {domain.certificate.state === "ready" && domain.certificate.expires_at ? (
+            <>
+              Covers {domain.hostname} and every name under it until <Time iso={domain.certificate.expires_at} />.
+            </>
+          ) : domain.certificate.state === "failed" ? (
+            <span className="text-destructive">
+              {domain.certificate.failure?.message ?? "Couldn’t be issued yet."}
+            </span>
+          ) : verified ? (
+            "Being issued for the domain and every name under it."
+          ) : (
+            "Issued once the domain is verified."
+          )}
+        </p>
+      </PanelSection>
+
+      <PanelSection title="Used by">
+        {inUse(domain) ? (
+          <ul className="flex flex-col divide-y divide-divider border-y border-divider">
+            {domain.used_by.map((use) => (
+              <li key={`${use.kind}-${use.hostname}`} className="flex min-h-11 items-center gap-3 text-sm">
+                <span className="min-w-0 flex-1 truncate font-mono text-code">{use.hostname}</span>
+                <Link
+                  href={`/tunnels/${encodeURIComponent(use.id)}`}
+                  className="truncate text-muted-foreground hover:text-foreground"
+                >
+                  Tunnel {use.name}
+                </Link>
+              </li>
+            ))}
+            {domain.used_by_others > 0 && (
+              <li className="flex min-h-11 items-center text-sm text-muted-foreground">
+                {domain.used_by.length ? "and " : ""}
+                {plural(domain.used_by_others, "other", "others")} you can’t see
+              </li>
+            )}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {verified ? (
+              <>
+                Use names like <span className="font-mono text-code text-foreground">app.{domain.hostname}</span> in a
+                tunnel’s address.
+              </>
+            ) : (
+              "Tunnels can use names under it once it’s verified."
+            )}
+          </p>
+        )}
+      </PanelSection>
     </>
   )
 }
@@ -393,14 +438,22 @@ function PanelSection({
   )
 }
 
+/** What a domain can be added for; it cannot be changed later. */
+const purposes = {
+  tunnels: { text: "Public addresses for your tunnels, like", name: "app", example: "dev.example.com" },
+  private: { text: "Names only your own computers and phones open, like", name: "homelab", example: "home.example.com" },
+}
+
 function AddDomainDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (id: string) => void }) {
   const workspace = useWorkspace()
   const queryClient = useQueryClient()
   const [draft, setDraft] = useShellState("domains/domain-list.tsx:draft", "")
+  const [purpose, setPurpose] = useShellState<WorkspaceDomain["purpose"]>("domains/domain-list.tsx:purpose", "tunnels")
+  const example = purposes[purpose].example
   const name = cleanDomain(draft)
-  const problem = name && !domainPattern.test(name) ? "Enter a domain like example.com or dev.example.com" : undefined
+  const problem = name && !domainPattern.test(name) ? `Enter a domain like example.com or ${example}` : undefined
   const add = useMutation({
-    mutationFn: () => addWorkspaceDomain(workspace?.id ?? "", name),
+    mutationFn: () => addWorkspaceDomain(workspace?.id ?? "", name, purpose),
     onSuccess: async (domain) => {
       await queryClient.invalidateQueries({ queryKey: ["workspace-domains"] })
       onAdded(domain.id)
@@ -419,12 +472,35 @@ function AddDomainDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (
             if (name && !problem) add.mutate()
           }}
         >
+          <Field className="gap-1.5">
+            <FieldTitle>Use it for</FieldTitle>
+            <ToggleGroup
+              value={[purpose]}
+              onValueChange={(next) => {
+                if (!next[0]) return
+                setPurpose(next[0] as WorkspaceDomain["purpose"])
+                add.reset()
+              }}
+              variant="segmented"
+              disabled={add.isPending}
+              aria-label="Use it for"
+            >
+              <ToggleGroupItem value="tunnels">Tunnels</ToggleGroupItem>
+              <ToggleGroupItem value="private">Private access</ToggleGroupItem>
+            </ToggleGroup>
+            <p className="text-xs text-muted-foreground">
+              {purposes[purpose].text}{" "}
+              <span className="inline-block max-w-full font-mono wrap-anywhere">
+                {purposes[purpose].name}.{name && !problem ? name : example}
+              </span>
+            </p>
+          </Field>
           <Field data-invalid={Boolean(problem || add.isError)} className="gap-1.5">
             <FieldLabel htmlFor="domain-name">Domain</FieldLabel>
             <Input
               id="domain-name"
               autoFocus
-              placeholder="dev.example.com"
+              placeholder={example}
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               aria-invalid={Boolean(problem)}

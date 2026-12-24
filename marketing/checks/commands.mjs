@@ -96,6 +96,7 @@ export function checkCommands(pages, fail, { pb, repo }) {
       const wrong = (message) => fail(page, `command would not run: \`${text}\`: ${message}`)
       const end = argv.indexOf("--")
       const own = end < 0 ? argv.slice(1) : argv.slice(1, end)
+      if (/^\d+$/.test(own[0])) own.unshift("tunnel") // pb 3000 is short for pb tunnel 3000 (cli/cmd/pb/preferences_resolver.go)
       const payload = end < 0 ? [] : argv.slice(end + 1)
 
       if (argv[0] === "pbh") {

@@ -7,7 +7,7 @@ import { addonPrices, installerBase, plans } from "../../site"
 const faq = [
   {
     q: "Do we need the Team plan to work together?",
-    a: `Sharing a live terminal or a preview link works on every plan. Team, at ${plans[2].price} a seat a month, adds lasting access to each other's machines, roles and an exportable audit log. Single sign-on and directory sync are add-ons at any team size: ${addonPrices}.`,
+    a: `Sharing a live terminal or a public link works on every plan. Team, at ${plans[2].price} a seat a month, adds lasting access to each other's machines, roles and an exportable audit log. Single sign-on and directory sync are add-ons at any team size: ${addonPrices}.`,
   },
   {
     q: "What happens when someone leaves?",
@@ -33,7 +33,7 @@ const people: [string, string, string[]][] = [
   ["ana", "admin", ["terminal · exec", "terminal · exec", "terminal", "exec"]],
   ["raj", "group:ops", ["terminal · exec", "terminal · exec", "", "exec"]],
   ["maya", "group:dev", ["", "terminal · exec", "", "exec"]],
-  ["li", "contractor", ["", "preview", "", ""]],
+  ["li", "contractor", ["", "files", "", ""]],
 ]
 const activity = [
   ["09:14", "maya", "exec · db-1", "denied"],
@@ -235,7 +235,7 @@ $ curl -fsSL {installerBase} \
       </Row>
 
       <Row id="audit-title" title="Every action in the log" flip points={["Who, what, which machine, allowed or denied", "Never terminal or file contents", "Export it for your auditors"]}>
-        <p>See who did what on which machine, and whether it was allowed. Stream it to your own tools or export it as CSV.</p>
+        <p>See who did what on which machine, and whether it was allowed. Have it sent to your own server or S3 bucket, or export it as CSV.</p>
         <Fragment slot="stage">
           <div class="solo">
             <div class="d-float">

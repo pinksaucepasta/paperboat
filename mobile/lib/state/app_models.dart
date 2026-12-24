@@ -8,8 +8,10 @@ import '../core/models.dart';
 import '../theme/motion.dart';
 import '../ui/terminal/terminal_opener.dart';
 import '../ui/terminal/terminal_prefs.dart';
+import '../ui/terminal/terminal_themes.dart';
 import '../ui/terminal/terminal_view.dart';
 import 'cert_model.dart';
+import 'composer_model.dart';
 import 'errors.dart';
 import 'files_model.dart';
 import 'machines_model.dart';
@@ -34,8 +36,10 @@ class AppModels {
        terminalPrefs = terminalPrefs ?? TerminalPrefs(MemorySettingsStore()) {
     vpn = VpnModel(core, haptics);
     files = FilesModel(core, haptics, settings);
+    composer = ComposerModel(core, files, settings);
     machines = MachinesModel(core, () => workspace.current?.id);
     cert = CertModel(core);
+    machines.addListener(_domainChanged);
     terminals = TerminalHub(core);
     workspace = WorkspaceModel(core)..onSwitched = _switched;
     _events = core.events.listen(_onEvent);
@@ -59,6 +63,7 @@ class AppModels {
   final SessionModel session = SessionModel();
   late final VpnModel vpn;
   late final FilesModel files;
+  late final ComposerModel composer;
   late final MachinesModel machines;
   late final CertModel cert;
   late final TerminalHub terminals;
@@ -71,6 +76,9 @@ class AppModels {
 
   /// A tapped file notification asks for the Files page; Home shows it and sets this back.
   final filesWanted = ValueNotifier(false);
+
+  /// The server a link asks for, until a screen has shown it to the person.
+  final serverLink = ValueNotifier<String?>(null);
   late final WorkspaceModel workspace;
   late final StreamSubscription<CoreEvent> _events;
   late bool _errorReports;
@@ -121,6 +129,16 @@ class AppModels {
       core.appInfo().then(session.setAppInfo).catchError((Object _) {}),
     );
     unawaited(loadDeviceName());
+    unawaited(loadFeatures());
+  }
+
+  /// Reads what the server has; what is shown stays when it cannot be read.
+  Future<void> loadFeatures() async {
+    final starts = session.starts;
+    try {
+      final names = await core.serverFeatures();
+      if (starts == session.starts) session.setFeatures(names);
+    } catch (_) {}
   }
 
   /// Reads this device's name, which the console can change too. The one shown stays when it cannot be read.
@@ -133,12 +151,38 @@ class AppModels {
     } catch (_) {}
   }
 
+  /// Each domain has its own certificate: another one's state says nothing about the names shown now.
+  String? _certDomain;
+  void _domainChanged() {
+    final domain = machines.localDomain;
+    if (domain == null || domain == _certDomain) return;
+    _certDomain = domain;
+    cert.savedAs = null;
+    unawaited(cert.refresh());
+  }
+
+  /// Reads the account's default terminal theme, which the console can change too.
+  Future<void> loadTerminalTheme() async {
+    final starts = session.starts;
+    try {
+      final id = await core.terminalTheme();
+      if (starts == session.starts) terminalPrefs.setAccountTheme(id);
+    } catch (_) {}
+  }
+
+  /// Makes [id] the account's default terminal theme.
+  Future<void> setAccountTheme(String id) async {
+    await core.setTerminalTheme(id);
+    terminalPrefs.setAccountTheme(id);
+  }
+
   /// Everything a workspace holds: loaded on sign-in and again after a switch.
   void _loadLists() {
     unawaited(machines.load());
     unawaited(files.loadInbox());
     unawaited(files.loadShared());
     unawaited(files.loadTransferMode());
+    unawaited(loadTerminalTheme());
     unawaited(cert.refresh());
   }
 
@@ -206,8 +250,10 @@ class AppModels {
     if (session.phase != SessionPhase.signedIn) return;
     unawaited(machines.load(silent: true));
     unawaited(loadDeviceName());
+    unawaited(loadFeatures());
     unawaited(files.loadInbox());
     unawaited(files.loadShared());
+    unawaited(loadTerminalTheme());
     unawaited(cert.refresh());
     terminals.reconnectLost();
     lists.refresh();
@@ -220,6 +266,8 @@ class AppModels {
         vpn.set(e.state);
       case final TerminalEvent e:
         terminals.onEvent(e);
+      case final TerminalDetailsEvent e:
+        terminals.onDetails(e);
       case final TransferEvent e:
         files.onTransfer(e.transfer);
       case InboxEvent():
@@ -228,6 +276,10 @@ class AppModels {
         files.addIncoming(e.files);
       case OpenFilesEvent():
         filesWanted.value = true;
+      case final ServerLinkEvent e:
+        // Trimmed here, so what is shown is what is used; a blank one would mean "back to Paperboat's server".
+        final address = e.address.trim();
+        if (address.isNotEmpty) serverLink.value = address;
       case final SessionEvent e:
         _reset();
         session.signedOut(notice: e.message);
@@ -235,12 +287,18 @@ class AppModels {
         session.setUpdateRequired(true);
       case final NetworkEvent e:
         session.setOnline(e.online);
+      case final MaintenanceEvent e:
+        session.setMaintenance(e);
       case final DataChangedEvent e:
         if (e.kinds.contains('machines')) {
           unawaited(machines.load(silent: true));
         }
         if (e.kinds.contains('files')) unawaited(files.loadShared());
-        if (e.kinds.any(const {'terminals', 'previews', 'tunnels'}.contains)) {
+        if (e.kinds.contains('preferences')) {
+          unawaited(loadTerminalTheme());
+          unawaited(files.loadTransferMode());
+        }
+        if (e.kinds.any(const {'terminals', 'tunnels'}.contains)) {
           lists.refresh(e.kinds);
         }
       case final WorkspaceEvent e:
@@ -275,6 +333,10 @@ class AppModels {
 
   void _reset() {
     _invalidate();
+    composer.clear();
+    terminalPrefs.setAccountTheme(
+      automaticTheme,
+    ); // the next account has its own
     workspace.clear();
     vpn.set(VpnState.off);
   }

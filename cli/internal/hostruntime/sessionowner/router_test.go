@@ -18,6 +18,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workloadbridge"
 )
@@ -757,5 +758,36 @@ func TestKeysAreTypedOnceAcrossAWorkerRestart(t *testing.T) {
 			t.Fatalf("typed %q, want %q", got, want)
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// pb connect --record: the recording request of a create and a restart reaches the owner that starts the shell. This
+// owner cannot record, so it refuses instead of starting an unrecorded shell.
+func TestRouterCarriesTheRecordingRequestToTheOwner(t *testing.T) {
+	manager, workspace, shell := newRouterTestManager(t)
+	gen := generation(1)
+	owner := authenticatedRouterOwner(t, gen, manager, workspace, shell)
+	router, err := NewRouter(gen, map[string]Owner{gen: {Descriptor: owner.Descriptor}}, 2, ensureRouterOwner(map[string]Owner{gen: owner}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote, err := router.Service()
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := recordings.WithRequest(context.Background(), &recordings.StartRequest{Trigger: recordings.TriggerManual, ActorAccountID: "acct_1"})
+	request := session.CreateRequest{Name: "recorded", Command: routerShellCommand(shell, workspace, "exec sleep 60")}
+	if _, err := remote.Create(record, request); !errors.Is(err, session.ErrRecordingUnavailable) {
+		t.Fatalf("create: %v", err)
+	}
+	created, err := remote.Create(context.Background(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := remote.Close(context.Background(), created.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := remote.RestartContext(record, created.ID); !errors.Is(err, session.ErrRecordingUnavailable) {
+		t.Fatalf("restart: %v", err)
 	}
 }

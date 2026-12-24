@@ -7,6 +7,7 @@ package lazyaccess
 
 import (
 	"context"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
@@ -16,10 +17,11 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/browseraccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
@@ -119,10 +121,14 @@ func validRuntimeBoot(boot string) bool {
 
 type Activator struct {
 	DB     *db.DB
-	Leases *previewv1.Service
-	// OwnerLease is how long a runtime owner stays valid without a new observation (the server sets the
-	// machine offline cutoff). An unchanged observation renews it only once less than half is left. Zero
-	// means 30 s.
+	Leases *tunnellease.Service
+	// Tunnels reads the tunnel an activation started.
+	Tunnels interface {
+		GetTunnel(ctx context.Context, request tunnelapi.RequestContext, tunnelID string) (tunnelv1.TunnelView, error)
+	}
+	// OwnerLease is how long a runtime owner stays valid without a new observation (the server sets
+	// machineservices.LeaseFor: it must outlive a host's longest gap between reports; every use also requires the machine
+	// online). An unchanged observation renews it only once less than half is left. Zero means 30 s.
 	OwnerLease time.Duration
 }
 
@@ -175,13 +181,13 @@ type ActivationRequest struct {
 }
 
 type activationClaim struct {
-	policy                                         Policy
-	boot, id, preview, environment, ownerSessionID string
-	previousPreview                                string
-	leader                                         bool
-	deadline                                       time.Time
-	authorityDeadline                              time.Time
-	reporterCtx                                    context.Context
+	policy                                        Policy
+	boot, id, leased, environment, ownerSessionID string
+	previousLease                                 string
+	leader                                        bool
+	deadline                                      time.Time
+	authorityDeadline                             time.Time
+	reporterCtx                                   context.Context
 }
 
 func activationID() (string, error) {
@@ -247,11 +253,11 @@ func (s *Activator) Activate(ctx context.Context, in ActivationRequest) (string,
 		return "", err
 	}
 	claim.reporterCtx = context.WithoutCancel(ctx)
-	if claim.preview != "" {
+	if claim.leased != "" {
 		if err := checkActivation(ctx, in.Check); err != nil {
 			return "", err
 		}
-		return claim.preview, nil
+		return claim.leased, nil
 	}
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -269,9 +275,9 @@ func (s *Activator) Activate(ctx context.Context, in ActivationRequest) (string,
 		if err := checkActivation(ctx, in.Check); err != nil {
 			return "", err
 		}
-		var state, preview, code, boot string
+		var state, leased, code, boot string
 		var generation int64
-		err = s.DB.Pool().QueryRow(ctx, `SELECT state,coalesce(preview_id,''),error_code,policy_generation,boot_id FROM lazy_activations WHERE policy_id=$1 AND activation_id=$2`, in.PolicyID, claim.id).Scan(&state, &preview, &code, &generation, &boot)
+		err = s.DB.Pool().QueryRow(ctx, `SELECT state,coalesce(tunnel_id,''),error_code,policy_generation,boot_id FROM lazy_activations WHERE policy_id=$1 AND activation_id=$2`, in.PolicyID, claim.id).Scan(&state, &leased, &code, &generation, &boot)
 		if activationNoRows(err) {
 			return "", activationErrorWithCause("generation_conflict", err)
 		}
@@ -287,7 +293,7 @@ func (s *Activator) Activate(ctx context.Context, in ActivationRequest) (string,
 		if state == "ready" {
 			// Readiness and the exact policy/runtime binding must still hold when
 			// this waiter observes the result, not only when the leader committed.
-			ready, readyErr := s.ready(ctx, in.PolicyID, in.PolicyGeneration, preview)
+			ready, readyErr := s.ready(ctx, in.PolicyID, in.PolicyGeneration, leased)
 			if readyErr != nil {
 				if ctx.Err() != nil {
 					return "", activationErrorWithCause("activation_timeout", errors.Join(readyErr, activationContextCause(ctx)))
@@ -300,7 +306,7 @@ func (s *Activator) Activate(ctx context.Context, in ActivationRequest) (string,
 				}
 				return "", activationError("generation_conflict")
 			}
-			return preview, nil
+			return leased, nil
 		}
 		if state == "failed" {
 			return "", activationError(validActivationCode(code))
@@ -325,10 +331,10 @@ func (s *Activator) claim(ctx context.Context, in ActivationRequest, waiter stri
 		}
 		now := time.Now().UTC()
 		p := &c.policy
-		err := tx.QueryRow(ctx, `SELECT p.id,p.hostname,p.account_id,p.environment_id,p.machine_id,p.installation_generation,p.generation,p.target_scheme,p.target_address,p.access_mode,p.expires_at,coalesce(o.boot_id,''),COALESCE((SELECT old.id FROM preview_leases old WHERE old.account_id=p.account_id AND old.endpoint='https://'||p.hostname AND old.terminal_state='active'),'')
+		err := tx.QueryRow(ctx, `SELECT p.id,p.hostname,p.account_id,p.environment_id,p.machine_id,p.installation_generation,p.generation,p.target_scheme,p.target_address,p.access_mode,p.expires_at,coalesce(o.boot_id,''),COALESCE((SELECT old.id FROM leased_tunnels old WHERE old.account_id=p.account_id AND old.endpoint='https://'||p.hostname AND old.stopped_at IS NULL),'')
  FROM lazy_access_policies p JOIN user_machines m ON m.id=p.machine_id AND m.user_id=p.account_id AND m.installation_generation=p.installation_generation
  LEFT JOIN lazy_runtime_owners o ON o.machine_id=m.id AND o.account_id=p.account_id AND o.installation_generation=p.installation_generation AND o.expires_at>$4 AND m.online AND m.state='online'
- WHERE p.id=$1 AND p.account_id=$2 AND p.generation=$3 AND p.deleted_at IS NULL AND p.expires_at>$4 AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.environment_id=p.environment_id AND m.seat_state='occupied' AND m.state NOT IN ('pending','revoked','deleted')`, in.PolicyID, in.OwnerAccountID, in.PolicyGeneration, now).Scan(&p.ID, &p.Hostname, &p.AccountID, &c.environment, &p.MachineID, &p.InstallationGeneration, &p.Generation, &p.Target.Scheme, &p.Target.Address, &p.AccessMode, &p.ExpiresAt, &c.boot, &c.previousPreview)
+ WHERE p.id=$1 AND p.account_id=$2 AND p.generation=$3 AND p.deleted_at IS NULL AND p.expires_at>$4 AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.environment_id=p.environment_id AND m.seat_state='occupied' AND m.state NOT IN ('pending','revoked','deleted')`, in.PolicyID, in.OwnerAccountID, in.PolicyGeneration, now).Scan(&p.ID, &p.Hostname, &p.AccountID, &c.environment, &p.MachineID, &p.InstallationGeneration, &p.Generation, &p.Target.Scheme, &p.Target.Address, &p.AccessMode, &p.ExpiresAt, &c.boot, &c.previousLease)
 		if activationNoRows(err) {
 			return activationErrorWithCause("generation_conflict", err)
 		}
@@ -341,16 +347,16 @@ func (s *Activator) claim(ctx context.Context, in ActivationRequest, waiter stri
 		var state, oldBoot string
 		var generation int64
 		var deadline, cooldown time.Time
-		err = tx.QueryRow(ctx, `SELECT activation_id,owner_session_id,state,coalesce(preview_id,''),policy_generation,boot_id,deadline,cooldown_until FROM lazy_activations WHERE policy_id=$1 FOR UPDATE`, p.ID).Scan(&c.id, &c.ownerSessionID, &state, &c.preview, &generation, &oldBoot, &deadline, &cooldown)
+		err = tx.QueryRow(ctx, `SELECT activation_id,owner_session_id,state,coalesce(tunnel_id,''),policy_generation,boot_id,deadline,cooldown_until FROM lazy_activations WHERE policy_id=$1 FOR UPDATE`, p.ID).Scan(&c.id, &c.ownerSessionID, &state, &c.leased, &generation, &oldBoot, &deadline, &cooldown)
 		if err != nil && !activationNoRows(err) {
 			return err
 		}
 		same := err == nil && generation == p.Generation && oldBoot == c.boot
-		if same && state == "ready" && c.preview != "" {
-			var preview, route string
+		if same && state == "ready" && c.leased != "" {
+			var leased, route string
 			var routeGeneration int64
 			var expiry time.Time
-			err := tx.QueryRow(ctx, browseraccess.LazyPreviewSQL, p.ID, p.Generation, c.preview, "", now).Scan(&preview, &route, &routeGeneration, &expiry)
+			err := tx.QueryRow(ctx, browseraccess.LazyTunnelSQL, p.ID, p.Generation, c.leased, "", now).Scan(&leased, &route, &routeGeneration, &expiry)
 			if err == nil {
 				return nil
 			}
@@ -358,15 +364,15 @@ func (s *Activator) claim(ctx context.Context, in ActivationRequest, waiter stri
 				return err
 			}
 		}
-		c.preview = ""
+		c.leased = ""
 		if same && state == "failed" && cooldown.After(now) {
 			return activationError("activation_cooldown")
 		}
 		join := same && state == "running" && deadline.After(now)
 		if !join {
 			var environmentRunning, accountRunning, environmentActive, accountActive int
-			err = tx.QueryRow(ctx, `SELECT count(*) FILTER(WHERE p.environment_id=$2 AND a.state='running' AND a.deadline>$3),count(*) FILTER(WHERE a.state='running' AND a.deadline>$3),count(*) FILTER(WHERE p.environment_id=$2 AND ((a.state='running' AND a.deadline>$3) OR (l.terminal_state='active' AND l.lease_deadline>$3))),count(*) FILTER(WHERE (a.state='running' AND a.deadline>$3) OR (l.terminal_state='active' AND l.lease_deadline>$3))
- FROM lazy_activations a JOIN lazy_access_policies p ON p.id=a.policy_id LEFT JOIN preview_leases l ON l.id=a.preview_id WHERE p.account_id=$1 AND p.id<>$4`, p.AccountID, c.environment, now, p.ID).Scan(&environmentRunning, &accountRunning, &environmentActive, &accountActive)
+			err = tx.QueryRow(ctx, `SELECT count(*) FILTER(WHERE p.environment_id=$2 AND a.state='running' AND a.deadline>$3),count(*) FILTER(WHERE a.state='running' AND a.deadline>$3),count(*) FILTER(WHERE p.environment_id=$2 AND ((a.state='running' AND a.deadline>$3) OR (l.end_reason IS NULL AND l.lease_deadline>$3))),count(*) FILTER(WHERE (a.state='running' AND a.deadline>$3) OR (l.end_reason IS NULL AND l.lease_deadline>$3))
+ FROM lazy_activations a JOIN lazy_access_policies p ON p.id=a.policy_id LEFT JOIN tunnel_leases l ON l.tunnel_id=a.tunnel_id WHERE p.account_id=$1 AND p.id<>$4`, p.AccountID, c.environment, now, p.ID).Scan(&environmentRunning, &accountRunning, &environmentActive, &accountActive)
 			if err != nil {
 				return err
 			}
@@ -435,11 +441,11 @@ func (s *Activator) current(ctx context.Context, c activationClaim) (bool, error
 	return ok, err
 }
 
-func (s *Activator) ready(ctx context.Context, policy string, generation int64, preview string) (bool, error) {
+func (s *Activator) ready(ctx context.Context, policy string, generation int64, leased string) (bool, error) {
 	var id, route string
 	var routeGeneration int64
 	var expiry time.Time
-	err := s.DB.Pool().QueryRow(ctx, browseraccess.LazyPreviewSQL, policy, generation, preview, "", time.Now().UTC()).Scan(&id, &route, &routeGeneration, &expiry)
+	err := s.DB.Pool().QueryRow(ctx, browseraccess.LazyTunnelSQL, policy, generation, leased, "", time.Now().UTC()).Scan(&id, &route, &routeGeneration, &expiry)
 	if activationNoRows(err) {
 		return false, nil
 	}
@@ -477,27 +483,27 @@ func (s *Activator) run(c activationClaim) {
 		}
 	}()
 	p := c.policy
-	request := previewtunnelapi.RequestContext{Actor: previewtunnelapi.Actor{AccountID: p.AccountID, ActorID: p.AccountID, Role: "user", Scopes: []string{"previews:write", "previews:read"}}, RequestID: c.id, CorrelationID: c.id}
+	request := tunnelapi.RequestContext{Actor: tunnelapi.Actor{AccountID: p.AccountID, ActorID: p.AccountID, Role: "user", Scopes: []string{"tunnels:write", "tunnels:read"}}, RequestID: c.id, CorrelationID: c.id}
 	// The account-locked claim captured the previous exact-host lease. Retire
 	// that ID before creating its replacement; a delayed worker must never look
 	// up the hostname again and accidentally select a newer worker's lease.
-	preview := c.previousPreview
+	leased := c.previousLease
 	var err error
-	if preview != "" {
-		err = s.stop(ctx, request, preview, c.id+"_retire")
+	if leased != "" {
+		err = s.stop(ctx, request, leased, c.id+"_retire")
 	}
 	if err == nil {
-		result, e := s.DB.Pool().Exec(ctx, `UPDATE lazy_activations SET preview_id=NULL WHERE activation_id=$1 AND activation_id IN (`+currentActivationSQL+`)`, c.id)
+		result, e := s.DB.Pool().Exec(ctx, `UPDATE lazy_activations SET tunnel_id=NULL WHERE activation_id=$1 AND activation_id IN (`+currentActivationSQL+`)`, c.id)
 		err = e
 		if err == nil && result.RowsAffected() != 1 {
 			err = activationError("generation_conflict")
 		}
 	}
 	if err != nil {
-		s.fail(c, request, preview, activationRunCause(ctx, err))
+		s.fail(c, request, leased, activationRunCause(ctx, err))
 		return
 	}
-	preview = ""
+	leased = ""
 	end := time.Now().UTC().Add(8 * time.Hour)
 	if p.ExpiresAt.Before(end) {
 		end = p.ExpiresAt
@@ -505,10 +511,10 @@ func (s *Activator) run(c activationClaim) {
 	if c.authorityDeadline.Before(end) {
 		end = c.authorityDeadline
 	}
-	result, err := s.Leases.Create(ctx, request, previewv1.CreateRequest{OwnerMachineID: p.MachineID, OwnerSessionID: c.ownerSessionID, OwnerSessionKind: "lazy_runtime", Target: previewv1.Target{Scheme: p.Target.Scheme, Address: p.Target.Address}, AccessMode: p.AccessMode, ExpiresAt: &end, IdempotencyKey: c.id, ReservedEndpoint: "https://" + p.Hostname, Lazy: &previewv1.LazyBinding{PolicyID: p.ID, PolicyGeneration: p.Generation, InstallationGeneration: p.InstallationGeneration, BootID: c.boot}})
-	preview = result.Preview.ID
+	result, err := s.Leases.Create(ctx, request, tunnellease.CreateRequest{OwnerMachineID: p.MachineID, OwnerSessionID: c.ownerSessionID, OwnerSessionKind: "lazy_runtime", Target: tunnellease.Target{Scheme: p.Target.Scheme, Address: p.Target.Address}, AccessMode: p.AccessMode, ExpiresAt: &end, IdempotencyKey: c.id, ReservedEndpoint: "https://" + p.Hostname, Lazy: &tunnellease.LazyBinding{PolicyID: p.ID, PolicyGeneration: p.Generation, InstallationGeneration: p.InstallationGeneration}})
+	leased = result.Tunnel.ID
 	if err == nil {
-		updated, e := s.DB.Pool().Exec(ctx, `UPDATE lazy_activations SET preview_id=$2 WHERE activation_id=$1 AND state='running'`, c.id, preview)
+		updated, e := s.DB.Pool().Exec(ctx, `UPDATE lazy_activations SET tunnel_id=$2 WHERE activation_id=$1 AND state='running'`, c.id, leased)
 		err = e
 		if err == nil && updated.RowsAffected() != 1 {
 			err = activationError("generation_conflict")
@@ -518,22 +524,20 @@ func (s *Activator) run(c activationClaim) {
 		ticker := time.NewTicker(100 * time.Millisecond)
 		defer ticker.Stop()
 		for {
-			got, e := s.Leases.Get(ctx, request, preview)
+			got, e := s.Tunnels.GetTunnel(ctx, request, leased)
 			if e != nil {
 				err = e
 				break
 			}
-			if got.Preview.State == "ready" {
+			// A temporary tunnel's summary is its lease's state.
+			if got.SummaryCode == "ready" {
 				// The attachment and lease must be ready in the same SQL statement that
 				// publishes the activation; viewer authority is still checked separately.
-				// Readiness advances the immutable lease revision, so the admitted
-				// attachment can precede it but must never name a future revision.
 				updated, e := s.DB.Pool().Exec(ctx, `UPDATE lazy_activations SET state='ready'
 WHERE activation_id=$1 AND activation_id IN (`+currentActivationSQL+`)
- AND EXISTS(SELECT 1 FROM preview_leases v JOIN preview_routes x ON x.preview_id=v.id AND x.account_id=v.account_id
- WHERE v.id=lazy_activations.preview_id AND v.terminal_state='active' AND v.lease_deadline>now()
- AND (v.user_deadline IS NULL OR v.user_deadline>now()) AND x.lease_generation>0 AND x.lease_generation<=v.generation
- AND x.state='ready' AND x.edge_ready AND x.origin_ready AND x.expires_at>now())`, c.id)
+ AND EXISTS(SELECT 1 FROM leased_tunnels v
+ WHERE v.id=lazy_activations.tunnel_id AND v.terminal_state='active' AND v.lease_deadline>now()
+ AND (v.user_deadline IS NULL OR v.user_deadline>now()) AND v.summary_code='ready' AND paperboat.endpoint_route_ready(v.tunnel_route_id,now(),false))`, c.id)
 				if e != nil {
 					err = e
 					break
@@ -551,11 +555,11 @@ WHERE activation_id=$1 AND activation_id IN (`+currentActivationSQL+`)
 					break
 				}
 			}
-			if got.Preview.OriginState == "unavailable" {
+			if got.SummaryCode == "origin_unavailable" {
 				err = activationError("origin_unavailable")
 				break
 			}
-			if got.Preview.State == "stopped" || got.Preview.State == "expired" || got.Preview.State == "owner_disconnected" {
+			if got.SummaryCode == "stopped" || got.SummaryCode == "expired" || got.SummaryCode == "owner_disconnected" {
 				err = activationError("owner_replaced")
 				break
 			}
@@ -569,7 +573,7 @@ WHERE activation_id=$1 AND activation_id IN (`+currentActivationSQL+`)
 			}
 		}
 	}
-	s.fail(c, request, preview, activationRunCause(ctx, err))
+	s.fail(c, request, leased, activationRunCause(ctx, err))
 }
 
 func activationRunCause(ctx context.Context, err error) error {
@@ -577,47 +581,43 @@ func activationRunCause(ctx context.Context, err error) error {
 		return nil
 	}
 	cause := context.Cause(ctx)
-	if cause == nil || !activationCauseOnly(err, previewv1.ErrDispatchUncertain, context.Canceled, context.DeadlineExceeded) || !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+	if cause == nil || !activationCauseOnly(err, context.Canceled, context.DeadlineExceeded) || !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
 	return cause
 }
 
 // stop uses the existing lease engine and retries only a demonstrated heartbeat
-// generation race. A failed stop keeps the preview identity for the next request
+// generation race. A failed stop keeps the temporary tunnel identity for the next request
 // to recover; it must not be reported as successful resource cleanup.
-func (s *Activator) stop(ctx context.Context, request previewtunnelapi.RequestContext, preview, key string) error {
+func (s *Activator) stop(ctx context.Context, request tunnelapi.RequestContext, leased, key string) error {
 	for attempt := 0; attempt < 2; attempt++ {
-		got, err := s.Leases.Get(ctx, request, preview)
+		got, err := s.Tunnels.GetTunnel(ctx, request, leased)
 		if err != nil {
 			return err
 		}
-		generation, err := previewtunnelapi.ParseIfMatch(mapHeader(got.ETag), previewv1.Kind, preview)
-		if err != nil {
-			return err
-		}
-		_, err = s.Leases.Stop(ctx, request, preview, previewv1.MutationRequest{ExpectedGeneration: generation, IdempotencyKey: key + "_" + strconv.FormatInt(generation, 10)})
-		if !activationCauseIs(err, previewtunnelstore.ErrGenerationConflict) {
+		_, err = s.Leases.Stop(ctx, request, leased, tunnellease.MutationRequest{ExpectedGeneration: got.Generation, IdempotencyKey: key + "_" + strconv.FormatInt(got.Generation, 10)})
+		if !activationCauseIs(err, tunnelstore.ErrGenerationConflict) {
 			return err
 		}
 	}
-	return previewtunnelstore.ErrGenerationConflict
+	return tunnelstore.ErrGenerationConflict
 }
 
-func (s *Activator) fail(c activationClaim, request previewtunnelapi.RequestContext, preview string, cause error) {
+func (s *Activator) fail(c activationClaim, request tunnelapi.RequestContext, leased string, cause error) {
 	cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	// A failed Create may have persisted a lease before dispatch failed.
-	if preview == "" {
-		err := s.DB.Pool().QueryRow(cleanup, `SELECT resource_id FROM operations WHERE account_id=$1 AND idempotency_key=$2`, c.policy.AccountID, c.id).Scan(&preview)
+	// A failed Create may have persisted a lease.
+	if leased == "" {
+		err := s.DB.Pool().QueryRow(cleanup, `SELECT resource_id FROM operations WHERE account_id=$1 AND idempotency_key=$2`, c.policy.AccountID, c.id).Scan(&leased)
 		if err != nil && !activationNoRows(err) {
 			cause = activationErrorWithCause("forwarding_failed", errors.Join(cause, err))
 		}
 	}
-	if preview != "" {
-		if err := s.stop(cleanup, request, preview, c.id+"_stop"); err != nil {
+	if leased != "" {
+		if err := s.stop(cleanup, request, leased, c.id+"_stop"); err != nil {
 			cause = activationErrorWithCause("forwarding_failed", errors.Join(cause, err))
 		} else {
-			preview = ""
+			leased = ""
 		}
 	}
 	cancel()
@@ -626,7 +626,7 @@ func (s *Activator) fail(c activationClaim, request previewtunnelapi.RequestCont
 	defer cancel()
 	// SQL/control loss may prevent this update; the retained running deadline is
 	// still finite, and the next claim recovers any lease by its reserved hostname.
-	_, persistErr := s.DB.Pool().Exec(finish, `UPDATE lazy_activations SET state='failed',preview_id=NULLIF($3,''),error_code=$2,cooldown_until=now()+interval '2 seconds' WHERE activation_id=$1 AND state='running'`, c.id, code, preview)
+	_, persistErr := s.DB.Pool().Exec(finish, `UPDATE lazy_activations SET state='failed',tunnel_id=NULLIF($3,''),error_code=$2,cooldown_until=now()+interval '2 seconds' WHERE activation_id=$1 AND state='running'`, c.id, code, leased)
 	if code == "forwarding_failed" || persistErr != nil {
 		supportreport.CaptureFromContext(c.reporterCtx, "paperboat-server", "service_lifecycle", "service_error", "service_failed", errors.Join(cause, persistErr))
 	}
@@ -636,15 +636,15 @@ func activationFailureCode(cause error) string {
 	if stateError, ok := cause.(*ActivationError); ok && stateError != nil {
 		switch stateError.Code {
 		case "activation_timeout":
-			if stateError.Cause == nil || activationCauseOnly(stateError.Cause, context.DeadlineExceeded, context.Canceled, previewv1.ErrDispatchUncertain) && (errors.Is(stateError.Cause, context.DeadlineExceeded) || errors.Is(stateError.Cause, context.Canceled)) {
+			if stateError.Cause == nil || activationCauseOnly(stateError.Cause, context.DeadlineExceeded, context.Canceled) && (errors.Is(stateError.Cause, context.DeadlineExceeded) || errors.Is(stateError.Cause, context.Canceled)) {
 				return stateError.Code
 			}
 		case "generation_conflict":
-			if stateError.Cause == nil || activationCauseOnly(stateError.Cause, pgx.ErrNoRows, previewtunnelstore.ErrGenerationConflict) {
+			if stateError.Cause == nil || activationCauseOnly(stateError.Cause, pgx.ErrNoRows, tunnelstore.ErrGenerationConflict) {
 				return stateError.Code
 			}
 		case "host_offline":
-			if stateError.Cause == nil || activationCauseIs(stateError.Cause, previewtunnelstore.ErrOwnerNotFound) {
+			if stateError.Cause == nil || activationCauseIs(stateError.Cause, tunnelstore.ErrOwnerNotFound) {
 				return stateError.Code
 			}
 		case "activation_cooldown", "origin_unavailable":
@@ -652,7 +652,7 @@ func activationFailureCode(cause error) string {
 				return stateError.Code
 			}
 		case "owner_replaced":
-			if stateError.Cause == nil || activationCauseIs(stateError.Cause, previewv1.ErrOwnerDenied) {
+			if stateError.Cause == nil || activationCauseIs(stateError.Cause, tunnellease.ErrOwnerDenied) {
 				return stateError.Code
 			}
 		case "forwarding_failed":
@@ -660,13 +660,13 @@ func activationFailureCode(cause error) string {
 		}
 		return "forwarding_failed"
 	}
-	if activationCauseOnly(cause, context.DeadlineExceeded, context.Canceled, previewv1.ErrDispatchUncertain) && (errors.Is(cause, context.DeadlineExceeded) || errors.Is(cause, context.Canceled)) {
+	if activationCauseOnly(cause, context.DeadlineExceeded, context.Canceled) && (errors.Is(cause, context.DeadlineExceeded) || errors.Is(cause, context.Canceled)) {
 		return "activation_timeout"
 	}
-	if activationCauseIs(cause, previewtunnelstore.ErrOwnerNotFound) {
+	if activationCauseIs(cause, tunnelstore.ErrOwnerNotFound) {
 		return "host_offline"
 	}
-	if activationCauseIs(cause, previewv1.ErrOwnerDenied) {
+	if activationCauseIs(cause, tunnellease.ErrOwnerDenied) {
 		return "owner_replaced"
 	}
 	return "forwarding_failed"

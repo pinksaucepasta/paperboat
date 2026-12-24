@@ -1,7 +1,8 @@
 // A stateful stub control plane for the Network browser checks, and the console started against it.
 // Exports startNetworkStub(): { origin, apiOrigin, state, stop }. Nothing real is read or sent.
-//   - Services: ports, hosts and a subnet with its hosts, a scan, wake, the exit node (state.services, .hosts, .scan).
-//   - Network: your regions (home-lab with 2 edges and 2 relays, office empty), Paperboat's regions (so a check can
+//   - Services: ports, hosts and a subnet with its hosts, the listening ports, a scan, wake, the exit node
+//     (state.services, .hosts, .listening, .scan, .exit).
+//   - Network: your regions (home-lab with 2 servers, office empty), Paperboat's regions (so a check can
 //     see they are not shown), the workspace's pair, pools, domains, one managed machine with its front desk.
 //   - Everything else a page reads is answered from the OpenAPI response schemas (required fields filled with samples).
 // usage: see run-network-checks.mjs. PW_CHROMIUM is not needed here; the console is `next dev` from this checkout.
@@ -92,31 +93,17 @@ const managed = [
   { id: "fsn1", name: "Falkenstein", status: "ready" },
   { id: "hel1", name: "Helsinki", status: "ready" },
 ]
-const installation = (id, node, name, capability, region, over = {}) => ({
-  installation_id: id,
-  node_id: node,
-  endpoint_host: `${name}.example.test`,
-  name,
-  capability,
-  ready: true,
-  draining: false,
-  trust_notice: "",
-  scope_kind: "account",
-  scope_id: "usr_1",
-  enrollment_state: "enrolled",
-  region,
-  version: "1.4.2",
-  last_heartbeat_at: iso(20_000),
-  ...over,
+const role = { on: true, ready: true }
+const server = (id, name, address, over = {}) => ({
+  server_id: `srv_${id}`, id, name, region: "home-lab", address, created_at: iso(86_400_000), last_seen_at: iso(20_000), paired: true,
+  version: "1.4.2", tunnels: role, relay: role, ports: { rules: [], checked_at: iso(60_000), checking: false }, ...over,
 })
 
 export async function startNetworkStub() {
   const state = {
-    installs: [
-      installation("i1", "n1", "edge-fra", "tunnel", "home-lab"),
-      installation("i2", "n2", "edge-ams", "tunnel", "home-lab", { version: "1.4.1", update_available: "1.4.2" }),
-      installation("i3", "n3", "relay-fra", "relay", "home-lab"),
-      installation("i4", "n4", "relay-ams", "relay", "home-lab"),
+    servers: [
+      server("fra-1", "Frankfurt", "203.0.113.7"),
+      server("ams-1", "Amsterdam", "203.0.113.8", { version: "1.4.1", update_available: "1.4.2" }),
     ],
     services: [
       service("svc1", "jellyfin", "port", { port: 8096 }),
@@ -139,6 +126,8 @@ export async function startNetworkStub() {
       neighbor(77, []),
     ],
     scan: { state: "idle" },
+    // What homelab says is listening on it.
+    listening: [3000, 5432, 8080, 8096, 11434],
     online: true,
     exit: false,
     policy: '{\n  // Who can use what.\n  "allow_private_access": true,\n  "rules": [\n    {"src": ["role:member"], "dst": ["machine:*"], "allow": ["terminal"]},\n  ],\n}\n',
@@ -150,6 +139,8 @@ export async function startNetworkStub() {
     // For screenshots: the pair on your own regions, or no region at all.
     ownPair: false,
     noRegions: false,
+    // The workspace's own domain for private access, once added (check-private-domain.mjs).
+    own: null,
   }
   const machine = () =>
     filled("machines/x", {
@@ -180,6 +171,27 @@ export async function startNetworkStub() {
       ...(s.kind === "subnet" && { host_count: state.hosts.length }),
     }
   }
+  const ownDomain = () => {
+    const record = (name, type, value, purpose, ready) => ({
+      name, type, value, purpose, required: true, observed_values: ready ? [value] : [], record_status: ready ? "verified" : "missing",
+    })
+    const { hostname, ready } = state.own
+    return filled("domains/x", {
+      id: "d2",
+      hostname,
+      purpose: "private",
+      state: ready ? "verified" : "pending_dns",
+      dns_health: ready ? "healthy" : "missing",
+      records: [
+        record(`_paperboat.${hostname}`, "CNAME", "token.challenge.example.test", "verification", ready),
+        record(`*.${hostname}`, "A", "127.100.0.1", "private_access", ready),
+      ],
+      certificate: { state: "not_applicable" },
+      last_checked_at: iso(),
+      used_by: [],
+      used_by_others: 0,
+    })
+  }
   const refuse = (response, status, code, message) => json(response, status, { error: { code, message } })
   const discovery = () => {
     if (state.scan.state === "pending" && Date.now() > state.scan.until) state.scan = { state: "done", finished_at: iso() }
@@ -194,7 +206,7 @@ export async function startNetworkStub() {
       }),
     }
   }
-  const others = () => [["m2", "victus", true], ["m3", "old-laptop", false]].map(([id, alias, online]) => ({ ...machine(), id, alias, name: alias, online }))
+  const others = () => [["m2", "victus", true], ["m3", "old-laptop", false]].map(([id, alias, online]) => ({ ...machine(), id, alias, name: alias, online, exit_node_offered: false }))
   const regions = () =>
     state.noRegions
       ? []
@@ -202,8 +214,8 @@ export async function startNetworkStub() {
           {
             id: "home-lab",
             name: "Home lab",
-            machines: 4,
-            ready: state.installs.filter((i) => i.ready).length,
+            machines: state.servers.length,
+            ready: state.servers.length,
           },
           { id: "office", name: "Office", machines: 0, ready: 0 },
         ]
@@ -238,8 +250,11 @@ export async function startNetworkStub() {
       if (path === "workspaces")
         return ok(response, {
           items: [
-            { id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } },
-            { id: "acme", name: "Acme", kind: "team", role: "owner", default_access: { previews: "public", tunnels: "public" } },
+            {
+              id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" },
+              ...(state.own && { private_domain: state.own.hostname, private_domain_ready: state.own.ready }),
+            },
+            { id: "acme", name: "Acme", kind: "team", role: "owner", default_access: { tunnels: "public" } },
           ],
         })
       if (path === "announcements") return ok(response, { banner: null, notices: [], unread: 0 })
@@ -248,7 +263,7 @@ export async function startNetworkStub() {
           ...answerFor(path),
           installer_base_url: "https://get.example.test",
           local_access_base_domain: domain,
-          preview_base_domain: "preview.example.test",
+
           tunnel_base_domain: "tunnel.example.test",
           runtime_base_domain: "run.example.test",
         })
@@ -268,22 +283,19 @@ export async function startNetworkStub() {
       if (path.startsWith("selfhost/pools/"))
         return ok(response, { mode: path.endsWith("tunnel") ? "managed-only" : "mixed", installation_ids: [] })
       if (path === "selfhost/regions") return ok(response, regions())
-      if (path === "selfhost/installations") {
-        const capability = url.searchParams.get("capability")
-        const items = state.noRegions ? [] : state.installs.filter((i) => (!capability || i.capability === capability) && (!url.searchParams.get("region") || i.region === url.searchParams.get("region")))
-        return ok(response, {
-          installations: items,
-          pagination: page(items.length),
-          counts: { ready: items.length, enrolled: items.length, pending: 0 },
-        })
-      }
+      if (path === "selfhost/servers") return ok(response, state.noRegions ? [] : state.servers)
+      if (path === "selfhost/installations") return ok(response, { installations: [], pagination: page(), counts: { ready: 0, enrolled: 0, pending: 0 } }) // no pool of your own
       if (path === "domains")
         return ok(response, {
-          items: [filled("domains/x", { id: "d1", hostname: "dev.example.test", state: "verified", used_by: [], used_by_others: 0 })].map(
-            (d) => d,
-          ),
+          items: [
+            filled("domains/x", { id: "d1", hostname: "dev.example.test", purpose: "tunnels", state: "verified", used_by: [], used_by_others: 0 }),
+            ...(state.own ? [ownDomain()] : []),
+          ],
           pagination: page(1),
         })
+      // victus stands for a name with a DNS record of its own, which leads elsewhere.
+      if (path.startsWith("private-names/"))
+        return ok(response, { private_domain: true, points_to_computer: !path.startsWith("private-names/victus.") })
       if (path === "services") {
         const [q, only] = [url.searchParams.get("q")?.toLowerCase() ?? "", url.searchParams.get("machine_id")]
         const items = state.services
@@ -296,6 +308,27 @@ export async function startNetworkStub() {
         const q = url.searchParams.get("q")?.toLowerCase() ?? ""
         const items = state.hosts.filter((h) => `${h.ip} ${h.address} ${h.name ?? ""}`.toLowerCase().includes(q))
         return ok(response, { items, total: items.length, pagination: page(items.length) })
+      }
+      if (path === "machine-services") {
+        const own = state.services.filter((s) => s.workspace === "personal" && s.kind === "port" && s.machine_id === "m1")
+        const names = (scope) => own.filter((s) => s.scope === scope).map(({ name, port }) => ({ name, port }))
+        const item = {
+          machine_id: "m1",
+          alias: state.alias,
+          installation_generation: 1,
+          boot_id: "boot-1",
+          policy_generation: 1,
+          announcement_generation: 1,
+          expires_at: iso(-60_000),
+          services: state.listening.flatMap((port) => ["ipv4", "ipv6"].map((address_family) => ({ port, address_family }))),
+          udp_services: [],
+          port_names: names("machine"),
+          top_level_names: names("top_level"),
+          front_desk: state.desk,
+          lan_services: [],
+          exit_node: state.exit,
+        }
+        return ok(response, { items: state.online ? [item] : [] })
       }
       if (path === "machines/m1/discovered") return ok(response, discovery())
       if (/^workspaces\/[^/]+\/policy$/.test(path))
@@ -312,6 +345,8 @@ export async function startNetworkStub() {
         return ok(response, { ...answerFor(path), totals: { upload_bytes: 45e6, download_bytes: 69e6, by_path } })
       }
       if (path === "machines/m1") return ok(response, machine())
+      const other = others().find((each) => path === `machines/${each.id}`)
+      if (other) return ok(response, other)
       if (path === "machines/m1/front-desk") return ok(response, state.desk)
       if (path === "machines/m1/network-latency")
         return ok(response, {
@@ -321,6 +356,16 @@ export async function startNetworkStub() {
             { region: "fsn1", role: "relay", name: "Falkenstein", rtt_ms: 25, self_hosted: false },
           ],
         })
+    }
+    if (method === "POST" && path === "domains") {
+      const { hostname, purpose } = await read(request)
+      if (purpose !== "private") return refuse(response, 400, "invalid_domain", "The stub adds private domains only.")
+      state.own = { hostname, ready: false }
+      return ok(response, ownDomain(), 201)
+    }
+    if (method === "DELETE" && path === "domains/d2") {
+      state.own = null
+      return ok(response, {})
     }
     if (method === "POST" && path === "services") {
       const body = await read(request)
@@ -347,7 +392,14 @@ export async function startNetworkStub() {
     }
     if (method === "POST" && /^workspaces\/[^/]+\/policy\/validate$/.test(path))
       return ok(response, { valid: true, errors: [], tests: { passed: 0, failed: 0 }, access_changes: [] })
-    if (method === "POST" && /^services\/[^/]+\/wake$/.test(path)) return ok(response, { state: "pending" }, 202)
+    const woken = path.match(/^services\/([^/]+)\/wake$/)
+    if (method === "POST" && woken) {
+      // The machine sends the packet, then finds the device on a few seconds later.
+      const wake = { requested_at: iso(), state: "waiting" }
+      state.services.find((n) => n.id === woken[1]).wake = wake
+      setTimeout(() => (wake.state = "on"), 3_000)
+      return ok(response, { state: "pending" }, 202)
+    }
     const one = state.services.find((n) => path === `services/${n.id}`)
     if (method === "PATCH" && one) {
       const { name, add_ports = [], remove_ports = [] } = await read(request)

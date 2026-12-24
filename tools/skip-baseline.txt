@@ -23,9 +23,9 @@ github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap TestStage
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap TestTask39PublishNativeFixture
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/configsync TestGitHubProviderAcceptance
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/configsync TestGitHubProviderRejectsProtectedPush
-github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview TestServerIssuedSharedPreviewRuntime
-github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview TestTask26CrossRepositoryBrowserDaemon
-github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview TestTask27LazyDaemonInterop
+github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease TestServerIssuedSharedLeaseRuntime
+github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease TestTask26CrossRepositoryBrowserDaemon
+github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease TestTask27LazyDaemonInterop
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime TestEnvironmentLiveExistingCustody
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime TestProductionEnvironmentKeySourceLiveIntegration
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime TestTask43ConnectedTerminalJoinConsumer
@@ -39,9 +39,9 @@ github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native TestServer
 github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet TestNetworkProducedConfiguration
 github.com/pinksaucepasta/paperboat/cli/internal/peertransport/udpsocket TestOpenBindsAvailableFamiliesToSamePort
 github.com/pinksaucepasta/paperboat/cli/internal/splitdns TestBrowserIsolationFixture
-github.com/pinksaucepasta/paperboat/server/internal/billing TestStripeTestModeCheckoutAndSubscriptionContract
-github.com/pinksaucepasta/paperboat/server/internal/billing TestStripeTestModeScopedPortalContract
-github.com/pinksaucepasta/paperboat/server/internal/billing TestStripeTestModeTopupCheckoutContract
+github.com/pinksaucepasta/paperboat/server/ee/billing TestStripeTestModeCheckoutAndSubscriptionContract
+github.com/pinksaucepasta/paperboat/server/ee/billing TestStripeTestModeScopedPortalContract
+github.com/pinksaucepasta/paperboat/server/ee/billing TestStripeTestModeTopupCheckoutContract
 github.com/pinksaucepasta/paperboat/server/internal/config TestOfficialLinkedReportingDefaults
 github.com/pinksaucepasta/paperboat/server/internal/controlplane TestControlPlaneStorm
 github.com/pinksaucepasta/paperboat/server/internal/controlplane TestSelfhostRegisteredRelayProcessOnPostgres
@@ -59,7 +59,6 @@ github.com/pinksaucepasta/paperboat/server/internal/supportreport TestLiveSentry
 github.com/pinksaucepasta/paperboat/server/internal/supportreport TestLiveSentryFailureRecovery
 github.com/pinksaucepasta/paperboat/server/internal/tunnelcert TestACMEIssuerPebbleWildcard
 github.com/pinksaucepasta/paperboat/server/internal/tunnelcert TestLivePlatformCertificateDeploymentProbe
-github.com/pinksaucepasta/paperboat/server/internal/tunnelcert TestTask30LiveDNSReconcile
 github.com/pinksaucepasta/paperboat/shared/reporting TestLiveSentryFailureRecovery
 github.com/pinksaucepasta/paperboat/edge/internal/control TestControlStormParticipant
 github.com/pinksaucepasta/paperboat/edge/internal/control TestPrivateControlAcceptance
@@ -74,4 +73,4 @@ github.com/pinksaucepasta/paperboat/edge/internal/edgehttp TestTask30TwoEdgeProc
 github.com/pinksaucepasta/paperboat/edge/internal/edgehttp TestTask32LinkedEdgeFixture
 github.com/pinksaucepasta/paperboat/edge/internal/edgehttp TestTask35CPrepare
 github.com/pinksaucepasta/paperboat/edge/internal/edgehttp TestTask365ServerIssuedTLSProcesses
-github.com/pinksaucepasta/paperboat/edge/internal/runtime TestTRK36SustainedPreviewTunnelSoak
+github.com/pinksaucepasta/paperboat/edge/internal/runtime TestTRK36SustainedTunnelSoak

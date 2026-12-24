@@ -21,6 +21,10 @@ func TestTeamInviteUsesEmailBeforeSignup(t *testing.T) {
 				if teamFixtureUpdatePolicy(w, r) {
 					return
 				}
+				if r.URL.Path == "/v1/client-configuration" {
+					http.NotFound(w, r) // the look-up only adds a hint: the invitation still counts
+					return
+				}
 				calls++
 				var input map[string]any
 				if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
@@ -103,8 +107,8 @@ func TestTeamDeleteRequiresExactConfirmationBeforeRequest(t *testing.T) {
 	}))
 	defer server.Close()
 	var out bytes.Buffer
-	code := run(context.Background(), []string{"team", "delete", "team_1", "--generation", "3", "--confirm", "wrong", "--server", server.URL}, &out, &out)
-	if code != 2 || mutated || !strings.Contains(out.String(), "exact team identifier") {
+	code := run(context.Background(), []string{"team", "delete", "team_1", "--generation", "3", "--server", server.URL}, &out, &out)
+	if code != 2 || mutated || !strings.Contains(out.String(), "--yes") {
 		t.Fatalf("code=%d mutated=%t output=%q", code, mutated, out.String())
 	}
 }
@@ -176,6 +180,8 @@ func TestTeamRoleLooksUpMemberAndGeneration(t *testing.T) {
 			}
 			w.Header().Set("Content-Type", "application/json")
 			switch r.URL.Path {
+			case "/v1/client-configuration":
+				_, _ = w.Write([]byte(`{"data":{"version":"1","machines_url":"https://console.example.test/machines","features":["own_accounts"]}}`))
 			case "/v1/teams/acme":
 				_, _ = w.Write([]byte(`{"data":{"team_id":"acme","generation":7}}`))
 			case "/v1/teams/acme/members":
@@ -205,6 +211,11 @@ func TestTeamRoleLooksUpMemberAndGeneration(t *testing.T) {
 			t.Errorf("sent %v", got)
 		}
 		got = nil
+		var out bytes.Buffer
+		billing := []string{"team", "role", "acme", "ana@example.test", "billing", "--config", configPath, "--server", server.URL}
+		if code := run(t.Context(), billing, &out, &out); code == 0 || got != nil || !strings.Contains(out.String(), "no billing role") {
+			t.Errorf("a billing role on a server without billing: code=%d sent=%v output=%q", code, got, out.String())
+		}
 		if code, out := role("bob@example.test"); code == 0 || got != nil || !strings.Contains(out, "not a member of acme") {
 			t.Errorf("unknown member: code=%d sent=%v output=%q", code, got, out)
 		}
@@ -291,9 +302,9 @@ func TestTeamMachineTransferRequiresExactConfirmationBeforeRequest(t *testing.T)
 			http.Error(w, "unexpected", 500)
 		}))
 		var out bytes.Buffer
-		code := run(context.Background(), []string{"team", "machine", action, "team_1", "machine_1", "--generation", "3", "--confirm", "wrong", "--server", server.URL}, &out, &out)
+		code := run(context.Background(), []string{"team", "machine", action, "team_1", "machine_1", "--generation", "3", "--server", server.URL}, &out, &out)
 		server.Close()
-		if code != 2 || requested || !strings.Contains(out.String(), "exact machine identifier") {
+		if code != 2 || requested || !strings.Contains(out.String(), "--yes") {
 			t.Fatalf("%s code=%d requested=%v output=%s", action, code, requested, out.String())
 		}
 	}
@@ -317,7 +328,7 @@ func TestTeamMachineTransferToPersonalSendsTheExactAction(t *testing.T) {
 	configPath := filepath.Join(dir, "config.json")
 	writeTestProfile(t, dir, configPath, server.URL)
 	var out bytes.Buffer
-	code := run(t.Context(), []string{"team", "machine", "transfer-to-personal", "team_1", "machine_1", "--generation", "3", "--confirm", "machine_1", "--server", server.URL, "--config", configPath}, &out, &out)
+	code := run(t.Context(), []string{"team", "machine", "transfer-to-personal", "team_1", "machine_1", "--generation", "3", "--yes", "--server", server.URL, "--config", configPath}, &out, &out)
 	if code != 0 || got["action"] != "transfer_to_personal" || got["machine_id"] != "machine_1" || got["confirmation"] != "machine_1" || got["expected_generation"] != float64(3) {
 		t.Fatalf("code=%d request=%v output=%s", code, got, out.String())
 	}
@@ -409,7 +420,7 @@ func TestTeamGetPreservesIdentitySuspensionAndResourcePermissions(t *testing.T) 
 			}
 		case "/v1/teams/team_1/grants":
 			_, _ = w.Write([]byte(`{"data":{"items":[
-    {"account_id":"acct_member","resource_kind":"preview","resource_id":"preview_1","permission":"use","active":true},
+    {"account_id":"acct_member","resource_kind":"tunnel","resource_id":"tunnel_1","permission":"use","active":true},
     {"account_id":"acct_member","resource_kind":"tunnel","resource_id":"tunnel_revoked","permission":"manage","active":false}
    ],"total":2}}`))
 		case "/v1/teams/team_1/machines":
@@ -449,7 +460,7 @@ func TestTeamGetPreservesIdentitySuspensionAndResourcePermissions(t *testing.T) 
 			}
 			continue
 		}
-		for _, want := range []string{"Name: Research crew", "State: suspended", "acct_member admin", "preview preview_1 acct_member use"} {
+		for _, want := range []string{"Name: Research crew", "State: suspended", "acct_member admin", "tunnel tunnel_1 acct_member use"} {
 			if !strings.Contains(strings.Join(strings.Fields(output.String()), " "), want) {
 				t.Errorf("missing %q in %s", want, &output)
 			}
@@ -665,6 +676,30 @@ func TestTeamInviteOfACurrentMemberSaysSo(t *testing.T) {
 	}
 }
 
+// A server without a mail server sends no invitation: the inviter gets the link to pass on.
+func TestTeamInviteWithoutMailGivesTheLink(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if teamFixtureUpdatePolicy(w, r) {
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/v1/client-configuration" {
+			_, _ = w.Write([]byte(`{"data":{"version":"1","machines_url":"https://console.example.test/machines","console_url":"https://console.example.test","features":[]}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":{"invitation_id":"invitation_1","team_id":"team_1","email":"new.member@example.test","role":"member","expires_at":"2026-12-04T00:00:00Z","generation":4,"resent":true}}`))
+	}))
+	defer server.Close()
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.json")
+	writeTestProfile(t, dir, configPath, server.URL)
+	var output bytes.Buffer
+	args := []string{"team", "invite", "team_1", "new.member@example.test", "--generation", "3", "--server", server.URL, "--config", configPath}
+	if code := run(t.Context(), args, &output, &output); code != 0 || !strings.Contains(output.String(), "sends no email") || !strings.Contains(output.String(), "https://console.example.test/team?invitation=invitation_1\n") || strings.Contains(output.String(), "re-sent") {
+		t.Fatalf("exit=%d output=%s", code, output.String())
+	}
+}
+
 // Inviting someone whose invitation is pending re-sends it, and says so.
 func TestTeamInviteSaysWhenItReSentAPendingInvitation(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -700,7 +735,7 @@ func TestTeamDeleteWithActiveSubscriptionSaysHowToProceed(t *testing.T) {
 	configPath := filepath.Join(dir, "config.json")
 	writeTestProfile(t, dir, configPath, server.URL)
 	var out bytes.Buffer
-	code := run(t.Context(), []string{"team", "delete", "team_1", "--generation", "3", "--confirm", "team_1", "--server", server.URL, "--config", configPath}, &out, &out)
+	code := run(t.Context(), []string{"team", "delete", "team_1", "--generation", "3", "--yes", "--server", server.URL, "--config", configPath}, &out, &out)
 	if code == 0 || !strings.Contains(out.String(), "active subscription") || !strings.Contains(out.String(), "Billing") || strings.Contains(out.String(), "state changed") {
 		t.Fatalf("code=%d output=%q", code, out.String())
 	}

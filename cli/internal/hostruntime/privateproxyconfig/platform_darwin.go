@@ -9,7 +9,7 @@ import (
 )
 
 // The system auto-proxy needs administrator rights and is one setting
-// for every user, so the root machine guard owns it (machineguard preview_pac_darwin.go) and hostd never runs
+// for every user, so the root machine guard owns it (machineguard tunnel_pac_darwin.go) and hostd never runs
 // networksetup.
 
 // NewPlatformManager would change every user's setting, which only the guard may do.

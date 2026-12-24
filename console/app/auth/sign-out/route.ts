@@ -4,8 +4,11 @@ import {
   csrfCredentials,
   isSameOrigin,
   cookieAttributes,
+  maintenancePage,
+  RefusedByMaintenance,
   relayCookies,
 } from "@/lib/server/control-plane"
+import { maintenanceFrom } from "@/lib/maintenance"
 import { safeReturnPath } from "@/lib/return-path"
 
 const workosLogout = { origin: "https://api.workos.com", pathname: "/user_management/sessions/logout" }
@@ -28,6 +31,7 @@ export async function POST(request: Request): Promise<Response> {
       method: "POST",
       headers: { cookie: csrf.cookie, origin: consoleOrigin(), "x-csrf-token": csrf.token },
     })
+    if (await maintenanceFrom(logout)) return maintenancePage(returnTo)
     if (!logout.ok) return new Response("Sign-out failed. Try again.", { status: 502 })
     const body = (await logout.json()) as { data?: { logout_url?: string } }
     const provider = body.data?.logout_url ? URL.parse(body.data.logout_url) : null
@@ -38,7 +42,8 @@ export async function POST(request: Request): Promise<Response> {
     const response = new Response(null, { status: 303, headers: { location, "cache-control": "no-store" } })
     relayCookies(logout, response)
     return withReturn(response)
-  } catch {
+  } catch (error) {
+    if (error instanceof RefusedByMaintenance) return maintenancePage(returnTo)
     return new Response("Sign-out is temporarily unavailable.", { status: 503 })
   }
 }

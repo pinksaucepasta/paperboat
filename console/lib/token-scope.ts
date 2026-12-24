@@ -1,3 +1,4 @@
+import type { Schemas } from "@/lib/api"
 import { actionLabels, machineActions, type ScopeEntry } from "@/lib/policy"
 
 /** What a token's permission rows say, in the order the console lists them. */
@@ -6,10 +7,9 @@ export const permissionDetails: Record<(typeof machineActions)[number], string> 
   exec: "Run commands with pb exec",
   managed_ssh: "Connect with SSH, SCP and SFTP",
   files: "Send and receive files",
-  preview_manage: "Create and manage previews",
   tunnel_manage: "Create and manage tunnels",
   private_access: "Reach machine ports privately",
-  inspect: "Inspect requests through previews and tunnels",
+  inspect: "Inspect requests through tunnels",
   replay: "Replay captured requests",
 }
 
@@ -76,3 +76,32 @@ export const actionNames = (actions: string[]) =>
     .filter((a) => actions.includes(a))
     .map((a) => actionLabels[a])
     .join(", ")
+
+export type AreaPermissions = Schemas["ApiTokenPermissions"]
+
+/** The areas a limited token can be given, in the order the console lists them. Logs can only be read. */
+export const tokenAreas: { id: keyof AreaPermissions; title: string; readOnly?: true }[] = [
+  { id: "machines", title: "Machines" },
+  { id: "tunnels", title: "Tunnels" },
+  { id: "recipes", title: "Recipes" },
+  { id: "config_sync", title: "Config sync" },
+  { id: "env", title: "ENV" },
+  { id: "access_policy", title: "Access policy" },
+  { id: "members", title: "Members" },
+  { id: "logs", title: "Logs", readOnly: true },
+  { id: "regions_domains", title: "Regions and domains" },
+]
+
+/** "Machines: Read", one per area a token was given. */
+export const areaNames = (permissions: AreaPermissions | undefined) =>
+  tokenAreas.flatMap(({ id, title }) =>
+    permissions?.[id] ? [`${title}: ${permissions[id] === "change" ? "Change" : "Read"}`] : [],
+  )
+
+/** What a limited token is sent with: each part only when something in it is chosen. */
+export function tokenLimits(machines: string[] | "all", actions: string[], permissions: AreaPermissions) {
+  return {
+    ...(actions.length > 0 && { scope: tokenScope(machines, actions) }),
+    ...(Object.keys(permissions).length > 0 && { permissions }),
+  }
+}

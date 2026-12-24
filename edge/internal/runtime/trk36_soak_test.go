@@ -55,10 +55,10 @@ type trk36LatencyReport struct {
 	Max   time.Duration `json:"max_ns"`
 }
 
-// TestTRK36SustainedPreviewTunnelSoak keeps real route, yamux carrier,
+// TestTRK36SustainedTunnelSoak keeps real route, yamux carrier,
 // origin-stream, wildcard matcher, and replacement lifecycles active for a
 // sustained interval. It is opt-in so the ordinary unit gate stays bounded.
-func TestTRK36SustainedPreviewTunnelSoak(t *testing.T) {
+func TestTRK36SustainedTunnelSoak(t *testing.T) {
 	if os.Getenv("PAPERBOAT_TRK36_SOAK") != "1" {
 		t.Skip("set PAPERBOAT_TRK36_SOAK=1 to run the sustained soak")
 	}
@@ -74,7 +74,7 @@ func TestTRK36SustainedPreviewTunnelSoak(t *testing.T) {
 	}
 	source := &trk35IntegrationRouteSource{snapshot: control.RouteSnapshot{Routes: []control.RouteAssignment{assignment}, Complete: true, Canonical: true}}
 	observer := &trk35IntegrationRouteObserver{}
-	canonical, err := route.NewRegistryWithOptions("", "", route.GenerationRegistryOptions{})
+	canonical, err := route.NewRegistryWithOptions("", route.GenerationRegistryOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestTRK36SustainedPreviewTunnelSoak(t *testing.T) {
 			t.Fatalf("sample %d matched stale endpoint: %+v", report.Samples, match.Rule)
 		}
 		report.StableEndpointChecks++
-		stream, openErr := carrier.OpenRouteStream(requestContext, match.Rule, requestID)
+		stream, openErr := pairs[0].openRouteStream(requestContext, match.Rule, requestID)
 		if openErr != nil {
 			_ = lease.Close()
 			cancelRequest()

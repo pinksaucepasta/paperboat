@@ -104,6 +104,47 @@ func greet(ctx context.Context, own []netip.Prefix) error {
 	}
 }
 
+// Lookup returns the MAC of one host on this machine's own IPv4 subnets, "" while the neighbour table has none. A host
+// that is not in the table is sent one datagram first, so the system resolves it.
+func Lookup(ctx context.Context, target netip.Addr) (string, error) {
+	own, err := InterfacePrefixes()
+	if err != nil {
+		return "", err
+	}
+	return lookup(ctx, target, own, readNeighbors, func(ctx context.Context, target netip.Addr) error {
+		return warmARP(ctx, []netip.Addr{target})
+	})
+}
+
+func lookup(ctx context.Context, target netip.Addr, own []netip.Prefix, table func() ([]neighbor, error), greet func(context.Context, netip.Addr) error) (string, error) {
+	target = target.Unmap()
+	if !target.Is4() || refused(target) || ownAddress(target, own) || !onOwnSubnet(target, own) {
+		return "", nil
+	}
+	for greeted := false; ; greeted = true {
+		rows, err := table()
+		if err != nil {
+			return "", fmt.Errorf("read the neighbour table: %w", err)
+		}
+		for _, row := range rows {
+			if row.ip.Unmap() == target {
+				return row.mac.String(), nil
+			}
+		}
+		if greeted {
+			return "", nil
+		}
+		if err := greet(ctx, target); err != nil {
+			return "", err
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(warmSettle):
+		}
+	}
+}
+
 // merge joins table rows and mDNS hints by IP, drops what Services can never publish (this machine, loopback,
 // link-local, multicast, broadcast, metadata) and bounds the result. An mDNS answer only names hosts on this
 // machine's own subnets: a spoofed record cannot add a far address. The result stays within MaxItems and

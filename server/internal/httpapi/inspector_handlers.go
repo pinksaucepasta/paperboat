@@ -4,13 +4,13 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/inspectaccess"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 )
 
 type InspectorHandlers struct {
 	Access  *inspectaccess.Service
-	Machine previewattachment.MachineProofVerifier
+	Machine carrierauth.MachineProofVerifier
 }
 
 func inspectorError(w http.ResponseWriter, r *http.Request, err error) {

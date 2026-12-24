@@ -110,10 +110,10 @@ func (s *Server) startRequest(frame protocol.Frame, writer *lockedWriter, author
 		}
 		var outcome operation.Outcome
 		var replay bool
-		// Inspector results carry captured traffic, machine channel results file names, terminal details what a shell shows, and a resume attach its secret:
-		// none is journaled.
+		// Inspector results carry captured traffic, machine channel results file names, terminal details and history what a shell shows, and a resume attach its secret:
+		// none is journaled. A file upload's stream belongs to its connection, so a replayed answer would name none.
 		resuming := authorization.Resume != nil && !authorization.Resume.resumed.Load()
-		if frame.Capability == "config.compare.v1" || frame.Capability == "inspector.v1" || frame.Capability == recording.Capability || frame.Capability == machinechannel.Capability || frame.Capability == terminaldetails.Capability || terminalCleanupRequest(frame) || resuming {
+		if frame.Capability == "config.compare.v1" || frame.Capability == "inspector.v1" || frame.Capability == recording.Capability || frame.Capability == machinechannel.Capability || frame.Capability == terminaldetails.Capability || terminalCleanupRequest(frame) || terminalAction(frame) == "history" || browserStreamRequest(frame) || resuming {
 			outcome = execute(opCtx)
 		} else if repeatableTerminalRequest(frame) {
 			outcome, replay, err = s.repeatable.Execute(opCtx, journalOperationID, journalRequest, execute)
@@ -153,6 +153,9 @@ func (s *Server) startRequest(frame protocol.Frame, writer *lockedWriter, author
 				reportStreamCloseFailure(connectionCtx, frame.Capability, stream.Close())
 				_ = respond(errorFrame(frame.RequestID, "invalid_request", "terminal stream could not be bound", false))
 				return
+			}
+			if upload, ok := stream.(*browserUpload); ok {
+				terminalState.receive(streamID, upload)
 			}
 			var resumeSecret []byte
 			if issued, ok := stream.(*terminalOutputStream); ok {

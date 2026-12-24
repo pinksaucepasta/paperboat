@@ -49,7 +49,7 @@ const csp = [
   "frame-src 'none'",
   "frame-ancestors 'none'",
   "base-uri 'none'",
-  // Signing out goes on to the sign-in provider, and signing in to a preview posts to that preview's own host.
+  // Signing out goes on to the sign-in provider, and signing in to a tunnel posts to that tunnel's own host.
   "form-action 'self' https:",
 ].join("; ")
 
@@ -63,14 +63,16 @@ const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR || ".next",
   // Only for tools/console-prod.sh, which uploads the browser maps to GlitchTip and deletes them before the host gets them.
   ...(process.env.PB_CONSOLE_SOURCE_MAPS === "1" && { productionBrowserSourceMaps: true }),
-  // Icon files without the three weights the console never draws.
   turbopack: {
+    // The workspace: packages/ui and the root node_modules are outside this folder.
+    root: join(import.meta.dirname, ".."),
     resolveAlias: Object.fromEntries(
       ["shiki/langs", "shiki/wasm", "@pierre/theming/themes", "@pierre/highlights/themes/loader"].map((name) => [
         name,
         "./lib/no-shiki-catalogue.js",
       ]),
     ),
+    // Icon files without the three weights the console never draws.
     rules: { "**/@phosphor-icons/react/dist/defs/*.es.js": { loaders: ["./scripts/phosphor-weights-loader.cjs"] } },
   },
   cacheComponents: true,
@@ -78,7 +80,7 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: publicHost ? [publicHost] : [],
   // The Funnel serves the dev server for review; the badge covers real UI. Errors still overlay.
   devIndicators: false,
-  // The preview/tunnel edge sends signed-out browsers to <console>/.paperboat/access/login (F7-03).
+  // The tunnel edge sends signed-out browsers to <console>/.paperboat/access/login (F7-03).
   async rewrites() {
     return [{ source: "/.paperboat/access/login", destination: "/access-login" }]
   },
@@ -105,6 +107,8 @@ const nextConfig: NextConfig = {
           { key: "X-Frame-Options", value: "DENY" },
         ],
       },
+      // A shared recording's address holds its key behind the "#": nothing of the address goes to anyone.
+      { source: "/r/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
       // The Ghostty core's URL carries its version, so browsers may keep it for good.
       { source: "/terminal/ghostty-vt-0.6.1.wasm", headers: forGood },
       // Only this build's version: a page from before a deploy must not keep the new files under the old one.
@@ -119,6 +123,10 @@ const nextConfig: NextConfig = {
     ]
   },
   experimental: {
+    // The shared parts are many small files, and the default merging put the same ones into several chunks (up to 54 kB
+    // more a page). With these the browser fetches only the parts of a merged chunk it does not have yet.
+    // Experimental in Next: remove this line if chunks fail to load.
+    turbopackChunking: { generateComponentChunks: true, minComponentChunkSize: 5000, minChunkSize: 25000 },
     // Set by `next upgrade --agent=security` (16.4.0 → 16.4.2, security advisory).
     agentUpgrade: "security",
     // The persisted dev cache served stale CSS and kept re-emitting the client entry,

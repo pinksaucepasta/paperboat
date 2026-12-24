@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
+import { meQuery, useApiQuery } from "@/lib/api"
 import {
   configSyncProblems,
   hasComments,
@@ -9,18 +10,15 @@ import {
   readOnlyNote,
   savedBy,
   savePolicy,
-  setDefaultAccess,
   validatePolicy,
-  type DefaultAccess,
   type Policy,
   type Validation,
 } from "@/lib/policy"
 import { ChangesDialog } from "@/components/access/changes-dialog"
-import { Choice } from "@/components/choice"
 import { SchemaHelp } from "@/components/schema-help"
 import { Time } from "@/components/time"
-import { audiences, useBrowserGated } from "@/components/tunnels/free-browser-gate"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorMessage } from "@/components/error-reference"
 import { cn } from "@/lib/utils"
 import { useShellState } from "@/lib/use-shell-state"
@@ -37,12 +35,13 @@ export function PolicyEditor({
   workspace: string
   policy: Policy
   text: string
-  /** The text is the saved file with one rule added by a link ("Allow others"). */
-  added?: boolean
+  /** The list a link ("Allow others", "Assign machines") added one rule to; the text is the saved file plus that rule. */
+  added?: "rules" | "config_sync"
   onChange: (text: string) => void
   onSaved: () => void
 }) {
   const editable = policy.can_edit === "all"
+  const me = useApiQuery(meQuery).data
   const [checked, setChecked] = useState(text)
   const [reviewing, setReviewing] = useShellState("access/policy-editor.tsx:reviewing", false)
   useEffect(() => {
@@ -66,7 +65,7 @@ export function PolicyEditor({
       <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
         <span className="min-w-40 flex-1">
           Version {policy.version} · saved <Time iso={policy.updated_at} relative />
-          {savedBy(policy)}
+          {savedBy(policy, me?.email)}
         </span>
         {editable && (
           <>
@@ -99,14 +98,15 @@ export function PolicyEditor({
       {note && <p className="text-sm text-muted-foreground">{note}</p>}
       {added && (
         <p className="text-sm" role="status">
-          A rule for every member was added at the top of “rules”. Change who it is for, then review and save.
+          {added === "rules"
+            ? "A rule for every member was added at the top of “rules”. Change who it is for, then review and save."
+            : "A rule for every machine was added at the top of “config_sync”. Change which machines it is for, then review and save."}
           {workspace !== "personal" &&
             (parsePolicy(text) as { allow_private_access?: boolean } | undefined)?.allow_private_access !== true &&
             text.includes('"private_access"') &&
             " It has no effect until “allow_private_access” is true in this file."}
         </p>
       )}
-      <DefaultAccessRow text={text} onChange={editable ? onChange : undefined} />
       <CodeArea value={text} onChange={editable ? onChange : undefined} />
       {(dirty || !validation.isPending || validation.isFetching) && (
         <ValidationResult
@@ -117,6 +117,7 @@ export function PolicyEditor({
       )}
       {reviewing && (
         <ChangesDialog
+          names={policy.names}
           workspace={workspace}
           title="Review changes"
           verb="Save"
@@ -133,31 +134,25 @@ export function PolicyEditor({
   )
 }
 
-/** Who can open new previews and tunnels when nobody chooses: the file's "default_access", changed in its text. */
-function DefaultAccessRow({ text, onChange }: { text: string; onChange?: (text: string) => void }) {
-  const file = parsePolicy(text)
-  const accessOptions = Object.entries(audiences(useBrowserGated())).map(([value, { label }]) => ({ value, label }))
+/** The editor before its file is known: its own buttons and labels, with placeholders for what the file says. */
+export function PolicyEditorSkeleton() {
   return (
-    <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm" data-default-access>
-      <span className="text-muted-foreground">Who can open new links, unless their creator chooses</span>
-      {(["previews", "tunnels"] as const).map((kind) => {
-        const value = file?.default_access?.[kind] ?? "public"
-        return (
-          <span key={kind} className="flex items-center gap-2">
-            {kind === "previews" ? "Previews" : "Tunnels"}
-            <Choice
-              name={`default-access-${kind}`}
-              label={accessOptions.find((option) => option.value === value)?.label ?? String(value)}
-              value={value}
-              options={onChange && file ? accessOptions : []}
-              onChange={(mode) => {
-                const next = setDefaultAccess(text, kind, mode as DefaultAccess["previews"])
-                if (next !== undefined) onChange?.(next)
-              }}
-            />
-          </span>
-        )
-      })}
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="min-w-40 flex-1">
+          <Skeleton className="h-3 w-64 max-w-full" />
+        </span>
+        <SchemaHelp file="policy" />
+        {["Format", "Validate", "Discard"].map((label) => (
+          <Button key={label} variant="outline" size="lg" disabled>
+            {label}
+          </Button>
+        ))}
+        <Button size="lg" disabled>
+          Review changes
+        </Button>
+      </div>
+      <Skeleton className="h-[32rem] rounded-lg" />
     </div>
   )
 }

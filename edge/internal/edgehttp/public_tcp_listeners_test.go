@@ -3,9 +3,12 @@ package edgehttp
 import (
 	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/edge/internal/maintenance"
 	"io"
 	"math/rand/v2"
 	"net"
+	"os"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"syscall"
@@ -15,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
+	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 )
 
 type publicTCPAuthorityFixture struct {
@@ -73,7 +77,16 @@ func (f *publicTCPAuthorityFixture) Snapshot(context.Context) ([]connectorprotoc
 func (f *publicTCPAuthorityFixture) ResolveDecision(_ context.Context, d connectorprotocol.IngressDecision) (connectorprotocol.IngressDecision, error) {
 	return d, nil
 }
+
+// testPort is a public port in the region the decisions of these tests come in on.
+func testPort(port uint16) nodemesh.EntryPort { return nodemesh.EntryPort{Entry: "test", Port: port} }
+
 func (f *publicTCPAuthorityFixture) set(d ...connectorprotocol.IngressDecision) {
+	for i := range d {
+		if b := &d[i].Binding; b.Entry == "" && (b.Protocol == "tcp" || b.Protocol == "udp") {
+			b.Entry = "test"
+		}
+	}
 	f.mu.Lock()
 	f.decisions = d
 	f.mu.Unlock()
@@ -81,7 +94,7 @@ func (f *publicTCPAuthorityFixture) set(d ...connectorprotocol.IngressDecision) 
 
 func publicTCPListenerDecision(port int, listener string) connectorprotocol.IngressDecision {
 	now := time.Now().UTC()
-	return connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "environment_1", AccountID: "account_1", TunnelID: "tunnel_1", Lifecycle: "durable", ResourceGeneration: 1, RouteID: "route_1", RouteGeneration: 1, TargetID: "route_1", TargetGeneration: 1, HostID: "host_1", InstallationGeneration: 1, Audience: "public", ConnectionMethod: "edge", Protocol: "tcp", Hostname: "11111111-1111-4111-8111-111111111111.tunnels.example.test", OriginScheme: "tcp", OriginAddress: "127.0.0.1:5432", TLSVerification: "not_applicable", PublicationID: "route_1", PublicationGeneration: 1, ListenerID: listener, PublicPort: uint16(port)}, DecisionID: "decision_1", PolicyGeneration: 1, EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_12345678", ConnectorID: "connector_1", SessionID: "session_1", ProcessGeneration: 1, ConfigGeneration: 1, AssignmentGeneration: 1, Action: "view", IssuedAt: now, ExpiresAt: now.Add(9 * time.Second)}
+	return connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "environment_1", AccountID: "account_1", TunnelID: "tunnel_1", ResourceGeneration: 1, RouteID: "route_1", RouteGeneration: 1, TargetID: "route_1", TargetGeneration: 1, HostID: "host_1", InstallationGeneration: 1, Audience: "public", ConnectionMethod: "edge", Protocol: "tcp", Hostname: "11111111-1111-4111-8111-111111111111.tunnels.example.test", OriginScheme: "tcp", OriginAddress: "127.0.0.1:5432", TLSVerification: "not_applicable", PublicationID: "route_1", PublicationGeneration: 1, ListenerID: listener, PublicPort: uint16(port), Entry: "test"}, DecisionID: "decision_1", PolicyGeneration: 1, EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_12345678", ConnectorID: "connector_1", SessionID: "session_1", ProcessGeneration: 1, ConfigGeneration: 1, AssignmentGeneration: 1, Action: "view", IssuedAt: now, ExpiresAt: now.Add(9 * time.Second)}
 }
 
 func TestPublicTCPListenersBindPersistAndWithdrawExactReservation(t *testing.T) {
@@ -307,4 +320,59 @@ func testSnapshotForHost(ctx context.Context, authority PublicTCPAuthority, host
 		}
 	}
 	return matches, nil
+}
+
+// Maintenance closes a public port and what is connected to it, and the port opens again afterwards.
+func TestMaintenanceClosesPublicPorts(t *testing.T) {
+	retryOnPortInUse(t, 1, func(ports []uint16) error {
+		port := int(ports[0])
+		authority := &publicTCPAuthorityFixture{}
+		authority.set(publicTCPListenerDecision(port, "listener_1"))
+		routes, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
+		mode, err := maintenance.Open(filepath.Join(t.TempDir(), "maintenance"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		manager, err := NewPublicTCPListeners(PublicTCPListenerConfig{ListenHost: "127.0.0.1", Authority: authority, Routes: routes, Interval: time.Hour, Maintenance: mode})
+		if err != nil {
+			t.Fatal(err)
+		}
+		mode.OnChange(manager.Wake)
+		open := make(chan struct{}, 1)
+		manager.forward = func(ctx context.Context, conn net.Conn, _ connectorprotocol.IngressDecision, _ func(context.Context, connectorprotocol.IngressDecision) (connectorprotocol.IngressDecision, error)) error {
+			open <- struct{}{}
+			<-ctx.Done()
+			return conn.Close()
+		}
+		if err = manager.Start(t.Context()); err != nil {
+			return err
+		}
+		defer manager.Shutdown(context.Background())
+		address := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+		visitor, err := net.DialTimeout("tcp", address, time.Second)
+		if err != nil {
+			return err
+		}
+		defer visitor.Close()
+		<-open
+		mode.Answered(503, []byte(`{"error":{"code":"maintenance"}}`))
+		_ = visitor.SetReadDeadline(time.Now().Add(5 * time.Second))
+		if _, err = visitor.Read(make([]byte, 1)); errors.Is(err, os.ErrDeadlineExceeded) || err == nil {
+			t.Fatalf("an open connection stayed: %v", err)
+		}
+		if conn, err := net.DialTimeout("tcp", address, time.Second); err == nil {
+			_ = conn.Close()
+			t.Fatal("the port still accepts")
+		}
+		mode.Answered(200, nil)
+		for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			if conn, err := net.DialTimeout("tcp", address, time.Second); err == nil {
+				_ = conn.Close()
+				return nil
+			}
+			if time.Now().After(end) {
+				t.Fatal("the port did not open again")
+			}
+		}
+	})
 }

@@ -263,13 +263,17 @@ func (s *Service) StoredUploaded(ctx context.Context, sender, id string) error {
 
 // storedAuthorized is independent of sender reachability. Current membership,
 // machine custody and the original file grant remain required after upload.
-const storedAuthorized = `EXISTS(SELECT 1 FROM teams t
+const storedAuthorized = `(r.team_id='personal:'||r.recipient_account AND r.sender_account=r.recipient_account
+ AND EXISTS(SELECT 1 FROM user_machines d WHERE d.id=r.destination_machine_id AND d.user_id=r.recipient_account AND d.owner_team_id IS NULL AND d.deleted_at IS NULL AND d.revoked_at IS NULL)
+ AND (EXISTS(SELECT 1 FROM user_machines source WHERE source.id=r.source_machine_id AND source.user_id=r.sender_account AND source.revoked_at IS NULL AND source.deleted_at IS NULL)
+  OR EXISTS(SELECT 1 FROM phones p JOIN cli_client_sessions app ON app.id=p.session_id AND app.user_id=p.user_id WHERE p.id=r.source_machine_id AND p.user_id=r.sender_account AND app.device_type='app' AND app.state='active' AND app.revoked_at IS NULL))
+ OR EXISTS(SELECT 1 FROM teams t
  JOIN team_members a ON a.team_id=t.team_id AND a.account_id=r.sender_account AND a.active
  JOIN team_members b ON b.team_id=t.team_id AND b.account_id=r.recipient_account AND b.active
  JOIN user_machines source ON source.id=r.source_machine_id AND source.revoked_at IS NULL AND source.deleted_at IS NULL
  JOIN user_machines d ON d.id=r.destination_machine_id AND d.user_id=r.recipient_account AND d.deleted_at IS NULL AND d.revoked_at IS NULL
  WHERE t.team_id=r.team_id AND t.deleted_at IS NULL AND NOT t.suspended AND team_paid_entitled(t.team_id)
- AND team_machine_capability_allowed(r.sender_account,r.team_id,r.destination_machine_id,'files'))`
+ AND team_machine_capability_allowed(r.sender_account,r.team_id,r.destination_machine_id,'files')))`
 
 const storedMachineAllowed = `EXISTS(SELECT 1 FROM user_machines m JOIN environment_vault_hosts h ON h.machine_id=m.id AND h.account_id=m.user_id
  WHERE m.id=$1 AND m.user_id=r.recipient_account AND m.deleted_at IS NULL AND m.revoked_at IS NULL
@@ -368,7 +372,7 @@ func (s *Service) StoredReceived(ctx context.Context, machine, id, digest string
 		if err := s.queueReceiptTx(ctx, tx, r.RecipientAccount, id); err != nil {
 			return err
 		}
-		return auditLifecycleTx(ctx, tx, r.RecipientAccount, r, "complete", id, "completed")
+		return auditLifecycleTx(ctx, tx, r.RecipientAccount, r, "completed", id, "completed")
 	})
 	if err != nil {
 		return err

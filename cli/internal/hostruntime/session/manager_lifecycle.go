@@ -3,7 +3,6 @@ package session
 import (
 	"context"
 	"errors"
-	"runtime"
 
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -207,6 +206,11 @@ func (m *Manager) restartAtGeneration(ctx context.Context, sessionID string, exp
 	if state != Exited && state != Closed {
 		return Snapshot{}, ErrSessionRunning
 	}
+	recording, err := m.prepareShellRecording(ctx, sessionID)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	defer func() { m.abortShellRecording(recording) }()
 	if m.config.PreserveStoppedHistory {
 		if err := m.clearOutputLocked(context.Background(), session, true); err != nil {
 			return Snapshot{}, err
@@ -226,12 +230,16 @@ func (m *Manager) restartAtGeneration(ctx context.Context, sessionID string, exp
 		_ = session.lifecycle.Transition(Closed)
 		return Snapshot{}, err
 	}
-	return m.launchRestartLocked(ctx, session)
+	return m.launchRestartLocked(ctx, session, func() error {
+		prepared := recording
+		recording = nil
+		return m.activateShellRecording(prepared, session.command.Dimensions)
+	})
 }
 
 // launchRestartLocked runs with operationMu and opMu; only the state lock is
-// released during launch and persistence.
-func (m *Manager) launchRestartLocked(ctx context.Context, session *managedSession) (Snapshot, error) {
+// released during launch and persistence. record starts the recording asked for, before the shell's first output is read.
+func (m *Manager) launchRestartLocked(ctx context.Context, session *managedSession, record func() error) (Snapshot, error) {
 	command := session.command
 	session.opMu.Unlock()
 	process, err := m.launch(ctx, command)
@@ -252,15 +260,14 @@ func (m *Manager) launchRestartLocked(ctx context.Context, session *managedSessi
 	}
 	_, generation := session.lifecycle.Snapshot()
 	session.inputs.SetGeneration(generation)
-	session.screen = newScreen(session.command.Dimensions, runtime.GOOS)
-	session.continuation.reset()
+	session.startScreen()
 	session.process, session.exit = process, nil
 	session.identification = identificationTracker{}
 	session.liveProcess.Store(&liveProcess{process: process, generation: generation})
 	session.opMu.Unlock()
 	m.startOutputPersistence(session)
 	session.opMu.Lock()
-	if err := m.persist(context.Background(), session); err != nil {
+	if err := errors.Join(record(), m.persist(context.Background(), session)); err != nil {
 		terminateCtx, cancel := context.WithTimeout(context.Background(), m.config.TerminationTimeout)
 		session.opMu.Unlock()
 		_, terminateErr := process.Terminate(terminateCtx, 0)
@@ -270,6 +277,7 @@ func (m *Manager) launchRestartLocked(ctx context.Context, session *managedSessi
 		session.process = nil
 		_ = session.lifecycle.Transition(Exited)
 		observeSessionFailure(session, "lifecycle", terminateErr)
+		m.endRecording(session.id)
 		return Snapshot{}, errors.Join(err, classifySessionFailure("lifecycle", terminateErr))
 	}
 	go m.capture(session, process)
@@ -343,6 +351,7 @@ func (m *Manager) deleteAtGeneration(sessionID string, expectedGeneration uint64
 	}
 	m.mu.Lock()
 	delete(m.sessions, sessionID)
+	session.archive.clear()
 	delete(m.names, session.name)
 	m.mu.Unlock()
 	m.endRecording(sessionID)

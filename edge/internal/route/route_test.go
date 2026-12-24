@@ -6,8 +6,8 @@ import (
 )
 
 func TestRegistryRevisionAndHostOwnership(t *testing.T) {
-	r := NewRegistry("example.test", "runtime.example.test")
-	a := Attachment{ID: "r1", Revision: 1, Environment: "e1", Node: "n1", Generation: 1, Host: "Preview.Example.Test.", Target: "127.0.0.1:3000", Kind: PreviewHTTPSWSS}
+	r := NewRegistry("runtime.example.test")
+	a := Attachment{ID: "r1", Revision: 1, Environment: "e1", Node: "n1", Generation: 1, Host: "App.Runtime.Example.Test.", Target: "127.0.0.1:3000", Kind: HelperHTTPSWSS}
 	if _, err := r.Attach(a); err != nil {
 		t.Fatal(err)
 	}
@@ -21,7 +21,7 @@ func TestRegistryRevisionAndHostOwnership(t *testing.T) {
 	}
 	conflict := a
 	conflict.ID = "r2"
-	conflict.Host = "preview.example.test"
+	conflict.Host = "app.runtime.example.test"
 	if _, err := r.Attach(conflict); err != ErrConflict {
 		t.Fatalf("got %v", err)
 	}
@@ -34,11 +34,11 @@ func TestRegistryRevisionAndHostOwnership(t *testing.T) {
 }
 
 func TestRegistryRejectsRouteKindDomainMismatch(t *testing.T) {
-	registry := NewRegistry("preview.example.test", "runtime.example.test")
+	registry := NewRegistry("runtime.example.test")
 	base := Attachment{ID: "route", Revision: 1, Environment: "env", Node: "edge", Generation: 1, Target: "127.0.0.1:8080"}
 	for _, attachment := range []Attachment{
-		func() Attachment { a := base; a.Kind = HelperHTTPSWSS; a.Host = "app.preview.example.test"; return a }(),
-		func() Attachment { a := base; a.Kind = PreviewHTTPSWSS; a.Host = "app.runtime.example.test"; return a }(),
+		func() Attachment { a := base; a.Kind = HelperHTTPSWSS; a.Host = "app.tunnels.example.test"; return a }(),
+		func() Attachment { a := base; a.Kind = TunnelHTTPSWSS; a.Host = "app.runtime.example.test"; return a }(),
 	} {
 		if _, err := registry.Attach(attachment); err != ErrInvalid {
 			t.Fatalf("mismatched route accepted: %+v, err=%v", attachment, err)
@@ -47,7 +47,7 @@ func TestRegistryRejectsRouteKindDomainMismatch(t *testing.T) {
 }
 
 func TestRegistryReplaceRejectsStaleSnapshotWithoutMutation(t *testing.T) {
-	registry := NewRegistry("preview.example.test", "example.test")
+	registry := NewRegistry("example.test")
 	current := Attachment{ID: "route", Revision: 3, Environment: "env", Node: "edge", Generation: 2, Host: "app.example.test", Target: "127.0.0.1:8080", Kind: HelperHTTPSWSS}
 	if _, err := registry.Attach(current); err != nil {
 		t.Fatal(err)
@@ -64,7 +64,7 @@ func TestRegistryReplaceRejectsStaleSnapshotWithoutMutation(t *testing.T) {
 }
 
 func TestRegistryReplaceRejectsConflictWithoutMutation(t *testing.T) {
-	registry := NewRegistry("preview.example.test", "example.test")
+	registry := NewRegistry("example.test")
 	current := Attachment{ID: "route", Revision: 1, Environment: "env", Node: "edge", Generation: 1, Host: "old.example.test", Target: "127.0.0.1:8080", Kind: HelperHTTPSWSS}
 	if _, err := registry.Attach(current); err != nil {
 		t.Fatal(err)
@@ -84,7 +84,7 @@ func TestRegistryReplaceRejectsConflictWithoutMutation(t *testing.T) {
 }
 
 func TestRegistryChangedIsHostScopedAndMaterial(t *testing.T) {
-	registry := NewRegistry("preview.example.test", "example.test")
+	registry := NewRegistry("example.test")
 	first := Attachment{ID: "first", Revision: 1, Environment: "env", Node: "edge", Generation: 1, Host: "first.example.test", Target: "127.0.0.1:8080", Kind: HelperHTTPSWSS}
 	second := Attachment{ID: "second", Revision: 1, Environment: "env", Node: "edge", Generation: 1, Host: "second.example.test", Target: "127.0.0.1:8081", Kind: HelperHTTPSWSS}
 	firstChanged := registry.Changed(first.Host)

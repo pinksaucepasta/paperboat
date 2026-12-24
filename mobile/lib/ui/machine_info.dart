@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/models.dart';
 import '../state/app_models.dart';
 import '../theme/space.dart';
+import '../widgets/address_marks.dart';
 import '../widgets/copy.dart';
 import '../widgets/nav_row.dart';
 import '../widgets/sheets.dart';
@@ -20,12 +21,12 @@ Future<void> showMachineDetails(BuildContext context, Machine machine) {
     listenable: Listenable.merge([models.machines, models.vpn]),
     details: (sheet) {
       final m = models.machines.byId(machine.id) ?? machine;
-      return [_Title(m.alias), ..._details(sheet, m, models.vpn.state)];
+      final team = models.workspace.current?.name;
+      return _details(sheet, m, models.vpn.state, team);
     },
   );
 }
 
-/// The name heads the list and not the sheet, whose title is fixed: a rename shows at once.
 Future<void> _showDetails(
   BuildContext context, {
   required Listenable listenable,
@@ -49,41 +50,52 @@ String machineOs(Machine m) => [
   if ((m.phone?.osVersion ?? '').isNotEmpty) m.phone!.osVersion,
 ].join(' ');
 
-List<Widget> _details(BuildContext context, Machine m, VpnState vpn) {
+List<Widget> _details(
+  BuildContext context,
+  Machine m,
+  VpnState vpn,
+  String? team,
+) {
   final vpnOn = vpn.phase == VpnPhase.on;
   final now = DateTime.now();
   final os = machineOs(m);
-  // Where each address opens, as icons: the name on both, the VPN address on this phone (VPN on), the local one only on
-  // a computer running pb (it is that computer's loopback).
-  final phone = _Mark(
-    Icons.smartphone,
-    vpnOn
-        ? 'Works on this phone with the VPN on'
-        : 'Works on this phone with the VPN on. The VPN is off',
-    dim: !vpnOn,
-  );
-  const computer = _Mark(Icons.computer, 'Works on a computer with pb');
+  final phone = phoneMark(vpnOn: vpnOn);
   return [
-    _Field('Status', machineStatus(m, now), dot: m.online),
-    _Field('Owner', m.shared ? 'Shared with you' : 'You'),
+    _Field('Name', m.alias),
+    _Field('Status', machineStatus(m, now, seen: false), dot: m.online),
+    _Field(
+      'Owner',
+      m.teamOwned
+          ? team ?? 'Your team'
+          : m.shared
+          ? 'Shared with you'
+          : 'You',
+    ),
     if (m.dnsName != null)
-      CopyRow(label: 'Address', value: m.dnsName!, marks: [phone, computer]),
-    if (m.address != null)
-      CopyRow(label: 'IP', value: m.address!, marks: [phone]),
+      CopyRow(
+        label: 'Address',
+        value: m.dnsName!,
+        marks: [phone, computerMark],
+      ),
     if (m.localAddress != null)
       CopyRow(
-        label: 'Local address',
+        label: 'Computer IP',
         value: m.localAddress!,
-        marks: const [computer],
+        marks: const [computerMark],
       ),
+    if (m.address != null)
+      CopyRow(label: 'Phone IP', value: m.address!, marks: [phone]),
+    // The phone in hand has no address in the list: the VPN gives it one.
     if (m.phone?.own == true && vpn.address != null)
-      CopyRow(label: 'VPN address', value: vpn.address!),
+      CopyRow(label: 'Phone IP', value: vpn.address!, marks: [phone]),
     if (os.isNotEmpty) _Field('OS', os),
     if ((m.phone?.model ?? '').isNotEmpty) _Field('Model', m.phone!.model),
     if (m.version != null) CopyRow(label: 'Version', value: m.version!),
     if (m.workspaceRoot != null)
-      CopyRow(label: 'Workspace', value: m.workspaceRoot!),
+      CopyRow(label: 'Home folder', value: m.workspaceRoot!),
     if (m.enrolledAt != null) _Field('Added', relativeTime(m.enrolledAt!, now)),
+    if (!m.online && m.lastSeenAt != null)
+      _Field('Last seen', relativeTime(m.lastSeenAt!, now)),
     if (m.tags.isNotEmpty) _Field('Tags', m.tags.join(', ')),
     CopyRow(label: 'Machine ID', value: m.id),
     if (m.publicIdentityKey != null)
@@ -103,21 +115,6 @@ List<Widget> _details(BuildContext context, Machine m, VpnState vpn) {
         ),
     ],
   ];
-}
-
-class _Title extends StatelessWidget {
-  const _Title(this.name);
-
-  final String name;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x2),
-    child: Semantics(
-      header: true,
-      child: Text(name, style: Theme.of(context).textTheme.titleMedium),
-    ),
-  );
 }
 
 class _Field extends StatelessWidget {
@@ -159,31 +156,6 @@ class _Field extends StatelessWidget {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Where an address works, next to its label: [hint] is read out, and shows on a long press.
-class _Mark extends StatelessWidget {
-  const _Mark(this.icon, this.hint, {this.dim = false});
-
-  final IconData icon;
-  final String hint;
-  final bool dim;
-
-  @override
-  Widget build(BuildContext context) {
-    final ink = Theme.of(context).colorScheme.onSurfaceVariant;
-    return Padding(
-      padding: const EdgeInsets.only(left: Space.x2),
-      child: Tooltip(
-        message: hint,
-        child: Icon(
-          icon,
-          size: 16,
-          color: dim ? ink.withValues(alpha: 0.35) : ink,
         ),
       ),
     );

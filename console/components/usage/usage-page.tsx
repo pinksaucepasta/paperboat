@@ -1,13 +1,14 @@
 "use client"
 
-import { ArrowDownIcon, ArrowUpIcon } from "@phosphor-icons/react"
 import Link from "next/link"
+import { useFeature } from "@/lib/features"
 import { trafficBreakdown, useWorkspace, type Machine, type TrafficSource, type Usage } from "@/lib/api"
 import { loadState } from "@/lib/load-state"
 import { formatBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { FilterChip } from "@/components/filters"
-import { useListScope, useUrlFilter } from "@/components/list-toolbar"
+import { useListScope } from "@/components/list-scope"
+import { useUrlFilter } from "@/components/list-toolbar"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -16,14 +17,16 @@ import { StripedPanel } from "@/components/striped-panel"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { SectionHeading } from "@/components/section"
 import { FairUse } from "@/components/usage/fair-use"
-import { bucketsOf, namedPaths, PathName, paths, TrafficChart, TrafficChartFrame, useTraffic } from "@/components/usage/traffic"
+import { BarChartFrame } from "@/components/bar-chart"
+import { bucketsOf, namedPaths, PathName, paths, TrafficChart, useTraffic } from "@/components/usage/traffic"
 import { useLastCount } from "@/lib/last-count"
 import { useWorkspaceId } from "@/lib/workspace"
 import { useShellState } from "@/lib/use-shell-state"
+import { ListHead, ListTable } from "@/components/list-table"
 
 /*
  * How much traffic Paperboat carried and which way it went: directly between machines, through a
- * relay, or through an edge (tunnels and previews). From `GET /v1/usage`; these are measurements,
+ * relay, or through an edge (tunnels). From `GET /v1/usage`; these are measurements,
  * not a bill. Top to bottom: what is left of this month's allowance (workspace-wide only), then, under one
  * period selector, the traffic by path over time and who used it (per machine; per resource on a machine's tab).
  * Layout after Vercel's Usage (allowance with its reset on top, one period for everything below, a ranked table),
@@ -38,20 +41,19 @@ export function MachineUsage() {
 
 /** Whose relays and edges carried the traffic. Direct traffic uses none, so it counts only for "all". */
 const sources: Record<TrafficSource, string> = { all: "Combined", managed: "Managed", self_hosted: "Self-hosted" }
+/** The same on a server without billing, where "managed" is the server's own nodes. */
+const ownServerSources: Record<TrafficSource, string> = { all: "All", managed: "Global nodes", self_hosted: "Own nodes" }
 
 const kindLabels: Record<string, string> = {
   machine: "Machine",
   terminal_session: "Terminal",
   tunnel: "Tunnel",
-  preview: "Preview",
-  preview_lease: "Preview",
   file_transfer: "Files",
   // Native consumers (server/internal/resourceusage/native.go).
   terminal: "Terminal",
   exec: "Commands",
   ssh: "SSH",
   file: "Files",
-  private_http: "Private access",
   private_tcp: "Private access",
   private_udp: "Private access",
   inspector: "Request inspector",
@@ -63,9 +65,12 @@ export function UsagePage({ machine: tabMachine }: { machine?: Machine }) {
   const { scope } = useListScope(tabMachine)
   const [wanted, setPeriod] = useUrlFilter("period", "billing")
   const [through, setSource] = useUrlFilter("hosting", "all")
-  const source = (through in sources ? through : "all") as TrafficSource
   const { period, periods, usage, waiting } = useTraffic(workspace, wanted, scope)
   const data = usage.data
+  const sells = useFeature("billing")
+  // Without billing there is nothing to tell apart until the workspace's own nodes carried something.
+  const choice = sells || Boolean(data?.totals.by_path.some((path) => path.hosting === "self_hosted"))
+  const source = (choice && through in sources ? through : "all") as TrafficSource
   // The cookie's workspace: known in the browser before the session is (the prerendered shell).
   const workspaceId = useWorkspaceId()
   const lastRows = useLastCount(
@@ -82,9 +87,11 @@ export function UsagePage({ machine: tabMachine }: { machine?: Machine }) {
           <FilterChip
             filter={{ key: "period", label: "Period", value: period, options: periods, onChange: (next) => setPeriod(next!), required: true }}
           />
-          <FilterChip
-            filter={{ key: "hosting", label: "Relays and edges", value: source, options: sources, onChange: (next) => setSource(next!), required: true }}
-          />
+          {choice && (
+            <FilterChip
+              filter={{ key: "hosting", label: "Relays and edges", value: source, options: sells ? sources : ownServerSources, onChange: (next) => setSource(next!), required: true }}
+            />
+          )}
         </div>
       </div>
       {loadState(waiting) === "failed" ? (
@@ -168,14 +175,9 @@ function Loaded({
             <span className="text-xs font-medium text-muted-foreground">Total</span>
             <Figure>{formatBytes(total)}</Figure>
             <span className="flex gap-4 text-xs text-muted-foreground">
-              <span className="flex items-center gap-1">
-                <ArrowUpIcon className="size-3" />
-                {formatBytes(upload)}
-              </span>
-              <span className="flex items-center gap-1">
-                <ArrowDownIcon className="size-3" />
-                {formatBytes(download)}
-              </span>
+              {/* Download is what others get from the machines, so it is what they sent. */}
+              <span>Sent {formatBytes(download)}</span>
+              <span>Received {formatBytes(upload)}</span>
             </span>
           </div>
           <dl className="flex flex-wrap gap-x-6 gap-y-3">
@@ -252,7 +254,7 @@ function Loaded({
 /** The ranked table's columns and header, around its rows. */
 function UsageTable({ perMachine, children }: { perMachine: boolean; children: React.ReactNode }) {
   return (
-    <table className="w-full table-fixed text-sm">
+    <ListTable>
       <colgroup>
         <col />
         <col className="hidden w-[24%] lg:table-column" />
@@ -260,17 +262,15 @@ function UsageTable({ perMachine, children }: { perMachine: boolean; children: R
         <col className="hidden w-[12%] sm:table-column" />
         <col className="w-24" />
       </colgroup>
-      <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-        <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+      <ListHead>
           <th>{perMachine ? "Machine" : "Resource"}</th>
           <th className="hidden lg:table-cell">Path</th>
           <th className="hidden text-right sm:table-cell">Up</th>
           <th className="hidden text-right sm:table-cell">Down</th>
           <th className="text-right">Total</th>
-        </tr>
-      </thead>
+        </ListHead>
       <tbody className="divide-y divide-divider border-b border-divider">{children}</tbody>
-    </table>
+    </ListTable>
   )
 }
 
@@ -325,7 +325,7 @@ function UsageSkeleton({ perMachine, rows }: { perMachine: boolean; rows: number
             ))}
           </dl>
         </div>
-        <TrafficChartFrame className="h-40" />
+        <BarChartFrame className="h-40" />
       </StripedPanel>
       <div className="flex flex-col gap-3">
         <SectionHeading title={perMachine ? "By machine" : "By resource"} />

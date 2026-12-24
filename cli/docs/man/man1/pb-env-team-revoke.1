@@ -23,10 +23,6 @@ JSON output is supported with --json.
 
 
 .SH OPTIONS
-\fB--confirm\fP=""
-	exact confirmation phrase for this destructive rotation
-
-.PP
 \fB-h\fP, \fB--help\fP[=false]
 	help for revoke
 
@@ -41,6 +37,10 @@ JSON output is supported with --json.
 .PP
 \fB--total-loss\fP[=false]
 	discard the previous team values while rotating the team key
+
+.PP
+\fB--yes\fP[=false]
+	do not ask for confirmation
 
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS
@@ -62,7 +62,7 @@ JSON output is supported with --json.
 
 .SH EXAMPLE
 .EX
-  pb env team revoke team_abc123 --remove account_abc123 --confirm "ROTATE ENV TEAM team_abc123"
+  pb env team revoke team_abc123 --remove account_abc123
 .EE
 
 

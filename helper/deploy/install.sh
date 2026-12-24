@@ -1,5 +1,6 @@
 #!/bin/sh
-# Paperboat self-host installer for Linux: installs pbh and runs a relay, an edge, or both on this host.
+# Paperboat self-host installer for Linux: installs pbh. On a new machine pbh then asks what to set up; with an install line it adds
+# the machine to the region or the Paperboat the line was made for.
 #
 # Finds the newest `selfhost-<version>` GitHub release (or PB_VERSION), downloads the package for this CPU
 # with that release's SHA256SUMS and SHA256SUMS.sig, verifies the signature with the release key below, and
@@ -7,8 +8,10 @@
 # A failed install restores the previous pbh, image configuration and service.
 #
 # Usage:
-#   curl -fsSL <installer address>/selfhost | sh                         (asks what to run)
-#   curl -fsSL <installer address>/selfhost | sh -s -- --relay|--edge|--both [pbh install options]
+#   curl -fsSL <installer address>/selfhost | PAPERBOAT_JOIN=<token> sh -s -- --api <server>  (Add node in the console, or Add node in
+#                                                      the admin panel, gives this line)
+#   curl -fsSL <installer address>/selfhost | sh      (a new machine, or one whose setup was not finished: asks what to set up;
+#                                                      an existing relay or edge is upgraded)
 #
 # Environment (all optional):
 #   PB_VERSION  install this self-host version (like 2026.11.18.1) instead of the newest
@@ -26,8 +29,11 @@ docker_docs='install Docker Engine (docs.docker.com/engine/install) and rerun'
 # Docker's published signing key fingerprint (docs.docker.com/engine/install/ubuntu).
 docker_key_fingerprint=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
 lib=/usr/local/lib/paperboat-selfhost
+command=/usr/local/bin/pbh
 unit=/etc/systemd/system/paperboat-selfhost.service
-images=/var/lib/paperboat-selfhost/images.json
+settings=/etc/paperboat/paperboat.env
+state=/var/lib/paperboat-selfhost
+images=/var/lib/paperboat-selfhost/images.json # what this host runs; $lib/images.json is what the release offers
 
 say() { printf '%s\n' "$*" >&2; }
 fail() { say "pbh installer: $*"; exit 1; }
@@ -50,38 +56,48 @@ check_host() {
   done
 }
 
-# Prints the chosen component flag (relay, edge or both), or nothing when the arguments already name one or an
-# installation exists (an upgrade keeps its components). Stdin is the pipe from curl, so the questions go to
-# the terminal, as rustup-init.sh does.
-choose_component() {
-  components=0
+# The install line (PAPERBOAT_JOIN and --api) says where a machine belongs.
+check_arguments() {
+  api='' control_ca='' previous=''
   for arg in "$@"; do
-    case $arg in --relay|--edge|--both) components=$((components + 1)) ;; esac
+    [ "$previous" != --api ] || api=$arg
+    [ "$previous" != --control-ca ] || control_ca=$arg
+    previous=$arg
   done
-  [ "$components" -le 1 ] || usage_error "Choose only one of --relay, --edge and --both."
-  [ "$components" -eq 0 ] || return 0
-  ! systemctl cat paperboat-selfhost.service >/dev/null 2>&1 || return 0
-  if ! (: </dev/tty) 2>/dev/null; then
-    say 'Choose what to run on this host. Run the same install command again with one of these flags after "sh -s --":'
-    for flag in relay edge both; do say "  sh -s -- --$flag"; done
+  # Both or neither, each with its value.
+  if [ "$previous" = --api ] || [ "${api:+set}" != "${join:+set}" ]; then
+    usage_error "The install line is incomplete; copy it again."
+  fi
+}
+
+# The line alone: pbh asks what this machine becomes, or goes on with a setup that was not finished. A relay or edge is
+# upgraded as before; a Paperboat of one's own, which has the settings file, is left to pbh update.
+choose_setup() {
+  setup=false unit_there=false
+  [ "$#" -eq 0 ] && [ -z "$join" ] || return 0
+  ! systemctl cat paperboat-selfhost.service >/dev/null 2>&1 || unit_there=true
+  if $elevate test -f "$settings"; then
+    if [ "$unit_there" = true ] && { $elevate test -f "$state/server.json" || $elevate test -f "$state/machine.json"; }; then
+      say "This machine already runs your Paperboat; nothing was changed. To install the newest version run: sudo pbh update"
+      exit 2
+    fi
+  elif [ "$unit_there" = true ]; then
+    return 0
+  elif $elevate test -f "$state/selfhost.json"; then
+    say "This machine kept the data of a node that was uninstalled. To use it again run a new install line: in the console under Network, your region, Add node, or in the admin panel under Regions, the region, Add node. To start new, delete $state first."
     exit 2
   fi
-  say "What should this host run?"
-  say "  1) Relay - carries your machines' connections when they cannot connect directly"
-  say "  2) Edge  - serves your previews and tunnels"
-  say "  3) Both"
-  printf 'Choose 1-3 [3]: ' >&2
-  read -r answer </dev/tty || answer=''
-  case $answer in
-    1) choice=relay what='a relay' ;;
-    2) choice=edge what='an edge' ;;
-    3|'') choice=both what='a relay and an edge' ;;
-    *) usage_error "Invalid choice; installation unchanged." ;;
-  esac
-  printf 'Install %s on this host? [Y/n] ' "$what" >&2
-  read -r answer </dev/tty || answer=''
-  case $answer in ''|y|Y|yes|YES) ;; *) fail "Installation cancelled; nothing changed." ;; esac
-  echo "$choice"
+  setup=true
+}
+
+# Stdin is this script, so the questions are answered on the terminal itself. It runs after the installation is complete: a question that
+# is left does not take pbh away again.
+run_setup() {
+  if ! (: < /dev/tty) 2>/dev/null; then
+    say "pbh is installed. There is no terminal to ask questions on; run this on one: sudo pbh setup"
+    return 0
+  fi
+  $elevate "$lib/pbh" setup "$@" < /dev/tty
 }
 
 # Root helper found like NetBird's installer (release_files/install.sh 25-30): sudo, else doas, unless already root.
@@ -95,35 +111,30 @@ find_elevate() {
 }
 
 # Restores the previous installation when a change started and did not finish; always removes the work directory.
+put_back() { # saved mode path: the previous file, or nothing where nothing was
+  if [ -f "$work/$1" ]; then $elevate install -m "$2" "$work/$1" "$3.new" && $elevate mv -f "$3.new" "$3"
+  else $elevate rm -f "$3"; fi || say "$3 could not be put back; is the disk full? Free space and run the installer again."
+}
 cleanup() {
   result=$?
   trap - EXIT HUP INT TERM
+  rm -f "$work/package.tar.gz" "$work/pbh" "$work/images.json" # room for the previous files
   if [ "$mutation_started" = true ] && [ "$installation_complete" = false ]; then
     say "Installation failed; restoring previous executable, image configuration and service."
-    $elevate timeout 30 systemctl stop paperboat-selfhost.service >/dev/null 2>&1 || true
-    if [ -f "$work/previous-images" ]; then $elevate install -m 0600 "$work/previous-images" "$images" || true; fi
-    if [ -f "$work/previous-pbh" ]; then
-      $elevate install -m 0755 "$work/previous-pbh" "$lib/pbh" || true
-    else
-      $elevate rm -f "$lib/pbh" || true
-    fi
-    $elevate rm -f "$lib/pbh.new" || true
-    if [ -f "$work/previous-command" ]; then
-      $elevate install -m 0755 "$work/previous-command" /usr/local/bin/pbh || true
-    else
-      $elevate rm -f /usr/local/bin/pbh || true
-    fi
-    if [ -f "$work/previous-unit" ]; then
-      $elevate install -m 0644 "$work/previous-unit" "$unit" || true
-    else
-      $elevate systemctl disable --now paperboat-selfhost.service >/dev/null 2>&1 || true
-      $elevate rm -f "$unit" || true
-    fi
+    if [ -f "$work/previous-images" ]; then put_back previous-images 0600 "$images"; fi
+    put_back previous-pbh 0755 "$lib/pbh"
+    put_back previous-list 0644 "$lib/images.json"
+    put_back previous-command 0755 "$command"
+    [ -f "$work/previous-unit" ] || $elevate systemctl disable --now paperboat-selfhost.service >/dev/null 2>&1 || true
+    put_back previous-unit 0644 "$unit"
     $elevate systemctl daemon-reload || true
     if [ "$previous_active" = true ]; then
       $elevate systemctl restart paperboat-selfhost.service || say "Previous files restored; restart paperboat-selfhost.service manually."
+    else
+      $elevate timeout 30 systemctl stop paperboat-selfhost.service >/dev/null 2>&1 || true
     fi
   fi
+  [ "$staged" = false ] || $elevate rm -f "$lib/pbh.new" "$lib/images.json.new" "$command.new" "$unit.new" "$images.new" || true
   rm -rf "$work"
   exit "$result"
 }
@@ -133,16 +144,15 @@ fetch() { # url max_seconds max_bytes output
     --max-time "$2" --max-filesize "$3" "$1" -o "$4"
 }
 
-# The newest self-host release is the highest `selfhost-<version>` tag; these releases are never marked Latest.
+# The newest version is the one GitHub marks Latest, as for pb: only a release that went through every stage is. The newest
+# `selfhost-<version>` tag may still be a release that only our own servers try.
 resolve_version() {
   version=${PB_VERSION:-}
   if [ -z "$version" ]; then
-    curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --proto-redir '=https' --connect-timeout 15 \
-      --max-time 60 "https://api.github.com/repos/$repository/git/matching-refs/tags/selfhost-" -o "$work/tags" ||
-      fail "Could not reach GitHub to find the latest self-host release; check your network and rerun."
-    version=$(grep -o 'refs/tags/selfhost-[0-9][0-9.]*' "$work/tags" | sed 's#refs/tags/selfhost-##' |
-      sort -t. -k1,1n -k2,2n -k3,3n -k4,4n | tail -n 1)
-    [ -n "$version" ] || fail "$repository has no published self-host release yet."
+    latest=$(curl --fail --silent --show-error --location --head --proto '=https' --tlsv1.2 --proto-redir '=https' --connect-timeout 15 \
+      --max-time 60 -o /dev/null -w '%{url_effective}' "https://github.com/$repository/releases/latest") ||
+      fail "Could not reach GitHub to find the latest release; check your network and rerun."
+    case $latest in */releases/tag/*) version=${latest##*/} ;; *) fail "$repository has no published release yet." ;; esac
   fi
   case $version in 20[0-9][0-9].[0-9][0-9].[0-9][0-9].*) ;; *) fail "$version is not a release version like 2026.11.18.1." ;; esac
   case ${version#????.??.??.} in 0) ;; ''|0*|*[!0123456789]*) fail "$version is not a release version like 2026.11.18.1." ;; esac
@@ -190,10 +200,13 @@ download_and_verify() {
     fail "Release integrity check failed; installation unchanged."
   tar -tzf "$work/package.tar.gz" > "$work/members"
   while IFS= read -r member; do
-    case $member in pbh|LICENSE|tailscale.LICENSE|manifest.json) ;; *) fail "Invalid package member; installation unchanged." ;; esac
+    case $member in pbh|LICENSE|tailscale.LICENSE|manifest.json|images.json) ;; *) fail "Invalid package member; installation unchanged." ;; esac
   done < "$work/members"
   tar -xzf "$work/package.tar.gz" --no-same-owner --no-same-permissions -C "$work"
-  if [ ! -f "$work/pbh" ] || [ -L "$work/pbh" ]; then fail "Incomplete release package; installation unchanged."; fi
+  rm -f "$work/package.tar.gz"
+  for member in pbh images.json; do
+    if [ ! -f "$work/$member" ] || [ -L "$work/$member" ]; then fail "Incomplete release package; installation unchanged."; fi
+  done
 }
 
 # Docker Engine, the documented production way (docs.docker.com/engine/install): Docker's own apt repository,
@@ -241,41 +254,60 @@ install_docker() {
   $elevate apt-get update -qq && $elevate env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker-ce docker-ce-cli containerd.io
 }
 
-# Keeps the previous files for cleanup, stops the service, then replaces pbh atomically and lets it install.
+# Keeps the previous files for cleanup and writes the new ones beside them. Only then the service stops, pbh is replaced
+# atomically and installs: a full disk ends the installer while everything still runs.
 install_pbh() {
   if [ -f "$lib/pbh" ]; then cp "$lib/pbh" "$work/previous-pbh"; fi
-  if [ -f /usr/local/bin/pbh ]; then cp /usr/local/bin/pbh "$work/previous-command"; fi
-  if [ -f "$images" ]; then $elevate cp "$images" "$work/previous-images"; fi
+  if [ -f "$lib/images.json" ]; then cp "$lib/images.json" "$work/previous-list"; fi
+  if [ -f "$command" ]; then cp "$command" "$work/previous-command"; fi
+  if $elevate test -f "$images"; then $elevate cp "$images" "$work/previous-images"; fi
   if [ -f "$unit" ]; then cp "$unit" "$work/previous-unit"; fi
+  $elevate install -d -m 0755 "$lib"
+  staged=true
+  { $elevate install -m 0755 "$work/pbh" "$lib/pbh.new" && $elevate install -m 0644 "$work/images.json" "$lib/images.json.new" &&
+    $elevate install -m 0755 "$work/pbh" "$command.new"; } || fail "Could not write pbh; free disk space and rerun. Nothing was changed."
   mutation_started=true
   if systemctl is-active --quiet paperboat-selfhost.service; then
     previous_active=true
     $elevate timeout 30 systemctl stop paperboat-selfhost.service
   fi
-  $elevate install -d -m 0755 "$lib"
-  $elevate install -m 0755 "$work/pbh" "$lib/pbh.new"
-  $elevate mv "$lib/pbh.new" "$lib/pbh"
-  $elevate install -m 0755 "$work/pbh" /usr/local/bin/pbh
-  # sudo and doas reset the environment: pass on the log sizes pbh install reads (empty is pbh's default).
-  $elevate env PAPERBOAT_LOG_MAX_SIZE="${PAPERBOAT_LOG_MAX_SIZE:-}" PAPERBOAT_LOG_KEEP_FREE="${PAPERBOAT_LOG_KEEP_FREE:-}" \
-    "$lib/pbh" install "$@"
+  $elevate mv -f "$lib/pbh.new" "$lib/pbh"
+  $elevate mv -f "$lib/images.json.new" "$lib/images.json"
+  $elevate mv -f "$command.new" "$command"
+  [ "$setup" = true ] || $elevate "$lib/pbh" install "$@"
   installation_complete=true
 }
 
 main() {
+  join=${PAPERBOAT_JOIN:-}
+  unset PAPERBOAT_JOIN
   check_host
-  choice=$(choose_component "$@")
-  [ -z "$choice" ] || set -- "--$choice" "$@"
+  check_arguments "$@"
   find_elevate
+  choose_setup "$@"
   work=$(mktemp -d)
-  previous_active=false mutation_started=false installation_complete=false
+  previous_active=false staged=false mutation_started=false installation_complete=false
   trap cleanup EXIT
   trap 'exit 130' HUP INT TERM
+  # The join token goes to pbh in a file only this user can read: sudo writes the commands it runs to a log.
+  if [ -n "$join" ]; then
+    (umask 077 && printf '%s\n' "$join" > "$work/join")
+    set -- "$@" --join-file "$work/join"
+  fi
+  # pbh takes nothing from this shell, so it gets the web proxy the same way.
+  proxy=${https_proxy:-${HTTPS_PROXY:-${http_proxy:-${HTTP_PROXY:-}}}} proxy_file=''
+  if [ -n "$proxy" ]; then
+    (umask 077 && printf '%s\n' "$proxy" > "$work/proxy")
+    proxy_file=$work/proxy
+    set -- "$@" --proxy-file "$proxy_file"
+  fi
   resolve_version
   download_and_verify
-  "$work/pbh" check-host # pbh owns the supported-host policy; refuse before privileged changes
+  # pbh owns the supported-host policy and asks whether the install line can still be used; refuse before privileged changes.
+  if [ -n "$join" ]; then "$work/pbh" check-host --api "$api" --join-file "$work/join" ${control_ca:+--control-ca "$control_ca"} ${proxy_file:+--proxy-file "$proxy_file"}; else "$work/pbh" check-host; fi
   ensure_docker
   install_pbh "$@"
+  [ "$setup" = false ] || run_setup "$@"
 }
 
 main "$@"

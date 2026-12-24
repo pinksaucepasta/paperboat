@@ -12,28 +12,34 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// pb domain: domains added once to the workspace, then used by any tunnel or preview hostname under them
-// (`pb tunnel create --domain app.example.com`, `pb preview --domain app.example.com`).
+// pb domain: domains added once to the workspace, then used by any tunnel hostname under them
+// (`pb tunnel create --domain app.example.com`, `pb tunnel 3000 --domain app.example.com`), or by the machines' private names.
 func domainCobraCommand() *cobra.Command {
 	root := &cobra.Command{Use: "domain", Short: "Add your own domains to the workspace", Long: `Add a domain you control (example.com or dev.example.com) once. After its DNS records
 are in place and it shows verified, any name one level under it (app.example.com) can be used by
-tunnels and previews with --domain, with HTTPS from one shared certificate.`, Args: commandArgs(cobra.NoArgs)}
+tunnels with --domain, with HTTPS from one shared certificate. A domain added with
+--for private names your machines instead (homelab.example.com), on your own computers and phones only.`, Args: commandArgs(cobra.NoArgs)}
 	root.AddCommand(domainAddCommandV1(), domainListCommandV1(), domainShowCommandV1(), domainVerifyCommandV1(), domainRemoveCommandV1())
 	return root
 }
 
 func domainAddCommandV1() *cobra.Command {
-	c := &cobra.Command{Use: "add <domain>", Short: "Add a domain and show its DNS records", Example: "  pb domain add dev.example.com", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(c *cobra.Command, args []string) error {
+	c := &cobra.Command{Use: "add <domain>", Short: "Add a domain and show its DNS records", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(c *cobra.Command, args []string) error {
 		client, err := backendForCommand(c)
 		if err != nil {
 			return err
 		}
-		domain, err := client.AddWorkspaceDomain(c.Context(), strings.TrimSpace(args[0]))
+		purpose, _ := c.Flags().GetString("for")
+		if purpose != api.DomainForTunnels && purpose != api.DomainForPrivate {
+			return localArgumentError("--for is tunnels or private")
+		}
+		domain, err := client.AddWorkspaceDomain(c.Context(), strings.TrimSpace(args[0]), purpose)
 		if err != nil {
 			return err
 		}
 		return writeWorkspaceDomain(c, domain, fmt.Sprintf("Added %s. Add these records at your DNS provider, then run `pb domain verify %s`.", domain.Hostname, domain.Hostname))
 	}}
+	c.Flags().String("for", api.DomainForTunnels, "what the domain is for: tunnels (public) or private (your machines, only on your computers and phones)")
 	c.Flags().Bool("json", false, "print JSON")
 	return c
 }
@@ -52,11 +58,15 @@ func domainListCommandV1() *cobra.Command {
 			return writeCLIJSON(c.OutOrStdout(), map[string]any{"items": domains})
 		}
 		if len(domains) == 0 {
-			_, err := fmt.Fprintln(c.OutOrStdout(), "No domains yet. Add one with `pb domain add <domain>` to use your own names for tunnels and previews.")
+			_, err := fmt.Fprintln(c.OutOrStdout(), "No domains yet. Add one with `pb domain add <domain>` to use your own names for tunnels, or for your machines with --for private.")
 			return err
 		}
 		for _, d := range domains {
-			if _, err := fmt.Fprintf(c.OutOrStdout(), "%s\t%s\tcertificate %s\t%d in use\n", d.Hostname, domainStateText(d.State), d.Certificate.State, len(d.UsedBy)+d.UsedByOthers); err != nil {
+			use := fmt.Sprintf("certificate %s\t%d in use", d.Certificate.State, len(d.UsedBy)+d.UsedByOthers)
+			if d.Purpose == api.DomainForPrivate {
+				use = "private access"
+			}
+			if _, err := fmt.Fprintf(c.OutOrStdout(), "%s\t%s\t%s\n", d.Hostname, domainStateText(d.State), use); err != nil {
 				return err
 			}
 		}
@@ -119,6 +129,9 @@ func domainVerifyCommandV1() *cobra.Command {
 			}
 			return domainRefusal(fmt.Sprintf("%s is verified but its certificate could not be issued yet; Paperboat retries, see `pb domain show %s`", domain.Hostname, domain.Hostname))
 		}
+		if domain.Purpose == api.DomainForPrivate {
+			return writeWorkspaceDomain(c, domain, fmt.Sprintf("%s is verified. Your machines get their names under it on every computer and phone of the workspace by themselves, for example homelab.%s.", domain.Hostname, domain.Hostname))
+		}
 		return writeWorkspaceDomain(c, domain, fmt.Sprintf("%s is verified. Use any name under it: pb tunnel create web --domain app.%s", domain.Hostname, domain.Hostname))
 	}}
 	c.Flags().Duration("timeout", 2*time.Minute, "how long to wait for verification and the certificate")
@@ -127,7 +140,7 @@ func domainVerifyCommandV1() *cobra.Command {
 }
 
 func domainRemoveCommandV1() *cobra.Command {
-	c := &cobra.Command{Use: "remove <domain>", Short: "Remove a domain no tunnel or preview uses", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(c *cobra.Command, args []string) error {
+	c := &cobra.Command{Use: "remove <domain>", Short: "Remove a domain no tunnel uses", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(c *cobra.Command, args []string) error {
 		client, err := backendForCommand(c)
 		if err != nil {
 			return err
@@ -216,6 +229,10 @@ func writeWorkspaceDomain(c *cobra.Command, d api.WorkspaceDomain, note string) 
 			need = "required: proves you control the domain"
 		case "routing":
 			need = "required: sends names under it to Paperboat"
+		case "private_access":
+			need = "required: sends names under it to the computer that opens them"
+		case "region_routing":
+			need = "optional: the address of your TCP and UDP tunnels in that region"
 		case "apex_routing":
 			need = "optional: only to serve " + d.Hostname + " itself"
 		}
@@ -227,18 +244,15 @@ func writeWorkspaceDomain(c *cobra.Command, d api.WorkspaceDomain, note string) 
 			}
 		}
 	}
-	fmt.Fprintf(&b, "Certificate: %s", d.Certificate.State)
-	if d.Certificate.ExpiresAt != "" {
-		fmt.Fprintf(&b, " until %s", d.Certificate.ExpiresAt)
-	}
-	b.WriteString("\n")
-	if d.Certificate.Failure != nil {
-		fmt.Fprintf(&b, "  %s\n", d.Certificate.Failure.Message)
+	if d.Purpose == api.DomainForPrivate {
+		b.WriteString("For: private access\n")
+	} else {
+		writeDomainCertificate(&b, d)
 	}
 	if len(d.UsedBy)+d.UsedByOthers > 0 {
 		b.WriteString("Used by:\n")
 		for _, u := range d.UsedBy {
-			fmt.Fprintf(&b, "  https://%s\t%s %s\n", u.Hostname, u.Kind, u.Name)
+			fmt.Fprintf(&b, "  %s\t%s\n", u.Hostname, u.Name)
 		}
 		if d.UsedByOthers > 0 {
 			fmt.Fprintf(&b, "  %d others you cannot see\n", d.UsedByOthers)
@@ -249,4 +263,15 @@ func writeWorkspaceDomain(c *cobra.Command, d api.WorkspaceDomain, note string) 
 	}
 	_, err := io.WriteString(w, b.String())
 	return err
+}
+
+func writeDomainCertificate(b *strings.Builder, d api.WorkspaceDomain) {
+	fmt.Fprintf(b, "Certificate: %s", d.Certificate.State)
+	if d.Certificate.ExpiresAt != "" {
+		fmt.Fprintf(b, " until %s", d.Certificate.ExpiresAt)
+	}
+	b.WriteString("\n")
+	if d.Certificate.Failure != nil {
+		fmt.Fprintf(b, "  %s\n", d.Certificate.Failure.Message)
+	}
 }

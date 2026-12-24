@@ -5,7 +5,7 @@ Run on a paired machine whose account has more than one machine and more than on
   1. `pb machine list --limit 1` shows one machine and "Showing 1 of N machines" with N from the server;
      `--all` returns all N
   2. `pb inbox requests --limit 1` shows one request and "Showing 1 of N"
-  3. `pb preview list` and `pb tunnel list` with `--limit 1` return at most one item; a next_cursor, when present,
+  3. `pb tunnel list` with `--limit 1` return at most one item; a next_cursor, when present,
      leads to a different item
 """
 import json
@@ -54,14 +54,13 @@ def main():
     requests = data('inbox', 'requests', '--limit', '1')
     if len(requests['requests']) != 1 or requests['total'] < 2 or 'Showing 1 of %d' % requests['total'] not in pb('inbox', 'requests', '--limit', '1'):
         raise RuntimeError('inbox requests --limit 1 is not one request of the server total')
-    for noun in ('preview', 'tunnel'):
-        page = data(noun, 'list', '--limit', '1')
-        if len(page['items']) > 1:
-            raise RuntimeError('%s list --limit 1 returned %d items' % (noun, len(page['items'])))
-        if page.get('next_cursor'):
-            second = data(noun, 'list', '--limit', '1', '--cursor', page['next_cursor'])
-            if second['items'] == page['items']:
-                raise RuntimeError('%s list --cursor returned the same page' % noun)
+    page = data('tunnel', 'list', '--limit', '1')
+    if len(page['items']) > 1:
+        raise RuntimeError('tunnel list --limit 1 returned %d items' % len(page['items']))
+    if page.get('next_cursor'):
+        second = data('tunnel', 'list', '--limit', '1', '--cursor', page['next_cursor'])
+        if second['items'] == page['items']:
+            raise RuntimeError('tunnel list --cursor returned the same page')
     print(json.dumps({'check': 'cli-paging', 'status': 'PASS', 'machines_total': total, 'inbox_total': requests['total']}))
 
 

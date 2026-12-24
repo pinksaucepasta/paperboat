@@ -40,7 +40,7 @@ export const finishedStates = new Set<EnrollmentState>([
 
 // Mirrors `machinealias.Valid` in paperboat-server/internal/machinealias/alias.go.
 const reservedNames = new Set(
-  "api auth bugreport config connect doctor e2ee exec inbox internal login logout machine pb ping preview serve session sessions ssh status transfer wait www".split(
+  "api auth bugreport config connect doctor e2ee exec inbox internal login logout machine pb ping serve session sessions ssh status transfer wait www".split(
     " ",
   ),
 )
@@ -79,20 +79,30 @@ export function nameTakenProblem(
   return `A machine named ${value} already exists in ${workspaceLabel}. Choose another name.`
 }
 
-/** The server publishes `curl -fsSL <installer> | sh`; the installer address is the part to reuse. */
-export function installUrlFrom(bootstrapCommand: string | undefined): string | undefined {
-  return bootstrapCommand?.match(/https:\/\/[^\s'"|]+/)?.[0]
+/** Where the installer is, and what it needs besides a token: an own server's address and version (PB_SERVER, PB_VERSION). */
+export type Installer = { url: string; variables: string[][] }
+
+/** The same from the client configuration. */
+export const installerOf = (config: Schemas["ClientConfiguration"]): Installer => ({
+  url: config.installer_base_url.replace(/\/+$/, ""),
+  variables: [["PB_SERVER", config.installer_server_url], ["PB_VERSION", config.installer_version]].filter((v): v is string[] => Boolean(v[1])),
+})
+
+/** The server publishes `curl -fsSL <installer> | [PB_SERVER='…' PB_VERSION='…'] sh`: its parts, for either shell. */
+export function installerFrom(bootstrapCommand: string | undefined): Installer | undefined {
+  const url = bootstrapCommand?.match(/https:\/\/[^\s'"|]+/)?.[0]
+  return url ? { url, variables: Array.from(bootstrapCommand!.matchAll(/(PB_[A-Z]+)='([^']*)'/g), ([, key, value]) => [key, value]) } : undefined
 }
 
 /**
  * One address for both shells (it serves install.sh to curl and install.ps1 to PowerShell). The same token goes to
  * either one in the installer's environment, never in a URL: `PB_TOKEN` and, for a chosen name, `PB_NAME`.
  */
-export function installCommand(installUrl: string, shell: Shell, token?: string, name?: string): string {
-  const variables = token ? [["PB_TOKEN", token], ...(name ? [["PB_NAME", name]] : [])] : []
+export function installCommand({ url, variables: server }: Installer, shell: Shell, token?: string, name?: string): string {
+  const variables = [...server, ...(token ? [["PB_TOKEN", token], ...(name ? [["PB_NAME", name]] : [])] : [])]
   return shell === "posix"
-    ? `curl -fsSL ${installUrl} | ${variables.map(([key, value]) => `${key}='${value}' `).join("")}sh`
-    : `${variables.map(([key, value]) => `$env:${key}='${value}'; `).join("")}irm ${installUrl} | iex`
+    ? `curl -fsSL ${url} | ${variables.map(([key, value]) => `${key}='${value}' `).join("")}sh`
+    : `${variables.map(([key, value]) => `$env:${key}='${value}'; `).join("")}irm ${url} | iex`
 }
 
 /** `workspace` is "personal" (the default) or the team the machine joins when it pairs. */

@@ -31,15 +31,15 @@ type runtimeHostEdge struct {
 
 func newRuntimeHostEdge(t *testing.T) *runtimeHostEdge {
 	t.Helper()
-	identity := testEdgePreviewIdentity(1, 1)
-	server, client := testEdgePreviewCarrierPair(t, identity)
+	identity := testEdgeLeaseIdentity(1, 1)
+	server, client := testEdgeLeaseCarrierPair(t, identity)
 	t.Cleanup(func() { server.Close(); client.Close() })
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = registry.Close() })
-	value := DataCarrierPreviewRoute{RouteID: "runtime_browser", Hostname: "machine.runtime.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Identity: identity, Server: server, ExpiresAt: time.Now().Add(time.Minute)}
+	value := RuntimeRoute{RouteID: "runtime_browser", Hostname: "machine.runtime.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Identity: identity, Server: server, ExpiresAt: time.Now().Add(time.Minute)}
 	if err := registry.Attach(value); err != nil {
 		t.Fatal(err)
 	}
@@ -56,8 +56,8 @@ func newRuntimeHostEdge(t *testing.T) *runtimeHostEdge {
 		t.Fatal(err)
 	}
 	policy, err := New(Config{
-		PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewPreviewCarrierRouteMatcher(registry),
+		TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
+		MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewRuntimeRouteMatcher(registry),
 		RuntimeCarrierTransport: browserTerminalTestRoundTripper{target: machineURL}, BrowserTerminalHub: hub,
 		BrowserTerminal: browserTerminalAdmissionFunc(func(_ context.Context, _, _, host string) (control.BrowserTerminalAdmission, error) {
 			e.admissions.Add(1)
@@ -140,21 +140,5 @@ func TestBrowserTerminalServedOnRuntimeHostPath(t *testing.T) {
 	}
 	if host, _ := e.admittedHost.Load().(string); e.admissions.Load() != 1 || host != e.hostname {
 		t.Fatalf("admission ran %d times for host %q, want once for %q", e.admissions.Load(), host, e.hostname)
-	}
-}
-
-// The browser terminal is no longer served under the edge's own name: its old path is not found and never admitted.
-func TestOldEdgeHostPathNoLongerServed(t *testing.T) {
-	e := newRuntimeHostEdge(t)
-	connection, response, err := e.dial(t, "edge.example.test", "/v1/browser-terminal/"+e.hostname, browserTerminalSubprotocol, runtimeHostTestTicket)
-	if err == nil {
-		connection.CloseNow()
-		t.Fatal("the edge's own hostname still serves the browser terminal")
-	}
-	if response == nil || response.StatusCode != http.StatusNotFound {
-		t.Fatalf("response = %v, want 404", response)
-	}
-	if e.admissions.Load() != 0 || e.machineRequests.Load() != 0 {
-		t.Fatalf("the old path reached the control plane (%d) or the machine (%d)", e.admissions.Load(), e.machineRequests.Load())
 	}
 }

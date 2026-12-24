@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/devicetype"
+	"github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/sessionname"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
@@ -255,7 +256,7 @@ func (s *Service) PairingOwner(ctx context.Context, token string) (string, strin
 func (s *Service) RemovedBy(ctx context.Context, userID, userMachineID string) (bool, error) {
 	var removed bool
 	err := s.db.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.user_machines WHERE id=$1 AND user_id=$2 AND (deleted_at IS NOT NULL OR revoked_at IS NOT NULL))
- OR EXISTS(SELECT 1 FROM paperboat.audit_events WHERE event_type='user_machine.final_deleted' AND resource_type='user_machine' AND resource_id=$1 AND actor_user_id=$2)`, userMachineID, userID).Scan(&removed)
+ OR EXISTS(SELECT 1 FROM paperboat.audit_events WHERE event_type='machine.deleted' AND resource_type='user_machine' AND resource_id=$1 AND actor_user_id=$2)`, userMachineID, userID).Scan(&removed)
 	return removed, err
 }
 
@@ -264,7 +265,7 @@ func (s *Service) auditRename(ctx context.Context, tx *db.Tx, userID, previous s
 	if row.Alias == previous {
 		return nil
 	}
-	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user_machine.renamed", ResourceType: "user_machine", ResourceID: row.ID, IdempotencyKey: "user_machine.renamed:" + row.ID + ":" + strconv.FormatInt(row.Version, 10), Metadata: map[string]any{"alias": row.Alias, "version": row.Version}})
+	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.renamed", ResourceType: "user_machine", ResourceID: row.ID, IdempotencyKey: "machine.renamed:" + row.ID + ":" + strconv.FormatInt(row.Version, 10), Metadata: map[string]any{"alias": row.Alias, "version": row.Version}})
 }
 
 func (s *Service) Rename(ctx context.Context, userID, userMachineID, alias string) (UserMachine, error) {
@@ -312,7 +313,7 @@ func (s *Service) Update(ctx context.Context, userID, userMachineID string, alia
 				return err
 			}
 			result = mapMachine(row)
-			if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user_machine.renamed", ResourceType: "user_machine", ResourceID: userMachineID, IdempotencyKey: "user_machine.renamed:" + userMachineID + ":" + strconv.FormatInt(row.Version, 10), Metadata: map[string]any{"alias": *alias, "version": row.Version}}); err != nil {
+			if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.renamed", ResourceType: "user_machine", ResourceID: userMachineID, IdempotencyKey: "machine.renamed:" + userMachineID + ":" + strconv.FormatInt(row.Version, 10), Metadata: map[string]any{"alias": *alias, "version": row.Version}}); err != nil {
 				return err
 			}
 		}
@@ -325,7 +326,7 @@ func (s *Service) Update(ctx context.Context, userID, userMachineID string, alia
 				return err
 			}
 			result = mapMachine(row)
-			return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user_machine.device_type_set", ResourceType: "user_machine", ResourceID: userMachineID, IdempotencyKey: "user_machine.device_type_set:" + userMachineID + ":" + strconv.FormatInt(row.Version, 10), Metadata: map[string]any{"device_type": *deviceType, "version": row.Version}})
+			return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.type_changed", ResourceType: "user_machine", ResourceID: userMachineID, IdempotencyKey: "machine.type_changed:" + userMachineID + ":" + strconv.FormatInt(row.Version, 10), Metadata: map[string]any{"device_type": *deviceType, "version": row.Version}})
 		}
 		return nil
 	})
@@ -384,7 +385,7 @@ func (s *Service) createTerminalSession(ctx context.Context, userID, sourceMachi
 	}
 	id := newID("terminal")
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := teams.Lock(ctx, tx); err != nil {
+		if err := teams.LockReads(ctx, tx); err != nil {
 			return err
 		}
 		scope, scoped := workspace.FromContext(ctx)
@@ -424,8 +425,8 @@ func (s *Service) createTerminalSession(ctx context.Context, userID, sourceMachi
 				if err != nil {
 					return err
 				}
-				// teams.Lock serializes admission across machines. Skip every
-				// retained handle for this owner, including closed sessions.
+				// Skip every retained handle for this owner, including closed sessions. Two terminals opened at once on
+				// two machines cannot take the same one: the transaction is serializable.
 				var used bool
 				if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_machine_terminal_sessions WHERE owner_account=$1 AND lower(name)=lower($2))`, userID, sessionName).Scan(&used); err != nil {
 					return err
@@ -543,7 +544,7 @@ func (s *Service) RenameTerminalSession(ctx context.Context, userID, userMachine
 	}
 	var result TerminalSession
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := teams.Lock(ctx, tx); err != nil {
+		if err := teams.LockReads(ctx, tx); err != nil {
 			return err
 		}
 		workspaceSet, workspaceTeamID := machineaccess.WorkspaceTeam(ctx)
@@ -594,7 +595,7 @@ func (s *Service) DeleteTerminalSession(ctx context.Context, userID, userMachine
 }
 func (s *Service) transitionTerminalSession(ctx context.Context, userID, machine, id string, remove bool) (bool, error) {
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := teams.Lock(ctx, tx); err != nil {
+		if err := teams.LockReads(ctx, tx); err != nil {
 			return err
 		}
 		scope, scoped := workspace.FromContext(ctx)
@@ -897,7 +898,7 @@ func minInt(left, right int) int {
 }
 
 func mapTerminalSession(row dbsqlc.UserMachineTerminalSession) TerminalSession {
-	session := TerminalSession{ID: row.ID, Name: row.Name, IsDefault: row.IsDefault, State: terminalDisplayState(row.DesiredState, row.RuntimeState, false), CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
+	session := TerminalSession{ID: row.ID, Name: row.Name, Named: !naming.Automatic(row.Name), IsDefault: row.IsDefault, State: terminalDisplayState(row.DesiredState, row.RuntimeState, false), CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
 	if !row.IsDefault {
 		session.ExpiresAt = terminalSessionExpiresAt(row.RuntimeState, row.ClosedAt)
 	}
@@ -908,8 +909,12 @@ func mapTerminalSession(row dbsqlc.UserMachineTerminalSession) TerminalSession {
 	return session
 }
 
-// terminalReportFresh is how long a host's own signed report of its sessions stands (terminalInventoryQuery says it in SQL).
-const terminalReportFresh = 15 * time.Minute
+// terminalReportFresh is how long a host's own signed report of its sessions stands: a host reports a change at once and
+// otherwise at most machineservices.MaximumReportGap apart. terminalReportFreshSQL says it in SQL.
+const (
+	terminalReportFresh    = 2 * machineservices.MaximumReportGap
+	terminalReportFreshSQL = `interval '3 hours'`
+)
 
 // listedTerminalSession is a stored session on its machine: it runs while the machine is online and its report is fresh.
 func (s *Service) listedTerminalSession(row dbsqlc.UserMachineTerminalSession, machine UserMachine) TerminalSession {
@@ -939,8 +944,7 @@ func (s *Service) Disconnect(ctx context.Context, userID, userMachineID string) 
 	if err := s.revokeUserMachineControl(ctx, userID, userMachineID, false); err != nil {
 		return err
 	}
-	auditErr := s.audit.Write(ctx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user_machine.disconnected", ResourceType: "user_machine", ResourceID: userMachineID, IdempotencyKey: "user_machine.disconnected:" + userMachineID, Metadata: map[string]any{}})
-	return errors.Join(auditErr, s.RevokeUserMachineSessions(ctx, userMachineID, "user_machine_disconnected"))
+	return s.RevokeUserMachineSessions(ctx, userMachineID, "user_machine_disconnected")
 }
 
 func expireAuthenticatedMachineInstallationPairingsTx(ctx context.Context, tx *db.Tx, machineID string, now time.Time) error {
@@ -980,8 +984,8 @@ func (s *Service) DeleteMachinesTx(ctx context.Context, tx *db.Tx, userID string
 		}
 		for _, m := range chunk {
 			if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser,
-				EventType: "user_machine.deleted", ResourceType: "user_machine", ResourceID: m.ID,
-				IdempotencyKey: "user_machine.deleted:" + m.ID, Metadata: map[string]any{"alias": m.Alias}}); err != nil {
+				EventType: "machine.removed", ResourceType: "user_machine", ResourceID: m.ID,
+				IdempotencyKey: "machine.removed:" + m.ID, Metadata: map[string]any{"alias": m.Alias}}); err != nil {
 				return err
 			}
 		}
@@ -1042,12 +1046,12 @@ func (s *Service) revokeUserMachineControlTx(ctx context.Context, tx *db.Tx, use
 	if err := db.RevokeMachineEnvironmentTx(ctx, tx, machine.EnvironmentID, now); err != nil {
 		return err
 	}
+	event := "machine.disconnected"
 	if deleted {
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser,
-			EventType: "user_machine.deleted", ResourceType: "user_machine", ResourceID: machine.ID,
-			IdempotencyKey: "user_machine.deleted:" + machine.ID, Metadata: map[string]any{"alias": machine.Alias}})
+		event = "machine.removed"
 	}
-	return nil
+	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: event, ResourceType: "user_machine", ResourceID: machine.ID,
+		IdempotencyKey: event + ":" + machine.ID, Metadata: map[string]any{"alias": machine.Alias}})
 }
 
 // RevokeUserMachineSessions records revocation before attempting the downstream
@@ -1087,7 +1091,7 @@ func (s *Service) RevokeUserSessions(ctx context.Context, userID, reason string)
 // revokeMachinePeerCredentials revokes the machine's CLI sessions (its enrollment's) and its peer authority (its own
 // and those sessions' certificates) before the serializable revoke, in a short READ COMMITTED transaction under the
 // same account removal lock. Both bump the peer identities of the account's other machines (triggers
-// advance_peer_network_for_cli_session and advance_peer_network_for_certificate), rows those machines' configuration
+// end_cli_sessions and advance_peer_network_for_certificates), rows those machines' configuration
 // requests update all the time: in the serializable revoke the bumps lost every retry to them (40001, a restored prod
 // dump, 2026-11-20); at READ COMMITTED they wait for the writers' row locks and apply. The serializable revoke then
 // finds no active CLI session and no unrevoked certificate left and writes none of those rows. Invariants:
@@ -1108,6 +1112,6 @@ func (s *Service) revokeMachinePeerCredentials(ctx context.Context, userID, user
 		if err != nil {
 			return err
 		}
-		return db.RevokeMachinePeerCredentialsTx(ctx, tx, machine.UserID, machine.ID, s.now().UTC())
+		return db.RevokeMachinesPeerCredentialsTx(ctx, tx, []string{machine.ID}, s.now().UTC())
 	})
 }

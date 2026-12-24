@@ -3,13 +3,14 @@
 import { useQuery } from "@tanstack/react-query"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useWorkspace } from "@/lib/api"
+import { managesWorkspace, meQuery, useApiQuery, useWorkspace } from "@/lib/api"
+import { madeBy } from "@/lib/policy"
 import { failedSections, recipeQuery, type RecipeMachine } from "@/lib/recipes"
 import { sections } from "@/lib/sections"
 import { LoadError } from "@/components/load-error"
-import { StatusDot } from "@/components/machine-status"
+import { StatusDot } from "@/components/status-dot"
 import { RevokeRecipe, RotateRecipe } from "@/components/recipes/recipe-actions"
-import { DangerZone, Row, Section, SectionHeading } from "@/components/section"
+import { DangerRow, DangerZone, Row, Section, SectionHeading } from "@/components/section"
 import { ListSkeleton, SectionSkeleton } from "@/components/skeletons"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
@@ -21,6 +22,7 @@ const base = sections.recipes.href
 /** One recipe: its file, how it stands, its machines; rotate and revoke with the same impact text as the CLI. */
 export function RecipePage({ name }: { name: string }) {
   const workspace = useWorkspace()
+  const me = useApiQuery(meQuery).data
   const router = useRouter()
   const [dialog, setDialog] = useShellState<"rotate" | "revoke">("recipes/recipe-page.tsx:dialog")
   const query = useQuery(recipeQuery(workspace?.id ?? "", name))
@@ -38,20 +40,23 @@ export function RecipePage({ name }: { name: string }) {
     )
   }
   const { recipe, machines } = query.data
+  const manage = managesWorkspace(workspace)
   const limit = recipe.max_machines ? ` of ${recipe.max_machines}` : ""
   return (
     <div className="flex flex-col gap-8">
       <Section
         title="Recipe"
         action={
-          <div className="flex gap-2">
-            <Button variant="outline" size="lg" onClick={() => setDialog("rotate")}>
-              Rotate token
-            </Button>
-            <Button size="lg" render={<Link href={`${base}/${encodeURIComponent(recipe.name)}/edit`} />}>
-              Edit
-            </Button>
-          </div>
+          manage && (
+            <div className="flex gap-2">
+              <Button variant="outline" size="lg" onClick={() => setDialog("rotate")}>
+                Rotate token
+              </Button>
+              <Button size="lg" render={<Link href={`${base}/${encodeURIComponent(recipe.name)}/edit`} />}>
+                Edit
+              </Button>
+            </div>
+          )
         }
       >
         <Row label="Revision">{recipe.revision}</Row>
@@ -61,7 +66,7 @@ export function RecipePage({ name }: { name: string }) {
         <Row label="Expires">
           <Time iso={recipe.expires_at} relative />
         </Row>
-        <Row label="Created by">{recipe.created_by.replace(/^user:/, "")}</Row>
+        {workspace?.kind === "team" && <Row label="Created by">{madeBy(recipe.created_by, recipe.created_by_name, me?.email)}</Row>}
       </Section>
       <section className="flex flex-col gap-3">
         <SectionHeading title="File" />
@@ -81,12 +86,16 @@ export function RecipePage({ name }: { name: string }) {
           </ul>
         )}
       </section>
-      <DangerZone
-        title="Revoke this recipe"
-        description="Its token stops working and its machines are removed."
-        action="Revoke"
-        onAction={() => setDialog("revoke")}
-      />
+      {manage && (
+        <DangerZone>
+          <DangerRow
+            title="Revoke this recipe"
+            description="Its token stops working and its machines are removed."
+            action="Revoke"
+            onAction={() => setDialog("revoke")}
+          />
+        </DangerZone>
+      )}
       {dialog === "rotate" && (
         <RotateRecipe workspace={workspace.id} recipe={recipe} onClose={() => setDialog(undefined)} />
       )}

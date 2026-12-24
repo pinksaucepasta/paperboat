@@ -17,7 +17,7 @@ vets the same commit minutes later); gofmt, the rollback check and the source-po
 
 Where it runs: a CircleCI job of its own for each push (tools/circle-test.sh prepush: the pushed commit goes to a
 throwaway ci/ branch, one pipeline, the branch is deleted when it ends). Parallel pushes never queue behind each other,
-and nothing stays up afterwards. A failure names the CircleCI job link. It never runs on pbvm2, pbvm3, hermes or here.
+and nothing stays up afterwards. A failure names the CircleCI job link. It never runs on pbvm2, pbvm3 or here.
 PB_PREPUSH_HOST (an SSH destination or target alias) runs the same check on that Linux host instead, through
 tools/remote-test.sh, which holds the host's runner-board lock.
 
@@ -101,6 +101,13 @@ def recent_file_rollbacks(local, remote, main):
                 revision = line
         return versions
 
+    def taken(path, blob, changed_by, parents):
+        # A merge takes this version from a parent that already contains main's change: the commit that undid it there
+        # is judged itself, so its later merges are not (a file deleted on purpose, 2026-12-23).
+        return len(parents) > 1 and any(
+            (git("rev-parse", "--verify", "--quiet", f"{parent}:{path}", check=False).strip() or ZERO) == blob
+            and git("merge-base", changed_by, parent, check=False).strip() == changed_by for parent in parents)
+
     exclude = [f"^{main}"]
     if remote != ZERO and git("rev-parse", "--verify", f"{remote}^{{commit}}", check=False):
         exclude.append(f"^{remote}")
@@ -121,7 +128,7 @@ def recent_file_rollbacks(local, remote, main):
                 path = next(entries)
                 if old_blob != new_blob:
                     for previous, changed_by in previous_versions(path):
-                        if new_blob == previous and changed_by not in allowed:
+                        if new_blob == previous and changed_by not in allowed and not taken(path, new_blob, changed_by, parents):
                             undone.add((path, changed_by))
         for path, changed_by in sorted(undone):
             failures.append(f"{commit[:10]} restores {path!r} to its exact version before recent "

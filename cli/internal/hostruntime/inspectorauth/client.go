@@ -27,7 +27,7 @@ var (
 )
 
 // MachineSource issues the host's renewable machine identity material,
-// mirroring the preview dispatch and config-sync callers.
+// mirroring the tunnel dispatch and config-sync callers.
 type MachineSource interface {
 	Token(context.Context) (string, error)
 	Proof(_ context.Context, operationID, method, path string, body []byte) ([]byte, error)
@@ -71,7 +71,7 @@ func (c Config) AuthorizeFunc() (inspectorapi.AuthorizeFunc, error) {
 	copyClient.Transport = errorreport.TransportOperation(client.Transport, base, "inspector_authorization")
 	client = &copyClient
 	return func(ctx context.Context, grantToken, kind, resource, route, action string) (decision inspectorapi.Decision, returnErr error) {
-		if ctx == nil || strings.TrimSpace(grantToken) == "" || (kind != "preview" && kind != "tunnel") || strings.TrimSpace(resource) == "" || strings.TrimSpace(route) == "" || (action != "inspect" && action != "replay") {
+		if ctx == nil || strings.TrimSpace(grantToken) == "" || kind != "tunnel" || strings.TrimSpace(resource) == "" || strings.TrimSpace(route) == "" || (action != "inspect" && action != "replay") {
 			return inspectorapi.Decision{}, inspectorapi.ErrInvalid
 		}
 		body, err := json.Marshal(map[string]any{"credential_token": grantToken, "resource_kind": kind, "resource_id": resource, "route_id": route, "action": action})

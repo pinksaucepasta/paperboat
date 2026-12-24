@@ -267,7 +267,7 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 			return err
 		}
 		result = mapMachine(row)
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.setup", ResourceType: "machine", ResourceID: row.ID, IdempotencyKey: "machine.setup:" + row.ID})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.set_up", ResourceType: "machine", ResourceID: row.ID, IdempotencyKey: "machine.set_up:" + row.ID})
 	})
 	var aliasConflict *pgconn.PgError
 	if errors.As(err, &aliasConflict) && aliasConflict.Code == "23505" && (aliasConflict.ConstraintName == "user_machines_owner_alias" || aliasConflict.ConstraintName == "user_machines_active_alias") {
@@ -543,7 +543,7 @@ type CapabilityAvailability struct {
 
 type MachineCapabilities struct {
 	FileReceive          CapabilityAvailability `json:"file_receive"`
-	PreviewLaunch        CapabilityAvailability `json:"preview_launch"`
+	TunnelHost           CapabilityAvailability `json:"tunnel_host"`
 	TerminalHost         CapabilityAvailability `json:"terminal_host"`
 	SessionHost          CapabilityAvailability `json:"session_host"`
 	KeepAwake            CapabilityAvailability `json:"keep_awake"`
@@ -551,7 +551,7 @@ type MachineCapabilities struct {
 }
 
 func defaultConfiguredCapabilities() []string {
-	return []string{"file_receive", "preview_launch", "terminal_host", "session_host", "ssh_host", "keep_awake", "environment_injection"}
+	return []string{"file_receive", "tunnel_host", "terminal_host", "session_host", "ssh_host", "keep_awake", "environment_injection"}
 }
 
 type RuntimeDiagnostics struct {
@@ -595,6 +595,7 @@ func (s *Service) Overview(ctx context.Context, userID string) (Overview, error)
 type TerminalSession struct {
 	ID           string     `json:"id"`
 	Name         string     `json:"name"`
+	Named        bool       `json:"named"` // a person chose Name
 	Machine      string     `json:"machine"`
 	IsDefault    bool       `json:"is_default"`
 	State        string     `json:"state"`
@@ -643,7 +644,7 @@ func (s *Service) SetTransferDestinationDefault(ctx context.Context, userID, mac
 			return err
 		}
 		result = mapMachine(row)
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "transfer_destination.default_set", ResourceType: "user", ResourceID: userID, Metadata: map[string]any{"machine_id": machineID}})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "inbox.folder_changed", ResourceType: "user", ResourceID: userID, Metadata: map[string]any{"machine_id": machineID}})
 	})
 	return result, err
 }
@@ -654,7 +655,7 @@ func (s *Service) ClearTransferDestinationDefault(ctx context.Context, userID st
 		if err != nil || changed == 0 {
 			return err
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "transfer_destination.default_cleared", ResourceType: "user", ResourceID: userID})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "inbox.folder_reset", ResourceType: "user", ResourceID: userID})
 	})
 }
 
@@ -736,7 +737,7 @@ func (s *Service) SetTerminalSessionTransferDestination(ctx context.Context, use
 			return ErrTransferDestinationInvalid
 		}
 		result = mapMachine(row)
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "transfer_destination.session_set", ResourceType: "terminal_session", ResourceID: sessionID, Metadata: map[string]any{"machine_id": machineID}})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "inbox.session_folder_changed", ResourceType: "terminal_session", ResourceID: sessionID, Metadata: map[string]any{"machine_id": machineID}})
 	})
 	return result, err
 }
@@ -765,7 +766,7 @@ func (s *Service) ClearTerminalSessionTransferDestination(ctx context.Context, u
 		if updated.RowsAffected() != 1 {
 			return ErrNotFound
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "transfer_destination.session_cleared", ResourceType: "terminal_session", ResourceID: sessionID})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "inbox.session_folder_reset", ResourceType: "terminal_session", ResourceID: sessionID})
 	})
 }
 

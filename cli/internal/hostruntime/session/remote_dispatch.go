@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/history"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
 	"io"
 )
 
@@ -44,11 +46,12 @@ func ServeRemoteCall(ctx context.Context, m Service, op string, body json.RawMes
 		var args struct {
 			Request            CreateRequest
 			ManagedEnvironment []string
+			Record             *recordings.StartRequest
 		}
 		if err := decodeRemoteRequest(body, &args); err != nil {
 			return nil, ErrInvalidSession
 		}
-		v0, err := m.Create(WithLaunchEnvironment(ctx, args.ManagedEnvironment), args.Request)
+		v0, err := m.Create(recordings.WithRequest(WithLaunchEnvironment(ctx, args.ManagedEnvironment), args.Record), args.Request)
 		if err != nil {
 			return nil, err
 		}
@@ -155,6 +158,19 @@ func ServeRemoteCall(ctx context.Context, m Service, op string, body json.RawMes
 			V0 []byte
 			V1 uint64
 		}{v0, v1})
+	case "History":
+		var args struct {
+			Sessionid string
+			Request   HistoryRequest
+		}
+		if err := decodeRemoteRequest(body, &args); err != nil {
+			return nil, ErrInvalidSession
+		}
+		v0, err := m.History(args.Sessionid, args.Request)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(struct{ V0 protocol.TerminalHistoryPage }{v0})
 	case "BrowserReplayAttachment":
 		var args struct {
 			Sessionid          string
@@ -506,11 +522,12 @@ func ServeRemoteCall(ctx context.Context, m Service, op string, body json.RawMes
 		var args struct {
 			Sessionid          string
 			ManagedEnvironment []string
+			Record             *recordings.StartRequest
 		}
 		if err := decodeRemoteRequest(body, &args); err != nil {
 			return nil, ErrInvalidSession
 		}
-		v0, err := m.RestartContext(WithLaunchEnvironment(ctx, args.ManagedEnvironment), args.Sessionid)
+		v0, err := m.RestartContext(recordings.WithRequest(WithLaunchEnvironment(ctx, args.ManagedEnvironment), args.Record), args.Sessionid)
 		if err != nil {
 			return nil, err
 		}

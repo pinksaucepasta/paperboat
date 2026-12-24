@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
+	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/udpflow"
 )
@@ -50,7 +51,8 @@ type udpSocket interface {
 
 type udpPort struct {
 	number     uint16
-	listenerID string // of the local decision; empty for a port this edge only forwards
+	listenerID string             // of the local decision; empty for a port this edge only forwards
+	from       nodemesh.EntryPort // the tunnel another edge holds, for a port this edge only forwards
 	conn       udpSocket
 	back       atomic.Pointer[udpBack]
 	stopBack   context.CancelFunc
@@ -107,12 +109,12 @@ func (u *publicUDP) bind(number uint16) (*udpPort, error) {
 }
 
 // reconcile makes the ports match this edge's decisions, plus the ports other edges hold tunnels for.
-func (u *publicUDP) reconcile(ctx context.Context, decisions []connectorprotocol.IngressDecision, forwarded []uint16) error {
+func (u *publicUDP) reconcile(ctx context.Context, decisions []connectorprotocol.IngressDecision, forwarded []nodemesh.EntryPort) error {
 	desired := map[uint16]connectorprotocol.IngressDecision{}
 	now := time.Now()
 	for _, d := range decisions {
 		b := d.Binding
-		if b.Protocol != "udp" || b.Audience != "public" || !edgeports.PublicTCP(int(b.PublicPort)) || d.Validate(now.UTC()) != nil {
+		if b.Protocol != "udp" || b.Audience != "public" || !edgeports.PublicTCP(int(b.PublicPort)) || d.Validate(now.UTC()) != nil || !u.owner.entry(b.Entry) {
 			continue
 		}
 		// The database gives a number to one tunnel, so two decisions of one port are two carriers of one route.
@@ -120,17 +122,17 @@ func (u *publicUDP) reconcile(ctx context.Context, decisions []connectorprotocol
 			desired[b.PublicPort] = d
 		}
 	}
-	remote := make(map[uint16]bool, len(forwarded))
-	for _, number := range forwarded {
-		if _, local := desired[number]; !local {
-			remote[number] = true
+	remote := make(map[uint16]nodemesh.EntryPort, len(forwarded))
+	for _, port := range forwarded {
+		if _, local := desired[port.Port]; !local {
+			remote[port.Port] = port
 		}
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.inherit()
 	for number, port := range u.ports {
-		if _, local := desired[number]; !local && !remote[number] && !now.Before(port.preparedUntil) {
+		if _, local := desired[number]; !local && remote[number].Port == 0 && !now.Before(port.preparedUntil) {
 			u.drop(port)
 		}
 	}
@@ -149,14 +151,14 @@ func (u *publicUDP) reconcile(ctx context.Context, decisions []connectorprotocol
 	}
 	for number, d := range desired {
 		if port := ensure(number); port != nil && port.listenerID != d.Binding.ListenerID {
-			port.listenerID, port.preparedUntil = d.Binding.ListenerID, time.Time{}
+			port.listenerID, port.from, port.preparedUntil = d.Binding.ListenerID, nodemesh.EntryPort{}, time.Time{}
 			u.attach(port, newUDPRoute(u, d, port.write))
 		}
 	}
-	for number := range remote {
-		if port := ensure(number); port != nil && (port.back.Load() == nil || port.listenerID != "") {
-			port.listenerID = ""
-			u.attach(port, newUDPForward(u, number, port.write))
+	for number, from := range remote {
+		if port := ensure(number); port != nil && (port.back.Load() == nil || port.from != from) {
+			port.listenerID, port.from = "", from
+			u.attach(port, newUDPForward(u, from, port.write))
 		}
 	}
 	return first

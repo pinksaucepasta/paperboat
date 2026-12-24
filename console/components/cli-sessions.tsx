@@ -59,12 +59,12 @@ export function CliSessions() {
   const rows = devices(query.data?.items ?? [])
   const total = query.data?.pagination.total ?? 0
   const loading = Array.from({ length: 2 }, (_, index) => (
-    <div key={index} className="flex min-h-14 items-center justify-between gap-4 border-b border-divider">
+    <div key={index} className="flex min-h-14 items-center justify-between gap-3 border-b border-divider">
       <div className="flex flex-col gap-1">
         <Skeleton className="my-0.5 h-4 w-32" />
         <Skeleton className="my-0.5 h-4 w-48" />
       </div>
-      <Skeleton className="h-7 w-16" />
+      <Skeleton className="h-8 w-16" />
     </div>
   ))
   return (
@@ -78,7 +78,7 @@ export function CliSessions() {
         )
       }
     >
-      <div className="flex min-h-14 items-center justify-between gap-4 border-b border-divider text-sm">
+      <div className="flex min-h-14 items-center justify-between gap-3 border-b border-divider text-sm">
         <div className="flex min-w-0 flex-col">
           <span className="truncate font-medium">This browser</span>
           <span className="truncate text-muted-foreground">Web console · active now</span>
@@ -97,7 +97,7 @@ export function CliSessions() {
         rows.map((device) => (
           <div
             key={device.key}
-            className="flex min-h-14 items-center justify-between gap-4 border-b border-divider text-sm"
+            className="flex min-h-14 items-center justify-between gap-3 border-b border-divider text-sm"
           >
             <div className="flex min-w-0 flex-col">
               {device.machineId ? (

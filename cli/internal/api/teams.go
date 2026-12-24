@@ -74,12 +74,12 @@ type TeamTerminalSessionGrant struct {
 type TeamCreateRequest struct {
 	OperationID string `json:"operation_id"`
 	TeamID      string `json:"team_id"`
-	Seats       int    `json:"seats"`
-	Interval    string `json:"interval"`
-	SuccessURL  string `json:"success_url"`
-	CancelURL   string `json:"cancel_url"`
+	Seats       int    `json:"seats,omitempty"`
+	Interval    string `json:"interval,omitempty"`
+	SuccessURL  string `json:"success_url,omitempty"`
+	CancelURL   string `json:"cancel_url,omitempty"`
 	// TermsVersion is the no-refund consent version the buyer accepted (the server refuses without it).
-	TermsVersion string `json:"terms_version"`
+	TermsVersion string `json:"terms_version,omitempty"`
 }
 
 // TeamCheckout is the Stripe Checkout address that completes Team creation.
@@ -93,8 +93,6 @@ type TeamMutationRequest struct {
 	AccountID          string `json:"account_id"`
 	Role               string `json:"role"`
 	Confirmation       string `json:"confirmation"`
-	// ApproveNewMachines is the value for the machine_approval action.
-	ApproveNewMachines *bool `json:"approve_new_machines,omitempty"`
 	// ENVNamesListable is the value for the env_names action.
 	ENVNamesListable *bool `json:"env_names_listable,omitempty"`
 }

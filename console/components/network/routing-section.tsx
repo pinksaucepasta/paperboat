@@ -3,7 +3,7 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
-import { edgesQuery, useApiQuery, type Workspace } from "@/lib/api"
+import { managesWorkspace, edgesQuery, useApiQuery, type Workspace } from "@/lib/api"
 import {
   edgePairQuery,
   liveOf,
@@ -17,16 +17,15 @@ import {
   switchEdgesStoppingLive,
   type EdgePair,
   type LiveItem,
+  type PairRegion,
   type Region,
 } from "@/lib/network"
+import { useFeature } from "@/lib/features"
 import { useShellState } from "@/lib/use-shell-state"
-import { cn } from "@/lib/utils"
-import { InfoTip } from "@/components/info-tip"
-import { StatusDot } from "@/components/machine-status"
+import { Choice } from "@/components/choice"
 import { Section, SettingRow } from "@/components/section"
 import { StopAndSwitch, SwitchedEdges } from "@/components/network/switch-edges"
 import { Button } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -35,8 +34,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 
 /**
- * How your traffic uses your own regions: where tunnels and previews are served (the workspace's pair of regions,
- * Paperboat's or two of yours) and whether relayed traffic stays on your relays. Shown once you have a region;
+ * How your traffic uses your own regions: where tunnels are served (Paperboat's regions, or one or two of yours) and whether relayed traffic stays on your relays. Shown once you have a region;
  * Paperboat's regions are never listed. Owners and admins change the pair.
  */
 export function RoutingSection({ workspace }: { workspace: Workspace | undefined }) {
@@ -44,9 +42,10 @@ export function RoutingSection({ workspace }: { workspace: Workspace | undefined
   const scope = scopeOf(workspace)
   const id = workspace?.id ?? ""
   // Until the workspace is known the button is there (disabled), so it does not appear after the rows.
-  const manage =
-    !workspace || workspace.kind === "personal" || workspace?.role === "owner" || workspace?.role === "admin"
+  const manage = managesWorkspace(workspace)
   const [changing, setChanging] = useShellState("network/routing-section.tsx:changing", false)
+  // On a server with its own accounts the nodes that are not yours are its global nodes, not Paperboat's.
+  const ownServer = useFeature("own_accounts")
   const regions = useApiQuery({ ...regionsQuery(scope), enabled: Boolean(workspace) })
   const pair = useApiQuery({ ...edgePairQuery(id), enabled: Boolean(workspace) })
   // Without a region of yours there is no relay of yours to ask about.
@@ -66,7 +65,7 @@ export function RoutingSection({ workspace }: { workspace: Workspace | undefined
       ),
     onSuccess: async (_, on) => {
       await refreshNetwork(queryClient)
-      toast.success(on ? "Relayed traffic uses only your relays" : "Relayed traffic can use Paperboat’s relays")
+      toast.success(on ? "Relayed traffic uses only your relays" : ownServer ? "Relayed traffic can use global nodes" : "Relayed traffic can use Paperboat’s relays")
     },
     onError: (error) => errorToast("Couldn’t change relays", error),
   })
@@ -75,24 +74,27 @@ export function RoutingSection({ workspace }: { workspace: Workspace | undefined
   // While loading the rows keep their place (labels are real, values are placeholders); with no region of yours it goes.
   if (!loading && !regions.data?.length && !own) return null
   const relaysLoading = regions.isPending || (hasRegions && (pool.isPending || ownRelays.isPending))
-  const names = own
-    ? [pair.data?.primary, pair.data?.fallback]
-        .filter((region) => region !== undefined)
-        .map((region) => regions.data?.find((item) => item.id === region.id)?.name ?? region.name)
-    : []
+  const named = (region: PairRegion) => regions.data?.find((item) => own && item.id === region.id)?.name ?? region.name
+  const names = own ? [pair.data?.primary, pair.data?.fallback].filter((region) => region !== undefined).map(named) : []
+  const down = outage(pair.data, named)
 
   return (
     <>
       <Section title="Routing">
         <SettingRow
-          label="Tunnels and previews"
+          label="Tunnels"
           description={
             loading ? (
               <Skeleton className="my-0.5 h-4 w-40" />
-            ) : own ? (
-              `Served from ${names.join(" and ")}`
             ) : (
-              "Served from Paperboat"
+              <>
+                {own ? `Served from ${names.join(" and ")}` : ownServer ? "Served from global nodes" : "Served from Paperboat"}
+                {down && (
+                  <p role="status" className="mt-1 text-foreground" data-outage>
+                    {down}
+                  </p>
+                )}
+              </>
             )
           }
         >
@@ -106,7 +108,7 @@ export function RoutingSection({ workspace }: { workspace: Workspace | undefined
           <SettingRow
             label="Use only my relays"
             htmlFor="own-relays"
-            description="Relayed traffic never uses Paperboat’s relays."
+            description={ownServer ? "Relayed traffic never uses global nodes." : "Relayed traffic never uses Paperboat’s relays."}
           >
             <Switch
               id="own-relays"
@@ -124,46 +126,59 @@ export function RoutingSection({ workspace }: { workspace: Workspace | undefined
   )
 }
 
-/**
- * The two regions that serve, picked from yours. Both serve at once and every machine stays connected to both, so there
- * is no first and second: with two picked the others wait until one is unticked.
- */
-function RegionPair({ options, value, onChange }: { options: Region[]; value: string[]; onChange: (ids: string[]) => void }) {
+const noBackup = "none"
+
+/** One of your regions, with a dot that says whether it is ready now. */
+function RegionChoice({
+  name,
+  label,
+  options,
+  value,
+  onChange,
+  optional,
+}: {
+  name: string
+  label: string
+  options: Region[]
+  value: string | undefined
+  onChange: (id: string | undefined) => void
+  optional?: boolean
+}) {
   return (
-    <ul className="flex max-h-72 flex-col divide-y divide-divider overflow-y-auto border-y border-divider">
-      {options.map((region) => {
-        const checked = value.includes(region.id)
-        const full = value.length >= 2 && !checked
-        return (
-          <li key={region.id} data-serving-region={region.id}>
-            <label className={cn("flex min-h-11 items-center gap-3 px-1 py-2 text-sm", full && "opacity-50")}>
-              <Checkbox
-                checked={checked}
-                disabled={full}
-                onCheckedChange={(on) => onChange(on ? [...value, region.id] : value.filter((id) => id !== region.id))}
-              />
-              <span className="min-w-0 flex-1 truncate">
-                {region.name}
-                {region.name !== region.id && (
-                  <span className="font-mono text-xs text-muted-foreground"> {region.id}</span>
-                )}
-              </span>
-              <span className="shrink-0 text-muted-foreground">
-                {region.machines === 1 ? "1 machine" : `${region.machines} machines`}
-              </span>
-              <StatusDot online={region.ready > 0} />
-            </label>
-          </li>
-        )
-      })}
-    </ul>
+    <Field className="gap-1.5" data-serving={name}>
+      <FieldLabel>{label}</FieldLabel>
+      <Choice
+        field
+        min={1}
+        name={`network/routing-section.tsx:${name}`}
+        title={label}
+        value={value ?? noBackup}
+        label={value ? undefined : optional ? "No backup" : "Choose a region"}
+        options={[
+          ...(optional ? [{ value: noBackup, label: "No backup" }] : []),
+          ...options.map((region) => ({ value: region.id, label: region.name, online: region.ready > 0 })),
+        ]}
+        onChange={(next) => onChange(next === noBackup ? undefined : next)}
+      />
+    </Field>
   )
 }
 
+/** What a region that is down means for the workspace's tunnels; nothing while everything serves. */
+function outage(pair: EdgePair | null | undefined, name: (region: PairRegion) => string) {
+  const regions = pair ? [pair.primary, pair.fallback].filter((region) => region !== undefined) : []
+  const down = regions.filter((region) => region.status === "unavailable")
+  if (!down.length) return undefined
+  const up = regions.find((region) => region.status !== "unavailable")
+  if (up) return `${name(down[0])} is down. ${name(up)} serves your tunnels.`
+  if (down.length > 1) return `${down.map(name).join(" and ")} are down. Your tunnels are offline until one is back.`
+  return `${name(down[0])} is down and there is no backup region. Your tunnels are offline until it is back.`
+}
+
 /**
- * Where tunnels and previews are served: Paperboat's edges, or two of your own regions, both serving.
- * Paperboat's side takes the first two ready regions the server lists, which are not named here. Switching between
- * the two needs running previews and tunnels stopped first (409).
+ * Where tunnels are served: Paperboat's edges, or a region of your own and, if you want one, a backup; with two, both serve.
+ * Paperboat's side takes the first ready regions the server lists, two when there are two; they are not named here. Switching
+ * between Paperboat and your own needs running tunnels stopped first (409).
  */
 function ChangeServingDialog({
   workspace,
@@ -183,13 +198,10 @@ function ChangeServingDialog({
   const ownPair = current?.kind === "self_hosted" ? current : undefined
   const [from, setFrom] = useShellState<"paperboat" | "mine">("network/routing-section.tsx:from", "mine")
   const serving = [ownPair?.primary.id, ownPair?.fallback?.id].filter((id) => id !== undefined)
+  const ownServer = useFeature("own_accounts")
   const [regions, setRegions] = useShellState("network/routing-section.tsx:regions", serving)
   const listed = managed.data ?? []
-  const [first, second] = (
-    listed.filter((region) => region.status === "ready").length >= 2
-      ? listed.filter((region) => region.status === "ready")
-      : listed
-  ).map((region) => region.id)
+  const [first, second] = listed.filter((region) => region.status === "ready").map((region) => region.id)
   const choice = () =>
     from === "paperboat"
       ? { kind: "managed" as const, primaryRegion: first, fallbackRegion: second }
@@ -198,12 +210,11 @@ function ChangeServingDialog({
     from === "paperboat"
       ? current?.kind === "managed"
       : serving.length === regions.length && regions.every((id) => serving.includes(id))
-  const ready = !unchanged && (from === "paperboat" ? Boolean(first && second) : regions.length === 2)
+  const ready = !unchanged && Boolean(from === "paperboat" ? first : regions[0])
   const [switched, setSwitched] = useState<LiveItem[]>()
   // Changing who serves strands domains and what runs, so it ends on the cutover view; other regions of the same kind just close it.
   const changed = (pair: EdgePair, stopped: LiveItem[]) => {
     queryClient.setQueryData(edgePairQuery(workspace).queryKey, pair)
-    queryClient.invalidateQueries({ queryKey: ["previews"] })
     queryClient.invalidateQueries({ queryKey: ["tunnels"] })
     if (choice().kind === current?.kind) {
       toast.success("Regions changed")
@@ -227,6 +238,10 @@ function ChangeServingDialog({
     save.reset()
     stopAndSwitch.reset()
   }
+  const pick = (ids: (string | undefined)[]) => {
+    reset()
+    setRegions(ids.filter((id) => id !== undefined))
+  }
   if (switched)
     return (
       <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -247,7 +262,7 @@ function ChangeServingDialog({
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="gap-4 sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Tunnels and previews</DialogTitle>
+          <DialogTitle>Tunnels</DialogTitle>
         </DialogHeader>
         <Field className="gap-1.5">
           <FieldLabel>Served from</FieldLabel>
@@ -261,31 +276,37 @@ function ChangeServingDialog({
             variant="segmented"
           >
             <ToggleGroupItem value="mine">My regions</ToggleGroupItem>
-            <ToggleGroupItem value="paperboat">Paperboat</ToggleGroupItem>
+            <ToggleGroupItem value="paperboat">{ownServer ? "Global nodes" : "Paperboat"}</ToggleGroupItem>
           </ToggleGroup>
         </Field>
-        {from === "mine" && mine.data && options.length < 2 && (
-          <p className="text-sm text-muted-foreground">
-            You need two regions with an edge in each. {options.length === 1 ? "One is set up." : "None is set up yet."}
-          </p>
+        {from === "mine" && mine.data && options.length === 0 && (
+          <p className="text-sm text-muted-foreground">Add a node to one of your regions first.</p>
         )}
-        {from === "mine" && options.length >= 2 && (
-          <Field className="gap-1.5">
-            <FieldLabel className="flex items-center gap-1.5">
-              Choose two regions
-              <InfoTip label="About serving regions">
-                Every machine stays connected to both, and both serve your tunnels and previews.
-              </InfoTip>
-            </FieldLabel>
-            <RegionPair
+        {from === "mine" && options.length > 0 && (
+          <>
+            <RegionChoice
+              name="region"
+              label="Region"
               options={options}
-              value={regions}
-              onChange={(ids) => {
-                reset()
-                setRegions(ids)
-              }}
+              value={regions[0]}
+              onChange={(id) => pick([id, regions[1] === id ? undefined : regions[1]])}
             />
-          </Field>
+            {options.length > 1 && (
+              <RegionChoice
+                name="backup"
+                label="Backup region, optional"
+                optional
+                options={options.filter((region) => region.id !== regions[0])}
+                value={regions[1]}
+                onChange={(id) => pick([regions[0], id])}
+              />
+            )}
+            <p className="text-xs text-muted-foreground">
+              {regions[1]
+                ? "Both regions serve your tunnels. If one goes down, the other keeps them online."
+                : "With one region, your tunnels are offline while it is down."}
+            </p>
+          </>
         )}
         {failure && <p className="text-sm text-destructive">{failure}</p>}
         {live && live.items.length > 0 ? (
@@ -296,7 +317,7 @@ function ChangeServingDialog({
             onConfirm={() => stopAndSwitch.mutate()}
           />
         ) : (
-          live && <p className="text-sm text-destructive">Stop running previews and tunnels first.</p>
+          live && <p className="text-sm text-destructive">Stop running tunnels first.</p>
         )}
         <DialogFooter>
           <Button variant="ghost" size="lg" disabled={busy} onClick={onClose}>

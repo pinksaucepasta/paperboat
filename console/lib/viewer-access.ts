@@ -1,5 +1,5 @@
 /*
- * Who can open a terminal, a private preview or an HTTP tunnel route in a browser: the owner, plus an allow list of email
+ * Who can open a terminal, an HTTP tunnel route in a browser: the owner, plus an allow list of email
  * addresses and "*@domain" entries (the server's viewer policy). The server checks every entry again.
  */
 
@@ -8,7 +8,7 @@ export const maxViewers = 100
 
 /** What a save the server refuses as `edge_policy_transition_required` says instead of the server's sentence. */
 export const edgePolicyTransitionMessage =
-  "A public preview takes a list of emails or domains as it runs; to make it private or team-only, change its access first."
+  "A public tunnel takes a list of emails or domains as it runs; to make it private or team-only, change its access first."
 
 /** The sentence for a save refused as an unsupported edge transition, or null for any other error. */
 export const viewerSaveMessage = (error: unknown): string | null =>
@@ -24,7 +24,7 @@ export type ViewerPolicyView = {
 }
 
 // One "@", no spaces or list separators, and "*" only as the whole name before it. A domain has a dot. The one
-// check for terminal sharing, previews and tunnels (components/access-list.tsx); the server checks again.
+// check for terminal sharing and tunnels (components/access-list.tsx); the server checks again.
 const address = /^[^\s@*,;<>()"]+@[^\s@*,;<>()"/:.]+(\.[^\s@*,;<>()"/:.]+)+$/
 const wildcard = /^\*@[^\s@*,;<>()"/:.]+(\.[^\s@*,;<>()"/:.]+)+$/
 

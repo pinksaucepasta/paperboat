@@ -16,7 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
-	"github.com/pinksaucepasta/paperboat/cli/internal/prompt"
+	"github.com/pinksaucepasta/paperboat/shared/prompt"
 )
 
 func apiTokenCobraCommand() *cobra.Command {
@@ -69,7 +69,13 @@ func apiTokenCreateCommand() *cobra.Command {
 expires. --expires sets its lifetime in days (default 90d). --scope or
 --scope-file narrows it to a JSON list of {"dst", "allow", "ports"} entries
 using the policy's names: the token then sees and uses only what they cover.
-The secret is printed once; store it right away.`, Example: "  pb api-token create deploy\n  pb api-token create ci --expires 30d --scope '[{\"dst\":[\"tag:ci\"],\"allow\":[\"exec\"]}]'\n  pb api-token create ci --json", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
+--permission opens an area of the workspace, and may be repeated: machines,
+tunnels, recipes, config_sync, env, access_policy, members or regions_domains
+with =read or =change, and logs=read. A token with neither may do what you may,
+except buying, sign-in settings, making tokens, making or changing recipes, and
+deleting or giving away a team. recipes=change revokes recipes only; making,
+changing or rotating one needs you to sign in.
+The secret is printed once; store it right away.`, Example: "  pb api-token create deploy\n  pb api-token create ci --expires 30d --scope '[{\"dst\":[\"tag:ci\"],\"allow\":[\"exec\"]}]'\n  pb api-token create audit --permission logs=read --permission machines=read\n  pb api-token create ci --json", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
 		expires, _ := command.Flags().GetString("expires")
 		days, err := parseExpiryDays(expires)
 		if err != nil {
@@ -79,11 +85,12 @@ The secret is printed once; store it right away.`, Example: "  pb api-token crea
 		if err != nil {
 			return err
 		}
+		permissions, _ := command.Flags().GetStringToString("permission")
 		client, workspace, err := policyClient(command, args)
 		if err != nil {
 			return err
 		}
-		created, err := client.CreateAPIToken(command.Context(), workspace, api.APITokenCreate{Name: args[0], ExpiresInDays: days, Scope: scope})
+		created, err := client.CreateAPIToken(command.Context(), workspace, api.APITokenCreate{Name: args[0], ExpiresInDays: days, Scope: scope, Permissions: permissions})
 		if details, ok := api.PolicyDetails(err, "invalid_api_token_scope"); ok {
 			printPolicyErrors(command.ErrOrStderr(), details.Errors)
 		}
@@ -100,6 +107,7 @@ The secret is printed once; store it right away.`, Example: "  pb api-token crea
 	}}
 	command.Flags().String("expires", "90d", "lifetime in days, such as 30d")
 	command.Flags().String("scope", "", "JSON list of {dst, allow, ports} entries that narrow the token")
+	command.Flags().StringToString("permission", nil, "an area and level the token gets, such as logs=read")
 	command.Flags().String("scope-file", "", "read the scope from a JSON file")
 	command.Flags().Bool("json", false, "print JSON, including the secret")
 	return command
@@ -167,7 +175,7 @@ func printAPITokens(w io.Writer, tokens []api.APIToken) error {
 		if token.LastUsedAt != nil {
 			lastUsed = token.LastUsedAt.Local().Format("2006-01-02 15:04")
 		}
-		if len(token.Scope) > 0 {
+		if len(token.Scope) > 0 || len(token.Permissions) > 0 {
 			scoped = "yes"
 		}
 		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", token.Name, apiTokenState(token, now), token.ExpiresAt.Local().Format("2006-01-02"), lastUsed, scoped, token.CreatedBy, token.ID)

@@ -78,6 +78,9 @@ type Gateway struct {
 	RecordUsageResumed func(ctx context.Context, attachment, terminal, node string, since, until time.Time) error
 	// RecordUsageDetached leaves an attachment that a resume on another connection extended past until.
 	RecordUsageDetached func(ctx context.Context, attachment string, until time.Time) error
+	// RecordChannelUsage counts what the machine sends a channel without a terminal (the machine's Inbox, a shared
+	// recording) toward the machine's workspace, as a tunnel's visitors count. actor is empty for a visitor.
+	RecordChannelUsage func(ctx context.Context, attachment, machine, node, actor string, expires time.Time) error
 	// HoldsCarrier reports whether the edge process holds a valid carrier for the route the decision names: the
 	// browser may redeem its ticket at any edge that does. Nil refuses every admission.
 	HoldsCarrier   func(ctx context.Context, d Decision, nodeID, processEpoch string) (bool, error)
@@ -87,8 +90,8 @@ type Gateway struct {
 	Issuer         string
 	AllowedOrigins []string
 	// MaxPerSession bounds the live attachments one browser login holds (inspector and recording channels
-	// included); 0 is unbounded. It is the plan ceiling: the plan limit itself is CheckBrowserTerminalLimit.
-	MaxPerSession int
+	// included); nil is unbounded. It is the plan ceiling: the plan limit itself is CheckBrowserTerminalLimit.
+	MaxPerSession func() int
 	mu            sync.Mutex
 	active        map[string]int
 }
@@ -101,7 +104,7 @@ func (g *Gateway) IssueGuest(ctx context.Context, guestID, terminalSessionID, or
 }
 func (g *Gateway) issue(ctx context.Context, in Ticket) (Ticket, string, Decision, error) {
 	userID, terminalSessionID, origin, browserPublicKeySHA256 := in.subjectID(), in.TerminalSessionID, in.Origin, in.BrowserPublicKeySHA256
-	if !in.validResource() {
+	if !in.validResource() || !in.validPrincipal() && in.RecordingShareID != "" {
 		return Ticket{}, "", Decision{}, ErrForbidden
 	}
 	if !validPublicKeySHA256(browserPublicKeySHA256) {
@@ -149,7 +152,7 @@ func (g *Gateway) issue(ctx context.Context, in Ticket) (Ticket, string, Decisio
 	// The browser dials the runtime hostname itself: any managed edge answers it, and one that does not hold the
 	// machine's carrier forwards the TLS stream to the one that does. No edge is named, so none is pinned.
 	streamURL := runtimeURL.String()
-	ticket, err := g.Tickets.Issue(ctx, Ticket{GuestSessionID: in.GuestSessionID, UserID: in.UserID, BrowserSessionID: in.BrowserSessionID, TerminalSessionID: terminalSessionID, InspectorCredentialID: in.InspectorCredentialID, RecordingID: in.RecordingID, MachineID: in.MachineID, Origin: origin, Role: decision.Role, PolicyGeneration: decision.PolicyGeneration, TeamGeneration: decision.TeamGeneration, MembershipGeneration: decision.MembershipGeneration, BindingGeneration: decision.BindingGeneration, BrowserPublicKeySHA256: browserPublicKeySHA256})
+	ticket, err := g.Tickets.Issue(ctx, Ticket{GuestSessionID: in.GuestSessionID, UserID: in.UserID, BrowserSessionID: in.BrowserSessionID, TerminalSessionID: terminalSessionID, InspectorCredentialID: in.InspectorCredentialID, RecordingID: in.RecordingID, RecordingShareID: in.RecordingShareID, MachineID: in.MachineID, Origin: origin, Role: decision.Role, PolicyGeneration: decision.PolicyGeneration, TeamGeneration: decision.TeamGeneration, MembershipGeneration: decision.MembershipGeneration, BindingGeneration: decision.BindingGeneration, BrowserPublicKeySHA256: browserPublicKeySHA256})
 	return ticket, streamURL, decision, err
 }
 
@@ -190,10 +193,43 @@ func secureID(prefix string) (string, error) {
 	return prefix + "_" + value.String(), nil
 }
 
+// hold takes a ticket's place among its browser login's live channels, and among its share's readers.
+func (g *Gateway) hold(ticket Ticket) (release func(), ok bool) {
+	session, share := ticket.principalSessionID(), ticket.RecordingShareID
+	if session != share && !g.acquire(session) {
+		return nil, false
+	}
+	if share != "" && !g.acquireUpTo(share, maxShareReaders) {
+		if session != share {
+			g.release(session)
+		}
+		return nil, false
+	}
+	return func() {
+		if session != share {
+			g.release(session)
+		}
+		if share != "" {
+			g.release(share)
+		}
+	}, true
+}
+
+func (g *Gateway) maxPerSession() int {
+	if g.MaxPerSession == nil {
+		return 0
+	}
+	return g.MaxPerSession()
+}
+
 func (g *Gateway) acquire(browserSessionID string) bool {
+	return g.acquireUpTo(browserSessionID, g.maxPerSession())
+}
+
+func (g *Gateway) acquireUpTo(browserSessionID string, limit int) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if browserSessionID == "" || g.MaxPerSession > 0 && g.active[browserSessionID] >= g.MaxPerSession {
+	if browserSessionID == "" || limit > 0 && g.active[browserSessionID] >= limit {
 		return false
 	}
 	if g.active == nil {
@@ -228,7 +264,14 @@ func (g *Gateway) resolveTicketRole(ctx context.Context, ticket Ticket) (Decisio
 		if !ok || ticket.GuestSessionID != "" {
 			return Decision{}, ErrForbidden
 		}
-		d, err := a.ResolveRecording(ctx, ticket.UserID, ticket.RecordingID)
+		var d Decision
+		var err error
+		if ticket.RecordingShareID != "" {
+			d, err = a.ResolveRecordingShare(ctx, ticket.UserID, ticket.RecordingShareID)
+			d.UserID = ticket.subjectID()
+		} else {
+			d, err = a.ResolveRecording(ctx, ticket.UserID, ticket.RecordingID)
+		}
 		if err != nil {
 			return d, err
 		}
@@ -289,6 +332,9 @@ func (g *Gateway) resolveTicketRole(ctx context.Context, ticket Ticket) (Decisio
 	return d, nil
 }
 func (g *Gateway) ticketSessionActive(ctx context.Context, ticket Ticket) (bool, error) {
+	if ticket.shareVisitor() {
+		return true, nil // no session: resolveTicketRole checks the share itself
+	}
 	if ticket.GuestSessionID != "" {
 		s, ok := g.Tickets.(GuestSessionAuthority)
 		if !ok {

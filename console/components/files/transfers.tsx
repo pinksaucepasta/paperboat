@@ -4,7 +4,7 @@ import { meQuery, useApiQuery, useMachines, useWorkspace } from "@/lib/api"
 import { requestsQuery, type InboxRequest } from "@/lib/files"
 import { RequestFileName } from "@/components/files/request-files"
 import { formatBytes } from "@/lib/format"
-import { pauseReasons, transferModesLive } from "@/lib/transfer-mode"
+import { pauseText, transferModesLive } from "@/lib/transfer-mode"
 import { useNow } from "@/lib/use-now"
 import { SectionHeading } from "@/components/section"
 
@@ -62,10 +62,7 @@ function TransferRow({ request, from, to }: { request: InboxRequest; from: strin
         {request.transfer_state === "failed" && ` · Failed. Send the file again from ${from}.`}
       </span>
       {request.transfer_state === "paused" && (
-        <span className="text-xs">
-          Waiting for a direct connection or your relay.{" "}
-          <span className="text-muted-foreground">{pauseReasons[request.pause_reason ?? ""] ?? ""}</span>
-        </span>
+        <span className="text-xs">{pauseText(request.pause_reason, to)}</span>
       )}
     </div>
   )

@@ -138,6 +138,7 @@ func TestCallsThatNeedApproval(t *testing.T) {
 		{"access_set", `{"link":"a","access":"team"}`, true},
 		{"access_set", `{"link":"a","access":"public"}`, true},
 		{"access_set", `{"link":"a","access":"private","add_people":["a@example.test"]}`, true},
+		{"access_key_delete", `{"link":"a","key":"hook"}`, true},
 		{"service_publish", `{"machine":"a","target":"80","name":"n"}`, true},
 		{"team_invite", `{"team":"t","email":"a@example.test"}`, true},
 	} {
@@ -269,6 +270,58 @@ func TestNoSecretsInAnswers(t *testing.T) {
 	}
 }
 
+// Creating takes the choices pb and the console have; a hosted agent's go to the machine as they are.
+func TestTunnelCreateOffersEveryKind(t *testing.T) {
+	for arguments, want := range map[string]string{
+		`{"machine":"studio","name":"shop","target":"3000","subdomain":"my-shop","access":"team"}`: `{"access_mode":"team","name":"shop","origin":{"address":"127.0.0.1:3000","scheme":"http"},"subdomain":"my-shop","workspace":"personal"}`,
+		`{"machine":"studio","name":"db","target":"tcp://127.0.0.1:5432"}`:                         `{"access_mode":"private","name":"db","origin":{"address":"127.0.0.1:5432","scheme":"tcp"},"workspace":"personal"}`,
+		`{"machine":"studio","name":"game","target":"udp://127.0.0.1:19132","access":"public"}`:    `{"access_mode":"public","name":"game","origin":{"address":"127.0.0.1:19132","scheme":"udp"},"workspace":"personal"}`,
+	} {
+		f := &fakeAPI{answers: map[string]func(Request) (any, error){
+			"GET /machines":                    always(row{"items": []row{{"id": "machine_1", "alias": "studio"}}}),
+			"POST /machines/machine_1/tunnels": always(row{"id": "tunnel_1", "name": "n", "desired_state": "active"}),
+		}}
+		if _, err := run(t, f, "tunnel_create", arguments); err != nil || len(f.writes()) != 1 || f.writes()[0] != "POST /machines/machine_1/tunnels "+want {
+			t.Errorf("%s: %v, wrote %v", arguments, err, f.writes())
+		}
+	}
+}
+
+// A temporary tunnel is stopped without a question, also when its machine reported on it meanwhile; a lasting one is
+// asked about and deleted once.
+func TestTunnelDeleteKnowsATemporaryOne(t *testing.T) {
+	temporary := row{"id": "tunnel_1", "name": "calm-sea", "etag": `"1"`, "lease": row{"state": "ready"}}
+	lasting := row{"id": "tunnel_2", "name": "web", "etag": `"1"`}
+	conflict := func(Request) (any, error) { return nil, &Error{Status: 409, Code: "generation_conflict"} }
+	f := &fakeAPI{answers: map[string]func(Request) (any, error){
+		"GET /tunnels":          always(row{"items": []row{temporary, lasting}}),
+		"GET /tunnels/tunnel_1": always(row{"id": "tunnel_1", "name": "calm-sea", "etag": `"2"`, "lease": row{"state": "ready"}}),
+		"DELETE /tunnels/tunnel_1": func(r Request) (any, error) {
+			if r.IfMatch != `"2"` {
+				return conflict(r)
+			}
+			return row{}, nil
+		},
+		"DELETE /tunnels/tunnel_2": conflict,
+	}}
+	ask := func(name string) string {
+		args, err := tool(t, "tunnel_delete").Arguments(json.RawMessage(`{"tunnel":"` + name + `"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tool(t, "tunnel_delete").Ask(t.Context(), &Caller{API: f.call, Workspace: "personal"}, args)
+	}
+	if temporary, lasting := ask("calm-sea"), ask("web"); temporary != "" || lasting == "" {
+		t.Errorf("asked %q and %q", temporary, lasting)
+	}
+	if out, err := run(t, f, "tunnel_delete", `{"tunnel":"calm-sea"}`); err != nil || !strings.Contains(out, `"stopped"`) || len(f.writes()) != 2 {
+		t.Errorf("%s %v, wrote %v", out, err, f.writes())
+	}
+	if _, err := run(t, f, "tunnel_delete", `{"tunnel":"web"}`); err == nil || len(f.writes()) != 3 {
+		t.Errorf("a lasting tunnel that changed: %v, wrote %v", err, f.writes())
+	}
+}
+
 func linkAPI(mode string, policy row) *fakeAPI {
 	f := &fakeAPI{}
 	tunnel := row{"id": "tunnel_1", "name": "web", "access_mode": mode, "etag": `"e"`, "stable_endpoint": "https://web.example.test"}
@@ -359,7 +412,7 @@ func TestReferencesStayInTheirRoute(t *testing.T) {
 			t.Errorf("%q was accepted", bad)
 		}
 	}
-	if got := Path("previews", "a/../b?x"); got != "/v1/previews/a%2F..%2Fb%3Fx" {
+	if got := Path("tunnels", "a/../b?x"); got != "/v1/tunnels/a%2F..%2Fb%3Fx" {
 		t.Error(got)
 	}
 }

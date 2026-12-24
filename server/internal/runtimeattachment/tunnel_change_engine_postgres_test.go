@@ -8,8 +8,8 @@ import (
 	"github.com/google/uuid"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 )
 
@@ -26,10 +26,10 @@ func engineTunnelOnBothEdges(t *testing.T) (f *agentFixture, tunnel string, assi
 	f.exec(t, `INSERT INTO tunnel_config_generations(tunnel_id,generation,content_hash,snapshot,activation_state,created_by_actor_id,retained_until)
 VALUES($1,1,sha256(convert_to($1::text,'UTF8')),convert_to(json_build_object('routes',json_build_array(json_build_object('id',$2::text)))::text,'UTF8'),'pending',$3,now()+interval '1 day')`, tunnel, route, f.account)
 	both := []string{runtimewire.CapabilityEndpoints, runtimewire.CapabilityTunnelEndpoints}
-	if _, err := f.service.Pull(f.ctx, f.edge, both); err != nil {
+	if _, err := pull(f.service, f.ctx, f.edge, both); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.service.Pull(f.ctx, f.backupEdge, both); err != nil {
+	if _, err := pull(f.service, f.ctx, f.backupEdge, both); err != nil {
 		t.Fatal(err)
 	}
 	request := f.request
@@ -93,7 +93,7 @@ func TestTunnelPauseCompletesOnlyAfterEveryLiveEdgeFetchedTheSnapshotOnPostgres(
 			t.Fatalf("pause operation = %q, %v; want %q", got, err, want)
 		}
 	}
-	fetch := func(node string, edge previewattachment.PreviewEdgeIdentity) {
+	fetch := func(node string, edge carrierauth.LeaseEdgeIdentity) {
 		t.Helper()
 		if _, err := control.CanonicalRouteSnapshot(f.ctx, node, edge.ProcessEpoch); err != nil {
 			t.Fatal(err)

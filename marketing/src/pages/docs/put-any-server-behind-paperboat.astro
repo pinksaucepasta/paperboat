@@ -6,6 +6,7 @@ import Code from "../../components/Code.astro"
 import Closing from "../../components/Closing.astro"
 import { localDomain } from "../../site"
 import { breadcrumbSchema } from "../../schema"
+import "../../styles/guide.css"
 
 const sections = [
   ["forwards", "What Paperboat sends"],
@@ -38,9 +39,9 @@ const origins = [
 ]
 
 const route = [
-  { lines: ["$ pb tunnel create api --from http://localhost:80 --wait"], note: "A tunnel to the proxy's port 80. A preview takes the same target: pb preview http://localhost:80." },
+  { lines: ["$ pb tunnel create api --from http://localhost:80 --wait"], note: "A tunnel to the proxy's port 80. For one that ends by itself, run pb 80." },
   { lines: ["$ pb tunnel route add api --name web --to https://localhost:443 --tls-ca caddy-root.crt --wait"], note: "Add a second route, or use another origin, with the flags in the table." },
-  { lines: ["$ pb preview http://localhost:3000 --host-header localhost"], note: "The app sees Host: localhost; the visitor keeps the public name." },
+  { lines: ["$ pb 3000 --host-header localhost"], note: "The app sees Host: localhost; the visitor keeps the public name." },
 ]
 
 const nginx = `# inside the server block that answers the tunnel
@@ -83,7 +84,7 @@ SetEnvIf X-Forwarded-Proto https HTTPS=on
 Proxy100Continue Off`
 
 const frameworks = [
-  ["Vite", "Host allow-list", "server.allowedHosts: [\".example.test\"] (and preview.allowedHosts), or run the preview with --host-header localhost."],
+  ["Vite", "Host allow-list", "server.allowedHosts: [\".example.test\"] (and preview.allowedHosts), or run the tunnel with --host-header localhost."],
   ["Next.js", "Dev origins", "allowedDevOrigins: [\"app.example.test\"] in next.config, so the dev server accepts the public name."],
   ["Django", "Host, scheme, CSRF", "ALLOWED_HOSTS, CSRF_TRUSTED_ORIGINS = [\"https://app.example.test\"], SECURE_PROXY_SSL_HEADER = (\"HTTP_X_FORWARDED_PROTO\", \"https\")."],
   ["Rails", "Host, scheme", "config.hosts << \"app.example.test\" and config.assume_ssl = true."],
@@ -109,12 +110,12 @@ const front = [
 
 <Page
   title="Put any server behind Paperboat | Paperboat"
-  description="Settings for Caddy, Traefik, nginx, Apache, Coolify and common frameworks behind a Paperboat preview or tunnel."
+  description="Settings for Caddy, Traefik, nginx, Apache, Coolify and common frameworks behind a Paperboat tunnel."
   schema={[breadcrumbSchema(Astro.site, [["Docs", "/docs/"], ["Put any server behind Paperboat", "/docs/put-any-server-behind-paperboat/"]])]}
 >
   <Head title="Put any server behind Paperboat" eyebrow="Docs" eyebrowHref="/docs/">
     <p>
-      A <a href="/features/previews/">preview</a> or <a href="/features/tunnels/">tunnel</a> sends each request to a port on your machine. Most
+      A <a href="/features/tunnels/">tunnel</a> sends each request to a port on your machine. Most
       servers work as they are. These are the settings for the ones that do not: a reverse proxy, a framework that checks the host name, a
       streaming or gRPC service.
     </p>
@@ -194,8 +195,8 @@ const front = [
             same machine). Paperboat sends the public name as the TLS server name, so the proxy picks the right site.
           </p>
           <p>
-            For a preview, or when the app's domain in Coolify is not the public name, send the name Coolify knows:
-            <code>pb preview http://localhost:80 --host-header app.example.test</code>.
+            For one that ends by itself, or when the app's domain in Coolify is not the public name, send the name Coolify knows:
+            <code>pb 80 --host-header app.example.test</code>.
           </p>
           <p>For your own machines only, use the <a href="#private">front desk</a>: no public address is needed.</p>
         </div>
@@ -259,74 +260,3 @@ const front = [
 
   <Closing />
 </Page>
-
-<style>
-  .layout {
-    display: grid;
-    gap: var(--s7);
-    padding-bottom: var(--section);
-  }
-
-  .toc ol {
-    display: grid;
-    padding-block: var(--s3);
-    border-block: 0.5px solid var(--rule);
-    font-size: var(--text-ui);
-  }
-
-  .toc a {
-    display: flex;
-    align-items: center;
-    min-height: 36px;
-    color: var(--fog);
-  }
-
-  .toc a:hover {
-    color: var(--ink);
-  }
-
-  .body {
-    display: grid;
-    gap: var(--s8);
-    min-width: 0;
-  }
-
-  .body > section {
-    display: grid;
-    gap: var(--s5);
-    min-width: 0;
-  }
-
-  .body :global(.prose),
-  .body .lede {
-    min-width: 0;
-  }
-
-  .body p code,
-  .body .lede code {
-    white-space: normal; /* long flags must wrap on a phone */
-    overflow-wrap: anywhere;
-  }
-
-  .body p a {
-    color: var(--cobalt);
-  }
-
-  @media (min-width: 1000px) {
-    .layout {
-      grid-template-columns: 220px minmax(0, 1fr);
-      gap: var(--s8);
-      align-items: start;
-    }
-
-    .toc {
-      position: sticky;
-      top: calc(var(--header) + var(--s5));
-    }
-
-    .toc ol {
-      border: 0;
-      padding: 0;
-    }
-  }
-</style>

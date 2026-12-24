@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
@@ -138,9 +138,9 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 		}
 		return result.FailedStep != ""
 	})
-	if boundedErrorWalk(err, func(cause error) bool { return cause == preview.ErrOwnerSessionLeaseLimit }) {
-		result.Code, result.Category, result.StateChanged = "preview_session_limit_reached", "conflict", false
-		result.Recovery = "Stop a preview you no longer need with pb preview stop, then retry."
+	if boundedErrorWalk(err, func(cause error) bool { return cause == tunnellease.ErrOwnerSessionLeaseLimit }) {
+		result.Code, result.Category, result.StateChanged = "tunnel_session_limit_reached", "conflict", false
+		result.Recovery = "Stop a temporary tunnel you no longer need with pb tunnel delete, then retry."
 	}
 	owner := soleCommandOwner(err)
 	switch typed := owner.(type) {
@@ -276,6 +276,9 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 		result.Code, result.Category, result.StateChanged = "file_transfer_limit_exceeded", "conflict", false
 		result.Recovery = "Send fewer or smaller files."
 	case *localapi.RemoteError:
+		if recordingRefusals[typed.Code] != "" {
+			result.Code, result.Category, result.Retryable, result.StateChanged = typed.Code, "conflict", false, false
+		}
 		if recovery, ok := localAPIFailureRecovery(typed.Code); ok {
 			result.Code, result.Category, result.Retryable, result.StateChanged = typed.Code, "unavailable_retryable", true, false
 			result.Recovery = recovery
@@ -291,8 +294,8 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 	case commandRejection:
 		if failure.kind == commandRejected && typed.valid() {
 			result.Code, result.Category, result.Message = "operation_refused", "conflict", typed.Error()
-			if typed.reason == commandRejectPreviewAllowList {
-				result.Code, result.StateChanged, result.Retryable = "preview_allow_list_not_saved", false, true
+			if typed.reason == commandRejectTemporaryAllowList {
+				result.Code, result.StateChanged, result.Retryable = "tunnel_allow_list_not_saved", false, true
 				result.Recovery = "Run `pb login` if this computer is not signed in, then retry."
 			}
 			if typed.reason == commandRejectUpdateVerification {
@@ -421,6 +424,12 @@ func safeTunnelCreateIdentifier(value string, prefixes ...string) bool {
 	return true
 }
 
+// canonicalHostname reports whether a host name is written the one way the server stores it.
+func canonicalHostname(value string) bool {
+	host, err := api.NormalizeHostname(value)
+	return err == nil && host == value
+}
+
 func safeTunnelCreateRecoveryCommand(tunnelID, recovery string) string {
 	if tunnelID == "" || len(recovery) > 240 {
 		return ""
@@ -432,9 +441,9 @@ func safeTunnelCreateRecoveryCommand(tunnelID, recovery string) string {
 	switch {
 	case len(parts) == 4 && (parts[2] == "show" || parts[2] == "status") && parts[3] == tunnelID:
 		return recovery
-	case len(parts) == 8 && parts[2] == "domain" && parts[3] == "add" && parts[4] == tunnelID && validTunnelCLIHostname(parts[5]) && parts[6] == "--route" && safeTunnelCreateIdentifier(parts[7], "route_"):
+	case len(parts) == 8 && parts[2] == "domain" && parts[3] == "add" && parts[4] == tunnelID && canonicalHostname(parts[5]) && parts[6] == "--route" && safeTunnelCreateIdentifier(parts[7], "route_"):
 		return recovery
-	case len(parts) == 6 && parts[2] == "domain" && (parts[3] == "instructions" || parts[3] == "verify") && parts[4] == tunnelID && validTunnelCLIHostname(parts[5]):
+	case len(parts) == 6 && parts[2] == "domain" && (parts[3] == "instructions" || parts[3] == "verify") && parts[4] == tunnelID && canonicalHostname(parts[5]):
 		return recovery
 	case len(parts) == 5 && parts[2] == "route" && parts[3] == "list" && parts[4] == tunnelID:
 		return recovery
@@ -460,7 +469,7 @@ func boundedCLIJSONMessage(value string) string {
 // refusal, or another field, is not echoed.
 func planLimitJSONDetails(e *api.APIError) map[string]any {
 	switch e.Code {
-	case "machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "public_tcp_limit_reached", "public_udp_limit_reached":
+	case "machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached":
 	default:
 		return nil
 	}

@@ -8,7 +8,7 @@ import 'machine_actions.dart';
 import 'open_url.dart';
 import 'paged_list.dart';
 
-/// The console's Terminals, Previews and Tunnels lists. With a [machine] they are that machine's tabs; without, the
+/// The console's Terminals and Tunnels lists. With a [machine] they are that machine's tabs; without, the
 /// whole account's pages. Each is a [PagedList]: the server searches and pages them.
 
 /// A state in the console's words, and how it is doing.
@@ -28,27 +28,37 @@ StateText terminalState(String state, Machine? machine) => switch (state) {
   _ => ('', Tone.idle),
 };
 
-StateText previewState(String state) => switch (state) {
-  'ready' || 'active' => ('Live', Tone.good),
-  'ended' => ('Ended', Tone.idle),
-  'owner_disconnected' => ('Machine disconnected', Tone.warn),
-  'origin_unavailable' => ('App not responding', Tone.warn),
-  _ => ('Starting', Tone.idle),
-};
-
-/// [state] is what was asked for (active, paused, deleted), [status] how it is going.
+/// components/tunnels/tunnel-status.tsx: [state] is what was asked for (active, paused, ended, deleted), [status] how
+/// it is going.
 StateText tunnelState(String state, String status) => switch (state) {
   'paused' => ('Paused', Tone.idle),
+  'ended' => ('Ended', Tone.idle),
   'deleted' => ('Deleted', Tone.idle),
   _ => switch (status) {
-    'ready' || 'healthy' => ('Healthy', Tone.good),
+    'ready' || 'healthy' => ('Live', Tone.good),
     'pending' || 'connecting' => ('Connecting', Tone.idle),
     'route_unavailable' ||
     'origin_unreachable' => ('Can’t reach the service', Tone.warn),
+    'region_down' => ('Region is down', Tone.warn),
+    'address_pending' => ('Checking the node’s address', Tone.idle),
+    'owner_disconnected' => ('Machine disconnected', Tone.warn),
+    // A temporary tunnel's own states.
+    'starting' => ('Starting', Tone.idle),
+    'origin_unavailable' => ('App not responding', Tone.warn),
     'custom_domain_required' => ('Needs a domain', Tone.warn),
-    'expired' || 'tunnel_expired' => ('Expired', Tone.warn),
+    'expired' || 'tunnel_expired' => ('Ended', Tone.idle),
     _ => ('Not ready', Tone.warn),
   },
+};
+
+/// components/tunnels/free-browser-gate.tsx: who can open it.
+String tunnelAccess(String access) => switch (access) {
+  'me' => 'Only me',
+  'people' => 'People I choose',
+  'anyone' => 'Anyone with the link',
+  'anyoneAddress' => 'Anyone with the address',
+  'team' => 'My team',
+  _ => '',
 };
 
 String _bareUrl(String url) => url.replaceFirst(RegExp('^https?://'), '');
@@ -68,7 +78,13 @@ class TerminalsList extends StatelessWidget {
     if (!m.terminalReady) {
       return showWhyBlocked(context, m, files: false);
     }
-    await openTerminal(context, m, sessionId: t.id, name: t.name);
+    await openTerminal(
+      context,
+      m,
+      sessionId: t.id,
+      name: t.name,
+      named: t.named,
+    );
   }
 
   @override
@@ -86,9 +102,8 @@ class TerminalsList extends StatelessWidget {
         (value: 'open', label: 'Open'),
         (value: 'closed', label: 'Closed'),
       ],
-      empty: (filter) => filter == 'closed'
-          ? 'No closed terminals'
-          : 'No terminals are open. Start one with New terminal.',
+      empty: (filter) =>
+          filter == 'closed' ? 'No closed terminals' : 'No open terminals',
       kept: (filter) => core.keptTerminals(
         machineId: machine?.id,
         closed: filter == 'closed',
@@ -107,7 +122,7 @@ class TerminalsList extends StatelessWidget {
           machine ?? models.machines.byId(t.machineId),
         );
         return ListItem(
-          title: t.name,
+          title: t.label,
           subtitle: [
             if (machine == null) t.machine,
             if (t.folder.isNotEmpty)
@@ -118,66 +133,13 @@ class TerminalsList extends StatelessWidget {
           state: state,
           tone: tone,
           note: [
-            ?t.running,
-            if (t.shared) 'Shared with you',
+            ?t.activity,
+            if (t.shared) 'Shared',
             if (seen != null) 'Used ${relativeTime(seen, DateTime.now())}',
           ].join(' · '),
           onTap: t.state == 'closed' || t.shared
               ? null
               : () => _open(context, t),
-        );
-      },
-    );
-  }
-}
-
-class PreviewsList extends StatelessWidget {
-  const PreviewsList({super.key, this.machine, this.onTotal});
-
-  final Machine? machine;
-  final void Function(int total)? onTotal;
-
-  @override
-  Widget build(BuildContext context) {
-    final core = AppScope.read(context).core;
-    return PagedList<PreviewLink>(
-      cacheKey: 'previews:${machine?.id ?? ''}',
-      noun: 'previews',
-      alwaysSearch: machine == null,
-      failedTitle: 'Couldn’t load previews',
-      onTotal: onTotal,
-      filters: const [
-        (value: 'active', label: 'Live'),
-        (value: 'ended', label: 'Ended'),
-      ],
-      empty: (filter) => filter == 'ended'
-          ? 'No ended previews'
-          : 'Nothing is live. Start a preview from a computer or the console.',
-      kept: (filter) =>
-          core.keptPreviews(machineId: machine?.id, state: filter),
-      fetch: (q, filter, next) => core.previewsList(
-        machineId: machine?.id,
-        state: filter,
-        q: q,
-        cursor: next,
-      ),
-      toItem: (p) {
-        final (state, tone) = previewState(p.state);
-        final url = p.state == 'ended' ? '' : p.url;
-        final ends = p.endsAt;
-        return ListItem(
-          title: p.url.isEmpty ? p.target : _bareUrl(p.url),
-          subtitle: [
-            if (p.url.isNotEmpty) p.target,
-            if (machine == null) _machineName(context, p.machineId),
-          ].where((s) => s.isNotEmpty).join(' · '),
-          state: state,
-          tone: tone,
-          note: ends == null || p.state == 'ended'
-              ? ''
-              : 'Ends ${untilText(ends, DateTime.now())}',
-          url: url,
-          onTap: url.isEmpty ? null : () => openUrl(context, url),
         );
       },
     );
@@ -199,24 +161,50 @@ class TunnelsList extends StatelessWidget {
       alwaysSearch: machine == null,
       failedTitle: 'Couldn’t load tunnels',
       onTotal: onTotal,
-      empty: (_) => machine == null
+      filters: const [
+        (value: 'there', label: 'Open'),
+        (value: 'ended', label: 'Ended'),
+      ],
+      empty: (filter) => filter == 'ended'
+          ? 'No ended tunnels'
+          : machine == null
           ? 'No tunnels yet. Create one from a computer or the console.'
-          : 'This machine has no tunnels.',
-      kept: (_) => core.keptTunnels(machineId: machine?.id),
-      fetch: (q, filter, next) =>
-          core.tunnelsList(machineId: machine?.id, q: q, cursor: next),
+          : 'No tunnels yet',
+      kept: (filter) =>
+          core.keptTunnels(machineId: machine?.id, ended: filter == 'ended'),
+      fetch: (q, filter, next) => core.tunnelsList(
+        machineId: machine?.id,
+        ended: filter == 'ended',
+        q: q,
+        cursor: next,
+      ),
       toItem: (t) {
         final (state, tone) = tunnelState(t.state, t.status);
         // A paused or deleted tunnel has nothing to open.
         final url = t.state == 'active' ? t.url : '';
-        final opens = url.startsWith(
-          'https://',
-        ); // else the host:port of a TCP or UDP tunnel
+        // Else the host:port of a TCP or UDP tunnel.
+        final opens = url.startsWith('https://');
+        final ends = t.endsAt;
         return ListItem(
-          title: t.name.isEmpty ? _bareUrl(t.url) : t.name,
-          subtitle: t.name.isEmpty ? '' : _bareUrl(t.url),
+          title: t.name.isNotEmpty
+              ? t.name
+              : t.url.isEmpty
+              ? t.target
+              : _bareUrl(t.url),
+          subtitle: [
+            if (t.name.isNotEmpty) _bareUrl(t.url),
+            if (t.name.isNotEmpty || t.url.isNotEmpty) t.target,
+            if (machine == null) _machineName(context, t.machineId),
+          ].where((s) => s.isNotEmpty).join(' · '),
+          // A TCP or UDP address ends in its port, and an IPv6 one is long.
+          subtitleLines: t.url.isEmpty || t.url.startsWith('https://') ? 1 : 2,
           state: state,
           tone: tone,
+          note: [
+            tunnelAccess(t.access),
+            if (ends != null && t.state != 'ended')
+              'Ends ${untilText(ends, DateTime.now())}',
+          ].where((s) => s.isNotEmpty).join(' · '),
           url: url,
           onTap: url.isEmpty
               ? null

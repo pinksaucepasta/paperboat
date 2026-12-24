@@ -46,7 +46,12 @@ func teamActivityCommand() *cobra.Command {
 		}
 		for _, e := range page.Items {
 			actor := e.Actor.Email
-			if actor == "" {
+			switch {
+			case e.Actor.Kind == "operator":
+				actor = "Paperboat"
+			case e.Actor.Kind == "agent":
+				actor += " (AI agent)"
+			case actor == "":
 				actor = e.Actor.Kind
 			}
 			line := fmt.Sprintf("%s\t%s\t%s\t%s", e.OccurredAt.Format(time.RFC3339), actor, e.Action, e.Result)
@@ -74,15 +79,15 @@ func teamActivityCommand() *cobra.Command {
 }
 
 func teamActivityExportCommand() *cobra.Command {
-	c := &cobra.Command{Use: "export <team>", Short: "Export the team audit log as CSV or JSON", Long: "Download every audit log event that matches the filters, newest first, as a CSV file or a JSON array, for an archive or a SIEM. The same filters as pb team activity apply. The file is written to a temporary name and renamed when complete, so a failed download never leaves a partial file. Each export is itself recorded in the audit log.", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(c *cobra.Command, args []string) error {
+	c := &cobra.Command{Use: "export <team>", Short: "Export the team audit log as CSV or JSON lines", Long: "Download every audit log event that matches the filters, newest first, as a CSV file or as one JSON object per line, for an archive or a SIEM. The same filters as pb team activity apply. The file is written to a temporary name and renamed when complete, so a failed download never leaves a partial file. Each export is itself recorded in the audit log.", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(c *cobra.Command, args []string) error {
 		filters, err := activityFilters(c, args[0])
 		if err != nil {
 			return err
 		}
 		format, _ := c.Flags().GetString("format")
 		output, _ := c.Flags().GetString("output")
-		if format != "csv" && format != "json" {
-			return localArgumentError("--format must be csv or json")
+		if format != "csv" && format != "jsonl" {
+			return localArgumentError("--format must be csv or jsonl")
 		}
 		if output == "" {
 			return localArgumentError("choose a file with -o <file>, or -o - for standard output")
@@ -118,7 +123,7 @@ func teamActivityExportCommand() *cobra.Command {
 		return err
 	}}
 	activityFilterFlags(c)
-	c.Flags().String("format", "csv", "csv or json")
+	c.Flags().String("format", "csv", "csv or jsonl")
 	c.Flags().StringP("output", "o", "", "file to write, or - for standard output")
 	return c
 }
@@ -201,7 +206,7 @@ func teamSSOCommand() *cobra.Command {
 		return openTeamPortal(c, args[0], intent)
 	}}
 	setup.Flags().String("step", "sso", "domain (verify a domain) or sso (connect the identity provider)")
-	enforce := &cobra.Command{Use: "enforce <team> <on|off>", Short: "Turn Require SSO on or off (shows who loses access first)", Long: "Turn Require SSO on or off. When on, members reach the team only after an SSO sign-in within the SSO session length, set with --session. Turning it on first lists the members who would lose access until they sign in through SSO and prints the exact command with --confirm to proceed. Open connections keep running.", Args: commandArgs(cobra.ExactArgs(2)), RunE: runSSOEnforce}
+	enforce := &cobra.Command{Use: "enforce <team> <on|off>", Short: "Turn Require SSO on or off (shows who loses access first)", Long: "Turn Require SSO on or off. When on, members reach the team only after an SSO sign-in within the SSO session length, set with --session. Turning it on first lists the members who would lose access until they sign in through SSO and asks; a script gets the exact command with --confirm to proceed. Open connections keep running.", Args: commandArgs(cobra.ExactArgs(2)), RunE: runSSOEnforce}
 	enforce.Flags().String("session", "", "SSO session length, e.g. 24h or 7d (1–30 days)")
 	enforce.Flags().String("confirm", "", "the review code printed when turning Require SSO on")
 	enforce.Flags().Bool("json", false, "print JSON")
@@ -232,20 +237,36 @@ func runSSOEnforce(c *cobra.Command, args []string) error {
 		in.SessionSeconds = &seconds
 	}
 	in.Confirm, _ = c.Flags().GetString("confirm")
-	err := printTeamIdentity(c, args[0], func(client *api.Client) (api.TeamIdentity, error) {
-		return client.UpdateTeamSSO(c.Context(), args[0], in)
-	}, ssoSummary)
-	var apiErr *api.APIError
-	if !errors.As(err, &apiErr) || apiErr.Code != "sso_review_required" {
+	update := func() (string, []any, error) {
+		err := printTeamIdentity(c, args[0], func(client *api.Client) (api.TeamIdentity, error) {
+			return client.UpdateTeamSSO(c.Context(), args[0], in)
+		}, ssoSummary)
+		var apiErr *api.APIError
+		if !errors.As(err, &apiErr) || apiErr.Code != "sso_review_required" {
+			return "", nil, err
+		}
+		digest, _ := apiErr.Details["digest"].(string)
+		members, _ := apiErr.Details["members"].([]any)
+		return digest, members, nil
+	}
+	digest, members, err := update()
+	if digest == "" {
 		return err
 	}
-	digest, _ := apiErr.Details["digest"].(string)
-	members, _ := apiErr.Details["members"].([]any)
 	out := c.OutOrStdout()
 	fmt.Fprintf(out, "Requiring SSO locks out %d member(s) until they sign in through your identity provider:\n", len(members))
 	for _, m := range members {
 		if member, ok := m.(map[string]any); ok {
 			fmt.Fprintf(out, "  %v (%v)\n", member["email"], member["account_id"])
+		}
+	}
+	if in.Confirm == "" && canAsk(c) {
+		if err := askYesNo(c, "Require SSO anyway?"); err != nil {
+			return err
+		}
+		in.Confirm = digest
+		if digest, _, err = update(); digest == "" {
+			return err
 		}
 	}
 	fmt.Fprintf(out, "Nothing has changed. To confirm, run:\npb team sso enforce %s on --confirm %s\n", args[0], digest)

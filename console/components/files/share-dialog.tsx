@@ -2,29 +2,35 @@
 
 import { FileIcon, UploadSimpleIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import Link from "next/link"
-import { useEffect, useId, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useMachines, useWorkspace, type Machine } from "@/lib/api"
 import { shareInboxFile, pickHost, shareNewFile, type InboxFile } from "@/lib/files"
 import { formatBytes } from "@/lib/format"
 import { opensInBrowser } from "@/lib/tunnels"
 import { cn } from "@/lib/utils"
+import { Choice } from "@/components/choice"
 import { canUpload } from "@/components/files/destinations"
-import { audiences, upgradeHref, useBrowserGated, type Mode } from "@/components/tunnels/free-browser-gate"
-import { canPreview } from "@/components/tunnels/machine-choice"
-import { Starting } from "@/components/tunnels/new-preview"
+import {
+  AudienceChoice,
+  audienceOf,
+  modeFor,
+  useBrowserGated,
+  type Audience,
+  type Mode,
+} from "@/components/tunnels/free-browser-gate"
+import { canTunnel } from "@/components/tunnels/machine-choice"
+import { Starting } from "@/components/tunnels/starting"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { NativeSelect } from "@/components/native-select"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
 /*
  * Share a file as a link (like Vercel's drop.new), from the Files page: a new file dropped here, or one
  * already in a machine's Inbox ("Share link" in its row menu). The machine, who can open it and when it ends
- * are filled-in rows above the drop zone, so dropping is the only step. The links are previews, so they stay
- * listed on the Previews page.
+ * are filled-in rows above the drop zone, so dropping is the only step. The links are temporary tunnels, so they stay
+ * listed under Tunnels.
  */
 
 const lifetimes = [
@@ -39,10 +45,10 @@ const lifetimes = [
  */
 type Destination = { kind: "machine"; id: string; label: string }
 const destinationValue = (destination: Destination) => `${destination.kind}:${destination.id}`
-// A machine hosts a share when it can serve previews, receive files and carry the terminal connection the upload rides.
+// A machine hosts a share when it can run tunnels, receive files and carry the terminal connection the upload rides.
 const destinationsOf = (machines: Machine[]): Destination[] =>
   machines
-    .filter((machine) => canPreview(machine) && canUpload(machine))
+    .filter((machine) => canTunnel(machine) && canUpload(machine))
     .map((machine) => ({ kind: "machine", id: machine.id, label: machine.alias }))
 
 type HostInput = { file: File; workspace: string; access: Mode; hours: number }
@@ -98,17 +104,19 @@ type Shared = { id: string; hostName: string; name: string; opens: boolean }
 export function ShareDialog({ source, onClose }: { source: ShareSource; onClose: () => void }) {
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
-  // The workspace's default for new previews, which a shared file is; it closes for a workspace not known yet.
-  const [chosenAccess, setAccess] = useShellState<Mode | undefined>("files/share-dialog.tsx:access", undefined)
-  const access = chosenAccess ?? workspace?.default_access.previews ?? "private"
+  // The workspace's default for new tunnels, which a shared file's link is; it closes for a workspace not known yet.
+  const [chosenAccess, setAudience] = useShellState<Audience | undefined>("files/share-dialog.tsx:access", undefined)
+  const gated = useBrowserGated()
+  const usual = workspace?.default_access.tunnels ?? "private"
+  const audience = chosenAccess ?? audienceOf(usual, gated)
   const [hours, setHours] = useShellState("files/share-dialog.tsx:hours", 24)
   const [shared, setShared] = useShellState<Shared>("files/share-dialog.tsx:shared")
   const cancel = useRef<() => void>(undefined)
   const done = (next: Shared) => {
     setShared(next)
-    void queryClient.invalidateQueries({ queryKey: ["previews"] })
+    void queryClient.invalidateQueries({ queryKey: ["tunnels"] })
   }
-  const settings = { access, hours, setAccess, setHours }
+  const settings = { access: modeFor[audience], audience, gated, hours, setAudience, setHours }
   return (
     <Dialog
       open
@@ -145,56 +153,51 @@ export function ShareDialog({ source, onClose }: { source: ShareSource; onClose:
   )
 }
 
-type Settings = { access: Mode; hours: number; setAccess: (value: Mode) => void; setHours: (value: number) => void }
+type Settings = {
+  access: Mode
+  audience: Audience
+  gated: boolean
+  hours: number
+  setAudience: (value: Audience) => void
+  setHours: (value: number) => void
+}
 
-/** One choice: its name, then a field like the other share dialogs', on one line at every width. */
-function Row({ label, ...select }: { label: string } & React.ComponentProps<typeof NativeSelect>) {
-  const id = useId()
+/** One choice, labelled above like every dialog's fields. */
+function Setting({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <Field orientation="horizontal">
-      <FieldLabel htmlFor={id} className="w-28 flex-none!">
-        {label}
-      </FieldLabel>
-      <NativeSelect id={id} className="min-w-0 flex-1" {...select} />
+    <Field className="min-w-0 gap-1.5">
+      <FieldLabel>{label}</FieldLabel>
+      {children}
     </Field>
   )
 }
 
 /** Who can open it and when it ends: the two defaults both kinds of share have. */
 function SettingsRows({ settings }: { settings: Settings }) {
-  const gated = useBrowserGated()
-  const teamDefault = useWorkspace()?.default_access.previews === "team"
-  const options = audiences(gated)
-  // People open a file in a browser, where a gated public link admits only its owner; the detail names what else passes.
-  if (gated) options.public.label = "Only you"
+  const teamDefault = useWorkspace()?.default_access.tunnels === "team"
   return (
-    <>
-      <Row label="Who can open it" value={settings.access} onChange={(event) => settings.setAccess(event.target.value as Mode)}>
-        {gated && <option disabled>Anyone with the link (Pro or your own edge)</option>}
-        <option value="public">{options.public.label}</option>
-        <option value="private">{options.private.label}</option>
-        {(teamDefault || settings.access === "team") && <option value="team">{options.team.label}</option>}
-      </Row>
-      <Row label="Ends" value={settings.hours} onChange={(event) => settings.setHours(Number(event.target.value))}>
-        {lifetimes.map(({ hours, label }) => (
-          <option key={hours} value={hours}>
-            {label}
-          </option>
-        ))}
-      </Row>
-      <p className="text-xs text-muted-foreground">
-        {options[settings.access].detail}
-        {gated && (
-          <>
-            {" "}
-            <Link href={upgradeHref(undefined)} className="text-foreground underline underline-offset-4">
-              Upgrade
-            </Link>{" "}
-            to let anyone open it.
-          </>
-        )}
-      </p>
-    </>
+    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,9rem)] gap-3">
+      <Setting label="Who can open it">
+        <AudienceChoice
+          field
+          name="share-file"
+          value={settings.audience}
+          gated={settings.gated}
+          onChange={settings.setAudience}
+          team={teamDefault}
+        />
+      </Setting>
+      <Setting label="Ends">
+        <Choice
+          field
+          name="share-file-ends"
+          title="Ends"
+          value={String(settings.hours)}
+          options={lifetimes.map(({ hours, label }) => ({ value: String(hours), label }))}
+          onChange={(value) => settings.setHours(Number(value))}
+        />
+      </Setting>
+    </div>
   )
 }
 
@@ -228,9 +231,7 @@ function InboxBody({
   const opens = opensInBrowser({ name: source.file.name, type: "" })
   return (
     <>
-      <div className="flex flex-col gap-2">
-        <SettingsRows settings={settings} />
-      </div>
+      <SettingsRows settings={settings} />
       <p className="text-xs text-muted-foreground">
         {opens ? "It opens in the browser." : "It downloads when opened."} {source.machine.alias} serves it while the
         link lasts.
@@ -342,22 +343,22 @@ function UploadBody({
   return (
     <>
       {/* The defaults, each changeable in place; dropping is the only required step. */}
-      <div className="flex flex-col gap-2">
-        <Row
-          label="Machine"
-          value={destination ? destinationValue(destination) : ""}
-          disabled={!destination}
-          onChange={(event) => setChosen(event.target.value)}
-        >
-          {!destination && (
-            <option value="">{machines.isPending ? "Loading…" : (source.machine?.alias ?? "No machine online")}</option>
-          )}
-          {destinations.map((entry) => (
-            <option key={entry.id} value={destinationValue(entry)}>
-              {entry.label}
-            </option>
-          ))}
-        </Row>
+      <div className="flex flex-col gap-4">
+        <Setting label="Machine">
+          <Choice
+            field
+            name="share-file-machine"
+            title="Machine"
+            min={1}
+            label={
+              destination?.label ??
+              (machines.isPending ? "Loading…" : (source.machine?.alias ?? "No machine online"))
+            }
+            value={destination ? destinationValue(destination) : ""}
+            options={destinations.map((entry) => ({ value: destinationValue(entry), label: entry.label }))}
+            onChange={setChosen}
+          />
+        </Setting>
         <SettingsRows settings={settings} />
       </div>
       <button

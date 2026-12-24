@@ -23,7 +23,7 @@ type machineCapabilitySelection struct {
 	Exec          bool `json:"exec"`
 	ManagedSSH    bool `json:"managed_ssh"`
 	Files         bool `json:"files"`
-	PreviewManage bool `json:"preview_manage"`
+	TunnelManage  bool `json:"tunnel_manage"`
 	PrivateAccess bool `json:"private_access"`
 }
 
@@ -152,12 +152,12 @@ func (c *machineCapabilityController) Enabled(capability string) bool {
 		return desired.ManagedSSH
 	case "file-transfer.v1", "inbox.list.v1", "inbox.read.v1", "inbox.delete.v1", "inbox.size.v1", "inbox.hold.v1":
 		return desired.Files
-	case "preview.launch.v1":
-		return desired.PreviewManage
+	case "tunnel.create.v1":
+		return desired.TunnelManage
 	case "private.access.v1":
 		return desired.PrivateAccess
-	case "config.compare.v1", "inspector.v1", "recording.v1", machinechannel.Capability, "tunnel.create.v1":
-		return true // not services the policy turns off: config sync, the preview inspector, session recording, the console's machine channel (its Inbox requests ask for theirs), tunnels
+	case "config.compare.v1", "inspector.v1", "recording.v1", machinechannel.Capability:
+		return true // not services the policy turns off: config sync, the tunnel inspector, session recording, the console's machine channel (its Inbox requests ask for theirs)
 	default:
 		return false // a capability nobody named here is never admitted by accident
 	}

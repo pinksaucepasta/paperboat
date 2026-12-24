@@ -2,8 +2,8 @@
 
 `pbh` installs and manages a self-hosted Paperboat relay and/or tunnel edge on one Linux host. The
 relay carries your machines' connections when they cannot reach each other directly; the edge serves
-your previews and tunnels. Installing a node assigns it to no account: you claim it afterwards in the
-dashboard (Network → Add self-hosted node).
+your tunnels. Add a node in the console (Network, your region, Add node): it gives you one line to run on the machine,
+which installs pbh and adds the node to that region. Then you choose there what it runs.
 
 Requirements: Ubuntu 22.04/24.04/26.04 or Debian 12/13 on amd64 or arm64, systemd, Docker (the installer adds it
 from Docker's official apt repository when missing), and public inbound connectivity.
@@ -11,37 +11,39 @@ from Docker's official apt repository when missing), and public inbound connecti
 ## Install
 
 ```sh
-curl -fsSL https://get.pprbt.dev/selfhost | sh                              # asks what to run
-curl -fsSL https://get.pprbt.dev/selfhost | sh -s -- --relay                  # or --edge, or --both: no questions
+curl -fsSL https://get.pprbt.dev/selfhost | PAPERBOAT_JOIN=<token> sh -s -- --api <server>  # copy the whole line from the console
+curl -fsSL https://get.pprbt.dev/selfhost | sh                                      # a new machine: asks what to set up
+sudo pbh update                                                                    # the newest version later, keeps your data
 ```
 
-It prints a claim address and a single-use code that lasts fifteen minutes. Paste both into the dashboard.
-`pbh selfhost code` prints a fresh one. Running the same command again upgrades in place and keeps your data.
+The token is for one node and lasts one hour. The console shows which ports the node's firewall must let in, and checks
+them from outside once it is added.
 Ports, certificates, DNS and flood protection are described in [deploy/README.md](deploy/README.md).
 
 ## Install the server
 
-`pbh install --server` installs the control plane (the Paperboat server, a migration step and a Caddy HTTPS proxy)
-on its own host, against a PostgreSQL you run. The server, edges and relays are separate hosts: the server host
-needs ports 80 and 443 for itself, so it cannot also run `pbh install --relay/--edge/--both`.
+`pbh apply` makes a machine what its settings file says: the control plane (the Paperboat server, a migration step and
+a Caddy HTTPS proxy), against the PostgreSQL the file names.
 
 ```sh
-pbh install --server --env-file /root/paperboat-server.env
+sudo pbh apply --check   # says whether the settings are good, changes nothing
+sudo pbh apply
 ```
 
-The server's settings are one file (prior art: Headscale's one config file whose secrets are a value or a file path,
+All settings are one file, `/etc/paperboat/paperboat.env`, owner root, mode 0600 (prior art: Headscale's one config file whose secrets are a value or a file path,
 `docs/ref/configuration-options.md`; NetBird's `setup.env`; the format is Docker's `--env-file` and systemd's
 `EnvironmentFile=`): `KEY=VALUE` lines with `#` comments, the names the server itself reads
 ([server/deploy/.env.example](../server/deploy/.env.example)). For example:
 
 ```sh
+PAPERBOAT_PARTS=server
 PAPERBOAT_DOMAIN=example.com
 PAPERBOAT_OPERATOR_EMAIL=ops@example.com
 PAPERBOAT_DATABASE_DSN_FILE=/root/secrets/database-url
 PAPERBOAT_WORKOS_CLIENT_ID=client_...
 PAPERBOAT_WORKOS_API_KEY_FILE=/root/secrets/workos-key
-PAPERBOAT_CERTIFICATES_DNS_ZONE_ID=0123abcd...
-PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE=/root/secrets/cloudflare-token
+PAPERBOAT_CERTIFICATES_DNS_PROVIDER=cloudflare
+PAPERBOAT_CERTIFICATES_DNS_SETTINGS_FILE=/root/secrets/dns.json   # {"api_token":"..."}
 PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT=https://s3.example.com
 PAPERBOAT_DIAGNOSTICS_OBJECT_REGION=us-east-1
 PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=my-diagnostics
@@ -53,17 +55,22 @@ PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE=/root/secrets/s3-secret
 - **Secrets** (the server reads each as `NAME` or `NAME_FILE`): give the value inline or a file path. Either way pbh
   copies the value owner-only into `/var/lib/paperboat-selfhost/server/secrets` and passes the server only its path,
   so no secret is in the container's environment or on a command line.
-- **pbh's own settings** are refused in the file: `PAPERBOAT_ENV`, `PAPERBOAT_HTTP_ADDRESS`,
-  `PAPERBOAT_STATE_DIRECTORY`, `PAPERBOAT_RELEASE_BASE_URL`, `PAPERBOAT_RELEASE_DIRECTORY`,
+- **What pbh sets itself** is refused in the file: `PAPERBOAT_ENV`, `PAPERBOAT_HTTP_ADDRESS`,
+  `PAPERBOAT_STATE_DIRECTORY`, `PAPERBOAT_RELEASE_DIRECTORY`,
   `PAPERBOAT_TRUSTED_PROXY_CIDRS` and `PAPERBOAT_SENTRY_ENABLED` (on only when the file gives `PAPERBOAT_SENTRY_DSN`,
-  your own Sentry or GlitchTip). A name the server does not read is refused too, so a typo stops the install.
+  your own Sentry or GlitchTip). A name neither pbh nor
+  the server image reads is refused too, so a typo stops there; pbh asks the image (`paperboat-server settings`).
+- **Another server image:** `PAPERBOAT_SERVER_IMAGE` names it without a version; it must be one this release lists, and
+  the version always comes from that signed list. `PAPERBOAT_REGISTRY_USER` and `PAPERBOAT_REGISTRY_TOKEN` (or `_FILE`)
+  sign in to a private registry for the download only; the login never joins the machine's Docker login.
+- **`PAPERBOAT_RELEASE_CHANNEL=next`** makes `pbh update` find releases before they are stable.
 - **Checked before anything changes:** the new server image checks the whole file with the database
   (`paperboat-server schema`); a missing or invalid setting stops there with the server's own message.
-- `PAPERBOAT_DOMAIN` and `PAPERBOAT_OPERATOR_EMAIL` are kept for good: the API answers on `api.<domain>`, release
-  downloads on `get.<domain>`, and Caddy takes their certificates with that email. Both names must resolve to the
+- `PAPERBOAT_DOMAIN` is kept for good: the API answers on `api.<domain>`, and
+  Caddy takes its certificate with that email. The name must resolve to the
   host and ports 80 and 443 be open to the internet (Let's Encrypt connects to them).
-- A rerun without `--env-file` keeps the stored file; a new `--env-file` replaces the whole file, and the secret
-  files it no longer names are deleted before the new server starts (a failed upgrade puts them back).
+- To change a setting, edit the file and run `pbh apply`. Secrets the file no longer names are deleted before the new
+  server starts (a failed upgrade puts them back). pbh itself keeps your comments when it writes a setting.
 - **The first operator** (`PAPERBOAT_OPERATOR_EMAIL`) signs in to the admin panel with a setup token only this host can
   print: `docker exec "$(docker ps -qf name=server- | head -1)" paperboat-server admin operator-setup-token`.
 - The database is external: pbh does not run, back up or restore it (back it up where it runs, with point-in-time
@@ -73,9 +80,9 @@ Flags are pbh's own behaviour only:
 
 | Flag | Meaning |
 |---|---|
-| `--env-file` | The settings file above. Required at the first install. |
+| `--check` | Check the settings and say what would change. |
 | `--tls acme` (default) / `--tls internal` | `acme`: Let's Encrypt. `internal`: the proxy's own CA, for private or LAN installs Let's Encrypt cannot reach for the API and download names (the server's own certificates still need the Cloudflare zone). Install copies the CA to `/var/lib/paperboat-selfhost/server/internal-ca.crt`: trust it on every client, and pass it to edges and relays as `pbh install --control-ca`. |
-| `--server-image`, `--proxy-image` | Container images; the defaults are this release's own. |
+| `--server-image`, `--proxy-image` | Container images by their content (`NAME@sha256:…`, or a local image's ID); the defaults are this release's own. |
 | `--hold`, `--steps`, `--force`, `--schema-skew-ok` | How an upgrade rolls out (below). |
 
 Edges and relays that enrol with this server must have public IP addresses: a production server refuses to claim a
@@ -85,11 +92,11 @@ certificates of the API and download names; it does not make a private network c
 ### Upgrades
 
 One command upgrades a server, ours and yours alike: `pbh update` (the newest signed release, or `--to VERSION`,
-which may also go back), `pbh update --server-image REF` for a build that is not a signed release, or `pbh install`
-again with new settings. The new server never replaces the serving one in place:
+which may also go back), `pbh apply --server-image NAME@sha256:…` for a build that is not a signed release, or `pbh apply`
+after a change of the settings file. The new server never replaces the serving one in place:
 
-1. **Check, before anything changes.** The new server image checks its whole configuration with the new settings
-   (`--env-file`) exactly as it would at start (`paperboat-server schema`); a missing or invalid setting stops here
+1. **Check, before anything changes.** The new server image checks its whole configuration with the settings
+   file exactly as it would at start (`paperboat-server schema`); a missing or invalid setting stops here
    with the server's own message. Going back to an older server is refused when the database holds a
    post-deployment migration that server predates, unless a schema-skew check passed for that pair
    (`--schema-skew-ok`).
@@ -102,7 +109,7 @@ again with new settings. The new server never replaces the serving one in place:
    requests carrying `Paperboat-Route: next` go to the new server while it passes its health checks (else to the
    serving one): a probe device sends it to reach the new version before any user. Everyone else: 5%, 25%, 50% of
    new clients (`--steps`), sticky per client by cookie, then 100%. Each step holds 2 minutes (`--hold`;
-   `PAPERBOAT_UPGRADE_HOLD`, `PAPERBOAT_UPGRADE_STEPS`) and moves on only if, at every check (every 5 s), the new
+   `PAPERBOAT_UPGRADE_HOLD`, `PAPERBOAT_UPGRADE_STEPS` in the file) and moves on only if, at every check (every 5 s), the new
    server ran and answered `/readyz`, the serving one ran, and the new server answered **no** request with a 5xx
    since the step began.
 6. **Promote at 100% and green**: the previous server hands over its background workers, drains its open connections
@@ -125,15 +132,14 @@ Run `pbh help` for the list and `pbh <command> --help` for flags and examples.
 
 | Command | What it does |
 |---|---|
-| `pbh install` | Install or upgrade the node and its systemd service (`paperboat-selfhost.service`). |
-| `pbh selfhost code` | Print the claim address and a fresh single-use code. |
+| `pbh install` | Add this machine as a node with an install line, or upgrade the node and its systemd service (`paperboat-selfhost.service`). |
 | `pbh status` | Show the service state. |
-| `pbh logs [--follow] [relay\|edge]` | Show the relay and edge container logs, bounded by `--lines` and `--since`. |
-| `pbh journal [server\|edge\|relay]` | Size the host journal that keeps the logs (`PAPERBOAT_LOG_MAX_SIZE`, default 32G; `PAPERBOAT_LOG_KEEP_FREE`, default 10G); install runs it too. Named a component, print its Docker logging as JSON. |
-| `pbh restart [relay\|edge]` | Restart the service, or only the relay or the edge. |
-| `pbh update` | Update to the latest (or `--to`) signed release (the dashboard's Update button runs the same steps); shows current → target, asks to confirm, rolls back on failure. On a server: the upgrade above; `--server-image`, `--abort`. |
-| `pbh doctor` | Check that the host can serve public tunnel ports (firewall, connection limits, reachability from the control plane). |
-| `pbh uninstall` | Remove the service and containers, keeping identity and configuration unless you confirm deleting them. |
+| `pbh logs [--follow] [part]` | Show the logs of the parts on this machine, or of one: `server`, `console`, `admin`, `proxy`, `storage`, `relay`, `edge`, `database`. Bounded by `--lines` and `--since` (the database's log file by `--lines`). |
+| `pbh journal [part]` | Size the host journal that keeps the containers' logs (`PAPERBOAT_LOG_MAX_SIZE`, default 32G; `PAPERBOAT_LOG_KEEP_FREE`, default 10G); install runs it too. Named a container part, print its Docker logging as JSON. |
+| `pbh restart [part]` | Restart the service, or only one part. |
+| `pbh update` | Update to the newest signed release on a server, to the version its server runs on a node, or to `--to`; every stable version stays installable (the dashboard's Update button runs the same steps); shows current → target, asks to confirm, rolls back on failure. On a server: the upgrade above; `--abort`. |
+| `pbh doctor` | Check that the parts on this machine run, and with an edge or relay that it can serve public tunnel ports (firewall, connection limits, reachability from the control plane). On the server's own machine the provider's firewall can't be checked: it lists the ports to open there. |
+| `pbh uninstall` | Remove the service and containers, keeping identity and configuration unless `--remove-data` is given (it asks first; `--yes` for scripts). |
 | `pbh serve` | Run the node in the foreground; the systemd unit runs this. |
 | `pbh check-host`, `pbh version` | Check that the host is supported; print the version. |
 

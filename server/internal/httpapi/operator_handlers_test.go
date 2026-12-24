@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -16,12 +17,12 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
-	"github.com/pinksaucepasta/paperboat/server/internal/billing"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/operator"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatoractions"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorinfra"
+	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/posthogquery"
 )
 
@@ -43,6 +44,7 @@ func operatorTestRequest(method, pattern string, role auth.Role, at time.Time) *
 	r.SetPathValue("operation_id", "op_test")
 	r.SetPathValue("mail_id", "op_test")
 	r.SetPathValue("account_id", "usr_target")
+	r.SetPathValue("serverID", "op_test")
 	r.Header.Set("Operator-Target", "op_test")
 	r.Header.Set("Operator-Reason", "ticket_123")
 	r.Header.Set("Idempotency-Key", "retry_123")
@@ -70,26 +72,54 @@ func TestOperatorCapability(t *testing.T) {
 		{"admin_read", "GET", "GET /v1/admin/accounts/{account_id}", auth.RoleAdmin, now, 200},
 		{"admin_write", "POST", "POST /v1/admin/control-operations/{operation_id}/recover", auth.RoleAdmin, now, 200},
 		{"unknown_denied", "GET", "GET /v1/admin/new-route", auth.RoleAdmin, now, 403},
-		{"operations_read_installation", "GET", "GET /v1/admin/selfhost/installations/{installationID}", auth.RoleOperations, now, 200},
-		{"admin_read_installation", "GET", "GET /v1/admin/selfhost/installations/{installationID}", auth.RoleAdmin, now, 200},
-		{"support_no_installation", "GET", "GET /v1/admin/selfhost/installations/{installationID}", auth.RoleSupport, now, 403},
-		{"billing_no_installation", "GET", "GET /v1/admin/selfhost/installations/{installationID}", auth.RoleBilling, now, 403},
-		{"user_no_installation", "GET", "GET /v1/admin/selfhost/installations/{installationID}", auth.Role("user"), now, 403},
+		{"operations_read_installation", "GET", "GET /v1/admin/selfhost/servers/{serverID}", auth.RoleOperations, now, 200},
+		{"operations_adds_no_node", "POST", "POST /v1/admin/selfhost/joins", auth.RoleOperations, now, 403},
+		{"operations_changes_no_node", "PATCH", "PATCH /v1/admin/selfhost/servers/{serverID}", auth.RoleOperations, now, 403},
+		{"operations_removes_no_node", "DELETE", "DELETE /v1/admin/selfhost/servers/{serverID}", auth.RoleOperations, now, 403},
+		{"admin_changes_a_node", "PATCH", "PATCH /v1/admin/selfhost/servers/{serverID}", auth.RoleAdmin, now, 200},
+		{"admin_read_installation", "GET", "GET /v1/admin/selfhost/servers/{serverID}", auth.RoleAdmin, now, 200},
+		{"support_no_installation", "GET", "GET /v1/admin/selfhost/servers/{serverID}", auth.RoleSupport, now, 403},
+		{"billing_no_installation", "GET", "GET /v1/admin/selfhost/servers/{serverID}", auth.RoleBilling, now, 403},
+		{"support_reads_a_customers_servers", "GET", "GET /v1/admin/accounts/{account_id}/servers", auth.RoleSupport, now, 200},
+		{"operations_no_customers_servers", "GET", "GET /v1/admin/accounts/{account_id}/servers", auth.RoleOperations, now, 403},
+		{"user_no_installation", "GET", "GET /v1/admin/selfhost/servers/{serverID}", auth.Role("user"), now, 403},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := &operatorAuditFake{}
 			called := false
 			w := httptest.NewRecorder()
 			r := operatorTestRequest(tc.method, tc.route, tc.role, tc.at)
-			r.SetPathValue("installationID", "installation_test")
 			operatorGuard(a, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true; w.Write([]byte("safe")) })).ServeHTTP(w, r)
 			if w.Code != tc.want || called != (tc.want == 200) {
 				t.Fatalf("status %d called %t", w.Code, called)
 			}
-			if w.Header().Get("Cache-Control") != "no-store" || len(a.events) == 0 {
-				t.Fatal("uncached audit required")
+			if w.Header().Get("Cache-Control") != "no-store" {
+				t.Fatal("a staff response may not be cached")
+			}
+			// Written: opening a customer's record, and a change that was refused. A change that happened is its service's to write.
+			want := 0
+			if tc.want == 200 && operatorPolicies[tc.route].event == customerRecordOpened || tc.want != 200 && tc.method != "GET" {
+				want = 1
+			}
+			if len(a.events) != want {
+				t.Fatalf("%d events, want %d: %+v", len(a.events), want, a.events)
+			}
+			if want == 1 && tc.want != 200 && (a.events[0].Result != audit.ResultDenied || a.events[0].Reason != "forbidden" || a.events[0].EventType != operatorPolicies[tc.route].event) {
+				t.Fatalf("refused change recorded as %+v", a.events[0])
 			}
 		})
+	}
+}
+
+// A change the server broke off may have happened, so the log does not say that it was refused.
+func TestOperatorGuardRecordsABrokenOffChangeAsFailed(t *testing.T) {
+	for status, want := range map[int]string{409: audit.ResultDenied, 503: audit.ResultFailed} {
+		a := &operatorAuditFake{}
+		r := operatorTestRequest("POST", "POST /v1/admin/control-operations/{operation_id}/recover", auth.RoleAdmin, time.Now())
+		operatorGuard(a, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { writeError(w, r, status, "some_code", "No.") })).ServeHTTP(httptest.NewRecorder(), r)
+		if len(a.events) != 1 || a.events[0].Result != want {
+			t.Errorf("%d recorded as %+v, want %s", status, a.events, want)
+		}
 	}
 }
 
@@ -219,13 +249,10 @@ func TestOperatorMutationErrorReportsMixedFailureOnceAndSafely(t *testing.T) {
 		{name: "invalid", err: operatoractions.ErrInvalid, status: http.StatusBadRequest},
 		{name: "not found", err: operatoractions.ErrNotFound, status: http.StatusNotFound},
 		{name: "conflict", err: operatoractions.ErrConflict, status: http.StatusConflict},
-		{name: "billing forbidden", err: billing.ErrOperatorBillingForbidden, status: http.StatusForbidden},
-		{name: "billing invalid", err: billing.ErrOperatorBillingInvalid, status: http.StatusBadRequest},
-		{name: "billing not found", err: billing.ErrOperatorBillingNotFound, status: http.StatusNotFound},
-		{name: "billing conflict", err: billing.ErrOperatorBillingConflict, status: http.StatusConflict},
+		{name: "plan limit", err: fmt.Errorf("enable: %w", &planlimits.LimitError{Kind: planlimits.RawTunnels, Plan: planlimits.Pro, Limit: 10, Used: 10}), status: http.StatusConflict},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			req, logs, _ := diagnosticRequest("/v1/admin/relays/node_test/drain")
+			req, logs, _ := diagnosticRequest("/v1/admin/nodes/node_test/drain")
 			response := httptest.NewRecorder()
 			if !operatorMutationError(response, req, test.err) {
 				t.Fatal("expected the mutation error owner to handle the error")
@@ -239,7 +266,7 @@ func TestOperatorMutationErrorReportsMixedFailureOnceAndSafely(t *testing.T) {
 		})
 	}
 
-	req, logs, reference := diagnosticRequest("/v1/admin/relays/node_test/drain")
+	req, logs, reference := diagnosticRequest("/v1/admin/nodes/node_test/drain")
 	private := errors.New("OPERATOR_ACTION_PRIVATE_DETAIL")
 	operational := errors.Join(operatoractions.ErrConflict, syscall.EIO, private)
 	response := httptest.NewRecorder()
@@ -268,42 +295,92 @@ func TestOperatorMutationErrorReportsMixedFailureOnceAndSafely(t *testing.T) {
 	}
 }
 
-func TestOperatorConfirmationAndAuditFailure(t *testing.T) {
+func TestOperatorConfirmationAndReason(t *testing.T) {
+	const pause = "POST /v1/admin/tunnels/{tunnel_id}/disable"
 	for _, tc := range []struct {
-		name          string
-		fail          int
-		header, value string
-		want          int
-		called        bool
+		name, route, header, value string
+		status                     int // the service's answer
+		want                       int
+		called                     bool
+		denied                     string
 	}{
-		{"success", 0, "", "", 200, true}, {"intent_failure", 1, "", "", 503, false}, {"outcome_failure", 2, "", "", 503, true},
-		{"wrong_target", 0, "Operator-Target", "op_other", 400, false}, {"missing_reason", 0, "Operator-Reason", "", 400, false}, {"missing_key", 0, "Idempotency-Key", "", 400, false},
+		{"success", pause, "", "", 200, 200, true, ""},
+		{"plain words", pause, "Operator-Reason", "Phishing%20page%20%E2%80%94%20ticket%2012", 200, 200, true, ""},
+		{"service refuses", pause, "", "", 409, 409, true, "operator_conflict"},
+		{"wrong target", pause, "Operator-Target", "op_other", 200, 400, false, "operator_confirmation_required"},
+		{"missing key", pause, "Idempotency-Key", "", 200, 400, false, "operator_confirmation_required"},
+		{"missing reason", pause, "Operator-Reason", "", 200, 400, false, "operator_reason_required"},
+		{"line break in reason", pause, "Operator-Reason", "a%0Ab", 200, 400, false, "operator_reason_required"},
+		{"reason too long", pause, "Operator-Reason", strings.Repeat("x", audit.MaxText+1), 200, 400, false, "operator_reason_required"},
+		{"no reason needed", "POST /v1/admin/tunnels/{tunnel_id}/enable", "Operator-Reason", "", 200, 200, true, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := &operatorAuditFake{failAt: tc.fail}
+			a := &operatorAuditFake{}
 			called := false
-			r := operatorTestRequest("POST", "POST /v1/admin/control-operations/{operation_id}/recover", auth.RoleAdmin, time.Now())
+			r := operatorTestRequest("POST", tc.route, auth.RoleAdmin, time.Now())
+			r.SetPathValue("tunnel_id", "op_test")
 			if tc.header != "" {
 				r.Header.Set(tc.header, tc.value)
 			}
 			w := httptest.NewRecorder()
 			operatorGuard(a, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				called = true
-				if len(a.events) != 1 {
-					t.Fatal("missing intent before mutation")
+				if tc.name == "plain words" && r.Header.Get("Operator-Reason") != "Phishing page \u2014 ticket 12" {
+					t.Errorf("the service reads the reason %q", r.Header.Get("Operator-Reason"))
 				}
-				w.Header().Set("Private-Test", "sensitive")
-				w.Write([]byte("private result"))
+				if tc.status != 200 {
+					writeError(w, r, tc.status, "operator_conflict", "No.")
+				}
 			})).ServeHTTP(w, r)
 			if w.Code != tc.want || called != tc.called {
 				t.Fatalf("status %d called %t", w.Code, called)
 			}
-			if tc.want != 200 && (strings.Contains(w.Body.String(), "private result") || w.Header().Get("Private-Test") != "") {
-				t.Fatal("unaudited data disclosed")
+			if tc.denied == "" {
+				if len(a.events) != 0 {
+					t.Fatalf("the guard wrote %+v; the service writes what happened", a.events)
+				}
+				return
+			}
+			if len(a.events) != 1 || a.events[0].Result != audit.ResultDenied || a.events[0].Reason != tc.denied || a.events[0].EventType != "tunnel.paused" || a.events[0].ResourceType != "tunnel" || a.events[0].ResourceID != "op_test" {
+				t.Fatalf("events %+v, want one refusal with %s", a.events, tc.denied)
 			}
 		})
 	}
 }
+
+// A customer's record is not shown when that cannot be recorded, and it is recorded once an hour per operator and record.
+func TestOperatorOpeningACustomerRecordIsRecordedFirst(t *testing.T) {
+	const account = "GET /v1/admin/accounts/{account_id}"
+	a := &operatorAuditFake{failAt: 1}
+	w := httptest.NewRecorder()
+	operatorGuard(a, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("shown without a record") })).ServeHTTP(w, operatorTestRequest("GET", account, auth.RoleAdmin, time.Now()))
+	if w.Code != 503 {
+		t.Fatal(w.Code)
+	}
+	a = &operatorAuditFake{}
+	for range 2 {
+		operatorGuard(a, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).ServeHTTP(httptest.NewRecorder(), operatorTestRequest("GET", account, auth.RoleAdmin, time.Now()))
+	}
+	if len(a.events) != 2 || a.events[0].ResourceType != "account" || a.events[0].ResourceID != "usr_target" || a.events[0].IdempotencyKey == "" {
+		t.Fatalf("events %+v", a.events)
+	}
+}
+
+// Every change of the admin panel has a name in the audit log, and no read but opening a customer's record has one.
+func TestOperatorPoliciesNameTheirEvents(t *testing.T) {
+	for route, policy := range operatorPolicies {
+		method, path, _ := strings.Cut(route, " ")
+		switch {
+		case method == http.MethodGet && policy.event != "" && policy.event != customerRecordOpened, policy.event != "" && !audit.Known(policy.event):
+			t.Errorf("%s: event %q", route, policy.event)
+		case method != http.MethodGet && policy.event == "" && path != "/v1/admin/selfhost/servers/{serverID}/port-check" && path != "/v1/admin/updates/check": // these two only look
+			t.Errorf("%s changes something and has no event", route)
+		case policy.event != "" && operatorTargetKind(route) == "operator_target":
+			t.Errorf("%s: its target has no kind", route)
+		}
+	}
+}
+
 func TestOperatorNilAuditBearerAndBoundedResponse(t *testing.T) {
 	r := operatorTestRequest("GET", "GET /v1/admin/accounts/{account_id}", auth.RoleAdmin, time.Now())
 	w := httptest.NewRecorder()
@@ -368,7 +445,10 @@ func TestEveryRegisteredAdminRouteHasPolicy(t *testing.T) {
 		if !strings.HasPrefix(path, "/v1/admin/") {
 			continue
 		}
-		for method := range ops {
+		for method, operation := range ops {
+			if planned(operation) {
+				continue
+			}
 			m := strings.ToUpper(method)
 			if m != "GET" && m != "POST" && m != "PUT" && m != "PATCH" && m != "DELETE" {
 				continue
@@ -460,7 +540,7 @@ func TestOperatorOpenAPIRequiresSeparateOperatorSurface(t *testing.T) {
 			for _, name := range []string{"Operator-Target", "Operator-Reason"} {
 				found := false
 				for _, param := range op.Parameters {
-					found = found || (param["name"] == name && param["required"] == true)
+					found = found || param["name"] == name && (param["required"] == true || name == "Operator-Reason" && !policy.reason)
 				}
 				if !found {
 					t.Errorf("missing %s on %s", name, route)

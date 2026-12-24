@@ -113,7 +113,7 @@ func prepareSend(ctx context.Context, client *api.Client, in api.SendPrepareRequ
 // key is the K that sealed the request's file list in prepareSend; it also seals the parts.
 func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Client, request api.TeamInboxRequest, sources []filetransfer.Source, key []byte, destination string, jsonOutput bool) (resultErr error) {
 	if len(key) != 32 {
-		return errors.New("the recipient's team started storing files during this send; retry the transfer")
+		return errors.New("the files started to be kept in storage during this send; retry the transfer")
 	}
 	identityStore, err := runtimeIdentityStore()
 	if err != nil {
@@ -125,7 +125,7 @@ func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Cl
 		return friendlyCommandError(err)
 	}
 	if len(recipients) < 1 || len(recipients) > wire.MaxRecipients {
-		return errors.New("the recipient has no machine keys for stored files; ask them to pair a machine, then retry")
+		return errors.New("the receiving account has no machine keys for stored files; pair the receiving machine again, then retry")
 	}
 	metadata := wire.Metadata{WriterPublic: signer.Public(), SealedKeys: make(map[string][]byte, len(recipients))}
 	for _, recipient := range recipients {
@@ -202,7 +202,12 @@ func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Cl
 	if jsonOutput {
 		return json.NewEncoder(command.OutOrStdout()).Encode(map[string]any{"schema_version": "1.0", "ok": true, "data": map[string]any{"request_id": request.RequestID, "team_id": request.TeamID, "destination_machine_id": request.DestinationMachineID, "status": "pending", "stored": true, "uploaded": true, "expires_at": request.ExpiresAt}})
 	}
-	_, err = fmt.Fprintf(command.OutOrStdout(), "Files are waiting for %s to accept (%s). You can disconnect now.\n", destination, request.RequestID)
+	// To one's own offline machine there is nothing to accept.
+	waiting := "Files are waiting for %s to accept (%s). You can disconnect now.\n"
+	if request.RecipientAccount != "" && request.RecipientAccount == request.SenderAccount {
+		waiting = "Files are waiting for %s and arrive when it is back online (%s). You can disconnect now.\n"
+	}
+	_, err = fmt.Fprintf(command.OutOrStdout(), waiting, destination, request.RequestID)
 	return err
 }
 

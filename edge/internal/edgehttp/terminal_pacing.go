@@ -21,12 +21,17 @@ const terminalInteractiveBytes = 1024
 // in small frames stays held to the workspace's bucket; typing never meets it.
 const terminalInteractiveGrace = time.Second
 
+// terminalReleaseDebt is how much debt (in time at its own bucket's rate) a frame released for an interactive frame behind it passes
+// with. A client that hides a small frame behind every bulk frame gains it once. Someone who types on and on next to a slowed file
+// uses it up too: each key takes the file's frames in front of it along, and from then on waits behind them (the stream is ordered).
+const terminalReleaseDebt = 10 * time.Second
+
 // terminalPacing paces the frames of one browser terminal with its workspace's terminal cap (Throttles, the Terminal entries; the
 // terminal's runtime host names the workspace): all the workspace's terminals share ONE bucket, so more tabs do not multiply the cap.
 // It is an anti-abuse cap only (a terminal at a few kbit/s never notices it; it stops bulk data going through a terminal at wire
 // speed); the allowance neither counts nor slows terminals. A capped terminal must stay responsive: the inner TLS stream cannot
 // be reordered, so a small frame behind a bulk frame that is waiting for tokens would wait with it. The pacer therefore reads ahead
-// (up to terminalReadAheadBytes) while a bulk frame waits, and an interactive frame it finds releases all the bulk ahead of it at once;
+// (up to terminalReadAheadBytes) while a bulk frame waits, and an interactive frame it finds releases all the bulk ahead of it (terminalReleaseDebt);
 // their tokens stay taken, so the workspace is in debt and the next bulk frame waits for that debt. The average rate holds, and input
 // echo is delayed by reading and writing, not by the throttle. Limit: an echo behind more than terminalReadAheadBytes of bulk output
 // waits for that backlog at the throttled rate (the stream is ordered and TLS-encrypted end to end, so the edge cannot reorder it).
@@ -37,13 +42,20 @@ type terminalPacing struct {
 	// workspace is past its included traffic); fileBytes, when set, counts every file-marked frame toward the allowance.
 	fileHost  string
 	fileBytes func(n int)
+	// counted: what the host sends counts and is slowed as a file transfer is (an Inbox download, a shared recording's visitor).
+	counted bool
 }
 
-// terminalFrame is one frame of a direction; file is set on the browser's file-transfer records (browserTerminalFileDiscriminator).
+// terminalFrame is one frame of a direction; file is set on the browser's file-transfer records (browserTerminalFileDiscriminator)
+// and on everything the host sends a counted terminal.
 type terminalFrame struct {
 	payload []byte
 	file    bool
 }
+
+// held is what the frame takes of terminalReadAheadBytes: its payload and the 512 bytes even an empty message is read into, so tiny
+// frames are not free.
+func (f terminalFrame) held() int { return len(f.payload) + 512 }
 
 // interactive reports a frame that is never delayed by a bucket's rate: small, and not a file record (small file records are counted
 // and slowed like bulk, or a stream of tiny files would count without ever being slowed).
@@ -51,27 +63,16 @@ func (f terminalFrame) interactive() bool {
 	return len(f.payload) <= terminalInteractiveBytes && !f.file
 }
 
-// charge takes the frame's bytes without waiting: from the terminal cap, and for a file frame also from the allowance bucket (counted).
-func (p terminalPacing) charge(f terminalFrame) {
-	p.throttles.Charge(p.host, len(f.payload))
-	if f.file {
-		p.throttles.Charge(p.fileHost, len(f.payload))
-		if p.fileBytes != nil {
-			p.fileBytes(len(f.payload))
-		}
-	}
-}
-
-// reserve takes the frame's bytes and returns how long to wait: the longer of the cap's and, for a file frame, the allowance's.
+// reserve takes the frame's bytes and returns how long to wait. A file frame counts toward the allowance and is slowed by its bucket
+// alone: the terminal cap is for typing and output, a file goes as fast as the line until the included traffic is used up.
 func (p terminalPacing) reserve(f terminalFrame) time.Duration {
-	delay := p.throttles.Reserve(p.host, len(f.payload))
-	if f.file {
-		delay = max(delay, p.throttles.Reserve(p.fileHost, len(f.payload)))
-		if p.fileBytes != nil {
-			p.fileBytes(len(f.payload))
-		}
+	if !f.file {
+		return p.throttles.Reserve(p.host, len(f.payload))
 	}
-	return delay
+	if p.fileBytes != nil {
+		p.fileBytes(len(f.payload))
+	}
+	return p.throttles.Reserve(p.fileHost, len(f.payload))
 }
 
 // start runs one direction: frames sent on the returned channel are forwarded in order, paced. Close the channel when the source ends;
@@ -115,22 +116,26 @@ func (p terminalPacing) run(ctx context.Context, in <-chan terminalFrame, forwar
 			}
 		}
 		if release > 0 {
-			p.charge(frame)
 			release--
+			if err := pause(ctx, p.reserve(frame)-terminalReleaseDebt); err != nil {
+				return err
+			}
 		} else if frame.interactive() {
 			// Passes at once unless the bucket is deep in debt (a client sending small frames at wire speed).
-			if delay := p.reserve(frame) - terminalInteractiveGrace; delay > 0 {
-				select {
-				case <-time.After(delay):
-				case <-ctx.Done():
-					return ctx.Err()
-				}
+			if err := pause(ctx, p.reserve(frame)-terminalInteractiveGrace); err != nil {
+				return err
 			}
 		} else if delay := p.reserve(frame); delay > 0 {
 			// Wait for the tokens, but not in front of an interactive frame: read ahead, and stop waiting when one arrives.
-			timer := time.NewTimer(delay)
+			timer, due := time.NewTimer(delay), time.Now().Add(delay)
 			source := (<-chan terminalFrame)(in)
-			ahead := len(frame.payload)
+			ahead := frame.held()
+			for _, held := range pending { // of an earlier wait
+				ahead += held.held()
+			}
+			if ahead >= terminalReadAheadBytes {
+				source = nil
+			}
 			for waiting := true; waiting; {
 				select {
 				case <-timer.C:
@@ -141,7 +146,7 @@ func (p terminalPacing) run(ctx context.Context, in <-chan terminalFrame, forwar
 						continue
 					}
 					pending = append(pending, next)
-					ahead += len(next.payload)
+					ahead += next.held()
 					if next.interactive() {
 						release, waiting = len(pending), false // the bulk waiting now goes below; with the frames up to the interactive one
 					} else if ahead >= terminalReadAheadBytes {
@@ -153,9 +158,27 @@ func (p terminalPacing) run(ctx context.Context, in <-chan terminalFrame, forwar
 				}
 			}
 			timer.Stop()
+			if release > 0 {
+				if err := pause(ctx, time.Until(due)-terminalReleaseDebt); err != nil {
+					return err
+				}
+			}
 		}
 		if err := forward(frame.payload); err != nil {
 			return err
 		}
+	}
+}
+
+// pause waits for d, or until ctx ends.
+func pause(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return nil
+	}
+	select {
+	case <-time.After(d):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }

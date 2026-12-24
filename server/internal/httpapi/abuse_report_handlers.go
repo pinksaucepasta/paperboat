@@ -1,5 +1,5 @@
 // Package httpapi is the server's HTTP surface. NewRouter builds the /v1 handler tree from the product
-// services: authentication and sessions, machines and terminals, previews, tunnels and domains, ENV
+// services: authentication and sessions, machines and terminals, temporary tunnels, tunnels and domains, ENV
 // vaults, config sync, teams and billing, the operator API and the machine, node and edge control
 // endpoints. It owns the success and error envelope, idempotency keys and conditional requests, and
 // per-client rate limits; tests check the OpenAPI document in server/docs against these routes.
@@ -83,8 +83,7 @@ func abuseReportList(service *abusereports.Service) http.Handler {
 	})
 }
 
-// abuseReportTriage sets one report's status (open, actioned, dismissed) with a note; the service audits it with the
-// Operator-Reason reference.
+// abuseReportTriage sets one report's status (open, actioned, dismissed) with a note, which the service audits.
 func abuseReportTriage(service *abusereports.Service) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
@@ -95,7 +94,7 @@ func abuseReportTriage(service *abusereports.Service) http.Handler {
 			return
 		}
 		p, _ := principalFromContext(r.Context())
-		report, err := service.Triage(r.Context(), p.User.ID, r.PathValue("report_id"), input.Status, input.Note, r.Header.Get("Operator-Reason"))
+		report, err := service.Triage(r.Context(), p.User.ID, r.PathValue("report_id"), input.Status, input.Note)
 		switch {
 		case errors.Is(err, abusereports.ErrInvalid):
 			writeError(w, r, http.StatusBadRequest, "invalid_request", "Use open, actioned or dismissed, and a note of at most 1000 characters.")

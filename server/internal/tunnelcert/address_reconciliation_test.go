@@ -2,17 +2,13 @@ package tunnelcert
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"net"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"sort"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -210,7 +206,7 @@ func TestAddressReconcilerPersistsUncertainWriteAndRetainsHealthyRecordOnPostgre
 	if err := reconciler.Reconcile(context.Background(), withdraw); err != nil {
 		t.Fatalf("NXDOMAIN withdrawal verification: %v", err)
 	}
-	// Deleting an exact preview record exposes its parent wildcard. That is a
+	// Deleting an exact tunnel record exposes its parent wildcard. That is a
 	// completed withdrawal, not an endless provider retry consuming DNS budget.
 	resolver.values, resolver.err = []string{"8.8.4.4"}, nil
 	withdraw.ReadinessVersion, withdraw.ObservedAt = "withdraw_wildcard", now.Add(2500*time.Millisecond)
@@ -265,7 +261,7 @@ func TestAddressReconcilerPersistsUncertainWriteAndRetainsHealthyRecordOnPostgre
 	}
 }
 
-func TestDatabaseCloudflareAddressAdmissionSharedOnPostgres(t *testing.T) {
+func TestDatabaseAddressAdmissionSharedOnPostgres(t *testing.T) {
 	dsn := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"))
 	if dsn == "" {
 		t.Skip("set PAPERBOAT_TEST_DATABASE_DSN to run shared DNS admission PostgreSQL acceptance")
@@ -285,11 +281,11 @@ func TestDatabaseCloudflareAddressAdmissionSharedOnPostgres(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = database.Pool().Exec(context.Background(), `DELETE FROM edge_dns_provider_budgets WHERE zone_id=$1`, zone)
 	})
-	first, err := NewDatabaseCloudflareAddressAdmission(database, zone)
+	first, err := NewDatabaseAddressAdmission(database, zone)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := NewDatabaseCloudflareAddressAdmission(database, zone)
+	second, err := NewDatabaseAddressAdmission(database, zone)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +340,7 @@ func TestDatabaseCloudflareAddressAdmissionSharedOnPostgres(t *testing.T) {
 	}
 	// Include database-clock refill during remote round trips. Exactly two
 	// further admissions must consume the same persisted bucket.
-	wantTokens := firstTokens - 2 + lastRefilled.Sub(firstRefilled).Seconds()/cloudflareAddressRefillSeconds
+	wantTokens := firstTokens - 2 + lastRefilled.Sub(firstRefilled).Seconds()/addressRefillSeconds
 	if math.Abs(tokens-wantTokens) > 0.00001 {
 		t.Fatalf("shared tokens=%v want=%v", tokens, wantTokens)
 	}
@@ -410,34 +406,14 @@ func TestAddressReconcilerReservedWithdrawalOnPostgres(t *testing.T) {
 		_, _ = database.Pool().Exec(context.Background(), `DELETE FROM edge_dns_publications WHERE hostname=$1`, host)
 		_, _ = database.Pool().Exec(context.Background(), `DELETE FROM edge_dns_provider_budgets WHERE zone_id=$1`, zone)
 	}()
-	var calls, deletes atomic.Int32
-	var exists atomic.Bool
-	exists.Store(true)
-	record := cloudflareAddressRecord{ID: "record_123", Type: "A", Name: host, Content: "8.8.8.8", TTL: 60, Comment: addressComment(owner, 1)}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		if r.Method == http.MethodDelete {
-			deletes.Add(1)
-			exists.Store(false)
-			_, _ = w.Write([]byte(`{"success":true}`))
-			return
-		}
-		if strings.Contains(r.URL.Path, "record_123") {
-			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": record})
-			return
-		}
-		records := []cloudflareAddressRecord{}
-		if exists.Load() {
-			records = append(records, record)
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": records})
-	}))
-	defer server.Close()
-	provider := newAddressProvider(t, server, "token")
-	provider.addressAdmission, err = NewDatabaseCloudflareAddressAdmission(database, zone)
-	if err != nil {
+	company := newFakeCloudflare()
+	provider := newTestDNSRecords(t, database, company)
+	provider.admission = func(string) (AddressAdmission, error) { return NewDatabaseAddressAdmission(database, zone) }
+	made := AddressRecord{Hostname: host, Address: "8.8.8.8", Owner: owner, Generation: 1}
+	if _, err := provider.CreateAddressRecord(context.Background(), made, false); err != nil {
 		t.Fatal(err)
 	}
+	company.forgetRequests()
 	reconciler, err := NewAddressReconciler(database, provider, &fakeAddressResolver{})
 	if err != nil {
 		t.Fatal(err)
@@ -451,31 +427,31 @@ func TestAddressReconcilerReservedWithdrawalOnPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for n := 0; n < 3; n++ {
+	for n := 0; n < addressStepCalls; n++ {
 		credit(n)
 		if err := reconciler.Reconcile(context.Background(), desired); !isAddressErrorKind(err, AddressPublicationPending) {
 			t.Fatalf("partial budget result: %v", err)
 		}
-		if calls.Load() != 0 {
+		if company.sent("") != 0 {
 			t.Fatal("partial budget was consumed by restarting reads")
 		}
 	}
-	credit(3)
+	credit(addressStepCalls)
 	if err := reconciler.Reconcile(context.Background(), desired); !isAddressErrorKind(err, AddressPublicationPending) {
 		t.Fatalf("mutation must await readback: %v", err)
 	}
-	if deletes.Load() != 1 || calls.Load() != 3 {
-		t.Fatalf("withdrawal never progressed: calls=%d deletes=%d", calls.Load(), deletes.Load())
+	if company.sent("DELETE") != 1 || company.sent("") != 3 { // the zone id is known by now
+		t.Fatalf("withdrawal never progressed: calls=%d deletes=%d", company.sent(""), company.sent("DELETE"))
 	}
-	credit(3)
+	credit(addressStepCalls)
 	if err := reconciler.Reconcile(context.Background(), desired); err != nil {
 		t.Fatal(err)
 	}
-	before := calls.Load()
+	before := company.sent("")
 	if err := reconciler.Reconcile(context.Background(), desired); err != nil {
 		t.Fatal(err)
 	}
-	if calls.Load() != before {
+	if company.sent("") != before {
 		t.Fatal("unchanged verified publication consumed another provider call")
 	}
 	var tokens float64
@@ -483,7 +459,7 @@ func TestAddressReconcilerReservedWithdrawalOnPostgres(t *testing.T) {
 	if err := database.Pool().QueryRow(context.Background(), `SELECT tokens,refilled_at FROM edge_dns_provider_budgets WHERE zone_id=$1`, zone).Scan(&tokens, &refilledAt); err != nil {
 		t.Fatal(err)
 	}
-	if math.Abs(tokens-(2+refilledAt.Sub(creditedAt).Seconds()/cloudflareAddressRefillSeconds)) > 0.00001 {
+	if math.Abs(tokens-(addressStepCalls-1+refilledAt.Sub(creditedAt).Seconds()/addressRefillSeconds)) > 0.00001 {
 		t.Fatalf("unused reservation credits not returned: %f", tokens)
 	}
 }
@@ -505,7 +481,7 @@ func TestAddressPublishWritesEveryAddressWithoutWaitingForResolverOnPostgres(t *
 		t.Fatal(err)
 	}
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
-	host, owner := "publish-"+suffix+".example.test", "preview_"+suffix
+	host, owner := "publish-"+suffix+".example.test", "tunnel_"+suffix
 	t.Cleanup(func() {
 		_, _ = database.Pool().Exec(context.Background(), `DELETE FROM edge_dns_publications WHERE hostname=$1`, host)
 	})
@@ -639,7 +615,7 @@ func TestAddressPublishRecordsAFailureAfterItsBudgetExpiredOnPostgres(t *testing
 		t.Fatal(err)
 	}
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
-	host, owner := "budget-"+suffix+".example.test", "preview_"+suffix
+	host, owner := "budget-"+suffix+".example.test", "tunnel_"+suffix
 	t.Cleanup(func() {
 		_, _ = database.Pool().Exec(context.Background(), `DELETE FROM edge_dns_publications WHERE hostname=$1`, host)
 	})

@@ -377,7 +377,7 @@ func (c *Config) Validate() error {
 	}
 	seenFavorites := make(map[string]struct{}, len(c.Favorites))
 	for _, favorite := range c.Favorites {
-		if favorite.Kind != "machine" && favorite.Kind != "session" && favorite.Kind != "preview" {
+		if favorite.Kind != "machine" && favorite.Kind != "session" {
 			return fmt.Errorf("favorites contains unsupported kind %q", favorite.Kind)
 		}
 		if strings.TrimSpace(favorite.ID) == "" {
@@ -506,7 +506,7 @@ func (c *Config) Save() error {
 		c.path = p
 	}
 	// Created like a shared-lock parent: from an elevated token a plain MkdirAll leaves Administrators as the
-	// owner, which the locks taken beside the config (LockLocalAccess) refuse.
+	// owner, which the locks taken beside the config refuse.
 	if _, err := os.Lstat(filepath.Dir(c.path)); errors.Is(err, os.ErrNotExist) {
 		err = prepareSharedLockParent(filepath.Dir(c.path))
 		if err != nil {

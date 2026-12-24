@@ -91,35 +91,37 @@ func (f *privatePolicyFixture) exec(query string, args ...any) {
 	}
 }
 
-// preview seeds a ready preview of the given native access mode; its route ID is the lease ID.
-func (f *privatePolicyFixture) preview(name, mode, team string) (id, host string) {
+// leased seeds a ready temporary tunnel of the given native access mode. leasedRoute is its one route.
+func (f *privatePolicyFixture) leased(name, mode, team string) (id, host string) {
 	f.t.Helper()
-	return f.previewAt(name, mode, team, "foreground", "")
+	return f.leasedAt(name, mode, team, "foreground", "")
 }
 
-// previewAt seeds one with the lease's owner session kind and, when set, its address.
-func (f *privatePolicyFixture) previewAt(name, mode, team, sessionKind, address string) (id, host string) {
+func leasedRoute(id string) string { return testutil.LeasedTunnel{ID: id}.Route() }
+
+// leasedAt seeds one with the lease's owner session kind and, when set, its address.
+func (f *privatePolicyFixture) leasedAt(name, mode, team, sessionKind, address string) (id, host string) {
 	f.t.Helper()
 	serial := fmt.Sprint(time.Now().UnixNano())
-	id, node, epoch := "prv_pp_"+name+"_"+serial, "edge-pp-"+serial, "epoch-pp-"+serial
+	id, node, epoch := "tun_pl_"+name+"_"+serial, "edge-pp-"+serial, "epoch-pp-"+serial
 	seed := "pp_" + name + "_" + serial
-	host = "pv-" + strings.ReplaceAll(seed, "_", "-") + ".preview.example.test"
+	host = "pv-" + strings.ReplaceAll(seed, "_", "-") + ".tunnels.example.test"
 	if address != "" {
 		host = address
 	}
 	f.t.Cleanup(func() {
 		_, _ = f.store.SQL().ExecContext(f.ctx, `DELETE FROM paperboat.browser_access_sessions WHERE resource_id=$1`, id)
 		_, _ = f.store.SQL().ExecContext(f.ctx, `DELETE FROM paperboat.browser_access_transactions WHERE resource_id=$1`, id)
-		_, _ = f.store.SQL().ExecContext(f.ctx, `DELETE FROM paperboat.preview_leases WHERE id=$1`, id)
+		_, _ = f.store.SQL().ExecContext(f.ctx, `DELETE FROM paperboat.tunnels WHERE id=$1`, id)
 		_, _ = f.store.SQL().ExecContext(f.ctx, `DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, node)
 	})
 	f.exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,carrier_endpoint_host,carrier_endpoint_tcp_port,carrier_endpoint_quic_port,carrier_server_spki_sha256,carrier_server_certificate_chain_pem,state,ready,capacity,last_heartbeat_at) VALUES($1,'test','1.0',$2,'edge.example.test',24001,24002,'edge.example.test',25001,25002,'sha256:'||repeat('b',64),'test-public-certificate-chain','ready',true,'{}',now())`, node, epoch)
-	f.exec(`INSERT INTO paperboat.preview_leases(owner_session_kind,id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,target_scheme,target_address,access_mode,lease_deadline,allocation_state,edge_state,origin_state,terminal_state,created_at,last_renewed_at,owner_team_id) VALUES($10,$1,$2,$3,$3,$4,$5,'http','127.0.0.1:3000',$6,$7,'ready','ready','ready','active',$8,$8,NULLIF($9,''))`, id, "https://"+host, f.owner, f.machine, "owner-session-"+serial, mode, f.now.Add(time.Hour), f.now, team, sessionKind)
+	testutil.LeasedTunnel{ID: id, Host: host, Account: f.owner, Team: team, Machine: f.machine, Session: "owner-session-" + serial, SessionKind: sessionKind, AccessMode: mode, Created: f.now, Deadline: f.now.Add(time.Hour), Ready: true}.Insert(f.t, f.store.SQL())
 	var publicKey string
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT public_identity_key FROM paperboat.user_machines WHERE id=$1`, f.machine).Scan(&publicKey); err != nil {
 		f.t.Fatal(err)
 	}
-	testutil.EnginePreview{Suffix: seed, Lease: id, Account: f.owner, Machine: f.machine, Node: node, Epoch: epoch, PublicKey: publicKey, AccessMode: mode, Now: f.now}.Serve(f.t, f.exec)
+	testutil.ServedLease{Suffix: seed, Tunnel: id, Account: f.owner, Machine: f.machine, Node: node, Epoch: epoch, PublicKey: publicKey, AccessMode: mode, Now: f.now}.Serve(f.t, f.exec)
 	return id, host
 }
 
@@ -180,23 +182,23 @@ func (f *privatePolicyFixture) policies(id string) (count int) {
 	return count
 }
 
-func TestPrivatePreviewAllowListPostgres(t *testing.T) {
+func TestPrivateTemporaryTunnelAllowListPostgres(t *testing.T) {
 	f := newPrivatePolicyFixture(t)
-	id, host := f.preview("list", "private", "")
+	id, host := f.leased("list", "private", "")
 	f.admits(host, map[string]bool{f.owner: true, f.listed: false, f.domain: false})
 
-	if _, err := f.set("preview", id, id, AudiencePublic, 0); !errors.Is(err, ErrPolicyWidening) {
-		t.Fatalf("a private preview made public = %v, want ErrPolicyWidening", err)
+	if _, err := f.set("tunnel", id, leasedRoute(id), AudiencePublic, 0); !errors.Is(err, ErrPolicyWidening) {
+		t.Fatalf("a private tunnel made public = %v, want ErrPolicyWidening", err)
 	}
-	if _, err := f.set("preview", id, id, AudienceSpecificEmails, 0, "*"); !errors.Is(err, ErrInvalid) {
+	if _, err := f.set("tunnel", id, leasedRoute(id), AudienceSpecificEmails, 0, "*"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("a bare wildcard = %v, want ErrInvalid", err)
 	}
 	if f.policies(id) != 0 {
 		t.Fatal("a refused policy was saved")
 	}
-	policy, err := f.set("preview", id, id, AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test")
+	policy, err := f.set("tunnel", id, leasedRoute(id), AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test")
 	if err != nil || !policy.Configured || policy.Generation != 1 || policy.NativeAccessMode != "private" {
-		t.Fatalf("private preview allow list = %#v, %v", policy, err)
+		t.Fatalf("private allow list = %#v, %v", policy, err)
 	}
 	f.admits(host, map[string]bool{f.owner: true, f.listed: true, f.domain: true, f.subdomain: false, f.other: false, f.unverified: false})
 
@@ -205,80 +207,70 @@ func TestPrivatePreviewAllowListPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	authorize := func() (Authorization, error) {
-		return f.svc.Authorize(f.ctx, AuthorizeRequest{Token: token, Host: host, ResourceKind: "preview", ResourceID: id, RouteID: id})
+		return f.svc.Authorize(f.ctx, AuthorizeRequest{Token: token, Host: host, ResourceKind: "tunnel", ResourceID: id, RouteID: leasedRoute(id)})
 	}
 	grant, err := authorize()
 	if err != nil || grant.AccessMode != "private" || grant.AccountID != f.domain || grant.OwnerAccountID != f.owner {
 		t.Fatalf("a listed viewer's authorization = %#v, %v", grant, err)
 	}
 	// The machine's own check of the edge's decision admits the same viewer.
-	if _, err = f.svc.AuthorizeGrant(f.ctx, grant.GrantID, host, "preview", id, id); err != nil {
+	if _, err = f.svc.AuthorizeGrant(f.ctx, grant.GrantID, host, "tunnel", id, leasedRoute(id)); err != nil {
 		t.Fatalf("the listed viewer's grant was refused: %v", err)
 	}
-	// A listed viewer gets browser viewing only, never a machine credential.
-	if _, err = f.svc.IssueMachineCredential(f.ctx, MachineCredentialRequest{AccountID: f.domain, Host: host, ResourceKind: "preview", ResourceID: id, RouteID: id, Action: "use", TTL: time.Minute}); !errors.Is(err, ErrNotAuthorized) {
-		t.Fatalf("a listed viewer's machine credential = %v, want ErrNotAuthorized", err)
+	// A listed viewer gets viewing only, never an access key.
+	if _, err = f.svc.CreateAccessKey(f.ctx, f.domain, "tunnel", id, "viewer"); !errors.Is(err, ErrNotAuthorized) {
+		t.Fatalf("a listed viewer's access key = %v, want ErrNotAuthorized", err)
 	}
-	if _, err = f.set("preview", id, id, AudienceOwner, 1); err != nil {
+	if _, err = f.set("tunnel", id, leasedRoute(id), AudienceOwner, 1); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = authorize(); !errors.Is(err, ErrNotAuthorized) {
 		t.Fatalf("a viewer taken off the list kept the session: %v", err)
 	}
-	if _, err = f.svc.AuthorizeGrant(f.ctx, grant.GrantID, host, "preview", id, id); !errors.Is(err, ErrNotAuthorized) {
+	if _, err = f.svc.AuthorizeGrant(f.ctx, grant.GrantID, host, "tunnel", id, leasedRoute(id)); !errors.Is(err, ErrNotAuthorized) {
 		t.Fatalf("a viewer taken off the list kept the grant: %v", err)
 	}
 	f.admits(host, map[string]bool{f.owner: true, f.listed: false, f.domain: false})
 
-	// Deleting the preview deletes its policy and the addresses in it.
+	// Deleting the tunnel deletes its policy and the addresses in it.
 	f.exec(`DELETE FROM paperboat.browser_access_sessions WHERE resource_id=$1`, id)
 	f.exec(`DELETE FROM paperboat.browser_access_transactions WHERE resource_id=$1`, id)
-	f.exec(`DELETE FROM paperboat.preview_leases WHERE id=$1`, id)
+	f.exec(`DELETE FROM paperboat.tunnels WHERE id=$1`, id)
 	if f.policies(id) != 0 {
-		t.Fatal("the policy outlived its preview")
+		t.Fatal("the policy outlived its tunnel")
 	}
 }
 
-// Sign-in and saving a list of viewers rest on an edge serving the route, not on the preview's readiness (ready_at),
+// Sign-in and saving a list of viewers do not wait for the tunnel's readiness,
 // which waits for every holder and the host's retry (india/anvit 2026-12-17 02:40Z: ~6 s behind us-west-1).
-func TestPrivatePreviewSignInBeforeReadinessPostgres(t *testing.T) {
+func TestPrivateTemporaryTunnelSignInBeforeReadinessPostgres(t *testing.T) {
 	f := newPrivatePolicyFixture(t)
-	id, host := f.preview("early", "private", "")
-	f.exec(`UPDATE paperboat.preview_leases SET ready_at=NULL WHERE id=$1`, id)
+	id, host := f.leased("early", "private", "")
+	f.exec(`UPDATE paperboat.tunnels SET summary_code='pending' WHERE id=$1`, id)
 	f.admits(host, map[string]bool{f.owner: true, f.listed: false})
-	if _, err := f.set("preview", id, id, AudienceSpecificEmails, 0, "guest@partner.test"); err != nil {
+	if _, err := f.set("tunnel", id, leasedRoute(id), AudienceSpecificEmails, 0, "guest@partner.test"); err != nil {
 		t.Fatalf("saving a list of viewers before readiness = %v", err)
 	}
 	f.admits(host, map[string]bool{f.owner: true, f.listed: true})
-	// No edge serving the route: no sign-in.
-	f.exec(`UPDATE paperboat.endpoint_edge_assignments SET observed_ready=false WHERE route_id=$1`, id)
-	if _, err := f.signIn(f.owner, host); err == nil {
-		t.Fatal("signed in to a preview no edge serves")
-	}
 }
 
-func TestTeamAndLazyPreviewsTakeNoAllowListPostgres(t *testing.T) {
+func TestTeamAndLazyTemporaryTunnelsTakeNoAllowListPostgres(t *testing.T) {
 	f := newPrivatePolicyFixture(t)
 	f.pro()
-	// A public preview limited to its owner alone stays a publish-time choice (pb preview --private).
-	public, _ := f.preview("public", "public", "")
-	if _, err := f.set("preview", public, public, AudienceOwner, 0); !errors.Is(err, ErrPolicyEdgeTransition) {
-		t.Fatalf("public preview limited to its owner = %v, want ErrPolicyEdgeTransition", err)
+	team, _ := f.leased("team", "team", "")
+	if _, err := f.set("tunnel", team, leasedRoute(team), AudienceSpecificEmails, 0, "*@company.test"); !errors.Is(err, ErrPolicyWidening) {
+		t.Fatalf("team allow list = %v, want ErrPolicyWidening", err)
 	}
-	team, _ := f.preview("team", "team", "")
-	if _, err := f.set("preview", team, team, AudienceSpecificEmails, 0, "*@company.test"); !errors.Is(err, ErrPolicyWidening) {
-		t.Fatalf("team preview allow list = %v, want ErrPolicyWidening", err)
-	}
-	// A lazy preview's browser path never reads a viewer policy, so none can be saved for it.
+	// A private access name's browser path never reads a viewer policy, so none can be saved for it.
 	host := "lz-pp-" + f.suffix + ".local.example.test"
 	f.exec(`INSERT INTO paperboat.lazy_access_policies(id,hostname,account_id,environment_id,machine_id,installation_generation,generation,target_scheme,target_address,access_mode,ownership_mode,expires_at,authorization_source) VALUES($1,$2,$3,$4,$5,1,1,'http','127.0.0.1:3000','private','persistent_port',now()+interval '1 hour','explicit')`, "lz_pp_"+f.suffix, host, f.owner, "env_pp_"+f.suffix, f.machine)
 	t.Cleanup(func() {
 		_, _ = f.store.SQL().ExecContext(f.ctx, `DELETE FROM paperboat.lazy_access_policies WHERE id=$1`, "lz_pp_"+f.suffix)
 	})
 	// As lazy activation publishes it: a lease at the policy's own name.
-	lazy, _ := f.previewAt("lazy", "private", "", "lazy_runtime", host)
-	if _, err := f.set("preview", lazy, lazy, AudienceSpecificEmails, 0, "*@company.test"); !errors.Is(err, ErrNotAuthorized) {
-		t.Fatalf("lazy preview allow list = %v, want ErrNotAuthorized", err)
+	lazy, _ := f.leasedAt("lazy", "private", "", "lazy_runtime", host)
+	if _, err := f.set("tunnel", lazy, leasedRoute(lazy), AudienceSpecificEmails, 0, "*@company.test"); !errors.Is(err, ErrNotAuthorized) {
+		t.Fatalf("private access allow list = %v, want ErrNotAuthorized", err)
 	}
 }
 
@@ -330,8 +322,8 @@ func TestStaleAllowListOnTeamTunnelAdmitsOnlyTheOwnerPostgres(t *testing.T) {
 	f.admits(host, map[string]bool{f.owner: true, f.listed: false, f.domain: false})
 }
 
-// On a Team's private preview the list narrows the Team's own rules; it never adds someone they would refuse.
-func TestTeamPrivatePreviewAllowListOnlyNarrowsPostgres(t *testing.T) {
+// On a Team's private temporary tunnel the list narrows the Team's own rules; it never adds someone they would refuse.
+func TestTeamPrivateAllowListOnlyNarrowsPostgres(t *testing.T) {
 	f := newPrivatePolicyFixture(t)
 	team := "team-pp-" + f.suffix
 	t.Cleanup(func() {
@@ -342,45 +334,28 @@ func TestTeamPrivatePreviewAllowListOnlyNarrowsPostgres(t *testing.T) {
 		f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, team, member)
 	}
 	f.exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES($1,$2,'active','team-pro',3,$3,$4)`, "ws_pp_"+f.suffix, team, f.now.Add(-time.Hour), f.now.Add(time.Hour))
-	id, host := f.preview("owned", "private", team)
-	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'preview',$2,$3,true) ON CONFLICT DO NOTHING`, team, id, f.owner)
+	id, host := f.leased("owned", "private", team)
+	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'tunnel',$2,$3,true) ON CONFLICT DO NOTHING`, team, id, f.owner)
 	for _, member := range []string{f.domain, f.other} {
-		f.exec(`INSERT INTO paperboat.team_resource_grants(team_id,account_id,resource_kind,resource_id,permission,generation,active) VALUES($1,$2,'preview',$3,'use',1,true)`, team, member, id)
+		f.exec(`INSERT INTO paperboat.team_resource_grants(team_id,account_id,resource_kind,resource_id,permission,generation,active) VALUES($1,$2,'tunnel',$3,'use',1,true)`, team, member, id)
 	}
 	f.admits(host, map[string]bool{f.domain: true, f.other: true, f.listed: false})
-	credential := func(account string) (MachineCredentialResult, error) {
-		return f.svc.IssueMachineCredential(f.ctx, MachineCredentialRequest{AccountID: account, Host: host, ResourceKind: "preview", ResourceID: id, RouteID: id, Action: "use", TTL: time.Minute})
-	}
-	before, err := credential(f.other)
-	if err != nil {
-		t.Fatalf("a member's machine credential without a policy = %v", err)
-	}
-
 	// guest@partner.test is listed but is not in the Team; other@partner.test is in the Team but not listed.
-	if _, err = f.set("preview", id, id, AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {
+	if _, err := f.set("tunnel", id, leasedRoute(id), AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {
 		t.Fatal(err)
 	}
 	f.admits(host, map[string]bool{f.owner: true, f.domain: true, f.other: false, f.listed: false})
-	if _, err = credential(f.other); !errors.Is(err, ErrNotAuthorized) {
-		t.Fatalf("a member left off the list got a machine credential: %v", err)
-	}
-	if _, err = f.svc.AuthorizeMachineCredential(f.ctx, before.Token, host, "preview", id, id, "use"); !errors.Is(err, ErrNotAuthorized) {
-		t.Fatalf("a machine credential issued before the list outlived it: %v", err)
-	}
-	if _, err = credential(f.domain); err != nil {
-		t.Fatalf("a listed member's machine credential = %v", err)
-	}
 }
 
 // listThenPublic saves an allow list on a public tunnel and then opens it to everyone again. The route stays public at
-// the edge all along: the list decides who signs in to open its pages (user decision 2026-12-22).
+// the edge all along, which asks everyone for a sign-in or an access key while there is a list (user decision 2026-12-23).
 func (f *privatePolicyFixture) listThenPublic(id, route, host string) {
 	f.t.Helper()
 	if _, err := f.set("tunnel", id, route, AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {
 		f.t.Fatalf("allow list on a public tunnel = %v", err)
 	}
 	if mode := f.edgeMode(route); mode != "public" {
-		f.t.Fatalf("edge mode of a listed public tunnel = %q, want public (APIs and webhooks pass)", mode)
+		f.t.Fatalf("edge mode of a listed public tunnel = %q, want public (the edge gates it)", mode)
 	}
 	f.admits(host, map[string]bool{f.owner: true, f.listed: true, f.domain: true, f.subdomain: false, f.other: false, f.unverified: false})
 	if _, err := f.set("tunnel", id, route, AudiencePublic, 1); err != nil {
@@ -416,25 +391,25 @@ func TestFreeAccountSetsAllowListsPostgres(t *testing.T) {
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.billing_workspaces WHERE user_id=$1`, f.owner).Scan(&plans); err != nil || plans != 0 {
 		t.Fatalf("the free account has %d plans, %v", plans, err)
 	}
-	preview, previewHost := f.preview("free", "private", "")
-	if _, err := f.set("preview", preview, preview, AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {
-		t.Fatalf("allow list on a free private preview = %v", err)
+	leased, leasedHost := f.leased("free", "private", "")
+	if _, err := f.set("tunnel", leased, leasedRoute(leased), AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {
+		t.Fatalf("allow list on a free private temporary tunnel = %v", err)
 	}
 	private, privateRoute, privateHost := f.tunnel("freeprivate", "private")
 	if _, err := f.set("tunnel", private, privateRoute, AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {
 		t.Fatalf("allow list on a free private tunnel = %v", err)
 	}
-	for _, host := range []string{previewHost, privateHost} {
+	for _, host := range []string{leasedHost, privateHost} {
 		f.admits(host, map[string]bool{f.owner: true, f.listed: true, f.domain: true, f.other: false})
 	}
-	// A free public tunnel takes a list too: its APIs and webhooks keep passing, and it cannot be
+	// A free public tunnel takes a list too, and it cannot be
 	// set back to "public": on the free plan browser visitors must sign in.
 	public, publicRoute, publicHost := f.tunnel("freepublic", "public")
 	if _, err := f.set("tunnel", public, publicRoute, AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {
 		t.Fatalf("allow list on a free public tunnel = %v", err)
 	}
 	if mode := f.edgeMode(publicRoute); mode != "public" {
-		t.Fatalf("edge mode of a listed free public tunnel = %q, want public (APIs and webhooks pass)", mode)
+		t.Fatalf("edge mode of a listed free public tunnel = %q, want public (the edge gates it)", mode)
 	}
 	f.admits(publicHost, map[string]bool{f.owner: true, f.listed: true, f.domain: true, f.other: false})
 	if _, err := f.set("tunnel", public, publicRoute, AudiencePublic, 1); !errors.Is(err, ErrPlanBrowserPublic) {

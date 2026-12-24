@@ -1,10 +1,10 @@
 # Managed control-plane deployment
 
-The control-plane server runs on a host of its own under pbh, exactly as a self-hoster runs it: `pbh install --server`
+The control-plane server runs on a host of its own under pbh, exactly as a self-hoster runs it: `pbh apply`
 (below, "Installing the server with pbh", and [helper/README.md](../helper/README.md)); `deploy/release.py` and
 `pbh update` upgrade it beside the serving one. There is no other way to run or upgrade it. The database is external
-(below). Configuration is one owner-only settings file, `pbh install --server --env-file` (the names the server reads,
-`shared/serverenv`; secrets inline or as `NAME_FILE`; the new server checks it before anything changes; helper/README.md
+(below). Configuration is one owner-only settings file, `/etc/paperboat/paperboat.env` (the names the server reads,
+listed by `paperboat-server settings`; secrets inline or as `NAME_FILE`; the new server checks it before anything changes; helper/README.md
 "Install the server"). pbh keeps the secrets in owner-only files under
 `/var/lib/paperboat-selfhost/server/secrets` and the keys the server creates once in `server/data` (mode 0600; back
 both up: losing `encryption_key` loses what it sealed). Never print the settings file or a secret.
@@ -21,11 +21,23 @@ custom builds is independent of this publication and needs no server release rec
 
 ## Console host
 
-The console and the admin panel run on their own host: `paperboat-console.service` (:3100) and `paperboat-admin.service`
+The console and the admin panel run on their own host: `paperboat-console@a.service` or `@b` (:3102, :3103) and `paperboat-admin.service`
 (:3101) listen on 172.18.0.1, the gateway of the `pb0` bridge that `console-host/compose.yaml` creates for its Caddy
-(`console-host/Caddyfile` names the console and admin domains; ufw allows 22, 80, 443 and `pb0` to 3100-3101). Deploy with
+(`console-host/Caddyfile` names the console and admin domains; ufw allows 22, 80, 443 and `pb0` to 3101-3103). Deploy with
 `tools/console-prod.sh` (built on a GitHub runner by the `console-build` action of `release.yml`) and `tools/admin-prod.sh`; both take the host from
-the `console_host` development target.
+the `console_host` development target. A console deploy has no gap: `console-host/swap.sh` starts the free slot, waits until the
+proxy reaches it and stops the old slot once its requests are done; the proxy sends requests to the slots that answer. It is reloaded
+only when `console-host/Caddyfile` changed: a reload can drop a request that arrives at that moment (Go's HTTP server closes it unanswered).
+
+Both apps are built and installed as one Bun workspace (root `package.json`, `bun.lock`), so a slot holds the repository's layout:
+`/opt/paperboat-console/<slot>/console` and `/opt/paperboat-admin/admin`, with `node_modules` beside them.
+
+**First admin deploy with this layout, by hand.** The folder of the older layout cannot be fallen back to by the script. Before
+`tools/admin-prod.sh`, on the console host: `cp -a /opt/paperboat-admin /opt/paperboat-admin.before` and
+`cp /etc/systemd/system/paperboat-admin.service /root/`. If the new panel does not answer: stop the service, move
+`/opt/paperboat-admin` aside and the copy back, restore the unit, `systemctl daemon-reload`, start it. Once the new panel serves,
+remove the copy and the older layout's `.next-a`, `.next-b` and `next.config.ts` directly under `/opt/paperboat-admin`.
+The console needs no copy: its old slot keeps running until the new one answers.
 The proxy writes an origin access log (one JSON line per request with `duration` and `upstream_latency`) to `docker logs paperboat-proxy-1`, capped at 4 x 50 MB (200 MB, oldest file dropped first); Caddy's own log (its errors, such as a 502 from an app, with the request attached) goes to the same container log. Both pass through one filter (the `(redact)` snippet): it removes the Cookie, Authorization, Proxy-Authorization, Referer, Next-Url, Next-Router-State-Tree and Next-Router-Segment-Prefetch request headers and the Set-Cookie, Location, X-Action-Redirect and X-Nextjs-Rewritten-Query response headers, replaces the values of the `code`, `state`, `return_to`, `transaction_id` and `link` query parameters of the logged URI with `REDACTED`, and the device code or GitHub link id in `/api/v1/auth/device/requests/<code>` and `/api/v1/github/native-links/<id>`. So no session cookie, OAuth code/state, CLI device code, edge access transaction id or GitHub link id is kept. It does keep client IP addresses (`remote_ip`, `Cf-Connecting-Ip`, `X-Forwarded-For`), the rest of each URI and the other headers. Query keys match case-sensitively, as the apps read them (lowercase only); a percent-encoded key name (`%63ode=`) is not matched, which only a hand-made request sends (a `return_to` value is replaced whole). `deploy/test_console_caddy.sh` (policy CI job) runs requests carrying each of these through release.yml's pinned Caddy (`caddy:2@sha256:ba5419d5…`), the image `console-host/compose.yaml` runs (the test fails when they differ), and checks both logs.
 
 ## Database host
@@ -56,7 +68,7 @@ removes its random disposable object. It never prints credentials or payloads.
 A machine on an IPv6-only network behind NAT64+DNS64 reaches IPv4-only servers only through DNS names (DNS64
 synthesizes AAAA for a name, never for an IPv4 literal). Every hosted edge and relay therefore advertises a name:
 one name per host, an `A` and an `AAAA` record each (the hosts have global IPv6 and the edge and relay listen on both families by default; a host without IPv6 gets the `A` only), in a zone the operator
-controls and outside the preview, tunnel and runtime base domains. The same name serves the edge carrier, the
+controls and outside the temporary tunnel, tunnel and runtime base domains. The same name serves the edge carrier, the
 relay and the public HTTPS listener of that host. Install with `pbh install --endpoint-host <name>`: the carrier
 certificate gets the name as SAN and the node registers it; an existing installation refuses a changed
 `--endpoint-host`, so a host that advertises its IP is uninstalled and installed again. Without `--endpoint-host` pbh uses the detected
@@ -67,13 +79,13 @@ v6-only host: `getent ahostsv6 <name>` returns a `64:ff9b::` address, `pb ping` 
 
 ## Installing the server with pbh
 
-`pbh install --server` (see [helper/README.md](../helper/README.md#install-the-server) for the flags) runs the
+`pbh apply` (see [helper/README.md](../helper/README.md#install-the-server) for the flags) runs the
 server and its Caddy proxy as one systemd service, `paperboat-selfhost.service`, on a host of its own:
 `paperboat-server migrate --pre-deploy` must succeed before the server starts, the full `migrate` runs once the server
-answers, and the proxy starts last. Caddy serves `api.<domain>` and `get.<domain>` (signed release targets from
+answers, and the proxy starts last. Caddy serves `api.<domain>` and, only where releases are published, `get.<domain>` (signed release targets from
 `/opt/paperboat/releases/current`, mounted read-only), compresses only the read-only lists, logs `/v1/edge/*` (below);
-the server takes client addresses only from Caddy on loopback (`PAPERBOAT_TRUSTED_PROXY_CIDRS`, set by pbh). Upgrades: helper/README.md "Upgrades". The database is external; edges and relays stay on their own hosts (`pbh install
---both`). `--tls internal` gives a private install its own CA instead of Let's Encrypt.
+the server takes client addresses only from Caddy on loopback (`PAPERBOAT_TRUSTED_PROXY_CIDRS`, set by pbh). Upgrades: helper/README.md "Upgrades". The database is external; edges and relays stay on their own hosts, each added with
+an install line from the admin panel. `--tls internal` gives a private install its own CA instead of Let's Encrypt.
 
 Nodes enrolling with such a server need public IP addresses: a production server refuses to claim a node on a
 private address (container or LAN), including with `--tls internal`. The end-to-end claim test therefore runs the
@@ -88,7 +100,7 @@ Moving production from the former Compose stack onto pbh happens once, only on t
    `TestEveryProductionNameFitsPbhsSettingsFile` checks that everything else fits.
 2. Give the diagnostics store (MinIO, above) a host of its own and its HTTPS name.
 3. Copy the old `state/` keys into `/var/lib/paperboat-selfhost/server/data` and the old `releases/current` into
-   `/opt/paperboat/releases/current`, then `pbh install --server --env-file <file>`.
+   `/opt/paperboat/releases/current`, then put the settings file in place and run `pbh apply`.
 4. Point `api.` and `get.` at it once it reports ready; stop the old stack after its streams drained.
 
 ## Building and deploying images
@@ -100,7 +112,9 @@ through `go.work`), taken from the commit being deployed.
 context from `deploy/main_commit.py archive <commit>`: it fetches main, refuses (exit 1, no output) any commit
 `git merge-base --is-ancestor <sha> origin/main` does not accept, and writes the context. Never feed `docker build` from a
 checkout or from `git archive` directly. The sha is the image's `org.opencontainers.image.revision` label and
-`--version` prints it (`paperboat-edge <version> (revision <sha>)`).
+`--version` prints it (`paperboat-edge <version> (revision <sha>)`). The server image also needs
+`--build-arg PAPERBOAT_EDITION=core` (the public `server` image) or `ee` (the private `server-ee` image the hosted service
+runs: a core server refuses its database).
 
 ```sh
 C=$(python3 deploy/main_commit.py check <commit>) || exit 1
@@ -122,12 +136,12 @@ pgBackRest restore point) and rehearse any new migration against a copy in a scr
 before rolling out. Never run test suites against the production database.
 
 Edges are `pbh`-managed. Run, one host at a time, `/usr/local/lib/paperboat-selfhost/pbh install
--relay-image ghcr.io/pinksaucepasta/paperboat/relay:<release> -edge-image
-ghcr.io/pinksaucepasta/paperboat/edge:<release>`: pbh pulls the release images itself. Copy an image in
+-relay-image ghcr.io/pinksaucepasta/paperboat/relay:<release>@sha256:<digest> -edge-image
+ghcr.io/pinksaucepasta/paperboat/edge:<release>@sha256:<digest>` (`docker buildx imagetools inspect <image>:<release>` shows the digest; pbh refuses a tag alone): pbh pulls the release images itself. Copy an image in
 (`docker save | ssh host docker load`) only when the pull fails, and note it in the PLAN Log. Both images must be named, and the installation keeps its ownership and configuration.
 After each host, check that its node row heartbeats (`control_tunnel_nodes.last_heartbeat_at`) and
 the edge logs show no `route_invalid`/`edge_route_reconcile_failed` before touching the next.
-Rolling back is the same command with the previous image tags.
+Rolling back is the same command with the previous images.
 
 Edge and relay report to GlitchTip only when the host holds `/var/lib/paperboat-selfhost/sentry-dsn` (root-owned,
 mode 0600, the project DSN); `pbh` passes its path to the containers it starts, the image build supplies the
@@ -176,7 +190,7 @@ server and `paperboat-watchdog` keep them for the life of the process.
 **Every failure report names its cause.** Error events and failure records carry `error_message`: the error's own
 text with its values replaced (`shared/redact.ErrorText`), for example `sync durable: lease conflict` or
 `dial tcp 203.0.113.7:443: connection refused`, at most 200 bytes. **IP addresses are kept**, as in Tailscale's logs.
-So are Paperboat's own record IDs (a listed kind such as `machine_`, `preview_`, `route_` or `support_` and a UUID),
+So are Paperboat's own record IDs (a listed kind such as `machine_`, `temporary_`, `route_` or `support_` and a UUID),
 the programs' error codes and Go package and function names (a short `package.function` of another module only in a
 stack frame or as an error's prefix, and never with a host name's ending such as `.lan`). Otherwise only words of the programs' own error wording
 are kept (`shared/redact/errorwords.txt`). The excerpt of a refused edge control request goes through the same
@@ -200,7 +214,7 @@ GitHub runs for hours; no GitHub job waits for it or connects to our hosts. Phas
 
 1. **ci**: main's HEAD must have a fully green `CI` check (macOS, Windows, every CircleCI job); it is waited for (60 min at most) and a red one refuses (exit 3). Nothing is tagged before.
 2. **tag**: the annotated tag `<version>` on HEAD, pushed. The tag's Release workflow runs in parallel the five platform builds
-   (kept as artifacts for 30 days), the server/relay/edge images (ghcr), `ci-gate` (reads the commit's CI verdict; nothing is
+   (kept as artifacts for 30 days), the server/server-ee/relay/edge images (ghcr), `ci-gate` (reads the commit's CI verdict; nothing is
    re-run), `rehearsal` (`tools/circle-test.sh release`, status `paperboat/release-rehearsal`) and `skew` (`tools/circle-test.sh
    skew`: the previous release's pb/edge/relay/pbh and server against this commit, client and schema skew, on a CircleCI machine
    with Docker and PostgreSQL; status `paperboat/skew-check`; both skipped when already green, skew skipped with the repository
@@ -208,7 +222,7 @@ GitHub runs for hours; no GitHub job waits for it or connects to our hosts. Phas
    (qualified bytes, signed SHA256SUMS, file schemas). The run ends; nothing is public.
 3. **build**: release.py polls that run until it ends and requires it green.
 4. **deploy**: the steps below with the run's images (ghcr, by tag) and `pb-linux-*` artifacts; the server host pulls the private
-   server image with oracle's GitHub login for the length of the deploy. Red: that step is rolled back, the draft stays unpublished,
+   `server-ee` image with oracle's GitHub login for the length of the deploy. Red: that step is rolled back, the draft stays unpublished,
    exit 1/2/3.
 5. **fleet**: `tools/check_fleet_deployed.py`: the public version endpoints (server `/v1/server-version`, each region's edge
    `/version` on its infrastructure host and relay `/version` on the WSS port, console `/api/version`; the repository variable
@@ -226,6 +240,10 @@ where it stopped (a finished phase is not repeated; after the server was promote
 not done). Dispatching the publish run by hand is always safe too. Secrets of the chain: the environment `production`
 secrets of the CircleCI checks (`CIRCLECI_TOKEN`, `CIRCLECI_PROJECT`, `CIRCLECI_DEFINITION`) and the variable `PAPERBOAT_FLEET`.
 
+The console and admin panel are part of the skew check: an update moves them after the server, so the previous ones must work
+with the new server's API. `tools/api_compat.py` compares the two releases' `server/docs/openapi.json`. To remove an operation
+or a field, stop using it and mark it `deprecated` in one release, and drop it in the next.
+
 The skew check before the CLI publishes (`paperboat/skew-check`, see `release.yml`) is on by default. Pre-launch only,
 the repository variable `PAPERBOAT_SKEW_GATE=off` skips it and the job logs `skew gate off: pre-launch zero-compat`;
 delete the variable at launch (CHECKLIST.md "R. Release safety").
@@ -234,13 +252,8 @@ The deploy command (see "Building and deploying images" for the images):
 
 ```sh
 python3 deploy/release.py --config ~/.config/paperboat-release/release.json --commit <sha> \
-  --server-image paperboat-server:<version> --relay-image <relay ref> --edge-image <edge ref> --pb-dir <dir>
+  --server-image <server ref> --relay-image <relay ref> --edge-image <edge ref>   # each NAME:TAG@sha256:<digest>
 ```
-
-`--pb-dir` holds the release's Linux pb for both arches, `pb-linux-amd64` and `pb-linux-arm64`: the tag-push run's
-candidate artifacts (`gh run download <run> -n paperboat-candidate-product-linux-<arch> -D <dir>`, once per arch: one name per
-call puts the file directly in `<dir>`), the files `release-publication` later signs into SHA256SUMS unchanged. Their sha256s are kept in the release state;
-compare them with the published SHA256SUMS after the CLI publish.
 
 It takes the deploy lock, then runs these steps in order. A red step rolls back that step and stops; nothing goes further.
 The state (each step's result, the restore point, each region's previous images) is kept in
@@ -250,19 +263,28 @@ The state (each step's result, the restore point, each region's previous images)
 |---|---|---|
 | backup | the `pgbackrest` command on the database host: `check` (WAL archiving reaches the off-site repository now), then `info`: the stanza is ok and its newest backup ended under 48 h ago, so the restore point can be restored | stop, nothing changed |
 | migrations | `migration_check.py <serving commit> <release commit>` on the migrations new since the serving server's commit | stop, nothing changed |
-| clients | on every `canary_machines` container (`{"host": <ssh target or local>, "container": <name>}`), `pb-linux-<arch>` from `--pb-dir` by the container's `uname -m` (x86_64, aarch64; any other is red), checked by sha256 after the copy, `./pb install` as `pbt` (as `tools/probe/canary-setup.sh`), then `/usr/local/bin/pb version --json` must name the release commit; every machine is tried and every failure named. Before the switch: builds are not compatible, so a canary left on the old pb fails against the new server (2026.12.05.2: the account canary's pair, right after promote). Prior art: Teleport keeps clients on the server's own version (`lib/automaticupgrades/channel.go` GetVersion) | nothing else changed; machines already upgraded stay on the new pb and run red against the serving server until the next release or a manual reinstall |
-| server | the server image is pulled on `server_host` and its revision label must be the release commit, then `pbh update --server-image <image> --hold <upgrade_hold_seconds>s --steps <upgrade_steps>` (helper/README.md "Upgrades": restore point logged, pre-deploy migrations, the new server beside the serving one, `Paperboat-Route: next` requests to it, then each share of users for one hold with zero new-server 5xx, then 100 %, the old one drained and stopped, then the post-deploy migrations). While pbh runs, every vantage and the server 5xx count since the step started are checked each `interval` | `pbh update --abort`: every request back to the serving server, the new one stopped; red after pbh's switch (the new server serves) stops the release, fix forward |
-| regions | India, then EU, then US: the node's Sentry DSN and environment files (region key `sentry_environment`: `production` or `canary`; skipped for a region with an `install` override), then both images must carry the release commit as their revision label, then `pbh install` of the new relay and edge, then the other regions' vantages (`status_report.py --check`) are retried until one round is green (`settle_seconds`: a new node reaches the canaries' signed relay sets and resolvers late), then stay green for `region_seconds` | that region gets its previous images back; later regions are untouched |
-| console | `PB_CONSOLE_COMMIT=<sha> tools/console-prod.sh`: the slot swap keeps the old slot when the new one does not answer | reported; the old slot serves |
+| server | the direct checks (below) must be green, then the server image is pulled on `server_host` and its revision label must be the release commit, then `pbh apply --server-image <image> --hold <upgrade_hold_seconds>s --steps <upgrade_steps>` (helper/README.md "Upgrades": restore point logged, pre-deploy migrations, the new server beside the serving one, `Paperboat-Route: next` requests to it, then each share of users for one hold with zero new-server 5xx, then 100 %, the old one drained and stopped, then the post-deploy migrations). While pbh runs, the direct checks and the server 5xx count since the step started run each `interval` | `pbh update --abort`: every request back to the serving server, the new one stopped; red after pbh's switch (the new server serves) stops the release, fix forward |
+| regions | India, then EU, then US: the node's Sentry DSN and environment files (region key `sentry_environment`: `production` or `canary`; skipped for a region with an `install` override), then both images must carry the release commit as their revision label, then `pbh install` of the new relay and edge, then the direct checks stay green for `region_seconds` | that region gets its previous images back; later regions are untouched |
+| console | `PB_CONSOLE_COMMIT=<sha> tools/console-prod.sh`: the new slot starts beside the old one and takes over once it answers; else the old one stays | reported; the old slot serves |
 
 Exit 0 done, 1 red and rolled back, 2 a rollback or a post-deploy migration failed (act by hand), 3 refused before any
-change. The config (`release.example.json` lists every key; keep the real one outside the checkout) names the hosts,
+change.
+
+**Direct checks** (`direct_checks.py`): the only thing besides the server 5xx count that stops or rolls back a deploy. The machine that
+deploys runs them itself; no canary and no probe device takes part. They ask the pages in `direct_checks.checks`, and every managed
+relay and edge from the database at its own address: a relay must show the key the database names for it and answer, an edge must
+show a public certificate and its own "Page not found" page for `edge_check_url`, a link name nobody has published. A check is red
+only when it fails in each of 4 rounds over about a minute. Not covered: a page of a live tunnel through each edge, because every
+standing tunnel needs a canary machine behind it; `check-edges.sh` and the E2E suite open those.
+
+The config (`release.example.json` lists every key; keep the real one outside the checkout) names the hosts,
 the API host name, the commands, the upgrade steps and the hold times. Nothing in code names a host.
 
 **Migrations: pre-deploy and post-deploy.** During pbh's upgrade the new and the previous server share one database, so a
 migration the new one applies must keep the previous server working. A migration whose first line is `-- +paperboat post-deploy` runs
 only after the previous server stopped: `paperboat-server migrate --pre-deploy` (before the new server starts) stops before
-the first pending one, and the plain `migrate` after the switch runs it. `migration_check.py` refuses, unless marked post-deploy: a dropped
+the first pending one, and the plain `migrate` after the switch runs it. A database without an account gets every migration at
+once, since no earlier server reads it. `migration_check.py` refuses, unless marked post-deploy: a dropped
 table or column, row DML, a column type change, an added constraint without `NOT VALID`; and a pre-deploy migration
 numbered after a post-deploy one. Prior art: [GitLab post-deployment migrations](https://docs.gitlab.com/development/database/post_deployment_migrations/),
 [strong_migrations](https://github.com/ankane/strong_migrations), [squawk](https://squawkhq.com).
@@ -277,13 +299,12 @@ previous server's own).
 
 ### Server setup for releases (once per server host)
 
-1. **Server under pbh.** The server host runs `pbh install --server` (helper/README.md "Server"); the release user may
+1. **Server under pbh.** The server host runs `pbh apply` (helper/README.md "Server"); the release user may
    run `sudo -n pbh` and `sudo -n docker`. pbh's own Caddy splits traffic during an upgrade, so no canary host name,
    DNS record or Compose file is needed; self-hosters upgrade with the same `pbh update`.
 2. **Database host.** pgBackRest set up and its restore test green ([pgbackrest/README.md](pgbackrest/README.md)); the
    release config's `pgbackrest` command runs it as postgres.
-3. **Probes.** Each vantage's status probe config already holds HTTP checks of the API host; `status_report.py --check`
-   runs every check of that vantage without posting to the status page. The release config's `vantages` hold the ssh target and that command per vantage.
+3. **Direct checks.** `python3 deploy/direct_checks.py ~/.config/paperboat-release/release.json` on the build host exits 0.
 4. **Release config.** Copy `release.example.json` to `~/.config/paperboat-release/release.json` on the build host and
    fill it in (no secrets in it; `sql` is the read-only psql command of `check-edges.sh`).
 
@@ -319,12 +340,12 @@ upgrades cannot switch traffic together even if this file is ignored.
 V=2026.10.22.N                                   # next free tag: docker images paperboat-server
 C=$(python3 deploy/main_commit.py check origin/main) || exit 1   # the commit you deploy, on origin/main
 D=$(mktemp -d); python3 <your clone>/deploy/main_commit.py archive $C | tar x -C $D
-docker build --build-arg PAPERBOAT_VERSION=$V --build-arg PAPERBOAT_COMMIT=$C \
+docker build --build-arg PAPERBOAT_EDITION=ee --build-arg PAPERBOAT_VERSION=$V --build-arg PAPERBOAT_COMMIT=$C \
   -t paperboat-server:$V -f $D/server/deploy/Dockerfile $D        # or copy the archive to deployment-host first
 # new migration? rehearse it first in the isolated test PostgreSQL (goose up on build-host's pb-test-pg)
 sudo cat /var/lib/paperboat-selfhost/server.json  # PREVIOUS image (images.server): note it
 # rehearse first: deploy/rehearse-migrations.sh paperboat-server:$V <commit> (refuses a stale tag)
-sudo pbh update --server-image paperboat-server:$V   # logs the restore point first; steps and hold: helper/README.md "Upgrades"
+sudo pbh apply --server-image $(docker image inspect -f '{{.Id}}' paperboat-server:$V)   # by content, never by tag; logs the restore point first; steps and hold: helper/README.md "Upgrades"
 ```
 
 pbh runs the pre-deployment migrations, starts the new server beside the serving one and moves traffic step by step;
@@ -337,28 +358,29 @@ build-host first, and wait for its node row to heartbeat before the next:
 
 ```sh
 sudo docker build --build-arg PAPERBOAT_VERSION=$V --build-arg PAPERBOAT_COMMIT=$C -t paperboat-edge:$V -f edge/deploy/Dockerfile $D
-sudo /usr/local/lib/paperboat-selfhost/pbh install --relay-image paperboat-relay:<current> --edge-image paperboat-edge:$V
+sudo /usr/local/lib/paperboat-selfhost/pbh install --relay-image <current relay> \
+  --edge-image $(sudo docker image inspect -f '{{.Id}}' paperboat-edge:$V)   # a local image by its ID
 # check: select node_id,last_heartbeat_at from control_tunnel_nodes; edge logs show no route_invalid
 ```
 
 If `pbh` itself changed, install the new binary to `/usr/local/lib/paperboat-selfhost/pbh` and
 `/usr/local/bin/pbh` first: the old binary regenerates `edge/deployment.json` from its own config on
-start and drops new fields. The current tags are in `docker ps` on each edge and in the PLAN Log.
+start and drops new fields. The current images are in `docker ps --no-trunc` on each edge and in the PLAN Log.
 
 **5. Roll back** at once, without asking, when the new build breaks anything that worked before
 (`gated-deploy.py` does this by itself; by hand only for a break it did not see):
-`sudo pbh update --server-image paperboat-server:<previous> --force` (pre-deployment migrations are
+`sudo pbh apply --server-image <previous image, as noted> --force` (pre-deployment migrations are
 additive, so the previous server still runs on the new schema; pbh refuses one older than a post-deployment migration
 that ran, below; a migration that removes or renames
 anything must not be deployed in the same step as the code that needs it). Edges: the same `pbh install`
-with the previous tags; roll edges back only after the server is back on the matching version (an edge older than the server is refused: the edge limits heartbeat answer changed in 643706cc4, so a previous edge never becomes ready against a newer server). Release the lock, then tell the worktree that was waiting what happened.
+with the previous images; roll edges back only after the server is back on the matching version (an edge older than the server is refused: the edge limits heartbeat answer changed in 643706cc4, so a previous edge never becomes ready against a newer server). Release the lock, then tell the worktree that was waiting what happened.
 
 **6. Recheck and smoke.** Every server or edge deploy runs inside the deploy gate (from build-host):
 `PROBE='<runs a shell on the paired probe machine>' SQL='<runs read-only psql on the production database,
 SQL on stdin, -At>' deploy/check-edges.sh --deploy '<the step 3 or 4 command>' local=<build-host ip> database-test-host=<database-test-host ip>`.
-The probe machine must run a `pb` built from `main` (`pb update --from <build>`): a build from before a9f2a2e5f (2026-11-05, host handling of the edge goaway) cannot move to the replacement edge process and shows a 5 s run of 404s on every edge swap (database-test-host, 2026-11-09), whatever the images are. It makes a preview on the probe before the deploy, fetches it through every edge each second during it, and
+The probe machine must run a `pb` built from `main` (`pb update --from <build>`): a build from before a9f2a2e5f (2026-11-05, host handling of the edge goaway) cannot move to the replacement edge process and shows a 5 s run of 404s on every edge swap (database-test-host, 2026-11-09), whatever the images are. It makes a temporary tunnel on the probe before the deploy, fetches it through every edge each second during it, and
 follows the log of every edge container that runs in the window, the replaced one included. It fails unless
-all of these are 0: preview failures, edge control failures, refused host carriers
+all of these are 0: temporary tunnel failures, edge control failures, refused host carriers
 (`carrier_connection_failed`), host route attach refusals, edge-made 5xx (`edge_http_5xx`), server 5xx
 (`support_report_groups`; a 5xx whose handler reported nothing, stage `http_unreported`, is listed under the server line
 and does not fail the gate: the header of `check-edges.sh` names the routes), a node whose `paperboat_reporting_enabled` is 0 after the deploy (below), and machines that were enrolled more than `STABLE_MIN` (30) minutes before the deploy, online at its
@@ -366,9 +388,9 @@ start and still offline after it settles (a worktree's fresh throwaway container
 not count; such false positives rolled back edge .30 on 2026-11-16 22:53). A failure means roll
 back (step 5). A failure prints each failed request (time, edge, status, duration, path) and keeps the edge logs of the window
 in a `/tmp/pb-gate-failed.*` directory (the replaced container's logs go with it; `KEEP_LOGS=1` keeps them on a pass too; only the newest `KEEP_LAST`, default 5, stay); `INTERVAL=0.2` fetches faster than once a second. Without `--deploy` it watches for 30 s. The 2026-11-04 outage (server .3 answer field
-rejected by every .2 edge) and the 2026-11-05 edge restart (22 refused carriers, a preview 503, a
+rejected by every .2 edge) and the 2026-11-05 edge restart (22 refused carriers, a temporary-tunnel 503, a
 machine_offline) both fail it. Its test: `python3 deploy/test_check_edges.py`. Then: public health (`/healthz`, `/readyz`), the `server-version`
-commit, one preview created and fetched through each edge, and `docker logs --since 5m` of the active
+commit, one temporary tunnel created and fetched through each edge, and `docker logs --since 5m` of the active
 server container with no new `level=ERROR` family. Then ask maintainer (thread "maintainer — CLI & Linux
 devices") for one smoke run against the deployed server, naming the version and what changed. A check that
 passed before and fails now is a regression: roll back first, investigate second. Add one PLAN Log
@@ -383,25 +405,23 @@ managed node `curl -s 127.0.0.1:7278/metrics` and `curl -s 127.0.0.1:7280/metric
 `paperboat_reporting_enabled 1`; `check-edges.sh` checks the same and fails on 0. Fix: install the DSN file
 (mode 0600), then recreate the containers (next image, or remove them one node at a time; never the only node of a role).
 
-**Canary gate (required for every server or edge switch).** Run the step 6 command through
+**Gate (required for every server or edge switch).** Run the step 6 command through
 `deploy/gated-deploy.py` on build-host, which holds the deploy lock from before the switch until the verdict:
 
 ```sh
 python3 deploy/gated-deploy.py --what 'W4 server 2026.11.11.10 + build-host edge' \
   --commit $C --server-host tester@deployment-host --edge local --edge tester@database-test-host \
-  --canary-host root@node-1 --canary-host root@node-2 --canary-host root@node-3 \
   --deploy "PROBE='...' SQL='...' deploy/check-edges.sh --deploy '<the step 3 or 4 command>' local=<ip> database-test-host=<ip>"
 ```
 
 Name with `--commit` (full sha, repeatable) every commit whose images the command switches to: it refuses (exit 8,
 nothing touched, `--force` does not override) unless each is on `origin/main`, and after the command it reads the
 revision label of every server, relay or edge image that changed on the listed hosts; one that is not a `--commit`
-is rolled back like a failed deploy. It refuses (exit 3) when the production canary is red before the deploy (`--canary-host`: every host that runs a canary controller (today the one probe device), tools/probe/device/README.md; red if any is red, and the post-deploy run is one run on each, `deploy/canary_nodes.py`); `--force '<reason>'` overrides
+is rolled back like a failed deploy. It refuses (exit 3) when a direct check is red before the deploy ("Direct checks" above; `--config` names another release.json); `--force '<reason>'` overrides
 and writes the reason into the lock. It notes the serving server image and both edges' relay/edge images,
-runs the command (check-edges.sh keeps the 5xx, preview and offline checks), then triggers canary runs
-until one that started after the switch passes, for up to `--wait` (420) seconds. A failed command or no
-green run rolls back every image that changed, server first (`pbh update --server-image <noted> --force`), then each edge with
-`pbh install` of the noted images, runs the canary again and reports (exit 1 green again, 2 still red or a
+runs the command (check-edges.sh keeps the 5xx, temporary tunnel and offline checks), then runs the direct checks and the server 5xx
+count since the deploy began for 5 minutes. A failed command or a red check rolls back every image that changed, server first (`pbh apply --server-image <noted> --force`), then each edge with
+`pbh install` of the noted images, runs the direct checks again and reports (exit 1 green again, 2 still red or a
 rollback step failed; 0 kept). After a roll passes its readiness gate, pbh removes every relay/edge image except the running one and
 the previous one (rollback), never one a container uses and never another repository's image, then runs
 `docker builder prune -f`; do not prune edge hosts by hand. Canary images are still built on the region
@@ -415,7 +435,7 @@ rolled back): read the labels by hand (`docker image inspect <image> --format '{
 and decide. When `git fetch origin main` fails the gate refuses (exit 8): wait for GitHub, never deploy around it.
 
 **Emergency rollback (direct path, no main check).** The gate's own rollback and these commands never check a label:
-server `sudo pbh update --server-image <previous image> --force`; edge
+server `sudo pbh apply --server-image <previous image> --force`; edge
 or relay host `sudo pbh install --relay-image <image> --edge-image <image>`.
 
 ### Migrations and rollback
@@ -426,16 +446,16 @@ migrations](https://docs.gitlab.com/development/database/post_deployment_migrati
 [strong_migrations](https://github.com/ankane/strong_migrations)). 2026-11-21 07:54 IST: the gate rolled the
 server back to .917 after migrations 477-490 had run; .917 could not serve on 490 (503s, edge 401s).
 
-- `pbh update --server-image <older>` asks both images for their schema (`paperboat-server schema`) and refuses
+- `pbh apply --server-image <older>` asks both images for their schema (`paperboat-server schema`) and refuses
   (exit 3, nothing changed) when the database holds a post-deployment migration the older server predates, unless
   `--schema-skew-ok` is given.
 - `gated-deploy.py` passes `--schema-skew-ok` only when the commit status `paperboat/schema-skew/<previous
   commit, 12 chars>` on the new server's commit is `success`. Otherwise the new server keeps serving, edges still
   roll back, an alert goes to the canary's `alerts.log` and `CANARY_ALERT_THREAD`, and the gate exits 6:
   roll forward with a fix.
-- With `PAPERBOAT_HEALTH_REPORT_URL` (the server's origin) and `PAPERBOAT_HEALTH_REPORT_TOKEN_FILE` set (a mode-0600
-  file holding the server's write-only `PAPERBOAT_HEALTH_REPORT_TOKEN`; no operator login), every gated deploy reports its outcome; an automatic rollback, or a server kept on the migrated schema, is an
-  alert in the admin bell until the next deploy that stays.
+- With `status` in `release.json` (`release.example.json`: the status Worker's origin and the file with the `deploy` key), `release.py`
+  and `gated-deploy.py` say how every deploy ended. A rollback, or a failed deploy that is still live, stays on the Problems page
+  until a deploy that is kept.
 - `SKEW_CHECK_PUBLISH=1 tools/device-smoke/skew_check.sh <previous release>` publishes that status (its schema
   stage runs the previous release's own server and `TestE2ECore` on a database migrated to HEAD), and its
   overall `paperboat/skew-check`, which release.yml requires, fails when the schema stage fails.
@@ -460,14 +480,14 @@ The canary units (`paperboat-canary`, `paperboat-canary-account`) and the progre
 
 A user unit on build-host (`deploy/paperboat-canary.{service,timer}` in `~/.config/systemd/user/`) runs
 `tools/probe/canary.py` every minute: `pb exec` both ways, `pb ssh` with a command, one managed ENV value delivered to the peer's exec (`env_exec`; `CANARY_ENV_NAME`/`CANARY_ENV_VALUE` in the env file name the value set once in the pair's workspace), a file send checked in
-the receiver's Inbox, a new preview and the permanent canary tunnel, each fetched through every edge
+the receiver's Inbox, a new temporary tunnel and the permanent canary tunnel, each fetched through every edge
 address in DNS, between two dedicated machines: `canary-a` (container `pb-canary-a` on build-host, also the
 origin) and `canary-b` (container `pb-canary-b` on database-test-host). build-host because the deploys are run from it and
 the gate reads the canary's state locally, and it is not the control-plane host, so a server outage cannot
 take the prober down with it. Results: `~/.local/state/paperboat-canary/` (`history.jsonl`, the last 1440
 runs; `status.json`; `alerts.log`), shown as the first card on the progress page and at its `/canary.json`.
-After the preview's visit, the canary holds one WebSocket through each `CANARY_EDGES` address to a small echo on that
-preview's origin (`tools/probe/ws_origin.py`, `probe_ws.py`): a message every 10 s for 90 s, no reconnect. Step
+After the temporary's visit, the canary holds one WebSocket through each `CANARY_EDGES` address to a small echo on that
+temporary's origin (`tools/probe/ws_origin.py`, `probe_ws.py`): a message every 10 s for 90 s, no reconnect. Step
 `ws_<address>` fails on any drop or on an echo that takes over 10 s; its evidence has the UTC time, edge address, close
 code, support reference and last echo time, and it alerts on one failure. The holds run beside the other steps, but a
 run now lasts at least about 100 s, so with the minutely timer a run starts about every two minutes. An edge switch
@@ -478,20 +498,18 @@ provider null-route) still turns the canary red. With `CANARY_TEAM`/`CANARY_TEAM
 `pb --workspace <team> exec` from `canary-a` to `canary-t` (container `pb-canary-t` on build-host), a machine the team owns
 (`pb team machine transfer-to-team`; `share` would leave it personal) with an exact exec grant to the canary account, so a server that breaks team-owned machines
 (server .34, 2026-11-16) turns the canary red although personal machines still work.
-A preview visit is judged by its first request to each edge address: a retry that serves still fails the `preview` /
+A temporary tunnel visit is judged by its first request to each edge address: a retry that serves still fails the `temporary tunnel` /
 `edge_<address>` step (`first_attempt=404, ok after 2.1 s`). Every failed step is kept with its evidence (status,
 response headers without Authorization/Cookie/Set-Cookie and other secret-looking ones, first 512 body bytes, support
 reference, edge address, UTC time) in `history.jsonl` and `failures.jsonl`. The status page gets such a recovered visit
-as a pass. `preview`, `edge_<address>` and `ws_<address>` alert on one failure; for every other access step, a step that fails two runs in a row sends one line to the coordinator thread (`t3 thread send`,
+as a pass. `temporary tunnel`, `edge_<address>` and `ws_<address>` alert on one failure; for every other access step, a step that fails two runs in a row sends one line to the coordinator thread (`t3 thread send`,
 `CANARY_ALERT_THREAD` in the mode-0600 `~/.config/paperboat-canary.env`) and its first pass sends one
 recovery line; both also go to `alerts.log`. Set the machines up with `tools/probe/canary-setup.sh`; keep
 all four canary containers (`canary-a`, `canary-b`, `canary-t` and the account probe's pair host `pb-canary-pair`) on the same `main` build, upgraded together (copy the binary to
 `/home/pbt/pb` in the container, `chmod 0755`, `./pb install` as `pbt`; that copy is only the installer's source, pb itself runs from `/usr/local/bin/pb` as system services behind the operator gate, and after recreating a machine follow `tools/probe/device/README.md`): there is no compatibility between builds, so a
 host left on an older build refuses the newer client's streams (canary-t on dev-6e1e23255 refused dev-65dddfdfe's
 workspace header, team_exec red 2026-11-16 18:36-18:50 UTC).
-**Every server ship upgrades the canary with it**: `deploy/release.py`'s `clients` step installs the release's pb on every
-container in the release config's `canary_machines` just before the server switch. A server deployed without release.py
-does the same by hand: a `pb` built from the server image's own commit (`~/bin/pb-build.sh <commit>`) on all canary
+**Every server ship upgrades the canary with it**, by hand: a `pb` built from the server image's own commit (`~/bin/pb-build.sh <commit>`) on all canary
 containers together, then switch the server. pb-canary-pair left on dev-261b23966 failed the account probe's fresh
 pair against server .49 ("installing system services", 2026-11-16 23:30 UTC).
 A canary on an older client is an old consumer the new server does not serve: server .49 (8200fbeb1 relay membership
@@ -502,7 +520,7 @@ They are in the shared test account, protected from `cleanup_test_account.py`; n
 every hour, not every minute: WorkOS rate-limits sign-ins and mails new-device alerts): a headless WorkOS password
 sign-in to the console, an enrollment token minted with that session, the pair host (container `pb-canary-pair`, made with
 `CANARY_SERVER=<api> TOKEN_CMD= tools/probe/canary-setup.sh local pb-canary-pair canary-pair-1 <pb>`) joins as
-`canary-pair-<epoch>` and is seen online, the CLI session is revoked and a new `pb auth login` is approved by the browser
+`canary-pair-<epoch>` and is seen online, the CLI session is revoked and a new `pb login` is approved by the browser
 session, then the cleanup (CLI logout confirmed by the server, every `canary-pair-*` machine disconnected by exact id
 through the console session, which also removes what a killed run left) and the console sign-out (the WorkOS session ends;
 `/api/v1/me` answers 401). Steps `signin pair login cleanup signout` appear in `history.jsonl` and alert on their first
@@ -510,19 +528,20 @@ failure. Unit environment: `ACCOUNT_RUN` (command prefix running its arguments a
 `ACCOUNT_ORIGIN`, `ACCOUNT_EMAIL`, `ACCOUNT_PASSWORD_FILE` (read by the browser script, never printed), `PW_MODULE`, `PW_CHROMIUM`.
 
 **Browser canary** (`tools/probe/browser_canary.py`, CHECKLIST F9-10): the access canary fetches with curl, which the
-Free plan sign-in gate never meets, so a link that failed for its own owner in a browser stayed green. A user unit on the
+sign-in of a closed link never meets, so a link that failed for its own owner in a browser stayed green. A user unit on the
 browser host (`deploy/paperboat-browser-canary.{service,timer}`, every 5 minutes; a host with Docker and the canary
-machine `pb-canary-b`, never the build host) opens the canary tunnel and a fresh preview in Chromium and WebKit through
+machine `pb-canary-b`, never the build host) opens the canary tunnel and a fresh temporary tunnel in Chromium and WebKit through
 each `CANARY_EDGES` address (one container per edge, its hosts file pinning the link hosts), signed out (must end on the
-sign-in page) and as the owner (must end on the app), then checks that the console API does not call a link "Live" or
-"Healthy" while its visitors got a 5xx, including the canary machines' other previews. Steps `browser_*`; a failed visit
+app: the canary account's links are open to anyone) and as the owner (must end on the app), then checks that the console API does not call a link "Live" or
+"Healthy" while its visitors got a 5xx, including the canary machines' other temporary tunnels. Steps `browser_*`; a failed visit
 keeps its hop chain, status, support reference and a screenshot (`shots/`, the newest 60). The owner's session is kept
 between runs; a password sign-in happens only when it is gone, at most one in 30 minutes.
 Install on the browser host, under `~/paperboat-browser-canary`: `tools/probe/{browser_canary.py,browser_canary.mjs,canary.py}`,
-`deploy/health_report.py` and `pw/node_modules/playwright-core` (the version of the image in `browser_canary.py`); the two
+and `pw/node_modules/playwright-core` (the version of the image in `browser_canary.py`); the two
 units in `~/.config/systemd/user/`; and, in `~/.config/paperboat-browser-canary/` (mode 700), the files `email` and
 `password` (mode 600: the canary account's, `ACCOUNT_EMAIL`/`ACCOUNT_PASSWORD_FILE` above) and `env` with
-`CANARY_TUNNEL_URL`, `CANARY_EDGES`, `CANARY_STATE`, `BROWSER_CANARY_CONSOLE` (the console links sign visitors in at),
+`CANARY_TUNNEL_URL`, `CANARY_EDGES`, `CANARY_STATE`, `BROWSER_CANARY_SIGNED_OUT=content` (the canary account's links are open
+to anyone: `tools/device-smoke/operator_fixture.py public-links`), `BROWSER_CANARY_CONSOLE` (the console links sign visitors in at),
 `BROWSER_CANARY_SECRETS`, `BROWSER_CANARY_RUN` (like `RUN_B`, without ssh; no `XDG_RUNTIME_DIR`) and `BROWSER_CANARY_PW`; then
 `systemctl --user enable --now paperboat-browser-canary.timer` (user lingering on). `pb-canary-b` is upgraded with the
 other canary containers; after a change to these files, copy them again.
@@ -530,82 +549,18 @@ On the probe device the access canary, the browser canary, the account probe and
 containers instead of these units: `tools/probe/device/README.md`.
 **Alerting:** set `BROWSER_CANARY_SSH=<browser host ssh target>` in the build host's `~/.config/paperboat-canary.env`. Each
 access run then collects the newest browser run into the canary state (`browser-history.jsonl`, `status.json`,
-`alerts.log`, the alert thread, the admin panel, the progress page); a `browser_*` step alerts on one failure, and no run
-for 20 minutes alerts as step `browser`. Browser failures set `browser_red`, not `red`: the deploy gate reads only `red`,
-because a browser result that is minutes old would refuse or roll back the deploy that fixes it.
-A canary report the admin panel refuses or drops three runs in a row alerts once and sets `health_push_red`, also never `red`.
+`alerts.log`, the alert thread, the status Worker); a `browser_*` step alerts on one failure, and no run
+for 20 minutes alerts as step `browser`. Browser failures set `browser_red`, not `red`; no deploy reads either.
 
 Not covered yet: the browser terminal attach (needs a signed-in browser), a machine behind NAT or forced
 onto the relay (both canaries are on public cloud hosts and usually connect directly), macOS and Windows
 canaries.
 
-## Production host capacity alerts
+## How a deploy ended
 
-On the production canary runner, add `CANARY_RESOURCE_HOSTS` to
-`~/.config/paperboat-canary.env`. List the production control plane, database,
-and every managed edge and relay host, using one entry per physical or virtual
-host. Use `local` for the runner itself and existing noninteractive SSH
-destinations for the others. The control plane, the database and the console each have their own host, so the current
-inventory is `CANARY_RESOURCE_HOSTS="root@coolify root@db root@console local"` plus the managed edge hosts.
-The SSH user needs Python 3 and read access to the host's Linux counters.
-
-Install `paperboat-host-resources.service` and `paperboat-host-resources.timer`
-from this directory in `~/.config/systemd/user/`, then run
-`systemctl --user daemon-reload` and
-`systemctl --user enable --now paperboat-host-resources.timer`. Check
-`journalctl --user -u paperboat-host-resources.service` for sampling errors.
-
-The timer checks memory in use, CPU busy time between samples, each persistent
-local filesystem, and allocated file descriptors against the host's capacity.
-The policy in `host_resources.py` fires at 80% (warning) or 90% (critical) for
-three minutes and clears each level five percentage points below its trigger.
-The runner also pushes the latest of both with that token (`PAPERBOAT_HEALTH_REPORT_URL` and
-`PAPERBOAT_HEALTH_REPORT_TOKEN_FILE`, as for the gated deploy) so the admin panel's
-Servers > "Hosts & canary" tab shows each host's percentages and the canary's state, and its notices bell lists
-the open alerts. A report older than five minutes is itself an open alert. Transitions go to the canary's `alerts.log`, its
-`CANARY_ALERT_THREAD`. A host whose sample fails three times in a row
-is reported once as UNKNOWN (and RECOVERED when sampling works), so a broken ssh key cannot silence it. Resource status is kept in `host-resources.json` in
-the canary state directory.
-
-## Database backup checks
-
-`tools/probe/backup_check.py`, run every 5 minutes by `paperboat-backup-check.service` and `.timer` (user units on the
-canary host, installed like the host capacity ones), reads the database host over ssh (`BACKUP_CHECK_HOST` in
-`~/.config/paperboat-canary.env`; a new variable, so the old `backup_watch.sh` keeps its own `BACKUP_DB_HOST` until it is removed) and alerts through `canary.send_alert`: `alerts.log`, the status Worker and
-`CANARY_ALERT_THREAD`. It replaces `pgbackrest/backup_watch.sh`: a failed backup, a dead Storage Box or an expired key must reach
-someone before `pg_wal` fills the disk and Postgres stops. Thresholds are `LIMITS` at the top of the file, nowhere else:
-
-| Alert | Fires when |
-|---|---|
-| `backup_archiver` | `pg_stat_archiver.last_failed_time` is newer than `last_archived_time` (or nothing was ever archived), `failed_count` grew by 3 since the last check (one healed blip stays quiet), or no WAL was archived for 60 min (`archive_timeout` forces a switch only after a write) |
-| `backup_wal` | `pg_wal` is above 20% of its filesystem (a disk filling with data is the host capacity alert, 90% critical) |
-| `backup_fresh` | `pgbackrest info` reports a problem, the newest backup (full or diff) is older than 30 h (daily + 6 h), or the newest full is older than 8 days (weekly + 1 day) |
-| `backup_check` | the host could not be read in 3 checks in a row (a single ssh blip stays quiet) |
-
-Each change alerts once (`canary RED: <check> (<host>): <what>`), `STILL RED` every 6 h, `RECOVERED` once. Tests:
-`tools/probe/test_backup_check.py` (fixed samples, no host).
-
-**Read-only access on the database host** (once, on the operator's go; the check changes nothing there and no backup secret
-leaves it: it ships its own source over ssh and gets back numbers and timestamps only). A dedicated unix user, a same-named
-Postgres role that is only `pg_monitor`, and sudo for the one `pgbackrest info` command; put its ssh key in
-`BACKUP_CHECK_HOST=pbmonitor@<db>`:
-
-    useradd -m -s /bin/bash pbmonitor
-    install -d -m 700 -o pbmonitor -g pbmonitor ~pbmonitor/.ssh
-    # the canary host's public key, locked to the one command it runs (it sends this script on stdin):
-    echo 'restrict,command="python3 - --sample" <canary host public key>' > ~pbmonitor/.ssh/authorized_keys
-    chown pbmonitor: ~pbmonitor/.ssh/authorized_keys && chmod 600 ~pbmonitor/.ssh/authorized_keys
-    sudo -u postgres psql -c 'create role pbmonitor login' -c 'grant pg_monitor to pbmonitor'
-    echo 'pbmonitor ALL=(postgres) NOPASSWD: /usr/bin/pgbackrest --stanza=paperboat info --output=json' > /tmp/pbmonitor.sudoers
-    visudo -cf /tmp/pbmonitor.sudoers && install -m 0440 /tmp/pbmonitor.sudoers /etc/sudoers.d/pbmonitor; rm -f /tmp/pbmonitor.sudoers
-
-Not covered: a failed `verify` or monthly `restore-test` (cron since the one-wrapper change; their output is in
-`/var/log/pgbackrest/paperboat-backup.log`). A failed backup shows as `backup_fresh` within 30 h.
-
-Install the units like the others (`cp deploy/paperboat-backup-check.* ~/.config/systemd/user/`, `systemctl --user daemon-reload`,
-`systemctl --user enable --now paperboat-backup-check.timer`), then prove it live: `systemctl --user start paperboat-backup-check`
-exits 0 and `~/.local/state/paperboat-canary/backup-check.json` shows `"misses": 0`. **These checks must be live before the old
-`pgbackrest-*.timer`, `paperboat-restore-test` and `paperboat-backup-watch` units are removed.**
+`host_report.py` posts the outcome of `release.py` and `gated-deploy.py` to the status Worker, signed with the `deploy` key
+([status/README.md](../status/README.md) "Problems"). The machines of our service and their backups are watched by the server
+itself, from what pbh reports on each of them.
 
 ## Server, edge and relay logs
 
@@ -634,7 +589,7 @@ value fails the command and changes nothing. pbh warns when a later journald dro
   self-host installer passes both variables through to it (`PAPERBOAT_LOG_MAX_SIZE=20G` in front of `sh`). To change a
   size later: `sudo PAPERBOAT_LOG_MAX_SIZE=20G pbh journal`; the cap applies at once. `pbh uninstall` removes both files
   and restarts journald; the logs already written stay, under journald's defaults.
-- **Server:** `pbh install --server` sets the journal up the same way before it starts the server, and runs every
+- **Server:** `pbh apply` sets the journal up the same way before it starts the server, and runs every
   server container with the journald driver.
 - **Without journald** (or when journald refuses the setting) every container keeps those json files.
 
@@ -673,14 +628,14 @@ outage takes both; the fallback needs a host at a second provider to close it.
 Abuse and takedowns (edge abuse plan 3.6): anyone reports a link with `POST /v1/abuse-reports` (no account;
 the marketing form posts there; the abuse mailbox is server config `mail.abuse_mailbox`, served as
 `abuse_mailbox` in `GET /v1/client-configuration` for the marketing page and named in takedown mail); operators read `GET /v1/admin/abuse-reports`
-and take a hostname down with `POST /v1/admin/publications/{hostname}/block` (`Operator-Reason` = the report id,
+and take a hostname down with `POST /v1/admin/publications/{hostname}/block` (`Operator-Reason` = what the owner is told, `report_id` = the report,
 body `{"revision":1,"legal":false}`). The server withholds the name's ingress decisions, every edge answers
 the fixed takedown page (451 when legal, else 403) within one snapshot poll without contacting the origin, and
 the owning account is emailed. `.../unblock` restores it; the row stays as evidence. Target: phishing down
 within 1 h of a credible report in working hours, 24 h worst case.
 
 Public Suffix List (prerequisites shipped; the user files the request, with `mail.abuse_mailbox` as the
-abuse contact): list the configured preview and
+abuse contact): list the configured temporary tunnel and
 tunnel base domains in the PSL private section, add the `_psl` TXT record the PSL maintainers ask for on
 each, and keep wildcard DNS per name. Paperboat sets no cookie on those domains: edge cookies are host-only
 `__Host-` cookies (`TestEdgeCookiesAreHostOnly`) and the console lives on its own domain. Once listed,
@@ -698,13 +653,13 @@ cannot.
 (`deploy/rehearse-migrations.sh`: a fresh dump restored with `--no-owner`); run `db.Migrate` against it and assert:
 goose version, row counts of `tunnels`, `tunnel_routes`, `tunnel_domains`, `tunnel_config_generations` equal the
 `endpoints`/`endpoint_routes`/`endpoint_hostnames` counts for kind=tunnel, ids unchanged, every live
-`edge_dns_publications` hostname still maps to exactly one endpoint, no orphan certificate distribution, live preview leases
+`edge_dns_publications` hostname still maps to exactly one endpoint, no orphan certificate distribution, live temporary tunnel leases
 ended with `terminal_state` set. Take the lock-heavy statements (`ALTER`/`DROP` on `user_machines`, `tunnels`,
-`preview_leases`) from the 115 experience: a DROP COLUMN on a busy table deadlocked once, so give each such step a
+`temporary_leases`) from the 115 experience: a DROP COLUMN on a busy table deadlocked once, so give each such step a
 `lock_timeout` and retry the rollout; migrations stay transactional. Keep the previous image running as the rollback target.
 
 **Chaos test (kill one edge mid-traffic).** Fixture: an account edge set of two edges, one agent with 2 carriers per edge,
-one preview and one tunnel with an HTTP route and a private_tcp route, a client holding 20 requests per second and one long
+one temporary tunnel and one tunnel with an HTTP route and a private_tcp route, a client holding 20 requests per second and one long
 stream on each. Steps: (1) stop edge A's process; assert within 15 s the DNS record lists only B, in-flight streams on A
 reset (no hang), new requests succeed on B with zero failures after the record change plus TTL; (2) keep A down 10 min
 (fake clock): the set replaces A with C, the agent opens carriers to C, assignments appear on C, the record lists B and C;
@@ -715,10 +670,10 @@ an edge without a ready assignment, no goroutine/stream leak on the edge (leak t
 within one pull interval. Runs in the isolated test PostgreSQL with in-process edges; the device smoke suite repeats (1) once
 against the real pair.
 
-## Public Suffix List entry for the preview/tunnel domain (filed by the owner after the landing page is live)
+## Public Suffix List entry for the temporary/tunnel domain (filed by the owner after the landing page is live)
 
 Browser access works without the listing (host-only `__Host-` cookies plus the edge's same-site request checks);
-the listing adds browser-level isolation between previews and needs no code change.
+the listing adds browser-level isolation between temporary tunnels and needs no code change.
 
 1. Prove control of the domain: add a TXT record `_psl.pprbt.app` whose value is the URL of the pull request
    (`https://github.com/publicsuffix/list/pull/<number>`), in the zone that serves `pprbt.app`.
@@ -729,7 +684,7 @@ the listing adds browser-level isolation between previews and needs no code chan
    // Submitted by Paperboat <contact address of the owner>
    pprbt.app
    ```
-   Description: what the domain serves (user-controlled preview and tunnel subdomains of one service, so every
+   Description: what the domain serves (user-controlled temporary and lasting tunnel subdomains of one service, so every
    label is a separate security boundary), the organisation's site, that the domain is registered for at least two
    years, and a link to the `_psl` TXT record check (`dig +short TXT _psl.pprbt.app`).
 3. Publication takes weeks; browsers pick it up with their releases. Nothing in Paperboat waits for it.
@@ -749,7 +704,7 @@ core and the skip audit; its `gate` job) and the macOS and Windows jobs passed o
 `tools/ci-job.sh`. They run on every push to main, to a `batch/**` lane branch and to a `ci/**` branch (`tools/ci-test.sh` pushes one for a worktree's commit). Before this
 PR and merge-queue path is switched on (at launch, on the new repository) both need `pull_request` and `merge_group` triggers: today a pull request
 would wait forever for `CI`. A red run of test.yml (so also of CircleCI) or nightly.yml on main, and a failed tuf-refresh.yml run, open a
-`main is red: <workflow>` issue that `tools/probe/alerts_relay.py` sends to the alert watcher.
+`main is red: <workflow>` issue whose link `tools/probe/alerts_relay.py` sends to the alert watcher.
 PostgreSQL and race checks run on CircleCI, never on build-host. `PB_PUSH_BASE` selects a
 protected throwaway target for testing the same submission path.
 
@@ -767,9 +722,8 @@ full health jobs run on main. Queue checks have a 60-minute response timeout (ho
 the switch to every worktree, then apply the rules. Never enable protection ahead of the tooling.
 
 Canary state has one serialized writer transaction shared by the access and account units.
-Each probe clears only its own failing steps; the deploy gate requires aggregate green and a
-new access run. Account results live in `account-history.jsonl` and `account_last`, preserving
-one-minute access history and the access timestamp used by the deploy gate. Prior art:
+Each probe clears only its own failing steps. Account results live in `account-history.jsonl` and `account_last`,
+preserving one-minute access history and the access timestamp. Prior art:
 Tailscale `ipn/store/stores.go` serializes read/modify/write with a lock and writes through
 `atomicfile/atomicfile.go`; the two Python processes use a bounded `flock` for the same ownership.
 

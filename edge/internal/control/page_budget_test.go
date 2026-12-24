@@ -12,8 +12,7 @@ import (
 )
 
 const (
-	endpointOnePageBody = `{"schema":"paperboat.runtime-carrier/v1","complete":true,"carriers":[],"cursor":"cursor_1"}`
-	certificateOnePage  = `{"version":1,"complete":true,"messages":[]}`
+	certificateOnePage = `{"version":1,"complete":true,"messages":[]}`
 )
 
 // servePage answers every request with the same body, as a control plane with one page would.
@@ -28,23 +27,6 @@ func servePage(t *testing.T, body string) *HTTPClient {
 		t.Fatal(err)
 	}
 	return client
-}
-
-func TestEndpointAdmissionsRefusesPagesOverTheCumulativeBudget(t *testing.T) {
-	saved := endpointPagesMaximumBytes
-	t.Cleanup(func() { endpointPagesMaximumBytes = saved })
-	client := servePage(t, endpointOnePageBody)
-
-	endpointPagesMaximumBytes = 1
-	if _, err := client.EndpointAdmissions(context.Background(), "edge_1", "edge_epoch_1", "", 0); !errors.Is(err, ErrControlUnavailable) {
-		t.Fatalf("pages over the budget: got %v, want ErrControlUnavailable", err)
-	}
-
-	endpointPagesMaximumBytes = 1 << 20
-	update, err := client.EndpointAdmissions(context.Background(), "edge_1", "edge_epoch_1", "", 0)
-	if err != nil || update.Cursor != "cursor_1" {
-		t.Fatalf("pages within the budget: update %+v, err %v", update, err)
-	}
 }
 
 func TestCertificateDistributionPullRefusesPagesOverTheCumulativeBudget(t *testing.T) {

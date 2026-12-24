@@ -24,7 +24,7 @@ const (
 	// by opaque full-duplex bytes.
 	AccessStreamHTTPS = connectorprotocol.PrivateAccessHTTP
 	// AccessStreamTCP carries a bounded private raw-TCP envelope followed by
-	// opaque full-duplex bytes. It never uses the preview HTTP preface.
+	// opaque full-duplex bytes. It never uses the temporary tunnel HTTP preface.
 	AccessStreamTCP = connectorprotocol.PrivateAccessTCP
 	// BrowserTerminalOutputStream carries length-prefixed opaque ciphertext
 	// records from the authenticated runtime host to the edge fanout hub.

@@ -11,10 +11,15 @@ import (
 // ride on its runtime carriers: it holds at least one live carrier, and every live carrier
 // advertises tunnel endpoints to an edge process that serves them. Until then the machine's
 // tunnels keep their own connectors.
-const agentServesTunnels = `EXISTS(SELECT 1 FROM runtime_carrier_attachments a WHERE a.machine_id=$1 AND a.expires_at>now())
+const agentServesTunnels = `EXISTS(SELECT 1 FROM runtime_carrier_attachments a WHERE a.machine_id=$1 AND a.drain_until IS NULL AND a.expires_at>now())
 AND NOT EXISTS(SELECT 1 FROM runtime_carrier_attachments a LEFT JOIN control_tunnel_nodes n ON n.id=a.edge_node_id
- WHERE a.machine_id=$1 AND a.expires_at>now() AND (NOT a.agent_capabilities @> ARRAY['endpoints','tunnel_endpoints']::text[]
+ WHERE a.machine_id=$1 AND a.drain_until IS NULL AND a.expires_at>now() AND (NOT a.agent_capabilities @> ARRAY['endpoints','tunnel_endpoints']::text[]
  OR n.tunnel_endpoints_epoch IS DISTINCT FROM a.edge_process_epoch))`
+
+// UnlapsedTunnel is the SQL predicate (over tunnels t) that leaves out a temporary tunnel whose lease ended or ran out: the
+// worker deletes that tunnel a little later, and nobody may open or count it meanwhile.
+const UnlapsedTunnel = `NOT EXISTS(SELECT 1 FROM paperboat.tunnel_leases tl WHERE tl.tunnel_id=t.id
+ AND (tl.end_reason IS NOT NULL OR tl.lease_deadline<=now()))`
 
 // engineTunnel is the SQL predicate (over tunnels t) for a live tunnel the engine can serve now:
 // its routes are HTTP (any access; a restricted stream carries the edge's browser decision, which
@@ -54,23 +59,23 @@ func syncAgentTunnelsTx(ctx context.Context, tx *db.Tx, machineID, tunnelID stri
 		return err
 	}
 	if !serves {
-		if _, err := tx.Exec(ctx, `DELETE FROM endpoints WHERE kind='tunnel' AND agent_machine_id=$1 AND ($2='' OR tunnel_id=$2)`, machineID, tunnelID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE endpoints SET desired_state='removed',updated_at=now() WHERE agent_machine_id=$1 AND ($2='' OR tunnel_id=$2) AND desired_state='active'`, machineID, tunnelID); err != nil {
 			return err
 		}
 		return reconcile()
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM endpoints e WHERE e.kind='tunnel' AND e.agent_machine_id=$1
+	if _, err := tx.Exec(ctx, `UPDATE endpoints e SET desired_state='removed',updated_at=now() WHERE e.desired_state='active' AND e.agent_machine_id=$1
 AND ($2='' OR e.tunnel_id=$2) AND NOT EXISTS(SELECT 1 FROM tunnels t WHERE t.id=e.tunnel_id AND t.created_by_host_id=$1 AND `+engineTunnel+`)`, machineID, tunnelID); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO endpoints(id,kind,account_id,owner_team_id,agent_machine_id,access_mode,lifetime,tunnel_id)
 SELECT t.id,'tunnel',t.account_id,t.owner_team_id,$1,t.access_mode,'persistent',t.id FROM tunnels t
 WHERE t.created_by_host_id=$1 AND ($2='' OR t.id=$2) AND `+engineTunnel+`
-ON CONFLICT(id) DO UPDATE SET access_mode=EXCLUDED.access_mode,owner_team_id=EXCLUDED.owner_team_id,updated_at=now()
-WHERE endpoints.access_mode IS DISTINCT FROM EXCLUDED.access_mode OR endpoints.owner_team_id IS DISTINCT FROM EXCLUDED.owner_team_id`, machineID, tunnelID); err != nil {
+ON CONFLICT(id) DO UPDATE SET access_mode=EXCLUDED.access_mode,owner_team_id=EXCLUDED.owner_team_id,desired_state='active',updated_at=now()
+WHERE endpoints.desired_state<>'active' OR endpoints.access_mode IS DISTINCT FROM EXCLUDED.access_mode OR endpoints.owner_team_id IS DISTINCT FROM EXCLUDED.owner_team_id`, machineID, tunnelID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM endpoint_routes r USING endpoints e WHERE r.endpoint_id=e.id AND e.kind='tunnel' AND e.agent_machine_id=$1 AND ($2='' OR e.tunnel_id=$2)
+	if _, err := tx.Exec(ctx, `DELETE FROM endpoint_routes r USING endpoints e WHERE r.endpoint_id=e.id AND e.desired_state='active' AND e.agent_machine_id=$1 AND ($2='' OR e.tunnel_id=$2)
 AND NOT EXISTS(SELECT 1 FROM tunnel_routes tr WHERE tr.id=r.tunnel_route_id AND tr.tunnel_id=e.tunnel_id AND tr.desired_state='active' AND tr.deleted_at IS NULL)`, machineID, tunnelID); err != nil {
 		return err
 	}
@@ -79,12 +84,12 @@ AND NOT EXISTS(SELECT 1 FROM tunnel_routes tr WHERE tr.id=r.tunnel_route_id AND 
 	// projections read the active config).
 	const newest = `SELECT max(h.generation) FROM tunnel_config_generations h WHERE h.tunnel_id=g.tunnel_id AND h.activation_state IN ('pending','active')`
 	if _, err := tx.Exec(ctx, `UPDATE tunnel_config_generations g SET activation_state='superseded',activated_at=NULL
-FROM endpoints e WHERE e.tunnel_id=g.tunnel_id AND e.kind='tunnel' AND e.agent_machine_id=$1 AND ($2='' OR e.tunnel_id=$2)
+FROM endpoints e WHERE e.tunnel_id=g.tunnel_id AND e.desired_state='active' AND e.agent_machine_id=$1 AND ($2='' OR e.tunnel_id=$2)
 AND g.activation_state='active' AND g.generation<>(`+newest+`)`, machineID, tunnelID); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE tunnel_config_generations g SET activation_state='active',activated_at=now()
-FROM endpoints e WHERE e.tunnel_id=g.tunnel_id AND e.kind='tunnel' AND e.agent_machine_id=$1 AND ($2='' OR e.tunnel_id=$2)
+FROM endpoints e WHERE e.tunnel_id=g.tunnel_id AND e.desired_state='active' AND e.agent_machine_id=$1 AND ($2='' OR e.tunnel_id=$2)
 AND g.activation_state='pending' AND g.generation=(`+newest+`)`, machineID, tunnelID); err != nil {
 		return err
 	}
@@ -98,7 +103,7 @@ AND g.activation_state='pending' AND g.generation=(`+newest+`)`, machineID, tunn
 INSERT INTO endpoint_routes(id,endpoint_id,hostname,protocol,revision,tunnel_route_id)
 SELECT tr.id,e.id,lower(substring(t.stable_endpoint from 9)),tr.protocol,tr.generation,tr.id
 FROM endpoints e JOIN tunnels t ON t.id=e.tunnel_id JOIN tunnel_routes tr ON tr.tunnel_id=t.id AND tr.desired_state='active' AND tr.deleted_at IS NULL
-WHERE e.kind='tunnel' AND e.agent_machine_id=$1 AND ($2='' OR e.tunnel_id=$2)
+WHERE e.desired_state='active' AND e.agent_machine_id=$1 AND ($2='' OR e.tunnel_id=$2)
 ON CONFLICT(id) DO UPDATE SET revision=EXCLUDED.revision,hostname=EXCLUDED.hostname WHERE endpoint_routes.revision<>EXCLUDED.revision OR endpoint_routes.hostname<>EXCLUDED.hostname
 RETURNING id)
 UPDATE endpoint_edge_assignments x SET observed_ready=false

@@ -16,14 +16,13 @@ const pass = (step, ok, detail = "") => {
 const everything = {
   machine: [{ id: "m-alpha", name: "flow-alpha", address: "100.127.0.1", online: true }],
   terminal: [{ id: "t1", name: "flow-shell", detail: "flow-alpha", machine_id: "m-alpha" }],
-  preview: [{ id: "p1", name: "flow.preview.example.test", detail: "127.0.0.1:3000", address: "https://flow.preview.example.test" }],
-  tunnel: Array.from({ length: 8 }, (_, i) => ({ id: `tun${i}`, name: `flow-tunnel-${i}`, address: `https://flow-${i}.tunnel.example.test` })),
+  tunnel: [{ id: "p1", name: "flow.temporary.example.test", detail: "127.0.0.1:3000", address: "https://flow.temporary.example.test" },
+    ...Array.from({ length: 8 }, (_, i) => ({ id: `tun${i}`, name: `flow-tunnel-${i}`, address: `https://flow-${i}.tunnel.example.test` }))],
   port_name: [{ id: "n1", name: "flow-port", detail: "Port 3000", address: "flow-port.local.example.test" }],
   domain: [{ id: "d1", name: "flow.example.test" }],
   recording: [{ id: "rec1", name: "flow-beta", detail: "terminal", at: new Date().toISOString() }],
   recipe: [{ id: "r1", name: "flow-recipe" }],
   api_token: [{ id: "k1", name: "flow-token" }],
-  phone: [{ id: "app-pixel", name: "flow-phone", online: false }],
 }
 let failing = []
 function answer(url) {
@@ -73,7 +72,7 @@ const shows = (locator) => locator.first().waitFor({ timeout: 5000 }).then(() =>
   const { context, page, requests } = await open({ width: 1440, height: 900 })
   await openSearch(page)
   pass("Ctrl+K opens search with the cursor in the box", await input(page).evaluate((el) => el === document.activeElement))
-  pass("the empty box offers the actions", (await shows(option(page, /^New preview/))) && (await shows(option(page, /^Sign out/))))
+  pass("the empty box offers the actions", (await shows(option(page, /^New tunnel/))) && (await shows(option(page, /^Sign out/))))
   await page.waitForTimeout(500)
   pass("opening asks the server for nothing", requests.length === 0, `${requests.length} requests`)
 
@@ -82,7 +81,7 @@ const shows = (locator) => locator.first().waitFor({ timeout: 5000 }).then(() =>
   await settled(page)
   pass("typing sends one request, once it pauses", requests.length === 1, requests.map(String).join(" "))
   pass("it names the workspace and the text", requests[0]?.searchParams.get("workspace") === "personal" && requests[0].searchParams.get("q") === "flow")
-  for (const title of ["Machines", "Phones", "Terminals", "Previews", "Tunnels", "Services", "Domains", "Recordings", "Recipes", "API tokens"])
+  for (const title of ["Machines", "Terminals", "Tunnels", "Services", "Domains", "Recordings", "Recipes", "API tokens"])
     pass(`results: ${title}`, await shows(group(page, title)))
   await option(page, /^More tunnels/).click()
   pass("More shows the rest of one type", await shows(option(page, /^flow-tunnel-7/)))
@@ -102,26 +101,26 @@ const shows = (locator) => locator.first().waitFor({ timeout: 5000 }).then(() =>
   pass("a setting opens at its section", await page.waitForURL(`${origin}/account#privacy`, { timeout: 8000 }).then(() => true, () => false), page.url())
 
   await openSearch(page)
-  await page.keyboard.type("previews")
-  await shows(option(page, /^Previews$/))
-  await option(page, /^Previews$/).click()
-  pass("“previews” opens the Previews tab", await page.waitForURL(`${origin}/previews`, { timeout: 8000 }).then(() => true, () => false), page.url())
+  await page.keyboard.type("tunnels")
+  await shows(option(page, /^Tunnels$/))
+  await option(page, /^Tunnels$/).click()
+  pass("“tunnels” opens the list of them", await page.waitForURL(`${origin}/tunnels`, { timeout: 8000 }).then(() => true, () => false), page.url())
 
   await openSearch(page)
   await page.keyboard.type("open a term")
   await page.keyboard.press("Enter")
-  pass("Open a terminal asks for the machine", (await input(page).getAttribute("placeholder")) === "Open a terminal on…" && (await shows(option(page, /^flow-beta/))))
+  pass("Open a terminal asks for the machine", (await input(page).getAttribute("placeholder")) === "New terminal on…" && (await shows(option(page, /^flow-beta/))))
   await page.keyboard.press("Backspace")
   pass("Backspace goes back to everything", (await input(page).getAttribute("placeholder")) === "Search or run a command")
   await page.keyboard.type("copy")
   await page.keyboard.press("Enter")
-  await shows(option(page, /^flow\.preview/))
-  await page.keyboard.type("flow.prev")
+  await shows(option(page, /^flow\.temporary/))
+  await page.keyboard.type("flow.temp")
   await settled(page)
   await page.keyboard.press("Enter")
-  pass("Copy an address copies it", (await page.evaluate(() => navigator.clipboard.readText())) === "https://flow.preview.example.test")
+  pass("Copy an address copies it", (await page.evaluate(() => navigator.clipboard.readText())) === "https://flow.temporary.example.test")
 
-  for (const [text, title] of [["new preview", /preview/i], ["new tunnel", /tunnel/i], ["add machine", /Add a machine/], ["send files", /send/i]]) {
+  for (const [text, title] of [["new tunnel", /tunnel/i], ["add machine", /Add a machine/], ["send files", /send/i]]) {
     await openSearch(page)
     await page.keyboard.type(text)
     await page.keyboard.press("Enter")
@@ -130,10 +129,10 @@ const shows = (locator) => locator.first().waitFor({ timeout: 5000 }).then(() =>
     await page.getByRole("dialog").first().waitFor({ state: "hidden" }).catch(() => {})
   }
 
-  failing = ["preview"]
+  failing = ["domain"]
   await openSearch(page)
   await page.keyboard.type("flow-t")
-  pass("a type that could not be searched is said, the rest still show", (await shows(option(page, /^Couldn’t search previews/))) && (await shows(option(page, /^flow-token/))))
+  pass("a type that could not be searched is said, the rest still show", (await shows(option(page, /^Couldn’t search domains/))) && (await shows(option(page, /^flow-token/))))
   failing = []
   await page.route("**/api/v1/search?*", (route) => route.fulfill({ status: 500, json: { error: { code: "internal", message: "stub" } } }), { times: 5 })
   await input(page).fill("network")

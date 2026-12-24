@@ -51,7 +51,7 @@ func TestHostedMCPWithAnAPIToken(t *testing.T) {
 		t.Fatalf("a refused call changed the machine: %q %q %v", alias, state, err)
 	}
 	var named, denied bool
-	for _, event := range f.events("mcp.tool.called") {
+	for _, event := range f.events("agent.tool_called") {
 		if event.Actor.TokenID != token.ID || event.Details["api_token"] != "ci" {
 			t.Fatalf("activity does not name the token: %+v", event)
 		}

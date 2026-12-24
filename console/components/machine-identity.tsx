@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation"
 import type { Machine } from "@/lib/api"
-import { useMachineHostnames } from "@/lib/machine-domains"
+import { useMachineDomains } from "@/lib/machine-domains"
 import { Input } from "@/components/ui/input"
 import { DeviceIcon } from "@/components/device-icon"
 import { EditPencil, InPlaceButtons, inPlaceInput } from "@/components/in-place"
@@ -10,9 +10,10 @@ import { DeviceTypePicker } from "@/components/device-type-picker"
 import { useMachineEdit } from "@/components/machine-edit"
 import { MachineDot } from "@/components/machine-status"
 import { RemoveMachineDialog } from "@/components/machine-remove"
-import { DangerZone as DangerZonePanel } from "@/components/section"
+import { DangerRow, DangerZone as DangerZonePanel } from "@/components/section"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
+import { PageTitle } from "@/components/page-main"
 
 /**
  * The machine's name with its status dot. Hovering shows a pencil; editing happens in the title
@@ -25,7 +26,7 @@ export function MachineTitle({ machine }: { machine: Machine }) {
     <div className="group/title flex min-w-0 flex-col gap-1">
       <div className="flex min-w-0 items-center gap-1">
         <DeviceIcon type={machine.device_type} className="mr-1 size-6" />
-        <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{machine.alias}</h1>
+        <PageTitle>{machine.alias}</PageTitle>
         {/* The dot takes its place from the size of the text it is beside. */}
         <MachineDot machine={machine} className="ml-1.5 text-2xl" />
         {machine.can_manage && (
@@ -38,7 +39,7 @@ export function MachineTitle({ machine }: { machine: Machine }) {
 
 function TitleEditor({ machine, onDone }: { machine: Machine; onDone: () => void }) {
   const edit = useMachineEdit(machine, onDone)
-  const [hostname] = useMachineHostnames(edit.finalName)
+  const [domain] = useMachineDomains()
   const nameChanged = edit.finalName !== machine.alias
   return (
     <form
@@ -76,9 +77,9 @@ function TitleEditor({ machine, onDone }: { machine: Machine; onDone: () => void
             <ErrorMessage error={edit.save.error} />
           ) : (
             (edit.problem ??
-            (hostname && (
+            (domain && (
               <>
-                Reachable as <span className="font-mono">{hostname}</span>
+                Reachable as <span className="font-mono">{`${edit.finalName}.${domain}`}</span>
               </>
             )))
           )}
@@ -95,12 +96,13 @@ export function DangerZone({ machine }: { machine: Machine }) {
   if (!machine.can_manage) return null
 
   return (
-    <DangerZonePanel
-      title="Remove machine"
-      description="It loses access right away and its open sessions end."
-      action="Remove"
-      onAction={() => setConfirming(true)}
-    >
+    <DangerZonePanel>
+      <DangerRow
+        title="Remove machine"
+        description="It loses access right away and its open sessions end."
+        action="Remove"
+        onAction={() => setConfirming(true)}
+      />
       {confirming && (
         <RemoveMachineDialog
           machine={machine}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The access policy, API token and tunnel/preview rule rows of fixture_checks.py. Each makes its own throwaway account(s) and
+"""The access policy, API token and tunnel rule rows of fixture_checks.py. Each makes its own throwaway account(s) and
 machine containers on SMOKE_FIXTURE_HOST, runs the existing check script against them and removes everything on every exit path.
 
   policy-cli           F18-01, F18-10, C244-C253, C289, C290: policy_cli.sh, then what the file format row promises: the served schema is
@@ -10,9 +10,9 @@ machine containers on SMOKE_FIXTURE_HOST, runs the existing check script against
   policy-team          F18-02, F18-04, F18-05, F18-07, F18-08: policy_team.py with two throwaway accounts and a team paid in Stripe's
                        sandbox, then group and tag rules, per-action deny over allow, private access by port, and a removed rule ending a running exec.
   tunnel-ip-rules      F8-13, C280: ip_rules_rows.py --kind tunnel; address A is this controller, B is SMOKE_OBSERVER_SSH.
-  preview-ip-rules     F7-09, C281: ip_rules_rows.py --kind preview.
+  temporary-ip-rules     F7-09, C280: ip_rules_rows.py --kind temporary.
   tunnel-route-rules   F8-16: route_rules_rows.py.
-  policy-capabilities  F18-02: terminal, browser terminal, managed SSH, files, preview/tunnel manage, inspect, replay, one action at a time.
+  policy-capabilities  F18-02: terminal, browser terminal, managed SSH, files, tunnel manage, inspect, replay, one action at a time.
   tunnel-origin        F8-09, F8-10, F8-11, F8-12: tunnel_origin_rows.py on the machine (headers, keep-alive, quiet WebSocket, TLS modes
                        with a pinned origin, gRPC, failure pages).
   tunnel-origin-proxies  F8-09: origin_tunnel_matrix.py, Caddy, Traefik, nginx and Apache forcing HTTPS behind real tunnels.
@@ -275,7 +275,7 @@ print(bytes(seen[-400:]).decode('utf-8', 'replace'))
 sys.exit(1)
 """
 
-REFUSAL = r'not found|no machine|no terminal|no tunnel|no preview|permission|not allowed|denied|not authorized|not_authorized|forbidden|access|policy'
+REFUSAL = r'not found|no machine|no terminal|no tunnel|no temporary tunnel|permission|not allowed|denied|not authorized|not_authorized|forbidden|access|policy'
 
 
 def refused_by_paperboat(code, output):
@@ -329,11 +329,11 @@ def policy_capabilities(m):
     if code:
         raise RuntimeError('team tunnel: ' + out[-300:])
     tunnel = parsed(out)['tunnel']['id']
-    code, out = pb(owner, '--workspace %s preview 9317 --team --background --ttl 45m --json' % team, timeout=200)
+    code, out = pb(owner, '--workspace %s tunnel 9317 --team --background --ttl 45m --json' % team, timeout=200)
     if code:
-        raise RuntimeError('team preview: ' + out[-300:])
+        raise RuntimeError('team temporary tunnel: ' + out[-300:])
     value = parsed(out)
-    preview = value.get('id') or (value.get('preview') or {}).get('id')
+    temporary = value.get('id')
     code, out = pb(owner, '--workspace %s tunnel inspect %s --enable' % (team, tunnel))
     step('the owner turns capture on for the team tunnel', code == 0, out)
     m.at(member, 'umask 077; cat > cap_terminal.py', stdin=TERMINAL_PROBE)
@@ -410,21 +410,21 @@ def policy_capabilities(m):
             ok, detail = until(False, probe, 150)
             step('F18-02 once %s is removed %s is refused again' % (action, label), ok, detail)
         allow()
-        seen, out = listed('preview', preview)
-        code, out2 = pb(member, '--workspace %s preview stop %s --json' % (team, preview))
-        step('F18-02 without preview_manage the member neither sees nor stops the team preview', not seen and refused_by_paperboat(code, out2), 'listed=%s stop exit %s %s' % (seen, code, out2[:200]))
-        allow('preview_manage')
-        ok, detail = until(True, lambda: (0 if listed('preview', preview)[0] else 1, listed('preview', preview)[1]), 150)
-        step('F18-02 with preview_manage the member sees the team preview', ok, detail)
-        code, out = pb(member, '--workspace %s preview stop %s --json' % (team, preview))
-        step('F18-02 with preview_manage the member stops the team preview', code == 0, out)
+        seen, out = listed('tunnel', temporary)
+        code, out2 = pb(member, '--workspace %s tunnel delete %s --json' % (team, temporary))
+        step('F18-02 without tunnel_manage the member neither sees nor stops the team temporary', not seen and refused_by_paperboat(code, out2), 'listed=%s stop exit %s %s' % (seen, code, out2[:200]))
+        allow('tunnel_manage')
+        ok, detail = until(True, lambda: (0 if listed('tunnel', temporary)[0] else 1, listed('tunnel', temporary)[1]), 150)
+        step('F18-02 with tunnel_manage the member sees the team temporary', ok, detail)
+        code, out = pb(member, '--workspace %s tunnel delete %s --json' % (team, temporary))
+        step('F18-02 with tunnel_manage the member stops the team temporary', code == 0, out)
     finally:
-        pb(owner, '--workspace %s preview delete %s --json' % (team, preview))
+        pb(owner, '--workspace %s tunnel delete %s --json' % (team, temporary))
         code, out = pb(owner, '--workspace %s tunnel delete %s --yes --json' % (team, tunnel))
         if code != 0:
             step('the team tunnel is deleted', False, out)
     return line_verdict('policy-capabilities', 0, '\n'.join(steps),
-                        'terminal, browser terminal, managed SSH, files, preview and tunnel management, inspect and replay each follow their own policy action', 24)
+                        'terminal, browser terminal, managed SSH, files, tunnel management, inspect and replay each follow their own policy action', 24)
 
 
 def policy_team(m):
@@ -639,7 +639,7 @@ def policy_enforce(m, team, name, machine_id, owner, member, member_email, steps
         step('restore the policy', code == 0, out)
 
 
-# ---- tunnel and preview rules ----
+# ---- tunnel and temporary tunnel rules ----
 
 def observer():
     host = fx.ENV.get('SMOKE_OBSERVER_SSH', '')
@@ -664,8 +664,8 @@ def tunnel_ip_rules(m):
     return ip_rules(m, 'tunnel')
 
 
-def preview_ip_rules(m):
-    return ip_rules(m, 'preview')
+def temporary_ip_rules(m):
+    return ip_rules(m, 'temporary')
 
 
 def tunnel_route_rules(m):
@@ -750,5 +750,5 @@ def tunnel_origin_proxies(m):
 
 
 CHECKS = {'policy-capabilities': policy_capabilities, 'policy-cli': policy_cli, 'policy-token': policy_token, 'machine-tags': machine_tags, 'policy-team': policy_team,
-          'tunnel-ip-rules': tunnel_ip_rules, 'preview-ip-rules': preview_ip_rules, 'tunnel-route-rules': tunnel_route_rules,
+          'tunnel-ip-rules': tunnel_ip_rules, 'temporary-ip-rules': temporary_ip_rules, 'tunnel-route-rules': tunnel_route_rules,
           'tunnel-create': tunnel_create, 'tunnel-origin': tunnel_origin, 'tunnel-origin-proxies': tunnel_origin_proxies}

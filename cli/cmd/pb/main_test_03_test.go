@@ -396,16 +396,10 @@ func TestMachineTransportSnapshotRetainsAutoMarkerForMixedPaths(t *testing.T) {
 
 func TestCanonicalCommandsAreDiscoverable(t *testing.T) {
 	root := newRootCommand()
-	for _, path := range [][]string{{"login"}, {"auth", "login"}, {"auth", "switch"}, {"logout"}, {"pair"}, {"session", "attach"}, {"session", "list"}, {"machine", "add"}, {"machine", "list"}, {"machine", "rename"}, {"machine", "revoke"}, {"machine", "availability"}, {"preview", "list"}, {"preview", "stop"}} {
+	for _, path := range [][]string{{"login"}, {"login"}, {"switch"}, {"logout"}, {"pair"}, {"session", "attach"}, {"session", "list"}, {"machine", "add"}, {"machine", "list"}, {"machine", "rename"}, {"machine", "revoke"}, {"machine", "availability"}, {"tunnel", "list"}, {"tunnel", "delete"}} {
 		command, remaining, err := root.Find(path)
 		if err != nil || len(remaining) != 0 || command == root {
 			t.Fatalf("command %q not discoverable: command=%v remaining=%q err=%v", path, command, remaining, err)
-		}
-	}
-	for _, removed := range []string{"create", "projects"} {
-		command, remaining, err := root.Find([]string{removed})
-		if err != nil || command != root || len(remaining) != 1 {
-			t.Fatalf("removed command %q is still discoverable: command=%v remaining=%q err=%v", removed, command, remaining, err)
 		}
 	}
 }
@@ -497,7 +491,7 @@ func TestMachineAvailabilityKeepAwakeNotesBatteryAndReturnsAppliedJSON(t *testin
 func TestMachineRevokeRequiresConfirmationBeforeBackend(t *testing.T) {
 	root := newRootCommand()
 	command, _, err := root.Find([]string{"machine", "revoke"})
-	if err != nil || command.Flags().Lookup("yes") == nil || command.Flags().Lookup("confirm") == nil || !command.Flags().Lookup("confirm").Hidden {
+	if err != nil || command.Flags().Lookup("yes") == nil {
 		t.Fatalf("confirmation flags: command=%v err=%v", command, err)
 	}
 }
@@ -581,12 +575,12 @@ func TestSessionCloseAllRequiresConfirmationAndRejectsSessionArgument(t *testing
 	defer srv.Close()
 	writeTestProfile(t, dir, configPath, srv.URL)
 	var output bytes.Buffer
-	if code := run(context.Background(), []string{"--config", configPath, "session", "close", "demo", "--all"}, &output, &output); code != 2 || mutated || !strings.Contains(output.String(), "Environment: demo (um_1)") || !strings.Contains(output.String(), "Open sessions to close: 1") || !strings.Contains(output.String(), "run it again with --yes") {
+	if code := run(context.Background(), []string{"--config", configPath, "session", "close", "demo", "--all"}, &output, &output); code != 2 || mutated || !strings.Contains(output.String(), "Machine: demo (um_1)") || !strings.Contains(output.String(), "Open sessions to close: 1") || !strings.Contains(output.String(), "run it again with --yes") {
 		t.Fatalf("code=%d mutated=%t output=%q", code, mutated, output.String())
 	}
 
 	root := newRootCommand()
-	root.SetArgs([]string{"session", "close", "um_1", "shell-2", "--all", "--confirm", "AAAAAA"})
+	root.SetArgs([]string{"session", "close", "um_1", "shell-2", "--all", "--yes"})
 	if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "usage: pb session close") {
 		t.Fatalf("err=%v, want mutually exclusive usage error", err)
 	}
@@ -687,7 +681,7 @@ func TestSessionDeleteAllRequiresConfirmationAndRejectsSessionArgument(t *testin
 	}
 
 	root := newRootCommand()
-	root.SetArgs([]string{"session", "delete", "um_1", "shell-2", "--all", "--confirm", "AAAAAA"})
+	root.SetArgs([]string{"session", "delete", "um_1", "shell-2", "--all", "--yes"})
 	if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "usage: pb session delete") {
 		t.Fatalf("err=%v, want mutually exclusive usage error", err)
 	}

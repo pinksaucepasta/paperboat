@@ -22,11 +22,12 @@ import 'format.dart';
 /// How a row's state dot looks: working, nothing going on, or something to look at.
 enum Tone { good, idle, warn }
 
-/// One line of a terminals, previews or tunnels list.
+/// One line of a terminals or tunnels list.
 class ListItem {
   const ListItem({
     required this.title,
     this.subtitle = '',
+    this.subtitleLines = 1,
     this.state = '',
     this.tone = Tone.idle,
     this.note = '',
@@ -36,6 +37,9 @@ class ListItem {
 
   final String title;
   final String subtitle;
+
+  /// More than one where cutting its end off would leave out what people need.
+  final int subtitleLines;
 
   /// What it is doing, in the console's words, next to a dot in [tone].
   final String state;
@@ -550,11 +554,7 @@ class _Row extends StatelessWidget {
               icon: const Icon(Icons.more_vert),
               onSelected: (a) => switch (a) {
                 _LinkAction.open => item.onTap?.call(),
-                _LinkAction.copy => copyText(
-                  context,
-                  item.url,
-                  opens ? 'link' : 'address',
-                ),
+                _LinkAction.copy => copyText(context, item.url, 'address'),
                 _LinkAction.share => _share(context),
               },
               itemBuilder: (_) => [
@@ -563,9 +563,9 @@ class _Row extends StatelessWidget {
                     value: _LinkAction.open,
                     child: Text('Open in browser'),
                   ),
-                PopupMenuItem(
+                const PopupMenuItem(
                   value: _LinkAction.copy,
-                  child: Text(opens ? 'Copy link' : 'Copy address'),
+                  child: Text('Copy address'),
                 ),
                 const PopupMenuItem(
                   value: _LinkAction.share,
@@ -590,7 +590,7 @@ class _Row extends StatelessWidget {
                 if (item.subtitle.isNotEmpty)
                   Text(
                     item.subtitle,
-                    maxLines: 1,
+                    maxLines: item.subtitleLines,
                     overflow: TextOverflow.ellipsis,
                     style: muted,
                   ),

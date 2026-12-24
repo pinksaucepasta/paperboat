@@ -5,6 +5,17 @@ package updateobservation
 
 import "time"
 
+// Why an update waits: ErrorCode of State "deferred" (none: for the computer's nightly window).
+const (
+	WaitingSSH       = "waiting_ssh"
+	WaitingTunnel    = "waiting_tunnel"
+	WaitingTransfer  = "waiting_transfer"
+	AutomaticOff     = "automatic_off"     // automatic updates are off: a person starts it
+	BelowMinimum     = "below_minimum"     // the server needs a newer pb; it updates at once
+	VersionWithdrawn = "version_withdrawn" // the version the server names was withdrawn
+	VersionUnknown   = "version_unknown"   // the server names a version that was never published
+)
+
 // Observation is the machine-authenticated status of the local update supervisor.
 type Observation struct {
 	Schema                 string    `json:"schema"`

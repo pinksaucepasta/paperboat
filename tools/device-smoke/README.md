@@ -25,17 +25,17 @@ The settings live in the `smoke` object of `~/.config/paperboat-dev/targets.json
 | Setting | Fixture | Used by |
 |---|---|---|
 | `SMOKE_CONSOLE_ORIGIN`, `SMOKE_PW_CHROMIUM`, `SMOKE_PW_MODULE` | the live console, headless Chromium and `playwright-core` (`npm i playwright-core` in `~/.config/paperboat-dev/pw`) that sign accounts in and mint enrollment tokens | every fixture below |
-| `SMOKE_OPERATOR_STATE` | console session (Playwright storage state, mode 600) of the smoke team's owner `$SMOKE_OPERATOR_EMAIL`: `node console_session.mjs password $SMOKE_OPERATOR_EMAIL ~/.config/paperboat/console-workos.password STATE` | `config-team-default`, `team-business` |
+| `SMOKE_OPERATOR_STATE` | console session (Playwright storage state, mode 600) of the smoke team's owner `$SMOKE_OPERATOR_EMAIL`: `node console_session.mjs password $SMOKE_OPERATOR_EMAIL ~/.config/paperboat/console-workos.password STATE` | `config-team-rule`, `team-business` |
 | `SMOKE_FREE_STATE` | the **Free fixture account** (never subscribes; created once with `fresh_account.mjs signup ~/.config/paperboat-dev/free-account`, which leaves `account.json` and `state.json` there) | `free-plan` |
 | `SMOKE_MAIL_URL`, `SMOKE_MAIL_CRED` | our own Mailpit, where throwaway accounts get their sign-up codes, and a mode-600 file with its `user=` and `password=` lines; without them mail.tm is used, which may offer no domain | every check that makes an account with `fresh_account.mjs` |
-| `SMOKE_CONFIG_REPO` | `pujan-modha/paperboat-smoke-team-config`: a private GitHub repository connected to the operator account as a config repository (the account's GitHub connection already exists; connect another with `POST /v1/config-repositories` {provider github, numeric external_ref, display_name owner/name}); keep it, `config-team-default` only sets and unsets the team default | `config-team-default` |
 | `database_host` (targets.json, not in `smoke`) | operator `psql` over ssh: `workspace_usage.py` caps or seeds the current usage period of one throwaway account (`final-<hex>@`, under six hours old; anything else is refused by the SQL) | `billing-console`, `bandwidth-throttle-send` |
 | `SMOKE_FIXTURE_HOST`, `SMOKE_FIXTURE_PB` | an SSH host with passwordless Docker (a disposable Linux test host) and the Linux build for its architecture; `fixture_machine.sh` builds the container image there once | the four checks run by `fixture_checks.py` |
-| `SMOKE_OPERATOR_API`, `~/.config/paperboat-dev/operator-cred` (the API origin; mode 600: operator email, password, authenticator key; `forward_live.py` format) | the smoke team `paperboat-smoke-paid` keeps a running paid plan and the SSO and SCIM add-ons. They are comp grants that end (the plan after at most 366 days): when preflight says the plan is gone, run `python3 operator_fixture.py ensure` (idempotent; never touches a Stripe subscription) | `config-team-default`, `team-business` |
+| `SMOKE_OPERATOR_API`, `~/.config/paperboat-dev/operator-cred` (the API origin; mode 600: operator email, password, authenticator key; `forward_live.py` format) | the smoke team `paperboat-smoke-paid` keeps a running paid plan and the SSO and SCIM add-ons. They are comp grants that end (the plan after at most 366 days): when preflight says the plan is gone, run `python3 operator_fixture.py ensure` (idempotent; never touches a Stripe subscription) | `config-team-rule`, `team-business` |
+| the same operator credential | the personal workspace of the account the smoke machines are paired to has its public links open to anyone, once: `python3 operator_fixture.py public-links --account <account.id of pb auth status --json>`. It stays on the Free plan; without this a plain request to its links gets 401 | every check that fetches a tunnel by its public address |
 | `~/.f19-s3ak`, `~/.f19-s3sk` (mode 600) | the S3 keys of the audit-log stream store | `team-business` |
 | rsync on every Windows target (and `--peer` = the peer machine's **alias**: `pb scp`/`pb rsync` refuse a `machine_<id>` operand, a product bug recorded in the 2026-11-22 triage) | MSYS2 `rsync` on the machine `PATH` (`C:\msys64\usr\bin\pacman -S --noconfirm rsync`; `C:\msys64\usr\bin` on PATH) | `ssh-rsync` |
 
-`fixture_checks.py free-plan|config-team-default|team-business|recording-key-rotation` (called by `smoke.sh`) gives each check its own throwaway
+`fixture_checks.py free-plan|config-team-rule|team-business|recording-key-rotation` (called by `smoke.sh`) gives each check its own throwaway
 machines in containers on `SMOKE_FIXTURE_HOST` (`fixture_machine.sh up HOST NAME BUILD STATE`: paired as the account of the
 stored console session, revoked by exact id when the check ends, on every exit path). `team-business` also starts, per run,
 an S3 store (versitygw from its official image, filesystem backend, in the machine's own network namespace) because the check
@@ -67,11 +67,11 @@ portal session AND the "Sandbox" badge, `stripe_pay.mjs`), and only the 4242 tes
 | `billing-declined-card` | F13-04 (failed payment at purchase), F13-05 (sandbox purchase) | a declined test card leaves the workspace Free and says why; the good card on the same Checkout recovers |
 | `billing-topup` | F13-04T, F13-03T, F13-06A | Free refused (409), quantity limits, 200 GB bought on the console and credited once; with the plan allowance used up, relayed traffic is taken from the top-up |
 
-### Access policy, API tokens, tunnel and preview rules (`access_checks.py`)
+### Access policy, API tokens, tunnel and temporary tunnel rules (`access_checks.py`)
 
 Each check makes its own throwaway account(s) and containers on `SMOKE_FIXTURE_HOST`: `policy-cli` (F18-01, F18-10, C244-C253, C289, C290),
 `policy-capabilities` (F18-02: each machine capability follows its own action), `policy-token` (F18-06), `machine-tags` (F18-11, C262), `policy-team` (F18-02, F18-04, F18-05, F18-07, F18-08; a team paid in Stripe's
-sandbox), `tunnel-create` (C279), `tunnel-route-rules` (F8-16), `tunnel-ip-rules` (F8-13, C280), `preview-ip-rules` (F7-09, C281),
+sandbox), `tunnel-create` (C279), `tunnel-route-rules` (F8-16), `tunnel-ip-rules` (F8-13, C280), `temporary-ip-rules` (F7-09, C280),
 `tunnel-origin` (F8-09..F8-12), `tunnel-origin-proxies` (F8-09). The two IP rule checks need `SMOKE_OBSERVER_SSH`, a second host with curl
 and python3 whose public address differs from the controller's.
 
@@ -92,16 +92,16 @@ with the credentials in `free-account/account.json` (Free account).
 
 Real Chromium and WebKit, which meet the Free plan sign-in gate that curl and scripts never do (CHECKLIST F9-10,
 `browser_links.py`). One run serves all five rows: a throwaway Free account and a throwaway machine with the build under
-test (`SMOKE_FIXTURE_HOST`) make a public tunnel and a fresh preview; the browsers run on that host in the Playwright
+test (`SMOKE_FIXTURE_HOST`) make a public tunnel and a fresh temporary tunnel; the browsers run on that host in the Playwright
 image of the controller's `playwright-core` version (`PW_REAL_MODULE` or `SMOKE_PW_REAL_MODULE`; never on the
 controller). `SMOKE_EDGE_ADDRESSES` (every managed edge IPv4 address, space separated) is required: each link is
 opened through each address. It runs the browser canary's own code (`tools/probe/browser_canary.py --no-record`).
 
 | Row | Passes when, through every edge in both engines |
 | --- | --- |
-| `browser-tunnel-signed-out`, `browser-preview-signed-out` | the visit ends on the sign-in page, with no Paperboat error page and no 5xx |
-| `browser-tunnel-owner`, `browser-preview-owner` | the signed-in owner ends on the app (the run's marker), HTTP 200 |
-| `browser-console-status` | the console calls no link "Live"/"Healthy" while its visitors get a 5xx |
+| `browser-tunnel-signed-out`, `browser-temporary-signed-out` | the visit ends on the sign-in page, with no Paperboat error page and no 5xx |
+| `browser-tunnel-owner`, `browser-temporary-owner` | the signed-in owner ends on the app (the run's marker), HTTP 200 |
+| `browser-console-status` | the console calls no link "Live" while its visitors get a 5xx |
 
 ## Sign-in preflight
 
@@ -120,7 +120,7 @@ E2E gives every shard with these rows the `browser` lock. Every row keeps its st
 
 | Row | Cell | What it does and what it leaves |
 |---|---|---|
-| `console-team-admin` | F19-13 | `check-f19.js` (roles, audit log filters, CSV export), `check-f19-security.js` and `check-audit-streams.js` on the smoke team with `SMOKE_OPERATOR_STATE`. Each export adds one `team.activity_exported` audit event (the log is append-only). A configured SSO connection, directory groups and the bypass log need an identity provider (`check-f19-sso-round.js`, by hand). |
+| `console-team-admin` | F19-13 | `check-f19.js` (roles, audit log filters, CSV export), `check-f19-security.js` and `check-audit-streams.js` on the smoke team with `SMOKE_OPERATOR_STATE`. Each export adds one `audit_log.exported` audit event (the log is append-only). A configured SSO connection, directory groups and the bypass log need an identity provider (`check-f19-sso-round.js`, by hand). |
 | `console-signout-switch` | F2-07 | signs the owner in anew for this run (`SMOKE_OPERATOR_PASSWORD_FILE`, default `~/.config/paperboat-dev/console-workos.password`, mode 600), runs `check-machines-paging.js`, pages the real machine table when the account has over 50 machines (`check-machines-paging-stub.js` stays by hand: its in-tab fake races the real server render and fails at random), switches Personal ↔ team and signs that session out. It refuses to sign out `SMOKE_OPERATOR_STATE` and proves it still works. |
 | `console-invite-mail` | F12-02-mail-live | invites a new disposable mail.tm inbox (only this run can read it; no other address is ever invited) to the smoke team, reads the mail, Resends from the console, opens the link signed out and signs up. `SMOKE_MAIL_CONSOLE_ORIGIN` is the console the server writes into mail links (default `SMOKE_CONSOLE_ORIGIN`); a link to another host fails and is not opened. The invitation is cancelled by its id and the account deleted. |
 | `console-recording-replay` | F25-05 | a throwaway owner and sandbox-paid team as in `recording-key-rotation`; `record_for_replay.py` makes a ticking, a tiny and a ~40 MB recording on the team machine and `check-recordings.mjs` replays them in the browser (decrypt, play, pause, seek, speed, unknown recording, REC in the web terminal, then every replay rule removed while the long one downloads). A skipped step fails the row (except the offline-machine state, not in the cell). Deleting the account deletes the team. Linux recordings only; Windows and macOS targets stay with X-33. |
@@ -133,12 +133,18 @@ account(s), pairs its own container machine(s) on `SMOKE_FIXTURE_HOST` (a Linux 
 `test-systemd.Dockerfile`; `SMOKE_FIXTURE_PB` is the build under test) and removes both again, on failure too. Only
 `console-public` (read only) and `console-terminal-fleet` use the smoke team owner's session.
 
-The browser need not run on the controller. `console_browser.sh` starts a Playwright server in a container on
-`BROWSER_HOST` (default `ana@hermes`, refused above load 25), forwards it over SSH and prints the settings the rows
-read; scripts and session files stay on the controller:
+The browser need not run on the controller. `console_browser.sh` starts a temporary CircleCI machine (circlepool.sh, one
+per checkout; it ends with `down`, or by itself after 60 minutes), runs a Playwright server in a container on it, forwards
+it over SSH and prints the settings the rows read; scripts and session files stay on the controller. A start takes about a
+minute, longer while CircleCI queues the job behind other runs.
 
-    eval "$(tools/device-smoke/console_browser.sh up)"     # down: remove the container and the forward
+    eval "$(tools/device-smoke/console_browser.sh up)"     # also sets BROWSER_MACHINE
     python3 tools/device-smoke/fixture_checks.py console-tunnels
+    tools/device-smoke/console_browser.sh down             # as soon as the job ends
+
+`run 'CMD'` runs CMD in `console/` on the machine instead, on a copy of this checkout (tracked and unignored files, so no
+`.env`), with bun, the repo's Go and the same browser: stub checks and pictures of unmerged pages, with nothing built on the
+controller. Its background processes end with it; fetch pictures with `rsync "$BROWSER_MACHINE":pb/console/<dir>/ <dir>/`.
 
 `console-terminal-fleet` needs `SMOKE_CONSOLE_TERMINAL_TARGETS="name,name:powershell"` (online macOS and Windows machines
 of the smoke team owner). `console-announcements` and `admin-panel` use the operator credential file

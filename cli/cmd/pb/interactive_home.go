@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/url"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 
@@ -15,8 +14,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
-	"github.com/pinksaucepasta/paperboat/cli/internal/prompt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/shared/prompt"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/spf13/cobra"
 )
 
@@ -28,10 +27,10 @@ func homeItems() []selector.Item {
 	return []selector.Item{
 		{ID: "sessions", Title: "Running sessions"},
 		{ID: "machines", Title: "Machines"},
-		{ID: "previews", Group: group, Title: "Share a port", Description: "Get a link to an app on this computer", Search: "preview tunnel link url expose"},
+		{ID: "share", Group: group, Title: "Share a port", Description: "Get a link to an app on this computer", Search: "tunnel link url expose"},
 		{ID: "send", Group: group, Title: "Send files", Description: "To one of your machines", Search: "upload copy transfer"},
 		{ID: "services", Group: group, Title: "Services", Description: "Hosts and subnets on your machines' networks", Search: "nas printer lan network publish discover wake 127.100"},
-		{ID: "exit-node", Group: group, Title: "Exit node", Description: "Browse through one of your machines", Search: "proxy socks internet"},
+		{ID: "exit-node", Group: group, Title: "Exit node", Description: "Use the internet through a machine", Search: "proxy socks internet"},
 		{ID: "all-sessions", Group: group, Title: "All sessions", Description: "Closed ones and those shared with you too", Search: "terminal"},
 		{ID: "environment-variables", Group: group, Title: "Environment variables", Description: "Encrypted, delivered to your machines", Search: "env secret"},
 		{ID: "transfers", Group: group, Title: "Sent files", Description: "What arrived; cancel what has not", Search: "transfer status"},
@@ -107,12 +106,17 @@ func interactiveStreaming(args []string) bool {
 	if len(args) == 0 {
 		return false
 	}
-	if len(args) == 1 && (args[0] == "config" || args[0] == "env" || args[0] == "session" || args[0] == "machine" || args[0] == "environments" || args[0] == "daemon") {
+	if len(args) == 1 && (args[0] == "config" || args[0] == "env" || args[0] == "session" || args[0] == "machine" || args[0] == "daemon") {
 		return true
 	}
 	switch args[0] {
-	case "new", "connect", "ssh", "scp", "sftp", "rsync", "exec", "preview", "access", "auth", "setup", "pair", "uninstall":
+	case "new", "connect", "ssh", "scp", "sftp", "rsync", "exec", "access", "auth", "setup", "pair", "uninstall":
 		return true
+	}
+	if args[0] == "tunnel" && len(args) > 1 {
+		if _, err := parseTemporaryTarget(args[1]); err == nil {
+			return true
+		}
 	}
 	if args[0] == "daemon" && len(args) > 1 && args[1] == "run" {
 		return true
@@ -233,7 +237,7 @@ func runHomeChild(ctx context.Context, parent *cobra.Command, args []string, inp
 
 // homeProgress names what a command run from a menu is doing, when it takes long enough to show.
 func homeProgress(args []string) string {
-	if args[0] == "preview" && !slices.Contains([]string{"stop", "status"}, args[1]) || args[0] == "tunnel" && args[1] == "create" {
+	if args[0] == "tunnel" && (args[1] == "create" || interactiveStreaming(args)) {
 		return "Making the link"
 	}
 	return "Running pb " + strings.Join(args[:min(2, len(args))], " ")

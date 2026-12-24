@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -74,6 +75,50 @@ VALUES($1,$2,$3,'hb-'||$4,'linux','amd64','/w','offline','occupied',false)`, mac
 	}
 	if after := read(); after.xmin != online.xmin {
 		t.Fatalf("%d unchanged heartbeats rewrote the machine row (xmin %s -> %s)", unchanged, online.xmin, after.xmin)
+	}
+
+	// Nor do they wait for the row or take its lock: a writer may hold it meanwhile.
+	writer, err := store.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Rollback(context.Background())
+	if _, err := writer.Exec(ctx, `SELECT 1 FROM paperboat.user_machines WHERE id=$1 FOR UPDATE`, machine); err != nil {
+		t.Fatal(err)
+	}
+	calls := store.TransactionStats().ReadCommitted.Calls
+	heartbeat(idle, 1)
+	if n := store.TransactionStats().ReadCommitted.Calls - calls; n != 0 {
+		t.Fatalf("an unchanged heartbeat opened %d transactions", n)
+	}
+	if err := writer.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Any one field that differs is recorded.
+	for name, change := range map[string]func(*RuntimeObservation){
+		"capabilities":         func(o *RuntimeObservation) { o.Capabilities = []string{"terminal_host", "file_receive"} },
+		"reporter version":     func(o *RuntimeObservation) { o.ReporterVersion = "9.9.9" },
+		"reporter build":       func(o *RuntimeObservation) { o.ReporterSHA256 = strings.Repeat("a", 64) },
+		"protocol version":     func(o *RuntimeObservation) { o.ProtocolVersion = 7 },
+		"capability version":   func(o *RuntimeObservation) { o.CapabilityVersion = 7 },
+		"service scope":        func(o *RuntimeObservation) { o.WorkerServiceScope = "system" },
+		"connector state":      func(o *RuntimeObservation) { o.ConnectorState = "degraded" },
+		"connector generation": func(o *RuntimeObservation) { o.ConnectorGeneration = 9 },
+	} {
+		now := time.Now().UTC()
+		o := RuntimeObservation{EnvironmentID: env, MachineID: machine, ObservedAt: now, WorkerGeneration: 1, OSBootID: boot, WorkerServiceScope: "user", ConnectorState: "ready", DiagnosticsObservedAt: now, Capabilities: []string{"terminal_host"}}
+		if err := idle.RecordRuntimeObservation(ctx, o); err != nil {
+			t.Fatal(err)
+		}
+		before := read()
+		change(&o)
+		o.DiagnosticsObservedAt = time.Now().UTC()
+		if err := idle.RecordRuntimeObservation(ctx, o); err != nil {
+			t.Fatal(err)
+		}
+		if read().xmin == before.xmin {
+			t.Fatalf("a changed %s was not recorded", name)
+		}
 	}
 
 	heartbeat(idle, 2) // a new worker generation is a real diagnostics change

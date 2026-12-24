@@ -1,9 +1,7 @@
 "use client"
 
-import { DownloadSimpleIcon } from "@phosphor-icons/react"
-import { CommandBlock } from "@/components/add-machine-dialog"
+import { OneTimeSecret } from "@/components/one-time-secret"
 import { Button } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { ErrorMessage } from "@/components/error-reference"
@@ -28,37 +26,23 @@ export function RecoveryCodeStep({
   onConfirm: () => void
   onCancel: () => void
 }) {
-  const [saved, setSaved] = useShellState("environment/env-recovery-code.tsx:saved", false)
-  const download = () => {
-    const url = URL.createObjectURL(new Blob([`${code}\n`], { type: "text/plain" }))
-    const link = Object.assign(document.createElement("a"), { href: url, download: "paperboat-recovery-code.txt" })
-    link.click()
-    URL.revokeObjectURL(url)
-  }
   return (
-    <div className="flex flex-col gap-3 text-sm">
-      <p className="text-muted-foreground">Shown once. Keep it somewhere safe.{note && ` ${note}`}</p>
-      <CommandBlock command={code} label="Copy recovery code" wrap />
-      <Button type="button" variant="outline" className="self-start" onClick={download}>
-        <DownloadSimpleIcon data-icon="inline-start" /> Download
-      </Button>
-      <label className="flex cursor-pointer items-center gap-2.5">
-        <Checkbox checked={saved} onCheckedChange={(on) => setSaved(Boolean(on))} />I saved my recovery code
-      </label>
-      {error && (
-        <FieldError>
-          <ErrorMessage error={error} />
-        </FieldError>
-      )}
-      <div className="flex justify-end gap-2">
-        <Button type="button" size="lg" variant="outline" disabled={pending} onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button type="button" size="lg" disabled={!saved || pending} onClick={onConfirm}>
-          {pending ? "Saving…" : confirmLabel}
-        </Button>
-      </div>
-    </div>
+    <OneTimeSecret
+      secrets={[{ value: code, copyLabel: "Copy recovery code", file: "paperboat-recovery-code.txt" }]}
+      action={confirmLabel}
+      onDone={onConfirm}
+      onCancel={onCancel}
+      pending={pending}
+      error={
+        error && (
+          <FieldError>
+            <ErrorMessage error={error} />
+          </FieldError>
+        )
+      }
+    >
+      <p className="text-sm text-muted-foreground">Keep it somewhere safe.{note && ` ${note}`}</p>
+    </OneTimeSecret>
   )
 }
 

@@ -7,17 +7,17 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	tunnelshared "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 	"strings"
 	"testing"
 	"time"
 
+	tunnelshared "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
+
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 )
 
 type fakeTunnelRepository struct {
-	preview          PreviewSource
 	countCalls       int
 	managementOwner  string
 	managementShared bool
@@ -118,11 +118,11 @@ func (f *fakeTunnelRepository) SettleAddressMoves(context.Context, AddressSettle
 	return nil
 }
 
-func (f *fakeTunnelRepository) PreviewSource(context.Context, string, string) (PreviewSource, error) {
-	return f.preview, nil
+func (f *fakeTunnelRepository) MakeLasting(context.Context, LastingRecord) (MutationRecord, error) {
+	return MutationRecord{}, errors.New("not used")
 }
 
-func (f *fakeTunnelRepository) SettlePreviewHandovers(context.Context, time.Time) error { return nil }
+func (f *fakeTunnelRepository) SettleLasting(context.Context, time.Time) error { return nil }
 
 func (f *fakeTunnelRepository) ViewFacts(context.Context, string, []string) (ViewFacts, error) {
 	return ViewFacts{AddressChanges: f.addressChanges}, nil
@@ -131,7 +131,12 @@ func (f *fakeTunnelRepository) ViewFacts(context.Context, string, []string) (Vie
 func (f *fakeTunnelRepository) CheckAddress(_ context.Context, _, _, label string) (AddressCheck, error) {
 	f.checkedLabel = label
 	host := label + ".tunnels.example.test"
-	return AddressCheck{Host: host, Current: "https://"+host == f.tunnel.StableEndpoint, Free: !f.addressTaken, SelfHosted: f.addressSelfHost}, f.addressErr
+	return AddressCheck{Host: host, Current: "https://"+host == f.tunnel.StableEndpoint, Free: !f.addressTaken, Fixed: f.addressSelfHost}, f.addressErr
+}
+
+func (f *fakeTunnelRepository) CheckNewAddress(_ context.Context, _, host string) (AddressCheck, error) {
+	f.checkedLabel = host
+	return AddressCheck{Host: host, Free: !f.addressTaken, Fixed: f.addressSelfHost}, f.addressErr
 }
 
 func (f *fakeTunnelRepository) Transition(_ context.Context, input StateRecord) (MutationRecord, error) {
@@ -152,8 +157,8 @@ func (f *fakeTunnelRepository) ReconcileExpired(context.Context, ExpiryRecord) (
 
 var testNow = time.Date(2026, 8, 30, 10, 0, 0, 0, time.UTC)
 
-func testRequest(host bool) previewtunnelapi.RequestContext {
-	actor := previewtunnelapi.Actor{
+func testRequest(host bool) tunnelapi.RequestContext {
+	actor := tunnelapi.Actor{
 		AccountID: "acct_1", ActorID: "user_1", Role: "user",
 		Scopes: []string{"tunnels:read", "tunnels:write"},
 	}
@@ -161,7 +166,7 @@ func testRequest(host bool) previewtunnelapi.RequestContext {
 		actor.MachineID = "host_1"
 		actor.HostID = "host_1"
 	}
-	return previewtunnelapi.RequestContext{Actor: actor, RequestID: "req_1", CorrelationID: "corr_1"}
+	return tunnelapi.RequestContext{Actor: actor, RequestID: "req_1", CorrelationID: "corr_1"}
 }
 
 func testHash() [sha256.Size]byte {
@@ -230,7 +235,7 @@ func TestCreateTunnelRejectsMissingOrForgedHost(t *testing.T) {
 		Name: "demo", Origin: OriginRequest{Scheme: "http", Address: "127.0.0.1:3000"},
 		MutationInput: MutationInput{IdempotencyKey: "op_create_1", RequestHash: testHash()},
 	}
-	if _, err := service.CreateTunnel(context.Background(), testRequest(false), input); !errors.Is(err, previewtunnelapi.ErrHostActorRequired) {
+	if _, err := service.CreateTunnel(context.Background(), testRequest(false), input); !errors.Is(err, tunnelapi.ErrHostActorRequired) {
 		t.Fatalf("missing host error = %v", err)
 	}
 	repository := &fakeTunnelRepository{verifyErr: ErrHostNotFound}
@@ -241,7 +246,7 @@ func TestCreateTunnelRejectsMissingOrForgedHost(t *testing.T) {
 	mismatched := testRequest(true)
 	mismatched.Actor.MachineID = "different-machine"
 	service = testService(t, &fakeTunnelRepository{}, sequentialID())
-	if _, err := service.CreateTunnel(context.Background(), mismatched, input); !errors.Is(err, previewtunnelapi.ErrHostActorRequired) {
+	if _, err := service.CreateTunnel(context.Background(), mismatched, input); !errors.Is(err, tunnelapi.ErrHostActorRequired) {
 		t.Fatalf("mismatched host/machine error = %v", err)
 	}
 }
@@ -323,7 +328,7 @@ func TestStatusExplainsSelfhostDomainPrerequisite(t *testing.T) {
 
 func TestOperationViewMapsUncertainToCanonicalFailure(t *testing.T) {
 	operation := testOperation("op_1", "tun_1", "connecting", "uncertain", "uncertain")
-	view := previewtunnelapi.OperationView(operation, "req_1")
+	view := tunnelapi.OperationView(operation, "req_1")
 	if view.State != "failed" || view.Error == nil || view.Error.Code != "operation_outcome_uncertain" || view.Error.Outcome != "uncertain" {
 		t.Fatalf("uncertain operation = %+v", view)
 	}

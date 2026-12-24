@@ -23,10 +23,6 @@
     "driver": "postgres",
     "dsn": "postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable"
   },
-  "billing": {
-    "personal_allowance_bytes": null,
-    "team_allowance_bytes": null
-  },
   "user_machines": {
     "pairing_lifetime": 600000000000,
     "offline_after": 120000000000,
@@ -52,8 +48,6 @@
       "machines:connect",
       "session:refresh",
       "diagnostics:upload",
-      "previews:read",
-      "previews:write",
       "tunnels:read",
       "tunnels:write",
       "operations:read",

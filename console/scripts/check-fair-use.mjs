@@ -56,13 +56,13 @@ const billing = () => {
             machines: { used: 1, limit: 100 },
             publications: { used: 0, limit: null, self_hosted: true },
             browser_terminals: { used: 0, limit: 10 },
-            public_tcp: { used: 0, limit: null, self_hosted: true }, public_udp: { used: 0, limit: null, self_hosted: true },
+            raw_tunnels: { used: 0, limit: null, self_hosted: true },
           }
         : {
             machines: { used: 1, limit: 100 },
             publications: { used: 0, limit: 100 },
             browser_terminals: { used: 0, limit: 10 },
-            public_tcp: { used: 0, limit: 1 }, public_udp: { used: 0, limit: 1 },
+            raw_tunnels: { used: 0, limit: 1 },
           },
   }
 }
@@ -106,7 +106,7 @@ const api = createServer((request, response) => {
       role: "user",
       workos_subject: "sub_1",
     },
-    workspaces: { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } }] },
+    workspaces: { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" } }] },
     "billing/workspaces/personal": billing(),
     usage: usage(),
     machines: { items: [], pagination: PAGE, total: 0, next_cursor: "" },

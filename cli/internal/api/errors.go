@@ -1,13 +1,18 @@
 package api
 
 import (
+	"encoding/json"
 	"fmt"
 	hostconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
+	"github.com/pinksaucepasta/paperboat/shared/maintenance"
+	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // ResponseDecodeError preserves the protocol cause without displaying response
@@ -73,7 +78,7 @@ func apiErrorMessageFor(code string, status int, details map[string]any) string 
 	}
 	billing := billingURL(details)
 	switch code {
-	case "machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "public_tcp_limit_reached", "public_udp_limit_reached":
+	case "machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached":
 		return planLimitMessage(code, details, billing)
 	case "update_required":
 		// The server's own refusal names the floor like the CLI's cached-policy check does (cmd/pb/update_policy.go):
@@ -90,6 +95,9 @@ func apiErrorMessageFor(code string, status int, details map[string]any) string 
 		if console := consoleURL(details); console != "" {
 			return "Deleting an account is done in the Paperboat console: " + console
 		}
+	case maintenance.Code:
+		encoded, _ := json.Marshal(details)
+		return maintenance.FromDetails(encoded).Message(time.Now())
 	case "team_limit":
 		kind, _ := details["kind"].(string)
 		used, _ := details["used"].(float64)
@@ -117,20 +125,19 @@ func transferBytes(bytes int64) string {
 	return strings.TrimSuffix(value, ".0") + " GB"
 }
 
-// PublicTCPNeedsPro, PublicUDPNeedsPro and BrowserPublicNeedsPro are the server's Free-plan refusals (server httpapi, same text): each
+// RawTunnelsNeedPro and BrowserPublicNeedsPro are the server's Free-plan refusals (server httpapi, same text): each
 // names Pro, the self-hosted edge that lifts the limit, and the private way.
 const (
-	PublicTCPNeedsPro     = "Public TCP tunnels need Pro. Or run them on your own edge: self-hosted edges have no plan limits (`pb edge --help`). To reach the port privately from your own machines, use the machine's private address (`pb resolve <machine>` shows its 127.100.x.y address)."
-	PublicUDPNeedsPro     = "Public UDP tunnels need Pro. Or run them on your own edge: self-hosted edges have no plan limits (`pb edge --help`)."
-	BrowserPublicNeedsPro = "On the free plan, browser visitors must sign in; APIs and webhooks still pass. Upgrade to Pro for fully public. Or run it on your own edge: self-hosted edges have no plan limits (`pb edge --help`)."
+	RawTunnelsNeedPro     = "Public TCP and UDP tunnels need Pro or your own edge (`pb edge --help`). Privately it works already, with nothing to create: `pb resolve <machine>` shows the address, add the port."
+	BrowserPublicNeedsPro = "On the free plan, a link is open only to you and the people you add. Upgrade to Pro to open it to anyone. Or run it on your own edge: self-hosted edges have no plan limits (`pb edge --help`)."
 )
 
-// PlanLimitRefusal is the plan-limit refusal (machine_limit_reached, preview_limit_reached,
+// PlanLimitRefusal is the plan-limit refusal (machine_limit_reached, tunnel_limit_reached,
 // browser_terminal_limit_reached) as an APIError with its authored message, for clients outside this
 // package that decode the server's error envelope themselves (machine bootstrap). Other codes: nil.
 func PlanLimitRefusal(status int, code string, details map[string]any) *APIError {
 	switch code {
-	case "machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "public_tcp_limit_reached", "public_udp_limit_reached":
+	case "machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached":
 		return &APIError{Status: status, Code: code, Message: apiErrorMessageFor(code, status, details), Details: details}
 	}
 	return nil
@@ -140,40 +147,43 @@ func PlanLimitRefusal(status int, code string, details map[string]any) *APIError
 func planLimitMessage(code string, details map[string]any, billing string) string {
 	limit, _ := details["limit"].(float64)
 	message := apiErrorMessage(code, http.StatusConflict)
-	if plan, _ := details["plan"].(string); plan == "free" && limit == 0 {
-		if _, ok := details["limit"]; ok && code == "public_tcp_limit_reached" {
-			message = PublicTCPNeedsPro
-		} else if ok && code == "public_udp_limit_reached" {
-			message = PublicUDPNeedsPro
+	plan, _ := details["plan"].(string)
+	if plan == "none" { // a server without billing: its safety ceiling, nothing to upgrade
+		noun := map[string]string{"machine_limit_reached": "machines", "tunnel_limit_reached": "running tunnels", "raw_tunnels_limit_reached": "TCP and UDP tunnels", "browser_terminal_limit_reached": "open browser terminals"}[code]
+		return fmt.Sprintf("This server allows %d %s in one workspace. Remove one you no longer use.", int64(limit), noun)
+	}
+	if plan == "free" && limit == 0 {
+		if _, ok := details["limit"]; ok && code == "raw_tunnels_limit_reached" {
+			message = RawTunnelsNeedPro
 		}
 	}
 	if limit >= 1 && limit == float64(int64(limit)) {
 		switch code {
 		case "machine_limit_reached":
 			message = fmt.Sprintf("This workspace's plan allows %d machines. Remove machines you no longer use (`pb machine revoke <machine>`) or upgrade.", int64(limit))
-		case "preview_limit_reached":
-			message = fmt.Sprintf("This workspace's plan allows %d running previews and tunnels. Stop one you no longer need, or upgrade.", int64(limit))
-		case "public_tcp_limit_reached":
-			message = fmt.Sprintf("This workspace's plan allows %d public TCP tunnels. Stop one you no longer need, upgrade, or run your own tunnel edge (self-hosted tunnels are not limited).", int64(limit))
-		case "public_udp_limit_reached":
-			message = fmt.Sprintf("This workspace's plan allows %d public UDP tunnels. Stop one you no longer need, upgrade, or run your own tunnel edge (self-hosted tunnels are not limited).", int64(limit))
+		case "tunnel_limit_reached":
+			message = fmt.Sprintf("This workspace's plan allows %d running tunnels. Stop one you no longer need, or upgrade.", int64(limit))
+		case "raw_tunnels_limit_reached":
+			message = fmt.Sprintf("This workspace's plan allows %d TCP and UDP tunnels. Stop one you no longer need, upgrade, or run your own tunnel edge (self-hosted tunnels are not limited).", int64(limit))
 		default:
 			message = fmt.Sprintf("This workspace's plan allows %d open browser terminals. Close one you no longer need, or upgrade.", int64(limit))
 		}
 	}
-	if billing != "" {
+	if message == RawTunnelsNeedPro && billing != "" {
+		message += " Upgrade: " + billing
+	} else if billing != "" {
 		message = strings.TrimSuffix(message, ".") + ": " + billing
 	}
 	return message
 }
 
-// FreeBrowserGateLine is the one line pb prints for a public preview or HTTP tunnel the server marked
-// signin_required_free: what a browser visitor meets, and where to lift it. "" for any other effective access.
+// FreeBrowserGateLine is the one line pb prints for a public temporary tunnel or HTTP tunnel the server marked
+// signin_required_free: who can open it, and where to lift it. "" for any other effective access.
 func FreeBrowserGateLine(effectiveAccess, upgradeURL string) string {
 	if effectiveAccess != "signin_required_free" {
 		return ""
 	}
-	line := "On Free, browser visitors sign in first: you, and the people you add. APIs and webhooks still pass. Fully public on Pro"
+	line := "On Free, only you and the people you add can open it, after signing in. Open it to anyone on Pro"
 	if upgrade := httpURL(upgradeURL); upgrade != "" {
 		return line + ": " + upgrade
 	}
@@ -201,7 +211,7 @@ func httpURL(value any) string {
 // PublicMessage is the authored recovery advice for an audited protocol code, or "".
 // teamLimitNouns names what each team_limit kind counts (server teams.LimitError.Noun).
 var teamLimitNouns = map[string]string{
-	"machine": "machines", "preview": "previews and tunnels", "tunnel": "previews and tunnels", "lazy_policy": "previews and tunnels",
+	"machine": "machines", "tunnel": "tunnels", "lazy_policy": "tunnels",
 	"terminal_session": "shared terminal sessions", "member": "members", "invitation": "pending invitations", "team": "teams for this account",
 }
 
@@ -220,23 +230,28 @@ func (e *APIError) PublicCode() string {
 }
 
 var publicAPIMessages = map[string]string{
-	"peer_network_too_large":          "This account has more computers than one peer network configuration can carry, so direct and relayed peer connections are off on this computer; exec, terminals and previews keep working through Paperboat. Remove computers you no longer use (`pb machine list`, then `pb machine revoke`).",
+	"peer_network_too_large":          "This account has more computers than one peer network configuration can carry, so direct and relayed peer connections are off on this computer; exec, terminals and tunnels keep working through Paperboat. Remove computers you no longer use (`pb machine list`, then `pb machine revoke`).",
 	"peer_network_conflict":           "This computer's peer network key changed while it was registering. Paperboat retries automatically.",
 	"clock_skew":                      "This computer's clock is off by more than a minute. Paperboat corrects for it and retries. Turn on automatic time (NTP) in the system settings; a clock set back by minutes can keep other machines from connecting to this one until it catches up.",
+	serverfeature.MissingCode:         "This server does not have this yet. It may be older than this pb, or its admin left it out.",
 	"update_required":                 "This Paperboat version is no longer supported. Run `pb update` to continue.",
 	"access_denied":                   "Access was denied. Sign in with an authorized account.",
 	"repository_unreachable":          "The config repository is gone, or GitHub no longer gives Paperboat access to it. Reconnect GitHub in the console, or choose another repository with `pb config sync apply --repository <repository>`.",
+	"repository_not_allowed":          "Your team's access policy chooses this machine's config repository. Run `pb config sync apply` without --repository and without pull or push in this machine's config-sync.jsonc.",
+	"repository_read_only":            "Machines only read a team's config repository. Set \"mode\": \"pull_only\" in this machine's config-sync.jsonc, or leave mode out, then run `pb config sync apply`.",
 	"ip_blocked":                      "Sign-in from this network is blocked. Contact Paperboat support and quote the reference shown with this error.",
+	"team_creation_admins_only":       "Only an admin of this server can make a team. Ask them to make one for you.",
+	"address_not_allowed":             "This server does not allow signing in from this network. Use an allowed network, or ask the server's admin.",
 	"authorization_pending":           "Authorization is pending. Complete sign-in in the browser.",
 	"account_deletion_console_only":   "Deleting an account is done in the Paperboat console. Run `pb account delete` for the link.",
 	"team_limit":                      "Team capacity reached. Remove an entry the team no longer uses, then retry.",
 	"machine_limit_reached":           "This workspace's plan machine limit is reached. Remove machines you no longer use (`pb machine revoke <machine>`) or upgrade under Billing in the Paperboat console.",
 	"browser_terminal_limit_reached":  "This workspace's plan limit for open browser terminals is reached. Close one you no longer need, or upgrade under Billing in the Paperboat console.",
-	"public_tcp_limit_reached":        "This workspace's plan limit for public TCP tunnels is reached. Stop one you no longer need, upgrade under Billing in the Paperboat console, or run your own tunnel edge (self-hosted tunnels are not limited).",
-	"public_udp_limit_reached":        "This workspace's plan limit for public UDP tunnels is reached. Stop one you no longer need, upgrade under Billing in the Paperboat console, or run your own tunnel edge (self-hosted tunnels are not limited).",
-	"preview_limit_reached":           "This workspace's plan limit for running previews and tunnels is reached. Stop one you no longer need, or upgrade under Billing in the Paperboat console.",
-	"preview_ended":                   "This preview has ended or is already permanent (`pb tunnel list`). Share the app again with `pb preview`, or make a tunnel with `pb tunnel create`.",
-	"preview_not_permanent":           "This preview cannot be made permanent: a tunnel does not serve a shared file, and a TCP tunnel has no list of people. Share the app itself with `pb tunnel create`.",
+	"raw_tunnels_limit_reached":       "This workspace's plan limit for TCP and UDP tunnels is reached. Stop one you no longer need, upgrade under Billing in the Paperboat console, or run your own tunnel edge (self-hosted tunnels are not limited).",
+	"tunnel_limit_reached":            "This workspace's plan limit for running tunnels is reached. Stop one you no longer need, or upgrade under Billing in the Paperboat console.",
+	"tunnel_ended":                    "This tunnel has ended or has no time limit any more (`pb tunnel list`). Share the app again with `pb tunnel 3000` (your app's port).",
+	"tunnel_not_permanent":            "This one cannot be made permanent: a shared file always ends, and a TCP tunnel has no list of people. Share the app itself with `pb tunnel create`.",
+	"tunnel_temporary":                "This tunnel is temporary: its name, address and route go with it. Keep it with `pb tunnel make-permanent <tunnel>`, then change it.",
 	"tunnel_name_conflict":            "A tunnel with this name already exists. Choose another name.",
 	"conflict":                        "The resource state changed. Refresh it and try again.",
 	"send_mode_changed":               "The recipient's team changed how it receives files during this send. Retry the transfer.",
@@ -258,6 +273,7 @@ var publicAPIMessages = map[string]string{
 	"invalid_workspace":               "The selected workspace is unavailable. Run `pb switch personal` or choose another workspace.",
 	"machine_capability_unavailable":  "This machine is not configured to host terminals.",
 	"machine_not_ready":               "The machine is not ready yet. Wait and try again.",
+	maintenance.Code:                  "Paperboat is under maintenance.",
 	"machine_offline":                 "This terminal host is offline. Start Paperboat on the machine and try again.",
 	"machine_revoked":                 "Machine access was revoked. Pair the machine again to restore access.",
 	"not_found":                       "The requested resource was not found. Check the resource and try again.",
@@ -292,7 +308,7 @@ var publicAPIMessages = map[string]string{
 // Operation errors are read projections, not HTTP errors. Keep typed machine
 // fields but never treat arbitrary server prose as safe recovery guidance.
 // The v1 operation producer owns this single repair action.
-func projectOperationError(value *PreviewTunnelAPIError) {
+func projectOperationError(value *tunnelv1.APIError) {
 	if value == nil {
 		return
 	}

@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/history"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
 	"time"
@@ -23,6 +24,7 @@ type Service interface {
 	AttachLiveParticipant(sessionID string, participant Participant) (AttachResult, error)
 	AttachLiveParticipantAtGeneration(sessionID string, participant Participant, expectedGeneration uint64) (AttachResult, error)
 	BrowserScreenAttachment(sessionID, attachmentID, accountID, clientID string, expectedGeneration uint64) ([]byte, uint64, error)
+	History(sessionID string, request HistoryRequest) (protocol.TerminalHistoryPage, error)
 	BrowserReplayAttachment(sessionID, attachmentID, accountID, clientID string, expectedGeneration, fromSequence uint64) ([]history.Event, uint64, error)
 	DetachAttachment(sessionID, attachmentID string, lease uint64) error
 	WaitNextAttachment(ctx context.Context, sessionID, attachmentID string, from, lease uint64) (history.Event, error)

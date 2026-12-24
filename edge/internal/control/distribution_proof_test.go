@@ -86,7 +86,7 @@ func TestCertificateDistributionClientRequiresProofAndExactAckStatus(t *testing.
 	if err := client.SetDistributionRequestSigner(signer); err != nil {
 		t.Fatal(err)
 	}
-	envelope := tlscert.DistributionEnvelope{Action: "stage", CertificateID: "certificate_01", Fingerprint: [32]byte{1}, Binding: tlscert.Binding{AccountID: "account_01", TunnelID: "tunnel_01", DomainID: "domain_01", Hostname: "preview.example.test", DomainGeneration: 1, CertificateGeneration: 1, EdgeNodeID: "edge_01", EdgeProcessEpoch: "epoch_0001", AssignmentGeneration: 1}}
+	envelope := tlscert.DistributionEnvelope{Action: "stage", CertificateID: "certificate_01", Fingerprint: [32]byte{1}, Binding: tlscert.Binding{AccountID: "account_01", TunnelID: "tunnel_01", DomainID: "domain_01", Hostname: "tunnels.example.test", DomainGeneration: 1, CertificateGeneration: 1, EdgeNodeID: "edge_01", EdgeProcessEpoch: "epoch_0001", AssignmentGeneration: 1}}
 	for _, test := range []struct {
 		status string
 		code   string

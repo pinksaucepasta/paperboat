@@ -36,8 +36,8 @@ type ViewerPolicy struct {
 	Configured       bool     `json:"configured"`
 	NativeAccessMode string   `json:"native_access_mode"`
 	ServingState     string   `json:"serving_state"`
-	// BrowserSignInRequired is a public route on the Free plan: browser page loads need sign-in by the owner or the
-	// listed emails/domain; APIs, webhooks, WebSockets and subresources still pass unauthenticated.
+	// BrowserSignInRequired is a public route on the Free plan: it needs a sign-in by the owner or the listed
+	// emails/domain, or an access key.
 	BrowserSignInRequired bool      `json:"browser_sign_in_required,omitempty"`
 	UpdatedAt             time.Time `json:"updated_at,omitempty"`
 }
@@ -146,8 +146,7 @@ ON CONFLICT(resource_kind,resource_id,route_id) DO UPDATE SET
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE browser_access_sessions SET revoked_at=$4 WHERE revoked_at IS NULL AND (resource_kind=$1 AND resource_id=$2 AND route_id=$3
- OR $1='tunnel' AND resource_kind='preview' AND resource_id=(SELECT preview_id FROM preview_handovers WHERE tunnel_id=$2))`, in.ResourceKind, in.ResourceID, in.RouteID, now)
+		_, err = tx.Exec(ctx, `UPDATE browser_access_sessions SET revoked_at=$4 WHERE revoked_at IS NULL AND resource_kind=$1 AND resource_id=$2 AND route_id=$3`, in.ResourceKind, in.ResourceID, in.RouteID, now)
 		if err != nil {
 			return err
 		}
@@ -161,10 +160,6 @@ ON CONFLICT(resource_kind,resource_id,route_id) DO UPDATE SET
 }
 
 func setViewerPolicyServingState(ctx context.Context, tx *db.Tx, policy *ViewerPolicy, now time.Time) error {
-	if policy.ResourceKind != "tunnel" {
-		policy.ServingState = "not_applicable"
-		return nil
-	}
 	var effectiveMode string
 	var effectiveGeneration int64
 	var readyAssignments, oldPublicWithinGrantLifetime int64
@@ -172,7 +167,7 @@ func setViewerPolicyServingState(ctx context.Context, tx *db.Tx, policy *ViewerP
 SELECT current.effective_access_mode,current.viewer_policy_generation,
        count(x.route_id) FILTER (WHERE x.desired='active' AND x.observed_ready),
        -- Tunnels ride the endpoint engine (PLAN 3a): an edge's public decision lives at most 10 s, so a served route
-       -- made private or team, or whose page loads a saved list limits, is fenced for 10 s after the change.
+       -- made private or team, or that a saved list limits, is fenced for 10 s after the change.
        count(x.route_id) FILTER (WHERE x.desired='active' AND (current.effective_access_mode IN ('private','team') OR viewer.audience<>'public')
          AND COALESCE(viewer.updated_at,t.updated_at)+interval '10 seconds' > $4)
 FROM tunnels t
@@ -204,7 +199,7 @@ GROUP BY current.effective_access_mode,current.viewer_policy_generation,viewer.u
 }
 
 func validPolicyResource(kind, id, route string) bool {
-	return (kind == "preview" || kind == "tunnel") && id != "" && len(id) <= 128 && route != "" && len(route) <= 128 && strings.TrimSpace(id) == id && strings.TrimSpace(route) == route
+	return kind == "tunnel" && id != "" && len(id) <= 128 && route != "" && len(route) <= 128 && strings.TrimSpace(id) == id && strings.TrimSpace(route) == route
 }
 
 func normalizeViewerPolicy(in SetViewerPolicyRequest) (ViewerPolicy, error) {
@@ -251,9 +246,7 @@ func loadPolicyTarget(ctx context.Context, tx *db.Tx, kind, id, route string, no
 	var err error
 	switch kind {
 	case "tunnel":
-		err = tx.QueryRow(ctx, `SELECT t.account_id,t.access_mode,coalesce(t.owner_team_id,''),t.generation,r.generation,COALESCE(t.expires_at,$3::timestamptz+interval '100 years') FROM tunnels t JOIN tunnel_routes r ON r.tunnel_id=t.id WHERE t.id=$1 AND r.id=$2 AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>$3) AND r.desired_state='active' AND r.deleted_at IS NULL AND r.protocol='http' FOR UPDATE OF t,r`, id, route, now).Scan(&target.owner, &target.mode, &target.ownerTeam, &target.resourceGeneration, &target.routeGeneration, &target.expires)
-	case "preview":
-		err = tx.QueryRow(ctx, `SELECT p.account_id,p.access_mode,coalesce(p.owner_team_id,''),p.generation,x.route_generation,LEAST(p.lease_deadline,COALESCE(p.user_deadline,p.lease_deadline),x.expires_at) FROM preview_leases p JOIN preview_routes x ON x.preview_id=p.id AND x.account_id=p.account_id WHERE p.id=$1 AND x.route_id=$2 AND p.terminal_state='active' AND p.lease_deadline>$3 AND x.expires_at>$3 AND NOT EXISTS (SELECT 1 FROM preview_handovers h WHERE h.preview_id=p.id) AND NOT EXISTS (SELECT 1 FROM lazy_access_policies lp WHERE 'https://'||lp.hostname=p.endpoint) FOR UPDATE OF p`, id, route, now).Scan(&target.owner, &target.mode, &target.ownerTeam, &target.resourceGeneration, &target.routeGeneration, &target.expires)
+		err = tx.QueryRow(ctx, `SELECT t.account_id,t.access_mode,coalesce(t.owner_team_id,''),t.generation,r.generation,COALESCE(LEAST(t.expires_at,l.lease_deadline),$3::timestamptz+interval '100 years') FROM tunnels t JOIN tunnel_routes r ON r.tunnel_id=t.id `+joinLease+` WHERE t.id=$1 AND r.id=$2 AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>$3) AND `+leaseServes+`$3) AND r.desired_state='active' AND r.deleted_at IS NULL AND r.protocol='http' FOR UPDATE OF t,r`, id, route, now).Scan(&target.owner, &target.mode, &target.ownerTeam, &target.resourceGeneration, &target.routeGeneration, &target.expires)
 	default:
 		return target, ErrInvalid
 	}
@@ -309,22 +302,15 @@ func requireBoundPolicyTeam(ctx context.Context, tx *db.Tx, actor, kind, id, own
 
 func ensurePolicyEdgeMode(kind, nativeMode, audience string, gated bool) error {
 	if gated {
-		// Free plan on a Paperboat-managed edge: the route stays public at the edge and only browser page loads sign
-		// in, so a policy names who may sign in (owner, emails, domain), never "public".
+		// Free plan on a Paperboat-managed edge: the route stays public at the edge, which gates it, so a policy names who
+		// may sign in (owner, emails, domain), never "public".
 		if audience == AudiencePublic {
 			return ErrPlanBrowserPublic
 		}
 		return nil
 	}
-	if kind != "preview" && kind != "tunnel" {
+	if kind != "tunnel" {
 		return ErrInvalid
-	}
-	if kind == "preview" && nativeMode == "public" {
-		// A live public preview takes, changes and clears a list in place: while a list is saved its page loads sign in.
-		if !publicPreviewAudience(audience) {
-			return ErrPolicyEdgeTransition
-		}
-		return nil
 	}
 	if !audienceWithinNativeMode(nativeMode, audience) {
 		return ErrPolicyWidening
@@ -333,15 +319,9 @@ func ensurePolicyEdgeMode(kind, nativeMode, audience string, gated bool) error {
 }
 
 // audienceWithinNativeMode reports whether a viewer policy audience may be configured on, and admit viewers to, a
-// resource of this native access mode. A public HTTP tunnel route takes every audience, for its page loads. A private resource takes its owner, or a
+// resource of this native access mode. A public HTTP tunnel route takes every audience. A private resource takes its owner, or a
 // list of the people who may sign in; it is never made public or opened to a team. A team resource takes only its
-// owner: nothing intersects a browser selector with its team grants. A public preview is not restricted by a policy.
-// publicPreviewAudience reports whether a public preview may carry this audience: everyone, or a list of the
-// people who may sign in. Its owner alone or a team stays a publish-time choice (pb preview --private/--team).
-func publicPreviewAudience(audience string) bool {
-	return audience == AudiencePublic || audience == AudienceSpecificEmails || audience == AudienceEmailDomain
-}
-
+// owner: nothing intersects a browser selector with its team grants.
 func audienceWithinNativeMode(nativeMode, audience string) bool {
 	switch nativeMode {
 	case "public":
@@ -371,23 +351,6 @@ func privateGoverningTeam(ctx context.Context, tx *db.Tx, a authority) (string, 
 	return *team, nil
 }
 
-// requireWithinViewerPolicy refuses an account that a configured viewer policy does not admit. It only narrows: the
-// caller has already authorized the account by the resource's own rules, and keeps that authority.
-func requireWithinViewerPolicy(ctx context.Context, tx *db.Tx, a authority, account string) error {
-	if a.kind != "preview" && a.kind != "tunnel" {
-		return nil
-	}
-	p := ViewerPolicy{ResourceKind: a.kind, ResourceID: a.id, RouteID: a.route, OwnerAccountID: a.owner}
-	if err := readViewerPolicy(ctx, tx, &p); err != nil {
-		return err
-	}
-	if !p.Configured {
-		return nil
-	}
-	_, err := applyViewerPolicy(ctx, tx, a, account)
-	return err
-}
-
 func readViewerPolicy(ctx context.Context, tx *db.Tx, out *ViewerPolicy) error {
 	err := tx.QueryRow(ctx, `SELECT audience,COALESCE(team_id,''),allowed_emails,COALESCE(email_domain,''),generation,updated_at FROM browser_viewer_policies WHERE resource_kind=$1 AND resource_id=$2 AND route_id=$3 AND owner_account_id=$4`, out.ResourceKind, out.ResourceID, out.RouteID, out.OwnerAccountID).Scan(&out.Audience, &out.TeamID, &out.AllowedEmails, &out.EmailDomain, &out.Generation, &out.UpdatedAt)
 	if err == pgx.ErrNoRows {
@@ -415,13 +378,10 @@ func applyViewerPolicy(ctx context.Context, tx *db.Tx, a authority, account stri
 		return a, err
 	}
 	if !p.Configured {
-		if a.kind == "tunnel" || a.kind == "preview" {
-			a.policyGeneration = a.generation
-			if a.kind == "tunnel" {
-				// Route/resource edits do not revoke an unchanged viewer policy.
-				if err := tx.QueryRow(ctx, `SELECT viewer_policy_generation FROM current_tunnel_route_viewer_policy WHERE route_id=$1`, a.route).Scan(&a.policyGeneration); err != nil {
-					return a, err
-				}
+		if a.kind == "tunnel" {
+			// Route/resource edits do not revoke an unchanged viewer policy.
+			if err := tx.QueryRow(ctx, `SELECT viewer_policy_generation FROM current_tunnel_route_viewer_policy WHERE route_id=$1`, a.route).Scan(&a.policyGeneration); err != nil {
+				return a, err
 			}
 		}
 		return applyPrincipal(ctx, tx, a, account)
@@ -430,12 +390,12 @@ func applyViewerPolicy(ctx context.Context, tx *db.Tx, a authority, account stri
 		return a, ErrNotAuthorized
 	}
 	if a.gated {
-		// A sign-in for the page loads of a public link (applyNavigationGate). A "public" policy left from before the Free
-		// gate means the owner only, and so does a team audience a preview kept from Free: a public preview takes none.
-		if p.Audience == AudiencePublic || a.kind == "preview" && p.Audience == AudienceTeam && !a.planGated {
+		// A sign-in at a public link that is not open to anyone (applyNavigationGate). A "public" policy left from before the Free
+		// gate means the owner only.
+		if p.Audience == AudiencePublic {
 			p.Audience, p.TeamID = AudienceOwner, ""
 		}
-	} else if a.kind == "tunnel" || a.kind == "preview" {
+	} else if a.kind == "tunnel" {
 		if a.nativeMode == "" {
 			a.nativeMode = a.mode
 		}
@@ -448,12 +408,10 @@ func applyViewerPolicy(ctx context.Context, tx *db.Tx, a authority, account stri
 		if !audienceWithinNativeMode(a.nativeMode, p.Audience) {
 			return a, ErrNotAuthorized
 		}
-		if a.kind == "tunnel" {
-			// The audience is enforced here as a browser grant. The edge only needs
-			// to know whether the route is public or requires an authenticated grant;
-			// selected-team membership is not a native team grant.
-			a.mode = effectiveTunnelViewerMode(p.Audience)
-		}
+		// The audience is enforced here as a browser grant. The edge only needs
+		// to know whether the route is public or requires an authenticated grant;
+		// selected-team membership is not a native team grant.
+		a.mode = effectiveTunnelViewerMode(p.Audience)
 	}
 	var actorEmail string
 	var emailVerified, actorActive, ownerActive bool
@@ -504,7 +462,7 @@ WHERE t.team_id=$1 AND t.deleted_at IS NULL AND NOT t.suspended`, p.TeamID, acco
 	}
 	// On a private resource that a Team governs, a listed viewer must also pass that Team's own rules: the list
 	// narrows who may open it and never adds someone the Team would refuse.
-	if account != a.owner && a.nativeMode == "private" && (a.kind == "tunnel" || a.kind == "preview") {
+	if account != a.owner && a.nativeMode == "private" && a.kind == "tunnel" {
 		team, teamErr := privateGoverningTeam(ctx, tx, a)
 		if teamErr != nil {
 			return a, teamErr

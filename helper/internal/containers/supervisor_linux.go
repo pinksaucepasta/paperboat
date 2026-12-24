@@ -13,7 +13,8 @@ import (
 
 // Serve locks the container lifecycle before the shared claim supervisor can
 // launch anything, preventing a second invocation from replacing live children.
-func Serve(ctx context.Context, dir, release string, out io.Writer, observe func(context.Context, string, error)) (result error) {
+// roles: see selfhost.RunWithLauncher.
+func Serve(ctx context.Context, dir, release string, out io.Writer, roles <-chan struct{}, observe func(context.Context, string, error)) (result error) {
 	if !filepath.IsAbs(dir) {
 		return errors.New("installation directory must be absolute")
 	}
@@ -46,7 +47,7 @@ func Serve(ctx context.Context, dir, release string, out io.Writer, observe func
 		result = errors.Join(result, removeInstallationRuntimes(cleanup, dir, true))
 	}()
 	launcher := &Launcher{StateDir: dir, Release: release, Images: images, ReadOnlyFiles: []string{config.ControlCA}}
-	return selfhost.RunWithLauncher(ctx, dir, launcher, out, observe)
+	return selfhost.RunWithLauncher(ctx, dir, launcher, out, roles, observe)
 }
 
 // Teardown requires the same exclusive lifecycle ownership as Serve, and

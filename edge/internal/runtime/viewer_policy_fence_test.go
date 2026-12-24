@@ -25,7 +25,7 @@ func TestRouteWorkerFencesChangedViewerPolicyWithoutDroppingOtherRoutes(t *testi
 	restricted.ViewerPolicyGeneration = 2
 	restricted.State = "staged"
 
-	registry := route.NewRegistry("", "")
+	registry := route.NewRegistry("")
 	admissions, err := datacarrier.NewDurableAdmissionRegistry(datacarrier.DurableAdmissionRegistryConfig{NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -78,7 +79,7 @@ func activityGet(service *activity.Service) http.HandlerFunc {
 	}
 }
 
-// activityExport streams the audit log as a CSV or JSON file (team workspaces).
+// activityExport streams the audit log as a CSV or JSON lines file (team workspaces).
 func activityExport(service *activity.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		noStore(w)
@@ -87,8 +88,8 @@ func activityExport(service *activity.Service) http.HandlerFunc {
 			return
 		}
 		format := r.URL.Query().Get("format")
-		if format != "csv" && format != "json" {
-			writeError(w, r, 400, "invalid_activity_query", "Choose an export format: csv or json.")
+		if !slices.Contains(activity.Formats, format) {
+			writeError(w, r, 400, "invalid_activity_query", "Choose an export format: csv or jsonl.")
 			return
 		}
 		out := &deferredHeader{w: w, format: format, team: scope.ID}
@@ -115,8 +116,8 @@ func (d *deferredHeader) start() {
 	}
 	d.started = true
 	contentType := "text/csv; charset=utf-8"
-	if d.format == "json" {
-		contentType = "application/json"
+	if d.format == "jsonl" {
+		contentType = "application/x-ndjson"
 	}
 	d.w.Header().Set("Content-Type", contentType)
 	log := "audit"

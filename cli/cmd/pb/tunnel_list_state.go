@@ -8,6 +8,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/spf13/cobra"
 )
 
@@ -16,9 +17,18 @@ import (
 // The name is only a label: renaming never changes the address.
 func tunnelAddress(tunnel api.Tunnel) string {
 	if tunnel.StableEndpoint == "" {
-		return "-"
+		return missingPortAddress(tunnel)
 	}
 	return tunnel.StableEndpoint
+}
+
+// missingPortAddress is what stands in for the address of a TCP or UDP tunnel in a region of the workspace's own edges that has none:
+// its server's IP address is checked before it is shown.
+func missingPortAddress(tunnel api.Tunnel) string {
+	if tunnel.SummaryCode == "address_pending" {
+		return "checking the server's address"
+	}
+	return "-"
 }
 
 // writeTunnelTable leaves the ID out of a list, where the name says which tunnel it is.
@@ -36,13 +46,25 @@ func writeTunnelTable(writer io.Writer, items []api.Tunnel, withID bool) error {
 	}
 	line("ID", "NAME", "LINK", "ACCESS", "STATE")
 	for _, item := range items {
-		line(item.ID, item.Name, tunnelAddress(item), item.AccessMode, item.DesiredState)
+		line(item.ID, item.Name, tunnelAddress(item), item.AccessMode, tunnelState(item))
 	}
 	return table.Flush()
 }
 
+// tunnelState is what a list says about a tunnel: a temporary one also says so, with how it is doing.
+func tunnelState(tunnel api.Tunnel) string {
+	if tunnel.Lease == nil {
+		return tunnel.DesiredState
+	}
+	state := "temporary, " + strings.ReplaceAll(tunnel.Lease.State, "_", " ")
+	if link := shareLinkOf(tunnel, ""); link.deadline != nil && link.deadline.After(serverclock.Now()) {
+		state += ", ends " + relativeTime(link.deadline)
+	}
+	return state
+}
+
 func tunnelListCommand() *cobra.Command {
-	command := tunnelCommand("list", "List durable tunnels", cobra.NoArgs, func(command *cobra.Command, _ []string) error {
+	command := tunnelCommand("list", "List tunnels", cobra.NoArgs, func(command *cobra.Command, _ []string) error {
 		cursor, _ := command.Flags().GetString("cursor")
 		limit, _ := command.Flags().GetInt("limit")
 		if limit < 1 || limit > 200 {
@@ -56,7 +78,7 @@ func tunnelListCommand() *cobra.Command {
 			return err
 		}
 		out, err := retryTunnelRead(ctx, func() (api.TunnelPage, error) {
-			return client.ListTunnelsV1Filtered(ctx, cursor, limit, inventoryFilters(command))
+			return client.ListTunnelsV1(ctx, cursor, limit, inventoryFilters(command))
 		})
 		if err != nil {
 			return err
@@ -78,7 +100,7 @@ func tunnelListCommand() *cobra.Command {
 }
 
 func tunnelShowCommand() *cobra.Command {
-	command := tunnelCommand("show <tunnel>", "Show a durable tunnel", cobra.ExactArgs(1), func(command *cobra.Command, args []string) error {
+	command := tunnelCommand("show <tunnel>", "Show a tunnel", cobra.ExactArgs(1), func(command *cobra.Command, args []string) error {
 		client, ctx, err := tunnelClient(command)
 		if err != nil {
 			return err
@@ -103,7 +125,7 @@ func tunnelShowCommand() *cobra.Command {
 }
 
 func tunnelStateCommand(action string) *cobra.Command {
-	short := strings.ToUpper(action[:1]) + action[1:] + " a durable tunnel"
+	short := strings.ToUpper(action[:1]) + action[1:] + " a tunnel"
 	if action == "pause" {
 		short = "Pause new traffic while preserving tunnel identity and configuration"
 	}
@@ -128,7 +150,7 @@ func tunnelStateCommand(action string) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		if action == "delete" {
+		if action == "delete" && current.Lease == nil { // a temporary one ends by itself anyway
 			if err := confirmMutation(command, "tunnel-delete:"+current.ID+":"+current.ETag, fmt.Sprintf("Delete tunnel %s (%s)? Endpoints, routes and domain bindings will be removed. User-owned DNS records and audit history remain.", current.Name, current.ID)); err != nil {
 				return err
 			}

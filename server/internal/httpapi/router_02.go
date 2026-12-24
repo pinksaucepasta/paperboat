@@ -108,9 +108,9 @@ func isReleaseDownload(r *http.Request) bool {
 	return strings.HasPrefix(r.URL.Path, "/tuf/") || strings.HasPrefix(r.URL.Path, "/helper-releases/tuf/")
 }
 
-// streamingRoutePath matches the GET routes that hold a response or socket open by design: the preview and
-// tunnel event streams and the edge's browser-terminal control socket. Each one bounds its own lifetime.
-var streamingRoutePath = regexp.MustCompile(`^/v1/(previews/[^/]+/events|tunnels/[^/]+/events|edge/browser-terminal/control)$`)
+// streamingRoutePath matches the GET routes that hold a response or socket open by design: the tunnel
+// event stream and the edge's browser-terminal control socket. Each one bounds its own lifetime.
+var streamingRoutePath = regexp.MustCompile(`^/v1/(tunnels/[^/]+/events|edge/browser-terminal/control)$`)
 
 // isStreamingRoute reports whether r is on the streaming allow-list, the only routes that skip the request
 // timeout. Request headers never decide it: an ordinary route asked for text/event-stream or an upgrade is
@@ -124,8 +124,8 @@ func isStreamingRoute(r *http.Request) bool {
 		// representation is an ordinary request and keeps the request timeout.
 		return !strings.HasSuffix(r.URL.Path, "/events") || acceptsEventStream(r)
 	}
-	// The edge's endpoint pull is held up to runtimewire.MaximumEndpointWaitMilliseconds for a change.
-	return (r.Method == http.MethodPost && isMachineEventsWait(r.URL.Path)) || isReleaseDownload(r) || (r.Method == http.MethodPost && r.URL.Path == runtimewire.EdgeEndpointPullPath)
+	// The edge's tunnel-change pull is held up to its wait limit for a change.
+	return (r.Method == http.MethodPost && isMachineEventsWait(r.URL.Path)) || isReleaseDownload(r) || (r.Method == http.MethodPost && r.URL.Path == runtimewire.EdgeTunnelChangesPath)
 }
 
 // acceptsEventStream reports whether the client asked for a text/event-stream representation. It picks the
@@ -372,9 +372,29 @@ var signInRoutes = map[string]bool{
 	"POST /v1/operator/email":          true,
 	"POST /v1/operator/setup":          true,
 	// Second-factor codes are guessable at six digits, so they are limited like passwords.
-	"POST /v1/operator/mfa/verify":         true,
-	"POST /v1/operator/mfa/enroll/confirm": true,
-	"POST /v1/operator/mfa/recovery-codes": true,
+	"POST /v1/operator/mfa/verify":          true,
+	"POST /v1/operator/mfa/enroll/confirm":  true,
+	"POST /v1/operator/mfa/recovery-codes":  true,
+	"POST /v1/operator/mfa/replace":         true,
+	"POST /v1/operator/mfa/replace/confirm": true,
+	"POST /v1/operator/password":            true,
+	// Sign-in with this server's own accounts (own_accounts_handlers.go): every attempt at a password, a code or a link.
+	"POST /v1/auth/password/sign-in":             true,
+	"POST /v1/auth/password/sign-up":             true,
+	"POST /v1/auth/password/forgot":              true,
+	"PUT /v1/auth/password":                      true,
+	"POST /v1/auth/links/inspect":                true,
+	"POST /v1/auth/links/use":                    true,
+	"POST /v1/auth/second-factor/verify":         true,
+	"POST /v1/auth/second-factor/setup/confirm":  true,
+	"POST /v1/auth/second-factor/recovery-codes": true,
+	"POST /v1/auth/second-factor/turn-off":       true,
+	"POST /oauth2/register":                      true,
+	"GET /oauth2/authorize":                      true,
+	"POST /oauth2/token":                         true,
+	"POST /oauth2/revoke":                        true,
+	// Each join with a good token makes this server dial an address.
+	"POST /v1/selfhost/join": true, "POST /v1/selfhost/installation/join": true, "POST /v1/selfhost/installation/node": true,
 }
 
 // failureLimitedRoutes exchange a secret (enrollment token, pairing verifier, join code) before
@@ -427,7 +447,13 @@ func signInLimitWith(limiter *ratelimit.Limiter, renewals *renewalRefusals, next
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/helper-identity-renewals" && renewals.serve(w, r, next) {
 			return
 		}
-		if signInRoutes[r.Method+" "+r.URL.Path] {
+		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/v1/recording-shares/") {
+			// Anybody may open a shared recording, and each open reaches its owner's machine.
+			if ok, wait := limiter.Allow("recording-share:" + limitedAddress(r)); !ok {
+				writeRateLimited(w, r, wait)
+				return
+			}
+		} else if signInRoutes[r.Method+" "+r.URL.Path] || strings.HasPrefix(r.URL.Path, "/v1/auth/providers/") {
 			if ok, wait := limiter.Allow("sign-in:" + limitedAddress(r)); !ok {
 				writeRateLimited(w, r, wait)
 				return

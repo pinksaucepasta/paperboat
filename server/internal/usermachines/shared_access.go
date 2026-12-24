@@ -51,16 +51,19 @@ func (s *Service) describeMachineAccess(ctx context.Context, account string, mac
 	// machine instead of seven times, and the policy without a function in between that planned it on every call.
 	// The viewer's own local address lease is read here, never allocated by this query (allocating inside the list
 	// took a table lock per list: 29 s for a 100-machine account).
-	rows, err := s.db.SQL().QueryContext(ctx, `SELECT m.id,
+	var unleased []string
+	if err := s.db.InReadOnlySnapshotKeepingPlans(ctx, func(ctx context.Context, tx *db.Tx) error {
+		unleased = nil
+		rows, err := tx.Query(ctx, `SELECT m.id,
  CASE WHEN NOT $3::boolean THEN (m.owner_team_id IS NULL AND m.user_id=$1 AND m.deleted_at IS NULL) OR machine_management_allowed($1,m.id)
       WHEN $4::text IS NULL THEN m.user_id=$1 AND m.owner_team_id IS NULL
       ELSE coalesce(m.owner_team_id=$4 AND machine_management_allowed($1,m.id),false) END,
  EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND (NOT $3::boolean OR $4::text IS NULL OR b.team_id=$4)),
  coalesce(CASE WHEN $3::boolean AND $4::text IS NOT NULL THEN
-   CASE WHEN team_machine_bound_for($1,$4,m.id) THEN (SELECT json_agg(capability) FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage','private_access']) capability WHERE
+   CASE WHEN team_machine_bound_for($1,$4,m.id) THEN (SELECT json_agg(capability) FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage','private_access']) capability WHERE
     NOT isempty(CASE WHEN capability='private_access' THEN workspace_policy_ports($1,$4,m.id,capability) ELSE workspace_policy_rule_ports($1,$4,m.id,capability) END)
     OR capability='private_access' AND EXISTS(SELECT 1 FROM machine_port_names n WHERE n.machine_id=m.id AND n.scope='machine' AND service_reach_allowed($1,$4,n.id,NULL))) END
-  ELSE (SELECT json_agg(capability) FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage','private_access']) capability WHERE
+  ELSE (SELECT json_agg(capability) FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage','private_access']) capability WHERE
    CASE WHEN own.clean THEN true WHEN NOT $3::boolean THEN machine_capability_allowed($1,m.id,capability)
      OR capability='private_access' AND (m.user_id<>$1 OR m.owner_team_id IS NOT NULL) AND EXISTS(SELECT 1 FROM machine_port_names n JOIN team_resource_bindings b
       ON b.resource_kind='machine' AND b.resource_id=n.machine_id AND b.active WHERE n.machine_id=m.id AND n.scope='machine' AND service_reach_allowed($1,b.team_id,n.id,NULL))
@@ -72,39 +75,40 @@ func (s *Service) describeMachineAccess(ctx context.Context, account string, mac
  CROSS JOIN LATERAL (SELECT m.user_id=$1 AND m.owner_team_id IS NULL AND m.revoked_at IS NULL AND m.deleted_at IS NULL
   AND NOT EXISTS(SELECT 1 FROM workspace_policies w JOIN workspace_policy_rules r ON r.policy_id=w.id AND r.deny WHERE w.owner_account=$1) AS clean) own
  WHERE m.id=ANY($2::text[])`, account, ids, scoped, teamID)
-	if err != nil {
-		return err
-	}
-	var unleased []string
-	for rows.Next() {
-		var id string
-		var manage, shared bool
-		var permissions []byte
-		var slot int
-		var recordingTeam sql.NullString
-		var machineApproved bool
-		var exitNode, mayExit bool
-		if err := rows.Scan(&id, &manage, &shared, &permissions, &slot, &recordingTeam, &machineApproved, &exitNode, &mayExit); err != nil {
-			return errors.Join(err, rows.Close())
+		if err != nil {
+			return err
 		}
-		machine := byID[id]
-		machine.ExitNodeOffered = exitNode
-		machine.CanManage, machine.Shared = manage, shared
-		machine.RecordingTeamID = recordingTeam.String
-		machine.NetworkApproved = machineApproved
-		if slot > 0 {
-			machine.AssignedIP = machineaddress.FromSlot(slot).String()
-		} else if machineApproved {
-			unleased = append(unleased, id)
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			var manage, shared bool
+			var permissions []byte
+			var slot int
+			var recordingTeam sql.NullString
+			var machineApproved bool
+			var exitNode, mayExit bool
+			if err := rows.Scan(&id, &manage, &shared, &permissions, &slot, &recordingTeam, &machineApproved, &exitNode, &mayExit); err != nil {
+				return err
+			}
+			machine := byID[id]
+			machine.ExitNodeOffered = exitNode
+			machine.CanManage, machine.Shared = manage, shared
+			machine.RecordingTeamID = recordingTeam.String
+			machine.NetworkApproved = machineApproved
+			if slot > 0 {
+				machine.AssignedIP = machineaddress.FromSlot(slot).String()
+			} else if machineApproved {
+				unleased = append(unleased, id)
+			}
+			if err := json.Unmarshal(permissions, &machine.Permissions); err != nil {
+				return err
+			}
+			if mayExit {
+				machine.Permissions = append(machine.Permissions, "exit_node")
+			}
 		}
-		if err := json.Unmarshal(permissions, &machine.Permissions); err != nil {
-			return errors.Join(err, rows.Close())
-		}
-		if mayExit {
-			machine.Permissions = append(machine.Permissions, "exit_node")
-		}
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return rows.Err()
+	}); err != nil {
 		return err
 	}
 	if err := s.ensureViewerLeases(ctx, account, unleased, byID); err != nil {
@@ -127,7 +131,7 @@ func (s *Service) holdToScope(ctx context.Context, account string, ids []string,
 		return nil
 	}
 	rows, err := s.db.SQL().QueryContext(ctx, `SELECT m.id,a.action FROM unnest($2::text[]) m(id)
- CROSS JOIN unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage','private_access','exit_node']) a(action)
+ CROSS JOIN unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage','private_access','exit_node']) a(action)
  WHERE api_token_scope_sees($1,m.id,ARRAY[a.action])`, token, ids)
 	if err != nil {
 		return err
@@ -421,7 +425,7 @@ func (s *Service) transferSessionHost(ctx context.Context, userID, sessionID str
 	boundContext := ctx
 	var host dbsqlc.UserMachine
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := teams.Lock(ctx, tx); err != nil {
+		if err := teams.LockReads(ctx, tx); err != nil {
 			return err
 		}
 		var ownerTeam sql.NullString
@@ -488,9 +492,9 @@ func (s *Service) terminalSessionContext(ctx context.Context, userID, sessionID 
 }
 
 // lockTransferSession applies the selected scope (or the scope derived from
-// the persisted terminal session) while holding the team mutation lock.
+// the persisted terminal session) while no team can change.
 func lockTransferSession(ctx context.Context, tx *db.Tx, userID, sessionID string) (string, error) {
-	if err := teams.Lock(ctx, tx); err != nil {
+	if err := teams.LockReads(ctx, tx); err != nil {
 		return "", err
 	}
 	scope, ok := workspace.FromContext(ctx)

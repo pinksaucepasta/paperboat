@@ -18,7 +18,7 @@ untrusted.
 - Mutations that create provider resources require idempotency keys.
 - Billing-impacting and irreversible mutations write audit events.
 - Provider credentials, tokens, SSH keys, API keys, and secrets are never returned.
-- `paperboat-server` does not proxy live terminal, preview, or WebSocket traffic.
+- `paperboat-server` does not proxy live terminal, tunnel, or WebSocket traffic.
 
 ## Response Shape
 
@@ -102,19 +102,19 @@ changes credentials, enrolls a machine again, or transfers existing resources.
 
 User machine/resource reads and management requests carry `?workspace=personal` or an
 exact team slug. Unknown or revoked selections fail; they do not fall back to Personal
-or borrow a grant from another team. Signed preview/tunnel creation also includes the
+or borrow a grant from another team. Signed tunnel creation also includes the
 same `workspace` in its signed JSON body. Query-only selection and mismatched body/query
 are rejected. Internal machine lifecycle requests without a user selection remain bound
 to their exact authorized resource.
 
-Previews, tunnels and terminal sessions persist nullable `owner_team_id`: null means
+Tunnels and terminal sessions persist nullable `owner_team_id`: null means
 Personal, and a team ID fixes ownership independently of publication audience and host
 ownership. Ordinary updates cannot transfer ownership. Switching changes new work and
 selected inventory; running resources keep their ownership and lifecycle. Team membership
 alone never grants remote execution. Exact selected-team machine capabilities are required;
 a personally owned signed host can publish its own service to its selected team using its
 existing host capability, without granting that team general access to the machine.
-Team publication also requires the team's active subscription. Preview and tunnel
+Team publication also requires the team's active subscription. Tunnel
 creation reject an unpaid team with `403 team_subscription_required`, outcome
 `unchanged`, and recovery action `manage_team_billing` before allocating a resource
 or operation. The signed proof uses the canonical URL path; the signed JSON body
@@ -218,11 +218,13 @@ assignment, approval, and runtime API bodies remain JSON.
   Changing targets, path rules, repository bindings, mode, warning revision, adoption, or re-enabling a revoked assignment creates
   a new identity. Personal targets belong to the authenticated account. `POST .../approve` binds approval
   to the exact currently observed pull revision and assignment version; stale revisions fail.
-- `GET|PUT|DELETE /v1/teams/{team_id}/config-default` exposes the owner/admin-managed
-  default pull repository identity. `GET|PUT|DELETE /v1/config-sync/team-default-adoption`
-  exposes the current account's single explicit adoption. Adoption succeeds only when the
-  active member has independently connected the same provider repository. Defaults never
-  contain credentials or push targets, and PB membership changes do not revoke provider access.
+- `GET /v1/teams/{team_id}/config-repositories` and `PUT|DELETE .../{repository_id}` are the GitHub repositories a team
+  gave its machines: owners and admins, console session only. PUT checks with GitHub that the person administers the
+  repository in an installation of the App, and connects it or repairs a connection that ended (`state: "ended"`).
+  Which machines use one is only the policy's `config_sync`. The server then reads it with an installation token for
+  that one repository, contents read only, made per request; no member needs a GitHub connection, and the connection
+  stays when the person who made it leaves. Machines only pull: another mode answers `409 repository_read_only`.
+  With `"allow_other_repository": false` in the rule, another repository answers `409 repository_not_allowed`.
 - `POST /v1/config-sync/environments/{environment_id}/conflict-resolutions` accepts
   native user bearer authentication with `machines:connect`; browser sessions still
   require a trusted Origin and CSRF. The adjacent `/force` route uses the same
@@ -292,7 +294,13 @@ assignment, approval, and runtime API bodies remain JSON.
 - `GET /v1/github/status`
 - `POST /v1/github/oauth/start`
 - `POST /v1/github/oauth/callback`
+- `DELETE /v1/github/accounts/{account_id}`
 - `POST /v1/github/config-repositories/provision`
+
+A person connects several GitHub accounts, each known by GitHub's number for it (a login can be renamed). Connecting the
+same account again renews it. A config repository keeps the account it was connected through and is always used with that
+account's token. One account that GitHub refuses never affects the others. The private config repository is made only on
+the account connected first.
 
 Expiring GitHub user access tokens renew using the stored encrypted refresh token.
 Renewal serializes with reconnect and revocation, rotates both credentials, and
@@ -338,22 +346,41 @@ for the inbox route. A scoped API token sends only from the machine it signed in
 on to its creator's own machines its scope gives `files` on, so it never creates
 an inbox request; anything else is `outside_token_scope`. The workspace selector is
 validated but does not scope the inbox request.
-Incoming terminal/exec, managed SSH, file receiving, preview/tunnel serving, keep-awake and
+Incoming terminal/exec, managed SSH, file receiving, tunnel serving, keep-awake and
 ENV injection default on; a deny rule in the machine's home access policy turns a service off
 (for its owner too). Turning an incoming service off does not disable outgoing access, and it
 never replaces exact-resource authorization, revocation or readiness.
 
-### Preview Leases
+### One list of tunnels
 
-- `POST /v1/previews` creates one durable `preview_lease` plus a resumable create
-  operation. A dashboard request may select any currently online owner machine in the
+- `GET /v1/tunnels` (`workspace`, `q`, `state=live|paused|ended`, `owner`, `machine_id`, `cursor`, `limit`) returns the
+  workspace's tunnels, lasting and temporary together; a temporary one carries `lease`. `lifetime=lasting|temporary`
+  narrows to one kind. What runs comes first, newest first, then paused tunnels; ended temporary tunnels and tunnels past
+  their time limit are listed only with `state=ended`. `counts` says how many are live, paused and ended under the other
+  filters.
+
+### A new tunnel's address
+
+- `POST /v1/tunnels` and `POST /v1/machines/{machine_id}/tunnels` take an optional `subdomain`: the label the address starts
+  with. It is refused with `subdomain_taken`, `subdomain_reserved` or `invalid_subdomain`, and with `address_not_available`
+  where the workspace serves tunnels on its own edges and for a TCP or UDP tunnel, whose address is `<region>.<base>:<port>` (on own edges `<region>.<domain>:<port>` while DNS has the region's record, else `<ip>:<port>`).
+- Both take an optional `udp_origin` beside a public `tcp` origin: one tunnel with a TCP and a UDP route at one address and one
+  public port number. Both routes are created, or neither.
+- `GET /v1/tunnels/subdomain-availability` (`subdomain`, `protocol=http|tcp|udp`, `workspace`) says whether a new tunnel can
+  have the label (limited like address changes) and names the `domain` the address is under. An empty `subdomain` asks only for
+  that domain. Clients show this domain and never build an address themselves.
+
+### Temporary tunnels
+
+- `POST /v1/tunnels` with a `lease` (`owner_machine_id`, `owner_session_id`, `owner_session_kind`) creates one temporary
+  tunnel plus a resumable create operation. A dashboard request may select any currently online owner machine in the
   account. A request made by the owner host must carry its renewable machine identity
   and exact request proof; the server derives the machine actor from that proof and
   does not use a CLI client-session ID as a machine identity. Every 202 operation and
   exact 200 replay also returns `X-Paperboat-Operation-ID` with the durable server
   create operation ID. Hosts use this safe header to resume local carrier work; the
-  operation ID is never added to the preview resource. The response is an operation
-  while dispatch or readiness is pending; it never publishes a usable preview before
+  operation ID is never added to the tunnel resource. The response is an operation
+  while dispatch or readiness is pending; it never publishes a usable tunnel before
   readiness.
   The request requires `owner_session_kind`: `local_lease` for a live hostd-issued
   owner lease or `foreground` for the selected runtime lifetime. The server stores
@@ -362,35 +389,21 @@ never replaces exact-resource authorization, revocation or readiness.
   The request always includes `domains`, which may be an empty array and may
   contain at most eight normalized exact, apex, or one-label wildcard hostnames.
   An account selecting a self-hosted-only tunnel pool must supply a custom domain;
-  an empty domain list returns `400 preview_domain_required`, changes no state,
-  and directs the caller to `configure_preview_domain_or_pool`.
+  an empty domain list returns `400 tunnel_domain_required`, changes no state,
+  and directs the caller to `configure_tunnel_domain_or_pool`.
   Domain rows are created in the same transaction as the lease. The managed
-  Paperboat preview endpoint remains immediately usable while DNS and TLS for
+  Paperboat endpoint remains immediately usable while DNS and TLS for
   custom aliases reconcile independently.
-- `POST /v1/previews/{preview_id}/make-permanent` (`{"name"?}`, `Idempotency-Key`) turns
-  a live preview into a tunnel on the same machine and in the same workspace. The tunnel
-  takes over the address, access mode, allowed people, IP rules, custom domains and team
-  shares; only the time limit goes. One transaction checks everything creating a tunnel
-  checks (the preview's place in the plan passes to the tunnel) and changes nothing on a
-  refusal: the plan limit error, `tunnel_name_conflict`, `preview_ended`,
-  `preview_owner_required`, `preview_not_permanent` (a shared file, or a TCP
-  preview with a list of people). The preview serves next to the tunnel until every edge
-  serves the tunnel, and streams open on it get 15 more minutes; a later change to the
-  tunnel's access, routes or domains ends it at once. It is in no list any more, and a
-  read of it names the `tunnel_id`.
-- `GET|POST /v1/previews/{preview_id}/domains`,
-  `GET|DELETE /v1/previews/{preview_id}/domains/{domain_id}`,
-  `POST /v1/previews/{preview_id}/domains/{domain_id}/verify`, and
-  `GET /v1/previews/{preview_id}/domains/{domain_id}/instructions` expose the
-  account-scoped domain lifecycle. Mutations require idempotency and, after
-  creation, the exact domain ETag. A binding targets only the preview lease and
-  never creates a durable tunnel or route. Lease renewal advances the alias
-  target generation atomically; stop, expiry, or owner loss withdraws aliases
-  immediately while retaining user-owned DNS and enforcing the reuse quarantine.
-- Every `preview_lease` response includes a bounded `domains` summary array. It
-  contains no tunnel or route identifiers. Edge admission publishes only DNS-
-  verified, certificate-ready aliases for the exact preview generation.
-- `POST /v1/previews/{preview_id}/readiness` is machine-authenticated only. It requires
+- `POST /v1/tunnels/{tunnel_id}/make-permanent` (`{"name"?}`, `Idempotency-Key`, `If-Match`) drops a live temporary
+  tunnel's lease. It is the same tunnel: ID, address, access mode, allowed people, IP rules, custom domains and team shares
+  stay; only the time limit goes. One transaction checks everything creating a tunnel checks and changes nothing on a
+  refusal: the plan limit error, `tunnel_name_conflict`, `tunnel_ended`, `tunnel_owner_required`, `tunnel_not_permanent`
+  (a shared file, or a TCP temporary tunnel with a list of people).
+- A temporary tunnel gets its custom domains with its creation and its response includes them in a bounded `domains`
+  array. Lease renewal advances the alias target generation atomically; stop, expiry or owner loss withdraws aliases
+  immediately while retaining user-owned DNS and enforcing the reuse quarantine. Edge admission publishes only
+  DNS-verified, certificate-ready aliases for the exact generation.
+- `POST /v1/tunnels/{tunnel_id}/readiness` is machine-authenticated only. It requires
   `Authorization: Bearer <machine-identity>`, the same value in
   `X-Paperboat-Machine-Identity` when that header is sent, a strict unpadded
   base64url `X-Paperboat-Machine-Proof`, `Idempotency-Key` equal to the server create
@@ -398,7 +411,7 @@ never replaces exact-resource authorization, revocation or readiness.
   method, path, body, machine, installation generation, and operation ID. The strict
   body is `{owner_machine_id, owner_session_id, allocation_state, edge_state,
   origin_state}`; all three readiness dimensions must be `ready`.
-- A successful readiness call returns the updated `preview_lease` and its new strong
+- A successful readiness call returns the updated tunnel and its new strong
   ETag. If a host retries after an uncertain response, reusing the same operation key,
   proof, body, and original ETag returns the already-ready lease/ETag. A different
   owner, session, operation key, proof, body, or generation remains unauthorized or a
@@ -432,6 +445,10 @@ regions. The managed hostname is always admitted; a custom alias is admitted
 only while its exact domain binding is ownership-verified with certificate
 strategy `none`. The origin presents and owns the certificate. Wildcards,
 missing SNI, HTTP paths/headers, and edge HTTP authentication do not apply.
+
+A public `tcp` or `udp` route takes no domain binding: `POST /v1/tunnels/{id}/domains` answers 400 `hostname_not_available` with
+the address that works. A tunnel of such ports answers `stable_endpoint` as `host:port`. The port belongs to the tunnel until its
+route is deleted, whatever edge serves it and however often it is paused.
 
 - HTTPS origins use system CA and hostname verification by default. `custom_ca` trusts
   the route's own CA: `ca_pem`, PEM CA certificates (at most 8, 16 KiB), validated on write. Optional
@@ -507,14 +524,6 @@ CLI APIs:
   body, and `X-Paperboat-Machine-Proof`; it returns a short-lived `config_sync` credential
   bound to the active machine assignment, installation generation, and warning revision. Exact operation
   replays return the original credential; conflicting replays return `operation_conflict`.
-- `POST /v1/preview-launches` is the existing helper route used by the server's
-  canonical dispatcher. The request is a strict `paperboat.preview-tunnel/v1`
-  `preview_dispatch` projection containing the already-created preview lease,
-  operation ID, owner machine/session, typed target, lifecycle snapshot, lease ETag,
-  expected generation, and non-secret idempotency/request/correlation identifiers.
-  The bearer is a short-lived, single-use `preview_launch` credential bound to the
-  exact request hash and every identity field. Hosts return only the matching
-  `accepted|ready|failed` outcome; acceptance never completes the create operation.
 - `POST /v1/machine-installation-failures` accepts an active helper identity with its exact
   Ed25519 request proof (or the helper enrollment credential) and a strict body of
   `pairing_id`, `helper_id`, `helper_enrollment_id` and the bounded stage
@@ -532,7 +541,7 @@ CLI APIs:
   generation still match current desired ownership; stale observations return
   `version_conflict` and cannot mutate newer intent.
 - `POST /v1/edge/private-access/grants` and `POST /v1/edge/private-access/authorize` are the
-  edge-only private preview/tunnel authorization boundary. Their exact proof, grant, audience,
+  edge-only private tunnel authorization boundary. Their exact proof, grant, audience,
   generation, revocation, and non-enumerating denial contract is documented in
   [private-access.md](private-access.md).
 These endpoints never return repository/provider secrets. Assignment replacement, consent
@@ -567,7 +576,8 @@ for diagnostics. The response
 is `{data: {schema: "paperboat.runtime-carrier/v1", binding, attachment_generation,
 config_content_hash, edge_endpoints, hostname, route_kind, route_revision,
 expires_at, backup, edge_candidates, active_edge_node_id,
-active_edge_process_epoch}}` (plus `endpoints_served` and `tunnel_endpoints_served` when every
+active_edge_process_epoch}}` (plus `edge_address`, where the server verified that a workspace's own edge answers: it is dialed
+before the host of `edge_endpoints`, which TLS verifies; and `endpoints_served` and `tunnel_endpoints_served` when every
 edge of the attachment serves endpoint and tunnel routes on these carriers). `backup` is a second complete admission when a
 separate eligible failure domain exists. Candidates are bounded to 32 and
 carry probe addresses only; the carrier still authenticates its exact edge.
@@ -674,8 +684,7 @@ unredeemed tickets it may; they lapse after 30 seconds) and `unauthenticated` (4
 ended). A caller never retries a 404 or 409 in a loop.
 
 Code admission is bounded to 120 attempts/minute and the shared-terminal viewer cap of
-unexpired guest identities per terminal (`billing.limits.viewers_per_shared_terminal`,
-default 50), serialized in PostgreSQL across server processes. Rate limits return
+unexpired guest identities per terminal (the plan's, 50 to start with), serialized in PostgreSQL across server processes. Rate limits return
 429 with `Retry-After: 60`; capacity returns 409 with guidance to reset access.
 Normal code expiry choices support a small collaboration session through a full
 workday, with an explicit 24-hour maximum rather than permanent guest authority.
@@ -700,17 +709,17 @@ inventories interpret `mine` as owned and `shared` as granted; exact account IDs
 subject to the same authorization predicate. Invalid values and repeated parameters fail
 with `invalid_inventory_query` rather than being silently ignored.
 
-Preview and tunnel inventories retain `items,next_cursor`; cursors bind account, workspace,
-and `q/state/owner` filters. Preview state uses `allocating`, `connecting`, `ready`,
+Tunnel inventories retain `items,next_cursor`; cursors bind account, workspace,
+and `q/state/owner` filters. A temporary tunnel's `lease.state` uses `allocating`, `connecting`, `ready`,
 `origin_unavailable` (attached with a ready edge, but the local app is not running),
 `owner_disconnected`, `expired`, `stopped`. The `state` filter accepts every value except
-`origin_unavailable` and also `active` (every preview that has not ended: `allocating`,
+`origin_unavailable` and also `active` (every temporary tunnel that has not ended: `allocating`,
 `connecting`, `ready`, `origin_unavailable`) and `ended` (`owner_disconnected`, `expired`,
 `stopped`); `machine_id` filters to one owner machine. `owner_disconnected` is terminal after the owner reconnect
 grace expires: its allocation and edge are released, renewal is refused, and it remains
 available in history or via its explicit state filter. A still-owned lease awaiting
 allocation or reconnect remains active. Tunnel state
-filters use desired state `active`, `paused`, `deleted`. Preview reads include `route_id`
+filters use desired state `active`, `paused`, `deleted`. Temporary tunnel reads include `lease.route_id`
 when a current ready carrier route is available for its viewer access policy.
 GitHub repositories and config repository candidates use `items,next_cursor`, with default
 limit 50 and maximum 100. Candidates filter private repositories at the provider before
@@ -728,8 +737,7 @@ Team creation accepts an optional bounded `name`; rename uses the existing team 
 with `{operation_id,expected_generation,action:"rename",name}`. Existing unnamed teams
 project their slug as their name.
 
-Self-hosted installation discovery uses `GET /v1/selfhost/installations` (or the
-operator-only `/v1/admin/selfhost/installations`). The response keeps
+Self-hosted installation discovery uses `GET /v1/selfhost/installations`. The response keeps
 `data.installations` and requires `data.pagination` with `limit`, `offset`, `total`,
 and nullable `next_offset`, plus `data.counts` with complete filtered `ready`,
 `enrolled`, and `pending` totals. Limit defaults to 50, maximum 200; offset is
@@ -743,10 +751,22 @@ one database snapshot, ordered by name, capability, installation ID. Enrollment
 and pool-policy responses remain bounded atomic documents.
 `GET /v1/selfhost/installations/{installationID}` returns one exact current
 installation in `data`, with no query parameters. Absent or invisible records
-return 404. The separate operator detail route only reads global installations.
+return 404.
 
-Self-hosted network enrollment and removal manage a scoped installation. Removal revokes
-that installation's runtime authority and scope eligibility. It retires the physical node
+A workspace's own server is one machine with both roles, each an installation: `GET /v1/selfhost/servers`,
+`GET|PATCH|DELETE /v1/selfhost/servers/{serverID}`, and `POST .../update` and `.../port-check`. `PATCH` takes `id`, `name`,
+`tunnels` and `relay`; a role that is turned off drains first and pbh stops it at `until`. `POST /v1/selfhost/joins` with
+`region`, `id` and `name` returns the install line once: its token is stored as a hash, is for one server and one hour, and
+`GET /v1/selfhost/joins/{joinID}` follows it. pbh uses it at `POST /v1/selfhost/join`, where the right of whoever made it is
+checked again. All but the last need a browser session.
+
+The nodes for everyone work the same way for operators, under `/v1/admin/selfhost/servers`, `/joins` and `/ports`: reads need
+`operations`, changes `admin`, with `Operator-Target` (the region of a new node, otherwise the server ID). `node_ids` names
+their entries in `/v1/admin/nodes`. The region must exist and be turned on. Such a node gets its DNS name and domains with its
+line and is added only once its ports answer: until then the join's `failure` and `ports` say what is closed. Turning tunnels
+off or removing a node is refused with `last_serving_edge` when a region that is on would be left without one.
+
+Removing a server revokes its installations' runtime authority and scope eligibility. It retires the physical node
 and signing keys only when no active installation still owns that node. The current scoped
 installation model does not expose an independent pairing detach operation.
 

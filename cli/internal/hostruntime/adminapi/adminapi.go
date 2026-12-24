@@ -36,17 +36,19 @@ const (
 	OpRestartHost       Op = "restart-host"        // stop and start the host child (doctor --repair, after sign-in)
 	OpReset             Op = "reset"               // stop host child, wipe user/ (keeps root/install.json), start again
 	OpRepair            Op = "repair"              // re-create directories/ownership, restart host child, repair managed sshd (Windows)
-	OpUpdateNow         Op = "update-now"          // check for the signed release now and apply it (no caller-supplied source)
+	OpUpdateNow         Op = "update-now"          // go up to the version this computer's server names (no caller-supplied source)
+	OpToServerVersion   Op = "to-server-version"   // go to that version, also down once the person agreed (ToServerVersionArgs)
 	OpUpdateState       Op = "update-state"        // last update result, current/previous version
 	OpKeepAwake         Op = "keep-awake"          // the host child hands over the availability policy it resolved
 	OpSSHAuthorizedKeys Op = "ssh-authorized-keys" // PaperboatSshd's authorized keys (Windows; Unix: unavailable)
 	OpUpdateSettings    Op = "update-settings"     // automatic updates on/off, maintenance time (never a source)
 	OpSetRoute          Op = "set-route"           // the rollout route paperboatd's own requests carry (root/route; pb config set route)
 	OpUpdateFrom        Op = "update-from"         // install a release file an administrator names (rootupdate verifies it)
+	OpJoinVersion       Op = "join-version"        // bring a computer that belongs nowhere to the version of the server it joins
 	OpTrust             Op = "trust"               // re-run the machine guard's browser certificate trust (its own domain; no args)
 	// This installation's own host worker only (refusal): macOS hides the neighbour table from, and may keep the local
 	// network from, a program that does not run as root.
-	OpLANScan Op = "lan-scan" // look for hosts on this Mac's networks (takes only warm; macOS only)
+	OpLANScan Op = "lan-scan" // look for hosts on this Mac's networks (warm, or one neighbour's MAC; macOS only)
 	OpLANOpen Op = "lan-open" // open a socket to one host of this Mac's own networks and hand it over (macOS only)
 	// Administrator (root; SYSTEM or an elevated Administrators member on Windows) only.
 	OpUninstall  Op = "uninstall"   // stop both children and the machine guard, then answer; the root CLI then purges the guard and runs hostinstall.Uninstall
@@ -67,8 +69,8 @@ const (
 // Required is the minimum role for each operation. The server refuses an unknown op.
 var Required = map[Op]Role{
 	OpStatus: RoleOther, OpUpdateState: RoleOther,
-	OpOnline: RoleUser, OpOffline: RoleUser, OpRestartHost: RoleUser, OpReset: RoleUser, OpRepair: RoleUser, OpUpdateNow: RoleUser,
-	OpKeepAwake: RoleUser, OpSSHAuthorizedKeys: RoleUser, OpUpdateSettings: RoleUser, OpSetRoute: RoleUser, OpUpdateFrom: RoleAdmin, OpTrust: RoleAdmin,
+	OpOnline: RoleUser, OpOffline: RoleUser, OpRestartHost: RoleUser, OpReset: RoleUser, OpRepair: RoleUser, OpUpdateNow: RoleUser, OpToServerVersion: RoleUser,
+	OpKeepAwake: RoleUser, OpSSHAuthorizedKeys: RoleUser, OpUpdateSettings: RoleUser, OpSetRoute: RoleUser, OpUpdateFrom: RoleAdmin, OpJoinVersion: RoleAdmin, OpTrust: RoleAdmin,
 	OpUninstall: RoleAdmin, OpSetUser: RoleAdmin, OpRecipeBind: RoleAdmin,
 	OpBindOwner: RoleUser, OpLANScan: RoleUser, OpLANOpen: RoleUser,
 }
@@ -135,6 +137,18 @@ type UpdateFromArgs struct {
 	Force bool   `json:"force,omitempty"` // install a build that is not newer, or skip only the native signature (rootupdate logs it)
 }
 
+// ToServerVersionArgs goes with OpToServerVersion. Agreed is the older version the person said yes to; empty only asks. paperboatd asks the server
+// itself and refuses another version than the one it names now.
+type ToServerVersionArgs struct {
+	Agreed string `json:"agreed,omitempty"`
+}
+
+// JoinVersionArgs names the version of the server this computer is about to join. No server is recorded yet, so the caller
+// names it; that is why only an administrator may send it. paperboatd installs it only when our signed list has it.
+type JoinVersionArgs struct {
+	Version string `json:"version"`
+}
+
 // UpdateSettingsArgs changes only what is set. LocalTime is HH:MM; rootupdate validates it.
 type UpdateSettingsArgs struct {
 	Enabled   *bool  `json:"enabled,omitempty"`
@@ -171,9 +185,11 @@ type RecipeBound struct {
 	OwnerAccountID string `json:"owner_account_id,omitempty"`
 }
 
-// LANScanArgs is all a caller chooses about a scan: never an address, an interface or a command.
+// LANScanArgs is all a caller chooses about a scan: never an interface or a command. MACOf asks for one neighbour's
+// MAC instead of a scan; paperboatd answers only for a host on this machine's own subnets.
 type LANScanArgs struct {
-	Warm bool `json:"warm"`
+	Warm  bool       `json:"warm"`
+	MACOf netip.Addr `json:"mac_of,omitzero"`
 }
 
 // LANOpenArgs names one host this machine already admitted: TCP or UDP for a socket connected to it, or Wake for the socket its
@@ -193,6 +209,7 @@ type LANOpened struct {
 // LANScan is OpLANScan's result, bounded by lanscan.MaxItems and lanscan.MaxReport.
 type LANScan struct {
 	Items []services.Neighbor `json:"items"`
+	MAC   string              `json:"mac,omitempty"` // MACOf's answer
 }
 
 // Response is the answer. Error is a user-facing sentence; Code is stable for the CLI.
@@ -233,6 +250,8 @@ type Supervisor interface {
 	Reset(ctx context.Context) error
 	Repair(ctx context.Context) error
 	UpdateNow(ctx context.Context) (json.RawMessage, error)
+	ToServerVersion(ctx context.Context, args ToServerVersionArgs) (json.RawMessage, error)
+	JoinVersion(ctx context.Context, args JoinVersionArgs) (json.RawMessage, error)
 	UpdateState(ctx context.Context) (json.RawMessage, error)
 	Uninstall(ctx context.Context) error
 	SetUser(ctx context.Context, args SetUserArgs) error

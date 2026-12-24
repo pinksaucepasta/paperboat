@@ -11,6 +11,7 @@ import (
 )
 
 type teamAPI interface {
+	Create(context.Context, string, teams.CreateRequest) (teams.Team, error)
 	Machine(context.Context, string, string, teams.MachineRequest) (teams.Team, error)
 	GrantMachine(context.Context, string, string, teams.MachineGrantRequest) (teams.Team, error)
 	List(context.Context, string) ([]teams.Team, error)
@@ -62,6 +63,9 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 			case "mutate":
 				var in teams.MutationRequest
 				if !decodeStrictJSON(w, r, &in) {
+					return
+				}
+				if !tokenTeamAction(w, r, in.Action) {
 					return
 				}
 				out, err = service.Mutate(r.Context(), account, team, in)

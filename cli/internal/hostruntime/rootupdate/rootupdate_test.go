@@ -20,6 +20,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/shared/clientupdate"
 )
 
 const (
@@ -36,10 +37,10 @@ type fakeSource struct {
 	fetched int
 }
 
-func (s *fakeSource) Resolve(context.Context) (Release, bool, error) {
+func (s *fakeSource) Resolve(context.Context, string) (Release, bool, error) {
 	return s.release, s.found, s.err
 }
-func (s *fakeSource) ResolveManual(context.Context) (Release, bool, error) {
+func (s *fakeSource) ResolveManual(context.Context, string) (Release, bool, error) {
 	return s.release, s.found, nil
 }
 func (s *fakeSource) Fetch(context.Context, Release) (io.ReadCloser, error) {
@@ -93,8 +94,12 @@ func setup(t *testing.T, version string) *harness {
 		Eligible:  func(context.Context) bool { return true },
 		Busy:      func(context.Context) (bool, string, error) { return false, "", nil },
 		NewSource: func(string) (Source, error) { return h.source, nil },
-		Verify:    func(context.Context, string, Release) error { return nil },
-		Restart:   h.exits.restart, Supported: func() error { return nil },
+		Server:    func() string { return "https://server.example.test" },
+		AskServer: func(context.Context, string) (clientupdate.Policy, error) {
+			return clientupdate.Policy{ServerVersion: h.source.release.Version}, nil
+		},
+		Verify:  func(context.Context, string, Release) error { return nil },
+		Restart: h.exits.restart, Supported: func() error { return nil },
 		Validate:    func(string, string, string) error { return nil },
 		VersionOf:   func(context.Context, string) (string, error) { return newVersion, nil },
 		CheckBinary: func(string) error { return nil },
@@ -177,7 +182,7 @@ func TestDigestMismatchLeavesInstalledBinaryUntouched(t *testing.T) {
 	}
 	entries, _ := os.ReadDir(statedir.UpdateDir())
 	for _, entry := range entries {
-		if entry.Name() != "last.json" {
+		if entry.Name() != "last.json" && entry.Name() != serverName {
 			t.Fatalf("left %s in the update dir", entry.Name())
 		}
 	}

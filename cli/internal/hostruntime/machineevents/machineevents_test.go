@@ -23,7 +23,7 @@ func waitReturns(sub *machineevents.Subscription, base time.Duration) <-chan tim
 
 // A published change wakes the subscriber well inside a second although its own poll is an hour away.
 func TestChangeWakesSubscriberWithoutPolling(t *testing.T) {
-	_, subs, plane := eventstest.Start(t, time.Hour, machineevents.TopicPreviews, machineevents.TopicMachineAccess)
+	_, subs, plane := eventstest.Start(t, time.Hour, machineevents.TopicTunnels, machineevents.TopicMachineAccess)
 	waitDone := waitReturns(subs[0], time.Hour)
 	time.Sleep(50 * time.Millisecond)
 	select {
@@ -31,7 +31,7 @@ func TestChangeWakesSubscriberWithoutPolling(t *testing.T) {
 		t.Fatalf("woke after %v without a change", elapsed)
 	default:
 	}
-	plane.Publish(machineevents.TopicPreviews)
+	plane.Publish(machineevents.TopicTunnels)
 	select {
 	case elapsed := <-waitDone:
 		if elapsed > time.Second {
@@ -49,9 +49,9 @@ func TestChangeWakesSubscriberWithoutPolling(t *testing.T) {
 
 // The request is signed like the other host calls and carries the generations already seen.
 func TestRequestIsSignedAndCarriesKnownGenerations(t *testing.T) {
-	_, subs, plane := eventstest.Start(t, time.Hour, machineevents.TopicPreviews)
+	_, subs, plane := eventstest.Start(t, time.Hour, machineevents.TopicTunnels)
 	waitDone := waitReturns(subs[0], time.Hour)
-	plane.Publish(machineevents.TopicPreviews)
+	plane.Publish(machineevents.TopicTunnels)
 	<-waitDone
 	deadline := time.After(2 * time.Second)
 	for len(plane.Requests()) < 2 {
@@ -62,7 +62,7 @@ func TestRequestIsSignedAndCarriesKnownGenerations(t *testing.T) {
 		}
 	}
 	requests := plane.Requests()
-	if requests[0]["previews"] != 0 || requests[1]["previews"] != 1 {
+	if requests[0]["tunnels"] != 0 || requests[1]["tunnels"] != 1 {
 		t.Fatalf("generations sent = %v", requests)
 	}
 	header := plane.Headers(0)
@@ -81,7 +81,7 @@ func TestRequestIsSignedAndCarriesKnownGenerations(t *testing.T) {
 // While the loop is healthy the subscriber's own poll is the slow fallback; a subscriber without a
 // hub keeps its own interval.
 func TestPollingSlowsOnlyWhileTheLoopIsHealthy(t *testing.T) {
-	hub, subs, _ := eventstest.Start(t, 600*time.Millisecond, machineevents.TopicPreviews)
+	hub, subs, _ := eventstest.Start(t, 600*time.Millisecond, machineevents.TopicTunnels)
 	deadline := time.Now().Add(3 * time.Second)
 	for !hub.Healthy() {
 		if time.Now().After(deadline) {
@@ -100,12 +100,34 @@ func TestPollingSlowsOnlyWhileTheLoopIsHealthy(t *testing.T) {
 	}
 }
 
+// A consumer whose refresh failed asks again at its own interval, although the healthy loop has nothing to say for an hour.
+func TestRetryDoesNotWaitForTheSafetyInterval(t *testing.T) {
+	hub, subs, plane := eventstest.Start(t, time.Hour, machineevents.TopicTunnels)
+	for deadline := time.Now().Add(3 * time.Second); !hub.Healthy(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("loop never became healthy")
+		}
+	}
+	started := time.Now()
+	if !subs[0].Retry(t.Context(), 20*time.Millisecond) || time.Since(started) > time.Second {
+		t.Fatalf("a retry waited %v", time.Since(started))
+	}
+	plane.Publish(machineevents.TopicTunnels)
+	if !subs[0].Retry(t.Context(), time.Minute) || time.Since(started) > 10*time.Second {
+		t.Fatal("a change did not end a retry's wait")
+	}
+	var none *machineevents.Subscription
+	if !none.Retry(t.Context(), time.Millisecond) {
+		t.Fatal("a nil subscription's retry did not return")
+	}
+}
+
 // After failures the loop reports unhealthy, so polls are normal again; it reconnects with what it
 // knew and is told about everything that moved while it was away.
 func TestFailureMakesPollsNormalAndReconnectCatchesUp(t *testing.T) {
-	hub, subs, plane := eventstest.Start(t, time.Hour, machineevents.TopicPreviews)
+	hub, subs, plane := eventstest.Start(t, time.Hour, machineevents.TopicTunnels)
 	waitDone := waitReturns(subs[0], time.Hour)
-	plane.Publish(machineevents.TopicPreviews)
+	plane.Publish(machineevents.TopicTunnels)
 	<-waitDone
 	plane.FailNext(1)
 	// The request already held open finishes first; the failure hits the one after it.
@@ -116,7 +138,7 @@ func TestFailureMakesPollsNormalAndReconnectCatchesUp(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	plane.Publish(machineevents.TopicPreviews) // moved while the loop is backing off
+	plane.Publish(machineevents.TopicTunnels) // moved while the loop is backing off
 	if elapsed := <-waitReturns(subs[0], 30*time.Millisecond); elapsed > time.Second {
 		t.Fatalf("unhealthy loop delayed the subscriber's poll by %v", elapsed)
 	}
@@ -187,7 +209,7 @@ func TestShutdownRightAfterStartStopsTheLoopWithoutPanicking(t *testing.T) {
 // the first exec from a fresh machine waited 12 s for the relay to forward to the existing one). One
 // subscription to several topics wakes on any of them.
 func TestSubscriptionToSeveralTopicsWakesOnEach(t *testing.T) {
-	hub, _, plane := eventstest.Start(t, time.Hour, machineevents.TopicPreviews)
+	hub, _, plane := eventstest.Start(t, time.Hour, machineevents.TopicTunnels)
 	sub := hub.Subscribe(machineevents.TopicPeerNetwork, machineevents.TopicInventory)
 	drain := func() {
 		select {
@@ -204,7 +226,7 @@ func TestSubscriptionToSeveralTopicsWakesOnEach(t *testing.T) {
 			t.Fatalf("a change to %s did not wake the subscription", topic)
 		}
 	}
-	plane.Publish(machineevents.TopicPreviews)
+	plane.Publish(machineevents.TopicTunnels)
 	select {
 	case <-sub.Changed():
 		t.Fatal("a change to another topic woke the subscription")
@@ -215,7 +237,7 @@ func TestSubscriptionToSeveralTopicsWakesOnEach(t *testing.T) {
 // A wait refused with 401 (this machine was just revoked) wakes every subscriber within a second, so the
 // daemon's inventory refreshes and says signed out at once instead of on its next periodic check (C036).
 func TestRefusedWaitWakesEverySubscriberAtOnce(t *testing.T) {
-	_, subs, plane := eventstest.Start(t, time.Hour, machineevents.TopicPreviews, machineevents.TopicMachineAccess)
+	_, subs, plane := eventstest.Start(t, time.Hour, machineevents.TopicTunnels, machineevents.TopicMachineAccess)
 	waits := []<-chan time.Duration{waitReturns(subs[0], time.Hour), waitReturns(subs[1], time.Hour)}
 	plane.FailNextWith(1, http.StatusUnauthorized)
 	for i, done := range waits {

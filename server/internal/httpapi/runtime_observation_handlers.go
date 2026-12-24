@@ -430,7 +430,7 @@ func captureRuntimeObservationFailure(r *http.Request, code string, err error) {
 }
 
 func validObservedCapabilities(capabilities []string) bool {
-	allowed := []string{"file_receive", "preview_launch", "terminal_host", "session_host", "ssh_host", "keep_awake", "environment_injection", "ssh_unreachable"}
+	allowed := []string{"file_receive", "tunnel_host", "terminal_host", "session_host", "ssh_host", "keep_awake", "environment_injection", "ssh_unreachable"}
 	if len(capabilities) > len(allowed) {
 		return false
 	}

@@ -6,16 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"github.com/getsentry/sentry-go"
-	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	pbgithub "github.com/pinksaucepasta/paperboat/server/internal/github"
 	"github.com/pinksaucepasta/paperboat/server/internal/httpapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/maintenance"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment"
-	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/telemetry"
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
@@ -31,6 +30,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -66,20 +66,12 @@ func githubClient(cfg config.Config) pbgithub.Client {
 	return pbgithub.HTTPClient{
 		BaseURL:  cfg.Providers.GitHub.BaseURL,
 		TokenURL: cfg.GitHub.OAuthTokenURL,
-		Client:   providerHTTPClient("github", cfg.HTTP.RequestTimeout),
+		Client:   ProviderHTTPClient("github", cfg.HTTP.RequestTimeout),
 	}
 }
 
-func workOSVerifier(cfg config.Config) auth.HTTPWorkOSVerifier {
-	return auth.HTTPWorkOSVerifier{
-		BaseURL:    cfg.Providers.WorkOS.BaseURL,
-		ClientID:   cfg.Secrets.WorkOSClientID,
-		APIKey:     cfg.Secrets.WorkOSAPIKey,
-		HTTPClient: providerHTTPClient("workos", cfg.HTTP.RequestTimeout),
-	}
-}
-
-func providerHTTPClient(provider string, timeout time.Duration) *http.Client {
+// ProviderHTTPClient calls a third-party provider and counts its requests under the provider's name.
+func ProviderHTTPClient(provider string, timeout time.Duration) *http.Client {
 	//paperboat:allow-source-policy default-http owner=server-runtime reason=instrument-standard-transport-behind-configured-timeout
 	return &http.Client{Timeout: timeout, Transport: serverdiagnostics.InstrumentProviderTransport(provider, http.DefaultTransport)}
 }
@@ -178,6 +170,16 @@ func (a *App) Run(ctx context.Context) error {
 		}
 	}()
 	go func() { defer safego.Report(); a.db.RunReplicaLag(runContext) }()
+	go a.maintenance.Watch(runContext)
+	go func() {
+		defer safego.Report()
+		if a.updatePolicy == nil {
+			return
+		}
+		if err := a.updatePolicy.RaiseToOldest(runContext); err != nil && runContext.Err() == nil {
+			a.logger.Error("the oldest pb this release works with was not recorded; the next start tries again", "error", err)
+		}
+	}()
 	listeners := cmp.Or(a.listeners, workers.NewSupervisor())
 	go func() {
 		defer safego.Report()
@@ -186,27 +188,16 @@ func (a *App) Run(ctx context.Context) error {
 			a.logger.Error("per-process listeners stopped", "error", err)
 		}
 	}()
-	// An operator's drain (servernodes.Drain) shuts this node down the way SIGTERM does: not ready, event waits
-	// answered, GOAWAY, held requests finish within the shutdown timeout.
-	nodeDrained := make(chan struct{})
-	if r := a.cfg.Reporting; r.Region != "" {
-		// Every node heartbeats its own row (not a leader job), so the shared record lists all equal nodes.
-		node := servernodes.Node{ID: r.Region + "-" + r.Instance, Region: r.Region, Version: buildinfo.Version, Commit: buildinfo.Commit, StartedAt: a.telemetryStartedAt}
+	// The edition may end the server (an operator's drain of one of several servers): as SIGTERM does, not ready, event
+	// waits answered, GOAWAY, held requests finish within the shutdown timeout.
+	stopped := make(chan struct{})
+	if a.serve != nil {
+		var once sync.Once
+		running := Running{Handler: a.server.Handler, Logger: a.logger, Maintenance: a.maintenance, StartedAt: a.telemetryStartedAt}
 		go func() {
 			defer safego.Report()
-			servernodes.Run(runContext, a.db, node, reportHeartbeat(runContext, a.logger),
-				func() { a.logger.Info("server node draining: shutting down gracefully"); close(nodeDrained) })
+			a.serve(runContext, running, func() { once.Do(func() { close(stopped) }) })
 		}()
-		if a.cfg.RegionalDomain != "" {
-			regional := &servernodes.RegionalTLS{DB: a.db, Node: node, Domain: a.cfg.RegionalDomain, Key: a.cfg.Secrets.EncryptionKey,
-				Address: cmp.Or(a.cfg.RegionalHTTPSAddress, ":443"), Handler: a.server.Handler, Logger: a.logger, ShutdownTimeout: a.cfg.HTTP.ShutdownTimeout}
-			go func() {
-				defer safego.Report()
-				if err := regional.Run(runContext); err != nil && runContext.Err() == nil {
-					a.logger.Error("server node cannot serve its regional name; check that its HTTPS port is free", "name", regional.Name(), "error", err)
-				}
-			}()
-		}
 	}
 	go func() {
 		defer safego.Report()
@@ -227,7 +218,7 @@ func (a *App) Run(ctx context.Context) error {
 	select {
 	case <-ctx.Done():
 		runErr = ctx.Err()
-	case <-nodeDrained:
+	case <-stopped:
 	case err := <-serverErrors:
 		failureCode = "http_server_failed"
 		if err != nil {
@@ -386,8 +377,11 @@ func (a *App) updateServiceTelemetry(status health.HealthStatus, code, summary, 
 }
 
 type readinessChecker struct {
-	cfg config.Config
-	db  *db.DB
+	// edition refuses readiness while the build's edition is not configured (nil: the core alone).
+	edition func() error
+	db      *db.DB
+	// maintenance: a server that refuses everything is ready without a database, so the proxy keeps sending it requests.
+	maintenance *maintenance.State
 	// draining is set when shutdown starts, so the proxy stops sending new requests here (F21-09).
 	draining *atomic.Bool
 	// warmed, when set, holds readiness back until the warm-up ran: ready then means "answers in normal time".
@@ -401,12 +395,15 @@ func (r readinessChecker) Ready(ctx context.Context) error {
 	if r.warmed != nil && !r.warmed.Load() {
 		return fmt.Errorf("%w: warming up", httpapi.ErrNotReady)
 	}
+	if _, on := r.maintenance.On(); on {
+		return nil
+	}
 	if err := r.db.Ping(ctx); err != nil {
 		return fmt.Errorf("database is not ready: %w", err)
 	}
 
-	if r.cfg.Secrets.WorkOSClientID == "" || r.cfg.Secrets.WorkOSAPIKey == "" || r.cfg.Providers.WorkOS.BaseURL == "" {
-		return errors.New("WorkOS is not configured")
+	if r.edition != nil {
+		return r.edition()
 	}
 	return nil
 }
@@ -431,23 +428,5 @@ func setWorkerMode(metrics *sharedmetrics.Metrics, mode string) {
 			value = 1
 		}
 		_ = metrics.SetGauge(telemetry.MetricWorkerMode, sharedmetrics.Labels{"mode": m}, value)
-	}
-}
-
-// reportHeartbeat handles each server node heartbeat. A node whose heartbeat keeps failing looks stale or dead to the
-// orchestrator: one tracker report per streak of failures, which the next recorded beat ends. A removed node is an
-// operator's action, not a failure.
-func reportHeartbeat(ctx context.Context, logger *slog.Logger) func(error) {
-	var streak reporting.Streaks
-	return func(err error) {
-		switch {
-		case err == nil:
-			supportreport.EndStreak(ctx, &streak, "", "service_lifecycle")
-		case errors.Is(err, servernodes.ErrRemoved):
-			logger.Warn("server node removed by an operator; heartbeat stopped")
-		default:
-			supportreport.CaptureStreak(ctx, &streak, "", "service_lifecycle", "service_error", "server_nodes_unavailable", fmt.Errorf("server node heartbeat: %w", err))
-			logger.Warn("server node heartbeat failed", "error", err)
-		}
 	}
 }

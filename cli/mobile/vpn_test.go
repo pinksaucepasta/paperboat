@@ -29,7 +29,7 @@ import (
 	"gvisor.dev/gvisor/pkg/tcpip/transport/udp"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 )
 
 // A machine port is dialed before the app's TCP handshake completes, as tailscale's forwardTCP
@@ -167,7 +167,7 @@ func TestFlowGuardDialRemembersOnlyServerRefusals(t *testing.T) {
 		remembered bool
 	}{
 		1: {fmt.Errorf("grant_issue: %w", &api.APIError{Code: "service_not_announced"}), true},
-		2: {fmt.Errorf("grant_issue: %w", preview.ErrPrivateTCPAccessForbidden), true},
+		2: {fmt.Errorf("grant_issue: %w", tunnellease.ErrPrivateTCPAccessForbidden), true},
 		3: {errors.New("peer connect: no path"), false},
 		4: {&api.APIError{Code: "server_busy"}, false},
 	} {

@@ -27,9 +27,6 @@ func collectOffsetInventory[T any](ctx context.Context, c *Client, path, field s
 func collectOffsetInventoryPage[T any](ctx context.Context, c *Client, path, field string, filters url.Values, maxItems int) ([]T, int, error) {
 	return clientapi.CollectOffsetInventoryPage[T](ctx, c.inventoryRequest(), path, field, filters, maxItems)
 }
-func collectCursorInventory[T any](ctx context.Context, c *Client, path string) ([]T, error) {
-	return clientapi.CollectCursorInventory[T](ctx, c.inventoryRequest(), path)
-}
 func collectKeysetPage[T any](ctx context.Context, c *Client, path string, filters url.Values, maxItems int) ([]T, int, error) {
 	return clientapi.CollectKeysetPage[T](ctx, c.inventoryRequest(), path, filters, maxItems)
 }

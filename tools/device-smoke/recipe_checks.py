@@ -19,8 +19,8 @@ leaves the controller, and deleting the account takes every recipe, vault, tag a
 paired Linux container on SMOKE_FIXTURE_HOST (build SMOKE_FIXTURE_PB); Linux targets and peers are containers there too.
 The real machines are SMOKE_RECIPE_LINUX_SSH, SMOKE_RECIPE_MACOS_SSH and SMOKE_RECIPE_WINDOWS_SSH: throwaway runners with NO
 Paperboat on them (a machine that has any is refused and not touched); each is left without it.
-  recipe-apply:container   F26-05 one commented recipe file with every section (tags, reach, env, config, preview, tunnel) is applied
-  recipe-apply:linux       once after pairing (one preview and one tunnel serving a local app, the pull-only config repository, the ENV
+  recipe-apply:container   F26-05 one commented recipe file with every section (tags, reach, env, config, two tunnels) is applied
+  recipe-apply:linux       once after pairing (one tunnel with a time limit and one without, serving a local app, the pull-only config repository, the ENV
   recipe-apply:macos       hook) and not again after the daemon restarts (the apply runs again and creates nothing). The config
   recipe-apply:windows     repository is a public HTTPS one (SMOKE_RECIPE_CONFIG_URL, default github.com/octocat/Spoon-Knife).
 With --expect-version a release version (YYYY.MM.DD.N) the one-liner installs that release (PB_VERSION) and it is checked.
@@ -859,13 +859,12 @@ APPLY_SOURCE = """// Every section of a recipe in one commented file (PLAN F26).
   "reach": [{"dst": ["tag:%(tag)s"], "allow": ["exec"]}],
   "env": {"vaults": ["%(vault)s"]},
   "config": {"repository": "%(repository)s"},
-  "preview": [{"port": %(preview)d, "ttl": "2h"}],
-  "tunnel": [{"port": %(tunnel)d}],
+  "tunnel": [{"port": %(timed)d, "ttl": "2h"}, {"port": %(tunnel)d}],
   "max_machines": 2,
   "expires": "1d", // and trailing commas
 }
 """
-PREVIEW_PORT, TUNNEL_PORT = 18731, 18732
+TIMED_PORT, TUNNEL_PORT = 18731, 18732
 
 
 def items(creator, *args):
@@ -875,9 +874,7 @@ def items(creator, *args):
 
 
 def inventory(check):
-    previews = items(check.s.creator, 'preview', 'list', '--all')
-    tunnels = items(check.s.creator, 'tunnel', 'list')
-    return previews, tunnels
+    return items(check.s.creator, 'tunnel', 'list')
 
 
 def check_apply(check, platform):
@@ -903,14 +900,14 @@ def check_apply(check, platform):
     servers = []
     check.stack.callback(lambda: [target.stop_app(pid) for pid in servers])
     with steps.step('local-app-serving'):
-        for port in (PREVIEW_PORT, TUNNEL_PORT):
+        for port in (TIMED_PORT, TUNNEL_PORT):
             servers.append(target.start_app(port, app))
-    source = APPLY_SOURCE % {'tag': tag, 'vault': s.vault, 'repository': repository, 'preview': PREVIEW_PORT, 'tunnel': TUNNEL_PORT}
+    source = APPLY_SOURCE % {'tag': tag, 'vault': s.vault, 'repository': repository, 'timed': TIMED_PORT, 'tunnel': TUNNEL_PORT}
     recipe, before = {}, {}
     with steps.step('create-from-commented-file'):
         path = creator.write(tag + '.jsonc', source)
         check.live.append((creator, tag))
-        before['previews'], before['tunnels'] = inventory(check)
+        before['tunnels'] = inventory(check)
         result = creator.pb('recipe', 'create', '-f', path, '--json')
         for token in rd.PB_RECIPE_RE.findall(result.text):
             token_parts(token)
@@ -921,7 +918,7 @@ def check_apply(check, platform):
         shown = check.shown(tag)['recipe']
         need(shown['source'].replace('\r\n', '\n') == source, 'show does not return the commented file as written')
         parsed = shown['recipe']
-        missing = [k for k in ('tags', 'reach', 'env', 'config', 'preview', 'tunnel') if not parsed.get(k)]
+        missing = [k for k in ('tags', 'reach', 'env', 'config', 'tunnel') if not parsed.get(k)]
         need(not missing, 'the stored recipe lost %s' % ', '.join(missing))
     if not recipe:
         return
@@ -938,33 +935,29 @@ def check_apply(check, platform):
         return rows[0]
 
     def made():
-        """(previews, tunnels) the account did not have before the pairing, ended ones included."""
-        previews, tunnels = inventory(check)
-        return ({k: v for k, v in previews.items() if k not in before['previews']},
-                {k: v for k, v in tunnels.items() if k not in before['tunnels']})
+        """The tunnels the account did not have before the pairing, ended ones included."""
+        return {k: v for k, v in inventory(check).items() if k not in before['tunnels']}
     with steps.step('applied-after-pairing'):
         def applied():
             mine = row()
             errors = {k: v.get('error') for k, v in (mine.get('apply_state') or {}).items() if (v or {}).get('error')}
             need(mine['applied_revision'] == 1 and not errors, 'applied revision %s, errors %s; %s' % (mine['applied_revision'], errors, recipe_step(target)))
             _, record = target.apply_record()
-            need(record['revision'] == 1 and len(record['previews']) == 1 and len(record['tunnels']) == 1
+            need(record['revision'] == 1 and len(record['tunnels']) == 2
                  and record['config'] == repository and record['hook'], '%s; the machine has applied %s' % (recipe_step(target), json.dumps(record)[:300]))
             state['record'] = record
         wait_for('every section applied', applied, 420, 10)
-    with steps.step('one-preview-one-tunnel'):
-        every, tunnels = made()
-        # a first attempt that raced the starting host runtime ends its own preview: live ones are what the user has
-        previews = {k: v for k, v in every.items() if v.get('state') != 'stopped'}
-        need(len(previews) == 1 and len(tunnels) == 1, '%d live previews and %d tunnels were created (the machine recorded %s): %s' % (
-            len(previews), len(tunnels), sorted(state['record']['previews'].values()) if 'record' in state else '?',
-            json.dumps([{k: row.get(k) for k in ('id', 'state', 'allocation_state', 'created_at')} for row in every.values()])))
-        if len(every) > len(previews):
-            steps.notes.append('%d ended preview from a failed first attempt' % (len(every) - len(previews)))
-        preview, tunnel = next(iter(previews.values())), next(iter(tunnels.values()))
-        need(tunnel['name'] == name, 'the tunnel is named %s, not after the machine %s' % (tunnel['name'], name))
-        need(preview['owner_machine_id'] == paired['id'], 'the preview belongs to another machine')
-        state.update(previews=sorted(every), tunnels=sorted(tunnels), urls={'preview': preview.get('endpoint'), 'tunnel': tunnel.get('stable_endpoint')})
+    with steps.step('two-tunnels'):
+        tunnels = made()
+        need(len(tunnels) == 2, '%d tunnels were created (the machine recorded %s): %s' % (
+            len(tunnels), sorted(state['record']['tunnels'].values()) if 'record' in state else '?',
+            json.dumps([{k: row.get(k) for k in ('id', 'name', 'expires_at', 'created_at')} for row in tunnels.values()])))
+        named = {row['name']: row for row in tunnels.values()}
+        timed, lasting = named.get('%s-%d' % (name, TIMED_PORT)), named.get('%s-%d' % (name, TUNNEL_PORT))
+        need(timed and lasting, 'the tunnels are named %s, not after the machine %s and their ports' % (sorted(named), name))
+        need(timed.get('expires_at') and not lasting.get('expires_at'), 'time limits: %s and %s' % (timed.get('expires_at'), lasting.get('expires_at')))
+        need(all(row['created_by_host_id'] == paired['id'] for row in tunnels.values()), 'a tunnel belongs to another machine')
+        state.update(tunnels=sorted(tunnels), urls={'timed': timed.get('stable_endpoint'), 'tunnel': lasting.get('stable_endpoint')})
 
     def serving(what):
         address = state['urls'][what]
@@ -975,7 +968,7 @@ def check_apply(check, platform):
             done = creator.sh('curl -fsS --max-time 20 %s' % shlex.quote(address + '/'), timeout=60)
             need(done.code == 0 and app in done.out, '%s answers exit %d %s' % (what, done.code, done.tail(200)))
         wait_for('the %s serving the local app' % what, probe, 240, 10)
-    for what in ('preview', 'tunnel'):
+    for what in ('timed', 'tunnel'):
         with steps.step(what + '-serves-the-app'):
             need('urls' in state, 'nothing was created')
             serving(what)
@@ -1001,14 +994,12 @@ def check_apply(check, platform):
             need(stamp > state['mtime'], 'the apply record has not been rewritten since the restart')
         wait_for('the recipe being applied again by the restarted daemon', ran_again, 300, 10)
     with steps.step('nothing-applied-twice'):
-        need(state.get('restarted') and 'previews' in state, 'no state before the restart')
+        need(state.get('restarted') and 'tunnels' in state, 'no state before the restart')
         time.sleep(60)  # past the first retry (15 s) of an apply that failed right after the restart
         _, record = target.apply_record()
         need(record == state['at_restart'], 'the apply record changed: %s -> %s' % (json.dumps(state['at_restart'])[:250], json.dumps(record)[:250]))
-        previews, tunnels = made()
-        need((sorted(previews), sorted(tunnels)) == (state['previews'], state['tunnels']),
-             'after the restart there are %d previews and %d tunnels (new ids: %s)' % (
-                 len(previews), len(tunnels), sorted(set(previews) - set(state['previews'])) + sorted(set(tunnels) - set(state['tunnels']))))
+        tunnels = made()
+        need(sorted(tunnels) == state['tunnels'], 'after the restart there are %d tunnels (new ids: %s)' % (len(tunnels), sorted(set(tunnels) - set(state['tunnels']))))
         mine = row()
         errors = {k: v.get('error') for k, v in (mine.get('apply_state') or {}).items() if (v or {}).get('error')}
         need(mine['applied_revision'] == 1 and not errors, 'applied revision %s, errors %s' % (mine['applied_revision'], errors))
@@ -1019,14 +1010,14 @@ def check_apply(check, platform):
             need(target.hook_lines() == state['hooks'], 'ENV hook lines changed: %s -> %s' % (state['hooks'], target.hook_lines()))
     with steps.step('still-serving-after-restart'):
         need('urls' in state, 'nothing was created')
-        for what in ('preview', 'tunnel'):
+        for what in ('timed', 'tunnel'):
             serving(what)
     with steps.step('revoke-removes-the-machine'):
         _, result = check.confirmed('revoke', tag)
         need('1 machine removed' in result.out, 'revoke said: ' + result.tail())
         wait_for('the machine leaving the list', lambda: check.gone(name), 120)
     if state.get('urls', {}).get('tunnel'):
-        steps.notes.append('config repository %s, preview and tunnel on ports %d/%d' % (repository, PREVIEW_PORT, TUNNEL_PORT))
+        steps.notes.append('config repository %s, two tunnels on ports %d/%d' % (repository, TIMED_PORT, TUNNEL_PORT))
     if platform != 'container':
         with steps.step('uninstall'):
             target.uninstall()

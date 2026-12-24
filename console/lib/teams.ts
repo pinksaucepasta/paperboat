@@ -18,7 +18,7 @@ export type Team = TeamSummary & {
 export type TeamInvitation = Schemas["TeamInvitationSummary"]
 export type MachineAdmission = Schemas["TeamMachineAdmission"]
 export type TeamAction =
-  "role" | "remove" | "leave" | "transfer" | "delete" | "rename" | "machine_approval" | "private_access" | "env_names"
+  "role" | "remove" | "leave" | "transfer" | "delete" | "rename" | "env_names"
 export type TeamRole = "owner" | "admin" | "billing" | "auditor" | "member"
 
 /**
@@ -49,8 +49,9 @@ export const roleOrder: Record<string, number> = { owner: 0, admin: 1, billing: 
  * an admin manages only people without member management (not owners or admins) and never makes
  * an admin. Empty when the actor may not change the target's role.
  */
-export function assignableRoles(actor: string, target: string): string[] {
-  const all = teamLive.businessRoles ? ["admin", "billing", "auditor", "member"] : ["admin", "member"]
+export function assignableRoles(actor: string, target: string, sells = true): string[] {
+  // The billing role exists only where the server sells plans.
+  const all = !teamLive.businessRoles ? ["admin", "member"] : ["admin", ...(sells ? ["billing"] : []), "auditor", "member"]
   if (target === "owner") return []
   if (actor === "owner") return all
   if (actor === "admin" && teamLive.businessRoles && target !== "admin") return all.filter((role) => role !== "admin")
@@ -64,6 +65,17 @@ export function memberEmails(team: Team, invitations: TeamInvitation[] | undefin
     if (invitation.state === "accepted" && invitation.email) emails.set(invitation.account_id, invitation.email)
   for (const member of team.members) if (member.email) emails.set(member.account_id, member.email)
   return emails
+}
+
+/** Account ID → the member's name to show: their e-mail when they have none, and beside it when two members share the name. */
+export function memberNames(team: Team) {
+  const shared = (name: string) => team.members.filter((member) => member.display_name === name).length > 1
+  return new Map(
+    team.members.map(({ account_id, display_name, email }) => [
+      account_id,
+      display_name ? (email && shared(display_name) ? `${display_name} (${email})` : display_name) : (email ?? account_id),
+    ]),
+  )
 }
 
 const minute = 60_000
@@ -131,6 +143,9 @@ export function createTeam(teamId: string) {
     body: JSON.stringify({ operation_id: idempotencyKey(), team_id: teamId }),
   })
 }
+
+/** Where an invited person accepts; what to send them when the server sends no mail. */
+export const teamPageLink = () => `${window.location.origin}/team`
 
 /**
  * Creating a team is paying first (NOTES.md "Teams"): the server returns Checkout for the seats,
@@ -205,8 +220,6 @@ export async function teamAction(
     role?: string
     confirmation?: string
     name?: string
-    approve_new_machines?: boolean
-    allow_private_access?: boolean
     env_names_listable?: boolean
   } = {},
 ) {
@@ -265,7 +278,6 @@ export const machineCapabilities = [
   { id: "exec", label: "Run commands", hint: "Run a command and read its output." },
   { id: "managed_ssh", label: "SSH, SCP and SFTP", hint: "Connect with ssh and copy files with scp, sftp and rsync." },
   { id: "files", label: "Files and transfers", hint: "Send files to and receive files from the machine." },
-  { id: "preview_manage", label: "Previews", hint: "Create and stop previews of its ports." },
   { id: "tunnel_manage", label: "Tunnels", hint: "Create, change and remove its tunnels." },
   {
     id: "private_access",
@@ -325,8 +337,8 @@ export async function moveMachine(team: Pick<TeamSummary, "team_id">, machineId:
   })
 }
 
-/** Attaches one of your previews or tunnels to a team you run, or detaches it; nobody can use it until granted. */
-export async function attachResource(team: Pick<TeamSummary, "team_id">, kind: "preview" | "tunnel", id: string, active: boolean) {
+/** Attaches one of your tunnels to a team you run, or detaches it; nobody can use it until granted. */
+export async function attachResource(team: Pick<TeamSummary, "team_id">, id: string, active: boolean) {
   const expected_generation = await freshGeneration(team)
   return api<TeamSummary>(`${teamPath(team.team_id)}/resources`, {
     method: "POST",
@@ -334,25 +346,19 @@ export async function attachResource(team: Pick<TeamSummary, "team_id">, kind: "
     body: JSON.stringify({
       operation_id: idempotencyKey(),
       expected_generation,
-      resource_kind: kind,
+      resource_kind: "tunnel",
       resource_id: id,
       active,
     }),
   })
 }
 
-export type GrantKind = "env" | "preview" | "tunnel"
+export type GrantKind = "env" | "tunnel"
 /** What a grant lets a member do, per kind, in plain words (the server's permission names). */
 export const grantPermissions: Record<GrantKind, { id: string; label: string }[]> = {
   env: [
     { id: "read", label: "Read names" },
     { id: "write", label: "Change variables" },
-  ],
-  preview: [
-    { id: "use", label: "Open" },
-    { id: "manage", label: "Manage" },
-    { id: "inspect", label: "Inspect requests" },
-    { id: "replay", label: "Replay requests" },
   ],
   tunnel: [
     { id: "use", label: "Open" },

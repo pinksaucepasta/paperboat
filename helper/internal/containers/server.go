@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/shared/edgeports"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
@@ -43,8 +45,10 @@ const ServerConfigFile = "server.json"
 
 // ServerImages are the container images of a server installation; each pbh release names its own.
 type ServerImages struct {
-	Server string `json:"server"`
-	Proxy  string `json:"proxy"`
+	Server  string `json:"server"`
+	Proxy   string `json:"proxy"`
+	Console string `json:"console,omitempty"` // these two only when the page runs on this machine
+	Admin   string `json:"admin,omitempty"`
 }
 
 // ServerConfig is what pbh itself needs: the names its proxy serves and asks certificates for (PAPERBOAT_DOMAIN and
@@ -55,6 +59,22 @@ type ServerConfig struct {
 	Email  string       `json:"email"`
 	TLS    string       `json:"tls,omitempty"` // TLSACME (default) or TLSInternal
 	Images ServerImages `json:"images"`
+	// BehindEdge: a node runs on this machine too, so its edge has ports 80 and 443 and hands the names of this
+	// installation to the proxy, which listens on loopback only (edgeports.LocalHTTPS).
+	BehindEdge bool `json:"behind_edge,omitempty"`
+	// Storage: pbh runs the file storage here, which browsers and computers reach through the proxy.
+	Storage bool `json:"storage,omitempty"`
+}
+
+// localHTTPS is where the proxy listens behind the edge.
+var localHTTPS = net.JoinHostPort("127.0.0.1", strconv.Itoa(edgeports.LocalHTTPS))
+
+// HTTPSAddress is where this machine's proxy answers HTTPS.
+func (c ServerConfig) HTTPSAddress() string {
+	if c.BehindEdge {
+		return localHTTPS
+	}
+	return "127.0.0.1:443"
 }
 
 const (
@@ -80,7 +100,7 @@ func otherSlot(slot string) string {
 	return "a"
 }
 
-// ServerEnvFile holds the server's settings (pbh install --env-file, normalized: every secret as NAME_FILE naming a
+// ServerEnvFile holds what pbh apply made of the settings file for the server's containers (every secret as NAME_FILE naming a
 // file in ServerSecretsDir), owner-only.
 func ServerEnvFile(dir string) string { return filepath.Join(dir, "server", "env") }
 
@@ -90,13 +110,52 @@ func ServerSecretsDir(dir string) string { return filepath.Join(dir, "server", "
 // serverDataDir is the server's own writable state (the keys it generates on first start).
 func serverDataDir(dir string) string { return filepath.Join(dir, "server", "data") }
 
+// WriteShownSettings leaves the settings where the server reads them for the admin panel.
+func WriteShownSettings(dir string, shown []installation.ShownSetting) error {
+	data, err := json.Marshal(shown)
+	if err != nil {
+		return err
+	}
+	return WritePrivateFile(filepath.Join(serverDataDir(dir), installation.ShownSettingsFile), data)
+}
+
+// ProxyCertificateDir holds the certificate proxycert keeps for the proxy, in ProxyCertificateFile; the proxy sees it as
+// certificateInContainer.
+func ProxyCertificateDir(dir string) string { return filepath.Join(dir, "server", "proxy-certificate") }
+
+const (
+	ProxyCertificateFile   = "proxy.pem"
+	certificateInContainer = "/srv/proxy-certificate"
+)
+
 func caddyfilePath(dir string) string { return filepath.Join(dir, "server", "Caddyfile") }
 
 // APIHost is the public name of the server's API under the base domain (the server derives the same name).
 func (c ServerConfig) APIHost() string { return "api." + c.Domain }
 
-// DownloadHost serves the installer and release metadata (the server's derived release base URL).
-func (c ServerConfig) DownloadHost() string { return "get." + c.Domain }
+// Hosts are the names the proxy serves. get.<domain> hands out the installer and the signed releases: only Paperboat's own
+// server, where the release workflow publishes them, has it. Every other installation gets releases from there.
+func (c ServerConfig) Hosts() []string {
+	hosts := []string{c.APIHost()}
+	if publishesReleases() {
+		hosts = append(hosts, "get."+c.Domain)
+	}
+	if c.Images.Console != "" {
+		hosts = append(hosts, c.ConsoleHost())
+	}
+	if c.Images.Admin != "" {
+		hosts = append(hosts, c.AdminHost())
+	}
+	if c.Storage {
+		hosts = append(hosts, c.FilesHost())
+	}
+	return hosts
+}
+
+func publishesReleases() bool {
+	info, err := os.Stat(filepath.Join(ReleasesRoot, "current", "tuf"))
+	return err == nil && info.IsDir()
+}
 
 // ReleasesRoot is the host directory the release workflow publishes the signed TUF origin into
 // (.github/workflows/release.yml, as releases/current, swapped atomically). The server and the proxy mount the parent,
@@ -142,6 +201,11 @@ func (c ServerConfig) Validate() error {
 	}
 	if !imagePattern.MatchString(c.Images.Server) || !imagePattern.MatchString(c.Images.Proxy) {
 		return errors.New("the server and proxy images are missing or invalid")
+	}
+	for _, image := range []string{c.Images.Console, c.Images.Admin} {
+		if image != "" && !imagePattern.MatchString(image) {
+			return errors.New("the console or admin panel image is invalid")
+		}
 	}
 	return nil
 }
@@ -251,11 +315,10 @@ func serverEnvironment(dir string, c ServerConfig, address string, in ServerInpu
 		"PAPERBOAT_ENV=production",
 		"PAPERBOAT_HTTP_ADDRESS=" + address,
 		"PAPERBOAT_STATE_DIRECTORY=" + serverDataDir(dir),
-		"PAPERBOAT_RELEASE_BASE_URL=https://" + c.DownloadHost(), // the host Caddy serves the signed origin on
 	}
 	// The signed origin the release workflow publishes (/tuf metadata, client update floors), mounted read-only. Only
 	// once one is published (production): a self-hosted server has none, and would report its metadata unreadable.
-	if info, err := os.Stat(filepath.Join(ReleasesRoot, "current", "tuf")); err == nil && info.IsDir() {
+	if publishesReleases() {
 		env = append(env, "PAPERBOAT_RELEASE_DIRECTORY="+releasesInContainer+"/current")
 	}
 	// The proxy is pbh's own Caddy on loopback and it replaces X-Forwarded-For with its direct peer (no trusted_proxies),
@@ -336,7 +399,7 @@ func (r serverRoute) upstream() string {
 // answered: only /v1/edge/*, JSON, headers and TLS fields dropped (credentials), 20 MiB per file, 100 files, 7 days
 // (with 5 files it kept ~9 h, too short to split the 2026-12-08 16:12Z redeem into edge->proxy and proxy->server time).
 const apiRules = "@compressible expression `(method('GET') && path('/v1/machines', '/v1/machines/*/terminal-sessions', " +
-	"'/v1/terminal-sessions', '/v1/previews', '/v1/tunnels', '/v1/machine-services')) || " +
+	"'/v1/terminal-sessions', '/v1/tunnels', '/v1/machine-services')) || " +
 	"(method('POST') && path('/v1/machine-peer-identity/status'))`" + `
 encode @compressible zstd gzip
 @not_edge not path /v1/edge/*
@@ -356,25 +419,42 @@ log edge_control {
 }
 `
 
-// caddyfile is the proxy's whole configuration: automatic HTTPS (HTTP-01/TLS-ALPN, so both names must resolve to this
-// host) for the API, forwarded to the server on loopback, and for the download host, whose signed release targets
-// come straight from the published origin. Long edge streams outlive a reload, and Caddy drops an idle upstream
-// connection before the server's 60 s idle timeout does (deploy/test_proxy_keepalive.py).
+// caddyfile is the proxy's whole configuration: automatic HTTPS (HTTP-01/TLS-ALPN, so the names must resolve to this
+// host) for the API, forwarded to the server on loopback, and where releases are published (Hosts) for the download host,
+// whose signed release targets come straight from the published origin. Long edge streams outlive a reload, and Caddy
+// drops an idle upstream connection before the server's 60 s idle timeout does (deploy/test_proxy_keepalive.py).
+// The import is empty until LoadProxyCertificate; from then on every site has the certificate the server made over DNS, and
+// Caddy asks for none for its names.
 func caddyfile(c ServerConfig, route serverRoute) string {
 	upstream := strings.ReplaceAll(route.upstream(), "\n", "\n\t")
-	api := strings.ReplaceAll(apiRules, "\n", "\n\t") + upstream
+	api := "import " + certificateInContainer + "/*.caddy\n\t" + strings.ReplaceAll(apiRules, "\n", "\n\t") + upstream
 	global := "email " + c.Email + "\n\tadmin " + proxyAdmin
 	if c.TLS == TLSInternal {
 		// Caddy's own CA signs every site; the container has no trust store to install it into.
 		global += "\n\tlocal_certs\n\tskip_install_trust"
 	}
-	return fmt.Sprintf(`{
-	%s
-}
-%s {
-	%s
-}
-%s {
+	if c.BehindEdge {
+		// Port 80 is the edge's, so no redirects and no HTTP/3. The edge says who the visitor is in a PROXY protocol
+		// header; a caller on this machine may leave it out.
+		global += fmt.Sprintf(`
+	default_bind 127.0.0.1
+	https_port %d
+	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+		listener_wrappers {
+			proxy_protocol {
+				allow 127.0.0.1/32
+			}
+			tls
+		}
+	}`, edgeports.LocalHTTPS)
+	}
+	file := fmt.Sprintf("{\n\t%s\n}\n%s {\n\t%s\n}\n", global, c.APIHost(), api)
+	if !publishesReleases() {
+		return file
+	}
+	return file + fmt.Sprintf(`%s {
 	@targets path /tuf/targets/*
 	handle @targets {
 		root * %s/current
@@ -385,5 +465,5 @@ func caddyfile(c ServerConfig, route serverRoute) string {
 		%s
 	}
 }
-`, global, c.APIHost(), api, c.DownloadHost(), releasesInContainer, strings.ReplaceAll(upstream, "\n", "\n\t"))
+`, c.Hosts()[1], releasesInContainer, strings.ReplaceAll(upstream, "\n", "\n\t"))
 }

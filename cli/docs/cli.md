@@ -1,7 +1,7 @@
 # Using the Paperboat CLI
 
 The [complete command reference](cli/README.md) documents every public `pb` command,
-including terminal sessions, SSH/SCP/SFTP/rsync, previews, tunnels, authentication,
+including terminal sessions, SSH/SCP/SFTP/rsync, tunnels, authentication,
 configuration, environment variables and vaults, teams, sends, hosted edges, diagnostics,
 updates, and runtime management. Each page includes usage, local and inherited
 flags with defaults, and links to its parent and children. Commands with examples
@@ -11,7 +11,7 @@ in their help include those examples in both formats.
 
 ```sh
 pb --help
-pb preview --help
+pb tunnel --help
 pb tunnel create --help
 pb config customize --help
 pb tunnel create --help --json
@@ -23,7 +23,7 @@ from the `cli/` directory of the repository:
 
 ```sh
 man -l docs/man/man1/pb.1
-man -l docs/man/man1/pb-preview.1
+man -l docs/man/man1/pb-tunnel.1
 # Install for your own account, without root:
 make install-man MANDIR="$HOME/.local/share/man"
 man -M "$HOME/.local/share/man" pb
@@ -55,33 +55,37 @@ Every command in this reference also runs directly from the shell. Nested action
 `--config` and `--server` settings. Input validation appears beside the field.
 Long results can be scrolled with Page Up and Page Down.
 
-`pb preview` without a target opens the Share a port screen: the ports in use here and your
-links, new links private unless you change it. `pb preview 3000` starts a
-foreground preview console in a terminal. Its default keys are `o` to open the
-URL, `b` for background handoff, `t` for durable tunnel creation, and `s` or Ctrl+C
-to stop. Background handoff requires a matching updated daemon and preserves the
-URL. Durable creation waits for readiness and creates a new URL. Custom domains
-are not automatically moved between those resources. See the [preview reference](cli/pb_preview.md)
-and [preview and tunnel guide](preview-tunnels.md).
+`pb tunnel` without a target opens the Share a port screen: the ports in use here and your
+links, new links private unless you change it. `pb tunnel 3000` starts a
+foreground temporary tunnel console in a terminal. Its default keys are `o` to open the
+URL, `b` for background handoff, `t` to keep the tunnel for good, and `s` or Ctrl+C
+to stop. The URL and its custom domains stay the same in each case. See the
+[command reference](cli/pb_tunnel.md) and [tunnel guide](tunnels.md).
 
 [Customization](cli/pb_config_customize.md) supports local command shortcuts,
 command defaults, themes, keybindings, menu ordering and visibility, favorites,
-columns and optional preview panels. Changes are staged until saved. See the
+columns and optional tunnel panels. Changes are staged until saved. See the
 [configuration example](../README.md#make-the-cli-yours) for the JSON schema and
 literal argument templates. Account synchronization is deferred.
 
 ## Local browser URLs
 
-The local browser domain is set by your Paperboat server (`ppr.boats` on the hosted
-service; `pb config local-access show` prints yours). Changing it affects
-browser URLs only and leaves Paperboat's native machine names unchanged. Set a
-custom domain with `pb config local-access domain set example.com`. Before using
-one, configure a DNS-only wildcard record `*.example.com` that resolves to
-`127.100.0.1`; Paperboat does not run a DNS server or edit DNS, resolver, hosts or VPN settings.
-The command applies local certificate trust and helper configuration before
-reporting success. These commands apply to the installed user's active config;
-check its path with `pb config path`. Applying an alternate `--config` file is
-rejected because the installed helper reads the active config. Use `pb config local-access show` to inspect the effective domain.
+Your machines and their ports open at `https://<machine>.<domain>` and
+`https://<port>.<machine>.<domain>` on your own computers and phones, and nowhere else. The domain
+is set by your Paperboat server (`ppr.boats` on the hosted service).
+
+A workspace can add a domain of its own for this: `pb domain add home.example.com --for private`
+prints the two DNS records to create once (a CNAME that proves you control the domain, and
+`*.home.example.com` to `127.100.0.1`, which is every computer's own Paperboat). When the domain
+is verified, every computer and phone of the workspace uses it by itself and shows it first; the
+names under the server's domain keep working. Nothing has to be set up on a computer, and HTTPS
+needs no second approval. The domain itself (`home.example.com`) and every other name under it with
+a DNS record of its own stay yours. It works for the workspace chosen with `pb switch`.
+
+`pb config local-access show` prints the domains and whether the workspace's own one works on this
+computer. A computer checks the domain itself before it uses it, over HTTPS at `1.1.1.1` and
+`8.8.8.8`; a network that blocks both keeps the names under the server's domain only. A router or
+Pi-hole with DNS rebinding protection must allow the domain (`pb doctor` says so).
 
 Readable names for ports are Services: `pb service publish <machine> <port> --name <name>`
 (add `--scope all-machines`, or `--scope top-level` for `<name>.<domain>`). They are stored
@@ -118,6 +122,20 @@ that address, because Paperboat does not change this computer's DNS, resolver,
 hosts file or VPN settings. The `host:port` form serves every published port
 except 80 and 443, which belong to the gateway itself (reach those with
 `https://80.<machine>.<domain>` and `https://443.<machine>.<domain>`).
+
+### Who is connecting
+
+An app on a machine learns who opens it over private access. Every HTTP request carries
+`Paperboat-User-Id`, `Paperboat-User-Email` and `Paperboat-User-Name`; when an API token or a
+recipe connects there is no person, and the request carries `Paperboat-Token-Name` instead. The
+machine that runs the app sets them from the access it has verified and removes what the other side
+sent under any `Paperboat-*` name. Values outside ASCII are encoded as RFC 2047 says. For an app
+that is not HTTP, `pb whois <address:port>` on that machine answers for a connection that is open.
+
+Let the app listen on `127.0.0.1` only: anyone who can reach its port directly can send these
+headers too. An app that ends TLS itself does not get them and must not trust them, because
+Paperboat cannot read its traffic. The same is true of an app that is also behind a TCP or TLS
+pass-through tunnel. LAN hosts and sites behind an exit node never get them.
 
 ### Coolify and other reverse proxies
 
@@ -178,7 +196,7 @@ Windows install commands with `pb machine add [--name NAME]` on an authenticated
 There is no shell selector. An installer run without an enrollment token finishes by
 running `pb login`, which adds the computer to your account.
 
-Run `pb login` (alias for `pb auth login`) to sign in through WorkOS and explicitly
+Run `pb login` to sign in through WorkOS and explicitly
 approve this CLI. The command prints a short-lived approval link and its code, and opens
 the link when possible. On a headless or remote machine,
 open that link on another device, sign in, choose the workspace (`--workspace`
@@ -191,7 +209,7 @@ removes this computer's local setup and its machine record, then adds it again.
 If already signed in, choose to keep the current account, authenticate it again, or
 sign in with another account. Non-interactive callers choose `--reauth` or
 `--change-account` explicitly. The previous login remains usable until replacement
-succeeds. `pb switch` aliases `pb auth switch` and continues selecting Personal or a
+succeeds. `pb switch` selects Personal or a
 team for new commands without moving existing resources or machine ownership.
 
 Interrupted login resumes the same approval when you rerun `pb login`. Ctrl+C and
@@ -205,12 +223,12 @@ use only the intended server and account.
 
 If local preferences are invalid, `pb --no-customization ...` bypasses them.
 `pb config customize validate`, `import`, and `reset` provide repair paths.
-Reset and other destructive commands print a confirmation command with a short-lived
-code; run it to apply the change. A preview exits with status 2 so scripts can distinguish
-it from a completed operation.
+Destructive commands ask in a terminal, and for something that cannot be undone ask you to
+type its name. Scripts pass `--yes`; without a terminal and without `--yes` nothing changes
+and the command exits with status 2.
 Reset affects local CLI preferences, not account or connection settings.
 
-Follow the command's recovery instructions after interrupted preview/tunnel or
+Follow the command's recovery instructions after interrupted tunnel or
 update operations. See [operational guidance](operations.md), [runbooks](runbooks.md),
 [configuration sync](config-sync.md), and [team lifecycle](team-lifecycle.md) for
 workflow details and boundaries. Generated documentation describes the command

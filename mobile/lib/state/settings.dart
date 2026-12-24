@@ -72,6 +72,7 @@ class Settings extends ChangeNotifier {
     s._vpnExplained = await store.read('vpnExplained') == 'yes';
     s._errorReports = await store.read('errorReports') != 'off';
     s._filesSeen = DateTime.tryParse(await store.read('filesSeen') ?? '');
+    s._composerDrafts = await store.read('composerDrafts') ?? '';
     return s;
   }
 
@@ -83,6 +84,14 @@ class Settings extends ChangeNotifier {
   bool _vpnExplained = false;
   bool _errorReports = true;
   DateTime? _filesSeen;
+  String _composerDrafts = '';
+
+  /// The unsent prompts' text, as ComposerModel writes it.
+  String get composerDrafts => _composerDrafts;
+  void setComposerDrafts(String value) {
+    _composerDrafts = value;
+    _store.write('composerDrafts', value);
+  }
 
   ThemeMode get themeMode => _themeMode;
   double get fontSize => _fontSize;

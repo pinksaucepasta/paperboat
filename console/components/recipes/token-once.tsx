@@ -1,26 +1,26 @@
 "use client"
 
 import { clientConfigQuery, useApiQuery } from "@/lib/api"
-import { CommandBlock } from "@/components/add-machine-dialog"
-import { SecretOnce } from "@/components/secret-once"
+import { installCommand, installerOf, type Installer } from "@/lib/enrollment"
+import { CommandBlock } from "@/components/command-block"
+import { OneTimeSecret } from "@/components/one-time-secret"
 import { SectionHeading } from "@/components/section"
-import { Button } from "@/components/ui/button"
 
-/** The install lines for a recipe's token; `base` is the server's installer address (client configuration). */
-export const installLines = (base: string, token: string) => ({
-  posix: `curl -fsSL ${base} | PB_RECIPE='${token}' sh`,
-  windows: `$env:PB_RECIPE='${token}'; irm ${base} | iex`,
-  actions: `- run: curl -fsSL ${base} | sh\n  env: { PB_RECIPE: "\${{ secrets.PB_RECIPE }}" }`,
+/** The install lines for a recipe's token; `installer` is the server's (client configuration). */
+export const installLines = ({ url, variables }: Installer, token: string) => ({
+  posix: installCommand({ url, variables: [...variables, ["PB_RECIPE", token]] }, "posix"),
+  windows: installCommand({ url, variables: [...variables, ["PB_RECIPE", token]] }, "powershell"),
+  actions: `- run: ${installCommand({ url, variables }, "posix")}\n  env: { PB_RECIPE: "\${{ secrets.PB_RECIPE }}" }`,
 })
 
 /** A recipe's token, shown once with the lines that install a machine from it. */
 export function TokenOnce({ token, onDone }: { token: string; onDone: () => void }) {
-  const base = useApiQuery(clientConfigQuery).data?.installer_base_url.replace(/\/+$/, "")
-  const lines = base ? installLines(base, token) : undefined
+  const config = useApiQuery(clientConfigQuery).data
+  const lines = config ? installLines(installerOf(config), token) : undefined
   return (
     <div className="flex flex-col gap-4">
       <SectionHeading title="Token" />
-      <SecretOnce secret={token} />
+      <OneTimeSecret secrets={[{ value: token, copyLabel: "Copy token" }]} onDone={onDone} start>
       {lines && (
         <div className="flex flex-col gap-3 border-t border-divider pt-4">
           <span className="text-sm text-muted-foreground">Install on Linux or macOS</span>
@@ -36,11 +36,7 @@ export function TokenOnce({ token, onDone }: { token: string; onDone: () => void
           </details>
         </div>
       )}
-      <div>
-        <Button size="lg" onClick={onDone}>
-          I saved it
-        </Button>
-      </div>
+      </OneTimeSecret>
     </div>
   )
 }

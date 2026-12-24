@@ -17,6 +17,7 @@
       "edge_failure_domain": "first-domain",
       "edge_node_id": "tunnelep_225354727613071_edge",
       "edge_process_epoch": "epoch_endpoint",
+      "entry": "",
       "host_id": "tunnelep_225354727613071_machine",
       "host_override": null,
       "kind": "tunnel_http_wss",
@@ -43,6 +44,7 @@
         "connector_session_id": "session_26488b4e-2bbe-4f4e-b50a-2ac6591c04a2",
         "route_id": "route_tunnelep_225354727613071"
       },
+      "temporary": false,
       "tunnel_id": "tunnelep_225354727613071_route",
       "resource_id": "tunnelep_225354727613071",
       "viewer_policy_generation": 3,

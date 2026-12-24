@@ -16,7 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
@@ -29,7 +29,7 @@ type session struct {
 	profile  config.Profile
 	source   *auth.Source
 	tunnel   *tunnel.PeerTerminalTunnel
-	private  *preview.NativePrivateTCPAccess
+	private  *tunnellease.NativePrivateTCPAccess
 	issuer   string
 	receiver *receiver      // collects files sent to this device (inbox_receive.go)
 	events   *accountEvents // the account long poll (account_events.go)
@@ -171,7 +171,7 @@ func (c *Core) openSession(profile config.Profile) (*session, error) {
 		return nil, failure("internal", "Paperboat could not start its network on this phone. Restart the app.", err)
 	}
 	s := &session{profile: profile, source: source, tunnel: peer, issuer: c.issuer, workspace: c.savedWorkspace(profile.Account.ID), scope: c.scopes.Add(1)}
-	s.private, err = preview.NewNativePrivateTCPAccess(preview.NativePrivateTCPAccessConfig{Grants: grantIssuer{c, s}, DialSession: peer.DialPrivateSession, DialPackets: peer.DialPrivatePackets})
+	s.private, err = tunnellease.NewNativePrivateTCPAccess(tunnellease.NativePrivateTCPAccessConfig{Grants: grantIssuer{c, s}, DialSession: peer.DialPrivateSession, DialPackets: peer.DialPrivatePackets})
 	if err != nil {
 		_ = peer.Close()
 		return nil, failure("internal", "Paperboat could not start private access on this phone. Restart the app.", err)
@@ -278,6 +278,9 @@ func (c *Core) signInStart(a arguments) (any, error) {
 	if refused := versionFailure("Paperboat could not start sign-in", err); refused != nil {
 		return nil, refused
 	}
+	if old := c.tooOld(err); old != nil {
+		return nil, old
+	}
 	if err != nil {
 		return nil, failure("network", "Paperboat could not start sign-in. Check the connection and try again.", err)
 	}
@@ -330,9 +333,13 @@ func (c *Core) signInWait(arguments) (any, error) {
 		if !serverclock.Now().Before(pending.expires) {
 			return nil, failure("expired", "The sign-in code expired before it was approved. Start again for a new code.", nil)
 		}
+		asked := time.Now()
 		tokens, err := api.PollDeviceLogin(pending.ctx, c.issuer, pending.authorization.DeviceCode, c.http)
 		if err == nil {
 			return c.finishSignIn(pending, tokens.AccessToken, tokens.RefreshToken, tokens.TokenType, tokens.CLIClientSessionID, tokens.MachineID, tokens.ExpiresIn)
+		}
+		if old := c.tooOld(err); old != nil {
+			return nil, old
 		}
 		var refused *api.APIError
 		switch {
@@ -350,7 +357,7 @@ func (c *Core) signInWait(arguments) (any, error) {
 		}
 		select {
 		case <-pending.ctx.Done():
-		case <-time.After(interval):
+		case <-time.After(api.DeviceLoginDelay(interval, time.Since(asked))):
 		}
 	}
 }
@@ -370,6 +377,9 @@ func (c *Core) finishSignIn(pending *pendingSignIn, access, refresh, tokenType, 
 	profile, err := auth.CompleteLogin(ctx, auth.LoginCompletion{Store: c.store, Client: api.New(c.issuer, credential, c.http), Issuer: c.issuer, Credential: credential, SessionID: sessionID, MachineID: machineID, AllowAccountChange: true})
 	if refused := versionFailure("This phone was approved but could not finish signing in", err); refused != nil {
 		return nil, refused
+	}
+	if old := c.tooOld(err); old != nil {
+		return nil, old
 	}
 	if err != nil {
 		return nil, failure("network", "This phone was approved but could not finish signing in. Try again.", err)

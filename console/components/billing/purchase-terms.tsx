@@ -4,7 +4,7 @@ import type { ReactNode } from "react"
 import { clientConfigQuery, useApiQuery } from "@/lib/api"
 
 /** The version of the purchase terms the server sells under, sent with every purchase; undefined until it is known. */
-export const usePurchaseTerms = () => useApiQuery(clientConfigQuery).data?.purchase_consent.version
+export const usePurchaseTerms = () => useApiQuery(clientConfigQuery).data?.purchase_consent?.version
 
 /**
  * One line beside a buy button. The buyer agrees to the full wording on Stripe's payment page, which refuses to

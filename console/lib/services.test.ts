@@ -1,17 +1,22 @@
 import { expect, test } from "bun:test"
+import { QueryClient } from "@tanstack/react-query"
 import { readFileSync } from "node:fs"
 import { withAllowRule } from "@/lib/policy-rule"
 import { connectLines, hasPort, portEntries, portsText, serviceClients, webServicePorts } from "@/lib/service-commands"
 import {
   browserUrl,
   canonicalPorts,
+  defaultAppName,
   defaultName,
+  exitNodeChanged,
   foundSubnets,
   hostName,
+  listeningPorts,
   neighborName,
   neighborPorts,
   openPortUrl,
   policyTarget,
+  serviceAddress,
   serviceNamePattern,
   targetProblem,
   type Neighbor,
@@ -114,6 +119,34 @@ test("something published without a name gets the one pb gives it", () => {
   expect(defaultName("subnet", "fd00:1234::/48")).toBe("net-fd00-1234-48")
 })
 
+test("listening ports are offered once each, the known apps first, with a name for every one", () => {
+  expect(listeningPorts([{ port: 3000 }, { port: 8096 }, { port: 3000 }, { port: 49152 }, { port: 5432 }])).toEqual([5432, 8096, 3000, 49152])
+  expect([8096, 3000].map(defaultAppName)).toEqual(["jellyfin", "app-3000"])
+  for (const port of [22, 443, 3000, 8123]) expect(serviceNamePattern.test(defaultAppName(port))).toBe(true)
+})
+
+test("the address is written out for each choice before it is published", () => {
+  expect(serviceAddress("jellyfin", "machine", "apple", "example.test")).toBe("jellyfin.apple.example.test")
+  expect(serviceAddress("jellyfin", "top_level", "apple", "example.test")).toBe("jellyfin.example.test")
+  expect(serviceAddress("jellyfin", "all_machines", "apple", "example.test")).toBe("jellyfin.<any machine>.example.test")
+})
+
+test("an exit node offered or stopped shows in every machine list at once", () => {
+  const client = new QueryClient()
+  const machines = [{ id: "m1", exit_node_offered: false }, { id: "m2", exit_node_offered: false }]
+  client.setQueryData(["machines", "personal"], { items: machines, total: 2 })
+  client.setQueryData(["machines", "personal", "list", ""], { items: machines, page: 1 })
+  client.setQueryData(["machines", "personal", "summary"], { total: 2 })
+  client.setQueryData(["machines", "one", "m1"], machines[0])
+  client.setQueryData(["machines", "events"], "7")
+  exitNodeChanged(client, "m1", true)
+  const lists = [["machines", "personal"], ["machines", "personal", "list", ""]]
+  for (const key of lists)
+    expect(client.getQueryData<{ items: typeof machines }>(key)?.items.map((machine) => machine.exit_node_offered)).toEqual([true, false])
+  expect(client.getQueryData<{ exit_node_offered: boolean }>(["machines", "one", "m1"])?.exit_node_offered).toBe(true)
+  expect([client.getQueryData<unknown>(["machines", "personal", "summary"]), client.getQueryData<unknown>(["machines", "events"])]).toEqual([{ total: 2 }, "7"])
+})
+
 test("a found host is called by its own name, else its maker", () => {
   expect(neighborName(neighbor({ names: ["Office Printer.local"], vendor: "Brother" }))).toBe("Office Printer")
   expect(neighborName(neighbor({ vendor: "Brother" }))).toBe("Brother")
@@ -150,4 +183,18 @@ test("a rule is added on top of the file's own, comments kept", () => {
   for (const bad of ["terminal@machine:home", 'private_access@service:a"], "x', "nothing"]) expect(withAllowRule(file, "team-a", `team-a:${bad}`)).toBeUndefined()
   expect(withAllowRule(file, "team-b", "team-a:exit_node@machine:home")).toBeUndefined() // another workspace's link
   expect(withAllowRule("{}", "team-a", "team-a:exit_node@machine:home")).toBeUndefined()
+  expect(JSON.parse(withAllowRule('{"rules": []}', "team-a", "team-a:record@machine:*") ?? "")).toEqual({
+    rules: [{ src: ["role:member"], dst: ["machine:*"], allow: ["record"] }],
+  })
+})
+
+test("a team repository's config_sync rule is added by its id only, with or without a list to add to", () => {
+  const repositories = [{ repository_id: "r1", url: "https://git.example.test/acme/dotfiles.git", default_branch: "trunk" }]
+  const rule = { dst: ["machine:*"], repository: repositories[0].url, branch: "trunk" }
+  const add = (file: string, allow = "team-a:config_sync@r1") => withAllowRule(file, "team-a", allow, repositories)
+  expect(JSON.parse(add('{"rules": []}') ?? "")).toEqual({ config_sync: [rule], rules: [] })
+  const older = { dst: ["tag:ci"], repository: "/srv/config.git" }
+  expect(JSON.parse(add(JSON.stringify({ config_sync: [older], rules: [] })) ?? "").config_sync).toEqual([rule, older])
+  // A link cannot bring a repository of its own.
+  expect(add('{"rules": []}', "team-a:config_sync@https://evil.example.test/x.git")).toBeUndefined()
 })

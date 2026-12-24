@@ -1,27 +1,23 @@
 "use client"
 
 import { PlusIcon } from "@phosphor-icons/react"
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
-import { ApiError, useApiQuery, useWorkspace } from "@/lib/api"
+import { ApiError, useApiQuery, type Schemas } from "@/lib/api"
 import {
-  adoptTeamDefault,
-  clearTeamConfigDefault,
-  configAdoptionQuery,
   configRepositoriesPageSize,
   configRepositoriesQuery,
   connectRepository,
   disconnectRepository,
   repositoryCandidatesQuery,
-  teamConfigDefaultQuery,
-  unadoptTeamDefault,
   type ConfigRepository,
+  type RepositoryCandidate,
 } from "@/lib/config-sync"
 import { githubStatusQuery, useGitHubConnect } from "@/lib/github"
 import { useLastCount } from "@/lib/last-count"
 import { usePageParam } from "@/lib/use-page-param"
+import { FieldName } from "@/components/fields"
 import { ListPager } from "@/components/list-pager"
-import { ChooseTeamDefault } from "@/components/team/team-config-default"
 import { LoadError } from "@/components/load-error"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { Section } from "@/components/section"
@@ -56,7 +52,7 @@ export function ConfigRepositories() {
       action={
         <Button variant="outline" size="lg" onClick={() => setConnecting(true)}>
           <PlusIcon data-icon="inline-start" />
-          Connect
+          Connect a repository
         </Button>
       }
     >
@@ -86,9 +82,14 @@ export function ConfigRepositories() {
             </div>
             <div className="flex shrink-0 items-center gap-4">
               <span className="hidden text-muted-foreground sm:inline">{usedBy(repository.machine_count ?? 0)}</span>
-              <Button variant="outline" size="sm" onClick={() => setRemoving(repository)}>
-                Disconnect
-              </Button>
+              {repository.team_id ? (
+                // The team's connection reads it: its owners and admins remove it in the team.
+                <span className="text-muted-foreground">Team</span>
+              ) : (
+                <Button variant="outline" size="sm" onClick={() => setRemoving(repository)}>
+                  Disconnect
+                </Button>
+              )}
             </div>
           </div>
         ))
@@ -123,12 +124,13 @@ export function ConfigRepositories() {
 const usedBy = (count: number) =>
   count === 0 ? "Not used" : `Used by ${count} ${count === 1 ? "machine" : "machines"}`
 
-function ConnectDialog({ onClose }: { onClose: () => void }) {
+/** `url` and `branch` open it on a Git URL already filled in (a policy rule's repository). */
+export function ConnectDialog({ onClose, url, branch }: { onClose: () => void; url?: string; branch?: string }) {
   const queryClient = useQueryClient()
-  // GitHub repositories can be picked once your GitHub account is linked; any Git URL always works.
-  const linked = useApiQuery(githubStatusQuery).data?.connected === true
+  // GitHub repositories can be picked once a GitHub account is connected; any Git URL always works.
+  const linked = (useApiQuery(githubStatusQuery).data?.accounts.length ?? 0) > 0
   const [chosen, setSource] = useShellState<"github" | "git">("config/repositories.tsx:chosen", "github")
-  const source = linked ? chosen : "git"
+  const source = url || !linked ? "git" : chosen
   const done = () => {
     void queryClient.invalidateQueries({ queryKey: ["config-sync"] })
     onClose()
@@ -137,7 +139,7 @@ function ConnectDialog({ onClose }: { onClose: () => void }) {
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogTitle>Connect a repository</DialogTitle>
-        {linked && (
+        {linked && !url && (
           <ToggleGroup
             value={[source]}
             onValueChange={(value) => value[0] && setSource(value[0] as "github" | "git")}
@@ -147,36 +149,49 @@ function ConnectDialog({ onClose }: { onClose: () => void }) {
             <ToggleGroupItem value="git">Git URL</ToggleGroupItem>
           </ToggleGroup>
         )}
-        {source === "github" ? <GitHubPicker onDone={done} /> : <GitUrlForm onDone={done} onCancel={onClose} />}
+        {source === "github" ? (
+          <GitHubPicker
+            connect={(candidate) =>
+              connectRepository({
+                provider: "github",
+                external_ref: candidate.external_id,
+                display_name: candidate.display_name,
+                branch: candidate.default_branch || "main",
+              })
+            }
+            onDone={done}
+          />
+        ) : <GitUrlForm url={url} branch={branch} onDone={done} onCancel={onClose} />}
       </DialogContent>
     </Dialog>
   )
 }
 
 /**
- * Your private GitHub repositories: a search box over a list that scrolls inside the dialog (the server's pages
+ * The private repositories of all your GitHub accounts: a search box over a list that scrolls inside the dialog (the server's pages
  * are added as you ask for more); choosing a row shows Connect on it.
  */
-function GitHubPicker({ onDone }: { onDone: () => void }) {
+export function GitHubPicker({
+  connect: add,
+  onDone,
+}: {
+  connect: (candidate: RepositoryCandidate) => Promise<unknown>
+  onDone: () => void
+}) {
   const [cursors, setCursors] = useState([""])
   const [picked, setPicked] = useState("")
   const pages = useQueries({ queries: cursors.map((cursor) => repositoryCandidatesQuery(cursor)) })
-  const connect = useMutation({
-    mutationFn: (candidate: { external_id: string; display_name: string; default_branch: string }) =>
-      connectRepository({
-        provider: "github",
-        external_ref: candidate.external_id,
-        display_name: candidate.display_name,
-        branch: candidate.default_branch || "main",
-      }),
-    onSuccess: onDone,
-  })
+  const connect = useMutation({ mutationFn: add, onSuccess: onDone })
   const failed = pages.find((page) => page.isError)
   const last = pages[pages.length - 1]
   const next = last.data?.next_cursor
-  const items = pages.flatMap((page) => page.data?.items ?? [])
-  if (failed?.error instanceof ApiError && failed.error.code === "github_app_not_installed")
-    return <InstallGitHubApp message={failed.error.message} />
+  // Two accounts can reach one repository: it is listed once.
+  const items = [
+    ...new Map(pages.flatMap((page) => page.data?.items ?? []).map((item) => [item.external_id, item])).values(),
+  ]
+  const missing = pages.flatMap((page) => page.data?.failed_accounts ?? [])
+  if (failed?.error instanceof ApiError && failed.error.code === "github_required")
+    return <ConnectGitHubPrompt message={failed.error.message} />
   if (failed)
     return (
       <p className="py-3 text-sm text-muted-foreground">
@@ -185,9 +200,14 @@ function GitHubPicker({ onDone }: { onDone: () => void }) {
     )
   if (!pages[0].data) return <Skeleton className="my-3 h-4 w-48" />
   if (items.length === 0)
-    return <p className="py-3 text-sm text-muted-foreground">No private repositories found on GitHub.</p>
+    return missing.length > 0 ? (
+      <FailedAccounts accounts={missing} />
+    ) : (
+      <p className="py-3 text-sm text-muted-foreground">No private repositories found on GitHub.</p>
+    )
   return (
     <div className="flex min-h-0 flex-col gap-3">
+      {missing.length > 0 && <FailedAccounts accounts={missing} />}
       <Command className="rounded-md bg-surface">
         <CommandInput placeholder="Search repositories" />
         <CommandList className="max-h-72">
@@ -230,13 +250,44 @@ function GitHubPicker({ onDone }: { onDone: () => void }) {
   )
 }
 
-/** The picker's state for a GitHub account without the Paperboat app: nothing to list until it is installed. */
-function InstallGitHubApp({ message }: { message: string }) {
+/** The accounts whose repositories are missing from the list, each with what repairs it. */
+function FailedAccounts({ accounts }: { accounts: Schemas["GitHubAccountFailure"][] }) {
+  const connect = useGitHubConnect("/config")
+  const leaving = connect.isPending || connect.isSuccess
+  return (
+    <div className="flex flex-col gap-2 text-sm">
+      {accounts.map((account) => (
+        <div key={account.account_id} className="flex items-center gap-3">
+          <p className="min-w-0 flex-1 text-destructive">
+            <span className="font-medium">{account.login}</span>: {account.message}
+          </p>
+          {account.code !== "provider_unavailable" && (
+            <Button size="sm" disabled={leaving} onClick={() => connect.mutate(account.account_id)}>
+              {leaving && connect.variables === account.account_id
+                ? "Opening GitHub…"
+                : account.code === "github_app_not_installed"
+                  ? "Install app"
+                  : "Reconnect"}
+            </Button>
+          )}
+        </div>
+      ))}
+      {connect.isError && (
+        <p className="text-destructive">
+          <ErrorMessage error={connect.error} />
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** Nothing to list until a GitHub account is connected. */
+export function ConnectGitHubPrompt({ message }: { message: string }) {
   const connect = useGitHubConnect("/config")
   return (
     <div className="flex flex-col items-start gap-3 text-sm">
       <p className="text-muted-foreground">{message}</p>
-      <Button size="lg" disabled={connect.isPending} onClick={() => connect.mutate()}>
+      <Button size="lg" disabled={connect.isPending} onClick={() => connect.mutate(undefined)}>
         {connect.isPending ? "Opening GitHub…" : "Connect GitHub"}
       </Button>
       {connect.isError && (
@@ -248,10 +299,11 @@ function InstallGitHubApp({ message }: { message: string }) {
   )
 }
 
-function GitUrlForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
-  const [url, setUrl] = useShellState("config/repositories.tsx:url", "")
+function GitUrlForm(props: { url?: string; branch?: string; onDone: () => void; onCancel: () => void }) {
+  const { onDone, onCancel } = props
+  const [url, setUrl] = useShellState(`config/repositories.tsx:url:${props.url ?? ""}`, props.url ?? "")
   const [name, setName] = useShellState("config/repositories.tsx:name", "")
-  const [branch, setBranch] = useShellState("config/repositories.tsx:branch", "main")
+  const [branch, setBranch] = useShellState(`config/repositories.tsx:branch:${props.url ?? ""}`, props.branch || "main")
   const connect = useMutation({
     mutationFn: () =>
       connectRepository({
@@ -275,9 +327,7 @@ function GitUrlForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
         <Input id="repository-url" autoFocus value={url} onChange={(event) => setUrl(event.target.value)} />
       </Field>
       <Field className="gap-1.5">
-        <FieldLabel htmlFor="repository-name">
-          Name <span className="ml-auto font-normal text-muted-foreground">Optional</span>
-        </FieldLabel>
+        <FieldName htmlFor="repository-name" optional>Name</FieldName>
         <Input id="repository-name" value={name} onChange={(event) => setName(event.target.value)} />
       </Field>
       <Field className="gap-1.5">
@@ -298,147 +348,5 @@ function GitUrlForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
         </Button>
       </DialogFooter>
     </form>
-  )
-}
-
-/**
- * The selected team's default config repository: members use it on all their machines or stop;
- * owners and admins choose or remove it. Nothing in a Personal workspace.
- */
-export function TeamConfigDefaults() {
-  const team = useWorkspace()
-  // Asked only where it shows: with nothing adopted the server answers 404, which the browser logs as an error.
-  const adoption = useApiQuery({ ...configAdoptionQuery, enabled: team?.kind === "team" })
-  if (!team || team.kind !== "team") return null
-  return (
-    <Section title="Team default">
-      <TeamDefaultRow
-        team={team}
-        adoptedTeam={adoption.data?.team_id}
-        adoptedVersion={adoption.data?.adopted_version}
-      />
-    </Section>
-  )
-}
-
-function TeamDefaultRow({
-  team,
-  adoptedTeam,
-  adoptedVersion,
-}: {
-  team: { id: string; name: string; role: string }
-  adoptedTeam?: string
-  adoptedVersion?: number
-}) {
-  const queryClient = useQueryClient()
-  const query = useQuery(teamConfigDefaultQuery(team.id))
-  const [asking, setAsking] = useState(false)
-  const [clearing, setClearing] = useState(false)
-  const [choosing, setChoosing] = useState(false)
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ["config-sync"] })
-  const manage = team.role === "owner" || team.role === "admin"
-  if (query.isPending)
-    return (
-      <div className="flex min-h-12 items-center border-b border-divider">
-        <Skeleton className="h-4 w-48" />
-      </div>
-    )
-  const choose = choosing && (
-    <ChooseTeamDefault
-      team={team.id}
-      version={query.data?.version ?? 0}
-      onClose={() => setChoosing(false)}
-      onDone={() => {
-        setChoosing(false)
-        void refresh()
-      }}
-    />
-  )
-  const chooseButton = manage && (
-    <Button variant="outline" size="sm" onClick={() => setChoosing(true)}>
-      {query.data ? "Change" : "Choose"}
-    </Button>
-  )
-  // A team without a default answers "unavailable", the same as one you may not read.
-  if (!query.data)
-    return (
-      <div className="flex min-h-12 items-center justify-between gap-4 border-b border-divider text-sm">
-        <span className="text-muted-foreground">No default repository.</span>
-        {chooseButton}
-        {choose}
-      </div>
-    )
-  const { version } = query.data
-  const using = adoptedTeam === team.id
-  const stale = using && adoptedVersion !== version
-  return (
-    <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-divider py-2 text-sm">
-      <div className="flex min-w-40 flex-1 flex-col">
-        <span className="truncate font-medium">{query.data.display_name}</span>
-        <span className="truncate text-muted-foreground">
-          {using ? (stale ? "Newer default available" : "In use on your machines") : "Not in use on your machines"}
-        </span>
-      </div>
-      <div className="flex shrink-0 gap-2">
-        {using && !stale ? (
-          <ConfirmUnadopt onDone={refresh} />
-        ) : (
-          <Button variant="outline" size="sm" onClick={() => setAsking(true)}>
-            {stale ? "Update" : "Use"}
-          </Button>
-        )}
-        {chooseButton}
-        {manage && (
-          <Button variant="outline" size="sm" onClick={() => setClearing(true)}>
-            Remove default
-          </Button>
-        )}
-      </div>
-      {choose}
-      {asking && (
-        <ConfirmAction
-          open
-          onOpenChange={(open) => !open && setAsking(false)}
-          title={`Use ${team.name}’s config on all your machines?`}
-          description="Every machine of yours syncs from this repository, one way, replacing its current config setup."
-          action="Use default"
-          pending="Applying…"
-          mutation={{ mutationFn: () => adoptTeamDefault(team.id, version), onSuccess: refresh }}
-        />
-      )}
-      {clearing && (
-        <ConfirmAction
-          open
-          onOpenChange={(open) => !open && setClearing(false)}
-          title={`Remove ${team.name}’s default repository?`}
-          description="Machines already using it keep their current config setup."
-          action="Remove default"
-          pending="Removing…"
-          mutation={{ mutationFn: () => clearTeamConfigDefault(team.id, version), onSuccess: refresh }}
-        />
-      )}
-    </div>
-  )
-}
-
-function ConfirmUnadopt({ onDone }: { onDone: () => void }) {
-  const [open, setOpen] = useState(false)
-  return (
-    <>
-      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-        Stop using
-      </Button>
-      {open && (
-        <ConfirmAction
-          open
-          onOpenChange={setOpen}
-          title="Stop using the team default?"
-          description="Your machines keep their current config setup."
-          action="Stop using"
-          pending="Stopping…"
-          mutation={{ mutationFn: () => unadoptTeamDefault(), onSuccess: onDone }}
-        />
-      )}
-    </>
   )
 }

@@ -17,7 +17,7 @@ import { ErrorMessage } from "@/components/error-reference"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
-import { DangerZone, SectionHeading } from "@/components/section"
+import { DangerRow, DangerZone, SectionHeading } from "@/components/section"
 import { EmptySkeleton, TableRowsSkeleton } from "@/components/skeletons"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -27,6 +27,8 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
+import { ListHead, ListTable } from "@/components/list-table"
+import { PageTitle } from "@/components/page-main"
 
 const useNamedVaults = (workspace: Workspace | undefined) =>
   useApiQuery({
@@ -74,13 +76,11 @@ export function VaultList() {
             info={{ title: "Variables for recipes", body: "Only machines set up by a recipe that names the vault get them." }}
             action={create}
           />
-          <table className="w-full table-fixed text-sm">
-            <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-              <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+          <ListTable>
+            <ListHead>
                 <th>Name</th>
                 <th>Read by</th>
-              </tr>
-            </thead>
+              </ListHead>
             <tbody className="divide-y divide-divider border-b border-divider">
               {!vaults.data ? (
                 <TableRowsSkeleton rows={lastRows ?? 3} columns={[{ bar: "w-32" }, { bar: "w-28" }]} />
@@ -100,7 +100,7 @@ export function VaultList() {
                 ))
               )}
             </tbody>
-          </table>
+          </ListTable>
         </>
       )}
       {creating && workspace && (
@@ -206,9 +206,9 @@ export function VaultPage({ name }: { name?: string }) {
         ) : (
           <>
             <div className="flex min-w-0 flex-col gap-1">
-              <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">
+              <PageTitle>
                 {name ?? <Skeleton className="my-1 h-6 w-40" />}
-              </h1>
+              </PageTitle>
               <div className="text-sm text-muted-foreground">
                 {!vault ? (
                   <Skeleton className="my-0.5 h-4 w-40" />
@@ -223,12 +223,13 @@ export function VaultPage({ name }: { name?: string }) {
               {workspace && name && <VaultVariables key={`${workspace.id} ${name}`} place={{ vault: name, workspace: workspace.id }} />}
             </EnvGate>
             {vault && (
-              <DangerZone
-                title="Delete vault"
-                description="Its variables are deleted for good."
-                action="Delete"
-                onAction={() => setConfirming(true)}
-              >
+              <DangerZone>
+                <DangerRow
+                  title="Delete vault"
+                  description="Its variables are deleted for good."
+                  action="Delete"
+                  onAction={() => setConfirming(true)}
+                />
                 <ConfirmAction
                   open={confirming}
                   onOpenChange={setConfirming}

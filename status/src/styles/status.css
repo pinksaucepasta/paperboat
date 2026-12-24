@@ -141,7 +141,7 @@ details.incident > summary::-webkit-details-marker { display: none; }
 .update-time { color: var(--fog); font-size: 12px; }
 .phases { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 16px 10px; padding: 0; list-style: none; font-size: 12px; color: var(--fog); }
 .phases li { display: inline-flex; align-items: center; gap: 6px; }
-.phases li + li::before { content: "›"; color: var(--rule); margin-right: 2px; }
+.phases li + li::before { content: ""; width: 5px; height: 5px; border: solid var(--fog); border-width: 1px 1px 0 0; transform: rotate(45deg); margin-right: 4px; }
 .phases li.is-current { color: var(--ink); font-weight: 600; }
 .phases li.is-done { color: var(--st-ok); }
 

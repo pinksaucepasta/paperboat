@@ -43,7 +43,7 @@ type mcpEditInput struct {
 	All bool   `json:"all,omitempty" jsonschema:"replace every occurrence"`
 }
 
-type mcpPreviewInput struct {
+type mcpShareInput struct {
 	mcpcatalog.Workspace
 	Target    string `json:"target" jsonschema:"what runs on this computer: a port (3000) or a URL"`
 	Access    string `json:"access,omitempty" jsonschema:"who can open it: private is only the person (default)"`
@@ -85,10 +85,10 @@ func (s *mcpServer) localTools() []mcpcatalog.Tool {
 				}
 				return s.pbJSON(ctx, caller.Workspace, append([]string{"send", "--json", fmt.Sprintf("--to=%v", machine["id"]), "--"}, in.Paths...)...)
 			}),
-		mcpcatalog.New(mcpcatalog.Tool{Name: "preview_create", Title: "Share a local app", Toolset: "previews", Kind: change, OpenWorld: true, Timeout: 2 * time.Minute,
-			Description: "Give something running on this computer a temporary address. Private by default; team or public needs the person's approval."},
+		mcpcatalog.New(mcpcatalog.Tool{Name: "tunnel_share", Title: "Share a local app", Toolset: "tunnels", Kind: change, OpenWorld: true, Timeout: 2 * time.Minute,
+			Description: "Give something running on this computer a temporary tunnel: it ends when it is stopped or its time is up. Private by default; team or public needs the person's approval."},
 			map[string][]string{"access": {"private", "team", "public"}},
-			func(in mcpPreviewInput, _ mcpcatalog.Names) string {
+			func(in mcpShareInput, _ mcpcatalog.Names) string {
 				switch in.Access {
 				case "team":
 					return "Let teammates with access open " + strconv.Quote(in.Target) + " on this computer."
@@ -97,17 +97,17 @@ func (s *mcpServer) localTools() []mcpcatalog.Tool {
 				}
 				return ""
 			},
-			func(ctx context.Context, caller *mcpcatalog.Caller, in mcpPreviewInput) (any, error) {
+			func(ctx context.Context, caller *mcpcatalog.Caller, in mcpShareInput) (any, error) {
 				if in.Access == "" {
 					in.Access = "private"
 				}
-				args := []string{"preview", "--background", "--json", "--" + in.Access}
+				args := []string{"tunnel", "--background", "--json", "--" + in.Access}
 				if in.ExpiresIn != "" {
 					args = append(args, "--ttl="+in.ExpiresIn)
 				}
 				answer, err := s.pbJSON(ctx, caller.Workspace, append(args, "--", in.Target)...)
 				if lease, ok := answer.(map[string]any); ok {
-					return mcpSubset(lease, "id", "endpoint", "state", "access_mode", "effective_access", "user_deadline", "target"), err
+					return mcpSubset(lease, "id", "name", "stable_endpoint", "summary_code", "access_mode", "effective_access", "expires_at", "target"), err
 				}
 				return answer, err
 			}),

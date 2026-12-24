@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/http"
 	"net/netip"
 	"strconv"
 	"sync"
@@ -91,11 +92,46 @@ func TestAServiceOfAMachineNotListedAnswers(t *testing.T) {
 	if host, ok := x.c.inventory.lanAt(netip.MustParseAddr("100.127.128.5")); !ok || !host.online || host.name != "nas.lab.example.test" {
 		t.Errorf("the service is %+v, %v", host, ok)
 	}
+	if row := x.c.inventory.lanRows()["mch_team"][0]; row["address"] != "100.127.128.5" || row["localAddress"] != "127.100.128.5" {
+		t.Errorf("the service's row = %v, want its phone and computer IPs", row)
+	}
 	_, routes, _ := x.c.inventory.routeSnapshot()
 	if len(routes) != 1 || routes["nas.lab.example.test"].ServiceID != "svc_nas" {
 		t.Errorf("routes = %+v, want the service alone", routes)
 	}
 	if _, ok := x.v.dns.lookup(t.Context(), "lab"); ok {
 		t.Error("the machine itself has a name")
+	}
+}
+
+// Wake's page: the hosts' network cards and last wakes; a refusal the app words itself keeps its code.
+func TestWakeStatusAndRefusals(t *testing.T) {
+	refusal := "machine_offline"
+	c, _ := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			refuse(w, http.StatusConflict, refusal)
+			return
+		}
+		if r.URL.Query().Get("machine_id") != "mch_nas" {
+			t.Errorf("listed %q", r.URL.RawQuery)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"items":[{"id":"svc_a","kind":"host","mac":"3c:5a:b4:12:9f:01","wake":{"state":"not_sent","error":"no route"}},`+
+			`{"id":"svc_b","kind":"host"},{"id":"svc_net","kind":"subnet"}]}`)
+	})
+	items := call(t, c, "service.wakeStatus", `{"machineId":"mch_nas"}`)["items"].([]any)
+	if len(items) != 2 {
+		t.Fatalf("items = %v, want the two hosts", items)
+	}
+	if got := items[0].(map[string]any); got["mac"] != "3c:5a:b4:12:9f:01" || got["state"] != "not_sent" || got["error"] != "no route" {
+		t.Errorf("first = %v", got)
+	}
+	if got := items[1].(map[string]any); got["mac"] != "" || got["state"] != nil {
+		t.Errorf("second = %v", got)
+	}
+	for _, refusal = range []string{"machine_offline", "no_mac"} {
+		if got := callCode(c, "service.wake", `{"serviceId":"svc_a"}`); got != refusal {
+			t.Errorf("wake refused with %q, the app got %q", refusal, got)
+		}
 	}
 }

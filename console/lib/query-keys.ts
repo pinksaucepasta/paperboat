@@ -1,9 +1,12 @@
+import type { PublicationFilters } from "@/lib/tunnels"
+
 /**
  * Query keys shared by browser queries (`lib/api.ts`) and the server prefetch
  * (`lib/server/prefetch.ts`), so data fetched on the server lands where the browser looks for it.
  */
 export const queryKeys = {
   me: ["me"],
+  preferences: ["me", "preferences"],
   clientConfig: ["client-configuration"],
   announcements: ["announcements"],
   workspaces: ["workspaces"],
@@ -30,10 +33,11 @@ export const queryKeys = {
   githubStatus: ["github-status"],
   /** A tunnels page; `options` as tunnelsPageQuery takes them (lib/tunnels.ts). */
   tunnelsPage: (workspace: string, options: object) => ["tunnels", workspace, "page", options],
+  /** A page of tunnels; `options` as publicationsQuery takes them (lib/tunnels.ts). */
+  publications: (workspace: string, options: PublicationFilters) => ["tunnels", workspace, "all", options],
   /** A config-sync status page; `options` as configStatusQuery takes them (lib/config-sync.ts). */
   configStatus: (options: { workspace: string; q?: string; state?: string; machine?: string; page?: number }) => ["config-sync", options],
-  configRepositories: (page: number, workspace: string) => ["config-sync", "repositories", page, workspace] as const,
-  teamConfigDefault: (team: string) => ["config-sync", "team-default", team] as const,
+  configRepositories: (page: number) => ["config-sync", "repositories", page] as const,
   /** `params`: the activity filter as its query string (lib/logs.ts activityParams). */
   activity: (params: string) => ["activity", params],
   machineOverview: ["machines", "overview"],
@@ -53,7 +57,6 @@ export const queryKeys = {
   machine: (id: string) => ["machines", "one", id],
   /** One terminal with its sharing (lib/terminal/queries.ts). */
   terminal: (id: string) => ["terminal-sessions", id] as const,
-  preview: (id: string) => ["preview", id] as const,
   tunnel: (id: string) => ["tunnel", id] as const,
   tunnelRoutes: (id: string) => ["tunnel", id, "routes"] as const,
   /** The last change the server told of (lib/presence-live.ts). */

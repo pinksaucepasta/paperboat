@@ -788,7 +788,7 @@ const (
 )
 
 // machineInboxShare makes a share link for one file of a machine's Inbox, as the console's Share dialog does
-// (console/lib/files.ts share, new-preview.tsx Starting): a file preview until now+lifetime, then a bounded wait for
+// (console/lib/files.ts share, new-tunnel.tsx Starting): a file temporary tunnel until now+lifetime, then a bounded wait for
 // the edge to route it.
 func (c *Core) machineInboxShare(a arguments) (any, error) {
 	machineID, fileID, access, hours := a.str("machineId"), a.str("fileId"), a.str("accessMode"), a.integer("lifetimeHours")
@@ -812,7 +812,7 @@ func (c *Core) machineInboxShare(a arguments) (any, error) {
 		return nil, shareFailure(step, err)
 	}
 	for deadline := time.Now().Add(shareReadyWait); ; {
-		lease, err := client.GetPreviewLease(ctx, id)
+		lease, err := client.GetTunnelLease(ctx, id)
 		if err != nil {
 			return nil, remoteFailure(step, err)
 		}
