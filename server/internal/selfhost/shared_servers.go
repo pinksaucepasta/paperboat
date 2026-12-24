@@ -102,12 +102,26 @@ func (s *Service) CreateShareCode(ctx context.Context, actor string, scope Scope
 
 // lockServer serializes everything that decides who has a server and what it runs. scope has to have it.
 func lockServer(ctx context.Context, tx *db.Tx, id string, scope Scope) error {
-	var one int
-	err := tx.QueryRow(ctx, `SELECT 1 FROM paperboat.selfhost_servers WHERE server_id=$1 FOR UPDATE`, id).Scan(&one)
+	return lockServerRow(id, scope, func(query string, args ...any) error {
+		var one int
+		return tx.QueryRow(ctx, query, args...).Scan(&one)
+	})
+}
+
+// lockServerSQL is lockServer in a database/sql transaction.
+func lockServerSQL(ctx context.Context, tx *sql.Tx, id string, scope Scope) error {
+	return lockServerRow(id, scope, func(query string, args ...any) error {
+		var one int
+		return tx.QueryRowContext(ctx, query, args...).Scan(&one)
+	})
+}
+
+func lockServerRow(id string, scope Scope, find func(query string, args ...any) error) error {
+	err := find(`SELECT 1 FROM paperboat.selfhost_servers WHERE server_id=$1 FOR UPDATE`, id)
 	if err == nil { // read under the lock
-		err = tx.QueryRow(ctx, `SELECT 1 FROM paperboat.selfhost_server_scopes WHERE server_id=$1 AND scope_kind=$2 AND scope_id=$3`, id, scope.Kind, scope.ID).Scan(&one)
+		err = find(`SELECT 1 FROM paperboat.selfhost_server_scopes WHERE server_id=$1 AND scope_kind=$2 AND scope_id=$3`, id, scope.Kind, scope.ID)
 	}
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) { // pgx's own matches it too
 		return ErrServerNotFound
 	}
 	return err
@@ -254,10 +268,10 @@ func (s *Service) changeShare(ctx context.Context, actor string, scope Scope, id
 			}
 			if node != "" {
 				drained = append(drained, node)
-				if !here { // unlike a switch turned off, nothing of scope's goes on until the drain ends
-					if err = leaveRole(ctx, tx, id, capability, scope); err != nil {
-						return err
-					}
+			}
+			if !here { // unlike a switch turned off, nothing of scope's goes on until the drain ends, also when it began before
+				if err = leaveRole(ctx, tx, id, capability, scope); err != nil {
+					return err
 				}
 			}
 		}

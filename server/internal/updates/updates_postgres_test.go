@@ -317,6 +317,30 @@ func TestAMachineThatWasOffIsUpdatedWhenItReturns(t *testing.T) {
 	w.shows("done; Backup updated " + v1 + "; Server updated " + v2 + "; us skipped " + v1 + "; eu skipped " + v1 + "; Console updated " + v2)
 }
 
+// A machine that was off while the version failed in its region does not get it when it returns, only when the region is tried again.
+func TestAMachineThatReturnsDoesNotGetWhatFailedInItsRegion(t *testing.T) {
+	w := newWorld(t)
+	w.exec(`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at='epoch' WHERE id='upd-eu-1'`)
+	w.start("upd_test_back_1")
+	w.does("main", installation.TaskBackup)
+	w.does("main", installation.TaskUpdate)
+	w.updates("upd-us-1")
+	if got := w.asked(); got != "upd-eu-2 to "+v2 {
+		t.Fatalf("asked %q", got)
+	}
+	w.ends("upd-eu-2", "rolled_back", v1)
+	w.exec(`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now()+interval '1 hour' WHERE id='upd-eu-1'`)
+	w.tick()
+	if got := w.asked(); got != "" {
+		t.Fatalf("asked %q, though the version failed in that region\n%s", got, w)
+	}
+	if _, err := w.s.UpdateRegion(t.Context(), operator, "eu"); err != nil {
+		t.Fatal(err)
+	}
+	w.updates("upd-eu-1")
+	w.updates("upd-eu-2")
+}
+
 func TestAShortStopIsAskedForFirst(t *testing.T) {
 	w := newWorld(t)
 	w.room = installation.Room{MemoryNeeded: 2, MemoryFree: 1}

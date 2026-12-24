@@ -74,6 +74,17 @@ func (s *Service) requestUpdate(ctx context.Context, actor string, scope Scope, 
 		return out, err
 	}
 	defer func() { returnErr = withTransactionRollbackFailure("request_update", returnErr, tx.Rollback()) }()
+	if scope.Kind != "global" {
+		var server sql.NullString
+		if err = tx.QueryRowContext(ctx, `SELECT server_id FROM paperboat.selfhost_installations WHERE id=$1`, installationID).Scan(&server); err != nil {
+			return out, err
+		}
+		if server.Valid { // an installation can be without a server
+			if err = lockServerSQL(ctx, tx, server.String, scope); err != nil {
+				return out, err
+			}
+		}
+	}
 	err = tx.QueryRowContext(ctx, `INSERT INTO paperboat.selfhost_update_requests(node_id,id,target_version,requested_by,state,created_at,updated_at)
 VALUES($1,$2,$3,$4,'requested',$5,$5)
 ON CONFLICT (node_id) DO UPDATE SET id=EXCLUDED.id,target_version=EXCLUDED.target_version,requested_by=EXCLUDED.requested_by,

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
@@ -488,6 +489,103 @@ func TestAnAccountLeavesWithoutTouchingTheOthers(t *testing.T) {
 	}
 	if state, deadline := f.nodeState(f.edge); state != "ready" || deadline != nil {
 		t.Errorf("the node: %s %v", state, deadline)
+	}
+}
+
+// The last one who turned the roles off removes the node while it still drains: nothing of theirs stays on it.
+func TestRemovingANodeThatDrainsLeavesNothing(t *testing.T) {
+	f := newSharedFixture(t)
+	ctx, off := t.Context(), false
+	f.share(f.lisa)
+	f.useOwnRegion(f.lisa)
+	if err := f.tunnel(f.lisa, "21002", 21002); err != nil {
+		t.Fatal(err)
+	}
+	for _, account := range []string{f.bob, f.lisa} {
+		if _, err := f.service.ChangeServer(ctx, account, Scope{}, f.server, ServerChange{Tunnels: &off, Relay: &off}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	left := func() string {
+		return f.one(`SELECT (SELECT count(*) FROM paperboat.tunnel_public_ports WHERE owner='account:'||$1 AND released_at IS NULL)||' ports, '||
+ (SELECT count(*) FROM paperboat.relay_pool_handovers WHERE node_id=$2 AND account_id=$1)||' relay ends'`, f.lisa, f.relay)
+	}
+	if _, deadline := f.nodeState(f.edge); deadline == nil || left() != "1 ports, 0 relay ends" {
+		t.Fatalf("while it drains: %v, %s", deadline, left())
+	}
+	if err := f.service.RemoveServer(ctx, f.lisa, Scope{}, f.server); err != nil {
+		t.Fatal(err)
+	}
+	if left() != "0 ports, 1 relay ends" {
+		t.Errorf("after Lisa left: %s", left())
+	}
+}
+
+// A rename or an update that was allowed a moment ago is refused when the node is removed before it is written.
+func TestARemovedNodeIsNotChangedByWhatWasOnItsWay(t *testing.T) {
+	f := newSharedFixture(t)
+	ctx, name := t.Context(), "Lisas name"
+	for what, change := range map[string]func() error{
+		"rename": func() error {
+			_, err := f.service.ChangeServer(ctx, f.lisa, Scope{}, f.server, ServerChange{Name: &name})
+			return err
+		},
+		"update": func() error {
+			_, err := f.service.UpdateServer(ctx, f.lisa, Scope{}, f.server, "2026.12.24.9")
+			return err
+		},
+	} {
+		f.share(f.lisa)
+		tx, err := f.store.SQL().BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = tx.ExecContext(ctx, `SELECT 1 FROM paperboat.selfhost_servers WHERE server_id=$1 FOR UPDATE`, f.server); err == nil {
+			_, err = tx.ExecContext(ctx, `DELETE FROM paperboat.selfhost_server_accounts WHERE server_id=$1 AND scope_id=$2`, f.server, f.lisa)
+		}
+		if err != nil {
+			_ = tx.Rollback()
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- change() }()
+		select { // it waits for the lock
+		case err = <-done:
+			_ = tx.Rollback()
+			t.Fatalf("%s did not wait: %v", what, err)
+		case <-time.After(time.Second):
+		}
+		if err = tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+		if err = <-done; !errors.Is(err, ErrServerNotFound) {
+			t.Errorf("%s after Lisa's use ended: %v", what, err)
+		}
+	}
+	if got := f.one(`SELECT name||(SELECT count(*) FROM paperboat.selfhost_update_requests WHERE node_id IN ($2,$3)) FROM paperboat.selfhost_servers WHERE server_id=$1`, f.server, f.edge, f.relay); got == name+"0" || !strings.HasSuffix(got, "0") {
+		t.Errorf("the node was changed: %s", got)
+	}
+}
+
+// A code ends with the use of the account that made it, also when that account comes back.
+func TestRemovingANodeEndsItsCodes(t *testing.T) {
+	f := newSharedFixture(t)
+	ctx := t.Context()
+	f.share(f.lisa)
+	made, err := f.service.CreateShareCode(ctx, f.lisa, Scope{}, f.server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := f.code()
+	if err := f.service.RemoveServer(ctx, f.lisa, Scope{}, f.server); err != nil {
+		t.Fatal(err)
+	}
+	f.share(f.lisa)
+	if _, err := f.service.AddSharedServer(ctx, f.carol, Scope{}, made.Code); !errors.Is(err, ErrShareCode) {
+		t.Errorf("Lisa's old code: %v", err)
+	}
+	if _, err := f.service.AddSharedServer(ctx, f.carol, Scope{}, other); err != nil {
+		t.Errorf("Bob's code: %v", err)
 	}
 }
 
