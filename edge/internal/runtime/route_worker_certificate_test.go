@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
+	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
+	"github.com/pinksaucepasta/paperboat/edge/internal/node"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/edge/internal/tlscert"
 )
@@ -61,6 +63,49 @@ func TestRouteWorkerWaitsForManagedCertificate(t *testing.T) {
 	source.certificate = nil
 	if err := worker.probeCanonicalGroup(context.Background(), []control.RouteAssignment{assignment}); err != nil {
 		t.Fatalf("custom on-demand route changed: %v", err)
+	}
+}
+
+// A route whose certificate is still on its way must not end the start: a replacement edge takes no certificate steps before
+// it has taken over, so ending there would make the update fail. The route serves as soon as the certificate is here.
+func TestRouteWorkerStartsWithoutACertificateThatIsOnItsWay(t *testing.T) {
+	public, thumb := durableWorkerIdentity(t)
+	assignment := durableWorkerAssignment(public, thumb, "route_tls", "assignment_tls", route.TunnelHTTPSWSS)
+	assignment.MatchType = route.MatchManagedExact
+	assignment.PublicHost, assignment.MatchHostname = "test.tunnels.example.test", "test.tunnels.example.test"
+	durable, err := datacarrier.NewDurableAdmissionRegistry(datacarrier.DurableAdmissionRegistryConfig{NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, certificates := route.NewRegistry(""), &workerCertificateSource{}
+	worker := &RouteWorker{
+		Registry: registry, Observer: &appendRouteObserver{}, State: node.New("edge_1"), Certificates: certificates,
+		Ready:  func(context.Context, []route.RouteRule) error { return nil },
+		Source: &workerSnapshotSource{snapshot: control.RouteSnapshot{Routes: []control.RouteAssignment{assignment}, Complete: true, Canonical: true}},
+		NodeID: "edge_1", ProcessEpoch: "edge_epoch_1", DurableAdmissions: durable, Pulse: make(chan time.Time), DrainTimeout: time.Second,
+	}
+	if err := worker.Start(t.Context()); err != nil {
+		t.Fatalf("start without the certificate: %v", err)
+	}
+	defer func() { _ = worker.Shutdown(context.Background()) }()
+	if _, err := registry.Match(assignment.PublicHost, "/"); err == nil {
+		t.Fatal("the route serves without its certificate")
+	}
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{"*.tunnels.example.test"}, NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, cert, cert, pub, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certificates.certificate = &tls.Certificate{Certificate: [][]byte{der}}
+	if err := worker.reconcile(t.Context()); err != nil {
+		t.Fatalf("reconcile with the certificate: %v", err)
+	}
+	if _, err := registry.Match(assignment.PublicHost, "/"); err != nil {
+		t.Fatalf("the route does not serve with its certificate: %v", err)
 	}
 }
 

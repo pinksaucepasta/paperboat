@@ -29,6 +29,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/node"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/edge/internal/telemetry"
+	"github.com/pinksaucepasta/paperboat/edge/internal/tlscert"
 	"github.com/pinksaucepasta/paperboat/edge/internal/usage"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
@@ -552,9 +553,10 @@ func (w *RouteWorker) Start(ctx context.Context) error {
 	w.mu.Unlock()
 
 	err := w.reconcile(workerCtx)
-	if err != nil && transientControlUnavailable(err) && workerCtx.Err() == nil {
+	if err != nil && (transientControlUnavailable(err) || errors.Is(err, tlscert.ErrCertificateMissing) || errors.Is(err, tlscert.ErrCertificateExpired)) && workerCtx.Err() == nil {
 		// A transient control outage is a valid degraded startup. The worker
-		// remains alive and retries on its configured pulse/ticker.
+		// remains alive and retries on its configured pulse/ticker. So is a route whose certificate is still on its way: a
+		// replacement edge takes no certificate steps before it has taken over (CertificateDistributionWorker.Pause).
 	} else if err != nil {
 		// Invalid local state and canceled startup are terminal. Publish the
 		// result before releasing a concurrent Shutdown waiter, then close the
