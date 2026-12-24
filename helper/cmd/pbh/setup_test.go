@@ -7,6 +7,7 @@ import (
 	"io"
 	"maps"
 	"net"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -219,9 +220,41 @@ func TestEscGoesBackOneQuestion(t *testing.T) {
 	if _, err := a.asker().setup(t.Context(), file); err != nil || file.Get("PAPERBOAT_DNS_API_TOKEN") != "hidden-two" || len(a.given) != 0 {
 		t.Fatal(err, a.given)
 	}
+	a = &answers{t: t, given: [][2]string{{"What should run", "some"}, {"Which parts", "ESC"}, {"What should run", "ESC"}}} // the list goes back to its own question
+	file, _ = settings.Parse("")
+	if _, err := a.asker().setup(t.Context(), file); !leftWithEsc(err) || len(a.given) != 0 {
+		t.Fatal(err, a.given)
+	}
 	a = &answers{t: t, given: [][2]string{{"Which domain", "ESC"}}}
 	file, _ = settings.Parse("PAPERBOAT_PARTS=server,database\n")
 	if _, err := a.asker().setup(t.Context(), file); !leftWithEsc(err) {
 		t.Fatal(err)
+	}
+}
+
+// The proxy of the shell is never a question: it is a line of the summary, and one that was taken out stays out.
+func TestSetupTakesTheProxyOfTheShell(t *testing.T) {
+	const proxy = "http://user:hidden-pw@proxy.example.test:3128"
+	for _, name := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy", "NODE_USE_ENV_PROXY"} {
+		t.Setenv(name, "")
+	}
+	before := shellProxy
+	t.Cleanup(func() { shellProxy = before })
+	shellProxy = proxy
+	first := [][2]string{{"What should run", "all"}, {"Which domain", "boat.example.com"}, {"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-key"}, {"Cloudflare Second", ""},
+		{"What is your email", "you@example.com"}, {"How often", "none"}, {"Do you want to add", "no"}}
+	file, _ := settings.Parse("")
+	a := &answers{t: t, given: append(slices.Clone(first), [2]string{"Ready to install", "save"})}
+	if _, err := a.asker().setup(t.Context(), file); err != nil || file.Get("PAPERBOAT_HTTPS_PROXY") != proxy || os.Getenv("HTTPS_PROXY") != proxy || shownProxy(file) != "proxy.example.test:3128" {
+		t.Fatal(err, shownProxy(file))
+	}
+	file, _ = settings.Parse("")
+	a = &answers{t: t, given: append(slices.Clone(first), [][2]string{{"Ready to install", "proxy"}, {"Which proxy", ""}, {"Ready to install", "save"}}...)}
+	if _, err := a.asker().setup(t.Context(), file); err != nil || strings.Contains(file.Text(), "PROXY") || os.Getenv("HTTPS_PROXY") != "" {
+		t.Fatal(err, os.Getenv("HTTPS_PROXY") != "")
+	}
+	a = &answers{t: t, given: [][2]string{{"Ready to install", "save"}}} // the next pbh setup
+	if _, err := a.asker().setup(t.Context(), file); err != nil || strings.Contains(file.Text(), "PROXY") {
+		t.Fatal("the proxy came back", err)
 	}
 }

@@ -133,9 +133,10 @@ func (r *restore) run(ctx context.Context) error {
 	elsewhere := r.given.Get(databaseSetting)+r.given.Get(databaseSetting+"_FILE") != ""
 	if r.interactive {
 		if shellProxy != "" {
-			if err := r.ask.proxy(ctx, r.given); err != nil {
+			if err := setProxy(r.given, shellProxy); err != nil {
 				return err
 			}
+			fmt.Fprintln(r.out, "Internet proxy, found in your shell:", shownProxy(r.given))
 		}
 		where, err := r.ask.choose("What do you want to restore from?", "", "backups", []selector.Item{{ID: "backups", Title: "Backups made by pbh"},
 			{ID: "database", Title: "A database I already have"}})

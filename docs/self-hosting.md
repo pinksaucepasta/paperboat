@@ -40,7 +40,8 @@ Choose **New installation**. Setup then asks:
 5. **How often should the database be backed up?** Then whether to save every change too, for how many days, and where.
 6. **Do you want to add a mail server?** You can skip it.
 
-If your shell uses a web proxy, setup asks about that first.
+If your shell uses a proxy to reach the internet, setup takes it over. The list at the end shows it as **Internet proxy**, where you
+can change it or take it out.
 
 It then shows your answers. Install now, save and finish later, or change an answer. Esc goes back one question; on the
 first one it stops and changes nothing.
@@ -109,7 +110,7 @@ pbh apply --check   # check the file without changing anything
 pbh apply           # put it into effect
 ```
 
-A web proxy goes in `PAPERBOAT_HTTP_PROXY`, `PAPERBOAT_HTTPS_PROXY` and `PAPERBOAT_NO_PROXY`.
+An internet proxy goes in `PAPERBOAT_HTTP_PROXY`, `PAPERBOAT_HTTPS_PROXY` and `PAPERBOAT_NO_PROXY`.
 
 ## Other websites on this machine
 

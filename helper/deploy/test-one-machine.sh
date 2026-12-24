@@ -552,7 +552,7 @@ pbh apply >"$work/applied" # the settings and the file they name came back
 echo "the apply after the restore took $((SECONDS - began)) s"
 [ $((SECONDS - began)) -lt 120 ] || { cat "$work/applied"; fail "an apply after a restore makes people wait"; }
 [ "$(docker ps -qf name=server-)" = "$serving" ] || { cat "$work/applied"; fail "an apply without a change replaced the restored server"; }
-tail -n 1 "$work/applied" | grep -q "^Ports to open .*10000-59999" || { cat "$work/applied"; fail "the last line does not name the ports to open"; }
+tail -n 4 "$work/applied" | tr '\n' ' ' | grep -q "^Ports to open .* TCP .*7274, .* UDP .*7273-7275 .* Both *10000-59999 " || { cat "$work/applied"; fail "the last lines do not name the ports to open"; }
 pbh uninstall --remove-data --yes
 sudo test ! -e "$state" || fail "$state is still there"
 [ ! -e /etc/paperboat ] && ! pg_lsclusters -h | grep -q paperboat || fail "the settings or the database are still there"

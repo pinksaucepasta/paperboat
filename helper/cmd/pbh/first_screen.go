@@ -39,9 +39,7 @@ func firstScreen(ctx context.Context, dir string, c containers.ServerConfig, dat
 
 // lastLines end the screen, when the backups are set up and the node runs.
 func lastLines(c containers.ServerConfig, ports string, out io.Writer) {
-	if ports != "" {
-		screenLine(out, "Ports to open", ports)
-	}
+	fmt.Fprint(out, ports)
 	if c.Images.Console != "" {
 		screenLine(out, "Add a computer", "In the console: Machines, Add machine")
 	} else {

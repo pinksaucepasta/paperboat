@@ -300,12 +300,12 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 			if err != nil {
 				return servedError{withMessage("read the node's installation in "+*dir+" failed", err)}
 			}
-			ports = rulesText(hostFirewallRules(node))
+			ports = openPorts(node)
 		}
 		if !existing && !*unattended {
 			lastLines(c, ports, out)
-		} else if ports != "" {
-			screenLine(out, "Ports to open", ports)
+		} else {
+			fmt.Fprint(out, ports)
 		}
 		return nil
 	})

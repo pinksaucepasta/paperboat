@@ -163,9 +163,42 @@ func cloudFirewall(c selfhost.Config) string {
 	return "Your provider's own firewall can't be checked from this machine. If it has one (security group, security list, VPC firewall), " + cloudRule(hostFirewallRules(c)) + "."
 }
 
-// openPorts is the last line of an installation: what the provider's firewall has to let in.
+// openPorts ends an installation: what the provider's firewall has to let in, for people to read.
 func openPorts(c selfhost.Config) string {
-	return "Ports to open     " + rulesText(hostFirewallRules(c))
+	ports, tunnels := map[string][]int{}, ""
+	for _, r := range hostFirewallRules(c) {
+		if port, err := strconv.Atoi(r.Ports); err == nil {
+			ports[r.Proto] = append(ports[r.Proto], port)
+		} else { // the public tunnel ports, the same for TCP and UDP
+			tunnels = strings.Replace(r.Ports, ":", "-", 1)
+		}
+	}
+	var out strings.Builder
+	screenLine(&out, "Ports to open", "Open these in your provider's firewall.")
+	screenLine(&out, "", "TCP      "+portList(ports["tcp"]))
+	screenLine(&out, "", "UDP      "+portList(ports["udp"]))
+	if tunnels != "" {
+		screenLine(&out, "", "Both     "+tunnels+"   For public TCP and UDP tunnels")
+	}
+	return out.String()
+}
+
+// portList is in ascending order, neighbours joined: "443, 7273-7275".
+func portList(ports []int) string {
+	slices.Sort(ports)
+	var parts []string
+	for i := 0; i < len(ports); i++ {
+		first := i
+		for i+1 < len(ports) && ports[i+1] == ports[i]+1 {
+			i++
+		}
+		part := strconv.Itoa(ports[first])
+		if i > first {
+			part += "-" + strconv.Itoa(ports[i])
+		}
+		parts = append(parts, part)
+	}
+	return strings.Join(parts, ", ")
 }
 
 // claimPortOf is the TCP port of the claim listener address (edgeports.Claim by default).

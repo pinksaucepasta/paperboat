@@ -126,11 +126,13 @@ func (a asker) show(asked []question, file *settings.File) {
 	a.goesBack(len(asked) > 0)
 }
 
-// goesBack says whether Esc goes back to something or stops.
-func (a asker) goesBack(back bool) {
+// goesBack says whether Esc goes back to something or stops, and answers what it did before.
+func (a asker) goesBack(back bool) (before bool) {
 	if a.esc != nil {
+		before = *a.esc == "back"
 		*a.esc = map[bool]string{true: "back", false: "stop"}[back]
 	}
+	return before
 }
 
 // sentence makes an error's text one that can stand alone.
@@ -156,10 +158,10 @@ const (
 	saveOnly  = "save"
 )
 
-// setupCommand is `pbh setup`, and `pbh` without a command. The installer starts it with the proxy of its shell, which setup offers.
+// setupCommand is `pbh setup`, and `pbh` without a command. The installer starts it with the proxy of its shell, which setup takes over.
 func setupCommand(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
-	fs.String("proxy-file", "", "a file with the web proxy to offer (the installer passes the one of its shell)")
+	fs.String("proxy-file", "", "a file with the internet proxy to use (the installer passes the one of its shell)")
 	if done, err := parseFlags(fs, args, out); done {
 		return err
 	}
@@ -249,9 +251,9 @@ type question struct {
 }
 
 var questions = []question{
-	{"proxy", "Web proxy", nil, func(f *settings.File) bool {
-		return shellProxy == "" || f.Get(installation.HTTPProxy)+f.Get(installation.HTTPSProxy) != ""
-	}, shownProxy, asker.proxy},
+	{"proxy", "Internet proxy", func(f *settings.File) bool {
+		return shellProxy+f.Get(installation.HTTPProxy)+f.Get(installation.HTTPSProxy) != ""
+	}, func(*settings.File) bool { return true }, shownProxy, asker.proxy}, // never asked, see setProxy
 	{"parts", "What runs here", func(f *settings.File) bool { return f.Get(installation.ServerAddress) == "" }, has(installation.PartsHere), shownParts, asker.parts},
 	{"domain", "Domain", serverIn, has("PAPERBOAT_DOMAIN"), value("PAPERBOAT_DOMAIN"), asker.domain},
 	{"dns", "DNS", serverIn, has(installation.DNSProvider), shownDNS, asker.dns},
@@ -284,6 +286,11 @@ func value(name string) func(*settings.File) string {
 // setup asks what the file does not say yet, then shows everything. apply is false for "save the file and stop".
 func (a asker) setup(ctx context.Context, file *settings.File) (apply bool, err error) {
 	fresh := len(file.All()) == 0
+	if fresh && shellProxy != "" { // only now: one that was taken out stays out
+		if err := setProxy(file, shellProxy); err != nil {
+			return false, err
+		}
+	}
 	var asked []question
 	again := "" // the question Esc went back to: it has an answer already
 	for i := 0; i < len(questions); i++ {
@@ -332,13 +339,17 @@ func (a asker) setup(ctx context.Context, file *settings.File) (apply bool, err 
 	}
 }
 
-// proxy comes first: the next questions already need the internet.
+// setProxy is what setup does with the proxy of the shell before the first question, which already needs the internet.
+func setProxy(file *settings.File, proxy string) error {
+	return errors.Join(file.Set(installation.HTTPProxy, proxy), file.Set(installation.HTTPSProxy, proxy), useProxy(proxy))
+}
+
 func (a asker) proxy(_ context.Context, file *settings.File) error {
-	now := file.Get(installation.HTTPSProxy)
-	if now == "" {
-		now = shellProxy
+	now, about := file.Get(installation.HTTPSProxy), "Leave it empty if it needs none."
+	if now != "" && now == shellProxy {
+		about = "Found in your shell. " + about
 	}
-	answer, err := a.text("Which web proxy should Paperboat use?", "Your shell uses this one. Leave it empty for none.", now, func(v string) error {
+	answer, err := a.text("Which proxy does this machine need to reach the internet?", about, now, func(v string) error {
 		if v = strings.TrimSpace(v); v != "" && !containers.ValidProxy(v) {
 			return errors.New("write an address such as http://proxy.example.com:3128")
 		}
@@ -347,8 +358,7 @@ func (a asker) proxy(_ context.Context, file *settings.File) error {
 	if err != nil {
 		return err
 	}
-	answer = strings.TrimSpace(answer)
-	return errors.Join(file.Set(installation.HTTPProxy, answer), file.Set(installation.HTTPSProxy, answer), useProxy(answer))
+	return setProxy(file, strings.TrimSpace(answer))
 }
 
 func shownProxy(file *settings.File) string {
@@ -534,7 +544,7 @@ func databaseOnly(file *settings.File) error {
 	}))
 }
 
-func (a asker) parts(_ context.Context, file *settings.File) error {
+func (a asker) parts(ctx context.Context, file *settings.File) error {
 	where, err := a.choose("What should run on this machine?", "", "", []selector.Item{
 		{ID: "all", Title: "Everything", Description: "Server, console, admin panel, database and files"}, {ID: "some", Title: "Let me choose"}})
 	if err != nil {
@@ -553,7 +563,13 @@ func (a asker) parts(_ context.Context, file *settings.File) error {
 			ticked[string(part)] = true
 		}
 		serverHere := containers.ServerInstalled(defaultState)
-		if err := a.tick("Which parts should run on this machine?", partRows(serverHere), ticked, func(part string) { togglePart(ticked, part, serverHere) }); err != nil {
+		before := a.goesBack(true)
+		err := a.tick("Which parts should run on this machine?", partRows(serverHere), ticked, func(part string) { togglePart(ticked, part, serverHere) })
+		a.goesBack(before)
+		if leftWithEsc(err) {
+			return a.parts(ctx, file)
+		}
+		if err != nil {
 			return err
 		}
 		if !ticked[string(installation.Server)] {
