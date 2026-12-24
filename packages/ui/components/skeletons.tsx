@@ -23,7 +23,7 @@ export function SectionSkeleton({ title, rows }: { title: string; rows: number }
   return (
     <Section title={title}>
       {Array.from({ length: rows }, (_, index) => (
-        <div key={index} className="flex min-h-12 items-center justify-between gap-6 border-b border-divider py-2">
+        <div key={index} className="flex min-h-11 items-center justify-between gap-6 border-b border-divider py-1">
           <Skeleton className="h-4 w-28" />
           <Skeleton className="h-4 w-36" />
         </div>
@@ -55,7 +55,7 @@ export function ListSkeleton({
             <Skeleton className="my-0.5 h-4 w-40" />
             <Skeleton className={cn("my-0.5 h-4 max-w-full", detail)} />
           </div>
-          {action && <Skeleton className="h-7 w-16 shrink-0" />}
+          {action && <Skeleton className="h-8 w-16 shrink-0" />}
         </div>
       ))}
     </div>

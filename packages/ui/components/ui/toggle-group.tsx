@@ -44,7 +44,7 @@ function ToggleGroup({
       className={cn(
         "group/toggle-group flex w-fit flex-row items-center gap-[--spacing(var(--gap))] rounded-md data-[size=sm]:rounded-[min(var(--radius-md),8px)] data-vertical:flex-col data-vertical:items-stretch",
         variant === "segmented" &&
-          "grid min-h-7 w-full auto-cols-fr grid-flow-col items-stretch gap-0.5 border border-input bg-input/20 p-0.5 dark:bg-input/30",
+          "grid h-8 w-full auto-cols-fr grid-flow-col items-stretch gap-0.5 border border-input bg-input/20 p-0.5 dark:bg-input/30 [&>button]:h-auto",
         className
       )}
       {...props}

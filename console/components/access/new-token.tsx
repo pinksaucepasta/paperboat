@@ -129,7 +129,6 @@ export function NewToken() {
           <FieldLabel htmlFor="token-name">Name</FieldLabel>
           <Input
             id="token-name"
-            className="h-9"
             autoFocus
             placeholder="ci-runner"
             value={form.name}
@@ -163,7 +162,7 @@ export function NewToken() {
               <Input
                 type="date"
                 aria-label="Expiration date"
-                className="h-9 w-40"
+                className="w-40"
                 min={now > 0 ? dateInDays(1, now) : undefined}
                 max={now > 0 ? dateInDays(365, now) : undefined}
                 value={form.customDate}

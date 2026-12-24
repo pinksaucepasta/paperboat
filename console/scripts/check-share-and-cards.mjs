@@ -12,8 +12,8 @@ const pass = (step, ok, detail = "") => {
   if (!ok) failed++
   console.log(`${ok ? "PASS" : "FAIL"}  ${step}${detail ? `  (${detail})` : ""}`)
 }
-const open = async (scenario, path, { width = 1440, touch = false, workspace = "personal" } = {}) => {
-  const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: touch })
+const open = async (scenario, path, { width = 1440, height = 900, touch = false, workspace = "personal" } = {}) => {
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch })
   await context.addCookies([{ name: "pb-dev-session", value: scenario, url: origin }, { name: "pb-workspace", value: workspace, url: origin }])
   await stubMachines(context, { inbox: { m1: files } })
   const page = await context.newPage()
@@ -138,7 +138,7 @@ await Promise.all([
     pass("the three cards are equally high, and low", new Set(heights).size === 1 && heights[0] <= 160, heights.join(", "))
     await card.getByRole("slider").focus()
     await page.keyboard.press("End")
-    const readout = card.locator("[data-bar-readout]")
+    const readout = page.locator("[data-bar-readout]") // in a portal, outside the card
     pass("the arrow keys read out a bar's exact values", /Direct .*Relay .*Edge/.test(await text(readout)), await text(readout))
     await card.getByRole("button", { name: /billing period/ }).click()
     await page.getByRole("menuitemradio", { name: "Last 24 hours" }).click()
@@ -152,6 +152,32 @@ await Promise.all([
     await page.locator('[data-filter=hosting][data-filter-value="self_hosted"]').waitFor()
     pass("a source leaves direct traffic out", !(await page.locator("main dl").innerText()).includes("Direct"))
     await page.context().close()
+  }),
+  flow("readout under the header", async () => {
+    for (const width of [1440, 390]) {
+      const page = await open("many", "/usage", { width, height: 500 }) // short, so the chart can reach the header
+      const chart = page.locator("main").getByRole("slider").first()
+      await chart.waitFor()
+      const header = await page.locator("header").first().evaluate((el) => el.getBoundingClientRect().bottom)
+      // The chart's top against the header's bottom: no room above it.
+      await chart.evaluate((el, top) => {
+        el.style.scrollMarginTop = `${top}px`
+        el.scrollIntoView({ block: "start" })
+        el.focus({ preventScroll: true })
+      }, header)
+      const at = await chart.boundingBox()
+      for (const key of ["Home", "End"]) {
+        await page.keyboard.press(key)
+        await page.waitForTimeout(100)
+        const box = await page.locator("[data-bar-readout]").boundingBox()
+        pass(
+          `the ${key === "Home" ? "first" : "last"} bar's readout is whole and below the header at ${width}`,
+          Math.abs(at.y - header) <= 2 && box.y >= header && box.x >= 0 && box.x + box.width <= width,
+          `chart top ${at.y}, header ${header}, readout ${box.x},${box.y} ${box.width}x${box.height}`,
+        )
+      }
+      await page.context().close()
+    }
   }),
   flow("touch", async () => {
     const page = await open("many", "/", { width: 390, touch: true })

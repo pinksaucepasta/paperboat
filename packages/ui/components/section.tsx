@@ -94,7 +94,7 @@ export function DangerZone({
 
 export function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; children: React.ReactNode }) {
   return (
-    <div className="flex min-h-12 items-center justify-between gap-6 border-b border-divider py-2 text-sm">
+    <div className="flex min-h-11 items-center justify-between gap-6 border-b border-divider py-1 text-sm">
       <label htmlFor={htmlFor} className="text-muted-foreground">
         {label}
       </label>
