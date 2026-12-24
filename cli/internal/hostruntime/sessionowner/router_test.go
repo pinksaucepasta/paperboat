@@ -572,6 +572,47 @@ func testRouterHungOwnerKeepsItsTerminal(t *testing.T, listed bool) {
 	}
 }
 
+// Opening an ended terminal right after an update finds it at the owner before: the new owner starts no shell for its ID,
+// and a restart goes to the old one.
+func TestRouterStartsNoSecondShellForAnEndedTerminal(t *testing.T) {
+	oldManager, oldWorkspace, shell := newRouterTestManager(t)
+	activeManager, activeWorkspace, _ := newRouterTestManager(t)
+	oldGeneration, activeGeneration := generation(29), generation(30)
+	active := authenticatedRouterOwner(t, activeGeneration, activeManager, activeWorkspace, shell)
+	call := active.Call
+	active.Call = func(ctx context.Context, op string, body json.RawMessage) (json.RawMessage, error) {
+		if op == "Create" {
+			t.Error("the active owner was asked to start a shell")
+		}
+		return call(ctx, op, body)
+	}
+	owners := map[string]Owner{oldGeneration: authenticatedRouterOwner(t, oldGeneration, oldManager, oldWorkspace, shell), activeGeneration: active}
+	request := session.CreateRequest{ID: "ended", Name: "ended", Command: routerShellCommand(shell, oldWorkspace, "exec sleep 60")}
+	if _, err := oldManager.Create(t.Context(), request); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := oldManager.Close(t.Context(), request.ID); err != nil {
+		t.Fatal(err)
+	}
+	router, err := NewRouter(activeGeneration, owners, 8, ensureRouterOwner(owners))
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote, err := router.Service()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := remote.Create(t.Context(), request); !errors.Is(err, session.ErrSessionExists) {
+		t.Fatalf("create under the ID of an ended terminal: %v", err)
+	}
+	if restarted, err := remote.RestartContext(t.Context(), request.ID); err != nil || restarted.State != session.Running {
+		t.Fatalf("restart: %s, %v", restarted.State, err)
+	}
+	if got := oldManager.List(); len(got) != 1 || got[0].State != session.Running {
+		t.Fatalf("the old owner holds %#v", got)
+	}
+}
+
 // Closed terminals count towards nothing: neither their number nor their names refuse a new terminal or the list.
 func TestRouterClosedTerminalsRefuseNothing(t *testing.T) {
 	manager, workspace, shell := newRouterTestManager(t)
