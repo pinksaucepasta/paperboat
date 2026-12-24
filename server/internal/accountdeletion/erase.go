@@ -72,6 +72,10 @@ var eraseSteps = []struct{ name, query string }{
 	{"ENV authority roots", `DELETE FROM environment_authority_roots WHERE account_id=$1`},
 	{"ENV authorities", `DELETE FROM environment_authorities WHERE account_id=$1`},
 
+	// Their own nodes serve nobody else any more, and they leave the nodes of others.
+	{"use of their nodes by others", `SELECT paperboat.selfhost_end_shares_v1(server_id,interval '0') FROM selfhost_servers WHERE scope_kind='account' AND scope_id=$1`},
+	{"use of others' nodes", `SELECT paperboat.selfhost_leave_all_v1('account',$1)`},
+
 	{"personal previews stopped", `UPDATE preview_leases SET allocation_state='released', edge_state='released', terminal_state='stopped', stopped_at=now() WHERE account_id=$1 AND owner_team_id IS NULL AND terminal_state='active'`},
 	{"lazy activations", `DELETE FROM lazy_activations WHERE policy_id IN (SELECT id FROM lazy_access_policies WHERE account_id=$1)`},
 	{"lazy access policies", `DELETE FROM lazy_access_policies WHERE account_id=$1`},
@@ -91,6 +95,7 @@ var eraseSteps = []struct{ name, query string }{
 	{"config environments", `UPDATE control_environments SET owner_user_id=NULL, desired_state='revoked', revoked_at=coalesce(revoked_at,now()), updated_at=now() WHERE owner_user_id=$1`},
 	{"config compare admissions", `DELETE FROM config_compare_admissions WHERE account_id=$1`},
 
+	{"mail not sent", `DELETE FROM transactional_mail_outbox WHERE state<>'sent' AND payload->'to' ? (SELECT primary_email FROM users WHERE id=$1)`},
 	{"team inbox receipts", `DELETE FROM team_inbox_receipt_outbox WHERE recipient_account=$1`},
 	{"team inbox requests", `DELETE FROM team_inbox_requests WHERE sender_account=$1 OR recipient_account=$1`},
 	{"team inbox policies", `DELETE FROM team_inbox_policies WHERE account_id=$1`},

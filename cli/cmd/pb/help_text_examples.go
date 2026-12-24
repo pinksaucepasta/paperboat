@@ -26,12 +26,6 @@ var exampleHelpTexts = map[string]helpText{
 	"pb config status-bar set": {Example: `
   pb config status-bar set mode auto
   pb config status-bar set theme dark`},
-	"pb config team-default-adopt": {Example: `
-  pb config team-default-adopt acme`},
-	"pb config team-default-set": {Example: `
-  pb config team-default-set acme dotfiles`},
-	"pb config team-default-unadopt": {Example: `
-  pb config team-default-unadopt acme`},
 	"pb config unassign": {Example: `
   pb config unassign homelab`},
 	"pb env set": {Example: `

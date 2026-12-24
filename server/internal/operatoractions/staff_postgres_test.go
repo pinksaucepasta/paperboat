@@ -188,7 +188,7 @@ func TestOperatorManagementThroughReceipts(t *testing.T) {
 		t.Fatalf("after reset: totp=%d codes=%d live=%d %v", factors, codes, liveSessions(t, store, victim), err)
 	}
 	var events int
-	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='operator.operator_mfa_reset' AND resource_id=$1 AND resource_type='operator_account'`, victim).Scan(&events); err != nil || events != 1 {
+	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='operator.authenticator_reset' AND resource_id=$1 AND resource_type='operator_account'`, victim).Scan(&events); err != nil || events != 1 {
 		t.Fatalf("audit events=%d %v", events, err)
 	}
 }

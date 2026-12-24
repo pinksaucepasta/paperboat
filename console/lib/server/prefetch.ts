@@ -7,6 +7,7 @@ import { cache } from "react"
 import { viewerFrom, type Viewer } from "@/lib/format"
 import { queryKeys } from "@/lib/query-keys"
 import { checkResponse } from "@/lib/api-validate"
+import { maintenanceFrom, type Maintenance } from "@/lib/maintenance"
 import { controlPlaneFetch } from "@/lib/server/control-plane"
 
 const workspacePattern = /^[a-z0-9-]{1,63}$/
@@ -24,7 +25,7 @@ const request = cache(async () => {
   const cookie = jar.toString()
   // Set when /me answers 401: the cookie is there but the session is over. Other reads are not
   // asked: an unknown path also answers 401 (NOTES.md), and redirecting on it loops with AuthKit.
-  const state = { ended: false }
+  const state: { ended: boolean; maintenance?: Maintenance } = { ended: false }
 
   const get = async <T>(path: string): Promise<T | undefined> => {
     try {
@@ -34,6 +35,11 @@ const request = cache(async () => {
       })
       if (response.status === 401 && path === "me") state.ended = true
       if (!response.ok) {
+        const maintenance = await maintenanceFrom(response)
+        if (maintenance) {
+          state.maintenance = maintenance
+          return
+        }
         // Left out for the browser to ask again; the control plane's reference ties this line to its own records.
         if (response.status >= 500)
           console.error(
@@ -102,6 +108,12 @@ const session = cache(async (): Promise<Session & { workspace: string }> => {
     ? { workspace, me, workspaces, billing, clientConfig, announcements }
     : { workspace, me, workspaces, clientConfig, announcements }
 })
+
+/** Maintenance, when that is why the session could not be read. */
+export async function prefetchMaintenance(): Promise<Maintenance | undefined> {
+  await session()
+  return (await request()).state.maintenance
+}
 
 function seed(queryClient: QueryClient, workspace: string, { me, workspaces, billing, clientConfig, announcements }: Session) {
   if (me) queryClient.setQueryData(queryKeys.me, me)

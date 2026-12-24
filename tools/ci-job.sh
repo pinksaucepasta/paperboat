@@ -13,7 +13,7 @@
 #   e2e | e2e-multi                       the end-to-end core / three server instances
 #   prepush                               go build and vet of a push (tools/hooks/pre-push --check-tree; its plan is .pb-prepush-plan.json, added to the ci/ branch by circle-test.sh); only when named
 #   release                               tools/release-rehearsal.sh (the whole release deploy on one machine; only when named)
-#   skew                                  the previous release's pb/edge/relay/pbh and server against this commit, client and schema skew
+#   skew                                  the previous release's pb/edge/relay/pbh, console, admin panel and server against this commit, client and schema skew
 #                                         (tools/device-smoke/skew_run.sh on this machine); RUN names the release being tagged, so
 #                                         the previous release is the newest other release tag; only when named
 #   skip-audit                            tools/skip-audit.py over the events of every Go job (gotest-events/<job>/*.jsonl)
@@ -226,13 +226,14 @@ server_extras() {
       [ -n "$RUN" ] || grep -q "\"Action\":\"pass\".*\"Test\":\"$t\"" "$events/predpool.jsonl" || { echo "the tiny-pool test $t skipped or did not run"; failed=1; }
     done
   fi
-  step "migration tests (each on its own empty database)"
+  step "migration tests (each on its own empty database, as an ordinary user: a migration that needs a superuser fails)"
+  psql -h localhost -U postgres -qc "create role ordinary login password 'ordinary_test'"
   tests=$(grep -l PAPERBOAT_MIGRATION_TEST_DATABASE_DSN internal/db/*_test.go | xargs grep -ho '^func Test[A-Za-z0-9_]*' | sed 's/^func //')
   [ -z "$RUN" ] || tests=$(grep -E -- "$RUN" <<<"$tests" || true)
   for t in $tests; do
     n=$((n + 1))
-    psql -h localhost -U postgres -qc "create database lane_migration_${n}_test"
-    PAPERBOAT_MIGRATION_TEST_DATABASE_DSN="postgres://postgres:postgres@localhost:5432/lane_migration_${n}_test?sslmode=disable&statement_timeout=600000" \
+    psql -h localhost -U postgres -qc "create database lane_migration_${n}_test owner ordinary"
+    PAPERBOAT_MIGRATION_TEST_DATABASE_DSN="postgres://ordinary:ordinary_test@localhost:5432/lane_migration_${n}_test?sslmode=disable&statement_timeout=600000" \
       check python3 "$wrapper" --save "$events/migrations.jsonl" go test -race -count=1 -run "^${t}\$" ./internal/db
   done
 }
@@ -274,6 +275,7 @@ edge_extras() {
 }
 
 helper_extras() {
+  if wants OneMachine; then step "one machine set up by pbh apply"; check "$root/helper/deploy/test-one-machine.sh"; fi
   wants DockerEdge || return 0
   step "docker edge handover (local fixture image)"
   docker pull alpine:3.21 >/dev/null
@@ -284,7 +286,8 @@ helper_extras() {
 bun_module() { # console and admin
   local v; v=$(sed -n 's/.*"packageManager": "bun@\(.*\)".*/\1/p' "$job/package.json")
   [ -n "${CIRCLECI:-}" ] && { curl -fsSL https://bun.sh/install | bash -s "bun-v$v" >/dev/null; install_go; } # the console's WASM builds need Go
-  cd "$job" && step "bun install" && check bun install --frozen-lockfile && step "bun run check" && check bun run check
+  step "bun install" && check bun install --frozen-lockfile
+  step "check of $job and the shared parts (packages/ui)" && check bun run check --continue=always --filter="./$job"
 }
 
 smoke_job() {
@@ -319,6 +322,7 @@ policy_job() {
   check python3 -m unittest discover -s tools -p test_ci_shards.py # the e2e cell weights against the Go test's matrix
   check python3 -m unittest discover -s tools -p test_flaky_issues.py
   check python3 -m unittest discover -s tools -p test_status_alive.py
+  check python3 -m unittest discover -s tools -p test_api_compat.py
   check python3 -m unittest e2e.selftests.test_group e2e.selftests.test_plan e2e.selftests.test_packed e2e.selftests.test_lease e2e.selftests.test_on_demand e2e.selftests.test_poolwatch e2e.selftests.test_core e2e.selftests.test_g19_sweep # the golden harness's group-lease tests and the sweep's tables against the console (8 s; the whole e2e/selftests discover is 743 s)
   check python3 -m unittest discover -s tools -p test_testwrapper.py # builds a tiny fake module with the runner's Go
   check python3 tools/check_domains.py; in_dir tools python3 -m unittest test_check_domains
@@ -327,8 +331,10 @@ policy_job() {
   in_dir tools python3 -m unittest test_check_server_deployed test_check_fleet_deployed
   in_dir tools python3 -m unittest test_console_sourcemaps
   check python3 -m unittest discover -s deploy -p 'test_*.py'
-  apt_install shellcheck; check shellcheck helper/internal/database/backup.sh deploy/test_pgbackrest.sh deploy/test_console_caddy.sh deploy/test_console_swap.sh deploy/console-host/swap.sh
+  apt_install shellcheck; check shellcheck helper/internal/database/backup.sh deploy/test_pgbackrest.sh deploy/test_selfhost_database.sh deploy/test_selfhost_restore.sh deploy/test_console_caddy.sh deploy/test_console_swap.sh deploy/console-host/swap.sh
   check sh deploy/test_pgbackrest.sh # backup.sh round trip: backups, restore tests, a point-in-time restore (postgres:17 container)
+  check sh deploy/test_selfhost_database.sh # pbh's PostgreSQL, backup places and Garage on real software (Ubuntu and Debian containers)
+  check sh deploy/test_selfhost_restore.sh # a backup of one machine restored onto an empty one: same rows, keys and settings
   check sh deploy/test_console_caddy.sh # the console host's Caddyfile in release.yml's Caddy: adapts, both logs keep no credential
   check sh deploy/test_console_swap.sh # a console deploy answers every request, and a broken new slot changes nothing
   d=$(ls server/internal/db/migrations | sed -n 's/^\([0-9][0-9]*\)_.*/\1/p' | sort | uniq -d)

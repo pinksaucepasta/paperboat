@@ -8,6 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/ee/billing"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 )
 
 func testStore(t *testing.T) *db.DB {
@@ -27,10 +28,15 @@ func testStore(t *testing.T) *db.DB {
 	if err := db.Migrate(context.Background(), store); err != nil {
 		t.Fatal(err)
 	}
-	if err := billing.NewWorkspaceService(store, nil, "").InitializeAllowancePolicy(context.Background(), nil, nil); err != nil {
+	if err := billing.StartPlans(context.Background(), store); err != nil {
 		t.Fatal(err)
 	}
 	return store
+}
+
+// includes makes the plan include this traffic for the rest of the test.
+func includes(t *testing.T, plan limits.Plan, bytes int64) {
+	limits.SetForTest(t, plan, func(l *limits.Limits) { l.TrafficBytes = bytes })
 }
 
 func insertUser(t *testing.T, store *db.DB, userID, email string) {

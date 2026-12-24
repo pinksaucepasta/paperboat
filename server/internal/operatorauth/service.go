@@ -22,6 +22,12 @@ import (
 )
 
 var ErrInvalid = errors.New("invalid operator credentials")
+
+// ErrPassword says the new password is shorter than 12 or longer than 1024 characters.
+var ErrPassword = errors.New("operator password does not fit the rules")
+
+// ErrName says an operator needs a name of 1 to 80 characters.
+var ErrName = errors.New("operator name is missing or too long")
 var ErrLocked = errors.New("operator account temporarily locked")
 var ErrBootstrapConsumed = errors.New("operator bootstrap already consumed")
 
@@ -44,8 +50,8 @@ func (s *Service) clock() time.Time {
 }
 
 type Account struct {
-	ID, Email, Role string
-	AuthenticatedAt time.Time
+	ID, Email, Name, Role string
+	AuthenticatedAt       time.Time
 }
 
 // Session is a signed-in operator. After the password step it is pending: MFA says what it still needs
@@ -166,20 +172,23 @@ func (s *Service) SetupToken() (string, error) {
 }
 
 // Setup sets a new operator's password: the first operator's with the server's setup token, anyone else's with the
-// token of their invitation.
-func (s *Service) Setup(ctx context.Context, email, token, password string) (Session, error) {
+// token of their invitation. name is what colleagues see; ErrName says it is missing or too long.
+func (s *Service) Setup(ctx context.Context, email, token, password, name string) (Session, error) {
 	email = canonicalEmail(email)
+	if name = strings.TrimSpace(name); !validName(name) {
+		return Session{}, ErrName
+	}
 	want, err := s.SetupToken()
 	if err != nil {
 		return Session{}, err
 	}
 	if email == "" || email != canonicalEmail(s.BootstrapEmail) || !hmac.Equal([]byte(want), []byte(token)) {
-		return s.setupInvited(ctx, email, token, password)
+		return s.setupInvited(ctx, email, token, password, name)
 	}
-	return s.setupFirst(ctx, email, password)
+	return s.setupFirst(ctx, email, password, name)
 }
 
-func (s *Service) setupFirst(ctx context.Context, email, password string) (Session, error) {
+func (s *Service) setupFirst(ctx context.Context, email, password, name string) (Session, error) {
 	encoded, err := passwordHash(password)
 	if err != nil {
 		return Session{}, err
@@ -188,7 +197,7 @@ func (s *Service) setupFirst(ctx context.Context, email, password string) (Sessi
 	if err != nil {
 		return Session{}, err
 	}
-	account := Account{ID: "operator_" + id.String(), Email: email, Role: "admin"}
+	account := Account{ID: "operator_" + id.String(), Email: email, Name: name, Role: "admin"}
 	token, err := randomToken()
 	if err != nil {
 		return Session{}, err
@@ -225,7 +234,7 @@ func (s *Service) setupAttempt(ctx context.Context, account Account, encoded str
 	if consumed {
 		return ErrBootstrapConsumed
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO paperboat.operator_accounts(id,email,password_hash) VALUES($1,$2,$3)`, account.ID, account.Email, encoded); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO paperboat.operator_accounts(id,email,password_hash,display_name) VALUES($1,$2,$3,$4)`, account.ID, account.Email, encoded, account.Name); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO paperboat.operator_bootstrap(singleton,consumed_at,operator_id) VALUES(true,now(),$1)`, account.ID); err != nil {
@@ -343,7 +352,7 @@ func (s *Service) AuthenticatePending(ctx context.Context, token, csrf string, c
 	var account Account
 	var csrfHash []byte
 	var pending, enrolled bool
-	err := s.Store.SQL().QueryRowContext(ctx, `SELECT a.id,a.email,a.role,s.created_at,s.csrf_hash,s.mfa_pending,EXISTS(SELECT 1 FROM paperboat.operator_totp t WHERE t.operator_id=a.id AND t.confirmed_at IS NOT NULL) FROM paperboat.operator_sessions s JOIN paperboat.operator_accounts a ON a.id=s.operator_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now() AND a.status='active'`, hash(token)).Scan(&account.ID, &account.Email, &account.Role, &account.AuthenticatedAt, &csrfHash, &pending, &enrolled)
+	err := s.Store.SQL().QueryRowContext(ctx, `SELECT a.id,a.email,a.display_name,a.role,s.created_at,s.csrf_hash,s.mfa_pending,EXISTS(SELECT 1 FROM paperboat.operator_totp t WHERE t.operator_id=a.id AND t.confirmed_at IS NOT NULL) FROM paperboat.operator_sessions s JOIN paperboat.operator_accounts a ON a.id=s.operator_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now() AND a.status='active'`, hash(token)).Scan(&account.ID, &account.Email, &account.Name, &account.Role, &account.AuthenticatedAt, &csrfHash, &pending, &enrolled)
 	if operatorAuthNoRowsOnly(err) {
 		return Account{}, "", ErrInvalid
 	}

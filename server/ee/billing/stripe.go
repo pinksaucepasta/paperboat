@@ -9,7 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/server/internal/legalconsent"
+	"github.com/pinksaucepasta/paperboat/server/ee/legalconsent"
 	"io"
 	"net/http"
 	"net/url"
@@ -366,12 +366,6 @@ func (r stripeSubscriptionResponse) subscription() (StripeSubscription, error) {
 		result.RenewalFailureAt = time.Unix(invoice.DueDate, 0).UTC()
 	}
 	return result, nil
-}
-
-// Get reads one Stripe resource or list; path carries the query string. Operator reports use it, so they share the
-// client's live-key refusal, version pin, size limit and error type with every other Stripe call.
-func (c HTTPStripeClient) Get(ctx context.Context, path string, out any) error {
-	return c.do(ctx, http.MethodGet, path, "", nil, out)
 }
 
 func (c HTTPStripeClient) do(ctx context.Context, method, path, key string, values url.Values, out any) error {

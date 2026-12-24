@@ -10,6 +10,8 @@ import (
 	"unicode"
 
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
+	"github.com/pinksaucepasta/paperboat/shared/maintenance"
+	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
 // ErrUnauthenticated means the server rejected the reused credential. Callers
@@ -63,7 +65,10 @@ type APIError struct {
 	// Workspace is set by the client bound to a workspace when the server refuses that workspace; it is never
 	// decoded from the response. A workspace_unavailable refusal names it.
 	Workspace string
-	cause     error
+	// Needed is set by the client when the request was one pb cannot work without; with serverfeature.MissingCode its text
+	// names the way out.
+	Needed bool
+	cause  error
 }
 
 // ForMachine records on a machine_offline refusal in err which machine it is about, and returns err.
@@ -114,12 +119,30 @@ func (e *APIError) Error() string {
 	if e.Code == "team_suspended" && e.Team != "" {
 		return fmt.Sprintf("Team %q is suspended, so it cannot be changed. Ask a team owner to restore billing in the console; access returns when the team resumes.", e.Team)
 	}
+	if e.Code == serverfeature.MissingCode && e.Needed {
+		return "Your server is missing something this pb needs. Ask your admin to update it, or run pb update --to-server-version."
+	}
 	return apiErrorMessageFor(e.Code, e.Status, e.Details)
+}
+
+// neededPath reports a request pb cannot work without: signing in, the list of computers and connecting to one.
+func neededPath(path string) bool {
+	path, _, _ = strings.Cut(path, "?")
+	switch path {
+	case "/v1/me", "/v1/machines", "/v1/client-configuration":
+		return true
+	}
+	return strings.HasPrefix(path, "/v1/auth/device/") || strings.HasPrefix(path, "/v1/peer-network/") ||
+		strings.HasPrefix(path, "/v1/machine-peer-network/") || strings.HasPrefix(path, "/v1/native-private-access/")
 }
 
 func (e *APIError) Is(target error) bool {
 	return e != nil && e.Status == http.StatusUnauthorized && target == ErrUnauthenticated
 }
+
+// QuietFailure is true for a refusal for maintenance: it is expected and explained, so none of the many refused requests is an
+// event of its own.
+func (e *APIError) QuietFailure() bool { return e != nil && e.Code == maintenance.Code }
 
 // Retryable classifies transport-level HTTP failures for lease/session
 // renewals without making callers branch on human-readable error messages.
@@ -130,14 +153,23 @@ func (e *APIError) Retryable() bool {
 // Unreachable reports that Paperboat itself could not be reached, the only condition for starting
 // a session from the host's own signed scopes (PLAN 3b "Offline-capable authority" point 3): the
 // request did not complete (connection, TLS or timeout) or the API origin answered 503. Any other
-// answer, a refusal included, is final.
+// answer, a refusal included, is final. A server in maintenance refuses on purpose: it is not unreachable, so no
+// connection starts without it.
 func Unreachable(err error) bool {
 	var request *url.Error
 	if errors.As(err, &request) {
 		return true
 	}
 	var response *APIError
-	return errors.As(err, &response) && response.Status == http.StatusServiceUnavailable
+	return errors.As(err, &response) && response.Status == http.StatusServiceUnavailable && response.Code != maintenance.Code
+}
+
+// MaintenanceRefusal is the refusal of a server in maintenance, nil for any other answer.
+func MaintenanceRefusal(status int, code string, details map[string]any) error {
+	if status != http.StatusServiceUnavailable || code != maintenance.Code {
+		return nil
+	}
+	return &APIError{Status: status, Code: code, Message: apiErrorMessageFor(code, status, details), Details: details}
 }
 
 // BoundedServerMessage is a server error message safe to print on one line: trimmed, control characters

@@ -372,7 +372,7 @@ func (s *Service) StoredReceived(ctx context.Context, machine, id, digest string
 		if err := s.queueReceiptTx(ctx, tx, r.RecipientAccount, id); err != nil {
 			return err
 		}
-		return auditLifecycleTx(ctx, tx, r.RecipientAccount, r, "complete", id, "completed")
+		return auditLifecycleTx(ctx, tx, r.RecipientAccount, r, "completed", id, "completed")
 	})
 	if err != nil {
 		return err

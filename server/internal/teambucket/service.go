@@ -239,12 +239,12 @@ func (s *Service) put(ctx context.Context, account string, p place, in shared.In
 			if err := PublishPersonalRecordingPolicyTx(ctx, tx, p.id); err != nil {
 				return err
 			}
-			return auditPersonalTx(ctx, tx, account, "bucket_configured")
+			return auditPersonalTx(ctx, tx, account, "bucket.configured")
 		}
 		if _, err := tx.Exec(ctx, `SELECT paperboat.publish_team_recording_policy(ARRAY[$1::text])`, p.id); err != nil {
 			return err
 		}
-		return teams.AuditDirectoryChangeTx(ctx, tx, account, p.id, "team_bucket_configured", map[string]any{})
+		return teams.AuditDirectoryChangeTx(ctx, tx, account, p.id, "team_bucket.configured", map[string]any{})
 	})
 	return out, err
 }
@@ -279,14 +279,14 @@ func (s *Service) delete(ctx context.Context, account string, p place) error {
 			return ErrNotFound
 		}
 		if p.personal {
-			return auditPersonalTx(ctx, tx, account, "bucket_removed")
+			return auditPersonalTx(ctx, tx, account, "bucket.removed")
 		}
-		return teams.AuditDirectoryChangeTx(ctx, tx, account, p.id, "team_bucket_removed", map[string]any{})
+		return teams.AuditDirectoryChangeTx(ctx, tx, account, p.id, "team_bucket.removed", map[string]any{})
 	})
 }
 
 func auditPersonalTx(ctx context.Context, tx *db.Tx, account, action string) error {
-	return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: "personal." + action,
+	return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: action,
 		ResourceType: "personal_bucket", ResourceID: account, IdempotencyKey: account + ":" + action + ":" + uuid.NewString(), Metadata: map[string]any{}})
 }
 

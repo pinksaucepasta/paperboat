@@ -1,7 +1,8 @@
 import type { UnitState } from "./decide.ts"
 
 // What counts as a problem, and what is mailed: pure functions, no I/O (lib/hub.ts reads and writes). `now` is mailed once it has
-// lasted, `today` goes into one morning mail, `later` is only on the page.
+// lasted, `today` goes into one morning mail, `later` is only on the page. A Paperboat server applies the same rules to its own
+// machines (server/internal/problems); shared/testdata/problem-rules.json, read by both test suites, keeps the two equal.
 export type Level = "now" | "today" | "later"
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR
 
@@ -257,7 +258,7 @@ export function advance(open: Problem[], found: Finding[], w: World): Step {
 
 export const MAILED = { no: 0, morning: 1, now: 2 }
 export const MAIL_GAP = 10 * MIN // between two mails about things that are wrong now
-const SETTLE = MIN, GROUP_WAIT = 3 * MIN // things that start together make one mail: wait until nothing new has started for a minute, at most three
+export const SETTLE = MIN, GROUP_WAIT = 3 * MIN // things that start together make one mail: wait until nothing new has started for a minute, at most three
 export const MORNING_UTC = 2.5 * HOUR // 08:00 in India
 
 /** The problems to mail now, or [] when there are none or it is not time yet. */

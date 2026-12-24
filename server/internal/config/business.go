@@ -63,7 +63,6 @@ const day = 24 * time.Hour
 // applies; the safety ceilings that protect the server stay. The build decides it (app.New), never a setting.
 func (c Config) WithoutPlans() Config {
 	c.Billing.Limits.NoPlans = true
-	c.Billing.FairUse.RelayMbitFree, c.Billing.FairUse.RelayMbitPaid = 0, 0 // a relay's own ceiling, as on a customer's relay
 	c.EdgeIngressLimits.FreeRequests = edgelimits.FreeRequests{}
 	b := &c.Business
 	b.AuditRetentionFree, b.AuditRetentionPro = b.AuditRetentionTeam, b.AuditRetentionTeam

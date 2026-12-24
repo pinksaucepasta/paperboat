@@ -35,7 +35,11 @@ func machineEnrollmentCommand() *cobra.Command {
 		if err != nil {
 			return friendlyCommandError(err)
 		}
-		base, err := installerBase(discovery.InstallerBaseURL)
+		base, err := installerBase(discovery)
+		if err != nil {
+			return err
+		}
+		selection, err := installerVariables(discovery)
 		if err != nil {
 			return err
 		}
@@ -44,7 +48,7 @@ func machineEnrollmentCommand() *cobra.Command {
 			return friendlyCommandError(err)
 		}
 		// One token for every platform; it goes in the environment of the installer, never in a URL or an argument.
-		variables := enrollmentVariables(enrollment.BootstrapToken, name)
+		variables := append(selection, enrollmentVariables(enrollment.BootstrapToken, name)...)
 		linuxCommand := posixInstallCommand(base, variables...)
 		windowsCommand := windowsInstallCommand(base, variables...)
 		asJSON, _ := command.Flags().GetBool("json")

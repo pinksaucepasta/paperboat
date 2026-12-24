@@ -1,13 +1,13 @@
 "use client"
 
-import { DotsThreeIcon, XIcon } from "@phosphor-icons/react"
+import { DotsThreeVerticalIcon, XIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
 import { removeParticipant, terminalKeys } from "@/lib/terminal/queries"
 import type { HostParticipant, TerminalSession } from "@/lib/terminal/use-terminal-connection"
-import { StatusDot } from "@/components/machine-status"
+import { StatusDot } from "@/components/status-dot"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -175,7 +175,7 @@ export function TerminalPeople({
                           />
                         }
                       >
-                        <DotsThreeIcon weight="bold" className="size-4" />
+                        <DotsThreeVerticalIcon weight="bold" className="size-4" />
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="w-48">
                         <DropdownMenuItem variant="destructive" onClick={() => setRemoving(person)}>

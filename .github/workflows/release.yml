@@ -1642,6 +1642,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        id: image
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
@@ -1656,6 +1657,22 @@ jobs:
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ steps.source.outputs.sha }}
+      # The signed self-host package names the image by this digest (selfhost-release), never by its tag: a tag can be moved.
+      - name: Keep the digest that was pushed
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+          SERVICE: ${{ matrix.service }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf '%s\n' "$DIGEST" > "$RUNNER_TEMP/$SERVICE.digest"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: paperboat-image-digest-${{ matrix.service }}
+          path: ${{ runner.temp }}/${{ matrix.service }}.digest
+          if-no-files-found: error
+          retention-days: 30
 
   service-containers-public:
     name: Server, relay and edge images pull without credentials
@@ -1690,7 +1707,7 @@ jobs:
     # After release-publication: it also publishes TUF metadata, into the channel release-publication signed (stable
     # only through the fleet-deployed gate; next before it, as next/selfhost/… targets that only pbh routed to next uses).
     if: ${{ !cancelled() && needs.release-publication.result == 'success' && needs.service-containers-public.result == 'success' }}
-    needs: [release-publication, service-containers-public]
+    needs: [release-authority, release-publication, service-containers-public]
     defaults:
       run:
         working-directory: .
@@ -1700,6 +1717,7 @@ jobs:
     environment: paperboat-tuf-published
     permissions:
       contents: write
+      actions: read
     env:
       RELEASE_URL: ${{ vars.PAPERBOAT_DEFAULT_RELEASE_URL }}
       RELEASE_HOST: ${{ vars.PAPERBOAT_RELEASE_HOST }}
@@ -1739,12 +1757,21 @@ jobs:
               raise SystemExit('PAPERBOAT_DEFAULT_SERVER_URL must be an HTTPS origin')
           print(f'server=https://{server.hostname.lower()}')
           PY
-      - name: Require multi-architecture server, relay and edge images for this tag
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          run-id: ${{ needs.release-authority.outputs.artifact_run_id }}
+          github-token: ${{ github.token }}
+          pattern: paperboat-image-digest-*
+          path: ${{ runner.temp }}/image-digests
+          merge-multiple: true
+      - name: List the images the tag run built, by digest, each for amd64 and arm64
         shell: bash
         run: |
           set -euo pipefail
           for service in server relay edge; do
-            docker buildx imagetools inspect "ghcr.io/$GITHUB_REPOSITORY/$service:$RELEASE_VERSION" --raw > "$RUNNER_TEMP/$service.json"
+            digest=$(cat "$RUNNER_TEMP/image-digests/$service.digest")
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            docker buildx imagetools inspect "ghcr.io/$GITHUB_REPOSITORY/$service@$digest" --raw > "$RUNNER_TEMP/$service.json"
             python3 - "$RUNNER_TEMP/$service.json" "$service" <<'PY'
           import json, sys
           index = json.load(open(sys.argv[1]))
@@ -1752,7 +1779,10 @@ jobs:
           if not {('linux', 'amd64'), ('linux', 'arm64')} <= platforms:
               raise SystemExit(f'{sys.argv[2]} image is not published for linux/amd64 and linux/arm64')
           PY
+            echo "$service ghcr.io/$GITHUB_REPOSITORY/$service:$RELEASE_VERSION@$digest" >> "$RUNNER_TEMP/images.txt"
           done
+          # Caddy pinned by index digest (multi-architecture).
+          echo "caddy caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7" >> "$RUNNER_TEMP/images.txt"
       - name: Build both packages
         id: build
         env:
@@ -1761,14 +1791,45 @@ jobs:
         run: |
           set -euo pipefail
           export PAPERBOAT_SELFHOST_ADDRESS_URL="$SERVER/selfhost/address"
-          export PAPERBOAT_SELFHOST_RELAY_IMAGE="ghcr.io/$GITHUB_REPOSITORY/relay:$RELEASE_VERSION"
-          export PAPERBOAT_SELFHOST_EDGE_IMAGE="ghcr.io/$GITHUB_REPOSITORY/edge:$RELEASE_VERSION"
-          export PAPERBOAT_SELFHOST_SERVER_IMAGE="ghcr.io/$GITHUB_REPOSITORY/server:$RELEASE_VERSION"
-          # pbh install --server: Caddy pinned by index digest (multi-architecture), and the feed it updates from.
-          export PAPERBOAT_SELFHOST_PROXY_IMAGE="caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7"
+          PAPERBOAT_SELFHOST_IMAGES=$(cat "$RUNNER_TEMP/images.txt"); export PAPERBOAT_SELFHOST_IMAGES
           export PAPERBOAT_SELFHOST_RELEASE_URL="$RELEASE_URL"
           out="$GITHUB_WORKSPACE/.build/selfhost"
           for arch in amd64 arm64; do helper/deploy/package-selfhost.sh "$RELEASE_VERSION" "$arch" "$out"; done
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          run-id: ${{ needs.release-authority.outputs.artifact_run_id }}
+          github-token: ${{ github.token }}
+          name: paperboat-candidate-android
+          path: ${{ runner.temp }}/candidate-android
+      - name: Read the signed list and write this version's file (release.json)
+        # Every stable version stays installable: the list keeps one signed line per version, which names this small file.
+        env:
+          PAPERBOAT_TUF_ONLINE_KEY: ${{ secrets.PAPERBOAT_TUF_ONLINE_KEY }}
+          PAPERBOAT_RELEASE_SSH_KEY: ${{ secrets.PAPERBOAT_RELEASE_SSH_KEY }}
+          PAPERBOAT_RELEASE_KNOWN_HOSTS: ${{ secrets.PAPERBOAT_RELEASE_KNOWN_HOSTS }}
+          PAPERBOAT_GITHUB_REPOSITORY: ${{ github.repository }}
+        working-directory: cli
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in PAPERBOAT_TUF_ONLINE_KEY PAPERBOAT_RELEASE_SSH_KEY PAPERBOAT_RELEASE_KNOWN_HOSTS RELEASE_HOST; do
+            test -n "${!name}" || { echo "$name is required" >&2; exit 1; }
+          done
+          case "$RELEASE_HOST" in */*|*:*|*' '*) echo 'PAPERBOAT_RELEASE_HOST must be a canonical SSH host name or IPv4 address' >&2; exit 1 ;; esac
+          install -d -m 0700 "$HOME/.ssh"
+          printf '%s\n' "$PAPERBOAT_RELEASE_SSH_KEY" > "$HOME/.ssh/paperboat-release"
+          printf '%s\n' "$PAPERBOAT_RELEASE_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 0600 "$HOME/.ssh/paperboat-release" "$HOME/.ssh/known_hosts"
+          remote() { ssh -i "$HOME/.ssh/paperboat-release" -o BatchMode=yes -o StrictHostKeyChecking=yes "root@$RELEASE_HOST" "$@"; }
+          out="$GITHUB_WORKSPACE/.build/selfhost"
+          repository="$RUNNER_TEMP/tuf-selfhost"
+          mkdir -p "$repository/targets"
+          remote 'tar -C /opt/paperboat/releases/current/tuf -cf - metadata' | tar -C "$repository" -xf -
+          go run ./tools/tuf-repository validate-signers -repository "$repository" \
+            -trusted-root "$GITHUB_WORKSPACE/shared/tufroot/trusted-root.json"
+          go run ./tools/tuf-repository verify-published -repository "$repository"
+          go run ./tools/tuf-repository version-file -repository "$repository" -version "$RELEASE_VERSION" -artifacts "$out" \
+            -app "$RUNNER_TEMP/candidate-android/app-release.apk"
       - name: Sign SHA256SUMS with the release key
         env:
           PAPERBOAT_RELEASE_SIGNING_KEY: ${{ secrets.PAPERBOAT_RELEASE_SIGNING_KEY }}
@@ -1841,22 +1902,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for name in PAPERBOAT_TUF_ONLINE_KEY PAPERBOAT_RELEASE_SSH_KEY PAPERBOAT_RELEASE_KNOWN_HOSTS RELEASE_HOST; do
-            test -n "${!name}" || { echo "$name is required" >&2; exit 1; }
-          done
-          case "$RELEASE_HOST" in */*|*:*|*' '*) echo 'PAPERBOAT_RELEASE_HOST must be a canonical SSH host name or IPv4 address' >&2; exit 1 ;; esac
-          install -d -m 0700 "$HOME/.ssh"
-          printf '%s\n' "$PAPERBOAT_RELEASE_SSH_KEY" > "$HOME/.ssh/paperboat-release"
-          printf '%s\n' "$PAPERBOAT_RELEASE_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
-          chmod 0600 "$HOME/.ssh/paperboat-release" "$HOME/.ssh/known_hosts"
           remote() { ssh -i "$HOME/.ssh/paperboat-release" -o BatchMode=yes -o StrictHostKeyChecking=yes "root@$RELEASE_HOST" "$@"; }
           out="$GITHUB_WORKSPACE/.build/selfhost"
           repository="$RUNNER_TEMP/tuf-selfhost"
-          mkdir -p "$repository/targets"
-          remote 'tar -C /opt/paperboat/releases/current/tuf -cf - metadata' | tar -C "$repository" -xf -
-          go run ./tools/tuf-repository validate-signers -repository "$repository" \
-            -trusted-root "$GITHUB_WORKSPACE/shared/tufroot/trusted-root.json"
-          go run ./tools/tuf-repository verify-published -repository "$repository"
           # A re-run after a successful publication finds the same bundle already signed and changes nothing; so does a
           # next run once stable holds the version.
           if python3 - "$repository/metadata/targets.json" "$out" "$RELEASE_VERSION" "$GITHUB_REPOSITORY" "$RELEASE_CHANNEL" <<'PY'
@@ -1868,6 +1916,10 @@ jobs:
               target = next((targets[name] for name in (f'{prefix}selfhost/{sys.argv[3]}/{file.name}' for prefix in prefixes) if name in targets), None)
               url = f'https://github.com/{sys.argv[4]}/releases/download/selfhost-{sys.argv[3]}/{file.name}'
               if not target or target['hashes']['sha256'] != hashlib.sha256(file.read_bytes()).hexdigest() or target['length'] != file.stat().st_size or target.get('custom') != {'repository': sys.argv[4], 'url': url}:
+                  raise SystemExit(1)
+          if sys.argv[5] == 'stable':
+              file = pathlib.Path(sys.argv[2]) / 'release.json'
+              if targets.get(f'versions/{sys.argv[3]}.json', {}).get('hashes', {}).get('sha256') != hashlib.sha256(file.read_bytes()).hexdigest():
                   raise SystemExit(1)
           PY
           then
@@ -1906,6 +1958,10 @@ jobs:
                   raise SystemExit(f'public TUF targets do not sign {file.name} of {sys.argv[3]}')
               if target['custom']['url'] != f'https://github.com/{sys.argv[4]}/releases/download/selfhost-{sys.argv[3]}/{file.name}':
                   raise SystemExit(f'public TUF target for {file.name} names the wrong download URL')
+          if sys.argv[5] == 'stable':
+              file = pathlib.Path(sys.argv[2]) / 'release.json'
+              if targets.get(f'versions/{sys.argv[3]}.json', {}).get('hashes', {}).get('sha256') != hashlib.sha256(file.read_bytes()).hexdigest():
+                  raise SystemExit(f'public TUF targets do not keep version {sys.argv[3]}')
           PY
 
   # The production console for tools/console-prod.sh (action console-build); never runs tests.
@@ -1943,7 +1999,10 @@ jobs:
           bun install --frozen-lockfile
           bun run build
           rm -rf "$NEXT_DIST_DIR/cache"
-          tar -czf ../console-build.tgz package.json bun.lock bunfig.toml next.config.ts patches public "$NEXT_DIST_DIR"
+          # What the host needs, in the repository's own layout: the build links to its packages by relative path.
+          cd ..
+          tar -czf console-build.tgz package.json bun.lock */package.json packages/*/package.json \
+            console/{bunfig.toml,next.config.ts,patches,public,"$NEXT_DIST_DIR"}
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with: {name: console-build, path: console-build.tgz, retention-days: 3, if-no-files-found: error}
 

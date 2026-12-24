@@ -42,7 +42,7 @@ func TestSDKSessionAuditAttribution(t *testing.T) {
 	if _, err := f.service.RecordOfflineAuditBacklog(ctx, f.machine, 1, []OfflineAuditEvent{forged}); err == nil {
 		t.Fatal("substituted operation outcome accepted")
 	}
-	rows, err := f.store.SQL().QueryContext(ctx, `SELECT event_type,actor_user_id,actor_token_id,result,metadata FROM paperboat.audit_events WHERE resource_id=$1 AND event_type IN ('sdk.authorization','sdk.operation_ended') ORDER BY created_at,id`, f.machine)
+	rows, err := f.store.SQL().QueryContext(ctx, `SELECT event_type,actor_user_id,actor_token_id,result,metadata FROM paperboat.audit_events WHERE resource_id=$1 AND event_type IN ('sdk.authorized','sdk.operation_ended') ORDER BY created_at,id`, f.machine)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestSDKSessionAuditAttribution(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"sdk.authorization:authorized", "sdk.authorization:denied", "sdk.authorization:uncertain", "sdk.operation_ended:uncertain"} {
+	for _, expected := range []string{"sdk.authorized:authorized", "sdk.authorized:denied", "sdk.authorized:uncertain", "sdk.operation_ended:uncertain"} {
 		if !outcomes[expected] {
 			t.Fatalf("missing audit outcome %s", expected)
 		}

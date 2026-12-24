@@ -102,16 +102,7 @@ func (s *Service) RecordNative(ctx context.Context, machine string, generation i
 		}
 		records, recorded := &pgx.Batch{}, []int{}
 		nodes := map[[2]string][2]string{}
-		// Oldest first: a batch of two hours adds to two rows of traffic_hourly that other machines' batches add to as well, and
-		// in any other order two of them could wait for each other. Reports of one minute keep their order.
-		order := make([]int, len(batch.Reports))
-		for i := range order {
-			order[i] = i
-		}
-		slices.SortStableFunc(order, func(a, b int) int {
-			return batch.Reports[a].IntervalStart.Compare(batch.Reports[b].IntervalStart)
-		})
-		for _, index := range order {
+		for index := range batch.Reports {
 			r, a := batch.Reports[index], &authorities[index]
 			if !a.allowed {
 				receipt.RejectedIndices = append(receipt.RejectedIndices, index)
@@ -259,7 +250,7 @@ func nativeAuthorities(ctx context.Context, tx *db.Tx, machine string, generatio
 func nativeNode(ctx context.Context, tx *db.Tx, machine string, generation int64, r NativeReport) (node [2]string, err error) {
 	err = tx.QueryRow(ctx, `SELECT CASE WHEN i.scope_kind IN ('account','team') THEN 'self_hosted' ELSE 'managed' END,coalesce(i.name,n.id)
  FROM control_tunnel_nodes n LEFT JOIN selfhost_installations i ON i.node_id=n.id
- WHERE n.id=$1 AND (i.id IS NULL OR $4='edge' OR paperboat.selfhost_scope_visible(i.scope_kind,i.scope_id,(SELECT user_id FROM user_machines WHERE id=$2 AND installation_generation=$3)))`, r.NodeID, machine, generation, r.Mode).Scan(&node[0], &node[1])
+ WHERE n.id=$1 AND (i.id IS NULL OR i.scope_kind='global' OR $4='edge' OR EXISTS(SELECT 1 FROM paperboat.selfhost_node_scopes u WHERE u.installation_id=i.id AND paperboat.selfhost_scope_visible(u.scope_kind,u.scope_id,(SELECT user_id FROM user_machines WHERE id=$2 AND installation_generation=$3))))`, r.NodeID, machine, generation, r.Mode).Scan(&node[0], &node[1])
 	if errors.Is(err, sql.ErrNoRows) {
 		return [2]string{"unknown", r.NodeID}, nil
 	}

@@ -1,36 +1,6 @@
 import { expect, test } from "bun:test"
-import { convertBytes, editRecordingRules, formatClock, formatDuration, parseCast, playerClock, recordingControlSentence, recordingNeedsAdmin, recordingNeedsEnv, recordingNeedsViewer, recordingRules, recordingScope, recordingsQuery, recordingWorkspaceFor, recordsSessions, SegmentFramer, startRecording, toBase64 } from "@/lib/recordings"
+import { convertBytes, formatClock, formatDuration, parseCast, playerClock, recordingControlSentence, recordingNeedsAdmin, recordingNeedsEnv, recordingNeedsViewer, recordingScope, recordingsQuery, recordingWorkspaceFor, recordsSessions, SegmentFramer, startRecording, toBase64 } from "@/lib/recordings"
 import { ApiError } from "@/lib/api"
-
-const policy = `{
-  "tags": { "tag:prod": [] },
-  "rules": [
-    { "src": ["role:member"], "dst": ["tag:prod"], "allow": ["terminal", "record"] },
-    { "src": ["role:admin"], "dst": ["machine:*"], "allow": ["recording_view"] }
-  ]
-}`
-
-test("recording rules list each recording action of a rule with its index", () => {
-  expect(recordingRules(policy)).toEqual([
-    { index: 0, action: "record", src: ["role:member"], dst: ["tag:prod"] },
-    { index: 1, action: "recording_view", src: ["role:admin"], dst: ["machine:*"] },
-  ])
-})
-
-test("removing a recording action keeps the rule's other actions and drops a rule left empty", () => {
-  const [record, view] = recordingRules(policy)
-  const kept = JSON.parse(editRecordingRules(policy, { remove: record })!)
-  expect(kept.rules[0].allow).toEqual(["terminal"])
-  const dropped = JSON.parse(editRecordingRules(policy, { remove: view })!)
-  expect(dropped.rules).toHaveLength(1)
-  expect(dropped.tags).toEqual({ "tag:prod": [] })
-})
-
-test("adding a recording rule appends it; a file with comments is never rewritten", () => {
-  const added = JSON.parse(editRecordingRules(policy, { add: { action: "record", src: "*", dst: "tag:prod" } })!)
-  expect(added.rules.at(-1)).toEqual({ src: ["*"], dst: ["tag:prod"], allow: ["record"] })
-  expect(editRecordingRules(`// mine\n${policy}`, { add: { action: "record", src: "*", dst: "tag:prod" } })).toBeUndefined()
-})
 
 test("an asciicast v2 recording parses into timed output and resize events", () => {
   const cast = parseCast(
@@ -122,7 +92,7 @@ test("starting a recording with no ENV vault refuses with the ENV sentence and m
   // The team has no recording key and its one viewer has no ENV vault, so the key cannot be made.
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     requests.push(`${init?.method ?? "GET"} ${String(input)}`)
-    return new Response(JSON.stringify({ data: { key: null, can_create: true, manual_start: "anyone", viewers: [{ account_id: "usr_1", has_grant: false }] } }), { status: 200, headers: { "content-type": "application/json" } })
+    return new Response(JSON.stringify({ data: { key: null, can_create: true, viewers: [{ account_id: "usr_1", has_grant: false }] } }), { status: 200, headers: { "content-type": "application/json" } })
   }) as typeof fetch
   try {
     await expect(startRecording(async () => "recording_key_unavailable", "team-1")).rejects.toThrow(recordingNeedsEnv)
@@ -134,7 +104,7 @@ test("starting a recording with no ENV vault refuses with the ENV sentence and m
 
 test("a team where nobody may replay says so, not that ENV is missing", async () => {
   const realFetch = globalThis.fetch
-  globalThis.fetch = (async () => Response.json({ data: { key: null, can_create: true, viewers: [], manual_start: "anyone" } })) as unknown as typeof fetch
+  globalThis.fetch = (async () => Response.json({ data: { key: null, can_create: true, viewers: [] } })) as unknown as typeof fetch
   try {
     await expect(startRecording(async () => "recording_key_unavailable", "team-1")).rejects.toThrow(recordingNeedsViewer)
   } finally {

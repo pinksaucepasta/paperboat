@@ -248,7 +248,7 @@ func (s *Service) CreateShare(ctx context.Context, account, id string, in record
 		if tag.RowsAffected() == 0 {
 			return ErrShareExists
 		}
-		if err := shareAuditTx(ctx, tx, account, t, id, share, "recording_shared", in.Audience); err != nil {
+		if err := shareAuditTx(ctx, tx, account, t, id, share, "recording.shared", in.Audience); err != nil {
 			return err
 		}
 		row, err = s.shareRowTx(ctx, tx, "id", share)
@@ -294,7 +294,7 @@ func (s *Service) UpdateShare(ctx context.Context, account, id string, in record
 		if row, err = s.shareRowTx(ctx, tx, "id", row.ID); err != nil {
 			return err
 		}
-		return shareAuditTx(ctx, tx, account, t, id, row.ID, "recording_share_changed", row.Audience)
+		return shareAuditTx(ctx, tx, account, t, id, row.ID, "recording.share_changed", row.Audience)
 	})
 	return row.Share, err
 }
@@ -315,7 +315,7 @@ func (s *Service) StopShare(ctx context.Context, account, id string) error {
 		if err != nil {
 			return err
 		}
-		return shareAuditTx(ctx, tx, account, t, id, share, "recording_share_stopped", audience)
+		return shareAuditTx(ctx, tx, account, t, id, share, "recording.share_stopped", audience)
 	})
 }
 
@@ -371,11 +371,11 @@ func (s *Service) auditOpenTx(ctx context.Context, tx *db.Tx, actor string, t ta
 	if actor == "" {
 		kind = audit.ActorSystem
 	}
-	event := audit.Event{ActorUserID: actor, ActorType: kind, EventType: "team.recording_share_opened", ResourceType: "team", ResourceID: t.team,
+	event := audit.Event{ActorUserID: actor, ActorType: kind, EventType: "recording.share_opened", ResourceType: "team", ResourceID: t.team,
 		IdempotencyKey: "recording-share-opened:" + row.ID + ":" + actor + ":" + s.now().UTC().Truncate(time.Minute).Format(time.RFC3339),
 		Metadata:       map[string]any{"recording_id": row.recordingID, "machine_id": t.machine, "share_id": row.ID, "audience": row.Audience, "source": source}}
 	if isPersonalScope(t.team) {
-		event.EventType, event.ResourceType, event.ResourceID = "personal.recording_share_opened", "personal_recording", strings.TrimPrefix(t.team, personalPrefix)
+		event.ResourceType, event.ResourceID = "personal_recording", strings.TrimPrefix(t.team, personalPrefix)
 	}
 	return audit.NewWriter(nil).WriteTx(ctx, tx, event)
 }

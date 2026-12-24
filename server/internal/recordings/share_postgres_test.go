@@ -112,7 +112,7 @@ func TestPostgresRecordingShareForChosenPeople(t *testing.T) {
 	if _, err := f.s.CreateShare(f.ctx, f.member, id, create); !errors.Is(err, ErrShareExists) {
 		t.Fatalf("a second share = %v", err)
 	}
-	if f.audited("team.recording_shared", share.ID) != 1 {
+	if f.audited("recording.shared", share.ID) != 1 {
 		t.Fatal("sharing is not in the audit log")
 	}
 
@@ -123,7 +123,7 @@ func TestPostgresRecordingShareForChosenPeople(t *testing.T) {
 	if out.MachineID != "" || out.OwnerAccountID != "" || out.Ticket != "" {
 		t.Fatalf("the service named the machine or the account: %+v", out)
 	}
-	if f.audited("team.recording_share_opened", share.ID) != 1 {
+	if f.audited("recording.share_opened", share.ID) != 1 {
 		t.Fatal("opening is not in the audit log")
 	}
 	if got, team, machine, owner, err := f.s.ResolveShare(f.ctx, f.bo, share.ID); err != nil || got != id || team != f.team || machine != f.prod || owner != f.owner {
@@ -160,7 +160,7 @@ func TestPostgresRecordingShareForChosenPeople(t *testing.T) {
 	if _, err := f.s.UpdateShare(f.ctx, f.admin, id, recording.ShareUpdate{TTLSeconds: &hour}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("an admin without recording_view changed it: %v", err)
 	}
-	if f.audited("team.recording_share_changed", share.ID) != 1 {
+	if f.audited("recording.share_changed", share.ID) != 1 {
 		t.Fatal("the change is not in the audit log")
 	}
 
@@ -202,7 +202,7 @@ func TestPostgresRecordingShareForChosenPeople(t *testing.T) {
 		t.Fatal(err)
 	}
 	refused("a stopped share", f.member, ErrShareEnded)
-	if err := f.s.StopShare(f.ctx, f.member, id); err != nil || f.audited("team.recording_share_stopped", share.ID) != 1 {
+	if err := f.s.StopShare(f.ctx, f.member, id); err != nil || f.audited("recording.share_stopped", share.ID) != 1 {
 		t.Fatalf("stopping twice = %v", err)
 	}
 	if r := listed(f.member); !r.Shareable || r.Share != nil {
@@ -242,7 +242,7 @@ func TestPostgresRecordingShareEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	var named int
-	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='team.recording_share_opened' AND metadata->>'share_id'=$1 AND actor_user_id IS NOT NULL`, link).Scan(&named); err != nil || named != 0 || f.audited("team.recording_share_opened", link) == 0 {
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='recording.share_opened' AND metadata->>'share_id'=$1 AND actor_user_id IS NOT NULL`, link).Scan(&named); err != nil || named != 0 || f.audited("recording.share_opened", link) == 0 {
 		t.Fatalf("a public link's opens: %d name an account, %v", named, err)
 	}
 	other := share(f.ended(f.prod, key), public)
@@ -366,7 +366,7 @@ func TestPostgresPersonalRecordingShareFollowsThePlan(t *testing.T) {
 	if _, _, err := f.s.OpenShare(f.ctx, f.bo, share.ID, opened); err != nil {
 		t.Fatalf("a chosen person on Free = %v", err)
 	}
-	if f.audited("personal.recording_share_opened", share.ID) != 1 {
+	if f.audited("recording.share_opened", share.ID) != 1 {
 		t.Fatal("opening is not in the owner's log")
 	}
 	f.exec(`INSERT INTO paperboat.billing_workspaces(id,user_id,state,product_code,quantity,period_start,period_end) VALUES($1,$2,'active','pro-monthly',1,now()-interval '1 hour',now()+interval '1 hour')`, "bw-"+f.member, f.member)

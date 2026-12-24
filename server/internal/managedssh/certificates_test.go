@@ -155,7 +155,7 @@ func TestRotationKeepsIssuedCertificatesTrusted(t *testing.T) {
 	service, _ := NewService(repository, testCertificates)
 	now := time.Unix(1_800_000_000, 0).UTC()
 	before, _ := issueTestCertificate(t, service, now)
-	cas, err := service.RotateUserCA(context.Background(), "owner_01", now)
+	cas, err := service.RotateUserCA(context.Background(), "", "owner_01", now)
 	if err != nil || len(cas) != 2 {
 		t.Fatalf("cas=%v err=%v", cas, err)
 	}

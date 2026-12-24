@@ -22,36 +22,36 @@ func registerTeamInvitationRoutes(mux *http.ServeMux, service teamAPI, read, wri
 	if !ok {
 		return
 	}
-	for _, pattern := range []string{"GET /v1/team-invitations", "GET /v1/teams/{team_id}/invitations"} {
-		mux.Handle(pattern, read(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			account, ok := vaultScopePrincipal(w, r)
-			if !ok {
-				return
-			}
-			extraKeys := []string{}
-			if r.PathValue("team_id") == "" {
-				extraKeys = append(extraKeys, "direction")
-			}
-			query, ok := readInventoryQuery(w, r, []string{"pending", "accepted", "cancelled", "expired"}, false, extraKeys...)
-			if !ok {
-				return
-			}
-			direction := r.URL.Query().Get("direction")
-			if direction == "" {
-				direction = "received"
-			}
-			if direction != "received" && direction != "sent" {
-				writeError(w, r, 400, "invalid_request", "Direction must be received or sent.")
-				return
-			}
-			items, total, err := discovery.InvitationInventory(r.Context(), account, r.PathValue("team_id"), query.Q, query.State, query.Owner, direction, query.Limit, query.Offset)
-			if err != nil {
-				writeError(w, r, 503, "invitations_unavailable", "Invitations could not be loaded.", err)
-				return
-			}
-			writeJSON(w, 200, SuccessResponse{Data: map[string]any{"items": items, "pagination": inventoryPagination(query.Limit, query.Offset, total, len(items))}})
-		})))
-	}
+	list := read(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		account, ok := vaultScopePrincipal(w, r)
+		if !ok {
+			return
+		}
+		extraKeys := []string{}
+		if r.PathValue("team_id") == "" {
+			extraKeys = append(extraKeys, "direction")
+		}
+		query, ok := readInventoryQuery(w, r, []string{"pending", "accepted", "cancelled", "expired"}, false, extraKeys...)
+		if !ok {
+			return
+		}
+		direction := r.URL.Query().Get("direction")
+		if direction == "" {
+			direction = "received"
+		}
+		if direction != "received" && direction != "sent" {
+			writeError(w, r, 400, "invalid_request", "Direction must be received or sent.")
+			return
+		}
+		items, total, err := discovery.InvitationInventory(r.Context(), account, r.PathValue("team_id"), query.Q, query.State, query.Owner, direction, query.Limit, query.Offset)
+		if err != nil {
+			writeError(w, r, 503, "invitations_unavailable", "Invitations could not be loaded.", err)
+			return
+		}
+		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"items": items, "pagination": inventoryPagination(query.Limit, query.Offset, total, len(items))}})
+	}))
+	mux.Handle("GET /v1/team-invitations", list)
+	mux.Handle("GET /v1/teams/{team_id}/invitations", list)
 	mux.Handle("POST /v1/teams/{team_id}/invitations/{invitation_id}/resend", write(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		account, ok := vaultScopePrincipal(w, r)
 		if !ok {

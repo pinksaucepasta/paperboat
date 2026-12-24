@@ -48,7 +48,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	writer := audit.NewWriter(store)
 	machines := usermachines.New(store, writer, usermachines.Policy{}, nil)
-	mail := config.TransactionalMail{From: "sender@example.test", ConsoleOrigin: "https://console.example.test"}
+	mail := config.TransactionalMail{SMTPHost: "smtp.example.test", From: "sender@example.test", ConsoleOrigin: "https://console.example.test"}
 	return &fixture{t: t, store: store, writer: writer, svc: New(store, machines, mail), suffix: fmt.Sprint(time.Now().UnixNano())}
 }
 
@@ -112,7 +112,7 @@ func (f *fixture) seedPersonal(u auth.User) (machine string) {
 		VALUES($1,$2,$3,'cli',1,1,decode(repeat('00',200),'hex'),$4,$5,now(),now()+interval '1 day',$6)`, digest("quic_"+u.ID), u.ID, "peer_"+u.ID, digest("qpk_"+u.ID), digest("signer_"+u.ID), e2eeKeyID(u))
 	f.exec(`INSERT INTO peer_network_identities(user_id,endpoint_id,role,endpoint_generation,machine_generation,key_generation,wireguard_public_key,quic_certificate_fingerprint,virtual_address,created_at,updated_at)
 		VALUES($1,$2,'cli',1,0,1,$3,$4,$5::inet,now(),now())`, u.ID, "peer_"+u.ID, digest("wg_"+u.ID), digest("quic_"+u.ID), f.virtualAddress())
-	if err := f.writer.Write(f.t.Context(), audit.Event{ActorUserID: u.ID, ActorType: audit.ActorUser, EventType: "user_machine.renamed", ResourceType: "user_machine", ResourceID: machine, Metadata: map[string]any{}}); err != nil {
+	if err := f.writer.Write(f.t.Context(), audit.Event{ActorUserID: u.ID, ActorType: audit.ActorUser, EventType: "machine.renamed", ResourceType: "user_machine", ResourceID: machine, Metadata: map[string]any{}}); err != nil {
 		f.t.Fatal(err)
 	}
 	return machine
@@ -174,6 +174,7 @@ func TestAccountDeletionErasesPersonalData(t *testing.T) {
 	f.exec(`INSERT INTO personal_buckets(account_id,endpoint,region,bucket,access_key_id,secret,checked_at) VALUES($1,'https://s3.example.test','test-region','own-bucket','test-access','\x00',now())`, u.ID)
 	ownedAlone := f.seedTeam(u, "Solo team")
 	inOther := f.seedTeam(other, "Other team", u.ID)
+	f.exec(`INSERT INTO transactional_mail_outbox(mail_id,payload,state) VALUES($1,jsonb_build_object('to',jsonb_build_array($2::text)),'failed')`, "mail_"+u.ID, u.PrimaryEmail)
 	if pv, err := f.svc.Preview(t.Context(), u, time.Now()); err != nil || pv.EnvVaults != 2 {
 		t.Fatalf("preview ENV scopes = %d (err %v), want the personal and the team-workspace layer", pv.EnvVaults, err)
 	}
@@ -191,6 +192,7 @@ func TestAccountDeletionErasesPersonalData(t *testing.T) {
 		"API token revoked":                {`SELECT count(*) FROM api_tokens WHERE account_id=$1 AND revoked_at IS NULL`, 0},
 		"recipe revoked":                   {`SELECT count(*) FROM recipes WHERE account_id=$1 AND revoked_at IS NULL`, 0},
 		"machines deleted":                 {`SELECT count(*) FROM user_machines WHERE user_id=$1 AND deleted_at IS NULL`, 0},
+		"mail to them removed":             {`SELECT count(*) FROM transactional_mail_outbox WHERE mail_id='mail_'||$1`, 0},
 		"favorites removed":                {`SELECT count(*) FROM user_favorites WHERE user_id=$1`, 0},
 		"identity links removed":           {`SELECT count(*) FROM user_identities WHERE user_id=$1`, 0},
 		"own bucket removed":               {`SELECT count(*) FROM personal_buckets WHERE account_id=$1`, 0},
@@ -382,7 +384,7 @@ func TestAccountDeletionReachesPackedAuditEvents(t *testing.T) {
 	for i := range teams {
 		teams[i] = f.seedTeam(other, "Packed team", u.ID)
 		for _, actor := range []string{u.ID, other.ID, u.ID} {
-			if err := f.writer.Write(t.Context(), audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "team.env.write", ResourceType: "team", ResourceID: teams[i]}); err != nil {
+			if err := f.writer.Write(t.Context(), audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "environment.changed", ResourceType: "team", ResourceID: teams[i]}); err != nil {
 				t.Fatal(err)
 			}
 		}

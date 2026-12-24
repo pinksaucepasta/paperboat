@@ -12,10 +12,14 @@ to the file. Design: PLAN.md F18.
 {
   // Team workspaces only; false (the default) means no rule gives private_access.
   "allow_private_access": true,
+  // Team workspaces only: machines members add wait for an owner or admin. Unset means true.
+  "approve_new_machines": true,
   // Who can open a new preview or tunnel when its creator does not choose. Unset means public.
   "default_access": {"previews": "private", "tunnels": "public"},
   // Who recordings may be shared with by link: anyone (the default), emails or off.
   "recording_sharing": "emails",
+  // Team workspaces only: who may start recording a terminal by hand, anyone in it (the default) or admins.
+  "recording_start": "admins",
   "groups": {"group:oncall": ["user:cy@example.test"]},
   "tags": {
     "tag:prod": ["machine:db1", "machine:web2"],
@@ -73,12 +77,14 @@ its creator may do at that moment. No reach: it reaches nothing.
 | Field | Meaning |
 |---|---|
 | `allow_private_access` | Team only. When false (the default), no rule gives `private_access`. |
+| `approve_new_machines` | Team only. When true (the default), a machine that a member adds waits until an owner or admin accepts it. |
 | `default_access` | `previews` and `tunnels`, each `public`, `private` or `team`: who can open a new preview or tunnel when the person creating it does not choose. Unset means `public`. An explicit choice wins, unless a rule forbids it. TCP serves no team, so a TCP port that would get `team` is `private`. Changing it changes nothing that exists already. |
 | `recording_sharing` | Who a session recording may be shared with by link: `anyone` (the default), `emails` (chosen people, signed in with a verified address) or `off`. It is checked when a recording is shared and every time a share is opened, so a stricter value ends the shares it forbids. |
+| `recording_start` | Team only. Who may start recording a terminal by hand: `anyone` in it (the default) or `admins` (the owner and admins). Terminals a `record` rule covers are recorded either way. |
 | `groups` | `group:<name>` → list of `user:<email>`. |
 | `tags` | `tag:<name>` → list of `machine:<alias>`. A machine may carry many tags. |
 | `rules[]` | `src`, `dst`, exactly one of `allow` / `deny`, optional `ports`, optional `note`. |
-| `config_sync[]` | `dst` (`machine:*` or tags), `repository` (Git URL or absolute path), optional `branch` (default `main`), optional `note`. Picks the config sync repository for those machines; the first matching rule wins, team policies before the personal one. A machine's own choice (`pb config sync apply --repository`, its configuration file, a recipe) comes first, and the owner still applies it (`pb config sync apply`), which connects the repository for the owner if needed. |
+| `config_sync[]` | `dst` (`machine:*` or tags), `repository` (Git URL or absolute path), optional `branch` (default `main`), optional `allow_other_repository` (default true; teams only: false refuses a machine owner's own choice), optional `note`. Picks the config sync repository for those machines; the first matching rule wins, team policies before the personal one. A machine's own choice (`pb config sync apply --repository`, its configuration file, a recipe) comes first, and the owner still applies it (`pb config sync apply`), which connects the repository for the owner if needed. A repository the team connected on Config sync is read through the team's GitHub connection: members need no GitHub, and it is read only. |
 | `tests[]` | `src` (one `user:<email>`), `dst` (one machine, preview, tunnel, `service:<machine>/<name>` or `env:team`), `allow` and/or `deny` lists of actions; `private_access:<port>` checks one port. A failing test stops the save. |
 
 Names after `group:` and `tag:` use lowercase letters, digits, `.`, `_` and `-` (up to 63).
@@ -148,9 +154,9 @@ are sorted by path, so the same file always gives the same list.
 | `allow_only` | `exit_node` in a deny rule |
 | `unknown_env_scope` | the ENV target is `env:team` |
 | `not_allowed_in_tag` | a tag lists something other than `machine:<alias>` |
-| `team_only` | `allow_private_access`, `env:team`, `record` or `recording_view` in a personal workspace |
+| `team_only` | `allow_private_access`, `approve_new_machines`, `recording_start`, `env:team`, `record` or `recording_view` in a personal workspace |
 | `mixed_targets` | one rule mixes machines, previews/tunnels, services and `env:team` |
-| `unknown_access` | a `default_access` value is not `public`, `private` or `team`, or `recording_sharing` is not `anyone`, `emails` or `off` |
+| `unknown_access` | a `default_access` value is not `public`, `private` or `team`, `recording_sharing` is not `anyone`, `emails` or `off`, or `recording_start` is not `anyone` or `admins` |
 | `unknown_action` | not an action |
 | `action_not_for_target` | the action does not apply to the rule's targets |
 | `ports_need_private_access` | `ports` on a rule whose actions are not exactly `private_access` |

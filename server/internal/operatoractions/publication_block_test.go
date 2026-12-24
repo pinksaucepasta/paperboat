@@ -42,16 +42,16 @@ func TestPublicationBlockTakesDownRestoresAndMailsTheOwner(t *testing.T) {
 	if _, err := s.Execute(ctx, actor, "block-stale-"+x, "publication_block", host, "abuse_case", Input{Revision: 2}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("first block with revision 2: %v", err)
 	}
-	// An open abuse report about this host, used as the block's reference, is marked actioned by the block (and
-	// audited as a triage); a report about another host is left open even if named.
+	// An open abuse report about this host that the block names is marked actioned by the block, in the block's own
+	// event; a report about another host is left open even if named.
 	report := "abuse_00000000-0000-4000-8000-" + fmt.Sprintf("%012d", time.Now().UnixNano()%1e12)
 	other := "abuse_00000000-0000-4000-9000-" + fmt.Sprintf("%012d", time.Now().UnixNano()%1e12)
 	exec(`INSERT INTO paperboat.abuse_reports(id,hostname,url,reason) VALUES($1,$2,'https://'||$2,'phishing'),($3,'other-'||$2,'https://other-'||$2,'spam')`, report, host, other)
 	t.Cleanup(func() {
 		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM paperboat.abuse_reports WHERE id IN ($1,$2)`, report, other)
 	})
-	blocked, err := s.Execute(ctx, actor, "block-"+x, "publication_block", strings.ToUpper(host), report, Input{Revision: 1, Legal: true})
-	if err != nil || blocked != (Result{ResourceID: host, State: "blocked", Version: 1}) {
+	blocked, err := s.Execute(ctx, actor, "block-"+x, "publication_block", strings.ToUpper(host), "Fake bank login", Input{Revision: 1, Legal: true, ReportID: report, Note: "seen by two of us"})
+	if err != nil || blocked.ResourceID != host || blocked.State != "blocked" || blocked.Version != 1 {
 		t.Fatalf("block=%#v err=%v", blocked, err)
 	}
 	var legal, isBlocked bool
@@ -62,12 +62,13 @@ func TestPublicationBlockTakesDownRestoresAndMailsTheOwner(t *testing.T) {
 	if err = store.SQL().QueryRowContext(ctx, `SELECT status,coalesce(triaged_by,'') FROM paperboat.abuse_reports WHERE id=$1`, report).Scan(&status, &by); err != nil || status != "actioned" || by != actor {
 		t.Fatalf("the report the block referenced: status=%q by=%q err=%v", status, by, err)
 	}
-	var triaged int
-	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='abuse_report.triaged' AND resource_id=$1 AND actor_user_id=$2`, report, actor).Scan(&triaged); err != nil || triaged != 1 {
-		t.Fatalf("triage audit for the block: %d err=%v", triaged, err)
+	var reason, note, target string
+	if err = store.SQL().QueryRowContext(ctx, `SELECT reason,note,targets->0->>'id' FROM paperboat.audit_events WHERE event_type='hostname.blocked' AND resource_id=$1 AND activity_target_name=$1 AND actor_user_id=$2`, host, actor).Scan(&reason, &note, &target); err != nil ||
+		reason != "Fake bank login" || note != "seen by two of us" || target != report {
+		t.Fatalf("the block's event: reason %q, note %q, target %q, err=%v", reason, note, target, err)
 	}
 	// Repeating the block (same revision, already blocked) with the other report as reference changes nothing.
-	if _, err = s.Execute(ctx, actor, "block-other-"+x, "publication_block", host, other, Input{Revision: 1, Legal: true}); err != nil {
+	if _, err = s.Execute(ctx, actor, "block-other-"+x, "publication_block", host, "Fake bank login", Input{Revision: 1, Legal: true, ReportID: other}); err != nil {
 		t.Fatalf("repeated block: %v", err)
 	}
 	if err = store.SQL().QueryRowContext(ctx, `SELECT status FROM paperboat.abuse_reports WHERE id=$1`, other).Scan(&status); err != nil || status != "open" {

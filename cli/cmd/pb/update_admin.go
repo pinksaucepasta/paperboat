@@ -11,22 +11,45 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
 	"github.com/spf13/cobra"
 )
 
-// adminUpdate asks paperboatd to update now (OpUpdateNow: it finds, verifies and installs the signed release; no
-// path, URL or version comes from the caller) or for its last update result (OpUpdateState), and prints the answer.
-func adminUpdate(command *cobra.Command, op adminapi.Op, timeout time.Duration) error {
-	ctx, cancel := context.WithTimeout(command.Context(), timeout)
-	defer cancel()
-	response, err := adminDo(ctx, adminapi.Request{Op: op})
+// adminUpdate asks paperboatd to go up to the version its server names now (OpUpdateNow: it finds, verifies and installs the
+// signed release; no path, URL or version comes from the caller).
+func adminUpdate(command *cobra.Command) error {
+	response, err := askUpdate(command, adminapi.Request{Op: adminapi.OpUpdateNow})
 	if err != nil {
 		return err
 	}
-	if asJSON, _ := command.Flags().GetBool("json"); asJSON {
+	return printUpdateResult(command, adminapi.OpUpdateNow, response)
+}
+
+// askUpdate sends one update request. A service without root cannot replace pb: the refusal carries the install line.
+func askUpdate(command *cobra.Command, request adminapi.Request) (adminapi.Response, error) {
+	ctx, cancel := context.WithTimeout(command.Context(), 17*time.Minute+30*time.Second)
+	defer cancel()
+	response, err := adminDo(ctx, request)
+	if !errors.Is(err, adminapi.ErrNotRoot) {
+		return response, err
+	}
+	message := "Paperboat runs here without root, so it cannot replace pb."
+	if server, _ := registeredServer(); server != "" {
+		if policy, policyErr := api.FetchUpdatePolicy(ctx, server, authDependenciesOf(ctx).httpClient()); policyErr == nil {
+			if line := installLineFor(ctx, server, policy.ServerVersion, err); line != "" {
+				message += " Install the version your server runs with: " + line
+			}
+		}
+	}
+	return response, &adminclient.Refusal{Message: message, Cause: err}
+}
+
+func printUpdateResult(command *cobra.Command, op adminapi.Op, response adminapi.Response) error {
+	if updateJSON(command) {
 		var result any = map[string]any{}
 		if len(response.Result) > 0 {
 			if err := json.Unmarshal(response.Result, &result); err != nil {
@@ -35,28 +58,22 @@ func adminUpdate(command *cobra.Command, op adminapi.Op, timeout time.Duration) 
 		}
 		return writeCLIJSON(command.OutOrStdout(), result)
 	}
-	_, err = fmt.Fprintln(command.OutOrStdout(), updateResultSentence(op, response.Result))
+	_, err := fmt.Fprintln(command.OutOrStdout(), updateResultSentence(op, response.Result))
 	return err
 }
 
 // updateResultSentence prints the service's own message when it sent one.
 func updateResultSentence(op adminapi.Op, raw json.RawMessage) string {
-	var result struct {
-		Message string `json:"message"`
-		Version string `json:"version"`
-		Result  string `json:"result"` // rootupdate.Outcome: what OpUpdateNow / OpUpdateFrom answer
-		From    string `json:"from"`
-		To      string `json:"to"`
-	}
+	var result updateOutcome
 	_ = json.Unmarshal(raw, &result)
-	switch {
-	case result.Message != "":
+	if result.Message != "" {
 		return result.Message
-	case result.Result == "up_to_date" && result.From != "":
-		return "Paperboat is already on " + result.From + "."
-	case result.Result == "restarting" && result.From != "" && result.To != "":
-		return "Updating Paperboat from " + result.From + " to " + result.To + "; the service restarts now. Run `pb update status` to see the result."
-	case op == adminapi.OpUpdateNow || op == adminapi.OpUpdateFrom:
+	}
+	if sentence := result.sentence(); sentence != "" {
+		return sentence
+	}
+	switch {
+	case op == adminapi.OpUpdateNow || op == adminapi.OpUpdateFrom || op == adminapi.OpToServerVersion:
 		return "Paperboat took the update; run `pb update status` to see the result."
 	case result.Version != "":
 		return "Paperboat " + result.Version
@@ -88,6 +105,9 @@ type rootUpdateState struct {
 	LocalTime         string     `json:"local_time"`
 	NextMaintenanceAt *time.Time `json:"next_maintenance_at"`
 	Available         string     `json:"available"`
+	ServerVersion     string     `json:"server_version"`
+	State             string     `json:"state"`
+	Held              string     `json:"held"`
 	Supported         bool       `json:"supported"`
 	Reason            string     `json:"reason"`
 	LastCheck         *time.Time `json:"last_check"`
@@ -102,6 +122,9 @@ type adminUpdateStatus struct {
 	RuntimeVersion    string                 `json:"runtime_version"`
 	PreviousVersion   string                 `json:"previous_version,omitempty"`
 	LatestVersion     string                 `json:"latest_version,omitempty"`
+	ServerVersion     string                 `json:"server_version,omitempty"`
+	State             string                 `json:"state,omitempty"` // rootupdate.Status.State
+	Held              string                 `json:"held,omitempty"`  // what a held update waits for
 	UpdateAvailable   bool                   `json:"update_available"`
 	Settings          autoupdate.Preferences `json:"settings"`
 	NextMaintenance   *time.Time             `json:"next_maintenance_at,omitempty"`
@@ -141,6 +164,7 @@ func readRootUpdateState(ctx context.Context) (rootUpdateState, error) {
 func adminUpdateStatusOf(state rootUpdateState) adminUpdateStatus {
 	result := adminUpdateStatus{
 		CLIVersion: buildinfo.Version, RuntimeVersion: state.Version, PreviousVersion: state.Previous,
+		ServerVersion: state.ServerVersion, State: state.State, Held: state.Held,
 		LatestVersion: state.Available, UpdateAvailable: state.Available != "" && state.Available != state.Version,
 		Settings:          autoupdate.Preferences{Schema: autoupdate.PreferencesSchema, Enabled: state.Automatic, LocalTime: state.LocalTime},
 		NextMaintenance:   state.NextMaintenanceAt,
@@ -194,10 +218,8 @@ func printUpdateStatus(command *cobra.Command, state rootUpdateState) error {
 		fmt.Fprintf(out, "Updates: not available here (%s)\n", result.BlockedReason)
 	case result.ActivationPending:
 		fmt.Fprintf(out, "Update: %s installed, confirming it is healthy\n", result.PendingVersion)
-	case result.UpdateAvailable:
-		fmt.Fprintf(out, "Update available: %s (run pb update)\n", result.LatestVersion)
 	default:
-		fmt.Fprintln(out, "Up to date")
+		fmt.Fprintln(out, updateStateText(result))
 	}
 	if result.ActivationFailure != "" {
 		fmt.Fprintf(out, "Last update: %s (run `pb update` to try again)\n", result.ActivationFailure)
@@ -220,6 +242,40 @@ func printUpdateStatus(command *cobra.Command, state rootUpdateState) error {
 	}
 	_, err := fmt.Fprintf(out, "Automatic updates: %s\n", automatic)
 	return err
+}
+
+// updateStateText says how this computer stands to the version its server names.
+func updateStateText(result adminUpdateStatus) string {
+	switch result.State {
+	case "held":
+		return "Update waiting: " + result.LatestVersion + ". Waiting for " + heldText(result.Held) + " (pb update does it now)"
+	case "needed":
+		return "Update needed: " + result.LatestVersion + ". This version is no longer supported (run pb update)"
+	case "waiting":
+		return "Update waiting: " + result.LatestVersion + " (pb update does it now)"
+	case "newer":
+		return updateOutcome{Result: "newer", From: result.RuntimeVersion, To: result.ServerVersion}.sentence()
+	case "withdrawn":
+		return result.ServerVersion + " was withdrawn. Your admin must update the server."
+	case "unknown":
+		return "This server names a version of pb that does not exist. Tell your admin."
+	}
+	if result.UpdateAvailable {
+		return "Update available: " + result.LatestVersion + " (run pb update)"
+	}
+	return "Up to date"
+}
+
+func heldText(held string) string {
+	switch held {
+	case "ssh stream":
+		return "an open SSH session"
+	case "file transfer":
+		return "a file transfer"
+	case "forward":
+		return "an open tunnel"
+	}
+	return "open work"
 }
 
 // adminUpdateFrom installs a pb build an administrator names: paperboatd opens and checks it (rootupdate), so only
@@ -248,15 +304,5 @@ func adminUpdateFrom(command *cobra.Command, input string) error {
 	if err != nil {
 		return err
 	}
-	if updateJSON(command) {
-		var result any = map[string]any{}
-		if len(response.Result) > 0 {
-			if err := json.Unmarshal(response.Result, &result); err != nil {
-				return fmt.Errorf("the Paperboat service sent an update result this pb cannot read: %w", err)
-			}
-		}
-		return writeCLIJSON(command.OutOrStdout(), result)
-	}
-	_, err = fmt.Fprintln(command.OutOrStdout(), updateResultSentence(adminapi.OpUpdateFrom, response.Result))
-	return err
+	return printUpdateResult(command, adminapi.OpUpdateFrom, response)
 }

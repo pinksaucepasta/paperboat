@@ -1,13 +1,12 @@
 "use client"
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { ThemeProvider } from "next-themes"
+import { QueryClient } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
 import { ApiError } from "@/lib/api"
 import { mutationsThatSpeakUp } from "@/lib/left-behind"
+import { AppProviders } from "@/components/app-providers"
+import { MaintenanceCover } from "@/components/maintenance"
 import { errorToast } from "@/components/error-reference"
-import { Toaster } from "@/components/ui/sonner"
-import { TooltipProvider } from "@/components/ui/tooltip"
 
 export function Providers({ children }: { children: React.ReactNode }) {
   useEffect(() => {
@@ -33,13 +32,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
       }),
   )
   return (
-    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-      <QueryClientProvider client={queryClient}>
-        <TooltipProvider>
-          {children}
-          <Toaster position="bottom-center" />
-        </TooltipProvider>
-      </QueryClientProvider>
-    </ThemeProvider>
+    <AppProviders client={queryClient}>
+      {children}
+      <MaintenanceCover />
+    </AppProviders>
   )
 }
