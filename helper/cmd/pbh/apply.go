@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/database"
@@ -193,7 +194,11 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	if c.TLS == containers.TLSInternal {
 		machine.controlCA = containers.ProxyCAFile(*dir)
 	}
-	return applyMachine(ctx, machine, out)
+	if err := applyMachine(ctx, machine, out); err != nil || !c.BehindEdge {
+		return err
+	}
+	c.BehindEdge = false // now through port 443, which a new node's edge takes a moment to open
+	return waitPublicHTTPS(ctx, *dir, c, 2*time.Minute)
 }
 
 // consoleKey is what the server gets for a console on this machine: the key it trusts for the visitors' addresses, unless the
