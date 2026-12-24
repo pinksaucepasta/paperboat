@@ -132,10 +132,18 @@ func ServeServer(ctx context.Context, dir string, out io.Writer) (result error) 
 			}
 			s.status("failed", c.Images.Server, detail)
 		}
+		if fileExists(stoppedPath(dir)) {
+			return // the server to come back to is stopped, not gone: the next start takes it
+		}
 		cleanup, cancel := context.WithTimeout(context.Background(), (3*serverStopSeconds+30)*time.Second)
 		defer cancel()
 		result = errors.Join(result, stopServerContainers(cleanup, s.owner, true))
 	}()
+	if kept, err := s.takeBack(ctx); err != nil {
+		return err
+	} else if kept {
+		return s.supervise(ctx)
+	}
 	adopted, err := s.adopt(ctx)
 	if err != nil {
 		return err

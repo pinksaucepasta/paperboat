@@ -118,7 +118,7 @@ func (f *updateFollower) ask(ctx context.Context, m containers.Machine) (busy bo
 		}
 	}
 	if slices.Contains(m.Parts, installation.Server) {
-		f.look(ctx, running)
+		f.look(ctx, running || report.Task != nil)
 		server := f.server
 		report.Server = &server
 		if t := report.Task; t != nil && t.State == installation.TaskRunning {
@@ -362,6 +362,16 @@ func startInstallationUpdate(ctx context.Context, dir, target string, shortStop 
 	}
 	if err != nil {
 		return true, err
+	}
+	feed, err := defaultFeed()
+	if err != nil {
+		return true, err
+	}
+	offered, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	err = imagesOffered(offered, feed, dir, target) // the server only knows about the newest version's
+	cancel()
+	if err != nil {
+		return true, withMessage("release "+target+" cannot be fetched, so nothing was changed: "+err.Error(), err)
 	}
 	random := make([]byte, 16)
 	_, _ = rand.Read(random) // never fails

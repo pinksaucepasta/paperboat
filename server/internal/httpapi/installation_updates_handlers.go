@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"net/http"
 
@@ -36,7 +38,7 @@ func registerInstallationUpdates(mux *http.ServeMux, opts Options) {
 			return
 		}
 		updatesAnswer(http.StatusAccepted, func(r *http.Request, operator string) (any, error) {
-			return service.Start(r.Context(), updates.Start{Version: in.Version, ShortStop: in.ShortStop, StopAfterServer: in.StopAfterServer, By: operator})
+			return service.Start(r.Context(), updates.Start{RunID: startedBy(operator, r.Header.Get("Idempotency-Key")), Version: in.Version, ShortStop: in.ShortStop, StopAfterServer: in.StopAfterServer, By: operator})
 		}).ServeHTTP(w, r)
 	})))
 	mux.Handle("PUT /v1/admin/updates/settings", operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -57,6 +59,12 @@ func registerInstallationUpdates(mux *http.ServeMux, opts Options) {
 	mux.Handle("POST /v1/admin/updates/regions/{region}", operatorRoute(opts, updatesAnswer(http.StatusAccepted, func(r *http.Request, operator string) (any, error) {
 		return service.UpdateRegion(r.Context(), operator, r.PathValue("region"))
 	})))
+}
+
+// startedBy is the id of the update one press starts: the same press sent again finds it.
+func startedBy(operator, key string) string {
+	sum := sha256.Sum256([]byte(operator + "\n" + key))
+	return "upd_" + hex.EncodeToString(sum[:16])
 }
 
 func updatesAnswer(status int, run func(r *http.Request, operator string) (any, error)) http.Handler {
