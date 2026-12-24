@@ -10373,45 +10373,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Make a code that lets another account use your node
+         * Make a code that adds your server to another workspace
          * @description One use, 15 minutes.
          */
         post: operations["post_v1_selfhost_servers_serverid_share_code"];
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/selfhost/servers/{serverID}/accounts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Who else uses your node */
-        get: operations["get_v1_selfhost_servers_serverid_accounts"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/selfhost/servers/{serverID}/accounts/{account_ref}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** End another account's use of your node */
-        delete: operations["delete_v1_selfhost_servers_serverid_accounts_account_ref"];
         options?: never;
         head?: never;
         patch?: never;
@@ -10444,36 +10410,17 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Nodes of others you use */
-        get: operations["get_v1_selfhost_shared_servers"];
+        get?: never;
         put?: never;
         /**
-         * Use a node with a code
-         * @description Error codes: share_code_invalid, already_shared.
+         * Add a server with a code
+         * @description The workspace has the server from now on, like everyone else who has it. Error codes: share_code_invalid, already_shared.
          */
         post: operations["post_v1_selfhost_shared_servers"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
-        trace?: never;
-    };
-    "/v1/selfhost/shared-servers/{serverID}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Stop using this node */
-        delete: operations["delete_v1_selfhost_shared_servers_serverid"];
-        options?: never;
-        head?: never;
-        /** Change your switches or your name for the region */
-        patch: operations["patch_v1_selfhost_shared_servers_serverid"];
         trace?: never;
     };
     "/v1/admin/main-servers": {
@@ -10918,8 +10865,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List your own servers
-         * @description Every server of the workspace by name, with what it runs and what the last port check saw.
+         * List your servers
+         * @description Every server the workspace has by name, whoever else has it too, with what it runs and what the last port check saw.
          */
         get: operations["get_v1_selfhost_servers"];
         put?: never;
@@ -10938,22 +10885,22 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read one of your own servers
-         * @description An unknown server and one of another workspace answer alike.
+         * Read one of your servers
+         * @description An unknown server and one the workspace does not have answer alike.
          */
         get: operations["get_v1_selfhost_servers_server_id"];
         put?: never;
         post?: never;
         /**
-         * Remove one of your own servers
-         * @description Removes the server and both its roles from the workspace at once.
+         * Remove one of your servers
+         * @description Takes the server out of the workspace at once. It goes on for the others who have it. With nobody left it stops relay and tunnels and stays paired; an install line run on it adds it again.
          */
         delete: operations["delete_v1_selfhost_servers_server_id"];
         options?: never;
         head?: never;
         /**
          * Rename a server or change what it runs
-         * @description Turning a role off moves its work to other servers first; the server stops it at until. pbh follows at its next check-in.
+         * @description ID and name are the server's, for everyone who has it. tunnels and relay are the workspace's own switches: turning one off moves its work to its other servers, and when nobody else needs the role the server stops it at until. pbh follows at its next check-in.
          */
         patch: operations["patch_v1_selfhost_servers_server_id"];
         trace?: never;
@@ -10969,7 +10916,7 @@ export interface paths {
         put?: never;
         /**
          * Update a server to the newest release
-         * @description pbh on the server starts it at its next check-in.
+         * @description pbh on the server starts it at its next check-in. It updates the server for everyone who has it.
          */
         post: operations["post_v1_selfhost_servers_server_id_update"];
         delete?: never;
@@ -11109,7 +11056,7 @@ export interface paths {
         put?: never;
         /**
          * pbh: add this server with its install line's token
-         * @description Without an address: where the token's server goes, asked before anything is installed. With this machine's claim address and code: the control plane claims it at that address as whoever made the token, whose right is checked again. Refusals are join_unknown, join_used, join_expired, join_region_removed, join_not_allowed, join_unreachable (try again once the port is open) and join_refused; the message says what to do. Rate limited per address.
+         * @description Without an address: where the token's server goes, asked before anything is installed. With this machine's claim address and code: the control plane claims it at that address as whoever made the token, whose right is checked again. With this machine's runtime credential as a bearer token and no address: the machine is a node of this server already, and the workspace of the token uses it from now on. Refusals are join_unknown, join_used, join_expired, join_region_removed, join_not_allowed, join_unreachable (try again once the port is open) and join_refused; the message says what to do. Rate limited per address.
          */
         post: operations["selfhost_join"];
         delete?: never;
@@ -17920,21 +17867,6 @@ export interface components {
                 message: string;
             }[];
         };
-        /** @description A node somebody else added and lets your workspace use. */
-        SharedServer: {
-            server_id: string;
-            name: string;
-            owner_name: string;
-            region: string;
-            region_name: string;
-            address: string;
-            version?: string;
-            ready: boolean;
-            /** @description Your own switch. */
-            tunnels: boolean;
-            /** @description Your own switch. */
-            relay: boolean;
-        };
         /** @description A machine that runs a part of this installation, as its pbh reports it. */
         MainServer: {
             machine_id: string;
@@ -18318,7 +18250,7 @@ export interface components {
             machine_count: number;
         };
         SelfhostServerRole: {
-            /** @description What the owner chose. */
+            /** @description The workspace's own switch. The server can still run the role for others who have it. */
             on: boolean;
             ready: boolean;
             /**
@@ -18354,7 +18286,7 @@ export interface components {
         SelfhostServer: {
             /** @description Never changes. */
             server_id: string;
-            /** @description The ID its owner typed; unique in the workspace, can change at any time. */
+            /** @description The ID as it was typed; the same for everyone who has the server, can change at any time. */
             id: string;
             name: string;
             region: string;
@@ -43865,7 +43797,12 @@ export interface operations {
     };
     post_v1_selfhost_servers_serverid_share_code: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority. */
+                scope_kind?: "account" | "team";
+                /** @description Required for team; account defaults to the signed-in actor. */
+                scope_id?: string;
+            };
             header?: never;
             path: {
                 serverID: string;
@@ -43898,73 +43835,14 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    get_v1_selfhost_servers_serverid_accounts: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                serverID: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Result in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            account_ref: string;
-                            name: string;
-                            /** Format: date-time */
-                            since: string;
-                        }[];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    delete_v1_selfhost_servers_serverid_accounts_account_ref: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                serverID: string;
-                account_ref: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Done. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
     post_v1_selfhost_share_codes_inspect: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority. */
+                scope_kind?: "account" | "team";
+                /** @description Required for team; account defaults to the signed-in actor. */
+                scope_id?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -43985,7 +43863,6 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: {
-                            owner_name: string;
                             node_name: string;
                             region: string;
                             /** @description You already have this region: the two back each other up. */
@@ -44003,38 +43880,14 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    get_v1_selfhost_shared_servers: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Result in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["SharedServer"][];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
     post_v1_selfhost_shared_servers: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority. */
+                scope_kind?: "account" | "team";
+                /** @description Required for team; account defaults to the signed-in actor. */
+                scope_id?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -44054,73 +43907,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["SharedServer"];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    delete_v1_selfhost_shared_servers_serverid: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                serverID: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Done. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    patch_v1_selfhost_shared_servers_serverid: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                serverID: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    tunnels?: boolean;
-                    relay?: boolean;
-                    region_name?: string;
-                };
-            };
-        };
-        responses: {
-            /** @description Result in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["SharedServer"];
+                        data: components["schemas"]["SelfhostServer"];
                     };
                 };
             };
@@ -45381,7 +45168,12 @@ export interface operations {
     };
     get_v1_selfhost_servers_server_id: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority. */
+                scope_kind?: "account" | "team";
+                /** @description Required for team; account defaults to the signed-in actor. */
+                scope_id?: string;
+            };
             header?: never;
             path: {
                 serverID: string;
@@ -45409,7 +45201,12 @@ export interface operations {
     };
     delete_v1_selfhost_servers_server_id: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority. */
+                scope_kind?: "account" | "team";
+                /** @description Required for team; account defaults to the signed-in actor. */
+                scope_id?: string;
+            };
             header?: never;
             path: {
                 serverID: string;
@@ -45440,7 +45237,12 @@ export interface operations {
     };
     patch_v1_selfhost_servers_server_id: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority. */
+                scope_kind?: "account" | "team";
+                /** @description Required for team; account defaults to the signed-in actor. */
+                scope_id?: string;
+            };
             header?: never;
             path: {
                 serverID: string;
@@ -45475,7 +45277,12 @@ export interface operations {
     };
     post_v1_selfhost_servers_server_id_update: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority. */
+                scope_kind?: "account" | "team";
+                /** @description Required for team; account defaults to the signed-in actor. */
+                scope_id?: string;
+            };
             header?: never;
             path: {
                 serverID: string;
@@ -45506,7 +45313,12 @@ export interface operations {
     };
     post_v1_selfhost_servers_server_id_port_check: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority. */
+                scope_kind?: "account" | "team";
+                /** @description Required for team; account defaults to the signed-in actor. */
+                scope_id?: string;
+            };
             header?: never;
             path: {
                 serverID: string;
@@ -45641,7 +45453,6 @@ export interface operations {
                     name?: string;
                     address?: string;
                     version?: string;
-                    region?: string;
                 };
             };
         };

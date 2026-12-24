@@ -3,6 +3,7 @@ package selfhost
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -129,14 +130,14 @@ func TestAShareCodeWorksOnce(t *testing.T) {
 	ctx := t.Context()
 	code := f.code()
 	offer, err := f.service.InspectShareCode(ctx, f.lisa, Scope{}, " "+strings.ToLower(code)+" ")
-	if err != nil || offer != (ShareOffer{OwnerName: "Bob B", NodeName: "Frankfurt eu-1", Region: "eu"}) {
+	if err != nil || offer != (ShareOffer{NodeName: "Frankfurt eu-1", Region: "eu"}) {
 		t.Fatalf("what the code gives: %+v %v", offer, err)
 	}
 	if _, err = f.service.AddSharedServer(ctx, f.bob, Scope{}, code); !errors.Is(err, ErrAlreadyShared) {
 		t.Fatalf("the owner used the code: %v", err)
 	}
 	added, err := f.service.AddSharedServer(ctx, f.lisa, Scope{}, code)
-	if err != nil || added.Name != "Frankfurt eu-1" || added.OwnerName != "Bob B" || added.Region != "eu" || added.RegionName != "eu" || added.Address != "93.184.216.35" || !added.Ready || !added.Tunnels || !added.Relay {
+	if err != nil || added.Name != "Frankfurt eu-1" || added.Region != "eu" || added.RegionName != "eu" || added.Address != "93.184.216.35" || !added.Ready || !added.Tunnels || !added.Relay {
 		t.Fatalf("added: %+v %v", added, err)
 	}
 	if _, err = f.service.AddSharedServer(ctx, f.carol, Scope{}, code); !errors.Is(err, ErrShareCode) {
@@ -182,7 +183,6 @@ func TestAnAddedAccountSeesAndChangesOnlyItsOwnUse(t *testing.T) {
 	// Everything only the owner may do answers an added account exactly as it answers a stranger.
 	off := false
 	installation := f.one(`SELECT id FROM paperboat.selfhost_installations WHERE server_id=$1 AND capability='tunnel'`, f.server)
-	ref := f.one(`SELECT account_ref FROM paperboat.selfhost_server_accounts WHERE server_id=$1`, f.server)
 	for name, attempt := range map[string]func(actor string) error{
 		"read": func(a string) error { _, err := f.service.GetServer(ctx, a, f.server); return err },
 		"change": func(a string) error {
@@ -193,8 +193,6 @@ func TestAnAddedAccountSeesAndChangesOnlyItsOwnUse(t *testing.T) {
 		"update":      func(a string) error { _, err := f.service.UpdateServer(ctx, a, f.server, "2026.12.24.1"); return err },
 		"check ports": func(a string) error { _, err := f.service.CheckServerPorts(ctx, a, f.server); return err },
 		"share on":    func(a string) error { _, err := f.service.CreateShareCode(ctx, a, f.server); return err },
-		"accounts":    func(a string) error { _, err := f.service.ListServerAccounts(ctx, a, f.server); return err },
-		"end":         func(a string) error { return f.service.EndServerAccount(ctx, a, f.server, ref) },
 	} {
 		for _, actor := range []string{f.lisa, f.carol} {
 			if err := attempt(actor); !errors.Is(err, ErrServerNotFound) {
@@ -245,17 +243,17 @@ func TestAnAddedAccountSeesAndChangesOnlyItsOwnUse(t *testing.T) {
 		t.Fatalf("Lisa's regions: %+v %v", own, err)
 	}
 	seenByLisa, _ := json.Marshal([]any{shared, regions, own})
-	accounts, err := f.service.ListServerAccounts(ctx, f.bob, f.server)
-	if err != nil || len(accounts) != 1 || accounts[0].Name != "Lisa L" {
-		t.Fatalf("who else uses it: %+v %v", accounts, err)
+	servers, err := f.service.ListServers(ctx, f.bob, Scope{})
+	if err != nil || len(servers) != 1 {
+		t.Fatalf("Bob's servers: %+v %v", servers, err)
 	}
-	seenByBob, _ := json.Marshal(accounts)
-	for _, secret := range []string{f.bob, "@example.test", "bobs private detail", "bobs-reference", "secret lair", installation} {
+	seenByBob, _ := json.Marshal(servers)
+	for _, secret := range []string{f.bob, "Bob B", "@example.test", "bobs private detail", "bobs-reference", "secret lair", installation} {
 		if strings.Contains(string(seenByLisa), secret) {
 			t.Errorf("Lisa sees %q in %s", secret, seenByLisa)
 		}
 	}
-	if strings.Contains(string(seenByBob), f.lisa) || strings.Contains(string(seenByBob), "@") {
+	if strings.Contains(string(seenByBob), f.lisa) || strings.Contains(string(seenByBob), "Lisa") || strings.Contains(string(seenByBob), "@") {
 		t.Errorf("Bob sees who Lisa is: %s", seenByBob)
 	}
 	// Her name for the region is hers alone.
@@ -399,16 +397,10 @@ func TestAnAccountLeavesWithoutTouchingTheOthers(t *testing.T) {
 	if held(f.lisa) != "1" || held(f.carol) != "1" || held(f.bob) != "1" {
 		t.Fatalf("numbers on the node: %s %s %s", held(f.bob), held(f.lisa), held(f.carol))
 	}
-	if err := f.service.LeaveSharedServer(ctx, f.lisa, Scope{}, f.server); err != nil {
-		t.Fatal(err)
-	}
-	// Bob ends Carol's use; she gets a notice, Lisa who left by herself gets none.
-	accounts, err := f.service.ListServerAccounts(ctx, f.bob, f.server)
-	if err != nil || len(accounts) != 1 {
-		t.Fatalf("left: %+v %v", accounts, err)
-	}
-	if err = f.service.EndServerAccount(ctx, f.bob, f.server, accounts[0].AccountRef); err != nil {
-		t.Fatal(err)
+	for _, account := range []string{f.lisa, f.carol} {
+		if err := f.service.LeaveSharedServer(ctx, account, Scope{}, f.server); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, account := range []string{f.lisa, f.carol} {
 		if f.mayUse(account, "tunnel") || f.mayUse(account, "relay") || held(account) != "0" {
@@ -418,12 +410,6 @@ func TestAnAccountLeavesWithoutTouchingTheOthers(t *testing.T) {
 			t.Errorf("%s still lists it: %+v %v", account, list, err)
 		}
 	}
-	notices := func(account string) string {
-		return f.one(`SELECT count(*)::text||coalesce(max(body),'') FROM paperboat.announcements WHERE audience_value=$1 AND idempotency_key LIKE 'node-share-ended:%'`, account)
-	}
-	if notices(f.lisa) != "0" || !strings.HasPrefix(notices(f.carol), "1Bob B ended your use of the node Frankfurt eu-1.") {
-		t.Errorf("notices: %q %q", notices(f.lisa), notices(f.carol))
-	}
 	if !f.mayUse(f.bob, "tunnel") || !f.mayUse(f.bob, "relay") || held(f.bob) != "1" || f.runs() != (ServerRun{Tunnels: true, Relay: true}) {
 		t.Error("the owner lost something")
 	}
@@ -432,29 +418,104 @@ func TestAnAccountLeavesWithoutTouchingTheOthers(t *testing.T) {
 	}
 }
 
-func TestRemovingANodeEndsItForEveryone(t *testing.T) {
+// Whoever has the node removes it: it goes on for the others without a break, with their numbers, and one of them has it. With
+// nobody left it stops and waits for the next install line.
+func TestRemovingANodeLeavesItToTheOthers(t *testing.T) {
 	f := newSharedFixture(t)
 	ctx := t.Context()
+	everyone := map[string]int{f.bob: 21001, f.lisa: 21002, f.carol: 21003}
 	f.share(f.lisa)
-	f.useOwnRegion(f.lisa)
-	if err := f.tunnel(f.lisa, "web", 21002); err != nil {
-		t.Fatal(err)
+	f.share(f.carol)
+	for account, port := range everyone {
+		f.useOwnRegion(account)
+		if err := f.tunnel(account, strconv.Itoa(port), port); err != nil {
+			t.Fatal(err)
+		}
 	}
+	left := func(what, owner string, gone ...string) {
+		t.Helper()
+		if state, deadline := f.nodeState(f.edge); state != "ready" || deadline != nil || f.runs() != (ServerRun{Tunnels: true, Relay: true}) {
+			t.Errorf("%s: the node is %s %v and runs %+v", what, state, deadline, f.runs())
+		}
+		for account, port := range everyone {
+			uses := !slices.Contains(gone, account)
+			if f.mayUse(account, "tunnel") != uses || f.mayUse(account, "relay") != uses {
+				t.Errorf("%s: %s uses the node: want %v", what, account, uses)
+			}
+			held := f.one(`SELECT count(*)::text FROM paperboat.tunnel_public_ports WHERE pool='account:'||$1||':eu' AND port=$2 AND owner='account:'||$3 AND released_at IS NULL`, owner, port, account)
+			if (held == "1") != uses {
+				t.Errorf("%s: the number of %s is held %s times", what, account, held)
+			}
+			servers, err := f.service.ListServers(ctx, account, Scope{})
+			if err != nil || (len(servers) == 1) != (account == owner) {
+				t.Errorf("%s: %s has %+v %v", what, account, servers, err)
+			}
+			shared, err := f.service.ListSharedServers(ctx, account, Scope{})
+			if err != nil || (len(shared) == 1) != (uses && account != owner) {
+				t.Errorf("%s: %s shares %+v %v", what, account, shared, err)
+			}
+		}
+	}
+	// Lisa comes first, but in her own region somebody else has Carol's number: Carol gets the node.
+	f.exec(`INSERT INTO paperboat.tunnel_public_ports(port,pool,tunnel_id,owner) VALUES(21003,'account:'||$1||':eu','tun_other_'||$2,'account:other_'||$2)`, f.lisa, f.stamp)
+	t.Cleanup(func() { f.exec(`DELETE FROM paperboat.tunnel_public_ports WHERE owner='account:other_'||$1`, f.stamp) })
 	if err := f.service.RemoveServer(ctx, f.bob, f.server); err != nil {
 		t.Fatal(err)
 	}
-	if list, err := f.service.ListSharedServers(ctx, f.lisa, Scope{}); err != nil || len(list) != 0 {
-		t.Fatalf("Lisa still lists it: %+v %v", list, err)
+	left("Bob removed it", f.carol, f.bob)
+	if err := f.service.RemoveServer(ctx, f.bob, f.server); !errors.Is(err, ErrServerNotFound) {
+		t.Errorf("Bob removed it twice: %v", err)
+	}
+	// Carol deletes her account.
+	f.exec(`DELETE FROM paperboat.tunnel_public_ports WHERE owner='account:other_'||$1`, f.stamp)
+	f.exec(`SELECT paperboat.selfhost_hand_over_v1(server_id) FROM paperboat.selfhost_servers WHERE scope_kind='account' AND scope_id=$1`, f.carol)
+	f.exec(`SELECT paperboat.selfhost_leave_all_v1('account',$1)`, f.carol)
+	left("Carol is deleted", f.lisa, f.bob, f.carol)
+	if n := f.one(`SELECT count(*)::text FROM paperboat.announcements WHERE audience_value=ANY($1)`, []string{f.bob, f.lisa, f.carol}); n != "0" {
+		t.Errorf("%s notices about each other", n)
+	}
+	// Nobody is left: both parts stop, and the machine is still known.
+	if err := f.service.RemoveServer(ctx, f.lisa, f.server); err != nil {
+		t.Fatal(err)
 	}
 	if f.mayUse(f.lisa, "tunnel") || f.mayUse(f.lisa, "relay") {
-		t.Fatal("Lisa still uses a removed node")
+		t.Error("Lisa still uses it")
 	}
-	if n := f.one(`SELECT count(*)::text FROM paperboat.announcements WHERE audience_value=$1 AND idempotency_key LIKE 'node-share-ended:%'`, f.lisa); n != "1" {
-		t.Fatalf("%s notices", n)
+	f.exec(`UPDATE paperboat.control_tunnel_nodes SET drain_deadline=now()-interval '1 second' WHERE id IN ($1,$2)`, f.edge, f.relay)
+	if f.runs() != (ServerRun{}) {
+		t.Errorf("a node nobody uses runs %+v", f.runs())
 	}
-	if n := f.one(`SELECT count(*)::text FROM paperboat.tunnels WHERE account_id=$1 AND desired_state='active'`, f.lisa); n != "1" {
-		t.Fatal("removing Bob's node changed Lisa's tunnel")
+	// An install line on the machine is all it takes to use it again; a second account's adds that one too.
+	_, line := f.token("eu-9")
+	for range 2 { // the same line again changes nothing
+		if err := f.service.JoinNode(ctx, line, f.credentialOfNodes); err != nil {
+			t.Fatal(err)
+		}
 	}
+	if servers, err := f.service.ListServers(ctx, f.bob, Scope{}); err != nil || len(servers) != 1 || servers[0].ServerID != f.server || servers[0].ID != "eu-9" || !servers[0].Tunnels.On || !servers[0].Relay.On {
+		t.Fatalf("Bob's again: %+v %v", servers, err)
+	}
+	bob := f.owner
+	f.owner = f.lisa
+	f.region("Mine", "eu")
+	_, second := f.token("eu-1")
+	f.owner = bob
+	if err := f.service.JoinNode(ctx, second, f.credentialOfNodes); err != nil {
+		t.Fatal(err)
+	}
+	f.serves(f.server, "93.184.216.35")
+	if !f.mayUse(f.bob, "relay") || !f.mayUse(f.lisa, "relay") || f.mayUse(f.carol, "relay") || f.runs() != (ServerRun{Tunnels: true, Relay: true}) {
+		t.Errorf("used again: Bob %v, Lisa %v, Carol %v, runs %+v", f.mayUse(f.bob, "relay"), f.mayUse(f.lisa, "relay"), f.mayUse(f.carol, "relay"), f.runs())
+	}
+	if shared, err := f.service.ListSharedServers(ctx, f.lisa, Scope{}); err != nil || len(shared) != 1 {
+		t.Errorf("Lisa's again: %+v %v", shared, err)
+	}
+	// The line proves the account, the credential the machine: neither works alone or twice.
+	wantJoinError(t, f.service.JoinNode(ctx, line, strings.Repeat("x", 43)), "join_refused")
+	_, third := f.token("eu-10")
+	wantJoinError(t, f.join(newServer(t, "eu"), line), "join_used")
+	f.exec(`UPDATE paperboat.selfhost_join_tokens SET expires_at=now()-interval '1 second' WHERE slug='eu-10' AND scope_id=$1`, f.bob)
+	wantJoinError(t, f.service.JoinNode(ctx, third, f.credentialOfNodes), "join_expired")
 }
 
 // A team's shared node also serves its members' own computers, as the team's own servers do, and only its managers add or leave one.
@@ -479,9 +540,6 @@ func TestATeamUsesASharedNode(t *testing.T) {
 	}
 	if !f.mayUse(member, "relay") || f.mayUse(f.carol, "relay") {
 		t.Fatal("the team's relay serves the wrong people")
-	}
-	if accounts, err := f.service.ListServerAccounts(ctx, f.bob, f.server); err != nil || len(accounts) != 1 || accounts[0].Name != "Lisas team" {
-		t.Fatalf("who else uses it: %+v %v", accounts, err)
 	}
 	if err := f.service.LeaveSharedServer(ctx, member, scope, f.server); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("a member left for the team: %v", err)

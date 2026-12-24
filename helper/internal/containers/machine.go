@@ -1,6 +1,7 @@
 package containers
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -88,7 +89,7 @@ func serverClient(dir, server, ca string, timeout time.Duration) (*http.Client, 
 
 // CodeParts asks what the code of an install line adds, before anything is installed.
 func CodeParts(ctx context.Context, server, ca, code string) ([]installation.Part, error) {
-	server, err := serverAddress(server)
+	server, err := ServerAddress(server)
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +113,7 @@ func CodeParts(ctx context.Context, server, ca, code string) ([]installation.Par
 // JoinInstallation adds this machine with code and keeps who it is. A machine that is in already keeps its key and gets the code's
 // parts beside those it has.
 func JoinInstallation(ctx context.Context, dir string, m Machine, code, name, address, version string) (Machine, error) {
-	server, err := serverAddress(m.ServerURL)
+	server, err := ServerAddress(m.ServerURL)
 	if err != nil {
 		return m, err
 	}
@@ -199,4 +200,29 @@ func AdminLink(ctx context.Context, dir, email string, resetSecondFactor bool, o
 	cmd := exec.CommandContext(bounded, "docker", args...)
 	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = out, refusal, 2*time.Second
 	return cmd.Run()
+}
+
+// Maintenance has the server program switch maintenance or tell about it, in a container of its own: it also has to work when the
+// server or the database does not.
+func Maintenance(ctx context.Context, dir string, command []string, out, refusal io.Writer) error {
+	c, err := LoadServerConfig(dir)
+	if err != nil {
+		return err
+	}
+	bounded, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(bounded, "docker", serverArgs(dir, c, installationOwner(dir), false,
+		serverRun{command: append([]string{"maintenance"}, command...), in: LiveServerInputs(dir)})...)
+	var said, reason bytes.Buffer
+	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = &said, &reason, 2*time.Second
+	err = cmd.Run()
+	for _, part := range []struct {
+		to   io.Writer
+		text string
+	}{{out, said.String()}, {refusal, reason.String()}} { // it names the command to type, which is pbh's here
+		if _, writeErr := io.WriteString(part.to, strings.ReplaceAll(part.text, "paperboat-server maintenance", "pbh maintenance")); writeErr != nil {
+			return errors.Join(err, writeErr)
+		}
+	}
+	return err
 }

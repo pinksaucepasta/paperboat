@@ -11,7 +11,7 @@ curl -fsSL https://get.pprbt.dev/selfhost | sh -s -- --edge
 curl -fsSL https://get.pprbt.dev/selfhost | sh -s -- --both
 ```
 
-The installer is one fixed script. It finds the newest `selfhost-<version>` GitHub release, downloads the package
+The installer is one fixed script. It takes the version GitHub marks Latest (a release that only our own servers try never is), the `selfhost-<version>` release of it, downloads the package
 for this CPU with the release's `SHA256SUMS` and `SHA256SUMS.sig`, verifies the signature with the release key
 embedded in the script (installing `ssh-keygen` from OpenSSH through the system package manager when it is missing;
 it never skips verification), checks the package SHA256, installs `pbh`, installs Docker Engine from Docker's official apt repository (its signing key pinned to Docker's published fingerprint, no script run) when Docker is missing or leaves an installed Docker 20.10 or newer alone, pulls
@@ -81,7 +81,8 @@ to the configured local gateway bind address.
 Flood protection on a tunnel installation: `pbh install` loads the nftables table
 `inet paperboat_edge_guard` (rules in the state directory, `edge-guard.nft`) and
 the service re-loads it on every start. It drops a source opening more than 100
-connections a second (burst 200) and resets a source holding more than 512, on
+connections a second (burst 200) and resets a source holding more than 512 (4096 beside a self-hosted server, where a whole
+office has one address), on
 TCP/UDP 443, 7272-7275 and the public TCP range (the edge itself limits public UDP); IPv6 sources count per /64. Only traffic
 arriving on an interface with a default route counts; loopback, container and VM
 bridges and VPN interfaces are never limited. A host without `nft` installs
@@ -141,9 +142,8 @@ a retry. Runtime JWKS is loaded at
 startup; issuer-key updates also require a controlled service restart. Existing
 streams close on restart and are not replayed by the data-plane node.
 
-The package builder has no embedded Sentry DSN, and `pbh` itself reports only when its service
-environment sets `PAPERBOAT_SENTRY_ENABLED`, `PAPERBOAT_SENTRY_DSN` and
-`PAPERBOAT_SENTRY_RELEASE`; `PAPERBOAT_SENTRY_ENABLED=false` disables it. The relay and edge
+The package builder has no embedded Sentry DSN, and `pbh` itself reports only when the settings file
+`/etc/paperboat/paperboat.env` names `PAPERBOAT_SENTRY_DSN` (`pbh` reads no setting from its environment). The relay and edge
 containers report when the installation holds an owner-only (mode 0600, at most 4 KiB) file
 `/var/lib/paperboat-selfhost/sentry-dsn` with the DSN: when it starts a container `pbh` passes
 `PAPERBOAT_SENTRY_ENABLED=true` and `PAPERBOAT_SENTRY_DSN_FILE=<that path>` (the path, never the
@@ -151,7 +151,7 @@ DSN, so it is not in the process list or `docker inspect`). The release is the i
 (`paperboat-relay:<version>` / `paperboat-edge:<version>`, baked in by the image build). On a Paperboat-managed
 (`global`) node `pbh` also passes `PAPERBOAT_REPORTING_REQUIRED=1`: without a usable DSN the container serves as before
 but its private `/readyz` reports `reporting_unconfigured` (`deploy/README.md`). Self-hosted nodes never get it;
-`PAPERBOAT_REPORTING_REQUIRED=0` in `pbh`'s service environment turns it off for a global node. A running
+`PAPERBOAT_REPORTING_REQUIRED=0` in the settings file turns it off for a global node. A running
 container with an unchanged image is adopted as it is, so a new DSN file takes effect with the next
 image (`pbh install --relay-image … --edge-image …`) or after removing the container. Runtime
 reporting excludes
@@ -162,7 +162,8 @@ The signed package carries `images.json`: every container image of the release w
 (`PAPERBOAT_SELFHOST_IMAGES` at the package build; release.yml takes the digests from the run that pushed the images).
 `pbh` keeps it beside its binary and runs exactly those images; a list of another release, or an image named only by its
 tag, is refused before anything changes. An operator can name another image with `--relay-image`, `--edge-image`,
-`--server-image` or `--proxy-image`. The initial public-address API uses `PAPERBOAT_SELFHOST_ADDRESS_URL`.
+`--server-image` or `--proxy-image`, always by its content: `NAME@sha256:…`, or the ID (`sha256:…`) of an image that is only
+on that machine. The initial public-address API uses `PAPERBOAT_SELFHOST_ADDRESS_URL`.
 Image configuration is atomic and owner-only; the claim and certificate identity
 remain owned by the shared installation supervisor.
 

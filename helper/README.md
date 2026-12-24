@@ -81,7 +81,7 @@ Flags are pbh's own behaviour only:
 |---|---|
 | `--check` | Check the settings and say what would change. |
 | `--tls acme` (default) / `--tls internal` | `acme`: Let's Encrypt. `internal`: the proxy's own CA, for private or LAN installs Let's Encrypt cannot reach for the API and download names (the server's own certificates still need the Cloudflare zone). Install copies the CA to `/var/lib/paperboat-selfhost/server/internal-ca.crt`: trust it on every client, and pass it to edges and relays as `pbh install --control-ca`. |
-| `--server-image`, `--proxy-image` | Container images; the defaults are this release's own. |
+| `--server-image`, `--proxy-image` | Container images by their content (`NAME@sha256:…`, or a local image's ID); the defaults are this release's own. |
 | `--hold`, `--steps`, `--force`, `--schema-skew-ok` | How an upgrade rolls out (below). |
 
 Edges and relays that enrol with this server must have public IP addresses: a production server refuses to claim a
@@ -91,7 +91,7 @@ certificates of the API and download names; it does not make a private network c
 ### Upgrades
 
 One command upgrades a server, ours and yours alike: `pbh update` (the newest signed release, or `--to VERSION`,
-which may also go back), `pbh update --server-image REF` for a build that is not a signed release, or `pbh apply`
+which may also go back), `pbh update --server-image NAME@sha256:…` for a build that is not a signed release, or `pbh apply`
 after a change of the settings file. The new server never replaces the serving one in place:
 
 1. **Check, before anything changes.** The new server image checks its whole configuration with the settings

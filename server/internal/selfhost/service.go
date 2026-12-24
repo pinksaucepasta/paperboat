@@ -22,6 +22,7 @@ import (
 	"unicode"
 
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
+	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 )
 
 var (
@@ -74,13 +75,19 @@ func (s *Service) AllowPrivateIngress() { s.allowPrivateIngress = true }
 // ingressIP reports whether anybody's node may be reached at ip: a public address, or a private one when allowed.
 func (s *Service) ingressIP(ip netip.Addr) bool {
 	ip = ip.Unmap()
-	return publicIngressIP(ip) || s.allowPrivateIngress && ip.IsPrivate()
+	return publicIngressIP(ip) || s.allowPrivateIngress && privateIP(ip)
+}
+
+// privateIP reports whether ip is in a private network; a cloud's metadata address never is, though some lie in fd00::/8.
+func privateIP(ip netip.Addr) bool {
+	_, refused := lanaddr.Blocked(ip)
+	return !refused && ip.Unmap().IsPrivate()
 }
 
 // ingressFor is ingressIP for a node of this kind of scope. A machine an admin adds for everybody (global) may stand in the
 // private network of the server; anybody else could use such an address to look around in there.
 func (s *Service) ingressFor(kind string) func(netip.Addr) bool {
-	return func(ip netip.Addr) bool { return s.ingressIP(ip) || kind == "global" && ip.Unmap().IsPrivate() }
+	return func(ip netip.Addr) bool { return s.ingressIP(ip) || kind == "global" && privateIP(ip) }
 }
 
 func (s *Service) available() bool {

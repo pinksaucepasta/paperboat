@@ -116,7 +116,7 @@ token_file=
 machine_name=${PB_NAME:-}
 server_flags=
 if [ -n "${PB_SERVER:-}" ]; then
-  case ${PB_SERVER#https://} in "$PB_SERVER"|''|*[!A-Za-z0-9.:-]*) usage_error "PB_SERVER must be an https address with only a host and port" ;; esac
+  case ${PB_SERVER#https://} in "$PB_SERVER"|''|*[!][A-Za-z0-9.:-]*) usage_error "PB_SERVER must be an https address with only a host and port" ;; esac
   server_flags="--server $PB_SERVER"
 fi
 ssh_port=

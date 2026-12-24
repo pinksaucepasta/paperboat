@@ -93,7 +93,8 @@ func (s *Service) Report(ctx context.Context, req *http.Request, body []byte) (i
 	if err != nil {
 		return answer, fmt.Errorf("store the report: %w", err)
 	}
-	tag, err := s.Store.Pool().Exec(ctx, `UPDATE paperboat.installation_machines SET report=$2,version=$3,address=coalesce(nullif($4,''),address),last_report_at=$5,report_signed_at=$6
+	// The address of a machine with a node is where the server reaches that node: a report never moves it.
+	tag, err := s.Store.Pool().Exec(ctx, `UPDATE paperboat.installation_machines SET report=$2,version=$3,address=CASE WHEN node_public_key IS NULL THEN coalesce(nullif($4,''),address) ELSE address END,last_report_at=$5,report_signed_at=$6
  WHERE machine_id=$1 AND (report_signed_at IS NULL OR report_signed_at<$6)`, id, stored, report.Version, report.Address, now, time.Unix(seconds, 0).UTC())
 	if err != nil {
 		return answer, fmt.Errorf("store the report: %w", err)

@@ -134,12 +134,12 @@ pgBackRest restore point) and rehearse any new migration against a copy in a scr
 before rolling out. Never run test suites against the production database.
 
 Edges are `pbh`-managed. Run, one host at a time, `/usr/local/lib/paperboat-selfhost/pbh install
--relay-image ghcr.io/pinksaucepasta/paperboat/relay:<release> -edge-image
-ghcr.io/pinksaucepasta/paperboat/edge:<release>`: pbh pulls the release images itself. Copy an image in
+-relay-image ghcr.io/pinksaucepasta/paperboat/relay:<release>@sha256:<digest> -edge-image
+ghcr.io/pinksaucepasta/paperboat/edge:<release>@sha256:<digest>` (`docker buildx imagetools inspect <image>:<release>` shows the digest; pbh refuses a tag alone): pbh pulls the release images itself. Copy an image in
 (`docker save | ssh host docker load`) only when the pull fails, and note it in the PLAN Log. Both images must be named, and the installation keeps its ownership and configuration.
 After each host, check that its node row heartbeats (`control_tunnel_nodes.last_heartbeat_at`) and
 the edge logs show no `route_invalid`/`edge_route_reconcile_failed` before touching the next.
-Rolling back is the same command with the previous image tags.
+Rolling back is the same command with the previous images.
 
 Edge and relay report to GlitchTip only when the host holds `/var/lib/paperboat-selfhost/sentry-dsn` (root-owned,
 mode 0600, the project DSN); `pbh` passes its path to the containers it starts, the image build supplies the
@@ -250,7 +250,7 @@ The deploy command (see "Building and deploying images" for the images):
 
 ```sh
 python3 deploy/release.py --config ~/.config/paperboat-release/release.json --commit <sha> \
-  --server-image paperboat-server:<version> --relay-image <relay ref> --edge-image <edge ref>
+  --server-image <server ref> --relay-image <relay ref> --edge-image <edge ref>   # each NAME:TAG@sha256:<digest>
 ```
 
 It takes the deploy lock, then runs these steps in order. A red step rolls back that step and stops; nothing goes further.
@@ -343,7 +343,7 @@ docker build --build-arg PAPERBOAT_VERSION=$V --build-arg PAPERBOAT_COMMIT=$C \
 # new migration? rehearse it first in the isolated test PostgreSQL (goose up on build-host's pb-test-pg)
 sudo cat /var/lib/paperboat-selfhost/server.json  # PREVIOUS image (images.server): note it
 # rehearse first: deploy/rehearse-migrations.sh paperboat-server:$V <commit> (refuses a stale tag)
-sudo pbh update --server-image paperboat-server:$V   # logs the restore point first; steps and hold: helper/README.md "Upgrades"
+sudo pbh update --server-image $(docker image inspect -f '{{.Id}}' paperboat-server:$V)   # by content, never by tag; logs the restore point first; steps and hold: helper/README.md "Upgrades"
 ```
 
 pbh runs the pre-deployment migrations, starts the new server beside the serving one and moves traffic step by step;
@@ -356,21 +356,22 @@ build-host first, and wait for its node row to heartbeat before the next:
 
 ```sh
 sudo docker build --build-arg PAPERBOAT_VERSION=$V --build-arg PAPERBOAT_COMMIT=$C -t paperboat-edge:$V -f edge/deploy/Dockerfile $D
-sudo /usr/local/lib/paperboat-selfhost/pbh install --relay-image paperboat-relay:<current> --edge-image paperboat-edge:$V
+sudo /usr/local/lib/paperboat-selfhost/pbh install --relay-image <current relay> \
+  --edge-image $(sudo docker image inspect -f '{{.Id}}' paperboat-edge:$V)   # a local image by its ID
 # check: select node_id,last_heartbeat_at from control_tunnel_nodes; edge logs show no route_invalid
 ```
 
 If `pbh` itself changed, install the new binary to `/usr/local/lib/paperboat-selfhost/pbh` and
 `/usr/local/bin/pbh` first: the old binary regenerates `edge/deployment.json` from its own config on
-start and drops new fields. The current tags are in `docker ps` on each edge and in the PLAN Log.
+start and drops new fields. The current images are in `docker ps --no-trunc` on each edge and in the PLAN Log.
 
 **5. Roll back** at once, without asking, when the new build breaks anything that worked before
 (`gated-deploy.py` does this by itself; by hand only for a break it did not see):
-`sudo pbh update --server-image paperboat-server:<previous> --force` (pre-deployment migrations are
+`sudo pbh update --server-image <previous image, as noted> --force` (pre-deployment migrations are
 additive, so the previous server still runs on the new schema; pbh refuses one older than a post-deployment migration
 that ran, below; a migration that removes or renames
 anything must not be deployed in the same step as the code that needs it). Edges: the same `pbh install`
-with the previous tags; roll edges back only after the server is back on the matching version (an edge older than the server is refused: the edge limits heartbeat answer changed in 643706cc4, so a previous edge never becomes ready against a newer server). Release the lock, then tell the worktree that was waiting what happened.
+with the previous images; roll edges back only after the server is back on the matching version (an edge older than the server is refused: the edge limits heartbeat answer changed in 643706cc4, so a previous edge never becomes ready against a newer server). Release the lock, then tell the worktree that was waiting what happened.
 
 **6. Recheck and smoke.** Every server or edge deploy runs inside the deploy gate (from build-host):
 `PROBE='<runs a shell on the paired probe machine>' SQL='<runs read-only psql on the production database,

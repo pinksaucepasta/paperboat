@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -38,7 +39,14 @@ type updateSteps struct {
 	extract  func(bundle string) (binary string, err error)
 	backup   func() (restore func() error, err error)
 	install  func(ctx context.Context, binary string) error // swaps in the new pbh and runs its health-checked install
+	settled  func(succeeded bool) error                     // nothing is left to go back from
+	clean    func()                                         // frees the room the download takes
 }
+
+// errNotSwapped is an install that failed before it changed anything: the service runs on, and there is nothing to restore.
+var errNotSwapped = errors.New("the new version could not be written")
+
+const servesUnfinished = "the new version serves, but its upgrade did not finish; nothing was rolled back, fix forward"
 
 // runUpdate downloads and verifies the release before changing anything; swaps keeping the old version; and
 // restores it when the new one fails its health check. Every step and the exact failure reach the console/admin.
@@ -48,6 +56,7 @@ func runUpdate(ctx context.Context, s updateSteps) error {
 		s.report(state, fmt.Sprintf("%s: %v", step, err), reference)
 		return fmt.Errorf("%s (support reference %s): %w", step, reference, err)
 	}
+	defer s.clean()
 	s.report("downloading", "", "")
 	bundle, err := s.download(ctx)
 	if err != nil {
@@ -69,12 +78,19 @@ func runUpdate(ctx context.Context, s updateSteps) error {
 	s.report("checking", "", "")
 	if err := s.install(ctx, binary); err != nil {
 		if errors.Is(err, errServed) { // the new server took every request; the previous files would roll it back
-			return fail("failed", "the new version serves, but its upgrade did not finish; nothing was rolled back, fix forward", err)
+			return fail("failed", servesUnfinished, errors.Join(err, s.settled(false)))
 		}
+		if errors.Is(err, errNotSwapped) {
+			return fail("failed", "install the new version; nothing was changed", errors.Join(err, s.settled(false)))
+		}
+		s.clean() // restoring needs room, and the disk may be what is full
 		if restoreErr := restore(); restoreErr != nil {
 			return fail("failed", "the new version failed and restoring the previous one failed too", errors.Join(err, restoreErr))
 		}
 		return fail("rolled_back", "the new version failed its health check; the previous version runs again", err)
+	}
+	if err := s.settled(true); err != nil { // pbh settles it once more; until then it may not count as done
+		return fail("failed", "the new version runs, but this could not be noted on disk; pbh tries again by itself", err)
 	}
 	s.report("succeeded", "", "")
 	return nil
@@ -96,22 +112,84 @@ func updateApply(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	report := requestReport(node, *request, *target, out)
+	unlock, err := beginUpdate(*dir)
+	if err != nil {
+		report("failed", err.Error(), supportref.New())
+		return err
+	}
+	defer unlock()
+	if *target == version { // a try before this one got that far
+		report("succeeded", "", "")
+		return nil
+	}
+	if err := serverMayAsk(*dir, *target, time.Now()); err != nil {
+		report("failed", err.Error(), supportref.New())
+		return err
+	}
 	feed, err := defaultFeed()
 	if err != nil {
 		return err
 	}
-	steps, err := updateStepsFor(ctx, feed, *dir, *target, func(state, detail, reference string) {
-		fmt.Fprintf(out, "update %s: %s %s %s\n", *target, state, detail, reference)
-		report, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		if err := node.Report(report, *request, state, detail, reference); err != nil {
-			fmt.Fprintf(out, "update %s: reporting %s failed: %s\n", *target, state, shown(err))
-		}
-	})
+	steps, err := updateStepsFor(feed, *dir, unfinishedUpdate{To: *target, Request: *request, Args: installArgs(*dir), Limit: installReleaseTimeout}, report)
 	if err != nil {
 		return err
 	}
 	return runUpdate(ctx, steps)
+}
+
+// requestReport tells the server that asked for an update how it goes.
+func requestReport(node *containers.UpdateNode, request, target string, out io.Writer) func(state, detail, reference string) {
+	return func(state, detail, reference string) {
+		fmt.Fprintf(out, "update %s: %s %s %s\n", target, state, detail, reference)
+		report, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := node.Report(report, request, state, detail, reference); err != nil {
+			fmt.Fprintf(out, "update %s: reporting %s failed: %s\n", target, state, shown(err))
+		}
+	}
+}
+
+// wayBack is the update a server asked this machine for last: until wayBackFor has passed the same server may take it back, because
+// the update of the other machines of the region failed.
+type wayBack struct {
+	From string    `json:"from"`
+	To   string    `json:"to"`
+	At   time.Time `json:"at"`
+}
+
+const wayBackFor = 24 * time.Hour
+
+func wayBackFile(dir string) string { return filepath.Join(dir, "update", "way-back.json") }
+
+// serverMayAsk refuses a version that a server must not choose: every old release stays signed, so a server in the wrong hands could
+// otherwise bring back one with a known hole. Going up is always fine; going down only takes this server's own last update back.
+// The person at the machine goes to any version with pbh update --to.
+func serverMayAsk(dir, target string, now time.Time) error {
+	if releaseindex.IsVersion(target) && selfupdate.Newer(target, version) {
+		return nil
+	}
+	var last wayBack
+	data, err := os.ReadFile(wayBackFile(dir))
+	if err == nil && json.Unmarshal(data, &last) == nil && releaseindex.IsVersion(target) && last.From == target && last.To == version && now.Before(last.At.Add(wayBackFor)) {
+		return nil
+	}
+	return commandError(fmt.Sprintf("the server asked for version %s, but this machine runs %s and a server can only ask for a newer one; nothing was changed. To go there anyway, run pbh update --to %s on this machine", installation.Line(target, 40), version, installation.Line(target, 40)))
+}
+
+// keepWayBack notes an update that a server asked for; after going back there is no further way back.
+func keepWayBack(dir, from, target string, now time.Time) error {
+	if !selfupdate.Newer(target, from) {
+		if err := os.Remove(wayBackFile(dir)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	data, err := json.Marshal(wayBack{From: from, To: target, At: now.UTC()})
+	if err != nil {
+		return err
+	}
+	return containers.WritePrivateFile(wayBackFile(dir), data)
 }
 
 // releaseFeed is where signed release metadata comes from: Paperboat's own release address, built into pbh. A server never
@@ -163,12 +241,23 @@ func wantedVersion(ctx context.Context, feed releaseFeed, dir string) (string, e
 
 // updateStepsFor is the one update path: update-apply (the console's Update button), update-task and `pbh update` run it. report
 // receives each step; the caller decides where it goes.
-func updateStepsFor(ctx context.Context, feed releaseFeed, dir, target string, report func(state, detail, reference string)) (updateSteps, error) {
-	steps, err := updateStepsIn(feed, filepath.Join(dir, "update"), target)
+func updateStepsFor(feed releaseFeed, dir string, u unfinishedUpdate, report func(state, detail, reference string)) (updateSteps, error) {
+	steps, err := updateStepsIn(feed, filepath.Join(dir, "update"), u.To)
+	u.From = version
 	steps.report = report
-	steps.backup = func() (func() error, error) { return backupInstallation(ctx, dir) }
-	steps.install = func(ctx context.Context, binary string) error {
-		return installRelease(ctx, binary, installArgs(dir), installReleaseTimeout)
+	steps.backup = func() (func() error, error) {
+		files, err := installedFiles(dir)
+		if err != nil {
+			return nil, err
+		}
+		return func() error { return restorePrevious(dir) }, keepInstallation(dir, u, files)
+	}
+	steps.install = func(ctx context.Context, binary string) error { return installRelease(ctx, binary, u) }
+	steps.settled = func(succeeded bool) error {
+		if succeeded {
+			return u.succeeded(dir)
+		}
+		return forgetUpdate(dir)
 	}
 	return steps, err
 }
@@ -179,9 +268,10 @@ func updateStepsIn(feed releaseFeed, work, target string) (updateSteps, error) {
 		return updateSteps{}, err
 	}
 	arch := runtime.GOARCH
+	path, unpacked := filepath.Join(work, "bundle.tar.gz"), filepath.Join(work, "release")
 	return updateSteps{
+		clean: func() { _ = errors.Join(os.Remove(path), os.RemoveAll(unpacked)) },
 		download: func(ctx context.Context) (string, error) {
-			path := filepath.Join(work, "bundle.tar.gz")
 			signed, err := selfupdate.Target(ctx, feed.url, tufroot.TrustedRoot, filepath.Join(work, "tuf"), target, arch, feed.channel, feed.client)
 			if err != nil {
 				return "", err
@@ -199,7 +289,7 @@ func updateStepsIn(feed releaseFeed, work, target string) (updateSteps, error) {
 		verify: func(ctx context.Context, bundle string) error {
 			return selfupdate.Verify(ctx, feed.url, tufroot.TrustedRoot, filepath.Join(work, "tuf"), target, arch, feed.channel, bundle, feed.client)
 		},
-		extract: func(bundle string) (string, error) { return extractPBH(bundle, filepath.Join(work, "release"), target) },
+		extract: func(bundle string) (string, error) { return extractPBH(bundle, unpacked, target) },
 	}, nil
 }
 
@@ -283,90 +373,77 @@ func extractPBH(bundle, dest, version string) (string, error) {
 }
 
 // installedFiles are what an update changes and a rollback puts back, together: the pbh executables and their image list, the
-// service unit, the image choice, the installation config, and the edge's store (the old image must read it).
-func installedFiles(dir string) []string {
-	return []string{filepath.Join(defaultBinaries, "pbh"), releaseImagesFile, "/usr/local/bin/pbh", "/etc/systemd/system/paperboat-selfhost.service",
+// service unit, the image choice, the installation config, the server's settings, and the edge's store (the old image must read it).
+func installedFiles(dir string) ([]string, error) {
+	files := []string{filepath.Join(defaultBinaries, "pbh"), releaseImagesFile, "/usr/local/bin/pbh", "/etc/systemd/system/paperboat-selfhost.service",
 		filepath.Join(dir, "images.json"), filepath.Join(dir, "selfhost.json"), filepath.Join(dir, "state", "state.json"),
-		filepath.Join(dir, containers.ServerConfigFile)}
+		filepath.Join(dir, containers.ServerConfigFile), containers.ServerEnvFile(dir)}
+	secrets, err := os.ReadDir(containers.ServerSecretsDir(dir))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	for _, secret := range secrets {
+		files = append(files, filepath.Join(containers.ServerSecretsDir(dir), secret.Name()))
+	}
+	return files, nil
 }
 
-// backupInstallation keeps the current version's files; the returned restore puts them back and restarts it.
-func backupInstallation(ctx context.Context, dir string) (func() error, error) {
-	type kept struct {
-		data   []byte
-		mode   os.FileMode
-		exists bool
+type stagedFile struct {
+	path string
+	data []byte
+	mode os.FileMode
+}
+
+// stageFiles writes every file beside its place, down to the disk; swap then moves them there. Only the writing needs room on the disk:
+// when it fails, nothing changed and nothing is left over.
+func stageFiles(files []stagedFile) (swap func() error, err error) {
+	const suffix = ".update-new"
+	discard := func() {
+		for _, file := range files {
+			_ = os.Remove(file.path + suffix)
+		}
 	}
-	saved := map[string]kept{}
-	for _, path := range installedFiles(dir) {
-		info, err := os.Stat(path)
-		if errors.Is(err, os.ErrNotExist) {
-			saved[path] = kept{}
-			continue
+	for _, file := range files {
+		staged, err := os.OpenFile(file.path+suffix, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, file.mode)
+		if err == nil {
+			_, err = staged.Write(file.data)
+			err = errors.Join(err, staged.Sync(), staged.Close())
 		}
 		if err != nil {
+			discard()
 			return nil, err
 		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return nil, err
-		}
-		saved[path] = kept{data: data, mode: info.Mode().Perm(), exists: true}
 	}
 	return func() error {
-		recovery, cancel := context.WithTimeout(context.Background(), 2*serviceCommandTimeout) // stop (drains the edge), then restart
-		defer cancel()
-		_ = exec.CommandContext(recovery, "systemctl", "stop", "paperboat-selfhost.service").Run()
-		var err error
-		for path, file := range saved {
-			if !file.exists {
-				if removeErr := os.Remove(path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-					err = errors.Join(err, removeErr)
-				}
-				continue
+		defer discard()
+		for _, file := range files {
+			if err := os.Rename(file.path+suffix, file.path); err != nil {
+				return err
 			}
-			err = errors.Join(err, writeFileAtomic(path, file.data, file.mode))
 		}
-		err = errors.Join(err, exec.CommandContext(recovery, "systemctl", "daemon-reload").Run())
-		return errors.Join(err, exec.CommandContext(recovery, "systemctl", "restart", "paperboat-selfhost.service").Run())
+		return nil
 	}, nil
-}
-
-func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
-	temporary := path + ".update-restore"
-	if err := os.WriteFile(temporary, data, mode); err != nil {
-		return err
-	}
-	return os.Rename(temporary, path)
 }
 
 // installArgs is the command by which a new pbh takes an existing installation over.
 func installArgs(dir string) []string {
 	if containers.ServerInstalled(dir) {
-		return []string{"apply"}
+		return []string{"apply", "--unattended"}
 	}
 	return []string{"install"}
 }
 
-// installRelease swaps in the new pbh and its image list, and runs args (installArgs) with it over the existing installation, which upgrades
-// the images and waits until every component is ready again (its own failure restores the previous images).
-func installRelease(ctx context.Context, binary string, args []string, timeout time.Duration) error {
-	data, err := os.ReadFile(binary)
-	if err != nil {
+// installRelease swaps in the new pbh and its image list, and lets it take the installation over.
+func installRelease(ctx context.Context, binary string, u unfinishedUpdate) error {
+	if err := placeRelease(binary); err != nil {
 		return err
 	}
-	for _, path := range []string{filepath.Join(defaultBinaries, "pbh"), "/usr/local/bin/pbh"} {
-		if err := writeFileAtomic(path, data, 0o755); err != nil {
-			return err
-		}
-	}
-	list, err := os.ReadFile(filepath.Join(filepath.Dir(binary), releaseindex.ImagesFile))
-	if err != nil {
-		return err
-	}
-	if err := writeFileAtomic(releaseImagesFile, list, 0o644); err != nil {
-		return err
-	}
+	return takeOver(ctx, u.Args, u.Limit)
+}
+
+// takeOver runs args (installArgs) with the installed pbh over the existing installation, which upgrades the images and waits until
+// every component is ready again (its own failure restores the previous images).
+func takeOver(ctx context.Context, args []string, timeout time.Duration) error {
 	install, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	// Its progress (a server's restore point and upgrade steps) is shown as it comes, and kept for the error.
@@ -385,6 +462,23 @@ func installRelease(ctx context.Context, binary string, args []string, timeout t
 		return errors.New("the service is not running after the update")
 	}
 	return nil
+}
+
+// placeRelease puts an extracted release's pbh and its image list in place of this one's: errNotSwapped when they do not fit on the disk.
+func placeRelease(binary string) error {
+	data, err := os.ReadFile(binary)
+	if err != nil {
+		return err
+	}
+	list, err := os.ReadFile(filepath.Join(filepath.Dir(binary), releaseindex.ImagesFile))
+	if err != nil {
+		return err
+	}
+	swap, err := stageFiles([]stagedFile{{filepath.Join(defaultBinaries, "pbh"), data, 0o755}, {"/usr/local/bin/pbh", data, 0o755}, {releaseImagesFile, list, 0o644}})
+	if err != nil {
+		return fmt.Errorf("%w: %w", errNotSwapped, err)
+	}
+	return swap()
 }
 
 func lastLine(output string) string {
@@ -471,7 +565,7 @@ func updateLoop(ctx context.Context, dir string, out io.Writer, roles chan<- str
 			continue
 		}
 		check, cancel := context.WithTimeout(ctx, 15*time.Second)
-		answer, err := node.Check(check, version, managedUsage(dir, &sampler, out))
+		answer, err := node.Check(check, installedVersion(dir), managedUsage(dir, &sampler, out))
 		cancel()
 		if err != nil && failures.due(err, time.Now()) {
 			fmt.Fprintf(out, "update check failed: %s\n", shown(err))
@@ -482,6 +576,9 @@ func updateLoop(ctx context.Context, dir string, out io.Writer, roles chan<- str
 		request := answer.Update
 		if err != nil || request == nil {
 			continue
+		}
+		if u, err := readUnfinished(dir); err != nil || u != nil {
+			continue // whatever ends it reports it
 		}
 		if request.State == "requested" {
 			start := exec.CommandContext(ctx, "systemd-run", "--unit="+updateUnit, "--collect", "--quiet",

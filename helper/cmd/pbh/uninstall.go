@@ -79,7 +79,7 @@ func defaultUninstallEnv() uninstallEnv {
 		},
 		removeLogs: containers.RemoveJournalSetup,
 		removeLocal: func() error {
-			if _, err := containers.LoadMachine(defaultState); containers.ServerInstalled(defaultState) || !errors.Is(err, os.ErrNotExist) {
+			if _, err := containers.LoadMachine(defaultState); containers.ServerInstalled(defaultState) || databaseIsOurs() || !errors.Is(err, os.ErrNotExist) {
 				return removeMainLocal(defaultState)
 			}
 			return selfhost.RemoveLocal(defaultState)
@@ -104,6 +104,8 @@ func removeMainLocal(dir string) error {
 		if err := database.Uninstall(ctx, false); err != nil {
 			return err
 		}
+	} else if err := database.ForgetMachineKeys(); err != nil {
+		return err
 	}
 	if err := os.Remove(settingsPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err

@@ -73,7 +73,11 @@ func (e *e2eCore) udpEcho(sizes ...int) error {
 	// From loopback: the edge drops packets from its host's own network addresses, a forged one could make two tunnels
 	// answer each other forever.
 	dialer := net.Dialer{LocalAddr: &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)}}
-	conn, err := dialer.Dial("udp", net.JoinHostPort(e.gateway, strconv.Itoa(e.udpPort)))
+	return echoed(dialer, net.JoinHostPort(e.gateway, strconv.Itoa(e.udpPort)), sizes...)
+}
+
+func echoed(dialer net.Dialer, address string, sizes ...int) error {
+	conn, err := dialer.Dial("udp", address)
 	if err != nil {
 		return err
 	}

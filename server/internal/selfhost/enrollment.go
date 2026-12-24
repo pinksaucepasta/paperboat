@@ -393,7 +393,7 @@ func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, op
 	if e != nil {
 		return nil, e
 	}
-	if addresses != nil {
+	if addresses != nil && in.machine == nil {
 		if e = s.dropReplacement(ctx, inspection.EndpointHost, ""); e != nil { // abandoned attempts on this name
 			return nil, e
 		}
@@ -446,7 +446,7 @@ func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, op
 			return nil, ErrUnauthorized
 		}
 	}
-	if e = s.completeClaim(ctx, actor, scope, claimID, inspection); e != nil {
+	if e = s.completeClaim(ctx, actor, scope, claimID, inspection, in.machine); e != nil {
 		return nil, e
 	}
 	// A server enrolled into one of the workspace's pair regions serves it from now on.
@@ -476,6 +476,10 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 	// the enrolment; a global node holding it is replaced once this one's claim verifies (supersede).
 	if scope.Kind == "global" && s.Names != nil {
 		if holders, e = nameHolders(ctx, tx, i.EndpointHost, key); e != nil {
+			return nil, "", false, e
+		}
+	} else if scope.Kind == "global" {
+		if e = addressFree(ctx, tx, i.EndpointHost, key); e != nil {
 			return nil, "", false, e
 		}
 	}
@@ -638,16 +642,30 @@ func nameHolders(ctx context.Context, tx *sql.Tx, host string, key []byte) ([]st
 // the global node it replaces (a reinstall under the same name) is removed only now, after the claim verified, so a
 // failed reinstall leaves the old node serving, and the name's records are updated in place, never withdrawn.
 // Prior art: headscale hscontrol/db/node.go:286-310 re-registers a node in place.
-func (s *Service) completeClaim(ctx context.Context, actor string, scope Scope, claimID string, i Inspection) (returnErr error) {
+func (s *Service) completeClaim(ctx context.Context, actor string, scope Scope, claimID string, i Inspection, machine *machineNode) (returnErr error) {
 	tx, e := s.database.SQL().BeginTx(ctx, nil)
 	if e != nil {
 		return e
 	}
 	defer func() { returnErr = withTransactionRollbackFailure("complete_claim", returnErr, tx.Rollback()) }()
 	var old []string
-	if scope.Kind == "global" && s.Names != nil {
+	if scope.Kind == "global" {
+		if e = lockScope(ctx, tx, scope); e != nil {
+			return e
+		}
 		key, _ := publicKey(i.InstallationKey)
-		if old, e = nameHolders(ctx, tx, i.EndpointHost, key); e != nil {
+		if s.Names != nil {
+			old, e = nameHolders(ctx, tx, i.EndpointHost, key)
+		} else {
+			e = addressFree(ctx, tx, i.EndpointHost, key)
+		}
+		if e == nil && machine != nil {
+			if len(old) > 0 {
+				return errMachineName
+			}
+			e = s.stillBound(ctx, tx, machine, key)
+		}
+		if e != nil {
 			return e
 		}
 	}
@@ -672,7 +690,7 @@ func (s *Service) completeClaim(ctx context.Context, actor string, scope Scope, 
 	}
 	// One event for the server, whatever parts it has; a claim that is completed again writes none.
 	if first != "" {
-		if e = auditServer(ctx, tx, "server.enrolled", first, actor); e != nil {
+		if e = auditServer(ctx, tx, "server.enrolled", first, actor, scope); e != nil {
 			return e
 		}
 	}
@@ -680,12 +698,12 @@ func (s *Service) completeClaim(ctx context.Context, actor string, scope Scope, 
 }
 
 // dropReplacement deletes never-claimed installations of host while another node holds the name: those of a failed
-// enrolment (claimID), so the name stays with the node it was meant to replace and the same node can enrol again, and
-// any left past the claim window (a server that stopped mid-enrolment). A completed claim matches nothing.
+// enrolment (claimID), so the name stays with the node it was meant to replace and the same node can enrol again, or without
+// a claimID those left past the claim window (a server that stopped mid-enrolment). A completed claim matches nothing.
 func (s *Service) dropReplacement(ctx context.Context, host, claimID string) error {
 	_, e := s.database.SQL().ExecContext(ctx, `WITH dropped AS (DELETE FROM paperboat.selfhost_installations x USING paperboat.control_tunnel_nodes m
  WHERE m.id=x.node_id AND m.endpoint_host=$1 AND x.state='active' AND NOT x.claim_complete
- AND (x.claim_id=$2 OR x.created_at<now()-`+claimWindowSQL+`) AND EXISTS(SELECT 1 FROM paperboat.selfhost_installations o
+ AND (x.claim_id=$2 OR $2='' AND x.created_at<now()-`+claimWindowSQL+`) AND EXISTS(SELECT 1 FROM paperboat.selfhost_installations o
   JOIN paperboat.control_tunnel_nodes n ON n.id=o.node_id WHERE o.state='active' AND n.endpoint_host=$1 AND o.installation_public_key<>x.installation_public_key)
  RETURNING x.node_id), keys AS (DELETE FROM paperboat.control_usage_verification_keys WHERE edge_node_id IN (SELECT node_id FROM dropped))
 DELETE FROM paperboat.control_tunnel_nodes WHERE id IN (SELECT node_id FROM dropped)`, host, claimID)

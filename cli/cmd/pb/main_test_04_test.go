@@ -484,9 +484,14 @@ func TestInstallLinesNameAnOwnServerAndItsVersion(t *testing.T) {
 	if variables, err := installerVariables(clientapi.ClientConfiguration{InstallerServerURL: "https://api.example.test", InstallerVersion: "1'; rm x"}); err != nil || len(variables) != 1 {
 		t.Fatalf("a version that is none: %q %v", variables, err)
 	}
-	for _, bad := range []string{"https://api.example.test/'; rm x", "file:///x", "x"} {
+	for _, bad := range []string{"https://api.example.test/'; rm x", "file:///x", "x", "https://api.example.test\u2019;id;\u2018", "https://$(id)", "https://a;id"} {
 		if variables, err := installerVariables(clientapi.ClientConfiguration{InstallerServerURL: bad}); err == nil {
 			t.Errorf("%q became %q", bad, variables)
+		}
+	}
+	for _, good := range []string{"https://[2001:db8::1]:8443", "https://api.example.test:8443"} {
+		if variables, err := installerVariables(clientapi.ClientConfiguration{InstallerServerURL: good}); err != nil || variables[0][1] != good {
+			t.Errorf("%q became %q: %v", good, variables, err)
 		}
 	}
 	if variables, err := installerVariables(clientapi.ClientConfiguration{}); err != nil || variables != nil {
@@ -501,7 +506,8 @@ func TestInstallCommandsPutVariablesOnTheShellThatReadsThem(t *testing.T) {
 	if got, want := windowsInstallCommand("https://get.example.test"), "irm https://get.example.test | iex"; got != want {
 		t.Fatalf("windows = %q, want %q", got, want)
 	}
-	for _, bad := range []string{"http://get.example.test", "https://user@get.example.test", "https://get.example.test?x=1", "https://get.example.test#f", ""} {
+	for _, bad := range []string{"http://get.example.test", "https://user@get.example.test", "https://get.example.test?x=1", "https://get.example.test#f", "",
+		"https://get.example.test/$(id)", "https://get.example.test/;id;", "https://get.example.test/\u2019", "https://get.example.test/a b", "https://get.example.test/a|b"} {
 		if _, err := installerBase(clientapi.ClientConfiguration{InstallerBaseURL: bad}); err == nil {
 			t.Fatalf("installer address %q was accepted", bad)
 		}

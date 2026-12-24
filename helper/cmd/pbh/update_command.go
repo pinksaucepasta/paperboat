@@ -26,7 +26,7 @@ func updateCommand(ctx context.Context, args []string, out io.Writer) error {
 	dir := fs.String("state-dir", defaultState, "installation state directory")
 	yes := fs.Bool("yes", false, "update without asking")
 	target := fs.String("to", "", "the signed release VERSION to update to (default: the newest on a server's machine, the server's own version on a node; an older one goes back)")
-	serverImage := fs.String("server-image", "", "server installations: roll out this server image, a build that is not a signed release")
+	serverImage := fs.String("server-image", "", "server installations: roll out this server image (NAME@sha256:…), a build that is not a signed release")
 	abort := fs.Bool("abort", false, "server installations: stop the running upgrade; every request goes back to the serving server")
 	addUpgradeFlags(fs)
 	if done, err := parseFlags(fs, args, out); done {
@@ -129,14 +129,17 @@ func updateCommand(ctx context.Context, args []string, out io.Writer) error {
 	if shortStop {
 		install = append(install, "--short-stop")
 	}
-	steps, err := updateStepsFor(ctx, feed, *dir, *target, func(state, detail, reference string) {
+	unlock, err := beginUpdate(*dir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	u := unfinishedUpdate{To: *target, Args: append(installArgs(*dir), install...), Limit: installReleaseTimeout + upgrade.Duration()}
+	steps, err := updateStepsFor(feed, *dir, u, func(state, detail, reference string) {
 		fmt.Fprintf(out, "update %s: %s %s %s\n", *target, state, detail, reference)
 	})
 	if err != nil {
 		return err
-	}
-	steps.install = func(ctx context.Context, binary string) error {
-		return installRelease(ctx, binary, append(installArgs(*dir), install...), installReleaseTimeout+upgrade.Duration())
 	}
 	if err := runUpdate(ctx, steps); err != nil {
 		return withMessage("the update did not finish; the step lines above give the exact error and the previous version is restored when it had started", err)

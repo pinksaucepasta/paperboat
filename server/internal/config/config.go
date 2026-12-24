@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/shared/edgelimits"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
+	"github.com/pinksaucepasta/paperboat/shared/installline"
 	"github.com/pinksaucepasta/paperboat/shared/peeridentity"
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
@@ -849,6 +850,8 @@ func (c Config) Validate() error {
 		errs = append(errs, fmt.Errorf("http.public_base_url is required"))
 	} else if _, err := url.ParseRequestURI(c.HTTP.PublicBaseURL); err != nil {
 		errs = append(errs, fmt.Errorf("http.public_base_url must be a valid absolute URL"))
+	} else if !installline.Address(c.HTTP.PublicBaseURL) { // it stands in the install lines
+		errs = append(errs, fmt.Errorf("http.public_base_url may hold only a plain host, port and path"))
 	}
 	if c.HTTP.ReadHeaderTimeout <= 0 || c.HTTP.RequestTimeout <= 0 || c.HTTP.ShutdownTimeout <= 0 || c.HTTP.IdleTimeout <= 0 {
 		errs = append(errs, fmt.Errorf("http timeouts must be positive"))
@@ -970,7 +973,7 @@ func (c Config) Validate() error {
 	}
 	if strings.TrimSpace(c.ReleaseBaseURL) != "" {
 		releaseURL, releaseURLErr := url.Parse(c.ReleaseBaseURL)
-		if releaseURLErr != nil || releaseURL.Scheme != "https" || releaseURL.User != nil || releaseURL.Hostname() == "" || (releaseURL.Path != "" && releaseURL.Path != "/") || releaseURL.RawQuery != "" || releaseURL.Fragment != "" {
+		if releaseURLErr != nil || releaseURL.Scheme != "https" || releaseURL.User != nil || releaseURL.Hostname() == "" || (releaseURL.Path != "" && releaseURL.Path != "/") || releaseURL.RawQuery != "" || releaseURL.Fragment != "" || !installline.Address(c.ReleaseBaseURL) {
 			errs = append(errs, fmt.Errorf("release_base_url must be an HTTPS origin"))
 		}
 	}

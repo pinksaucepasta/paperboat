@@ -36,7 +36,7 @@ func (e JoinRefused) Passing() bool { return e.Code == "join_unreachable" }
 
 // NewJoiner checks api, the HTTPS address of the server that made the install line. caPath is as in newNodeClient.
 func NewJoiner(api, token, caPath string) (*Joiner, error) {
-	api, err := serverAddress(api)
+	api, err := ServerAddress(api)
 	if err != nil {
 		return nil, err
 	}
@@ -48,12 +48,13 @@ func NewJoiner(api, token, caPath string) (*Joiner, error) {
 	return &Joiner{url: api, token: token, http: client}, nil
 }
 
-// serverAddress takes nothing but https://HOST or https://HOST:PORT: codes and keys go there.
-func serverAddress(api string) (string, error) {
+// ServerAddress takes nothing but https://HOST or https://HOST:PORT, and writes the host in lower case: codes and keys go there.
+func ServerAddress(api string) (string, error) {
 	parsed, err := url.Parse(strings.TrimRight(api, "/"))
 	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.Path != "" || parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" {
 		return "", errors.New("the server address must look like https://HOST")
 	}
+	parsed.Host = strings.ToLower(parsed.Host)
 	return parsed.String(), nil
 }
 
@@ -69,6 +70,23 @@ func (j *Joiner) Target(ctx context.Context) (JoinTarget, error) {
 // Add has the server claim this machine at address with its claim code.
 func (j *Joiner) Add(ctx context.Context, address, code string) error {
 	return j.post(ctx, map[string]string{"token": j.token, "address": address, "code": code}, &struct{}{})
+}
+
+// AddHere has the server add this machine, which is its node already, to the workspace of the install line. The node's runtime credential
+// goes only to the server the machine belongs to.
+func (j *Joiner) AddHere(ctx context.Context, dir string) error {
+	node, err := OpenUpdateNode(dir)
+	if err != nil {
+		return err
+	}
+	if server, err := ServerAddress(node.ControlURL()); err != nil || server != j.url {
+		return JoinRefused{"join_refused", "This machine is a node of the Paperboat server " + node.ControlURL() + ", and this install line is of another one. Run `sudo pbh uninstall --remove-data --confirm-remove-data`, then the install line again."}
+	}
+	payload, err := json.Marshal(map[string]string{"token": j.token})
+	if err != nil {
+		return err
+	}
+	return postJoin(ctx, j.http, j.url+"/v1/selfhost/join", payload, &struct{}{}, func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+node.node.credential) })
 }
 
 func (j *Joiner) post(ctx context.Context, in, out any) error {
