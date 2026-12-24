@@ -10,8 +10,8 @@ import { SettingRow } from "@/components/section"
 import { Switch } from "@/components/ui/switch"
 
 const roles: { role: Role; label: string; what: string }[] = [
-  { role: "tunnels", label: "Tunnels", what: "Serves your tunnels to the internet." },
-  { role: "relay", label: "Relay", what: "Carries connections between your computers that can’t go direct." },
+  { role: "tunnels", label: "Tunnels", what: "Serves tunnels to the internet." },
+  { role: "relay", label: "Relay", what: "Carries connections between computers that can’t go direct." },
 ]
 
 /** What a server runs: a switch for tunnels and one for the relay. Turning off asks first when something goes offline. */

@@ -3,13 +3,13 @@
 import { CheckCircleIcon, CircleNotchIcon } from "@phosphor-icons/react"
 import { useMutation } from "@tanstack/react-query"
 import { useEffect, useEffectEvent, useState } from "react"
-import { ufwLine, validRegionId, type Join, type Selfhost, type Server } from "@/lib/selfhost"
+import { ufwLine, validRegionId, type Join, type Selfhost, type Server, type ServerPorts } from "@/lib/selfhost"
 import { useNow } from "@/lib/use-now"
 import { CommandBlock } from "@/components/command-block"
 import { ErrorMessage } from "@/components/error-reference"
 import { PanelSection } from "@/components/panel-section"
 import { ServerLabelFields } from "@/components/selfhost/server-panel"
-import { ClosedPorts, PortTable, ServerPortsSection } from "@/components/selfhost/server-ports"
+import { PortTable, ServerPortsSection } from "@/components/selfhost/server-ports"
 import { ServerRuns } from "@/components/selfhost/server-runs"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -188,12 +188,7 @@ function Adding({
               )}
             </div>
           </div>
-          {progress?.ports && !added && (
-            <>
-              <ClosedPorts ports={progress.ports} noun={source.noun} />
-              <PortTable ports={progress.ports.rules} noun={source.noun} checked />
-            </>
-          )}
+          {progress?.ports && !added && <WaitingPorts ports={progress.ports} noun={source.noun} />}
         </>
       )}
       <DialogFooter className={pinned}>
@@ -207,5 +202,26 @@ function Adding({
         )}
       </DialogFooter>
     </div>
+  )
+}
+
+/**
+ * The ports while the server waits to be added. It has not reported yet, so nobody knows whose firewall blocks a closed one:
+ * the line that opens it on the server is offered, no more.
+ */
+function WaitingPorts({ ports, noun }: { ports: ServerPorts; noun: Selfhost["noun"] }) {
+  const closed = ports.rules.filter((port) => port.state === "closed")
+  return (
+    <>
+      {closed.length > 0 && (
+        <div className="flex flex-col gap-2" data-closed>
+          <p>
+            To open {closed.length > 1 ? "them" : "it"} in the {noun}’s own firewall with ufw:
+          </p>
+          <CommandBlock command={ufwLine(closed)} />
+        </div>
+      )}
+      <PortTable ports={ports.rules} noun={noun} checked />
+    </>
   )
 }

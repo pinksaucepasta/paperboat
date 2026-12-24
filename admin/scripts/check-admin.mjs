@@ -6,7 +6,7 @@
 // With APP_URL it drives a panel that runs already (its server and status service at FIXTURE_PORT).
 import { spawn } from "node:child_process"
 import { limit, measure } from "../../console/scripts/text-centering.mjs"
-import { emergencyRun, portRules, reference, selfhostServer, startFixture } from "./fixture.mts"
+import { emergencyRun, joinRules, portRules, reference, selfhostServer, startFixture } from "./fixture.mts"
 
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const APP_PORT = Number(process.env.APP_PORT ?? 3199)
@@ -349,6 +349,7 @@ try {
     await button("Add node")
     await dialog().locator("[data-port]").first().waitFor()
     expect((await dialog().locator("[data-port]").count()) === 11, "not every port")
+    expect((await dialog().locator('[data-port="UDP 443"] td').last().textContent()) === "Yes", "UDP 443 is offered as optional")
     await dialog().getByLabel("Name").fill("Oslo")
     await dialog().getByLabel("ID", { exact: true }).fill("osl-1")
     await shot("add-1-form")
@@ -358,11 +359,12 @@ try {
     expect((await dialog().locator("code").count()) === 1, "not one line")
     await dialog().getByText("Waiting for the node").waitFor()
     await shot("add-2-line")
-    w.join = { ...w.join, failure: "TCP 7272 on 203.0.113.7 does not answer. Open it in the node’s firewall and at your cloud provider.", ports: { rules: portRules(true, true, ["tcp 7272"]), checked_at: new Date().toISOString(), checking: false, firewall: "ufw" } }
+    w.join = { ...w.join, failure: "TCP 7272 on 203.0.113.7 does not answer. Open it in the node’s firewall and at your cloud provider.", ports: { rules: joinRules(["tcp 7272"]), checked_at: new Date().toISOString(), checking: false } }
     await dialog().getByText(/TCP 7272 on 203.0.113.7 does not answer/).waitFor()
     await dialog().getByText("It checks again by itself every few seconds.").waitFor()
     const closed = await dialog().locator("[data-closed]").textContent()
-    expect(closed.includes("own firewall (ufw) blocks TCP 7272") && closed.includes("sudo ufw allow proto tcp to any port 7272"), closed)
+    expect(closed.includes("To open it in the node’s own firewall with ufw:") && closed.includes("sudo ufw allow proto tcp to any port 7272") && !closed.includes("cloud provider"), closed)
+    expect((await dialog().locator('[data-port="UDP 443"]').textContent()).includes("Open"), "UDP 443 is missing")
     await dialog().locator("[data-closed]").scrollIntoViewIfNeeded()
     await shot("add-3-closed-port")
     w.servers.push(selfhostServer("osl-1", "Oslo", "eu", ["relay_9", "edge_9"], { ports: { rules: portRules(true, true, ["tcp 7272"]), checked_at: new Date().toISOString(), checking: false } }))
@@ -404,9 +406,11 @@ try {
     await alert.getByText("No other node of this region serves tunnels.").waitFor()
     await shot("switch-off-last")
     await alert.getByRole("button", { name: "Turn off" }).click()
-    await alert.getByText("Add one first, or turn the region off.").waitFor()
+    await alert.getByText("Add another node there first, or turn the region off.").waitFor()
+    await shot("switch-off-refused")
     await alert.getByRole("button", { name: "Cancel" }).click()
     await alert.waitFor({ state: "detached" })
+    expect(await dialog().getByRole("switch", { name: "Tunnels" }).isChecked(), "the switch stays off")
     await dialog().getByRole("button", { name: "Remove node" }).click()
     const removed = await confirm("Remove", { reason: REASON, name: "eu-helsinki-2" })
     expect(removed[0].method === "DELETE", JSON.stringify(removed))

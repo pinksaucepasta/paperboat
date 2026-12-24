@@ -14,10 +14,10 @@ const uses: Record<Exclude<ServerPort["use"], "pairing">, string> = {
   https: "Tunnels in a browser",
   http3: "Tunnels in a browser, faster",
   http: "Sends http:// to https://",
-  carrier: "Your computers’ tunnels",
+  carrier: "Tunnels from computers",
   tcp_tunnels: "TCP tunnels",
   udp_tunnels: "UDP tunnels",
-  relay: "Your computers’ relay",
+  relay: "Relay for computers",
   relay_address: "Finds direct connections",
   relay_web: "Relay, where only 443 gets out",
 }

@@ -169,6 +169,8 @@ export const portRules = (tunnels: boolean, relay: boolean, closed: string[] = [
       ...(relay ? [["tcp", "7274", "relay"], ["udp", "7274", "relay_address"], ["udp", "7275", "relay"]] : []),
     ] as [S["SelfhostServerPort"]["protocol"], string, S["SelfhostServerPort"]["use"], boolean?][]
   ).map(([protocol, ports, use, optional = false]) => ({ protocol, ports, use, optional, state: closed.includes(`${protocol} ${ports}`) ? "closed" : "open" }))
+/** The ports of a node that is being added: UDP 443 is needed for one for everyone. */
+export const joinRules = (closed: string[]) => portRules(true, true, closed).map((rule) => (rule.protocol === "udp" && rule.ports === "443" ? { ...rule, optional: false } : rule))
 /** A node for everyone as its install line added it: one server, two nodes. */
 export const selfhostServer = (id: string, name: string, region: string, node_ids: string[], over: Partial<S["SelfhostServer"]> = {}): S["SelfhostServer"] => ({
   server_id: `srv_${id}`, id, name, region, address: "203.0.113.7", created_at: ago(30 * day), paired: true, last_seen_at: ago(4000), version: "2026.12.20.1",
@@ -403,7 +405,7 @@ function read(w: World, url: URL, session: string): unknown {
       return { machines: w.size === "none" ? [] : [part("m_db", "db-1", "database"), part("m_web", "web-1", "console")], elsewhere: [] } satisfies S["MainServers"]
     }
     case "selfhost":
-      if (id === "ports") return portRules(true, true).map(({ state: _, ...rule }) => rule)
+      if (id === "ports") return joinRules([]).map(({ state: _, ...rule }) => rule)
       if (id === "joins") return w.join ?? refuse(404, "join_not_found", "Join not found.")
       return w.servers
     case "fleet": {
@@ -549,7 +551,7 @@ function writeSelfhost(w: World, method: string, part: string, serverId: string,
     return server
   }
   const served = w.servers.some((x) => x !== server && x.region === server.region && x.tunnels.on && x.tunnels.ready)
-  if (body.tunnels === false && !served) return refuse(409, "last_serving_edge", "No other node of this region serves tunnels. Add one first, or turn the region off.")
+  if (body.tunnels === false && !served) return refuse(409, "last_serving_edge", "This is the last node that serves tunnels in a region that is turned on. Add another node there first, or turn the region off.")
   for (const role of ["tunnels", "relay"] as const) {
     if (!(role in body)) continue
     const on = Boolean(body[role])
