@@ -221,7 +221,7 @@ func installLineFor(ctx context.Context, server, version string, cause error) st
 	if err != nil {
 		return ""
 	}
-	if len(variables) == 0 { // the hosted service: its line names no server
+	if variables == nil { // the server pb is built for: only the version
 		variables = [][2]string{{"PB_VERSION", version}}
 	}
 	if runtime.GOOS == "windows" {
