@@ -135,12 +135,12 @@ try {
         const phone = page.locator("#machines-table tbody tr", { hasText: "Pixel 6a" }).filter({ visible: true })
         await phone.waitFor()
         // Times are written in UTC until the browser takes over.
-        if (size === "desktop") await phone.getByText(/ago/).first().waitFor({ timeout: 30_000 }).catch(() => {})
+        const seen = await phone.getByLabel(/^Last seen .*hour/).waitFor({ timeout: 30_000 }).then(() => true, () => false)
         const icon = await phone.locator("[data-device-type]").getAttribute("data-device-type")
         const text = (await phone.innerText()).replace(/\s+/g, " ")
         check(`${tag}: the phone row has the phone icon`, icon === "phone", icon)
         check(`${tag}: the phone row has no "Paperboat app" placeholder and no address`, !text.includes("Paperboat app") && !/\d+\.\d+\.\d+\.\d+/.test(text), text)
-        if (size === "desktop") check(`${tag}: the phone row says Android and when it was last seen`, text.includes("Android") && /hour/.test(text), text)
+        check(`${tag}: the dot beside the phone's name says when it was last seen`, seen, text)
         if (shots) await page.screenshot({ caret: "initial", path: `${shots}/machines-list-${tag}.png`, fullPage: true })
 
         // Send files on the phone's row: the shared dialog with the phone chosen.
