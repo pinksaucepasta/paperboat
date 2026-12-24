@@ -96,6 +96,8 @@ type Server struct {
 	// keys and port stayed (Tailscale's per-start disco key). peerStarts is each peer's last one; peerReadyMu guards it.
 	startID    [meowNonceLen]byte
 	peerStarts map[key.NodePublic][meowNonceLen]byte
+	flowsMu    sync.Mutex // guards flows; taken last
+	flows      map[key.NodePublic]*peerFlows
 	// closing ends the background handshakes (awaitRelayOrDirect) when the Server closes; background counts them so
 	// Close returns only after they stopped.
 	closingOnce  sync.Once
@@ -376,13 +378,16 @@ func (s *Server) DialAuthorizedUDP(ctx context.Context, peer key.NodePublic, dis
 	// A carrier that restarted kept its keys and port, so nothing says its WireGuard session died with it (Tailscale
 	// learns that from a new disco key: ipn/ipnlocal/local.go MarkDevicePeerForHandshake). This flow's first packets
 	// ask for a handshake: a live session keeps carrying them, a dead one is replaced within a round trip instead of
-	// wireguard-go's 15 s. wireguard-go sends at most one initiation per RekeyTimeout.
-	s.lb.sys.Engine.Get().MarkDevicePeerForHandshake(peer)
+	// wireguard-go's 15 s. wireguard-go sends at most one initiation per RekeyTimeout. A session heard a moment ago needs
+	// none, and over a relay another process of the peer could answer it.
+	if !s.inUse(peer) {
+		s.lb.sys.Engine.Get().MarkDevicePeerForHandshake(peer)
+	}
 	conn, err := s.lb.ns.DialContextUDPWithBind(ctx, s.lb.addr, ap)
 	if err != nil {
 		return nil, err
 	}
-	return newStallBoundedConn(conn), nil
+	return newStallBoundedConn(s.trackFlow(peer, conn)), nil
 }
 
 func (s *Server) prepareAuthorizedPeer(ctx context.Context, peer key.NodePublic, disco key.DiscoPublic) error {
@@ -413,7 +418,8 @@ func (s *Server) prepareAuthorizedPeer(ctx context.Context, peer key.NodePublic,
 // nonce completes it, and records the region it arrived on: the peer is homed there, so send to it there from now
 // on, as magicsock learns a peer's derpRoute from where it was heard (derp.go addDerpPeerRoute). A duplicate, a late
 // answer to an earlier handshake, or a second answer from a peer still on two relays does nothing. The region is
-// recorded before the dial is released, so its first packets take it.
+// recorded before the dial is released, so its first packets take it. An answer from another process while the one that has
+// the session lives (strangerLocked) only releases the dial, which goes on with that session.
 func (s *Server) meowed(src key.NodePublic, regionID tailcfg.DERPRegionID, nonce, start [meowNonceLen]byte) {
 	// The waiter is claimed under peerReadyMu and the region set without it: setPeerRelayRegion takes policyMu, which
 	// SetPeerContacts and InvalidateAuthorizedPeer hold while they take peerReadyMu (ABBA, review of b6eb2018c).
@@ -424,6 +430,11 @@ func (s *Server) meowed(src key.NodePublic, regionID tailcfg.DERPRegionID, nonce
 		if w.probeAck != nil {
 			close(w.probeAck)
 			w.probeAck = nil
+		}
+		if s.strangerLocked(src, start) {
+			s.peerReadyMu.Unlock()
+			diagnosticlog.TryInfo("native underlay session", "stage", "other_process_ignored")
+			return
 		}
 		restarted := s.notePeerStartLocked(src, start)
 		s.peerReadyMu.Unlock()
@@ -438,6 +449,12 @@ func (s *Server) meowed(src key.NodePublic, regionID tailcfg.DERPRegionID, nonce
 		return
 	}
 	w.claimed = true
+	if s.strangerLocked(src, start) {
+		s.peerReadyMu.Unlock()
+		diagnosticlog.TryInfo("native underlay session", "stage", "other_process_ignored")
+		close(w.ready)
+		return
+	}
 	restarted := s.notePeerStartLocked(src, start)
 	s.peerReadyMu.Unlock()
 	s.lb.peerAnsweredAs(src, start)
@@ -512,7 +529,7 @@ func (s *Server) awaitMeow(ctx context.Context, peer key.NodePublic, sent func()
 	}
 	w := s.peerReady[peer]
 	_, heard := s.peerStarts[peer]
-	unheard := w == nil && !heard
+	unheard := w == nil && !heard && !s.inUse(peer)
 	if w == nil {
 		w = &meowWait{ready: make(chan struct{})}
 		if _, err := meowNonceRead(w.nonce[:]); err != nil {
@@ -670,7 +687,7 @@ func (s *Server) awaitProbe(ctx context.Context, peer key.NodePublic, nonce [meo
 // initiation only after RekeyTimeout, 5 s (device/timers.go), and a restarted peer took its session with it. Removing the
 // peer instead restarted discovery and WireGuard cold on every attempt, which never converged on a loaded machine.
 func (s *Server) RestartUnansweredHandshake(peer key.NodePublic) {
-	if s.lb == nil || s.lb.sessionState(peer) == device.PeerSessionEstablished {
+	if s.lb == nil || s.inUse(peer) || s.lb.sessionState(peer) == device.PeerSessionEstablished {
 		return
 	}
 	diagnosticlog.TryInfo("native underlay session", "stage", "handshake_restarted")
@@ -684,6 +701,7 @@ func (s *Server) InvalidateAuthorizedPeer(peer key.NodePublic) {
 	if s.lb == nil {
 		return
 	}
+	s.forgetHeard(peer)
 	s.lb.policyMu.Lock()
 	defer s.lb.policyMu.Unlock()
 	s.invalidateAuthorizedPeerLocked(peer)

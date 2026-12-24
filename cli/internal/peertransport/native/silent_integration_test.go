@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"errors"
 	"io"
 	"net"
@@ -53,11 +55,12 @@ func (p silentPackets) WriteTo(packet []byte, to net.Addr) (int, error) {
 
 // serve echoes every stream. The first byte of a stream is the high byte of its header's length, zero, which echoed is
 // the host's admission.
-func (m *silentMachine) serve(ctx context.Context, socket peerquic.PacketSocket, serverTLS *tls.Config) {
+func (m *silentMachine) serve(t *testing.T, ctx context.Context, socket peerquic.PacketSocket, serverTLS *tls.Config) {
 	defer socket.Close()
 	defer context.AfterFunc(ctx, func() { _ = socket.Close() })()
 	listener, err := peerquic.ListenPacket(silentPackets{socket, m, m.flows.Add(1)}, serverTLS, peerquic.DevelopmentSessionConfig(peerquic.ClassInteractive))
 	if err != nil {
+		t.Errorf("the machine cannot listen: %v", err)
 		return
 	}
 	defer listener.Close()
@@ -92,6 +95,15 @@ func startSilentMachine(t *testing.T) (context.Context, *silentMachine, *native.
 	clientTLS, clientFingerprint := testTLS(t, "cli")
 	serverTLS, serverFingerprint := testTLS(t, "machine")
 	serverTLS.ClientAuth = tls.RequireAnyClientCert
+	serverTLS.VerifyConnection = func(state tls.ConnectionState) error {
+		if len(state.PeerCertificates) != 1 {
+			return errors.New("missing fixture client certificate")
+		}
+		if fingerprint := sha256.Sum256(state.PeerCertificates[0].Raw); hex.EncodeToString(fingerprint[:]) != clientFingerprint {
+			return errors.New("wrong fixture client certificate")
+		}
+		return nil
+	}
 	client := tailnet.NetworkBinding{AccountID: "account_test", EndpointID: "cli_test", Role: "cli", EndpointGeneration: 1, QUICCertificateFingerprint: clientFingerprint, VirtualAddress: "fd7a:115c:a1e0::1"}
 	host := tailnet.NetworkBinding{AccountID: "account_test", EndpointID: "machine_test", Role: "machine", MachineID: "machine_test", EndpointGeneration: 1, MachineGeneration: 1, QUICCertificateFingerprint: serverFingerprint, VirtualAddress: "fd7a:115c:a1e0::2"}
 	sender := testAuthority(t, client, testKeys{"native_test": public})
@@ -113,7 +125,7 @@ func startSilentMachine(t *testing.T) (context.Context, *silentMachine, *native.
 			if err != nil {
 				return
 			}
-			workers.Go(func() { machine.serve(ctx, socket, serverTLS) })
+			workers.Go(func() { machine.serve(t, ctx, socket, serverTLS) })
 		}
 	})
 	t.Cleanup(func() { cancel(); _ = server.Close(); workers.Wait() })
@@ -218,7 +230,7 @@ func TestNativeOpensToAnOfflineMachineShareOneReplacementDial(t *testing.T) {
 	}
 	defer running.Close()
 	machine.silent.Store(1 << 30)
-	attempt, cancel := context.WithTimeout(ctx, 5800*time.Millisecond) // one replacement dial: 3 s of silence, 2.5 s bound
+	attempt, cancel := context.WithTimeout(ctx, 6800*time.Millisecond) // one replacement dial: 4 s of silence, 2.5 s bound
 	defer cancel()
 	var opens sync.WaitGroup
 	for range 8 {
