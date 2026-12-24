@@ -52,9 +52,13 @@ type boundedResponseHeaderReader struct {
 	read    int
 	match   int
 	done    bool
+	tooLong error // kept: the end of the stream read after it would look like a carrier that went away
 }
 
 func (r *boundedResponseHeaderReader) Read(payload []byte) (int, error) {
+	if r.tooLong != nil {
+		return 0, r.tooLong
+	}
 	n, err := r.reader.Read(payload)
 	if r.done || n == 0 {
 		return n, err
@@ -63,7 +67,8 @@ func (r *boundedResponseHeaderReader) Read(payload []byte) (int, error) {
 	for index := 0; index < n; index++ {
 		r.read++
 		if r.read > r.maximum {
-			return 0, fmt.Errorf("%w: response headers exceed %d bytes", ErrRuntimeRouteTransport, r.maximum)
+			r.tooLong = fmt.Errorf("%w: response headers exceed %d bytes", ErrRuntimeRouteTransport, r.maximum)
+			return 0, r.tooLong
 		}
 		if payload[index] == separator[r.match] {
 			r.match++
