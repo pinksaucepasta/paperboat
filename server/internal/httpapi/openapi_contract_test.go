@@ -530,17 +530,6 @@ func assertResponseSchema(t *testing.T, operation map[string]any, status, expect
 	}
 }
 
-func assertResponseHeaderRef(t *testing.T, operation map[string]any, status, name, expected string) {
-	t.Helper()
-	responses := objectValue(t, operation["responses"], "operation.responses")
-	response := objectValue(t, responses[status], "response "+status)
-	headers := objectValue(t, response["headers"], "response "+status+".headers")
-	header := objectValue(t, headers[name], "response "+status+" header "+name)
-	if header["$ref"] != expected {
-		t.Fatalf("response %s header %s ref = %v, want %s", status, name, header["$ref"], expected)
-	}
-}
-
 func assertEventResponse(t *testing.T, operation map[string]any, name string) {
 	t.Helper()
 	responses := objectValue(t, operation["responses"], name+".responses")
@@ -749,7 +738,6 @@ func TestOpenAPIDocumentCoversPublicAndFrozenTargetPaths(t *testing.T) {
 		"/v1/github/repositories":                                               {"get"},
 		"/v1/github/oauth/start":                                                {"post"},
 		"/v1/github/oauth/callback":                                             {"get", "post"},
-		"/v1/github/config-repositories/provision":                              {"post"},
 		"/v1/machines":                                                          {"get"},
 		"/v1/machines/setup":                                                    {"post"},
 		"/v1/machine-enrollments":                                               {"post"},

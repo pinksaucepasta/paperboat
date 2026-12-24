@@ -42,7 +42,7 @@ def device_signin(mint_token):
     config = root / 'config.json'
     if not config.exists():  # pb writes its config.json only once a setting changes: ask pb what it uses
         shown = invoke(pb, 'config', 'show', '--json', timeout=40)
-        prepare(root, {'server_url': shown['server_url'],
+        prepare(root, {'server_url': shown['server'],
                        'auth': {'allow_file_fallback': bool(shown.get('auth_file_fallback'))}})
     env = environment(root)
     def live():  # a call the server must answer: `auth status` also says signed in for a session that expired

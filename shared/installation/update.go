@@ -34,7 +34,8 @@ type UpdateServer struct {
 	// ImagesProblem says why the images of Available cannot be fetched; empty when they can.
 	ImagesProblem string `json:"images_problem,omitempty"`
 	Room          Room   `json:"room"`
-	HoldSeconds   int    `json:"hold_seconds"` // how long each step of an update is watched
+	HoldSeconds   int    `json:"hold_seconds"`  // how long each step of an update is watched
+	TrafficSteps  int    `json:"traffic_steps"` // in how many steps the new server takes over, the one to 100% too
 }
 
 // Room is what a second server beside the present one needs, and what is free.
@@ -117,7 +118,7 @@ func (r UpdateReport) Validate() error {
 	if r.Version == "" || !line(r.Version, 64) {
 		return bad
 	}
-	if s := r.Server; s != nil && (s.Available != "" && !releaseindex.IsVersion(s.Available) || s.Channel != releaseindex.ChannelStable && s.Channel != releaseindex.ChannelNext || !line(s.ImagesProblem, 400) || s.HoldSeconds < 1 || s.HoldSeconds > 86400 ||
+	if s := r.Server; s != nil && (s.Available != "" && !releaseindex.IsVersion(s.Available) || s.Channel != releaseindex.ChannelStable && s.Channel != releaseindex.ChannelNext || !line(s.ImagesProblem, 400) || s.HoldSeconds < 1 || s.HoldSeconds > 86400 || s.TrafficSteps < 1 || s.TrafficSteps > 11 ||
 		s.Room.MemoryNeeded > 1<<60 || s.Room.MemoryFree > 1<<60 || s.Room.DiskNeeded > 1<<60 || s.Room.DiskFree > 1<<60) {
 		return bad
 	}

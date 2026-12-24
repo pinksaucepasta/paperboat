@@ -9,14 +9,51 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
+
+type pairingFixture struct {
+	ctx    context.Context
+	store  *db.DB
+	suffix string
+	exec   func(string, ...any)
+}
+
+func newPairingFixture(t *testing.T) pairingFixture {
+	t.Helper()
+	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
+	if dsn == "" {
+		t.Skip("isolated VPS PostgreSQL required")
+	}
+	if err := db.ValidateIsolatedTestDSN(dsn, os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
+		t.Fatal(err)
+	}
+	store, err := db.Open(config.Database{Driver: "postgres", DSN: dsn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	t.Cleanup(cancel)
+	if err := db.Migrate(context.Background(), store); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return pairingFixture{ctx, store, fmt.Sprint(time.Now().UnixNano()), exec}
+}
 
 // openSeat is a plan without limits.
 type openSeat struct{}
@@ -29,7 +66,7 @@ func (openSeat) CheckWorkspaceBandwidthTx(context.Context, *db.Tx, string, time.
 // The pairing a token approves answers with the installation material; a client that lost that answer gets the same
 // material with its verifier and key, and another key gets nothing.
 func TestTokenPairingAnswersItsInstallation(t *testing.T) {
-	f := newPairingResetFixture(t)
+	f := newPairingFixture(t)
 	service := usermachines.New(f.store, audit.NewWriter(f.store), usermachines.Policy{PairingLifetime: time.Minute, AllowedPlatforms: []string{"linux"}}, openSeat{})
 	service.ConfigureInstallationEncryption("first-login-encryption")
 	service.ConfigureMachineControl(nil, "https://api.example.test")

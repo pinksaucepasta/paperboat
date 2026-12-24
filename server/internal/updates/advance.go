@@ -20,7 +20,7 @@ import (
 const (
 	nodeUpdateLimit   = 45 * time.Minute // pbh's own steps are bounded below this
 	nodePickupLimit   = 5 * time.Minute  // pbh asks once a minute
-	machineTaskLimit  = 8 * time.Hour    // a backup of a large database; pbh itself reports a task that died
+	machineTaskLimit  = 8 * time.Hour    // a backup of a large database, or an update beside its holds; pbh itself reports a task that died
 	healthyGrace      = 5 * time.Minute  // on top of the hold: how long a node may take to be healthy without a break
 	reachable         = `n.ready AND n.state='ready' AND n.last_heartbeat_at>now()-interval '15 seconds'`
 	finishedRequestIn = `('succeeded','rolled_back','failed')`
@@ -261,7 +261,15 @@ func (s *Service) request(ctx context.Context, tx *db.Tx, r run, p step, version
 func (s *Service) working(ctx context.Context, tx *db.Tx, r run, p step) (bool, error) {
 	waited := s.Now().Sub(p.changed)
 	if p.node == "" {
-		if waited < machineTaskLimit {
+		limit := machineTaskLimit
+		switch {
+		case p.part != "server":
+		case r.shortStop: // it takes over at once
+			limit += r.hold
+		default:
+			limit += time.Duration(r.trafficSteps) * r.hold
+		}
+		if waited < limit {
 			return false, nil
 		}
 		return s.ended(ctx, tx, r, p, installation.TaskReport{State: installation.TaskFailed, Detail: "it did not finish in time"})

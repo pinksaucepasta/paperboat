@@ -750,7 +750,7 @@ func capability(consumer string) string {
 		return "managed_ssh"
 	case "file_transfer":
 		return "file_transfer"
-	case "private_tcp", "private_http":
+	case "private_tcp":
 		return "private_access"
 	default:
 		return "terminal"

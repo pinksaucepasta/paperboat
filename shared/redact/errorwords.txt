@@ -598,6 +598,7 @@ authorized_keys
 authorizer
 auto
 auto-proxy
+auto_https
 automatic
 automatic_discovery_enabled
 automatic_max_batch_bytes
@@ -1334,7 +1335,6 @@ complete
 complete_claim
 complete_maintenance
 completed
-completed_at
 completer
 completion
 completion_list
@@ -1359,9 +1359,7 @@ config-out
 config_apply
 config_compare
 config_compare_host_unavailable
-config_compare_invalid
 config_compare_stale
-config_compare_unavailable
 config_conflict
 config_content_hash
 config_environment
@@ -1449,7 +1447,7 @@ connect_ms_max
 connect_ms_p50
 connect_ms_p99
 connect_on_apply
-connect_provider
+connect_provider_first
 connect_ready_timeout
 connect_status
 connect_timeout
@@ -1962,6 +1960,8 @@ directory_required
 directory_url
 disable
 disable_action
+disable_certs
+disable_redirects
 disabled
 disagree
 disappeared
@@ -2774,7 +2774,6 @@ freeze
 fresh
 freshness
 from
-from_address
 from_segment
 from_sequence
 from_sshd
@@ -3188,7 +3187,6 @@ identity_public_key
 identity_renewal
 identity_renewed
 identity_required
-identity_signature
 identity_state
 identity_unavailable
 identitybootstrap
@@ -4000,7 +3998,6 @@ machine_device_type_failed
 machine_down
 machine_edge_unavailable
 machine_enrolled
-machine_enrollment
 machine_environment_unavailable
 machine_events
 machine_events_answer
@@ -5089,10 +5086,6 @@ pairing_install_material
 pairing_lifetime
 pairing_owner_unavailable
 pairing_platform_unsupported
-pairing_reset_conflict
-pairing_reset_denied
-pairing_reset_invalid
-pairing_reset_unavailable
 pairs
 panel
 panic
@@ -5305,9 +5298,9 @@ password-file
 password-stdin
 password_ciphertext
 password_common
+password_only
 password_rules
 password_sign_in_off
-password_stored
 password_updated
 password_vault
 passwordless
@@ -5424,6 +5417,7 @@ per-address
 per-process
 per_address
 per_collector_timeout_millis
+per_page
 per_publication
 per_second
 percent
@@ -6631,6 +6625,7 @@ result
 result-file
 result_ciphertext
 result_code
+result_info
 results
 resume
 resume_attachment
@@ -6652,7 +6647,6 @@ retire
 retire_idle
 retired
 retired_machine_id
-retired_machine_ids
 retract
 retracted
 retried
@@ -7458,7 +7452,6 @@ ssh_session_ended
 ssh_session_refused
 ssh_session_started
 ssh_target_not_ready
-ssh_target_port
 ssh_turned_off
 ssh_unreachable
 ssh_user
@@ -8053,7 +8046,6 @@ tls_error
 tls_handshake
 tls_handshake_rate
 tls_hostname
-tls_mode
 tls_name_conflict
 tls_not_found
 tls_pin
@@ -8120,6 +8112,7 @@ topup_max_quantity
 total
 total-loss
 total_bytes
+total_count
 total_gaps_over_100_ms
 total_gaps_over_33_ms
 total_gaps_over_50_ms
@@ -8149,6 +8142,7 @@ traffic_egress_bytes
 traffic_included
 traffic_ingress_bytes
 traffic_paused
+traffic_steps
 traffic_warn_fraction
 trailer
 trailing

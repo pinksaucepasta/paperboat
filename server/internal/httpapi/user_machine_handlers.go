@@ -1168,3 +1168,19 @@ func userMachineDelete(service *usermachines.Service, devices *auth.DeviceServic
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]bool{"deleted": true}})
 	}
 }
+
+func writePairingRejection(w http.ResponseWriter, r *http.Request, err error) bool {
+	switch {
+	case expectedHTTPErrorOnly(err, usermachines.ErrEnrollmentTokenExpired):
+		writeError(w, r, http.StatusGone, "enrollment_token_expired", "This install command has expired. Create a new install command.")
+	case expectedHTTPErrorOnly(err, usermachines.ErrEnrollmentTokenUsed):
+		writeError(w, r, http.StatusConflict, "enrollment_token_used", "This install command has already been used. Resume the existing installation on its original machine.")
+	case expectedHTTPErrorOnly(err, usermachines.ErrEnrollmentTokenInvalid):
+		writeError(w, r, http.StatusBadRequest, "enrollment_token_invalid", "This install command is invalid or revoked. Create a new install command.")
+	case expectedHTTPErrorOnly(err, usermachines.ErrPairingPlatformUnsupported):
+		writeError(w, r, http.StatusBadRequest, "pairing_platform_unsupported", "This platform or architecture is unsupported. Use a supported platform.")
+	default:
+		return false
+	}
+	return true
+}

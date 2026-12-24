@@ -55,6 +55,7 @@ const (
 
 	ErrLocksYouOut         Error = "would_lock_you_out"
 	ErrLastAdminSignIn     Error = "last_admin_sign_in"
+	ErrConnectFirst        Error = "connect_provider_first"
 	ErrEveryoneJoins       Error = "everyone_joins_team"
 	ErrTeamNotFound        Error = "team_not_found"
 	ErrProviderUnreachable Error = "provider_unreachable"
@@ -64,7 +65,6 @@ const (
 const (
 	StateSignedIn     = "signed_in"
 	StateConfirmEmail = "confirm_email"
-	stepPassword      = "password"
 	stepFactor        = "second_factor"
 	stepFactorSetup   = "second_factor_setup"
 
@@ -109,8 +109,7 @@ type identity struct{ provider, subject, email string }
 func (i identity) name() string { return "oidc:" + i.provider }
 
 // beginTx continues a sign-in that proved who the person is: to the second factor, to setting one up, or to the session.
-// connect is a provider that becomes theirs once the sign-in is complete.
-func (s *Service) beginTx(ctx context.Context, tx *db.Tx, userID, method string, connect *identity) (Outcome, error) {
+func (s *Service) beginTx(ctx context.Context, tx *db.Tx, userID, method string) (Outcome, error) {
 	if err := s.Auth.MaySignInTx(ctx, tx, userID); err != nil {
 		return Outcome{}, err
 	}
@@ -120,7 +119,7 @@ func (s *Service) beginTx(ctx context.Context, tx *db.Tx, userID, method string,
 	}
 	if enrolled {
 		// Wrong codes share the count of wrong passwords, so only the right code clears it.
-		return s.pendingTx(ctx, tx, userID, stepFactor, method, connect)
+		return s.pendingTx(ctx, tx, userID, stepFactor, method)
 	}
 	required, err := factorRequiredTx(ctx, tx, userID)
 	if err != nil {
@@ -130,9 +129,9 @@ func (s *Service) beginTx(ctx context.Context, tx *db.Tx, userID, method string,
 		if err = credentials.People.Clear(ctx, tx, userID); err != nil {
 			return Outcome{}, err
 		}
-		return s.pendingTx(ctx, tx, userID, stepFactorSetup, method, connect)
+		return s.pendingTx(ctx, tx, userID, stepFactorSetup, method)
 	}
-	return s.finishTx(ctx, tx, userID, method, connect)
+	return s.finishTx(ctx, tx, userID, method)
 }
 
 // factorRequiredTx: the rules ask everybody for a second factor, and always an admin.
@@ -146,29 +145,20 @@ func factorRequiredTx(ctx context.Context, tx *db.Tx, userID string) (bool, erro
 	return staff, err
 }
 
-func (s *Service) pendingTx(ctx context.Context, tx *db.Tx, userID, step, method string, connect *identity) (Outcome, error) {
+func (s *Service) pendingTx(ctx context.Context, tx *db.Tx, userID, step, method string) (Outcome, error) {
 	if _, err := tx.Exec(ctx, `DELETE FROM pending_sign_ins WHERE expires_at<now()`); err != nil {
 		return Outcome{}, err
 	}
 	session := &auth.Session{UserID: userID, Token: credentials.Token(), CSRFToken: credentials.Token(), ExpiresAt: time.Now().Add(pendingLifetime)}
-	var provider, subject, email *string
-	if connect != nil {
-		provider, subject, email = &connect.provider, &connect.subject, &connect.email
-	}
-	_, err := tx.Exec(ctx, `INSERT INTO pending_sign_ins(token_hash,csrf_hash,user_id,step,method,provider_id,provider_subject,provider_email,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-		credentials.Hash(session.Token), credentials.Hash(session.CSRFToken), userID, step, method, provider, subject, email, session.ExpiresAt)
+	_, err := tx.Exec(ctx, `INSERT INTO pending_sign_ins(token_hash,csrf_hash,user_id,step,method,expires_at) VALUES($1,$2,$3,$4,$5,$6)`,
+		credentials.Hash(session.Token), credentials.Hash(session.CSRFToken), userID, step, method, session.ExpiresAt)
 	return Outcome{State: step, Session: session}, err
 }
 
 // finishTx makes the session. It is a new one with a new cookie, so nobody who knew the unfinished sign-in's cookie has it.
-func (s *Service) finishTx(ctx context.Context, tx *db.Tx, userID, method string, connect *identity) (Outcome, error) {
+func (s *Service) finishTx(ctx context.Context, tx *db.Tx, userID, method string) (Outcome, error) {
 	if err := credentials.People.Clear(ctx, tx, userID); err != nil {
 		return Outcome{}, err
-	}
-	if connect != nil {
-		if err := s.connectTx(ctx, tx, userID, *connect); err != nil {
-			return Outcome{}, err
-		}
 	}
 	session, err := s.Auth.CreateOwnSessionTx(ctx, tx, userID, method)
 	return Outcome{State: StateSignedIn, Session: &session}, err
@@ -178,28 +168,17 @@ func (s *Service) finishTx(ctx context.Context, tx *db.Tx, userID, method string
 type waiting struct {
 	userID, step, method string
 	csrf                 []byte
-	connect              *identity
 }
 
 // takeWaitingTx reads the unfinished sign-in the cookie holds, with its row locked, at one of steps.
 func takeWaitingTx(ctx context.Context, tx *db.Tx, cookie string, step string) (waiting, error) {
 	var w waiting
-	var provider, subject, email *string
-	err := tx.QueryRow(ctx, `SELECT user_id,step,method,csrf_hash,provider_id,provider_subject,provider_email FROM pending_sign_ins WHERE token_hash=$1 AND expires_at>now() AND step=$2 FOR UPDATE`, credentials.Hash(cookie), step).
-		Scan(&w.userID, &w.step, &w.method, &w.csrf, &provider, &subject, &email)
+	err := tx.QueryRow(ctx, `SELECT user_id,step,method,csrf_hash FROM pending_sign_ins WHERE token_hash=$1 AND expires_at>now() AND step=$2 FOR UPDATE`, credentials.Hash(cookie), step).
+		Scan(&w.userID, &w.step, &w.method, &w.csrf)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return waiting{}, ErrExpired
 	}
-	if err != nil {
-		return waiting{}, err
-	}
-	if provider != nil && subject != nil {
-		w.connect = &identity{provider: *provider, subject: *subject}
-		if email != nil {
-			w.connect.email = *email
-		}
-	}
-	return w, nil
+	return w, err
 }
 
 func (w waiting) checkCSRF(token string) error {

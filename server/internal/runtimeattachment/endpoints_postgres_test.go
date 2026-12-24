@@ -475,7 +475,7 @@ SELECT $1::text,sha256(convert_to($1::text,'UTF8')),$2,$2,'tunnel',$3,'rte_'||$3
 	t.Cleanup(func() {
 		_, _ = database.SQL().ExecContext(context.Background(), `DELETE FROM bandwidth_events WHERE operation=bandwidth_key('edge:'||$1)`, usage)
 	})
-	exec(`SELECT record_edge_bandwidth($1,'personal:'||$2,NULL,$3,$4,x.generation,'egress',4096,now(),now()+interval '1 second') FROM tunnel_routes x WHERE x.tunnel_id=$4`, usage, account, node, lease)
+	exec(`SELECT record_edge_bandwidth($1,'personal:'||$2,NULL,$3,x.id,x.generation,'egress',4096,now(),now()+interval '1 second') FROM tunnel_routes x WHERE x.tunnel_id=$4`, usage, account, node, lease)
 	var attributed string
 	if err := database.SQL().QueryRowContext(ctx, `SELECT resource_kind||'/'||resource_id||'/'||machine_id FROM bandwidth_events JOIN bandwidth_paths ON id=path_id WHERE operation=bandwidth_key('edge:'||$1)`, usage).Scan(&attributed); err != nil || attributed != "tunnel/"+lease+"/"+machine {
 		t.Fatalf("endpoint-route bandwidth attributed as %q, %v; want tunnel/%s/%s", attributed, err, lease, machine)

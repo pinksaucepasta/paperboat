@@ -2,19 +2,14 @@
 
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
+import { CodeField, isCode } from "@/components/code-field"
 import { TextField } from "@/components/fields"
 import { Panel } from "@/components/page"
 import { AuthenticatorCode } from "@/components/authenticator-code"
 import type { DialogControl } from "@/components/row-menu"
 import { SettingRow } from "@/components/section"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { post, useOperator } from "@/lib/api"
-
-const isCode = (text: string) => /^\d{6}$/.test(text.replaceAll(/\s/g, ""))
-
-export function CodeField({ label = "Authenticator code", value, onChange }: { label?: string; value: string; onChange: (v: string) => void }) {
-  return <TextField label={label} value={value} onChange={onChange} inputMode="numeric" autoComplete="one-time-code" maxLength={8} hint="The 6 digits your app shows now." />
-}
 
 const codesOf = (result: { recovery_codes: string[] }) => [{ label: "Recovery codes", value: result.recovery_codes.join("\n"), file: "paperboat-admin-recovery-codes.txt" }]
 
@@ -41,9 +36,13 @@ function PasswordDialog(control: DialogControl) {
       valid={present !== "" && next.length >= 12 && isCode(code)}
       run={() => post("/v1/operator/password", { password: present, new_password: next, code })}
     >
-      <TextField label="Present password" type="password" autoComplete="current-password" value={present} onChange={setPresent} />
-      <TextField label="New password" type="password" autoComplete="new-password" value={next} onChange={setNext} hint="12 or more characters." />
-      <CodeField value={code} onChange={setCode} />
+      {(error) => (
+        <>
+          <TextField label="Present password" type="password" autoComplete="current-password" value={present} onChange={setPresent} />
+          <TextField label="New password" type="password" autoComplete="new-password" value={next} onChange={setNext} hint="12 or more characters." />
+          <CodeField value={code} onChange={setCode} error={error} />
+        </>
+      )}
     </ActionDialog>
   )
 }
@@ -52,7 +51,7 @@ function CodesDialog(control: DialogControl) {
   const [code, setCode] = useState("")
   return (
     <ActionDialog<{ recovery_codes: string[] }> {...control} title="Make new recovery codes" description="Your present codes stop working." target="me" submitLabel="Make new codes" valid={isCode(code)} run={() => post("/v1/operator/mfa/recovery-codes", { code })} secrets={codesOf}>
-      <CodeField value={code} onChange={setCode} />
+      {(error) => <CodeField autoFocus value={code} onChange={setCode} error={error} />}
     </ActionDialog>
   )
 }
@@ -77,7 +76,7 @@ function AuthenticatorDialog(control: DialogControl) {
           setCode("")
         }}
       >
-        <CodeField label="Code of the present one" value={code} onChange={setCode} />
+        {(error) => <CodeField label="6-digit code of the present one" autoFocus value={code} onChange={setCode} error={error} />}
       </ActionDialog>
     )
   return (
@@ -92,8 +91,12 @@ function AuthenticatorDialog(control: DialogControl) {
       run={() => post("/v1/operator/mfa/replace/confirm", { code })}
       secrets={codesOf}
     >
-      <AuthenticatorCode secret={enrollment.secret} uri={enrollment.otpauth_uri} />
-      <CodeField label="Code of the new one" value={code} onChange={setCode} />
+      {(error) => (
+        <>
+          <AuthenticatorCode secret={enrollment.secret} uri={enrollment.otpauth_uri} />
+          <CodeField label="6-digit code of the new one" value={code} onChange={setCode} error={error} />
+        </>
+      )}
     </ActionDialog>
   )
 }

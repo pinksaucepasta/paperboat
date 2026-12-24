@@ -750,7 +750,7 @@ export function startFixture(port: number) {
       answer(write(world(session), change))
     })
   })
-  return new Promise<{ world: typeof world; writes: Write[]; failing: Set<string>; close: () => void }>((resolve) => server.listen(port, "127.0.0.1", () => resolve({ world, writes, failing, close: () => server.close() })))
+  return new Promise<{ world: typeof world; writes: Write[]; failing: Set<string>; pending: typeof pending; close: () => void }>((resolve) => server.listen(port, "127.0.0.1", () => resolve({ world, writes, failing, pending, close: () => server.close() })))
 }
 
 const seen = Date.now() - 20_000

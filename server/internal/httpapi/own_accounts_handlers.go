@@ -39,7 +39,7 @@ var signInRefusals = map[signin.Error]signInRefusal{
 	signin.ErrFactorOff:           {409, "There is no authenticator to confirm. Start the setup again."},
 	signin.ErrFactorRequired:      {409, "This server requires the second factor for your account."},
 	signin.ErrProviderRefused:     {401, "The sign-in provider did not confirm who you are. Try again."},
-	signin.ErrEmailTaken:          {409, "This address has an account already. Sign in with its password once, then the provider is connected."},
+	signin.ErrEmailTaken:          {409, "This address has an account already. Sign in with its password, then connect the provider under Account."},
 	signin.ErrEmailUnconfirmed:    {403, "The provider does not say that your e-mail address is confirmed. Confirm it there, or ask this server's admin to trust the provider's addresses."},
 	signin.ErrAccountExists:       {409, "This address has an account already."},
 	signin.ErrProviderInUse:       {409, "This account at the provider belongs to somebody else here."},
@@ -50,6 +50,7 @@ var signInRefusals = map[signin.Error]signInRefusal{
 	signin.ErrForbidden:           {403, "This account may not do that."},
 	signin.ErrLocksYouOut:         {409, "This rule would lock you out. Add the address you are on first."},
 	signin.ErrLastAdminSignIn:     {409, "No admin could sign in any more. Sign in as an admin through another provider first, or keep passwords on."},
+	signin.ErrConnectFirst:        {403, "You could not sign in any more. Connect a sign-in provider to your own account first, under Account in the console."},
 	signin.ErrEveryoneJoins:       {409, "Anyone on the internet could then become a member of this team. Set a list of addresses instead, or confirm."},
 	signin.ErrTeamNotFound:        {404, "This team does not exist."},
 	signin.ErrProviderUnreachable: {409, "The provider did not answer at this issuer address. Check the address and that this server can reach it."},
@@ -207,19 +208,11 @@ func registerOwnAccountSignIn(open openRoute, opts Options) {
 		var in struct {
 			Email    string `json:"email"`
 			Password string `json:"password"`
-			Connect  bool   `json:"connect_provider"`
 		}
 		if !operatorSecretBody(w, r, 4096, &in) || in.Email == "" || len(in.Email) > 320 || in.Password == "" {
 			return signin.ErrInvalid
 		}
-		var waiting signin.Waiting
-		if in.Connect {
-			waiting = signin.Waiting{Cookie: opts.Auth.SessionCookie(r), CSRF: r.Header.Get(auth.CSRFHeaderName)}
-			if waiting.CSRF == "" {
-				return auth.ErrCSRF
-			}
-		}
-		out, err := s.PasswordSignIn(r.Context(), in.Email, in.Password, waiting)
+		out, err := s.PasswordSignIn(r.Context(), in.Email, in.Password)
 		if err != nil {
 			return err
 		}
@@ -431,9 +424,6 @@ func registerOwnAccountProviders(open openRoute, opts Options) {
 		}
 		out, err := s.FinishProvider(r.Context(), r.PathValue("provider_id"), in.Code, in.State, opts.Auth.ProviderCookie(r), userID)
 		opts.Auth.ClearOAuthStateCookie(w)
-		if errors.Is(err, signin.ErrEmailTaken) && out.Session != nil {
-			opts.Auth.SetSessionCookies(w, *out.Session) // the sign-in that waits for the password
-		}
 		if err != nil {
 			return err
 		}

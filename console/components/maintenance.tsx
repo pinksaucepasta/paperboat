@@ -3,7 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
 import { BrandScreen, brandPrimary } from "@/components/brand-screen"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { expectedBack, underMaintenance } from "@/lib/maintenance-text"
 import { askNow, askOnReturn, maintenance, maintenanceOver, startMaintenance, watchMaintenance, type Maintenance } from "@/lib/maintenance"
 import { useHydrated } from "@/lib/use-hydrated"

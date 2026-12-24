@@ -150,29 +150,27 @@ func TestAProviderAccountIsKnownByItsSubject(t *testing.T) {
 	}
 }
 
-func TestTheSameAddressIsJoinedOnlyAfterThePassword(t *testing.T) {
+func TestTheSameAddressIsConnectedOnlyBySignedInPerson(t *testing.T) {
 	s, ctx := testService(t)
 	f := newIssuer(t)
 	p := s.provider(t, ctx, f, false, true)
 	id, email := s.account(t, ctx)
 	f.claims = map[string]any{"sub": "subject-" + email, "email": email, "email_verified": true}
 	state, browser := s.trip(t, ctx, f, p.ID, PurposeSignIn, "")
-	waiting, err := s.FinishProvider(ctx, p.ID, "code", state, browser, "")
-	if err != ErrEmailTaken || waiting.Session == nil {
-		t.Fatalf("%+v %v", waiting, err)
+	if out, err := s.FinishProvider(ctx, p.ID, "code", state, browser, ""); err != ErrEmailTaken || out.Session != nil {
+		t.Fatalf("%+v %v", out, err)
 	}
-	// Without a yes, or from another page, the password connects nothing.
-	if _, err = s.PasswordSignIn(ctx, email, testPassword, Waiting{Cookie: waiting.Session.Token, CSRF: "another page's"}); !errors.Is(err, auth.ErrCSRF) {
-		t.Fatalf("without the CSRF token: %v", err)
-	}
-	if _, err = s.PasswordSignIn(ctx, email, testPassword, Waiting{}); err != nil {
-		t.Fatal(err)
+	// The password connects nothing by itself: the signed-in person does it under Account.
+	in, err := s.PasswordSignIn(ctx, email, testPassword)
+	if err != nil || in.State != StateSignedIn {
+		t.Fatalf("%+v %v", in, err)
 	}
 	if n := s.count(t, `SELECT count(*) FROM paperboat.user_identities WHERE user_id=$1`, id); n != 0 {
 		t.Fatal("connected without a yes")
 	}
-	if out, err := s.PasswordSignIn(ctx, email, testPassword, waitingFor(waiting)); err != nil || out.State != StateSignedIn {
-		t.Fatalf("%+v %v", out, err)
+	state, browser = s.trip(t, ctx, f, p.ID, PurposeConnect, id)
+	if _, err = s.FinishProvider(ctx, p.ID, "code", state, browser, id); err != nil {
+		t.Fatal(err)
 	}
 	state, browser = s.trip(t, ctx, f, p.ID, PurposeSignIn, "")
 	if out, err := s.FinishProvider(ctx, p.ID, "code", state, browser, ""); err != nil || out.Session.UserID != id {
@@ -271,7 +269,7 @@ func TestTheAdminLinkOpensThePanelFromAnywhere(t *testing.T) {
 		t.Fatalf("this session works from anywhere: %v", err)
 	}
 	// One account, one second factor: the console asks for it now too, and the admin cannot turn it off.
-	if again, err := s.PasswordSignIn(ctx, email, testPassword, Waiting{}); err != nil || again.State != stepFactor {
+	if again, err := s.PasswordSignIn(ctx, email, testPassword); err != nil || again.State != stepFactor {
 		t.Fatalf("%+v %v", again, err)
 	}
 	if _, err = s.Store.Pool().Exec(ctx, `UPDATE paperboat.user_credentials SET locked_until=now()+interval '1 hour' WHERE user_id=$1`, id); err != nil {
@@ -371,6 +369,45 @@ func TestTheLastAdminWhoCanSignInStays(t *testing.T) {
 	}
 	if err := disable(false, true); err != nil {
 		t.Errorf("the other has a provider: %v", err)
+	}
+}
+
+func TestPasswordsGoOffOnlyForAnAdminWithAProvider(t *testing.T) {
+	s, ctx := testService(t)
+	mine, admin := s.admin(t, ctx)
+	f := newIssuer(t)
+	p := s.provider(t, ctx, f, false, false)
+	count := func() int {
+		t.Helper()
+		out, err := s.Settings(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.PasswordOnly
+	}
+	connect := func(userID string) {
+		t.Helper()
+		if _, err := s.Store.Pool().Exec(ctx, `INSERT INTO paperboat.user_identities(user_id,provider,provider_subject,email) VALUES($1,$2,$1,'')`, userID, "oidc:"+p.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := count()
+	other, _ := s.account(t, ctx)
+	if n := count(); n != before+1 {
+		t.Fatalf("%d after %d: somebody with a password only", n, before)
+	}
+	connect(other)
+	if n := count(); n != before {
+		t.Fatalf("%d, not %d: they have a provider now", n, before)
+	}
+	off := signinrules.Default()
+	off.Password = false
+	if _, err := s.SaveRules(ctx, admin, off, false); err != ErrConnectFirst {
+		t.Fatalf("another person's provider is not the admin's: %v", err)
+	}
+	connect(mine)
+	if out, err := s.SaveRules(ctx, admin, off, false); err != nil || out.Rules.Password || out.PasswordOnly != before-1 {
+		t.Fatalf("with a provider of their own: %+v %v", out, err)
 	}
 }
 

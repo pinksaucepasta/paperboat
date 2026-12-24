@@ -126,7 +126,7 @@ the ports this node listens on (carrier, relay, claim, TCP and UDP 443) and the 
 test port from the control plane. Each failed check names the fix. Installations without a tunnel
 need no host setup and report so. Fails when nothing is installed in --state-dir.`,
 	"check-host": `Check that this operating system and architecture are supported, and with an install line's --api and
-join token that the line can still be used. Changes nothing.`,
+join token that this machine can use the line (as root, when it is a node already). Changes nothing.`,
 	"uninstall": `Stop the service and remove its containers, host firewall rules and the pbh
 executables. Protected identity,
 credentials and configuration are kept for a reinstall unless --remove-data is given, which deletes them

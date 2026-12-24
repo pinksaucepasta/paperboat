@@ -686,6 +686,51 @@ func TestRemovingANodeLeavesItToTheOthers(t *testing.T) {
 	wantJoinError(t, f.service.JoinNode(ctx, third, f.credentialOfNodes), "join_expired")
 }
 
+// A node nobody has any more is checked like a new one before a workspace gets it. Asking first changes nothing, and the same line run
+// twice at once adds it once.
+func TestANodeNobodyHasIsCheckedLikeANewOne(t *testing.T) {
+	f := newSharedFixture(t)
+	ctx := t.Context()
+	_, late := f.token("eu-2")
+	_, good := f.token("eu-3")
+	f.add("eu-2", "93.184.216.36")
+	f.region("Asia", "asia")
+	_, elsewhere, err := f.service.CreateJoin(ctx, f.bob, Scope{}, "asia", "asia-1", "Tokyo", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = f.service.RemoveServer(ctx, f.bob, Scope{}, f.server, false); err != nil {
+		t.Fatal(err)
+	}
+	for line, why := range map[string]string{late: `"eu-2" is taken`, elsewhere: "for region asia"} {
+		for _, use := range []func(context.Context, string, string) error{f.service.CheckNode, f.service.JoinNode} {
+			err := use(ctx, line, f.credentialOfNodes)
+			wantJoinError(t, err, "join_refused")
+			if !strings.Contains(err.Error(), why) {
+				t.Errorf("got %v, want %s", err, why)
+			}
+		}
+	}
+	if err = f.service.CheckNode(ctx, good, f.credentialOfNodes); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.one(`SELECT count(*)::text FROM paperboat.selfhost_server_scopes WHERE server_id=$1`, f.server); n != "0" {
+		t.Fatal("asking gave the node to somebody")
+	}
+	twice := make(chan error, 2)
+	for range 2 {
+		go func() { twice <- f.service.JoinNode(ctx, good, f.credentialOfNodes) }()
+	}
+	for range 2 {
+		if err = <-twice; err != nil {
+			t.Errorf("the same line twice at once: %v", err)
+		}
+	}
+	if name := f.one(`SELECT scope_id||'/'||slug FROM paperboat.selfhost_servers WHERE server_id=$1`, f.server); name != f.bob+"/eu-3" {
+		t.Errorf("the node is %s", name)
+	}
+}
+
 // A team's shared node also serves its members' own computers, as the team's own servers do, and only its managers add or leave one.
 func TestATeamUsesASharedNode(t *testing.T) {
 	f := newSharedFixture(t)

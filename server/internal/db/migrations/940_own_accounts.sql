@@ -61,17 +61,11 @@ CREATE TABLE paperboat.pending_sign_ins (
  token_hash bytea PRIMARY KEY CHECK (octet_length(token_hash) = 32),
  csrf_hash bytea NOT NULL CHECK (octet_length(csrf_hash) = 32),
  user_id text NOT NULL REFERENCES paperboat.users(id) ON DELETE CASCADE,
- step text NOT NULL CHECK (step IN ('password','second_factor','second_factor_setup')),
+ step text NOT NULL CHECK (step IN ('second_factor','second_factor_setup')),
  method text NOT NULL, -- password, link, or the provider's id
- -- A provider that is connected when the sign-in is complete.
- provider_id text REFERENCES paperboat.sign_in_providers(id) ON DELETE CASCADE,
- provider_subject text,
- provider_email text,
- expires_at timestamptz NOT NULL,
- CHECK ((provider_id IS NULL) = (provider_subject IS NULL))
+ expires_at timestamptz NOT NULL
 );
 CREATE INDEX pending_sign_ins_user ON paperboat.pending_sign_ins(user_id);
-CREATE INDEX pending_sign_ins_provider ON paperboat.pending_sign_ins(provider_id);
 CREATE INDEX pending_sign_ins_expires ON paperboat.pending_sign_ins(expires_at);
 
 -- One-time links. Only the hash of the secret in the address is kept; using a link deletes its row.

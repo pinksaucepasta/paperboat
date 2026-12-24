@@ -971,13 +971,6 @@ func normalizeRequestContext(request tunnelapi.RequestContext, newID func(prefix
 	return request, nil
 }
 
-func nullableStringValue(value sql.NullString) string {
-	if !value.Valid {
-		return ""
-	}
-	return value.String
-}
-
 func workspaceCursorPrincipal(ctx context.Context, account string) string {
 	if scope, ok := workspace.FromContext(ctx); ok {
 		return workspace.InventoryCursorPrincipal(ctx, account+"\x1f"+scope.ID)

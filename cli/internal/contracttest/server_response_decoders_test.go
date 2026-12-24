@@ -13,7 +13,6 @@ func TestServerResponseDecodersDoNotRejectUnknownFields(t *testing.T) {
 		"../hostruntime/machinecontrol/source.go",
 		"../hostruntime/enrollment/client.go",
 		"../hostruntime/tunnellease/attachment_validate.go",
-		"../hostruntime/tunnellease/readiness_observer.go",
 		"../hostruntime/tunnellease/accessor_discovery.go",
 		"../hostruntime/tunnellease/private_access.go",
 		"../hostruntime/peeridentity/enroll.go",

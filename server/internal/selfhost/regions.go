@@ -81,10 +81,15 @@ SELECT s.slug, coalesce(r.display_name,s.slug), coalesce(c.machines,0), coalesce
  FROM slugs s LEFT JOIN paperboat.selfhost_regions r ON r.scope_kind=$1 AND r.scope_id=$2 AND r.slug=s.slug LEFT JOIN counts c ON c.slug=s.slug
  ORDER BY lower(coalesce(r.display_name,s.slug)), s.slug`
 
+const scopeLockSeed = 1
+
+func (s Scope) lockKey() string { return s.Kind + ":" + s.ID }
+
 // lockScope serializes everything that decides which regions a scope has: enrollment's reservation, region create,
-// rename and delete. The key is the one reserve takes.
+// rename and delete. joinNode takes the
+// same key before its transaction.
 func lockScope(ctx context.Context, tx *sql.Tx, scope Scope) error {
-	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,1))`, scope.Kind+":"+scope.ID)
+	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,$2))`, scope.lockKey(), scopeLockSeed)
 	return err
 }
 
@@ -307,7 +312,7 @@ func (s *Service) withRegionTx(ctx context.Context, actor string, scope Scope, f
 		return err
 	}
 	defer func() { returnErr = withTransactionRollbackFailure("region_write", returnErr, tx.Rollback()) }()
-	if err = lockTeamWrite(ctx, tx, actor, scope); err != nil {
+	if err = lockTeamWrite(findSQL(ctx, tx), actor, scope); err != nil {
 		return err
 	}
 	if err = lockScope(ctx, tx, scope); err != nil {
@@ -376,11 +381,13 @@ func regionConflict(err error, name string) error {
 	return err
 }
 
+const regionKnownSQL = `(EXISTS(SELECT 1 FROM paperboat.selfhost_regions WHERE scope_kind=$1 AND scope_id=$2 AND slug=$3)
+ OR EXISTS(SELECT 1 FROM (` + regionNodesSQL + `) x WHERE region=$3))`
+
 // regionKnown reports whether the scope has the region: a stored row, or a non-retired server of it.
 func regionKnown(ctx context.Context, tx *sql.Tx, scope Scope, slug string) (known bool, name string, err error) {
 	err = tx.QueryRowContext(ctx, `SELECT coalesce((SELECT display_name FROM paperboat.selfhost_regions WHERE scope_kind=$1 AND scope_id=$2 AND slug=$3),$3),
- EXISTS(SELECT 1 FROM paperboat.selfhost_regions WHERE scope_kind=$1 AND scope_id=$2 AND slug=$3)
- OR EXISTS(SELECT 1 FROM (`+regionNodesSQL+`) x WHERE region=$3)`, scope.Kind, scope.ID, slug).Scan(&name, &known)
+ `+regionKnownSQL, scope.Kind, scope.ID, slug).Scan(&name, &known)
 	return known, name, err
 }
 

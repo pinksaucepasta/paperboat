@@ -6,7 +6,7 @@ import { workspaceHref } from "@/components/links"
 import { errorToastOf } from "@/components/error-reference"
 import { Panel } from "@/components/page"
 import { Time } from "@/components/time"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { operatorAction, useApiQuery, useCan, type Data } from "@/lib/api"
 import { count } from "@/lib/format"
 

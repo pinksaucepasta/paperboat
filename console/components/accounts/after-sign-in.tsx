@@ -4,9 +4,10 @@ import { useMutation } from "@tanstack/react-query"
 import { useState } from "react"
 import { accountCall, type SignInResult } from "@/lib/accounts"
 import { setWorkspace } from "@/lib/workspace"
-import { AccountCard, Failed, TextInput } from "@/components/accounts/parts"
+import { AccountCard, Failed } from "@/components/accounts/parts"
 import { SecondFactorSetup } from "@/components/accounts/second-factor"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
+import { CodeField } from "@/components/code-field"
 
 /** A full load, so the console reads the new session; someone who just joined a team lands in it. */
 export function enterConsole(returnTo: string, result?: SignInResult) {
@@ -52,7 +53,7 @@ function SecondFactor({ accept }: { accept: (result: SignInResult) => void }) {
           verify.mutate()
         }}
       >
-        <TextInput label="Code from your app, or a recovery code" autoComplete="one-time-code" required autoFocus value={code} onChange={setCode} />
+        <CodeField recovery autoFocus value={code} onChange={setCode} error={verify.error} />
         <Failed error={verify.error} />
         <Button type="submit" size="lg" disabled={verify.isPending}>
           Sign in

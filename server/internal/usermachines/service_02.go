@@ -357,9 +357,6 @@ func (s *Service) CreatePairing(ctx context.Context, in PairingInput) (Pairing, 
 			case "cancelled", "revoked", "deleted":
 				return ErrEnrollmentTokenInvalid
 			}
-			if err := authorizeResetPairingTx(ctx, tx, enrollment.ID, enrollment.Generation, verifierHash[:]); err != nil {
-				return err
-			}
 			// The same client retrying after a lost response (same token, verifier and key) resumes its own
 			// claim instead of a 409: only the holder of the verifier can do this (Tailscale's
 			// control/controlclient/auth.go replays a registration with the same node key the same way).

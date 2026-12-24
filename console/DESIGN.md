@@ -80,6 +80,8 @@ The brand guidelines live in the Paper file "Intuitive zephyr", page "Brand guid
   hint) and text edited where it stands. `variant="outline"` for secondary, `secondary` for a quiet one, the `destructive` variant for
   a destructive submit (never a red className). One primary per view. No height overrides. The picture
   checks of both apps fail on another height or a label on two lines.
+- **shadcn's files are never edited** (`packages/ui/components/ui`). What we add is a thin wrapper of the same name in
+  `packages/ui/components`, which everything imports; a size is chosen where it is used (`lg` by default, `icon-lg` for a square button).
 - **Empty states.** A list that has never had items uses `Empty` (`className="py-16"`, icon, title,
   one line, the action). A search or filter with no matches is one muted centered line in the table.
 - **Load errors.** A list or page that couldn't load shows `LoadError` (`packages/ui/components/load-error.tsx`):

@@ -17,8 +17,8 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
-import { Button } from "@/components/ui/button"
+} from "@/components/alert-dialog"
+import { Button } from "@/components/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { ErrorMessage } from "@/components/error-reference"
 
@@ -132,7 +132,7 @@ export function TerminalPeople({
         <h2 className="flex-1 font-medium">
           People <span className="font-normal text-muted-foreground tabular-nums">{people?.length || ""}</span>
         </h2>
-        <Button size="icon-sm" variant="ghost" aria-label="Close people" onClick={onClose}>
+        <Button size="icon-lg" variant="ghost" aria-label="Close people" onClick={onClose}>
           <XIcon />
         </Button>
       </div>
@@ -169,7 +169,7 @@ export function TerminalPeople({
                         render={
                           <Button
                             variant="ghost"
-                            size="icon-sm"
+                            size="icon-lg"
                             aria-label={`Actions for ${name}`}
                             className="text-muted-foreground opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 hover:text-foreground focus-visible:opacity-100 data-popup-open:opacity-100"
                           />

@@ -62,10 +62,7 @@ const defaultBinaries = "/usr/local/lib/paperboat-selfhost"
 func main() {
 	useOwnEnvironment()
 	// pbh's own events name its node the way its relay, edge and server do (containers.NodeName).
-	if name := containers.NodeName(defaultState); name != "" {
-		_ = os.Setenv(reporting.NodeNameEnv, name)
-	}
-	reporter, err := reporting.NewOrDisabled("paperboat-selfhost")
+	reporter, err := reporting.NewOnNode("paperboat-selfhost", containers.NodeName(defaultState))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error reporting is off:", err)
 	}
@@ -238,8 +235,7 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 		if err != nil || joiner == nil {
 			return err
 		}
-		_, err = joiner.Target(ctx) // an install line that cannot be used changes nothing here
-		return joinError(err)
+		return checkJoin(ctx, joiner, defaultState)
 	case "version", "--version":
 		fmt.Fprintln(out, versionLine())
 		return nil
@@ -551,7 +547,7 @@ func reportMachine(ctx context.Context, dir string, out io.Writer) {
 // keepProxyCertificate has the server make and renew the certificate of this machine's HTTPS proxy over DNS, so no port has to be
 // open to the internet. Only the server's machine has a proxy.
 func keepProxyCertificate(ctx context.Context, dir string, out io.Writer) {
-	if c, err := containers.LoadServerConfig(dir); err != nil || c.TLS != containers.TLSACME {
+	if c, err := containers.LoadServerConfig(dir); err != nil || !c.OverDNS {
 		return // ServeServer says what is wrong with the configuration
 	}
 	for ctx.Err() == nil {

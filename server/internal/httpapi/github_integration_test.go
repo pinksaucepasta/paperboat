@@ -23,7 +23,7 @@ import (
 )
 
 func TestGitHubOAuthProvisionAndSecretRedaction(t *testing.T) {
-	store, router, fake := newGitHubIntegrationRouter(t, []string{"repo"})
+	store, router, fake, service := newGitHubIntegrationRouter(t, []string{"repo"})
 	cookies := loginCookies(t, router, "workos_github:github@example.com:GitHub User")
 	csrf := csrfCookie(t, cookies)
 
@@ -52,18 +52,7 @@ func TestGitHubOAuthProvisionAndSecretRedaction(t *testing.T) {
 		t.Fatal("oauth callback leaked token")
 	}
 
-	provision := httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPost, "/v1/github/config-repositories/provision", nil)
-	addCookies(req, cookies)
-	req.Header.Set(auth.CSRFHeaderName, csrf)
-	req.Header.Set("Idempotency-Key", "github-provision-test")
-	router.ServeHTTP(provision, req)
-	if provision.Code != http.StatusOK {
-		t.Fatalf("provision status = %d, body = %s", provision.Code, provision.Body.String())
-	}
-	if !strings.Contains(provision.Body.String(), `"default_branch"`) || strings.Contains(provision.Body.String(), `"DefaultBranch"`) {
-		t.Fatalf("provision response did not use snake_case fields: %s", provision.Body.String())
-	}
+	userID := testUserID(t, store, "github@example.com")
 	if fake.Created != 1 {
 		t.Fatalf("created repos = %d, want 1", fake.Created)
 	}
@@ -71,14 +60,8 @@ func TestGitHubOAuthProvisionAndSecretRedaction(t *testing.T) {
 		t.Fatalf("temporary tunnel URL skill fixture was not initialized: %#v", fake.PutFiles)
 	}
 
-	retry := httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPost, "/v1/github/config-repositories/provision", nil)
-	addCookies(req, cookies)
-	req.Header.Set(auth.CSRFHeaderName, csrf)
-	req.Header.Set("Idempotency-Key", "github-provision-test")
-	router.ServeHTTP(retry, req)
-	if retry.Code != http.StatusOK {
-		t.Fatalf("retry status = %d, body = %s", retry.Code, retry.Body.String())
+	if _, err := service.ProvisionConfigRepo(context.Background(), userID, "github-provision-test"); err != nil {
+		t.Fatal(err)
 	}
 	if fake.Created != 1 {
 		t.Fatalf("idempotent retry created duplicate repo, created = %d", fake.Created)
@@ -98,7 +81,7 @@ SELECT count(*) FROM paperboat.audit_events WHERE metadata::text LIKE '%fake-gh-
 }
 
 func TestGitHubOAuthRejectsMissingRequiredScopes(t *testing.T) {
-	_, router, _ := newGitHubIntegrationRouter(t, []string{"read:user"})
+	_, router, _, _ := newGitHubIntegrationRouter(t, []string{"read:user"})
 	cookies := loginCookies(t, router, "workos_github_scope:github-scope@example.com:GitHub Scope")
 	csrf := csrfCookie(t, cookies)
 
@@ -124,7 +107,7 @@ func TestGitHubOAuthRejectsMissingRequiredScopes(t *testing.T) {
 }
 
 func TestGitHubOAuthRejectsIdentityLinkedToAnotherUser(t *testing.T) {
-	_, router, _ := newGitHubIntegrationRouter(t, []string{"repo"})
+	_, router, _, _ := newGitHubIntegrationRouter(t, []string{"repo"})
 	cookiesA := loginCookies(t, router, "workos_github_a:github-a@example.com:GitHub A")
 	cookiesB := loginCookies(t, router, "workos_github_b:github-b@example.com:GitHub B")
 	connectGitHub(t, router, cookiesA, csrfCookie(t, cookiesA))
@@ -154,7 +137,7 @@ func TestGitHubOAuthRejectsIdentityLinkedToAnotherUser(t *testing.T) {
 }
 
 func TestGitHubOAuthStartDefaultsToPublicServerCallback(t *testing.T) {
-	_, router, _ := newGitHubIntegrationRouter(t, []string{"repo"})
+	_, router, _, _ := newGitHubIntegrationRouter(t, []string{"repo"})
 	cookies := loginCookies(t, router, "workos_github_ngrok:github-ngrok@example.com:GitHub Ngrok")
 	req := httptest.NewRequest(http.MethodPost, "/v1/github/oauth/start", strings.NewReader(`{}`))
 	addCookies(req, cookies)
@@ -171,7 +154,7 @@ func TestGitHubOAuthStartDefaultsToPublicServerCallback(t *testing.T) {
 }
 
 func TestGitHubBrowserCallbackCompletesOAuth(t *testing.T) {
-	_, router, _ := newGitHubIntegrationRouter(t, []string{"repo"})
+	_, router, _, _ := newGitHubIntegrationRouter(t, []string{"repo"})
 	cookies := loginCookies(t, router, "workos_github_browser:github-browser@example.com:GitHub Browser")
 	csrf := csrfCookie(t, cookies)
 	start := httptest.NewRecorder()
@@ -205,48 +188,28 @@ func TestGitHubBrowserCallbackCompletesOAuth(t *testing.T) {
 }
 
 func TestGitHubProvisionRequiresConnection(t *testing.T) {
-	_, router, _ := newGitHubIntegrationRouter(t, []string{"repo"})
-	cookies := loginCookies(t, router, "workos_github_required:github-required@example.com:GitHub Required")
-	req := httptest.NewRequest(http.MethodPost, "/v1/github/config-repositories/provision", nil)
-	addCookies(req, cookies)
-	req.Header.Set(auth.CSRFHeaderName, csrfCookie(t, cookies))
-	req.Header.Set("Idempotency-Key", "github-required-test")
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
-	}
-	if !strings.Contains(rec.Body.String(), "github_required") {
-		t.Fatalf("expected github_required, body = %s", rec.Body.String())
+	store, router, _, service := newGitHubIntegrationRouter(t, []string{"repo"})
+	loginCookies(t, router, "workos_github_required:github-required@example.com:GitHub Required")
+	_, err := service.ProvisionConfigRepo(context.Background(), testUserID(t, store, "github-required@example.com"), "github-required-test")
+	if !errors.Is(err, pbgithub.ErrNotConnected) {
+		t.Fatalf("provision without a connection = %v", err)
 	}
 }
 
 func TestGitHubProvisionRetriesAfterCreateFailure(t *testing.T) {
-	_, router, fake := newGitHubIntegrationRouter(t, []string{"repo"})
+	store, router, fake, service := newGitHubIntegrationRouter(t, []string{"repo"})
 	fake.CreateErr = errors.New("github unavailable")
 	cookies := loginCookies(t, router, "workos_github_retry:github-retry@example.com:GitHub Retry")
 	csrf := csrfCookie(t, cookies)
 	connectGitHub(t, router, cookies, csrf)
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/github/config-repositories/provision", nil)
-	addCookies(req, cookies)
-	req.Header.Set(auth.CSRFHeaderName, csrf)
-	req.Header.Set("Idempotency-Key", "github-retry-test")
-	failed := httptest.NewRecorder()
-	router.ServeHTTP(failed, req)
-	if failed.Code != http.StatusServiceUnavailable {
-		t.Fatalf("failed provision status = %d, body = %s", failed.Code, failed.Body.String())
+	userID := testUserID(t, store, "github-retry@example.com")
+	if _, err := service.ProvisionConfigRepo(context.Background(), userID, "github-retry-test"); err == nil {
+		t.Fatal("provisioning succeeded while GitHub refused to create")
 	}
-
 	fake.CreateErr = nil
-	req = httptest.NewRequest(http.MethodPost, "/v1/github/config-repositories/provision", nil)
-	addCookies(req, cookies)
-	req.Header.Set(auth.CSRFHeaderName, csrf)
-	req.Header.Set("Idempotency-Key", "github-retry-test")
-	recovered := httptest.NewRecorder()
-	router.ServeHTTP(recovered, req)
-	if recovered.Code != http.StatusOK {
-		t.Fatalf("recovered provision status = %d, body = %s", recovered.Code, recovered.Body.String())
+	if _, err := service.ProvisionConfigRepo(context.Background(), userID, "github-retry-test"); err != nil {
+		t.Fatal(err)
 	}
 	if fake.Created != 1 {
 		t.Fatalf("created repos = %d, want 1", fake.Created)
@@ -256,7 +219,7 @@ func TestGitHubProvisionRetriesAfterCreateFailure(t *testing.T) {
 // A connected account without the GitHub App is sent to install it by the same Connect GitHub, and nothing is
 // listed or created there until it has.
 func TestGitHubConnectWithoutAppSendsToInstall(t *testing.T) {
-	_, router, fake := newGitHubIntegrationRouter(t, []string{"repo"}, func(cfg *config.Config) {
+	store, router, fake, service := newGitHubIntegrationRouter(t, []string{"repo"}, func(cfg *config.Config) {
 		cfg.GitHub.AppID, cfg.GitHub.AppSlug = "123", "paperboat-test"
 	})
 	fake.NotInstalled = true
@@ -293,8 +256,9 @@ func TestGitHubConnectWithoutAppSendsToInstall(t *testing.T) {
 	if !strings.Contains(connected, `"install_required":true`) || fake.Created != 0 {
 		t.Fatalf("connected without the app = %s, created %d", connected, fake.Created)
 	}
-	if refused := serve(http.MethodPost, "/v1/github/config-repositories/provision", "", cookies); refused.Code != http.StatusConflict || !strings.Contains(refused.Body.String(), "github_app_not_installed") {
-		t.Fatalf("provision without the app = %d %s", refused.Code, refused.Body.String())
+	var missing pbgithub.AppNotInstalledError
+	if _, err := service.ProvisionConfigRepo(context.Background(), testUserID(t, store, "github-app@example.com"), "github-app-test"); !errors.As(err, &missing) {
+		t.Fatalf("provision without the app = %v", err)
 	}
 	if listed := serve(http.MethodGet, "/v1/github/repositories", "", cookies); listed.Code != http.StatusOK || !strings.Contains(listed.Body.String(), `"code":"github_app_not_installed"`) {
 		t.Fatalf("repositories without the app = %d %s", listed.Code, listed.Body.String())
@@ -334,7 +298,7 @@ func TestGitHubConnectWithoutAppSendsToInstall(t *testing.T) {
 // An account GitHub refuses (suspended, or its grant revoked) stays listed as needing a reconnect. A further account and
 // a reconnect authorize with GitHub's account picker; the first account does not need it.
 func TestGitHubRefusedAccountAsksToReconnectAndAFurtherOneShowsAccountPicker(t *testing.T) {
-	_, router, fake := newGitHubIntegrationRouter(t, []string{"repo"}, func(cfg *config.Config) {
+	_, router, fake, _ := newGitHubIntegrationRouter(t, []string{"repo"}, func(cfg *config.Config) {
 		cfg.GitHub.AppID, cfg.GitHub.AppSlug = "123", "paperboat-test"
 	})
 	cookies := loginCookies(t, router, "workos_github_switch:github-switch@example.com:GitHub Switch")
@@ -375,7 +339,7 @@ func TestGitHubRefusedAccountAsksToReconnectAndAFurtherOneShowsAccountPicker(t *
 	}
 }
 
-func newGitHubIntegrationRouter(t *testing.T, tokenScopes []string, configure ...func(*config.Config)) (*db.DB, http.Handler, *pbgithub.FakeClient) {
+func newGitHubIntegrationRouter(t *testing.T, tokenScopes []string, configure ...func(*config.Config)) (*db.DB, http.Handler, *pbgithub.FakeClient, *pbgithub.Service) {
 	t.Helper()
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
@@ -414,7 +378,16 @@ func newGitHubIntegrationRouter(t *testing.T, tokenScopes []string, configure ..
 		ReadinessChecker: readinessFunc(func(context.Context) error { return nil }),
 		Auth:             authService,
 		GitHub:           githubService,
-	})}, fake
+	})}, fake, githubService
+}
+
+func testUserID(t *testing.T, store *db.DB, email string) string {
+	t.Helper()
+	var id string
+	if err := store.SQL().QueryRowContext(context.Background(), `SELECT id FROM paperboat.users WHERE primary_email=$1`, email).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
 }
 
 func connectGitHub(t *testing.T, router http.Handler, cookies []*http.Cookie, csrf string) {

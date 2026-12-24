@@ -6,7 +6,7 @@ import { useTerminalTheme } from "@/lib/terminal/use-terminal-theme"
 import { ErrorMessage } from "@/components/error-reference"
 import { Section, SettingRow } from "@/components/section"
 import { TerminalThemeItems, TerminalThemeSwatch } from "@/components/terminal/terminal-theme-menu"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 
 const nameOf = (id: string) => terminalThemes.find((theme) => theme.id === id)?.name ?? "Automatic"

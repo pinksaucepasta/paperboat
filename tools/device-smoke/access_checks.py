@@ -115,7 +115,7 @@ except urllib.error.HTTPError as error:
 
 def server_url(m, prefix):
     shown = json.loads(m.at(prefix, '%s config show --json' % PB).stdout)
-    return (shown.get('data') or shown)['server_url']
+    return (shown.get('data') or shown)['server']
 
 
 def data(text):

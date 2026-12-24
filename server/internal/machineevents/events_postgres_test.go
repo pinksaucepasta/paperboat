@@ -161,17 +161,20 @@ func TestHostIsToldAboutAChangeWithoutPollingOnPostgres(t *testing.T) {
 	waiting = wait(machine, map[string]int64{TopicTunnels: 2, TopicMachineAccess: 1}, 20*time.Second)
 	waitSubscribed(t, hub, machine, accountKey(account))
 	testutil.LeasedTunnel{ID: "leased_" + stamp, Host: "p-" + stamp + ".tunnels.example.test", Account: account, Machine: machine}.Insert(t, database.SQL())
-	if r := <-waiting; r.err != nil || r.changed[TopicTunnels] != 3 {
+	r = <-waiting
+	if r.err != nil || r.changed[TopicTunnels] <= 2 {
 		t.Fatalf("a new temporary tunnel did not wake its machine: %+v", r)
 	}
+	seen := r.changed[TopicTunnels] // the lease and the tunnel each publish, in one transaction
 	exec(`UPDATE paperboat.tunnel_leases SET lease_deadline=now()+interval '2 hours',last_renewed_at=now() WHERE tunnel_id=$1`, "leased_"+stamp)
-	if r := <-wait(machine, map[string]int64{TopicTunnels: 3, TopicMachineAccess: 1}, 600*time.Millisecond); r.err != nil || len(r.changed) != 0 {
+	if r := <-wait(machine, map[string]int64{TopicTunnels: seen, TopicMachineAccess: 1}, 600*time.Millisecond); r.err != nil || len(r.changed) != 0 {
 		t.Fatalf("a lease renewal woke the host: %+v", r)
 	}
 	exec(`UPDATE paperboat.tunnels SET desired_state='deleted',deleted_at=now(),generation=generation+1 WHERE id=$1`, "leased_"+stamp)
-	if r := <-wait(machine, map[string]int64{TopicTunnels: 3, TopicMachineAccess: 1}, 5*time.Second); r.err != nil || r.changed[TopicTunnels] != 4 {
+	if r = <-wait(machine, map[string]int64{TopicTunnels: seen, TopicMachineAccess: 1}, 5*time.Second); r.err != nil || r.changed[TopicTunnels] <= seen {
 		t.Fatalf("an ended temporary tunnel did not wake its machine: %+v", r)
 	}
+	seen = r.changed[TopicTunnels]
 	for _, bad := range []string{"unknown_topic"} {
 		if _, err := hub.Wait(ctx, machine, map[string]int64{bad: 0}, time.Second); err == nil {
 			t.Fatalf("unknown topic %q accepted", bad)
@@ -190,20 +193,20 @@ func TestHostIsToldAboutAChangeWithoutPollingOnPostgres(t *testing.T) {
 		var pid int
 		return database.SQL().QueryRowContext(ctx, listening+` AND pid<>$1`, killed).Scan(&pid) == nil
 	})
-	waiting = wait(machine, map[string]int64{TopicTunnels: 4, TopicMachineAccess: 1}, 20*time.Second)
+	waiting = wait(machine, map[string]int64{TopicTunnels: seen, TopicMachineAccess: 1}, 20*time.Second)
 	waitSubscribed(t, hub, machine)
 	publish([]string{machine}, TopicTunnels)
-	if r := <-waiting; r.err != nil || r.changed[TopicTunnels] != 5 || r.after > 3*time.Second {
+	if r := <-waiting; r.err != nil || r.changed[TopicTunnels] != seen+1 || r.after > 3*time.Second {
 		t.Fatalf("wait after the LISTEN session was killed = %+v", r)
 	}
 	// F21-09: on shutdown a held wait answers "no change" at once, and so does every later wait.
-	held := wait(machine, map[string]int64{TopicTunnels: 5, TopicMachineAccess: 1}, 20*time.Second)
+	held := wait(machine, map[string]int64{TopicTunnels: seen + 1, TopicMachineAccess: 1}, 20*time.Second)
 	waitSubscribed(t, hub, machine, accountKey(account))
 	hub.Drain()
 	if r := <-held; r.err != nil || len(r.changed) != 0 || r.after > 2*time.Second {
 		t.Fatalf("held wait on drain = %+v", r)
 	}
-	if r := <-wait(machine, map[string]int64{TopicTunnels: 5, TopicMachineAccess: 1}, 20*time.Second); r.err != nil || len(r.changed) != 0 || r.after > time.Second {
+	if r := <-wait(machine, map[string]int64{TopicTunnels: seen + 1, TopicMachineAccess: 1}, 20*time.Second); r.err != nil || len(r.changed) != 0 || r.after > time.Second {
 		t.Fatalf("wait after drain = %+v", r)
 	}
 }

@@ -4,7 +4,7 @@ import { useId } from "react"
 import { BrandScreen } from "@/components/brand-screen"
 import { ErrorMessage } from "@/components/error-reference"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 
 /** The shortest password the server takes. */
 export const passwordMin = 12

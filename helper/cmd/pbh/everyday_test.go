@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -103,12 +104,14 @@ func TestAServerOnlyMachineIsCheckedAndReadPartByPart(t *testing.T) {
 	if err != nil || len(found) != 3 || found["server"] == "" || found["proxy"] == "" || found["console"] == "" {
 		t.Fatalf("parts %v %v", found, err)
 	}
+	lookupHost = func(context.Context, string) ([]string, error) { return []string{"203.0.113.7"}, nil }
+	t.Cleanup(func() { lookupHost = net.DefaultResolver.LookupHost })
 	var out bytes.Buffer
 	err = doctor(t.Context(), []string{"--state-dir", dir}, &out)
 	if err == nil || !strings.Contains(err.Error(), "1 problem") {
 		t.Fatalf("err %v\n%s", err, out.String())
 	}
-	for _, want := range []string{"ok   the server is running", "ok   the proxy is running", "FIX  the console is not running", "no relay or edge"} {
+	for _, want := range []string{"ok   the server is running", "ok   the proxy is running", "ok   app.pb.example.test leads to 203.0.113.7", "FIX  the console is not running", "no relay or edge"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("doctor lacks %q:\n%s", want, out.String())
 		}

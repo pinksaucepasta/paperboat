@@ -1526,7 +1526,7 @@ class FreePlanUnixPath(unittest.TestCase):
 
         def pb(*arguments):
             calls.append(list(arguments))
-            body = {'data': {'secret': 'pbat_SECRET'}} if arguments[0] == 'api-token' else {'data': {'server_url': 'https://api.example.test'}}
+            body = {'data': {'secret': 'pbat_SECRET'}} if arguments[0] == 'api-token' else {'data': {'server': 'https://api.example.test'}}
             return subprocess.CompletedProcess(arguments, 0, json.dumps(body), '')
 
         def no_home(*arguments, **options):
@@ -1599,7 +1599,7 @@ class TeammateSigninOnTheDevice(unittest.TestCase):
 
     PB = ('#!/bin/sh\n'
           'case "$*" in\n'
-          '"config show --json") echo \'{"data":{"server_url":"https://api.example.test","auth_file_fallback":true}}\';;\n'
+          '"config show --json") echo \'{"data":{"server":"https://api.example.test","auth_file_fallback":true}}\';;\n'
           '*"team list --json") if [ -f "$XDG_CONFIG_HOME/in" ]; then echo "[]"; else exit 1; fi;;\n'
           '*"login --api-token -") mkdir -p "$XDG_CONFIG_HOME"; cat > "$XDG_CONFIG_HOME/in"; '
           'printf "%s|%s" "$2" "$XDG_STATE_HOME" > "$XDG_CONFIG_HOME/seen";;\n'

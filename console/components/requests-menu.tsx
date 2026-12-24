@@ -6,7 +6,7 @@ import { toast } from "sonner"
 import { ListPager } from "@/components/list-pager"
 import { Time } from "@/components/time"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { AnnouncementLink } from "@/components/announcement-banner"
@@ -58,7 +58,7 @@ export function RequestsMenu() {
         render={
           <Button
             variant="ghost"
-            size="icon"
+            size="icon-lg"
             className="relative"
             aria-label={total ? `Requests, ${total} waiting` : "Requests"}
           />
@@ -337,7 +337,6 @@ function Notices({ notices, unread }: { notices: AnnouncementNotice[]; unread: n
             {!notice.read && (
               <Button
                 variant="ghost"
-                size="sm"
                 className="ml-auto"
                 disabled={read.isPending}
                 onClick={() => read.mutate([notice.id])}
