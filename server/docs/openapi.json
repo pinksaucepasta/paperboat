@@ -67834,7 +67834,7 @@
     "/v1/selfhost/installation/report": {
       "post": {
         "operationId": "selfhost_installation_report",
-        "summary": "pbh of a machine of the installation reports once a minute",
+        "summary": "pbh of a machine of the installation reports what changed, and every 5 minutes else",
         "description": "Signed with the key the machine joined with, in the Paperboat-Machine, Paperboat-Time and Paperboat-Signature headers; there is no other credential. A report signed no later than the stored one is refused (installation_report_stale). The answer holds the mail server and recipients only for a machine that runs the watcher.",
         "security": [],
         "requestBody": {

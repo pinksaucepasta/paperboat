@@ -72,6 +72,7 @@ const (
 // How long a source may be quiet.
 const (
 	SilentMachine = 3 * time.Minute
+	silentReport  = 12 * time.Minute // pbh reports every 5 minutes while nothing changes
 	silentBackup  = 20 * time.Minute
 )
 

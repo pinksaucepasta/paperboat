@@ -48,6 +48,36 @@ func writeCertificate(t *testing.T, dir, issuer, name string, expires time.Time)
 	}
 }
 
+func TestOnlyAChangeIsReportedEarly(t *testing.T) {
+	report := func(cpu int, disk uint64, checked string) installation.Report {
+		at, err := time.Parse(time.RFC3339, checked)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return installation.Report{Version: "2026.12.30", CPU: &cpu, MemoryUsedBytes: disk, MemoryBytes: 1000, Disks: []installation.Disk{{Path: "/", UsedBytes: disk, Bytes: 1000}}, Backup: &installation.Backup{CheckedAt: at}}
+	}
+	sent := report(5, 700, "2026-12-24T01:00:00Z")
+	moved := report(5, 700, "2026-12-24T01:00:00Z")
+	moved.Address = "203.0.113.9"
+	for name, c := range map[string]struct {
+		now  installation.Report
+		want bool
+	}{
+		"a little more used":  {report(9, 709, "2026-12-24T01:00:00Z"), false},
+		"the disk fills":      {report(5, 805, "2026-12-24T01:00:00Z"), true},
+		"the machine is busy": {report(95, 700, "2026-12-24T01:00:00Z"), true},
+		"a backup check":      {report(5, 700, "2026-12-24T01:05:00Z"), true},
+		"another address":     {moved, true},
+	} {
+		if got := changed(sent, c.now); got != c.want {
+			t.Errorf("%s: changed is %t", name, got)
+		}
+	}
+	if !changed(installation.Report{}, sent) {
+		t.Error("the first report waits")
+	}
+}
+
 func TestAReportIsSignedAndHoldsCertificatesAndBackups(t *testing.T) {
 	dir := t.TempDir()
 	soon := time.Now().Add(24 * time.Hour).UTC().Truncate(time.Second)
