@@ -6355,6 +6355,7 @@ relay_failover
 relay_grants
 relay_health_listener_unavailable
 relay_inventory_unavailable
+relay_last
 relay_latency
 relay_latency_failed
 relay_lease
@@ -8332,6 +8333,7 @@ tunnelrouterules
 tunnels
 tunnels_account_id_name_personal
 tunnels_account_id_name_team
+tunnels_last
 tunnels_stable_endpoint_key
 tunnelv1
 turn
