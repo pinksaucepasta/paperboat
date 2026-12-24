@@ -8,11 +8,11 @@ Run pb alone in a terminal to see your machines and running sessions, share a po
 In scripts, use the commands below with --json: they never open a menu or ask a question.
 
 pb 3000 shares that port. pb COMMAND --help explains a command; add --json for a structured version.
-Shortcuts and command defaults come from your settings (pb config customize); flags you type always win and
+Shortcuts and command defaults come from your settings (pb config); flags you type always win and
 --no-customization ignores them.
 
 ```
-pb [environment] [new] [flags]
+pb [machine] [new] [flags]
 ```
 
 ### Examples
@@ -51,7 +51,7 @@ pb [environment] [new] [flags]
 * [pb access](pb_access.md)	 - Open a private link or machine port on this computer
 * [pb account](pb_account.md)	 - Manage your Paperboat account
 * [pb api-token](pb_api-token.md)	 - Create, list and revoke workspace API tokens
-* [pb auth](pb_auth.md)	 - Sign in, sign out and switch accounts
+* [pb auth](pb_auth.md)	 - Show and manage the signed-in account
 * [pb bugreport](pb_bugreport.md)	 - Upload a redacted diagnostic bundle and print its support reference
 * [pb completion](pb_completion.md)	 - Generate the autocompletion script for the specified shell
 * [pb config](pb_config.md)	 - Change settings, shortcuts and config sync
@@ -62,7 +62,6 @@ pb [environment] [new] [flags]
 * [pb domain](pb_domain.md)	 - Add your own domains to the workspace
 * [pb edge](pb_edge.md)	 - Inspect the regions tunnels are served from
 * [pb env](pb_env.md)	 - Set environment variables for your machines or your team
-* [pb environments](pb_environments.md)	 - List enrolled machines available to this account
 * [pb exec](pb_exec.md)	 - Run one command on a machine
 * [pb exit](pb_exit.md)	 - Send browser traffic through one of your machines
 * [pb inbox](pb_inbox.md)	 - See files sent to you and answer requests

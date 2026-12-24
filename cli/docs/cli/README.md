@@ -16,11 +16,8 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb api-token create](pb_api-token_create.md) | Create an API token and print its secret once |
 | [pb api-token list](pb_api-token_list.md) | List API tokens |
 | [pb api-token revoke](pb_api-token_revoke.md) | Revoke an API token |
-| [pb auth](pb_auth.md) | Sign in, sign out and switch accounts |
-| [pb auth login](pb_auth_login.md) | Add this computer to your account, or sign in again, through browser approval |
-| [pb auth logout](pb_auth_logout.md) | Sign out on this computer |
+| [pb auth](pb_auth.md) | Show and manage the signed-in account |
 | [pb auth status](pb_auth_status.md) | Show the active Paperboat account |
-| [pb auth switch](pb_auth_switch.md) | Switch the active Personal or team workspace |
 | [pb bugreport](pb_bugreport.md) | Upload a redacted diagnostic bundle and print its support reference |
 | [pb completion](pb_completion.md) | Generate the autocompletion script for the specified shell |
 | [pb completion bash](pb_completion_bash.md) | Generate the autocompletion script for bash |
@@ -33,7 +30,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb config conflict list](pb_config_conflict_list.md) | List current path conflicts |
 | [pb config conflict resolve](pb_config_conflict_resolve.md) | Choose the machine or repository version |
 | [pb config conflict show](pb_config_conflict_show.md) | Show a current path conflict |
-| [pb config customize](pb_config_customize.md) | Customize local shortcuts, command defaults, and TUI appearance |
+| [pb config customize](pb_config_customize.md) | Import, check or reset local shortcuts, command defaults and appearance |
 | [pb config customize explain](pb_config_customize_explain.md) | Show command expansion without executing it |
 | [pb config customize import](pb_config_customize_import.md) | Validate and replace local preferences from a JSON file |
 | [pb config customize path](pb_config_customize_path.md) | Print the local preference file path |
@@ -65,7 +62,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb config sync schema](pb_config_sync_schema.md) | Print the config sync file JSON Schema |
 | [pb config sync validate](pb_config_sync_validate.md) | Review the effective file configuration on this machine |
 | [pb config unassign](pb_config_unassign.md) | Remove a config repository assignment |
-| [pb config unset](pb_config_unset.md) | Remove a local configuration value |
+| [pb config unset](pb_config_unset.md) | Put a configuration value back to its default |
 | [pb connect](pb_connect.md) | Open a terminal on a machine |
 | [pb daemon](pb_daemon.md) | Take this machine online or offline and show Paperboat's state |
 | [pb daemon restart](pb_daemon_restart.md) | Restart Paperboat's connection and terminals host on this machine |
@@ -92,7 +89,6 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb env import](pb_env_import.md) | Set every variable in a .env file |
 | [pb env init](pb_env_init.md) | Set up variables: choose the password that encrypts them |
 | [pb env list](pb_env_list.md) | List variables and who each is set for |
-| [pb env load](pb_env_load.md) | Load your workspace ENV into the current shell |
 | [pb env lock](pb_env_lock.md) | Lock your variables on this machine |
 | [pb env names](pb_env_names.md) | List the names of the ENV variables commands on this machine receive (never values) |
 | [pb env names access](pb_env_names_access.md) | Show or set whether commands on machines can list ENV names in this workspace |
@@ -118,7 +114,6 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb env vault create](pb_env_vault_create.md) | Create a vault |
 | [pb env vault delete](pb_env_vault_delete.md) | Delete a vault and its variables |
 | [pb env vault list](pb_env_vault_list.md) | List the workspace's vaults |
-| [pb environments](pb_environments.md) | List enrolled machines available to this account |
 | [pb exec](pb_exec.md) | Run one command on a machine |
 | [pb exit](pb_exit.md) | Send browser traffic through one of your machines |
 | [pb exit off](pb_exit_off.md) | Stop sending browser traffic through an exit node |
@@ -139,7 +134,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb logout](pb_logout.md) | Sign out on this computer |
 | [pb ls](pb_ls.md) | List your machines (short for pb machine list) |
 | [pb machine](pb_machine.md) | List, add, rename and remove machines |
-| [pb machine add](pb_machine_add.md) | Print Linux/macOS and Windows machine enrollment commands |
+| [pb machine add](pb_machine_add.md) | Add another machine: print its install command and wait for it to join |
 | [pb machine availability](pb_machine_availability.md) | Set machine sleep availability |
 | [pb machine list](pb_machine_list.md) | List enrolled machines |
 | [pb machine rename](pb_machine_rename.md) | Rename a machine |
