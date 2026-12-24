@@ -13,16 +13,13 @@ import { breadcrumbSchema } from "../../schema"
   schema={[breadcrumbSchema(Astro.site, [["Use cases", "/use-cases/"]])]}
 >
   <div class="d-page">
-    <PageHero title="How people use Paperboat" tint="#e3e9fb">
-      <p slot="lede">
-        Sandboxes for AI agents, shared machines for teams, and a home lab you reach from anywhere. Each has its own
-        page.
-      </p>
-    </PageHero>
-    <section class="wrap uc-block" aria-label="Use cases">
-      <UseCases />
-    </section>
-    <NightEnd />
+  <PageHero title="How people use Paperboat" tint="#e3e9fb">
+    <p slot="lede">Sandboxes for AI agents, shared machines for teams, and a home lab you reach from anywhere. Each has its own page.</p>
+  </PageHero>
+  <section class="wrap uc-block" aria-label="Use cases">
+    <UseCases />
+  </section>
+  <NightEnd />
   </div>
 </Page>
 

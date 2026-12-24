@@ -66,148 +66,108 @@ const activity = [
 ---
 
 <div class="uc">
-  {cases.map((item, i) => (
-    <input class="uc-input" type="radio" name={id} id={`${id}-${item.key}`} checked={i === 0} />
-  ))}
+  {cases.map((item, i) => <input class="uc-input" type="radio" name={id} id={`${id}-${item.key}`} checked={i === 0} />)}
   <div class="d-head">
     <h2 class="d-title">Built for how you work.</h2>
     <div class="tabs" role="group" aria-label="Use case">
-      {cases.map((item) => (
-        <label for={`${id}-${item.key}`}>{item.tab}</label>
-      ))}
+      {cases.map((item) => <label for={`${id}-${item.key}`}>{item.tab}</label>)}
     </div>
   </div>
 
   <div class="d-card panels">
-    {cases.map((item) => (
-      <div class={`uc-panel p-${item.key}`}>
-        <div class="text">
-          <h3>{item.title}</h3>
-          <p>{item.text}</p>
-          <dl>
-            {item.rows.map(([name, line]) => (
-              <div>
-                <dt>{name}</dt>
-                <dd>{line}</dd>
-              </div>
-            ))}
-          </dl>
-          <a class="d-link" href={item.href}>
-            {item.more} <Icon name="arrow-right" class="link-arrow" />
-          </a>
-        </div>
-        <div class={`stage ${art[item.key]}`}>
-          {item.key === "agents" && (
-            <>
-              <div class="back dark">
-                <div class="bar d-mono">agent-3</div>
-                <pre><span class="dim"># in your sandbox or CI job</span>
+    {
+      cases.map((item) => (
+        <div class={`uc-panel p-${item.key}`}>
+          <div class="text">
+            <h3>{item.title}</h3>
+            <p>{item.text}</p>
+            <dl>
+              {item.rows.map(([name, line]) => (
+                <div>
+                  <dt>{name}</dt>
+                  <dd>{line}</dd>
+                </div>
+              ))}
+            </dl>
+            <a class="d-link" href={item.href}>{item.more} <Icon name="arrow-right" class="link-arrow" /></a>
+          </div>
+          <div class={`stage ${art[item.key]}`}>
+            {item.key === "agents" && (
+              <>
+                <div class="back dark">
+                  <div class="bar d-mono">agent-3</div>
+<pre><span class="dim"># in your sandbox or CI job</span>
 $ curl -fsSL {installerBase} \
     | PB_RECIPE=$TOKEN sh
 <span class="ok">✓</span> Paired as agent-3
 <span class="ok">✓</span> Secrets loaded from agent-env
 $ pb exec build-01 -- make test
 ok   128 tests passed</pre>
-              </div>
-              <div class="front d-float">
-                <div class="fhead">
-                  <b>API token · agent</b>
-                  <span>scoped</span>
                 </div>
-                <ul class="kv">
-                  <li>
-                    <span>Machines</span>
-                    <code>tag:agents</code>
-                  </li>
-                  <li>
-                    <span>Actions</span>
-                    <code>exec, tunnel_manage</code>
-                  </li>
-                  <li>
-                    <span>Secrets</span>
-                    <code>agent-env, at run time</code>
-                  </li>
-                  <li>
-                    <span>Expires</span>
-                    <code class="warn">in 7 days</code>
-                  </li>
-                </ul>
-              </div>
-            </>
-          )}
-          {item.key === "teams" && (
-            <>
-              <div class="back d-float">
-                <div class="bar d-mono light">policy.json</div>
-                <pre class="policy">{"{"}
+                <div class="front d-float">
+                  <div class="fhead"><b>API token · agent</b><span>scoped</span></div>
+                  <ul class="kv">
+                    <li><span>Machines</span><code>tag:agents</code></li>
+                    <li><span>Actions</span><code>exec, tunnel_manage</code></li>
+                    <li><span>Secrets</span><code>agent-env, at run time</code></li>
+                    <li><span>Expires</span><code class="warn">in 7 days</code></li>
+                  </ul>
+                </div>
+              </>
+            )}
+            {item.key === "teams" && (
+              <>
+                <div class="back d-float">
+                  <div class="bar d-mono light">policy.json</div>
+<pre class="policy">{"{"}
   <span class="key">"src"</span>:   ["group:ops"],
   <span class="key">"dst"</span>:   ["tag:prod"],
   <span class="key">"allow"</span>: ["terminal", "exec"]
 {"}"}</pre>
-              </div>
-              <div class="front d-float">
-                <div class="fhead">
-                  <b>Team activity</b>
-                  <span>acme</span>
                 </div>
-                <ul class="log d-mono">
-                  {activity.map(([time, who, what, verdict]) => (
-                    <li>
-                      <span class="time">{time}</span>
-                      <span class="who">{who}</span>
-                      <span class="what">{what}</span>
-                      <span class={verdict === "denied" ? "bad" : "good"}>{verdict}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </>
-          )}
-          {item.key === "lab" && (
-            <>
-              <div class="back d-float">
-                <div class="browser">
-                  <i></i>
-                  <i></i>
-                  <i></i>
-                  <span class="url d-mono">
-                    <svg
-                      width="10"
-                      height="10"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2.4"
-                      aria-hidden="true"
-                    >
-                      <rect x="5" y="11" width="14" height="10" rx="2"></rect>
-                      <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
-                    </svg>
-                    grafana.homelab.{localDomain}
-                  </span>
-                </div>
-                <div class="chart">
-                  <p>homelab · CPU</p>
-                  <div class="bars" aria-hidden="true">
-                    {bars.map((h, n) => (
-                      <span class:list={{ hot: n === 9 || n === 10 }} style={`height:${h}%`} />
+                <div class="front d-float">
+                  <div class="fhead"><b>Team activity</b><span>acme</span></div>
+                  <ul class="log d-mono">
+                    {activity.map(([time, who, what, verdict]) => (
+                      <li>
+                        <span class="time">{time}</span>
+                        <span class="who">{who}</span>
+                        <span class="what">{what}</span>
+                        <span class={verdict === "denied" ? "bad" : "good"}>{verdict}</span>
+                      </li>
                     ))}
+                  </ul>
+                </div>
+              </>
+            )}
+            {item.key === "lab" && (
+              <>
+                <div class="back d-float">
+                  <div class="browser">
+                    <i></i><i></i><i></i>
+                    <span class="url d-mono">
+                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+                      grafana.homelab.{localDomain}
+                    </span>
+                  </div>
+                  <div class="chart">
+                    <p>homelab · CPU</p>
+                    <div class="bars" aria-hidden="true">
+                      {bars.map((h, n) => <span class:list={{ hot: n === 9 || n === 10 }} style={`height:${h}%`} />)}
+                    </div>
                   </div>
                 </div>
-              </div>
-              <div class="front sites">
-                {sites.map(([host, name]) => (
-                  <div class="d-float site">
-                    <code>{host}</code>
-                    <span>{name}</span>
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
+                <div class="front sites">
+                  {sites.map(([host, name]) => (
+                    <div class="d-float site"><code>{host}</code><span>{name}</span></div>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
         </div>
-      </div>
-    ))}
+      ))
+    }
   </div>
 </div>
 

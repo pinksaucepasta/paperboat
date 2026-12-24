@@ -5,6 +5,7 @@ import Versus from "../../components/Versus.astro"
 import NightEnd from "../../components/NightEnd.astro"
 import { checked, defaultPicks, products } from "../../compare-data"
 import { breadcrumbSchema } from "../../schema"
+
 ---
 
 <Page
@@ -18,18 +19,14 @@ import { breadcrumbSchema } from "../../schema"
 
   <section class="section list-section" aria-labelledby="pages-title">
     <div class="wrap">
-      <h2 class="visually-hidden" id="pages-title">
-        Comparisons
-      </h2>
+      <h2 class="visually-hidden" id="pages-title">Comparisons</h2>
       <Versus products={products} />
     </div>
   </section>
 
   <section class="section section-tint compare-tint" aria-labelledby="table-title">
     <div class="wrap">
-      <h2 class="d-title s-title" id="table-title">
-        Side by side
-      </h2>
+      <h2 class="d-title s-title" id="table-title">Side by side</h2>
       <CompareTable products={products} picked={defaultPicks} picker />
       <p class="checked">Pick up to two tools. Every answer about them links to its source, checked {checked}.</p>
     </div>
@@ -67,4 +64,5 @@ import { breadcrumbSchema } from "../../schema"
   .list-section {
     padding-top: 0;
   }
+
 </style>

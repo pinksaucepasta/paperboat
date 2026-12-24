@@ -27,18 +27,9 @@ const faq = [
 ]
 
 const uses = [
-  {
-    title: "A build to a server",
-    text: "Hand the tarball you just built to the machine that runs it, without setting up a share.",
-  },
-  {
-    title: "Datasets to a GPU box",
-    text: "Big files over hotel Wi-Fi. A send that stops carries on from where it was.",
-  },
-  {
-    title: "A file from a teammate",
-    text: "They ask to send it, you approve, and it's on your machine. No chat attachment limits.",
-  },
+  { title: "A build to a server", text: "Hand the tarball you just built to the machine that runs it, without setting up a share." },
+  { title: "Datasets to a GPU box", text: "Big files over hotel Wi-Fi. A send that stops carries on from where it was." },
+  { title: "A file from a teammate", text: "They ask to send it, you approve, and it's on your machine. No chat attachment limits." },
   { title: "Grab it from a browser", text: "Download what landed on a machine from the console, on any computer." },
 ]
 
@@ -63,97 +54,42 @@ const commands: [string, string][] = [
   uses={uses}
   commands={commands}
 >
-  <p slot="lede">
-    Name the file and the machine. It lands in that machine's Inbox, even if the connection drops halfway.
-  </p>
+  <p slot="lede">Name the file and the machine. It lands in that machine's Inbox, even if the connection drops halfway.</p>
 
   <div slot="visual" class="stage hv">
     <div class="d-float finder">
-      <div class="browser">
-        <i></i>
-        <i></i>
-        <i></i>
-        <span class="path d-mono">studio · Paperboat / Inbox</span>
-      </div>
+      <div class="browser"><i></i><i></i><i></i><span class="path d-mono">studio · Paperboat / Inbox</span></div>
       <ul class="files">
-        <li class="head">
-          <span>Name</span>
-          <span>Size</span>
-        </li>
-        <li>
-          <span>
-            <i class="ext pdf">PDF</i>report.pdf
-          </span>
-          <span>2.1 MB</span>
-        </li>
-        <li>
-          <span>
-            <i class="ext csv">CSV</i>data.csv
-          </span>
-          <span>640 KB</span>
-        </li>
-        <li>
-          <span>
-            <i class="ext fig">FIG</i>design-v2.fig
-          </span>
-          <span>38 MB</span>
-        </li>
-        <li class="new">
-          <span>
-            <i class="ext tar">TAR</i>dataset.tar
-          </span>
-          <span>arriving</span>
-        </li>
+        <li class="head"><span>Name</span><span>Size</span></li>
+        <li><span><i class="ext pdf">PDF</i>report.pdf</span><span>2.1 MB</span></li>
+        <li><span><i class="ext csv">CSV</i>data.csv</span><span>640 KB</span></li>
+        <li><span><i class="ext fig">FIG</i>design-v2.fig</span><span>38 MB</span></li>
+        <li class="new"><span><i class="ext tar">TAR</i>dataset.tar</span><span>arriving</span></li>
       </ul>
     </div>
     <div class="d-float send">
-      <p class="d-mono label">
-        dataset.tar <Icon name="arrow-right" class="link-arrow" /> gpu-box
-      </p>
-      <div class="track" aria-hidden="true">
-        <span></span>
-      </div>
+      <p class="d-mono label">dataset.tar <Icon name="arrow-right" class="link-arrow" /> gpu-box</p>
+      <div class="track" aria-hidden="true"><span></span></div>
       <p class="sub">Resumed after the Wi-Fi dropped</p>
       <ul class="kv">
-        <li>
-          <span>Encrypted</span>
-          <code>end to end</code>
-        </li>
-        <li>
-          <span>Mode</span>
-          <code>Unlimited</code>
-        </li>
+        <li><span>Encrypted</span><code>end to end</code></li>
+        <li><span>Mode</span><code>Unlimited</code></li>
       </ul>
     </div>
   </div>
 
-  <Row
-    id="inbox-title"
-    title="It lands in the Inbox"
-    points={["No path to type", "Nothing gets overwritten", "Open it in your file manager or the console"]}
-  >
+  <Row id="inbox-title" title="It lands in the Inbox" points={["No path to type", "Nothing gets overwritten", "Open it in your file manager or the console"]}>
     <p>Every machine has an Inbox folder. Whatever you send it shows up there, ready to open.</p>
     <Fragment slot="stage">
       <div class="back d-float">
-        <div class="browser">
-          <i></i>
-          <i></i>
-          <i></i>
-          <span class="path d-mono">~/Downloads/Paperboat</span>
-        </div>
+        <div class="browser"><i></i><i></i><i></i><span class="path d-mono">~/Downloads/Paperboat</span></div>
         <ul class="icons">
-          <li>
-            <i class="ext pdf">PDF</i>report.pdf
-          </li>
-          <li>
-            <i class="ext csv">CSV</i>data.csv
-          </li>
+          <li><i class="ext pdf">PDF</i>report.pdf</li>
+          <li><i class="ext csv">CSV</i>data.csv</li>
         </ul>
       </div>
       <div class="front d-float toast">
-        <span class="tick" aria-hidden="true">
-          ✓
-        </span>
+        <span class="tick" aria-hidden="true">✓</span>
         <div>
           <b>data.csv delivered to studio</b>
           <p>Checked on arrival.</p>
@@ -162,60 +98,29 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row
-    id="large-title"
-    title="Big files, bad Wi-Fi"
-    flip
-    points={[
-      "A stopped send picks up from the last byte that arrived",
-      "Up to 2 GB per send through any network",
-      "Unlimited mode: any size, straight between machines or your own relay",
-    ]}
-  >
+  <Row id="large-title" title="Big files, bad Wi-Fi" flip points={["A stopped send picks up from the last byte that arrived", "Up to 2 GB per send through any network", "Unlimited mode: any size, straight between machines or your own relay"]}>
     <p>The train goes into a tunnel halfway through a 40 GB dataset. When the signal is back, the send carries on.</p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float progress">
-          <div class="fhead">
-            <b>
-              dataset.tar <Icon name="arrow-right" class="link-arrow" /> gpu-box
-            </b>
-            <span>Unlimited</span>
-          </div>
+          <div class="fhead"><b>dataset.tar <Icon name="arrow-right" class="link-arrow" /> gpu-box</b><span>Unlimited</span></div>
           <ol class="stops">
-            <li>
-              <span class="d-mono t">0%</span>Sending, straight to gpu-box
-            </li>
-            <li class="cut">
-              <span class="d-mono t">61%</span>Connection lost
-            </li>
-            <li>
-              <span class="d-mono t">61%</span>Back, carrying on from the last byte
-            </li>
-            <li class="done">
-              <span class="d-mono t">100%</span>Delivered and checked
-            </li>
+            <li><span class="d-mono t">0%</span>Sending, straight to gpu-box</li>
+            <li class="cut"><span class="d-mono t">61%</span>Connection lost</li>
+            <li><span class="d-mono t">61%</span>Back, carrying on from the last byte</li>
+            <li class="done"><span class="d-mono t">100%</span>Delivered and checked</li>
           </ol>
           <ul class="kv modes">
-            <li>
-              <span>Automatic</span>
-              <code>up to 2 GB, any network</code>
-            </li>
-            <li>
-              <span>Unlimited</span>
-              <code>any size, direct or your relay</code>
-            </li>
+            <li><span>Automatic</span><code>up to 2 GB, any network</code></li>
+            <li><span>Unlimited</span><code>any size, direct or your relay</code></li>
           </ul>
         </div>
+
       </div>
     </Fragment>
   </Row>
 
-  <Row
-    id="team-title"
-    title="Files from your team"
-    points={["A teammate asks, you approve", "Or accept them automatically", "Approve from pb or the console"]}
-  >
+  <Row id="team-title" title="Files from your team" points={["A teammate asks, you approve", "Or accept them automatically", "Approve from pb or the console"]}>
     <p>A teammate has the new designs. They ask to send them to your machine, and you approve once.</p>
     <Fragment slot="stage">
       <div class="solo">
@@ -237,34 +142,14 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row
-    id="path-title"
-    title="Only the two machines can read it"
-    flip
-    points={[
-      "Encrypted end to end",
-      "Nothing is kept on a server in between",
-      "Checked on arrival before the send counts as done",
-    ]}
-  >
-    <p>
-      The file goes from one machine to the other. When they can't connect directly, a relay passes the encrypted bytes
-      along and keeps nothing.
-    </p>
+  <Row id="path-title" title="Only the two machines can read it" flip points={["Encrypted end to end", "Nothing is kept on a server in between", "Checked on arrival before the send counts as done"]}>
+    <p>The file goes from one machine to the other. When they can't connect directly, a relay passes the encrypted bytes along and keeps nothing.</p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="path-map">
-          <div class="d-float node">
-            <b>laptop</b>
-            <p>encrypts</p>
-          </div>
-          <div class="link">
-            <span>direct</span>
-          </div>
-          <div class="d-float node">
-            <b>studio</b>
-            <p>decrypts and checks</p>
-          </div>
+          <div class="d-float node"><b>laptop</b><p>encrypts</p></div>
+          <div class="link"><span>direct</span></div>
+          <div class="d-float node"><b>studio</b><p>decrypts and checks</p></div>
         </div>
         <div class="relay">
           <span class="d-float">relay · sees only encrypted bytes, stores nothing</span>

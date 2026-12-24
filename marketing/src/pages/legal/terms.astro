@@ -21,14 +21,9 @@ const sections: [string, string][] = [
 ]
 ---
 
-<Legal
-  slug="terms"
-  description="The agreement between you and Paperboat for the hosted service: accounts, plans, payment, suspension and liability."
-  {sections}
->
+<Legal slug="terms" description="The agreement between you and Paperboat for the hosted service: accounts, plans, payment, suspension and liability." {sections}>
   <p slot="intro">
-    These terms are the agreement between you and Paperboat (“we”, “us”) for the hosted Paperboat service. Paperboat is
-    operated by
+    These terms are the agreement between you and Paperboat (“we”, “us”) for the hosted Paperboat service. Paperboat is operated by
     <Fact name="operators" />.
   </p>
 
@@ -36,12 +31,9 @@ const sections: [string, string][] = [
     <h2>1. Agreement</h2>
     <div class="prose">
       <p>
-        By creating an account or paying for a plan, you accept these terms, the{" "}
-        <a href="/legal/acceptable-use/">Acceptable Use Policy</a>
-        and the <a href="/legal/refunds/">Refund Policy</a>. The <a href="/legal/privacy/">Privacy Policy</a> covers
-        personal data, and the
-        <a href="/legal/dpa/">Data Processing Addendum</a> applies where data protection law requires one. These terms
-        take effect on
+        By creating an account or paying for a plan, you accept these terms, the <a href="/legal/acceptable-use/">Acceptable Use Policy</a>
+        and the <a href="/legal/refunds/">Refund Policy</a>. The <a href="/legal/privacy/">Privacy Policy</a> covers personal data, and the
+        <a href="/legal/dpa/">Data Processing Addendum</a> applies where data protection law requires one. These terms take effect on
         <Fact name="effective" />. If you accept them for an organisation, you confirm you may bind it.
       </p>
     </div>
@@ -52,17 +44,11 @@ const sections: [string, string][] = [
     <div class="prose">
       <ul>
         <li>You must be at least 16, and an adult to buy a paid plan.</li>
+        <li>One account is for one person. People who work together use a team; its owner manages members, access and seats.</li>
+        <li>You are responsible for everything done with your account, machines, tokens and keys. Tell us at once if someone else has access.</li>
         <li>
-          One account is for one person. People who work together use a team; its owner manages members, access and
-          seats.
-        </li>
-        <li>
-          You are responsible for everything done with your account, machines, tokens and keys. Tell us at once if
-          someone else has access.
-        </li>
-        <li>
-          You may not use Paperboat if you are subject to UN, EU, UK or US sanctions, or are in a sanctioned place. You
-          must also comply with export control laws. Breaking this is a material breach.
+          You may not use Paperboat if you are subject to UN, EU, UK or US sanctions, or are in a sanctioned place. You must also comply with export
+          control laws. Breaking this is a material breach.
         </li>
       </ul>
     </div>
@@ -73,20 +59,17 @@ const sections: [string, string][] = [
     <div class="prose">
       <p>
         Traffic between your machines is end-to-end encrypted. Public tunnels are not: HTTPS ends at our edge. See
-        <a href="/security/">Security</a>. We do not guarantee availability. We may change features; if a change removes
-        something you pay for, we tell you first and you may cancel. Beta features may change or end without notice.
+        <a href="/security/">Security</a>. We do not guarantee availability. We may change features; if a change removes something you pay
+        for, we tell you first and you may cancel. Beta features may change or end without notice.
       </p>
       <p>
-        Plans have limits, and traffic through our relays and edges has a monthly fair-use amount, then a slower rate.
-        Both are on the
-        <a href="/pricing/">pricing page</a> and in the{" "}
-        <a href="/legal/acceptable-use/#fair-use">Acceptable Use Policy</a>.
+        Plans have limits, and traffic through our relays and edges has a monthly fair-use amount, then a slower rate. Both are on the
+        <a href="/pricing/">pricing page</a> and in the <a href="/legal/acceptable-use/#fair-use">Acceptable Use Policy</a>.
       </p>
       <p>
-        Third-party services you connect, such as identity providers, your S3 bucket, Git hosts and our payment
-        processor, follow their own terms, and we are not responsible for them. Relays and tunnel servers you host
-        yourself are your responsibility: their setup, security, TLS, legal compliance and any notices to their users.
-        The <a href="/legal/dpa/">DPA</a> covers only what reaches our managed systems.
+        Third-party services you connect, such as identity providers, your S3 bucket, Git hosts and our payment processor, follow their own
+        terms, and we are not responsible for them. Relays and tunnel servers you host yourself are your responsibility: their setup, security,
+        TLS, legal compliance and any notices to their users. The <a href="/legal/dpa/">DPA</a> covers only what reaches our managed systems.
       </p>
     </div>
   </section>
@@ -95,14 +78,14 @@ const sections: [string, string][] = [
     <h2>4. Your content</h2>
     <div class="prose">
       <p>
-        What is on your machines and what you send or publish stays yours. You give us only the permission needed to run
-        the service and act on abuse. You are responsible for what you run and publish, and for having the right to
-        publish it. We do not use your content to train AI models. We may use feedback you give us freely.
+        What is on your machines and what you send or publish stays yours. You give us only the permission needed to run the service and act on
+        abuse. You are responsible for what you run and publish, and for having the right to publish it. We do not use your content to train AI
+        models. We may use feedback you give us freely.
       </p>
       <p>
-        Do not put regulated data through Paperboat, such as health data under HIPAA, payment card data or
-        special-category personal data, without a separate written agreement with us. You are responsible for the
-        notices and consents your law requires for session recording, audit logs or employee monitoring.
+        Do not put regulated data through Paperboat, such as health data under HIPAA, payment card data or special-category personal data,
+        without a separate written agreement with us. You are responsible for the notices and consents your law requires for session
+        recording, audit logs or employee monitoring.
       </p>
     </div>
   </section>
@@ -111,30 +94,15 @@ const sections: [string, string][] = [
     <h2>5. Plans and payment</h2>
     <div class="prose">
       <ul>
-        <li>
-          Prices are on the pricing page and in the console. Stripe takes payment. Taxes are added where required.
-        </li>
-        <li>
-          Paid plans renew automatically until you cancel. Cancelling in the console stops the next renewal; the plan
-          runs to the end of the paid period.
-        </li>
+        <li>Prices are on the pricing page and in the console. Stripe takes payment. Taxes are added where required.</li>
+        <li>Paid plans renew automatically until you cancel. Cancelling in the console stops the next renewal; the plan runs to the end of the paid period.</li>
         <li>We email you at least 30 days before a price increase, which applies from your next renewal.</li>
+        <li>Added seats are charged at once for the rest of the period. Removed seats stay paid until the next billing date.</li>
+        <li>Top-ups are bought once, on a paid plan, and end with that month's allowance. Team add-ons are billed with the subscription and renew with it.</li>
+        <li>Payments are not refunded except where the law requires it; see the <a href="/legal/refunds/">Refund Policy</a>.</li>
         <li>
-          Added seats are charged at once for the rest of the period. Removed seats stay paid until the next billing
-          date.
-        </li>
-        <li>
-          Top-ups are bought once, on a paid plan, and end with that month's allowance. Team add-ons are billed with the
-          subscription and renew with it.
-        </li>
-        <li>
-          Payments are not refunded except where the law requires it; see the{" "}
-          <a href="/legal/refunds/">Refund Policy</a>.
-        </li>
-        <li>
-          Consumers in the EU and the UK can withdraw within 14 days of buying. Because you ask at checkout for the
-          service to start at once, you then pay for the service up to that day and we refund the rest. How to withdraw
-          is in the
+          Consumers in the EU and the UK can withdraw within 14 days of buying. Because you ask at checkout for the service to start at once, you
+          then pay for the service up to that day and we refund the rest. How to withdraw is in the
           <a href="/legal/refunds/#withdrawal">Refund Policy</a>. Business customers have no right of withdrawal.
         </li>
         <li>If a payment stays unpaid 7 days after it fails, the workspace moves to the Free plan's limits.</li>
@@ -145,15 +113,12 @@ const sections: [string, string][] = [
   <section id="termination">
     <h2>6. Suspension and termination</h2>
     <div class="prose">
+      <p>You can cancel, remove machines or delete your account at any time in the console. Deleting your account is permanent and cannot be undone.</p>
       <p>
-        You can cancel, remove machines or delete your account at any time in the console. Deleting your account is
-        permanent and cannot be undone.
-      </p>
-      <p>
-        We may block a link, suspend or close an account if you break these terms or the Acceptable Use Policy, put
-        others at risk, dispute a valid charge, or the law requires it. We may act with or without notice; where
-        practical and safe, we tell you and you can appeal. We may also close an account or stop the service without
-        cause on 30 days' notice, and then refund the unused prepaid part.
+        We may block a link, suspend or close an account if you break these terms or the Acceptable Use Policy, put others at risk, dispute a
+        valid charge, or the law requires it. We may act with or without notice; where practical and safe, we tell you and you can appeal.
+        We may also close an account or stop the service without cause on
+        30 days' notice, and then refund the unused prepaid part.
       </p>
       <p>Sections 4, 7 to 11 and 13, and payments already due, survive termination.</p>
     </div>
@@ -163,13 +128,9 @@ const sections: [string, string][] = [
     <h2>7. Open source</h2>
     <div class="prose">
       <p>
-        The source code at{" "}
-        <a href={sourceUrl} target="_blank" rel="noopener">
-          {sourceUrl.replace("https://", "")}
-        </a>{" "}
-        is governed by its licences (MIT and AGPL-3.0, and a commercial licence for the <code>server/ee</code> folder),
-        not these terms. The hosted service, this website, the docs and the Paperboat name and logo are ours. You may
-        not bypass the service's security, metering or access controls.
+        The source code at <a href={sourceUrl} target="_blank" rel="noopener">{sourceUrl.replace("https://", "")}</a> is governed by its licences (MIT and
+        AGPL-3.0, and a commercial licence for the <code>server/ee</code> folder), not these terms. The hosted service, this website, the docs and the
+        Paperboat name and logo are ours. You may not bypass the service's security, metering or access controls.
       </p>
     </div>
   </section>
@@ -178,10 +139,10 @@ const sections: [string, string][] = [
     <h2>8. No warranty</h2>
     <div class="prose">
       <p>
-        To the extent the law allows, the service is provided “as is” and “as available”, without warranties of any
-        kind, including merchantability, fitness for a purpose, title, non-infringement, or uninterrupted, error-free or
-        secure operation. The service is not for high-risk uses where failure could cause injury or major damage. Back
-        up what matters to you. If you lose your ENV master password and recovery code, we cannot recover your values.
+        To the extent the law allows, the service is provided “as is” and “as available”, without warranties of any kind, including merchantability,
+        fitness for a purpose, title, non-infringement, or uninterrupted, error-free or secure operation. The service is not for high-risk uses
+        where failure could cause injury or major damage. Back up what matters to you. If you lose your ENV master password and
+        recovery code, we cannot recover your values.
       </p>
     </div>
   </section>
@@ -191,17 +152,9 @@ const sections: [string, string][] = [
     <div class="prose">
       <p>To the extent the law allows:</p>
       <ol>
-        <li>
-          Neither side is liable for indirect or consequential loss, or for lost profits, revenue, data or goodwill.
-        </li>
-        <li>
-          Each side's total liability is limited to the greater of what you paid us in the 12 months before the claim
-          and US $100.
-        </li>
-        <li>
-          These limits do not apply to your payment obligations, your indemnity, fraud, gross negligence, intent, or
-          death or injury caused by negligence.
-        </li>
+        <li>Neither side is liable for indirect or consequential loss, or for lost profits, revenue, data or goodwill.</li>
+        <li>Each side's total liability is limited to the greater of what you paid us in the 12 months before the claim and US $100.</li>
+        <li>These limits do not apply to your payment obligations, your indemnity, fraud, gross negligence, intent, or death or injury caused by negligence.</li>
       </ol>
     </div>
   </section>
@@ -210,9 +163,8 @@ const sections: [string, string][] = [
     <h2>10. Indemnity</h2>
     <div class="prose">
       <p>
-        You will cover our reasonable costs and liabilities from third-party claims about what you ran or published
-        through Paperboat, or about your breach of these terms. This does not apply to consumers where the law forbids
-        it.
+        You will cover our reasonable costs and liabilities from third-party claims about what you ran or published through Paperboat, or about
+        your breach of these terms. This does not apply to consumers where the law forbids it.
       </p>
     </div>
   </section>
@@ -221,8 +173,8 @@ const sections: [string, string][] = [
     <h2>11. Law and disputes</h2>
     <div class="prose">
       <p>
-        These terms are governed by the law of <Fact name="law" />. Disputes go to <Fact name="courts" />. Consumers
-        keep the mandatory protections and courts of the country where they live.
+        These terms are governed by the law of <Fact name="law" />. Disputes go to <Fact name="courts" />. Consumers keep the mandatory
+        protections and courts of the country where they live.
       </p>
     </div>
   </section>
@@ -231,8 +183,8 @@ const sections: [string, string][] = [
     <h2>12. Changes</h2>
     <div class="prose">
       <p>
-        We email you at least 30 days before a material change takes effect, unless law or security requires sooner. If
-        you do not agree, cancel before then.
+        We email you at least 30 days before a material change takes effect, unless law or security requires sooner. If you do not agree,
+        cancel before then.
       </p>
     </div>
   </section>
@@ -241,14 +193,8 @@ const sections: [string, string][] = [
     <h2>13. General</h2>
     <div class="prose">
       <ul>
-        <li>
-          You may not transfer these terms without our consent. We may transfer them to a successor of the service and
-          will email you if we do.
-        </li>
-        <li>
-          These terms and the policies they name are the whole agreement. An unenforceable part does not affect the
-          rest. Not enforcing a right is not a waiver.
-        </li>
+        <li>You may not transfer these terms without our consent. We may transfer them to a successor of the service and will email you if we do.</li>
+        <li>These terms and the policies they name are the whole agreement. An unenforceable part does not affect the rest. Not enforcing a right is not a waiver.</li>
         <li>Neither side is responsible for events outside its reasonable control.</li>
         <li>You agree to receive notices electronically, by email or in the console.</li>
       </ul>
@@ -258,9 +204,7 @@ const sections: [string, string][] = [
   <section id="contact">
     <h2>14. Contact</h2>
     <div class="prose">
-      <p>
-        Paperboat, operated by <Fact name="operators" />. <Fact name="address" />. <Fact name="contactEmail" />.
-      </p>
+      <p>Paperboat, operated by <Fact name="operators" />. <Fact name="address" />. <Fact name="contactEmail" />.</p>
     </div>
   </section>
 </Legal>

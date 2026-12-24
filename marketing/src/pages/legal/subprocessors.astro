@@ -8,11 +8,7 @@ const sections: [string, string][] = [
 ]
 // [provider, purpose, data] (confirmed 2026-12-02).
 const providers = [
-  [
-    "Hetzner Online GmbH",
-    "Hosting: control plane, relays, edges, diagnostics, our backup error tracker",
-    "Data the service holds; relayed ciphertext; public link requests in transit",
-  ],
+  ["Hetzner Online GmbH", "Hosting: control plane, relays, edges, diagnostics, our backup error tracker", "Data the service holds; relayed ciphertext; public link requests in transit"],
   ["PlanetScale, Inc.", "Database", "Data the service stores"],
   ["WorkOS, Inc.", "Sign-in and single sign-on", "Email, name, sign-in identifiers"],
   ["Stripe, Inc.", "Payments and tax", "Billing details and card data (card data stays with Stripe)"],
@@ -23,36 +19,19 @@ const providers = [
 ]
 ---
 
-<Legal
-  slug="subprocessors"
-  description="The service providers that process personal data for Paperboat, and what each one does and receives."
-  {sections}
->
+<Legal slug="subprocessors" description="The service providers that process personal data for Paperboat, and what each one does and receives." {sections}>
   <p slot="intro">
-    These providers process personal data for us under contracts at least as protective as ours. None can read
-    end-to-end encrypted traffic or ENV values.
+    These providers process personal data for us under contracts at least as protective as ours. None can read end-to-end encrypted traffic or
+    ENV values.
   </p>
 
   <section id="list">
     <h2>Current list</h2>
     <div class="scroll">
       <table class="facts stack">
-        <thead>
-          <tr>
-            <th scope="col">Provider</th>
-            <th scope="col">Purpose</th>
-            <th scope="col">Data</th>
-          </tr>
-        </thead>
+        <thead><tr><th scope="col">Provider</th><th scope="col">Purpose</th><th scope="col">Data</th></tr></thead>
         <tbody>
-          {providers.map(([provider, ...cells]) => (
-            <tr>
-              <th scope="row">{provider}</th>
-              {cells.map((cell, i) => (
-                <td data-label={["Purpose", "Data"][i]}>{cell}</td>
-              ))}
-            </tr>
-          ))}
+          {providers.map(([provider, ...cells]) => <tr><th scope="row">{provider}</th>{cells.map((cell, i) => <td data-label={["Purpose", "Data"][i]}>{cell}</td>)}</tr>)}
         </tbody>
       </table>
     </div>
@@ -65,8 +44,8 @@ const providers = [
     <h2>Changes</h2>
     <div class="prose">
       <p>
-        We update this page 30 days before a new provider starts and email workspace owners. You may object on
-        reasonable data-protection grounds to <Fact name="contactEmail" />.
+        We update this page 30 days before a new provider starts and email workspace owners. You may object on reasonable data-protection
+        grounds to <Fact name="contactEmail" />.
       </p>
     </div>
   </section>

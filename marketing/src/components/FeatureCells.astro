@@ -29,21 +29,21 @@ const items = cells.map(([slug, line]) => {
 ---
 
 <div class="cells">
-  {items.map((item) => (
-    <a class="cell" href={`/features/${item.slug}/`}>
-      <b>{item.name}</b>
-      <span class="line">{item.line}</span>
-    </a>
-  ))}
+  {
+    items.map((item) => (
+      <a class="cell" href={`/features/${item.slug}/`}>
+        <b>{item.name}</b>
+        <span class="line">{item.line}</span>
+      </a>
+    ))
+  }
   <div class="free">
     <div class="free-top">
       <div>
         <b>One command installs all of it.</b>
         <p>No card needed.</p>
       </div>
-      <a href="/pricing/">
-        See pricing <Icon name="arrow-right" class="link-arrow" />
-      </a>
+      <a href="/pricing/">See pricing <Icon name="arrow-right" class="link-arrow" /></a>
     </div>
     <Install tone="dark" />
   </div>

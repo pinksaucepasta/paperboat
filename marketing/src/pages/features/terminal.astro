@@ -32,22 +32,10 @@ const faq = [
 ]
 
 const uses = [
-  {
-    title: "Jobs that run all night",
-    text: "Start a training run, a build or a migration, close the laptop and go home. It's still running in the morning.",
-  },
-  {
-    title: "Bad connections",
-    text: "A train, hotel Wi-Fi, your phone's hotspot. When the network comes back, so does your shell.",
-  },
-  {
-    title: "Desk to sofa",
-    text: "Start on the desktop, carry on from the laptop or a browser tab. It's the same shell, mid-command.",
-  },
-  {
-    title: "Fixing it together",
-    text: "Share a live shell with a teammate. They watch, then type with you, and you take it back when you're done.",
-  },
+  { title: "Jobs that run all night", text: "Start a training run, a build or a migration, close the laptop and go home. It's still running in the morning." },
+  { title: "Bad connections", text: "A train, hotel Wi-Fi, your phone's hotspot. When the network comes back, so does your shell." },
+  { title: "Desk to sofa", text: "Start on the desktop, carry on from the laptop or a browser tab. It's the same shell, mid-command." },
+  { title: "Fixing it together", text: "Share a live shell with a teammate. They watch, then type with you, and you take it back when you're done." },
 ]
 
 const commands: [string, string][] = [
@@ -70,14 +58,12 @@ const commands: [string, string][] = [
   uses={uses}
   commands={commands}
 >
-  <p slot="lede">
-    Open a shell on any of your machines. Close the laptop, switch networks, come back tomorrow: it's still running.
-  </p>
+  <p slot="lede">Open a shell on any of your machines. Close the laptop, switch networks, come back tomorrow: it's still running.</p>
 
   <div slot="visual" class="stage hv">
     <div class="dark hv-term">
       <div class="bar d-mono">ana@studio · train.sh</div>
-      <pre class="d-mono">ana@studio:~$ ./train.sh
+<pre class="d-mono">ana@studio:~$ ./train.sh
 epoch  1/40   loss 2.31
 epoch  2/40   loss 1.97
 <span class="dim">· · ·  you were away  · · ·</span>
@@ -95,68 +81,29 @@ epoch 31/40   loss 0.42<span class="caret"></span></pre>
       <div class="d-float open-on">
         <p class="d-mono">Open on</p>
         <ul>
-          <li>
-            <i class="on"></i>MacBook <span>typing</span>
-          </li>
-          <li>
-            <i class="on"></i>Desktop <span>watching</span>
-          </li>
-          <li>
-            <i></i>Browser <span>closed</span>
-          </li>
+          <li><i class="on"></i>MacBook <span>typing</span></li>
+          <li><i class="on"></i>Desktop <span>watching</span></li>
+          <li><i></i>Browser <span>closed</span></li>
         </ul>
       </div>
     </div>
   </div>
 
-  <Row
-    id="away-title"
-    title="Close the laptop. It keeps going."
-    points={[
-      "The shell runs on the machine, not on your laptop",
-      "What you missed is shown when you return",
-      "Reconnects by itself after sleep or a network change",
-    ]}
-  >
+  <Row id="away-title" title="Close the laptop. It keeps going." points={["The shell runs on the machine, not on your laptop", "What you missed is shown when you return", "Reconnects by itself after sleep or a network change"]}>
     <p>Your laptop is only a window into the shell. Shut the window and the work carries on where it runs.</p>
     <Fragment slot="stage">
       <div class="solo">
         <ol class="day d-float">
-          <li>
-            <span class="d-mono t">18:04</span>
-            <b>You close the laptop</b>
-            <em>train.sh at epoch 2</em>
-          </li>
-          <li class="mid">
-            <span class="d-mono t">23:40</span>
-            <b>The Wi-Fi at home drops</b>
-            <em>nothing on studio notices</em>
-          </li>
-          <li class="mid">
-            <span class="d-mono t">03:15</span>
-            <b>Still training</b>
-            <em>epoch 22, on studio</em>
-          </li>
-          <li>
-            <span class="d-mono t">09:12</span>
-            <b>You open the laptop</b>
-            <em class="good">epoch 31, live again</em>
-          </li>
+          <li><span class="d-mono t">18:04</span><b>You close the laptop</b><em>train.sh at epoch 2</em></li>
+          <li class="mid"><span class="d-mono t">23:40</span><b>The Wi-Fi at home drops</b><em>nothing on studio notices</em></li>
+          <li class="mid"><span class="d-mono t">03:15</span><b>Still training</b><em>epoch 22, on studio</em></li>
+          <li><span class="d-mono t">09:12</span><b>You open the laptop</b><em class="good">epoch 31, live again</em></li>
         </ol>
       </div>
     </Fragment>
   </Row>
 
-  <Row
-    id="screens-title"
-    title="One shell, on every screen"
-    flip
-    points={[
-      "From any of your computers, or a browser tab",
-      "Type in one and it shows in all of them",
-      "Your own shell: bash, zsh, fish or PowerShell",
-    ]}
-  >
+  <Row id="screens-title" title="One shell, on every screen" flip points={["From any of your computers, or a browser tab", "Type in one and it shows in all of them", "Your own shell: bash, zsh, fish or PowerShell"]}>
     <p>Start a deploy on the desktop and watch it finish from the laptop. Nothing to hand over: it's the same shell.</p>
     <Fragment slot="stage">
       <div class="screens">
@@ -173,12 +120,7 @@ pushing…<span class="caret dark-caret"></span></pre>
 pushing…<span class="caret dark-caret"></span></pre>
         </div>
         <div class="screen d-float">
-          <div class="browser">
-            <i></i>
-            <i></i>
-            <i></i>
-            <span class="url">console · studio</span>
-          </div>
+          <div class="browser"><i></i><i></i><i></i><span class="url">console · studio</span></div>
           <pre class="d-mono">$ make deploy
 <span class="ok">✓</span> built api
 pushing…<span class="caret dark-caret"></span></pre>
@@ -187,53 +129,21 @@ pushing…<span class="caret dark-caret"></span></pre>
     </Fragment>
   </Row>
 
-  <Row
-    id="sessions-title"
-    title="A session for each job"
-    points={[
-      "Name them: build, logs, db",
-      "Each keeps its own history and running program",
-      "See them all in the console, on every machine",
-    ]}
-  >
+  <Row id="sessions-title" title="A session for each job" points={["Name them: build, logs, db", "Each keeps its own history and running program", "See them all in the console, on every machine"]}>
     <p>Keep a build in one shell and the logs in another, on as many machines as you like. Switch whenever you want.</p>
     <Fragment slot="stage">
       <figure class="solo shot">
-        <Image
-          src={terminals}
-          alt="The console's Terminals page: four open terminals on studio, gpu-box and staging, one in use."
-          widths={[1136, 2272]}
-          sizes="(min-width: 900px) 680px, 100vw"
-          format="png"
-        />
+        <Image src={terminals} alt="The console's Terminals page: four open terminals on studio, gpu-box and staging, one in use." widths={[1136, 2272]} sizes="(min-width: 900px) 680px, 100vw" format="png" />
       </figure>
     </Fragment>
   </Row>
 
-  <Row
-    id="together-title"
-    title="Two people, one shell"
-    flip
-    points={[
-      "They watch first, then type if you let them",
-      "Remove them and they're out at once",
-      "Record it and play it back later",
-    ]}
-  >
-    <p>
-      Something is broken and you want a second pair of eyes. Share the shell you're in instead of pasting screenshots
-      into chat.
-    </p>
+  <Row id="together-title" title="Two people, one shell" flip points={["They watch first, then type if you let them", "Remove them and they're out at once", "Record it and play it back later"]}>
+    <p>Something is broken and you want a second pair of eyes. Share the shell you're in instead of pasting screenshots into chat.</p>
     <Fragment slot="stage">
       <div class="back dark pair-term">
-        <div class="bar d-mono pair-bar">
-          <span>raj@prod-2 · shared</span>
-          <span class="faces">
-            <i class="a">r</i>
-            <i class="b">m</i>
-          </span>
-        </div>
-        <pre class="d-mono">raj@prod-2:~$ df -h /var
+        <div class="bar d-mono pair-bar"><span>raj@prod-2 · shared</span><span class="faces"><i class="a">r</i><i class="b">m</i></span></div>
+<pre class="d-mono">raj@prod-2:~$ df -h /var
 /dev/sda1  50G  50G  0  100%
 raj@prod-2:~$ du -sh /var/log/*
 <span class="dim">41G  /var/log/api</span></pre>

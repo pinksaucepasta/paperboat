@@ -17,10 +17,7 @@ const sections = [
 ]
 
 const headers = [
-  [
-    "Paperboat-User-Id",
-    "The person's ID. It stays the same when the name or email changes, so use it as the key in your data.",
-  ],
+  ["Paperboat-User-Id", "The person's ID. It stays the same when the name or email changes, so use it as the key in your data."],
   ["Paperboat-User-Email", "The person's email."],
   ["Paperboat-User-Name", "The person's name, if they have set one."],
 ]
@@ -45,124 +42,86 @@ User ID: usr_1a2b3c`
 <Page
   title="Build on Paperboat | Paperboat"
   description="Open an app on your machine under a private name, with HTTPS and the visitor's name, and write no login page."
-  schema={[
-    breadcrumbSchema(Astro.site, [
-      ["Docs", "/docs/"],
-      ["Build on Paperboat", "/docs/build-on-paperboat/"],
-    ]),
-  ]}
+  schema={[breadcrumbSchema(Astro.site, [["Docs", "/docs/"], ["Build on Paperboat", "/docs/build-on-paperboat/"]])]}
 >
   <Head title="Build on Paperboat" eyebrow="Docs" eyebrowHref="/docs/">
     <p>
-      Run an app on one of your machines and open it from your other devices under a private name, with HTTPS, and with
-      the name of the person who opens it. You write no login page and open no port to the internet.
+      Run an app on one of your machines and open it from your other devices under a private name, with HTTPS, and with the name of the
+      person who opens it. You write no login page and open no port to the internet.
     </p>
   </Head>
 
   <div class="wrap layout">
     <nav class="toc" aria-label="On this page">
       <ol>
-        {sections.map(([id, label]) => (
-          <li>
-            <a href={`#${id}`}>{label}</a>
-          </li>
-        ))}
+        {sections.map(([id, label]) => <li><a href={`#${id}`}>{label}</a></li>)}
       </ol>
     </nav>
 
     <div class="body">
       <section id="names" aria-labelledby="names-title">
-        <h2 class="h2" id="names-title">
-          Private names and ports
-        </h2>
+        <h2 class="h2" id="names-title">Private names and ports</h2>
         <div class="prose">
-          <p>
-            An app that listens on port 3000 of the machine <code>studio</code> opens at:
-          </p>
+          <p>An app that listens on port 3000 of the machine <code>studio</code> opens at:</p>
           <ul>
-            <li>
-              <code>https://3000.studio.{localDomain}</code> in a browser.
-            </li>
+            <li><code>https://3000.studio.{localDomain}</code> in a browser.</li>
             <li>
               <code>studio</code>'s own <code>127.100.x.y</code> address, port 3000, for anything that is not a website.
               <code>pb resolve studio</code> prints the address.
             </li>
           </ul>
           <p>
-            These names work only on devices that are signed in to Paperboat and allowed to use the port. A workspace
-            can use a domain of its own instead of <code>{localDomain}</code>. See{" "}
-            <a href="/features/private-access/">private access</a>.
+            These names work only on devices that are signed in to Paperboat and allowed to use the port. A workspace can use a domain of
+            its own instead of <code>{localDomain}</code>. See <a href="/features/private-access/">private access</a>.
           </p>
         </div>
       </section>
 
       <section id="https" aria-labelledby="https-title">
-        <h2 class="h2" id="https-title">
-          Trusted HTTPS
-        </h2>
+        <h2 class="h2" id="https-title">Trusted HTTPS</h2>
         <div class="prose">
           <p>
-            Serve plain HTTP on <code>127.0.0.1</code>. Paperboat adds the HTTPS, with a certificate your devices trust.
-            The traffic between the devices is end-to-end encrypted.
+            Serve plain HTTP on <code>127.0.0.1</code>. Paperboat adds the HTTPS, with a certificate your devices trust. The traffic between
+            the devices is end-to-end encrypted.
           </p>
         </div>
       </section>
 
       <section id="who-may" aria-labelledby="who-may-title">
-        <h2 class="h2" id="who-may-title">
-          Who may connect
-        </h2>
+        <h2 class="h2" id="who-may-title">Who may connect</h2>
         <div class="prose">
           <p>
-            You can always reach your own machines. For a team, the workspace policy says who may reach which machine
-            and which port.
+            You can always reach your own machines. For a team, the workspace policy says who may reach which machine and which port.
             <code>pb policy explain</code> shows what a person can do.
           </p>
         </div>
       </section>
 
       <section id="machines" aria-labelledby="machines-title">
-        <h2 class="h2" id="machines-title">
-          Which machines there are
-        </h2>
+        <h2 class="h2" id="machines-title">Which machines there are</h2>
         <div class="prose">
           <p>
-            <code>pb ls --json</code> prints the machines you can use under <code>machines</code>. Each has an{" "}
-            <code>id</code>, an
+            <code>pb ls --json</code> prints the machines you can use under <code>machines</code>. Each has an <code>id</code>, an
             <code>alias</code> (its name), <code>online</code> and <code>platform</code>, so a script can pick one.
           </p>
         </div>
       </section>
 
       <section id="who" aria-labelledby="who-title">
-        <h2 class="h2" id="who-title">
-          Who is connecting
-        </h2>
+        <h2 class="h2" id="who-title">Who is connecting</h2>
         <p class="lede">Every HTTP request that reaches your app over private access carries these headers.</p>
         <div class="scroll">
           <table class="facts wide">
-            <thead>
-              <tr>
-                <th scope="col">Header</th>
-                <th scope="col">What it says</th>
-              </tr>
-            </thead>
+            <thead><tr><th scope="col">Header</th><th scope="col">What it says</th></tr></thead>
             <tbody>
-              {headers.map(([name, value]) => (
-                <tr>
-                  <th scope="row">
-                    <code>{name}</code>
-                  </th>
-                  <td>{value}</td>
-                </tr>
-              ))}
+              {headers.map(([name, value]) => <tr><th scope="row"><code>{name}</code></th><td>{value}</td></tr>)}
             </tbody>
           </table>
         </div>
         <div class="prose">
           <p>
-            When an API token or a recipe connects, there is no person. The request then has{" "}
-            <code>Paperboat-Token-Name</code> with the token's name, and none of the three headers above.
+            When an API token or a recipe connects, there is no person. The request then has <code>Paperboat-Token-Name</code> with the
+            token's name, and none of the three headers above.
           </p>
           <p>A small app in Python:</p>
         </div>
@@ -171,44 +130,38 @@ User ID: usr_1a2b3c`
           <p>Good to know:</p>
           <ul>
             <li>
-              <strong>
-                Listen on <code>127.0.0.1</code> only.
-              </strong>{" "}
-              If your app listens on all addresses, somebody on your network can connect to it directly and send fake
-              headers. So can any program on the machine itself.
+              <strong>Listen on <code>127.0.0.1</code> only.</strong> If your app listens on all addresses, somebody on your network can connect to
+              it directly and send fake headers. So can any program on the machine itself.
             </li>
             <li>Paperboat removes any copy of these headers that the visitor sends.</li>
             <li>
-              Let Paperboat do the HTTPS. Over private access, an app that handles HTTPS itself does not get the headers
-              and must not trust them, because Paperboat cannot read its traffic.
+              Let Paperboat do the HTTPS. Over private access, an app that handles HTTPS itself does not get the headers and must not trust
+              them, because Paperboat cannot read its traffic.
             </li>
             <li>
-              <a href="/features/tunnels/">Tunnels</a> open only to you, your team or people you name carry the same
-              headers. Public tunnels never do, and neither do requests with an access key.
+              <a href="/features/tunnels/">Tunnels</a> open only to you, your team or people you name carry the same headers. Public
+              tunnels never do, and neither do requests with an access key.
             </li>
             <li>Devices on the machine's network and sites behind an exit node never get them.</li>
             <li>
-              A name with letters outside ASCII is encoded as RFC 2047 describes, for example{" "}
-              <code>=?utf-8?q?Zo=C3=AB?=</code>. Most languages can decode it; in Python, use{" "}
-              <code>email.header.decode_header</code>.
+              A name with letters outside ASCII is encoded as RFC 2047 describes, for example <code>=?utf-8?q?Zo=C3=AB?=</code>. Most
+              languages can decode it; in Python, use <code>email.header.decode_header</code>.
             </li>
           </ul>
         </div>
       </section>
 
       <section id="other" aria-labelledby="other-title">
-        <h2 class="h2" id="other-title">
-          Apps that are not websites
-        </h2>
+        <h2 class="h2" id="other-title">Apps that are not websites</h2>
         <p class="lede">
-          A database, a game server or your own protocol gets its bytes unchanged. To learn who is connected, ask on the
-          machine that runs the app. Give the address your app sees the connection come from.
+          A database, a game server or your own protocol gets its bytes unchanged. To learn who is connected, ask on the machine that runs
+          the app. Give the address your app sees the connection come from.
         </p>
         <Code name="studio" text={whois} />
         <div class="prose">
           <p>
-            Add <code>--json</code> for scripts and <code>--udp</code> for a UDP app. It answers only while the
-            connection is open, and only for the account Paperboat runs as on that machine, or root.
+            Add <code>--json</code> for scripts and <code>--udp</code> for a UDP app. It answers only while the connection is open, and only
+            for the account Paperboat runs as on that machine, or root.
           </p>
         </div>
       </section>

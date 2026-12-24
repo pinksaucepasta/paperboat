@@ -16,12 +16,7 @@ interface Props {
 }
 const { slug, description, sections } = Astro.props
 const page = legalPage(slug)
-const date = new Date(`${page.updated}T00:00:00Z`).toLocaleDateString("en-GB", {
-  day: "numeric",
-  month: "long",
-  year: "numeric",
-  timeZone: "UTC",
-})
+const date = new Date(`${page.updated}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
 ---
 
 <Page
@@ -32,30 +27,17 @@ const date = new Date(`${page.updated}T00:00:00Z`).toLocaleDateString("en-GB", {
 >
   <Head title={page.title}>
     <slot name="intro" />
-    <p class="small updated">
-      Last updated <time datetime={page.updated}>{date}</time>
-    </p>
+    <p class="small updated">Last updated <time datetime={page.updated}>{date}</time></p>
   </Head>
 
   <div class="wrap layout">
     <nav class="toc" aria-label="On this page">
       <ol>
-        {sections.map(([id, label]) => (
-          <li>
-            <a href={`#${id}`}>{label}</a>
-          </li>
-        ))}
+        {sections.map(([id, label]) => <li><a href={`#${id}`}>{label}</a></li>)}
       </ol>
       <p class="others">
         Other policies:
-        {legalPages
-          .filter((other) => other.slug !== slug)
-          .map((other, i) => (
-            <>
-              {i > 0 && ", "}
-              <a href={`/legal/${other.slug}/`}>{other.short}</a>
-            </>
-          ))}
+        {legalPages.filter((other) => other.slug !== slug).map((other, i) => <>{i > 0 && ", "}<a href={`/legal/${other.slug}/`}>{other.short}</a></>)}
       </p>
     </nav>
     <div class="body legal">

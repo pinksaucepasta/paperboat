@@ -12,20 +12,8 @@ interface Props {
 const { tone } = Astro.props
 const id = `os-${Math.random().toString(36).slice(2, 8)}`
 const commands = [
-  {
-    key: "unix",
-    label: "macOS & Linux",
-    command: installCommand,
-    prompt: "$",
-    script: installScriptUrl("cli/tools/install.sh"),
-  },
-  {
-    key: "windows",
-    label: "Windows",
-    command: windowsInstallCommand,
-    prompt: ">",
-    script: installScriptUrl("cli/tools/install.ps1"),
-  },
+  { key: "unix", label: "macOS & Linux", command: installCommand, prompt: "$", script: installScriptUrl("cli/tools/install.sh") },
+  { key: "windows", label: "Windows", command: windowsInstallCommand, prompt: ">", script: installScriptUrl("cli/tools/install.ps1") },
 ]
 ---
 
@@ -33,37 +21,32 @@ const commands = [
   <input class="os-input" type="radio" name={id} id={`${id}-unix`} checked />
   <input class="os-input" type="radio" name={id} id={`${id}-windows`} data-windows-tab />
   <div class="boxes">
-    {commands.map((item) => (
-      <div class:list={["box", `os-${item.key}`]}>
-        <code class="command">
-          <span class="prompt">{item.prompt}</span> {item.command}
-        </code>
-        <button
-          class="copy"
-          type="button"
-          data-copy={item.command}
-          data-os={item.key}
-          aria-label={`Copy the ${item.label} install command`}
-        >
-          <Icon name="copy" size={18} class="when-idle" />
-          <Icon name="check" size={18} class="when-copied" />
-          <span class="visually-hidden" role="status" data-copy-status />
-        </button>
-      </div>
-    ))}
+    {
+      commands.map((item) => (
+        <div class:list={["box", `os-${item.key}`]}>
+          <code class="command">
+            <span class="prompt">{item.prompt}</span> {item.command}
+          </code>
+          <button class="copy" type="button" data-copy={item.command} data-os={item.key} aria-label={`Copy the ${item.label} install command`}>
+            <Icon name="copy" size={18} class="when-idle" />
+            <Icon name="check" size={18} class="when-copied" />
+            <span class="visually-hidden" role="status" data-copy-status />
+          </button>
+        </div>
+      ))
+    }
   </div>
   <div class="below">
     <div class="os" role="group" aria-label="Operating system">
-      {commands.map((item) => (
-        <label for={`${id}-${item.key}`}>{item.label}</label>
-      ))}
+      {commands.map((item) => <label for={`${id}-${item.key}`}>{item.label}</label>)}
     </div>
-    {commands.map((item) => (
-      <a class:list={["script", `os-${item.key}`]} href={item.script} target="_blank" rel="noopener">
-        <span class="script-long">View install script</span>
-        <span class="script-short">Source</span> <Icon name="arrow-up-right" size={14} />
-      </a>
-    ))}
+    {
+      commands.map((item) => (
+        <a class:list={["script", `os-${item.key}`]} href={item.script} target="_blank" rel="noopener">
+          <span class="script-long">View install script</span><span class="script-short">Source</span> <Icon name="arrow-up-right" size={14} />
+        </a>
+      ))
+    }
   </div>
 </div>
 
