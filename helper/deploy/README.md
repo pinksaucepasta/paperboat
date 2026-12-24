@@ -141,14 +141,16 @@ a retry. Runtime JWKS is loaded at
 startup; issuer-key updates also require a controlled service restart. Existing
 streams close on restart and are not replayed by the data-plane node.
 
-The package builder has no embedded Sentry DSN, and `pbh` itself reports only when the settings file
-`/etc/paperboat/paperboat.env` names `PAPERBOAT_SENTRY_DSN` (`pbh` reads no setting from its environment). The relay and edge
-containers report when the installation holds an owner-only (mode 0600, at most 4 KiB) file
+`package-selfhost.sh` builds `SENTRY_DSN` into `pbh` (the release's; empty in any other build). `pbh` reports its own errors there
+with the environment `self-hosted` and a random installation number, unless the settings file `/etc/paperboat/paperboat.env`
+says `PAPERBOAT_TELEMETRY=off` or names `PAPERBOAT_SENTRY_DSN` (`pbh` reads no setting from its environment). The relay and edge
+containers get `PAPERBOAT_SENTRY_ENABLED=false`, because their images carry our DSN; they
+report when the installation holds an owner-only (mode 0600, at most 4 KiB) file
 `/var/lib/paperboat-selfhost/sentry-dsn` with the DSN: when it starts a container `pbh` passes
 `PAPERBOAT_SENTRY_ENABLED=true` and `PAPERBOAT_SENTRY_DSN_FILE=<that path>` (the path, never the
 DSN, so it is not in the process list or `docker inspect`). The release is the image's own
 (`paperboat-relay:<version>` / `paperboat-edge:<version>`, baked in by the image build). On a Paperboat-managed
-(`global`) node `pbh` also passes `PAPERBOAT_REPORTING_REQUIRED=1`: without a usable DSN the container serves as before
+(`global`) node with that file `pbh` also passes `PAPERBOAT_REPORTING_REQUIRED=1`: when the DSN is not usable the container serves as before
 but its private `/readyz` reports `reporting_unconfigured` (`deploy/README.md`). Self-hosted nodes never get it;
 `PAPERBOAT_REPORTING_REQUIRED=0` in the settings file turns it off for a global node. A running
 container with an unchanged image is adopted as it is, so a new DSN file takes effect with the next

@@ -59,7 +59,7 @@ PAPERBOAT_DNS_API_TOKEN_FILE=/root/secrets/cloudflare-token
 - **What pbh sets itself** is refused in the file: `PAPERBOAT_ENV`, `PAPERBOAT_HTTP_ADDRESS`,
   `PAPERBOAT_STATE_DIRECTORY`, `PAPERBOAT_RELEASE_DIRECTORY`,
   `PAPERBOAT_TRUSTED_PROXY_CIDRS` and `PAPERBOAT_SENTRY_ENABLED` (on only when the file gives `PAPERBOAT_SENTRY_DSN`,
-  your own Sentry or GlitchTip). A name neither pbh nor
+  your own Sentry or GlitchTip; pbh's own switch is `PAPERBOAT_TELEMETRY`). A name neither pbh nor
   the server image reads is refused too, so a typo stops there; pbh asks the image (`paperboat-server settings`).
 - **Another server image:** `PAPERBOAT_SERVER_IMAGE` names it without a version; it must be one this release lists, and
   the version always comes from that signed list. `PAPERBOAT_REGISTRY_USER` and `PAPERBOAT_REGISTRY_TOKEN` (or `_FILE`)

@@ -110,6 +110,9 @@ func setupCommand(ctx context.Context, args []string, out io.Writer) error {
 }
 
 func setup(ctx context.Context, out io.Writer) error {
+	if reportsToPaperboat() {
+		fmt.Fprintln(out, "pbh reports its own errors to Paperboat: what failed, where in pbh, and a random number for this machine, never names, addresses or settings. To switch that off run: pbh setup --no-telemetry")
+	}
 	ask := terminalAsker(ctx, out)
 	file, err := settings.Load(settingsPath)
 	if errors.Is(err, os.ErrNotExist) {
@@ -142,7 +145,7 @@ func setup(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return stopped(err)
 	}
-	if err := file.Save(settingsPath); err != nil {
+	if err := errors.Join(keepNoTelemetry(file), file.Save(settingsPath)); err != nil {
 		return withMessage("the settings could not be written to "+settingsPath, err)
 	}
 	if !apply {

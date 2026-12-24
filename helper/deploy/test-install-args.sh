@@ -41,6 +41,10 @@ grep -q '^pbh check-host --api https://api.example.test --join-file ' "$join_log
 [ "$(sed -n 2p "$join_log")" = 600 ] && [ "$(sed -n 3p "$join_log")" = pbj_secret ] || fail "the token file: $(cat "$join_log")"
 [ "$(wc -l < "$join_log")" -eq 3 ] || fail "something ran after pbh refused the command: $(cat "$join_log")"
 ! grep -q pbj_secret <<< "$(sed -n 1p "$join_log")" || fail "the token is in a command line"
+# The switch of pbh's own error reports reaches its first command.
+: > "$join_log"
+PATH="$tmp/join:$PATH" PB_VERSION=2026.12.24.1 PAPERBOAT_JOIN=pbj_secret PAPERBOAT_TELEMETRY=off setsid sh "$installer" --api https://api.example.test < /dev/null > "$tmp/join.out" 2>&1 && fail "the refused command went on"
+grep -q '^pbh check-host .* --no-telemetry$' "$join_log" || fail "pbh was not told to send no reports: $(cat "$join_log")"
 # Without PB_VERSION it is the release GitHub marks Latest, never just the newest tag: that can be a release only our own servers try.
 mkdir -p "$tmp/latest"; cp "$tmp"/bin/* "$tmp/latest"
 printf '#!/bin/sh\necho "curl $*" >> "$latest_log"\ncase "$*" in *releases/latest*) echo https://github.com/example/paperboat/releases/tag/2026.12.20.3 ;; *) exit 77 ;; esac\n' > "$tmp/latest/curl"

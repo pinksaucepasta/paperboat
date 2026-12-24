@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -50,28 +51,32 @@ func (l *Launcher) startContainer(ctx context.Context, capability, image string)
 // SentryDSNFile is the optional owner-only file in the state directory that holds the Sentry DSN for the relay and edge
 // containers. The containers get its path (the state directory is mounted at the same path) and the enabling switch,
 // never the DSN itself: a value in `docker run -e` would show in the process list and `docker inspect`. The release
-// is pbh's own version: the reporting library refuses a DSN without one. Without the file the containers report nothing.
+// is pbh's own version: the reporting library refuses a DSN without one. Without the file the containers report nothing:
+// the switch is off then, because the images carry Paperboat's own DSN.
 const SentryDSNFile = "sentry-dsn"
 
 const maxSentryDSNBytes = 4096
 
 var sentryReleasePattern = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
 
-// sentryEnvironment returns the docker flags that turn reporting on. A DSN file or release that cannot be used only
+const sentrySwitch = "PAPERBOAT_SENTRY_ENABLED="
+
+// sentryEnvironment returns the docker flags that turn reporting on or off. A DSN file or release that cannot be used only
 // turns reporting off: the returned error says why and the caller warns; it must never keep a relay or edge from starting.
 func sentryEnvironment(stateDir, release, node string) ([]string, error) {
+	off := []string{"--env", sentrySwitch + "false"}
 	path := filepath.Join(stateDir, SentryDSNFile)
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return off, nil
 	}
 	if err != nil || !info.Mode().IsRegular() || info.Size() > maxSentryDSNBytes || info.Mode().Perm()&0o077 != 0 {
-		return nil, errors.New("Sentry DSN file " + path + " must be a regular file of at most 4 KiB with owner-only permissions (mode 0600); fix or remove it")
+		return off, errors.New("Sentry DSN file " + path + " must be a regular file of at most 4 KiB with owner-only permissions (mode 0600); fix or remove it")
 	}
 	if !sentryReleasePattern.MatchString(release) {
-		return nil, errors.New("pbh's own version is not a usable Sentry release")
+		return off, errors.New("pbh's own version is not a usable Sentry release")
 	}
-	env := []string{"--env", "PAPERBOAT_SENTRY_ENABLED=true", "--env", "PAPERBOAT_SENTRY_DSN_FILE=" + path, "--env", "PAPERBOAT_SENTRY_RELEASE=" + release,
+	env := []string{"--env", sentrySwitch + "true", "--env", "PAPERBOAT_SENTRY_DSN_FILE=" + path, "--env", "PAPERBOAT_SENTRY_RELEASE=" + release,
 		"--env", "PAPERBOAT_SENTRY_ENVIRONMENT=" + sentryEnvironmentLabel(stateDir)}
 	if sentryNodePattern.MatchString(node) {
 		env = append(env, "--env", "PAPERBOAT_SENTRY_NODE="+node)
@@ -134,12 +139,16 @@ func capabilityNodeID(stateDir, capability string) string {
 	return ""
 }
 
-// reportingRequirement returns the docker flag that makes a Paperboat-managed global node's relay or edge say it is not
-// ready (reporting_unconfigured) when it cannot report. It changes only the container's own /readyz and /metrics,
-// never its heartbeat, so a missing DSN cannot take a serving node away. Self-hosted nodes never get it; an operator
-// who runs global nodes without reporting sets PAPERBOAT_REPORTING_REQUIRED=0 in the settings file.
+// reportingRequirement returns the docker flag that makes a global node's relay or edge say it is not ready
+// (reporting_unconfigured) when it cannot report to the DSN it was given. It changes only the container's own /readyz and
+// /metrics, never its heartbeat, so a bad DSN cannot take a serving node away. PAPERBOAT_REPORTING_REQUIRED in the settings
+// file decides otherwise: 1 also without a DSN, 0 never.
 func reportingRequirement(stateDir string) []string {
-	if os.Getenv(reporting.RequiredEnv) != "" && !reporting.Required() {
+	if os.Getenv(reporting.RequiredEnv) != "" {
+		if !reporting.Required() {
+			return nil
+		}
+	} else if _, err := os.Lstat(filepath.Join(stateDir, SentryDSNFile)); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if !selfhost.ClaimedGlobal(stateDir) {
@@ -233,8 +242,8 @@ func (l *Launcher) runArgs(ctx context.Context, capability, image, name string) 
 	args = append(append(append(args, local...), proxyEnvironmentArgs(l.StateDir)...), sentry...)
 	args = append(args, ContainerLogging(journaldAvailable(ctx), capability).dockerArgs()...)
 	required := reportingRequirement(l.StateDir)
-	if len(required) != 0 && len(sentry) == 0 {
-		warnings = append(warnings, fmt.Sprint("pbh: ERROR: this managed node requires error reporting, but pbh passes the ", capability, " container no DSN (", filepath.Join(l.StateDir, SentryDSNFile), "); unless its image embeds one, it reports not ready: ", reporting.UnconfiguredReason))
+	if len(required) != 0 && slices.Contains(sentry, sentrySwitch+"false") {
+		warnings = append(warnings, fmt.Sprint("pbh: ERROR: this managed node requires error reporting, but pbh passes the ", capability, " container no DSN (", filepath.Join(l.StateDir, SentryDSNFile), "); it reports not ready: ", reporting.UnconfiguredReason))
 	}
 	args = append(args, required...)
 	seen := map[string]bool{}

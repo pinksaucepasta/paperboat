@@ -16,6 +16,7 @@
 # Environment (all optional):
 #   PB_VERSION  install this self-host version (like 2026.11.18.1) instead of the newest
 #   PB_REPO     owner/repo that publishes the releases
+#   PAPERBOAT_TELEMETRY  off: pbh sends Paperboat no reports of its own errors, from its first command on
 #
 # Exit codes: 0 done, 1 a step failed (the message says which and what to do), 2 bad option or input,
 # 130 interrupted. House style: see cli/tools/install.sh.
@@ -301,11 +302,13 @@ main() {
     proxy_file=$work/proxy
     set -- "$@" --proxy-file "$proxy_file"
   fi
+  no_telemetry=''
+  case ${PAPERBOAT_TELEMETRY:-on} in on|1|true) ;; *) no_telemetry=--no-telemetry; set -- "$@" "$no_telemetry" ;; esac
   resolve_version
   download_and_verify
   # pbh owns the supported-host policy and asks whether the install line can still be used; refuse before privileged changes.
   # With a line it runs as root: a machine that is a node already asks with its own credential, which only root reads.
-  if [ -n "$join" ]; then $elevate "$work/pbh" check-host --api "$api" --join-file "$work/join" ${control_ca:+--control-ca "$control_ca"} ${proxy_file:+--proxy-file "$proxy_file"}; else "$work/pbh" check-host; fi
+  if [ -n "$join" ]; then $elevate "$work/pbh" check-host --api "$api" --join-file "$work/join" ${control_ca:+--control-ca "$control_ca"} ${proxy_file:+--proxy-file "$proxy_file"} $no_telemetry; else "$work/pbh" check-host $no_telemetry; fi
   ensure_docker
   install_pbh "$@"
   [ "$setup" = false ] || run_setup "$@"

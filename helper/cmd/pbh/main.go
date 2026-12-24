@@ -61,8 +61,7 @@ const defaultBinaries = "/usr/local/lib/paperboat-selfhost"
 
 func main() {
 	useOwnEnvironment()
-	// pbh's own events name its node the way its relay, edge and server do (containers.NodeName).
-	reporter, err := reporting.NewOnNode("paperboat-selfhost", containers.NodeName(defaultState))
+	reporter, err := reporting.NewOnNode("paperboat-selfhost", reportName(defaultState))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error reporting is off:", err)
 	}
@@ -95,7 +94,8 @@ func reportGoroutinePanics(ctx context.Context, reporter *reporting.Reporter) {
 	}, reporter.CloseContext)
 }
 func execute(ctx context.Context, reporter *reporting.Reporter, args []string, out, diagnostic io.Writer) (code int) {
-	args, debug = takeDebug(args)
+	args, debug = takeFlag(args, "--debug")
+	args, _ = takeFlag(args, noTelemetryFlag)
 	debug = debug || pbhSetting(installation.Debug) == "1"
 	defer func() {
 		if recover() != nil {
@@ -365,7 +365,7 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 		return err
 	}
 	if !*noService {
-		if err := keepProxy(proxy, out); err != nil {
+		if err := keepLine(proxy, out); err != nil {
 			return err
 		}
 	}

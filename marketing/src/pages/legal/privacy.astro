@@ -121,6 +121,12 @@ const held = [
         trace, and failure counts by reason. A report can include the machine's Paperboat ID, which we can link to your account.
       </p>
       <p>
+        pbh, the program that installs and runs Paperboat on your own servers, sends us reports of its own errors by default: what
+        failed and where in pbh, its version, and a random number for the machine. They hold no host name, domain, email, path or
+        setting. To turn them off, set <code>PAPERBOAT_TELEMETRY=off</code> in its settings file or run <code>pbh setup --no-telemetry</code>.
+        The server, relay and edge you run yourself send us none.
+      </p>
+      <p>
         Automatic error reports include the IP address they are sent from. Our server logs hold IP addresses too; those are kept about 7 days.
         Reports never contain your account email, hostname, file contents, keys, tokens, or the traffic of your
         tunnels. Secrets are removed before anything is sent.

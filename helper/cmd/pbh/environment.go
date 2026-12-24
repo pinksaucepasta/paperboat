@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -58,6 +59,66 @@ var trackerSettings = []string{sentryDSN, sentryDSN + "_FILE", "PAPERBOAT_SENTRY
 
 func errorTracker(name string) bool { return slices.Contains(trackerSettings, name) }
 
+// noTelemetry (--no-telemetry on any command) is PAPERBOAT_TELEMETRY=off before there is a settings file.
+var noTelemetry bool
+
+// reportSwitch decides where pbh's own errors go when the settings file (nil with unread: why) names no error tracker: to the
+// one this node was installed with, else to Paperboat's, which release builds carry (reporting.DefaultDSN). Off is anything the
+// owner wrote but on, and not knowing what they wrote.
+func reportSwitch(file *settings.File, unread error, state string) []string {
+	if file != nil && file.Get(sentryDSN)+file.Get(sentryDSN+"_FILE") != "" {
+		return nil
+	}
+	own := filepath.Join(state, containers.SentryDSNFile)
+	opened, err := os.Open(own)
+	if err == nil {
+		opened.Close()
+		return []string{"PAPERBOAT_SENTRY_ENABLED=true", sentryDSN + "_FILE=" + own, "PAPERBOAT_SENTRY_RELEASE=" + version}
+	}
+	off := noTelemetry || !errors.Is(err, os.ErrNotExist)
+	if file == nil {
+		off = off || !errors.Is(unread, os.ErrNotExist)
+	} else if value := strings.ToLower(strings.TrimSpace(file.Get(installation.Telemetry))); !slices.Contains([]string{"", "on", "1", "true"}, value) {
+		off = true
+	}
+	if off {
+		return []string{"PAPERBOAT_SENTRY_ENABLED=false"}
+	}
+	return nil
+}
+
+// reportsToPaperboat is whether pbh's errors go to Paperboat; a setup says so.
+func reportsToPaperboat() bool {
+	return reporting.DefaultDSN != "" && os.Getenv(sentryDSN)+os.Getenv(sentryDSN+"_FILE") == "" && os.Getenv("PAPERBOAT_SENTRY_ENABLED") != "false"
+}
+
+const installationFile = "installation-number"
+
+// reportName is how this machine's events are told apart: by its node's name in the owner's own tracker, and by a random number
+// in Paperboat's. The number is made once and kept in state; before that directory is there it is the one of this run.
+func reportName(state string) string {
+	if !reportsToPaperboat() {
+		return containers.NodeName(state)
+	}
+	path := filepath.Join(state, installationFile)
+	if data, err := settings.ReadBounded(path); err == nil && reporting.ValidInstallation(strings.TrimSpace(string(data))) {
+		return strings.TrimSpace(string(data))
+	}
+	number := reporting.NewInstallation()
+	if info, err := os.Stat(state); err == nil && info.IsDir() {
+		_ = containers.WritePrivateFile(path, []byte(number+"\n")) // without it the next run has another number
+	}
+	return number
+}
+
+// keepNoTelemetry writes --no-telemetry into file, which is about to be saved.
+func keepNoTelemetry(file *settings.File) error {
+	if !noTelemetry {
+		return nil
+	}
+	return file.Set(installation.Telemetry, "off")
+}
+
 // shellProxy is the web proxy of the shell pbh was started from: the questions offer it, nothing else uses it.
 var shellProxy string
 
@@ -72,7 +133,8 @@ func useOwnEnvironment() {
 			shellProxy = value
 		}
 	}
-	env := ownEnvironment(os.Getenv, file)
+	noTelemetry = slices.Contains(os.Args[1:], noTelemetryFlag)
+	env := append(ownEnvironment(os.Getenv, file), reportSwitch(file, err, defaultState)...)
 	os.Clearenv()
 	for _, line := range env {
 		name, value, _ := strings.Cut(line, "=")
@@ -114,9 +176,10 @@ func useProxy(proxy string) error {
 	return nil
 }
 
-// keepProxy writes the proxy of an install line into the settings file, unless that names one.
-func keepProxy(proxy string, out io.Writer) error {
-	if proxy == "" {
+// keepLine writes what an install line says about this machine into the settings file: --no-telemetry, and its proxy unless the
+// file names one.
+func keepLine(proxy string, out io.Writer) error {
+	if proxy == "" && !noTelemetry {
 		return nil
 	}
 	file, err := settings.Load(settingsPath)
@@ -126,11 +189,16 @@ func keepProxy(proxy string, out io.Writer) error {
 	if err != nil {
 		return commandError(err.Error())
 	}
-	if file.Get(installation.HTTPProxy)+file.Get(installation.HTTPSProxy) != "" {
-		return nil
+	err = keepNoTelemetry(file)
+	keepProxy := proxy != "" && file.Get(installation.HTTPProxy)+file.Get(installation.HTTPSProxy) == ""
+	if keepProxy {
+		err = errors.Join(err, file.Set(installation.HTTPProxy, proxy), file.Set(installation.HTTPSProxy, proxy))
 	}
-	if err := errors.Join(file.Set(installation.HTTPProxy, proxy), file.Set(installation.HTTPSProxy, proxy), file.Save(settingsPath)); err != nil {
-		return withMessage("the proxy could not be written to "+settingsPath, err)
+	if err = errors.Join(err, file.Save(settingsPath)); err != nil {
+		return withMessage("the install command's settings could not be written to "+settingsPath, err)
+	}
+	if !keepProxy {
+		return nil
 	}
 	fmt.Fprintf(out, "Paperboat uses the web proxy of this shell. It stands in %s.\n", settingsPath)
 	return nil

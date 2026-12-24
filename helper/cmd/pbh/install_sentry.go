@@ -11,11 +11,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 )
 
-// Error reporting is off until the owner gives a DSN of their own GlitchTip (any Sentry-protocol server takes the same DSN).
+// The relay and the edge report nothing until the owner gives a DSN of their own GlitchTip (any Sentry-protocol server takes the same DSN).
 // Install stores it in the protected state directory, where the containers read it by path; a rerun replaces or
 // removes it. The DSN is a project key for sending events, not a credential that reads anything.
 func addSentryFlags(fs *flag.FlagSet) {
-	fs.String("sentry-dsn", "", "DSN URL of your GlitchTip project to report errors to (a rerun replaces it; without one nothing is reported)")
+	fs.String("sentry-dsn", "", "DSN URL of your GlitchTip project to report errors to (a rerun replaces it; without one the relay and the edge report nothing)")
 	fs.Bool("remove-sentry-dsn", false, "stop reporting errors: delete the stored DSN")
 }
 

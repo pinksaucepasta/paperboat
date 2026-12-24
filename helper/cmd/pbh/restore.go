@@ -354,7 +354,7 @@ func (r *restore) databaseAlone(ctx context.Context, restored *database.Restored
 	if _, _, err := databaseClients(r.given); err != nil {
 		return err
 	}
-	if err := r.given.Save(settingsPath); err != nil {
+	if err := errors.Join(keepNoTelemetry(r.given), r.given.Save(settingsPath)); err != nil {
 		return err
 	}
 	if err := restored.Accept(ctx, r.out); err != nil {
@@ -440,6 +440,9 @@ func (r *restore) takeBack(ctx context.Context, bundle database.Bundle) error {
 // the server does not work, so that the restore can be tried again.
 func (r *restore) start(ctx context.Context, bundle database.Bundle, file *settings.File) (err error) {
 	if err := r.newAddress(file); err != nil {
+		return err
+	}
+	if err := keepNoTelemetry(file); err != nil {
 		return err
 	}
 	bundle.Files[settingsPath] = []byte(file.Text())

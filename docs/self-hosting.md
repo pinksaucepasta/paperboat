@@ -195,7 +195,7 @@ PAPERBOAT_GITHUB_APP_PRIVATE_KEY_FILE=/etc/paperboat/github-app.pem
 
 ### Error tracker
 
-Your server sends no error reports unless you give it an address of your own, from Sentry or anything that speaks
+Your server, relays and edges send no error reports unless you give it an address of your own, from Sentry or anything that speaks
 its protocol (such as GlitchTip):
 
 ```sh
@@ -204,6 +204,13 @@ PAPERBOAT_SENTRY_DSN=https://key@tracker.example.com/1
 
 `pb` and the phone app send no error reports to us either when they are used with your server. Someone who wants to help
 us can turn them on for a computer with `pb config set telemetry on`, or in the phone app's settings.
+
+`pbh` itself is different: it reports its own errors to us, from installing and setup to updates and crashes. A report holds
+what failed and where in `pbh`, its version, and a random number for the machine that means nothing elsewhere. It holds no host
+name, domain, address, email, path or setting; like any connection it comes from your IP address. To switch it off put
+`PAPERBOAT_TELEMETRY=off` into the settings file, or, before there is one, add `--no-telemetry` to `pbh setup` or
+`PAPERBOAT_TELEMETRY=off` before the `sh` of the install command. Without these reports we can help you less when something
+breaks. With `PAPERBOAT_SENTRY_DSN` set, `pbh` reports there and not to us.
 
 ### PostHog
 
