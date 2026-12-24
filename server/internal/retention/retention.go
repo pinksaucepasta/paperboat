@@ -62,6 +62,10 @@ const removedSelfhostNodes = `WITH gone AS MATERIALIZED (
 )
 DELETE FROM paperboat.control_tunnel_nodes WHERE id IN (SELECT id FROM gone)`
 
+// noDeviceGrant keeps a sign-in that a device grant or its redemption still names: those foreign keys do not cascade.
+const noDeviceGrant = ` AND NOT EXISTS(SELECT 1 FROM paperboat.device_grants g WHERE g.cli_client_session_id=cli_client_sessions.id)
+ AND NOT EXISTS(SELECT 1 FROM paperboat.device_token_redemptions r WHERE r.cli_client_session_id=cli_client_sessions.id)`
+
 // policies run in this order: a parent whose foreign keys do not cascade comes after the children that hold it.
 var policies = []policy{
 	// A CLI recording replay's peer network admission, after its ticket expired.
@@ -90,8 +94,9 @@ var policies = []policy{
 		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
 	{"cli_access_tokens", batchOf("cli_access_tokens", `expires_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
-	// A rotated refresh token stays until its own expiry: a replay of it is how a stolen token is detected.
-	{"cli_refresh_tokens", batchOf("cli_refresh_tokens", `expires_at < now()-make_interval(secs=>$2)`),
+	// A rotated refresh token stays until its own expiry: a replay of it is how a stolen token is detected. A sign-in's
+	// last one stays with the sign-in: it says when that ran out (cli_client_sessions_expired).
+	{"cli_refresh_tokens", batchOf("cli_refresh_tokens", `state<>'active' AND expires_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
 	// A revoked browser session admits nothing. An idle one stays until its sign-in ended a day ago: an open page's stream
 	// (AuthorizeGrant, which skips expiry) revalidates against the row and closes once it is gone.
@@ -254,9 +259,13 @@ var policies = []policy{
 	{"phones", batchOf("phones", `session_id IS NULL AND created_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
 	// After the device grants that name it (their foreign key does not cascade).
-	{"cli_client_sessions", batchOf("cli_client_sessions", `revoked_at < now()-make_interval(secs=>$2)
- AND NOT EXISTS(SELECT 1 FROM paperboat.device_grants g WHERE g.cli_client_session_id=cli_client_sessions.id)
- AND NOT EXISTS(SELECT 1 FROM paperboat.device_token_redemptions r WHERE r.cli_client_session_id=cli_client_sessions.id)`),
+	{"cli_client_sessions", batchOf("cli_client_sessions", `revoked_at < now()-make_interval(secs=>$2)`+noDeviceGrant),
+		seconds(func(c config.Retention) time.Duration { return c.EndedSessions })},
+	// A sign-in nobody ended: it ran out when its last credential did. A live machine's login stays.
+	{"cli_client_sessions_expired", batchOf("cli_client_sessions", `revoked_at IS NULL
+ AND id IN (SELECT t.cli_client_session_id FROM paperboat.cli_refresh_tokens t WHERE t.state='active' AND t.expires_at < now()-make_interval(secs=>$2))
+ AND NOT EXISTS(SELECT 1 FROM paperboat.cli_access_tokens a WHERE a.cli_client_session_id=cli_client_sessions.id AND a.expires_at >= now()-make_interval(secs=>$2))
+ AND NOT EXISTS(SELECT 1 FROM paperboat.user_machines m WHERE m.id=cli_client_sessions.user_machine_id AND m.deleted_at IS NULL AND m.revoked_at IS NULL)`+noDeviceGrant),
 		seconds(func(c config.Retention) time.Duration { return c.EndedSessions })},
 	{"control_usage_receipts", batchOf("control_usage_receipts", `created_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.UsageReceipts })},
