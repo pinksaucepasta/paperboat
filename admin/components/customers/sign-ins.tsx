@@ -31,7 +31,7 @@ export function SignIns({ id, name, version }: { id: string; name: string; versi
           columns={[
             { header: "Where", cell: (s) => <Name title={s.name || kinds[s.kind]} /> },
             { header: "Kind", className: "hidden w-56 md:table-cell", cell: (s) => [kinds[s.kind], s.os && formatPlatform(s.os)].filter(Boolean).join(", ") },
-            { header: "Last used", className: "w-36", cell: (s) => <Time iso={s.used_at} relative /> },
+            { header: "Last used", className: "w-28 sm:w-36", cell: (s) => <Time iso={s.used_at} relative /> },
             { header: "Signed in", className: "hidden w-36 sm:table-cell", cell: (s) => <Time iso={s.created_at} relative /> },
           ]}
           actions={(s) =>
@@ -59,8 +59,8 @@ export function SignIns({ id, name, version }: { id: string; name: string; versi
             empty=""
             columns={[
               { header: "Address", cell: (v) => <Name title={v.ip} wrong={v.blocked ? "down" : undefined} /> },
-              { header: "Sign-ins", className: "w-28", cell: (v) => (v.blocked ? <span className="text-destructive">Blocked</span> : v.count) },
-              { header: "Last seen", className: "w-36", cell: (v) => <Time iso={v.last_seen} relative /> },
+              { header: "Sign-ins", className: "hidden w-28 sm:table-cell", cell: (v) => (v.blocked ? <span className="text-destructive">Blocked</span> : v.count) },
+              { header: "Last seen", className: "w-28 sm:w-36", cell: (v) => <Time iso={v.last_seen} relative /> },
             ]}
             actions={(v) => [
               copyAction("address", v.ip),

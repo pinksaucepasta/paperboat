@@ -74,7 +74,7 @@ export default function UsersPage() {
             { header: "Email", className: "hidden w-72 md:table-cell", cell: (a) => a.primary_email },
             ...(sells ? [{ header: "Plan", className: "hidden w-36 sm:table-cell", cell: (a: Schemas["OperatorAccount"]) => (paymentFailed(a.billing_state) ? <span className="text-destructive">Payment failed</span> : planName(a.plan)) }] : []),
             { header: "Machines", className: "hidden w-28 md:table-cell", cell: (a) => a.machines },
-            { header: "Last seen", className: "w-36", cell: (a) => <Time iso={a.last_seen_at} relative /> },
+            { header: "Last seen", className: "w-28 sm:w-36", cell: (a) => <Time iso={a.last_seen_at} relative /> },
             { header: "Joined", className: "hidden w-36 lg:table-cell", cell: (a) => <Time iso={a.created_at} relative /> },
           ]}
           actions={(a) => [copyAction("email", a.primary_email), copyAction("user ID", a.id), ...(admin ? banAction(a) : [])]}
