@@ -183,6 +183,7 @@ func TestPrivateGrantsOutliveTheWorkerThatAnnouncedThem(t *testing.T) {
 	if err := fresh.Send(t.Context()); err == nil {
 		t.Fatal("a refused observation succeeded")
 	}
+	fresh.machineServicesObservation(t.Context())
 	if err := fresh.validateMachineService(t.Context(), grant); err == nil {
 		t.Fatal("another refusal than the stale announcement kept the ports open")
 	}
