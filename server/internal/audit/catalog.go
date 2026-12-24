@@ -104,8 +104,6 @@ func init() {
 			"ssh.user_key_rotated":           "rotated the key that signs SSH logins of",
 			"network_identity.requested":     "asked to enroll a machine",
 			"network_identity.renewed":       "renewed a machine enrollment",
-			"cli_identity.requested":         "asked to enroll a CLI",
-			"cli_identity.renewed":           "renewed a CLI enrollment",
 			"network_certificate.registered": "registered a machine certificate",
 			"network_certificate.revoked":    "revoked a machine certificate",
 			"network_keys.registered":        "registered network keys",
