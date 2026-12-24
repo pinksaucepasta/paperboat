@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { CopyIcons, useCopy } from "@/components/copy-button"
+import { CopyIcons, CopyText, copyShown, useCopy } from "@/components/copy-button"
 import { DataTable, Name } from "@/components/data-table"
 import { machineHref, RecordLink, regionHref, teamHref, userHref } from "@/components/links"
 import { Facts } from "@/components/page"
@@ -124,7 +124,7 @@ function EventDialog({ event: e, close }: { event: AuditEvent; close: () => void
             Boolean(e.machine) && ["Machine", e.machine && <RecordLink href={machineHref(e.machine.id)}>{e.machine.name}</RecordLink>],
             Boolean(e.ip) && ["IP address", e.ip],
             Boolean(e.user_agent) && ["Browser", e.user_agent],
-            Boolean(e.request_id) && ["Request ID", e.request_id],
+            Boolean(e.request_id) && ["Request ID", <CopyText key="r" value={e.request_id ?? ""} title={e.request_id} className={copyShown} />],
           ]}
         />
         {(e.changes ?? []).length > 0 && (

@@ -90,6 +90,9 @@ export function CopyRow({
   )
 }
 
+/** For a CopyText whose button is there without hovering, as beside a long link in a dialog. */
+export const copyShown = "[&>svg]:opacity-100"
+
 /** For a CopyText that wraps, where cutting its end off would leave out the part people need. */
 export const wholeAddress = "[&>span]:wrap-anywhere [&>span]:whitespace-normal"
 

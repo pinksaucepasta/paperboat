@@ -1,5 +1,6 @@
 "use client"
 
+import { CopyText, copyShown } from "@/components/copy-button"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
 import { CommandBlock } from "@/components/command-block"
@@ -141,7 +142,7 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
             m.parts.includes("database") && m.last_report_at !== undefined && ["Backups", m.backup ? "On" : "Off"],
             m.backup?.last_good_at !== undefined && ["Last backup", <Time key="b" iso={m.backup.last_good_at} relative />],
             m.backup?.message !== undefined && ["Backup problem", <span key="m" className="wrap-anywhere text-destructive">{m.backup.message}</span>],
-            m.storage_folder !== undefined && ["Folder to back up files", <span key="f" className="font-mono text-code wrap-anywhere">{m.storage_folder}</span>],
+            m.storage_folder !== undefined && ["Folder to back up files", <CopyText key="f" value={m.storage_folder ?? ""} title={m.storage_folder} className={`font-mono text-code ${copyShown}`} />],
             m.problems > 0 && ["Open problems", m.problems],
           ]}
         />

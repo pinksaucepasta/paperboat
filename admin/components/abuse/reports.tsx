@@ -1,5 +1,6 @@
 "use client"
 
+import { CopyText, copyShown } from "@/components/copy-button"
 import { ArrowSquareOutIcon, CheckIcon, ProhibitIcon } from "@phosphor-icons/react"
 import { useState } from "react"
 import { BlockAddressDialog } from "@/components/abuse/block-dialogs"
@@ -113,7 +114,7 @@ function ReportDialog({ report: r, close }: { report: Report; close: () => void 
           single
           rows={[
             ["Reason", reasons[r.reason]],
-            ["Page", <span key="u" className="wrap-anywhere whitespace-normal">{r.url}</span>],
+            ["Page", <CopyText key="u" value={r.url} title={r.url} className={copyShown} />],
             ["Reported by", r.reporter_email || "Nobody, no email given"],
             ["Reported", <Time key="t" iso={r.created_at} />],
             ["Owner", r.owner ? <Owner key="o" person={r.owner} /> : "Nobody serves it now"],
