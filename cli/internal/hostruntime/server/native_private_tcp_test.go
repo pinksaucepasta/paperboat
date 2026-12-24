@@ -184,10 +184,11 @@ func TestServeNativePrivateTCPRevocationClosesActiveStream(t *testing.T) {
 	time.Sleep(time.Until(binding.ExpiresAt) + 20*time.Millisecond)
 	user.SetDeadline(time.Now().Add(time.Second))
 	origin.SetDeadline(time.Now().Add(time.Second))
-	if _, err := user.Write([]byte{42}); err != nil {
+	// No HTTP request begins with this byte, so it is passed on at once.
+	if _, err := user.Write([]byte{1}); err != nil {
 		t.Fatal("credential expiry closed admitted private TCP", err)
 	}
-	if _, err := io.ReadFull(origin, ready[:]); err != nil || ready[0] != 42 {
+	if _, err := io.ReadFull(origin, ready[:]); err != nil || ready[0] != 1 {
 		t.Fatal("credential expiry stopped private TCP delivery", err)
 	}
 	close(revoked)
@@ -377,13 +378,14 @@ func TestServeNativePrivateTCPNamesThePersonOnlyToThisMachinesApps(t *testing.T)
 	}))
 	defer app.Close()
 	credential := "h." + base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"user","email":"ada@example.test"}`)) + ".s"
-	for kind, want := range map[string]string{"machine_service": "ada@example.test", "tunnel": ""} {
+	for kind, want := range map[string]string{"machine_service": "ada@example.test", nativeprivate.KindLANService: ""} {
 		t.Run(kind, func(t *testing.T) {
 			_, port, _ := net.SplitHostPort(app.Listener.Addr().String())
 			binding := nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: kind, ResourceID: "machine", ResourceGeneration: 1, RouteID: "tcp:" + port, RouteGeneration: 2, TargetGeneration: 3, OwnerEndpointID: "machine", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:" + port, ExpiresAt: time.Now().UTC().Add(time.Minute)}
-			if kind == "machine_service" {
-				binding.InstallationGeneration, binding.BootID, binding.PolicyGeneration, binding.AnnouncementGeneration = 1, "boot", 2, 3
-				binding.UserID, binding.CLIClientSessionID, binding.AccessSessionID = "user", "cli", "access"
+			binding.InstallationGeneration, binding.BootID, binding.PolicyGeneration, binding.AnnouncementGeneration = 1, "boot", 2, 3
+			binding.UserID, binding.CLIClientSessionID, binding.AccessSessionID = "user", "cli", "access"
+			if kind != "machine_service" {
+				binding.TargetAddress = "192.168.1.20:" + port
 			}
 			target, _ := json.Marshal(binding)
 			header, err := streamauth.NewNativePrivate("operation_who", "private_tcp", "stream_who", credential, binding.ExpiresAt, 1<<20, target)
@@ -395,7 +397,9 @@ func TestServeNativePrivateTCPNamesThePersonOnlyToThisMachinesApps(t *testing.T)
 			go func() {
 				_ = ServeNativePrivateTCP(context.Background(), header, host, func(context.Context, nativeprivate.Binding) (time.Time, <-chan struct{}, error) {
 					return binding.ExpiresAt, make(chan struct{}), nil
-				}, new(net.Dialer).DialContext)
+				}, func(ctx context.Context, network, _ string) (net.Conn, error) {
+					return new(net.Dialer).DialContext(ctx, network, app.Listener.Addr().String())
+				})
 			}()
 			_ = user.SetDeadline(time.Now().Add(10 * time.Second))
 			reader := bufio.NewReader(user)
