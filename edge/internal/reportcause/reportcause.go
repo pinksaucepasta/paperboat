@@ -46,10 +46,11 @@ func init() {
 			"service_shutdown":         {Operation: "service_lifecycle", Stage: "shutdown", Name: "%s_service_shutdown_failed", Code: "service_shutdown_failed"},
 			"route_reconcile":          {Operation: "control_reconcile", Stage: "reconcile", Name: "%s_route_reconcile_failed", Code: "control_reconcile_failed"},
 			"route_group_probe":        {Operation: "control_reconcile", Stage: "route_probe", Name: "%s_route_group_unavailable", Code: "route_group_unavailable"},
+			"route_refused":            {Operation: "control_reconcile", Stage: "route_select", Name: "%s_route_refused", Code: "route_refused"},
 			"edge_internal":            {Operation: "connector_stream", Stage: "edge_internal", Name: "%s_edge_internal_failed", Code: "edge_internal_failed"},
 			"error_page":               {Operation: "connector_stream", Stage: "error_page", Name: "%s_error_page_served", Code: "error_page_served"},
 		},
-		Codes:  []string{"stage_accepted", "stage_rejected", "generation_ready", "activated", "drain_started", "drain_completed", "drain_forced", "stale_generation_rejected", "stream_acquired", "stream_released", "control_trust_failed", "carrier_handler_failed", "usage_delivery_failed", "node_heartbeat_failed", "http_server_failed", "runtime_admission_failed", "runtime_observation_failed", "tunnel_admission_failed", "tunnel_observation_failed", "certificate_distribution_failed", "upstream_request_failed", "service_shutdown_failed", "control_reconcile_failed", "route_group_unavailable", "forward_lookup_failed", "forward_dial_failed", "forward_open_failed", "edge_internal_failed", "error_page_served"},
+		Codes:  []string{"stage_accepted", "stage_rejected", "generation_ready", "activated", "drain_started", "drain_completed", "drain_forced", "stale_generation_rejected", "stream_acquired", "stream_released", "control_trust_failed", "carrier_handler_failed", "usage_delivery_failed", "node_heartbeat_failed", "http_server_failed", "runtime_admission_failed", "runtime_observation_failed", "tunnel_admission_failed", "tunnel_observation_failed", "certificate_distribution_failed", "upstream_request_failed", "service_shutdown_failed", "control_reconcile_failed", "route_group_unavailable", "route_refused", "forward_lookup_failed", "forward_dial_failed", "forward_open_failed", "edge_internal_failed", "error_page_served"},
 		Causes: []string{"trust_snapshot_invalid", "capacity_exhausted", "control_invalid", "control_unavailable", "node_observation_stale", "route_invalid", "route_state_stale", "route_unavailable", "authority_expired", "authority_rejected", "authorization_rejected", "configuration_invalid", "state_conflict", "authority_unavailable", "forward_unavailable"},
 		Stages: map[string]string{
 			"control_trust":            "%s_control_trust_failed",
@@ -66,6 +67,7 @@ func init() {
 			"shutdown":                 "%s_service_shutdown_failed",
 			"reconcile":                "%s_route_reconcile_failed",
 			"route_probe":              "%s_route_group_unavailable",
+			"route_select":             "%s_route_refused",
 			"forward_lookup":           "%s_forward_lookup_failed",
 			"forward_dial":             "%s_forward_dial_failed",
 			"forward_open":             "%s_forward_open_failed",
@@ -132,6 +134,9 @@ func classify(err error) (string, int) {
 	}
 	if reporting.SameError(err, route.ErrInvalid) {
 		return "route_invalid", 82
+	}
+	if reporting.SameError(err, route.ErrMatchConflict) {
+		return "state_conflict", 82
 	}
 	if reporting.SameError(err, route.ErrGenerationStale) || reporting.SameError(err, route.ErrGenerationConflict) {
 		return "route_state_stale", 81
