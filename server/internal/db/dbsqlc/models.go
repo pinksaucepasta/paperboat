@@ -3200,9 +3200,19 @@ type SelfhostServerAccount struct {
 	CreatedAt   time.Time
 }
 
+type SelfhostServerScope struct {
+	ServerID    string
+	ScopeKind   string
+	ScopeID     string
+	RunsTunnels bool
+	RunsRelay   bool
+}
+
 type SelfhostShareCode struct {
 	CodeHash  []byte
 	ServerID  string
+	ScopeKind string
+	ScopeID   string
 	CreatedBy string
 	ExpiresAt time.Time
 }
