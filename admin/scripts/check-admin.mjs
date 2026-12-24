@@ -6,6 +6,7 @@
 // With APP_URL it drives a panel that runs already (its server and status service at FIXTURE_PORT).
 import { spawn } from "node:child_process"
 import { limit, measure } from "../../console/scripts/text-centering.mjs"
+import { selfhostReads } from "./selfhost-fixture.mjs"
 import { emergencyRun, joinRules, portRules, reference, selfhostServer, startFixture } from "./fixture.mts"
 
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
@@ -651,16 +652,27 @@ try {
   // ---- a server someone runs themselves
   p = await signedIn("admin-selfhost")
   await step("a machine says whether backups are on and which folder to copy; what pbh does not run is looked after by others", async () => {
-    await open("/servers")
-    await main().getByRole("button", { name: "db-1" }).first().click()
-    const said = await dialog().innerText()
-    expect(/Backups\s+Off/.test(said) && said.includes("/var/lib/paperboat-selfhost/storage"), said)
-    await shot("machine-panel")
-    fixture.world("admin-selfhost").databaseElsewhere = true
-    await open("/servers")
-    await has("looked after by whoever runs it")
-    await shot("machine-elsewhere")
-    fixture.world("admin-selfhost").databaseElsewhere = false
+    const list = selfhostReads["/v1/admin/main-servers"]
+    const before = structuredClone(list)
+    const opened = async () => {
+      await open("/servers")
+      await main().getByRole("button", { name: "db-1" }).first().click()
+      return dialog().innerText()
+    }
+    try {
+      await open("/servers")
+      await has("looked after by whoever runs it")
+      await shot("machine-elsewhere")
+      expect(/Backups\s+On/.test(await opened()), "backups are not said to be on")
+      // The same machine keeps the files too, and nobody backs its database up.
+      Object.assign(list.machines[1], { parts: ["database", "storage"], backup: undefined, storage_folder: "/var/lib/paperboat-selfhost/storage" })
+      list.elsewhere = []
+      const said = await opened()
+      expect(/Backups\s+Off/.test(said) && said.includes("/var/lib/paperboat-selfhost/storage"), said.replaceAll("\n", " | "))
+      await shot("machine-panel")
+    } finally {
+      Object.assign(list, before)
+    }
   })
   await step("a server without billing never speaks of plans", async () => {
     const banned = [/\b(billing|upgrade[ds]?|included|invoices?|seats?|stripe|plans?)\b/i, /\b(Pro|Free)\b/]
