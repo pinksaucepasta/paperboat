@@ -320,7 +320,7 @@ func (s *Service) TerminalSessionSharing(ctx context.Context, account, sessionID
 		}
 	}
 	if !found {
-		return item, ErrTerminalSessionNotFound
+		return item, s.terminalNotListed(ctx, account, sessionID)
 	}
 	if item, err = s.observeTerminalState(ctx, item); err != nil {
 		return item, err
@@ -329,6 +329,19 @@ func (s *Service) TerminalSessionSharing(ctx context.Context, account, sessionID
 		item.People, err = s.terminalPeople(ctx, item.OwnerAccount, item.ID)
 	}
 	return item, err
+}
+
+// terminalNotListed is why a terminal is not in the account's catalog: its share waits for the team's SSO sign-in, or the
+// account has none. A workspace the request names was asked for that sign-in before.
+func (s *Service) terminalNotListed(ctx context.Context, account, sessionID string) error {
+	if named, _ := machineaccess.WorkspaceTeam(ctx); !named {
+		_, native := teams.NewService(s.db).ResolveTerminalSession(ctx, account, sessionID)
+		_, browser := s.ResolveTerminalBrowserRole(ctx, account, sessionID)
+		if errors.Is(native, teams.ErrSSORequired) || errors.Is(browser, teams.ErrSSORequired) {
+			return teams.ErrSSORequired
+		}
+	}
+	return ErrTerminalSessionNotFound
 }
 
 // observeTerminalState asks the machine whether the session runs and at which process generation, which sharing binds.

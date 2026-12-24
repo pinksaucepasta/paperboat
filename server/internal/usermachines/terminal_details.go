@@ -169,7 +169,7 @@ func (s *Service) FileListGrants(ctx context.Context, account string, requests [
 // with them, like opening it does (ConnectSharedTerminalSession); one that still holds is used again.
 func (s *Service) sharedTerminalAccess(ctx context.Context, viewer TerminalViewer, item SharedTerminalSession) (string, error) {
 	decision, err := teams.NewService(s.db).ResolveTerminalSessionInTeam(ctx, viewer.AccountID, item.ID, item.Sharing.TeamID)
-	if errors.Is(err, teams.ErrNotFound) {
+	if errors.Is(err, teams.ErrNotFound) || errors.Is(err, teams.ErrSSORequired) {
 		return "", ErrTerminalSessionNotFound
 	} else if err != nil {
 		return "", err

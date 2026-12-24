@@ -7,6 +7,7 @@ import (
 
 	"errors"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 	"net/url"
@@ -120,6 +121,8 @@ func (g *Gateway) issue(ctx context.Context, in Ticket) (Ticket, string, Decisio
 			return Ticket{}, "", Decision{}, ErrSessionClosed
 		case errors.Is(err, usermachines.ErrMachineCapabilityUnavailable) && !in.terminalLess():
 			return Ticket{}, "", Decision{}, ErrMachineEdgeUnavailable
+		case errors.Is(err, teams.ErrSSORequired):
+			return Ticket{}, "", Decision{}, teams.ErrSSORequired
 		case expectedTerminalRejection(err):
 			return Ticket{}, "", Decision{}, ErrForbidden
 		}
