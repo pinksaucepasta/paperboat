@@ -575,7 +575,9 @@ func (c *Coordinator) recoverDistributionBundle(ctx context.Context, domain Doma
 			return CertificateBundle{}, nil
 		}
 	}
-	if row.DomainID != domain.ID || row.AccountID != domain.AccountID || row.TunnelID != domain.TunnelID || row.Target().Key() != domain.Target().Key() || row.Hostname != domain.Hostname || row.LeafHostname != domain.LeafHostname || row.Strategy != domain.Strategy || row.DomainGeneration > domain.Generation {
+	// The route may differ: a hostname can move to another route of its tunnel while a copy is being staged, and the
+	// certificate is the hostname's.
+	if row.DomainID != domain.ID || row.AccountID != domain.AccountID || row.TunnelID != domain.TunnelID || row.Target().KindValue() != TargetDurableRoute || row.Hostname != domain.Hostname || row.LeafHostname != domain.LeafHostname || row.Strategy != domain.Strategy || row.DomainGeneration > domain.Generation {
 		return CertificateBundle{}, ErrGenerationConflict
 	}
 	if !row.ExpiresAt.After(now) || !row.RenewalAt.After(now) {
