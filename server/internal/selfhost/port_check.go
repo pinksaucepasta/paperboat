@@ -54,7 +54,7 @@ func (e *PortCheckError) joinMessage() string {
 		}
 		closed = append(closed, name)
 	}
-	return "Paperboat can’t reach this server at " + strings.Join(closed, ", ") + ". Open what is missing in your cloud provider’s firewall."
+	return "Paperboat can’t reach this node at " + strings.Join(closed, ", ") + ". Open what is missing in your cloud provider’s firewall."
 }
 
 func (e *PortCheckError) Error() string {

@@ -455,7 +455,7 @@ listed first.
   addresses; the name can be changed. Only a region with no servers that no workspace uses can be removed.
 - **Region page:** one Servers list (`server-table`); a row opens the server's Sheet (`server-panel`): address, what it
   runs, ports, version and Update, name and ID, Remove.
-- **Add server** (`add-server-dialog`): `POST selfhost/joins` returns the install line once, `GET selfhost/joins/{id}` is
+- **Add node** (`selfhost/add-dialog`, shared with the admin panel): `POST selfhost/joins` returns the install line once, `GET selfhost/joins/{id}` is
   polled every 3 s until it has a `server_id`; then the same dialog shows what the server runs and its ports.
 - **Runs** (`server-runs`): `PATCH selfhost/servers/{id}` with `{tunnels}` or `{relay}`. Turning tunnels off moves them
   first. The console asks before turning a role off (or removing) when nothing else takes over (`useOutage`).

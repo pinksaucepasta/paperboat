@@ -87,7 +87,7 @@ command waits for the recipient's decision (--no-wait asks and exits) and exits 
 if it is declined. The command succeeds only once the receiver has verified
 and recorded the files. --unlimited lifts the size limit by sending only directly between the
 two machines or through your own relay, and waits while neither is available; without it your
-account's transfer mode applies.`,
+account's transfer mode applies. A self-hosted server has no size limit.`,
 		Example: `
   pb send
   pb send report.pdf --to db

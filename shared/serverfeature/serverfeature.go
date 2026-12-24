@@ -19,7 +19,7 @@ const (
 // What the operator connected.
 const (
 	Mail         = "mail"          // the server sends mail
-	ConfigSync   = "config_sync"   // a GitHub app for config sync
+	GitHub       = "github"        // a GitHub app: picking GitHub repositories, and team repositories
 	ErrorTracker = "error_tracker" // the admin panel reads an error tracker
 	Analytics    = "analytics"     // the admin panel reads PostHog
 )

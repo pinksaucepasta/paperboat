@@ -26,7 +26,6 @@ function useOutage(server: Server, servers: Server[]) {
 export function useSelfhost(): Selfhost {
   const client = useQueryClient()
   return {
-    noun: "node",
     manage: useCan("admin"),
     useServers: () => useSelfhostServers().data,
     usePorts: () => useApiQuery<Schemas["SelfhostServerPort"][]>(["selfhost", "ports"], "/v1/admin/selfhost/ports", undefined, Infinity).data,

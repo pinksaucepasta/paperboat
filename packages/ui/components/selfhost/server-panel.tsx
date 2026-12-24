@@ -22,6 +22,7 @@ export function ServerPanel({
   servers,
   status,
   actions,
+  share,
   remove,
 }: {
   source: Selfhost
@@ -30,6 +31,8 @@ export function ServerPanel({
   status: ServerStatus
   /** The app's own actions, beside the status. */
   actions?: React.ReactNode
+  /** The app's own section above Remove. */
+  share?: React.ReactNode
   /** The app's Remove section. */
   remove?: React.ReactNode
 }) {
@@ -54,6 +57,7 @@ export function ServerPanel({
         <ServerPortsSection source={source} server={server} />
         <Version source={source} server={server} />
         {source.manage && <Labels source={source} server={server} />}
+        {source.manage && share}
         {source.manage && remove && <PanelSection title="Remove">{remove}</PanelSection>}
       </div>
     </>

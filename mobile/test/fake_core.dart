@@ -612,7 +612,7 @@ class FakeCore implements Core {
   @override
   Future<String> consoleUrl() async => consoleAddress;
 
-  Set<String> features = {'billing', 'config_sync'};
+  Set<String> features = {'billing'};
 
   @override
   Future<Set<String>> serverFeatures() async => features;

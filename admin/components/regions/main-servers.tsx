@@ -37,7 +37,7 @@ export function MainServers() {
   ]
   return (
     <Panel
-      title="Main servers"
+      title="Server machines"
       action={
         admin && (
           <Button size="lg" variant="outline" onClick={() => setAdding(true)}>
@@ -46,7 +46,6 @@ export function MainServers() {
         )
       }
     >
-      <p className="-mt-2 text-sm text-muted-foreground">The server, database and console behind every region.</p>
       {servers.isError && !servers.data ? (
         <ErrorBlock what="the main servers" error={servers.error} retry={() => servers.refetch()} />
       ) : (

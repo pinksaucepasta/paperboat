@@ -28,16 +28,15 @@ export function useSelfhost(workspace: Workspace | undefined): Selfhost {
   const scope = scopeOf(workspace)
   const enabled = Boolean(workspace)
   return {
-    noun: "server",
     manage: managesWorkspace(workspace),
     useServers: () => useApiQuery({ ...serversQuery(scope), enabled }).data,
     usePorts: () => useApiQuery(portsQuery).data,
     useJoin: (id) => useApiQuery(joinQuery(id)).data,
     useOutage: (server, servers) => useOutage(server, servers, workspace),
     createJoin: (input) => createJoin(scope, input),
-    change: changeServer,
-    checkPorts,
-    update: updateServer,
+    change: (server, change) => changeServer(scope, server, change),
+    checkPorts: (server) => checkPorts(scope, server),
+    update: (server) => updateServer(scope, server),
     refresh: () => refreshNetwork(queryClient),
   }
 }
@@ -64,19 +63,21 @@ function useOutage(server: Server, servers: Server[], workspace: Workspace | und
       return undefined
     const backup = regions.find((region) => region.id !== server.region && region.status !== "unavailable")
     return backup
-      ? `No other server in this region serves tunnels. ${backup.name} serves them alone.`
-      : "No other server serves your tunnels. They go offline."
+      ? `No other node in this region serves tunnels. ${backup.name} serves them alone.`
+      : "No other node serves your tunnels. They go offline."
   }
 }
 
 /** The Remove section of a server's panel: what stops with it, and its name typed. */
 export function RemoveServer({
   source,
+  scope,
   server,
   servers,
   onRemoved,
 }: {
   source: Selfhost
+  scope: ReturnType<typeof scopeOf>
   server: Server
   servers: Server[]
   onRemoved: () => void
@@ -89,19 +90,19 @@ export function RemoveServer({
       <div className="flex items-center justify-between gap-4">
         <p className="text-muted-foreground">Takes it out of this workspace now.</p>
         <Button variant="destructive" size="lg" onClick={() => setRemoving(true)}>
-          Remove server
+          Remove node
         </Button>
       </div>
       <ConfirmAction
         open={removing}
         onOpenChange={setRemoving}
         title={`Remove ${server.name}?`}
-        description={`${lost ? `${lost} ` : ""}It stops at once. To delete Paperboat from it, run “sudo pbh uninstall --remove-data” there.`}
-        action="Remove server"
+        description={`${lost ? `${lost} ` : ""}It leaves this account only. pbh stays on the machine until someone runs “sudo pbh uninstall --remove-data” there.`}
+        action="Remove node"
         pending="Removing…"
         confirmName={server.name}
         mutation={{
-          mutationFn: () => removeServer(server),
+          mutationFn: () => removeServer(scope, server),
           onSuccess: async () => {
             await source.refresh()
             toast.success(`${server.name} removed`)

@@ -1,0 +1,125 @@
+// What a server with its own accounts answers on top of fixture.mts, for the pictures of its pages: a session whose name
+// ends in "-selfhost" sees it. Nothing real is read or sent.
+const now = Date.now()
+const ago = (ms) => new Date(now - ms).toISOString()
+const ahead = (ms) => new Date(now + ms).toISOString()
+const minute = 60_000
+const hour = 60 * minute
+const day = 24 * hour
+const GB = 1e9
+
+export const selfhostFeatures = ["own_accounts", "mail", "server_storage", "personal_bucket"]
+
+const rules = {
+  registrations: "list",
+  registration_list: ["*@example.test", "203.0.113.0/24"],
+  team_creation: "admins",
+  password: true,
+  second_factor_required: false,
+  session_days: 30,
+  sign_in_ranges: [],
+  admin_ranges: ["203.0.113.0/24"],
+}
+
+const provider = {
+  provider_id: "company",
+  name: "Pocket ID",
+  issuer: "https://id.example.test",
+  client_id: "paperboat",
+  on: true,
+  registrations: true,
+  trusts_email: true,
+  callback_url: "https://app.boat.example.test/login/provider/company",
+  admin_callback_url: "https://admin.boat.example.test/login/provider/company",
+}
+
+const disks = (used) => [{ path: "/", used_bytes: used * GB, bytes: 80 * GB }]
+const machine = (machine_id, name, parts, used, extra = {}) => ({
+  machine_id,
+  name,
+  parts,
+  version: "2026.12.30",
+  address: `${name}.boat.example.test`,
+  last_report_at: ago(20_000),
+  silent: false,
+  cpu_percent: 12,
+  memory_used_bytes: 2.1 * GB,
+  memory_bytes: 8 * GB,
+  disks: disks(used),
+  certificates: [{ name: "api.boat.example.test", expires_at: ahead(61 * day) }],
+  problems: 0,
+  ...extra,
+})
+
+const step = (part, name, state, version, extra = {}) => ({ part, name, state, version, ...extra })
+
+/** @type {Record<string, unknown>} */
+export const selfhostReads = {
+  "/v1/auth/options": { password: true, registrations: "list", providers: [{ provider_id: "company", name: "Pocket ID" }], mail: true },
+  "/v1/admin/settings/sign-in": { rules, your_address: "203.0.113.24", mail: true },
+  "/v1/admin/settings/sign-in/providers": [provider],
+  "/v1/admin/settings/file": {
+    settings: [
+      { name: "PAPERBOAT_DOMAIN", value: "boat.example.test", secret: false },
+      { name: "PAPERBOAT_DNS_PROVIDER", value: "cloudflare", secret: false },
+      { name: "PAPERBOAT_DNS_CLOUDFLARE_TOKEN", secret: true },
+      { name: "PAPERBOAT_BACKUP_SCHEDULE", value: "0 1 * * *", secret: false },
+      { name: "PAPERBOAT_BACKUP_S3_BUCKET", value: "acme-backups", secret: false },
+      { name: "PAPERBOAT_SMTP_HOST", value: "smtp.example.test", secret: false },
+      { name: "PAPERBOAT_SMTP_PASSWORD", secret: true },
+    ],
+  },
+  "/v1/admin/updates": {
+    version: "2026.12.30",
+    channel: "stable",
+    available: { version: "2027.01.06", published_at: ago(2 * day), notes_url: "https://example.test/notes" },
+    own_nodes_behind: 2,
+    settings: { automatic: false, region_order: ["fra", "bom", "iad"] },
+    run: {
+      run_id: "run_1",
+      version: "2026.12.30",
+      state: "failed",
+      started_at: ago(hour),
+      can_retry: true,
+      can_continue: true,
+      steps: [
+        step("prepare", "Backup and pbh", "updated", "2026.12.30"),
+        step("server", "Server", "updated", "2026.12.30"),
+        step("region", "Frankfurt", "updated", "2026.12.30", { region: "fra" }),
+        step("region", "Mumbai", "failed", "2026.12.23", { region: "bom", message: "edge-2 did not answer on port 443 after the update" }),
+        step("region", "Virginia", "waiting", "2026.12.23", { region: "iad" }),
+        step("console", "Console", "waiting", "2026.12.23"),
+        step("admin", "Admin panel", "waiting", "2026.12.23"),
+      ],
+    },
+  },
+  "/v1/admin/updates/check": {
+    ready: true,
+    short_stop: false,
+    checks: [
+      { name: "machines", ok: true, message: "All 4 machines answer." },
+      { name: "images", ok: true, message: "The images can be downloaded." },
+      { name: "backup", ok: true, message: "The last backup is from today." },
+      { name: "room", ok: true, message: "There is room for a second server." },
+    ],
+  },
+  "/v1/admin/main-servers": {
+    machines: [
+      machine("m1", "box-1", ["server", "console", "admin", "node"], 33),
+      machine("m2", "db-1", ["database"], 50, { backup: { last_good_at: ago(9 * hour) } }),
+      machine("m3", "watch-1", ["watcher"], 8),
+    ],
+    elsewhere: [{ kind: "storage", address: "s3.example.test", reachable: true, answer_ms: 38 }],
+  },
+  "/v1/admin/problems": {
+    checked_at: ago(30_000),
+    mail: true,
+    open: [
+      { problem_id: "p1", title: "Disk on db-1 is 82% full", detail: "Backups stop when it is full.", link: "/servers", level: "today", since: ago(5 * hour) },
+      { problem_id: "p2", title: "Mumbai is one version behind", detail: "Update it before the next release.", link: "/releases", level: "later", since: ago(hour) },
+    ],
+    fixed: [{ problem_id: "p3", title: "Certificate for files.boat.example.test", detail: "Renewed.", level: "today", since: ago(2 * day), ended: ago(day) }],
+  },
+  "/v1/admin/main-servers/join-codes": { command: "curl -fsSL https://get.example.test/selfhost | sh -s -- --join pbj_Q4M2-7KXA-N9RT", expires_at: ahead(hour) },
+  "/v1/auth/links/inspect": { kind: "first_admin", expires_at: ahead(hour), email: "lisa@example.test", needs_name: true, needs_password: true },
+}

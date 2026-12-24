@@ -1,0 +1,81 @@
+"use client"
+
+import { useState } from "react"
+import { toast } from "sonner"
+import { ActionDialog } from "@/components/action-dialog"
+import { ChoiceField, TextField } from "@/components/fields"
+import { teamName } from "@/components/links"
+import type { DialogControl } from "@/components/row-menu"
+import { operatorAction, useApiQuery, type Data } from "@/lib/api"
+
+// Only on a server with its own accounts: inviting a person, a link for a forgotten password, and a team made for someone.
+
+type Link = { url?: string; mailed: boolean; expires_at: string }
+
+const none = "none"
+const isEmail = (text: string) => /^[^@\s]+@[^@\s]+$/.test(text)
+
+/** A link nobody mailed is shown once, to copy; a mailed one only says so. */
+const linkSecrets = (label: string) => (link: Link) => (link.url ? [{ label, value: link.url }] : [])
+const mailed = (link: Link) => {
+  if (!link.url) toast.success("Sent to their email")
+}
+
+export function InvitePerson(control: DialogControl) {
+  const [email, setEmail] = useState("")
+  const [team, setTeam] = useState(none)
+  const teams = useApiQuery<Data<"/v1/admin/teams">>(["teams", "for-invite"], "/v1/admin/teams?state=active").data?.teams ?? []
+  const to = email.trim()
+  return (
+    <ActionDialog<Link>
+      {...control}
+      title="Invite a person"
+      target="users"
+      submitLabel="Invite"
+      valid={isEmail(to)}
+      run={(h) => operatorAction("POST", "/v1/admin/users/invitations", h, { email: to, ...(team !== none && { team_id: team, role: "member" }) })}
+      secrets={linkSecrets(`Link for ${to}. Send it yourself`)}
+      onDone={mailed}
+    >
+      <TextField label="Email" type="email" autoComplete="off" value={email} onChange={setEmail} />
+      <ChoiceField label="Team" value={team} onChange={setTeam} options={[{ value: none, label: "No team" }, ...teams.map((each) => ({ value: each.id, label: teamName(each) }))]} />
+    </ActionDialog>
+  )
+}
+
+export function ResetLink({ id, name, ...control }: { id: string; name: string } & DialogControl) {
+  return (
+    <ActionDialog<Link>
+      {...control}
+      title={`New password for ${name}?`}
+      description="The link works once, for 20 minutes."
+      target={id}
+      submitLabel="Make a reset link"
+      run={(h) => operatorAction("POST", `/v1/admin/users/${encodeURIComponent(id)}/reset-link`, h)}
+      secrets={linkSecrets(`Reset link for ${name}`)}
+      onDone={mailed}
+    />
+  )
+}
+
+export function NewTeam(control: DialogControl) {
+  const [name, setName] = useState("")
+  const [email, setEmail] = useState("")
+  const owner = email.trim().toLowerCase()
+  const found = useApiQuery<Data<"/v1/admin/accounts">>(["accounts", "owner", owner], isEmail(owner) ? `/v1/admin/accounts?q=${encodeURIComponent(owner)}` : null)
+  const account = found.data?.accounts.find((each) => each.primary_email.toLowerCase() === owner && each.status === "active")
+  const unknown = isEmail(owner) && found.data !== undefined && !account
+  return (
+    <ActionDialog
+      {...control}
+      title="Create a team"
+      target="teams"
+      submitLabel="Create"
+      valid={name.trim() !== "" && Boolean(account)}
+      run={(h) => operatorAction("POST", "/v1/admin/teams", h, { name: name.trim(), owner_user_id: account!.id })}
+    >
+      <TextField label="Name" maxLength={63} autoComplete="off" value={name} onChange={setName} />
+      <TextField label="Owner's email" type="email" autoComplete="off" value={email} onChange={setEmail} wrong={unknown} hint={unknown ? "No active user has this email." : undefined} />
+    </ActionDialog>
+  )
+}

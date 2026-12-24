@@ -172,7 +172,7 @@ func validServerLabels(id, name string) error {
 		return invalidRegion("The ID takes lowercase letters, digits and dashes, at most %d. It starts with a letter and does not end with a dash.", regionSlugMax)
 	}
 	if !validLabel(name, serverNameMax) {
-		return invalidRegion("Name the server with 1 to %d characters.", serverNameMax)
+		return invalidRegion("Name the node with 1 to %d characters.", serverNameMax)
 	}
 	return nil
 }
@@ -183,7 +183,7 @@ func serverIDFree(ctx context.Context, tx *sql.Tx, scope Scope, slug, except str
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.selfhost_server_scopes a JOIN paperboat.selfhost_servers v ON v.server_id=a.server_id
  WHERE a.scope_kind=$1 AND a.scope_id=$2 AND v.slug=$3 AND v.server_id<>$4)`, scope.Kind, scope.ID, slug, except).Scan(&taken)
 	if err == nil && taken {
-		err = &regionError{message: fmt.Sprintf("The ID %q is taken by another server. Choose another.", slug), base: ErrServerExists}
+		err = &regionError{message: fmt.Sprintf("The ID %q is taken by another node. Choose another.", slug), base: ErrServerExists}
 	}
 	return err
 }

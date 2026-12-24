@@ -11,7 +11,7 @@ HOST=$1 VERSION=$2
 HERE=$(cd "$(dirname "$0")" && pwd); REPO=$(cd "$HERE/../.." && pwd)
 . "$HERE/ct_env.sh" # CT_DOCKER: HOST's docker command (SMOKE_CT_DOCKER)
 PUBLISHED=${SMOKE_SELFHOST_ORIGIN:?set SMOKE_SELFHOST_ORIGIN to the published self-host installer URL, https://get.<release domain>/selfhost}
-NEW_LINE=${SMOKE_SELFHOST_LINE_COMMAND:?set SMOKE_SELFHOST_LINE_COMMAND to a command that prints an unused install line (console, Add server, or admin panel, Add node); remove the nodes there afterwards}
+NEW_LINE=${SMOKE_SELFHOST_LINE_COMMAND:?set SMOKE_SELFHOST_LINE_COMMAND to a command that prints an unused install line (console, Add node, or admin panel, Add node); remove the nodes there afterwards}
 IMAGES=${SMOKE_SELFHOST_IMAGES:-ghcr.io/pinksaucepasta/paperboat}
 LOGS=${SMOKE_RESULTS_DIR:-$HERE/results}/selfhost; mkdir -p "$LOGS"; chmod 700 "$LOGS"
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=20 "$HOST")

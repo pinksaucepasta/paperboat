@@ -4,7 +4,7 @@ Ubuntu 22.04/24.04/26.04 or Debian 12/13 on amd64/arm64, systemd and public inbo
 is one way to add a node: the install line.
 
 ```sh
-# A node: copy this line, with its token, from the console (Network, your region, Add server) or, for everyone on a Paperboat,
+# A node: copy this line, with its token, from the console (Network, your region, Add node) or, for everyone on a Paperboat,
 # from its admin panel (Regions, the region, Add node):
 curl -fsSL https://get.pprbt.dev/selfhost | PAPERBOAT_JOIN=<token> sh -s -- --api <server>
 # A Paperboat of your own: asks what to set up. On a machine that has a node it upgrades the node:

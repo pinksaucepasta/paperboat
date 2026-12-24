@@ -1,5 +1,8 @@
 "use client"
 
+import { useState } from "react"
+import { InvitePerson } from "@/components/customers/accounts"
+import { Button } from "@/components/ui/button"
 import { ProhibitIcon } from "@phosphor-icons/react"
 import { BanDialog, UnbanDialog } from "@/components/customers/ban"
 import { DataTable, Name } from "@/components/data-table"
@@ -25,6 +28,8 @@ const banAction = (a: Schemas["OperatorAccount"]): RowAction[] => {
 export default function UsersPage() {
   const admin = useCan("admin")
   const sells = useFeature("billing")
+  const own = useFeature("own_accounts")
+  const [inviting, setInviting] = useState(false)
   const [typed, setQ, q] = useUrlSearch("q")
   const [plan, setPlan] = useUrlParam("plan")
   const [state, setState] = useUrlParam("state")
@@ -40,7 +45,14 @@ export default function UsersPage() {
             ...(sells ? [{ key: "plan", label: "Plan", value: plan || undefined, onChange: (v?: string) => setPlan(v ?? ""), options: { free: "Free", pro: "Paid or given" } }] : []),
           ]}
           summary={list.data && `${formatCount(list.data.total)}${list.data.total_capped ? "+" : ""} users`}
-        />
+        >
+          {own && admin && (
+            <Button size="lg" onClick={() => setInviting(true)}>
+              Invite person
+            </Button>
+          )}
+        </ListToolbar>
+        {inviting && <InvitePerson open onOpenChange={setInviting} />}
         <DataTable
           what="the users"
           list={list}

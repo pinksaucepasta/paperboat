@@ -32,7 +32,7 @@ export function ServerTable({
         <col className="hidden w-[16%] lg:table-column" />
       </colgroup>
       <ListHead>
-        <th>Server</th>
+        <th>Node</th>
         <th className="hidden sm:table-cell">Runs</th>
         <th>Status</th>
         <th className="hidden lg:table-cell">Last seen</th>

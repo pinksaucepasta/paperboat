@@ -24,7 +24,7 @@ export function ServerRuns({ source, server, servers }: { source: Selfhost; serv
   })
   const line = (role: Role, what: string) => {
     const { on, ready, until } = server[role]
-    if (!on) return until ? `Moving its work to other ${source.noun}s, then it stops.` : `${what} Off on this ${source.noun}.`
+    if (!on) return until ? "Moving its work to other nodes, then it stops." : `${what} Off on this node.`
     return ready ? what : `${what} Not ready yet.`
   }
   const label = roles.find(({ role }) => role === asking)?.label.toLowerCase()

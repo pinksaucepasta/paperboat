@@ -209,7 +209,7 @@ func TestSafeIntegrationTestDSNRequiresTestLikeDatabaseName(t *testing.T) {
 	}
 }
 
-func newAuthIntegrationRouter(t *testing.T) (*db.DB, http.Handler) {
+func newAuthIntegrationRouter(t *testing.T, change ...func(*Options)) (*db.DB, http.Handler) {
 	t.Helper()
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
@@ -235,7 +235,7 @@ func newAuthIntegrationRouter(t *testing.T) (*db.DB, http.Handler) {
 	userMachineService.ConfigureInstallationEncryption("test-enrollment-key")
 	machineService.SetEnroller(usermachines.DeviceEnroller{Service: userMachineService})
 	cfg := config.Default()
-	return store, authTestOriginHandler{next: NewRouter(Options{
+	options := Options{
 		Config: cfg,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		ReadinessChecker: readinessFunc(func(context.Context) error {
@@ -246,7 +246,11 @@ func newAuthIntegrationRouter(t *testing.T) (*db.DB, http.Handler) {
 		AccountPreferences:   accountprefs.New(store),
 		Machines:             userMachineService,
 		EnvironmentVariables: environment.NewService(store, nil, nil, "http://127.0.0.1:8080"),
-	})}
+	}
+	for _, f := range change {
+		f(&options)
+	}
+	return store, authTestOriginHandler{next: NewRouter(options)}
 }
 
 type authTestOriginHandler struct{ next http.Handler }
@@ -469,6 +473,32 @@ func TestAccountPreferencesFileTransferModePostgres(t *testing.T) {
 	router.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("cookie patch without CSRF: %d", rec.Code)
+	}
+}
+
+// Where the relays are the server owner's own, transfers are Unlimited and there is no mode to choose.
+func TestNoTransferModeToChooseOnOwnRelaysPostgres(t *testing.T) {
+	_, router := newAuthIntegrationRouter(t, func(o *Options) { o.AccountPreferences.UseOwnRelays() })
+	cookies := loginCookies(t, router, "own:own@example.test:Own")
+	csrfToken := csrfCookie(t, cookies)
+	call := func(method, body string) (int, string) {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(method, "/v1/me/preferences", strings.NewReader(body))
+		addCookies(req, cookies)
+		if method == http.MethodPatch {
+			req.Header.Set(auth.CSRFHeaderName, csrfToken)
+		}
+		router.ServeHTTP(rec, req)
+		return rec.Code, rec.Body.String()
+	}
+	if code, body := call(http.MethodGet, ""); code != http.StatusOK || !strings.Contains(body, `"file_transfer_mode":"unlimited"`) {
+		t.Fatalf("preference: %d %s", code, body)
+	}
+	if code, body := call(http.MethodPatch, `{"file_transfer_mode":"automatic"}`); code != http.StatusNotFound || !strings.Contains(body, `"not_on_this_server"`) {
+		t.Fatalf("change: %d %s", code, body)
+	}
+	if code, body := call(http.MethodPatch, `{"env_names_listable":false}`); code != http.StatusOK || !strings.Contains(body, `"file_transfer_mode":"unlimited"`) {
+		t.Fatalf("another preference: %d %s", code, body)
 	}
 }
 

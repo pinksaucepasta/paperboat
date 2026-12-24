@@ -1,8 +1,8 @@
 "use client"
 
 import Link from "next/link"
-import { useApiQuery, useWorkspace } from "@/lib/api"
-import { billingQuery } from "@/lib/billing"
+import { useWorkspace } from "@/lib/api"
+import { useBilling } from "@/lib/billing"
 import type { Preview, Tunnel } from "@/lib/tunnels"
 import { Choice, ChoiceText } from "@/components/choice"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
@@ -73,7 +73,7 @@ export const whoCanOpen = (link: Preview | Tunnel) =>
 /** True when the selected workspace's plan gates browser page loads (billing browser_sign_in_required). */
 export function useBrowserGated(): boolean {
   const workspace = useWorkspace()
-  const billing = useApiQuery(billingQuery(workspace))
+  const billing = useBilling(workspace)
   return billing.data?.browser_sign_in_required === true
 }
 

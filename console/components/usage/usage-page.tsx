@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import { useFeature } from "@/lib/features"
 import { trafficBreakdown, useWorkspace, type Machine, type TrafficSource, type Usage } from "@/lib/api"
 import { loadState } from "@/lib/load-state"
 import { formatBytes } from "@/lib/format"
@@ -40,6 +41,8 @@ export function MachineUsage() {
 
 /** Whose relays and edges carried the traffic. Direct traffic uses none, so it counts only for "all". */
 const sources: Record<TrafficSource, string> = { all: "Combined", managed: "Managed", self_hosted: "Self-hosted" }
+/** The same on a server without billing, where "managed" is the server's own nodes. */
+const ownServerSources: Record<TrafficSource, string> = { all: "All", managed: "Global nodes", self_hosted: "Own nodes" }
 
 const kindLabels: Record<string, string> = {
   machine: "Machine",
@@ -65,9 +68,12 @@ export function UsagePage({ machine: tabMachine }: { machine?: Machine }) {
   const { scope } = useListScope(tabMachine)
   const [wanted, setPeriod] = useUrlFilter("period", "billing")
   const [through, setSource] = useUrlFilter("hosting", "all")
-  const source = (through in sources ? through : "all") as TrafficSource
   const { period, periods, usage, waiting } = useTraffic(workspace, wanted, scope)
   const data = usage.data
+  const sells = useFeature("billing")
+  // Without billing there is nothing to tell apart until the workspace's own nodes carried something.
+  const choice = sells || Boolean(data?.totals.by_path.some((path) => path.hosting === "self_hosted"))
+  const source = (choice && through in sources ? through : "all") as TrafficSource
   // The cookie's workspace: known in the browser before the session is (the prerendered shell).
   const workspaceId = useWorkspaceId()
   const lastRows = useLastCount(
@@ -84,9 +90,11 @@ export function UsagePage({ machine: tabMachine }: { machine?: Machine }) {
           <FilterChip
             filter={{ key: "period", label: "Period", value: period, options: periods, onChange: (next) => setPeriod(next!), required: true }}
           />
-          <FilterChip
-            filter={{ key: "hosting", label: "Relays and edges", value: source, options: sources, onChange: (next) => setSource(next!), required: true }}
-          />
+          {choice && (
+            <FilterChip
+              filter={{ key: "hosting", label: "Relays and edges", value: source, options: sells ? sources : ownServerSources, onChange: (next) => setSource(next!), required: true }}
+            />
+          )}
         </div>
       </div>
       {loadState(waiting) === "failed" ? (

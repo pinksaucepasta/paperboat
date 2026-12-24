@@ -57,14 +57,17 @@ const open = async (path) => {
   await p.locator("main main").waitFor()
   await ready()
 }
-/** A picture of the window, when SHOTS names a folder. */
+/** Pictures of the window, dark and light, when SHOTS names a folder. */
 const shot = async (name) => {
   if (!process.env.SHOTS) return
   const size = p.viewportSize()
   for (const [suffix, view] of [["", size], ["-390", { width: 390, height: 844 }]]) {
     await p.setViewportSize(view)
-    await p.waitForTimeout(400)
-    await p.screenshot({ path: `${process.env.SHOTS}/${name}${suffix}.png` })
+    for (const colorScheme of ["dark", "light"]) {
+      await p.emulateMedia({ colorScheme })
+      await p.waitForTimeout(400)
+      await p.screenshot({ path: `${process.env.SHOTS}/${name}${suffix}-${colorScheme}.png` })
+    }
   }
   await p.setViewportSize(size)
 }
@@ -154,7 +157,7 @@ try {
     await p.waitForURL(`${ORIGIN}/overview`)
     await has("Server in Frankfurt is not answering")
     const titles = await p.locator("nav a, [data-sidebar] a").evaluateAll((links) => [...new Set(links.map((a) => new URL(a.href).pathname))].filter((path) => path !== "/"))
-    const wanted = ["overview", "errors", "users", "teams", "machines", "abuse", "regions", "releases", "announcements", "analytics", "audit", "settings"].map((x) => `/${x}`)
+    const wanted = ["overview", "errors", "users", "teams", "machines", "abuse", "regions", "servers", "releases", "announcements", "analytics", "audit", "settings"].map((x) => `/${x}`)
     expect(wanted.every((x) => titles.includes(x)), `the menu has ${titles}`)
     for (const path of wanted) {
       await p.locator(`a[href="${path}"]`).first().click()
@@ -200,16 +203,16 @@ try {
   })
   await step("a server someone runs themselves shows nothing that only ours has", async () => {
     const ours = p
-    p = await signedIn("admin-none")
+    p = await signedIn("admin-selfhost")
     try {
       await open("/overview")
+      await has("2 open problems")
       expect((await p.getByRole("tab", { name: "Status page" }).count()) === 0, "a status page")
-      expect((await main().getByText(/Failed payments|Current release|Problems/).count()) === 1, "payments, a release or problems nobody watches")
+      expect((await main().getByText(/Failed payments|Current release/).count()) === 0, "payments or a release")
       await open("/overview?tab=problems")
-      await has("Nothing waits for you.")
+      await has("This installation")
       await open("/releases")
-      await has("Who runs what")
-      expect((await main().getByText(/Oldest|Roll out/).count()) === 0, "release controls")
+      expect((await main().getByText(/Oldest|Roll out|Who runs what/).count()) === 0, "release controls")
       await open("/errors")
       expect((await p.getByRole("tab").count()) === 0, "an error tracker")
     } finally {
@@ -220,7 +223,7 @@ try {
   await step("nothing yet: every list says so", async () => {
     const full = p
     p = await signedIn("admin-none")
-    const lists = [["/users", "No users yet."], ["/teams", "No teams yet."], ["/machines", "No machines yet."], ["/abuse", "No open reports."], ["/abuse?tab=blocked", "Nothing is blocked."], ["/regions", "No regions yet."], ["/announcements", "Nothing announced yet."], ["/releases", "No machine has said its version yet."], ["/errors", "No errors in the last seven days."], ["/audit", "Nothing yet."]]
+    const lists = [["/users", "No users yet."], ["/teams", "No teams yet."], ["/machines", "No machines yet."], ["/abuse", "No open reports."], ["/abuse?tab=blocked", "Nothing is blocked."], ["/regions", "No regions yet."], ["/announcements", "Nothing announced yet."], ["/errors", "No errors in the last seven days."], ["/audit", "Nothing yet."]]
     try {
       for (const [path, said] of lists) {
         await open(path)
@@ -424,7 +427,7 @@ try {
   })
   await step("releases: raise the oldest allowed version", async () => {
     await open("/releases")
-    await inMenu("Servers for tunnels", "Change")
+    await inMenu("Nodes for tunnels", "Change")
     const [w] = await confirm("Save", { reason: REASON, fields: { Version: "2026.12.11.2" } })
     expect(w.body.minimum_version === "2026.12.11.2", JSON.stringify(w))
   })
@@ -622,6 +625,40 @@ try {
     await p.locator("[data-operator-name]").click()
     await p.getByRole("menuitem", { name: "Sign out" }).click()
     await p.waitForURL(/\/login/)
+  })
+  // ---- a server someone runs themselves
+  p = await signedIn("admin-selfhost")
+  await step("a server without billing never speaks of plans", async () => {
+    const banned = [/\b(billing|upgrade[ds]?|included|invoices?|seats?|stripe|plans?)\b/i, /\b(Pro|Free)\b/]
+    const found = []
+    const read = async (where) => {
+      for (const line of (await p.locator("body").innerText()).split("\n")) if (banned.some((word) => word.test(line))) found.push(`${where}: ${line.trim().slice(0, 80)}`)
+    }
+    const pages = ["/overview", "/overview?tab=problems", "/users", "/users/usr_1000", "/users/usr_1000?tab=machines", "/users/usr_1000?tab=tunnels", "/users/usr_1000?tab=sign-ins", "/teams", "/teams/team_200", "/teams/team_200?tab=members", "/errors", "/machines", "/abuse", "/regions", "/regions/fra", "/releases", "/servers", "/announcements", "/audit", "/settings?tab=sign-in", "/settings?tab=file", "/settings?tab=me", "/settings?tab=emergency"]
+    for (const path of pages) {
+      await open(path)
+      await read(path)
+      // Every label of a details list is one line high, wide and on a phone.
+      for (const width of [390, 1440]) {
+        await p.setViewportSize({ width, height: 1000 })
+        const tall = await p.evaluate(() => [...document.querySelectorAll("dl dt")].filter((dt) => dt.offsetParent && dt.getBoundingClientRect().height > 1.6 * parseFloat(getComputedStyle(dt).lineHeight)).map((dt) => dt.textContent))
+        found.push(...tall.map((label) => `${path}: label "${label}" wraps at ${width}`))
+      }
+    }
+    for (const [path, name] of [["/users", "Invite person"], ["/teams", "Create team"], ["/servers", "Add machine"], ["/settings?tab=sign-in", "Add provider"], ["/announcements", "New announcement"]]) {
+      await open(path)
+      await button(name)
+      await dialog().waitFor()
+      await read(name)
+    }
+    for (const typed of ["", "bill", "plan", "money"]) {
+      await open("/users")
+      await p.keyboard.press("Control+k")
+      await dialog().waitFor()
+      await p.keyboard.type(typed)
+      await read(`command palette "${typed}"`)
+    }
+    expect(found.length === 0, found.slice(0, 6).join(" | "))
   })
   await step("no page threw, and none asked another origin", async () => expect(noise.length === 0, noise.slice(0, 3).join(" | ")))
 } catch (error) {

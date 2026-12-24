@@ -112,7 +112,7 @@ export default function RegionPage() {
               />
             )}
           </Panel>
-          {adding && region && <AddServerDialog source={source} title="Add node" region={{ id, name: region.display_name }} servers={added.data ?? []} onClose={() => setAdding(false)} />}
+          {adding && region && <AddServerDialog source={source} region={{ id, name: region.display_name }} servers={added.data ?? []} onClose={() => setAdding(false)} />}
           <Sheet open={Boolean(selected)} onOpenChange={(next) => !next && setOpen("")}>
             <SheetContent className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl">
               {selected?.server && <NodePanel key={selected.key} row={selected} servers={added.data ?? []} />}
@@ -132,7 +132,7 @@ function NodePanel({ row, servers }: { row: Server; servers: NonNullable<ReturnT
   const server = row.server!
   const state = stateOf(row)
   // Taken out, being emptied or full is the nodes' own state; everything else is said as in the console.
-  const status = state === "out" || state === "emptying" || state === "busy" ? { ok: false, warn: state !== "out", label: stateNames[state] } : serverState(server, now, "node")
+  const status = state === "out" || state === "emptying" || state === "busy" ? { ok: false, warn: state !== "out", label: stateNames[state] } : serverState(server, now)
   const control: DialogControl = { open: removing, onOpenChange: setRemoving }
   return (
     <ServerPanel

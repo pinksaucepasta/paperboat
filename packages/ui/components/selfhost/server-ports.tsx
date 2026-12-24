@@ -10,7 +10,8 @@ import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
-const uses: Record<Exclude<ServerPort["use"], "pairing">, string> = {
+const uses: Record<ServerPort["use"], string> = {
+  pairing: "Paperboat reaches the node",
   https: "Tunnels in a browser",
   http3: "Tunnels in a browser, faster",
   http: "Sends http:// to https://",
@@ -31,12 +32,10 @@ const listed = (names: string[]) =>
 /** What a server's firewall must let in, and with `checked` what the last look from outside saw. */
 export function PortTable({
   ports,
-  noun,
   checked,
   checking,
 }: {
   ports: ServerPort[]
-  noun: Selfhost["noun"]
   checked?: boolean
   checking?: boolean
 }) {
@@ -58,7 +57,7 @@ export function PortTable({
       <tbody className="divide-y divide-divider border-b border-divider">
         {ports.map((port) => {
           // "optional" is said only where it matters: a port that is not open.
-          const what = port.use === "pairing" ? `Paperboat reaches the ${noun}` : uses[port.use]
+          const what = uses[port.use]
           const use = `${what}${checked && port.optional && port.state !== "open" ? ", optional" : ""}`
           return (
             <tr key={portName(port)} className="[&>td]:py-1 [&>td]:pr-3 [&>td]:align-top" data-port={portName(port)}>
@@ -99,7 +98,7 @@ export function PortTable({
 }
 
 /** Who has to open the closed ports, and the line that does it on the server itself. */
-export function ClosedPorts({ ports, noun }: { ports: ServerPorts; noun: Selfhost["noun"] }) {
+export function ClosedPorts({ ports }: { ports: ServerPorts }) {
   const { rules, firewall } = ports
   const closed = rules.filter((port) => port.state === "closed")
   if (closed.length === 0) return null
@@ -109,13 +108,13 @@ export function ClosedPorts({ ports, noun }: { ports: ServerPorts; noun: Selfhos
     <div className="flex flex-col gap-2" data-closed>
       <p>
         {firewall
-          ? `This ${noun}’s own firewall (${firewall}) blocks ${names}. Run this on the ${noun}:`
-          : `This ${noun} lets ${names} in, so your cloud provider’s firewall blocks ${them}. Allow ${them} there from any address (security group or firewall rules).`}
+          ? `This node’s own firewall (${firewall}) blocks ${names}. Run this on the node:`
+          : `This node lets ${names} in, so your cloud provider’s firewall blocks ${them}. Allow ${them} there from any address (security group or firewall rules).`}
       </p>
       {firewall && <CommandBlock command={firewall === "ufw" ? ufwLine(closed) : "sudo pbh install"} />}
       {closedPorts(rules).length === 0 && (
         <p className="text-muted-foreground">
-          Optional: the {noun} works without {them}.
+          Optional: the node works without {them}.
         </p>
       )}
     </div>
@@ -151,8 +150,8 @@ export function ServerPortsSection({ source, server }: { source: Selfhost; serve
           <ErrorMessage error={check.error} />
         </p>
       )}
-      <ClosedPorts ports={server.ports} noun={source.noun} />
-      <PortTable ports={rules} noun={source.noun} checked checking={checking || check.isPending} />
+      <ClosedPorts ports={server.ports} />
+      <PortTable ports={rules} checked checking={checking || check.isPending} />
     </PanelSection>
   )
 }

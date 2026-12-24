@@ -27,19 +27,17 @@ function nextNumber(region: string, servers: Server[]) {
 }
 
 /**
- * Add server: its name and ID (suggested) and the ports it needs, then one line to run on it, which installs pbh and adds it here.
+ * Add node: its name and ID (suggested) and the ports it needs, then one line to run on it, which installs pbh and adds it here.
  * The same dialog follows it: it waits, and once the server is added shows what it runs and which ports answer. Closing it
  * changes nothing; the server appears in the region's list anyway.
  */
 export function AddServerDialog({
   source,
-  title,
   region,
   servers,
   onClose,
 }: {
   source: Selfhost
-  title: string
   region: { id: string; name: string }
   servers: Server[]
   onClose: () => void
@@ -75,10 +73,10 @@ export function AddServerDialog({
             }}
           >
             <DialogHeader>
-              <DialogTitle>{title}</DialogTitle>
+              <DialogTitle>Add node to {region.name}</DialogTitle>
             </DialogHeader>
             <p className="text-muted-foreground">
-              A Linux server with a public IP address: Ubuntu 22.04 or newer, or Debian 12 or newer.
+              A Linux machine with a public IP address: Ubuntu 22.04 or newer, or Debian 12 or newer.
             </p>
             <ServerLabelFields
               name={name}
@@ -93,9 +91,9 @@ export function AddServerDialog({
               }}
             />
             <PanelSection title="Ports it needs">
-              {ports ? <PortTable ports={ports} noun={source.noun} /> : <Skeleton className="h-[25rem] w-full" />}
+              {ports ? <PortTable ports={ports} /> : <Skeleton className="h-[25rem] w-full" />}
               <p className="text-muted-foreground">
-                The installer opens these in the {source.noun}’s own firewall. If your cloud provider has one too (security
+                The installer opens these in the node’s own firewall. If your cloud provider has one too (security
                 group), allow them there, from any address. To open them yourself with ufw:
               </p>
               {ports ? <CommandBlock command={ufwLine(ports)} /> : <Skeleton className="h-11 w-full" />}
@@ -173,13 +171,13 @@ function Adding({
           <div className="flex flex-col gap-2">
             <CommandBlock command={join.command ?? ""} label="Copy install line" />
             <p className="text-muted-foreground">
-              It installs Paperboat and adds this {source.noun}. It works once, for one hour, and is shown only here.
+              It installs Paperboat and adds this node. It works once, for one hour, and is shown only here.
             </p>
           </div>
           <div className="flex items-start gap-3 border-t border-divider pt-4" role="status">
             <CircleNotchIcon className="size-5 shrink-0 animate-spin text-muted-foreground" />
             <div className="flex min-w-0 flex-col gap-0.5">
-              <p className="font-medium">{added ? "Added. Loading it…" : `Waiting for the ${source.noun}`}</p>
+              <p className="font-medium">{added ? "Added. Loading it…" : "Waiting for the node"}</p>
               <p className="text-muted-foreground" data-join-failure={progress?.failure ? "" : undefined}>
                 {progress?.failure || "This takes a few minutes. Then you choose here what it runs."}
               </p>
@@ -188,7 +186,7 @@ function Adding({
               )}
             </div>
           </div>
-          {progress?.ports && !added && <WaitingPorts ports={progress.ports} noun={source.noun} />}
+          {progress?.ports && !added && <WaitingPorts ports={progress.ports} />}
         </>
       )}
       <DialogFooter className={pinned}>
@@ -209,19 +207,19 @@ function Adding({
  * The ports while the server waits to be added. It has not reported yet, so nobody knows whose firewall blocks a closed one:
  * the line that opens it on the server is offered, no more.
  */
-function WaitingPorts({ ports, noun }: { ports: ServerPorts; noun: Selfhost["noun"] }) {
+function WaitingPorts({ ports }: { ports: ServerPorts }) {
   const closed = ports.rules.filter((port) => port.state === "closed")
   return (
     <>
       {closed.length > 0 && (
         <div className="flex flex-col gap-2" data-closed>
           <p>
-            To open {closed.length > 1 ? "them" : "it"} in the {noun}’s own firewall with ufw:
+            To open {closed.length > 1 ? "them" : "it"} in the node’s own firewall with ufw:
           </p>
           <CommandBlock command={ufwLine(closed)} />
         </div>
       )}
-      <PortTable ports={ports.rules} noun={noun} checked />
+      <PortTable ports={ports.rules} checked />
     </>
   )
 }

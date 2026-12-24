@@ -8,6 +8,7 @@ import { serverState } from "@/lib/selfhost"
 import { useNow } from "@/lib/use-now"
 import { useShellState } from "@/lib/use-shell-state"
 import { RemoveRegionAction, RenameRegionDialog } from "@/components/network/region-dialogs"
+import { NodeShare } from "@/components/network/node-sharing"
 import { RemoveServer, useSelfhost } from "@/components/network/selfhost"
 import { ServerTable } from "@/components/network/server-table"
 import { AddServerDialog } from "@/components/selfhost/add-dialog"
@@ -46,7 +47,7 @@ export function RegionPage({ id }: { id?: string }) {
   const add = manage && (
     <Button size="lg" onClick={() => setDialog("add")}>
       <PlusIcon data-icon="inline-start" />
-      Add server
+      Add node
     </Button>
   )
 
@@ -93,10 +94,10 @@ export function RegionPage({ id }: { id?: string }) {
         )}
         {(region || loading) && (
           <section className="flex flex-col gap-3">
-            <SectionHeading title="Servers" action={servers.length > 0 && add} />
+            <SectionHeading title="Nodes" action={servers.length > 0 && add} />
             {all.isError && !all.data ? (
               <LoadError
-                what="your servers"
+                what="your nodes"
                 error={all.error}
                 retry={() => all.refetch()}
                 instead={<ServerTable servers={[]} loading />}
@@ -109,10 +110,10 @@ export function RegionPage({ id }: { id?: string }) {
                   <EmptyMedia variant="icon">
                     <HardDrivesIcon />
                   </EmptyMedia>
-                  <EmptyTitle>No servers yet</EmptyTitle>
+                  <EmptyTitle>No nodes yet</EmptyTitle>
                   <EmptyDescription>
                     {manage
-                      ? "Add a Linux server with a public IP address. You run one line on it and choose here what it does: serve your tunnels, relay your connections, or both."
+                      ? "Add a Linux machine with a public IP address as a node. You run one line on it and choose here what it does: serve your tunnels, relay your connections, or both."
                       : "An owner or admin of the team can add one."}
                   </EmptyDescription>
                 </EmptyHeader>
@@ -124,7 +125,7 @@ export function RegionPage({ id }: { id?: string }) {
         {manage && (region || loading) && (
           <DangerZone
             title="Remove region"
-            description="Only a region with no servers that no workspace uses can be removed."
+            description="Only a region with no nodes that no workspace uses can be removed."
             action="Remove"
             onAction={() => region && setDialog("remove")}
           />
@@ -140,8 +141,9 @@ export function RegionPage({ id }: { id?: string }) {
               server={selected}
               servers={all.data ?? []}
               status={serverState(selected, now)}
+              share={<NodeShare scope={scope} server={selected} />}
               remove={
-                <RemoveServer source={source} server={selected} servers={all.data ?? []} onRemoved={() => setOpen("")} />
+                <RemoveServer source={source} scope={scope} server={selected} servers={all.data ?? []} onRemoved={() => setOpen("")} />
               }
             />
           )}
@@ -153,7 +155,6 @@ export function RegionPage({ id }: { id?: string }) {
       {region && workspace && all.data && dialog === "add" && (
         <AddServerDialog
           source={source}
-          title={`Add server to ${region.name}`}
           region={region}
           servers={all.data}
           onClose={() => setDialog(undefined)}

@@ -40,7 +40,7 @@ Add --debug to any command to also print its structured diagnostic records.
 // commandHelp is the paragraph printed above a command's flags by `pbh <command> --help`.
 var commandHelp = map[string]string{
 	"install": `Add this machine to Paperboat as a node, or upgrade the node that runs here. There is one way to add one: copy the install
-line and run it on the machine. For your workspace it is in the console (Network, your region, Add server), for everyone on a
+line and run it on the machine. For your workspace it is in the console (Network, your region, Add node), for everyone on a
 Paperboat in its admin panel (Regions, the region, Add node). The line carries --api and a join token that works once, for one
 hour. The node gets its region and name from it, and what it runs is chosen where the line came from. Run the line again when it
 was cut off. On a machine that has a node, pbh install upgrades it in place and keeps its data (pbh update does that with the

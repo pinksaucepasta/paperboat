@@ -56,8 +56,6 @@ export type Join = {
 
 /** Where the shared pages read and write: the app's own API behind them. */
 export type Selfhost = {
-  /** What the app calls it. */
-  noun: "server" | "node"
   manage: boolean
   useServers: () => Server[] | undefined
   /** The ports of a server that runs both, before there is one. */
@@ -97,7 +95,7 @@ export function ufwLine(ports: ServerPort[]) {
 }
 
 export const updateSteps: Record<string, string> = {
-  requested: "waiting for the server to check in",
+  requested: "waiting for the node to check in",
   downloading: "downloading",
   verifying: "verifying the signed release",
   swapping: "keeping the current version",
@@ -107,12 +105,11 @@ export const updateSteps: Record<string, string> = {
 export type ServerStatus = { ok: boolean; warn?: boolean; label: string; detail?: string }
 
 /** The one status a server shows. `warn` marks one that serves but needs a look; `detail` is the reason behind it. */
-export function serverState(server: Server, now: number, noun: Selfhost["noun"] = "server"): ServerStatus {
+export function serverState(server: Server, now: number): ServerStatus {
   if (!server.paired) return { ok: false, label: "Not finished. Run its install line again, or remove it." }
   const update = server.update
   if (update && updating(server)) {
-    const step = (updateSteps[update.state] ?? update.state).replace("the server", `the ${noun}`)
-    return { ok: false, warn: true, label: `Updating to ${update.target_version}: ${step}` }
+    return { ok: false, warn: true, label: `Updating to ${update.target_version}: ${updateSteps[update.state] ?? update.state}` }
   }
   // A failed update stays shown for a day, with the reason and its support reference.
   if (update && update.state !== "succeeded" && now - Date.parse(update.updated_at) < 86_400_000)

@@ -141,5 +141,5 @@ func postJoin(ctx context.Context, client *http.Client, url string, payload []by
 	if (strings.HasPrefix(refusal.Error.Code, "join_") || refusal.Error.Code == "part_runs_elsewhere") && refusal.Error.Message != "" {
 		return JoinRefused{refusal.Error.Code, refusal.Error.Message}
 	}
-	return ResponseError{Step: "add this server", Status: response.StatusCode, SupportReference: answeredReference(response, sent), Message: refusal.Error.Message}
+	return ResponseError{Step: "add this node", Status: response.StatusCode, SupportReference: answeredReference(response, sent), Message: refusal.Error.Message}
 }

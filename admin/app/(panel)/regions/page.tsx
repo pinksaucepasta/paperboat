@@ -6,7 +6,6 @@ import { Name, Table } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
 import { regionHref } from "@/components/links"
 import { Page, Panel } from "@/components/page"
-import { MainServers } from "@/components/regions/main-servers"
 import { AddRegionDialog, type Region } from "@/components/regions/dialogs"
 import { Button } from "@/components/ui/button"
 import { useCan } from "@/lib/api"
@@ -58,7 +57,6 @@ export default function RegionsPage() {
           />
         )}
       </Panel>
-      <MainServers />
       {adding && <AddRegionDialog open onOpenChange={setAdding} onDone={(id) => router.push(regionHref(id))} />}
     </Page>
   )

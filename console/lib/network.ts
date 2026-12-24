@@ -32,7 +32,7 @@ export function scopeOf(workspace: Workspace | undefined) {
     : { kind: "account" as const, id: undefined }
 }
 
-const scopeQuery = (scope: ReturnType<typeof scopeOf>) =>
+export const scopeQuery = (scope: ReturnType<typeof scopeOf>) =>
   new URLSearchParams({ scope_kind: scope.kind, ...(scope.id && { scope_id: scope.id }) })
 
 export const networkKeys = {
@@ -118,19 +118,21 @@ const write = <T>(path: string, method: string, body?: unknown) =>
 export const createJoin = (scope: ReturnType<typeof scopeOf>, server: { region: string; id: string; name: string }) =>
   write<Join>(`selfhost/joins?${scopeQuery(scope)}`, "POST", server)
 
-const serverPath = (server: { server_id: string }) => `selfhost/servers/${encodeURIComponent(server.server_id)}`
+type Scope = ReturnType<typeof scopeOf>
+/** One node as the workspace `scope` has it: without the scope the server takes the signed-in person's own. */
+const serverPath = (id: string, action: string, scope: Scope) => `selfhost/servers/${encodeURIComponent(id)}${action}?${scopeQuery(scope)}`
 
 /** Renames a server or changes what it runs. A role that is turned off first moves its work to your other servers. */
-export const changeServer = (server: { server_id: string }, change: Schemas["SelfhostServerChange"]) =>
-  write<Server>(serverPath(server), "PATCH", change)
+export const changeServer = (scope: Scope, server: { server_id: string }, change: Schemas["SelfhostServerChange"]) =>
+  write<Server>(serverPath(server.server_id, "", scope), "PATCH", change)
 
-export const removeServer = (server: { server_id: string }) => write(serverPath(server), "DELETE")
+export const removeServer = (scope: Scope, server: { server_id: string }) => write(serverPath(server.server_id, "", scope), "DELETE")
 
 /** Asks the server to update to the newest release at its next check-in (within a minute). */
-export const updateServer = (server: { server_id: string }) => write<Server>(`${serverPath(server)}/update`, "POST", {})
+export const updateServer = (scope: Scope, server: { server_id: string }) => write<Server>(serverPath(server.server_id, "/update", scope), "POST", {})
 
 /** Looks at the server's ports from outside; the server does its part within about a minute. */
-export const checkPorts = (server: { server_id: string }) => write<Server>(`${serverPath(server)}/port-check`, "POST", {})
+export const checkPorts = (scope: Scope, server: { server_id: string }) => write<Server>(serverPath(server.server_id, "/port-check", scope), "POST", {})
 
 /** Creates a region; its ID never changes (409 `region_exists`: the ID is taken, or the name, which it then names). */
 export const createRegion = (scope: ReturnType<typeof scopeOf>, name: string, id: string) =>

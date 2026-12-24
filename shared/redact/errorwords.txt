@@ -776,7 +776,6 @@ broken
 broken_pipe
 broker
 browser
-browser-access
 browser_accept
 browser_access
 browser_access_busy
@@ -2314,7 +2313,6 @@ engine
 engine_label
 engine_tunnels
 enough
-enrol
 enroll
 enroll-node
 enroll_node
@@ -5642,7 +5640,6 @@ presign
 press
 pressure
 preview
-preview-domain
 preview_accounting
 preview_admission
 preview_admission_failed
@@ -6941,7 +6938,6 @@ runs
 runs_relay
 runs_tunnels
 runtime
-runtime-domain
 runtime_acquire
 runtime_admission
 runtime_admission_failed
@@ -8290,7 +8286,6 @@ tufroot
 tui
 tuilook
 tunnel
-tunnel-domain
 tunnel_address_burst
 tunnel_address_holds_incoming
 tunnel_address_not_ready

@@ -73,7 +73,7 @@ func joinError(err error) error {
 		return commandError(refused.Message)
 	}
 	if err != nil {
-		return withMessage("could not ask Paperboat about this install line; check this server's network and run the line again", err)
+		return withMessage("could not ask Paperboat about this install line; check this node's network and run the line again", err)
 	}
 	return nil
 }
@@ -110,7 +110,7 @@ func completeJoin(ctx context.Context, add func(ctx context.Context, address, co
 	if err != nil && !errors.Is(err, selfhost.ErrClaimed) {
 		return err
 	}
-	fmt.Fprintln(out, "Adding this server to Paperboat.")
+	fmt.Fprintln(out, "Adding this node to Paperboat.")
 	said := ""
 	for {
 		if err == nil {

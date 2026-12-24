@@ -3,7 +3,8 @@
 import { queryOptions } from "@tanstack/react-query"
 import { formatBytes, formatCount } from "@/lib/format"
 import { queryKeys } from "@/lib/query-keys"
-import { api, idempotencyKey, type Data, type Schemas, type Workspace } from "@/lib/api"
+import { api, idempotencyKey, type Data, type Schemas, type Workspace, useApiQuery } from "@/lib/api"
+import { useFeature } from "@/lib/features"
 import type { components } from "@/lib/api-schema"
 
 /** `limit` is null where the plan is unlimited (raw_tunnels: only on your own tunnel edge). */
@@ -107,6 +108,12 @@ export const billingQuery = (workspace: Workspace | undefined) =>
     enabled: Boolean(workspace),
     staleTime: minute,
   })
+
+/** The billing read, asked only where the server sells plans; elsewhere it stays without data. */
+export function useBilling(workspace: Workspace | undefined) {
+  const sells = useFeature("billing")
+  return useApiQuery({ ...billingQuery(workspace), enabled: sells && Boolean(workspace) })
+}
 
 /**
  * The bandwidth window: the server's when it sends one; else the plan period for monthly plans and

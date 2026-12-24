@@ -8,7 +8,7 @@
 #   qualify-fresh-host.sh --ssh HOST --published URL
 #     (the same run on a real machine reached over ssh with passwordless sudo, e.g. amd64 hardware;
 #      Docker stays installed afterwards, everything pbh created is removed)
-# PAPERBOAT_QUALIFY_LINES holds two unused install lines of one region (console, Add server, or admin panel, Add node), one per line:
+# PAPERBOAT_QUALIFY_LINES holds two unused install lines of one region (console, Add node, or admin panel, Add node), one per line:
 # the node is added with the first and set up again with the second. The host's TCP 7277 must be reachable from their server. Remove the
 # node there afterwards. A refusal needs no lines.
 # Needs docker (set DOCKER="sudo docker" if required), PAPERBOAT_SELFHOST_RELAY_IMAGE and

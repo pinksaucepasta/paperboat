@@ -11,6 +11,10 @@ export type SettingEntry = {
   words?: string
   /** Only in a team workspace. */
   team?: true
+  /** Only where the server has it (lib/features.ts). */
+  feature?: string
+  /** Only where the server lacks it. */
+  without?: string
 }
 
 export const settingsIndex: SettingEntry[] = [
@@ -21,7 +25,7 @@ export const settingsIndex: SettingEntry[] = [
     href: "/account#privacy",
     words: "hide my email share usage statistics analytics",
   },
-  { title: "File transfers", page: "Account", href: "/account#file-transfers", words: "direct relay transfer mode" },
+  { title: "File transfers", page: "Account", href: "/account#file-transfers", words: "direct relay transfer mode", without: "own_accounts" },
   {
     title: "Where you’re signed in",
     page: "Account",
@@ -76,13 +80,15 @@ export const settingsIndex: SettingEntry[] = [
   { title: "Regions", page: "Network", href: "/network/regions", words: "edges relays self-host" },
   { title: "Routing", page: "Network", href: "/network/regions#routing", words: "relay edge primary backup" },
 
-  { title: "Plan", page: "Billing", href: "/billing#plan", words: "subscription upgrade invoice card payment" },
-  { title: "Seats", page: "Billing", href: "/billing#seats", words: "members", team: true },
-  { title: "Add bandwidth", page: "Billing", href: "/billing#add-bandwidth", words: "top up traffic data" },
+  { title: "Sign-in", page: "Account", href: "/account#sign-in", words: "password second factor 2fa recovery codes provider", feature: "own_accounts" },
+  { title: "Storage", page: "Account", href: "/account#storage", words: "bucket s3 recordings files", feature: "personal_bucket" },
+  { title: "Plan", page: "Billing", href: "/billing#plan", words: "subscription upgrade invoice card payment", feature: "billing" },
+  { title: "Seats", page: "Billing", href: "/billing#seats", words: "members", team: true, feature: "billing" },
+  { title: "Add bandwidth", page: "Billing", href: "/billing#add-bandwidth", words: "top up traffic data", feature: "billing" },
 
   { title: "Activity", page: "Logs", href: "/logs", words: "audit events" },
   { title: "Network connections", page: "Logs", href: "/logs?view=network", words: "flow log traffic" },
   { title: "Vault", page: "Environment", href: "/environment#vault", words: "password recovery code lock unlock" },
   { title: "Repositories", page: "Config sync", href: "/config#repositories", words: "github git dotfiles" },
-  { title: "Team repositories", page: "Config sync", href: "/config#team-repositories", words: "github connect", team: true },
+  { title: "Team repositories", page: "Config sync", href: "/config#team-repositories", words: "github connect", team: true, feature: "github" },
 ]

@@ -17,7 +17,8 @@ type Schema = {
 }
 
 const defs = generated.defs as Record<string, Schema>
-const ops = generated.ops as Record<string, Schema>
+// Through unknown: a one-of of different objects is inferred too narrowly to compare.
+const ops = generated.ops as unknown as Record<string, Schema>
 
 const kind = (value: unknown) => (value === null ? "null" : Array.isArray(value) ? "array" : typeof value)
 

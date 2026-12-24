@@ -3,10 +3,13 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useRouter } from "next/navigation"
 import { useState } from "react"
-import { api, meQuery, useApiQuery, type Me } from "@/lib/api"
+import { api, clientConfigQuery, meQuery, useApiQuery, type Me } from "@/lib/api"
 import { accountDeletionLive } from "@/lib/account-deletion"
 import { setAnalyticsOff, setHideEmail, useAnalyticsOff, useHideEmail } from "@/lib/privacy"
+import { SignInMethodsSection, SignInSessionsSection } from "@/components/accounts/account-sign-in"
+import { PersonalStorage } from "@/components/team/team-storage"
 import { CliSessions } from "@/components/cli-sessions"
+import { useFeature } from "@/lib/features"
 import { Email } from "@/components/email"
 import { ErrorMessage } from "@/components/error-reference"
 import { LoadError } from "@/components/load-error"
@@ -23,6 +26,11 @@ export function Account() {
   const me = profile.data
   const hideEmail = useHideEmail()
   const analyticsOff = useAnalyticsOff()
+  const ownAccounts = useFeature("own_accounts")
+  const ownBucket = useFeature("personal_bucket")
+  // Offered only where statistics go somewhere: the hosted service, or a server whose owner connected their PostHog.
+  const server = useApiQuery(clientConfigQuery).data
+  const statistics = server && (!server.features.includes("own_accounts") || Boolean(server.usage_statistics))
   return (
     <>
       <Section title="Profile">
@@ -61,16 +69,21 @@ export function Account() {
         >
           <Switch id="hide-email" checked={hideEmail} onCheckedChange={setHideEmail} />
         </SettingRow>
-        <SettingRow
-          label="Share usage statistics"
-          htmlFor="usage-statistics"
-          description="Counts steps like adding a machine or starting a tunnel, tied to a random account id. Never names, emails, commands or content. This browser only."
-        >
-          <Switch id="usage-statistics" checked={!analyticsOff} onCheckedChange={(on) => setAnalyticsOff(!on)} />
-        </SettingRow>
+        {statistics && (
+          <SettingRow
+            label="Share usage statistics"
+            htmlFor="usage-statistics"
+            description="Counts steps like adding a machine or starting a tunnel, tied to a random account id. Never names, emails, commands or content. This browser only."
+          >
+            <Switch id="usage-statistics" checked={!analyticsOff} onCheckedChange={(on) => setAnalyticsOff(!on)} />
+          </SettingRow>
+        )}
       </Section>
-      <TransferModeSection />
-      <CliSessions />
+      {ownAccounts && <SignInMethodsSection />}
+      {ownBucket && <PersonalStorage />}
+      {/* Over relays that are all the owner's own, transfers are always Unlimited. */}
+      {!ownAccounts && <TransferModeSection />}
+      {ownAccounts ? <SignInSessionsSection /> : <CliSessions />}
       {accountDeletionLive && (
         <DangerZone
           title="Delete account"

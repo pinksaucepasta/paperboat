@@ -49,7 +49,7 @@ test("a file missing from the Inbox or a failed upload is a sentence, and nothin
   const missing = steps({ items: [item("other", "other.txt")] })
   await expect(shareNewFile(input, () => undefined, missing.steps).done).rejects.toThrow(/isn't in its Inbox yet/)
   expect(missing.calls.shared).toEqual([])
-  const failed = steps({ uploadFails: "Your plan's browser terminal limit is reached." })
+  const failed = steps({ uploadFails: "The browser terminal limit is reached." })
   await expect(shareNewFile(input, () => undefined, failed.steps).done).rejects.toThrow(/browser terminal limit/)
   expect(failed.calls.shared).toEqual([])
 })
