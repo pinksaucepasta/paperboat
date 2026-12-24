@@ -299,6 +299,7 @@ var publicAPIMessages = map[string]string{
 	"api_token_invalid":               "The API token expired or was revoked. Create a new one with `pb api-token create`.",
 	"outside_recipe_reach":            "This machine's recipe does not reach that machine or action. Add it to the recipe's \"reach\" list and run `pb recipe update`.",
 	"outside_token_scope":             "This API token's scope does not cover this. Use a token whose scope includes it, or sign in with `pb login`.",
+	"viewer_policy_needs_person":      "Only a signed-in person can see or change the people who can open a tunnel. Sign in as yourself with `pb login`, or do it on the tunnel's page in the console.",
 	"team_sso_required":               "This team requires single sign-on. Run `pb login` and sign in through your company's identity provider, then retry.",
 	"directory_managed":               "This member is managed by your company directory. Change their membership or role in your identity provider.",
 	"already_member":                  "Invite step: this person is already a member of the team, so no invitation was sent. Nothing to do; `pb team get <team>` lists the members.",
