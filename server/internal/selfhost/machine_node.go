@@ -35,12 +35,12 @@ var (
 type machineNode struct{ id, name, address, region, host string }
 
 // MachineHost is the name of the node of machine id in region, "" when this server makes no DNS names: then it is the machine's
-// address.
+// address. Nobody typed an ID for it, so the name takes a piece of the machine's.
 func (s *Service) MachineHost(region, id string) string {
 	if s.Names == nil {
 		return ""
 	}
-	return s.Names.NodeName(region, id[len(id)-8:])
+	return s.Names.NodeName(region + "-" + id[len(id)-8:])
 }
 
 func (s *Service) readMachine(ctx context.Context, from interface {

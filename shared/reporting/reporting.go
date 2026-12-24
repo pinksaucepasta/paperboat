@@ -273,7 +273,7 @@ func optionalBool(name string, fallback bool) (bool, error) {
 var nodePattern = lazyre.New(`^node_[0-9a-f-]{36}$`)
 
 // NodeNameEnv names the node an operator reads (europe-helsinki-1: the first label of its server name,
-// <region>-<label>.<zone>); pbh sets it for the relay and edge it starts, a server's deployment for the server.
+// <ID>.<zone>); pbh sets it for the relay and edge it starts, a server's deployment for the server.
 const NodeNameEnv = "PAPERBOAT_SENTRY_NODE_NAME"
 
 // nodeNamePattern is one DNS label: an operator's free-text self-hosted name is never sent.

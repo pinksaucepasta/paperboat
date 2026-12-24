@@ -64,7 +64,7 @@ const ReferenceHeader = "X-Paperboat-Reference"
 type Page struct {
 	Status                                           int
 	Title, Message, ActionText, ActionURL, Reference string
-	Node                                             string // the answering node's visible name (<region>-<label>), shown beside the reference; empty hides it
+	Node                                             string // the answering node's visible name (its ID), shown beside the reference; empty hides it
 	Refresh                                          int
 }
 

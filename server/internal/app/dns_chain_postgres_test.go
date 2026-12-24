@@ -130,7 +130,7 @@ func TestTheDNSKeyIsAllTheRecordsNeed(t *testing.T) {
 	node := func(name, region, address string) (server string) {
 		f.exec(`INSERT INTO paperboat.operator_regions(id,display_name,enabled) VALUES($1,$1,true)`, region)
 		t.Cleanup(func() { f.exec(`DELETE FROM paperboat.operator_regions WHERE id=$1`, region) })
-		host := names.NodeName(region, name)
+		host := names.NodeName(region + "-" + name)
 		server = "srv_" + name + f.stamp
 		f.exec(`INSERT INTO paperboat.selfhost_servers(server_id,scope_kind,scope_id,slug,name,region,address) VALUES($1,'global','global',$2,$2,$3,$4)`, server, region+"-"+name, region, address)
 		t.Cleanup(func() { f.exec(`DELETE FROM paperboat.selfhost_servers WHERE server_id=$1`, server) })

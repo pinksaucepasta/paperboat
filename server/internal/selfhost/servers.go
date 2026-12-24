@@ -219,6 +219,9 @@ func (s *Service) ChangeServer(ctx context.Context, actor string, scope Scope, i
 				if err := serverIDFree(findSQL(ctx, tx), scope, slug, id); err != nil {
 					return err
 				}
+				if err := lineIDFree(findSQL(ctx, tx), scope, slug); err != nil {
+					return err
+				}
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE paperboat.selfhost_servers SET slug=$2,name=$3 WHERE server_id=$1`, id, slug, name); err != nil {
 				return err

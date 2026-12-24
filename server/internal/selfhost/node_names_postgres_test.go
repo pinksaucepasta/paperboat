@@ -33,7 +33,7 @@ func (r *recordedNames) Reconcile(_ context.Context, d tunnelcert.DesiredAddress
 	return nil
 }
 
-// A global node installed as <region>-<label>.<domain> gets A and AAAA records before it is claimed, and only once every
+// A global node installed as <ID>.<domain> gets A and AAAA records before it is claimed, and only once every
 // required port answers on IPv4 and IPv6; a wrong name, a missing IPv6 or a closed port refuses it; a customer's node is
 // never named; a removed node's records are withdrawn.
 func TestGlobalNodeRecordsBeforeClaimPostgres(t *testing.T) {
@@ -77,9 +77,9 @@ func TestGlobalNodeRecordsBeforeClaimPostgres(t *testing.T) {
 	t.Cleanup(func() { f.exec(`DELETE FROM paperboat.selfhost_regions WHERE scope_id=$1`, f.owner) })
 	const name = "nodenames-helsinki-1.nodes.example.test"
 	node := newFakeClaimNode(t, "named", fakeEdge("nodenames"))
-	node.host = "helsinki-1.nodes.example.test" // no region prefix
+	node.host = "machine-1.nodes.example.test"
 	if _, err := enroll(node, global, "93.184.216.35"); !errors.Is(err, ErrNodeName) || node.claims.Load() != 0 {
-		t.Fatalf("a node not named <region>-<label>: %v, %d claims", err, node.claims.Load())
+		t.Fatalf("a node with a name no node may have: %v, %d claims", err, node.claims.Load())
 	}
 	node.host = name
 	node.ipv6 = v6
@@ -198,18 +198,19 @@ func TestGlobalNodeRecordsBeforeClaimPostgres(t *testing.T) {
 }
 
 func TestNodeName(t *testing.T) {
-	n := &NodeNames{Domain: "nodes.example.test"}
-	if got := n.NodeName("europe", "helsinki-1"); got != "europe-helsinki-1.nodes.example.test" {
+	n := &NodeNames{Domain: "nodes.example.test", Reserved: []string{"api"}}
+	if got := n.NodeName("europe-helsinki-1"); got != "europe-helsinki-1.nodes.example.test" {
 		t.Fatal(got)
 	}
-	for host, want := range map[string]bool{
-		"europe-helsinki-1.nodes.example.test": true, "europe-x.nodes.example.test": true,
-		"helsinki-1.nodes.example.test": false, "europe-.nodes.example.test": false, "europe-helsinki-.nodes.example.test": false,
-		"europe-Helsinki.nodes.example.test": false, "europe-a.b.nodes.example.test": false, "europe-a.other.test": false,
-		"europe-" + strings.Repeat("a", 56) + ".nodes.example.test": true, "europe-" + strings.Repeat("a", 57) + ".nodes.example.test": false,
+	for id, want := range map[string]bool{
+		"europe-helsinki-1": true, "helsinki": true, strings.Repeat("a", 63): true, strings.Repeat("a", 64): false,
+		"europe-": false, "Europe": false, "a.b": false, "": false, "api": false, "api-1": true, "machine-1": false, "xn--1": false,
 	} {
-		if got := n.ownName(host, "europe"); got != want {
-			t.Errorf("%s: %v", host, got)
+		if got := n.ownName(n.NodeName(id)); got != want {
+			t.Errorf("%s: %v", id, got)
 		}
+	}
+	if n.ownName("europe-1.other.test") {
+		t.Error("a name of another domain")
 	}
 }
