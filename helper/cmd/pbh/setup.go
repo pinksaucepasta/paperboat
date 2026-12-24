@@ -399,15 +399,26 @@ var partChoices = []struct {
 	title string
 }{{installation.Database, "The database"}, {installation.Storage, "The file storage"}, {installation.Console, "The console"}, {installation.Admin, "The admin panel"}, {installation.Node, "Tunnels and relay"}, {installation.Watcher, "The watcher"}}
 
+// databaseOnly also takes out what belongs to the server: pbh apply refuses it here, and no question shows it any more.
+func databaseOnly(file *settings.File) error {
+	return errors.Join(file.Set(installation.PartsHere, string(installation.Database)), dropSettings(file, func(name string) bool {
+		return !installation.PbhReads(strings.TrimSuffix(name, "_FILE")) && !errorTracker(name) ||
+			strings.HasPrefix(name, installation.DNSPrefix) || strings.HasPrefix(name, installation.StorageToS3Prefix)
+	}))
+}
+
 func (a asker) parts(_ context.Context, file *settings.File) error {
 	here := []installation.Part{installation.Server}
-	where, err := a.choose("Where should the parts run?", "", "", []selector.Item{{ID: "all", Title: "Everything on this machine"}, {ID: "some", Title: "Let me choose"},
-		{ID: "database", Title: "Only the database here, for a server on another machine"}})
+	places := []selector.Item{{ID: "all", Title: "Everything on this machine"}, {ID: "some", Title: "Let me choose"}}
+	if !containers.ServerInstalled(defaultState) { // it cannot leave, and its settings would be lost
+		places = append(places, selector.Item{ID: "database", Title: "Only the database here, for a server on another machine"})
+	}
+	where, err := a.choose("Where should the parts run?", "", "", places)
 	if err != nil {
 		return err
 	}
 	if where == "database" {
-		return errors.Join(file.Set(databaseSetting, ""), file.Set(installation.PartsHere, string(installation.Database)))
+		return databaseOnly(file)
 	}
 	for _, choice := range partChoices {
 		answer := "yes"
