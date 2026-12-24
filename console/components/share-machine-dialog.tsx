@@ -211,7 +211,7 @@ function PickTeam({ machine, onDone }: { machine: Target; onDone: () => void }) 
             {loading && (
               <li className="flex min-h-11 items-center justify-between">
                 <Skeleton className="h-3.5 w-32" />
-                <Skeleton className="h-7 w-20" />
+                <Skeleton className="h-8 w-20" />
               </li>
             )}
             {already.map(({ team, waiting }) => (
@@ -245,7 +245,7 @@ function PickTeam({ machine, onDone }: { machine: Target; onDone: () => void }) 
           <Field className="gap-1.5">
             <FieldLabel htmlFor="share-machine-team">Team</FieldLabel>
             {loading ? (
-              <Skeleton className="h-7 w-full" />
+              <Skeleton className="h-8 w-full" />
             ) : (
               <NativeSelect
                 id="share-machine-team"
@@ -343,7 +343,7 @@ export function PickMachine({ team, onDone }: { team: Workspace; onDone: () => v
       <Field className="gap-1.5">
         <FieldLabel htmlFor="share-machine-machine">Machine</FieldLabel>
         {loading ? (
-          <Skeleton className="h-7 w-full" />
+          <Skeleton className="h-8 w-full" />
         ) : (
           <NativeSelect
             id="share-machine-machine"
