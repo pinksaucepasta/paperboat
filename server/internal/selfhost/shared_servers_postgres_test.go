@@ -702,7 +702,7 @@ func TestANodeNobodyHasIsCheckedLikeANewOne(t *testing.T) {
 	if err = f.service.RemoveServer(ctx, f.bob, Scope{}, f.server, false); err != nil {
 		t.Fatal(err)
 	}
-	for line, why := range map[string]string{late: `"eu-2" is taken`, elsewhere: "for region asia"} {
+	for line, why := range map[string]string{late: `Another node is "eu-2" already`, elsewhere: "for region asia"} {
 		for _, use := range []func(context.Context, string, string) error{f.service.CheckNode, f.service.JoinNode} {
 			err := use(ctx, line, f.credentialOfNodes)
 			wantJoinError(t, err, "join_refused")
