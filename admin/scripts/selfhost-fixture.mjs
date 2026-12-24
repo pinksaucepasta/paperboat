@@ -118,7 +118,7 @@ export const selfhostReads = {
       { problem_id: "p1", title: "Disk on db-1 is 82% full", detail: "Backups stop when it is full.", link: "/servers", level: "today", since: ago(5 * hour) },
       { problem_id: "p2", title: "Mumbai is one version behind", detail: "Update it before the next release.", link: "/releases", level: "later", since: ago(hour) },
     ],
-    fixed: [{ problem_id: "p3", title: "Certificate for files.boat.example.test", detail: "Renewed.", level: "today", since: ago(2 * day), ended: ago(day) }],
+    fixed: [{ problem_id: "p3", title: "Certificate for s3.boat.example.test", detail: "Renewed.", level: "today", since: ago(2 * day), ended: ago(day) }],
   },
   "/v1/admin/main-servers/join-codes": { command: "curl -fsSL https://get.example.test/selfhost | sh -s -- --join pbj_Q4M2-7KXA-N9RT", expires_at: ahead(hour) },
   "/v1/auth/links/inspect": { kind: "first_admin", expires_at: ahead(hour), email: "lisa@example.test", needs_name: true, needs_password: true },

@@ -22,7 +22,7 @@ import (
 )
 
 // File storage run by pbh is Garage (https://garagehq.deuxfleurs.fr/documentation/quick-start/): one node, S3 on
-// loopback, reached from outside only through the proxy as files.<domain>.
+// loopback, reached from outside only through the proxy as s3.<domain>.
 const (
 	storageImage  = "dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013"
 	storageS3     = "127.0.0.1:3900"
