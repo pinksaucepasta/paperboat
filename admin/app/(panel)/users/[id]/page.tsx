@@ -124,3 +124,19 @@ export default function UserPage() {
     </Page>
   )
 }
+
+function Teams({ teams }: { teams: User["teams"] }) {
+  return (
+    <Panel title="Teams">
+      <Table
+        items={teams}
+        rowKey={(t) => t.id}
+        empty=""
+        columns={[
+          { header: "Team", cell: (t) => <Name href={teamHref(t.id)} title={t.name || "Unnamed team"} /> },
+          { header: "Role", className: "w-36", cell: (t) => <span className="inline-block first-letter:uppercase">{t.role.replaceAll("_", " ")}</span> },
+        ]}
+      />
+    </Panel>
+  )
+}
