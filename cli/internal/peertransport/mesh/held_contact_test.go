@@ -1,0 +1,146 @@
+package mesh
+
+import (
+	"context"
+	"net/netip"
+	"slices"
+	"testing"
+	"time"
+
+	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-behavior
+	"tailscale.com/types/key"
+	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-behavior
+	"tailscale.com/wgengine/filter"
+)
+
+// During an update the contact names the new worker's addresses while the old worker serves its open streams. The open flow
+// went to the new worker, which has no keys for it. It stays with the old one now, and a dial after the old one is gone uses
+// the new addresses, with no relay to say that the machine answers as another process.
+func TestAnOpenFlowKeepsItsWorkerWhileANewOneStarts(t *testing.T) {
+	clientKey, hostKey := key.NewNode(), key.NewNode()
+	clientAddr, hostAddr := netip.MustParseAddr("fd7a:115c:a1e0::74"), netip.MustParseAddr("fd7a:115c:a1e0::75")
+	start := func(name string, k key.NodePrivate, addr netip.Addr, peer key.NodePublic, peerAddr netip.Addr) *Server {
+		t.Helper()
+		s := &Server{Key: k, LocalAddr: addr, AllowedPeers: map[key.NodePublic]netip.Addr{peer: peerAddr},
+			ServedUDPPorts: []filter.PortRange{{First: 443, Last: 443}}, OnUDP: func(uint16) func(ConnPacketConn) {
+				return func(c ConnPacketConn) {
+					defer c.Close()
+					var buffer [64]byte
+					for {
+						if _, err := c.Read(buffer[:]); err != nil {
+							return
+						}
+						if _, err := c.Write([]byte(name)); err != nil {
+							return
+						}
+					}
+				}
+			}}
+		if err := s.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = s.Close() })
+		return s
+	}
+	contact := func(to, from *Server) {
+		t.Helper()
+		c := PeerContact{Disco: from.lb.discoPublic(), Endpoints: restartPeerEndpoints(t, from)}
+		if err := to.SetPeerContacts(map[key.NodePublic]PeerContact{from.Key.Public(): c}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dial := func(from *Server) ConnPacketConn {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		c, err := from.DialAuthorizedUDP(ctx, hostKey.Public(), from.lb.discoPublic(), netip.AddrPortFrom(hostAddr, 443))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = c.Close() })
+		return c
+	}
+	answeredBy := func(c ConnPacketConn, want string, limit time.Duration) {
+		t.Helper()
+		var buffer [64]byte
+		for deadline := time.Now().Add(limit); ; {
+			_ = c.SetDeadline(time.Now().Add(time.Second))
+			if _, err := c.Write([]byte("who")); err == nil {
+				if n, err := c.Read(buffer[:]); err == nil {
+					if got := string(buffer[:n]); got != want {
+						t.Fatalf("%q answered, want %q", got, want)
+					}
+					return
+				}
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%q did not answer within %s", want, limit)
+			}
+		}
+	}
+
+	client := start("client", clientKey, clientAddr, hostKey.Public(), hostAddr)
+	old := start("old", hostKey, hostAddr, clientKey.Public(), clientAddr)
+	contact(client, old)
+	contact(old, client)
+	client.lb.peerAnsweredAs(hostKey.Public(), old.startID) // as over a relay
+	flow := dial(client)
+	answeredBy(flow, "old", 12*time.Second)
+
+	next := start("next", hostKey, hostAddr, clientKey.Public(), clientAddr)
+	contact(next, client)
+	contact(client, next)
+	for range 8 { // past the 6.5 s a direct path is trusted for without an answer
+		answeredBy(flow, "old", 2*time.Second)
+		time.Sleep(time.Second)
+	}
+
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	answeredBy(dial(client), "next", 12*time.Second)
+}
+
+// New addresses wait only while the process that has the installed ones is the one that answers.
+func TestNewAddressesWaitForAnotherProcess(t *testing.T) {
+	peer := key.NewNode().Public()
+	at := func(ports ...uint16) (eps []netip.AddrPort) {
+		for _, port := range ports {
+			eps = append(eps, netip.AddrPortFrom(netip.MustParseAddr("192.0.2.30"), port))
+		}
+		return eps
+	}
+	b := &locoBackend{contacts: map[key.NodePublic]PeerContact{peer: {Endpoints: at(1)}}}
+	change := func(next, want []netip.AddrPort) {
+		t.Helper()
+		got := b.holdEndpointsLocked(peer, b.contacts[peer].Endpoints, next)
+		b.contacts[peer] = PeerContact{Endpoints: got}
+		if !slices.Equal(got, want) {
+			t.Fatalf("installed %v, want %v", got, want)
+		}
+	}
+	first, second, third := [meowNonceLen]byte{1}, [meowNonceLen]byte{2}, [meowNonceLen]byte{3}
+	change(at(2), at(2)) // it never answered: nothing to lose
+	b.peerAnsweredAs(peer, first)
+	change(at(2, 3), at(2, 3)) // the same port: the same process
+	change(at(4), at(2, 3))
+	change(at(5), at(2, 3)) // a second update
+	b.peerAnsweredAs(peer, first)
+	if got := b.contacts[peer].Endpoints; !slices.Equal(got, at(2, 3)) {
+		t.Fatalf("the same process answered and %v was installed", got)
+	}
+	b.peerAnsweredAs(peer, second)
+	if got := b.contacts[peer].Endpoints; !slices.Equal(got, at(5)) {
+		t.Fatalf("another process answered: installed %v", got)
+	}
+	change(at(6), at(5)) // its own addresses are installed: an update right after waits again
+	change(at(5), at(5))
+	b.peerAnsweredAs(peer, third) // restarted, its addresses still unknown
+	change(at(5), at(5))
+	change(at(7), at(7))
+	change(at(8), at(7))
+	b.installHeld(peer) // a dial stayed without an answer
+	if got := b.contacts[peer].Endpoints; !slices.Equal(got, at(8)) {
+		t.Fatalf("after an unanswered dial: %v", got)
+	}
+}
