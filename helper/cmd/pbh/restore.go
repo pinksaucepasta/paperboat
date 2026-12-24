@@ -443,14 +443,15 @@ func (r *restore) start(ctx context.Context, bundle database.Bundle, file *setti
 		return err
 	}
 	bundle.Files[settingsPath] = []byte(file.Text())
+	if err := bundle.Write(filepath.Dir(settingsPath), r.dir); err != nil {
+		return withMessage(err.Error(), err)
+	}
+	// Only from here: a refusal to write means that the files there are somebody else's.
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, r.takeBack(ctx, bundle))
 		}
 	}()
-	if err := bundle.Write(filepath.Dir(settingsPath), r.dir); err != nil {
-		return withMessage(err.Error(), err)
-	}
 	if err := r.waitForFiles(file); err != nil {
 		return err
 	}
