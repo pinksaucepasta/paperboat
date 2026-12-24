@@ -31,7 +31,7 @@ func uninstall(ctx context.Context, args []string, out io.Writer) error {
 	}
 	ask := *removeData && !*yes
 	if ask && confirmInput() == nil {
-		return commandError("not a terminal: add --yes to delete the data without asking")
+		return usage("not a terminal: add --yes to delete the data without asking")
 	}
 	if !isRoot() {
 		return elevate(ctx, append([]string{"uninstall"}, args...), out)

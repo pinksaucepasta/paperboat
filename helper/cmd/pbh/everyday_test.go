@@ -85,7 +85,10 @@ func TestEverydayCommandsGuideAnUnclaimedOrMissingInstallation(t *testing.T) {
 
 // A machine with only a server: every command knows its parts, and doctor checks them.
 func TestAServerOnlyMachineIsCheckedAndReadPartByPart(t *testing.T) {
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "state")
+	if err := os.Mkdir(dir, 0o700); err != nil { // as installed: an open directory is not read
+		t.Fatal(err)
+	}
 	config := containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME,
 		Images: containers.ServerImages{Server: "example.test/server:1", Proxy: "caddy:2", Console: "example.test/console:1"}}
 	if err := containers.SaveServerConfig(dir, config); err != nil {
