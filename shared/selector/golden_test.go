@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
+	"github.com/pinksaucepasta/paperboat/shared/tuilook"
 )
 
 var updateGolden = flag.Bool("update", false, "rewrite testdata/*.golden")
@@ -32,7 +32,7 @@ func TestMenuGolden(t *testing.T) {
 			t.Setenv("NO_COLOR", c.noColor)
 			backgroundKnown.Store(true)
 			lightBackground.Store(c.light)
-			ctx := preferences.WithContext(context.Background(), preferences.Default())
+			ctx := tuilook.WithContext(context.Background(), tuilook.Look{})
 			choices := NewModel(items, 8)
 			choices.Move(1)
 			got := chooserModel{options: Options{Title: "Paperboat", Subtitle: "Personal workspace", Context: ctx}, choices: choices, width: 72, height: 14}.render()

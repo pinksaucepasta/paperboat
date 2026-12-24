@@ -17,8 +17,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/term"
-	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
-	"github.com/pinksaucepasta/paperboat/cli/internal/session"
+	"github.com/pinksaucepasta/paperboat/shared/tuilook"
 )
 
 var ErrCanceled = errors.New("selection canceled")
@@ -91,7 +90,7 @@ func holdKeys() {
 	heldKeys.Lock()
 	defer heldKeys.Unlock()
 	if heldKeys.release == nil {
-		heldKeys.release = session.HoldInput()
+		heldKeys.release = HoldInput()
 	}
 }
 
@@ -171,7 +170,7 @@ func paint(output io.Writer, model tea.Model) {
 // screen is already active.
 func NewView(ctx context.Context, content string) tea.View {
 	view := tea.NewView(content)
-	if preferences.FromContext(ctx).TUI.Mouse != "off" {
+	if tuilook.FromContext(ctx).Mouse != "off" {
 		view.MouseMode = tea.MouseModeCellMotion
 	}
 	view.AltScreen = persistentScreen.Load() == 0 || suspendedScreen.Load() > 0
