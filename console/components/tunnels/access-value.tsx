@@ -1,6 +1,6 @@
 "use client"
 
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query"
 import { meQuery, useApiQuery } from "@/lib/api"
 import { hostOf, patchTunnel, type Tunnel } from "@/lib/tunnels"
 import { errorToast } from "@/components/error-reference"
@@ -73,6 +73,8 @@ export function AccessValue({ link }: { link: Tunnel }) {
     },
     onError: (error) => errorToast("Couldn’t change who can open it", error),
   })
+  // While the list below is being saved, `link` is not yet what the server has: a choice made now would be lost.
+  const listSaving = useIsMutating({ mutationKey: ["viewers", link.id] }) > 0
   const choose = (to: Audience) => {
     if (to === audience) return
     if (to === "people" && (link.access_mode === "private" || !choices.me)) return setInviting(true)
@@ -98,7 +100,7 @@ export function AccessValue({ link }: { link: Tunnel }) {
               label={audience === current ? whoOpens(link, theirs).label : undefined}
               gated={gated}
               onChange={choose}
-              disabled={save.isPending}
+              disabled={save.isPending || listSaving}
               theirs={theirs}
               upgradeUrl={link.upgrade_url}
               {...choices}
