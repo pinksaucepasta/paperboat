@@ -62,7 +62,7 @@ List<Widget> _details(
   final phone = phoneMark(vpnOn: vpnOn);
   return [
     _Field('Name', m.alias),
-    _Field('Status', machineStatus(m, now), dot: m.online),
+    _Field('Status', machineStatus(m, now, seen: false), dot: m.online),
     _Field(
       'Owner',
       m.teamOwned
@@ -94,11 +94,8 @@ List<Widget> _details(
     if (m.workspaceRoot != null)
       CopyRow(label: 'Folder', value: m.workspaceRoot!),
     if (m.enrolledAt != null) _Field('Added', relativeTime(m.enrolledAt!, now)),
-    if (m.online || m.lastSeenAt != null)
-      _Field(
-        'Last seen',
-        m.online ? 'Connected' : relativeTime(m.lastSeenAt!, now),
-      ),
+    if (!m.online && m.lastSeenAt != null)
+      _Field('Last seen', relativeTime(m.lastSeenAt!, now)),
     if (m.tags.isNotEmpty) _Field('Tags', m.tags.join(', ')),
     CopyRow(label: 'Machine ID', value: m.id),
     if (m.publicIdentityKey != null)

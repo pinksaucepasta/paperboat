@@ -316,9 +316,9 @@ void main() {
     await settle(tester);
   }
 
-  testWidgets('Detach leaves the shell running and says so', (tester) async {
+  testWidgets('Close tab leaves the shell running and says so', (tester) async {
     final core = coreOf(await openTerminal(tester));
-    await more(tester, 'Detach');
+    await more(tester, 'Close tab');
     expect(core.calls, contains('terminal.close h1'));
     expect(find.text('shell 1 keeps running on nas'), findsOneWidget);
   });

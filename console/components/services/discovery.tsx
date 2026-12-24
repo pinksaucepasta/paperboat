@@ -15,7 +15,8 @@ import {
   usualApp,
   type Neighbor,
 } from "@/lib/services"
-import { MachineIps } from "@/components/machine-address"
+import { computerTitle } from "@/lib/machine-addresses"
+import { CopyText } from "@/components/copy-button"
 import { ErrorMessage } from "@/components/error-reference"
 import { SearchField } from "@/components/list-toolbar"
 import { PickList, PickRow } from "@/components/services/pick-list"
@@ -154,13 +155,7 @@ export function OnItsNetwork({
                   chosen={target === item.ip}
                   done={
                     item.published_service_id &&
-                    (address ? (
-                      <span className="flex flex-col items-end font-mono">
-                        <MachineIps computer={address} />
-                      </span>
-                    ) : (
-                      true
-                    ))
+                    (address ? <CopyText value={address} title={computerTitle} className="font-mono" /> : true)
                   }
                   onPick={() => onPick(item.ip, item)}
                 />

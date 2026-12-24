@@ -72,12 +72,12 @@ String expiryText(DateTime when, DateTime now) {
 }
 
 /// The console's status words (components/machine-status.tsx).
-String machineStatus(Machine m, DateTime now) {
+String machineStatus(Machine m, DateTime now, {bool seen = true}) {
   if (m.state == 'revoked') return 'Revoked';
   if (m.state == 'pending') return 'Pending approval';
   if (m.online) return 'Connected';
-  final seen = m.lastSeenAt;
-  return seen == null ? 'Offline' : 'Last seen ${relativeTime(seen, now)}';
+  final at = m.lastSeenAt;
+  return at == null || !seen ? 'Offline' : 'Last seen ${relativeTime(at, now)}';
 }
 
 /// What a person can do about a [Blocked] reason, in console words. [what] is "terminal" or "files". [workspace] is the

@@ -373,10 +373,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
           child: Text('Terminal settings'),
         ),
         const PopupMenuDivider(),
-        if (tab.phase == TerminalPhase.ended)
-          const PopupMenuItem(value: _Action.detach, child: Text('Close tab'))
-        else ...[
-          const PopupMenuItem(value: _Action.detach, child: Text('Detach')),
+        const PopupMenuItem(value: _Action.detach, child: Text('Close tab')),
+        if (tab.phase != TerminalPhase.ended)
           PopupMenuItem(
             value: _Action.end,
             child: Text(
@@ -384,7 +382,6 @@ class _TerminalScreenState extends State<TerminalScreen> {
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           ),
-        ],
       ],
     ),
   ];
@@ -572,7 +569,7 @@ String _phaseWord(TerminalPhase phase) => switch (phase) {
   TerminalPhase.connecting => 'Connecting',
   TerminalPhase.reconnecting => 'Reconnecting',
   TerminalPhase.closed => 'Closed',
-  TerminalPhase.ended => 'Ended',
+  TerminalPhase.ended => 'Closed',
   TerminalPhase.failed => 'Connection lost',
 };
 

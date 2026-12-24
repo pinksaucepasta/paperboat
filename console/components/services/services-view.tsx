@@ -34,7 +34,7 @@ import { usePageParam } from "@/lib/use-page-param"
 import { useShellHtml, useShellState } from "@/lib/use-shell-state"
 import { useWorkspaceId } from "@/lib/workspace"
 import { CopyText } from "@/components/copy-button"
-import { MachineIps } from "@/components/machine-address"
+import { computerTitle } from "@/lib/machine-addresses"
 import { InfoTip } from "@/components/info-tip"
 import { ListPager } from "@/components/list-pager"
 import { ConfirmAction, ListToolbar, useUrlFilter } from "@/components/list-toolbar"
@@ -148,7 +148,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
             <span className="inline-flex items-center gap-1">
               <span className="trim-cap">Address</span>
               <InfoTip label="About addresses">
-                The name, then the IP for computers running pb, then the IP for a phone with the VPN on.
+                The name works everywhere, the IP on computers running pb. The IP for a phone is in the service’s details.
               </InfoTip>
             </span>
           </th>
@@ -370,7 +370,7 @@ function Row({
           ) : (
             <>
               <CopyText value={readableName(service.fqdn)} />
-              <MachineIps computer={address} />
+              {address && <CopyText value={address} title={computerTitle} className="text-xs text-muted-foreground" />}
             </>
           )}
         </div>

@@ -103,9 +103,8 @@ class TerminalsList extends StatelessWidget {
         (value: 'open', label: 'Open'),
         (value: 'closed', label: 'Closed'),
       ],
-      empty: (filter) => filter == 'closed'
-          ? 'No closed terminals'
-          : 'No terminals are open. Start one with New terminal.',
+      empty: (filter) =>
+          filter == 'closed' ? 'No closed terminals' : 'No open terminals',
       kept: (filter) => core.keptTerminals(
         machineId: machine?.id,
         closed: filter == 'closed',
@@ -136,7 +135,7 @@ class TerminalsList extends StatelessWidget {
           tone: tone,
           note: [
             ?t.running,
-            if (t.shared) 'Shared with you',
+            if (t.shared) 'Shared',
             if (seen != null) 'Used ${relativeTime(seen, DateTime.now())}',
           ].join(' · '),
           onTap: t.state == 'closed' || t.shared

@@ -2,7 +2,7 @@
 
 import type { Machine } from "@/lib/api"
 import { useMachineHostnames } from "@/lib/machine-domains"
-import { computerTitle, phoneAddress, phoneTitle } from "@/lib/machine-addresses"
+import { computerTitle } from "@/lib/machine-addresses"
 import { CopyRow, CopyText } from "@/components/copy-button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -23,27 +23,17 @@ function AddressList({ hostnames }: { hostnames: string[] }) {
   )
 }
 
-/** The machines table's address cell: the default-domain address over the computer and phone IPs, each copying on click. */
+/** The machines table's address cell: the default-domain address over the computer IP, each copying on click. */
 export function MachineAddressStack({ machine }: { machine: Machine }) {
   const [hostname] = useMachineHostnames(machine.alias)
   return (
     <div className="flex min-w-0 flex-col items-start font-mono text-code">
       {/* Until the domain is known the address line holds its place, never "name." alone. */}
       {hostname ? <CopyText value={hostname} /> : <Skeleton className="my-[4px] h-3 w-40" />}
-      <MachineIps computer={machine.assigned_ip} />
+      {machine.assigned_ip && (
+        <CopyText value={machine.assigned_ip} title={computerTitle} className="text-xs text-muted-foreground" />
+      )}
     </div>
-  )
-}
-
-/** The computer IP over the phone IP under a name, without labels: each says which it is on hover. */
-export function MachineIps({ computer }: { computer: string | undefined }) {
-  const phone = phoneAddress(computer)
-  const small = "text-xs text-muted-foreground"
-  return (
-    <>
-      {computer && <CopyText value={computer} title={computerTitle} className={small} />}
-      {phone && <CopyText value={phone} title={phoneTitle} className={small} />}
-    </>
   )
 }
 

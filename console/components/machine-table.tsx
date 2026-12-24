@@ -156,7 +156,7 @@ export function MachineTable() {
                 <span className="inline-flex items-center gap-1">
                   <span className="trim-cap">Address</span>
                   <InfoTip label="About addresses">
-                    The name, then the IP for computers running pb, then the IP for a phone with the VPN on.
+                    The name works everywhere, the IP on computers running pb. The IP for a phone is in the machine’s details.
                   </InfoTip>
                 </span>
               </th>
@@ -172,7 +172,7 @@ export function MachineTable() {
                 columns={[
                   { bar: "w-28", dot: true },
                   ...(recipeTab ? [{ className: "hidden md:table-cell", bar: "w-20" }] : []),
-                  { className: "hidden md:table-cell", bar: "w-40", second: "w-24", third: "w-24" },
+                  { className: "hidden md:table-cell", bar: "w-40", second: "w-24" },
                   { className: "hidden xl:table-cell", bar: "w-32" },
                   { className: "hidden lg:table-cell", bar: "w-24", second: "w-20" },
                   { empty: true },
