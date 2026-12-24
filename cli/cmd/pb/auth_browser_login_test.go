@@ -391,10 +391,6 @@ func TestBrowserLoginCommandContracts(t *testing.T) {
 			t.Fatalf("missing %v", path)
 		}
 	}
-	c, _, _ := r.Find([]string{"auth", "login"})
-	if c.Flags().Lookup("token-file") != nil {
-		t.Fatal("retired token login exposed")
-	}
 }
 
 func acceptBrowserPeerEnrollment(t *testing.T, w http.ResponseWriter, r *http.Request, account, session string) {

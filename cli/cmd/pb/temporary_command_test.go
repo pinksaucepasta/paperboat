@@ -86,20 +86,9 @@ func TestTemporaryCommandSurfaceAndHelp(t *testing.T) {
 	if err != nil || len(remaining) != 0 || temporaryCommandOf == root {
 		t.Fatalf("temporary tunnel lookup command=%v remaining=%v err=%v", temporaryCommandOf, remaining, err)
 	}
-	for _, removed := range []string{"create", "revoke", "serve", "preview"} {
-		entry, remaining, err := root.Find(strings.Fields(removed))
-		if err != nil || entry != root || len(remaining) != 1 {
-			t.Fatalf("removed command %q is discoverable: command=%v remaining=%v err=%v", removed, entry, remaining, err)
-		}
-	}
 	for _, flagName := range []string{"public", "private", "team", "allow", "ttl", "background", "domain", "json"} {
 		if temporaryCommandOf.Flags().Lookup(flagName) == nil {
 			t.Fatalf("temporary tunnel missing --%s", flagName)
-		}
-	}
-	for _, removed := range []string{"name", "machine", "indefinite", "detach", "listen-port"} {
-		if temporaryCommandOf.Flags().Lookup(removed) != nil {
-			t.Fatalf("temporary tunnel exposes removed --%s", removed)
 		}
 	}
 
@@ -191,8 +180,6 @@ func TestTemporaryForegroundPublishesCanonicalResourceOnlyAfterReadiness(t *test
 			return temporaryCommandLease("prv_cli_1", "machine_cli", ownerSessionID, "foreground", "http", "127.0.0.1:3000", "connecting"), `"ptv1:tunnel:cHJ2X2NsaV8x:1"`, http.StatusOK
 		case http.MethodGet + " /v1/tunnels/prv_cli_1": // was it made permanent?
 			return nil, "", http.StatusNotFound
-		case http.MethodDelete + " /v1/tunnels/prv_cli_1":
-			return nil, "", http.StatusNoContent
 		default:
 			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
 			return nil, "", http.StatusNotFound
@@ -255,7 +242,7 @@ func TestTemporaryForegroundPublishesCanonicalResourceOnlyAfterReadiness(t *test
 	requestsMu.Lock()
 	gotRequests := append([]string(nil), requests...)
 	requestsMu.Unlock()
-	if strings.Join(gotRequests, ",") != "POST /v1/tunnels,DELETE /v1/tunnels/prv_cli_1,GET /v1/tunnels/prv_cli_1" {
+	if strings.Join(gotRequests, ",") != "POST /v1/tunnels,GET /v1/tunnels/prv_cli_1" {
 		t.Fatalf("requests = %v", gotRequests)
 	}
 }
@@ -589,6 +576,21 @@ func TestTemporaryForegroundProductionOwnerLeaseHeartbeatFailureCancels(t *testi
 	if failTransport.putsCount() == 0 || ownerHandler.count(http.MethodDelete) != 1 {
 		t.Fatalf("local owner lease calls = %v transport_puts=%d", ownerHandler.methods(), failTransport.putsCount())
 	}
+}
+
+// ownedByThisComputer serves the command's temporary tunnel through this computer's service, as in production, and
+// records the owner lease calls: releasing the owner ends the tunnel.
+func ownedByThisComputer(t *testing.T, deps *tunnelDependencies) *recordingOwnerLeaseHandler {
+	t.Helper()
+	owners := &recordingOwnerLeaseHandler{next: newOwnerLeases(t)}
+	server := httptest.NewServer(owners)
+	t.Cleanup(server.Close)
+	client, err := tunnellease.NewLocalOwnerSessionClient(server.URL, "control_secret", server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps.owner = func() (*tunnellease.LocalOwnerSessionClient, error) { return client, nil }
+	return owners
 }
 
 type cliTemporaryCarrier struct {

@@ -284,25 +284,15 @@ func (w *temporaryDomainFailWriter) Write(p []byte) (int, error) {
 }
 func TestTemporaryDomainJSONOutputFailureStopsSession(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
-	var mu sync.Mutex
-	stopped := false
 	server := newTemporaryCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
 		state, owner := "ready", "session_cli"
 		if r.Method == http.MethodPost {
 			state = "connecting"
 			owner = requestLease(body)["owner_session_id"].(string)
 		}
-		if r.Method == http.MethodDelete {
-			mu.Lock()
-			stopped = true
-			mu.Unlock()
-			state = "stopped"
-		}
 		value := temporaryDomainCommandLease(now, state, owner)
 		value["domains"] = value["domains"].([]map[string]any)[:1]
-		if state == "stopped" {
-			value["allocation_state"], value["edge_state"] = "released", "down"
-		}
+		value["owner_session_kind"] = "local_lease"
 		return value, `"ptv1:tunnel:cHJ2X2RvbWFpbnM:1"`, http.StatusOK
 	})
 	defer server.Close()
@@ -311,8 +301,9 @@ func TestTemporaryDomainJSONOutputFailureStopsSession(t *testing.T) {
 	deps.client = func(*cobra.Command) (*api.Client, error) { return client, nil }
 	deps.machineID = func() (string, error) { return "machine_cli", nil }
 	deps.carrier = func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error) {
-		return &cliTemporaryCarrier{ready: make(chan struct{})}, nil
+		return &productionOwnerLeaseCarrier{ready: make(chan struct{}), owner: make(chan string, 1)}, nil
 	}
+	owners := ownedByThisComputer(t, &deps)
 	sentinel := errors.New("domain output failed")
 	output := &temporaryDomainFailWriter{err: sentinel}
 	command := tunnelCobraCommandV1()
@@ -325,11 +316,9 @@ func TestTemporaryDomainJSONOutputFailureStopsSession(t *testing.T) {
 	if !errors.Is(err, sentinel) {
 		t.Fatalf("output failure was lost: %v", err)
 	}
-	mu.Lock()
-	wasStopped := stopped
-	mu.Unlock()
-	if !wasStopped {
-		t.Fatal("output failure left temporary tunnel active")
+	// Releasing the owner is what ends it: this computer's service then ends the tunnel.
+	if owners.count(http.MethodDelete) != 1 {
+		t.Fatalf("output failure left temporary tunnel active: %v", owners.methods())
 	}
 }
 

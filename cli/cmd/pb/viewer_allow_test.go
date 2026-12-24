@@ -206,7 +206,7 @@ func allowTemporaryRun(t *testing.T, refuse bool) (requests []string, stderr, st
 	saved := api.ViewerPolicy{}
 	const policy = "/v1/browser-access/policies/tunnel/prv_cli_1/rte_prv_cli_1_default"
 	lease := func(state string) leaseDocument {
-		value := temporaryCommandLease("prv_cli_1", "machine_cli", ownerSessionID, "foreground", "http", "127.0.0.1:3000", state)
+		value := temporaryCommandLease("prv_cli_1", "machine_cli", ownerSessionID, "local_lease", "http", "127.0.0.1:3000", state)
 		value["access_mode"] = "private"
 		return value
 	}
@@ -246,7 +246,8 @@ func allowTemporaryRun(t *testing.T, refuse bool) (requests []string, stderr, st
 	deps.client = func(*cobra.Command) (*api.Client, error) { return client, nil }
 	deps.machineID = func() (string, error) { return "machine_cli", nil }
 	deps.isTerminal = func(*cobra.Command) bool { return false }
-	carrier := &cliTemporaryCarrier{ready: make(chan struct{})}
+	carrier := &productionOwnerLeaseCarrier{ready: make(chan struct{}), owner: make(chan string, 1)}
+	owners := ownedByThisComputer(t, &deps)
 	deps.carrier = func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error) {
 		return carrier, nil
 	}
@@ -280,6 +281,9 @@ func allowTemporaryRun(t *testing.T, refuse bool) (requests []string, stderr, st
 	}
 	mu.Lock()
 	defer mu.Unlock()
+	if owners.count(http.MethodDelete) != 1 { // released, so this computer's service ends the tunnel
+		t.Fatalf("owner lease calls %v", owners.methods())
+	}
 	return slices.Clone(requests), string(errOut.Bytes()), string(out.Bytes()), runErr
 }
 
@@ -297,16 +301,13 @@ func TestTemporaryAllowPublishesAPrivateTemporaryWithItsList(t *testing.T) {
 }
 
 func TestTemporaryAllowFailureStopsTheTemporaryAndNeverPrintsItsAddress(t *testing.T) {
-	requests, _, stdout, err := allowTemporaryRun(t, true)
+	_, _, stdout, err := allowTemporaryRun(t, true)
 	var rejection commandRejection
 	if !errors.As(err, &rejection) || rejection.reason != commandRejectTemporaryAllowList {
 		t.Fatalf("error = %v", err)
 	}
 	if strings.Contains(stdout, "tunnel.example.test") {
 		t.Fatalf("the address of an unshared temporary tunnel was printed: %q", stdout)
-	}
-	if !slices.Contains(requests, "DELETE /v1/tunnels/prv_cli_1") {
-		t.Fatalf("the temporary tunnel was not stopped: %v", requests)
 	}
 	if message := commandFailureMessage(err, classifyCommandFailure(err)); !strings.Contains(message, "Nobody but you could open it") {
 		t.Fatalf("message = %q", message)

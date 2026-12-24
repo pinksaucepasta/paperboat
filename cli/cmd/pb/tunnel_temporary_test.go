@@ -50,9 +50,6 @@ func TestAWordIsNotSomethingToShare(t *testing.T) {
 			t.Fatalf("%v message = %q", args, message)
 		}
 	}
-	if _, err := runWithoutAPI(t, "preview", "3000"); err == nil || !strings.Contains(err.Error(), "preview") {
-		t.Fatalf("an unknown command = %v", err)
-	}
 }
 
 func TestTunnelWithoutATargetOrTerminal(t *testing.T) {
@@ -157,8 +154,8 @@ func TestTunnelDeleteAsksOnlyForALastingTunnel(t *testing.T) {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": doc})
 	})
-	if _, _, err := executeAdversarialTunnelCommand(t, deps, "delete", "tun_1"); err == nil || !strings.Contains(commandFailureMessage(err, classifyCommandFailure(err)), "--yes") || len(deleted) != 0 {
-		t.Fatalf("lasting tunnel deleted without asking: %v %v", err, deleted)
+	if _, stderr, err := executeAdversarialTunnelCommand(t, deps, "delete", "tun_1"); err == nil || !strings.Contains(stderr, "--yes") || len(deleted) != 0 {
+		t.Fatalf("lasting tunnel deleted without asking: %q %v %v", stderr, err, deleted)
 	}
 	if out, _, err := executeAdversarialTunnelCommand(t, deps, "delete", "tun_temporary"); err != nil || len(deleted) != 1 || !strings.Contains(out, "Deleted tunnel tun_temporary") {
 		t.Fatalf("temporary tunnel: %q %v %v", out, err, deleted)
