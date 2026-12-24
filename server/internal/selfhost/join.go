@@ -89,7 +89,11 @@ func (s *Service) CreateJoin(ctx context.Context, actor string, scope Scope, reg
 		if err := s.joinRegion(ctx, tx, scope, region); err != nil {
 			return err
 		}
-		if _, err = tx.ExecContext(ctx, `DELETE FROM paperboat.selfhost_join_tokens WHERE scope_kind=$1 AND scope_id=$2 AND expires_at<now()-interval '1 day'`, scope.Kind, scope.ID); err != nil {
+		// A node whose claim was never finished with one of these lines does not report usage: its key ends, until it is added after all.
+		if _, err = tx.ExecContext(ctx, `WITH gone AS (DELETE FROM paperboat.selfhost_join_tokens WHERE scope_kind=$1 AND scope_id=$2 AND expires_at<now()-interval '1 day' RETURNING installation_public_key)
+UPDATE paperboat.control_usage_verification_keys k SET revoked_at=now() FROM gone JOIN paperboat.selfhost_installations i USING(installation_public_key)
+WHERE k.edge_node_id=i.node_id AND k.revoked_at IS NULL AND i.state='active' AND NOT i.claim_complete
+ AND NOT EXISTS(SELECT 1 FROM paperboat.selfhost_join_tokens t WHERE t.installation_public_key=i.installation_public_key AND t.expires_at>=now()-interval '1 day')`, scope.Kind, scope.ID); err != nil {
 			return err
 		}
 		if err = serverIDFree(findSQL(ctx, tx), scope, id, ""); err != nil {

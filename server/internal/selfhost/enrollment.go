@@ -499,10 +499,13 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 	for _, c := range i.Components {
 		var r Registered
 		var kind, id, state, oldClaim string
+		var retired, complete bool
 		var ciphertext []byte
-		e = tx.QueryRowContext(ctx, `SELECT id,node_id,runtime_ciphertext,state,scope_kind,scope_id,claim_id FROM paperboat.selfhost_installations WHERE installation_public_key=$1 AND capability=$2 FOR UPDATE`, []byte(key), c.Capability).Scan(&r.InstallationID, &r.NodeID, &ciphertext, &state, &kind, &id, &oldClaim)
+		e = tx.QueryRowContext(ctx, `SELECT i.id,i.node_id,i.runtime_ciphertext,i.state,i.scope_kind,i.scope_id,i.claim_id,i.claim_complete,n.state='retired'
+FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.installation_public_key=$1 AND i.capability=$2 FOR UPDATE OF i`, []byte(key), c.Capability).
+			Scan(&r.InstallationID, &r.NodeID, &ciphertext, &state, &kind, &id, &oldClaim, &complete, &retired)
 		if e == nil {
-			if state != "active" {
+			if state != "active" || retired { // a retired node never starts again
 				return nil, "", ErrRevoked
 			}
 			if kind != scope.Kind || id != scope.ID {
@@ -536,7 +539,9 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 				return nil, "", invalidRegion("This machine is already added in region %s but now reports region %s: remove it from its region first, then add it again.", stored, c.Region)
 			}
 			if c.Capability == "tunnel" {
-				if e = tx.QueryRowContext(ctx, `SELECT key_id FROM paperboat.control_usage_verification_keys WHERE edge_node_id=$1 AND public_key=$2 AND revoked_at IS NULL LIMIT 1`, r.NodeID, mustPublicKey(c.UsagePublicKey)).Scan(&r.UsageKeyID); e != nil {
+				// The key of a claim that was not finished in time was ended (CreateJoin); it goes on under its name, which the node may have already.
+				if e = tx.QueryRowContext(ctx, `UPDATE paperboat.control_usage_verification_keys SET revoked_at=NULL WHERE edge_node_id=$1 AND public_key=$2 AND (revoked_at IS NULL OR NOT $3) RETURNING key_id`,
+					r.NodeID, mustPublicKey(c.UsagePublicKey), complete).Scan(&r.UsageKeyID); e != nil {
 					return nil, "", e
 				}
 			}
