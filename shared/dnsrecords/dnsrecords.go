@@ -17,43 +17,16 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/libdns/cloudflare"
 	"github.com/libdns/libdns"
+	"github.com/pinksaucepasta/paperboat/shared/dnsrecords/companies"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
-// Field is one setting of a company's key.
-type Field struct {
-	Name, Label      string
-	Secret, Required bool
-}
-
-// Company is a DNS company, or a kind of name server, that Paperboat can use.
-type Company struct {
-	Name, Label string
-	Fields      []Field
-
-	nameServers []string // the domains of its name servers; one with a leading dot is any part of the name
-	minTTL      int      // seconds
-	exactDelete bool     // its module deletes only the record it is given, read in its code
-	wholeZone   bool     // every change writes the whole zone back
-	open        func(map[string]string) provider
-}
+type Company = companies.Company
 
 type provider interface {
 	libdns.RecordGetter
 	libdns.RecordAppender
 	libdns.RecordDeleter
-}
-
-// Companies are all companies, by name.
-func Companies() []Company { return slices.Clone(companies) }
-
-// Lookup finds a company by its name.
-func Lookup(name string) (Company, bool) {
-	i := slices.IndexFunc(companies, func(c Company) bool { return c.Name == name })
-	if i < 0 {
-		return Company{}, false
-	}
-	return companies[i], true
 }
 
 // Record is an A, AAAA, CNAME or TXT record. Name is the whole name without the last dot.
@@ -62,14 +35,8 @@ type Record struct {
 }
 
 const (
-	callTimeout  = 60 * time.Second // some companies need several requests for one record
-	maxFieldSize = 16 << 10         // a service account's JSON key
-	ttlSeconds   = 60
-)
-
-var (
-	ErrUnknownCompany = errors.New("Paperboat cannot use this DNS company")
-	ErrSettings       = errors.New("the DNS company's settings are not complete")
+	callTimeout = 60 * time.Second // some companies need several requests for one record
+	ttlSeconds  = 60
 )
 
 // Account is one key at one company.
@@ -81,36 +48,17 @@ type Account struct {
 // Open checks the settings and prepares the account; it sends nothing. client carries the requests of Cloudflare, the only
 // module that takes one (nil is the default client). The others use their own: only callTimeout bounds those.
 func Open(company string, settings map[string]string, client *http.Client) (*Account, error) {
-	c, ok := Lookup(company)
-	if !ok {
-		return nil, fmt.Errorf("%w: %q", ErrUnknownCompany, company)
+	c, values, err := companies.Check(company, settings)
+	if err != nil {
+		return nil, err
 	}
-	values := map[string]string{}
 	a := &Account{company: c}
-	for _, f := range c.Fields {
-		value := strings.TrimSpace(settings[f.Name])
-		if value == "" {
-			if f.Required {
-				return nil, fmt.Errorf("%w: %s needs %s (%s)", ErrSettings, c.Label, f.Name, f.Label)
-			}
-			continue
-		}
-		if len(value) > maxFieldSize || strings.ContainsRune(value, 0) {
-			return nil, fmt.Errorf("%w: %s of %s is not valid", ErrSettings, f.Name, c.Label)
-		}
-		values[f.Name] = value
-	}
-	for name := range settings {
-		if !slices.ContainsFunc(c.Fields, func(f Field) bool { return f.Name == name }) {
-			return nil, fmt.Errorf("%w: %s has no setting %s", ErrSettings, c.Label, name)
-		}
-	}
 	if c.Name == "route53" { // its module ends the whole program when this fails
 		if _, err := config.LoadDefaultConfig(context.Background()); err != nil {
-			return nil, fmt.Errorf("%w: the AWS settings of this machine cannot be read", ErrSettings)
+			return nil, fmt.Errorf("%w: the AWS settings of this machine cannot be read", companies.ErrSettings)
 		}
 	}
-	a.provider = c.open(values)
+	a.provider = openers[c.Name](values)
 	if p, ok := a.provider.(*cloudflare.Provider); ok {
 		if client == nil {
 			client = &http.Client{Timeout: callTimeout}
@@ -130,7 +78,7 @@ func (a *Account) LimitsRequests() bool {
 }
 
 // WritesWholeZone reports whether two changes of one zone at the same time lose one of them.
-func (a *Account) WritesWholeZone() bool { return a.company.wholeZone }
+func (a *Account) WritesWholeZone() bool { return a.company.WholeZone }
 
 type listedName struct{}
 
@@ -210,7 +158,7 @@ func (a *Account) Delete(ctx context.Context, zone string, record Record, others
 		})
 		return err
 	}
-	if a.company.exactDelete {
+	if a.company.ExactDelete {
 		return remove()
 	}
 	record = normal(record)
@@ -259,7 +207,7 @@ func (a *Account) toLibdns(record Record, zone string) (libdns.Record, error) {
 		return nil, fmt.Errorf("the name %s is not in the zone %s", record.Name, zone)
 	}
 	name := libdns.RelativeName(record.Name, zone)
-	ttl := time.Duration(max(ttlSeconds, a.company.minTTL)) * time.Second
+	ttl := time.Duration(max(ttlSeconds, a.company.MinTTL)) * time.Second
 	switch record.Type {
 	case "A", "AAAA":
 		ip, err := netip.ParseAddr(record.Value)

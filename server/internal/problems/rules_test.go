@@ -208,6 +208,24 @@ func TestProblemLife(t *testing.T) {
 }
 
 // Certificates, file storage and the updates of nodes.
+func TestAMachineIsHeardWhileItAsksForWork(t *testing.T) {
+	at := func(age time.Duration) *time.Time { t := testNow.Add(-age); return &t }
+	for name, c := range map[string]struct {
+		machine stored
+		silent  bool
+	}{
+		"nothing changed, still asks":   {stored{LastReport: at(5 * time.Minute), Asked: at(time.Minute)}, false},
+		"gone":                          {stored{LastReport: at(4 * time.Minute), Asked: at(4 * time.Minute)}, true},
+		"asks but reports no more":      {stored{LastReport: at(20 * time.Minute), Asked: at(time.Second)}, true},
+		"has only just joined":          {stored{Joined: *at(time.Minute)}, false},
+		"joined and never said a thing": {stored{Joined: *at(time.Hour), Asked: at(time.Second)}, true},
+	} {
+		if got := testNow.Sub(c.machine.seen()) > SilentMachine; got != c.silent {
+			t.Errorf("%s: silent is %t", name, got)
+		}
+	}
+}
+
 func TestCertificateStorageAndUpdateFindings(t *testing.T) {
 	day := 24 * time.Hour
 	certificate := func(name string, left, life time.Duration) Certificate {

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/libdns/libdns"
+	"github.com/pinksaucepasta/paperboat/shared/dnsrecords/companies"
 )
 
 // fakeZone is a company with the faults real modules have.
@@ -117,13 +118,13 @@ func TestDeletingKeepsTheOtherRecordsOfTheName(t *testing.T) {
 		"ours come back":                      {zone: fakeZone{deletesSet: true, records: []Record{mine, needed}}, want: []Record{needed}},
 		"one removed by hand does not":        {zone: fakeZone{deletesSet: true, records: []Record{mine}}},
 		"somebody else's":                     {zone: fakeZone{deletesSet: true, records: []Record{mine, needed, theirs}}, want: []Record{mine, needed, theirs}, err: ErrOthersRecords},
-		"somebody else's at an exact company": {zone: fakeZone{records: []Record{mine, theirs}}, company: Company{exactDelete: true}, want: []Record{theirs}},
+		"somebody else's at an exact company": {zone: fakeZone{records: []Record{mine, theirs}}, company: Company{ExactDelete: true}, want: []Record{theirs}},
 		"another type is nobody's concern":    {zone: fakeZone{deletesSet: true, records: []Record{mine, {challengeName, "A", "198.51.100.7"}}}, want: []Record{{challengeName, "A", "198.51.100.7"}}},
 		"done, but the answer was an error":   {zone: fakeZone{deletesSet: true, records: []Record{mine, needed}, failDelete: gone}, want: []Record{needed}},
 		"stopped halfway":                     {zone: fakeZone{deletesSet: true, records: []Record{mine, needed}, failAdd: refused}, mustFail: true},
 	} {
 		a := account(t, &test.zone)
-		a.company.exactDelete = test.company.exactDelete
+		a.company.ExactDelete = test.company.ExactDelete
 		err := a.Delete(t.Context(), "example.test", Record{"_ACME-challenge.example.test.", "TXT", "mine"}, []Record{needed})
 		if test.err != nil && !errors.Is(err, test.err) || (err != nil) != (test.mustFail || test.err != nil) || !slices.Equal(test.zone.records, test.want) {
 			t.Errorf("%s: %v, left %v", name, err, test.zone.records)
@@ -174,7 +175,7 @@ func TestFailuresAreInOurOwnWords(t *testing.T) {
 
 func TestOpenNamesWhatIsMissing(t *testing.T) {
 	names := map[string]bool{}
-	for _, c := range Companies() {
+	for _, c := range companies.All() {
 		settings := map[string]string{}
 		for _, f := range c.Fields {
 			if f.Label == "" || strings.ToLower(f.Name) != f.Name || strings.Contains(f.Name, "-") {
@@ -189,14 +190,14 @@ func TestOpenNamesWhatIsMissing(t *testing.T) {
 		if _, err := Open(c.Name, settings, nil); err != nil {
 			t.Errorf("%s: %v", c.Name, err)
 		}
-		if _, err := Open(c.Name, nil, nil); !errors.Is(err, ErrSettings) {
+		if _, err := Open(c.Name, nil, nil); !errors.Is(err, companies.ErrSettings) {
 			t.Errorf("%s without a key: %v", c.Name, err)
 		}
 	}
-	if _, err := Open("cloudflare", map[string]string{"api_token": "1", "typo": "1"}, nil); !errors.Is(err, ErrSettings) {
+	if _, err := Open("cloudflare", map[string]string{"api_token": "1", "typo": "1"}, nil); !errors.Is(err, companies.ErrSettings) {
 		t.Errorf("an unknown setting: %v", err)
 	}
-	if _, err := Open("nobody", nil, nil); !errors.Is(err, ErrUnknownCompany) {
+	if _, err := Open("nobody", nil, nil); !errors.Is(err, companies.ErrUnknownCompany) {
 		t.Errorf("an unknown company: %v", err)
 	}
 }
@@ -241,7 +242,7 @@ func TestTheZoneAndItsCompanyAreFound(t *testing.T) {
 		return nil, &net.DNSError{IsNotFound: true}
 	}
 	zone, servers, err := Zone(t.Context(), lookup, "*.Link.boat.example.co.uk.")
-	if company, ok := Find(servers); err != nil || zone != "example.co.uk" || !ok || company.Name != "cloudflare" {
+	if company, ok := companies.Find(servers); err != nil || zone != "example.co.uk" || !ok || company.Name != "cloudflare" {
 		t.Errorf("zone %q at %q, %v", zone, company.Name, err)
 	}
 	if _, _, err := Zone(t.Context(), lookup, "nobody.co.uk"); !errors.Is(err, ErrNoZone) {
@@ -250,13 +251,24 @@ func TestTheZoneAndItsCompanyAreFound(t *testing.T) {
 	if _, _, err := Zone(t.Context(), lookup, "x.slow.test"); err == nil || errors.Is(err, ErrNoZone) {
 		t.Errorf("a timeout counted as an answer: %v", err)
 	}
-	if company, _ := Find([]string{"ns-12.awsdns-34.co.uk"}); company.Name != "route53" {
+	if company, _ := companies.Find([]string{"ns-12.awsdns-34.co.uk"}); company.Name != "route53" {
 		t.Errorf("got %q", company.Name)
 	}
-	if company, ok := Find([]string{"ns1.notcloudflare.com"}); ok {
+	if company, ok := companies.Find([]string{"ns1.notcloudflare.com"}); ok {
 		t.Errorf("got %q", company.Name)
 	}
-	if _, err := json.Marshal(Companies()); err != nil {
+	if _, err := json.Marshal(companies.All()); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestEveryCompanyHasAModule(t *testing.T) {
+	for _, c := range companies.All() {
+		if openers[c.Name] == nil {
+			t.Errorf("%s is in the list and has no module", c.Name)
+		}
+	}
+	if len(openers) != len(companies.All()) {
+		t.Errorf("%d modules for %d companies", len(openers), len(companies.All()))
 	}
 }
