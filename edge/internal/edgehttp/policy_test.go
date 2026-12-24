@@ -491,10 +491,10 @@ func TestHTTP3AbsoluteHTTPSRequestTargetIsNormalized(t *testing.T) {
 
 func TestHelperCredentialClassesCannotCrossCapabilityPaths(t *testing.T) {
 	allowed := map[string]string{
-		"file_transfer": "/v1/file-transfers", "tunnel_launch": "/v1/tunnel-launches",
+		"file_transfer": "/v1/file-transfers", "tunnel_create": "/v1/tunnel-creates",
 		"terminal_operation": "/v1/runtime", "browser_terminal_operation": "/v1/browser-terminal",
 	}
-	paths := []string{"/v1/file-transfers", "/v1/tunnel-launches", "/v1/runtime", "/v1/browser-terminal", "/v1/unsupported-feature", "/v1/local-file-transfers", "/v1/local-file-transfers/transfer_1/content"}
+	paths := []string{"/v1/file-transfers", "/v1/tunnel-creates", "/v1/runtime", "/v1/browser-terminal", "/v1/unsupported-feature", "/v1/local-file-transfers", "/v1/local-file-transfers/transfer_1/content"}
 	for class, ownPath := range allowed {
 		for _, path := range paths {
 			got := credentialAllowsHelperPath(class, http.MethodPost, path)
@@ -525,14 +525,12 @@ func TestInboxCredentialsAreBoundToTheirInboxPathAndMethod(t *testing.T) {
 		{"inbox_hold", http.MethodGet, "/v1/inbox-files/0123456789abcdef", false},
 		{"inbox_read", http.MethodPost, "/v1/inbox-files/0123456789abcdef", false},
 		{"inbox_hold", http.MethodPost, "/v1/inbox-files", false},
-		{"tunnel_launch", http.MethodGet, "/v1/inbox-files", false},
 		{"tunnel_create", http.MethodPost, "/v1/tunnel-creates", true},
 		{"tunnel_create", http.MethodGet, "/v1/tunnel-creates", false},
-		{"tunnel_create", http.MethodPost, "/v1/tunnel-launches", false},
-		{"tunnel_launch", http.MethodPost, "/v1/tunnel-creates", false},
+		{"file_transfer", http.MethodPost, "/v1/tunnel-creates", false},
 		{"file_transfer", http.MethodGet, "/v1/inbox-files/0123456789abcdef", false},
 		{"terminal_operation", http.MethodGet, "/v1/inbox-files", false},
-		{"inbox_read", http.MethodGet, "/v1/tunnel-launches", false},
+		{"inbox_read", http.MethodGet, "/v1/tunnel-creates", false},
 		{"inbox_list", http.MethodGet, "/v1/runtime", false},
 	} {
 		if got := credentialAllowsHelperPath(tc.class, tc.method, tc.path); got != tc.want {

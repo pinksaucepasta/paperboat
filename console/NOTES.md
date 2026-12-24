@@ -315,7 +315,7 @@ inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps
 - **"Only me"** covers a private link and a Free workspace's public one, which is closed to everyone else too (`linkAudience`).
   Choosing it always asks for `private`, so the link stays closed after an upgrade.
 - **Temporary tunnels are created from the console**: `POST /v1/tunnels` with a `lease` whose owner is `foreground`
-  (a fresh `console_<random>` session ID), which the server dispatches to the machine's daemon (`tunnel_launch`); the
+  (a fresh `console_<random>` session ID); the machine finds it in its tunnel list and serves it, and the
   dialog polls `GET /v1/tunnels/{id}` until `lease.state` is `ready`. `local_lease` sessions are only for the CLI's own
   hostd lease; the console must send `foreground`.
 - **Lasting tunnels are created from the console** with `POST /v1/machines/{id}/tunnels`: the server checks that the machine is the

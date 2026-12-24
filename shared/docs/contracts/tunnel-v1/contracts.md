@@ -71,8 +71,7 @@ ID, never a CLI client-session ID as `owner_machine_id`.
 to the exact account, machine and target; `foreground` uses the selected authenticated runtime
 lifetime; `lazy_runtime` uses the current authorized lazy activation and installation/boot
 binding. Public create accepts only `local_lease` and `foreground`; lazy activation supplies
-`lazy_runtime` internally. The kind is persisted, covered by create/dispatch hashes and signed
-`tunnel_launch` claims, and must match at host admission. Local owner IDs are `session_UUID`;
+`lazy_runtime` internally. The kind is persisted, covered by the create hash, and must match at host admission. Local owner IDs are `session_UUID`;
 their spelling never selects lifetime behavior. An unknown or released local lease fails
 admission, including after its registry entry has been removed. No kind is inferred or defaulted.
 
@@ -115,43 +114,17 @@ Missed generations require a full snapshot. Last-known-good state remains active
 new state is malformed, unauthorized, incomplete, or unavailable. Replacement becomes
 ready before old work is drained.
 
-## Temporary tunnel dispatch
+## How a temporary tunnel is served
 
-Every client calls `paperboat-server` only. After the server commits the lease and its create
-operation, it dispatches one canonical projection to the selected online owner machine at the
-machine's active host-runtime route: `POST /v1/tunnel-launches`. This includes a create initiated
-on the owner machine. The stable host runtime, not the invoking CLI process, owns the machine
-carrier and routes every owner session over that one authenticated carrier identity.
+Every client calls `paperboat-server` only, and the server sends nothing to the machine. A temporary tunnel is a tunnel
+with a lease: it stands in the owner machine's tunnel list next to the lasting ones, with the lease and its owner session,
+and the machine is woken when that list changes. The stable host runtime, not the invoking CLI process, owns the machine
+carrier and serves both kinds over it. It serves a temporary tunnel only while the owner session is alive there, renews the
+lease meanwhile, and ends the tunnel when the owner is gone beyond the reconnect grace period.
 
-The JSON request has `kind: "tunnel_dispatch"` and the following fixed field order:
-`schema`, `kind`, `tunnel_id`, `operation_id`, `account_id`, `actor_id`,
-`owner_machine_id`, `owner_session_id`, `owner_session_kind`, `target`, `access_mode`, `endpoint`,
-`lease_deadline`, optional `user_deadline`, `lease_etag`, `state`, `allocation_state`,
-`edge_state`, `origin_state`, `created_at`, `last_renewed_at`, `expected_generation`,
-`idempotency_key`, `request_id`, `correlation_id`, `request_hash`. The request hash is
-the lowercase SHA-256 digest of the deterministic JSON projection excluding
-`request_hash`, including `lease_etag` and all trace fields. The projection contains
-no URL credential, bearer token, private key, or reusable secret.
-
-The server authenticates the request with a short-lived, single-use
-`tunnel_launch` credential. Its claims and the request must exactly agree on account,
-actor, owner machine, session and session kind, tunnel, operation, typed target, access mode,
-endpoint, lease and user deadlines, lease ETag, lifecycle dimensions, expected
-generation, request hash, idempotency key, request ID, and correlation ID. A mismatch,
-replay, expired lease, stale generation, or inactive route is rejected without
-starting a second carrier.
-
-The only safe dispatch response is `{schema, kind, tunnel_id, operation_id, state,
-generation}`, where `state` is `accepted`, `ready`, or `failed`. `accepted` is only a
-transport acknowledgement; it never completes the create operation. The owner machine
-must observe real edge and origin readiness through the machine-auth-only
-`POST /v1/tunnels/{id}/readiness` endpoint, using the server operation ID as both the
-machine proof operation and `Idempotency-Key`, and the exact strong lease ETag in
-`If-Match`. Only that compare-and-swap observation can complete the create operation.
-An exact readiness replay returns the same ready projection and ETag. A timeout or
-other uncertain dispatch keeps the same operation and lease uncertain for retry; an
-explicit rejection fails them. No dispatch outcome reports a tunnel ready before
-readiness observation.
+The state of a temporary tunnel is `connecting`, `ready`, `origin_unavailable`, `owner_disconnected`, `expired` or `stopped`.
+It is `ready` once an edge has reported the route served and the app answers; creating it completes with the
+create itself and never claims that. Making a temporary tunnel permanent removes its lease: same tunnel, route and address.
 
 ## Domain DNS and managed TLS
 

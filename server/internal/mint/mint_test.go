@@ -1178,8 +1178,8 @@ func TestTunnelCreateCredentialIsBoundToMachinePersonAndBody(t *testing.T) {
 	if claims, err := provider.VerifyCredential(token, valid.Issuer, "tunnel_create", now); err != nil || claims.MachineID != "machine_1" || claims.RequestHash != valid.RequestHash || claims.IdempotencyKey != "key_1" {
 		t.Fatalf("claims=%+v err=%v", claims, err)
 	}
-	if _, err := provider.VerifyCredential(token, valid.Issuer, "tunnel_launch", now); err == nil {
-		t.Error("tunnel_create verified as tunnel_launch")
+	if _, err := provider.VerifyCredential(token, valid.Issuer, "file_transfer", now); err == nil {
+		t.Error("tunnel_create verified as file_transfer")
 	}
 	for name, change := range map[string]func(*CredentialInput){
 		"no machine":       func(in *CredentialInput) { in.MachineID = "" },
@@ -1187,7 +1187,7 @@ func TestTunnelCreateCredentialIsBoundToMachinePersonAndBody(t *testing.T) {
 		"no body":          func(in *CredentialInput) { in.RequestHash = "" },
 		"no request key":   func(in *CredentialInput) { in.IdempotencyKey = "" },
 		"no operation":     func(in *CredentialInput) { in.OperationID = "" },
-		"another scope":    func(in *CredentialInput) { in.Scopes = []string{"tunnel:launch"} },
+		"another scope":    func(in *CredentialInput) { in.Scopes = []string{"file:transfer"} },
 		"valid for longer": func(in *CredentialInput) { in.ExpiresAt = now.Add(10 * time.Minute) },
 	} {
 		invalid := valid

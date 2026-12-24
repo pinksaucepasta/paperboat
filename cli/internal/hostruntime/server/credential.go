@@ -326,15 +326,12 @@ func stableClaimsBinding(claims auth.Claims) (string, error) {
 		PolicyGeneration       int64    `json:"policy_generation"`
 		OperationID            string   `json:"operation_id"`
 		AssignmentID           string   `json:"assignment_id"`
-		TunnelID               string   `json:"tunnel_id"`
-		OwnerSessionID         string   `json:"owner_session_id"`
-		OwnerSessionKind       string   `json:"owner_session_kind,omitempty"`
 		ExpectedGeneration     int64    `json:"expected_generation"`
 		IdempotencyKey         string   `json:"idempotency_key"`
 		RequestID              string   `json:"request_id"`
 		CorrelationID          string   `json:"correlation_id"`
 		RequestHash            string   `json:"request_hash"`
-	}{claims.WorkspaceID, claims.ActorAccountID, claims.Issuer, claims.Subject, claims.CredentialClass, claims.Scope, claims.EnvironmentID, claims.AccountID, claims.MachineID, claims.SourceMachineID, claims.UserID, claims.ActorID, claims.CLIClientSessionID, claims.HelperID, claims.SessionID, claims.BrowserAttachmentID, claims.BrowserPublicKeySHA256, claims.PolicyGeneration, claims.OperationID, claims.AssignmentID, claims.TunnelID, claims.OwnerSessionID, claims.OwnerSessionKind, claims.ExpectedGeneration, claims.IdempotencyKey, claims.RequestID, claims.CorrelationID, claims.RequestHash})
+	}{claims.WorkspaceID, claims.ActorAccountID, claims.Issuer, claims.Subject, claims.CredentialClass, claims.Scope, claims.EnvironmentID, claims.AccountID, claims.MachineID, claims.SourceMachineID, claims.UserID, claims.ActorID, claims.CLIClientSessionID, claims.HelperID, claims.SessionID, claims.BrowserAttachmentID, claims.BrowserPublicKeySHA256, claims.PolicyGeneration, claims.OperationID, claims.AssignmentID, claims.ExpectedGeneration, claims.IdempotencyKey, claims.RequestID, claims.CorrelationID, claims.RequestHash})
 	if err != nil {
 		return "", err
 	}

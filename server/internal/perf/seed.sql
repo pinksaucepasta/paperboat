@@ -161,18 +161,16 @@ SELECT pg_temp.pid('access', i), pg_temp.pid('machine', 1 + i % 5000), p.owner, 
 FROM generate_series(1, 50000) i JOIN perf_machine_plan p ON p.mi = 1 + (i % 5000);
 
 -- Temporary tunnels: 20k (95% ended), lasting tunnels: 5k with 2 routes each.
-INSERT INTO tunnel_leases(tunnel_id, owner_machine_id, owner_session_id, owner_session_kind, lease_deadline, last_renewed_at,
-  allocation_state, edge_state, origin_state, ready_at, end_reason)
+INSERT INTO tunnel_leases(tunnel_id, owner_machine_id, owner_session_id, owner_session_kind, lease_deadline, last_renewed_at, end_reason)
 SELECT pg_temp.pid('leased', i), pg_temp.pid('machine', p.mi), pg_temp.pid('clisession', 1 + i % 20000), 'local_lease',
        CASE WHEN i % 20 = 0 THEN now() + interval '8 hours' ELSE now() - ((i % 90) || ' days')::interval + interval '8 hours' END, now(),
-       CASE WHEN i % 20 = 0 THEN 'ready' ELSE 'released' END, CASE WHEN i % 20 = 0 THEN 'ready' ELSE 'released' END, 'ready',
-       now() - ((i % 90) || ' days')::interval, CASE WHEN i % 20 = 0 THEN NULL ELSE 'stopped' END
+       CASE WHEN i % 20 = 0 THEN NULL ELSE 'stopped' END
 FROM generate_series(1, 20000) i JOIN perf_machine_plan p ON p.mi = 1 + (i * 13) % 1500;
 INSERT INTO tunnels(id, account_id, name, desired_state, access_mode, stable_endpoint_id, stable_endpoint, created_by_host_id,
-  created_by_actor_id, created_at, updated_at, deleted_at, owner_team_id)
+  created_by_actor_id, summary_code, created_at, updated_at, deleted_at, owner_team_id)
 SELECT pg_temp.pid('leased', i), p.owner, 'p' || i, CASE WHEN i % 20 = 0 THEN 'active' ELSE 'deleted' END, 'private',
        'endpoint_' || pg_temp.uuid4('lep' || i), 'https://p' || i || '.runtime.example.test', pg_temp.pid('machine', p.mi), p.owner,
-       now() - ((i % 90) || ' days')::interval, now(),
+       CASE WHEN i % 20 = 0 THEN 'ready' ELSE 'stopped' END, now() - ((i % 90) || ' days')::interval, now(),
        CASE WHEN i % 20 = 0 THEN NULL ELSE now() - ((i % 90) || ' days')::interval + interval '1 hour' END, p.team
 FROM generate_series(1, 20000) i JOIN perf_machine_plan p ON p.mi = 1 + (i * 13) % 1500;
 INSERT INTO tunnel_routes(id, tunnel_id, name, protocol, match_type, match_hostname, origin_scheme, origin_address,

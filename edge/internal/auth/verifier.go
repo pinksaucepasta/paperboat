@@ -69,16 +69,12 @@ type claims struct {
 	OperationID            string   `json:"operation_id,omitempty"`
 	ResourceKind           string   `json:"resource_kind,omitempty"`
 	ResourceID             string   `json:"resource_id,omitempty"`
-	TunnelID               string   `json:"tunnel_id,omitempty"`
-	OwnerSessionID         string   `json:"owner_session_id,omitempty"`
-	OwnerSessionKind       string   `json:"owner_session_kind,omitempty"`
 	IdempotencyKey         string   `json:"idempotency_key,omitempty"`
 	RequestID              string   `json:"request_id,omitempty"`
 	CorrelationID          string   `json:"correlation_id,omitempty"`
 	TargetScheme           string   `json:"target_scheme,omitempty"`
 	TargetAddress          string   `json:"target_address,omitempty"`
 	AccessMode             string   `json:"access_mode,omitempty"`
-	LeaseEndpoint          string   `json:"endpoint,omitempty"`
 	ExpectedGeneration     int64    `json:"expected_generation,omitempty"`
 	RequestHash            string   `json:"request_hash,omitempty"`
 	IntentID               string   `json:"intent_id"`

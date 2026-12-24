@@ -518,14 +518,6 @@ CLI APIs:
   body, and `X-Paperboat-Machine-Proof`; it returns a short-lived `config_sync` credential
   bound to the active machine assignment, installation generation, and warning revision. Exact operation
   replays return the original credential; conflicting replays return `operation_conflict`.
-- `POST /v1/tunnel-launches` is the existing helper route used by the server's
-  canonical dispatcher. The request is a strict `paperboat.tunnel/v1`
-  `tunnel_dispatch` projection containing the already-created temporary tunnel,
-  operation ID, owner machine/session, typed target, lifecycle snapshot, lease ETag,
-  expected generation, and non-secret idempotency/request/correlation identifiers.
-  The bearer is a short-lived, single-use `tunnel_launch` credential bound to the
-  exact request hash and every identity field. Hosts return only the matching
-  `accepted|ready|failed` outcome; acceptance never completes the create operation.
 - `POST /v1/machine-installation-failures` accepts an active helper identity with its exact
   Ed25519 request proof (or the helper enrollment credential) and a strict body of
   `pairing_id`, `helper_id`, `helper_enrollment_id` and the bounded stage
