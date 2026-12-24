@@ -116,8 +116,8 @@ func TestPocketID(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.RemoveProvider(context.Background(), "operator_test", p.ID) })
-	pocket.call(nil, "POST", "/api/oidc/clients", map[string]any{"id": client, "name": "Paperboat", "callbackURLs": []string{p.CallbackURL, p.AdminCallbackURL}, "pkceEnabled": true, "skipConsent": true, "credentials": map[string]any{}}, nil)
-	pocket.call(nil, "POST", "/api/oidc/clients/"+client+"/secrets", map[string]any{"secret": secret}, nil)
+	pocket.call(nil, "POST", "/api/clients", map[string]any{"id": client, "name": "Paperboat", "callbackURLs": []string{p.CallbackURL, p.AdminCallbackURL}, "pkceEnabled": true, "skipConsent": true, "credentials": map[string]any{}}, nil)
+	pocket.call(nil, "POST", "/api/clients/"+client+"/secrets", map[string]any{"secret": secret}, nil)
 	s.set(t, func(r *signinrules.Rules) { r.Registrations = signinrules.RegistrationsEveryone })
 	console := func(browser *http.Client) (Outcome, error) {
 		t.Helper()
