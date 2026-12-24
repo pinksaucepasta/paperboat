@@ -93,7 +93,7 @@ func (f leaseFixture) serves(t *testing.T, mode string) bool {
 	t.Helper()
 	now := time.Now().UTC()
 	d, err := (&Service{DB: f.store, Quota: openQuota{}}).Resolve(f.ctx, browseraccess.Authorization{AccountID: f.owner, OwnerAccountID: f.owner, ResourceKind: "tunnel", ResourceID: f.lease,
-		RouteID: f.route(), ResourceGeneration: 1, RouteGeneration: 1, ViewerPolicyGeneration: 1, Hostname: f.host, AccessMode: mode, GrantID: "grant_" + f.lease, GrantGeneration: 1, MembershipGeneration: 1,
+		RouteID: f.route(), ResourceGeneration: 1, RouteGeneration: 7, ViewerPolicyGeneration: 1, Hostname: f.host, AccessMode: mode, GrantID: "grant_" + f.lease, GrantGeneration: 1, MembershipGeneration: 1,
 		IssuedAt: now, ExpiresAt: now.Add(10 * time.Second)}, f.node, f.epoch)
 	if err != nil {
 		t.Log(err)
