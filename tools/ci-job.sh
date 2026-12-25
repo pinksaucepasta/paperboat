@@ -6,7 +6,7 @@
 #                             PACKAGES (space-separated go packages; a shard of tools/ci-shard-circle.py, extras run only unsharded)
 # Jobs:
 #   shared cli relay edge helper server   one Go module: vet, policy and static analysis, go test -race, and the module's extra suites
-#                                         (LINT_ONLY=1: only gofmt, vet, policy checks and extras; the shards run the tests)
+#                                         (LINT_ONLY=1: only gofmt, vet, policy checks and extras, LINT_ONLY=checks or extras: one half; the shards run the tests)
 #   console admin                         bun run check
 #   visual                                RUN=<before>..<after>: every page of console and admin at both commits, and the pixels that differ
 #                                         (tools/web-visual-diff.mjs; PACKAGES=<pattern of page names> narrows it); only when named
@@ -126,7 +126,11 @@ go_module() {
   if [ "$module" = server ]; then # the packaged-helper enrollment tests run a real pbh
     (cd ../helper && CGO_ENABLED=0 go build -o /tmp/pbh ./cmd/pbh) || failed=1; export PBH_TEST_BINARY=/tmp/pbh
   fi
-  if [ -n "${LINT_ONLY:-}" ]; then lint_steps; module_extras; clean_tree; return; fi
+  if [ -n "${LINT_ONLY:-}" ]; then
+    [ "$LINT_ONLY" = extras ] || lint_steps
+    [ "$LINT_ONLY" = checks ] || module_extras
+    clean_tree; return
+  fi
   if [ -z "$PACKAGES" ]; then lint_steps; fi
   step "go test -race"
   if [ -n "$PACKAGES" ]; then

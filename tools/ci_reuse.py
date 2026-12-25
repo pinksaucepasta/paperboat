@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Result reuse: a CI job group whose inputs are unchanged since a commit where the whole group was green is not run again.
 
-A group is the jobs that share one set of inputs (cli: cli-lint and the five cli shards). Its key is a hash of the commit's root tree
+A group is the jobs that share one set of inputs (cli: cli-lint, cli-extras and the five cli shards). Its key is a hash of the commit's root tree
 without the areas the group cannot read (Bazel's action key: the digests of the declared inputs; a Go test-cache key is the same idea).
 Everything that is not a module directory (tools/, deploy/, .github/, .circleci/, go.work, .go-version, e2e/, ...) is an input of every
 group, so a change there reruns everything; a change inside a module directory reruns the groups that can read that module (its go.mod
@@ -108,7 +108,7 @@ def shards(name, count):
 # group -> (areas it reads, the jobs that must all be green: CircleCI job names, GitHub job names)
 GROUPS = {
     "shared": (("shared",), ["shared"]),
-    "cli": (("cli",), ["cli-lint", *shards("cli", 5)]),
+    "cli": (("cli",), ["cli-lint", "cli-extras", *shards("cli", 5)]),
     "relay": (("relay",), ["relay"]),
     "edge": (("edge",), ["edge"]),
     "helper": (("helper",), ["helper"]),
