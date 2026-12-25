@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
 
 // The fragment names a machine once under every ending, and only pb's own rendering of exactly these endings parses.

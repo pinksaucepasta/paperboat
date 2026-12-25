@@ -32,9 +32,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/controlbackoff"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/capver"
 	"github.com/pinksaucepasta/paperboat/shared/maintenance"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -84,9 +86,8 @@ type Core struct {
 	vpn         *vpnStack
 	inventory   inventory
 	names       sshnames.Checker // which machines have a name under the other domains (domains.go)
-	caMu        sync.Mutex
-	ca          *splitdns.CA // this device's root, once it was needed (localCA)
-	dns         []string     // the underlying network's DNS servers, for forwarding
+	ca          *splitdns.CA     // this device's root, once it was needed (localCA)
+	dns         []string         // the underlying network's DNS servers, for forwarding
 	// privateDNS is the hostname Android's Private DNS is set to on the underlying network (strict mode), or "": Android
 	// then sends every query to it over TLS and none to the VPN, so machine names cannot resolve (AOSP
 	// DnsManager.java 384-390; tailscale/tailscale#915). The VPN state says so, on or off.

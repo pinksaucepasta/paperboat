@@ -332,11 +332,15 @@ func (g *gateway) issueCertificate(_ context.Context, name string) (tls.Certific
 	return cert, nil
 }
 
+// caMu is the process's, not a core's: while the app reopens the core for another server or account, the old one may still be
+// creating the root both of them load.
+var caMu sync.Mutex
+
 // localCA is this device's one root for every domain: created on first use, kept in the app's private storage, and installed by the
 // user from the certificate tutorial. A new or changed domain asks for no second one. issueCertificate decides what it signs.
 func (c *Core) localCA() (*splitdns.CA, error) {
-	c.caMu.Lock()
-	defer c.caMu.Unlock()
+	caMu.Lock()
+	defer caMu.Unlock()
 	if c.ca == nil {
 		ca, err := splitdns.LoadOrCreateRoot(c.caDir())
 		if err != nil {
