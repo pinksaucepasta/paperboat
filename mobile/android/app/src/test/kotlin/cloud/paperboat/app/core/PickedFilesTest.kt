@@ -2,6 +2,7 @@ package cloud.paperboat.app.core
 
 import android.content.ContentProvider
 import android.content.ContentValues
+import android.content.Intent
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
@@ -56,6 +57,19 @@ class PickedFilesTest {
         assertEquals(3L, one.getLong("size"))
         val opened = picked.open(Uri.parse(one.getString("uri")))
         assertEquals("one", ParcelFileDescriptor.AutoCloseInputStream(opened).use { it.readBytes().decodeToString() })
+    }
+
+    /** A folder's files are opened one at a time, long after a swipe out of the recent apps ended the screen that picked it. */
+    @Test
+    fun aPickedFolderStaysReadableWithoutTheScreenUntilTheNextStart() {
+        val save = Uri.parse("content://$AUTHORITY/tree/save")
+        val both = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        context.contentResolver.takePersistableUriPermission(save, both)
+        picked.keep(tree)
+        fun kept() = context.contentResolver.persistedUriPermissions.map { it.uri }.toSet()
+        assertEquals(setOf(tree, save), kept())
+        PickedFiles(context).release()
+        assertEquals("the save folder stays", setOf(save), kept())
     }
 
     @Test

@@ -131,6 +131,25 @@ class FilesModel extends ChangeNotifier {
     return id;
   }
 
+  /// [send] that ends in one link to the files, on the transfer.
+  Future<String> sendToShare(
+    String machineId,
+    List<LocalFile> files, {
+    required String accessMode,
+    required int lifetimeHours,
+  }) async {
+    final id = await _core.filesSend(
+      machineId,
+      files,
+      accessMode: accessMode,
+      lifetimeHours: lifetimeHours,
+    );
+    _started(id, files, machineId: machineId);
+    return id;
+  }
+
+  Future<ShareRules> shareRules() => _core.shareRules();
+
   Future<void> sendToPhone(Phone phone, List<LocalFile> files) async =>
       _started(
         await _core.filesSendToPhone(phone.id, files),
@@ -500,7 +519,12 @@ class FilesModel extends ChangeNotifier {
   }
 
   Future<void> cancel(String id) => _core.filesCancel(id);
-  Future<void> retry(String id) => _core.filesRetry(id);
+  Future<void> retry(String id, {String? accessMode, int? lifetimeHours}) =>
+      _core.filesRetry(
+        id,
+        accessMode: accessMode,
+        lifetimeHours: lifetimeHours,
+      );
   Future<void> open(String id) => _core.inboxOpen(id);
   Future<void> share(List<String> ids) => _core.inboxShare(ids);
   Future<List<LocalFile>> localFiles(List<String> ids) =>

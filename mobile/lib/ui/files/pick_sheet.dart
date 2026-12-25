@@ -8,19 +8,24 @@ import '../../theme/space.dart';
 import '../../widgets/sheets.dart';
 import 'file_icon.dart';
 
-/// Asks what to send: files, which are taken as they are picked, or folders. Android picks one folder at a time, so a
-/// folder waits here for others, and for files, until Send. Empty when the person backs out.
-Future<List<LocalFile>> pickToSend(BuildContext context) async =>
+/// Asks what to send or share: files, which are taken as they are picked, or folders. Android picks one folder at a time,
+/// so a folder waits here for others, and for files, until [action]. Empty when the person backs out.
+Future<List<LocalFile>> pickFiles(
+  BuildContext context, {
+  String action = 'Send',
+}) async =>
     await showSheet<List<LocalFile>>(
       context,
-      builder: (_) => _PickSheet(files: AppScope.of(context).files),
+      builder: (_) =>
+          _PickSheet(files: AppScope.of(context).files, action: action),
     ) ??
     const [];
 
 class _PickSheet extends StatefulWidget {
-  const _PickSheet({required this.files});
+  const _PickSheet({required this.files, required this.action});
 
   final FilesModel files;
+  final String action;
 
   @override
   State<_PickSheet> createState() => _PickSheetState();
@@ -105,7 +110,7 @@ class _PickSheetState extends State<_PickSheet> {
             padding: const EdgeInsets.all(Space.x4),
             child: FilledButton(
               onPressed: () => Navigator.of(context).pop(_picked),
-              child: Text('Send ${countPicked(_picked)}'),
+              child: Text('${widget.action} ${countPicked(_picked)}'),
             ),
           ),
       ],

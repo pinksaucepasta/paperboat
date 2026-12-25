@@ -804,6 +804,7 @@ void main() {
       'Open terminal',
       'Open in browser',
       'Send files',
+      'Share a file or folder',
       'Details',
       'Rename',
       'Copy address',

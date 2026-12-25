@@ -13,6 +13,7 @@ enum MachineAction {
   terminal('Open terminal'),
   browser('Open in browser'),
   files('Send files'),
+  share('Share a file or folder'),
   details('Details'),
   rename('Rename'),
   changeIcon('Change icon'),
@@ -109,6 +110,7 @@ class _MachineRowState extends State<MachineRow> {
     final actions = [
       if (phone == null) ...[MachineAction.terminal, MachineAction.browser],
       if (phone == null || !phone.own) MachineAction.files,
+      if (phone == null) MachineAction.share,
       MachineAction.details,
       if (machine.canManage) MachineAction.rename,
       if (machine.canManage && phone == null) MachineAction.changeIcon,

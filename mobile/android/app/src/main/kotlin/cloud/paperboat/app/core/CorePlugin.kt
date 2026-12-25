@@ -131,7 +131,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                 "core.init" -> {
                     val core = CoreHolder.open(activity, args["serverUrl"] as String, args["reportingDsn"] as? String ?: "", args["release"] as? String ?: "")
                     NetworkWatcher.start(activity.applicationContext)
-                    parse(core.call("core.state", "{}"))
+                    parse(core.call("core.state", """{"start":true}"""))
                 }
                 // Both close and reopen the core: one at a time, so neither answers from a core the other closed.
                 "signOut" -> synchronized(CoreHolder) {
@@ -189,7 +189,11 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                     TerminalRegistry.remove(args["handle"] as String)
                 }
                 "terminal.input" -> core().terminalWrite(args["handle"] as String, args["data"] as ByteArray).let { null }
-                "files.send" -> parse(core().sendFiles(args["machineId"] as String, picked.detach(args["files"] as List<*>)))
+                "files.send" -> (args["machineId"] as String).let { machine ->
+                    val files = picked.detach(args["files"] as List<*>)
+                    val access = args["accessMode"] as? String
+                    parse(if (access != null) core().sendFilesToShare(machine, files, access, (args["lifetimeHours"] as Number).toLong()) else core().sendFiles(machine, files))
+                }
                 "files.sendLater" -> parse(core().sendFilesLater(JSONArray(args["machineIds"] as List<*>).toString(), picked.detach(args["files"] as List<*>)))
                 "files.sendToPhone" -> parse(core().sendFilesToPhone(args["appId"] as String, picked.detach(args["files"] as List<*>)))
                 "inbox.open" -> inboxOpen(args["id"] as String).let { null }
@@ -278,7 +282,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         val documents = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
         val intent = when {
             source == "camera" -> cameraIntent()
-            source == "folder" -> Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            source == "folder" -> Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
             // Android 13's photo picker; older phones pick images in the file picker (as androidx PickVisualMedia does).
             source == "photos" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
                 Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*").putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, MAX_PHOTOS)
@@ -540,6 +544,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                     data?.clipData?.let { clip -> for (i in 0 until clip.itemCount) add(clip.getItemAt(i).uri) }
                     if (isEmpty()) data?.data?.let { add(it) }
                 }
+                uris.forEach(picked::keep)
                 pending.success(mapOf("files" to if (resultCode == Activity.RESULT_OK) uris.mapNotNull { picked.describe(it) } else emptyList()))
             }
             else -> return false

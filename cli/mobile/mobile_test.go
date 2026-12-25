@@ -595,7 +595,7 @@ func TestMachineRowOffersTerminalAndFilesLikeTheConsole(t *testing.T) {
 	// One machine exactly as the test server listed it to its account.
 	const listed = `{"permissions":["terminal","exec","managed_ssh","files","tunnel_manage","private_access"],
 		"id":"machine_83d685c7","alias":"mobiletest-m1","state":"online","online":true,"platform":"linux",
-		"capabilities":{"file_receive":{"configured":true,"observed":true},"terminal_host":{"configured":true,"observed":true}},
+		"capabilities":{"file_receive":{"configured":true,"observed":true},"terminal_host":{"configured":true,"observed":true},"tunnel_host":{"configured":true,"observed":true}},
 		"assigned_ip":"127.100.1.1"}`
 	for _, tc := range []struct {
 		name           string
@@ -620,6 +620,13 @@ func TestMachineRowOffersTerminalAndFilesLikeTheConsole(t *testing.T) {
 		}
 		if want := tc.name == "offline" || tc.name == "starting"; row["canReceiveLater"] != want {
 			t.Errorf("%s: canReceiveLater=%v, want %v", tc.name, row["canReceiveLater"], want)
+		}
+		if row["canShare"] != tc.file {
+			t.Errorf("%s: canShare=%v, want %v", tc.name, row["canShare"], tc.file)
+		}
+		m.Shared = true
+		if machineRow(m, "", nil)["canShare"] != false {
+			t.Errorf("%s: another person's machine is offered to hold a share", tc.name)
 		}
 		if row["canTerminal"] != tc.terminal || row["canReceiveFiles"] != tc.file {
 			t.Errorf("%s: canTerminal=%v canReceiveFiles=%v; want %v %v", tc.name, row["canTerminal"], row["canReceiveFiles"], tc.terminal, tc.file)

@@ -392,10 +392,17 @@ class ChannelCore implements Core {
       _methods.invokeMethod<Uint8List>('files.thumbnail', {'uri': uri});
 
   @override
-  Future<String> filesSend(String machineId, List<LocalFile> files) async =>
+  Future<String> filesSend(
+    String machineId,
+    List<LocalFile> files, {
+    String? accessMode,
+    int? lifetimeHours,
+  }) async =>
       asText(
         (await _call('files.send', {
           'machineId': machineId,
+          'accessMode': ?accessMode,
+          'lifetimeHours': ?lifetimeHours,
           'files': [for (final f in files) f.toJson()],
         }))['transferId'],
       ) ??
@@ -452,8 +459,15 @@ class ChannelCore implements Core {
       _call('files.cancel', {'transferId': transferId});
 
   @override
-  Future<void> filesRetry(String transferId) =>
-      _call('files.retry', {'transferId': transferId});
+  Future<void> filesRetry(
+    String transferId, {
+    String? accessMode,
+    int? lifetimeHours,
+  }) => _call('files.retry', {
+    'transferId': transferId,
+    'accessMode': ?accessMode,
+    'lifetimeHours': ?lifetimeHours,
+  });
 
   @override
   Future<InboxList> inboxList() async =>
@@ -554,6 +568,10 @@ class ChannelCore implements Core {
       if (phone) 'phone': true,
     }),
   );
+
+  @override
+  Future<ShareRules> shareRules() async =>
+      ShareRules.fromJson(await _call('files.shareRules'));
 
   @override
   Future<ShareLink> machineInboxShare(

@@ -58,7 +58,7 @@ Future<void> showSendPicker(
 
 /// The one way to choose a machine: a sheet with the machines that can do it first ([files]: take files, otherwise open
 /// a terminal). One that cannot is greyed with a word why, and a tap on it says what to do. [onThisDevice] adds this
-/// device as the first row; [selected] is the one in use now ('' = this device).
+/// device as the first row; [selected] is the one in use now ('' = this device). [only] leaves the others out.
 Future<void> showMachinePicker(
   BuildContext context, {
   required String title,
@@ -66,6 +66,7 @@ Future<void> showMachinePicker(
   required void Function(Machine machine) onChosen,
   VoidCallback? onThisDevice,
   String? selected,
+  bool Function(Machine machine)? only,
 }) => showListSheet<void>(
   context,
   title: title,
@@ -73,6 +74,7 @@ Future<void> showMachinePicker(
     controller: controller,
     files: files,
     selected: selected,
+    only: only,
     onThisDevice: onThisDevice == null
         ? null
         : () {
@@ -95,6 +97,7 @@ class _Picker extends StatefulWidget {
     this.selected,
     this.phones = false,
     this.from,
+    this.only,
     this.onSend,
   });
 
@@ -105,6 +108,7 @@ class _Picker extends StatefulWidget {
   final String? selected;
   final bool phones;
   final String? from;
+  final bool Function(Machine machine)? only;
 
   /// Set when several can be chosen; else a tap on one is the choice.
   final void Function(
@@ -197,7 +201,7 @@ class _PickerState extends State<_Picker> {
     final needle = _q.toLowerCase();
     final others = [
       for (final m in model.machines)
-        if (m.id != widget.from) m,
+        if (m.id != widget.from && (widget.only?.call(m) ?? true)) m,
     ];
     final shown = [
       for (final m in _order.of(

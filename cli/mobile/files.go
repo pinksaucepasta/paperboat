@@ -88,6 +88,8 @@ type transfer struct {
 	files    []*os.File // nil where folders has the entry
 	folders  map[int]sendFile
 	openFile func(uri string) (int, error) // of a file in a folder
+	share    *sharing                      // one link leads to them once they arrived (files_share.go)
+	marker   string                        // the file that outlives a killed app (files_unfinished.go)
 	sources  []filetransfer.Source
 	size     int64
 	list     *sealedSend // requestID as the servers hear of it, made on the first attempt
@@ -103,6 +105,7 @@ type transfer struct {
 	sent     map[string]int64   // committed bytes per receiver transfer id
 	lastSent time.Time
 	stopped  string // why the core cancelled it (a workspace switch), shown on its "cancelled" event
+	failed   string // the message of its last "failed" event, for an app that opens again
 }
 
 type sendFile struct {
@@ -125,10 +128,26 @@ func (c *Core) SendFiles(machineID, filesJSON string) (string, error) {
 	return c.sendFiles(&transfer{machineID: machineID}, filesJSON)
 }
 
+// SendFilesToShare is SendFiles that ends in one link to the files, on the "done" event: made here, so it needs no
+// screen. accessMode and lifetimeHours are machines.inboxShare's. Too much for one link is refused before any of it is sent.
+func (c *Core) SendFilesToShare(machineID, filesJSON, accessMode string, lifetimeHours int64) (string, error) {
+	return c.sendFiles(&transfer{machineID: machineID, share: &sharing{access: accessMode, hours: lifetimeHours}}, filesJSON)
+}
+
 // sendFiles starts t, which names only its destination yet.
 func (c *Core) sendFiles(t *transfer, filesJSON string) (string, error) {
 	if err := c.openFiles(t, filesJSON); err != nil {
 		return "", err
+	}
+	if t.share != nil {
+		err := t.share.valid()
+		if err == nil {
+			err = c.fitsOneLink(t)
+		}
+		if err != nil {
+			t.closeFiles()
+			return "", encodeError(err)
+		}
 	}
 	if err := c.startSends([]*transfer{t}); err != nil {
 		return "", err
@@ -192,6 +211,9 @@ func (c *Core) startSends(sends []*transfer) error {
 	if err != nil {
 		return refuse(c.encode("files", err))
 	}
+	for _, t := range sends {
+		c.markUnfinished(t)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if len(c.transfers)+len(sends) > maxTransfers {
@@ -236,6 +258,9 @@ func (t *transfer) running() bool {
 
 func (t *transfer) closeFiles() {
 	t.dropStage()
+	if t.marker != "" {
+		_ = os.Remove(t.marker)
+	}
 	if t.later != nil {
 		t.later.drop(t)
 	}
@@ -299,6 +324,8 @@ func (c *Core) runClaimed(ctx context.Context, cancel context.CancelFunc, t *tra
 		run = c.runPhoneTransfer
 	case t.later != nil:
 		run = c.runLater
+	case t.share != nil:
+		run = c.runShare
 	}
 	err := run(ctx, t)
 	t.mu.Lock()
@@ -314,6 +341,9 @@ func (c *Core) runClaimed(ctx context.Context, cancel context.CancelFunc, t *tra
 		c.transferEvent(t, "done", t.size, note)
 	case cancelled:
 		c.forgetTransfer(t)
+		if why == "" && t.linkMade() {
+			why = "Its link was already made. It is under Tunnels."
+		}
 		c.transferEvent(t, "cancelled", t.committed(), why)
 	default:
 		// Kept with its open files so Retry resumes the same batch; Cancel or sign-out frees it.
@@ -321,7 +351,11 @@ func (c *Core) runClaimed(ctx context.Context, cancel context.CancelFunc, t *tra
 		if !errors.As(err, &u) {
 			err = failure("network", "The transfer stopped. Tap Retry.", err)
 		}
-		c.transferEvent(t, "failed", t.committed(), c.shown("files", err).text())
+		message := c.shown("files", err).text()
+		t.mu.Lock()
+		t.failed = message
+		t.mu.Unlock()
+		c.transferEvent(t, "failed", t.committed(), message)
 	}
 	t.mu.Lock()
 	t.cancel = nil // only now may Retry start it again, so its events follow this one
@@ -340,6 +374,10 @@ func (c *Core) forgetTransfer(t *transfer) {
 func (c *Core) transferEvent(t *transfer, state string, sent int64, message string) {
 	t.mu.Lock()
 	size, saved, paths := t.size, t.saved, t.paths
+	var link map[string]any
+	if t.share != nil {
+		link = t.share.link
+	}
 	t.mu.Unlock()
 	as := t
 	if t.shownAs != nil {
@@ -354,6 +392,14 @@ func (c *Core) transferEvent(t *transfer, state string, sent int64, message stri
 	}
 	if state == "done" && len(paths) > 0 {
 		fields["paths"] = paths
+	}
+	if t.share != nil {
+		fields["share"] = true
+		if state == "done" {
+			fields["link"] = link
+		} else if t.linkMade() {
+			fields["linkMade"] = true
+		}
 	}
 	if t.incoming {
 		fields["incoming"] = true
@@ -861,6 +907,9 @@ func (c *Core) transferRetry(a arguments) (any, error) {
 	c.mu.Unlock()
 	if t == nil {
 		return nil, failure("not_found", "This send is gone. Pick the files again.", nil)
+	}
+	if err := t.shareAs(a.str("accessMode"), a.integer("lifetimeHours")); err != nil {
+		return nil, err
 	}
 	if !c.startTransfer(t) && !t.running() { // cancelled since it was looked up
 		return nil, failure("not_found", "This send is gone. Pick the files again.", nil)

@@ -183,17 +183,58 @@ class InboxSends {
 /// A link to files and folders of an Inbox, from `machines.inboxShare`.
 @immutable
 class ShareLink {
-  const ShareLink({required this.url, this.expiresAt, this.accessMode = ''});
+  const ShareLink({
+    this.id = '',
+    required this.url,
+    this.expiresAt,
+    this.access = '',
+  });
 
   factory ShareLink.fromJson(Json j) => ShareLink(
+    id: asText(j['id']) ?? '',
     url: asText(j['url']) ?? '',
     expiresAt: DateTime.tryParse(asText(j['expiresAt']) ?? ''),
-    accessMode: asText(j['accessMode']) ?? '',
+    access: asText(j['access']) ?? '',
   );
 
+  /// The tunnel it is, for its page in the console.
+  final String id;
   final String url;
   final DateTime? expiresAt;
-  final String accessMode;
+
+  /// Who can open it, as a tunnel's row has it: `me`, `anyone`, `team` or `rules`.
+  final String access;
+}
+
+/// What the choice of who can open a link depends on, from `files.shareRules`.
+@immutable
+class ShareRules {
+  const ShareRules({this.defaultAccess = 'private', this.signIn = false});
+
+  factory ShareRules.fromJson(Json j) => ShareRules(
+    defaultAccess: asText(j['defaultAccess']) ?? 'private',
+    signIn: j['signInRequired'] == true,
+  );
+
+  final String defaultAccess;
+
+  /// The Free plan's public link signs people in first, so "Anyone with the link" is not offered.
+  final bool signIn;
+
+  /// The answers of the console's Share dialog (free-browser-gate.tsx offeredAudiences).
+  List<String> get offered => [
+    'me',
+    'people',
+    if (!signIn) 'anyone',
+    if (defaultAccess == 'team') 'team',
+  ];
+
+  /// The one chosen from the start (free-browser-gate.tsx audienceOf).
+  String get usual => switch (defaultAccess) {
+    'team' => 'team',
+    'public' when !signIn => 'anyone',
+    _ => 'me',
+  };
 }
 
 /// The files of a request, as the machine that holds the key to their sealed list names them.

@@ -858,7 +858,7 @@ func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 		}
 	})
 	out := call(t, c, "machines.inboxShare", `{"machineId":"mch_1","fileIds":["0123456789abcdef","fedcba9876543210"],"bytes":2097152,"accessMode":"private","lifetimeHours":8}`)
-	if out["url"] != "https://quiet-river-7.tunnel.example.test" || out["accessMode"] != "private" || out["expiresAt"] != deadline.Format(time.RFC3339) || gets.Load() != 2 {
+	if out["url"] != "https://quiet-river-7.tunnel.example.test" || out["access"] != "me" || out["id"] != "prv_01" || out["expiresAt"] != deadline.Format(time.RFC3339) || gets.Load() != 2 {
 		t.Fatalf("machines.inboxShare = %v after %d reads", out, gets.Load())
 	}
 	for code, want := range map[string][2]string{
@@ -884,7 +884,7 @@ func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 	}
 	for _, bad := range []string{
 		`{"machineId":"mch_1","fileIds":["0123456789abcdef","fedcba9876543210"],"accessMode":"public","lifetimeHours":2}`,
-		`{"machineId":"mch_1","fileIds":["0123456789abcdef","fedcba9876543210"],"accessMode":"team","lifetimeHours":1}`,
+		`{"machineId":"mch_1","fileIds":["0123456789abcdef","fedcba9876543210"],"accessMode":"everyone","lifetimeHours":1}`,
 		`{"machineId":"mch_1","fileIds":["0123456789abcdef","../x"],"accessMode":"public","lifetimeHours":1}`,
 		`{"machineId":"mch_1","fileIds":[],"accessMode":"public","lifetimeHours":1}`,
 	} {
