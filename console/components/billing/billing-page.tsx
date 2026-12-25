@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useEffect, useRef, useState } from "react"
 import { ApiError, idempotencyKey, useApiQuery, useWorkspace, type Workspace } from "@/lib/api"
+import { replaceParams } from "@/lib/replace-params"
 import {
   billingProductsQuery,
   yearlySaving,
@@ -113,10 +114,8 @@ function useConfirmingCheckout(workspace: Workspace | undefined, billing: Billin
       : null,
   )
   useEffect(() => {
-    const url = new URL(window.location.href)
-    if (!url.searchParams.has("checkout")) return
-    url.searchParams.delete("checkout")
-    window.history.replaceState(null, "", url)
+    if (new URLSearchParams(window.location.search).has("checkout"))
+      replaceParams((params) => params.delete("checkout"))
   }, [])
   // A granted workspace has its plan already: the payment is confirmed once the grant has gone.
   const active = since !== null && (!billing?.product_code || Boolean(billing.granted))

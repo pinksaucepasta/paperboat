@@ -3,8 +3,8 @@
 import { useQuery, type QueryKey, type UseQueryResult } from "@tanstack/react-query"
 import { ApiError } from "@/lib/api-error"
 import type { components, paths } from "@/lib/api-schema"
-import { withDeadline } from "@/lib/deadline"
-import { isSupportReference, type ServerTrace } from "@/lib/error-reference"
+import { traceFrom } from "@/lib/error-reference"
+import { answered, bounded, idempotencyKey, readAnswer, refusal, type Answer } from "@/lib/request"
 
 /** Server schemas, generated from server/docs/openapi.json (`bun run api:types`). */
 export type Schemas = components["schemas"]
@@ -22,56 +22,34 @@ export type MfaState = Operator["mfa"]
 
 export { ApiError }
 
-const readTimeoutMs = 30_000
+/** Asks the panel's relay; `unreached` is what the page says when it gets no answer. */
+const ask = (path: string, init: RequestInit, unreached: string) =>
+  answered({ timeout: "The server took too long to answer.", network: unreached }, () =>
+    fetch(`/api${path}`, bounded(init)),
+  )
 
-/** The server's support reference for an answer: its body's, else its header's, whichever is in the reference form; the request id and any other text are dropped, never shown as one. */
-function traceOf(response: Response, error?: { support_reference?: string }): ServerTrace {
-  return { reference: [error?.support_reference, response.headers.get("support-reference")].find(isSupportReference) }
-}
+const refused = (response: Response, body: Answer<unknown> | null) =>
+  refusal(response, body?.error, { code: "error", message: `The server answered ${response.status}.` })
 
 /** GET a control-plane path through the panel's relay; failures are ApiErrors with a reference. */
 export async function api<T>(path: string, signal?: AbortSignal): Promise<T> {
-  let response: Response
-  try {
-    response = await fetch(`/api${path}`, {
-      signal: withDeadline(signal, readTimeoutMs),
-      headers: { accept: "application/json" },
-    })
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") throw error
-    const timeout = error instanceof DOMException && error.name === "TimeoutError"
-    throw new ApiError(
-      0,
-      timeout ? "timeout" : "network",
-      timeout ? "The server took too long to answer." : "Couldn’t reach the panel server.",
-    )
-  }
-  if (!response.ok) {
-    let code = "error"
-    let message = `The server answered ${response.status}.`
-    try {
-      const body = (await response.json()) as {
-        error?: { code?: string; message?: string; support_reference?: string }
-      }
-      code = body.error?.code ?? code
-      message = body.error?.message ?? message
-      throw new ApiError(response.status, code, message, undefined, undefined, traceOf(response, body.error))
-    } catch (error) {
-      if (error instanceof ApiError) throw error
-      throw new ApiError(response.status, code, message, undefined, undefined, traceOf(response))
-    }
-  }
-  const body = (await response.json().catch(() => {
+  const response = await ask(
+    path,
+    { signal, headers: { accept: "application/json" } },
+    "Couldn’t reach the panel server.",
+  )
+  const body = await readAnswer<T>(response)
+  if (!response.ok) throw refused(response, body)
+  if (!body)
     throw new ApiError(
       response.status,
       "invalid_response",
       "The server's answer couldn’t be read.",
       undefined,
       undefined,
-      traceOf(response),
+      traceFrom(response),
     )
-  })) as { data: T }
-  return body.data
+  return body.data as T
 }
 
 export function useApiQuery<T>(
@@ -89,8 +67,6 @@ export function useApiQuery<T>(
   })
 }
 
-type Envelope<T> = { data?: T; error?: { code?: string; message?: string; support_reference?: string } }
-
 /** Send JSON through the relay (sign-in, MFA, operator actions); failures are ApiErrors with a reference. */
 export async function send<T>(
   method: "POST" | "PUT" | "PATCH" | "DELETE",
@@ -98,33 +74,19 @@ export async function send<T>(
   body?: unknown,
   headers: Record<string, string> = {},
 ): Promise<T> {
-  let response: Response
-  try {
-    response = await fetch(`/api${path}`, {
+  const response = await ask(
+    path,
+    {
       method,
       headers: { "content-type": "application/json", accept: "application/json", ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
-    })
-  } catch {
-    throw new ApiError(
-      0,
-      "network",
-      "Couldn’t reach the panel server. Check the target before retrying: the action may have been applied.",
-    )
-  }
+    },
+    "Couldn’t reach the panel server. Check the target before retrying: the action may have been applied.",
+  )
   if (response.status === 204) return undefined as T
-  const parsed = (await response.json().catch(() => ({}))) as Envelope<T>
-  if (!response.ok) {
-    throw new ApiError(
-      response.status,
-      parsed.error?.code ?? "error",
-      parsed.error?.message ?? `The server answered ${response.status}.`,
-      undefined,
-      undefined,
-      traceOf(response, parsed.error),
-    )
-  }
-  return parsed.data as T
+  const answer = await readAnswer<T>(response)
+  if (!response.ok) throw refused(response, answer)
+  return answer?.data as T
 }
 
 export const post = <T>(path: string, body?: unknown) => send<T>("POST", path, body)
@@ -147,7 +109,7 @@ export const operatorAction = <T>(
 
 /** An operator write of a page shared with the console, which has its own forms: nothing to explain, one try. */
 export const act = <T>(method: "POST" | "PATCH" | "DELETE", path: string, target: string, body: object = {}) =>
-  operatorAction<T>(method, path, { target, key: crypto.randomUUID() }, body)
+  operatorAction<T>(method, path, { target, key: idempotencyKey() }, body)
 
 export const operatorQuery = { key: ["operator"] as const, path: "/v1/operator/me" }
 
