@@ -740,9 +740,7 @@ void main() {
     );
   });
 
-  testWidgets('a machine that is not set up for files says to update it', (
-    tester,
-  ) async {
+  testWidgets('a machine whose Paperboat is starting says so', (tester) async {
     final core = FakeCore()..onMachines = () async => MachineList([pi]);
     await pumpApp(tester, core);
     await tester.tap(find.text('pi'));
@@ -750,11 +748,8 @@ void main() {
     expect(find.text('New terminal'), findsOneWidget);
     await tester.tap(find.byTooltip('Send files'));
     await settle(tester);
-    expect(
-      find.text('Paperboat on pi cannot receive files yet'),
-      findsOneWidget,
-    );
-    expect(find.text('Install or update Paperboat on pi.'), findsOneWidget);
+    expect(find.text('Paperboat is starting on pi'), findsOneWidget);
+    expect(find.textContaining('Try again in a moment.'), findsOneWidget);
   });
 
   testWidgets('Details marks each address with where it works, as icons', (

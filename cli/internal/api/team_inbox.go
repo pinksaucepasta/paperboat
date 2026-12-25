@@ -97,6 +97,27 @@ func (c *Client) TeamInboxSendMode(ctx context.Context, source, destination, hol
 	return out, err
 }
 
+// InboxHolder is a machine that can keep files for an offline computer.
+type InboxHolder struct {
+	MachineID string `json:"machine_id"`
+	Name      string `json:"name"`
+}
+
+// InboxHolders is who can keep files for an offline computer: storage (Stored), or one of Holders. NotAllowed says that a
+// machine could, but the policy (hold_files) does not let it.
+type InboxHolders struct {
+	Holders    []InboxHolder `json:"holders"`
+	Stored     bool          `json:"stored"`
+	NotAllowed bool          `json:"not_allowed"`
+}
+
+func (c *Client) TeamInboxHolders(ctx context.Context, source, destination string) (InboxHolders, error) {
+	var out InboxHolders
+	query := url.Values{"source_machine_id": {source}, "destination_machine_id": {destination}}
+	err := c.do(ctx, http.MethodGet, "/v1/team-inbox/holders?"+query.Encode(), nil, &out)
+	return out, err
+}
+
 // FileListGrants asks the server for the right to have this person's machines open the file lists of requests.
 func (c *Client) FileListGrants(ctx context.Context, requests []string) ([]terminaldetails.Grant, error) {
 	var out []terminaldetails.Grant

@@ -190,6 +190,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                 }
                 "terminal.input" -> core().terminalWrite(args["handle"] as String, args["data"] as ByteArray).let { null }
                 "files.send" -> parse(core().sendFiles(args["machineId"] as String, picked.detach(args["files"] as List<*>)))
+                "files.sendLater" -> parse(core().sendFilesLater(JSONArray(args["machineIds"] as List<*>).toString(), picked.detach(args["files"] as List<*>)))
                 "files.sendToPhone" -> parse(core().sendFilesToPhone(args["appId"] as String, picked.detach(args["files"] as List<*>)))
                 "inbox.open" -> inboxIntent(args["id"] as String, Intent.ACTION_VIEW).let { null }
                 "inbox.share" -> inboxIntent(args["id"] as String, Intent.ACTION_SEND).let { null }

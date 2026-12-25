@@ -562,12 +562,12 @@ func TestInboxHandlerSendsOnForThePersonTheCredentialNames(t *testing.T) {
 		handler.ServeHTTP(recorder, request)
 		return recorder
 	}
-	body := `{"send_id":"send-0123456789abcdef","machine_id":"machine_2","poll":true}`
+	body := `{"send_id":"send-0123456789abcdef","machine_id":"machine_2","holder_id":"machine_3","remove":true,"poll":true}`
 	native, _ := newInboxFixture(t, file, InboxHandlerConfig{Native: true, Send: send}, goodInboxClaims)
 	if answer := ask(native, body); answer.Code != http.StatusOK || !strings.Contains(answer.Body.String(), `"state":"sending"`) {
 		t.Fatalf("send: %d %s", answer.Code, answer.Body)
 	}
-	if want := (machinechannel.Request{FileID: inbox.FileID(file), SendID: "send-0123456789abcdef", MachineID: "machine_2", Poll: true}); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
+	if want := (machinechannel.Request{FileID: inbox.FileID(file), SendID: "send-0123456789abcdef", MachineID: "machine_2", HolderID: "machine_3", Remove: true, Poll: true}); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 		t.Fatalf("asked %+v", got)
 	}
 	if answer := ask(native, "not json"); answer.Code != http.StatusBadRequest || len(got) != 1 {

@@ -309,6 +309,8 @@ function inboxSendFailure(code: string | undefined, from: string, to: string) {
   switch (code) {
     case "holder_unavailable":
       return "The machine chosen to keep the files can’t any more. Send again and choose another."
+    case "receiver_key_missing":
+      return `${to} has not registered the key that waiting files are encrypted for. It does that when Paperboat starts there. Send again then.`
     case "machine_offline":
       return `${to} is offline. Try again when it is back.`
     case "destination_storage_full":

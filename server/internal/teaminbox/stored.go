@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"time"
 
@@ -59,6 +60,18 @@ func storedRecipientsTx(ctx context.Context, tx *db.Tx, account string) ([]wire.
 		return nil, ErrLimit
 	}
 	return out, rows.Err()
+}
+
+// hasKeyTx is ErrNoKey unless account's machine can open what waits for it.
+func hasKeyTx(ctx context.Context, tx *db.Tx, account, machine string) error {
+	recipients, err := storedRecipientsTx(ctx, tx, account)
+	if err != nil && !errors.Is(err, ErrOffline) {
+		return err
+	}
+	if !slices.ContainsFunc(recipients, func(r wire.Recipient) bool { return r.MachineID == machine }) {
+		return ErrNoKey
+	}
+	return nil
 }
 
 // inStoredTeamTx runs fn ordered against the writes of the request's team only, never other teams' (FIX-TEAMLOCK).

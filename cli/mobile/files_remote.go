@@ -627,35 +627,59 @@ func (c *Core) machineInboxSend(a arguments) (any, error) {
 	if !poll {
 		sendID = uuid.NewString()
 	}
-	const step = "Paperboat could not send this file"
-	sends := make([]map[string]any, 0, len(ids))
+	rows, err := c.askInboxSends(c.lifetime, s, machineID, ids, machinechannel.Request{SendID: sendID, MachineID: destination, Poll: poll}, "Paperboat could not send this file")
+	if err != nil {
+		return nil, err
+	}
+	sends := make([]map[string]any, len(rows))
+	for i, row := range rows {
+		sends[i] = map[string]any{"id": row.id, "state": "unknown"}
+		if row.State != "" {
+			sends[i]["state"], sends[i]["sent"], sends[i]["size"], sends[i]["error"] = row.State, row.Sent, row.Size, row.Error
+		}
+	}
+	return map[string]any{"sendId": sendID, "sends": sends}, nil
+}
+
+// inboxSendRow is how far the send of one Inbox file is; State is "" when the machine did not answer for it.
+type inboxSendRow struct {
+	id string
+	machinechannel.InboxSend
+}
+
+// askInboxSends starts the send ask names for each of ids, or with Poll asks how far they are. It fails only when the machine
+// could not be reached for the first of them.
+func (c *Core) askInboxSends(parent context.Context, s *session, machineID string, ids []string, ask machinechannel.Request, step string) ([]inboxSendRow, error) {
+	rows := make([]inboxSendRow, 0, len(ids))
+	sendID := ask.SendID
 	for chunk := range slices.Chunk(ids, api.MaxMachineInboxBatch) {
-		ctx, cancel := context.WithTimeout(c.lifetime, 30*time.Second)
+		ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 		machine, err := c.openMachineInbox(ctx, s, machineID, "send", chunk, step)
-		if err != nil && len(sends) == 0 {
+		if err != nil && len(rows) == 0 {
 			cancel()
 			return nil, err
 		}
 		for i, id := range chunk {
-			row := map[string]any{"id": id, "state": "unknown"}
-			if machine != nil && err == nil {
-				state, err := api.SendMachineInboxFile(ctx, machine.http, machineID, machine.credentials[i], sendID+"-"+id, destination, poll)
+			row := inboxSendRow{id: id}
+			if err == nil {
+				ask.SendID = sendID + "-" + id
+				state, err := api.SendMachineInboxFile(ctx, machine.http, machineID, machine.credentials[i], ask)
 				var refused *api.APIError
 				switch {
 				case err == nil:
-					row["state"], row["sent"], row["size"], row["error"] = state.State, state.Sent, state.Size, state.Error
+					row.InboxSend = state
 				case errors.As(err, &refused):
-					row["state"], row["error"] = machinechannel.InboxSendFailed, refused.Code
+					row.State, row.Error = machinechannel.InboxSendFailed, refused.Code
 				}
 			}
-			sends = append(sends, row)
+			rows = append(rows, row)
 		}
-		if machine != nil {
+		if err == nil {
 			machine.close()
 		}
 		cancel()
 	}
-	return map[string]any{"sendId": sendID, "sends": sends}, nil
+	return rows, nil
 }
 
 // teamInboxRequests is every pending request addressed to the user (the console's "Waiting for you"), up to

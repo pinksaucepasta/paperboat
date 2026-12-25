@@ -421,6 +421,27 @@ class ChannelCore implements Core {
       '';
 
   @override
+  Future<List<String>> filesSendLater(
+    List<String> machineIds,
+    List<LocalFile> files,
+  ) async {
+    final answer = await _call('files.sendLater', {
+      'machineIds': machineIds,
+      'files': [for (final f in files) f.toJson()],
+    });
+    final ids = answer['transferIds'];
+    return [for (final id in ids is List ? ids : const []) ?asText(id)];
+  }
+
+  @override
+  Future<List<Keeper>> filesKeepers(List<String> machineIds) async => [
+    for (final k in asJsonList(
+      (await _call('files.keepers', {'machineIds': machineIds}))['keepers'],
+    ))
+      Keeper.fromJson(k),
+  ];
+
+  @override
   Future<void> filesCancel(String transferId) =>
       _call('files.cancel', {'transferId': transferId});
 

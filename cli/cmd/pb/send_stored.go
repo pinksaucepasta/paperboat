@@ -111,7 +111,7 @@ func prepareSend(ctx context.Context, client *api.Client, in api.SendPrepareRequ
 // can accept and receive it later without retaining a connection to this sender.
 // key is the K that sealed the request's file list in prepareSend; it also seals the parts. hold, set when a machine
 // keeps the files instead of storage, puts them there.
-func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Client, request api.TeamInboxRequest, sources []filetransfer.Source, key []byte, destination string, jsonOutput bool, hold func(context.Context, filetransfer.Source, *sendTransferOutput) error) (resultErr error) {
+func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Client, request api.TeamInboxRequest, sources []filetransfer.Source, key []byte, destination api.UserMachine, jsonOutput bool, hold func(context.Context, filetransfer.Source, *sendTransferOutput) error) (resultErr error) {
 	kept := false
 	if hold != nil {
 		// A send that fails ends on the server too: nothing waits for days, and sending again delivers once.
@@ -226,11 +226,11 @@ func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Cl
 		return printSend(command, jsonOutput, sendWaiting, data, heldSendText(request, destination)+"\n")
 	}
 	// To one's own offline machine there is nothing to accept.
-	done := "Files are waiting for %s to accept (%s). You can disconnect now.\n"
+	done := fmt.Sprintf("Files are waiting for %s to accept (%s). You can disconnect now.\n", destination.Alias, request.RequestID)
 	if request.RecipientAccount != "" && request.RecipientAccount == request.SenderAccount {
-		done = "Files are waiting for %s and arrive when it is back online (%s). You can disconnect now.\n"
+		done = fmt.Sprintf("Files are waiting for %s and arrive when %s (%s). You can disconnect now.\n", destination.Alias, backWords(destination), request.RequestID)
 	}
-	return printSend(command, jsonOutput, sendWaiting, data, fmt.Sprintf(done, destination, request.RequestID))
+	return printSend(command, jsonOutput, sendWaiting, data, done)
 }
 
 // afterSSOSignIn runs call again while the team's SSO sign-in is due, so an upload it ran out in goes on after the sender

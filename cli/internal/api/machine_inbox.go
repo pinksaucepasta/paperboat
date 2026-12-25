@@ -260,14 +260,14 @@ func DeleteMachineInboxFile(ctx context.Context, h *http.Client, machineID strin
 	return resp.Body.Close()
 }
 
-// SendMachineInboxFile has the machine send the file or folder credential names to the machine destination itself, as pb send
-// there; it goes on when the app is gone. sendID names the send: poll asks how far it is and never starts it.
-func SendMachineInboxFile(ctx context.Context, h *http.Client, machineID string, credential MachineInboxCredential, sendID, destination string, poll bool) (machinechannel.InboxSend, error) {
-	ask, err := json.Marshal(map[string]any{"send_id": sendID, "machine_id": destination, "poll": poll})
+// SendMachineInboxFile has the machine send the file or folder credential names itself, as pb send there; it goes on when the
+// app is gone. ask is machinechannel.ActionInboxSend's.
+func SendMachineInboxFile(ctx context.Context, h *http.Client, machineID string, credential MachineInboxCredential, ask machinechannel.Request) (machinechannel.InboxSend, error) {
+	body, err := json.Marshal(ask)
 	if err != nil || !ValidMachineInboxFileID(credential.FileID) {
 		return machinechannel.InboxSend{}, errors.Join(fmt.Errorf("%w: file id", ErrMachineInboxInvalid), err)
 	}
-	resp, err := machineInboxCall(ctx, h, http.MethodPost, machineID, credential, nil, nil, bytes.NewReader(ask))
+	resp, err := machineInboxCall(ctx, h, http.MethodPost, machineID, credential, nil, nil, bytes.NewReader(body))
 	if err != nil {
 		return machinechannel.InboxSend{}, err
 	}

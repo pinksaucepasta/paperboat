@@ -27,6 +27,34 @@ class Phone {
   final DateTime? lastSeenAt;
 }
 
+/// What keeps files for a computer that is offline: storage, or the machine [holder]; neither when nothing can.
+@immutable
+class Keeper {
+  const Keeper(
+    this.id, {
+    this.stored = false,
+    this.holder = '',
+    this.notAllowed = false,
+  });
+
+  factory Keeper.fromJson(Json j) => Keeper(
+    asText(j['id']) ?? '',
+    stored: j['stored'] == true,
+    holder: asText(j['holder']) ?? '',
+    notAllowed: j['notAllowed'] == true,
+  );
+
+  /// The computer that is offline.
+  final String id;
+  final bool stored;
+  final String holder;
+
+  /// A machine could, but the team's policy does not let it.
+  final bool notAllowed;
+
+  bool get keeps => stored || holder.isNotEmpty;
+}
+
 /// One file or folder in a machine's Inbox, as `machines.inbox` lists it.
 @immutable
 class RemoteFile {

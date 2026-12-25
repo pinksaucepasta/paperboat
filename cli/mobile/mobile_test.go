@@ -606,7 +606,8 @@ func TestMachineRowOffersTerminalAndFilesLikeTheConsole(t *testing.T) {
 		{"offline", func(m *api.UserMachine) { m.State, m.Online = "offline", false }, false, false},
 		{"no terminal host", func(m *api.UserMachine) { m.Capabilities.TerminalHost.Observed = false }, false, true},
 		{"policy off", func(m *api.UserMachine) { m.Permissions = []string{"files"} }, false, true},
-		{"no file receiver", func(m *api.UserMachine) { m.Capabilities.FileReceive.Configured = false }, true, false},
+		{"starting", func(m *api.UserMachine) { m.Capabilities.FileReceive.Observed = false }, true, false},
+		{"files off for everybody", func(m *api.UserMachine) { m.Capabilities.FileReceive.Configured = false }, true, false},
 	} {
 		var m api.UserMachine
 		if err := json.Unmarshal([]byte(listed), &m); err != nil {
@@ -616,6 +617,9 @@ func TestMachineRowOffersTerminalAndFilesLikeTheConsole(t *testing.T) {
 		row := machineRow(m, "local.example.test", nil)
 		if (row["terminalBlocked"] == "") != tc.terminal || (row["filesBlocked"] == "") != tc.file {
 			t.Errorf("%s: blocked reasons %q %q disagree with canTerminal/canReceiveFiles", tc.name, row["terminalBlocked"], row["filesBlocked"])
+		}
+		if want := tc.name == "offline" || tc.name == "starting"; row["canReceiveLater"] != want {
+			t.Errorf("%s: canReceiveLater=%v, want %v", tc.name, row["canReceiveLater"], want)
 		}
 		if row["canTerminal"] != tc.terminal || row["canReceiveFiles"] != tc.file {
 			t.Errorf("%s: canTerminal=%v canReceiveFiles=%v; want %v %v", tc.name, row["canTerminal"], row["canReceiveFiles"], tc.terminal, tc.file)

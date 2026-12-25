@@ -148,6 +148,7 @@ type nativeMachine struct {
 	ended   atomic.Int32 // stream leases released
 	refusal atomic.Value // "status code": the server refuses the grant
 	dialErr atomic.Value // error: the native stream cannot be opened
+	server  atomic.Value // http.HandlerFunc: answers the other routes a test expects
 }
 
 // machineCore is apiCore with machine behind the native stream. Each request to it must carry the credential the
@@ -157,6 +158,10 @@ func machineCore(t *testing.T, machine http.HandlerFunc) (*Core, *apiPlatform, *
 	m := &nativeMachine{}
 	m.refusal.Store("")
 	c, p := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
+		if server, _ := m.server.Load().(http.HandlerFunc); server != nil && r.URL.Path != "/v1/machines/mch_1/inbox/native" {
+			server(w, r)
+			return
+		}
 		if r.Method != http.MethodPost || r.URL.Path != "/v1/machines/mch_1/inbox/native" || r.Header.Get("Authorization") != "Bearer a" {
 			t.Errorf("the app called %s %s: the Inbox goes to the machine, never through the server or an edge", r.Method, r.URL.Path)
 			http.NotFound(w, r)

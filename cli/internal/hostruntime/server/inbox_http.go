@@ -267,16 +267,12 @@ func serveInboxDelete(writer http.ResponseWriter, root, id string) {
 
 // serveInboxSend starts sending the file id names to the machine the body names, or says how far that send is.
 func serveInboxSend(writer http.ResponseWriter, request *http.Request, config InboxHandlerConfig, root, id, user string) {
-	var ask struct {
-		SendID    string `json:"send_id"`
-		MachineID string `json:"machine_id"`
-		Poll      bool   `json:"poll"`
-	}
+	var ask machinechannel.Request
 	if err := json.NewDecoder(io.LimitReader(request.Body, 4<<10)).Decode(&ask); err != nil {
 		rejectInbox(writer, http.StatusBadRequest, "invalid_request", "send")
 		return
 	}
-	state, code := config.Send(user, root, machinechannel.Request{FileID: id, SendID: ask.SendID, MachineID: ask.MachineID, Poll: ask.Poll})
+	state, code := config.Send(user, root, machinechannel.Request{FileID: id, SendID: ask.SendID, MachineID: ask.MachineID, HolderID: ask.HolderID, Remove: ask.Remove, Poll: ask.Poll})
 	if code != "" {
 		status := http.StatusConflict
 		switch code {

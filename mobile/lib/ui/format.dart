@@ -1,3 +1,4 @@
+import '../core/files_models.dart';
 import '../core/models.dart';
 
 /// "1 terminal", "2 terminals": [noun] is the plural.
@@ -106,6 +107,13 @@ String machineStatus(Machine m, DateTime now, {bool seen = true}) {
     );
   }
   return switch (why) {
+    // Files could wait for it, but nothing is there to keep them.
+    Blocked.offline when what == 'files' && m.canReceiveLater => (
+      title: '${m.alias} is offline',
+      fix:
+          'No machine that is on can keep the files. Turn on a machine '
+          'signed in to pb, or send when ${m.alias} is back.',
+    ),
     Blocked.offline => (
       title: '${m.alias} is offline',
       fix: 'Turn it on and connect it to the internet, then try again.',
@@ -114,11 +122,11 @@ String machineStatus(Machine m, DateTime now, {bool seen = true}) {
       title: 'Access rules do not let this phone $act',
       fix: 'An owner or admin can change the access rules in the console.',
     ),
-    Blocked.notSetUp || Blocked.none => (
-      title:
-          'Paperboat on ${m.alias} cannot '
-          '${what == 'files' ? 'receive files' : 'open a terminal'} yet',
-      fix: 'Install or update Paperboat on ${m.alias}.',
+    Blocked.starting || Blocked.none => (
+      title: 'Paperboat is starting on ${m.alias}',
+      fix:
+          'Try again in a moment. If it stays like this, run pb doctor '
+          'on ${m.alias}.',
     ),
   };
 }
@@ -127,7 +135,7 @@ String machineStatus(Machine m, DateTime now, {bool seen = true}) {
 String? blockedWord(Blocked why) => switch (why) {
   Blocked.none || Blocked.offline => null,
   Blocked.notAllowed => 'Not allowed by access rules',
-  Blocked.notSetUp => 'Paperboat needs an update',
+  Blocked.starting => 'Paperboat is starting',
 };
 
 /// The full URL for [host]: https once this device's certificate is installed, otherwise http.
@@ -167,4 +175,37 @@ String formatBytes(int bytes) {
   return unit == 0
       ? '$bytes B'
       : '${value.toStringAsFixed(value < 10 ? 1 : 0)} ${units[unit]}';
+}
+
+/// What happens to files for [later], computers that take none now, in the console's words (file-dialogs.tsx laterNote); null while
+/// [keepers] are not known, or when there are none.
+String? laterNote(List<Machine> later, List<Keeper> keepers, String? failed) {
+  if (later.isEmpty) return null;
+  final first = later.first.alias;
+  final starting = later.any((m) => m.online);
+  final (away, back) = switch ((later.length == 1, starting)) {
+    (true, false) => ('$first is offline', '$first is back'),
+    (true, true) => ('Paperboat is starting on $first', '$first is ready'),
+    (_, false) => ('Some computers are offline', 'they are back'),
+    (_, true) => ('Some computers can’t take files now', 'they can'),
+  };
+  if (keepers.length < later.length) {
+    return failed == null ? null : '$away. $failed';
+  }
+  if (keepers.any((k) => !k.keeps)) {
+    return keepers.any((k) => k.notAllowed)
+        ? '$away, and the team’s policy (hold_files) doesn’t let another machine keep the files. Send when $back.'
+        : '$away, and no machine that is on can keep the files. Turn on a machine signed in to pb, or send when $back.';
+  }
+  final holders = {
+    for (final k in keepers)
+      if (!k.stored) k.holder,
+  }.toList();
+  if (holders.isEmpty) {
+    return '$away. The files wait in storage for up to 30 days and arrive when $back.';
+  }
+  final who = holders.join(' and ');
+  return holders.length == 1
+      ? '$away. $who keeps the files, encrypted, for up to 7 days and sends them when $back. $who must be on at that time.'
+      : '$away. $who keep the files, encrypted, for up to 7 days and send them when $back. They must be on at that time.';
 }

@@ -157,6 +157,16 @@ abstract class Core {
 
   /// [filesSend] to one of [phones]: the files wait on one of the account's machines until it collects them.
   Future<String> filesSendToPhone(String phoneId, List<LocalFile> files);
+
+  /// [filesSend] to computers that are offline, one transfer each: one of the account's machines gets the files once and
+  /// sends them on, to storage or to a machine that keeps them.
+  Future<List<String>> filesSendLater(
+    List<String> machineIds,
+    List<LocalFile> files,
+  );
+
+  /// What would keep files for these computers while they are offline.
+  Future<List<Keeper>> filesKeepers(List<String> machineIds);
   Future<void> filesCancel(String transferId);
   Future<void> filesRetry(String transferId);
 

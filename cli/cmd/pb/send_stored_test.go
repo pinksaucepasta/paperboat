@@ -287,7 +287,7 @@ func TestStoredSendUploadErrorKeepsSignedAddressPrivate(t *testing.T) {
 	hash := sha256.Sum256(content)
 	request := api.TeamInboxRequest{RequestID: "request_1", ManifestDigest: strings.Repeat("ab", 32), Stored: true}
 	client := api.New(backend.URL, config.Credential{AccessToken: "test-access", ExpiresAt: time.Now().Add(time.Hour)}, backend.Client())
-	err = sendStoredFiles(t.Context(), &cobra.Command{}, client, request, []filetransfer.Source{{Basename: "file.bin", Size: int64(len(content)), SHA256: hash, Reader: bytes.NewReader(content)}}, bytes.Repeat([]byte{3}, 32), "recipient", true, nil)
+	err = sendStoredFiles(t.Context(), &cobra.Command{}, client, request, []filetransfer.Source{{Basename: "file.bin", Size: int64(len(content)), SHA256: hash, Reader: bytes.NewReader(content)}}, bytes.Repeat([]byte{3}, 32), api.UserMachine{Alias: "recipient"}, true, nil)
 	if err == nil || !strings.Contains(err.Error(), "upload stored file part 1") || strings.Contains(err.Error(), "upload-secret") || strings.Contains(err.Error(), bucket.URL) {
 		t.Fatalf("upload error lost the step or exposed the signed address: %v", err)
 	}
@@ -342,7 +342,7 @@ func TestStoredSendGoesOnAfterTheSSOSignIn(t *testing.T) {
 	command.SetErr(&stderr)
 	ctx := withTimings(t.Context(), func(timings *commandTimings) { timings.sendQueuePoll = time.Millisecond })
 	err = sendStoredFiles(ctx, command, client, api.TeamInboxRequest{RequestID: "request_1", ManifestDigest: strings.Repeat("ab", 32), Stored: true},
-		[]filetransfer.Source{{Basename: "file.bin", Size: int64(len(content)), SHA256: sha256.Sum256(content), Reader: bytes.NewReader(content)}}, bytes.Repeat([]byte{3}, 32), "recipient", false, nil)
+		[]filetransfer.Source{{Basename: "file.bin", Size: int64(len(content)), SHA256: sha256.Sum256(content), Reader: bytes.NewReader(content)}}, bytes.Repeat([]byte{3}, 32), api.UserMachine{Alias: "recipient"}, false, nil)
 	if err != nil || puts != 1 || !strings.Contains(out.String(), "waiting for recipient to accept") || !strings.Contains(stderr.String(), "pb login") {
 		t.Fatalf("%v after %d uploads\n%s%s", err, puts, out.String(), stderr.String())
 	}

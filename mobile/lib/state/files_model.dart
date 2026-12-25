@@ -137,6 +137,19 @@ class FilesModel extends ChangeNotifier {
         phoneId: phone.id,
       );
 
+  /// [send] to computers that are offline.
+  Future<void> sendLater(List<Machine> machines, List<LocalFile> files) async {
+    final ids = await _core.filesSendLater([
+      for (final m in machines) m.id,
+    ], files);
+    for (final (i, id) in ids.indexed) {
+      _started(id, files, machineId: machines[i].id);
+    }
+  }
+
+  Future<List<Keeper>> keepers(List<String> machineIds) =>
+      _core.filesKeepers(machineIds);
+
   void _started(
     String id,
     List<LocalFile> files, {

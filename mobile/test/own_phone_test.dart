@@ -16,7 +16,7 @@ void main() {
     // Every phone has the same one, so it says nothing in a list.
     expect(machineNamed('100.127.0.1'), findsNothing);
     expect(find.byTooltip('Open terminal on Pixel 9'), findsNothing);
-    expect(find.text('Paperboat needs an update'), findsNothing);
+    expect(find.text('Paperboat is starting'), findsNothing);
 
     await tester.ensureVisible(find.byTooltip('Actions for Pixel 9'));
     await tester.tap(find.byTooltip('Actions for Pixel 9'));

@@ -25,7 +25,9 @@ import { cn } from "@/lib/utils"
 import { Choice } from "@/components/choice"
 import {
   DestinationChips,
-  isOfflineComputer,
+  awayText,
+  backText,
+  takesLater,
   phoneDestination,
   useDestinations,
   type Destination,
@@ -123,8 +125,9 @@ function statusLine(runs: Run[], busy: boolean, from?: string) {
   }
   const [{ destination, holder, uploads }] = runs
   if (busy) {
-    const place = destination.online ? destination.label : holder || `storage for ${destination.label}`
-    return `Sending to ${place}…${isOfflineComputer(destination) ? " Keep this page open until it is done." : ""}${pace(runs)}`
+    const place =
+      destination.online && !takesLater(destination) ? destination.label : holder || `storage for ${destination.label}`
+    return `Sending to ${place}…${takesLater(destination) ? " Keep this page open until it is done." : ""}${pace(runs)}`
   }
   const arrived = uploads.filter((entry) => entry.state === "sent").map((entry) => entry.file)
   const sent = arrived.length
@@ -132,10 +135,10 @@ function statusLine(runs: Run[], busy: boolean, from?: string) {
   // A closed phone has nothing yet: the line says where the files are and what brings them over.
   if (destination.kind === "phone" && !destination.online)
     return `${holder} has ${countItems(arrived)} for ${destination.label}. Open Paperboat there to get ${sent === 1 ? "it" : "them"}. ${holder} must be on at that time.`
-  if (isOfflineComputer(destination))
+  if (takesLater(destination))
     return holder
-      ? `${holder} has ${countItems(arrived)} for ${destination.label} and sends ${sent === 1 ? "it" : "them"} when ${destination.label} is back. ${holder} must be on at that time.`
-      : `${countItems(arrived)} in storage for ${destination.label}. ${sent === 1 ? "It arrives" : "They arrive"} when it is back.`
+      ? `${holder} has ${countItems(arrived)} for ${destination.label} and sends ${sent === 1 ? "it" : "them"} when ${backText(destination)}. ${holder} must be on at that time.`
+      : `${countItems(arrived)} in storage for ${destination.label}. ${sent === 1 ? "It arrives" : "They arrive"} when ${backText(destination)}.`
   return `Sent ${sent} of ${uploads.length} to ${destination.label}’s Inbox.`
 }
 
@@ -202,7 +205,7 @@ export function SendFilesDialog({
   const usable = options.filter((entry) =>
     entry.kind === "phone"
       ? canHold
-      : entry.online
+      : !takesLater(entry)
         ? holders.some((h) => h.id === entry.id)
         : Boolean(carrier && entry.machine.capabilities?.file_receive?.configured),
   )
@@ -213,11 +216,11 @@ export function SendFilesDialog({
   const fallback =
     choose || inbox
       ? undefined
-      : usable.find((entry) => (context ? entry.id === context : entry.kind === "machine" && entry.online))
+      : usable.find((entry) => (context ? entry.id === context : entry.kind === "machine" && !takesLater(entry)))
   const selected = picked ? usable.filter((entry) => picked.includes(entry.id)) : fallback ? [fallback] : []
   const ids = selected.map((entry) => entry.id)
   const phones = selected.filter((entry) => entry.kind === "phone")
-  const later = selected.filter(isOfflineComputer)
+  const later = selected.filter(takesLater)
   const keepers = useQueries({
     queries: carrier ? later.map((entry) => holdersQuery(carrier.id, entry.id, workspace?.id ?? "personal")) : [],
   })
@@ -259,7 +262,7 @@ export function SendFilesDialog({
     carriers.find((entry) => !storedFor(target) && entry.id === holder?.id) ?? carrier!
   /** The machine this page uploads to for a destination. */
   const takenBy = (target: Destination) =>
-    target.kind === "phone" ? holder!.id : isOfflineComputer(target) ? carrierFor(target).id : target.id
+    target.kind === "phone" ? holder!.id : takesLater(target) ? carrierFor(target).id : target.id
 
   /** One Inbox file's send to one destination. It fails alone, as in its row. */
   const sendOne = async (
@@ -305,7 +308,7 @@ export function SendFilesDialog({
   /** One destination's send; it never rejects, so one failing destination never stops the others. */
   const sendTo = async (run: number, target: Destination, chosen: File[], count: number, laterSends: LaterSends) => {
     const each = (change: Partial<Upload>) => Array.from({ length: count }, () => change)
-    const waits = isOfflineComputer(target)
+    const waits = takesLater(target)
     const holderId = waits && !storedFor(target) ? holder?.id : ""
     const progress = (transferredBytes: number, filesDone: number) => {
       update(run, fileStates(chosen, transferredBytes, filesDone))
@@ -356,7 +359,7 @@ export function SendFilesDialog({
     setRuns(
       targets.map((destination) => ({
         destination,
-        holder: isOfflineComputer(destination)
+        holder: takesLater(destination)
           ? storedFor(destination)
             ? ""
             : holder?.alias
@@ -511,7 +514,7 @@ export function SendFilesDialog({
   )
 }
 
-/** Computers that are offline, and what keeps their files until they are back. */
+/** Computers that take no files now, and what keeps their files until they are back. */
 type Later = {
   offline: Destination[]
   known: boolean
@@ -523,16 +526,18 @@ type Later = {
 
 function laterNote({ offline, known, failed, holder, stored, notAllowed }: Later) {
   const [first] = offline
-  const names = offline.length === 1 ? `${first.label} is` : "Some computers are"
-  const back = offline.length === 1 ? `${first.label} is back` : "they are back"
-  if (failed) return `${names} offline. ${failed}`
+  const one = offline.length === 1
+  const starting = offline.some((entry) => entry.online)
+  const away = one ? awayText(first) : starting ? "Some computers can’t take files now" : "Some computers are offline"
+  const back = one ? backText(first) : starting ? "they can" : "they are back"
+  if (failed) return `${away}. ${failed}`
   if (!known) return
-  if (stored) return `${names} offline. The files wait in storage for up to 30 days and arrive when ${back}.`
+  if (stored) return `${away}. The files wait in storage for up to 30 days and arrive when ${back}.`
   if (holder)
-    return `${names} offline. ${holder} keeps the files, encrypted, for up to 7 days and sends them when ${back}. ${holder} must be on at that time.`
+    return `${away}. ${holder} keeps the files, encrypted, for up to 7 days and sends them when ${back}. ${holder} must be on at that time.`
   return notAllowed
-    ? `${names} offline, and the team’s policy (hold_files) doesn’t let another machine keep the files. Send when ${back}.`
-    : `${names} offline, and no machine that is on can keep the files. Turn on a machine signed in to pb, or send when ${back}.`
+    ? `${away}, and the team’s policy (hold_files) doesn’t let another machine keep the files. Send when ${back}.`
+    : `${away}, and no machine that is on can keep the files. Turn on a machine signed in to pb, or send when ${back}.`
 }
 
 /** What will happen to the files: where they land, or what a closed phone or an offline computer needs to get them. */

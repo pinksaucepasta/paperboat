@@ -6064,6 +6064,7 @@ receive
 received
 received_at
 receiver
+receiver_key_missing
 receives
 receiving
 recent_events
@@ -7064,7 +7065,6 @@ selfhost_unavailable
 selfhost_update_notice_failed
 selfupdate
 send
-send_id
 send_incomplete
 send_invoice
 send_mode_changed

@@ -297,14 +297,22 @@ func printWaitingSend(command *cobra.Command, r api.TeamInboxRequest) error {
 }
 
 // heldSendText says where the files wait and what has to happen for them to arrive.
-func heldSendText(r api.TeamInboxRequest, destination string) string {
+func heldSendText(r api.TeamInboxRequest, destination api.UserMachine) string {
 	holder := r.HeldMachineName
 	if r.HeldMachineID == r.SourceMachineID {
 		holder = "this machine"
 	}
 	until := r.ExpiresAt.Local().Format("Jan 2 15:04")
 	if r.Status == "pending" {
-		return fmt.Sprintf("Waiting on %s for %s's owner to accept (%s). The files arrive when they did and %s is online; %s must be online then. They are kept until %s.", holder, destination, r.RequestID, destination, holder, until)
+		return fmt.Sprintf("Waiting on %s for %s's owner to accept (%s). The files arrive when they did and %s is online; %s must be online then. They are kept until %s.", holder, destination.Alias, r.RequestID, destination.Alias, holder, until)
 	}
-	return fmt.Sprintf("Waiting on %s for %s (%s). The files arrive when it is back online; %s must be online then. They are kept until %s.", holder, destination, r.RequestID, holder, until)
+	return fmt.Sprintf("Waiting on %s for %s (%s). The files arrive when %s; %s must be online then. They are kept until %s.", holder, destination.Alias, r.RequestID, backWords(destination), holder, until)
+}
+
+// backWords is when destination, which took no files at the send, takes them.
+func backWords(destination api.UserMachine) string {
+	if destination.Online {
+		return "Paperboat has started there"
+	}
+	return "it is back online"
 }

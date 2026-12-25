@@ -48,7 +48,13 @@ export const phoneDestination = (phone: PhoneMachine): Destination => ({
   machine: phone,
 })
 
-export const isOfflineComputer = (entry: Destination) => entry.kind === "machine" && !entry.machine.online
+/** A computer that takes no files now: offline, or its Paperboat is starting. They wait for it. */
+export const takesLater = (entry: Destination) => entry.kind === "machine" && !canReceive(entry.machine)
+
+/** What such a computer is now, and what it is when its files arrive. */
+export const awayText = (entry: Destination) =>
+  entry.online ? `Paperboat is starting on ${entry.label}` : `${entry.label} is offline`
+export const backText = (entry: Destination) => `${entry.label} is ${entry.online ? "ready" : "back"}`
 
 /** Every machine and phone of the workspace, the machines that can take an upload now, and those of them that are the
  * person's own: only these send in the person's name. */
@@ -72,9 +78,10 @@ function useBlocked(canHold: boolean, canCarry: boolean) {
   const time = useTimeFormat()
   return (destination: Destination): string | undefined => {
     if (destination.kind === "phone") return canHold ? undefined : "No machine to hold files"
-    if (destination.online) return canUpload(destination.machine) ? undefined : "Can’t receive files"
+    if (!takesLater(destination)) return canUpload(destination.machine) ? undefined : "Can’t receive files"
     if (!destination.machine.capabilities?.file_receive?.configured) return "Can’t receive files"
     if (canCarry) return
+    if (destination.online) return "Paperboat is starting"
     return destination.lastSeen && time.now ? `Last seen ${time.relative(destination.lastSeen)}` : "Offline"
   }
 }
@@ -155,9 +162,14 @@ function DestinationPicker({
                   {entry.label}
                 </span>
                 <StatusDot online={entry.online} letters="mixed" />
-                {(reason || !entry.online) && (
+                {(reason || !entry.online || takesLater(entry)) && (
                   <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-                    {reason ?? (entry.lastSeen && time.now ? `Last seen ${time.relative(entry.lastSeen)}` : "Offline")}
+                    {reason ??
+                      (entry.online
+                        ? "Paperboat is starting"
+                        : entry.lastSeen && time.now
+                          ? `Last seen ${time.relative(entry.lastSeen)}`
+                          : "Offline")}
                   </span>
                 )}
               </CommandItem>
@@ -187,7 +199,7 @@ export function DestinationChips({
   pending: boolean
   /** Whether a machine can hold files for a phone now. */
   canHold: boolean
-  /** Whether one of the person's machines can send to a computer that is offline. */
+  /** Whether one of the person's machines can send to a computer that takes files later. */
   canCarry: boolean
   onAdd: (ids: string[]) => void
   onRemove: (id: string) => void

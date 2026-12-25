@@ -200,7 +200,7 @@ void main() {
         'canTerminal': false,
         'canReceiveFiles': false,
         'terminalBlocked': 'not_allowed',
-        'filesBlocked': 'not_set_up',
+        'filesBlocked': 'starting',
         'services': [
           {
             'port': 3000,
@@ -211,9 +211,9 @@ void main() {
         ],
       });
       expect(m.terminalBlocked, Blocked.notAllowed);
-      expect(m.filesBlocked, Blocked.notSetUp);
+      expect(m.filesBlocked, Blocked.starting);
       expect(m.terminalWhy, Blocked.notAllowed);
-      expect(m.filesWhy, Blocked.notSetUp);
+      expect(m.filesWhy, Blocked.starting);
       expect(m.services.map((s) => s.port), [3000, 22]);
       expect(m.services.first.host, '3000.desk.example.test');
       expect(m.services.first.names, ['grafana.example.test']);
@@ -221,7 +221,7 @@ void main() {
     });
 
     test(
-      'an offline machine is offline first, an unknown block is not set up',
+      'an offline machine is offline first, an unknown block is starting',
       () {
         final offline = Machine.fromJson({
           'id': 'm',
@@ -236,7 +236,7 @@ void main() {
           'alias': 'a',
           'online': true,
         });
-        expect(unknown.filesWhy, Blocked.notSetUp);
+        expect(unknown.filesWhy, Blocked.starting);
         expect(Blocked.parse('something_new'), Blocked.none);
       },
     );
@@ -352,9 +352,10 @@ void main() {
         expect(t.fix, contains('policy file'));
       },
     );
-    test('not set up: install or update Paperboat on the machine', () {
-      final t = blockedText(m, Blocked.notSetUp, what: 'files');
-      expect(t.fix, 'Install or update Paperboat on desk.');
+    test('starting: again in a moment', () {
+      final t = blockedText(m, Blocked.starting, what: 'files');
+      expect(t.title, 'Paperboat is starting on desk');
+      expect(t.fix, contains('Try again in a moment.'));
     });
   });
 
