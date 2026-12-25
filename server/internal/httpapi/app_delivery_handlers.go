@@ -29,6 +29,9 @@ func registerAppDeliveryRoutes(mux *http.ServeMux, opts Options) {
 	mux.Handle("DELETE /v1/app-deliveries/{delivery_id}", connect(appDeliveryFinish(opts.Machines)))
 	// The sender says the machine has every file of the delivery: pb with its bearer, the console with its cookie.
 	mux.Handle("POST /v1/apps/{app_id}/deliveries/{delivery_id}/held", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireCSRF(opts.Auth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, appDeliveryHeld(opts.Machines))))))
+	if opts.TeamInbox != nil {
+		mux.Handle("POST /v1/team-inbox/requests/{request_id}/held/descriptor", connect(heldFilesGrant(opts.Machines)))
+	}
 	if opts.Inbox != nil {
 		// A file already in a machine's Inbox: console only, like the browser's own sends.
 		mux.Handle("POST /v1/machines/{machine_id}/inbox/{file_id}/send", requireAuth(opts.Auth, requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, inboxSendToApp(opts.Machines, opts.Inbox)))))

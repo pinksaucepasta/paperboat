@@ -662,8 +662,7 @@ func machineLabel(name string) string {
 	return name
 }
 
-// teamInboxDecide approves or declines one request. A stored request (kept in the team's storage) is approved on the
-// web console, which picks the machine that unseals it.
+// teamInboxDecide approves or declines one request.
 func (c *Core) teamInboxDecide(a arguments) (any, error) {
 	requestID, decision, generation := a.str("requestId"), a.str("decision"), a.integer("expectedGeneration")
 	if requestID == "" || decision != "approve" && decision != "decline" || generation < 0 {
@@ -675,15 +674,6 @@ func (c *Core) teamInboxDecide(a arguments) (any, error) {
 	}
 	defer cancel()
 	step := "Paperboat could not " + decision + " these files"
-	if decision == "approve" {
-		current, err := client.TeamInboxRequest(ctx, requestID)
-		if err != nil {
-			return nil, remoteFailure(step, err)
-		}
-		if current.Stored {
-			return nil, failure("refused", "These files wait in your team's storage. Approve this on the web console.", nil)
-		}
-	}
 	updated, err := client.DecideTeamInboxRequest(ctx, requestID, decision, uint64(generation))
 	if err != nil {
 		return nil, remoteFailure(step, err)

@@ -89,6 +89,8 @@ type PolicyDecision struct {
 	// KeyDelivered is false when the policy lets a member use the team ENV but no key holder
 	// has delivered them the team key yet (pb env grants sync); absent otherwise.
 	KeyDelivered *bool `json:"key_delivered,omitempty"`
+	// HoldFiles is the team's hold_files, for an allowed files action on a machine of it; absent otherwise.
+	HoldFiles string `json:"hold_files,omitempty"`
 }
 
 type PolicyExplanation struct {

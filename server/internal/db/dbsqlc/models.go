@@ -2259,6 +2259,11 @@ type MachineServiceSnapshot struct {
 	UdpServices            []byte
 }
 
+type MachineSignIn struct {
+	MachineID string
+	SessionID string
+}
+
 type MachineSshHostKey struct {
 	SetID         string
 	UserMachineID string
@@ -3548,6 +3553,7 @@ type TeamInboxRequest struct {
 	TotalBytes             sql.NullInt64
 	SealedKeys             []byte
 	WriterPublic           []byte
+	HeldMachineID          sql.NullString
 }
 
 type TeamInboxSenderPolicy struct {

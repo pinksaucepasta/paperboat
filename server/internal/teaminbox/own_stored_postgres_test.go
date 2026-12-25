@@ -38,7 +38,7 @@ func TestPostgresStoredForOneselfWhileOffline(t *testing.T) {
 	if err := f.db.SQL().QueryRowContext(f.ctx, `SELECT rtrim(paperboat.workspace_folder($1), '/')`, recording.PersonalScope(f.sender)).Scan(&f.b.prefix); err != nil {
 		t.Fatal(err)
 	}
-	mode, err := f.s.SendMode(f.ctx, f.sender, f.source, mine)
+	mode, err := f.s.SendMode(f.ctx, f.sender, f.source, mine, "")
 	if err != nil || mode.Own || !mode.Stored || mode.HostKeys[mine] == nil {
 		t.Fatalf("send mode = %+v, %v", mode, err)
 	}

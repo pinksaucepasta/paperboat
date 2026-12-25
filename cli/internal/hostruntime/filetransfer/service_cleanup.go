@@ -106,6 +106,22 @@ func (s *Service) HeldDeliveries(ctx context.Context) ([]operationrevocation.Hel
 	return s.config.Store.HeldFileTransfers(ctx)
 }
 
+// HeldArrived gets a token when a batch kept for another device is complete. For one consumer.
+func (s *Service) HeldArrived() <-chan struct{} { return s.heldArrived }
+
+// HeldSend is the one file this machine has of a held send, its sealed parts, kept under the send's request id.
+// store.ErrNotFound when it has none.
+func (s *Service) HeldSend(ctx context.Context, requestID string) (path string, transfer store.FileTransfer, err error) {
+	transfers, err := s.Pending(ctx, requestID, requestID, 2)
+	if err != nil {
+		return "", store.FileTransfer{}, err
+	}
+	if len(transfers) != 1 {
+		return "", store.FileTransfer{}, store.ErrNotFound
+	}
+	return s.contentPath(transfers[0].ID), transfers[0], nil
+}
+
 // EndHeld deletes deliveries nobody can collect any more.
 func (s *Service) EndHeld(ctx context.Context, ended []operationrevocation.HeldDelivery) error {
 	if len(ended) == 0 {

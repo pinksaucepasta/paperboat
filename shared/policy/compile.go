@@ -74,6 +74,9 @@ func Compile(d Document, inv Inventory, limits Limits) (Compiled, Errors) {
 	if d.AllowPrivateAccess != nil && !inv.Team {
 		c.add("/allow_private_access", "team_only", "allow_private_access is a team setting; in a personal workspace it is always on")
 	}
+	if d.HoldFiles != "" && !inv.Team {
+		c.add("/hold_files", "team_only", "hold_files is a team setting; in a personal workspace your machines always hold files for each other")
+	}
 	if d.ApproveNewMachines != nil && !inv.Team {
 		c.add("/approve_new_machines", "team_only", "approve_new_machines is a team setting; machines in a personal workspace are yours")
 	}

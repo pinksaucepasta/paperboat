@@ -153,6 +153,28 @@ func RecordingSharingTx(ctx context.Context, tx *db.Tx, w Workspace) (string, er
 	return d.RecordingShares(), nil
 }
 
+// HoldFilesTx is team's rule on which machines may keep files for an offline computer (hold_files): it answers for one
+// kind of machine, policy.HoldFilesOwn, Team or Any. In a personal workspace (team is "") only machines of the sender
+// hold. A stored policy that cannot be read lets nothing hold.
+func HoldFilesTx(ctx context.Context, tx *db.Tx, team string) (func(kind string) bool, error) {
+	if team == "" {
+		return func(kind string) bool { return kind == policy.HoldFilesOwn }, nil
+	}
+	var source string
+	err := tx.QueryRow(ctx, `SELECT source FROM workspace_policies WHERE team_id=$1`, team).Scan(&source)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return policy.Document{}.MayHoldFiles, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	d, errs := policy.Parse([]byte(source))
+	if len(errs) != 0 {
+		return func(string) bool { return false }, nil
+	}
+	return d.MayHoldFiles, nil
+}
+
 // emptyPolicy is version 1 of a workspace that has none yet.
 const emptyPolicy = "{\n" + defaultAccessLine + "  \"rules\": []\n}\n"
 

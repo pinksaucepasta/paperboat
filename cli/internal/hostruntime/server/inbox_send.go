@@ -39,9 +39,9 @@ type inboxSends struct {
 }
 
 type inboxSend struct {
-	user, file, machine string
-	ended               time.Time
-	state               machinechannel.InboxSend
+	user, file, machine, holder string
+	ended                       time.Time
+	state                       machinechannel.InboxSend
 }
 
 // sendInboxFile starts the send request.SendID names, or says how far it is when it was started before: the browser
@@ -50,14 +50,14 @@ func (d *Dispatcher) sendInboxFile(authorization Authorization, root string, req
 	if d.config.SendInboxFile == nil || authorization.UserID == "" {
 		return failure("capability_disabled")
 	}
-	if len(request.SendID) < 16 || len(request.SendID) > 64 || request.MachineID == "" || len(request.MachineID) > 128 {
+	if len(request.SendID) < 16 || len(request.SendID) > 64 || request.MachineID == "" || len(request.MachineID) > 128 || len(request.HolderID) > 128 {
 		return failure("invalid_request")
 	}
 	s := &d.inboxSends
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if known := s.sends[request.SendID]; known != nil {
-		if known.user != authorization.UserID || known.file != request.FileID || known.machine != request.MachineID {
+		if known.user != authorization.UserID || known.file != request.FileID || known.machine != request.MachineID || known.holder != request.HolderID {
 			return failure("not_found_or_forbidden")
 		}
 		return result(known.state)
@@ -84,13 +84,13 @@ func (d *Dispatcher) sendInboxFile(authorization Authorization, root string, req
 	if s.sends == nil {
 		s.sends, s.running = map[string]*inboxSend{}, make(chan struct{}, maxRunningInboxSends)
 	}
-	send := &inboxSend{user: authorization.UserID, file: request.FileID, machine: request.MachineID, state: machinechannel.InboxSend{State: machinechannel.InboxSendStarting, Size: file.Size}}
+	send := &inboxSend{user: authorization.UserID, file: request.FileID, machine: request.MachineID, holder: request.HolderID, state: machinechannel.InboxSend{State: machinechannel.InboxSendStarting, Size: file.Size}}
 	s.sends[request.SendID] = send
 	go func() {
 		defer safego.Report()
 		s.running <- struct{}{}
 		defer func() { <-s.running }()
-		err := d.config.SendInboxFile(context.Background(), send.user, send.machine, filepath.Join(root, file.Name), func(sent int64) {
+		err := d.config.SendInboxFile(context.Background(), send.user, send.machine, send.holder, filepath.Join(root, file.Name), func(sent int64) {
 			s.mu.Lock()
 			send.state.State, send.state.Sent = machinechannel.InboxSendSending, min(max(send.state.Sent, sent), send.state.Size)
 			s.mu.Unlock()
@@ -98,6 +98,10 @@ func (d *Dispatcher) sendInboxFile(authorization Authorization, root string, req
 		var content machinechannel.InboxSend
 		if errors.Is(err, ErrInboxSendNotSignedIn) {
 			content, err = inboxContent(root, send.file)
+		}
+		if err == nil && content.State == "" && request.Remove {
+			// The page put the file here only to be sent on; one that stays is an extra file in the Inbox, not a failure.
+			_ = inbox.Remove(root, send.file)
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()

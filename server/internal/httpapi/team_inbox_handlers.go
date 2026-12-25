@@ -41,6 +41,10 @@ func teamInboxError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, http.StatusConflict, "team_inbox_conflict", "The Team Inbox request changed; refresh its status.")
 	case errors.Is(err, teaminbox.ErrLimit):
 		writeError(w, r, http.StatusTooManyRequests, "team_inbox_limit", "The recipient has too many pending transfer requests.")
+	case errors.Is(err, teaminbox.ErrHoldRefused):
+		writeError(w, r, http.StatusConflict, "team_inbox_recipient_offline", holdRefusedText)
+	case errors.Is(err, teaminbox.ErrHolder):
+		writeError(w, r, http.StatusConflict, "holder_unavailable", "That machine cannot hold the files: it must be online, receive files from you, and be signed in to pb by somebody who may send files to the destination.")
 	case errors.Is(err, teaminbox.ErrNoStorage):
 		writeError(w, r, http.StatusConflict, "team_inbox_recipient_offline", "The recipient's machine is offline. "+teamStorageHint)
 	case errors.Is(err, teaminbox.ErrOffline):
@@ -49,6 +53,9 @@ func teamInboxError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, http.StatusServiceUnavailable, "team_inbox_unavailable", "Team Inbox is temporarily unavailable.", err)
 	}
 }
+
+// holdRefusedText names the policy key that keeps a machine from holding files for an offline computer.
+const holdRefusedText = "The destination machine is offline, and the team's policy (hold_files) does not allow this machine to hold files for it. Retry when it is online."
 
 // teamStorageHint is what a sender can do about a teammate's offline machine.
 const teamStorageHint = "Retry when it is online, or ask a team owner or admin to connect storage for the team: files then wait there for up to 30 days."
@@ -94,7 +101,7 @@ func registerTeamInboxRoutes(mux *http.ServeMux, service *teaminbox.Service, rea
 		if !ok {
 			return
 		}
-		query, valid := readInventoryQuery(w, r, []string{"pending", "approved", "rejected", "revoked", "expired", "completed"}, false)
+		query, valid := readInventoryQuery(w, r, []string{"pending", "approved", "rejected", "revoked", "expired", "completed", "consumed"}, false)
 		if !valid {
 			return
 		}
@@ -112,12 +119,38 @@ func registerTeamInboxRoutes(mux *http.ServeMux, service *teaminbox.Service, rea
 		}
 		destination := r.URL.Query().Get("destination_machine_id")
 		r = withSSONamed(r, account, usermachines.SSOSubject{Machine: destination})
-		mode, err := service.SendMode(r.Context(), account, r.URL.Query().Get("source_machine_id"), destination)
+		mode, err := service.SendMode(r.Context(), account, r.URL.Query().Get("source_machine_id"), destination, r.URL.Query().Get("holder_machine_id"))
 		if err != nil {
 			teamInboxError(w, r, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: mode})
+	})))
+	mux.Handle("GET /v1/team-inbox/holders", read(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		account, ok := principal(w, r)
+		if !ok {
+			return
+		}
+		destination := r.URL.Query().Get("destination_machine_id")
+		r = withSSONamed(r, account, usermachines.SSOSubject{Machine: destination})
+		holders, err := service.Holders(r.Context(), account, r.URL.Query().Get("source_machine_id"), destination)
+		if err != nil {
+			teamInboxError(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"holders": holders}})
+	})))
+	mux.Handle("POST /v1/team-inbox/requests/{request_id}/cancel", write(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		account, ok := principal(w, r)
+		if !ok {
+			return
+		}
+		out, err := service.CancelStored(r.Context(), account, r.PathValue("request_id"))
+		if err != nil {
+			teamInboxError(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: out})
 	})))
 	mux.Handle("POST /v1/team-inbox/requests", write(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		account, ok := principal(w, r)
@@ -130,6 +163,7 @@ func registerTeamInboxRoutes(mux *http.ServeMux, service *teaminbox.Service, rea
 			OperationID          string            `json:"operation_id"`
 			SourceMachineID      string            `json:"source_machine_id"`
 			DestinationMachineID string            `json:"destination_machine_id"`
+			HolderMachineID      string            `json:"holder_machine_id"`
 			BatchID              string            `json:"batch_id"`
 			SealedManifest       []byte            `json:"sealed_manifest"`
 			SealedKeys           map[string][]byte `json:"sealed_keys"`
@@ -142,7 +176,7 @@ func registerTeamInboxRoutes(mux *http.ServeMux, service *teaminbox.Service, rea
 			return
 		}
 		r = withSSONamed(r, account, usermachines.SSOSubject{Machine: in.DestinationMachineID})
-		out, err := service.Create(r.Context(), teaminbox.RequestInput{RequestID: in.RequestID, OperationID: in.OperationID, SenderAccount: account, SourceMachineID: in.SourceMachineID, DestinationMachineID: in.DestinationMachineID, BatchID: in.BatchID, SealedManifest: in.SealedManifest, SealedKeys: in.SealedKeys, WriterPublic: in.WriterPublic, FileCount: in.FileCount, TotalBytes: in.TotalBytes, ExpiresAt: in.ExpiresAt})
+		out, err := service.Create(r.Context(), teaminbox.RequestInput{HolderMachineID: in.HolderMachineID, RequestID: in.RequestID, OperationID: in.OperationID, SenderAccount: account, SourceMachineID: in.SourceMachineID, DestinationMachineID: in.DestinationMachineID, BatchID: in.BatchID, SealedManifest: in.SealedManifest, SealedKeys: in.SealedKeys, WriterPublic: in.WriterPublic, FileCount: in.FileCount, TotalBytes: in.TotalBytes, ExpiresAt: in.ExpiresAt})
 		if err != nil {
 			teamInboxError(w, r, err)
 			return

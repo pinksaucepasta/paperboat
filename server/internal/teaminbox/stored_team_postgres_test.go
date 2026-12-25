@@ -163,7 +163,7 @@ func TestPostgresTeamStorageHoldsFilesOnlyWhenTheyHaveToWait(t *testing.T) {
 		}
 		in := f.input()
 		in.SourceMachineID = source
-		if got, err := f.s.SendMode(f.ctx, f.sender, source, f.destination); err != nil || got.Own || got.Stored != stored {
+		if got, err := f.s.SendMode(f.ctx, f.sender, source, f.destination, ""); err != nil || got.Own || got.Stored != stored {
 			t.Errorf("%s: send mode %+v, %v, want stored %v", what, got, err, stored)
 		}
 		if r, err := f.s.Create(f.ctx, in); err != nil || r.Stored != stored || r.Status != status {

@@ -71,6 +71,8 @@ type PolicyDecision struct {
 	Guardrail string   `json:"guardrail,omitempty"`
 	// KeyDelivered is false when the team ENV is allowed but the member has no key yet.
 	KeyDelivered *bool `json:"key_delivered,omitempty"`
+	// HoldFiles: for files on a team machine, which machines may hold them while it is offline.
+	HoldFiles string `json:"hold_files,omitempty"`
 }
 
 type PolicyAccess struct {

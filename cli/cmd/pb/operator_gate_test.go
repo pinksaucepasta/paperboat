@@ -35,7 +35,7 @@ func TestOperatorGateNeverAppliesToServiceCommandLines(t *testing.T) {
 	for _, args := range [][]string{
 		{"daemon", "__host"}, {"daemon", "__sessions"}, {"daemon", "__userdir"},
 		{"daemon", "__runtime-bootstrap"}, {"daemon", "__query-console-mode"}, {"daemon", "__windows-sshd-service"},
-		{"__runtime-service"}, {"__ssh-proxy"}, {"__ssh-certificate"}, {"__tray-feed"}, {"__join-version"},
+		{"__runtime-service"}, {"__ssh-proxy"}, {"__ssh-certificate"}, {"__tray-feed"}, {"__push-held-files"}, {"__join-version"},
 	} {
 		command, _, err := root.Find(args)
 		if err != nil || command.Name() != args[len(args)-1] {

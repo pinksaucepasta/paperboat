@@ -49,7 +49,7 @@ func New(config Config) (*Service, error) {
 	if err := os.Chmod(config.Root, 0o700); err != nil {
 		return nil, storageFailure(err)
 	}
-	return &Service{config: config}, nil
+	return &Service{config: config, heldArrived: make(chan struct{}, 1)}, nil
 }
 
 func privateDirectory(path string) error {
@@ -522,6 +522,11 @@ func (s *Service) Complete(ctx context.Context, id string) (store.FileTransfer, 
 	for _, transfer := range transfers {
 		if transfer.DestinationMachineID == s.config.LocalMachineID {
 			s.cancels.Delete(transfer.ID)
+		} else {
+			select {
+			case s.heldArrived <- struct{}{}:
+			default:
+			}
 		}
 	}
 	return s.config.Store.FileTransfer(ctx, id)

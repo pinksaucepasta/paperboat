@@ -18091,6 +18091,10 @@
           },
           "key_delivered": {
             "type": "boolean"
+          },
+          "hold_files": {
+            "type": "string",
+            "description": "For an allowed files action on a team's machine: which machines may hold files while it is offline (the policy's hold_files). Absent otherwise."
           }
         },
         "required": [
@@ -18807,6 +18811,25 @@
         "properties": {
           "stored": {
             "type": "boolean"
+          },
+          "held_machine_id": {
+            "type": "string",
+            "description": "The machine that keeps a stored send's sealed files when no storage does. Absent otherwise."
+          },
+          "held_machine_name": {
+            "type": "string"
+          },
+          "waiting": {
+            "type": "string",
+            "enum": [
+              "uploading",
+              "approval",
+              "holder_offline",
+              "holder_signed_out",
+              "destination_offline",
+              "delivering"
+            ],
+            "description": "Why files a machine holds have not arrived: still on their way to it, not accepted, it is offline, nobody who may send files to the destination is signed in to pb on it, or the destination is offline. Absent when nothing is held or the send is over."
           },
           "stored_uploaded": {
             "type": "boolean"
@@ -42262,7 +42285,7 @@
                         },
                         "stored": {
                           "type": "boolean",
-                          "description": "The recipient's team keeps the files in its bucket until they are accepted."
+                          "description": "The files wait sealed until the machine can take them: in the workspace's storage, or on a machine that holds them."
                         }
                       }
                     }
@@ -42275,6 +42298,114 @@
             "$ref": "#/components/responses/Error"
           },
           "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "source_machine_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "destination_machine_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "holder_machine_id",
+            "in": "query",
+            "required": false,
+            "description": "The machine that would keep the files, as in POST /v1/team-inbox/requests.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "description": "Selected Personal or canonical team workspace. Validated against the current authenticated account; selecting a team does not grant resource access.",
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            }
+          }
+        ]
+      }
+    },
+    "/v1/team-inbox/holders": {
+      "get": {
+        "operationId": "list_team_inbox_holders",
+        "summary": "List machines that can hold files for an offline machine",
+        "description": "Same authorization as POST /v1/team-inbox/requests. The machines that are online, receive files from the sender, are signed in to pb by somebody who may send files to the destination, and that the workspace's policy (hold_files) lets hold files. Empty when the destination takes files now or storage keeps them.",
+        "responses": {
+          "200": {
+            "description": "Machines.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "holders"
+                      ],
+                      "properties": {
+                        "holders": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "machine_id",
+                              "name",
+                              "kind"
+                            ],
+                            "properties": {
+                              "machine_id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "own",
+                                  "team",
+                                  "any"
+                                ],
+                                "description": "Whose machine it is: the sender's own, the team's, or another member's."
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
             "$ref": "#/components/responses/Error"
           }
         },
@@ -42493,6 +42624,10 @@
                     "type": "string",
                     "contentEncoding": "base64",
                     "description": "The Ed25519 key that signed sealed_keys: the sending machine's identity."
+                  },
+                  "holder_machine_id": {
+                    "type": "string",
+                    "description": "The machine that keeps the files while the destination is offline and no storage does (GET /v1/team-inbox/holders). Absent: the sending machine."
                   }
                 }
               }
@@ -42739,6 +42874,172 @@
             }
           }
         ]
+      }
+    },
+    "/v1/team-inbox/requests/{request_id}/cancel": {
+      "parameters": [
+        {
+          "name": "request_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "cancel_team_inbox_request",
+        "summary": "Take back files that wait",
+        "description": "The sender's stored send ends and its sealed files are deleted from storage or from the machine that holds them. Files that arrived stay.",
+        "responses": {
+          "200": {
+            "description": "The ended request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamInboxRequest"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "description": "Selected Personal or canonical team workspace. Validated against the current authenticated account; selecting a team does not grant resource access.",
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            }
+          }
+        ]
+      }
+    },
+    "/v1/team-inbox/requests/{request_id}/held/descriptor": {
+      "parameters": [
+        {
+          "name": "request_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "create_held_files_descriptor",
+        "summary": "Move a held send's sealed files",
+        "description": "Mints the upload of the sealed files of a send that a machine holds: the sender's to that machine or, with holder_machine_id, from that machine to the destination, for the person signed in to pb on it. That needs the send approved and still allowed, the destination online, and that person's right to send files to it. Send one batch with session_id set to delivery_id. Neither machine puts the sealed files in its Inbox.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "holder_machine_id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Upload descriptor for the sealed files.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "delivery_id",
+                        "environment_id",
+                        "machine_generation",
+                        "descriptor"
+                      ],
+                      "properties": {
+                        "delivery_id": {
+                          "type": "string"
+                        },
+                        "environment_id": {
+                          "type": "string"
+                        },
+                        "machine_generation": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "descriptor": {
+                          "$ref": "#/components/schemas/FileTransfer"
+                        },
+                        "machine_id": {
+                          "type": "string",
+                          "description": "The machine the upload goes to."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
       }
     },
     "/v1/teams": {

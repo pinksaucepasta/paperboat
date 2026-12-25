@@ -54,6 +54,7 @@ type AppDelivery struct {
 // or the app's collection from it. The machine identity lets the client open its native lease.
 type AppDeliveryGrant struct {
 	DeliveryID        string                 `json:"delivery_id"`
+	MachineID         string                 `json:"machine_id,omitempty"` // of a held send, whose machine the server knows
 	EnvironmentID     string                 `json:"environment_id"`
 	MachineGeneration int64                  `json:"machine_generation"`
 	Descriptor        FileTransferDescriptor `json:"descriptor"`

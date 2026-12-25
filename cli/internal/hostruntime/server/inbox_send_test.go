@@ -20,7 +20,7 @@ func TestInboxSendRunsOnceAndOutlivesItsAsker(t *testing.T) {
 	}
 	type started struct{ user, machine, path string }
 	starts, finish := make(chan started, 2), make(chan error)
-	d.config.SendInboxFile = func(_ context.Context, user, machine, path string, sent func(int64)) error {
+	d.config.SendInboxFile = func(_ context.Context, user, machine, _, path string, sent func(int64)) error {
 		sent(3)
 		starts <- started{user, machine, path}
 		return <-finish
@@ -108,7 +108,7 @@ func TestInboxSendRunsOnceAndOutlivesItsAsker(t *testing.T) {
 	}
 
 	// Many sends in a row: the oldest finished one is forgotten, never the new one refused.
-	d.config.SendInboxFile = func(context.Context, string, string, string, func(int64)) error { return nil }
+	d.config.SendInboxFile = func(context.Context, string, string, string, string, func(int64)) error { return nil }
 	for n := range maxInboxSends + 5 {
 		ask.SendID = fmt.Sprintf("many-0123456789-%d", n)
 		ends(machinechannel.InboxSend{State: machinechannel.InboxSendSent, Sent: 5, Size: 5})
