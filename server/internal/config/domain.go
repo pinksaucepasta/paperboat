@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"net"
 	"net/url"
 	"slices"
@@ -14,9 +15,9 @@ import (
 // are <name>.tunnel.D (one domain for both: separate tunnel certificates are not supported yet), the API api.D.
 // Every other name hangs off the API host's parent (the infrastructure domain, D unless the API moves): app.<infra>
 // the console, runtime.<infra> host runtimes. D itself is the operator's own site and is never derived into a
-// marketing site (Mail.SiteURL, allowed origins): production sets those explicitly. local.<infra> holds
-// local-access names (resolved only on clients, like Tailscale's ts.net and NetBird's DNS domain) and
-// challenges.<infra> is the ACME DNS-01 zone; those labels are reserved tunnel names (defaultReservedSubdomains). A
+// marketing site (Mail.SiteURL, allowed origins): production sets those explicitly. Local-access names are under
+// DefaultLocalAccessBaseDomain, shared by every server like Tailscale's ts.net; a source build has none and takes
+// local.<infra>, whose wildcard record to 127.100.0.1 the server makes (selfhost.NodeNames). challenges.<infra> is the ACME DNS-01 zone; those labels are reserved tunnel names (defaultReservedSubdomains). A
 // field changed from its default (by the environment or a config file) keeps its value, so a deployment overrides
 // only what differs.
 func (c *Config) applyDomain() {
@@ -60,7 +61,7 @@ func (c *Config) applyDomain() {
 	}
 	set(&c.Mail.From, def.Mail.From, "Paperboat <noreply@mail."+mailDomain+">")
 	set(&c.RuntimeBaseDomain, def.RuntimeBaseDomain, "runtime."+infra)
-	set(&c.LocalAccessBaseDomain, def.LocalAccessBaseDomain, "local."+infra)
+	set(&c.LocalAccessBaseDomain, def.LocalAccessBaseDomain, cmp.Or(DefaultLocalAccessBaseDomain, "local."+infra))
 	set(&c.Certificates.ChallengeZone, def.Certificates.ChallengeZone, "challenges."+infra)
 	if c.Secrets.TestFixturesToken != "" {
 		set(&c.TestFixtures.Domain, def.TestFixtures.Domain, "smoke."+infra)

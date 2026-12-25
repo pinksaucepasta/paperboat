@@ -56,9 +56,12 @@ var nonPublicAddressPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("2001::/32"), netip.MustParsePrefix("2001:2::/48"), netip.MustParsePrefix("2001:db8::/32"), netip.MustParsePrefix("2001:10::/28"), netip.MustParsePrefix("2001:20::/28"), netip.MustParsePrefix("fc00::/7"), netip.MustParsePrefix("fe80::/10"), netip.MustParsePrefix("ff00::/8"),
 }
 
-// allowedAddress is a public address, or, where private is set, one of a private network.
+// LocalGateway is every computer's own Paperboat (cli/internal/splitdns.BrowserGatewayIP), where local-access names lead.
+var LocalGateway = netip.MustParseAddr("127.100.0.1")
+
+// allowedAddress is a public address, or, where private is set, one of a private network or LocalGateway.
 func allowedAddress(ip netip.Addr, private bool) bool {
-	return publicAddress(ip) || private && PrivateAddress(ip)
+	return publicAddress(ip) || private && (PrivateAddress(ip) || ip == LocalGateway)
 }
 
 // PrivateAddress is an address of a private network. Loopback, link-local and cloud metadata addresses are never one.

@@ -72,7 +72,7 @@ literal argument templates. Account synchronization is deferred.
 
 Your machines and their ports open at `https://<machine>.<domain>` and
 `https://<port>.<machine>.<domain>` on your own computers and phones, and nowhere else. The domain
-is set by your Paperboat server (`ppr.boats` on the hosted service).
+is `ppr.boats` unless your Paperboat server sets another.
 
 A workspace can add a domain of its own for this: `pb domain add home.example.com --for private`
 prints the two DNS records to create once (a CNAME that proves you control the domain, and

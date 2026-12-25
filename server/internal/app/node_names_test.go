@@ -45,6 +45,13 @@ func TestOneDomainInstallPublishesNodeNamesUnderTheDomain(t *testing.T) {
 	if names == nil || names.Domain != "example.test" {
 		t.Fatalf("node names %+v, want published under example.test", names)
 	}
+	if names.LocalDomain != "local.example.test" {
+		t.Errorf("local-access records under %q", names.LocalDomain)
+	}
+	cfg.LocalAccessBaseDomain = "shared-local.test"
+	if other := newNodeNames(nil, cfg, nil); other.LocalDomain != "" {
+		t.Errorf("records under %q, which is not this server's", other.LocalDomain)
+	}
 	for _, own := range []string{"api", "app", "admin", "s3", "get", "errors", "status", "www", "docs", "mail", "tunnel", "runtime", "local", "challenges"} {
 		if !slices.Contains(names.Reserved, own) {
 			t.Errorf("a node may take the name %s.example.test", own)
