@@ -70,7 +70,7 @@ func isAppAddress(arg string) bool {
 
 // sharedPathRefusal is the answer to `pb tunnel <file or folder>`; nil when arg is neither.
 func sharedPathRefusal(command *cobra.Command, arg string) error {
-	if isDecimal(arg) || containsTemporaryControl(arg) {
+	if isDecimal(arg) || strings.Contains(arg, "://") || containsTemporaryControl(arg) {
 		return nil
 	}
 	info, err := os.Stat(arg)
@@ -83,9 +83,9 @@ func sharedPathRefusal(command *cobra.Command, arg string) error {
 	return localArgumentError(arg + " is a file or folder, not an app. Make a link to it with `pb share " + arg + "`. To share a website, serve its folder with a web server and name the port: `" + command.CommandPath() + " 3000`.")
 }
 
-// sharedLink is the link in the answer.
+// sharedLink is the link in the answer; without a URL it was made, but nobody saw it open.
 type sharedLink struct {
-	URL        string    `json:"url"`
+	URL        string    `json:"url,omitempty"`
 	TunnelID   string    `json:"tunnel_id"`
 	AccessMode string    `json:"access_mode"`
 	ExpiresAt  time.Time `json:"expires_at"`
@@ -129,8 +129,8 @@ func runShareCommand(cobraCommand *cobra.Command, paths []string) error {
 	}
 	batch, ok := delivered.data.(filetransfer.Batch)
 	if !ok {
-		return usageError{err: errors.New("the machine went offline before it got the files"), refusal: true,
-			publicMessage: machine.Alias + " went offline, so there is no link. The files wait and reach its Inbox when it is back (`pb send list` shows them)."}
+		return run.endShare(delivered.data, run.shareFailure(usageError{err: errors.New("the machine went offline before it got the files"), refusal: true,
+			publicMessage: machine.Alias + " went offline, so there is no link. The files wait and reach its Inbox when it is back (`pb send list` shows them)."}))
 	}
 	// The link belongs to the workspace of the machine, which the daemon's snapshot may have named without binding the client to it.
 	workspace := machine.OwnerTeamID
@@ -219,70 +219,79 @@ func (run sendRun) makeLink(machine api.UserMachine, batch filetransfer.Batch, c
 	if err != nil {
 		return nil, err
 	}
+	link := &sharedLink{TunnelID: id, AccessMode: chosen.access, ExpiresAt: expires, MachineID: machine.ID, Machine: machine.Alias}
 	lease, err := run.client.WaitInboxShare(ctx, id)
 	switch {
 	case ctx.Err() != nil:
-		return nil, ctx.Err()
+		return link, ctx.Err()
 	case errors.Is(err, api.ErrInboxShareNotReady):
-		return nil, usageError{err: err, refusal: true, publicMessage: "The link was made but does not open yet. Look at it with `pb tunnel status " + id + "`, or stop it with `pb tunnel delete " + id + "`."}
+		return link, usageError{err: err, refusal: true, publicMessage: "The link does not open yet."}
 	case errors.Is(err, api.ErrInboxShareEnded):
 		return nil, usageError{err: err, refusal: true, publicMessage: machine.Alias + " went offline before the link was ready."}
 	case err != nil:
-		return nil, err
+		return link, err
 	}
 	if lease.UserDeadline != nil {
-		expires = lease.UserDeadline.UTC()
+		link.ExpiresAt = lease.UserDeadline.UTC()
 	}
-	link := &sharedLink{URL: lease.Endpoint, TunnelID: id, AccessMode: lease.AccessMode, ExpiresAt: expires, MachineID: machine.ID, Machine: machine.Alias,
-		whoCanOpen: whoCanOpenLine(id, lease.AccessMode, lease.EffectiveAccess, lease.OpenToAccessRules)}
+	link.URL, link.AccessMode = lease.Endpoint, lease.AccessMode
+	link.whoCanOpen = whoCanOpenLine(id, lease.AccessMode, lease.EffectiveAccess, lease.OpenToAccessRules)
 	if len(chosen.allowed) > 0 {
 		if err := saveTemporaryViewerAllowList(ctx, run.client, id, chosen.allowed); err != nil {
-			return link, usageError{err: err, refusal: true, publicMessage: "The link works, but only for you: its list of people was not saved. Add them with `pb tunnel access " + id + " private --allow " + strings.Join(chosen.allowed, ",") + "`."}
+			return link, usageError{err: err, refusal: true, publicMessage: "The list of people was not saved, so they cannot open the link yet. Add them with `pb tunnel access " + id + " private --allow " + strings.Join(chosen.allowed, ",") + "`."}
 		}
 		link.whoCanOpen = viewerAllowSentence(chosen.allowed)
 	}
 	return link, nil
 }
 
-// shareFailure is why the delivered files have no link, or not all of it, and what to do now; they stay in the Inbox.
-func shareFailure(ctx context.Context, machine api.UserMachine, made bool, err error) *cliJSONError {
-	failure := reportedRefusal(ctx, "share", err)
-	failure.StateChanged = true // the files were delivered
+// shareFailure is why the files have no link, or not all of it.
+func (run sendRun) shareFailure(err error) *cliJSONError {
+	failure := reportedRefusal(run.ctx.Context, "share", err)
+	failure.StateChanged = true // the files were sent
 	if failure.Code == "invalid_invocation" {
 		failure.Code, failure.Category = "link_incomplete", "conflict"
 	}
+	var own usageError
 	var refusal *api.APIError
-	if errors.As(err, &refusal) && api.PublicMessage(refusal.Code) == "" && refusal.ServerMessage != "" {
+	if !errors.As(err, &own) && errors.As(err, &refusal) && api.PublicMessage(refusal.Code) == "" && refusal.ServerMessage != "" {
 		failure.Message = refusal.ServerMessage // the share route's own words, such as the size it takes
-	}
-	if !made {
-		failure.Recovery = "The files are in " + machine.Alias + "'s Inbox. Share them from there: Files in the console, Share link."
 	}
 	return failure
 }
 
 func (run sendRun) printShared(machine api.UserMachine, batch filetransfer.Batch, link *sharedLink, shareErr error) error {
-	ctx, stdout := run.ctx.Context, run.command.OutOrStdout()
 	var failure *cliJSONError
 	if shareErr != nil {
-		failure = shareFailure(ctx, machine, link != nil, shareErr)
-	}
-	if run.jsonOutput {
-		data := struct {
-			filetransfer.Batch
-			Link *sharedLink `json:"link,omitempty"`
-		}{batch, link}
-		encoder := json.NewEncoder(stdout)
-		encoder.SetEscapeHTML(false)
-		if err := encoder.Encode(cliJSONEnvelope{SchemaVersion: cliJSONSchemaVersion, OK: failure == nil, Data: data, Error: failure}); err != nil {
-			return err
+		failure = run.shareFailure(shareErr)
+		switch {
+		case link == nil:
+			failure.Recovery = "The files are in " + machine.Alias + "'s Inbox. Share them from there: Files in the console, Share link."
+		case link.URL == "":
+			failure.Recovery = "The link was made. Look at it with `pb tunnel status " + link.TunnelID + "`, or stop it with `pb tunnel delete " + link.TunnelID + "`."
 		}
-	} else if link != nil {
+	}
+	if !run.jsonOutput && link != nil && link.URL != "" {
 		served := "Served by " + machine.Alias + " until %s, also while this computer is off."
 		if machine.ID == run.sourceMachineID {
 			served = "Served by this computer (" + machine.Alias + ") until %s. Keep it on: while it is off, the link does not open."
 		}
-		if _, err := fmt.Fprintf(stdout, "%s\n%s\n%s\nStop it: pb tunnel delete %s\n", link.URL, link.whoCanOpen, strings.Replace(served, "%s", link.ExpiresAt.Local().Format(time.RFC1123), 1), link.TunnelID); err != nil {
+		if _, err := fmt.Fprintf(run.command.OutOrStdout(), "%s\n%s\n%s\nStop it: pb tunnel delete %s\n", link.URL, link.whoCanOpen, strings.Replace(served, "%s", link.ExpiresAt.Local().Format(time.RFC1123), 1), link.TunnelID); err != nil {
+			return err
+		}
+	}
+	return run.endShare(struct {
+		filetransfer.Batch
+		Link *sharedLink `json:"link,omitempty"`
+	}{batch, link}, failure)
+}
+
+// endShare ends the command: the one answer with --json, else the failure in words.
+func (run sendRun) endShare(data any, failure *cliJSONError) error {
+	if run.jsonOutput {
+		encoder := json.NewEncoder(run.command.OutOrStdout())
+		encoder.SetEscapeHTML(false)
+		if err := encoder.Encode(cliJSONEnvelope{SchemaVersion: cliJSONSchemaVersion, OK: failure == nil, Data: data, Error: failure}); err != nil {
 			return err
 		}
 	}
@@ -296,7 +305,7 @@ func (run sendRun) printShared(machine api.UserMachine, batch filetransfer.Batch
 		}
 		fmt.Fprintln(run.command.ErrOrStderr(), "pb:", commandhint.Rewrite(message))
 	}
-	if ctx.Err() != nil {
+	if errors.Is(run.ctx.Context.Err(), context.Canceled) {
 		return exitCodeError{code: 130}
 	}
 	return exitCodeError{code: 1}

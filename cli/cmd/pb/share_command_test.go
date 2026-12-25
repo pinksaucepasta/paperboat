@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 )
@@ -46,6 +47,9 @@ type shareRequest struct {
 	ExpiresAt  time.Time `json:"expires_at"`
 }
 
+// shareOperation is the answer of the share route.
+const shareOperation = `{"schema":"paperboat.tunnel/v1","kind":"operation","id":"op_01","resource_kind":"tunnel","resource_id":"prv_01","phase":"connecting","state":"running","progress":1,"retrying":false,"correlation_id":"correlation_01","created_at":"2026-08-30T12:00:00Z","updated_at":"2026-08-30T12:00:00Z"}`
+
 func TestShareMakesOneLinkForAllFiles(t *testing.T) {
 	const url = "https://quiet-river-7.tunnel.example.test"
 	var asked []shareRequest
@@ -60,7 +64,7 @@ func TestShareMakesOneLinkForAllFiles(t *testing.T) {
 			}
 			asked, paths = append(asked, body), append(paths, r.URL.Path)
 			w.WriteHeader(http.StatusAccepted)
-			writeAPIData(t, w, json.RawMessage(`{"schema":"paperboat.tunnel/v1","kind":"operation","id":"op_01","resource_kind":"tunnel","resource_id":"prv_01","phase":"connecting","state":"running","progress":1,"retrying":false,"correlation_id":"correlation_01","created_at":"2026-08-30T12:00:00Z","updated_at":"2026-08-30T12:00:00Z"}`))
+			writeAPIData(t, w, json.RawMessage(shareOperation))
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/tunnels/prv_01":
 			now := time.Now().UTC().Truncate(time.Second)
 			end := now.Add(2 * time.Hour)
@@ -127,6 +131,33 @@ func TestShareKeepsTheFileWhenTheLinkFails(t *testing.T) {
 	var got shareAnswer
 	if err == nil || json.Unmarshal([]byte(out), &got) != nil || got.OK || got.Data.Link != nil || len(got.Data.Transfers) != 1 || got.Error == nil || got.Error.Message != reason {
 		t.Fatalf("err=%v out=%s", err, out)
+	}
+}
+
+// A link that was made and then lost from sight is named, so it can be stopped.
+func TestShareNamesTheLinkItCannotSee(t *testing.T) {
+	configPath, file, _, _, _ := selfSendFixture(t, func(w http.ResponseWriter, r *http.Request) bool {
+		if strings.HasSuffix(r.URL.Path, "/inbox/share") {
+			w.WriteHeader(http.StatusAccepted)
+			writeAPIData(t, w, json.RawMessage(shareOperation))
+			return true
+		}
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":{"code":"not_found","message":"Not found."}}`))
+		return r.URL.Path == "/v1/tunnels/prv_01"
+	})
+	out, stderr, err := runShare(t, configPath, file)
+	if err == nil || out != "" || !strings.Contains(stderr, "pb tunnel delete prv_01") {
+		t.Fatalf("err=%v out=%q stderr=%q", err, out, stderr)
+	}
+}
+
+func TestShareFailureKeepsItsOwnWords(t *testing.T) {
+	server := &api.APIError{Code: "viewer_policy_conflict", ServerMessage: "Conflict."}
+	run := sendRun{ctx: &command.Context{Context: t.Context()}}
+	failure := run.shareFailure(usageError{err: server, refusal: true, publicMessage: "The list of people was not saved."})
+	if failure.Message != "The list of people was not saved." || !failure.StateChanged || failure.Code == "invalid_invocation" {
+		t.Fatalf("%+v", failure)
 	}
 }
 
