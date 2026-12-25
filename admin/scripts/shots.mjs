@@ -9,8 +9,9 @@ const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const origin = `http://127.0.0.1:${process.env.APP_PORT ?? 3199}`
 const out = process.argv[2] ?? "shots"
 const wanted = process.argv[3] ?? ""
-mkdirSync(out, { recursive: true })
-const fixture = await startFixture(Number(process.env.FIXTURE_PORT ?? 3198))
+const main = process.argv[1]?.endsWith("/shots.mjs") // tools/web-visual-diff.mjs takes the list and the fixture
+if (main) mkdirSync(out, { recursive: true })
+export const fixture = await startFixture(Number(process.env.FIXTURE_PORT ?? 3198))
 
 const menu = (row) => async (p) => {
   await p.locator("tbody tr").nth(row).getByRole("button", { name: "Actions" }).click()
@@ -35,7 +36,7 @@ const toCode = async (p) => {
 const emergency = (change) => () => Object.assign(fixture.world("admin").emergency, change)
 
 /** Name, path, what to do before the picture, what the fixture must be in first, and who looks when it is not the admin. */
-const pages = [
+export const pages = [
   ["overview", "/overview"],
   ["overview-support", "/overview", undefined, undefined, "support"],
   ["problems", "/overview?tab=problems"],
@@ -250,66 +251,69 @@ const looks = [
 ]
 const sizes = { "": "admin", "none-": "admin-none", "one-": "admin-one" }
 
-const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM })
-let bad = 0
-for (const [look, options] of looks) {
-  for (const [prefix, session] of Object.entries(sizes)) {
-    // The empty and one-row lists are looked at once, in the first look.
-    if (prefix && look !== "desk-dark") continue
-    const context = await browser.newContext({ ...options, reducedMotion: "reduce" }) // the boat in the logo stands still
-    // The status service knows no session: the empty panel has no problems either.
-    const { problems, fixed } = fixture.world("admin")
-    if (prefix === "none-") Object.assign(fixture.world("admin"), { problems: [], fixed: [] })
-    const signIn = (value) =>
-      context.addCookies([
-        { name: "pb-operator-session", value, url: origin },
-        { name: "pb-admin-csrf", value: "csrf-fixture", url: origin },
-      ])
-    const page = await context.newPage()
-    let name = ""
-    const note = (text) => {
-      bad++
-      console.log(name, text)
-    }
-    page.on("pageerror", (e) => note(`page error: ${e.message.slice(0, 200)}`))
-    page.on("console", (m) => {
-      if (m.type() === "error" && !/Failed to load resource/.test(m.text())) note(`console: ${m.text().slice(0, 300)}`)
-    })
-    for (const [title, path, act, before, as] of pages) {
-      name = `${prefix}${title}-${look}`
-      if (
-        !name.includes(wanted) ||
-        (prefix && (act || as || path.split("/").length > 2 || title.startsWith("emergency")))
-      )
-        continue
-      before?.()
-      fixture.pending.clear() // a picture of the login leaves its sign-in half done
-      await signIn(as ?? session)
-      await page.goto(origin + path)
-      await page.locator("main main, h1").first().waitFor()
-      await page
-        .waitForFunction(
-          () => !document.querySelector('[data-state="loading"], main [data-slot="skeleton"]'),
-          undefined,
-          { timeout: 15000 },
-        )
-        .catch(() => note("still loading"))
-      try {
-        await act?.(page)
-      } catch (e) {
-        note(`step failed: ${String(e.message).split("\n")[0]}`)
+if (main) {
+  const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM })
+  let bad = 0
+  for (const [look, options] of looks) {
+    for (const [prefix, session] of Object.entries(sizes)) {
+      // The empty and one-row lists are looked at once, in the first look.
+      if (prefix && look !== "desk-dark") continue
+      const context = await browser.newContext({ ...options, reducedMotion: "reduce" }) // the boat in the logo stands still
+      // The status service knows no session: the empty panel has no problems either.
+      const { problems, fixed } = fixture.world("admin")
+      if (prefix === "none-") Object.assign(fixture.world("admin"), { problems: [], fixed: [] })
+      const signIn = (value) =>
+        context.addCookies([
+          { name: "pb-operator-session", value, url: origin },
+          { name: "pb-admin-csrf", value: "csrf-fixture", url: origin },
+        ])
+      const page = await context.newPage()
+      let name = ""
+      const note = (text) => {
+        bad++
+        console.log(name, text)
       }
-      await page.waitForTimeout(350)
-      const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
-      if (wide > 0) note(`is ${wide}px wider than the window`)
-      for (const what of await page.evaluate(controls)) note(`not 32 px on one line: ${what}`)
-      await page.screenshot({ path: `${out}/${name}.png`, fullPage: !act })
+      page.on("pageerror", (e) => note(`page error: ${e.message.slice(0, 200)}`))
+      page.on("console", (m) => {
+        if (m.type() === "error" && !/Failed to load resource/.test(m.text()))
+          note(`console: ${m.text().slice(0, 300)}`)
+      })
+      for (const [title, path, act, before, as] of pages) {
+        name = `${prefix}${title}-${look}`
+        if (
+          !name.includes(wanted) ||
+          (prefix && (act || as || path.split("/").length > 2 || title.startsWith("emergency")))
+        )
+          continue
+        before?.()
+        fixture.pending.clear() // a picture of the login leaves its sign-in half done
+        await signIn(as ?? session)
+        await page.goto(origin + path)
+        await page.locator("main main, h1").first().waitFor()
+        await page
+          .waitForFunction(
+            () => !document.querySelector('[data-state="loading"], main [data-slot="skeleton"]'),
+            undefined,
+            { timeout: 15000 },
+          )
+          .catch(() => note("still loading"))
+        try {
+          await act?.(page)
+        } catch (e) {
+          note(`step failed: ${String(e.message).split("\n")[0]}`)
+        }
+        await page.waitForTimeout(350)
+        const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+        if (wide > 0) note(`is ${wide}px wider than the window`)
+        for (const what of await page.evaluate(controls)) note(`not 32 px on one line: ${what}`)
+        await page.screenshot({ path: `${out}/${name}.png`, fullPage: !act })
+      }
+      await context.close()
+      Object.assign(fixture.world("admin"), { problems, fixed })
     }
-    await context.close()
-    Object.assign(fixture.world("admin"), { problems, fixed })
   }
+  await browser.close()
+  fixture.close()
+  console.log(bad === 0 ? "no errors" : `${bad} problems`)
+  process.exit(bad ? 1 : 0)
 }
-await browser.close()
-fixture.close()
-console.log(bad === 0 ? "no errors" : `${bad} problems`)
-process.exit(bad ? 1 : 0)
