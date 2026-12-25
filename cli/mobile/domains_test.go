@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
@@ -115,6 +116,56 @@ func TestAnInternalNameStaysTheNetworks(t *testing.T) {
 	}
 	if _, err := g.issueCertificate(t.Context(), name); err == nil {
 		t.Error("the phone signed a certificate for the company's host")
+	}
+	if addr, _ := resolveName(t, c, "mac.example.test."); addr != "100.127.1.7" {
+		t.Errorf("under the server's domain = %q", addr)
+	}
+}
+
+// An answer from the network's second DNS server, the first being silent, counts only until the next check.
+func TestASecondDNSServersAnswerIsAskedForAgain(t *testing.T) {
+	c, _, ws := workspaceCore(t)
+	ws.mu.Lock()
+	ws.private = []string{"home.example.org"}
+	ws.mu.Unlock()
+	const name = "mac.home.example.org"
+	c.mu.Lock()
+	c.dns = append([]string{"127.0.0.1:1"}, c.dns...) // nothing answers there
+	c.mu.Unlock()
+	call(t, c, "machines.list", "{}")
+	if addr, _ := resolveName(t, c, name+"."); addr != "100.127.1.7" {
+		t.Fatalf("with the second server's answer = %q", addr)
+	}
+	networkDNS(t, c, name) // the first one answers again
+	call(t, c, "machines.list", "{}")
+	if addr, _ := resolveName(t, c, name+"."); addr != "10.0.0.5" {
+		t.Errorf("the company's host = %q, want its own address", addr)
+	}
+}
+
+// On another network the last one's answers do not stand when the new check fails; the server's own domain has machines only.
+func TestANetworkThatCannotBeAskedKeepsOnlyTheServersDomain(t *testing.T) {
+	c, _, ws := workspaceCore(t)
+	ws.mu.Lock()
+	ws.private = []string{"home.example.org"}
+	ws.mu.Unlock()
+	call(t, c, "machines.list", "{}")
+	workspaceVPN(t, c)
+	named := func() bool { return c.inventory.endings().DomainOf("mac.home.example.org") != "" }
+	if !named() {
+		t.Fatal("no name under the other domain")
+	}
+	ws.mu.Lock()
+	ws.failLists = true
+	ws.mu.Unlock()
+	c.NetworkChanged("fe80::1%5", "", "wlan0", 100)
+	if got := c.upstreamDNS(); !slices.Equal(got, []string{"[fe80::1%5]:53"}) {
+		t.Errorf("the link-local DNS server = %v, want its zone kept", got)
+	}
+	for end := time.Now().Add(10 * time.Second); named(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the last network's name stands")
+		}
 	}
 	if addr, _ := resolveName(t, c, "mac.example.test."); addr != "100.127.1.7" {
 		t.Errorf("under the server's domain = %q", addr)

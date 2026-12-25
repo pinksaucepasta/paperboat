@@ -226,7 +226,7 @@ func (c *Core) NetworkChanged(dnsServers, privateDNS, defaultInterface string, n
 	if askAgain { // another network can have a host of its own by a machine's name
 		c.names = new(sshnames.Checker)
 	}
-	s := c.session
+	s, names := c.session, c.names
 	c.mu.Unlock()
 	if changed {
 		c.emit("vpn", c.vpnState())
@@ -246,6 +246,12 @@ func (c *Core) NetworkChanged(dnsServers, privateDNS, defaultInterface string, n
 		}
 		if askAgain && vpn {
 			_, _, _ = c.refreshInventory(c.lifetime) // the names the VPN answers
+		}
+		c.mu.Lock()
+		latest := names == c.names // else the change after this one does it
+		c.mu.Unlock()
+		if askAgain && latest {
+			c.inventory.keepNamesOf(names)
 		}
 	}()
 }

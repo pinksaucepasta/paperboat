@@ -62,8 +62,9 @@ type inventory struct {
 	lanHosts  map[netip.Addr]lanHost           // the hosts that have an address (services.go)
 	lanNames  map[string]netip.Addr            // their names, with the domain
 	domain    string
-	names     sshnames.Endings // the domain, and the others for the machines they name (domains.go)
-	refused   string           // the domain the server uses and this device does not (machineNames)
+	names     sshnames.Endings  // the domain, and the others for the machines they name (domains.go)
+	refused   string            // the domain the server uses and this device does not (machineNames)
+	checked   *sshnames.Checker // the network's checker that answered for names
 	loaded    time.Time
 	scope     uint64 // the workspace generation this listing belongs to
 }
@@ -337,7 +338,7 @@ func (c *Core) listMachines(arguments) (any, error) {
 	if shown := c.inventory.endings().ShownDomain(); shown != "" {
 		result["localDomain"] = shown
 	}
-	if _, refused := c.inventory.lastNames(); refused != "" {
+	if refused := c.inventory.refusedDomain(); refused != "" {
 		result["refusedDomain"] = refused
 	}
 	return result, nil
@@ -507,8 +508,9 @@ func (c *Core) loadInventory(parent context.Context) ([]api.UserMachine, string,
 	workspace := cmp.Or(client.Workspace(), "personal")
 	var names sshnames.Endings
 	var refused string
+	var checked *sshnames.Checker
 	var wait sync.WaitGroup
-	wait.Go(func() { names, refused = c.machineNames(ctx, s, workspace, domain, machines) })
+	wait.Go(func() { names, refused, checked = c.machineNames(ctx, s, workspace, domain, machines) })
 	// The gateway's names and pages; without them machines still list and connect by address.
 	services, servicesErr := client.MachineServices(ctx)
 	wait.Wait()
@@ -521,7 +523,7 @@ func (c *Core) loadInventory(parent context.Context) ([]api.UserMachine, string,
 	// A phone hosts nothing: it has no name, address or route here.
 	computers := slices.DeleteFunc(slices.Clone(machines), func(m api.UserMachine) bool { return m.Phone != nil })
 	c.inventory.set(scope, computers, services, domain)
-	c.inventory.setNames(scope, names, refused)
+	c.inventory.setNames(scope, names, refused, checked)
 	c.exitChanged()
 	return machines, domain, servicesErr, nil
 }

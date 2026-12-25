@@ -2,6 +2,7 @@ package sshnames
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 )
@@ -17,6 +18,9 @@ type checkedName struct {
 	ours bool
 	at   time.Time
 }
+
+// ErrAskAgain comes with an answer that counts only until the next call.
+var ErrAskAgain = errors.New("the answer is asked for again")
 
 // A name that is a machine's is asked about again after checkedOurs, any other after checkedOther.
 const (
@@ -57,9 +61,14 @@ func (c *Checker) Domains(ctx context.Context, canonical string, domains, machin
 			wait.Go(func() {
 				slots <- struct{}{}
 				defer func() { <-slots }()
-				if yes, err := ours(ctx, host); err == nil {
+				yes, err := ours(ctx, host)
+				answer := checkedName{ours: yes}
+				if err == nil {
+					answer.at = time.Now()
+				}
+				if err == nil || errors.Is(err, ErrAskAgain) {
 					lock.Lock()
-					known[host] = checkedName{yes, time.Now()}
+					known[host] = answer
 					lock.Unlock()
 				}
 			})
