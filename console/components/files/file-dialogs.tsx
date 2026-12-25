@@ -47,6 +47,9 @@ type Run = {
   started?: number
 }
 
+/** The sends to offline computers, by the machine that sends them. */
+type LaterSends = Map<string, ReturnType<typeof sendForLater>>
+
 /** `choose`: no machine is in context (the Choose machine page), so none is picked until the person picks. */
 export function SendFilesButton({
   machine,
@@ -308,7 +311,7 @@ export function SendFilesDialog({
     target.kind === "phone" ? holder!.id : isOfflineComputer(target) ? carrierFor(target).id : target.id
 
   /** One destination's send; it never rejects, so one failing destination never stops the others. */
-  const sendTo = async (run: number, target: Destination, chosen: File[], count: number) => {
+  const sendTo = async (run: number, target: Destination, chosen: File[], count: number, laterSends: LaterSends) => {
     const each = (change: Partial<Upload>) => Array.from({ length: count }, () => change)
     const waits = isOfflineComputer(target)
     const holderId = waits && !storedFor(target) ? holder?.id : ""
@@ -336,15 +339,8 @@ export function SendFilesDialog({
         cancels.current.push(send.cancel)
         await send.done
       } else if (waits) {
-        const from = carrierFor(target)
         const { id, label } = target
-        const send = sendForLater(
-          from,
-          workspace?.id ?? "personal",
-          chosen,
-          { id, label, holderId: holderId ?? "" },
-          progress,
-        )
+        const send = laterSends.get(carrierFor(target).id)!({ id, label, holderId: holderId ?? "" }, progress)
         cancels.current.push(send.cancel)
         await send.done
       } else {
@@ -387,7 +383,14 @@ export function SendFilesDialog({
         uploads: items.map((file) => ({ file, progress: 0, state: "waiting" })),
       })),
     )
-    const send = (entry: Destination, run: number) => sendTo(run, entry, chosen, items.length)
+    // One upload to each machine that sends to computers that are offline, however many those are.
+    const laterSends: LaterSends = new Map()
+    if (!inbox)
+      for (const from of new Set(later.map(carrierFor))) {
+        const computers = later.filter((entry) => carrierFor(entry) === from).length
+        laterSends.set(from.id, sendForLater(from, workspace?.id ?? "personal", chosen, computers))
+      }
+    const send = (entry: Destination, run: number) => sendTo(run, entry, chosen, items.length, laterSends)
     // The machine that has an Inbox file sends it itself, a few at a time, and only what it was asked for goes on when the
     // page closes: it is asked for all at once.
     if (inbox) await Promise.all(targets.map(send))

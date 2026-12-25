@@ -623,7 +623,11 @@ Future<List<String>> screensFlow(
     await shot('18-files-sending');
     await tap(find.text('Send files'));
     await shot('19-files-choose-machine');
-    await tap(find.text('Galaxy Tab'));
+    await tap(find.text('Add all 3'));
+    await shot('19a-files-chosen');
+    await tap(find.byTooltip('Remove nas'));
+    await tap(find.byTooltip('Remove Pixel 9'));
+    await tap(find.text('Send to Galaxy Tab'));
     core.emit(
       const TransferEvent(
         Transfer(

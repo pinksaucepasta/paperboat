@@ -267,7 +267,9 @@ func TestKeeperLetsAPermanentTunnelGoWithoutEndingIt(t *testing.T) {
 func TestKeeperAsksAtTheLimitWhetherTheTunnelWasMadePermanent(t *testing.T) {
 	for name, permanent := range map[string]bool{"permanent": true, "not": false} {
 		t.Run(name, func(t *testing.T) {
-			limit := time.Now().Add(200 * time.Millisecond)
+			// Round(0): the wall clock, as the keeper compares. By the monotonic clock the limit can be some microseconds
+			// later, and the keeper's one question would seem to come before it.
+			limit := time.Now().Add(200 * time.Millisecond).Round(0)
 			var asked atomic.Bool
 			leases := &keeperLeases{renew: func(int) (LeaseTerm, error) {
 				if !time.Now().Before(limit) {

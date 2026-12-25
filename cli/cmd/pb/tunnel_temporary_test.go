@@ -260,6 +260,8 @@ func TestTunnelDeleteCompletionReadsTheDaemonCache(t *testing.T) {
 		{Kind: "tunnel", Value: "prv_cli_3", Description: "ready"},
 		{Kind: "tunnel", Value: "prv_other", Description: "ready"},
 		{Kind: "machine", Value: "prv_cli_machine", Description: "online"},
+		{Kind: "transfer_target", Value: "tablet", Description: "online"},
+		{Kind: "transfer_tag", Value: "tag:ci", Description: "Machines with this tag"},
 	}
 	server, err := localapi.NewServer(config)
 	if err != nil {
@@ -279,5 +281,21 @@ func TestTunnelDeleteCompletionReadsTheDaemonCache(t *testing.T) {
 	}
 	if values, _ := tunnelCompletion(command, nil, "prv_cli"); len(values) != 1 || values[0] != "prv_cli_3\tready" {
 		t.Fatalf("completion = %q", values)
+	}
+	send, _, err := newRootCommand().Find([]string{"send"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	to, _ := send.GetFlagCompletionFunc("to")
+	for prefix, want := range map[string]string{"": "tablet tag:ci all", "ta": "tablet tag:ci", "tag:": "tag:ci", "a": "all", "x": ""} {
+		values, _ := to(command, []string{"notes.txt"}, prefix)
+		var names []string
+		for _, value := range values {
+			name, _, _ := strings.Cut(value, "\t")
+			names = append(names, name)
+		}
+		if got := strings.Join(names, " "); got != want {
+			t.Errorf("--to %q offers %q, want %q", prefix, got, want)
+		}
 	}
 }
