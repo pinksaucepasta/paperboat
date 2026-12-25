@@ -275,8 +275,10 @@ func TestVaultCustodyTimerErasesKeysAndShutdownDropsAllState(t *testing.T) {
 }
 
 // The new key of the largest team crosses the daemon's socket and comes back, beside another account's unlocked vault.
-func TestVaultCustodyCarriesTheNewKeyOfTheLargestTeam(t *testing.T) {
-	request, err := json.Marshal(vaultprotocoltest.LargestTeamRotate(vaultprotocol.MaximumTeamMembers))
+// The size of the largest team's change is proven where the shared limit is (config, TestPasswordVaultCustodyHoldsTheNewKeyOfTheLargestTeam).
+// Here a tenth of it goes over the socket: far above every usual body, and the race detector takes over two minutes for all of it on a Mac.
+func TestVaultCustodyCarriesTheNewKeyOfALargeTeam(t *testing.T) {
+	request, err := json.Marshal(vaultprotocoltest.LargestTeamRotate(vaultprotocol.MaximumTeamMembers / 10))
 	if err != nil {
 		t.Fatal(err)
 	}
