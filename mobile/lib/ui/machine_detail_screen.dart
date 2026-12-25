@@ -126,6 +126,11 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
             icon: const Icon(Icons.send),
           ),
           IconButton(
+            tooltip: 'Share a file or folder',
+            onPressed: () => shareNew(context, machine: m),
+            icon: const Icon(Icons.add_link),
+          ),
+          IconButton(
             tooltip: 'Open in browser',
             onPressed: () => showBrowserSheet(context, m),
             icon: const Icon(Icons.public),

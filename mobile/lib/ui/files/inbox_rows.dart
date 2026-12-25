@@ -107,6 +107,7 @@ class SelectionBar extends StatelessWidget {
     required this.shareIcon,
     required this.tooMany,
     required this.onShare,
+    this.onShareLink,
     required this.onSend,
     required this.onDelete,
   });
@@ -118,6 +119,9 @@ class SelectionBar extends StatelessWidget {
   /// Why more than [maxTogether] are not shared.
   final String tooMany;
   final VoidCallback onShare;
+
+  /// A link to this phone's files, beside Android's share.
+  final VoidCallback? onShareLink;
   final VoidCallback onSend;
   final VoidCallback onDelete;
 
@@ -143,6 +147,14 @@ class SelectionBar extends StatelessWidget {
             onPressed: count > maxTogether ? null : onShare,
             icon: Icon(shareIcon),
           ),
+          if (onShareLink != null)
+            IconButton(
+              tooltip: count > maxTogether
+                  ? 'One link holds at most $maxTogether'
+                  : 'Share a link to selected files',
+              onPressed: count > maxTogether ? null : onShareLink,
+              icon: const Icon(Icons.link),
+            ),
           IconButton(
             tooltip: count > maxTogether
                 ? 'At most $maxTogether are sent at once'
@@ -179,6 +191,15 @@ Future<void> shareReceived(BuildContext context, List<RemoteFile> files) =>
       context,
       () => AppScope.read(context).files.share([for (final f in files) f.id]),
     );
+
+/// One link to received files and folders, which a machine gets first, as with files picked on this phone.
+Future<void> shareReceivedLink(BuildContext context, List<RemoteFile> files) =>
+    runReceived(context, () async {
+      final local = await AppScope.read(context).files
+          .localFiles([for (final f in files) f.id]);
+      if (local.isEmpty || !context.mounted) return;
+      await shareNew(context, files: local);
+    });
 
 /// Sends received files and folders on, as files picked on this phone are sent.
 Future<void> sendReceived(BuildContext context, List<RemoteFile> files) =>

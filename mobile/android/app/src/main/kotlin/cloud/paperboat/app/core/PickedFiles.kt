@@ -1,6 +1,7 @@
 package cloud.paperboat.app.core
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
@@ -29,6 +30,19 @@ internal class PickedFiles(private val context: Context, private val received: (
             mapOf("uri" to uri.toString(), "name" to name, "size" to size, "folder" to folder)
         }
     }.getOrNull()
+
+    /**
+     * The right to read a picked folder otherwise ends with the screen that picked it, and a send opens the folder's
+     * files one at a time: swiping the app away would stop it. (A file is open from the start.) [release] ends it.
+     */
+    fun keep(uri: Uri) {
+        if (isTree(uri)) runCatching { resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    }
+
+    /** Gives back every [keep] of an earlier process, whose sends ended with it; the save folder can be written to and stays. */
+    fun release() = resolver.persistedUriPermissions.filter { !it.isWritePermission }.forEach {
+        runCatching { resolver.releasePersistableUriPermission(it.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    }
 
     /** The picker's answer, which names a tree and no document in it. */
     private fun isTree(uri: Uri) = DocumentsContract.isTreeUri(uri) && !DocumentsContract.isDocumentUri(context, uri)

@@ -38,7 +38,7 @@ object CoreHolder {
             .putString(SERVER_URL, serverUrl).putString(REPORTING_DSN, reportingDsn).putString(RELEASE, release).apply()
         Mobile.startErrorReporting(reportingDsn, release, app.filesDir.absolutePath)
         secrets = KeystoreSecrets(app)
-        picked = PickedFiles(app)
+        if (!::picked.isInitialized) picked = PickedFiles(app).also { it.release() }
         val opened = Mobile.new_(app.filesDir.absolutePath, serverUrl, deviceName(app), platform)
         dropStoredReports(app.cacheDir, opened.reportsAllowed())
         val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: ""

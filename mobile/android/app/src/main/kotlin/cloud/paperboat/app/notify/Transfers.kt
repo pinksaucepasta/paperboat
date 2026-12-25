@@ -9,6 +9,7 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import cloud.paperboat.app.R
 import cloud.paperboat.app.core.SavedFile
+import cloud.paperboat.app.core.SignInBrowser
 import org.json.JSONObject
 
 /**
@@ -41,6 +42,15 @@ object Transfers {
         if (state != "done" && state != "failed" || Notices.appVisible) return
         if (state == "done" && event.optBoolean("incoming")) return // told once it is saved: [saved], [unsaved]
         val name = event.optString("name").ifEmpty { context.getString(R.string.transfer_a_file) }
+        val link = event.optJSONObject("link")?.optString("url").orEmpty()
+        if (link.isNotEmpty()) {
+            // The browser opens it, as a tap on it in the app does; the app's list of tunnels has it too.
+            val open = PendingIntent.getActivity(context, 0, SignInBrowser.open(Uri.parse(link), signIn = false), PendingIntent.FLAG_IMMUTABLE)
+            return post(context, id, context.getString(R.string.transfer_link_ready, name), link, true, open)
+        }
+        if (event.optBoolean("share")) {
+            return post(context, id, context.getString(R.string.transfer_share_failed, name), event.optString("message"), false, FilesOpenActivity.intent(context))
+        }
         result(context, id, name, event.optBoolean("incoming"), state == "done", event.optString("message"))
     }
 

@@ -23,9 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
-	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
-	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
 // The console's Files page (console/components/files/) on the device: a machine's Inbox (list, download into this
@@ -882,65 +880,4 @@ func (c *Core) filesSetTransferMode(a arguments) (any, error) {
 		return nil, remoteFailure("Paperboat could not change your transfer mode", err)
 	}
 	return map[string]any{"mode": mode}, nil
-}
-
-// shareFailure is remoteFailure for the share route, whose own refusals read differently: its size cap is the
-// server's shared-file limit in the server's words, not the 2 GiB download cap, and an app signed in before inbox:share
-// existed has to sign in again to get it.
-func shareFailure(step string, err error) error {
-	var refused *api.APIError
-	if errors.As(err, &refused) {
-		switch refused.Code {
-		case "file_too_large":
-			return failure("file_too_large", refused.ServerMessage, err)
-		case "insufficient_scope":
-			return failure("forbidden", step+": sign out and sign in again on this phone to share files.", err)
-		}
-	}
-	return remoteFailure(step, err)
-}
-
-// machineInboxShare makes one share link for files and folders of a machine's Inbox, as the console's Share dialog does
-// (console/lib/files.ts share, new-tunnel.tsx Starting): a file temporary tunnel until now+lifetime, then a bounded wait for
-// the edge to route it.
-func (c *Core) machineInboxShare(a arguments) (any, error) {
-	machineID, access, hours := a.str("machineId"), a.str("accessMode"), a.integer("lifetimeHours")
-	fileIDs, ok := a.inboxFileIDs(connectorprotocol.MaxSharedFiles)
-	if machineID == "" || !ok || access != "public" && access != "private" || hours != 1 && hours != 8 && hours != 24 {
-		return nil, failure("invalid_request", "This share link cannot be made. Update the app.", nil)
-	}
-	s, err := c.currentSession()
-	if err != nil {
-		return nil, err
-	}
-	client, err := c.client(s)
-	if err != nil {
-		return nil, err
-	}
-	ctx, cancel := context.WithTimeout(c.lifetime, time.Minute)
-	defer cancel()
-	step := "Paperboat could not make a share link"
-	// Without an answer the server's own check decides.
-	if configuration, err := client.ClientConfiguration(ctx); err == nil && a.integer("bytes") > configuration.SharedFileMaxBytes {
-		return nil, failure("file_too_large", connectorprotocol.SharedTooLarge(configuration.SharedFileMaxBytes), nil)
-	}
-	expires := serverclock.Now().Add(time.Duration(hours) * time.Hour).UTC()
-	id, err := client.ShareMachineInboxFiles(ctx, machineID, fileIDs, access, expires)
-	if err != nil {
-		return nil, shareFailure(step, err)
-	}
-	lease, err := client.WaitInboxShare(ctx, id)
-	link := publicURL(lease.Endpoint)
-	switch {
-	case errors.Is(err, api.ErrInboxShareEnded):
-		return nil, failure("machine_offline", step+": the machine went offline before the link was ready. Try again when it is back.", nil)
-	case errors.Is(err, api.ErrInboxShareNotReady), err == nil && link == "":
-		return nil, failure("busy", step+": the link is not ready yet. Try again in a minute.", ctx.Err())
-	case err != nil:
-		return nil, remoteFailure(step, err)
-	}
-	if lease.UserDeadline != nil {
-		expires = lease.UserDeadline.UTC()
-	}
-	return map[string]any{"url": link, "expiresAt": expires.Format(time.RFC3339), "accessMode": lease.AccessMode}, nil
 }

@@ -150,7 +150,15 @@ abstract class Core {
 
   /// A small picture of a picked image, or null when it is not one.
   Future<Uint8List?> filesThumbnail(String uri);
-  Future<String> filesSend(String machineId, List<LocalFile> files);
+
+  /// With [accessMode] and [lifetimeHours] ([machineInboxShare]) it ends in one link to them ([Transfer.link]), with or
+  /// without a screen; more than one link takes is refused before it is sent.
+  Future<String> filesSend(
+    String machineId,
+    List<LocalFile> files, {
+    String? accessMode,
+    int? lifetimeHours,
+  });
 
   /// The account's other phones signed in with the app.
   Future<List<Phone>> phones();
@@ -172,7 +180,13 @@ abstract class Core {
     String carrierId = '',
   });
   Future<void> filesCancel(String transferId);
-  Future<void> filesRetry(String transferId);
+
+  /// [accessMode] and [lifetimeHours] are a share's new choices; once its link is made, it keeps its own.
+  Future<void> filesRetry(
+    String transferId, {
+    String? accessMode,
+    int? lifetimeHours,
+  });
 
   Future<InboxList> inboxList();
   Future<void> inboxOpen(String id);
@@ -225,7 +239,9 @@ abstract class Core {
     bool phone = false,
   });
 
-  /// One link that anyone (`public`) or only the signed-in owner (`private`) can open, for [lifetimeHours] hours.
+  Future<ShareRules> shareRules();
+
+  /// One link that anyone (`public`), only the signed-in owner (`private`) or the `team` can open, for [lifetimeHours] hours.
   /// [bytes] is how large the files are together, as far as the list says.
   Future<ShareLink> machineInboxShare(
     String machineId,

@@ -25,6 +25,7 @@ final nas = Machine(
   dnsName: 'nas.example.test',
   canTerminal: true,
   canReceiveFiles: true,
+  canShare: true,
   services: const [
     MachineService(
       port: 3000,
@@ -67,6 +68,7 @@ final studio = Machine(
   dnsName: 'studio-workstation.machines.example.test',
   canTerminal: true,
   canReceiveFiles: true,
+  canShare: true,
   architecture: 'arm64',
   version: '2026.12.21-4f9c2a1b7d3e6f8091a2b3c4d5e6f708192a3b4c',
   workspaceRoot: '/home/ada/projects/clients/northwind/website-redesign',
@@ -667,8 +669,13 @@ class FakeCore implements Core {
   }
 
   @override
-  Future<String> filesSend(String machineId, List<LocalFile> files) async {
-    calls.add('files.send $machineId');
+  Future<String> filesSend(
+    String machineId,
+    List<LocalFile> files, {
+    String? accessMode,
+    int? lifetimeHours,
+  }) async {
+    calls.add(['files.send $machineId', ?accessMode, ?lifetimeHours].join(' '));
     final error = sendError;
     if (error != null) throw error;
     return 't1';
@@ -721,8 +728,19 @@ class FakeCore implements Core {
       calls.add('files.cancel $transferId');
 
   @override
-  Future<void> filesRetry(String transferId) async =>
-      calls.add('files.retry $transferId');
+  Future<void> filesRetry(
+    String transferId, {
+    String? accessMode,
+    int? lifetimeHours,
+  }) async => calls.add(
+    ['files.retry $transferId', ?accessMode, ?lifetimeHours].join(' '),
+  );
+
+  /// The workspace's answer to who can open a new link.
+  var rules = const ShareRules(defaultAccess: 'public');
+
+  @override
+  Future<ShareRules> shareRules() async => rules;
 
   @override
   Future<InboxList> inboxList() {
@@ -893,7 +911,11 @@ class FakeCore implements Core {
     return ShareLink(
       url: 'https://share.example.test/f/${fileIds.first}',
       expiresAt: DateTime.utc(2030),
-      accessMode: accessMode,
+      access: switch (accessMode) {
+        'public' => 'anyone',
+        'team' => 'team',
+        _ => 'me',
+      },
     );
   }
 

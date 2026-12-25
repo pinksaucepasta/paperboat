@@ -127,6 +127,7 @@ class _ListingSectionState extends State<ListingSection> {
           ? [
               ('Open', open),
               ('Share', () => shareReceived(context, [f])),
+              ('Share link…', () => shareReceivedLink(context, [f])),
               ('Send to…', () => sendReceived(context, [f])),
               ('Delete', delete),
             ]
@@ -151,6 +152,9 @@ class _ListingSectionState extends State<ListingSection> {
       onShare: () => machine == null
           ? shareReceived(context, files)
           : showShareDialog(context, machine, files),
+      onShareLink: machine == null
+          ? () => shareReceivedLink(context, files)
+          : null,
       onSend: () => machine == null
           ? sendReceived(context, files)
           : _sendOn(context, machine, alias, files),
@@ -515,6 +519,11 @@ class FolderScreen extends StatelessWidget {
           onPressed: () => shareReceived(context, [folder]),
         ),
         IconButton(
+          tooltip: 'Share link…',
+          icon: const Icon(Icons.link),
+          onPressed: () => shareReceivedLink(context, [folder]),
+        ),
+        IconButton(
           tooltip: 'Send to…',
           icon: const Icon(Icons.send_outlined),
           onPressed: () => sendReceived(context, [folder]),
@@ -556,44 +565,145 @@ Future<void> showShareDialog(
   List<RemoteFile> files,
 ) => showAppDialog<void>(
   context,
-  builder: (_) => _ShareDialog(machineId: machineId, files: files),
+  builder: (_) => _ShareDialog(
+    machineId: machineId,
+    name: namesOf(files),
+    listed: files.length > 1 || files.first.folder,
+    files: files,
+  ),
 );
 
+/// [showShareDialog] for files and folders of this phone: they go to [machine]'s Inbox first.
+Future<void> showShareNewDialog(
+  BuildContext context,
+  Machine machine,
+  List<LocalFile> files,
+) => showAppDialog<void>(
+  context,
+  builder: (_) => _ShareDialog(
+    machineId: machine.id,
+    name: files.length == 1 ? files.first.name : countPicked(files),
+    listed: files.length > 1 || files.first.folder,
+    local: files,
+  ),
+);
+
+/// The words of who can open a link (free-browser-gate.tsx audiences), and the access mode each asks for.
+const _audiences = {
+  'me': ('Only me', 'private'),
+  'people': ('People I choose', 'private'),
+  'anyone': ('Anyone with the link', 'public'),
+  'team': ('My team', 'team'),
+};
+
 class _ShareDialog extends StatefulWidget {
-  const _ShareDialog({required this.machineId, required this.files});
+  const _ShareDialog({
+    required this.machineId,
+    required this.name,
+    required this.listed,
+    this.files,
+    this.local = const [],
+  });
 
   final String machineId;
-  final List<RemoteFile> files;
+  final String name;
+
+  /// It opens as a page that lists them.
+  final bool listed;
+
+  /// Where they are in the machine's Inbox; null while they are [local].
+  final List<RemoteFile>? files;
+  final List<LocalFile> local;
 
   @override
   State<_ShareDialog> createState() => _ShareDialogState();
 }
 
 class _ShareDialogState extends State<_ShareDialog> {
-  String _access = 'public';
+  late final _model = AppScope.read(context).files;
+  ShareRules _rules = const ShareRules();
+  String? _chosen;
   int _hours = 24;
   bool _busy = false;
   String? _error;
   ShareLink? _link;
+
+  String get _audience => _chosen ?? _rules.usual;
+
+  /// The transfer of [_ShareDialog.local], which the core takes to its link with or without this dialog.
+  String? _upload;
+
+  /// The failed state it was tried again from, until the core reports the next one.
+  Transfer? _tried;
+
+  Transfer? get _sending =>
+      _model.transfers.where((t) => t.id == _upload).firstOrNull;
+
+  String get _alias =>
+      AppScope.read(context).machines.byId(widget.machineId)?.alias ??
+      'the machine';
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadRules());
+  }
+
+  /// Not known: the closed answer stays chosen.
+  Future<void> _loadRules() async {
+    try {
+      final rules = await _model.shareRules();
+      if (mounted) setState(() => _rules = rules);
+    } catch (_) {}
+  }
 
   Future<void> _create() async {
     setState(() {
       _busy = true;
       _error = null;
     });
+    final accessMode = _audiences[_audience]!.$2;
     try {
-      final link = await AppScope.of(context).files.shareLink(
-        widget.machineId,
-        widget.files,
-        accessMode: _access,
-        lifetimeHours: _hours,
-      );
-      if (mounted) setState(() => _link = link);
+      final files = widget.files;
+      if (files != null) {
+        final link = await _model.shareLink(
+          widget.machineId,
+          files,
+          accessMode: accessMode,
+          lifetimeHours: _hours,
+        );
+        if (mounted) setState(() => _link = link);
+        return;
+      }
+      final failed = _sending;
+      if (failed?.phase == TransferPhase.failed) {
+        await _model.retry(
+          failed!.id,
+          accessMode: accessMode,
+          lifetimeHours: _hours,
+        );
+        _tried = failed;
+      } else {
+        _upload = await _model.sendToShare(
+          widget.machineId,
+          widget.local,
+          accessMode: accessMode,
+          lifetimeHours: _hours,
+        );
+      }
     } catch (e) {
       if (mounted) setState(() => _error = errorText(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  void _cancel() {
+    final id = _upload;
+    if (id != null) {
+      unawaited(_model.cancel(id).catchError((Object _) {}));
+    }
+    Navigator.of(context).pop();
   }
 
   Future<void> _share(String url) async {
@@ -605,30 +715,56 @@ class _ShareDialogState extends State<_ShareDialog> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final link = _link;
-    final cs = Theme.of(context).colorScheme;
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _model,
+    builder: (context, _) => _dialog(context, _sending),
+  );
+
+  Widget _dialog(BuildContext context, Transfer? sending) {
+    final link = _link ?? sending?.link;
+    final working =
+        widget.files == null &&
+        (_busy ||
+            sending != null && (sending.active || identical(sending, _tried)));
+    final error =
+        _error ??
+        (sending == null || sending.active || working
+            ? null
+            : sending.message ?? 'The files were not sent.');
     return AlertDialog(
       // Wider than the default so "Anyone with the link can open it · expires 1 Jan 2030" stays on one line.
       insetPadding: const EdgeInsets.symmetric(
         horizontal: Space.x4,
         vertical: Space.x6,
       ),
-      title: Text('Share ${namesOf(widget.files)}'),
+      title: Text('Share ${widget.name}'),
       content: SingleChildScrollView(
-        child: link == null ? _form(context) : _done(context, link, cs),
+        child: link != null
+            ? _done(context, link)
+            : working
+            ? _progress(context, sending)
+            : _form(context, error, linkMade: sending?.linkMade ?? false),
       ),
       // Once the link exists the dialog has no Done: tapping outside or Back closes it.
       actions: link == null
           ? [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: _busy ? null : _create,
-                child: Text(_busy ? 'Creating…' : 'Create link'),
-              ),
+              TextButton(onPressed: _cancel, child: const Text('Cancel')),
+              if (working)
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Hide'),
+                )
+              else
+                FilledButton(
+                  onPressed: _busy ? null : _create,
+                  child: Text(
+                    _busy
+                        ? 'Creating…'
+                        : error != null
+                        ? 'Try again'
+                        : 'Create link',
+                  ),
+                ),
             ]
           : [
               TextButton(
@@ -643,48 +779,92 @@ class _ShareDialogState extends State<_ShareDialog> {
     );
   }
 
-  Widget _form(BuildContext context) {
+  /// The upload, then the wait for the link, in the console's words.
+  Widget _progress(BuildContext context, Transfer? sending) {
+    final text = Theme.of(context).textTheme;
+    final progress = sending?.phase == TransferPhase.sending
+        ? sending!.progress
+        : null;
+    final percent = progress == null ? '' : ' ${(progress * 100).round()}%';
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        LinearProgressIndicator(value: progress),
+        const SizedBox(height: Space.x2),
+        Text(
+          sending?.phase == TransferPhase.waiting && sending?.message != null
+              ? sending!.message!
+              : 'Sending to $_alias…$percent',
+        ),
+        const SizedBox(height: Space.x2),
+        Text(
+          'It goes on when you leave the app. The link then waits under Files.',
+          style: text.bodySmall?.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// [linkMade]: who can open it and when it ends are settled, and only the wait for it is tried again.
+  Widget _form(BuildContext context, String? error, {required bool linkMade}) {
     final text = Theme.of(context).textTheme;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Who can open it', style: text.titleSmall),
-        const SizedBox(height: Space.x2),
-        Wrap(
-          spacing: Space.x2,
-          children: [
-            for (final (value, label) in const [
-              ('public', 'Anyone with the link'),
-              ('private', 'Only me'),
-            ])
-              ChoiceChip(
-                label: Text(label),
-                selected: _access == value,
-                onSelected: (_) => setState(() => _access = value),
+        if (!linkMade) ...[
+          Text('Who can open it', style: text.titleSmall),
+          const SizedBox(height: Space.x2),
+          Wrap(
+            spacing: Space.x2,
+            children: [
+              for (final value in _rules.offered)
+                ChoiceChip(
+                  label: Text(_audiences[value]!.$1),
+                  selected: _audience == value,
+                  onSelected: (_) => setState(() => _chosen = value),
+                ),
+            ],
+          ),
+          if (_rules.signIn)
+            Text(
+              'Anyone with the link: in Pro, or on your own edge.',
+              style: text.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
-          ],
-        ),
-        const SizedBox(height: Space.x4),
-        Text('Ends', style: text.titleSmall),
-        const SizedBox(height: Space.x2),
-        Wrap(
-          spacing: Space.x2,
-          children: [
-            for (final h in shareLifetimeHours)
-              ChoiceChip(
-                label: Text(h == 1 ? 'In 1 hour' : 'In $h hours'),
-                selected: _hours == h,
-                onSelected: (_) => setState(() => _hours = h),
-              ),
-          ],
-        ),
-        if (_error != null) ...[
+            ),
+          const SizedBox(height: Space.x4),
+          Text('Ends', style: text.titleSmall),
+          const SizedBox(height: Space.x2),
+          Wrap(
+            spacing: Space.x2,
+            children: [
+              for (final h in shareLifetimeHours)
+                ChoiceChip(
+                  label: Text(h == 1 ? 'In 1 hour' : 'In $h hours'),
+                  selected: _hours == h,
+                  onSelected: (_) => setState(() => _hours = h),
+                ),
+            ],
+          ),
           const SizedBox(height: Space.x3),
+          Text(
+            '${widget.listed ? 'It opens as a page that lists the files and downloads them all as a zip.' : 'Web pages, Markdown, PDFs and images open in the browser; other files download.'}'
+            ' $_alias serves it while the link lasts.',
+            style: text.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+        if (error != null) ...[
+          if (!linkMade) const SizedBox(height: Space.x3),
           Semantics(
             liveRegion: true,
             child: Text(
-              _error!,
+              error,
               style: text.bodyMedium?.copyWith(
                 color: Theme.of(context).colorScheme.error,
               ),
@@ -695,7 +875,8 @@ class _ShareDialogState extends State<_ShareDialog> {
     );
   }
 
-  Widget _done(BuildContext context, ShareLink link, ColorScheme cs) {
+  Widget _done(BuildContext context, ShareLink link) {
+    final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final expires = link.expiresAt;
     return Column(
@@ -718,13 +899,25 @@ class _ShareDialogState extends State<_ShareDialog> {
         const SizedBox(height: Space.x2),
         Text(
           [
-            link.accessMode == 'private'
-                ? 'Only you can open it'
-                : 'Anyone with the link can open it',
+            switch (link.access) {
+              'anyone' => 'Anyone with the link can open it',
+              'team' => 'Team members you give access can open it',
+              'rules' =>
+                'Its owner can open it, and whoever an access rule allows',
+              _ => 'Only you can open it',
+            },
             if (expires != null) expiryText(expires, DateTime.now()),
           ].join(' · '),
           style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
         ),
+        if (_audience == 'people')
+          TextButton(
+            onPressed: () => openConsole(
+              context,
+              '/tunnels/${Uri.encodeComponent(link.id)}',
+            ),
+            child: const Text('Add people'),
+          ),
       ],
     );
   }

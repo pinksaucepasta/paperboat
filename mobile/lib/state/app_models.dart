@@ -104,6 +104,7 @@ class AppModels {
 
   /// Shows what the core is in: an account, or sign-in. [notice] is said once there.
   void _open(CoreState state, {String? notice}) {
+    notice ??= state.notice;
     vpn.set(state.vpn);
     workspace.set(state.workspace);
     _setServer(state);
