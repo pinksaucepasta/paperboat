@@ -41,7 +41,7 @@ private const val TRANSFER = "(transfer_[0-9a-f-]{36}|self_[0-9a-f]{16})"
  * What Paperboat itself keeps at the top of the Inbox, by each exact name: the core's (cli/internal/inbox
  * owned_names.go, atomicfile's temporaries) and the notes of [SavedFiles]. Everything else there was received, hidden or not.
  */
-private val OWN = Regex(
+internal val OWN = Regex(
     """\.paperboat-(receipts\.(lock|json(\.rejected-[0-9]+)?)|links\.(json|lock)|transfer-$TRANSFER\.part|unpack-$TRANSFER""" +
         """|delivery-[0-9a-f]{16}|inbox-probe-[0-9]+|[0-9a-f]{32}|saved(-[0-9a-f]{16})?\.json(\.new|\.bak)?)""" +
         """|\.\.paperboat-(receipts|links)\.json[0-9]+""",
