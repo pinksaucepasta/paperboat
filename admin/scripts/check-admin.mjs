@@ -1154,36 +1154,36 @@ try {
     await p.waitForURL(/\/login/)
   })
   // ---- a server someone runs themselves
-  p = await signedIn("admin-selfhost")
-  await step("a one-time link and the way back from a provider are used once and end in the panel", async () => {
+  await step("a one-time link and the way back from a provider are used once and sign in to the panel", async () => {
     const sent = []
-    const note = (request) =>
-      request.method() === "POST" && sent.push([new URL(request.url()).pathname, request.postDataJSON()])
-    p.on("request", note)
-    await p.goto(`${ORIGIN}/link#token=link-FIXTURE-token`)
+    const visitor = async (path) => {
+      p = await signedIn("nobody-selfhost")
+      p.on("request", (r) => {
+        const { pathname } = new URL(r.url())
+        if (r.method() === "POST" && /\/(use|callback)$/.test(pathname)) sent.push([pathname, r.postDataJSON()])
+      })
+      await p.goto(ORIGIN + path)
+    }
+    await visitor("/link#token=link-FIXTURE-token")
     await p.getByRole("heading", { name: "Create the first admin" }).waitFor()
     expect(!p.url().includes("token"), "the token stays in the address bar")
-    expect(!sent.some(([path]) => path.endsWith("/use")), "opening the link used it")
+    expect(sent.length === 0, "opening the link used it")
     await p.getByLabel("Name").fill("Lisa")
     await p.getByLabel("Password").fill("a sufficiently long password")
     await p.getByRole("button", { name: "Continue" }).click()
     await p.waitForURL(/\/overview/)
-    await p.goto(`${ORIGIN}/login/provider/company?code=code-FIXTURE&state=state-FIXTURE`)
+    await visitor("/login/provider/company?code=code-FIXTURE&state=state-FIXTURE")
     await p.waitForURL(/\/overview/)
-    p.off("request", note)
-    const used = sent.filter(([path]) => /\/(use|callback)$/.test(path))
-    expect(
-      JSON.stringify(used) ===
-        JSON.stringify([
-          [
-            "/api/v1/auth/links/use",
-            { token: "link-FIXTURE-token", name: "Lisa", password: "a sufficiently long password" },
-          ],
-          ["/api/v1/auth/providers/company/callback", { code: "code-FIXTURE", state: "state-FIXTURE" }],
-        ]),
-      `sent ${JSON.stringify(used)}`,
-    )
+    const wanted = [
+      [
+        "/api/v1/auth/links/use",
+        { token: "link-FIXTURE-token", name: "Lisa", password: "a sufficiently long password" },
+      ],
+      ["/api/v1/auth/providers/company/callback", { code: "code-FIXTURE", state: "state-FIXTURE" }],
+    ]
+    expect(JSON.stringify(sent) === JSON.stringify(wanted), `sent ${JSON.stringify(sent)}`)
   })
+  p = await signedIn("admin-selfhost")
   await step("on a phone the two picked times stack and the stopped update's two buttons share a row", async () => {
     try {
       for (const width of [390, 360]) {

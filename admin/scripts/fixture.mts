@@ -2132,6 +2132,8 @@ export function startFixture(port: number) {
       }
       // A server with its own accounts: the sign-in requests need no session.
       const own = session.endsWith("-selfhost")
+      if (own && ["/v1/auth/links/use", "/v1/auth/providers/company/callback"].includes(url.pathname))
+        return send(200, { data: { state: "signed_in", csrf_token: "csrf-fixture" } }, cookie("admin-selfhost"))
       if (url.pathname.startsWith("/v1/auth/"))
         return own && url.pathname in selfhostReads
           ? answer(selfhostReads[url.pathname])
