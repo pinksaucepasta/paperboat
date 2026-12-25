@@ -20,7 +20,7 @@ WHERE id = $2
 RETURNING id, account_id, name, desired_state, access_mode, generation,
           stable_endpoint_id, stable_endpoint, created_by_host_id,
           created_by_actor_id, expires_at, summary_code,
-          summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id
+          summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region
 `
 
 type BumpTunnelGenerationForResourceV1Params struct {
@@ -51,6 +51,7 @@ func (q *Queries) BumpTunnelGenerationForResourceV1(ctx context.Context, arg Bum
 		&i.DeletedAt,
 		&i.AccessGeneration,
 		&i.OwnerTeamID,
+		&i.EntryRegion,
 	)
 	return i, err
 }
@@ -71,7 +72,7 @@ VALUES
    CASE WHEN $10 = 'none' THEN 'not_applicable' ELSE 'unknown' END, 'clear',
    1, $11, $11, $12,
    $13::jsonb, $11, $14)
-RETURNING id, account_id, tunnel_id, route_id, hostname, match_type, ownership_challenge_reference, dns_target, observed_records, certificate_strategy, certificate_reference, certificate_state, certificate_expires_at, certificate_renewal_attempted_at, certificate_failure_code, caa_state, conflict_state, generation, created_at, updated_at, deleted_at, dns_provider, expected_records, dns_last_checked_at, dns_next_check_at, dns_ttl_seconds, verification_attempts, quarantine_until, certificate_retry_at, certificate_failure_attempts, workspace_domain_id
+RETURNING id, account_id, tunnel_id, route_id, hostname, match_type, ownership_challenge_reference, dns_target, observed_records, certificate_strategy, certificate_reference, certificate_state, certificate_expires_at, certificate_renewal_attempted_at, certificate_failure_code, caa_state, conflict_state, generation, created_at, updated_at, deleted_at, dns_provider, expected_records, dns_last_checked_at, dns_next_check_at, dns_ttl_seconds, verification_attempts, quarantine_until, certificate_retry_at, certificate_failure_attempts, workspace_domain_id, home_route_id
 `
 
 type CreateTunnelDomainV1Params struct {
@@ -141,20 +142,21 @@ func (q *Queries) CreateTunnelDomainV1(ctx context.Context, arg CreateTunnelDoma
 		&i.CertificateRetryAt,
 		&i.CertificateFailureAttempts,
 		&i.WorkspaceDomainID,
+		&i.HomeRouteID,
 	)
 	return i, err
 }
 
 const createTunnelLogEntryV1 = `-- name: CreateTunnelLogEntryV1 :one
 INSERT INTO tunnel_log_entries
-  (id, account_id, tunnel_id, preview_id, route_id, connector_id, session_id, level,
+  (id, account_id, tunnel_id, route_id, connector_id, session_id, level,
    component, code, message, metadata, correlation_id, occurred_at)
 VALUES
   ($1, $2, $3,
-   $4, $5, $6, $7,
-   $8, $9, $10, $11,
-   $12::jsonb, $13, $14)
-RETURNING id, account_id, tunnel_id, preview_id, route_id, connector_id, session_id,
+   $4, $5, $6,
+   $7, $8, $9, $10,
+   $11::jsonb, $12, $13)
+RETURNING id, account_id, tunnel_id, route_id, connector_id, session_id,
           level, component, code, message, metadata, correlation_id,
           occurred_at, cursor_sequence
 `
@@ -163,7 +165,6 @@ type CreateTunnelLogEntryV1Params struct {
 	ID            string
 	AccountID     string
 	TunnelID      sql.NullString
-	PreviewID     sql.NullString
 	RouteID       sql.NullString
 	ConnectorID   sql.NullString
 	SessionID     sql.NullString
@@ -181,7 +182,6 @@ func (q *Queries) CreateTunnelLogEntryV1(ctx context.Context, arg CreateTunnelLo
 		arg.ID,
 		arg.AccountID,
 		arg.TunnelID,
-		arg.PreviewID,
 		arg.RouteID,
 		arg.ConnectorID,
 		arg.SessionID,
@@ -198,7 +198,6 @@ func (q *Queries) CreateTunnelLogEntryV1(ctx context.Context, arg CreateTunnelLo
 		&i.ID,
 		&i.AccountID,
 		&i.TunnelID,
-		&i.PreviewID,
 		&i.RouteID,
 		&i.ConnectorID,
 		&i.SessionID,
@@ -216,18 +215,14 @@ func (q *Queries) CreateTunnelLogEntryV1(ctx context.Context, arg CreateTunnelLo
 
 const createTunnelRouteV1 = `-- name: CreateTunnelRouteV1 :one
 WITH public_port AS MATERIALIZED (
-  -- The other protocol's number of this tunnel first (one owner per number), else the lowest nobody holds.
+  -- The other protocol's number of this tunnel first (one owner per number), else a free one (free_public_port_v1).
   SELECT coalesce((
     SELECT claim.port FROM tunnel_public_ports claim
-    WHERE claim.tunnel_id = $2 AND NOT EXISTS (
-      SELECT 1 FROM tunnel_routes r WHERE r.public_tcp_port = claim.port AND r.protocol = $4::text AND r.desired_state <> 'deleted')
+    WHERE claim.tunnel_id = $2 AND claim.released_at IS NULL AND NOT EXISTS (
+      SELECT 1 FROM tunnel_routes r WHERE r.tunnel_id = claim.tunnel_id AND r.public_tcp_port = claim.port AND r.protocol = $4::text AND r.desired_state <> 'deleted')
     ORDER BY EXISTS (SELECT 1 FROM tunnel_routes r WHERE r.public_tcp_port = claim.port AND r.tunnel_id = claim.tunnel_id AND r.desired_state = 'active') DESC, claim.port
     LIMIT 1
-  ), (
-    SELECT candidate FROM generate_series($30::integer, $31::integer) AS candidate
-    WHERE NOT EXISTS (SELECT 1 FROM tunnel_public_ports WHERE port = candidate)
-    ORDER BY candidate LIMIT 1
-  ))::integer AS port
+  ), paperboat.free_public_port_v1($2::text, $30::integer, $31::integer, $11::text))::integer AS port
   WHERE $4::text IN ('tcp', 'udp')
 )
 INSERT INTO tunnel_routes
@@ -393,7 +388,7 @@ WHERE id = $3
   AND tunnel_id = $5
   AND generation = $6
   AND deleted_at IS NULL
-RETURNING id, account_id, tunnel_id, route_id, hostname, match_type, ownership_challenge_reference, dns_target, observed_records, certificate_strategy, certificate_reference, certificate_state, certificate_expires_at, certificate_renewal_attempted_at, certificate_failure_code, caa_state, conflict_state, generation, created_at, updated_at, deleted_at, dns_provider, expected_records, dns_last_checked_at, dns_next_check_at, dns_ttl_seconds, verification_attempts, quarantine_until, certificate_retry_at, certificate_failure_attempts, workspace_domain_id
+RETURNING id, account_id, tunnel_id, route_id, hostname, match_type, ownership_challenge_reference, dns_target, observed_records, certificate_strategy, certificate_reference, certificate_state, certificate_expires_at, certificate_renewal_attempted_at, certificate_failure_code, caa_state, conflict_state, generation, created_at, updated_at, deleted_at, dns_provider, expected_records, dns_last_checked_at, dns_next_check_at, dns_ttl_seconds, verification_attempts, quarantine_until, certificate_retry_at, certificate_failure_attempts, workspace_domain_id, home_route_id
 `
 
 type DeleteTunnelDomainV1Params struct {
@@ -447,6 +442,7 @@ func (q *Queries) DeleteTunnelDomainV1(ctx context.Context, arg DeleteTunnelDoma
 		&i.CertificateRetryAt,
 		&i.CertificateFailureAttempts,
 		&i.WorkspaceDomainID,
+		&i.HomeRouteID,
 	)
 	return i, err
 }
@@ -561,7 +557,7 @@ func (q *Queries) GetTunnelConfigGenerationV1(ctx context.Context, arg GetTunnel
 }
 
 const getTunnelDomainByHostnameV1 = `-- name: GetTunnelDomainByHostnameV1 :one
-SELECT tunnel_domains.id, tunnel_domains.account_id, tunnel_domains.tunnel_id, tunnel_domains.route_id, tunnel_domains.hostname, tunnel_domains.match_type, tunnel_domains.ownership_challenge_reference, tunnel_domains.dns_target, tunnel_domains.observed_records, tunnel_domains.certificate_strategy, tunnel_domains.certificate_reference, tunnel_domains.certificate_state, tunnel_domains.certificate_expires_at, tunnel_domains.certificate_renewal_attempted_at, tunnel_domains.certificate_failure_code, tunnel_domains.caa_state, tunnel_domains.conflict_state, tunnel_domains.generation, tunnel_domains.created_at, tunnel_domains.updated_at, tunnel_domains.deleted_at, tunnel_domains.dns_provider, tunnel_domains.expected_records, tunnel_domains.dns_last_checked_at, tunnel_domains.dns_next_check_at, tunnel_domains.dns_ttl_seconds, tunnel_domains.verification_attempts, tunnel_domains.quarantine_until, tunnel_domains.certificate_retry_at, tunnel_domains.certificate_failure_attempts, tunnel_domains.workspace_domain_id
+SELECT tunnel_domains.id, tunnel_domains.account_id, tunnel_domains.tunnel_id, tunnel_domains.route_id, tunnel_domains.hostname, tunnel_domains.match_type, tunnel_domains.ownership_challenge_reference, tunnel_domains.dns_target, tunnel_domains.observed_records, tunnel_domains.certificate_strategy, tunnel_domains.certificate_reference, tunnel_domains.certificate_state, tunnel_domains.certificate_expires_at, tunnel_domains.certificate_renewal_attempted_at, tunnel_domains.certificate_failure_code, tunnel_domains.caa_state, tunnel_domains.conflict_state, tunnel_domains.generation, tunnel_domains.created_at, tunnel_domains.updated_at, tunnel_domains.deleted_at, tunnel_domains.dns_provider, tunnel_domains.expected_records, tunnel_domains.dns_last_checked_at, tunnel_domains.dns_next_check_at, tunnel_domains.dns_ttl_seconds, tunnel_domains.verification_attempts, tunnel_domains.quarantine_until, tunnel_domains.certificate_retry_at, tunnel_domains.certificate_failure_attempts, tunnel_domains.workspace_domain_id, tunnel_domains.home_route_id
 FROM tunnel_domains
 WHERE hostname = $1
 ORDER BY created_at DESC, id DESC
@@ -603,12 +599,13 @@ func (q *Queries) GetTunnelDomainByHostnameV1(ctx context.Context, hostname stri
 		&i.CertificateRetryAt,
 		&i.CertificateFailureAttempts,
 		&i.WorkspaceDomainID,
+		&i.HomeRouteID,
 	)
 	return i, err
 }
 
 const getTunnelDomainV1 = `-- name: GetTunnelDomainV1 :one
-SELECT d.id, d.account_id, d.tunnel_id, d.route_id, d.hostname, d.match_type, d.ownership_challenge_reference, d.dns_target, d.observed_records, d.certificate_strategy, d.certificate_reference, d.certificate_state, d.certificate_expires_at, d.certificate_renewal_attempted_at, d.certificate_failure_code, d.caa_state, d.conflict_state, d.generation, d.created_at, d.updated_at, d.deleted_at, d.dns_provider, d.expected_records, d.dns_last_checked_at, d.dns_next_check_at, d.dns_ttl_seconds, d.verification_attempts, d.quarantine_until, d.certificate_retry_at, d.certificate_failure_attempts, d.workspace_domain_id
+SELECT d.id, d.account_id, d.tunnel_id, d.route_id, d.hostname, d.match_type, d.ownership_challenge_reference, d.dns_target, d.observed_records, d.certificate_strategy, d.certificate_reference, d.certificate_state, d.certificate_expires_at, d.certificate_renewal_attempted_at, d.certificate_failure_code, d.caa_state, d.conflict_state, d.generation, d.created_at, d.updated_at, d.deleted_at, d.dns_provider, d.expected_records, d.dns_last_checked_at, d.dns_next_check_at, d.dns_ttl_seconds, d.verification_attempts, d.quarantine_until, d.certificate_retry_at, d.certificate_failure_attempts, d.workspace_domain_id, d.home_route_id
 FROM tunnel_domains AS d
 WHERE d.id = $1
   AND d.account_id = $2
@@ -656,6 +653,7 @@ func (q *Queries) GetTunnelDomainV1(ctx context.Context, arg GetTunnelDomainV1Pa
 		&i.CertificateRetryAt,
 		&i.CertificateFailureAttempts,
 		&i.WorkspaceDomainID,
+		&i.HomeRouteID,
 	)
 	return i, err
 }
@@ -664,7 +662,7 @@ const getTunnelForResourceV1 = `-- name: GetTunnelForResourceV1 :one
 SELECT id, account_id, name, desired_state, access_mode, generation,
        stable_endpoint_id, stable_endpoint, created_by_host_id,
        created_by_actor_id, expires_at, summary_code,
-       summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id
+       summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region
 FROM tunnels
 WHERE id = $1 AND account_id = $2
 FOR UPDATE
@@ -697,6 +695,7 @@ func (q *Queries) GetTunnelForResourceV1(ctx context.Context, arg GetTunnelForRe
 		&i.DeletedAt,
 		&i.AccessGeneration,
 		&i.OwnerTeamID,
+		&i.EntryRegion,
 	)
 	return i, err
 }
@@ -766,27 +765,43 @@ func (q *Queries) GetTunnelRouteV1(ctx context.Context, arg GetTunnelRouteV1Para
 }
 
 const hasConflictingTunnelRouteV1 = `-- name: HasConflictingTunnelRouteV1 :one
-SELECT EXISTS (
+SELECT (EXISTS (
   SELECT 1
-  FROM tunnel_routes
-  WHERE tunnel_id = $1
-    AND id <> $2
-    AND desired_state = 'active'
-    AND deleted_at IS NULL
-    AND (protocol = 'tls') = ($3::text = 'tls')
-    AND (protocol = 'tcp') = ($3::text = 'tcp')
-    AND (protocol = 'udp') = ($3::text = 'udp')
+  FROM tunnel_routes own
+  WHERE own.tunnel_id = $1
+    AND own.id <> $2
+    AND own.desired_state = 'active'
+    AND own.deleted_at IS NULL
+    AND (own.protocol = 'tls') = ($3::text = 'tls')
+    AND (own.protocol = 'tcp') = ($3::text = 'tcp')
+    AND (own.protocol = 'udp') = ($3::text = 'udp')
     AND (
-      match_type = $4
+      own.match_type = $4
       OR (
         $4 IN ('managed', 'exact')
-        AND match_type IN ('managed', 'exact')
+        AND own.match_type IN ('managed', 'exact')
       )
     )
-    AND path_prefix IS NOT DISTINCT FROM $5
-    AND match_hostname IS NOT DISTINCT FROM $6
-    AND wildcard_suffix IS NOT DISTINCT FROM $7
-) AS has_conflict
+    AND own.path_prefix IS NOT DISTINCT FROM $5
+    AND own.match_hostname IS NOT DISTINCT FROM $6
+    AND own.wildcard_suffix IS NOT DISTINCT FROM $7
+) OR EXISTS (
+  -- Another web route at the same name, path and priority, however either got the name (its own match, or a domain bound
+  -- to it): the edge could not choose between them.
+  SELECT 1
+  FROM tunnel_routes r
+  JOIN tunnels t ON t.id = r.tunnel_id
+  CROSS JOIN LATERAL (SELECT COALESCE($6::text, '*.' || $7::text, substring(t.stable_endpoint from 9)) AS wanted,
+    COALESCE(r.match_hostname, '*.' || r.wildcard_suffix, substring(t.stable_endpoint from 9)) AS taken) AS n
+  WHERE $3::text = 'http' AND r.protocol = 'http'
+    AND r.tunnel_id = $1 AND r.id <> $2
+    AND r.desired_state = 'active' AND r.deleted_at IS NULL
+    AND r.priority = $8
+    AND rtrim(COALESCE(r.path_prefix, ''), '/') = rtrim(COALESCE($5::text, ''), '/')
+    AND (n.taken = n.wanted OR EXISTS (
+      SELECT 1 FROM tunnel_domains d WHERE d.tunnel_id = r.tunnel_id AND d.deleted_at IS NULL
+        AND (d.route_id = r.id AND d.hostname = n.wanted OR $2 IN (d.route_id, d.home_route_id) AND d.hostname = n.taken)))
+))::boolean AS has_conflict
 `
 
 type HasConflictingTunnelRouteV1Params struct {
@@ -797,6 +812,7 @@ type HasConflictingTunnelRouteV1Params struct {
 	PathPrefix     sql.NullString
 	MatchHostname  sql.NullString
 	WildcardSuffix sql.NullString
+	Priority       int32
 }
 
 func (q *Queries) HasConflictingTunnelRouteV1(ctx context.Context, arg HasConflictingTunnelRouteV1Params) (bool, error) {
@@ -808,6 +824,7 @@ func (q *Queries) HasConflictingTunnelRouteV1(ctx context.Context, arg HasConfli
 		arg.PathPrefix,
 		arg.MatchHostname,
 		arg.WildcardSuffix,
+		arg.Priority,
 	)
 	var has_conflict bool
 	err := row.Scan(&has_conflict)
@@ -884,55 +901,56 @@ func (q *Queries) ListActiveTunnelRoutesForSnapshotV1(ctx context.Context, tunne
 	return items, nil
 }
 
-const listPreviewLogsV1 = `-- name: ListPreviewLogsV1 :many
-SELECT id, account_id, tunnel_id, preview_id, route_id, connector_id, session_id,
-       level, component, code, message, metadata, correlation_id, occurred_at,
-       cursor_sequence
-FROM tunnel_log_entries
-WHERE account_id = $1
-  AND preview_id = $2
-  AND cursor_sequence > $3
-ORDER BY cursor_sequence ASC
-LIMIT $4
+const listLeaseDomainsV1 = `-- name: ListLeaseDomainsV1 :many
+SELECT d.id, d.account_id, d.tunnel_id, d.route_id, d.hostname, d.match_type, d.ownership_challenge_reference, d.dns_target, d.observed_records, d.certificate_strategy, d.certificate_reference, d.certificate_state, d.certificate_expires_at, d.certificate_renewal_attempted_at, d.certificate_failure_code, d.caa_state, d.conflict_state, d.generation, d.created_at, d.updated_at, d.deleted_at, d.dns_provider, d.expected_records, d.dns_last_checked_at, d.dns_next_check_at, d.dns_ttl_seconds, d.verification_attempts, d.quarantine_until, d.certificate_retry_at, d.certificate_failure_attempts, d.workspace_domain_id, d.home_route_id
+FROM tunnel_domains d JOIN tunnels t ON t.id = d.tunnel_id
+WHERE d.tunnel_id = ANY($1::text[]) AND (d.deleted_at IS NULL OR d.deleted_at = t.deleted_at)
+ORDER BY d.tunnel_id, d.hostname
 `
 
-type ListPreviewLogsV1Params struct {
-	AccountID     string
-	PreviewID     sql.NullString
-	AfterSequence sql.NullInt64
-	RowLimit      int32
-}
-
-func (q *Queries) ListPreviewLogsV1(ctx context.Context, arg ListPreviewLogsV1Params) ([]TunnelLogEntry, error) {
-	rows, err := q.db.Query(ctx, listPreviewLogsV1,
-		arg.AccountID,
-		arg.PreviewID,
-		arg.AfterSequence,
-		arg.RowLimit,
-	)
+// The domains of temporary tunnels; an ended one still tells which names it gave up.
+func (q *Queries) ListLeaseDomainsV1(ctx context.Context, tunnelIds []string) ([]TunnelDomain, error) {
+	rows, err := q.db.Query(ctx, listLeaseDomainsV1, tunnelIds)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []TunnelLogEntry
+	var items []TunnelDomain
 	for rows.Next() {
-		var i TunnelLogEntry
+		var i TunnelDomain
 		if err := rows.Scan(
 			&i.ID,
 			&i.AccountID,
 			&i.TunnelID,
-			&i.PreviewID,
 			&i.RouteID,
-			&i.ConnectorID,
-			&i.SessionID,
-			&i.Level,
-			&i.Component,
-			&i.Code,
-			&i.Message,
-			&i.Metadata,
-			&i.CorrelationID,
-			&i.OccurredAt,
-			&i.CursorSequence,
+			&i.Hostname,
+			&i.MatchType,
+			&i.OwnershipChallengeReference,
+			&i.DnsTarget,
+			&i.ObservedRecords,
+			&i.CertificateStrategy,
+			&i.CertificateReference,
+			&i.CertificateState,
+			&i.CertificateExpiresAt,
+			&i.CertificateRenewalAttemptedAt,
+			&i.CertificateFailureCode,
+			&i.CaaState,
+			&i.ConflictState,
+			&i.Generation,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.DnsProvider,
+			&i.ExpectedRecords,
+			&i.DnsLastCheckedAt,
+			&i.DnsNextCheckAt,
+			&i.DnsTtlSeconds,
+			&i.VerificationAttempts,
+			&i.QuarantineUntil,
+			&i.CertificateRetryAt,
+			&i.CertificateFailureAttempts,
+			&i.WorkspaceDomainID,
+			&i.HomeRouteID,
 		); err != nil {
 			return nil, err
 		}
@@ -945,7 +963,7 @@ func (q *Queries) ListPreviewLogsV1(ctx context.Context, arg ListPreviewLogsV1Pa
 }
 
 const listTunnelDomainsV1 = `-- name: ListTunnelDomainsV1 :many
-SELECT tunnel_domains.id, tunnel_domains.account_id, tunnel_domains.tunnel_id, tunnel_domains.route_id, tunnel_domains.hostname, tunnel_domains.match_type, tunnel_domains.ownership_challenge_reference, tunnel_domains.dns_target, tunnel_domains.observed_records, tunnel_domains.certificate_strategy, tunnel_domains.certificate_reference, tunnel_domains.certificate_state, tunnel_domains.certificate_expires_at, tunnel_domains.certificate_renewal_attempted_at, tunnel_domains.certificate_failure_code, tunnel_domains.caa_state, tunnel_domains.conflict_state, tunnel_domains.generation, tunnel_domains.created_at, tunnel_domains.updated_at, tunnel_domains.deleted_at, tunnel_domains.dns_provider, tunnel_domains.expected_records, tunnel_domains.dns_last_checked_at, tunnel_domains.dns_next_check_at, tunnel_domains.dns_ttl_seconds, tunnel_domains.verification_attempts, tunnel_domains.quarantine_until, tunnel_domains.certificate_retry_at, tunnel_domains.certificate_failure_attempts, tunnel_domains.workspace_domain_id
+SELECT tunnel_domains.id, tunnel_domains.account_id, tunnel_domains.tunnel_id, tunnel_domains.route_id, tunnel_domains.hostname, tunnel_domains.match_type, tunnel_domains.ownership_challenge_reference, tunnel_domains.dns_target, tunnel_domains.observed_records, tunnel_domains.certificate_strategy, tunnel_domains.certificate_reference, tunnel_domains.certificate_state, tunnel_domains.certificate_expires_at, tunnel_domains.certificate_renewal_attempted_at, tunnel_domains.certificate_failure_code, tunnel_domains.caa_state, tunnel_domains.conflict_state, tunnel_domains.generation, tunnel_domains.created_at, tunnel_domains.updated_at, tunnel_domains.deleted_at, tunnel_domains.dns_provider, tunnel_domains.expected_records, tunnel_domains.dns_last_checked_at, tunnel_domains.dns_next_check_at, tunnel_domains.dns_ttl_seconds, tunnel_domains.verification_attempts, tunnel_domains.quarantine_until, tunnel_domains.certificate_retry_at, tunnel_domains.certificate_failure_attempts, tunnel_domains.workspace_domain_id, tunnel_domains.home_route_id
 FROM tunnel_domains
 WHERE account_id = $1
   AND tunnel_id = $2
@@ -1016,6 +1034,7 @@ func (q *Queries) ListTunnelDomainsV1(ctx context.Context, arg ListTunnelDomains
 			&i.CertificateRetryAt,
 			&i.CertificateFailureAttempts,
 			&i.WorkspaceDomainID,
+			&i.HomeRouteID,
 		); err != nil {
 			return nil, err
 		}
@@ -1029,7 +1048,6 @@ func (q *Queries) ListTunnelDomainsV1(ctx context.Context, arg ListTunnelDomains
 
 const listTunnelLogsV1 = `-- name: ListTunnelLogsV1 :many
 SELECT id, account_id, tunnel_id, route_id, connector_id, session_id, level,
-       preview_id,
        component, code, message, metadata, correlation_id, occurred_at,
        cursor_sequence
 FROM tunnel_log_entries
@@ -1047,25 +1065,7 @@ type ListTunnelLogsV1Params struct {
 	RowLimit      int32
 }
 
-type ListTunnelLogsV1Row struct {
-	ID             string
-	AccountID      string
-	TunnelID       sql.NullString
-	RouteID        sql.NullString
-	ConnectorID    sql.NullString
-	SessionID      sql.NullString
-	Level          string
-	PreviewID      sql.NullString
-	Component      string
-	Code           string
-	Message        string
-	Metadata       []byte
-	CorrelationID  string
-	OccurredAt     time.Time
-	CursorSequence sql.NullInt64
-}
-
-func (q *Queries) ListTunnelLogsV1(ctx context.Context, arg ListTunnelLogsV1Params) ([]ListTunnelLogsV1Row, error) {
+func (q *Queries) ListTunnelLogsV1(ctx context.Context, arg ListTunnelLogsV1Params) ([]TunnelLogEntry, error) {
 	rows, err := q.db.Query(ctx, listTunnelLogsV1,
 		arg.AccountID,
 		arg.TunnelID,
@@ -1076,9 +1076,9 @@ func (q *Queries) ListTunnelLogsV1(ctx context.Context, arg ListTunnelLogsV1Para
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListTunnelLogsV1Row
+	var items []TunnelLogEntry
 	for rows.Next() {
-		var i ListTunnelLogsV1Row
+		var i TunnelLogEntry
 		if err := rows.Scan(
 			&i.ID,
 			&i.AccountID,
@@ -1087,7 +1087,6 @@ func (q *Queries) ListTunnelLogsV1(ctx context.Context, arg ListTunnelLogsV1Para
 			&i.ConnectorID,
 			&i.SessionID,
 			&i.Level,
-			&i.PreviewID,
 			&i.Component,
 			&i.Code,
 			&i.Message,

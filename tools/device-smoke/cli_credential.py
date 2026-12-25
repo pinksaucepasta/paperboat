@@ -44,4 +44,4 @@ def access_token():
 
 def server_url():
     shown = json.loads(_pb('config', 'show', '--json').stdout)
-    return shown.get('data', shown)['server_url']
+    return shown.get('data', shown)['server']

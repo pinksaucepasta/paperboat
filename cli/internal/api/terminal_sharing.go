@@ -49,6 +49,7 @@ type SharedTerminalSession struct {
 	Machine           string     `json:"machine"`
 	ID                string     `json:"id"`
 	Name              string     `json:"name"`
+	Named             bool       `json:"named"` // a person chose Name
 	State             string     `json:"state"`
 	IsDefault         bool       `json:"is_default"`
 	LastActiveAt      *time.Time `json:"last_active_at"`

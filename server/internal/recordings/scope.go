@@ -6,13 +6,14 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
 // A personal workspace (Free and Pro) records under the scope "personal:<account>" in every team_id column of the
 // recording tables: its key, its copy, its index rows. A team id never holds ':', so the two never meet. The owner is
-// the only viewer and the only one who starts or replays; no policy rules, no plan check, no bucket.
+// the only viewer and the only one who starts or replays; no policy rules, no plan check, and a bucket only on a server without plans.
 const (
 	personalWorkspace = recording.PersonalWorkspace
 	personalPrefix    = personalWorkspace + ":"
@@ -45,7 +46,7 @@ func auditTx(ctx context.Context, tx *db.Tx, account, scope, action, operation s
 	if !isPersonalScope(scope) {
 		return teams.AuditTx(ctx, tx, account, scope, action, operation, metadata)
 	}
-	return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: "personal." + action,
+	return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: action,
 		ResourceType: "personal_recording", ResourceID: account, IdempotencyKey: account + ":" + operation, Metadata: metadata})
 }
 
@@ -55,7 +56,5 @@ func publishPolicyTx(ctx context.Context, tx *db.Tx, scope string) error {
 		_, err := tx.Exec(ctx, `SELECT paperboat.publish_team_recording_policy(ARRAY[$1::text])`, scope)
 		return err
 	}
-	_, err := tx.Exec(ctx, `SELECT paperboat.publish_machine_topic(coalesce((SELECT array_agg(m.id) FROM user_machines m
- WHERE m.user_id = $1 AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND paperboat.recording_team(m.id) IS NULL), '{}'::text[]), 'recording_policy')`, strings.TrimPrefix(scope, personalPrefix))
-	return err
+	return teambucket.PublishPersonalRecordingPolicyTx(ctx, tx, strings.TrimPrefix(scope, personalPrefix))
 }

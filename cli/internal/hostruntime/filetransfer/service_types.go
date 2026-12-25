@@ -90,6 +90,13 @@ type File struct {
 	Directory bool `json:"directory,omitempty"`
 }
 
+// Waiting is a transfer its collector has yet to fetch, as the collector's manifest reads it.
+type Waiting struct {
+	store.FileTransfer
+	// Directory says the bytes are the tar of a folder, which the collector unpacks.
+	Directory bool `json:"directory,omitempty"`
+}
+
 type CreateRequest struct {
 	BatchID              string
 	SourceMachineID      string
@@ -127,17 +134,14 @@ type Config struct {
 }
 
 type Service struct {
-	config            Config
-	heldMu            sync.Mutex // held from requireHeldRoom until the batch it admitted is recorded
-	slotMu            sync.Mutex
-	active            int
-	updateTransaction string
-	updateGeneration  uint64
-	operations        int
-	operationDone     chan struct{}
-	locks             sync.Map
-	cancels           sync.Map
-	writes            sync.Map
+	heldArrived chan struct{} // a batch kept for a device to collect is complete (HeldArrived)
+	config      Config
+	heldMu      sync.Mutex // held from requireHeldRoom until the batch it admitted is recorded
+	slotMu      sync.Mutex
+	active      int
+	locks       sync.Map
+	cancels     sync.Map
+	writes      sync.Map
 }
 
 type transferCancellation struct {

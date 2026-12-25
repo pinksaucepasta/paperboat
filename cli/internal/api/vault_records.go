@@ -72,6 +72,11 @@ type VaultRecordsResult struct {
 	AfterSequence uint64             `json:"after_sequence"`
 }
 
+// VaultRecordsWritten answers a write.
+type VaultRecordsWritten struct {
+	Sequence uint64 `json:"sequence"`
+}
+
 func vaultRecordsPath(c VaultLayerCoordinate) string {
 	return "/v1/environment/scopes/" + url.PathEscape(c.OwnerKind) + "/" + url.PathEscape(c.OwnerID) + "/records"
 }
@@ -85,12 +90,13 @@ func (c *Client) GetVaultRecord(ctx context.Context, coordinate VaultLayerCoordi
 	err := scoped.vaultDataRequest(ctx, http.MethodGet, vaultRecordsPath(coordinate)+"/"+url.PathEscape(id)+"?"+q.Encode(), nil, &out)
 	return out, err
 }
-func (c *Client) PutVaultRecords(ctx context.Context, coordinate VaultLayerCoordinate, in VaultRecordsPut) (VaultRecordsResult, error) {
+func (c *Client) PutVaultRecords(ctx context.Context, coordinate VaultLayerCoordinate, in VaultRecordsPut) (VaultRecordsWritten, error) {
 	scoped := *c
 	if err := scoped.SetWorkspace(coordinate.WorkspaceID); err != nil {
-		return VaultRecordsResult{}, err
+		return VaultRecordsWritten{}, err
 	}
-	var out VaultRecordsResult
+	scoped.withVaultUploadTime()
+	var out VaultRecordsWritten
 	q := url.Values{"machine_id": {coordinate.MachineID}}
 	err := scoped.vaultDataRequest(ctx, http.MethodPut, vaultRecordsPath(coordinate)+"?"+q.Encode(), in, &out)
 	return out, err

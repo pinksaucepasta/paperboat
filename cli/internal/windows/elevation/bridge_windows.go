@@ -116,10 +116,9 @@ type launchResult struct {
 }
 
 // RunRuntimeService requests one of the existing privileged __runtime-service
-// operations. The payload is serialized to a protected file and is never put
-// in the elevated process command line or environment.
-func RunRuntimeService(ctx context.Context, executable, action string, payload any) error {
-	return runOperation(ctx, executable, OperationRuntimeService, action, payload)
+// operations.
+func RunRuntimeService(ctx context.Context, executable, action string) error {
+	return runOperation(ctx, executable, OperationRuntimeService, action)
 }
 
 // LaunchDetached starts a pinned executable with a full administrator token
@@ -179,30 +178,12 @@ func IsCurrentProcessElevated() bool {
 	return token.IsElevated()
 }
 
-func runOperation(ctx context.Context, executable, operation, action string, payload any) error {
+func runOperation(ctx context.Context, executable, operation, action string) error {
 	if ctx == nil {
 		return fmt.Errorf("%w: nil context", ErrElevationProtocol)
 	}
 	if !validOperationAction(operation, action) {
 		return fmt.Errorf("%w: unsupported operation %q/%q", ErrElevationProtocol, operation, action)
-	}
-	if actionNeedsPayload(operation, action) && payload == nil {
-		return fmt.Errorf("%w: %s requires a payload", ErrElevationProtocol, action)
-	}
-	if !actionNeedsPayload(operation, action) && payload != nil {
-		return fmt.Errorf("%w: %s does not accept a payload", ErrElevationProtocol, action)
-	}
-
-	var encoded []byte
-	var err error
-	if payload != nil {
-		encoded, err = json.Marshal(payload)
-		if err != nil {
-			return reporting.WithHiddenCause(fmt.Errorf("%w: encode request payload: %v", ErrElevationProtocol, err), err)
-		}
-		if len(encoded) == 0 || len(encoded) > MaxRequestBytes || !json.Valid(encoded) {
-			return fmt.Errorf("%w: request payload is too large or invalid", ErrElevationProtocol)
-		}
 	}
 
 	ownerSID, err := currentOwnerSID()
@@ -269,7 +250,6 @@ func runOperation(ctx context.Context, executable, operation, action string, pay
 		OwnerSID:   ownerSID,
 		Operation:  operation,
 		Action:     action,
-		Payload:    encoded,
 		CancelPath: paths.cancel,
 		CreatedAt:  now,
 		ExpiresAt:  now.Add(duration),
@@ -1470,14 +1450,6 @@ var bridgeProgressInterval = 5 * time.Second
 // bridgeProgress says the administrator step is still running; a variable so tests can count the reports.
 var bridgeProgress = func(elapsed time.Duration) {
 	fmt.Fprintf(os.Stderr, "Still working on the administrator step (%s)\n", elapsed.Round(time.Second))
-}
-
-// SuppressProgress silences the "still working" lines while a caller shows its own live step for the administrator
-// step (a spinner, or "still waiting" lines every 10 s); the returned function restores them.
-func SuppressProgress() (restore func()) {
-	previous := bridgeProgress
-	bridgeProgress = func(time.Duration) {}
-	return func() { bridgeProgress = previous }
 }
 
 func waitForProcessExit(ctx context.Context, handle windows.Handle) error {

@@ -61,28 +61,6 @@ func validTunnelCLIName(value string, maximum int) bool {
 	return true
 }
 
-func validTunnelCLIHostname(value string) bool {
-	if len(value) < 1 || len(value) > 253 || value != strings.TrimSpace(value) || strings.ContainsAny(value, "\x00\r\n\t /?#@:") {
-		return false
-	}
-	value = strings.TrimPrefix(value, "*.")
-	parts := strings.Split(value, ".")
-	if len(parts) < 2 {
-		return false
-	}
-	for _, part := range parts {
-		if len(part) < 1 || len(part) > 63 || part[0] == '-' || part[len(part)-1] == '-' {
-			return false
-		}
-		for _, r := range part {
-			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-') {
-				return false
-			}
-		}
-	}
-	return true
-}
-
 func validTunnelCLIOriginHost(value string) bool {
 	if net.ParseIP(value) != nil || strings.EqualFold(value, "localhost") {
 		return true

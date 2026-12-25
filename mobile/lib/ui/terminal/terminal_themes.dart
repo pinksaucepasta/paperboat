@@ -43,6 +43,9 @@ class TerminalTheme {
   };
 }
 
+/// The id of Automatic, as the server and the console keep it.
+const automaticTheme = 'automatic';
+
 /// The theme to draw: the chosen one, or until a person picks, Paperboat Dark or Light to suit the app's appearance.
 TerminalTheme resolveTerminalTheme(String? id, {required bool dark}) =>
     terminalThemes.firstWhere(

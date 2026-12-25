@@ -24,7 +24,7 @@ func TestTunnelRouteRulesRedirectRewriteAndHeadersAtTheEdge(t *testing.T) {
 		PathRewrite:     &tunnelrouterules.PathRewrite{From: "/api", To: "/v1"},
 		Redirects:       []tunnelrouterules.Redirect{{From: "/old", Code: 308, To: "/new"}},
 	}
-	routes := route.NewRegistry("preview.example.test", "runtime.example.test")
+	routes := route.NewRegistry()
 	rule := route.RouteRule{
 		ID: "route_rules_01", Revision: 1, Kind: route.TunnelHTTPSWSS, MatchType: route.MatchManagedExact, Hostname: host, PathPrefix: "/", Target: "route_rules_01",
 		Protocol: "http", OriginScheme: "http", AccessMode: "public", AccountID: "account_01", HostID: "host_01", TunnelID: "tunnel_01", ConnectorID: "connector_01",
@@ -44,8 +44,8 @@ func TestTunnelRouteRulesRedirectRewriteAndHeadersAtTheEdge(t *testing.T) {
 		header := http.Header{"X-Secret": {"s3"}, "X-Frame-Options": {"SAMEORIGIN"}}
 		return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader("ok")), Request: request}, nil
 	})
-	policy, err := NewGatewayWithTransports(Config{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes},
-		"127.0.0.1:1", durablePolicyRoundTripFunc(func(*http.Request) (*http.Response, error) { return nil, io.EOF }), canonical)
+	policy, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes},
+		"127.0.0.1:1", canonical)
 	if err != nil {
 		t.Fatal(err)
 	}

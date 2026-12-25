@@ -170,6 +170,8 @@ func (p NetworkOriginProber) ProbeOrigin(ctx context.Context, route hoststate.Tu
 			return ErrInvalidConfig
 		}
 		network = "unix"
+	case "file":
+		return nil // served in process; a missing file is answered 404
 	case "https":
 		switch route.TLSVerification {
 		case "system", "custom_ca", "insecure", "pinned":

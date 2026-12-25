@@ -32,12 +32,12 @@ func TestValidateUpsert(t *testing.T) {
 }
 
 func TestDNSValidation(t *testing.T) {
-	for _, v := range []string{"preview.example.test", "a-b.example.test"} {
+	for _, v := range []string{"tunnel.example.test", "a-b.example.test"} {
 		if !validDNSName(v) {
 			t.Errorf("rejected %q", v)
 		}
 	}
-	for _, v := range []string{"https://preview.test", "bad..test", "-bad.test", "UPPER.test"} {
+	for _, v := range []string{"https://tunnel.test", "bad..test", "-bad.test", "UPPER.test"} {
 		if validDNSName(v) {
 			t.Errorf("accepted %q", v)
 		}

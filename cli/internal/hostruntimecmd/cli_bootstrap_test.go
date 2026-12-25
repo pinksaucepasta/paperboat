@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -228,4 +229,28 @@ func testBootstrapSession(id string) *bootstrap.ClientSession {
 
 func testBootstrapCredential(label string) config.Credential {
 	return config.Credential{AccessToken: "access-" + label, RefreshToken: "refresh-" + label, TokenType: "Bearer", ExpiresAt: time.Now().UTC().Add(time.Hour)}
+}
+
+// Pairing with a token is the only setup such a computer gets, so it must leave the server in the config also
+// where the credential storage needs no change.
+func TestBootstrapCLISavesTheServer(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	t.Setenv(config.EnvConfigPath, path)
+	cfg, err := config.Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Auth.AllowFileFallback = true
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+	if err := installBootstrapCLI(context.Background(), testBootstrapSession("cli_new"), srv.URL+"/"); err == nil {
+		t.Fatal("a server without the sign-in routes completed the pairing")
+	}
+	saved, err := config.Load("")
+	if err != nil || saved.Path() != path || saved.ServerURL != srv.URL {
+		t.Fatalf("saved server = %q in %q, want %q in %q: %v", saved.ServerURL, saved.Path(), srv.URL, path, err)
+	}
 }

@@ -13,10 +13,13 @@ enum MachineAction {
   terminal('Open terminal'),
   browser('Open in browser'),
   files('Send files'),
+  share('Share a file or folder'),
   details('Details'),
   rename('Rename'),
   changeIcon('Change icon'),
-  copyName('Copy name');
+  copyAddress('Copy address'),
+  copyComputerIp('Copy computer IP'),
+  copyPhoneIp('Copy phone IP');
 
   const MachineAction(this.label);
 
@@ -87,7 +90,9 @@ class _MachineRowState extends State<MachineRow> {
   /// The line under the name and its colour; null for a plain address.
   (String, Color?)? _note(Machine m, ColorScheme cs) {
     if (!m.online || m.state == 'pending' || m.state == 'revoked') {
-      return (machineStatus(m, DateTime.now()), null);
+      final status = machineStatus(m, DateTime.now());
+      // The dot after the name already says a bare Offline.
+      return status == 'Offline' ? null : (status, null);
     }
     if (m.phone != null) return null; // it has no terminal to miss
     final why = blockedWord(m.terminalWhy);
@@ -105,10 +110,13 @@ class _MachineRowState extends State<MachineRow> {
     final actions = [
       if (phone == null) ...[MachineAction.terminal, MachineAction.browser],
       if (phone == null || !phone.own) MachineAction.files,
+      if (phone == null) MachineAction.share,
       MachineAction.details,
       if (machine.canManage) MachineAction.rename,
       if (machine.canManage && phone == null) MachineAction.changeIcon,
-      if (name != null) MachineAction.copyName,
+      if (machine.dnsName != null) MachineAction.copyAddress,
+      if (machine.localAddress != null) MachineAction.copyComputerIp,
+      if (machine.address != null) MachineAction.copyPhoneIp,
     ];
     final note = _note(machine, cs);
     return TapRow(

@@ -10,9 +10,7 @@ export const metadata: Metadata = { title: sections.network.title }
 const reads = (workspace: string) => {
   const team = workspace !== "personal"
   const scope = new URLSearchParams(team ? { scope_kind: "team", scope_id: workspace } : { scope_kind: "account" })
-  return [
-    { key: queryKeys.regions(team ? `team:${workspace}` : "account:"), path: `selfhost/regions?${scope}` },
-  ]
+  return [{ key: queryKeys.regions(team ? `team:${workspace}` : "account:"), path: `selfhost/regions?${scope}` }]
 }
 
 export default function Page() {

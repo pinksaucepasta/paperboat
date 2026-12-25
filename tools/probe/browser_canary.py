@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Browser canary: the canary tunnel and a fresh preview as a person's browser sees them (CHECKLIST F9-08).
+"""Browser canary: the canary tunnel and a fresh temporary tunnel as a person's browser sees them (CHECKLIST F9-08).
 
-The access canary (canary.py) and every scripted row fetch with curl, and the Free plan sign-in gate acts only on browser
+The access canary (canary.py) and every scripted row fetch with curl, which never signs in like a browser does on
 page loads, so a link that 404s its own owner in a browser stayed green. This opens both links in headless Chromium (one engine: it catches a broken deploy,
 the E2E suite covers browser compatibility) through EACH address in CANARY_EDGES (a container per edge whose hosts file pins the link hosts), signed out and signed in
 as the owner, and then asks the console API what it says about the links: "Live" while a visitor got a 5xx is a failure.
@@ -12,9 +12,9 @@ alerts.log, failures.jsonl); the build host's canary collects it (canary.py, BRO
 every other step. Steps:
   browser_session                         the owner's console session is usable (a password sign-in only when it is gone,
                                           at most one in SIGNIN_EVERY: sign-ins are rate limited and mail new-device alerts)
-  browser_preview_create                  a fresh preview of its own origin was made on the preview machine
-  browser_<tunnel|preview>_<out|owner>_<edge address>   the browser ended where it should through that edge
-  browser_status_<tunnel|preview|listed>  the console does not call a link Live while its visitors get a 5xx
+  browser_temporary_create                  a fresh temporary tunnel of its own origin was made on the temporary tunnel machine
+  browser_<tunnel|temporary tunnel>_<out|owner>_<edge address>   the browser ended where it should through that edge
+  browser_status_<tunnel|temporary tunnel|listed>  the console does not call a link Live while its visitors get a 5xx
 A failed visit keeps its hop chain, final status, X-Paperboat-Reference and a screenshot (CANARY_STATE/shots).
 Expected end: the owner reaches the app (its body is the canary marker). Signed out: BROWSER_CANARY_SIGNED_OUT, default
 "signin": a Free plan publication asks a visitor to sign in (edge NavigationGated), so the visit must end on the sign-in
@@ -22,12 +22,12 @@ page with no Paperboat error page and no 5xx; "content" for an account whose pub
 
 env: CANARY_TUNNEL_URL, CANARY_EDGES (space separated), BROWSER_CANARY_CONSOLE (the console links sign visitors in at),
 BROWSER_CANARY_SECRETS (directory holding the mode-0600 files email and password; never printed),
-BROWSER_CANARY_RUN (command prefix running its trailing arguments as the preview machine's pb user, like RUN_B in probe.sh),
+BROWSER_CANARY_RUN (command prefix running its trailing arguments as the temporary tunnel machine's pb user, like RUN_B in probe.sh),
 BROWSER_CANARY_PW (directory holding node_modules/playwright-core of the image's version), CANARY_STATE,
 [BROWSER_CANARY_ENGINES "chromium", BROWSER_CANARY_IMAGE, BROWSER_CANARY_DOCKER "sudo -n docker",
 BROWSER_CANARY_LOCAL (1: this process already runs in the browser image, with CANARY_STATE=/state, BROWSER_CANARY_SECRETS=/secret
 and PW_MODULE set, so each job is a node child here and no docker is needed: tools/probe/device),
-BROWSER_CANARY_MACHINES: alias prefix of the machines whose listed previews are checked, default "canary-"].
+BROWSER_CANARY_MACHINES: alias prefix of the machines whose listed temporary tunnels are checked, default "canary-"].
 --no-record: print the run and exit by its result without touching history or status (the full E2E row).
 """
 import fcntl, json, os, re, shlex, subprocess, sys, time
@@ -122,7 +122,7 @@ def local_browser(cfg, job, hosts, timeout):
     return lines + ([{"error": error}] if error else [])
 
 
-# --- the preview ---------------------------------------------------------------------------------------------------
+# --- the temporary tunnel ---------------------------------------------------------------------------------------------------
 
 def on_machine(cfg, script, timeout=60):
     done = subprocess.run([*cfg.run, "timeout", str(timeout), "sh", "-s"], input=f"cd; {script}\n",
@@ -132,28 +132,28 @@ def on_machine(cfg, script, timeout=60):
     return done.stdout.strip()
 
 
-def create_preview(cfg, marker, life=600):
-    """A new preview of its own origin (a private directory, a kernel-picked port), as probe.sh makes one."""
+def create_temporary(cfg, marker, life=600):
+    """A new temporary tunnel of its own origin (a private directory, a kernel-picked port), as probe.sh makes one."""
     port = on_machine(cfg, f"""d=$(mktemp -d) && mkdir $d/www && echo {marker} >$d/www/index.html || exit 1
 (setsid sh -c "timeout {life} python3 -u -m http.server 0 --bind 127.0.0.1 --directory $d/www >$d/log 2>&1; rm -rf $d" >/dev/null 2>&1 &)
 for _ in $(seq 50); do p=$(sed -n 's/^Serving HTTP on .* port \\([0-9]*\\) .*/\\1/p' $d/log 2>/dev/null); [ -n "$p" ] && break; sleep 0.1; done
-[ -n "$p" ] && echo $p || {{ echo "preview origin did not start: $(tail -c 200 $d/log)" >&2; exit 1; }}""")
+[ -n "$p" ] && echo $p || {{ echo "temporary tunnel origin did not start: $(tail -c 200 $d/log)" >&2; exit 1; }}""")
     if not re.fullmatch(r"\d+", port):
-        raise RuntimeError(f"preview origin answered {port[:100]!r}, not its port")
-    answer = on_machine(cfg, f"{cfg.pb} preview {port} --background --ttl {(life + 59) // 60}m --json", 90)
+        raise RuntimeError(f"temporary tunnel origin answered {port[:100]!r}, not its port")
+    answer = on_machine(cfg, f"{cfg.pb} tunnel {port} --background --ttl {(life + 59) // 60}m --json", 90)
     try:
         body = json.loads(answer)
         body = body.get("data", body)
-        return {"id": body["id"], "url": (body.get("url") or body["endpoint"]).rstrip("/") + "/"}
+        return {"id": body["id"], "url": (body.get("url") or body["stable_endpoint"]).rstrip("/") + "/"}
     except (ValueError, KeyError, TypeError, AttributeError):
-        raise RuntimeError(f"unexpected preview answer: {answer[:200]}") from None
+        raise RuntimeError(f"unexpected temporary tunnel answer: {answer[:200]}") from None
 
 
-def stop_preview(cfg, preview):
-    try:  # a preview it cannot stop ends at its TTL; the run's result is already decided
-        on_machine(cfg, f"{cfg.pb} preview stop {shlex.quote(preview['id'])} --json")
+def stop_temporary(cfg, temporary):
+    try:  # a temporary tunnel it cannot stop ends at its TTL; the run's result is already decided
+        on_machine(cfg, f"{cfg.pb} tunnel delete {shlex.quote(temporary['id'])} --json")
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
-        print(f"preview {preview['id']} was not stopped: {error}", file=sys.stderr)
+        print(f"temporary tunnel {temporary['id']} was not stopped: {error}", file=sys.stderr)
 
 
 # --- judging -------------------------------------------------------------------------------------------------------
@@ -218,13 +218,14 @@ def visit_step(cfg, link, who, edge, results, seconds, utc):
 
 # --- what the console says ----------------------------------------------------------------------------------------
 
-def preview_live(preview):
-    """console/components/tunnels/preview-list.tsx PreviewStatus: the label "Live"."""
-    return preview.get("state") == "ready" and preview.get("edge_state") not in ("down", "degraded")
+def temporary_live(temporary):
+    """console/components/tunnels/tunnel-status.tsx temporaryState: the label "Live"."""
+    lease = temporary.get("lease") or {}
+    return lease.get("state") == "ready" and lease.get("edge_state") not in ("down", "degraded")
 
 
 def tunnel_live(tunnel):
-    """console/components/tunnels/tunnel-status.tsx tunnelState: the label "Healthy"."""
+    """console/components/tunnels/tunnel-status.tsx tunnelState: the label "Live"."""
     return tunnel.get("desired_state") != "paused" and tunnel.get("summary_code") == "ready"
 
 
@@ -294,9 +295,9 @@ def status_step(name, label, live, failures, seconds=0):
     return {"step": name, "ok": True, "seconds": seconds, "console_live": live, "visitor_5xx": len(failures)}
 
 
-def link_status(cfg, tunnel_url, preview, bad):
+def link_status(cfg, tunnel_url, temporary, bad):
     """Console status steps for the two links of this run; `bad` {link: [5xx descriptions]}."""
-    paths = ["/v1/tunnels?limit=100"] + ([f"/v1/previews/{preview['id']}"] if preview else [])
+    paths = ["/v1/tunnels?limit=100"] + ([f"/v1/tunnels/{temporary['id']}"] if temporary else [])
     answers = api(cfg, paths)
     steps = []
     try:
@@ -306,55 +307,56 @@ def link_status(cfg, tunnel_url, preview, bad):
         steps.append(status_step("browser_status_tunnel", "Healthy", tunnel_live(match[0]), bad.get("tunnel", [])))
     except RuntimeError as error:
         steps.append({"step": "browser_status_tunnel", "ok": False, "seconds": 0, "error": str(error)})
-    if preview:
+    if temporary:
         status, data = answers[paths[1]]
         if status == 200 and isinstance(data, dict):
-            steps.append(status_step("browser_status_preview", "Live", preview_live(data), bad.get("preview", [])))
+            steps.append(status_step("browser_status_temporary", "Live", temporary_live(data), bad.get("temporary", [])))
         else:
-            steps.append({"step": "browser_status_preview", "ok": False, "seconds": 0,
-                          "error": failure(paths[1], answers[paths[1]], "the console API answered for the fresh preview:")})
+            steps.append({"step": "browser_status_temporary", "ok": False, "seconds": 0,
+                          "error": failure(paths[1], answers[paths[1]], "the console API answered for the fresh temporary tunnel:")})
     else:
-        steps.append({"step": "browser_status_preview", "ok": False, "seconds": 0, "error": "not run: no preview"})
+        steps.append({"step": "browser_status_temporary", "ok": False, "seconds": 0, "error": "not run: no temporary tunnel"})
     return steps
 
 
 def listed_status(cfg, stamp, skip_id):
-    """Every other preview the console lists as Live on the canary machines: its owner must not get a 5xx. A preview is
+    """Every other temporary tunnel the console lists as Live on the canary machines: its owner must not get a 5xx. A temporary tunnel is
     only a failure when the console still calls it Live after the visit (one being stopped is not a lie)."""
     started = time.monotonic()
     step = {"step": "browser_status_listed", "ok": True, "seconds": 0}
     try:
-        answers = api(cfg, ["/v1/previews?state=active&limit=50", "/v1/machines?limit=100"])
+        listing = "/v1/tunnels?lifetime=temporary&state=active&limit=50"
+        answers = api(cfg, [listing, "/v1/machines?limit=100"])
         mine = {m["id"] for m in items(answers["/v1/machines?limit=100"], "/v1/machines?limit=100") if str(m.get("alias", "")).startswith(cfg.machines)}
-        live = [p for p in items(answers["/v1/previews?state=active&limit=50"], "/v1/previews?state=active&limit=50")
-                if p.get("id") != skip_id and p.get("owner_machine_id") in mine and preview_live(p) and p.get("endpoint")]
+        live = [p for p in items(answers[listing], listing)
+                if p.get("id") != skip_id and p.get("created_by_host_id") in mine and temporary_live(p) and p.get("stable_endpoint")]
     except RuntimeError as error:
         return {**step, "ok": False, "error": str(error)}
     live = live[:LISTED_MAX]
     step["checked"] = len(live)
     if not live:
         return step
-    visits = [{"id": f"{stamp}-listed-{n}", "url": p["endpoint"], "who": "owner", "engine": "chromium", "marker": MARKER,
+    visits = [{"id": f"{stamp}-listed-{n}", "url": p["stable_endpoint"], "who": "owner", "engine": "chromium", "marker": MARKER,
                "expect": ["content", "signin", "stuck"]} for n, p in enumerate(live)]
     # pinned like every other visit (round robin over CANARY_EDGES): DNS could pick an edge this host cannot reach (anvit's own)
-    hosts = {host_of(p["endpoint"]): cfg.edges[n % len(cfg.edges)] for n, p in enumerate(live)}
+    hosts = {host_of(p["stable_endpoint"]): cfg.edges[n % len(cfg.edges)] for n, p in enumerate(live)}
     lines = browser(cfg, {"action": "visit", "shots": "/state/shots", "timeoutMs": VISIT_TIMEOUT * 1000, "visits": visits},
                     hosts=hosts, timeout=VISIT_TIMEOUT * len(visits) + 60)
     results = {line["id"]: line for line in lines if "id" in line}
     broken = {}
     for v, p in zip(visits, live):
         result = results.get(v["id"], {})
-        if server_errors(result, host_of(p["endpoint"])):
+        if server_errors(result, host_of(p["stable_endpoint"])):
             broken[p["id"]] = (p, result)
     if not results:
         return {**step, "ok": False, "error": next((l["error"] for l in lines if "error" in l), "the browser printed no result")}
     if broken:
-        again = api(cfg, [f"/v1/previews/{pid}" for pid in broken])
+        again = api(cfg, [f"/v1/tunnels/{pid}" for pid in broken])
         still = []
         for pid, (p, result) in broken.items():
-            status, data = again[f"/v1/previews/{pid}"]
-            if status == 200 and preview_live(data):
-                still.append({"url": p["endpoint"], "status": result.get("status"), "reference": result.get("reference", ""),
+            status, data = again[f"/v1/tunnels/{pid}"]
+            if status == 200 and temporary_live(data):
+                still.append({"url": p["stable_endpoint"], "status": result.get("status"), "reference": result.get("reference", ""),
                               "screenshot": result.get("screenshot", ""), "hops": chain(result)})
         if still:
             step.update(ok=False, links=still, error='the console shows "Live" while its owner gets a 5xx: ' + "; ".join(
@@ -396,18 +398,18 @@ def prune_shots(shots, keep=SHOTS_MAX):
 def run_steps(cfg, stamp, utc):
     steps = [session_step(cfg)]
     signed_in = steps[0]["ok"]
-    preview, marker = None, f"canary-{int(time.time())}-{os.getpid()}-b"
+    temporary, marker = None, f"canary-{int(time.time())}-{os.getpid()}-b"
     started = time.monotonic()
     try:
-        preview = create_preview(cfg, marker)
-        steps.append({"step": "browser_preview_create", "ok": True, "seconds": round(time.monotonic() - started), "url": preview["url"]})
+        temporary = create_temporary(cfg, marker)
+        steps.append({"step": "browser_temporary_create", "ok": True, "seconds": round(time.monotonic() - started), "url": temporary["url"]})
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
-        steps.append({"step": "browser_preview_create", "ok": False, "seconds": round(time.monotonic() - started),
+        steps.append({"step": "browser_temporary_create", "ok": False, "seconds": round(time.monotonic() - started),
                       "error": str(error)[-300:]})
     try:
         links = {"tunnel": (cfg.tunnel, MARKER)}
-        if preview:
-            links["preview"] = (preview["url"], re.escape(marker))
+        if temporary:
+            links["temporary"] = (temporary["url"], re.escape(marker))
         bad = {}
         for edge in cfg.edges:
             visits = []
@@ -424,13 +426,13 @@ def run_steps(cfg, stamp, utc):
             seconds = round(time.monotonic() - started)
             by_id = {line["id"]: line for line in lines if "id" in line}
             broke = next((line["error"] for line in lines if "error" in line and "id" not in line), "")
-            for link in ("tunnel", "preview"):
+            for link in ("tunnel", "temporary"):
                 for who in ("out", "owner"):
                     results = {}
                     for engine in cfg.engines:
                         result = by_id.get(f"{stamp}-{link}-{who}-{engine}-{edge}")
                         if result is None:
-                            why = ("not run: no preview" if link not in links else
+                            why = ("not run: no temporary tunnel" if link not in links else
                                    "not run: no console session" if who == "owner" and not signed_in else
                                    broke or "the browser printed no result")
                             result = {"final": "not_run", "status": 0, "error": why, "title": why}
@@ -441,14 +443,14 @@ def run_steps(cfg, stamp, utc):
                         results[engine] = result
                     steps.append(visit_step(cfg, link, who, edge, results, seconds, utc))
         if signed_in:
-            steps += link_status(cfg, cfg.tunnel, preview, bad)
-            steps.append(listed_status(cfg, stamp, preview and preview["id"]))
+            steps += link_status(cfg, cfg.tunnel, temporary, bad)
+            steps.append(listed_status(cfg, stamp, temporary and temporary["id"]))
         else:
             steps += [{"step": f"browser_status_{name}", "ok": False, "seconds": 0, "error": "not run: no console session"}
-                      for name in ("tunnel", "preview", "listed")]
+                      for name in ("tunnel", "temporary", "listed")]
     finally:
-        if preview:
-            stop_preview(cfg, preview)
+        if temporary:
+            stop_temporary(cfg, temporary)
     return steps
 
 

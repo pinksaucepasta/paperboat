@@ -18,6 +18,6 @@
     "send_a_to_b": "send",
     "env_exec": "env",
     "api_auth_a": "api_auth",
-    "browser_status_preview": "previews"
+    "browser_status_temporary": "temporary_tunnels"
   }
 }

@@ -164,7 +164,7 @@ func (s *Service) reserveMachineProofNonce(ctx context.Context, machineID string
 	if claims.Nonce == "" {
 		return controlRejected("proof_nonce_missing")
 	}
-	ok, err := s.db.ReserveProofNonce(ctx, "machine:"+machineID, claims.Nonce, method, claims.ExpiresAt)
+	ok, err := s.db.ReserveProofNonce(ctx, "machine:"+machineID, claims.Nonce, method, claims.IssuedAt, claims.ExpiresAt)
 	if err != nil {
 		return err
 	}

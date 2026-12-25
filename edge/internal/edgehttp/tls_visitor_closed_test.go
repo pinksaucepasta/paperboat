@@ -19,7 +19,7 @@ func (a *hostDecisionsAuthority) SnapshotForHost(ctx context.Context, host strin
 func TestResolveHostNamesWhyATLSNameIsClosed(t *testing.T) {
 	const host = "11111111-1111-4111-8111-111111111111.tunnels.example.test"
 	decision := publicTCPListenerDecision(443, "listener_tls_443")
-	decision.Binding.Protocol = "tls"
+	decision.Binding.Protocol, decision.Binding.Entry = "tls", ""
 	expired := decision
 	expired.IssuedAt, expired.ExpiresAt = time.Now().UTC().Add(-11*time.Second), time.Now().UTC().Add(-time.Second)
 	for name, test := range map[string]struct {

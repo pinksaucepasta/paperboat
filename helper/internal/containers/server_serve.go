@@ -12,8 +12,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -43,6 +45,11 @@ func ServerContainer(dir, role string) string {
 	if role == "server" {
 		return slotContainer(installationOwner(dir), ServingSlot(dir))
 	}
+	if slices.Contains(webRoles, role) {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		return webServing(ctx, installationOwner(dir), role)
+	}
 	return serverContainer(installationOwner(dir), role)
 }
 
@@ -59,15 +66,15 @@ func ServingSlot(dir string) string {
 	return "a"
 }
 
-// lockOwner takes the installation's exclusive runtime ownership, as Serve does for a relay or edge.
+// lockOwner takes exclusive ownership of the server's containers. The node on the same machine has its own (Serve).
 func lockOwner(dir string) (func(), error) {
-	lock, err := os.OpenFile(filepath.Join(dir, "container-owner.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	lock, err := os.OpenFile(filepath.Join(dir, "server-owner.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		lock.Close()
-		return nil, errors.New("this installation already has a runtime owner")
+		return nil, errors.New("this server already has a runtime owner")
 	}
 	return func() { syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); lock.Close() }, nil
 }
@@ -78,8 +85,11 @@ type serverRuntime struct {
 	c        ServerConfig
 	owner    string
 	journald bool
-	slot     string // the serving slot
+	slot     string            // the serving slot
+	web      map[string]string // where the console and the admin panel answer, by role
+	sites    []Site            // the owner's other websites
 	out      io.Writer
+	retiring sync.WaitGroup // the previous server, which ends its open connections beside the new one
 	// restorePoint is when this run's first migration started: the database as it was before it is the point to
 	// restore to (the database host keeps its own point-in-time backups; pbh takes none).
 	restorePoint time.Time
@@ -120,6 +130,7 @@ func ServeServer(ctx context.Context, dir string, out io.Writer) (result error) 
 	}
 	s := &serverRuntime{dir: dir, c: c, owner: installationOwner(dir), journald: journaldAvailable(ctx), slot: ServingSlot(dir), out: out}
 	s.status("starting", c.Images.Server, "")
+	s.sites = usableSites(ctx, dir, c, out)
 	defer func() {
 		if ctx.Err() != nil {
 			result = nil // a stop requested by systemd (restart, upgrade, uninstall) is not a failure
@@ -132,10 +143,23 @@ func ServeServer(ctx context.Context, dir string, out io.Writer) (result error) 
 			}
 			s.status("failed", c.Images.Server, detail)
 		}
+		if fileExists(stoppedPath(dir)) {
+			return // the server to come back to is stopped, not gone: the next start takes it
+		}
 		cleanup, cancel := context.WithTimeout(context.Background(), (3*serverStopSeconds+30)*time.Second)
 		defer cancel()
 		result = errors.Join(result, stopServerContainers(cleanup, s.owner, true))
 	}()
+	work, stop := context.WithCancel(ctx)
+	defer func() { stop(); s.retiring.Wait() }()
+	if c.Storage {
+		go s.keepStorage(ctx)
+	}
+	if kept, err := s.takeBack(ctx); err != nil {
+		return err
+	} else if kept {
+		return s.supervise(ctx)
+	}
 	adopted, err := s.adopt(ctx)
 	if err != nil {
 		return err
@@ -145,7 +169,7 @@ func ServeServer(ctx context.Context, dir string, out io.Writer) (result error) 
 			return err
 		}
 	} else if s.servingSpec(ctx) != s.spec(LiveServerInputs(dir)) {
-		if err := s.upgrade(ctx); err != nil {
+		if err := s.upgrade(work); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -169,7 +193,7 @@ func (s *serverRuntime) adopt(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	fmt.Fprintln(s.out, "Adopted the serving Paperboat server.")
-	if err := s.route(ctx, serverRoute{Serving: s.address(s.slot)}, true); err != nil {
+	if err := s.serveWeb(ctx, serverRoute{Serving: s.address(s.slot)}); err != nil {
 		return true, err
 	}
 	if err := stopOwned(ctx, slotContainer(s.owner, otherSlot(s.slot)), s.owner, serverStopSeconds); err != nil {
@@ -205,7 +229,7 @@ func (s *serverRuntime) coldStart(ctx context.Context) error {
 	if err := s.migrate(ctx, false); err != nil {
 		return err
 	}
-	if err := s.route(ctx, serverRoute{Serving: s.address(s.slot)}, true); err != nil {
+	if err := s.serveWeb(ctx, serverRoute{Serving: s.address(s.slot)}); err != nil {
 		return err
 	}
 	fmt.Fprintln(s.out, "HTTPS proxy serves https://"+s.c.APIHost())
@@ -236,8 +260,10 @@ func (s *serverRuntime) supervise(ctx context.Context) error {
 			return ctx.Err()
 		case <-ticker.C:
 		}
-		if err := s.running(ctx, slotContainer(s.owner, s.slot), "server"); err != nil {
-			return err
+		if !s.c.PagesOnly {
+			if err := s.running(ctx, slotContainer(s.owner, s.slot), "server"); err != nil {
+				return err
+			}
 		}
 		if err := s.running(ctx, serverContainer(s.owner, "proxy"), "proxy"); err != nil {
 			return err
@@ -265,7 +291,7 @@ func (s *serverRuntime) running(ctx context.Context, name, role string) error {
 // run with this pbh's arguments, or, with recreate, when the reload fails (then requests wait for it to start).
 func (s *serverRuntime) route(ctx context.Context, r serverRoute, recreate bool) error {
 	// In place: the proxy bind-mounts the file's inode.
-	if err := os.WriteFile(caddyfilePath(s.dir), []byte(caddyfile(s.c, r)), 0o644); err != nil {
+	if err := os.WriteFile(caddyfilePath(s.dir), []byte(proxyConfig(s.c, s.dir, r, s.web, s.sites)), 0o644); err != nil {
 		return err
 	}
 	name := serverContainer(s.owner, "proxy")
@@ -276,9 +302,11 @@ func (s *serverRuntime) route(ctx context.Context, r serverRoute, recreate bool)
 		return err
 	}
 	if exists && info.Running && info.Owner == s.owner && info.Spec == spec {
-		reload, cancel := context.WithTimeout(ctx, 30*time.Second)
-		_, err := docker(reload, "exec", name, "caddy", "reload", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile", "--address", proxyAdmin)
-		cancel()
+		err := reloadProxy(ctx, name)
+		if err != nil && len(s.sites) > 0 { // they passed the check, and still nothing of theirs may stop Paperboat
+			s.leaveOutSites(ctx, err)
+			return s.route(ctx, r, recreate)
+		}
 		if err == nil || !recreate {
 			if err != nil {
 				return errors.New("the HTTPS proxy did not load its new routes (pbh logs proxy)")
@@ -292,6 +320,60 @@ func (s *serverRuntime) route(ctx context.Context, r serverRoute, recreate bool)
 	}
 	if _, err := docker(ctx, withLabel(args, specLabel+"="+spec)...); err != nil {
 		return errors.New("start the HTTPS proxy container failed")
+	}
+	if len(s.sites) == 0 {
+		return nil
+	}
+	select { // a website that only fails when it runs stops the proxy at once
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(2 * time.Second):
+	}
+	if err := s.running(ctx, name, "proxy"); err != nil && ctx.Err() == nil {
+		s.leaveOutSites(ctx, err)
+		return s.route(ctx, r, recreate)
+	}
+	return nil
+}
+
+// leaveOutSites keeps the websites that still pass the check after the proxy did not load them, or none when all of them do.
+func (s *serverRuntime) leaveOutSites(ctx context.Context, err error) {
+	fmt.Fprintf(s.out, "The HTTPS proxy did not load the websites in %s: %s\n", SitesFolder, err)
+	before := len(s.sites)
+	if s.sites = usableSites(ctx, s.dir, s.c, s.out); len(s.sites) >= before {
+		fmt.Fprintln(s.out, "None of them is served until pbh apply or a restart.")
+		s.sites = nil
+	}
+}
+
+func reloadProxy(ctx context.Context, name string, more ...string) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	_, err := docker(ctx, append([]string{"exec", name, "caddy", "reload", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile", "--address", proxyAdmin}, more...)...)
+	return err
+}
+
+// LoadProxyCertificate has the proxy in dir serve the certificate in ProxyCertificateDir.
+func LoadProxyCertificate(ctx context.Context, dir string) error {
+	file := certificateInContainer + "/" + ProxyCertificateFile
+	if err := WritePrivateFile(filepath.Join(ProxyCertificateDir(dir), "tls.caddy"), []byte("tls "+file+" "+file+"\n")); err != nil {
+		return err
+	}
+	// --force: a renewed certificate leaves the configuration as it was.
+	proxy := serverContainer(installationOwner(dir), "proxy")
+	err := reloadProxy(ctx, proxy, "--force")
+	if sites, _ := AcceptedSites(dir); err != nil && len(sites) > 0 { // a website whose own files broke since may not hold it up
+		config, readErr := os.ReadFile(caddyfilePath(dir))
+		if readErr != nil {
+			return readErr
+		}
+		if readErr = os.WriteFile(caddyfilePath(dir), []byte(withoutSites(string(config), sites)), 0o644); readErr != nil {
+			return readErr
+		}
+		err = reloadProxy(ctx, proxy, "--force")
+	}
+	if err != nil {
+		return errors.New("the HTTPS proxy did not load its new certificate (pbh logs proxy)")
 	}
 	return nil
 }
@@ -344,8 +426,10 @@ func withLabel(args []string, label string) []string {
 // prepareServerFiles creates the server's own directory. The release origin is created by install (the service may
 // not write outside the state directory).
 func prepareServerFiles(dir string) error {
-	if err := os.MkdirAll(serverDataDir(dir), 0o700); err != nil {
-		return err
+	for _, made := range []string{serverDataDir(dir), ProxyCertificateDir(dir)} {
+		if err := os.MkdirAll(made, 0o700); err != nil {
+			return err
+		}
 	}
 	if info, err := os.Stat(filepath.Join(ReleasesRoot, "current")); err != nil || !info.IsDir() {
 		return errors.New("the release origin " + ReleasesRoot + "/current is missing; rerun pbh install")
@@ -456,12 +540,16 @@ type ServerStatus struct {
 	// RestorePoint is when the first migration of the run that wrote this started (zero: none ran yet).
 	RestorePoint time.Time `json:"restore_point,omitzero"`
 	At           time.Time `json:"at"`
+	// Started is when the process that wrote this started: an apply tells the service it started from the one it stops.
+	Started time.Time `json:"started"`
 }
+
+var processStarted = time.Now().UTC()
 
 func serverStatusPath(dir string) string { return filepath.Join(dir, "server", "status.json") }
 
 func writeServerStatus(dir string, s ServerStatus) {
-	s.At = time.Now().UTC()
+	s.At, s.Started = time.Now().UTC(), processStarted
 	if len(s.Detail) > 2048 {
 		s.Detail = s.Detail[:2048]
 	}
@@ -493,6 +581,16 @@ func stopServerContainers(ctx context.Context, owner string, withProxy bool) err
 	return errors.Join(errs...)
 }
 
+// StopServer stops everything that uses the database, while the service is stopped; the pages and the proxy stay.
+func StopServer(ctx context.Context, dir string) error {
+	unlock, err := lockOwner(dir)
+	if err != nil {
+		return errors.New("the self-host service still runs")
+	}
+	defer unlock()
+	return stopServerContainers(ctx, installationOwner(dir), false)
+}
+
 // TeardownServer stops and removes the server installation's containers. With removeData it also deletes the
 // proxy's certificate volume. Either way the release directories install created go too.
 func TeardownServer(ctx context.Context, dir string, removeData bool) error {
@@ -502,7 +600,11 @@ func TeardownServer(ctx context.Context, dir string, removeData bool) error {
 	}
 	defer unlock()
 	owner := installationOwner(dir)
-	if err := stopServerContainers(ctx, owner, true); err != nil {
+	if err := errors.Join(stopServerContainers(ctx, owner, true), stopWeb(ctx, owner)); err != nil {
+		return err
+	}
+	// The files in StorageFolder stay or go with the state directory.
+	if err := stopOwned(ctx, serverContainer(owner, "storage"), owner, serverStopSeconds); err != nil {
 		return err
 	}
 	if removeData {
@@ -583,6 +685,7 @@ func serverArgs(dir string, c ServerConfig, owner string, journald bool, r serve
 		"--network", "host", "--user", "0:0", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=64m", "--stop-timeout", strconv.Itoa(serverStopSeconds),
 		"--mount", mountBind(r.in.Secrets, ServerSecretsDir(dir), true), "--mount", bindMount(serverDataDir(dir), false))
+	args = append(append(args, serverPriority...), proxyEnvironmentArgs(dir)...)
 	args = append(args, "--mount", mountBind(ReleasesRoot, releasesInContainer, true))
 	// The operator's file first, then pbh's own settings: a later --env wins, so a flag beats the file.
 	if r.in.EnvFile != "" {
@@ -606,7 +709,11 @@ func proxyArgs(dir string, c ServerConfig, owner string, journald bool) []string
 		"--read-only", "--tmpfs", "/config:rw,nosuid,nodev,size=16m", "--tmpfs", "/tmp:rw,nosuid,nodev,size=16m",
 		"--mount", "type=volume,src=" + proxyVolume(owner) + ",dst=/data",
 		"--mount", mountBind(caddyfilePath(dir), "/etc/caddy/Caddyfile", true),
-		"--mount", mountBind(ReleasesRoot, releasesInContainer, true)}
+		"--mount", mountBind(ProxyCertificateDir(dir), certificateInContainer, true)}
+	if !c.PagesOnly {
+		args = append(append(args, "--mount", mountBind(ReleasesRoot, releasesInContainer, true)), sitesMount()...)
+	}
+	args = append(append(args, besideServer()...), proxyEnvironmentArgs(dir)...)
 	args = append(args, ContainerLogging(journald, "proxy").dockerArgs()...)
 	return append(args, c.Images.Proxy)
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
 // PLAN F19-07: every machine access (terminal, exec, managed SSH, files) and every refusal is in
@@ -71,8 +72,7 @@ func (s *Service) machineForCapability(ctx context.Context, q *dbsqlc.Queries, i
 	case errors.Is(err, auth.ErrOutsideTokenScope):
 		s.recordAccessDenied(ctx, q, in, "outside_token_scope")
 		if token := auth.ScopedToken(ctx); token.Valid {
-			var sees bool
-			if e := s.db.SQL().QueryRowContext(ctx, `SELECT paperboat.api_token_scope_sees($1,$2,NULL)`, token, in.ID).Scan(&sees); e != nil {
+			if sees, e := q.APITokenSeesMachine(ctx, dbsqlc.APITokenSeesMachineParams{Token: token.String, MachineID: in.ID}); e != nil {
 				return row, e
 			} else if !sees {
 				return row, sql.ErrNoRows
@@ -80,47 +80,54 @@ func (s *Service) machineForCapability(ctx context.Context, q *dbsqlc.Queries, i
 		}
 	case errors.Is(err, auth.ErrOutsideReach):
 		s.recordAccessDenied(ctx, q, in, "outside_recipe_reach")
-	case errors.Is(err, sql.ErrNoRows):
+	case errors.Is(err, sql.ErrNoRows), errors.Is(err, teams.ErrSSORequired):
 		s.recordAccessDenied(ctx, q, in, "")
 	}
 	return row, err
 }
 
-// recordAccessDenied writes the refusal on its own connection: the caller's transaction ends with
-// the refusal's error and would take the event with it. A failed write is reported, never returned
-// in place of the refusal.
+// recordAccessDenied writes the refusal on its own connection, after the caller's transaction (if any) has ended:
+// that ends with the refusal's error and would take the event with it. A failed write is reported, never
+// returned in place of the refusal.
 func (s *Service) recordAccessDenied(ctx context.Context, q *dbsqlc.Queries, in dbsqlc.GetUserMachineForCapabilityParams, refusal string) {
 	if s.audit == nil {
 		return
 	}
 	set, team := machineaccess.WorkspaceTeam(ctx)
+	report := func(err error) {
+		if err != nil {
+			supportreport.CaptureFromContext(ctx, "paperboat-server", "http_machines", "service_error", "machine_access_denied_audit_failed", err)
+		}
+	}
 	decision, err := q.MachineAccessDecision(ctx, dbsqlc.MachineAccessDecisionParams{Actor: in.UserID, Machine: in.ID, Capability: in.Capability, ScopeSet: set, ScopeTeam: team})
-	if err == nil {
-		reason := decision.Reason
-		if refusal != "" {
-			reason = refusal
-		}
-		if reason == "" {
-			// Allowed now: the refusal raced a change that granted access.
-			return
-		}
-		metadata := accessMetadata(ctx, in.Capability)
-		metadata["reason"] = reason
-		if decision.PolicyVersion > 0 {
-			metadata["policy_version"] = decision.PolicyVersion
-		}
-		window := strconv.FormatInt(time.Now().Unix()/int64(accessDeniedWindow/time.Second), 10)
+	if err != nil {
+		report(err)
+		return
+	}
+	reason := decision.Reason
+	if refusal != "" {
+		reason = refusal
+	}
+	if reason == "" {
+		// Allowed now: the refusal raced a change that granted access.
+		return
+	}
+	metadata := accessMetadata(ctx, in.Capability)
+	metadata["reason"] = reason
+	if decision.PolicyVersion > 0 {
+		metadata["policy_version"] = decision.PolicyVersion
+	}
+	window := strconv.FormatInt(time.Now().Unix()/int64(accessDeniedWindow/time.Second), 10)
+	key := in.UserID + ":" + in.Capability + ":" + reason + ":" + window
+	db.AfterTx(ctx, func() {
 		write, cancel := context.WithTimeout(context.WithoutCancel(ctx), accessAuditTimeout)
 		defer cancel()
-		key := in.UserID + ":" + in.Capability + ":" + reason + ":" + window
-		err = s.audit.Write(write, audit.Event{ActorUserID: in.UserID, ActorType: audit.ActorUser, EventType: accessDeniedEvent,
+		err := s.audit.Write(write, audit.Event{ActorUserID: in.UserID, ActorType: audit.ActorUser, EventType: accessDeniedEvent,
 			ResourceType: accessResource, ResourceID: in.ID, Result: audit.ResultDenied, Reason: reason,
 			IdempotencyKey: key, Metadata: metadata})
 		if s.policy.Flows != nil {
 			err = errors.Join(err, s.policy.Flows.RecordServerDenied(write, in.ID, in.UserID, in.Capability, reason, decision.Workspace, key))
 		}
-	}
-	if err != nil {
-		supportreport.CaptureFromContext(ctx, "paperboat-server", "http_machines", "service_error", "machine_access_denied_audit_failed", err)
-	}
+		report(err)
+	})
 }

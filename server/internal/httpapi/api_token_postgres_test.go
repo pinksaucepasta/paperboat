@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/favorites"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
+	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
@@ -63,12 +64,13 @@ func TestAPITokenBearerRequests(t *testing.T) {
 	}
 	handler := NewRouter(Options{Config: config.Default(), Auth: auth.NewService(store, writer, nil, []string{"test-api-token-key"}, false),
 		DeviceAuth: auth.NewDeviceService(store, writer, config.Default().CLIAuth, []string{"test-api-token-session-key"}),
-		Workspaces: workspace.New(store), APITokens: tokens, Favorites: favorites.NewService(store), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
-	// Regions are console-only: a valid API token is refused before the handler runs, on every region route.
+		Workspaces: workspace.New(store, ""), APITokens: tokens, Favorites: favorites.NewService(store), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	// Regions and their servers are console-only: a valid API token is refused before the handler runs, on every one of their routes.
 	regionsOnly := NewRouter(Options{Config: config.Default(), Auth: auth.NewService(store, writer, nil, []string{"test-api-token-key"}, false),
 		DeviceAuth: auth.NewDeviceService(store, writer, config.Default().CLIAuth, []string{"test-api-token-session-key"}),
-		Workspaces: workspace.New(store), APITokens: tokens, Selfhost: &SelfhostHandlers{}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
-	for _, route := range [][2]string{{"GET", "/v1/selfhost/regions"}, {"POST", "/v1/selfhost/regions"}, {"PATCH", "/v1/selfhost/regions/lab"}, {"DELETE", "/v1/selfhost/regions/lab"}} {
+		Workspaces: workspace.New(store, ""), APITokens: tokens, Selfhost: &SelfhostHandlers{Service: selfhost.New(store, strings.Repeat("k", 32))}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	for _, route := range [][2]string{{"GET", "/v1/selfhost/regions"}, {"POST", "/v1/selfhost/regions"}, {"PATCH", "/v1/selfhost/regions/lab"}, {"DELETE", "/v1/selfhost/regions/lab"},
+		{"GET", "/v1/selfhost/servers"}, {"PATCH", "/v1/selfhost/servers/srv_1"}, {"DELETE", "/v1/selfhost/servers/srv_1"}, {"POST", "/v1/selfhost/joins"}, {"GET", "/v1/selfhost/joins/join_1"}} {
 		req := httptest.NewRequest(route[0], route[1], strings.NewReader(`{"name":"x"}`))
 		req.Header.Set("Authorization", "Bearer "+ownerSecret)
 		rec := httptest.NewRecorder()
@@ -204,12 +206,9 @@ func TestAPITokenBearerRequests(t *testing.T) {
 	if status, out = do(http.MethodGet, "/v1/workspaces", scopedSession, ""); status != http.StatusUnauthorized {
 		t.Fatalf("the session ends with its token = %d %v", status, out)
 	}
-	var metadata []byte
-	if err := store.SQL().QueryRowContext(t.Context(), `SELECT metadata FROM audit_events WHERE resource_id=$1 AND event_type='api_token.revoked'`, memberToken.ID).Scan(&metadata); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(metadata), `"api_token_id": "`+memberToken.ID+`"`) && !strings.Contains(string(metadata), `"api_token_id":"`+memberToken.ID+`"`) {
-		t.Fatalf("audit metadata %s does not name the token", metadata)
+	var through string
+	if err := store.SQL().QueryRowContext(t.Context(), `SELECT coalesce(actor_token_id,'') FROM audit_events WHERE resource_id=$1 AND event_type='api_token.revoked'`, memberToken.ID).Scan(&through); err != nil || through != memberToken.ID {
+		t.Fatalf("the event names the token %q that acted (%v), want %q", through, err, memberToken.ID)
 	}
 	if status, out = do(http.MethodGet, "/v1/favorites", secret, ""); status != http.StatusUnauthorized || code(out) != "api_token_invalid" {
 		t.Fatalf("revoked = %d %v", status, out)

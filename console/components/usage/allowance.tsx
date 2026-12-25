@@ -6,6 +6,7 @@ import { formatBytes } from "@/lib/format"
 import { loadState } from "@/lib/load-state"
 import { cn } from "@/lib/utils"
 import { Skeleton } from "@/components/ui/skeleton"
+import { TextButton } from "@/components/text-button"
 
 type Fair = NonNullable<ReturnType<typeof fairUse>>
 
@@ -52,7 +53,10 @@ export function AllowanceBar({ fair, split }: { fair: Fair; split?: Split["byPat
           />
         ))
       ) : (
-        <div className={cn("rounded-full", fair.throttled ? "bg-warning" : "bg-primary")} style={{ width: `${fair.share * 100}%` }} />
+        <div
+          className={cn("rounded-full", fair.throttled ? "bg-warning" : "bg-primary")}
+          style={{ width: `${fair.share * 100}%` }}
+        />
       )}
     </div>
   )
@@ -63,9 +67,13 @@ export function AllowanceLegend({ split }: { split: Split }) {
     return (
       <div className="flex items-center gap-2 text-xs whitespace-nowrap text-muted-foreground">
         Couldn’t load the split.
-        <button type="button" className="underline underline-offset-4" disabled={split.retrying} onClick={split.retry}>
+        <TextButton
+          className="underline underline-offset-4 hover:underline"
+          disabled={split.retrying}
+          onClick={split.retry}
+        >
           {split.retrying ? "Retrying…" : "Retry"}
-        </button>
+        </TextButton>
       </div>
     )
   }

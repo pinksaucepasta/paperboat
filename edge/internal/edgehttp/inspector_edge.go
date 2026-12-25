@@ -32,11 +32,10 @@ type InspectorAuthority interface {
 }
 
 type InspectorEdgeAccess struct {
-	OnFailure       func(context.Context, error)
-	Authority       InspectorAuthority
-	Carriers        *DataCarrierRouteRegistry
-	PreviewCarriers *DataCarrierPreviewRegistry
-	RequestID       func() string
+	OnFailure func(context.Context, error)
+	Authority InspectorAuthority
+	Carriers  *DataCarrierRouteRegistry
+	RequestID func() string
 }
 
 type inspectorSelectors struct {
@@ -68,7 +67,7 @@ func inspectorOperation(method, path string) (string, bool) {
 func (a *InspectorEdgeAccess) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
-	if a == nil || a.Authority == nil || a.Carriers == nil || a.PreviewCarriers == nil {
+	if a == nil || a.Authority == nil || a.Carriers == nil {
 		var report func(context.Context, error)
 		if a != nil {
 			report = a.OnFailure
@@ -91,7 +90,7 @@ func (a *InspectorEdgeAccess) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		writeErrorPage(w, http.StatusBadRequest, badRequestMessage)
 		return
 	}
-	if selectors.ResourceKind != "preview" && selectors.ResourceKind != "tunnel" || connectorprotocol.ValidateIdentifier(selectors.ResourceID) != nil || connectorprotocol.ValidateIdentifier(selectors.RouteID) != nil || selectors.ResourceKind == "preview" && selectors.ResourceID != selectors.RouteID {
+	if selectors.ResourceKind != "tunnel" || connectorprotocol.ValidateIdentifier(selectors.ResourceID) != nil || connectorprotocol.ValidateIdentifier(selectors.RouteID) != nil {
 		writeErrorPage(w, http.StatusBadRequest, badRequestMessage)
 		return
 	}
@@ -106,7 +105,7 @@ func (a *InspectorEdgeAccess) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	if a.RequestID != nil {
 		requestID = a.RequestID()
 	}
-	stream, err := a.openInspectorStream(ctx, access, requestID)
+	stream, err := a.Carriers.openInspectorStream(ctx, access.Carrier, requestID)
 	if err != nil {
 		a.observe(ctx, fmt.Errorf("open inspector stream: %w", err))
 		writeErrorPage(w, http.StatusServiceUnavailable, "The inspector could not reach its owner. Wait a moment and reload the page.")
@@ -183,13 +182,6 @@ func inspectorRequestSelectors(w http.ResponseWriter, r *http.Request) (inspecto
 	return selectors, body, nil
 }
 
-func (a *InspectorEdgeAccess) openInspectorStream(ctx context.Context, access control.InspectorAccess, requestID string) (io.ReadWriteCloser, error) {
-	if access.ResourceKind == "preview" {
-		return a.PreviewCarriers.openInspectorStream(ctx, access, requestID)
-	}
-	return a.Carriers.openInspectorStream(ctx, access.Carrier, requestID)
-}
-
 func (r *DataCarrierRouteRegistry) openInspectorStream(ctx context.Context, carrier control.InspectorCarrier, requestID string) (io.ReadWriteCloser, error) {
 	if r == nil || ctx == nil || connectorprotocol.ValidateIdentifier(requestID) != nil {
 		return nil, ErrDataCarrierRouteInvalid
@@ -197,7 +189,7 @@ func (r *DataCarrierRouteRegistry) openInspectorStream(ctx context.Context, carr
 	identity := datacarrier.Identity{AccountID: carrier.AccountID, HostID: carrier.MachineID, TunnelID: carrier.TunnelID, ConnectorID: carrier.ConnectorID, SessionID: carrier.SessionID, ProcessGeneration: carrier.ProcessGeneration, Generation: carrier.Generation}
 	r.mu.RLock()
 	entry := r.byKey[carrierRouteIdentityKey(identity)]
-	if entry == nil || entry.server == nil || entry.identity != identity || !entry.state.Ready || entry.state.Generation != carrier.Generation || uint32(entry.server.ActiveStreams()) >= entry.state.Capacity {
+	if entry == nil || entry.server == nil || entry.identity != identity || !entry.state.Ready || entry.state.Generation != carrier.Generation {
 		r.mu.RUnlock()
 		return nil, ErrDataCarrierRouteUnavailable
 	}
@@ -209,27 +201,6 @@ func (r *DataCarrierRouteRegistry) openInspectorStream(ctx context.Context, carr
 	}
 	open := connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: identity.AccountID, TunnelID: identity.TunnelID, ConnectorID: identity.ConnectorID, SessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, Generation: identity.Generation, RouteID: carrier.RouteID, RequestID: requestID, Kind: connectorprotocol.InspectorHTTP}
 	stream, err := entry.server.OpenStreamWithLifetime(ctx, ctx, open)
-	if err != nil {
-		return nil, errors.Join(ErrDataCarrierRouteTransport, err)
-	}
-	return stream, nil
-}
-
-func (r *DataCarrierPreviewRegistry) openInspectorStream(ctx context.Context, access control.InspectorAccess, requestID string) (io.ReadWriteCloser, error) {
-	carrier := access.Carrier
-	if r == nil || ctx == nil || connectorprotocol.ValidateIdentifier(requestID) != nil || carrier.LeaseGeneration == 0 || carrier.AttachmentGeneration == 0 || carrier.AssignmentGeneration != carrier.AttachmentGeneration || carrier.OwnerMachineID == "" {
-		return nil, ErrDataCarrierPreviewRegistryInvalid
-	}
-	route, ok := r.Route(carrier.RouteID)
-	if !ok || route.Server == nil || route.PreviewID != access.ResourceID || route.OperationID != carrier.AssignmentID || route.OwnerMachineID != carrier.OwnerMachineID || route.OwnerMachineID != access.MachineID || route.LeaseGeneration != carrier.LeaseGeneration || route.AttachmentGeneration != carrier.AttachmentGeneration || route.Revision != carrier.RouteGeneration || route.ConfigContentHash != carrier.ConfigContentHash || route.EdgeNodeID != carrier.EdgeNodeID || route.EdgeProcessEpoch != carrier.EdgeProcessEpoch {
-		return nil, ErrDataCarrierPreviewRegistryStale
-	}
-	identity := route.Server.Identity()
-	if identity.AccountID != carrier.AccountID || identity.HostID != carrier.MachineID || identity.TunnelID != carrier.TunnelID || identity.ConnectorID != carrier.ConnectorID || identity.SessionID != carrier.SessionID || identity.ProcessGeneration != carrier.ProcessGeneration || identity.Generation != carrier.Generation {
-		return nil, ErrDataCarrierPreviewRegistryStale
-	}
-	open := connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: identity.AccountID, TunnelID: identity.TunnelID, ConnectorID: identity.ConnectorID, SessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, Generation: identity.Generation, RouteID: carrier.RouteID, RequestID: requestID, Kind: connectorprotocol.InspectorHTTP}
-	stream, err := route.Server.OpenStreamWithLifetime(ctx, ctx, open)
 	if err != nil {
 		return nil, errors.Join(ErrDataCarrierRouteTransport, err)
 	}

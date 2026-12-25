@@ -90,7 +90,7 @@ func TestServerCheckBoundsTheResponse(t *testing.T) {
 	}
 }
 
-// pb update and pb auth login dropped an invalid --server silently and kept the installed server.
+// pb update and pb login dropped an invalid --server silently and kept the installed server.
 func TestUpdateAndAuthLoginRefuseAnInvalidServerFlag(t *testing.T) {
 	for name, run := range map[string]func(*cobra.Command, []string) error{"update": actionUpdate, "auth login": actionRun(authBrowserLogin)} {
 		command := &cobra.Command{Use: "x", RunE: run, SilenceUsage: true, SilenceErrors: true}

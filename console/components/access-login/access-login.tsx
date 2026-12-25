@@ -6,21 +6,21 @@ import { useSearchParams } from "next/navigation"
 import { useEffect, useRef } from "react"
 import { api, ApiError, type Data } from "@/lib/api"
 import { BrandScreen, Heading, Outcome, brandPrimary } from "@/components/brand-screen"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { ErrorReference } from "@/components/error-reference"
 
 /**
- * POST /v1/browser-access/issue: a one-use handoff for the preview or tunnel host. `denied`: the account
+ * POST /v1/browser-access/issue: a one-use handoff for the tunnel host. `denied`: the account
  * has no access; the handoff is posted all the same and the edge answers the same 404 page as for a name that does not
  * exist.
  */
 type Issue = Data<"/v1/browser-access/issue", "post">
 
 /**
- * Sign-in for a private or team preview or tunnel in the browser (F7-03). The edge sends a
+ * Sign-in for a private or team tunnel in the browser (F7-03). The edge sends a
  * signed-out browser here (/.paperboat/access/login?transaction_id=…, rewritten to this page); the
  * console session gate signs in first and returns here. The page asks the server for a handoff
- * and posts it to the preview host as a top-level form, so the edge can check the console's Origin
+ * and posts it to the tunnel host as a top-level form, so the edge can check the console's Origin
  * and its own cookie, then set its session. The handoff is never shown or logged. `switch=1` (the
  * edge's "Use a different account") signs this console session out first; the next sign-in returns to
  * this same address without `switch`.
@@ -31,12 +31,16 @@ export function AccessLogin() {
   if (params.get("switch") === "1") {
     const rest = new URLSearchParams(params)
     rest.delete("switch")
-    return <BrandScreen><SwitchAccount returnTo={`/.paperboat/access/login?${rest}`} /></BrandScreen>
+    return (
+      <BrandScreen>
+        <SwitchAccount returnTo={`/.paperboat/access/login?${rest}`} />
+      </BrandScreen>
+    )
   }
   return <BrandScreen>{transaction ? <Handoff transaction={transaction} /> : <Expired />}</BrandScreen>
 }
 
-function SwitchAccount({ returnTo }: { returnTo: string }) {
+export function SwitchAccount({ returnTo }: { returnTo: string }) {
   const form = useRef<HTMLFormElement>(null)
   useEffect(() => form.current?.submit(), [])
   return (
@@ -58,14 +62,18 @@ export const handoffRetryDelaysMs = [500, 1_500, 4_000]
 /** No answer, a reset proxy connection (502, 15 Dec), or a busy or restarting server: worth another try. */
 const transient = (error: unknown): error is ApiError =>
   error instanceof ApiError &&
-  (error.code === "network" || ([429, 502, 503, 504].includes(error.status) && error.code !== "invalid_response"))
+  (error.code === "network" ||
+    ([429, 502, 503, 504].includes(error.status) && error.code !== "invalid_response" && error.code !== "maintenance"))
 
 /** A sign-in that ended on the error page after its retries: always reported (sentry-report.ts drops a bare 502 as an outage). */
 export class HandoffFailed extends Error {
   readonly code = "handoff_failed"
   readonly reference?: string
   readonly requestId?: string
-  constructor(readonly last: ApiError, attempts: number) {
+  constructor(
+    readonly last: ApiError,
+    attempts: number,
+  ) {
     super(`Sign-in handoff failed after ${attempts} attempts: ${last.status} ${last.code}`, { cause: last })
     this.reference = last.reference
     this.requestId = last.requestId
@@ -124,7 +132,7 @@ function Handoff({ transaction }: { transaction: string }) {
     if (callback) form.current?.submit()
   }, [callback])
 
-  if (issue.isError) return <Problem error={issue.error} />
+  if (issue.isError) return <Problem error={issue.error} transaction={transaction} />
   if (!issue.data) return <Spinner />
   if (!callback) return <Problem error={new Error("unexpected callback origin")} />
   return (
@@ -139,7 +147,7 @@ function Handoff({ transaction }: { transaction: string }) {
   )
 }
 
-/** The edge's callback on the preview or tunnel host; only an https origin is accepted. */
+/** The edge's callback on the tunnel host; only an https origin is accepted. */
 function callbackUrl(origin: string): string | undefined {
   try {
     const url = new URL(origin)
@@ -150,10 +158,25 @@ function callbackUrl(origin: string): string | undefined {
   }
 }
 
-export function Problem({ error }: { error: Error }) {
+export function Problem({ error, transaction = "" }: { error: Error; transaction?: string }) {
   const status = error instanceof ApiError ? error.status : 0
   // An ended console session is already on its way to sign-in (confirmSession), back to this page.
   if (status === 401) return <Spinner />
+  if (error instanceof ApiError && error.code === "team_sso_required") {
+    // Signs out first: the SSO sign-in is a new one.
+    const again = `/.paperboat/access/login?switch=1&transaction_id=${encodeURIComponent(transaction)}`
+    return (
+      <div className="flex w-full flex-col gap-6">
+        <Heading
+          title="Sign in with your company’s SSO"
+          text="The team this tunnel is shared with requires it. Use your work email."
+        />
+        <Button size="lg" className={brandPrimary} render={<a href={again} />} nativeButton={false}>
+          Sign in
+        </Button>
+      </div>
+    )
+  }
   if (status === 404 || status === 410 || (error instanceof ApiError && /expired/.test(error.code))) return <Expired />
   return (
     <Outcome icon={<XCircleIcon className="size-8 text-white" />} title="Couldn’t sign you in">
@@ -168,7 +191,7 @@ export function Problem({ error }: { error: Error }) {
 function Expired() {
   return (
     <Outcome icon={<XCircleIcon className="size-8 text-white" />} title="This sign-in link expired">
-      Open the preview or tunnel address again.
+      Open the tunnel’s address again.
     </Outcome>
   )
 }

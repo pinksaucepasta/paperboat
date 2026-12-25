@@ -406,6 +406,10 @@ func TestControlClientClassifiesNotAssignedAndUnreachableRepository(t *testing.T
 	if _, err := client.RepositoryAccess(context.Background()); !errors.Is(err, ErrRepositoryUnreachable) {
 		t.Fatalf("unreachable repository error = %v", err)
 	}
+	accessCode = "repository_not_allowed"
+	if _, err := client.RepositoryAccess(context.Background()); !errors.Is(err, ErrRepositoryNotAllowed) || !parkedReason(err) || retryableSyncError(err) {
+		t.Fatalf("a repository the policy refuses = %v", err)
+	}
 	accessStatus, accessCode = http.StatusServiceUnavailable, "access_uncertain"
 	if _, err := client.RepositoryAccess(context.Background()); errors.Is(err, ErrRepositoryUnreachable) || !errors.Is(err, ErrControlClientInvalid) {
 		t.Fatalf("uncertain access error = %v", err)

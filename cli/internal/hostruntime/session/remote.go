@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/history"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
 	"sync"
 )
 
@@ -56,7 +58,8 @@ func (m *RemoteManager) Create(ctx context.Context, request CreateRequest) (Snap
 	err := m.invoke(ctx, "Create", struct {
 		Request            CreateRequest
 		ManagedEnvironment []string
-	}{request, LaunchEnvironment(ctx)}, &out)
+		Record             *recordings.StartRequest
+	}{request, LaunchEnvironment(ctx), recordings.RequestFrom(ctx)}, &out)
 	return out.V0, err
 }
 
@@ -128,6 +131,14 @@ func (m *RemoteManager) BrowserScreenAttachment(sessionID, attachmentID, account
 		Expectedgeneration uint64
 	}{sessionID, attachmentID, accountID, clientID, expectedGeneration}, &out)
 	return out.V0, out.V1, err
+}
+func (m *RemoteManager) History(sessionID string, request HistoryRequest) (protocol.TerminalHistoryPage, error) {
+	var out struct{ V0 protocol.TerminalHistoryPage }
+	err := m.invoke(context.Background(), "History", struct {
+		Sessionid string
+		Request   HistoryRequest
+	}{sessionID, request}, &out)
+	return out.V0, err
 }
 func (m *RemoteManager) BrowserReplayAttachment(sessionID, attachmentID, accountID, clientID string, expectedGeneration, fromSequence uint64) ([]history.Event, uint64, error) {
 	var out struct {
@@ -349,7 +360,8 @@ func (m *RemoteManager) RestartContext(ctx context.Context, id string) (Snapshot
 	err := m.invoke(ctx, "RestartContext", struct {
 		Sessionid          string
 		ManagedEnvironment []string
-	}{id, LaunchEnvironment(ctx)}, &out)
+		Record             *recordings.StartRequest
+	}{id, LaunchEnvironment(ctx), recordings.RequestFrom(ctx)}, &out)
 	return out.V0, err
 }
 func (m *RemoteManager) RestartAtGenerationContext(ctx context.Context, id string, generation uint64) (Snapshot, error) {

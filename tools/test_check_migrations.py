@@ -30,6 +30,12 @@ class CheckMigrationsTest(unittest.TestCase):
         self.assertEqual(check('x.sql', '-- small-table\n' + plain, None), [])
         self.assertEqual(check('x.sql', '-- +goose Up\nCREATE INDEX CONCURRENTLY i ON paperboat.x(y);\n', None), [])
 
+    def test_an_index_on_a_table_of_the_same_file_passes(self):
+        new = '-- +goose Up\nCREATE TABLE IF NOT EXISTS paperboat.n (\n id text);\nCREATE UNIQUE INDEX i ON paperboat.n (id);\n'
+        self.assertEqual(check('x.sql', new, None), [])
+        self.assertEqual(len(check('x.sql', new + 'CREATE INDEX j ON paperboat.x(y);\n', None)), 1)
+        self.assertEqual(len(check('x.sql', 'CREATE INDEX i ON paperboat.n (id);\n-- +goose Down\nCREATE TABLE paperboat.n (id text);\n', None)), 1)
+
 
 if __name__ == '__main__':
     unittest.main()

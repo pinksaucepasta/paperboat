@@ -12,74 +12,62 @@ import {
 import { hashKey } from "@tanstack/react-query"
 import { createContext, useContext, useState } from "react"
 import type { components, paths } from "@/lib/api-schema"
+import { outlivingThePage } from "@/lib/left-behind"
 import { queryKeys } from "@/lib/query-keys"
 import { usageParams, type UsagePeriod } from "@/lib/usage-period"
 import { useWorkspaceId } from "@/lib/workspace"
 import { withDeadline } from "@/lib/deadline"
+import { answered, bounded, idempotencyKey, isRead, readAnswer, refusal } from "@/lib/request"
 import { sessionVerdict } from "@/lib/session-verdict"
 import { untilNotLeaving, watchLeaving } from "@/lib/session-redirect"
 import { fetchAllPages, type MachinePages } from "@/lib/machine-pages"
 import { checkResponse } from "@/lib/api-validate"
 import { isPhone } from "@/lib/phones"
 import { presence, presenceMatters, presenceRead } from "@/lib/presence"
-import { traceFrom, type ServerTrace } from "@/lib/error-reference"
+import { ApiError, isFinalRefusal } from "@/lib/api-error"
+import { traceFrom } from "@/lib/error-reference"
 import { useHydrated } from "@/lib/use-hydrated"
+import { maintenance, maintenanceFrom, maintenanceOver, startMaintenance } from "@/lib/maintenance"
 
-/** Error envelope returned by the control plane: `{ error: { code, message } }`. */
-export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message: string,
-    /** The error's `details`, for errors whose next step needs them (e.g. sso_review_required). */
-    readonly details?: unknown,
-    /** The server's Retry-After, in milliseconds, when it sent one (e.g. 429). */
-    readonly retryAfterMs?: number,
-    /** The server's support reference and request id for this answer; absent when no server answered. */
-    trace?: ServerTrace,
-  ) {
-    super(message)
-    this.reference = trace?.reference
-    this.requestId = trace?.requestId
-  }
-  readonly reference?: string
-  readonly requestId?: string
-}
+export { ApiError, idempotencyKey, isFinalRefusal }
 
-type ErrorBody = { code?: string; message?: string; details?: unknown; support_reference?: string; request_id?: string }
-
-/** A refusal retrying cannot fix, whose sentence the page shows instead of "Couldn't load": a 403. */
-export const isFinalRefusal = (error: unknown): error is ApiError => error instanceof ApiError && error.status === 403
-
-/** Retry-After in milliseconds (seconds or an HTTP date), bounded to 10 minutes. */
-export function retryAfterMs(response: Response, now = Date.now()): number | undefined {
-  const value = response.headers.get("retry-after")?.trim()
-  if (!value) return undefined
-  const ms = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - now
-  return Number.isFinite(ms) ? Math.min(Math.max(ms, 0), 600_000) : undefined
-}
-
-/** How long a read may take before it fails as unanswered. */
-const readTimeoutMs = 30_000
+/** What a failure without the server's own words is called. */
+export const unavailable = { code: "unavailable", message: "Paperboat is temporarily unavailable." }
 
 /**
- * A request that never got an answer (offline, a dropped connection) fails in the browser with
- * "Failed to fetch"; people are told what happened instead. Cancelled requests stay cancelled.
+ * Asks the console's own origin.
+ *
+ * Maintenance is decided here and nowhere else: a refused read waits and asks again when it is over, so its page only
+ * loads longer; a refused change fails, because only the person may send it again. components/maintenance.tsx covers the page.
  */
-export async function send(input: string, init?: RequestInit): Promise<Response> {
-  // A read the server never answers would hang its page, so reads always have a deadline (a
-  // caller's signal adds cancellation, it doesn't remove it); writes, streams and uploads don't.
-  const reads = !init?.method || init.method === "GET"
-  const signal = reads ? withDeadline(init?.signal, readTimeoutMs) : (init?.signal ?? undefined)
-  try {
-    return await fetch(input, { ...init, signal })
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") throw error
-    if (error instanceof DOMException && error.name === "TimeoutError")
-      throw new ApiError(0, "timeout", "Paperboat took too long to answer. Try again.")
-    throw new ApiError(0, "network", "Couldn’t reach Paperboat. Check your connection and try again.")
-  }
+export function send(input: string, init?: RequestInit): Promise<Response> {
+  const reads = isRead(init)
+  return answered(
+    {
+      timeout: "Paperboat took too long to answer. Try again.",
+      network: "Couldn’t reach Paperboat. Check your connection and try again.",
+    },
+    async () => {
+      for (;;) {
+        // Waited for only then: the request otherwise starts at once, so that cancelling it reaches fetch.
+        if (maintenance()) {
+          if (!reads) throw refusedChange()
+          await maintenanceOver(init?.signal)
+        }
+        const response = reads
+          ? await fetch(input, bounded(init))
+          : await outlivingThePage(init ?? {}, (each) => fetch(input, each))
+        const found = await maintenanceFrom(response)
+        if (!found) return response
+        startMaintenance(found)
+      }
+    },
+  )
 }
+
+/** Read once the cover is gone, beside the button that was pressed. */
+const refusedChange = () =>
+  new ApiError(503, "maintenance", "Paperboat was under maintenance, so nothing was changed. Try again.")
 
 /**
  * After a 401, asks `/me` what it meant (sessionVerdict): returns when the session is valid, sends
@@ -146,25 +134,12 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { accept: "application/json", ...init?.headers },
   })
   if (response.status === 401) {
-    // Unknown paths also answer 401 (NOTES.md): with the session confirmed, this one is missing.
+    // With the session confirmed, this one refuses it.
     await confirmSession(here)
     throw new ApiError(404, "not_found", "This isn't available yet.", undefined, undefined, traceFrom(response))
   }
-  const body = (await response.json().catch(() => null)) as {
-    data?: T
-    error?: ErrorBody
-  } | null
-  if (!response.ok || !body || body.data === undefined) {
-    const code = body?.error?.code ?? "unavailable"
-    throw new ApiError(
-      response.status,
-      code,
-      sentences[code] ?? body?.error?.message ?? "Paperboat is temporarily unavailable.",
-      body?.error?.details,
-      retryAfterMs(response),
-      traceFrom(response, body?.error),
-    )
-  }
+  const body = await readAnswer<T>(response)
+  if (!response.ok || body?.data === undefined) throw refusal(response, body?.error, unavailable, sentences)
   return checked(init?.method, path, body.data, response)
 }
 
@@ -191,8 +166,6 @@ const sentences: Record<string, string> = {
   team_private_access_off:
     "The team has not allowed private access to its shared machines. Ask a team owner or admin to turn it on.",
   github_app_not_installed: "Install the Paperboat app on your GitHub account to use its repositories.",
-  github_connection_in_use:
-    "Config sync is using GitHub right now. Stop syncing config on your machines first, then disconnect.",
   transfer_too_large:
     "This file is over 2 GB. Switch File transfers to Unlimited in Account, then send it over a direct connection or your own relay.",
   file_transfer_path_not_allowed:
@@ -202,8 +175,7 @@ const sentences: Record<string, string> = {
   scim_needs_addon: "Directory sync needs the SCIM add-on. Add it under Billing.",
   addon_unavailable: "This add-on is not available for sale yet.",
   refund_policy_required: "Accept the Refund Policy to add or change an add-on.",
-  team_suspended:
-    "This team is suspended, so changes are paused. Ask the team owner to restore billing or resume the team.",
+  team_suspended: "This team is suspended, so changes are paused. Ask the team owner or your admin to resume it.",
 }
 
 /** For actions the server answers without a body (200/202/204), such as closing a terminal. */
@@ -213,24 +185,7 @@ export async function apiAction(path: string, init: RequestInit): Promise<void> 
     headers: { accept: "application/json", "idempotency-key": idempotencyKey(), ...init.headers },
   })
   if (response.ok) return
-  const body = (await response.json().catch(() => null)) as { error?: ErrorBody } | null
-  throw new ApiError(
-    response.status,
-    body?.error?.code ?? "unavailable",
-    body?.error?.message ?? "Paperboat is temporarily unavailable.",
-    undefined,
-    undefined,
-    traceFrom(response, body?.error),
-  )
-}
-
-/**
- * A random request key. `crypto.randomUUID` exists only on HTTPS pages; `getRandomValues`
- * works everywhere, including the console opened by Tailscale IP during development.
- */
-export function idempotencyKey(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(16))
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")
+  throw refusal(response, (await readAnswer(response))?.error, unavailable)
 }
 
 /** Hashes of queries whose data the server rendered with (see `ServerData`). */
@@ -254,7 +209,14 @@ export function useApiQuery<TQueryFnData, TError = Error, TData = TQueryFnData, 
   const [failure, setFailure] = useState<TError | null>(null)
   if (query.error && query.error !== failure) setFailure(query.error)
   if (!hydrated && !fromServer)
-    return withFields(query, { data: undefined, error: null, status: "pending", isPending: true, isError: false, isSuccess: false })
+    return withFields(query, {
+      data: undefined,
+      error: null,
+      status: "pending",
+      isPending: true,
+      isError: false,
+      isSuccess: false,
+    })
   if (failure && query.data === undefined && query.isPending && query.errorUpdateCount)
     return withFields(query, { error: failure, status: "error", isPending: false, isError: true })
   return query
@@ -272,7 +234,10 @@ export function withFields<T extends object>(query: T, fields: Record<string, un
 export type Schemas = components["schemas"]
 
 /** The `data` of a path's successful JSON response, as the server documents it. */
-export type Data<P extends keyof paths, M extends "get" | "post" | "put" | "patch" | "delete" = "get"> = paths[P][M] extends {
+export type Data<
+  P extends keyof paths,
+  M extends "get" | "post" | "put" | "patch" | "delete" = "get",
+> = paths[P][M] extends {
   responses: infer R
 }
   ? R extends { 200: { content: { "application/json": { data?: infer T } } } }
@@ -307,12 +272,12 @@ export const meQuery = queryOptions({
 export async function optionalMe(signal?: AbortSignal): Promise<Me | null> {
   const response = await send("/api/v1/me", { signal, headers: { accept: "application/json" } })
   if (response.status === 401) return null
-  const body = (await response.json().catch(() => null)) as { data?: Me; error?: ErrorBody } | null
-  if (!response.ok || !body || body.data === undefined)
+  const body = await readAnswer<Me>(response)
+  if (!response.ok || body?.data === undefined)
     throw new ApiError(
       response.status,
-      "unavailable",
-      "Paperboat is temporarily unavailable.",
+      unavailable.code,
+      unavailable.message,
       undefined,
       undefined,
       traceFrom(response, body?.error),
@@ -351,7 +316,7 @@ const personal: Workspace = {
   kind: "personal",
   role: "owner",
   // Its real default access is unknown here, so new links start closed.
-  default_access: { previews: "private", tunnels: "private" },
+  default_access: { tunnels: "private" },
 }
 
 export const workspacesQuery = queryOptions({
@@ -385,7 +350,10 @@ export const machinesQuery = (workspace: string) =>
   })
 
 /** A list to pick a machine for a terminal, port or folder from: phones host none. */
-const computers = (page: MachinePage): MachinePage => ({ ...page, items: page.items.filter((machine) => !isPhone(machine)) })
+const computers = (page: MachinePage): MachinePage => ({
+  ...page,
+  items: page.items.filter((machine) => !isPhone(machine)),
+})
 
 /** Machines in use (revoked and disconnected ones are left out), by state and platform. */
 export type MachineSummary = Data<"/v1/machines/summary">
@@ -486,7 +454,11 @@ export function trafficBreakdown(measured: Measured, source: TrafficSource): Tra
   if (source !== "all") return result
   const { upload_bytes: upload, download_bytes: download } = measured
   const { direct, relay, edge } = result.byPath
-  return { upload, download, byPath: { direct, relay, edge, other: Math.max(0, upload + download - direct - relay - edge) } }
+  return {
+    upload,
+    download,
+    byPath: { direct, relay, edge, other: Math.max(0, upload + download - direct - relay - edge) },
+  }
 }
 
 export type UpdateObservation = Schemas["UpdateObservation"]
@@ -499,17 +471,20 @@ export type UpdateState = UpdateObservation["state"]
 export async function approveUpdate(workspace: string, machineId: string, targetVersion: string): Promise<void> {
   const machine = encodeURIComponent(machineId)
   const selector = `?workspace=${encodeURIComponent(workspace)}`
-  const approval = await api<Data<"/v1/machines/{machine_id}/maintenance-approvals", "post">>(`machines/${machine}/maintenance-approvals${selector}`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "idempotency-key": idempotencyKey() },
-    body: JSON.stringify({ action: "update", target_version: targetVersion, reason: "Approved from the console" }),
-  })
+  const approval = await api<Data<"/v1/machines/{machine_id}/maintenance-approvals", "post">>(
+    `machines/${machine}/maintenance-approvals${selector}`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json", "idempotency-key": idempotencyKey() },
+      body: JSON.stringify({ action: "update", target_version: targetVersion, reason: "Approved from the console" }),
+    },
+  )
   await api(`machines/${machine}/maintenance-approvals/${encodeURIComponent(approval.id)}/approve${selector}`, {
     method: "POST",
   })
 }
 
-/** One of Paperboat's edge regions (previews and tunnels). Nodes are never listed: users see regions. */
+/** One of Paperboat's edge regions (tunnels). Nodes are never listed: users see regions. */
 export type Edge = Data<"/v1/edges">["items"][number]
 
 export const edgesQuery = queryOptions({
@@ -564,6 +539,22 @@ export function machineOwner(machine: Machine, me: Me | undefined): "you" | "tea
   return machine.owner_account === me.id ? "you" : "shared"
 }
 
+/** Who the machine belongs to, in words: "You", the team's name or "Shared with you"; nothing until that is known. */
+export function useOwnerName(machine: Machine): string | undefined {
+  const { data: me } = useApiQuery(meQuery)
+  const teams = useApiQuery(workspacesQuery)
+  const owner = machineOwner(machine, me)
+  if (owner === "team") return teams.data?.find((team) => team.id === machine.owner_team_id)?.name ?? "Your team"
+  return owner === "you" ? "You" : owner === "shared" ? "Shared with you" : undefined
+}
+
+/**
+ * Whether you may change what the workspace shares (settings.manage in server/internal/teams/roles.go): your personal
+ * workspace, or a team you own or administer. True until the workspace is known, so a button does not appear late.
+ */
+export const managesWorkspace = (workspace: Pick<Workspace, "kind" | "role"> | undefined) =>
+  !workspace || workspace.kind === "personal" || workspace.role === "owner" || workspace.role === "admin"
+
 /** The selected workspace, falling back to Personal when the saved one is no longer available. */
 export function useWorkspace(): Workspace | undefined {
   const id = useWorkspaceId()
@@ -599,7 +590,9 @@ export function usePhones(enabled: boolean) {
 
 /** The machines any list has loaded into this browser, in one workspace or all of them. */
 export function loadedMachines(client: QueryClient, workspace?: string): Machine[] {
-  const lists = client.getQueriesData<{ items?: Machine[] }>({ queryKey: ["machines", ...(workspace ? [workspace] : [])] })
+  const lists = client.getQueriesData<{ items?: Machine[] }>({
+    queryKey: ["machines", ...(workspace ? [workspace] : [])],
+  })
   const machines = lists.flatMap(([, page]) => page?.items ?? []).filter((item) => item.alias !== undefined)
   return [...new Map(machines.map((machine) => [machine.id, machine])).values()]
 }
@@ -642,7 +635,7 @@ export async function allPages<T>(
 }
 
 /**
- * What each machine is running: open terminal sessions, active tunnels and active previews, from
+ * What each machine is running: open terminal sessions, active tunnels, from
  * the server's per-machine counts (one computation serves every tab, at most 10 s old). Machines
  * running nothing are left out; when the server stopped short (`truncated`), a machine it left out
  * is unknown rather than idle.
@@ -656,10 +649,7 @@ export const runningQuery = (workspace: string) =>
         { signal },
       )
       const counts = new Map(
-        data.items.map(({ machine_id, terminals, tunnels, previews }) => [
-          machine_id,
-          { terminals, tunnels, previews },
-        ]),
+        data.items.map(({ machine_id, terminals, tunnels }) => [machine_id, { terminals, tunnels }]),
       )
       return { counts, truncated: data.truncated }
     },

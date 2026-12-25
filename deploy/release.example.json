@@ -10,16 +10,19 @@
   "upgrade_steps": "5,25,50",
   "upgrade_hold_seconds": 600,
   "region_seconds": 600,
-  "settle_seconds": 300,
   "interval": 60,
-  "vantages": [
-    {"name": "device", "host": "root@<probe device>", "check": "docker exec pb-canary python3 /opt/probe/status_report.py --check"}
-  ],
-  "canary_machines": [
-    {"host": "root@<probe device>", "container": "pb-canary-a"},
-    {"host": "root@<probe device>", "container": "pb-canary-b"},
-    {"host": "root@<probe device>", "container": "pb-pair"}
-  ],
+  "checks": "python3 deploy/direct_checks.py ~/.config/paperboat-release/release.json",
+  "direct_checks": {
+    "net_urls": ["https://<a site outside Paperboat>/", "https://<another one>/"],
+    "checks": [
+      {"unit": "api", "kind": "http", "url": "https://<PAPERBOAT_API_HOST>/readyz"},
+      {"unit": "console", "kind": "http", "url": "https://<console host>/"}
+    ],
+    "edge_check_url": "https://<a link name nobody has published>/",
+    "edge_status": 404,
+    "edge_expect": "Page not found"
+  },
+  "status": {"url": "https://<status page host>", "key_file": "~/.config/paperboat-status/host-deploy.key"},
   "regions": [
     {"name": "india", "host": "root@<india node>"},
     {"name": "eu", "host": "root@<eu node>"},

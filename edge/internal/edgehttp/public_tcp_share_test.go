@@ -254,13 +254,13 @@ func TestPublicTCPCurrentDecisionPrefersAttachedCarrier(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := test.attached
-			carrier, _ := testEdgePreviewCarrierPair(t, datacarrier.Identity{AccountID: d.Binding.AccountID, HostID: d.Binding.HostID, TunnelID: d.Binding.TunnelID, ConnectorID: d.ConnectorID, SessionID: d.SessionID, ProcessGeneration: d.ProcessGeneration, Generation: d.ConfigGeneration})
+			carrier, _ := testEdgeLeaseCarrierPair(t, datacarrier.Identity{AccountID: d.Binding.AccountID, HostID: d.Binding.HostID, TunnelID: d.Binding.TunnelID, ConnectorID: d.ConnectorID, SessionID: d.SessionID, ProcessGeneration: d.ProcessGeneration, Generation: d.ConfigGeneration})
 			routes, err := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer routes.Close()
-			if err := routes.Attach(carrier); err != nil {
+			if err := routes.AttachReplica(carrier, "key", "thumb", replicaState(replicaRule(), carrier.Identity().Generation, "assignment_1", "region_01", time.Millisecond, 8)); err != nil {
 				t.Fatal(err)
 			}
 			authority := &publicTCPAuthorityFixture{}

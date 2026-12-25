@@ -23,10 +23,16 @@ const faq = [
 ]
 
 const uses = [
-  { title: "Your editor, remote", text: "VS Code, Cursor or Zed on the big box under your desk, from a laptop anywhere." },
-  { title: "Deploys with rsync", text: "Push a site or a build to a server with the rsync line you already know." },
+  {
+    title: "Your editor, remote",
+    text: "VS Code, Cursor or Zed on the big box under your desk, from a laptop anywhere.",
+  },
+  { title: "Deploys with rsync", text: "Push a site or a build to a server with the rsync command you already know." },
   { title: "A box behind your router", text: "The machine at home needs no public address and no port forwarded." },
-  { title: "A contractor for a week", text: "Give SSH to one machine, then take it back. No key to hunt down afterwards." },
+  {
+    title: "A contractor for a week",
+    text: "Give SSH to one machine, then take it back. No key to hunt down afterwards.",
+  },
 ]
 
 const commands: [string, string][] = [
@@ -48,7 +54,9 @@ const commands: [string, string][] = [
   uses={uses}
   commands={commands}
 >
-  <p slot="lede">ssh, scp, sftp and rsync to every machine you own. Paperboat handles the keys, and no port is open to the internet.</p>
+  <p slot="lede">
+    ssh, scp, sftp and rsync to every machine you own. Paperboat handles the keys, and no port is open to the internet.
+  </p>
 
   <div slot="visual" class="stage hv">
     <div class="editor dark">
@@ -61,7 +69,7 @@ const commands: [string, string][] = [
           <li>go.mod</li>
           <li>README.md</li>
         </ul>
-<pre class="d-mono"><span class="dim">1</span>  package main
+        <pre class="d-mono"><span class="dim">1</span>  package main
 <span class="dim">2</span>
 <span class="dim">3</span>  func main() {"{"}
 <span class="dim">4</span>      serve(":8080")
@@ -79,8 +87,19 @@ const commands: [string, string][] = [
     </div>
   </div>
 
-  <Row id="tools-title" title="Your tools just work" points={["Every machine gets an SSH host name", "VS Code Remote-SSH, Cursor and Zed", "Git, scp, sftp and plain rsync"]}>
-    <p>Anything that reads your SSH config connects like it would to any other server. Nothing new to learn.</p>
+  <Row
+    id="tools-title"
+    title="Your tools just work"
+    points={[
+      "Every machine gets an SSH host name",
+      "VS Code Remote-SSH, Cursor and Zed",
+      "Git, scp, sftp and plain rsync",
+    ]}
+  >
+    <p>
+      Anything that reads your SSH config connects like it would to any other server. Nothing new to learn. A machine
+      answers to <code>studio.{sshDomain}</code>.
+    </p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float uses-host">
@@ -96,8 +115,20 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row id="keys-title" title="No keys to manage" flip points={["Your key stays on your computer", "Short-lived certificates, renewed for you", "Host keys checked before anything is sent"]}>
-    <p>You never edit authorized_keys or paste a public key into chat. Access comes from certificates that follow your permissions.</p>
+  <Row
+    id="keys-title"
+    title="No keys to manage"
+    flip
+    points={[
+      "Your key stays on your computer",
+      "Short-lived certificates, renewed for you",
+      "Host keys checked before anything is sent",
+    ]}
+  >
+    <p>
+      You never edit authorized_keys or paste a public key into chat. Access comes from certificates that follow your
+      permissions.
+    </p>
     <Fragment slot="stage">
       <div class="back d-float">
         <div class="fhead"><b>Your SSH key</b><span>managed</span></div>
@@ -118,7 +149,15 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row id="access-title" title="Access you can take back" points={["Give one person SSH to one machine", "Remove it, and their open sessions are cut", "Every session's start and end in the audit log"]}>
+  <Row
+    id="access-title"
+    title="Access you can take back"
+    points={[
+      "Give one person SSH to one machine",
+      "Remove it, and their open sessions are cut",
+      "Every session's start and end in the audit log",
+    ]}
+  >
     <p>A contractor needs staging for a week. Give it, then take it back in one step, with nothing left behind.</p>
     <Fragment slot="stage">
       <div class="back d-float">
@@ -136,12 +175,17 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row id="doctor-title" title="When it fails, you know why" flip points={["The reason, in plain words", "What to do next", "<code>pb ssh doctor</code> checks each step for you"]}>
+  <Row
+    id="doctor-title"
+    title="When it fails, you know why"
+    flip
+    points={["The reason, in plain words", "What to do next", "<code>pb ssh doctor</code> checks each step for you"]}
+  >
     <p>No more staring at "Connection refused". Paperboat says which step failed and how to fix it.</p>
     <Fragment slot="stage">
       <div class="back dark">
         <div class="bar d-mono">Without Paperboat</div>
-<pre class="d-mono">$ ssh studio
+        <pre class="d-mono">$ ssh studio
 <span class="dim">ssh: connect to host studio port 22:
 Connection refused</span></pre>
       </div>

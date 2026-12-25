@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 )
 
@@ -24,25 +24,18 @@ type ResourceConfig struct {
 }
 
 type ResourceAPI interface {
-	ListRoutes(context.Context, previewtunnelapi.RequestContext, string, string, int) (RoutePage, error)
-	GetRoute(context.Context, previewtunnelapi.RequestContext, string, string) (RouteView, error)
-	CreateRoute(context.Context, previewtunnelapi.RequestContext, string, RouteCreateRequest) (RouteMutationResult, error)
-	PatchRoute(context.Context, previewtunnelapi.RequestContext, string, string, RoutePatchRequest) (RouteMutationResult, error)
-	DeleteRoute(context.Context, previewtunnelapi.RequestContext, string, string, ResourceMutationInput) (RouteMutationResult, error)
+	ListRoutes(context.Context, tunnelapi.RequestContext, string, string, int) (RoutePage, error)
+	GetRoute(context.Context, tunnelapi.RequestContext, string, string) (RouteView, error)
+	CreateRoute(context.Context, tunnelapi.RequestContext, string, RouteCreateRequest) (RouteMutationResult, error)
+	PatchRoute(context.Context, tunnelapi.RequestContext, string, string, RoutePatchRequest) (RouteMutationResult, error)
+	DeleteRoute(context.Context, tunnelapi.RequestContext, string, string, ResourceMutationInput) (RouteMutationResult, error)
 
-	ListDomains(context.Context, previewtunnelapi.RequestContext, string, string, int) (DomainPage, error)
-	GetDomain(context.Context, previewtunnelapi.RequestContext, string, string) (DomainView, error)
-	CreateDomain(context.Context, previewtunnelapi.RequestContext, string, DomainCreateRequest) (DomainMutationResult, error)
-	DeleteDomain(context.Context, previewtunnelapi.RequestContext, string, string, ResourceMutationInput) (DomainMutationResult, error)
+	ListDomains(context.Context, tunnelapi.RequestContext, string, string, int) (DomainPage, error)
+	GetDomain(context.Context, tunnelapi.RequestContext, string, string) (DomainView, error)
+	CreateDomain(context.Context, tunnelapi.RequestContext, string, DomainCreateRequest) (DomainMutationResult, error)
+	DeleteDomain(context.Context, tunnelapi.RequestContext, string, string, ResourceMutationInput) (DomainMutationResult, error)
 
-	ListTunnelLogs(context.Context, previewtunnelapi.RequestContext, string, string, int) (LogPage, error)
-	ListPreviewLogs(context.Context, previewtunnelapi.RequestContext, string, string, int) (LogPage, error)
-}
-
-// PreviewLogAPI is kept independent from the lifecycle PreviewTunnelAPI so a
-// browser cannot accidentally gain access to enrollment or write-only data.
-type PreviewLogAPI interface {
-	ListPreviewLogs(context.Context, previewtunnelapi.RequestContext, string, string, int) (LogPage, error)
+	ListTunnelLogs(context.Context, tunnelapi.RequestContext, string, string, int) (LogPage, error)
 }
 
 type ResourceMutationInput struct {
@@ -67,7 +60,9 @@ type RouteCreateRequest struct {
 	RewriteRules *tunnelrouterules.Rules
 	// ProxyProtocol puts the client's address in front of a udp route's packets: off (default), first or every.
 	ProxyProtocol string
-	Mutation      ResourceMutationInput
+	// Region is the region of the workspace's own edges a public TCP or UDP port is in (id or exact name); empty for the primary one.
+	Region   string
+	Mutation ResourceMutationInput
 }
 
 type RoutePatchRequest struct {
@@ -138,17 +133,17 @@ type DomainView = tunnelv1.Domain
 type DomainPage = tunnelv1.DomainPage
 
 type RouteMutationResult struct {
-	Route     RouteView                  `json:"route"`
-	Operation previewtunnelapi.Operation `json:"operation"`
-	Replayed  bool                       `json:"replayed"`
-	Changed   bool                       `json:"changed"`
+	Route     RouteView           `json:"route"`
+	Operation tunnelapi.Operation `json:"operation"`
+	Replayed  bool                `json:"replayed"`
+	Changed   bool                `json:"changed"`
 }
 
 type DomainMutationResult struct {
-	Domain    DomainView                 `json:"domain"`
-	Operation previewtunnelapi.Operation `json:"operation"`
-	Replayed  bool                       `json:"replayed"`
-	Changed   bool                       `json:"changed"`
+	Domain    DomainView          `json:"domain"`
+	Operation tunnelapi.Operation `json:"operation"`
+	Replayed  bool                `json:"replayed"`
+	Changed   bool                `json:"changed"`
 }
 
 type LogEntry = tunnelv1.LogEntry
@@ -170,6 +165,7 @@ type ResourceRepository interface {
 	VerifyHost(context.Context, string, string) error
 	ListResourceRoutes(context.Context, string, string, *ListPosition, int) ([]dbsqlc.TunnelRoute, error)
 	GetResourceRoute(context.Context, string, string, string) (dbsqlc.TunnelRoute, error)
+	EntryRegion(context.Context, string) (EntryRegion, error)
 	CreateResourceRoute(context.Context, RouteRecord) (ResourceMutationRecord, error)
 	PatchResourceRoute(context.Context, RouteRecord) (ResourceMutationRecord, error)
 	DeleteResourceRoute(context.Context, RouteRecord) (ResourceMutationRecord, error)
@@ -178,14 +174,12 @@ type ResourceRepository interface {
 	VerifiedWorkspaceDomains(context.Context, []string) (map[string]bool, error)
 	CreateResourceDomain(context.Context, DomainRecord) (ResourceMutationRecord, error)
 	DeleteResourceDomain(context.Context, DomainRecord) (ResourceMutationRecord, error)
-	ListResourceTunnelLogs(context.Context, string, string, int64, int) ([]dbsqlc.ListTunnelLogsV1Row, error)
-	ListResourcePreviewLogs(context.Context, string, string, int64, int) ([]dbsqlc.TunnelLogEntry, error)
+	ListResourceTunnelLogs(context.Context, string, string, int64, int) ([]dbsqlc.TunnelLogEntry, error)
 }
 
 type RouteRecord struct {
 	OperationID          string
 	AuditEventID         string
-	ParentAuditEventID   string
 	AccountID            string
 	TunnelID             string
 	RouteID              string
@@ -232,12 +226,12 @@ type RouteRecord struct {
 	// ProxyProtocol is off, first or every; ProxyProtocolSet when a patch replaces it.
 	ProxyProtocol    string
 	ProxyProtocolSet bool
+	Region           string
 }
 
 type DomainRecord struct {
 	OperationID         string
 	AuditEventID        string
-	ParentAuditEventID  string
 	AccountID           string
 	TunnelID            string
 	DomainID            string

@@ -19,9 +19,9 @@ pb env remove [flags]
 ### Options
 
 ```
-      --confirm string   exact confirmation phrase: REMOVE LOCAL ENV <account_id>
-  -h, --help             help for remove
-      --json             print canonical JSON
+  -h, --help   help for remove
+      --json   print canonical JSON
+      --yes    do not ask for confirmation
 ```
 
 ### Options inherited from parent commands

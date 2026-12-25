@@ -14,10 +14,21 @@ import {
 } from "@/lib/config-sync"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { Section, SettingRow } from "@/components/section"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorMessage } from "@/components/error-reference"
+
+/** Whether this page has the Approve button for the machine's waiting changes. */
+export const canApprove = (environment: ConfigEnvironment) =>
+  environment.assignment_version !== undefined &&
+  Boolean(environment.repository_name && environment.remote_revision && environment.review?.length)
+
+/** Whether Pull and Push are offered. */
+export const canForce = (environment: ConfigEnvironment) =>
+  environment.assignment_version !== undefined &&
+  Boolean(environment.repository_name && environment.remote_revision) &&
+  environment.consent_state !== "pending"
 
 /** What can be done to a machine's sync from here; conflicts themselves are resolved in Git, on the machine. */
 export function SyncActions({ environment }: { environment: ConfigEnvironment }) {
@@ -28,8 +39,8 @@ export function SyncActions({ environment }: { environment: ConfigEnvironment })
   const approve = useMutation({ mutationFn: () => approveConfigRevision(environment), onSuccess: refresh })
   if (!fenced) return null
   const pending = environment.consent_state === "pending"
-  const waiting = (environment.review?.length ?? 0) > 0 && Boolean(environment.remote_revision)
-  const force = environment.remote_revision && !pending
+  const waiting = canApprove(environment)
+  const force = canForce(environment)
   const mode = environment.mode
   return (
     <Section title="Manage">
@@ -38,14 +49,12 @@ export function SyncActions({ environment }: { environment: ConfigEnvironment })
           label="Syncing is waiting for you"
           description="Read what syncing keeps in the repository, then accept."
         >
-          <Button size="sm" onClick={() => setDialog("terms")}>
-            Review and accept
-          </Button>
+          <Button onClick={() => setDialog("terms")}>Review and accept</Button>
         </SettingRow>
       )}
       {waiting && (
         <SettingRow label="Approve repository changes" description="The machine applies them once you approve.">
-          <Button size="sm" disabled={approve.isPending} onClick={() => approve.mutate()}>
+          <Button disabled={approve.isPending} onClick={() => approve.mutate()}>
             {approve.isPending ? "Approving…" : "Approve"}
           </Button>
         </SettingRow>
@@ -57,21 +66,21 @@ export function SyncActions({ environment }: { environment: ConfigEnvironment })
       )}
       {force && mode !== "push_only" && (
         <SettingRow label="Pull from repository" description="Replace this machine’s files with the repository’s.">
-          <Button variant="outline" size="sm" onClick={() => setDialog("force_pull")}>
+          <Button variant="outline" onClick={() => setDialog("force_pull")}>
             Pull…
           </Button>
         </SettingRow>
       )}
       {force && mode !== "pull_only" && (
         <SettingRow label="Push to repository" description="Replace the repository’s files with this machine’s.">
-          <Button variant="outline" size="sm" onClick={() => setDialog("force_push")}>
+          <Button variant="outline" onClick={() => setDialog("force_push")}>
             Push…
           </Button>
         </SettingRow>
       )}
       {!pending && (
         <SettingRow label="Stop syncing" description="The machine stops syncing at once.">
-          <Button variant="outline" size="sm" onClick={() => setDialog("remove")}>
+          <Button variant="outline" onClick={() => setDialog("remove")}>
             Stop syncing…
           </Button>
         </SettingRow>

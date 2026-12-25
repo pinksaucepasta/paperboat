@@ -14,10 +14,10 @@ import (
 
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
@@ -103,7 +103,7 @@ VALUES($1,'default','1.0',$2,'ready',true,now(),$3,$3,ARRAY['edge']::text[],ARRA
 
 	// The worker attaches; the edges a and b observe their carriers ready (node c never gets one).
 	carriers := &runtimeattachment.Service{DB: database}
-	proof := previewattachment.MachineProof{UserID: f.account, MachineID: machine, OperationID: "operation_holder", InstallationGeneration: 1}
+	proof := carrierauth.MachineProof{UserID: f.account, MachineID: machine, OperationID: "operation_holder", InstallationGeneration: 1}
 	request := runtimewire.Request{OperationID: proof.OperationID, ProcessID: "process_holder", WorkerGeneration: 1, InstallationGeneration: 1, RuntimeListenPort: 48080}
 	held := map[string]bool{}
 	for pass := range 2 {
@@ -121,7 +121,7 @@ VALUES($1,'default','1.0',$2,'ready',true,now(),$3,$3,ARRAY['edge']::text[],ARRA
 				break
 			}
 			node := carrier.Binding.EdgeNodeID
-			edge := previewattachment.PreviewEdgeIdentity{NodeID: node, ProcessEpoch: carrier.Binding.EdgeProcessEpoch}
+			edge := carrierauth.LeaseEdgeIdentity{NodeID: node, ProcessEpoch: carrier.Binding.EdgeProcessEpoch}
 			if err := carriers.Observe(ctx, edge, []runtimewire.Observation{{RouteID: route, SessionID: carrier.Binding.SessionID, AttachmentGeneration: carrier.AttachmentGeneration, Ready: true}}); err != nil {
 				t.Fatalf("observe on %s: %v", node, err)
 			}

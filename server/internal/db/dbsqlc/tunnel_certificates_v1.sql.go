@@ -59,43 +59,19 @@ SET state = 'active', failure_code = NULL, updated_at = $1
 WHERE tunnel_certificate_records.id = $2
   AND tunnel_certificate_records.domain_generation = $3
   AND tunnel_certificate_records.state = 'staged'
-  AND (
-    (
-      tunnel_certificate_records.target_kind = 'durable_route'
-      AND EXISTS (
-        SELECT 1
-        FROM tunnel_domains AS domain
-        WHERE domain.id = tunnel_certificate_records.domain_id
-          AND domain.account_id = tunnel_certificate_records.account_id
-          AND domain.tunnel_id = tunnel_certificate_records.tunnel_id
-          AND domain.generation = $3
-          AND domain.deleted_at IS NULL
-          AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=domain.workspace_domain_id AND wd.ownership_state='verified')
-          AND domain.conflict_state = 'clear'
-      )
-    ) OR (
-      tunnel_certificate_records.target_kind = 'preview_lease'
-      AND EXISTS (
-      SELECT 1
-      FROM preview_domains AS domain
-      JOIN preview_leases AS lease
-        ON lease.id = domain.preview_id AND lease.account_id = domain.account_id
-      WHERE domain.id = tunnel_certificate_records.domain_id
-        AND domain.account_id = tunnel_certificate_records.account_id
-        AND domain.preview_id = tunnel_certificate_records.preview_id
-        AND domain.generation = $3
-        AND domain.preview_generation = tunnel_certificate_records.preview_generation
-        AND domain.deleted_at IS NULL
-        AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=domain.workspace_domain_id AND wd.ownership_state='verified')
-        AND domain.conflict_state = 'clear'
-        AND lease.generation = domain.preview_generation
-        AND lease.terminal_state = 'active'
-        AND lease.lease_deadline > $1
-        AND (lease.user_deadline IS NULL OR lease.user_deadline > $1)
-      )
-    )
+  AND tunnel_certificate_records.target_kind = 'durable_route'
+  AND EXISTS (
+    SELECT 1
+    FROM tunnel_domains AS domain
+    WHERE domain.id = tunnel_certificate_records.domain_id
+      AND domain.account_id = tunnel_certificate_records.account_id
+      AND domain.tunnel_id = tunnel_certificate_records.tunnel_id
+      AND domain.generation = $3
+      AND domain.deleted_at IS NULL
+      AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=domain.workspace_domain_id AND wd.ownership_state='verified')
+      AND domain.conflict_state = 'clear'
   )
-RETURNING id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, preview_id, preview_generation, preview_state, preview_expires_at, user_account_id
+RETURNING id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, user_account_id
 `
 
 type ActivateTunnelCertificateV1Params struct {
@@ -133,10 +109,6 @@ func (q *Queries) ActivateTunnelCertificateV1(ctx context.Context, arg ActivateT
 		&i.LeafHostname,
 		&i.TargetKind,
 		&i.RouteID,
-		&i.PreviewID,
-		&i.PreviewGeneration,
-		&i.PreviewState,
-		&i.PreviewExpiresAt,
 		&i.UserAccountID,
 	)
 	return i, err
@@ -194,79 +166,6 @@ func (q *Queries) ClearTunnelDomainCertificateOnRevokeV1(ctx context.Context, ar
 		arg.AccountID,
 		arg.CertificateReference,
 		arg.LeafHostname,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const commitPreviewDomainCertificateReadyV1 = `-- name: CommitPreviewDomainCertificateReadyV1 :execrows
-UPDATE preview_domains AS d
-SET certificate_state = 'ready',
-    certificate_reference = $1,
-    certificate_expires_at = $2,
-    certificate_renewal_attempted_at = $3,
-    certificate_failure_code = NULL,
-    caa_state = 'ready',
-    generation = d.generation + 1,
-    updated_at = $3
-FROM preview_leases AS lease
-WHERE d.id = $4
-  AND d.account_id = $5
-  AND d.preview_id = $6
-  AND d.preview_generation = $7
-  AND d.generation = $8
-  AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified')
-  AND d.conflict_state = 'clear'
-  AND d.deleted_at IS NULL
-  AND lease.id = d.preview_id
-  AND lease.account_id = d.account_id
-  AND lease.generation = d.preview_generation
-  AND lease.terminal_state = 'active'
-  AND lease.lease_deadline > $3
-  AND (lease.user_deadline IS NULL OR lease.user_deadline > $3)
-  AND EXISTS (
-    SELECT 1
-    FROM tunnel_certificate_records AS cert
-    WHERE cert.id = $9
-      AND cert.domain_id = d.id
-      AND cert.account_id = d.account_id
-      AND cert.target_kind = 'preview_lease'
-      AND cert.preview_id = d.preview_id
-      AND cert.preview_generation = d.preview_generation
-      AND cert.domain_generation = d.generation
-      AND cert.certificate_generation = $10
-      AND cert.certificate_reference = $1
-      AND cert.state = 'active'
-  )
-`
-
-type CommitPreviewDomainCertificateReadyV1Params struct {
-	CertificateReference     sql.NullString
-	CertificateExpiresAt     sql.NullTime
-	Now                      sql.NullTime
-	DomainID                 string
-	AccountID                string
-	PreviewID                string
-	PreviewGeneration        int64
-	ExpectedDomainGeneration int64
-	CertificateID            string
-	CertificateGeneration    int64
-}
-
-func (q *Queries) CommitPreviewDomainCertificateReadyV1(ctx context.Context, arg CommitPreviewDomainCertificateReadyV1Params) (int64, error) {
-	result, err := q.db.Exec(ctx, commitPreviewDomainCertificateReadyV1,
-		arg.CertificateReference,
-		arg.CertificateExpiresAt,
-		arg.Now,
-		arg.DomainID,
-		arg.AccountID,
-		arg.PreviewID,
-		arg.PreviewGeneration,
-		arg.ExpectedDomainGeneration,
-		arg.CertificateID,
-		arg.CertificateGeneration,
 	)
 	if err != nil {
 		return 0, err
@@ -337,151 +236,14 @@ func (q *Queries) CompleteTunnelDomainCreateOperationV1(ctx context.Context, arg
 	return result.RowsAffected(), nil
 }
 
-const createPreviewTunnelCertificateRecordV1 = `-- name: CreatePreviewTunnelCertificateRecordV1 :one
-INSERT INTO tunnel_certificate_records (
-  id, domain_id, account_id, tunnel_id, target_kind, route_id, preview_id,
-  preview_generation, preview_state, preview_expires_at, hostname, leaf_hostname, domain_generation,
-  certificate_generation, strategy, state, certificate_reference,
-  master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer,
-  not_before, expires_at, renewal_at, created_at, updated_at
-) SELECT
-  $1, $2, $3, NULL, 'preview_lease', NULL, $4,
-  $5, 'active', $6, $7, $8, $9,
-  $10, $11, 'staged', $12,
-  $13, $14, $15,
-  $16, $17, $18, $19, $20, $21, $21
-WHERE EXISTS (
-  SELECT 1
-  FROM preview_domains AS domain
-  JOIN preview_leases AS lease
-    ON lease.id = domain.preview_id AND lease.account_id = domain.account_id
-  WHERE domain.id = $2
-    AND domain.account_id = $3
-    AND domain.preview_id = $4
-    AND domain.preview_generation = $5
-    AND domain.generation = $9
-    AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=domain.workspace_domain_id AND wd.ownership_state='verified')
-    AND domain.conflict_state = 'clear'
-    AND domain.deleted_at IS NULL
-    AND lease.generation = $5
-    AND lease.terminal_state = 'active'
-    AND lease.lease_deadline > $21
-    AND (lease.user_deadline IS NULL OR lease.user_deadline > $21)
-)
-ON CONFLICT (id) DO UPDATE
-SET state = 'staged', failure_code = NULL, updated_at = EXCLUDED.updated_at
-WHERE tunnel_certificate_records.state IN ('staged','failed')
-  AND tunnel_certificate_records.domain_id = EXCLUDED.domain_id
-  AND tunnel_certificate_records.account_id = EXCLUDED.account_id
-  AND tunnel_certificate_records.target_kind = EXCLUDED.target_kind
-  AND tunnel_certificate_records.preview_id = EXCLUDED.preview_id
-  AND tunnel_certificate_records.preview_generation = EXCLUDED.preview_generation
-  AND tunnel_certificate_records.hostname = EXCLUDED.hostname
-  AND COALESCE(tunnel_certificate_records.leaf_hostname, '') = COALESCE(EXCLUDED.leaf_hostname, '')
-  AND tunnel_certificate_records.domain_generation = EXCLUDED.domain_generation
-  AND tunnel_certificate_records.certificate_generation = EXCLUDED.certificate_generation
-  AND tunnel_certificate_records.fingerprint = EXCLUDED.fingerprint
-RETURNING id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, preview_id, preview_generation, preview_state, preview_expires_at, user_account_id
-`
-
-type CreatePreviewTunnelCertificateRecordV1Params struct {
-	ID                    string
-	DomainID              sql.NullString
-	AccountID             string
-	PreviewID             sql.NullString
-	PreviewGeneration     sql.NullInt64
-	PreviewExpiresAt      sql.NullTime
-	Hostname              string
-	LeafHostname          sql.NullString
-	DomainGeneration      int64
-	CertificateGeneration int64
-	Strategy              string
-	CertificateReference  string
-	MasterKeyReference    string
-	CertificateCiphertext []byte
-	PrivateKeyCiphertext  []byte
-	Fingerprint           []byte
-	Issuer                string
-	NotBefore             time.Time
-	ExpiresAt             time.Time
-	RenewalAt             time.Time
-	Now                   time.Time
-}
-
-// Preview certificates share the encrypted record/distribution ledger but
-// carry a lease generation and active-lease expiry in their target tuple.
-// The preview-domain and lease predicates are the issuance fence; a terminal
-// lease can never create or activate a new edge certificate.
-func (q *Queries) CreatePreviewTunnelCertificateRecordV1(ctx context.Context, arg CreatePreviewTunnelCertificateRecordV1Params) (TunnelCertificateRecord, error) {
-	row := q.db.QueryRow(ctx, createPreviewTunnelCertificateRecordV1,
-		arg.ID,
-		arg.DomainID,
-		arg.AccountID,
-		arg.PreviewID,
-		arg.PreviewGeneration,
-		arg.PreviewExpiresAt,
-		arg.Hostname,
-		arg.LeafHostname,
-		arg.DomainGeneration,
-		arg.CertificateGeneration,
-		arg.Strategy,
-		arg.CertificateReference,
-		arg.MasterKeyReference,
-		arg.CertificateCiphertext,
-		arg.PrivateKeyCiphertext,
-		arg.Fingerprint,
-		arg.Issuer,
-		arg.NotBefore,
-		arg.ExpiresAt,
-		arg.RenewalAt,
-		arg.Now,
-	)
-	var i TunnelCertificateRecord
-	err := row.Scan(
-		&i.ID,
-		&i.DomainID,
-		&i.AccountID,
-		&i.TunnelID,
-		&i.Hostname,
-		&i.DomainGeneration,
-		&i.CertificateGeneration,
-		&i.Strategy,
-		&i.State,
-		&i.CertificateReference,
-		&i.MasterKeyReference,
-		&i.CertificateCiphertext,
-		&i.PrivateKeyCiphertext,
-		&i.Fingerprint,
-		&i.Issuer,
-		&i.NotBefore,
-		&i.ExpiresAt,
-		&i.RenewalAt,
-		&i.FailureCode,
-		&i.RevokedAt,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.LeafHostname,
-		&i.TargetKind,
-		&i.RouteID,
-		&i.PreviewID,
-		&i.PreviewGeneration,
-		&i.PreviewState,
-		&i.PreviewExpiresAt,
-		&i.UserAccountID,
-	)
-	return i, err
-}
-
 const createTunnelCertificateRecordV1 = `-- name: CreateTunnelCertificateRecordV1 :one
 INSERT INTO tunnel_certificate_records (
-  id, domain_id, account_id, tunnel_id, target_kind, route_id, preview_id,
-  preview_generation, preview_state, preview_expires_at, hostname, leaf_hostname, domain_generation,
+  id, domain_id, account_id, tunnel_id, target_kind, route_id, hostname, leaf_hostname, domain_generation,
   certificate_generation, strategy, state, certificate_reference,
   master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer,
   not_before, expires_at, renewal_at, created_at, updated_at
 ) SELECT
-  $1, $2, $3, $4, 'durable_route', $5, NULL,
-  NULL, NULL, NULL, $6, $7, $8, $9,
+  $1, $2, $3, $4, 'durable_route', $5, $6, $7, $8, $9,
   $10, 'staged', $11, $12,
   $13, $14,
   $15, $16, $17,
@@ -510,7 +272,7 @@ WHERE tunnel_certificate_records.state IN ('staged','failed')
   AND tunnel_certificate_records.domain_generation = EXCLUDED.domain_generation
   AND tunnel_certificate_records.certificate_generation = EXCLUDED.certificate_generation
   AND tunnel_certificate_records.fingerprint = EXCLUDED.fingerprint
-RETURNING id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, preview_id, preview_generation, preview_state, preview_expires_at, user_account_id
+RETURNING id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, user_account_id
 `
 
 type CreateTunnelCertificateRecordV1Params struct {
@@ -586,10 +348,6 @@ func (q *Queries) CreateTunnelCertificateRecordV1(ctx context.Context, arg Creat
 		&i.LeafHostname,
 		&i.TargetKind,
 		&i.RouteID,
-		&i.PreviewID,
-		&i.PreviewGeneration,
-		&i.PreviewState,
-		&i.PreviewExpiresAt,
 		&i.UserAccountID,
 	)
 	return i, err
@@ -631,7 +389,7 @@ WHERE tunnel_certificate_records.state IN ('staged','failed')
   AND tunnel_certificate_records.not_before = EXCLUDED.not_before
   AND tunnel_certificate_records.expires_at = EXCLUDED.expires_at
   AND tunnel_certificate_records.renewal_at = EXCLUDED.renewal_at
-RETURNING id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, preview_id, preview_generation, preview_state, preview_expires_at, user_account_id
+RETURNING id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, user_account_id
 `
 
 type CreateTunnelPlatformCertificateRecordV1Params struct {
@@ -701,474 +459,13 @@ func (q *Queries) CreateTunnelPlatformCertificateRecordV1(ctx context.Context, a
 		&i.LeafHostname,
 		&i.TargetKind,
 		&i.RouteID,
-		&i.PreviewID,
-		&i.PreviewGeneration,
-		&i.PreviewState,
-		&i.PreviewExpiresAt,
-		&i.UserAccountID,
-	)
-	return i, err
-}
-
-const getActivePreviewTunnelCertificateByDomainHostnameForRebindV1 = `-- name: GetActivePreviewTunnelCertificateByDomainHostnameForRebindV1 :one
-SELECT cert.id, cert.domain_id, cert.account_id, cert.tunnel_id, cert.hostname, cert.domain_generation, cert.certificate_generation, cert.strategy, cert.state, cert.certificate_reference, cert.master_key_reference, cert.certificate_ciphertext, cert.private_key_ciphertext, cert.fingerprint, cert.issuer, cert.not_before, cert.expires_at, cert.renewal_at, cert.failure_code, cert.revoked_at, cert.created_at, cert.updated_at, cert.leaf_hostname, cert.target_kind, cert.route_id, cert.preview_id, cert.preview_generation, cert.preview_state, cert.preview_expires_at, cert.user_account_id
-FROM tunnel_certificate_records AS cert
-JOIN preview_domains AS domain
-  ON domain.id = cert.domain_id
- AND domain.account_id = cert.account_id
- AND domain.preview_id = cert.preview_id
-JOIN preview_leases AS lease
-  ON lease.id = domain.preview_id AND lease.account_id = domain.account_id
-WHERE cert.domain_id = $1
-  AND cert.account_id = $2
-  AND cert.target_kind = 'preview_lease'
-  AND cert.preview_id = $3
-  AND cert.hostname = $4
-  AND cert.leaf_hostname = $4
-  AND cert.state = 'active'
-  AND cert.expires_at > $5
-  AND domain.deleted_at IS NULL
-  AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=domain.workspace_domain_id AND wd.ownership_state='verified')
-  AND domain.conflict_state = 'clear'
-  AND lease.generation = domain.preview_generation
-  AND lease.terminal_state = 'active'
-  AND lease.lease_deadline > $5
-  AND (lease.user_deadline IS NULL OR lease.user_deadline > $5)
-ORDER BY cert.preview_generation DESC, cert.certificate_generation DESC
-LIMIT 1
-`
-
-type GetActivePreviewTunnelCertificateByDomainHostnameForRebindV1Params struct {
-	DomainID  sql.NullString
-	AccountID string
-	PreviewID sql.NullString
-	Hostname  string
-	Now       time.Time
-}
-
-func (q *Queries) GetActivePreviewTunnelCertificateByDomainHostnameForRebindV1(ctx context.Context, arg GetActivePreviewTunnelCertificateByDomainHostnameForRebindV1Params) (TunnelCertificateRecord, error) {
-	row := q.db.QueryRow(ctx, getActivePreviewTunnelCertificateByDomainHostnameForRebindV1,
-		arg.DomainID,
-		arg.AccountID,
-		arg.PreviewID,
-		arg.Hostname,
-		arg.Now,
-	)
-	var i TunnelCertificateRecord
-	err := row.Scan(
-		&i.ID,
-		&i.DomainID,
-		&i.AccountID,
-		&i.TunnelID,
-		&i.Hostname,
-		&i.DomainGeneration,
-		&i.CertificateGeneration,
-		&i.Strategy,
-		&i.State,
-		&i.CertificateReference,
-		&i.MasterKeyReference,
-		&i.CertificateCiphertext,
-		&i.PrivateKeyCiphertext,
-		&i.Fingerprint,
-		&i.Issuer,
-		&i.NotBefore,
-		&i.ExpiresAt,
-		&i.RenewalAt,
-		&i.FailureCode,
-		&i.RevokedAt,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.LeafHostname,
-		&i.TargetKind,
-		&i.RouteID,
-		&i.PreviewID,
-		&i.PreviewGeneration,
-		&i.PreviewState,
-		&i.PreviewExpiresAt,
-		&i.UserAccountID,
-	)
-	return i, err
-}
-
-const getActivePreviewTunnelCertificateByDomainHostnameV1 = `-- name: GetActivePreviewTunnelCertificateByDomainHostnameV1 :one
-SELECT cert.id, cert.domain_id, cert.account_id, cert.tunnel_id, cert.hostname, cert.domain_generation, cert.certificate_generation, cert.strategy, cert.state, cert.certificate_reference, cert.master_key_reference, cert.certificate_ciphertext, cert.private_key_ciphertext, cert.fingerprint, cert.issuer, cert.not_before, cert.expires_at, cert.renewal_at, cert.failure_code, cert.revoked_at, cert.created_at, cert.updated_at, cert.leaf_hostname, cert.target_kind, cert.route_id, cert.preview_id, cert.preview_generation, cert.preview_state, cert.preview_expires_at, cert.user_account_id
-FROM tunnel_certificate_records AS cert
-JOIN preview_domains AS domain
-  ON domain.id = cert.domain_id
- AND domain.account_id = cert.account_id
- AND domain.preview_id = cert.preview_id
-JOIN preview_leases AS lease
-  ON lease.id = domain.preview_id AND lease.account_id = domain.account_id
-WHERE cert.domain_id = $1
-  AND cert.target_kind = 'preview_lease'
-  AND cert.preview_generation = domain.preview_generation
-  AND cert.hostname = $2
-  AND cert.leaf_hostname = $2
-  AND cert.state = 'active'
-  AND domain.deleted_at IS NULL
-  AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=domain.workspace_domain_id AND wd.ownership_state='verified')
-  AND domain.conflict_state = 'clear'
-  AND lease.generation = domain.preview_generation
-  AND lease.terminal_state = 'active'
-  AND lease.lease_deadline > $3
-  AND (lease.user_deadline IS NULL OR lease.user_deadline > $3)
-ORDER BY cert.certificate_generation DESC
-LIMIT 1
-`
-
-type GetActivePreviewTunnelCertificateByDomainHostnameV1Params struct {
-	DomainID sql.NullString
-	Hostname string
-	Now      time.Time
-}
-
-func (q *Queries) GetActivePreviewTunnelCertificateByDomainHostnameV1(ctx context.Context, arg GetActivePreviewTunnelCertificateByDomainHostnameV1Params) (TunnelCertificateRecord, error) {
-	row := q.db.QueryRow(ctx, getActivePreviewTunnelCertificateByDomainHostnameV1, arg.DomainID, arg.Hostname, arg.Now)
-	var i TunnelCertificateRecord
-	err := row.Scan(
-		&i.ID,
-		&i.DomainID,
-		&i.AccountID,
-		&i.TunnelID,
-		&i.Hostname,
-		&i.DomainGeneration,
-		&i.CertificateGeneration,
-		&i.Strategy,
-		&i.State,
-		&i.CertificateReference,
-		&i.MasterKeyReference,
-		&i.CertificateCiphertext,
-		&i.PrivateKeyCiphertext,
-		&i.Fingerprint,
-		&i.Issuer,
-		&i.NotBefore,
-		&i.ExpiresAt,
-		&i.RenewalAt,
-		&i.FailureCode,
-		&i.RevokedAt,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.LeafHostname,
-		&i.TargetKind,
-		&i.RouteID,
-		&i.PreviewID,
-		&i.PreviewGeneration,
-		&i.PreviewState,
-		&i.PreviewExpiresAt,
-		&i.UserAccountID,
-	)
-	return i, err
-}
-
-const getActivePreviewTunnelCertificateByDomainV1 = `-- name: GetActivePreviewTunnelCertificateByDomainV1 :one
-SELECT cert.id, cert.domain_id, cert.account_id, cert.tunnel_id, cert.hostname, cert.domain_generation, cert.certificate_generation, cert.strategy, cert.state, cert.certificate_reference, cert.master_key_reference, cert.certificate_ciphertext, cert.private_key_ciphertext, cert.fingerprint, cert.issuer, cert.not_before, cert.expires_at, cert.renewal_at, cert.failure_code, cert.revoked_at, cert.created_at, cert.updated_at, cert.leaf_hostname, cert.target_kind, cert.route_id, cert.preview_id, cert.preview_generation, cert.preview_state, cert.preview_expires_at, cert.user_account_id
-FROM tunnel_certificate_records AS cert
-JOIN preview_domains AS domain
-  ON domain.id = cert.domain_id
- AND domain.account_id = cert.account_id
- AND domain.preview_id = cert.preview_id
-JOIN preview_leases AS lease
-  ON lease.id = domain.preview_id AND lease.account_id = domain.account_id
-WHERE cert.domain_id = $1
-  AND cert.target_kind = 'preview_lease'
-  AND cert.preview_generation = domain.preview_generation
-  AND cert.leaf_hostname IS NULL
-  AND cert.state = 'active'
-  AND domain.deleted_at IS NULL
-  AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=domain.workspace_domain_id AND wd.ownership_state='verified')
-  AND domain.conflict_state = 'clear'
-  AND lease.generation = domain.preview_generation
-  AND lease.terminal_state = 'active'
-  AND lease.lease_deadline > $2
-  AND (lease.user_deadline IS NULL OR lease.user_deadline > $2)
-ORDER BY cert.certificate_generation DESC
-LIMIT 1
-`
-
-type GetActivePreviewTunnelCertificateByDomainV1Params struct {
-	DomainID sql.NullString
-	Now      time.Time
-}
-
-func (q *Queries) GetActivePreviewTunnelCertificateByDomainV1(ctx context.Context, arg GetActivePreviewTunnelCertificateByDomainV1Params) (TunnelCertificateRecord, error) {
-	row := q.db.QueryRow(ctx, getActivePreviewTunnelCertificateByDomainV1, arg.DomainID, arg.Now)
-	var i TunnelCertificateRecord
-	err := row.Scan(
-		&i.ID,
-		&i.DomainID,
-		&i.AccountID,
-		&i.TunnelID,
-		&i.Hostname,
-		&i.DomainGeneration,
-		&i.CertificateGeneration,
-		&i.Strategy,
-		&i.State,
-		&i.CertificateReference,
-		&i.MasterKeyReference,
-		&i.CertificateCiphertext,
-		&i.PrivateKeyCiphertext,
-		&i.Fingerprint,
-		&i.Issuer,
-		&i.NotBefore,
-		&i.ExpiresAt,
-		&i.RenewalAt,
-		&i.FailureCode,
-		&i.RevokedAt,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.LeafHostname,
-		&i.TargetKind,
-		&i.RouteID,
-		&i.PreviewID,
-		&i.PreviewGeneration,
-		&i.PreviewState,
-		&i.PreviewExpiresAt,
-		&i.UserAccountID,
-	)
-	return i, err
-}
-
-const getActivePreviewTunnelCertificateByHostnameV1 = `-- name: GetActivePreviewTunnelCertificateByHostnameV1 :one
-SELECT cert.id, cert.domain_id, cert.account_id, cert.tunnel_id, cert.hostname, cert.domain_generation, cert.certificate_generation, cert.strategy, cert.state, cert.certificate_reference, cert.master_key_reference, cert.certificate_ciphertext, cert.private_key_ciphertext, cert.fingerprint, cert.issuer, cert.not_before, cert.expires_at, cert.renewal_at, cert.failure_code, cert.revoked_at, cert.created_at, cert.updated_at, cert.leaf_hostname, cert.target_kind, cert.route_id, cert.preview_id, cert.preview_generation, cert.preview_state, cert.preview_expires_at, cert.user_account_id
-FROM tunnel_certificate_records AS cert
-JOIN preview_domains AS domain
-  ON domain.id = cert.domain_id
- AND domain.account_id = cert.account_id
- AND domain.preview_id = cert.preview_id
-JOIN preview_leases AS lease
-  ON lease.id = domain.preview_id AND lease.account_id = domain.account_id
-WHERE cert.domain_id = $1
-  AND cert.account_id = $2
-  AND cert.target_kind = 'preview_lease'
-  AND cert.preview_id = $3
-  AND cert.preview_generation = domain.preview_generation
-  AND cert.hostname = $4
-  AND cert.leaf_hostname = $4
-  AND cert.state = 'active'
-  AND domain.deleted_at IS NULL
-  AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=domain.workspace_domain_id AND wd.ownership_state='verified')
-  AND domain.conflict_state = 'clear'
-  AND lease.generation = domain.preview_generation
-  AND lease.terminal_state = 'active'
-  AND lease.lease_deadline > $5
-  AND (lease.user_deadline IS NULL OR lease.user_deadline > $5)
-ORDER BY cert.certificate_generation DESC
-LIMIT 1
-`
-
-type GetActivePreviewTunnelCertificateByHostnameV1Params struct {
-	DomainID  sql.NullString
-	AccountID string
-	PreviewID sql.NullString
-	Hostname  string
-	Now       time.Time
-}
-
-func (q *Queries) GetActivePreviewTunnelCertificateByHostnameV1(ctx context.Context, arg GetActivePreviewTunnelCertificateByHostnameV1Params) (TunnelCertificateRecord, error) {
-	row := q.db.QueryRow(ctx, getActivePreviewTunnelCertificateByHostnameV1,
-		arg.DomainID,
-		arg.AccountID,
-		arg.PreviewID,
-		arg.Hostname,
-		arg.Now,
-	)
-	var i TunnelCertificateRecord
-	err := row.Scan(
-		&i.ID,
-		&i.DomainID,
-		&i.AccountID,
-		&i.TunnelID,
-		&i.Hostname,
-		&i.DomainGeneration,
-		&i.CertificateGeneration,
-		&i.Strategy,
-		&i.State,
-		&i.CertificateReference,
-		&i.MasterKeyReference,
-		&i.CertificateCiphertext,
-		&i.PrivateKeyCiphertext,
-		&i.Fingerprint,
-		&i.Issuer,
-		&i.NotBefore,
-		&i.ExpiresAt,
-		&i.RenewalAt,
-		&i.FailureCode,
-		&i.RevokedAt,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.LeafHostname,
-		&i.TargetKind,
-		&i.RouteID,
-		&i.PreviewID,
-		&i.PreviewGeneration,
-		&i.PreviewState,
-		&i.PreviewExpiresAt,
-		&i.UserAccountID,
-	)
-	return i, err
-}
-
-const getActivePreviewTunnelCertificateForRebindV1 = `-- name: GetActivePreviewTunnelCertificateForRebindV1 :one
-SELECT cert.id, cert.domain_id, cert.account_id, cert.tunnel_id, cert.hostname, cert.domain_generation, cert.certificate_generation, cert.strategy, cert.state, cert.certificate_reference, cert.master_key_reference, cert.certificate_ciphertext, cert.private_key_ciphertext, cert.fingerprint, cert.issuer, cert.not_before, cert.expires_at, cert.renewal_at, cert.failure_code, cert.revoked_at, cert.created_at, cert.updated_at, cert.leaf_hostname, cert.target_kind, cert.route_id, cert.preview_id, cert.preview_generation, cert.preview_state, cert.preview_expires_at, cert.user_account_id
-FROM tunnel_certificate_records AS cert
-JOIN preview_domains AS domain
-  ON domain.id = cert.domain_id
- AND domain.account_id = cert.account_id
- AND domain.preview_id = cert.preview_id
-JOIN preview_leases AS lease
-  ON lease.id = domain.preview_id AND lease.account_id = domain.account_id
-WHERE cert.domain_id = $1
-  AND cert.account_id = $2
-  AND cert.target_kind = 'preview_lease'
-  AND cert.preview_id = $3
-  AND cert.leaf_hostname IS NULL
-  AND cert.state = 'active'
-  AND cert.expires_at > $4
-  AND domain.deleted_at IS NULL
-  AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=domain.workspace_domain_id AND wd.ownership_state='verified')
-  AND domain.conflict_state = 'clear'
-  AND lease.generation = domain.preview_generation
-  AND lease.terminal_state = 'active'
-  AND lease.lease_deadline > $4
-  AND (lease.user_deadline IS NULL OR lease.user_deadline > $4)
-ORDER BY cert.preview_generation DESC, cert.certificate_generation DESC
-LIMIT 1
-`
-
-type GetActivePreviewTunnelCertificateForRebindV1Params struct {
-	DomainID  sql.NullString
-	AccountID string
-	PreviewID sql.NullString
-	Now       time.Time
-}
-
-// Rebind lookup is used in the small gap between a lease renewal and the
-// certificate worker's distribution pass. It finds the newest active
-// certificate for the same preview domain even when its target still carries
-// the previous lease generation. The caller must immediately fence it through
-// RebindPreviewCertificateTargetV1 before publishing an alias.
-func (q *Queries) GetActivePreviewTunnelCertificateForRebindV1(ctx context.Context, arg GetActivePreviewTunnelCertificateForRebindV1Params) (TunnelCertificateRecord, error) {
-	row := q.db.QueryRow(ctx, getActivePreviewTunnelCertificateForRebindV1,
-		arg.DomainID,
-		arg.AccountID,
-		arg.PreviewID,
-		arg.Now,
-	)
-	var i TunnelCertificateRecord
-	err := row.Scan(
-		&i.ID,
-		&i.DomainID,
-		&i.AccountID,
-		&i.TunnelID,
-		&i.Hostname,
-		&i.DomainGeneration,
-		&i.CertificateGeneration,
-		&i.Strategy,
-		&i.State,
-		&i.CertificateReference,
-		&i.MasterKeyReference,
-		&i.CertificateCiphertext,
-		&i.PrivateKeyCiphertext,
-		&i.Fingerprint,
-		&i.Issuer,
-		&i.NotBefore,
-		&i.ExpiresAt,
-		&i.RenewalAt,
-		&i.FailureCode,
-		&i.RevokedAt,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.LeafHostname,
-		&i.TargetKind,
-		&i.RouteID,
-		&i.PreviewID,
-		&i.PreviewGeneration,
-		&i.PreviewState,
-		&i.PreviewExpiresAt,
-		&i.UserAccountID,
-	)
-	return i, err
-}
-
-const getActivePreviewTunnelCertificateV1 = `-- name: GetActivePreviewTunnelCertificateV1 :one
-SELECT cert.id, cert.domain_id, cert.account_id, cert.tunnel_id, cert.hostname, cert.domain_generation, cert.certificate_generation, cert.strategy, cert.state, cert.certificate_reference, cert.master_key_reference, cert.certificate_ciphertext, cert.private_key_ciphertext, cert.fingerprint, cert.issuer, cert.not_before, cert.expires_at, cert.renewal_at, cert.failure_code, cert.revoked_at, cert.created_at, cert.updated_at, cert.leaf_hostname, cert.target_kind, cert.route_id, cert.preview_id, cert.preview_generation, cert.preview_state, cert.preview_expires_at, cert.user_account_id
-FROM tunnel_certificate_records AS cert
-JOIN preview_domains AS domain
-  ON domain.id = cert.domain_id
- AND domain.account_id = cert.account_id
- AND domain.preview_id = cert.preview_id
-JOIN preview_leases AS lease
-  ON lease.id = domain.preview_id AND lease.account_id = domain.account_id
-WHERE cert.domain_id = $1
-  AND cert.account_id = $2
-  AND cert.target_kind = 'preview_lease'
-  AND cert.preview_id = $3
-  AND cert.preview_generation = domain.preview_generation
-  AND cert.leaf_hostname IS NULL
-  AND cert.state = 'active'
-  AND domain.deleted_at IS NULL
-  AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=domain.workspace_domain_id AND wd.ownership_state='verified')
-  AND domain.conflict_state = 'clear'
-  AND lease.generation = domain.preview_generation
-  AND lease.terminal_state = 'active'
-  AND lease.lease_deadline > $4
-  AND (lease.user_deadline IS NULL OR lease.user_deadline > $4)
-ORDER BY cert.certificate_generation DESC
-LIMIT 1
-`
-
-type GetActivePreviewTunnelCertificateV1Params struct {
-	DomainID  sql.NullString
-	AccountID string
-	PreviewID sql.NullString
-	Now       time.Time
-}
-
-func (q *Queries) GetActivePreviewTunnelCertificateV1(ctx context.Context, arg GetActivePreviewTunnelCertificateV1Params) (TunnelCertificateRecord, error) {
-	row := q.db.QueryRow(ctx, getActivePreviewTunnelCertificateV1,
-		arg.DomainID,
-		arg.AccountID,
-		arg.PreviewID,
-		arg.Now,
-	)
-	var i TunnelCertificateRecord
-	err := row.Scan(
-		&i.ID,
-		&i.DomainID,
-		&i.AccountID,
-		&i.TunnelID,
-		&i.Hostname,
-		&i.DomainGeneration,
-		&i.CertificateGeneration,
-		&i.Strategy,
-		&i.State,
-		&i.CertificateReference,
-		&i.MasterKeyReference,
-		&i.CertificateCiphertext,
-		&i.PrivateKeyCiphertext,
-		&i.Fingerprint,
-		&i.Issuer,
-		&i.NotBefore,
-		&i.ExpiresAt,
-		&i.RenewalAt,
-		&i.FailureCode,
-		&i.RevokedAt,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.LeafHostname,
-		&i.TargetKind,
-		&i.RouteID,
-		&i.PreviewID,
-		&i.PreviewGeneration,
-		&i.PreviewState,
-		&i.PreviewExpiresAt,
 		&i.UserAccountID,
 	)
 	return i, err
 }
 
 const getActiveTunnelCertificateByHostnameV1 = `-- name: GetActiveTunnelCertificateByHostnameV1 :one
-SELECT id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, preview_id, preview_generation, preview_state, preview_expires_at, user_account_id
+SELECT id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, user_account_id
 FROM tunnel_certificate_records
 WHERE domain_id = $1
   AND target_kind = 'durable_route'
@@ -1213,17 +510,13 @@ func (q *Queries) GetActiveTunnelCertificateByHostnameV1(ctx context.Context, ar
 		&i.LeafHostname,
 		&i.TargetKind,
 		&i.RouteID,
-		&i.PreviewID,
-		&i.PreviewGeneration,
-		&i.PreviewState,
-		&i.PreviewExpiresAt,
 		&i.UserAccountID,
 	)
 	return i, err
 }
 
 const getActiveTunnelCertificateV1 = `-- name: GetActiveTunnelCertificateV1 :one
-SELECT id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, preview_id, preview_generation, preview_state, preview_expires_at, user_account_id
+SELECT id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, user_account_id
 FROM tunnel_certificate_records
 WHERE domain_id = $1
   AND target_kind = 'durable_route'
@@ -1262,17 +555,13 @@ func (q *Queries) GetActiveTunnelCertificateV1(ctx context.Context, domainID sql
 		&i.LeafHostname,
 		&i.TargetKind,
 		&i.RouteID,
-		&i.PreviewID,
-		&i.PreviewGeneration,
-		&i.PreviewState,
-		&i.PreviewExpiresAt,
 		&i.UserAccountID,
 	)
 	return i, err
 }
 
 const getActiveTunnelPlatformCertificateV1 = `-- name: GetActiveTunnelPlatformCertificateV1 :one
-SELECT id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, preview_id, preview_generation, preview_state, preview_expires_at, user_account_id
+SELECT id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, user_account_id
 FROM tunnel_certificate_records
 WHERE domain_id = $1
   AND target_kind = 'platform_wildcard'
@@ -1311,10 +600,6 @@ func (q *Queries) GetActiveTunnelPlatformCertificateV1(ctx context.Context, doma
 		&i.LeafHostname,
 		&i.TargetKind,
 		&i.RouteID,
-		&i.PreviewID,
-		&i.PreviewGeneration,
-		&i.PreviewState,
-		&i.PreviewExpiresAt,
 		&i.UserAccountID,
 	)
 	return i, err
@@ -1351,7 +636,7 @@ func (q *Queries) GetDistributionNodeIdentityV1(ctx context.Context, id string) 
 }
 
 const getLatestTunnelCertificateV1 = `-- name: GetLatestTunnelCertificateV1 :one
-SELECT id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, preview_id, preview_generation, preview_state, preview_expires_at, user_account_id
+SELECT id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, user_account_id
 FROM tunnel_certificate_records
 WHERE domain_id = $1
   AND leaf_hostname IS NULL
@@ -1390,94 +675,13 @@ func (q *Queries) GetLatestTunnelCertificateV1(ctx context.Context, domainID sql
 		&i.LeafHostname,
 		&i.TargetKind,
 		&i.RouteID,
-		&i.PreviewID,
-		&i.PreviewGeneration,
-		&i.PreviewState,
-		&i.PreviewExpiresAt,
 		&i.UserAccountID,
 	)
 	return i, err
 }
 
-const getPreviewCertificateReadinessV1 = `-- name: GetPreviewCertificateReadinessV1 :one
-SELECT EXISTS (
-  SELECT 1
-  FROM preview_domains AS d
-  JOIN preview_leases AS lease
-    ON lease.id = d.preview_id AND lease.account_id = d.account_id
-  JOIN tunnel_certificate_records AS cert
-    ON cert.domain_id = d.id
-   AND cert.account_id = d.account_id
-   AND cert.target_kind = 'preview_lease'
-   AND cert.preview_id = d.preview_id
-   AND cert.preview_generation = d.preview_generation
-   AND cert.certificate_reference = d.certificate_reference
-  WHERE d.id = $1
-    AND d.account_id = $2
-    AND d.preview_id = $3
-    AND d.preview_generation = $4
-    AND d.generation = $5
-    AND d.hostname = $6
-    AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified')
-    AND d.conflict_state = 'clear'
-    AND d.certificate_state = 'ready'
-    AND d.certificate_reference IS NOT NULL
-    AND lease.generation = d.preview_generation
-    AND lease.terminal_state = 'active'
-    AND lease.lease_deadline > $7
-    AND (lease.user_deadline IS NULL OR lease.user_deadline > $7)
-    AND cert.certificate_generation = $8
-    AND cert.state = 'active'
-    AND cert.expires_at > $7
-    AND EXISTS (
-      SELECT 1
-      FROM tunnel_certificate_edge_distributions AS edge_cert
-      WHERE edge_cert.certificate_id = cert.id
-        AND edge_cert.edge_node_id = $9
-        AND edge_cert.edge_process_epoch = $10
-        AND edge_cert.edge_assignment_generation = $11
-        AND edge_cert.observed_certificate_generation = cert.certificate_generation
-        AND edge_cert.state = 'active'
-        AND edge_cert.updated_at >= cert.updated_at
-    )
-)
-`
-
-type GetPreviewCertificateReadinessV1Params struct {
-	DomainID                 string
-	AccountID                string
-	PreviewID                string
-	PreviewGeneration        int64
-	DomainGeneration         int64
-	Hostname                 string
-	Now                      time.Time
-	CertificateGeneration    int64
-	EdgeNodeID               string
-	EdgeProcessEpoch         string
-	EdgeAssignmentGeneration int64
-}
-
-func (q *Queries) GetPreviewCertificateReadinessV1(ctx context.Context, arg GetPreviewCertificateReadinessV1Params) (bool, error) {
-	row := q.db.QueryRow(ctx, getPreviewCertificateReadinessV1,
-		arg.DomainID,
-		arg.AccountID,
-		arg.PreviewID,
-		arg.PreviewGeneration,
-		arg.DomainGeneration,
-		arg.Hostname,
-		arg.Now,
-		arg.CertificateGeneration,
-		arg.EdgeNodeID,
-		arg.EdgeProcessEpoch,
-		arg.EdgeAssignmentGeneration,
-	)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const getTunnelCertificateActivationContextV1 = `-- name: GetTunnelCertificateActivationContextV1 :one
-SELECT domain_id, account_id, certificate_generation, hostname, COALESCE(leaf_hostname, ''), target_kind, preview_id, preview_generation
+SELECT domain_id, account_id, certificate_generation, hostname, COALESCE(leaf_hostname, ''), target_kind
 FROM tunnel_certificate_records
 WHERE id = $1
 FOR UPDATE
@@ -1490,8 +694,6 @@ type GetTunnelCertificateActivationContextV1Row struct {
 	Hostname              string
 	LeafHostname          string
 	TargetKind            string
-	PreviewID             sql.NullString
-	PreviewGeneration     sql.NullInt64
 }
 
 func (q *Queries) GetTunnelCertificateActivationContextV1(ctx context.Context, id string) (GetTunnelCertificateActivationContextV1Row, error) {
@@ -1504,8 +706,6 @@ func (q *Queries) GetTunnelCertificateActivationContextV1(ctx context.Context, i
 		&i.Hostname,
 		&i.LeafHostname,
 		&i.TargetKind,
-		&i.PreviewID,
-		&i.PreviewGeneration,
 	)
 	return i, err
 }
@@ -1572,7 +772,7 @@ func (q *Queries) GetTunnelCertificateRevokeContextV1(ctx context.Context, id st
 }
 
 const getTunnelCertificateV1 = `-- name: GetTunnelCertificateV1 :one
-SELECT id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, preview_id, preview_generation, preview_state, preview_expires_at, user_account_id
+SELECT id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, user_account_id
 FROM tunnel_certificate_records
 WHERE id = $1
 `
@@ -1606,10 +806,6 @@ func (q *Queries) GetTunnelCertificateV1(ctx context.Context, id string) (Tunnel
 		&i.LeafHostname,
 		&i.TargetKind,
 		&i.RouteID,
-		&i.PreviewID,
-		&i.PreviewGeneration,
-		&i.PreviewState,
-		&i.PreviewExpiresAt,
 		&i.UserAccountID,
 	)
 	return i, err
@@ -1646,7 +842,7 @@ func (q *Queries) GetTunnelDomainCertificateCommitContextV1(ctx context.Context,
 }
 
 const getTunnelPlatformCertificateForUpdateV1 = `-- name: GetTunnelPlatformCertificateForUpdateV1 :one
-SELECT id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, preview_id, preview_generation, preview_state, preview_expires_at, user_account_id
+SELECT id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, user_account_id
 FROM tunnel_certificate_records
 WHERE id = $1
   AND target_kind = 'platform_wildcard'
@@ -1682,16 +878,12 @@ func (q *Queries) GetTunnelPlatformCertificateForUpdateV1(ctx context.Context, i
 		&i.LeafHostname,
 		&i.TargetKind,
 		&i.RouteID,
-		&i.PreviewID,
-		&i.PreviewGeneration,
-		&i.PreviewState,
-		&i.PreviewExpiresAt,
 		&i.UserAccountID,
 	)
 	return i, err
 }
 
-const hasPendingTunnelDomainCreateOperationV1 = `-- name: HasPendingTunnelDomainCreateOperationV1 :one
+const hasTunnelDomainCreateOperationV1 = `-- name: HasTunnelDomainCreateOperationV1 :one
 SELECT EXISTS (
   SELECT 1
   FROM operations
@@ -1699,17 +891,16 @@ SELECT EXISTS (
     AND resource_kind = 'domain_binding'
     AND resource_id = $2
     AND operation_type = 'domain.create'
-    AND state IN ('pending','running')
 )
 `
 
-type HasPendingTunnelDomainCreateOperationV1Params struct {
+type HasTunnelDomainCreateOperationV1Params struct {
 	AccountID string
 	DomainID  sql.NullString
 }
 
-func (q *Queries) HasPendingTunnelDomainCreateOperationV1(ctx context.Context, arg HasPendingTunnelDomainCreateOperationV1Params) (bool, error) {
-	row := q.db.QueryRow(ctx, hasPendingTunnelDomainCreateOperationV1, arg.AccountID, arg.DomainID)
+func (q *Queries) HasTunnelDomainCreateOperationV1(ctx context.Context, arg HasTunnelDomainCreateOperationV1Params) (bool, error) {
+	row := q.db.QueryRow(ctx, hasTunnelDomainCreateOperationV1, arg.AccountID, arg.DomainID)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -1723,9 +914,6 @@ WHERE state IN ('staged','ready','active','failed')
     SELECT id
     FROM tunnel_certificate_records
     WHERE state IN ('superseded','revoked','failed')
-      -- A preview made permanent serves its certificate until its lease ends.
-      AND NOT (state = 'superseded' AND EXISTS (SELECT 1 FROM preview_handovers h JOIN preview_leases p ON p.id = h.preview_id
-        WHERE h.preview_id = tunnel_certificate_records.preview_id AND p.terminal_state = 'active'))
   )
 ORDER BY certificate_id
 LIMIT $1
@@ -2247,151 +1435,6 @@ func (q *Queries) NextTunnelPlatformCertificateGenerationV1(ctx context.Context,
 	return next_generation, err
 }
 
-const rebindPreviewCertificateTargetV1 = `-- name: RebindPreviewCertificateTargetV1 :one
-UPDATE tunnel_certificate_records AS cert
-SET preview_generation = $1,
-    preview_state = 'active',
-    preview_expires_at = $2,
-    updated_at = $3
-FROM preview_domains AS domain
-JOIN preview_leases AS lease
-  ON lease.id = domain.preview_id AND lease.account_id = domain.account_id
-WHERE cert.id = $4
-  AND cert.domain_id = domain.id
-  AND cert.account_id = domain.account_id
-  AND cert.target_kind = 'preview_lease'
-  AND cert.preview_id = domain.preview_id
-  AND cert.preview_generation = $5
-  AND cert.state IN ('active','staged')
-  AND domain.id = $6
-  AND domain.account_id = $7
-  AND domain.preview_id = $8
-  AND domain.preview_generation = $1
-  AND domain.deleted_at IS NULL
-  AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=domain.workspace_domain_id AND wd.ownership_state='verified')
-  AND domain.conflict_state = 'clear'
-  AND lease.generation = domain.preview_generation
-  AND lease.terminal_state = 'active'
-  AND lease.lease_deadline > $3
-  AND (lease.user_deadline IS NULL OR lease.user_deadline > $3)
-RETURNING cert.id, cert.domain_id, cert.account_id, cert.tunnel_id, cert.hostname, cert.domain_generation, cert.certificate_generation, cert.strategy, cert.state, cert.certificate_reference, cert.master_key_reference, cert.certificate_ciphertext, cert.private_key_ciphertext, cert.fingerprint, cert.issuer, cert.not_before, cert.expires_at, cert.renewal_at, cert.failure_code, cert.revoked_at, cert.created_at, cert.updated_at, cert.leaf_hostname, cert.target_kind, cert.route_id, cert.preview_id, cert.preview_generation, cert.preview_state, cert.preview_expires_at, cert.user_account_id
-`
-
-type RebindPreviewCertificateTargetV1Params struct {
-	PreviewGeneration         sql.NullInt64
-	PreviewExpiresAt          sql.NullTime
-	Now                       time.Time
-	CertificateID             string
-	PreviousPreviewGeneration sql.NullInt64
-	DomainID                  string
-	AccountID                 string
-	PreviewID                 string
-}
-
-// Rebinding changes only the lease target fence. Certificate generation,
-// encrypted material, hostname, and domain generation remain unchanged, so a
-// preview lease renewal never causes needless CA issuance or a new cert ID.
-func (q *Queries) RebindPreviewCertificateTargetV1(ctx context.Context, arg RebindPreviewCertificateTargetV1Params) (TunnelCertificateRecord, error) {
-	row := q.db.QueryRow(ctx, rebindPreviewCertificateTargetV1,
-		arg.PreviewGeneration,
-		arg.PreviewExpiresAt,
-		arg.Now,
-		arg.CertificateID,
-		arg.PreviousPreviewGeneration,
-		arg.DomainID,
-		arg.AccountID,
-		arg.PreviewID,
-	)
-	var i TunnelCertificateRecord
-	err := row.Scan(
-		&i.ID,
-		&i.DomainID,
-		&i.AccountID,
-		&i.TunnelID,
-		&i.Hostname,
-		&i.DomainGeneration,
-		&i.CertificateGeneration,
-		&i.Strategy,
-		&i.State,
-		&i.CertificateReference,
-		&i.MasterKeyReference,
-		&i.CertificateCiphertext,
-		&i.PrivateKeyCiphertext,
-		&i.Fingerprint,
-		&i.Issuer,
-		&i.NotBefore,
-		&i.ExpiresAt,
-		&i.RenewalAt,
-		&i.FailureCode,
-		&i.RevokedAt,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.LeafHostname,
-		&i.TargetKind,
-		&i.RouteID,
-		&i.PreviewID,
-		&i.PreviewGeneration,
-		&i.PreviewState,
-		&i.PreviewExpiresAt,
-		&i.UserAccountID,
-	)
-	return i, err
-}
-
-const rebindPreviewCertificatesForLeaseV1 = `-- name: RebindPreviewCertificatesForLeaseV1 :execrows
-UPDATE tunnel_certificate_records AS cert
-SET preview_generation = $1,
-    preview_state = 'active',
-    preview_expires_at = $2,
-    updated_at = $3
-FROM preview_domains AS domain
-JOIN preview_leases AS lease
-  ON lease.id = domain.preview_id AND lease.account_id = domain.account_id
-WHERE cert.domain_id = domain.id
-  AND cert.account_id = domain.account_id
-  AND cert.target_kind = 'preview_lease'
-  AND cert.preview_id = domain.preview_id
-  AND cert.preview_generation = $4
-  AND cert.state IN ('active','staged')
-  AND domain.account_id = $5
-  AND domain.preview_id = $6
-  AND domain.preview_generation = $1
-  AND domain.deleted_at IS NULL
-  AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=domain.workspace_domain_id AND wd.ownership_state='verified')
-  AND domain.conflict_state = 'clear'
-  AND lease.generation = domain.preview_generation
-  AND lease.terminal_state = 'active'
-  AND lease.lease_deadline > $3
-  AND (lease.user_deadline IS NULL OR lease.user_deadline > $3)
-`
-
-type RebindPreviewCertificatesForLeaseV1Params struct {
-	PreviewGeneration         sql.NullInt64
-	PreviewExpiresAt          sql.NullTime
-	Now                       time.Time
-	PreviousPreviewGeneration sql.NullInt64
-	AccountID                 string
-	PreviewID                 string
-}
-
-// The lease renewal transaction uses this bulk form so every active/staged
-// preview certificate target moves with the lease before the new alias
-// snapshot can be admitted. It does not touch certificate generations.
-func (q *Queries) RebindPreviewCertificatesForLeaseV1(ctx context.Context, arg RebindPreviewCertificatesForLeaseV1Params) (int64, error) {
-	result, err := q.db.Exec(ctx, rebindPreviewCertificatesForLeaseV1,
-		arg.PreviewGeneration,
-		arg.PreviewExpiresAt,
-		arg.Now,
-		arg.PreviousPreviewGeneration,
-		arg.AccountID,
-		arg.PreviewID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const recoverTunnelDomainCertificateProjectionV1 = `-- name: RecoverTunnelDomainCertificateProjectionV1 :execrows
 UPDATE tunnel_domains AS d
 SET certificate_state = 'ready', certificate_failure_code = NULL,
@@ -2512,46 +1555,12 @@ func (q *Queries) ReleaseTunnelCertificateIssuanceLockV1(ctx context.Context, ar
 	return result.RowsAffected(), nil
 }
 
-const revokePreviewCertificatesForLeaseV1 = `-- name: RevokePreviewCertificatesForLeaseV1 :execrows
-UPDATE tunnel_certificate_records
-SET state = 'revoked', revoked_at = $1,
-    updated_at = $1, failure_code = $2
-WHERE account_id = $3
-  AND target_kind = 'preview_lease'
-  AND preview_id = $4
-  AND state IN ('staged','active')
-`
-
-type RevokePreviewCertificatesForLeaseV1Params struct {
-	Now         sql.NullTime
-	FailureCode sql.NullString
-	AccountID   string
-	PreviewID   sql.NullString
-}
-
-// Terminal preview leases withdraw every currently live certificate target in
-// the same transaction as the lease/domain transition. This makes the edge
-// cleanup ledger eligible immediately while retaining encrypted material for
-// the documented same-account reuse window.
-func (q *Queries) RevokePreviewCertificatesForLeaseV1(ctx context.Context, arg RevokePreviewCertificatesForLeaseV1Params) (int64, error) {
-	result, err := q.db.Exec(ctx, revokePreviewCertificatesForLeaseV1,
-		arg.Now,
-		arg.FailureCode,
-		arg.AccountID,
-		arg.PreviewID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const revokeTunnelCertificateV1 = `-- name: RevokeTunnelCertificateV1 :one
 UPDATE tunnel_certificate_records
 SET state = 'revoked', revoked_at = $1, updated_at = $1, failure_code = $2
 WHERE id = $3
   AND state <> 'revoked'
-RETURNING id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, preview_id, preview_generation, preview_state, preview_expires_at, user_account_id
+RETURNING id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, user_account_id
 `
 
 type RevokeTunnelCertificateV1Params struct {
@@ -2589,10 +1598,6 @@ func (q *Queries) RevokeTunnelCertificateV1(ctx context.Context, arg RevokeTunne
 		&i.LeafHostname,
 		&i.TargetKind,
 		&i.RouteID,
-		&i.PreviewID,
-		&i.PreviewGeneration,
-		&i.PreviewState,
-		&i.PreviewExpiresAt,
 		&i.UserAccountID,
 	)
 	return i, err
@@ -2708,82 +1713,6 @@ func (q *Queries) StageTunnelCertificateEdgeV1(ctx context.Context, arg StageTun
 	return i, err
 }
 
-const supersedeOlderPreviewTunnelCertificatesByHostnameV1 = `-- name: SupersedeOlderPreviewTunnelCertificatesByHostnameV1 :execrows
-UPDATE tunnel_certificate_records
-SET state = CASE WHEN state = 'revoked' THEN state ELSE 'superseded' END,
-    updated_at = $1
-WHERE domain_id = $2
-  AND target_kind = 'preview_lease'
-  AND preview_id = $3
-  AND preview_generation = $4
-  AND hostname = $5
-  AND leaf_hostname = $5
-  AND certificate_generation < $6
-  AND state IN ('active','staged')
-`
-
-type SupersedeOlderPreviewTunnelCertificatesByHostnameV1Params struct {
-	Now                   time.Time
-	DomainID              sql.NullString
-	PreviewID             sql.NullString
-	PreviewGeneration     sql.NullInt64
-	Hostname              string
-	CertificateGeneration int64
-}
-
-func (q *Queries) SupersedeOlderPreviewTunnelCertificatesByHostnameV1(ctx context.Context, arg SupersedeOlderPreviewTunnelCertificatesByHostnameV1Params) (int64, error) {
-	result, err := q.db.Exec(ctx, supersedeOlderPreviewTunnelCertificatesByHostnameV1,
-		arg.Now,
-		arg.DomainID,
-		arg.PreviewID,
-		arg.PreviewGeneration,
-		arg.Hostname,
-		arg.CertificateGeneration,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const supersedeOlderPreviewTunnelCertificatesV1 = `-- name: SupersedeOlderPreviewTunnelCertificatesV1 :execrows
-UPDATE tunnel_certificate_records
-SET state = CASE WHEN state = 'revoked' THEN state ELSE 'superseded' END,
-    updated_at = $1
-WHERE domain_id = $2
-  AND target_kind = 'preview_lease'
-  AND preview_id = $3
-  AND preview_generation = $4
-  AND hostname = $5
-  AND leaf_hostname IS NULL
-  AND certificate_generation < $6
-  AND state IN ('active','staged')
-`
-
-type SupersedeOlderPreviewTunnelCertificatesV1Params struct {
-	Now                   time.Time
-	DomainID              sql.NullString
-	PreviewID             sql.NullString
-	PreviewGeneration     sql.NullInt64
-	Hostname              string
-	CertificateGeneration int64
-}
-
-func (q *Queries) SupersedeOlderPreviewTunnelCertificatesV1(ctx context.Context, arg SupersedeOlderPreviewTunnelCertificatesV1Params) (int64, error) {
-	result, err := q.db.Exec(ctx, supersedeOlderPreviewTunnelCertificatesV1,
-		arg.Now,
-		arg.DomainID,
-		arg.PreviewID,
-		arg.PreviewGeneration,
-		arg.Hostname,
-		arg.CertificateGeneration,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const supersedeOlderTunnelCertificatesByHostnameV1 = `-- name: SupersedeOlderTunnelCertificatesByHostnameV1 :execrows
 UPDATE tunnel_certificate_records
 SET state = CASE WHEN state = 'revoked' THEN state ELSE 'superseded' END,
@@ -2894,7 +1823,7 @@ type UpsertTunnelPlatformCertificateTargetV1Params struct {
 }
 
 // Platform wildcard targets are server-owned rows, so they intentionally do
-// not use the tunnel_domains/preview_domains existence predicates above. They
+// not use the tunnel_domains existence predicates above. They
 // still use the same encrypted certificate and edge-distribution ledger.
 // Identity reconciliation is intentionally a lifecycle no-op. Advancing
 // updated_at here while retaining a previously scheduled next_retry_at can

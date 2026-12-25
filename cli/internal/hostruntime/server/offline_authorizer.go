@@ -18,7 +18,7 @@ type OfflinePeerConn interface {
 
 // offlineAuthorizer admits only the one session the stream was opened for: a new terminal session
 // owned by the peer, named by the operation, or the one exec operation. Nothing else (other
-// sessions, file transfers, previews, ENV) is offline.
+// sessions, file transfers, temporary tunnels, ENV) is offline.
 type offlineAuthorizer struct {
 	accountID, endpointID, consumer, operationID string
 	workspace                                    string

@@ -26,7 +26,7 @@ a different toolchain. Change them together.
 `make check` must pass, then verify against a running edge:
 
 - TLS serving over HTTP/1.1, HTTP/2 and HTTP/3, and the HTTP to HTTPS redirect.
-- Certificate selection for preview, tunnel and custom hostnames.
+- Certificate selection for tunnel and custom hostnames.
 - Connector admission, and private-access authorization with a fresh grant.
 - Drain and graceful shutdown, including a replacement process taking over a serving one.
 

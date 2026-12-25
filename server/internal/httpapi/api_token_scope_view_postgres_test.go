@@ -20,7 +20,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
@@ -61,16 +60,15 @@ func TestScopedAPITokenSeesOnlyItsScope(t *testing.T) {
 	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,'paperboat','outside-phone','app','android','{machines:connect}','active',now(),now())`, phoneSession, user)
 	exec(`INSERT INTO paperboat.phones(id,user_id,installation_hash,session_id,name,os,created_at) VALUES($1,$2,$3,$3,'outside-phone','android',now())`, phone, user, phoneSession)
 	service := machineservices.New(store, "local.example.test")
-	type host struct{ id, terminal, preview, tunnel, lan, port string }
+	type host struct{ id, terminal, leased, tunnel, lan, port string }
 	hosts := map[string]host{}
 	for i, name := range []string{"inside", "outside"} {
-		h := host{id: "mch_" + uuid.NewString(), terminal: "umts_" + uuid.NewString(), preview: "prv_" + uuid.NewString(), tunnel: "tun_" + uuid.NewString()}
+		h := host{id: "mch_" + uuid.NewString(), terminal: "umts_" + uuid.NewString(), leased: "prv_" + uuid.NewString(), tunnel: "tun_" + uuid.NewString()}
 		exec(`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, h.id, user)
 		exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation,personal_auto_enabled,configured_capabilities,observed_capabilities)
  VALUES($1,$2,$1,$3,'linux','amd64','/w','online','occupied',true,1,true,'{terminal_host,file_receive}','{terminal_host,file_receive}')`, h.id, user, name)
 		exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,desired_state,runtime_state) VALUES($1,$2,$3,$4,'open','running')`, h.terminal, h.id, user, name+"-shell")
-		exec(`INSERT INTO paperboat.preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,access_mode,lease_deadline)
- VALUES($1,$2,$3,$3,$4,'s','foreground','http','127.0.0.1:3000','private',now()+interval '1 hour')`, h.preview, "https://"+strings.ReplaceAll(h.preview[4:], "-", "")+".example.test", user, h.id)
+		testutil.LeasedTunnel{ID: h.leased, Host: strings.ReplaceAll(h.leased[4:], "-", "") + ".example.test", Account: user, Machine: h.id, AccessMode: "private"}.Insert(t, store.SQL())
 		exec(`INSERT INTO paperboat.tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,$3,$4,$5,$6,$2)`, h.tunnel, user, name+"-web", testutil.EndpointID(h.tunnel), "https://"+testutil.EndpointLabel(testutil.EndpointID(h.tunnel))+".example.test", h.id)
 		exec(`INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at) VALUES($1,$2,$3,$4,$5,'rule',1,now())`, "rec_"+uuid.NewString(), "personal:"+user, h.id, name, h.terminal)
 		snapshot := wire.Snapshot{Schema: "paperboat.machine-services/v1", InstallationGeneration: 1, BootID: "boot-012345678901", StartedAt: time.Now().UTC().Add(-time.Minute), Generation: 1,
@@ -112,7 +110,7 @@ func TestScopedAPITokenSeesOnlyItsScope(t *testing.T) {
 	}
 	handler := NewRouter(Options{Config: config.Default(), Auth: auth.NewService(store, writer, nil, []string{"test-api-token-key"}, false),
 		DeviceAuth: auth.NewDeviceService(store, writer, config.Default().CLIAuth, []string{"test-api-token-session-key"}),
-		Workspaces: workspace.New(store), APITokens: tokens, Machines: usermachines.New(store, writer, usermachines.Policy{}, nil), MachineServices: service,
+		Workspaces: workspace.New(store, ""), APITokens: tokens, Machines: usermachines.New(store, writer, usermachines.Policy{}, nil), MachineServices: service,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	do := func(method, path, bearer, body string) (int, string) {
 		t.Helper()
@@ -137,7 +135,7 @@ func TestScopedAPITokenSeesOnlyItsScope(t *testing.T) {
 		}
 		return body.Data.AccessToken
 	}
-	scope := `[{"dst":["machine:inside"],"allow":["terminal","exec","files","preview_manage","tunnel_manage"]},{"dst":["machine:inside"],"allow":["private_access"],"ports":["8080"]},{"dst":["service:inside/inside-nas"],"allow":["private_access"]}]`
+	scope := `[{"dst":["machine:inside"],"allow":["terminal","exec","files","tunnel_manage"]},{"dst":["machine:inside"],"allow":["private_access"],"ports":["8080"]},{"dst":["service:inside/inside-nas"],"allow":["private_access"]}]`
 	scopedID, scoped := create("scoped", scope)
 	_, free := create("free", "")
 	execID, execOnly := create("exec-only", `[{"dst":["machine:inside"],"allow":["exec"]}]`)
@@ -172,7 +170,7 @@ func TestScopedAPITokenSeesOnlyItsScope(t *testing.T) {
 		// On a machine it sees, the token learns what the scope gives, not what its creator may do there.
 		var machine struct{ Data usermachines.UserMachine }
 		if _, body := do(http.MethodGet, "/v1/machines/"+in.id, bearer, ""); json.Unmarshal([]byte(body), &machine) != nil || machine.Data.CanManage ||
-			strings.Join(machine.Data.Permissions, " ") != "terminal exec files preview_manage tunnel_manage private_access" {
+			strings.Join(machine.Data.Permissions, " ") != "terminal exec files tunnel_manage private_access" {
 			t.Errorf("%s: the machine = %s", name, body)
 		}
 		if _, body := do(http.MethodGet, "/v1/machines/summary", bearer, ""); !strings.Contains(body, `"total":1`) {
@@ -300,11 +298,7 @@ func TestScopedAPITokenSeesOnlyItsScope(t *testing.T) {
 		}
 	}
 
-	// Previews, tunnels and recordings: their stores filter by the token of the request.
-	previews, err := previewtunnelstore.New(store)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// Temporary tunnels, tunnels and recordings: their stores filter by the token of the request.
 	tunnels, err := tunnelv1.NewRepository(store)
 	if err != nil {
 		t.Fatal(err)
@@ -321,19 +315,12 @@ func TestScopedAPITokenSeesOnlyItsScope(t *testing.T) {
 		{"scoped", auth.WithScopedToken(personal, scopedID), 1, 0},
 		{"exec only", auth.WithScopedToken(personal, execID), 0, 0},
 	} {
-		leases, err := previews.ListPreviewLeasesV1(c.ctx, previewtunnelstore.ListPreviewLeasesV1Input{AccountID: user, Limit: 1})
-		if err != nil || len(leases) != min(c.items, 1) || c.items == 1 && leases[0].ID != in.preview {
-			t.Errorf("%s: previews %+v %v", c.name, leases, err)
-		}
-		if n, err := previews.CountPreviewLeasesV1(c.ctx, user); err != nil || n != c.items {
-			t.Errorf("%s: %d previews %v, want %d", c.name, n, err, c.items)
-		}
-		found, err := tunnels.List(c.ctx, user, nil, 1)
-		if err != nil || len(found) != min(c.items, 1) || c.items == 1 && found[0].ID != in.tunnel {
-			t.Errorf("%s: tunnels %+v %v", c.name, found, err)
-		}
-		if n, err := tunnels.Count(c.ctx, user); err != nil || n != c.items {
-			t.Errorf("%s: %d tunnels %v, want %d", c.name, n, err, c.items)
+		for lifetime, id := range map[string]string{"temporary": in.leased, "lasting": in.tunnel} {
+			filtered := workspace.WithInventoryFilters(c.ctx, workspace.InventoryFilters{Lifetime: lifetime})
+			found, err := tunnels.List(filtered, user, nil, 1)
+			if err != nil || len(found.Rows) != min(c.items, 1) || c.items == 1 && found.Rows[0].ID != id || found.Total != c.items {
+				t.Errorf("%s: %s tunnels %+v %v, want %d", c.name, lifetime, found, err, c.items)
+			}
 		}
 		if list, err := recorded.List(c.ctx, user, "personal", recordings.Filter{}); err != nil || int(list.Total) != c.recs || len(list.Recordings) != c.recs {
 			t.Errorf("%s: recordings %+v %v, want %d", c.name, list, err, c.recs)
@@ -346,14 +333,14 @@ func TestScopedAPITokenSeesOnlyItsScope(t *testing.T) {
 			t.Errorf("scope sees %s %s = %v %v, want %v", kind, id, got, err, want)
 		}
 	}
-	sees("preview", in.preview, true)
-	sees("preview", out.preview, false)
+	sees("tunnel", in.leased, true)
+	sees("tunnel", out.leased, false)
 	sees("tunnel", in.tunnel, true)
 	sees("tunnel", out.tunnel, false)
 	// Revoked, the token sees nothing.
 	exec(`UPDATE paperboat.api_tokens SET revoked_at=now(),revoked_by=account_id WHERE id=$1`, scopedID)
 	sees("machine", in.id, false)
-	sees("preview", in.preview, false)
+	sees("tunnel", in.leased, false)
 }
 
 // The id a hidden item is replaced by keeps its form and is never the item's own.

@@ -16,7 +16,7 @@ const (
 
 	inspectorCapability = "inspector.v1"
 	callDeadlineMS      = 20000
-	callMaxInFlight     = 4
+	callMaxInFlight     = 16 // as many as the page has Inbox ranges in flight (console/lib/inbox-download.ts)
 	callRequestMax      = 64 << 10
 )
 
@@ -75,11 +75,10 @@ func browserInspectorFailure(remoteCode string) (string, string) {
 
 // Only authored codes reach the console; remote prose never does.
 func browserRecordingFailure(remoteCode string) (string, string) {
+	if wire.StartRefusal(remoteCode) {
+		return remoteCode, "The machine refused to record this session." // the page words each code (recordingControlSentences)
+	}
 	switch remoteCode {
-	case wire.ErrorUnavailable:
-		return remoteCode, "Recording is not available for this session: the team needs the Teams plan and a recording key."
-	case wire.ErrorForbidden:
-		return remoteCode, "You may not do that: only admins may start recordings here, or a team rule started this one."
 	case wire.ErrorActive:
 		return remoteCode, "This session is already being recorded."
 	case wire.ErrorInactive:

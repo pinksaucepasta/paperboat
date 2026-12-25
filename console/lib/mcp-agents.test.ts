@@ -34,7 +34,9 @@ test("an agent is called by the name it gave, else by its client id's host", () 
   expect(agentName({ client_id: id, client_name: null })).toBe("claude.ai")
   expect(agentName({ client_id: id, client_name: "  " })).toBe("claude.ai")
   expect(agentName({ client_id: id })).toBe("claude.ai")
-  expect(agentWithHost({ client_id: "https://evil.example.test/x", client_name: "Claude" })).toBe("Claude (evil.example.test)")
+  expect(agentWithHost({ client_id: "https://evil.example.test/x", client_name: "Claude" })).toBe(
+    "Claude (evil.example.test)",
+  )
   expect(agentWithHost({ client_id: id })).toBe("claude.ai")
 })
 
@@ -98,35 +100,41 @@ test("a tool reads in plain words; one this console doesn't know reads as its na
 
 test("each agent event reads as a phrase with the agent, the tool, the outcome and where it ran", () => {
   const phrase = (action: string, details?: Record<string, unknown>) => mcpPhrase({ action, details })
-  expect(phrase("mcp.authorization.connected", { client_name: "Claude Code", client_id: "https://claude.ai/c.json" })).toBe(
+  expect(phrase("agent.connected", { client_name: "Claude Code", client_id: "https://claude.ai/c.json" })).toBe(
     "Connected Claude Code (claude.ai)",
   )
-  expect(phrase("mcp.authorization.connected", { client_id: "https://claude.ai/c.json" })).toBe("Connected claude.ai")
-  expect(phrase("mcp.authorization.expired", { client_name: "Cursor" })).toBe("Cursor signed out: its sign-in expired")
-  expect(phrase("mcp.authorization.disconnected")).toBe("Disconnected an AI agent")
+  expect(phrase("agent.connected", { client_id: "https://claude.ai/c.json" })).toBe("Connected claude.ai")
+  expect(phrase("agent.sign_in_expired", { client_name: "Cursor" })).toBe("Cursor signed out: its sign-in expired")
+  expect(phrase("agent.disconnected")).toBe("Disconnected an AI agent")
   expect(
-    phrase("mcp.authorization.toolsets_changed", { client_name: "Cursor", gained: ["machines", "tunnels"], lost: ["previews"] }),
-  ).toBe("Allowed Cursor: Machines, Tunnels; No longer allows Cursor: Previews")
-  expect(phrase("mcp.authorization.toolsets_changed", { client_name: "Cursor" })).toBe("Changed what Cursor may do")
-  expect(phrase("mcp.approval.requested", { tool: "tunnel_delete" })).toBe("Approval needed: Delete a tunnel")
-  expect(phrase("mcp.approval.approved", { tool: "tunnel_delete" })).toBe("Approved Delete a tunnel")
-  expect(phrase("mcp.approval.denied", { tool: "preview_stop" })).toBe("Denied Stop a preview")
-  expect(phrase("mcp.approval.used", { tool: "preview_stop" })).toBe("Ran Stop a preview with your approval")
-  expect(phrase("mcp.approval.expired", { tool: "preview_stop" })).toBe("Approval for Stop a preview expired")
-  expect(phrase("mcp.tool.called", { client_name: "Claude Code", tool: "machine_update", outcome: "ok", source: "local" })).toBe(
-    "Claude Code used Change a machine (succeeded, on your computer)",
-  )
-  expect(phrase("mcp.tool.called", { client_name: "Cursor", tool: "machine_list", outcome: "timeout", source: "hosted" })).toBe(
-    "Cursor used List machines (timed out, hosted)",
-  )
-  expect(phrase("mcp.tool.called", { client_name: "ci-agent", tool: "machine_list", outcome: "ok", source: "hosted", api_token: "ci" })).toBe(
-    "ci-agent used List machines (succeeded, hosted, API token ci)",
-  )
-  expect(phrase("mcp.tool.called", { tool: "machine_list" })).toBe("an AI agent used List machines")
+    phrase("agent.permissions_changed", { client_name: "Cursor", gained: ["machines", "tunnels"], lost: ["network"] }),
+  ).toBe("Allowed Cursor: Machines, Tunnels; No longer allows Cursor: Services and local devices")
+  expect(phrase("agent.permissions_changed", { client_name: "Cursor" })).toBe("Changed what Cursor may do")
+  expect(phrase("agent_approval.requested", { tool: "tunnel_delete" })).toBe("Approval needed: Delete a tunnel")
+  expect(phrase("agent_approval.approved", { tool: "tunnel_delete" })).toBe("Approved Delete a tunnel")
+  expect(phrase("agent_approval.denied", { tool: "tunnel_delete" })).toBe("Denied Delete a tunnel")
+  expect(phrase("agent_approval.used", { tool: "tunnel_delete" })).toBe("Ran Delete a tunnel with your approval")
+  expect(phrase("agent_approval.expired", { tool: "tunnel_delete" })).toBe("Approval for Delete a tunnel expired")
+  expect(
+    phrase("agent.tool_called", { client_name: "Claude Code", tool: "machine_update", outcome: "ok", source: "local" }),
+  ).toBe("Claude Code used Change a machine (succeeded, on your computer)")
+  expect(
+    phrase("agent.tool_called", { client_name: "Cursor", tool: "machine_list", outcome: "timeout", source: "hosted" }),
+  ).toBe("Cursor used List machines (timed out, hosted)")
+  expect(
+    phrase("agent.tool_called", {
+      client_name: "ci-agent",
+      tool: "machine_list",
+      outcome: "ok",
+      source: "hosted",
+      api_token: "ci",
+    }),
+  ).toBe("ci-agent used List machines (succeeded, hosted, API token ci)")
+  expect(phrase("agent.tool_called", { tool: "machine_list" })).toBe("an AI agent used List machines")
 })
 
 test("other events are not agent events", () => {
-  expect(mcpPhrase({ action: "auth.login", details: {} })).toBeUndefined()
+  expect(mcpPhrase({ action: "user.signed_in", details: {} })).toBeUndefined()
   expect(mcpPhrase({ action: "mcp.something.new" })).toBeUndefined()
 })
 
@@ -134,15 +142,26 @@ test("every setup says how to connect, cites its docs, and ChatGPT has no local 
   const url = "https://api.example.test/v1/mcp"
   const all = setups(url)
   // The same clients `pb mcp install` knows, read from their table, plus the ones set up only in their own settings.
-  const known = [...readFileSync(new URL("../../cli/internal/agentskill/agentskill.go", import.meta.url), "utf8").matchAll(/\{ID: "([a-z-]+)", Title: "([^"]+)"/g)]
+  const known = [
+    ...readFileSync(new URL("../../cli/internal/agentskill/agentskill.go", import.meta.url), "utf8").matchAll(
+      /\{ID: "([a-z-]+)", Title: "([^"]+)"/g,
+    ),
+  ]
   expect(known.length).toBeGreaterThan(20)
   const installed = all.filter((setup) => setup.local?.startsWith("pb mcp install "))
   expect(installed.map((setup) => setup.id).sort()).toEqual(known.map((entry) => entry[1]).sort())
   for (const { id, local } of installed) expect(local).toBe(`pb mcp install ${id}`)
-  expect(all.filter((setup) => !installed.includes(setup)).map((setup) => setup.id)).toEqual(["chatgpt", "jetbrains", "trae", "other"])
+  expect(all.filter((setup) => !installed.includes(setup)).map((setup) => setup.id)).toEqual([
+    "chatgpt",
+    "jetbrains",
+    "trae",
+    "other",
+  ])
   for (const setup of all) {
     expect(setup.steps.length).toBeGreaterThan(0)
-    expect(setup.steps.some((step) => step.copy?.code.includes(["jetbrains", "trae"].includes(setup.id) ? '"pb"' : url))).toBe(true)
+    expect(
+      setup.steps.some((step) => step.copy?.code.includes(["jetbrains", "trae"].includes(setup.id) ? '"pb"' : url)),
+    ).toBe(true)
     expect(setup.docs.startsWith("https://")).toBe(true)
   }
   expect(all.find((setup) => setup.id === "other")!.note).toContain("only what the agent needs")
@@ -154,7 +173,9 @@ test("every setup says how to connect, cites its docs, and ChatGPT has no local 
   expect(all.find((setup) => setup.id === "claude-code")?.steps[0].copy?.code).toBe(
     `claude mcp add --transport http paperboat ${url}`,
   )
-  expect(JSON.parse(all.find((setup) => setup.id === "cursor")!.steps[0].copy!.code)).toEqual({ mcpServers: { paperboat: { url } } })
+  expect(JSON.parse(all.find((setup) => setup.id === "cursor")!.steps[0].copy!.code)).toEqual({
+    mcpServers: { paperboat: { url } },
+  })
   expect(all.find((setup) => setup.id === "codex")?.steps.map((step) => step.copy?.code)).toEqual([
     `codex mcp add paperboat --url ${url}`,
     "codex mcp login paperboat",
@@ -178,7 +199,12 @@ function capture(data: unknown) {
   return calls
 }
 
-const client = { id: "c 1", client_id: "https://a.test/x", connected_at: "2026-12-01T00:00:00Z", write_toolsets: ["machines"] }
+const client = {
+  id: "c 1",
+  client_id: "https://a.test/x",
+  connected_at: "2026-12-01T00:00:00Z",
+  write_toolsets: ["machines"],
+}
 const approval = {
   id: "a/1",
   mcp_client_id: "c1",

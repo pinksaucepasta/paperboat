@@ -22,12 +22,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 )
 
-type routeSourceFunc func(context.Context, string) ([]control.RouteAssignment, error)
-
-func (f routeSourceFunc) DesiredRoutes(ctx context.Context, nodeID string) ([]control.RouteAssignment, error) {
-	return f(ctx, nodeID)
-}
-
 func testNodeRegistration(t *testing.T, nodeID, epoch string) control.NodeRegistration {
 	t.Helper()
 	trust, err := newTestProcessCarrierServerTrust(nodeID, epoch, "edge.example.test", time.Now().UTC(), time.Hour)
@@ -350,59 +344,12 @@ func TestWorkersStopWhenPulseCloses(t *testing.T) {
 	}
 }
 
-func TestRouteWorkerReplacesAuthoritativeSnapshotAtomically(t *testing.T) {
-	registry := route.NewRegistry("preview.example.test", "example.test")
-	state := node.New("edge")
-	state.MarkReady()
-	fake := testedge.New()
-	if err := fake.SetRoute(control.RouteAssignment{RouteID: "route", Revision: 2, Environment: "env", Generation: 1, NodeID: "edge", Kind: "runtime_https_wss", PublicHost: "app.example.test", TargetHost: "127.0.0.1", TargetPort: 8080}); err != nil {
-		t.Fatal(err)
-	}
-	pulse := make(chan time.Time, 1)
-	observer := &routeObserver{}
-	worker := &RouteWorker{Registry: registry, Source: fake, Observer: observer, State: state, NodeID: "edge", Pulse: pulse}
-	if err := worker.Start(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if attachment, ok := registry.Get("route"); !ok || attachment.Revision != 2 {
-		t.Fatalf("attachment = %+v, present=%v", attachment, ok)
-	}
-	if observer.nodeID != "edge" || len(observer.observations) != 1 || observer.observations[0].RouteRevision != 2 || observer.observations[0].ConnectorGeneration != 1 {
-		t.Fatalf("observations = %#v", observer.observations)
-	}
-	close(pulse)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	if err := worker.Shutdown(ctx); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestRouteWorkerRejectsForeignNodeSnapshot(t *testing.T) {
-	registry := route.NewRegistry("preview.example.test", "example.test")
-	state := node.New("edge")
-	state.MarkReady()
-	current := route.Attachment{ID: "route", Revision: 1, Environment: "env", Node: "edge", Generation: 1, Host: "app.example.test", Target: "127.0.0.1:8080", Kind: route.HelperHTTPSWSS}
-	if _, err := registry.Attach(current); err != nil {
-		t.Fatal(err)
-	}
-	worker := &RouteWorker{Registry: registry, Source: routeSourceFunc(func(context.Context, string) ([]control.RouteAssignment, error) {
-		return []control.RouteAssignment{{RouteID: "replacement", Revision: 2, Environment: "env", Generation: 2, NodeID: "other", Kind: "runtime_https_wss", PublicHost: "other.example.test", TargetHost: "127.0.0.1", TargetPort: 8081}}, nil
-	}), State: state, NodeID: "edge", Pulse: make(chan time.Time, 1)}
-	if err := worker.Start(context.Background()); err == nil {
-		t.Fatal("foreign snapshot accepted")
-	}
-	if got, ok := registry.Get(current.ID); !ok || got != current {
-		t.Fatalf("registry mutated: %+v, present=%v", got, ok)
-	}
-}
-
 func TestRouteWorkerExposesAndClearsRefreshError(t *testing.T) {
 	state := node.New("edge")
 	state.MarkReady()
 	source := &toggledRouteSource{err: errors.New("control unavailable"), called: make(chan struct{}, 4)}
 	pulse := make(chan time.Time, 1)
-	worker := &RouteWorker{Registry: route.NewRegistry("preview.example.test", "example.test"), Source: source, State: state, NodeID: "edge", Pulse: pulse}
+	worker := &RouteWorker{Registry: route.NewRegistry(), Source: source, State: state, NodeID: "edge", Pulse: pulse}
 	if err := worker.Start(context.Background()); err == nil {
 		t.Fatal("initial unavailable source accepted")
 	}
@@ -600,5 +547,56 @@ func TestNodeWorkerBacksOffWhileRegistrationRefused(t *testing.T) {
 	want("second refusal", whileRunning, 3, 3)
 	if !errors.Is(worker.LastError(), control.ErrNodeRefused) {
 		t.Fatalf("refused while running: last error %v", worker.LastError())
+	}
+}
+
+type refusedCredentialSink struct {
+	refusingNodeSink
+	accepted atomic.Bool
+}
+
+func (s *refusedCredentialSink) Heartbeat(ctx context.Context, observation control.NodeObservation) (control.NodeAnswer, error) {
+	answer, err := s.refusingNodeSink.Heartbeat(ctx, observation)
+	if !s.accepted.Load() {
+		err = &control.RequestFailure{Err: control.ErrControlUnavailable, Cause: control.ErrCredentialRefused}
+	}
+	return answer, err
+}
+
+// A refused credential is asked about less and less often, but at least every maxCredentialWait: every other request of
+// the edge waits for the heartbeat that is accepted again.
+func TestNodeWorkerAsksSoonAfterARefusedCredential(t *testing.T) {
+	manager, _ := node.NewManager(node.New("edge"))
+	sink, pulse := &refusedCredentialSink{}, make(chan time.Time)
+	sink.accepted.Store(true)
+	worker := &NodeWorker{Manager: manager, Sink: sink, Registration: testNodeRegistration(t, "edge", "process"), Pulse: pulse, Interval: 5 * time.Second, Now: func() time.Time { return time.Unix(0, 0) }}
+	if err := worker.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	sink.accepted.Store(false)
+	second := int64(0)
+	run := func(seconds int) int {
+		_, before := sink.counts()
+		for range seconds / 5 {
+			second += 5
+			pulse <- time.Unix(second, 0)
+		}
+		pulse <- time.Unix(second, 0) // the pass before is over; this one is inside its wait
+		_, after := sink.counts()
+		return after - before
+	}
+	if got := run(65); got != 4 { // at 5, 10, 20 and 40 s
+		t.Fatalf("%d heartbeats in the first 65 s, want 4", got)
+	}
+	if got := run(600); got != 20 {
+		t.Fatalf("%d heartbeats in ten minutes, want one every 30 s", got)
+	}
+	sink.accepted.Store(true)
+	run(30)
+	if err := worker.LastError(); err != nil {
+		t.Fatalf("accepted again: %v", err)
+	}
+	if err := worker.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -46,7 +46,7 @@ func decodeConfigInput(r io.Reader, value any) error {
 }
 
 func configRepositoryCredentialRoot() (string, error) {
-	root, err := previewRuntimeStateRoot()
+	root, err := localRuntimeStateRoot()
 	if err != nil {
 		return "", err
 	}

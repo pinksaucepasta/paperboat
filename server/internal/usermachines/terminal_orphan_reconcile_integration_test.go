@@ -92,7 +92,7 @@ func terminalOrphanFixture(t *testing.T, store *db.DB) (*Service, *hostWithSessi
 	insert(`INSERT INTO paperboat.control_connector_generations(environment_id,machine_id,generation,edge_pool,edge_node_id,state) VALUES($1,$2,1,'development',$3,'admitted')`, environment, machine, edge)
 	host := "orphan-" + suffix + ".example.test"
 	insert(`INSERT INTO paperboat.control_routes(id,environment_id,kind,public_host,target_host,target_port,desired_revision,applied_revision,applied_node_id,applied_generation) VALUES($1,$2,'runtime_https_wss',$3,'127.0.0.1',8080,1,1,$4,1)`, route, environment, host, edge)
-	insert(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,preview_session_id,admission,expires_at,ready,observed_at,active) VALUES($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now(),true)`, route, machine, owner, "ti_process_"+suffix, edge, epoch, identity, "session_"+uuid.NewString(), "session_"+uuid.NewString())
+	insert(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,lease_session_id,admission,expires_at,ready,observed_at,active) VALUES($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now(),true)`, route, machine, owner, "ti_process_"+suffix, edge, epoch, identity, "session_"+uuid.NewString(), "session_"+uuid.NewString())
 	var carrierReady bool
 	if err := store.SQL().QueryRowContext(ctx, `SELECT paperboat.runtime_carrier_current($1,true)`, route).Scan(&carrierReady); err != nil || !carrierReady {
 		t.Fatalf("fixture carrier readiness=%t error=%v", carrierReady, err)
@@ -208,7 +208,7 @@ func TestPostgresTerminalSessionsReconcileOnReconnectAndAgeOut(t *testing.T) {
 	ctx := context.Background()
 	service, host, owner, machine := terminalOrphanFixture(t, store)
 	ids := map[string]string{}
-	for name, syncedAgo := range map[string]string{"gone": "1 hour", "fresh": "1 minute", "exited": "1 hour", "alive": "1 hour", "near": "29 days", "ancient": "31 days"} {
+	for name, syncedAgo := range map[string]string{"gone": "4 hours", "fresh": "1 minute", "exited": "4 hours", "alive": "4 hours", "near": "29 days", "ancient": "31 days"} {
 		ids[name] = "terminal_" + uuid.NewString()
 		insertOrphanSession(t, store, ids[name], owner, machine, name+"-"+fmt.Sprint(time.Now().UnixNano()), 40*24*time.Hour)
 		if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machine_terminal_sessions SET last_runtime_sync_at=now()-$2::interval WHERE id=$1`, ids[name], syncedAgo); err != nil {

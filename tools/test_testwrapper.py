@@ -130,14 +130,14 @@ class WrapperTests(unittest.TestCase):
         self.assertNotIn('testwrapper', output)
         self.assertEqual(self.runs('TestGood'), 1)
 
-    def test_a_flaky_test_runs_again_alone_passes_the_run_and_is_recorded(self):
+    def test_a_flaky_test_runs_again_alone_is_recorded_and_fails_the_run(self):
         saved = Path(self.markers.name, 'events', 'main.jsonl')
         code, output = self.wrap('-count', '1', './flaky', './good', '-run', 'TestFlaky|TestSteady|TestGood', extra=['--save', str(saved)])
-        self.assertEqual(code, 0, output)
+        self.assertEqual(code, 1, output)
         self.assertIn('FLAKY: example.test/fake/flaky.TestFlaky (failed, passed on retry 1)', output)
         self.assertIn('FLAKY: example.test/fake/flaky.TestFlakySub ', output)
         self.assertIn('first-run failure', output)
-        self.assertIn('testwrapper: every failure passed on retry (flaky): PASS', output)
+        self.assertIn('testwrapper: FAIL', output)
         self.assertEqual((self.runs('TestFlaky'), self.runs('TestSteady'), self.runs('TestGood')), (2, 1, 1))
         events = [json.loads(line) for line in saved.read_text().splitlines()]
         self.assertEqual([e['Action'] for e in events if e.get('Test') == 'TestFlaky' and e['Action'] in ('pass', 'fail')], ['fail', 'pass'])

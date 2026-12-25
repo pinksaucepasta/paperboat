@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
@@ -59,6 +60,11 @@ func (s MachineEventSigning) sign(machineID string, body []byte, changed map[str
 	return s.signer.SignMachineEvents(mint.MachineEventsAnswer{Issuer: s.issuer, MachineID: machineID, RequestSHA256: hex.EncodeToString(sum[:]), Topics: changed, IssuedAt: time.Now().UTC()})
 }
 
+// machineWaitVerifier is controlplane.EnrollmentService: the check of a machine's own wait.
+type machineWaitVerifier interface {
+	VerifyMachineWait(context.Context, string, []byte, string, string, []byte) (controlplane.MachineRequestClaims, error)
+}
+
 type machineEventWaiter interface {
 	Wait(ctx context.Context, machineID string, known map[string]int64, maxWait time.Duration) (map[string]int64, error)
 }
@@ -81,7 +87,7 @@ type machineEventsResponse struct {
 // generation it last saw per topic; the answer is 200 with the topics that moved past it as soon as
 // there are any, or 204 after 30 seconds without a change. It carries no data, only generations.
 // Authentication is the renewable machine identity and a detached proof, as for other host calls.
-func machineEventsWait(waiter machineEventWaiter, identities machineRequestVerifier, signing MachineEventSigning, presence machinePresenceToucher) http.HandlerFunc {
+func machineEventsWait(waiter machineEventWaiter, identities machineWaitVerifier, signing MachineEventSigning, presence machinePresenceToucher) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		request, body, ok := readMachineEventsRequest(w, r, machineevents.ValidTopic)
 		if !ok {
@@ -91,22 +97,22 @@ func machineEventsWait(waiter machineEventWaiter, identities machineRequestVerif
 		identityValues := r.Header.Values("X-Paperboat-Machine-Identity")
 		operationValues := r.Header.Values("Idempotency-Key")
 		if len(proofValues) != 1 || len(identityValues) != 1 || len(operationValues) != 1 || strings.TrimSpace(operationValues[0]) == "" {
-			writePreviewTunnelError(w, r, http.StatusUnauthorized, "machine_identity_required", "A current machine identity is required.", "unchanged", false, "reauthenticate")
+			writeTunnelAPIError(w, r, http.StatusUnauthorized, "machine_identity_required", "A current machine identity is required.", "unchanged", false, "reauthenticate")
 			return
 		}
 		proof, err := base64url.Decode(strings.TrimSpace(proofValues[0]))
 		if err != nil || len(proof) == 0 {
-			writePreviewTunnelError(w, r, http.StatusUnauthorized, "machine_identity_invalid", "The machine identity could not be verified.", "unchanged", false, "reauthenticate")
+			writeTunnelAPIError(w, r, http.StatusUnauthorized, "machine_identity_invalid", "The machine identity could not be verified.", "unchanged", false, "reauthenticate")
 			return
 		}
-		claims, err := identities.VerifyMachineRequest(r.Context(), strings.TrimSpace(identityValues[0]), proof, r.Method, r.URL.Path, body)
+		claims, err := identities.VerifyMachineWait(r.Context(), strings.TrimSpace(identityValues[0]), proof, r.Method, r.URL.Path, body)
 		if err != nil {
 			writeMachineProofFailure(w, r, err, "machine_identity_invalid", "The machine identity could not be verified.")
 			return
 		}
 		if claims.MachineID == "" || claims.OperationID != strings.TrimSpace(operationValues[0]) {
 			logHTTPRejection(r, http.StatusForbidden, "machine_events_forbidden", nil)
-			writePreviewTunnelError(w, r, http.StatusForbidden, "machine_events_forbidden", "This machine cannot wait for events.", "unchanged", false, "use_authorized_host")
+			writeTunnelAPIError(w, r, http.StatusForbidden, "machine_events_forbidden", "This machine cannot wait for events.", "unchanged", false, "use_authorized_host")
 			return
 		}
 		if presence != nil {
@@ -124,24 +130,24 @@ func readMachineEventsRequest(w http.ResponseWriter, r *http.Request, validTopic
 	w.Header().Set("Cache-Control", "no-store")
 	contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || contentType != "application/json" {
-		writePreviewTunnelError(w, r, http.StatusUnsupportedMediaType, "invalid_content_type", "Content-Type must be application/json.", "unchanged", false, "fix_request")
+		writeTunnelAPIError(w, r, http.StatusUnsupportedMediaType, "invalid_content_type", "Content-Type must be application/json.", "unchanged", false, "fix_request")
 		return machineEventsRequest{}, nil, false
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, machineEventsBodyLimit+1))
 	if err != nil || len(body) == 0 || len(body) > machineEventsBodyLimit {
-		writePreviewTunnelError(w, r, http.StatusBadRequest, "invalid_request", "Machine events request is invalid.", "unchanged", false, "fix_request")
+		writeTunnelAPIError(w, r, http.StatusBadRequest, "invalid_request", "Machine events request is invalid.", "unchanged", false, "fix_request")
 		return machineEventsRequest{}, nil, false
 	}
 	var request machineEventsRequest
 	decoder := json.NewDecoder(strings.NewReader(string(body)))
 	decoder.DisallowUnknownFields() // every client sends only "topics"
 	if decoder.Decode(&request) != nil || decoder.Decode(&struct{}{}) != io.EOF || request.Topics == nil {
-		writePreviewTunnelError(w, r, http.StatusBadRequest, "invalid_request", "Machine events request is invalid.", "unchanged", false, "fix_request")
+		writeTunnelAPIError(w, r, http.StatusBadRequest, "invalid_request", "Machine events request is invalid.", "unchanged", false, "fix_request")
 		return machineEventsRequest{}, nil, false
 	}
 	for name, generation := range request.Topics {
 		if !validTopic(name) || generation < 0 {
-			writePreviewTunnelError(w, r, http.StatusBadRequest, "invalid_request", "Machine events request is invalid.", "unchanged", false, "fix_request")
+			writeTunnelAPIError(w, r, http.StatusBadRequest, "invalid_request", "Machine events request is invalid.", "unchanged", false, "fix_request")
 			return machineEventsRequest{}, nil, false
 		}
 	}
@@ -159,12 +165,12 @@ func answerMachineEvents(w http.ResponseWriter, r *http.Request, waiter machineE
 			w.WriteHeader(statusClientClosedRequest)
 			return
 		}
-		writePreviewTunnelError(w, r, http.StatusServiceUnavailable, "events_unavailable", "Machine events are temporarily unavailable.", "unchanged", true, "retry", err)
+		writeTunnelAPIError(w, r, http.StatusServiceUnavailable, "events_unavailable", "Machine events are temporarily unavailable.", "unchanged", true, "retry", err)
 		return
 	}
 	answer, err := signing.sign(machineID, body, changed)
 	if err != nil {
-		writePreviewTunnelError(w, r, http.StatusServiceUnavailable, "events_unavailable", "Machine events are temporarily unavailable.", "unchanged", true, "retry", err)
+		writeTunnelAPIError(w, r, http.StatusServiceUnavailable, "events_unavailable", "Machine events are temporarily unavailable.", "unchanged", true, "retry", err)
 		return
 	}
 	w.Header().Set(MachineEventsAnswerHeader, answer)
@@ -246,7 +252,7 @@ func accountEventsWait(waiter accountEventWaiter) http.HandlerFunc {
 				w.WriteHeader(statusClientClosedRequest)
 				return
 			}
-			writePreviewTunnelError(w, r, http.StatusServiceUnavailable, "events_unavailable", "Account events are temporarily unavailable.", "unchanged", true, "retry", err)
+			writeTunnelAPIError(w, r, http.StatusServiceUnavailable, "events_unavailable", "Account events are temporarily unavailable.", "unchanged", true, "retry", err)
 			return
 		}
 		if len(changed) == 0 {
@@ -323,7 +329,7 @@ func isMachineEventsWait(path string) bool {
 }
 
 // NewMachineEventsHandler mounts the host's event wait on the machine identity verifier.
-func NewMachineEventsHandler(waiter machineEventWaiter, identities machineRequestVerifier, signing MachineEventSigning, presence machinePresenceToucher) (http.Handler, error) {
+func NewMachineEventsHandler(waiter machineEventWaiter, identities machineWaitVerifier, signing MachineEventSigning, presence machinePresenceToucher) (http.Handler, error) {
 	if waiter == nil || identities == nil || signing.signer == nil || presence == nil {
 		return nil, errors.New("machine events dependencies are required")
 	}

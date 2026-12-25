@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/devicetype"
@@ -170,7 +171,7 @@ var finalDeleteChildren = []struct{ table, column string }{
 	{"user_machine_access_sessions", "user_machine_id"},
 	{"user_machine_terminal_session_operations", "user_machine_id"},
 	{"user_machine_terminal_sessions", "user_machine_id"},
-	{"preview_leases", "owner_machine_id"},
+	{"tunnels", "created_by_host_id"},
 	{"inspector_credentials", "native_machine_id"},
 	{"machine_control_renewals", "machine_id"},
 }
@@ -194,8 +195,8 @@ func finalDeleteMachine(ctx context.Context, tx *db.Tx, writer *audit.Writer, ma
 		}
 	}
 	if err := writer.WriteTx(ctx, tx, audit.Event{ActorUserID: machine.UserID, ActorType: audit.ActorSystem,
-		EventType: "user_machine.final_deleted", ResourceType: "user_machine", ResourceID: machine.ID,
-		IdempotencyKey: "user_machine.final_deleted:" + machine.ID, Metadata: map[string]any{"alias": machine.Alias}}); err != nil {
+		EventType: "machine.deleted", ResourceType: "user_machine", ResourceID: machine.ID,
+		IdempotencyKey: "machine.deleted:" + machine.ID, Metadata: map[string]any{"alias": machine.Alias}}); err != nil {
 		return false, err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM user_machines WHERE id=$1`, machine.ID); err != nil {
@@ -384,6 +385,9 @@ func applyDetectedDeviceType(ctx context.Context, tx *db.Tx, row dbsqlc.UserMach
 }
 
 func mapMachine(row dbsqlc.UserMachine) UserMachine {
+	if now := time.Now(); row.LastSeenAt.Time.After(now) { // a server holds its events wait (migration 796)
+		row.LastSeenAt.Time = now
+	}
 	diagnostics := RuntimeDiagnostics{WorkerGeneration: uint64(row.WorkerGeneration), OSBootID: row.OsBootID.String, WorkerServiceScope: row.WorkerServiceScope, ConnectorState: row.ConnectorState, ConnectorGeneration: uint64(row.ConnectorGeneration)}
 	// Unchanged diagnostics are not rewritten; the heartbeat that confirms them refreshes last_seen_at.
 	if row.RuntimeDiagnosticsObservedAt.Valid {
@@ -457,7 +461,7 @@ func mapCapabilities(configured, observed []string) MachineCapabilities {
 	capability := func(name string) CapabilityAvailability {
 		return CapabilityAvailability{Configured: slices.Contains(configured, name), Observed: slices.Contains(observed, name)}
 	}
-	return MachineCapabilities{FileReceive: capability("file_receive"), PreviewLaunch: capability("preview_launch"), TerminalHost: capability("terminal_host"), SessionHost: capability("session_host"), KeepAwake: capability("keep_awake"), EnvironmentInjection: capability("environment_injection")}
+	return MachineCapabilities{FileReceive: capability("file_receive"), TunnelHost: capability("tunnel_host"), TerminalHost: capability("terminal_host"), SessionHost: capability("session_host"), KeepAwake: capability("keep_awake"), EnvironmentInjection: capability("environment_injection")}
 }
 func newID(prefix string) string { return prefix + "_" + uuid.NewString() }
 func randomCode(length int) (string, error) {

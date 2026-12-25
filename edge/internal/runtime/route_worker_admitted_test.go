@@ -23,7 +23,7 @@ func (controlDownRoutes) DesiredRouteSnapshot(context.Context, string, string) (
 // durable tunnel carriers and refuses a known machine's carrier as unknown_machine (gate 11-12: 10 refusals over 20 s).
 // A failed first fetch leaves Admitted open; a fetched snapshot closes it.
 func TestRouteWorkerIsAdmittedOnlyAfterItsFirstSnapshotIsApplied(t *testing.T) {
-	worker := &RouteWorker{Registry: route.NewRegistry("", ""), Source: controlDownRoutes{}, NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"}
+	worker := &RouteWorker{Registry: route.NewRegistry(), Source: controlDownRoutes{}, NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"}
 	if err := worker.reconcile(context.Background()); err == nil {
 		t.Fatal("a failed fetch reconciled")
 	}

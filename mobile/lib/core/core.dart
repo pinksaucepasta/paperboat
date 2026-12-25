@@ -57,6 +57,9 @@ abstract class Core {
   /// Asks the publishing machine to send a published host a Wake-on-LAN packet.
   Future<void> wakeService(String serviceId);
 
+  /// Each published host of [machineId] by service id.
+  Future<Map<String, WakeStatus>> wakeStatus(String machineId);
+
   Future<ExitNodes> exitNodes();
 
   /// Sends every app's internet traffic through [machineId], or '' for none.
@@ -91,17 +94,10 @@ abstract class Core {
     String? machineId,
   });
 
-  /// One page of previews, live (`active`) or `ended`; [cursor] is the previous page's `next`.
-  Future<Paged<PreviewLink>> previewsList({
-    String? machineId,
-    String state = 'active',
-    String q = '',
-    int limit = 50,
-    String? cursor,
-  });
-
+  /// One page of tunnels, those there are or the [ended] ones; [cursor] is the previous page's `next`.
   Future<Paged<TunnelLink>> tunnelsList({
     String? machineId,
+    bool ended = false,
     String q = '',
     int limit = 50,
     String? cursor,
@@ -113,11 +109,10 @@ abstract class Core {
     String? machineId,
     bool closed = false,
   });
-  Future<Paged<PreviewLink>?> keptPreviews({
+  Future<Paged<TunnelLink>?> keptTunnels({
     String? machineId,
-    String state = 'active',
+    bool ended = false,
   });
-  Future<Paged<TunnelLink>?> keptTunnels({String? machineId});
 
   /// The personal workspace and every team the account is in.
   Future<WorkspaceList> workspaces();
@@ -133,6 +128,9 @@ abstract class Core {
 
   /// The web console's https address, for the pages the app does not show itself.
   Future<String> consoleUrl();
+
+  /// What the server has beyond what every server has; an entry that needs a name not here is not shown.
+  Future<Set<String>> serverFeatures();
   Future<TerminalOpen> terminalOpen(
     String machineId, {
     String? sessionId,
@@ -147,47 +145,113 @@ abstract class Core {
   Future<void> terminalEnd(String handle);
   Future<void> terminalInput(String handle, Uint8List data);
 
-  Future<List<LocalFile>> filesPick();
-  Future<String> filesSend(String machineId, List<LocalFile> files);
+  /// [source] is "files", "photos" or "camera" (one picture).
+  Future<List<LocalFile>> filesPick([String source = 'files']);
+
+  /// A small picture of a picked image, or null when it is not one.
+  Future<Uint8List?> filesThumbnail(String uri);
+
+  /// With [accessMode], [people] and [lifetimeHours] ([machineInboxShare]) it ends in one link to them ([Transfer.link]), with or
+  /// without a screen; more than one link takes is refused before it is sent.
+  Future<String> filesSend(
+    String machineId,
+    List<LocalFile> files, {
+    String? accessMode,
+    String? people,
+    int? lifetimeHours,
+  });
 
   /// The account's other phones signed in with the app.
   Future<List<Phone>> phones();
 
   /// [filesSend] to one of [phones]: the files wait on one of the account's machines until it collects them.
   Future<String> filesSendToPhone(String phoneId, List<LocalFile> files);
+
+  /// [filesSend] to computers that are offline, one transfer each: one of the account's machines gets the files once and
+  /// sends them on, to storage or to a machine that keeps them.
+  Future<List<String>> filesSendLater(
+    List<String> machineIds,
+    List<LocalFile> files,
+  );
+
+  /// What would keep files for these computers while they are offline; [carrierId] is the machine that sends them,
+  /// '' for files of this device.
+  Future<List<Keeper>> filesKeepers(
+    List<String> machineIds, {
+    String carrierId = '',
+  });
   Future<void> filesCancel(String transferId);
-  Future<void> filesRetry(String transferId);
+
+  /// [accessMode], [people] and [lifetimeHours] are a share's new choices; once its link is made, it keeps its own.
+  Future<void> filesRetry(
+    String transferId, {
+    String? accessMode,
+    String? people,
+    int? lifetimeHours,
+  });
 
   Future<InboxList> inboxList();
   Future<void> inboxOpen(String id);
-  Future<void> inboxShare(String id);
+
+  /// Android's share sheet with these files; a folder among them gives the files in it.
+  Future<void> inboxShare(List<String> ids);
+
+  /// One level of a received folder, folders first.
+  Future<List<InboxFile>> inboxFolder(String id);
+
+  /// Received files and folders as ones picked on this phone, to send them on.
+  Future<List<LocalFile>> inboxLocalFiles(List<String> ids);
 
   /// Offers [text] (a share link) to another app, in Android's share sheet.
   Future<void> shareLink(String text);
   Future<void> inboxDelete(String id);
 
-  /// Copies a received file out of the app ([saveFolder]); returns the name it was saved under and the folder.
-  Future<SavedFile> inboxSave(String id);
+  /// Tries again to save the received files that are still only in the app; Android 8-9 first ask for storage.
+  Future<void> inboxSaveAgain();
 
   /// The newest files in a machine's Inbox; [q] narrows by name. Throws `machine_offline`, `machine_unavailable` (connected, no route) or `machine_update_required`.
   Future<RemoteInbox> machineInbox(String machineId, {String q = ''});
 
   /// Starts copying one Inbox file to this device; progress comes as `transfer` events (`incoming`).
+  /// [folder]: [fileId] is a folder, copied whole and saved as `<name>.zip`. A [fileId] here and below names a file or
+  /// folder at any depth of the Inbox.
   Future<String> machineInboxDownload(
     String machineId,
     String fileId,
-    String name,
-  );
+    String name, {
+    bool folder = false,
+  });
+
+  /// One level of the folder [fileId] in a machine's Inbox.
+  Future<RemoteInbox> machineInboxFolder(String machineId, String fileId);
   Future<DeleteResult> machineInboxDelete(
     String machineId,
     List<String> fileIds,
   );
 
-  /// A link anyone (`public`) or only the signed-in owner (`private`) can open, for [lifetimeHours] hours.
+  /// Has the machine send files and folders to [destinationId] itself; with [sendId], says how far they are.
+  /// [holderId] is the machine that keeps them for an offline computer, [phone] says [destinationId] is another phone
+  /// of the account; both on every ask.
+  Future<InboxSends> machineInboxSend(
+    String machineId,
+    List<String> fileIds,
+    String destinationId, {
+    String sendId = '',
+    String holderId = '',
+    bool phone = false,
+  });
+
+  Future<ShareRules> shareRules();
+
+  /// One link that anyone (`public`), only the signed-in owner (`private`) or the `team` can open, for [lifetimeHours] hours.
+  /// [people], emails and *@domain, can open a private one too, after signing in.
+  /// [bytes] is how large the files are together, as far as the list says.
   Future<ShareLink> machineInboxShare(
     String machineId,
-    String fileId, {
+    List<String> fileIds, {
+    required int bytes,
     required String accessMode,
+    String? people,
     required int lifetimeHours,
   });
 
@@ -202,6 +266,10 @@ abstract class Core {
   Future<Map<String, FileNames>> teamFiles(List<String> ids);
   Future<TransferMode> transferMode();
   Future<TransferMode> setTransferMode(TransferMode mode);
+
+  /// The account's default terminal theme: a theme's id or 'automatic'.
+  Future<String> terminalTheme();
+  Future<void> setTerminalTheme(String id);
 
   Future<VpnState> vpnStart();
   Future<VpnState> vpnStop();
@@ -232,7 +300,7 @@ abstract class Core {
   /// Opens one of Android's own settings pages for this app (`settings.open`).
   Future<void> openSystemSettings(SystemSettingsPage page);
 
-  /// The folder `inbox.save` copies received files to: its name, or null for
+  /// The folder received files are saved to: its name, or null for
   /// Downloads/Paperboat.
   Future<String?> saveFolder();
 

@@ -1,0 +1,304 @@
+# Host Paperboat yourself
+
+You run the whole of Paperboat on your own machine, under your own domain. `pbh` sets it up and looks after it.
+
+## What you need
+
+**A machine**: Linux with systemd on amd64 or arm64, running Ubuntu 22.04, 24.04 or 26.04, or Debian 12 or 13,
+and a user that can use `sudo`. Docker Engine is installed for you when it is missing.
+
+**A domain**, or a part of one such as `boat.example.com`, with its DNS at a company Paperboat knows (setup lists
+them), and an API key from that company. The key is required: Paperboat makes every DNS record itself, and you never
+make one by hand. It uses `api.`, `app.`, `admin.`, `s3.`, `*.tunnel.` and `*.runtime.` below your domain, and a
+name for each node and region. It never touches a record it did not make.
+
+**Open ports** in your provider's firewall, for a machine that runs everything:
+
+| Protocol | Ports |
+|---|---|
+| TCP | 80, 443, 7272, 7274, 7277 |
+| UDP | 443, 7273, 7274, 7275 |
+| TCP and UDP | 10000 to 59999 (public TCP and UDP tunnels) |
+| ICMP | all (recommended: for ping, and IPv6 needs it for large packets) |
+
+## Install
+
+```sh
+curl -fsSL https://get.pprbt.dev/selfhost | sh
+```
+
+It installs `pbh` and starts setup. Run the same command again to go on with a setup you did not finish.
+`pbh setup` changes an answer later.
+
+## Setup
+
+Choose **New installation**. Setup then asks:
+
+1. **What should run on this machine?** Everything, or tick the parts that run next to the server.
+2. **Which domain should Paperboat use?**
+3. **Where is its DNS managed?** Then that company's token, which setup checks.
+4. **What is your email address?** It is the first admin's address and the one certificates are made for.
+5. **How often should the database be backed up?** Then whether to save every change too, for how many days, and where.
+6. **Do you want to add a mail server?** You can skip it.
+
+If your shell uses a proxy to reach the internet, setup takes it over. The list at the end shows it as **Internet proxy**, where you
+can change it or take it out.
+
+It then shows your answers. Install now, save and finish later, or change an answer. Esc goes back one question; on the
+first one it stops and changes nothing.
+
+With everything on this machine, the database and the files are here too. To use a PostgreSQL you already have (17 or newer)
+or your own S3 storage, change the line **Database** or **File storage**. Your connection string is used exactly as you give it:
+without `sslmode` in it, the connection is encrypted only if your database offers it, and its certificate is not checked. With
+`sslmode=verify-full` it is.
+
+The last screen shows a one-time link into the admin panel, the addresses of the admin panel and the console, and the ports
+your provider's firewall must let in. If you set up backups, it also shows your **recovery key**, only this once. Store it
+somewhere else: nobody can restore a backup without it.
+
+## Set up without questions
+
+For scripts and AI agents: no step here asks anything. You need the same machine, domain, DNS key and open ports as
+[above](#what-you-need). Run it as root, or as a user whose `sudo` asks for no password.
+
+**1.** Install `pbh`, and Docker when it is missing. Without a terminal the command stops there; `setsid` takes the terminal away:
+
+```sh
+setsid -w sh -c 'curl -fsSL https://get.pprbt.dev/selfhost | sh' </dev/null
+```
+
+**2.** Write the DNS key and the settings, each in a file that only root can read. This is everything on one machine, without
+backups or a mail server:
+
+```sh
+sudo install -d -m 0755 /etc/paperboat
+sudo install -m 0600 /dev/stdin /etc/paperboat/dns-token <<'EOF'
+your Cloudflare API token
+EOF
+sudo install -m 0600 /dev/stdin /etc/paperboat/paperboat.env <<'EOF'
+PAPERBOAT_PARTS=server,console,admin,storage,database,node,watcher
+PAPERBOAT_DOMAIN=boat.example.com
+PAPERBOAT_OPERATOR_EMAIL=you@example.com
+PAPERBOAT_DNS_PROVIDER=cloudflare
+PAPERBOAT_DNS_API_TOKEN_FILE=/etc/paperboat/dns-token
+PAPERBOAT_BACKUP_SCHEDULE=none
+EOF
+```
+
+The token needs **Zone / DNS / Edit** and **Zone / Zone / Read**. The machine's public address is found by itself; to give
+another one, add `PAPERBOAT_ADDRESS`.
+
+**3.** Check the file. This downloads the images and reads your DNS records, but sets nothing up:
+
+```sh
+pbh apply --check
+```
+
+**4.** Set it up. This takes some minutes:
+
+```sh
+pbh apply
+```
+
+**5.** Get the first admin's link. It works once, for one hour, and a person has to open it, to choose the password and set up
+the second factor:
+
+```sh
+pbh admin link
+```
+
+Each command ends with exit code 0 when it worked. Otherwise its message says what to do; then run it again. Code 4 from
+`pbh apply` means that Paperboat runs, but a later step failed. One exception: when step 1 cannot download anything, it still ends
+with 0, and there is no `pbh` afterwards.
+
+The first `pbh apply` prints such a link too, and with backups turned on also the **recovery key**, only that once. Keep its output
+private and store the key somewhere else.
+
+## First sign-in
+
+Open the link from the last screen. It works once, for one hour. Choose a password of 12 or more characters and set up the second factor in any authenticator app. The same
+account signs in to the console at `app.<your domain>` and to the admin panel at `admin.<your domain>`.
+
+At first only invited people can join. Change that, and add sign-in providers, in the admin panel under **Settings**,
+**Sign-in**. For a provider you need its issuer address, and a client ID and secret from an app you create there; the
+admin panel shows the callback addresses to enter.
+
+Locked out, or the link ran out? Run `pbh admin link` on the server. It prints a new link that works once, for
+one hour.
+
+## Add a computer and your phone
+
+**A computer** (Linux, macOS or Windows): in the console, on **Machines**, choose **Add machine** and run the command it
+shows on that computer.
+
+**The phone app**: on the sign-in screen choose **Use a different server**, enter `https://api.<your domain>`, then
+**Use server**.
+
+## First steps
+
+Run these on a computer you added. `studio` stands for the name of another one:
+
+```sh
+pb connect studio               # a terminal on studio
+pb send report.pdf --to studio  # a file into studio's Paperboat Inbox
+pb share report.pdf             # a web link to a file
+pb tunnel 3000                  # a public address for port 3000 here, until you press Ctrl+C
+```
+
+`pb help` lists the rest.
+
+## A second machine
+
+**More places for tunnels and relay**: in the admin panel open **Regions**, choose a region, then **Add node**.
+
+**The console, the admin panel or the watcher elsewhere**: in the admin panel open **Main
+servers**, choose **Add machine**, tick what it runs, and run the command it gives you on the new machine.
+If the admin panel is to go there from the start, run `pbh admin machine console,admin` on the server's machine: it prints that command.
+
+**The database on its own machine**: run the install command there first, choose **Join my existing
+installation** and **Database**. It ends with a **connection string**, which also contains the certificate and
+the backup keys: keep it private. When you set up the server, choose **Let me choose**, untick **Database**, and paste it when setup asks
+for your database's connection string. The database's machine looks after itself: run `pbh update` on it for a new version.
+
+## Change a setting later
+
+Everything is in one file, `/etc/paperboat/paperboat.env`, one `NAME=value` per line. For a secret kept in its own
+file, write `NAME_FILE=/path/to/it`. A comment goes on its own line, starting with `#`.
+
+```sh
+pbh apply --check   # check the file without changing anything
+pbh apply           # put it into effect
+```
+
+An internet proxy goes in `PAPERBOAT_HTTP_PROXY`, `PAPERBOAT_HTTPS_PROXY` and `PAPERBOAT_NO_PROXY`.
+
+## Other websites on this machine
+
+Paperboat has ports 80 and 443 on the server's machine. To serve another website there, write a
+[Caddy](https://caddyserver.com/docs/caddyfile) file for it that ends in `.caddy`, such as
+`/etc/paperboat/sites/shop.caddy`, and run `pbh apply`:
+
+```
+shop.example.com {
+	reverse_proxy 127.0.0.1:8000
+}
+```
+
+- Point the name at this machine yourself. Its certificate is made and renewed for you.
+- `127.0.0.1` is this machine: publish the website's port there, with Docker as `-p 127.0.0.1:8000:80`.
+- Only https on port 443, whole names, and none that Paperboat uses. With tunnels on this machine, `http://` does not
+  lead to https for it. A file it names must be in `/etc/paperboat/sites` too.
+- `pbh apply` refuses a file with a mistake and says where; everything goes on as before. Uninstall leaves the files alone.
+
+## Updates
+
+Press **Update to** and the version on the **Updates** page of the admin panel, or run this on the server:
+
+```sh
+pbh update
+```
+
+Every machine is updated, one after the other, and terminals keep running. Automatic updates are off; you can turn on
+a weekly one on the same page.
+
+On the server, the new version starts beside the old one and takes over step by step. If it does not stay healthy, the
+old one keeps serving and you see why. `pbh update --to VERSION` goes to a version you name, also an older one.
+
+## Backups and restore
+
+The backups hold the database: accounts, computers and settings. Recordings and other files are not in them, so copy
+the file storage yourself.
+
+**On a new machine**: switch the old one off, run the install command and choose **Restore from a backup**.
+Say where the backups are, give the recovery key and pick the newest state or a moment. It installs the version that
+made the backup and checks it before the new machine takes over. When it asks, copy the old machine's files over.
+
+**Back in time** on a running server, with your own moment:
+
+```sh
+pbh restore --to '2026-12-22 14:30'
+```
+
+## Mail
+
+Without a mail server Paperboat sends no mail, and shows invitation and reset links for you to copy. To add one, answer
+yes in setup, or add these to the settings file and run `pbh apply`:
+
+```sh
+PAPERBOAT_SMTP_HOST=smtp.example.com
+# 587 for STARTTLS, 465 for TLS
+PAPERBOAT_SMTP_PORT=587
+PAPERBOAT_SMTP_USERNAME=paperboat
+PAPERBOAT_SMTP_PASSWORD_FILE=/etc/paperboat/smtp-password
+PAPERBOAT_MAIL_FROM=Paperboat <noreply@mail.example.com>
+PAPERBOAT_SUPPORT_EMAIL=contact@mail.example.com
+```
+
+## Optional
+
+Add the settings to the file, then run `pbh apply`.
+
+### GitHub
+
+Config sync works with any Git URL and needs none of this. A GitHub App of your own lets people pick their GitHub
+repositories, and lets teams connect theirs.
+
+Create the App on GitHub with the callback address `https://api.<your domain>/v1/github/oauth/callback` and, for
+repositories, read and write access to Contents and Administration. Then set:
+
+```sh
+PAPERBOAT_GITHUB_CLIENT_ID=...
+PAPERBOAT_GITHUB_CLIENT_SECRET_FILE=/etc/paperboat/github-client-secret
+PAPERBOAT_GITHUB_APP_ID=...
+# the App's name as it appears in its GitHub address
+PAPERBOAT_GITHUB_APP_SLUG=...
+PAPERBOAT_GITHUB_APP_PRIVATE_KEY_FILE=/etc/paperboat/github-app.pem
+```
+
+### Error tracker
+
+Your server, relays and edges send no error reports unless you give it an address of your own, from Sentry or anything that speaks
+its protocol (such as GlitchTip):
+
+```sh
+PAPERBOAT_SENTRY_DSN=https://key@tracker.example.com/1
+```
+
+Put it into the settings file of each machine and run `pbh apply` there. On a node that was added with an install command, taking the
+line out is not enough to stop the reports: run `pbh install --remove-sentry-dsn` too.
+
+`pb` and the phone app send no error reports to us either when they are used with your server. Someone who wants to help
+us can turn them on for a computer with `pb config set telemetry on`, or in the phone app's settings.
+
+`pbh` itself is different: it reports its own errors to us, from installing and setup to updates and crashes. A report holds
+what failed and where in `pbh`, its version, and a random number for the machine that means nothing elsewhere. It holds no host
+name, domain, address, email, path or setting; like any connection it comes from your IP address. To switch it off put
+`PAPERBOAT_TELEMETRY=off` into the settings file, or, before there is one, add `--no-telemetry` to `pbh setup` or
+`PAPERBOAT_TELEMETRY=off` before the `sh` of the install command. Without these reports we can help you less when something
+breaks. With `PAPERBOAT_SENTRY_DSN` set, `pbh` reports there and not to us.
+
+### PostHog
+
+To have the server and the console send their product events to your PostHog:
+
+```sh
+PAPERBOAT_POSTHOG_CAPTURE_HOST=https://posthog.example.com
+PAPERBOAT_POSTHOG_CAPTURE_KEY=...
+```
+
+## Uninstall
+
+```sh
+pbh uninstall
+```
+
+This stops Paperboat and removes its containers, firewall rules and `pbh`. Your settings, certificates and database
+stay, so you can install again.
+
+To delete them too, say so in the same command. This cannot be undone, so it asks first (in a script, add `--yes`):
+
+```sh
+pbh uninstall --remove-data
+```
+
+A database you brought yourself is never touched.

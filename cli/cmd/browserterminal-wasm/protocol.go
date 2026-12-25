@@ -169,7 +169,9 @@ func tlsClientConfig(identity *browserIdentity, peer machineIdentity, now func()
 		NextProtos:             []string{innerALPN},
 		Certificates:           []tls.Certificate{identity.TLS},
 		SessionTicketsDisabled: true,
-		InsecureSkipVerify:     true, // The machine uses a self-signed key certified by the independently pinned account root.
+		// Go starts with 1.4 KB records, each a WebSocket message of its own here; a keystroke is one record either way.
+		DynamicRecordSizingDisabled: true,
+		InsecureSkipVerify:          true, // The machine uses a self-signed key certified by the independently pinned account root.
 		VerifyConnection: func(state tls.ConnectionState) error {
 			verified, err := endpointidentity.Verify(peer.Raw, peer.RootPublic, endpointidentity.Expected{
 				AccountID:  peer.Certificate.Claims.AccountID,

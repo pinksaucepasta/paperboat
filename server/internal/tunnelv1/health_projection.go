@@ -9,6 +9,11 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
+// RefreshHealth is the package's RefreshHealth for one account's tunnels, now.
+func (r *SQLRepository) RefreshHealth(ctx context.Context, accountID string, tunnelIDs []string) error {
+	return RefreshHealth(ctx, r.db.Pool(), accountID, tunnelIDs, r.now().UTC())
+}
+
 type healthExecutor interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 }
@@ -17,10 +22,15 @@ type healthExecutor interface {
 // connector alone is insufficient, and a completed operation stays historical
 // when a later outage makes the current health pending again. A route is ready
 // when at least one live edge holding its active assignment has observed it ready
-// (paperboat.endpoint_route_ready, shared with preview readiness), so one lagging edge does not
+// (paperboat.endpoint_route_ready, shared with temporary tunnels), so one lagging edge does not
 // make the route flap; that edge alone answers visitors wrongly until it converges. The expiry
 // reconciler retains ownership of persisting expired summary/audit state.
 func RefreshHealth(ctx context.Context, executor healthExecutor, accountID string, tunnelIDs []string, now time.Time) error {
+	return refreshHealth(ctx, executor, []string{accountID}, tunnelIDs, now)
+}
+
+// refreshHealth is RefreshHealth for tunnels of several owners, in one statement: a team's list holds many.
+func refreshHealth(ctx context.Context, executor healthExecutor, accountIDs, tunnelIDs []string, now time.Time) error {
 	// The pending sweep fans out per account even for tunnels that no longer
 	// exist; skip both projections outright instead of locking and recomputing
 	// health for nothing (prod: 13,577 no-op calls / 314 s at idle).
@@ -29,9 +39,9 @@ func RefreshHealth(ctx context.Context, executor healthExecutor, accountID strin
 	}
 	_, err := executor.Exec(ctx, `WITH locked AS MATERIALIZED (
  SELECT t.id,t.account_id,t.desired_state,t.expires_at FROM tunnels t
- WHERE t.account_id=$1 AND t.id=ANY($2::text[]) ORDER BY t.id FOR NO KEY UPDATE OF t
+ WHERE t.account_id=ANY($1::text[]) AND t.id=ANY($2::text[]) ORDER BY t.id FOR NO KEY UPDATE OF t
  ), health AS (
- SELECT t.id,t.desired_state,CASE WHEN t.desired_state='deleted' THEN 'deleted'
+ SELECT t.id,t.account_id,t.desired_state,CASE WHEN t.desired_state='deleted' THEN 'deleted'
  WHEN t.expires_at IS NOT NULL AND t.expires_at<=$3 THEN 'expired'
  WHEN t.desired_state='paused' THEN 'paused'
  WHEN paperboat.workspace_edge_mode(t.account_id,paperboat.publication_workspace_team('tunnel',t.id))='self-hosted-only'
@@ -45,10 +55,13 @@ func RefreshHealth(ctx context.Context, executor healthExecutor, accountID strin
  -- Operations (what --wait polls) settle only once every live holder edge serves the route, so a
  -- visitor's first request on either edge of the pair is answered; the summary keeps any-holder.
  count(r.id)>0 AND bool_and(coalesce(probe.all_ready,false)) AS all_ready
+ -- A route at a name the tunnel does not hold (its domain is not bound yet, or lapsed) is published nowhere, so no edge can
+ -- ever report it ready: the tunnel is as healthy as its other routes.
  FROM locked t LEFT JOIN tunnel_routes r ON r.tunnel_id=t.id AND r.desired_state='active' AND r.deleted_at IS NULL
+ AND EXISTS(SELECT 1 FROM tunnels own CROSS JOIN LATERAL paperboat.tunnel_has_name(own.id,COALESCE(r.match_hostname,'*.'||r.wildcard_suffix,substring(own.stable_endpoint from 9))) WHERE own.id=t.id)
  LEFT JOIN LATERAL (SELECT bool_and(paperboat.endpoint_route_ready(er.id,$3,false)) AS ready,
  bool_and(paperboat.endpoint_route_ready(er.id,$3,true)) AS all_ready, false AS failed
- FROM endpoint_routes er JOIN endpoints e ON e.id=er.endpoint_id AND e.kind='tunnel' AND e.tunnel_id=t.id AND e.desired_state='active'
+ FROM endpoint_routes er JOIN endpoints e ON e.id=er.endpoint_id AND e.tunnel_id=t.id AND e.desired_state='active'
  WHERE er.tunnel_route_id=r.id) probe ON true
  GROUP BY t.id,t.account_id,t.desired_state,t.expires_at
  ), updated AS (
@@ -58,7 +71,7 @@ func RefreshHealth(ctx context.Context, executor healthExecutor, accountID strin
  FROM health h WHERE t.id=h.id AND h.code<>'expired' AND t.summary_code IS DISTINCT FROM h.code RETURNING t.id
  ), pending AS (
  SELECT o.id,t.code AS summary_code
- FROM operations o JOIN health t ON t.id=o.resource_id WHERE o.account_id=$1 AND o.resource_kind='tunnel'
+ FROM operations o JOIN health t ON t.id=o.resource_id AND t.account_id=o.account_id WHERE o.account_id=ANY($1::text[]) AND o.resource_kind='tunnel'
  AND o.state IN ('pending','running') AND (
  ((t.code='expired' OR (t.code IN ('ready','origin_unreachable') AND t.all_ready)
  -- An address change is done when the old name stops serving: SettleAddressMoves drops the hold, the next probe settles it.
@@ -72,22 +85,15 @@ func RefreshHealth(ctx context.Context, executor healthExecutor, accountID strin
  AND (n.tunnel_snapshot_at IS NULL OR n.tunnel_snapshot_at<o.updated_at+interval '1 second')))
  )
  ORDER BY o.resource_id,o.id FOR NO KEY UPDATE OF o
- )
- UPDATE operations o SET state=CASE WHEN t.summary_code='expired' AND o.operation_type IN ('tunnel.create',$4::text,'tunnel.patch') THEN 'failed' ELSE 'succeeded' END,
- phase=CASE WHEN t.summary_code='expired' AND o.operation_type IN ('tunnel.create',$4::text,'tunnel.patch') THEN 'failed' ELSE 'ready' END,progress=100,retrying=false,next_retry_at=NULL,
- error_code=CASE WHEN t.summary_code='expired' AND o.operation_type IN ('tunnel.create',$4::text,'tunnel.patch') THEN 'tunnel_expired' ELSE NULL END,completed_at=$3,updated_at=$3
- FROM pending t WHERE o.id=t.id`, accountID, tunnelIDs, now, "tunnel."+stateOperationName(DesiredActive), "tunnel."+stateOperationName(DesiredPaused), "tunnel."+stateOperationName(DesiredDeleted), OriginHealthMaxAge.Seconds())
-	if err != nil {
-		return err
-	}
-	// A passthrough domain (no certificate) is added once every live edge holding its route serves the route and
-	// has fetched a route snapshot begun after the binding was written, so either edge of the pair answers it.
-	// shortcut: a passthrough add deleted before it completes stays running (no caller waits on it after delete).
-	_, err = executor.Exec(ctx, `UPDATE operations o SET state='succeeded',phase='ready',progress=100,outcome='changed',
+ ), passthrough AS (
+ -- A passthrough domain (no certificate) is added once every live edge holding its route serves the route and
+ -- has fetched a route snapshot begun after the binding was written, so either edge of the pair answers it.
+ -- shortcut: a passthrough add deleted before it completes stays running (no caller waits on it after delete).
+ UPDATE operations o SET state='succeeded',phase='ready',progress=100,outcome='changed',
  result_reference=d.id,retrying=false,next_retry_at=NULL,error_code=NULL,completed_at=$3,updated_at=$3
  FROM tunnel_domains d JOIN tunnel_routes r ON r.id=d.route_id
- WHERE o.account_id=$1 AND o.resource_id=d.id AND o.resource_kind='domain_binding' AND o.operation_type='domain.create' AND o.state IN ('pending','running')
- AND d.account_id=$1 AND d.tunnel_id=ANY($2::text[]) AND d.certificate_strategy='none' AND d.deleted_at IS NULL
+ WHERE o.account_id=ANY($1::text[]) AND o.resource_id=d.id AND o.resource_kind='domain_binding' AND o.operation_type='domain.create' AND o.state IN ('pending','running')
+ AND d.account_id=o.account_id AND d.tunnel_id=ANY($2::text[]) AND d.certificate_strategy='none' AND d.deleted_at IS NULL
  AND coalesce((SELECT bool_and(er.revision=r.generation AND paperboat.endpoint_route_ready(er.id,$3,true))
   FROM endpoint_routes er WHERE er.tunnel_route_id=r.id),false)
  AND d.conflict_state='clear' AND paperboat.workspace_domain_verified(d.workspace_domain_id)
@@ -95,7 +101,12 @@ func RefreshHealth(ctx context.Context, executor healthExecutor, accountID strin
   JOIN endpoint_routes er ON er.id=x.route_id AND er.tunnel_route_id=r.id WHERE x.desired='active'
   AND n.state='ready' AND n.ready AND n.roles @> ARRAY['edge']::text[]
   AND n.tunnel_endpoints_epoch=n.process_epoch AND n.drain_deadline IS NULL AND n.last_heartbeat_at>$3::timestamptz-interval '15 seconds'
-  AND (n.tunnel_snapshot_at IS NULL OR n.tunnel_snapshot_at<o.updated_at+interval '1 second'))`, accountID, tunnelIDs, now)
+  AND (n.tunnel_snapshot_at IS NULL OR n.tunnel_snapshot_at<o.updated_at+interval '1 second'))
+ )
+ UPDATE operations o SET state=CASE WHEN t.summary_code='expired' AND o.operation_type IN ('tunnel.create',$4::text,'tunnel.patch') THEN 'failed' ELSE 'succeeded' END,
+ phase=CASE WHEN t.summary_code='expired' AND o.operation_type IN ('tunnel.create',$4::text,'tunnel.patch') THEN 'failed' ELSE 'ready' END,progress=100,retrying=false,next_retry_at=NULL,
+ error_code=CASE WHEN t.summary_code='expired' AND o.operation_type IN ('tunnel.create',$4::text,'tunnel.patch') THEN 'tunnel_expired' ELSE NULL END,completed_at=$3,updated_at=$3
+ FROM pending t WHERE o.id=t.id`, accountIDs, tunnelIDs, now, "tunnel."+stateOperationName(DesiredActive), "tunnel."+stateOperationName(DesiredPaused), "tunnel."+stateOperationName(DesiredDeleted), OriginHealthMaxAge.Seconds())
 	return err
 }
 

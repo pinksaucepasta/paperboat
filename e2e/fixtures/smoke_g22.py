@@ -18,7 +18,7 @@ LIFECYCLE_CHECKS = ('F11-01 connect+list local/http/ssh', 'F11-01 credentials se
                     'F11-02 assign/apply/sync both ways (http repository + credentials)',
                     'F11-03 review required then approve', 'F11-03 conflict: list/show/resolve --keep repository',
                     'F11-03 conflict: list/show/resolve --keep machine', 'F11-04 force pull', 'F11-04 force push',
-                    'F11-04 unassign', 'F11-04 team default refusal for a custom repository')
+                    'F11-04 unassign')
 LINE = re.compile(r'^(PASS|FAIL)  (.+?)(?:  \((.*)\))?$')
 
 

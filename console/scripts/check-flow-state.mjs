@@ -32,7 +32,10 @@ const pass = (step, ok, detail = "") => {
 {
   const { readdirSync, existsSync } = await import("node:fs")
   const appDir = new URL("../app/", import.meta.url).pathname
-  const hasPage = (d) => readdirSync(d, { withFileTypes: true }).some((e) => (e.isFile() ? e.name === "page.tsx" : hasPage(`${d}/${e.name}`)))
+  const hasPage = (d) =>
+    readdirSync(d, { withFileTypes: true }).some((e) =>
+      e.isFile() ? e.name === "page.tsx" : hasPage(`${d}/${e.name}`),
+    )
   const bare = []
   const walk = (d) => {
     const entries = readdirSync(d, { withFileTypes: true })
@@ -92,38 +95,43 @@ async function round(label, originPath, originLink, way, open, interact, clean, 
   if (process.env.ONLY && !new RegExp(process.env.ONLY).test(label)) return
   const goHome = home ?? (() => side(originLink))
   try {
-  await goto("/terminals")
-  await goto(originPath)
-  if (!(await open())) return pass(`${label} / ${way}`, true, "SKIP: could not open")
-  if ((await interact?.()) === false) return pass(`${label} / ${way}`, true, "SKIP: could not reach the step")
-  if (way === "back") await page.goBack().catch(() => {})
-  else if (way === "forward") {
-    await page.goBack().catch(() => {})
-    await sleep(800)
-    await page.goForward().catch(() => {})
-    await sleep(1200)
-    const mid = await clean()
-    if (!mid.ok) return pass(`${label} / ${way}`, false, `stale right after forward: ${mid.detail}`)
-  } else if (way === "esc") await page.keyboard.press("Escape")
-  else if (way === "close") {
-    const btn = dlg().getByRole("button", { name: /^(Cancel|Close)$/ }).filter({ visible: true })
-    if ((await btn.count()) > 0) await btn.first().click()
-    else await page.keyboard.press("Escape")
-  } else if (way === "cancel") {
-    // Leave inside the same section (Cancel link to the list), the way a user abandons a wizard page.
-    const link = page.locator("a, button").filter({ hasText: /^(Cancel|Back)$/ }).filter({ visible: true })
-    if ((await link.count()) === 0) return pass(`${label} / ${way}`, true, "SKIP: no Cancel link")
-    await link.first().click()
-  } else if (way === "sidebar") await side("Terminals")
-  else if (way === "picker") return pass(`${label} / ${way}`, true, "SKIP: n/a")
-  await sleep(1000)
-  if (way !== "cancel") await visitTwo([originLink])
-  await goHome()
-  await sleep(1000)
-  const c = await clean()
-  if (!c.ok) return pass(`${label} / ${way}`, false, c.detail)
-  const f = await fresh()
-  pass(`${label} / ${way}`, f.ok, f.detail)
+    await goto("/terminals")
+    await goto(originPath)
+    if (!(await open())) return pass(`${label} / ${way}`, true, "SKIP: could not open")
+    if ((await interact?.()) === false) return pass(`${label} / ${way}`, true, "SKIP: could not reach the step")
+    if (way === "back") await page.goBack().catch(() => {})
+    else if (way === "forward") {
+      await page.goBack().catch(() => {})
+      await sleep(800)
+      await page.goForward().catch(() => {})
+      await sleep(1200)
+      const mid = await clean()
+      if (!mid.ok) return pass(`${label} / ${way}`, false, `stale right after forward: ${mid.detail}`)
+    } else if (way === "esc") await page.keyboard.press("Escape")
+    else if (way === "close") {
+      const btn = dlg()
+        .getByRole("button", { name: /^(Cancel|Close)$/ })
+        .filter({ visible: true })
+      if ((await btn.count()) > 0) await btn.first().click()
+      else await page.keyboard.press("Escape")
+    } else if (way === "cancel") {
+      // Leave inside the same section (Cancel link to the list), the way a user abandons a wizard page.
+      const link = page
+        .locator("a, button")
+        .filter({ hasText: /^(Cancel|Back)$/ })
+        .filter({ visible: true })
+      if ((await link.count()) === 0) return pass(`${label} / ${way}`, true, "SKIP: no Cancel link")
+      await link.first().click()
+    } else if (way === "sidebar") await side("Terminals")
+    else if (way === "picker") return pass(`${label} / ${way}`, true, "SKIP: n/a")
+    await sleep(1000)
+    if (way !== "cancel") await visitTwo([originLink])
+    await goHome()
+    await sleep(1000)
+    const c = await clean()
+    if (!c.ok) return pass(`${label} / ${way}`, false, c.detail)
+    const f = await fresh()
+    pass(`${label} / ${way}`, f.ok, f.detail)
   } catch (error) {
     // A stuck modal hides the sidebar from assistive tech; never let it kill the run.
     await page.keyboard.press("Escape").catch(() => {})
@@ -133,7 +141,10 @@ async function round(label, originPath, originLink, way, open, interact, clean, 
 }
 async function dialogRound(label, originPath, originLink, way, openSel, title, interact, extraClean, prep, home) {
   await round(
-    label, originPath, originLink, way,
+    label,
+    originPath,
+    originLink,
+    way,
     async () => {
       await prep?.()
       const b = page.getByRole("button", { name: openSel, exact: true }).filter({ visible: true })
@@ -181,37 +192,78 @@ pass("add-machine / no stray dialog after navigation", (await dlgCount()) === 0,
 const access = (name) => page.getByRole("radio", { name }).filter({ visible: true })
 for (const way of ["back", "forward", "sidebar", "cancel"])
   await round(
-    "api-token-form", "/access/tokens/new", "Access", way,
+    "api-token-form",
+    "/access/tokens/new",
+    "Access",
+    way,
     async () => {
       if ((await access(/^Custom/).count()) === 0) return false
-      await access(/^Custom/).first().check()
+      await access(/^Custom/)
+        .first()
+        .check()
       return true
     },
     async () => {
       await page.locator("#token-name").filter({ visible: true }).fill("flowtoken")
       await page.getByRole("checkbox", { name: "Terminal", exact: true }).filter({ visible: true }).first().click()
       await sleep(500)
-      return (await page.getByRole("checkbox", { name: "Terminal", exact: true, checked: true }).filter({ visible: true }).count()) > 0
+      return (
+        (await page
+          .getByRole("checkbox", { name: "Terminal", exact: true, checked: true })
+          .filter({ visible: true })
+          .count()) > 0
+      )
     },
     async () => {
       if ((await access(/^Custom/).count()) === 0) return { ok: false, detail: "the form is not shown" }
-      if (await access(/^Custom/).first().isChecked()) return { ok: false, detail: "the Custom choice survived" }
-      if ((await page.getByRole("checkbox", { name: "Terminal", exact: true }).filter({ visible: true }).count()) > 0) return { ok: false, detail: "stale permissions visible" }
+      if (
+        await access(/^Custom/)
+          .first()
+          .isChecked()
+      )
+        return { ok: false, detail: "the Custom choice survived" }
+      if ((await page.getByRole("checkbox", { name: "Terminal", exact: true }).filter({ visible: true }).count()) > 0)
+        return { ok: false, detail: "stale permissions visible" }
       return { ok: true }
     },
     async () => {
-      const v = await page.locator("#token-name").filter({ visible: true }).inputValue().catch(() => "MISSING")
+      const v = await page
+        .locator("#token-name")
+        .filter({ visible: true })
+        .inputValue()
+        .catch(() => "MISSING")
       return v === "" ? { ok: true } : { ok: false, detail: `name draft survived: "${v}"` }
     },
-    () => viaList("API tokens", "Create token"),
+    async () => {
+      await side("Access")
+      await page
+        .locator("a, button")
+        .filter({ hasText: /^API tokens$/ })
+        .filter({ visible: true })
+        .first()
+        .click({ timeout: 12000 })
+      await page
+        .getByRole("button", { name: "Create token" })
+        .filter({ visible: true })
+        .first()
+        .click({ timeout: 12000 })
+      await sleep(1500)
+    },
   )
 
 // 3) Create recipe + edit recipe.
 async function recipeRound(label, originPath, nameSel, fillName, home) {
   for (const way of ["back", "forward", "sidebar", "cancel"])
     await round(
-      label, originPath, "Recipes", way,
-      async () => ((await page.locator(fillName ? "#recipe-name" : "textarea").filter({ visible: true }).count()) > 0),
+      label,
+      originPath,
+      "Recipes",
+      way,
+      async () =>
+        (await page
+          .locator(fillName ? "#recipe-name" : "textarea")
+          .filter({ visible: true })
+          .count()) > 0,
       async () => {
         if (fillName) await page.locator("#recipe-name").filter({ visible: true }).fill("flowdraft")
         await page.locator("textarea").filter({ visible: true }).first().fill('machines: ["flow-alpha"]\n# draft\n')
@@ -219,11 +271,20 @@ async function recipeRound(label, originPath, nameSel, fillName, home) {
       },
       async () => {
         if (fillName) {
-          const v = await page.locator("#recipe-name").filter({ visible: true }).inputValue().catch(() => "MISSING")
+          const v = await page
+            .locator("#recipe-name")
+            .filter({ visible: true })
+            .inputValue()
+            .catch(() => "MISSING")
           if (v === "MISSING") return { ok: false, detail: "name field missing after return" }
           if (v !== "") return { ok: false, detail: `stale name: "${v}"` }
         }
-        const src = await page.locator("textarea").filter({ visible: true }).first().inputValue().catch(() => "MISSING")
+        const src = await page
+          .locator("textarea")
+          .filter({ visible: true })
+          .first()
+          .inputValue()
+          .catch(() => "MISSING")
         if (src === "MISSING") return { ok: false, detail: "editor missing after return" }
         if (/# draft/.test(src)) return { ok: false, detail: "stale source draft visible" }
         return { ok: true }
@@ -235,7 +296,7 @@ async function recipeRound(label, originPath, nameSel, fillName, home) {
 await recipeRound("recipe-new", "/recipes/new", null, true, () => viaList("Recipes", "New recipe"))
 await recipeRound("recipe-edit", "/recipes/flow-recipe/edit", null, false, async () => {
   await viaList("Recipes", "flow-recipe")
-  await page.getByRole("link", { name: "Edit", exact: true }).filter({ visible: true }).first().click()
+  await page.getByRole("button", { name: "Edit", exact: true }).filter({ visible: true }).first().click()
   await sleep(1500)
 })
 
@@ -252,7 +313,11 @@ await page.goBack().catch(() => {})
 await sleep(800)
 await visitTwo(["Team"])
 await side("Team")
-pass("create-team / ?create=1 back+return clean", (await dlgCount("Create team")) === 0, `${await dlgCount("Create team")} visible`)
+pass(
+  "create-team / ?create=1 back+return clean",
+  (await dlgCount("Create team")) === 0,
+  `${await dlgCount("Create team")} visible`,
+)
 
 // 5) Invite members on /team (team workspace; switched back to personal after).
 {
@@ -263,7 +328,9 @@ pass("create-team / ?create=1 back+return clean", (await dlgCount("Create team")
   else
     for (const way of ["back", "esc", "close"])
       await dialogRound("invite-members", "/team", "Team", way, "Invite members", "Invite members", async () => {
-        const box = dlg("Invite members").locator("textarea, input[type=text], input:not([type])").filter({ visible: true })
+        const box = dlg("Invite members")
+          .locator("textarea, input[type=text], input:not([type])")
+          .filter({ visible: true })
         if ((await box.count()) > 0) await box.first().fill("guest@example.test")
         await sleep(500)
       })
@@ -271,24 +338,26 @@ pass("create-team / ?create=1 back+return clean", (await dlgCount("Create team")
   await goto("/")
 }
 
-// 6) Share a file / Send files on /files.
+// 6) Share a file or folder / Send files on /files.
 for (const way of ["back", "forward", "esc", "close"]) {
-  await dialogRound("files-share", "/files", "Files", way, "Share a file", "Share a file", async () => {
-    await sleep(500)
-  })
+  await dialogRound(
+    "files-share",
+    "/files",
+    "Files",
+    way,
+    "Share a file or folder",
+    "Share a file or folder",
+    async () => {
+      await sleep(500)
+    },
+  )
   await dialogRound("files-send", "/files", "Files", way, "Send files", "Send files", async () => {
     await sleep(500)
   })
 }
 
-// 7) New preview + New tunnel dialogs.
+// 7) New tunnel dialog.
 for (const way of ["back", "forward", "esc", "close"]) {
-  // Previews is a tab of the Tunnels page: back to it through both.
-  await dialogRound("new-preview", "/previews", "Tunnels", way, "New preview", "New preview", () => sleep(500), undefined, undefined, async () => {
-    await side("Tunnels")
-    await page.getByRole("navigation", { name: "Tunnels and previews" }).getByRole("link", { name: "Previews" }).filter({ visible: true }).click()
-    await sleep(1500)
-  })
   await dialogRound("new-tunnel", "/tunnels", "Tunnels", way, "New tunnel", "New tunnel", async () => {
     await sleep(500)
   })
@@ -297,35 +366,45 @@ for (const way of ["back", "forward", "esc", "close"]) {
 // 9) Command palette left open.
 for (const way of ["back", "forward"]) {
   try {
-  await goto("/")
-  await page.keyboard.press("Control+k")
-  await sleep(1000)
-  const pal = dlg()
-  if ((await pal.count()) === 0) {
-    pass(`command-palette / ${way}`, true, "SKIP: palette did not open")
-    continue
-  }
-  if (way === "back") await page.goBack().catch(() => {})
-  else {
-    await page.goBack().catch(() => {})
+    await goto("/")
+    // Ctrl K does nothing until the header has hydrated: the key's name (Ctrl K) is rendered only then.
+    await page.waitForFunction(
+      () =>
+        /Mac|iPhone|iPad/.test(navigator.platform) ||
+        [...document.querySelectorAll('button[aria-label="Search"] kbd')].some((key) => key.textContent === "Ctrl K"),
+    )
+    await page.keyboard.press("Control+k")
     await sleep(1000)
-    await page.goForward().catch(() => {})
-  }
-  await sleep(1500)
-  // The direct signal: a palette left open across the abandon leaks into the next page.
-  const stuck = await dlgCount()
-  if (stuck > 0) await page.keyboard.press("Escape").catch(() => {})
-  await sleep(800)
-  await visitTwo([])
-  await side("Machines")
-  await sleep(1000)
-  const end = await dlgCount()
-  if (stuck > 0) pass(`command-palette / ${way}`, false, "palette stayed open after abandon")
-  else pass(`command-palette / ${way}`, end === 0, `${end} visible`)
+    const pal = dlg()
+    if ((await pal.count()) === 0) {
+      pass(`command-palette / ${way}`, true, "SKIP: palette did not open")
+      continue
+    }
+    if (way === "back") await page.goBack().catch(() => {})
+    else {
+      await page.goBack().catch(() => {})
+      await sleep(1000)
+      await page.goForward().catch(() => {})
+    }
+    await sleep(1500)
+    // The direct signal: a palette left open across the abandon leaks into the next page.
+    const stuck = await dlgCount()
+    if (stuck > 0) await page.keyboard.press("Escape").catch(() => {})
+    await sleep(800)
+    await visitTwo([])
+    await side("Machines")
+    await sleep(1000)
+    const end = await dlgCount()
+    if (stuck > 0) pass(`command-palette / ${way}`, false, "palette stayed open after abandon")
+    else pass(`command-palette / ${way}`, end === 0, `${end} visible`)
   } catch (error) {
     await page.keyboard.press("Escape").catch(() => {})
     await sleep(500)
-    pass(`command-palette / ${way}`, false, `stale UI blocked navigation: ${String(error).split("\n")[0].slice(0, 160)}`)
+    pass(
+      `command-palette / ${way}`,
+      false,
+      `stale UI blocked navigation: ${String(error).split("\n")[0].slice(0, 160)}`,
+    )
   }
 }
 
@@ -339,12 +418,37 @@ for (const way of ["back", "forward", "esc", "close"])
 
 // 11) Cheap extras: recipe rotate, tags edit, access ChangesDialog.
 for (const way of ["back", "close"])
-  await dialogRound("recipe-rotate", "/recipes/flow-recipe", "Recipes", way, "Rotate token", "Rotate flow-recipe", null, null, null, () => viaList("Recipes", "flow-recipe"))
+  await dialogRound(
+    "recipe-rotate",
+    "/recipes/flow-recipe",
+    "Recipes",
+    way,
+    "Rotate token",
+    "Rotate flow-recipe",
+    null,
+    null,
+    null,
+    () => viaList("Recipes", "flow-recipe"),
+  )
 for (const way of ["back", "esc"])
-  await dialogRound("tags-edit", "/machines/m-alpha", "Machines", way, "Add tags", "Tags of flow-alpha", async () => {
-    await dlg("Tags of flow-alpha").getByRole("textbox", { name: "New tag" }).filter({ visible: true }).fill("flowtag")
-    await sleep(500)
-  }, null, null, () => viaList("Machines", "flow-alpha"))
+  await dialogRound(
+    "tags-edit",
+    "/machines/m-alpha",
+    "Machines",
+    way,
+    "Add tags",
+    "Tags of flow-alpha",
+    async () => {
+      await dlg("Tags of flow-alpha")
+        .getByRole("textbox", { name: "New tag" })
+        .filter({ visible: true })
+        .fill("flowtag")
+      await sleep(500)
+    },
+    null,
+    null,
+    () => viaList("Machines", "flow-alpha"),
+  )
 for (const way of ["back", "close"]) {
   const prep = async () => {
     const a = page.getByRole("textbox", { name: "Policy file" }).filter({ visible: true })
@@ -359,7 +463,8 @@ for (const way of ["back", "close"]) {
   const rev = page.getByRole("button", { name: "Review changes", exact: true }).filter({ visible: true })
   if ((await rev.count()) === 0 || (await rev.first().isDisabled()))
     pass(`access-changes / ${way}`, true, "SKIP: no enabled Review changes button")
-  else await dialogRound("access-changes", "/access", "Access", way, "Review changes", "Review changes", null, null, prep)
+  else
+    await dialogRound("access-changes", "/access", "Access", way, "Review changes", "Review changes", null, null, prep)
 }
 
 console.log(`${steps.filter((s) => s.ok).length}/${steps.length} passed`)

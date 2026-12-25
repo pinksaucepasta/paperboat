@@ -1,9 +1,8 @@
 # Service container releases
 
-`paperboat-server` is released only as the Linux amd64/arm64 image
-`ghcr.io/pinksaucepasta/paperboat/server`. Its GHCR visibility and access controls
-must remain private. Relay and tunnel image publication does not authorize any
-change to the server package visibility.
+`paperboat-server` is released only as two Linux amd64/arm64 images from one Dockerfile:
+`ghcr.io/pinksaucepasta/paperboat/server` (the core, public) and `.../server-ee` (with `server/ee`,
+what the hosted service runs). The `server-ee` package's GHCR visibility must remain private.
 
 Use `tools/release-version.sh next` (repository root) to select a `YYYY.MM.DD.X` tag. Daily sequence
 numbers start at zero and are contiguous, and the tagged commit must be contained

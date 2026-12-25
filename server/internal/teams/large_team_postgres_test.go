@@ -3,12 +3,14 @@ package teams
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
 func (f *policyFixture) addMembers(prefix string, count int) {
@@ -93,7 +95,7 @@ func TestPostgresTeamAtTenThousandMembers(t *testing.T) {
 	var full Team
 	if err := f.store.InReadOnlySnapshot(f.ctx, func(ctx context.Context, tx *db.Tx) error {
 		var err error
-		full, err = readTx(ctx, tx, f.team, "", false)
+		full, err = readTxFor(ctx, tx, f.team, "", false, nil)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -126,7 +128,7 @@ func TestPostgresTeamAtTenThousandMembers(t *testing.T) {
 		}
 	}
 
-	// A team write at 10,000 members (it loads every member and grant under the team lock).
+	// A team write at 10,000 members reads and notifies as much as one of a small team.
 	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'env',$1,$2)`, f.team, f.owner)
 	f.exec(`INSERT INTO paperboat.environment_vault_teams(team_id,key_epoch) VALUES($1,1)`, f.team)
 	f.exec(`INSERT INTO paperboat.environment_vault_team_members(team_id,account_id,grant_epoch) VALUES($1,$2,1)`, f.team, f.owner)
@@ -143,13 +145,10 @@ func TestPostgresTeamAtTenThousandMembers(t *testing.T) {
 	}
 	elapsed := time.Since(started)
 	t.Logf("team write (ENV grant) at %d members: %s", members, elapsed)
-	// Idle 4-CPU -race host: 1.6-1.95 s (12 runs at 659d34bf12, 2472dafd55 and 3768fc5af9, no change between them).
-	// The CI suite runs every server package at once on a shared runner: 6.10 s there (run 47257026143), 6.9-7.7 s under
-	// the WHITEBOARD pressure runs. The peer-policy triggers and the policy member list still grow with the team (WHITEBOARD
-	// "Scale: team writes at 10,000 members"); 15 s is 2x the worst loaded run and still far below the per-row-trigger
-	// failure mode (statement timeout), until the redesign lands and the bound drops to 100 ms.
-	if elapsed > 15*time.Second {
-		t.Errorf("team write (ENV grant) at %d members took %s, want under 15s", members, elapsed)
+	// 60-67 ms on a CI runner, 147 ms for the first; it was 1.5 s while every member was read and notified. The bound
+	// leaves room for a loaded shared runner with -race.
+	if elapsed > 1500*time.Millisecond {
+		t.Errorf("team write (ENV grant) at %d members took %s, want under 1.5s", members, elapsed)
 	}
 	// A membership write (role change) reads only the caller's and the target's member rows.
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT generation FROM paperboat.teams WHERE team_id=$1`, f.team).Scan(&generation); err != nil {
@@ -162,9 +161,9 @@ func TestPostgresTeamAtTenThousandMembers(t *testing.T) {
 	}
 	elapsed = time.Since(started)
 	t.Logf("team write (role) at %d members: %s", members, elapsed)
-	// Idle 0.42-0.64 s; 1.20 s in the loaded CI run above (same causes), so the bound keeps 4x of that.
-	if elapsed > 5*time.Second {
-		t.Errorf("team write (role) at %d members took %s, want under 5s", members, elapsed)
+	// 39-44 ms on a CI runner.
+	if elapsed > time.Second {
+		t.Errorf("team write (role) at %d members took %s, want under 1s", members, elapsed)
 	}
 	if out.MemberCount != members || out.Generation != generation+1 {
 		t.Errorf("role write answered member_count %d generation %d, want %d and %d", out.MemberCount, out.Generation, members, generation+1)
@@ -224,5 +223,105 @@ func TestPostgresWriteReadAuthorizesLikeFullRead(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A team write knows, of the members its policy does not name, one per role and how many there are (policyInventoryForTx).
+// It must decide, store, show and count what the whole member list gives.
+func TestPostgresPolicyInventoryForAFewAccountsDecidesLikeTheWholeTeam(t *testing.T) {
+	f := newPolicyFixture(t)
+	prefix := f.team + "_few"
+	f.addMembers(prefix, 30)
+	f.exec(`UPDATE paperboat.team_members SET role=CASE (hashtext(account_id)%3+3)%3 WHEN 0 THEN 'billing' WHEN 1 THEN 'auditor' ELSE 'member' END WHERE team_id=$1 AND account_id LIKE $2||'%'`, f.team, prefix)
+	u := func(account string) string { return `"user:` + f.email(account) + `"` }
+	var few []string
+	rows, err := f.store.SQL().QueryContext(f.ctx, `SELECT account_id FROM paperboat.team_members WHERE team_id=$1 AND account_id LIKE $2||'%' ORDER BY 1 LIMIT 3`, f.team, prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		few = append(few, id)
+	}
+	rows.Close()
+	policies := []string{
+		`{"rules": []}`,
+		`{"allow_private_access": true, "rules": [{"src": ["*"], "dst": ["machine:*"], "allow": ["*"]}]}`,
+		fmt.Sprintf(`{"rules": [{"src": ["role:member"], "dst": ["machine:db1"], "allow": ["terminal", "exec"]}, {"src": [%s], "dst": ["machine:db1"], "deny": ["exec"]},
+		  {"src": ["role:admin"], "dst": ["env:team"], "allow": ["env_read", "env_write"]}, {"src": [%s], "dst": ["env:team"], "allow": ["env_read"]}]}`, u(few[0]), u(few[1])),
+		fmt.Sprintf(`{"groups": {"group:ops": [%s, %s]}, "tags": {"tag:prod": ["machine:runner"]}, "rules": [{"src": ["group:ops"], "dst": ["tag:prod"], "allow": ["files"]},
+		  {"src": ["role:auditor"], "dst": ["machine:db1"], "allow": ["terminal"]}, {"src": ["role:owner", "role:billing"], "dst": ["machine:*"], "allow": ["exit_node"]},
+		  {"src": ["*"], "dst": ["machine:%s/web1"], "allow": ["inspect"]}]}`, u(few[0]), u(few[2]), f.email(f.member)),
+	}
+	viewers := append([]string{f.owner, f.admin, f.member, f.other}, few...)
+	for i, source := range policies {
+		f.save(source)
+		for j, next := range policies {
+			if err := f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
+				w := Workspace{TeamID: f.team}
+				cur, err := policyTx(ctx, tx, w)
+				if err != nil {
+					return err
+				}
+				whole, err := policyInventoryTx(ctx, tx, w)
+				if err != nil {
+					return err
+				}
+				// The file being written names few[0..2]: the caller passes whom its edit adds.
+				some, others, err := policyInventoryForTx(ctx, tx, w, cur.source, few)
+				if err != nil {
+					return err
+				}
+				if len(some.Members) >= len(whole.Members) || len(others) == 0 {
+					t.Fatalf("policy %d: %d of %d members loaded, %v", i, len(some.Members), len(whole.Members), others)
+				}
+				if got, want := string(external(cur.source, some)), string(external(cur.source, whole)); got != want {
+					t.Errorf("policy %d reads %s, with everybody %s", i, got, want)
+				}
+				type result struct {
+					stored       policy.Stored
+					source       string
+					gained, lost int
+				}
+				decide := func(inv policy.Inventory, others map[string]int) (r result) {
+					_, c, errs := policy.Validate([]byte(next), inv, policy.Limits{})
+					if len(errs) > 0 {
+						t.Fatal(errs)
+					}
+					internal, err := policy.Internalize([]byte(next), inv)
+					if err != nil {
+						t.Fatal(err)
+					}
+					r.stored, r.source = c.Store(), string(internal)
+					r.gained, r.lost = changeCounts(policy.Changes(compileStored(cur.source, inv), c), others)
+					return r
+				}
+				if got, want := decide(some, others), decide(whole, nil); !reflect.DeepEqual(got, want) {
+					t.Errorf("policy %d to %d:\n got %+v\nwant %+v", i, j, got, want)
+				}
+				for _, viewer := range viewers {
+					a, err := teamPolicyTx(ctx, tx, f.team, []string{viewer})
+					if err != nil {
+						return err
+					}
+					b, err := teamPolicyTx(ctx, tx, f.team, nil)
+					if err != nil {
+						return err
+					}
+					if got, want := a.compiled().SeenBy(viewer).MachineIDs(), b.compiled().SeenBy(viewer).MachineIDs(); !reflect.DeepEqual(got, want) {
+						t.Errorf("policy %d: %s sees machines %v, with everybody %v", i, viewer, got, want)
+					}
+					if !reflect.DeepEqual(machineGrants(a), machineGrants(b)) || !reflect.DeepEqual(policyGrants(a, f.team), policyGrants(b, f.team)) {
+						t.Errorf("policy %d: the grants shown to %s differ", i, viewer)
+					}
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }

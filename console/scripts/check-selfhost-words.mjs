@@ -1,0 +1,227 @@
+// A server without billing never speaks of plans: every page, the machine page, the usual dialogs and the command palette,
+// against scripts/pages-stub.mjs with the self-hosted feature list (cookie pb-stub=selfhost). Fails on any plan word, on
+// servers called Paperboat's, and on any request to our usage statistics. The console must run with
+//   PAPERBOAT_POSTHOG_KEY=phc_check PAPERBOAT_POSTHOG_HOST=https://stats.example.test
+// (the run on the hosted feature list at the end proves they are set), then:
+//   ORIGIN=<console on the stub> PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] node scripts/check-selfhost-words.mjs
+const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
+const origin = process.env.ORIGIN ?? "http://127.0.0.1:3171"
+
+const banned = [
+  /\b(billing|upgrade[ds]?|included|invoices?|seats?|stripe|plans?)\b/i,
+  /\b(Pro|Free)\b/,
+  /Paperboat[’']s (relays?|regions?|servers?)|Served from Paperboat|Server[’']s nodes|Share usage statistics|Nodes of others|Other accounts|^File transfers$/,
+]
+const ours = ["stats.example.test"]
+/** Another company's plan, in the steps to connect its agent. */
+const theirs = /Business, Enterprise or Edu plan/g
+
+const machineTabs = [
+  "",
+  "/terminals",
+  "/tunnels",
+  "/services",
+  "/files",
+  "/environment",
+  "/config",
+  "/usage",
+  "/logs",
+  "/recordings",
+]
+const personal = [
+  "/",
+  ...machineTabs.map((tab) => `/machines/m4${tab}`),
+  "/terminals",
+  "/tunnels",
+  "/files",
+  "/recipes",
+  "/environment",
+  "/environment/vaults",
+  "/environment/settings",
+  "/config",
+  "/network/domains",
+  "/network/regions",
+  "/usage",
+  "/logs",
+  "/team",
+  "/access",
+  "/access?tab=tokens",
+  "/settings/agents",
+  "/account",
+  "/account/delete",
+  "/billing",
+  "/agents/authorize?request=req_1",
+  "/cli/authorize?code=ABCD-2345",
+]
+const team = [
+  "/",
+  "/tunnels",
+  "/usage",
+  "/logs",
+  "/team?team=acme",
+  "/team?team=acme&tab=storage",
+  "/team?team=acme&tab=settings",
+  "/account/delete",
+]
+
+/** A dialog or menu to open: the page, its workspace and the clicks. */
+const button = (page, name) => page.getByRole("button", { name }).filter({ visible: true }).first()
+const inside = async (page) => {
+  // Every menu of the open dialog: who can open it, expiry and the like.
+  const menus = page.getByRole("dialog").locator("[aria-haspopup]")
+  const seen = []
+  for (let i = 0; i < (await menus.count()); i++) {
+    if (!(await menus.nth(i).isVisible()) || (await menus.nth(i).isDisabled())) continue
+    await menus.nth(i).click()
+    seen.push(await page.locator("body").innerText())
+    await page.keyboard.press("Escape")
+  }
+  return seen
+}
+const dialogs = [
+  ["add machine", "/", "personal", async (page) => button(page, "Add machine").click()],
+  ["new tunnel", "/tunnels", "personal", async (page) => button(page, "New tunnel").click()],
+  ["new team tunnel", "/tunnels", "acme", async (page) => button(page, "New tunnel").click()],
+  ["invite", "/team?team=acme", "acme", async (page) => button(page, "Invite members").click()],
+  [
+    "share recording",
+    "/terminals",
+    "personal",
+    async (page) => {
+      await button(page, /^Recordings/)
+        .or(page.getByRole("tab", { name: /^Recordings/ }))
+        .first()
+        .click()
+      // The first row is still recording and cannot be shared.
+      await page
+        .getByRole("button", { name: /^Actions for / })
+        .filter({ visible: true })
+        .nth(1)
+        .click()
+      await page.getByRole("menuitem", { name: "Share…" }).click()
+    },
+  ],
+]
+
+const browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {})
+let failed = 0
+const fail = (where, what) => {
+  failed++
+  console.log(`FAIL  ${where}: ${what}`)
+}
+/** Labels of details lists higher than one line, wide and on a phone. */
+const wrappedLabels = async (page) => {
+  const found = []
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 1000 })
+    const tall = await page.evaluate(() =>
+      [...document.querySelectorAll("dl dt")]
+        .filter(
+          (dt) =>
+            dt.offsetParent && dt.getBoundingClientRect().height > 1.6 * parseFloat(getComputedStyle(dt).lineHeight),
+        )
+        .map((dt) => dt.textContent),
+    )
+    found.push(...tall.map((label) => `label "${label}" wraps at ${width}`))
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  return found
+}
+const read = (where, text) => {
+  const lines = text.replace(theirs, "").split("\n")
+  for (const line of lines) if (banned.some((word) => word.test(line))) fail(where, `"${line.trim().slice(0, 160)}"`)
+}
+const open = async (path, workspace, stub = "selfhost", sent = (url) => fail(path, `sent to us: ${url}`)) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" })
+  context.on("request", (request) => ours.includes(new URL(request.url()).hostname) && sent(request.url()))
+  await context.addCookies([
+    { name: "pb-stub", value: stub, url: origin },
+    { name: "pb-dev-session", value: "rows", url: origin },
+    { name: "pb-workspace", value: workspace, url: origin },
+  ])
+  const page = await context.newPage()
+  page.setDefaultTimeout(30_000)
+  await page.goto(origin + path, { timeout: 90_000 })
+  await page.waitForLoadState("networkidle").catch(() => {})
+  await page.waitForTimeout(500)
+  return page
+}
+const look = async (where, path, workspace, act) => {
+  try {
+    const page = await open(path, workspace)
+    const texts = []
+    if (act) {
+      await act(page)
+      await page.getByRole("dialog").first().waitFor()
+      await page.waitForTimeout(500)
+      texts.push(...(await inside(page)))
+    }
+    texts.push(await page.locator("body").innerText())
+    if (texts.at(-1).trim().length < 20) fail(where, "the page is empty")
+    read(where, texts.join("\n"))
+    if (!act) for (const what of await wrappedLabels(page)) fail(where, what)
+    await page.context().close()
+  } catch (error) {
+    fail(where, `did not open: ${error.message.split("\n")[0]}`)
+  }
+}
+
+for (const path of personal) await look(path, path, "personal")
+for (const path of team) await look(`${path} (team)`, path, "acme")
+for (const [name, path, workspace, act] of dialogs) await look(name, path, workspace, act)
+// The command palette: what it lists, and what it finds for the words a server with plans would answer.
+for (const typed of ["", "bill", "plan", "upgrade", "seat", "invoice"]) {
+  await look(`command palette "${typed}"`, "/", "personal", async (page) => {
+    // Ctrl K does nothing until the header has hydrated: the key's name (Ctrl K) is rendered only then.
+    await page.waitForFunction(
+      () =>
+        /Mac|iPhone|iPad/.test(navigator.platform) ||
+        [...document.querySelectorAll('button[aria-label="Search"] kbd')].some((key) => key.textContent === "Ctrl K"),
+    )
+    await page.keyboard.press("Control+k")
+    await page.getByRole("dialog").waitFor()
+    await page.keyboard.type(typed)
+  })
+}
+/** An error thrown in the page and the page's own view: what reaches the two hosts. */
+const reports = async (stub, sent) => {
+  const page = await open("/account", "personal", stub, sent)
+  await page.evaluate(() =>
+    setTimeout(() => {
+      throw new Error("reporting probe")
+    }),
+  )
+  await page.waitForTimeout(3_000)
+  const text = await page.locator("body").innerText()
+  await page.context().close()
+  return text
+}
+// "From recipes" has one column more than "Machines": every machine's name still shows whole.
+try {
+  const page = await open("/?tab=recipes", "personal")
+  for (const width of [1024, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 1000 })
+    const names = page.locator("#machines-table tbody td:first-child a").filter({ visible: true })
+    await names.first().waitFor()
+    const cut = await names.evaluateAll((links) =>
+      links
+        .map((link) => link.firstElementChild ?? link)
+        .filter((name) => name.clientWidth < 1 || name.scrollWidth > name.clientWidth + 1)
+        .map((name) => name.textContent),
+    )
+    if (cut.length) fail(`recipe machine names at ${width}`, cut.join(", "))
+  }
+  await page.context().close()
+} catch (error) {
+  fail("recipe machine names", `did not open: ${error.message.split("\n")[0]}`)
+}
+await reports("selfhost")
+const reached = new Set()
+const hosted = await reports("", (url) => reached.add(new URL(url).hostname))
+for (const host of ours)
+  if (!reached.has(host))
+    fail("hosted control", `nothing reached ${host}: the console was not started with the keys above`)
+if (!hosted.includes("Share usage statistics")) fail("hosted control", "no usage statistics switch")
+await browser.close()
+console.log(failed === 0 ? "PASS  no page speaks of plans" : `${failed} failures`)
+process.exit(failed === 0 ? 0 : 1)

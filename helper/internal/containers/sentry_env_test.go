@@ -10,9 +10,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
+// The images carry Paperboat's own DSN, so without a DSN of the owner's the containers are told to report nothing.
+var reportingOff = []string{"--env", "PAPERBOAT_SENTRY_ENABLED=false"}
+
 func TestSentryEnvironmentPassesTheDSNFilePathNeverTheDSN(t *testing.T) {
 	dir := t.TempDir()
-	if args, err := sentryEnvironment(dir, "2026.11.18.1", ""); err != nil || args != nil {
+	if args, err := sentryEnvironment(dir, "2026.11.18.1", ""); err != nil || !slices.Equal(args, reportingOff) {
 		t.Fatalf("no file: %v %v", args, err)
 	}
 	path := filepath.Join(dir, SentryDSNFile)
@@ -47,7 +50,7 @@ func TestSentryEnvironmentRefusesUnsafeFiles(t *testing.T) {
 		if err := prepare(path); err != nil {
 			t.Fatal(err)
 		}
-		if args, err := sentryEnvironment(dir, "2026.11.18.1", ""); args != nil || err == nil || !strings.Contains(err.Error(), path) {
+		if args, err := sentryEnvironment(dir, "2026.11.18.1", ""); !slices.Equal(args, reportingOff) || err == nil || !strings.Contains(err.Error(), path) {
 			t.Fatalf("%s: err=%v", name, err)
 		}
 	}
@@ -60,7 +63,7 @@ func TestSentryEnvironmentWithAnUnusableReleaseTurnsReportingOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, release := range []string{"", "has space", strings.Repeat("a", 129)} {
-		if args, err := sentryEnvironment(dir, release, ""); args != nil || err == nil {
+		if args, err := sentryEnvironment(dir, release, ""); !slices.Equal(args, reportingOff) || err == nil {
 			t.Fatalf("release %q: args=%v err=%v", release, args, err)
 		}
 	}
@@ -171,5 +174,24 @@ func TestSentryEnvironmentPassesAGlobalNodesName(t *testing.T) {
 	args, err = sentryEnvironment(dir, "2026.11.18.1", "")
 	if err != nil || !slices.Contains(args, reporting.NodeNameEnv+"=europe-helsinki-1") {
 		t.Fatalf("args=%v err=%v", args, err)
+	}
+}
+
+// A container reads the DSN when it starts, so a running one with another DSN is not kept.
+func TestAnotherSentryDSNReplacesTheRunningContainer(t *testing.T) {
+	dir := t.TempDir()
+	specs := map[string]bool{}
+	for _, project := range []string{"1", "2"} {
+		if err := os.WriteFile(filepath.Join(dir, SentryDSNFile), []byte("https://publickey@example.invalid/"+project), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		spec, err := (&Launcher{StateDir: dir, Release: "2026.11.18.1"}).runtimeSpec(t.Context(), "relay", "example.test/relay:1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		specs[spec] = true
+	}
+	if len(specs) != 2 {
+		t.Fatal("a changed DSN keeps the running container")
 	}
 }

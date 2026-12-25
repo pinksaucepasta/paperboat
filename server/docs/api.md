@@ -6,7 +6,7 @@ router and requires matching OpenAPI operations. Focused contract tests addition
 verify authentication and important request and response schemas.
 
 This API is the control-plane contract for dashboard and CLI clients. It authorizes,
-meters, and orchestrates resources; it does not proxy terminal, preview, or WebSocket
+meters, and orchestrates resources; it does not proxy terminal, tunnel, or WebSocket
 data.
 
 ## Response Envelope
@@ -37,7 +37,13 @@ Every response includes a `Request-Id` header. Browser writes use the session co
 plus CSRF protection. Mutations use the idempotency and expected-generation/ETag
 requirements of their current operation in [OpenAPI](openapi.json).
 
-Preview and tunnel v1 responses also include `Correlation-Id`. Their typed errors add
+While the server is in maintenance, every path except the operator, health, node update and
+signed release ones answers `503` with the code `maintenance` and `Retry-After` (60 to 180
+seconds, different each time). `details` holds the operator's `text` and the `expected_end`,
+when there are any. The answer comes before sign-in and says nothing about the caller: keep
+sessions, machines and saved access, and ask again.
+
+Tunnel v1 responses also include `Correlation-Id`. Their typed errors add
 component, outcome certainty, retryability, and a safe repair action. Every create uses
 `Idempotency-Key`; mutable-resource writes use a strong ETag and require `If-Match` when
 a stale write could overwrite another actor. Lists use bounded keyset pagination and
@@ -53,7 +59,7 @@ claiming that its outcome is known.
 Incoming services are governed by the access policy (`/v1/workspaces/{ws}/policy`; a deny rule turns a service off on a machine);
 Incoming services are governed by `/v1/machines/{machine_id}/capabilities`;
 every machine can still initiate authorized outgoing access. Enrollment installs one
-runtime with incoming terminal/exec, managed SSH, file receiving and preview/tunnel
+runtime with incoming terminal/exec, managed SSH, file receiving and tunnel
 capabilities enabled by default.
 
 CLI sign-in uses the device authorization and rotating client-session contract in
@@ -76,48 +82,68 @@ The registered operations and request/response schemas are maintained in
 [OpenAPI](openapi.json), with [HTTP contracts](contracts/http-api.md) describing resource
 ownership, readiness, authorization and recovery.
 
-## Preview and Tunnel Browser Viewer Policies
+## Tunnel Browser Viewer Policies
 
-`GET|PUT /v1/browser-access/policies/{resource_kind}/{resource_id}/{route_id}` manages
-the browser audience for one exact preview or tunnel route. Writes require the owner or
+`GET|PUT /v1/browser-access/policies/{resource_kind}/{resource_id}` manages
+who may open a tunnel in a browser: one policy that every web route of it follows, also one added later. Writes require the owner or
 authorized resource manager and `expected_generation` (use `0` for the first save), from a
-browser session with CSRF protection or a `pb` sign-in with the `previews:write` or
-`tunnels:write` scope of that kind (reads: the `:read` scope). API tokens are refused.
+browser session with CSRF protection or a `pb` sign-in with the
+`tunnels:write` scope (reads: `tunnels:read`). API tokens, `pb` sessions made from one and recipes are refused
+(`403 viewer_policy_needs_person`); they can close a tunnel with its `access_mode`.
 Audiences are `owner`, `team`, `specific_emails`, `email_domain`, or `public`; owners
-always retain access. An `allowed_emails` entry of `specific_emails` is an exact address or
+always retain access. A tunnel with `access_mode` `team` takes none: its members' grants say who opens it. An `allowed_emails` entry of `specific_emails` is an exact address or
 `*@domain`, which admits every address at exactly that domain (never a subdomain). The
 domain has at least two labels, a bare `*` is refused, and a list holds 1 to 100 entries.
 Team viewers must be current direct members of the selected team. Email and domain viewers
 need a verified current WorkOS email. The policy grants browser viewing only: private
 access from a machine (`pb access`) stays with the account that owns the resource.
 
-A private preview or private HTTP tunnel route takes `owner`, `specific_emails` or
+A private HTTP tunnel takes `owner`, `specific_emails` or
 `email_domain`; `public` and `team` are refused with `409 native_access_widening_denied`.
 When a team owns it, or owns its machine, a listed viewer must also have that team's access
-to it, so the list only narrows. A team resource takes only `owner`. A lazy preview has no viewer policy.
+to it, so the list only narrows. A team resource takes only `owner`. A machine service opened by its address has no viewer policy.
 
-On a public preview or public HTTP tunnel route a saved list decides who may open its pages in
-a browser, on every plan. Page loads sign in, and an answer that is a page is withheld (`401`, or the
-app's own error status) from any request that did not, whatever headers or method it sends. Everything else
-passes without signing in: APIs, webhooks, WebSockets, scripts and files, and every answer to a POST. Make
-the resource private to close those too. On the Free plan page loads sign in without a list as well (its owner only), and
-`public` is refused with `409 browser_public_needs_pro`. A public preview on a paid plan takes
-`specific_emails`, `email_domain` or `public`. A policy also narrows machine
-credentials, and never adds one.
+A public HTTP tunnel with a saved list is open to its owner and the people on the list only, on
+every plan: every request, a page or not, needs one of them signed in, or an access key. A request with neither gets `401`
+(a browser page load starts the sign-in); only a CORS preflight passes, and its answer has no body. On the Free plan, on
+Paperboat's edges, this holds without a list as well (its owner only), and `public` is refused with
+`409 browser_public_needs_pro`. A public tunnel on a paid plan takes `specific_emails`, `email_domain` or `public`.
 
-`pb preview --allow` and `pb tunnel create --allow` create the resource private and then save
+### Access keys
+
+A script, app or webhook sender uses a web tunnel that is not open to anyone with an access key, without a
+sign-in: `GET` and `POST /v1/tunnels/{tunnel_id}/access-keys`, `DELETE /v1/tunnels/{tunnel_id}/access-keys/{key_id}`. They need the right to change who can open the link. `POST` takes a `name` and
+answers the `secret` once; only its hash is stored. Agents, API tokens and recipes can list and delete keys where their
+scope allows it, never create one (`403 access_key_needs_person`). A link has at most 10 keys.
+
+The key goes in the header `Paperboat-Access-Token`, or in the link as `?paperboat-access-token=` for senders that cannot
+set headers. The edge removes both before the app, the inspector or a log sees them, and leaves the rest of the query as it
+was. A key in the header opens everything, pages too. A key in the link opens API calls, WebSockets, event streams and
+downloads, never a page in a browser: that signs in, and the browser is sent to the same address without the key. The app
+gets no visitor assertion.
+
+A key works in every access mode that is not open to anyone. It ends when it is deleted, when its link ends, and when the
+person who made it can no longer manage the link (`stopped` in the list): within 10 seconds, requests it opened that are
+still running end and new ones are refused. A temporary tunnel made permanent keeps its keys.
+
+`pb tunnel --allow` and `pb tunnel create --allow` create the resource private and then save
 this policy, so it is open to nobody but its owner until the list is in place.
 
-Changes revoke existing browser sessions. The saved tunnel policy reports
+Changes revoke existing browser sessions on every route. Setting `access_mode` on the tunnel (`PATCH`), even to the
+mode it has, ends the policy: `private` leaves its owner, `team` its team, `public` anyone. The saved tunnel policy reports
 `serving_state`: `fencing` while an old public edge grant can still be used, `pending`
-while the replacement edge assignment awaits readiness, and `ready` once the exact
-mode and policy generation are serving. `PUT` returns `202` with `Retry-After: 1` while
+while a web route awaits a ready edge assignment, and `ready` once every web route is served. `PUT` returns `202` with `Retry-After: 1` while
 serving is not ready; clients should reload the policy until it reports `ready`.
-Preview policies report `not_applicable` because they do not use tunnel edge assignments.
 Unsupported edge transitions return `409 edge_policy_transition_required` without saving.
 Other stale-generation or owner changes also return `409` and require reloading the policy.
 
-## Creating and Opening Up Previews and Tunnels
+## Creating and Opening Up Tunnels
+
+A tunnel lasts until it is deleted. With a `lease` in `POST /v1/tunnels` it is temporary: it serves one web address that
+Paperboat picks, it lives as long as the session of its machine that the `lease` names keeps renewing it
+(`POST /v1/tunnel-lease-renewals`), and at most until its `expires_at`. `POST /v1/tunnels/{tunnel_id}/make-permanent` takes
+the end off and keeps the address, access, keys and domains. `GET /v1/tunnels` lists both kinds; `lifetime=temporary` or
+`lifetime=lasting` lists one.
 
 A create without `access_mode` takes the workspace's default: its policy file's `default_access`,
 or public. `GET /v1/workspaces` names it.
@@ -130,9 +156,9 @@ seconds, works once, and is bound to the machine, the person and the hash of the
 the machine's request is answered as it was; `409 machine_offline` and `503 machine_unreachable`
 mean nothing answered. A repeat with the same `Idempotency-Key` answers the same tunnel.
 
-`PATCH /v1/previews/{preview_id}` with `access_mode` changes who can open a running preview. Its
-address stays; browser sessions and machine credentials of the old mode end, and open connections
-close. Only the preview's own account may open it to more people (`403 preview_owner_required`);
+`PATCH /v1/tunnels/{tunnel_id}` with `access_mode` changes who can open a running temporary tunnel. Its
+address stays; the list of people and every browser session end, access keys keep working, and open connections
+close. Only the tunnel's own account may open it to more people (`403 tunnel_owner_required`);
 someone who manages it may make it private.
 
 ## Terminal Sessions
@@ -308,7 +334,7 @@ Documented public codes currently emitted by the handlers include:
 - `provider_unavailable`
 - `provider_outcome_unknown`
 - `version_conflict`
-- `machine_limit_reached`, `preview_limit_reached`, `browser_terminal_limit_reached` (409)
+- `machine_limit_reached`, `tunnel_limit_reached`, `browser_terminal_limit_reached`, `raw_tunnels_limit_reached` (409)
 - `internal_error`
 
 Adding, removing, or renaming public error codes requires contract approval.
@@ -323,12 +349,12 @@ their separate mixed policy.
 
 A self-hosted pool explicitly selects enrolled installations. More than two may
 be enrolled and selected (up to 32 selected); each durable browser publication
-uses at most two eligible nodes and each preview uses one. Selection does not
+uses at most two eligible nodes and each temporary tunnel uses one. Selection does not
 transfer installation administration. Changing browser modes requires stopping
 active publications first. Team owners and admins manage the Team pool; members
 may read it.
 
-Paperboat-managed preview and durable HTTP hostnames cannot be served by a
+Paperboat-managed hostnames cannot be served by a
 self-hosted edge. Self-hosted browser publications require a customer domain,
 verified DNS for the selected ingress addresses, and a ready certificate.
 Infrastructure public HTTPS uses its own trusted certificate, separately from
@@ -337,7 +363,7 @@ verification before the new placement is eligible.
 
 A new self-hosted tunnel may exist before its domain is ready, with an empty
 `stable_endpoint` and `summary_code: custom_domain_required`; a TCP-only tunnel keeps an
-empty `stable_endpoint` for good, with any other summary. A preview similarly
+empty `stable_endpoint` for good, with any other summary. A temporary tunnel similarly
 has `endpoint_state: custom_domain_not_ready` and an empty `endpoint`. Domain
 instructions expose all required address and ACME delegation records before
 readiness waits. Ready resources expose only the verified customer URL. Native
@@ -384,10 +410,10 @@ reconciliation never changes purchased quantity. Other role, resource and
 personal subscription boundaries remain independent of seats.
 
 Free and Pro provide the same personal features and differ in count limits
-(`billing.limits`): machines 100 and 1000, concurrent previews plus tunnels 10 and 100, console browser
+(changed in the admin panel, starting at): machines 100 and 1000, concurrent tunnels 10 and 100, console browser
 terminals 10 and 100; Teams are advertised as unlimited, with hidden ceilings of 10000, 10000 and
-1000. A new resource past its limit is refused and existing ones keep working. Bandwidth allowances
-remain configurable, with unset values imposing no limit. Prices remain unset. An uncertain checkout must retain its operation ID; a
+1000. A new resource past its limit is refused and existing ones keep working. Every plan
+includes an amount of traffic, and runs slower once it is used up. An uncertain checkout must retain its operation ID; a
 successful overview refresh does not prove that a purchase failed. Superseded Polar runtime, routes and configuration have been removed; historical migrations remain.
 
 Machine metadata uses `alias` as its only name and selector. Machine setup accepts
@@ -435,9 +461,8 @@ machine itself reads `GET /v1/runtime-lan-requests` and reports to `POST /v1/run
 metadata-manage-authorized personal automatic-access settings (it starts enabled and
 applies only to personal ownership). Team members reach the ports of a machine shared into
 a team only when the machine's `private_access` grant (member or all-members) applies to them
-and the team setting `allow_private_access` is on (default off; a team owner or admin changes it
-with the `private_access` team mutation, which moves the team generation and so ends the sessions
-already admitted). With the setting off the admission request answers 403 `team_private_access_off`.
+and the team setting `allow_private_access` is on (default off; it is a line of the team's access policy
+file, and saving the file moves the team generation and so ends the sessions already admitted). With the setting off the admission request answers 403 `team_private_access_off`.
 Administrative membership alone never grants use. Explicit lazy-port policies
 and private TCP routes remain independent allowances, including ports below 1024. Default (automatic) private access covers ports 80, 443 and 1024 and above.
 
@@ -459,7 +484,7 @@ signed `POST /v1/runtime-machine-services/authorize` at least every 10 seconds. 
 renewal lasts at most 30 seconds and, for a LAN service, names the published kind and target the
 machine checks before it dials, and `denied`, the targets a deny rule closes to this caller by every route; current caller/session/source revocation or a changed
 boot/announcement stops renewal. Native bytes remain end-to-end encrypted.
-Browser `pPORT-environmentlabel` hostnames use the configured preview domain and
+Browser `pPORT-environmentlabel` hostnames use the tunnel domain and
 existing lazy activation only after exact authorization. Browser TLS terminates at
 the edge. HTTP is the default target scheme; an explicit lazy policy selects another
 supported scheme. Machine-service listing includes the stable environment label.
@@ -506,11 +531,11 @@ authority after revocation without authorizing new access. Coverage exposes miss
 stale, dropped, or incomplete native reporting; unknown relay nodes remain unknown.
 
 The history projection reuses accepted edge receipt deltas and snapshots resource
-and node labels. Canonical public, private, and team preview HTTP/WebSocket traffic
-uses the admitted preview's exact route, generation, workspace, and edge node.
+and node labels. Canonical public, private, and team tunnel HTTP/WebSocket traffic
+uses the admitted tunnel's exact route, generation, workspace, and edge node.
 The edge records application traffic once, excluding admission messages and internal
 carrier legs, through its existing signed usage receipts and bandwidth allowance checks.
-Private previews opened through the native PAC proxy refresh their exact signed-grant
+Private tunnels opened through the native PAC proxy refresh their exact signed-grant
 accounting authority per HTTP request while retaining the proxy connection lifetime.
 Old receipts without a retained workspace binding and native
 sessions issued before reporting authority existed are unavailable. These product
@@ -529,7 +554,7 @@ filter the newest-first page. Events include `id`, `occurred_at`, `action`,
 Names and exact workspace ownership are retained at audit insertion, never inferred
 from a resource's later owner. Raw metadata is never returned. Earlier events with
 no retained scope and unsupported/internal resource kinds are omitted. The feed
-covers scoped machine, terminal, preview, tunnel, team, user and machine-environment
+covers scoped machine, terminal, tunnel, team, user and machine-environment
 audits within the workspace plan's retention (Free 30, Pro 90, Team 365 days). Empty matches
 return an empty array. Invalid filters or cursor return 400 `invalid_activity_query`, missing
 auth 401, unavailable workspace or insufficient team role 403, and storage failure 500
@@ -544,7 +569,7 @@ log's. Optional `machine_id` (destination), `src_account_id`, `consumer`, `outco
 `path:{mode,node_id}`, `bytes_up`, `bytes_down`, `outcome`, `reason`, `count` and `access_session_id`. Flows are
 kept per plan (Free 0 = off, Pro 30, Team 90 days); a plan with flow retention 0 returns 409 `plan_required`.
 `dropped` counts flows the workspace's machines did not log (caps) in the window. `GET /v1/flows/export?format=csv|json`
-exports a team workspace's flows (400 `flows_export_team_only` otherwise) and records `team.flows_exported`.
+exports a team workspace's flows (400 `flows_export_team_only` otherwise) and records `flow_log.exported`.
 Invalid filters return 400 `invalid_flows_query`.
 
 `totals.by_path` and each series point's `by_path` contain

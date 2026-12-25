@@ -2,9 +2,6 @@ import 'package:flutter/foundation.dart';
 
 import 'models.dart';
 
-/// Where `inbox.save` put a received file.
-typedef SavedFile = ({String name, String folder});
-
 /// Another phone of the account, signed in with the app: files can be sent to it, open or closed.
 @immutable
 class Phone {
@@ -30,7 +27,38 @@ class Phone {
   final DateTime? lastSeenAt;
 }
 
-/// One file in a machine's Inbox, as `machines.inbox` lists it.
+/// What keeps files for a computer that is offline: storage, or the machine [holder]; neither when nothing can.
+@immutable
+class Keeper {
+  const Keeper(
+    this.id, {
+    this.stored = false,
+    this.holder = '',
+    this.holderId = '',
+    this.notAllowed = false,
+  });
+
+  factory Keeper.fromJson(Json j) => Keeper(
+    asText(j['id']) ?? '',
+    stored: j['stored'] == true,
+    holder: asText(j['holder']) ?? '',
+    holderId: asText(j['holderId']) ?? '',
+    notAllowed: j['notAllowed'] == true,
+  );
+
+  /// The computer that is offline.
+  final String id;
+  final bool stored;
+  final String holder;
+  final String holderId;
+
+  /// A machine could, but the team's policy does not let it.
+  final bool notAllowed;
+
+  bool get keeps => stored || holder.isNotEmpty;
+}
+
+/// One file or folder in a machine's Inbox, as `machines.inbox` lists it.
 @immutable
 class RemoteFile {
   const RemoteFile({
@@ -38,30 +66,55 @@ class RemoteFile {
     required this.name,
     this.size = -1,
     this.receivedAt,
+    this.folder = false,
+    this.items = 0,
   });
+
+  /// A file or folder received on this phone, listed as one of a machine's Inbox is.
+  RemoteFile.received(InboxFile f)
+    : this(
+        id: f.id,
+        name: f.name,
+        size: f.size,
+        receivedAt: f.receivedAt,
+        folder: f.isFolder,
+        items: f.items,
+      );
 
   factory RemoteFile.fromJson(Json j) => RemoteFile(
     id: asText(j['id']) ?? '',
     name: asText(j['name']) ?? '',
     size: asInt(j['size'], -1),
     receivedAt: DateTime.tryParse(asText(j['receivedAt']) ?? ''),
+    folder: j['folder'] == true,
+    items: asInt(j['items']),
   );
 
   final String id;
   final String name;
   final int size;
   final DateTime? receivedAt;
+  final bool folder;
+
+  /// What a folder holds itself, counted up to 1,000.
+  final int items;
 }
 
 /// The newest files of a machine's Inbox; [truncated] when it holds more than [items] shows.
 @immutable
 class RemoteInbox {
-  const RemoteInbox(this.items, {this.total = 0, this.truncated = false});
+  const RemoteInbox(
+    this.items, {
+    this.total = 0,
+    this.truncated = false,
+    this.leftOut = false,
+  });
 
   factory RemoteInbox.fromJson(Json j) => RemoteInbox(
     [for (final f in asJsonList(j['items'])) RemoteFile.fromJson(f)],
     total: asInt(j['total']),
     truncated: j['truncated'] == true,
+    leftOut: j['leftOut'] == true,
   );
 
   static const empty = RemoteInbox([]);
@@ -69,6 +122,9 @@ class RemoteInbox {
   final List<RemoteFile> items;
   final int total;
   final bool truncated;
+
+  /// A folder's listing that left links out.
+  final bool leftOut;
 }
 
 /// What `machines.inboxDelete` did: the ids it removed and, per file, why it could not.
@@ -92,20 +148,93 @@ class DeleteResult {
   final List<({String id, String code, String message})> failed;
 }
 
-/// A link to one Inbox file, from `machines.inboxShare`.
+/// What several files and folders are called together; one goes by its name.
+String namesOf(List<RemoteFile> files) {
+  if (files.length == 1) return files.first.name;
+  final folders = files.where((f) => f.folder).length;
+  return '${files.length} ${folders == 0
+      ? 'files'
+      : folders == files.length
+      ? 'folders'
+      : 'files and folders'}';
+}
+
+/// The most files and folders one link leads to, and one send takes.
+const maxTogether = 100;
+
+/// How far a machine is with sending its Inbox files to another one, from `machines.inboxSend`.
+@immutable
+class InboxSends {
+  const InboxSends(this.sendId, this.sends);
+
+  factory InboxSends.fromJson(Json j) => InboxSends(asText(j['sendId']) ?? '', [
+    for (final s in asJsonList(j['sends']))
+      (
+        id: asText(s['id']) ?? '',
+        state: asText(s['state']) ?? 'unknown',
+        error: asText(s['error']) ?? '',
+      ),
+  ]);
+
+  final String sendId;
+  final List<({String id, String state, String error})> sends;
+}
+
+/// A link to files and folders of an Inbox, from `machines.inboxShare`.
 @immutable
 class ShareLink {
-  const ShareLink({required this.url, this.expiresAt, this.accessMode = ''});
+  const ShareLink({
+    this.id = '',
+    required this.url,
+    this.expiresAt,
+    this.access = '',
+  });
 
   factory ShareLink.fromJson(Json j) => ShareLink(
+    id: asText(j['id']) ?? '',
     url: asText(j['url']) ?? '',
     expiresAt: DateTime.tryParse(asText(j['expiresAt']) ?? ''),
-    accessMode: asText(j['accessMode']) ?? '',
+    access: asText(j['access']) ?? '',
   );
 
+  /// The tunnel it is, for its page in the console.
+  final String id;
   final String url;
   final DateTime? expiresAt;
-  final String accessMode;
+
+  /// Who can open it, as a tunnel's row has it: `me`, `people`, `anyone`, `team` or `rules`.
+  final String access;
+}
+
+/// What the choice of who can open a link depends on, from `files.shareRules`.
+@immutable
+class ShareRules {
+  const ShareRules({this.defaultAccess = 'private', this.signIn = false});
+
+  factory ShareRules.fromJson(Json j) => ShareRules(
+    defaultAccess: asText(j['defaultAccess']) ?? 'private',
+    signIn: j['signInRequired'] == true,
+  );
+
+  final String defaultAccess;
+
+  /// The Free plan's public link signs people in first, so "Anyone with the link" is not offered.
+  final bool signIn;
+
+  /// The answers of the console's Share dialog (free-browser-gate.tsx offeredAudiences).
+  List<String> get offered => [
+    'me',
+    'people',
+    if (!signIn) 'anyone',
+    if (defaultAccess == 'team') 'team',
+  ];
+
+  /// The one chosen from the start (free-browser-gate.tsx audienceOf).
+  String get usual => switch (defaultAccess) {
+    'team' => 'team',
+    'public' when !signIn => 'anyone',
+    _ => 'me',
+  };
 }
 
 /// The files of a request, as the machine that holds the key to their sealed list names them.
@@ -200,6 +329,7 @@ class ServerTransfer {
     this.totalBytes = -1,
     this.state = ServerTransferState.sending,
     this.pauseReason,
+    this.holderName = '',
     this.outgoing = false,
   });
 
@@ -215,6 +345,7 @@ class ServerTransfer {
       orElse: () => ServerTransferState.sending,
     ),
     pauseReason: asText(j['pauseReason']),
+    holderName: asText(j['holderName']) ?? '',
     outgoing: j['outgoing'] == true,
   );
 
@@ -227,6 +358,9 @@ class ServerTransfer {
   final int totalBytes;
   final ServerTransferState state;
   final String? pauseReason;
+
+  /// The machine that keeps the files while [destinationName] is offline; empty when storage does.
+  final String holderName;
   final bool outgoing;
 
   String get title => filesTitle(files, fileCount, totalBytes);
@@ -241,6 +375,7 @@ class ServerTransfer {
     totalBytes: totalBytes,
     state: state,
     pauseReason: pauseReason,
+    holderName: holderName,
     outgoing: outgoing,
   );
 

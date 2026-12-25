@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/nativeprivateaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
 type nativePrivateResolverFunc func(context.Context, nativeprivateaccess.Request) (nativeprivateaccess.Target, error)
@@ -71,6 +72,14 @@ func TestNativePrivateGrantKeepsOperationalCauseAndExpectedDenialStatus(t *testi
 	handler.ServeHTTP(deniedResponse, principalContext(httptest.NewRequest(http.MethodPost, "/v1/native-private-access/grants", strings.NewReader(requestBody))))
 	if deniedResponse.Code != http.StatusForbidden {
 		t.Fatalf("expected resource denial = %d %s", deniedResponse.Code, deniedResponse.Body.String())
+	}
+	service.Resolver = nativePrivateResolverFunc(func(context.Context, nativeprivateaccess.Request) (nativeprivateaccess.Target, error) {
+		return nativeprivateaccess.Target{}, teams.ErrSSORequired
+	})
+	due := httptest.NewRecorder()
+	nativePrivateGrant(service).ServeHTTP(due, principalContext(httptest.NewRequest(http.MethodPost, "/v1/native-private-access/grants", strings.NewReader(requestBody))))
+	if due.Code != http.StatusForbidden || !strings.Contains(due.Body.String(), `"code":"team_sso_required"`) {
+		t.Fatalf("SSO sign-in due = %d %s", due.Code, due.Body.String())
 	}
 
 	cancelReports()

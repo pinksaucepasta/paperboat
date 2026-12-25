@@ -67,7 +67,7 @@ func newPinFixture(t *testing.T, withSibling bool) *pinFixture {
 	if _, err = repo.CreateResourceDomain(ctx, tunnelv1.DomainRecord{OperationID: "op_" + f.domain, AuditEventID: "aud_" + f.domain, AccountID: f.owner, TunnelID: f.tunnel, DomainID: f.domain, RouteID: route, Hostname: "pin." + label + ".example.test", MatchType: "exact", ChallengeReference: "dns:test", DNSProvider: "generic", CertificateStrategy: "managed", IdempotencyKey: f.domain, RequestHash: hash, ActorID: f.owner, ActorType: "user", CorrelationID: f.domain, Now: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = f.service.SetPlacement(ctx, f.owner, "tunnel", f.tunnel, &f.first.InstallationID); err != nil {
+	if _, err = f.service.SetPlacement(ctx, f.owner, f.tunnel, &f.first.InstallationID); err != nil {
 		t.Fatal(err)
 	}
 	return f
@@ -75,7 +75,7 @@ func newPinFixture(t *testing.T, withSibling bool) *pinFixture {
 
 func (f *pinFixture) pinnedInstallation() string {
 	f.t.Helper()
-	p, err := f.service.Placement(f.t.Context(), f.owner, "tunnel", f.tunnel)
+	p, err := f.service.Placement(f.t.Context(), f.owner, f.tunnel)
 	if err != nil || p.InstallationID == nil {
 		f.t.Fatalf("placement: %+v %v", p, err)
 	}
@@ -103,7 +103,7 @@ func TestOwnerDrainMoveRepinsPublicationsToASibling(t *testing.T) {
 	if got := f.edgeNodes(); !slices.Equal(got, []string{f.first.NodeID}) {
 		t.Fatalf("before the drain: edges=%v", got)
 	}
-	if _, err := f.service.DrainScoped(t.Context(), f.owner, f.first.InstallationID, false, true); err != nil {
+	if err := f.drain(f.first.InstallationID); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.pinnedInstallation(); got != f.sibling.InstallationID {
@@ -132,7 +132,7 @@ func TestOwnerDrainMoveKeepsTheOldRouteUntilTheSiblingServes(t *testing.T) {
 	if !eligible(f.first.NodeID) {
 		t.Fatal("pinned node not eligible before the drain")
 	}
-	if _, err := f.service.DrainScoped(t.Context(), f.owner, f.first.InstallationID, false, true); err != nil {
+	if err := f.drain(f.first.InstallationID); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { f.exec(`DELETE FROM paperboat.selfhost_placement_handoffs WHERE resource_id=$1`, f.tunnel) })
@@ -176,24 +176,10 @@ func TestOwnerDrainMoveKeepsTheOldRouteUntilTheSiblingServes(t *testing.T) {
 	}
 }
 
-func TestOwnerPlainDrainKeepsPins(t *testing.T) {
-	f := newPinFixture(t, true)
-	before := f.expectedValues()
-	if _, err := f.service.DrainScoped(t.Context(), f.owner, f.first.InstallationID, false, false); err != nil {
-		t.Fatal(err)
-	}
-	if got := f.pinnedInstallation(); got != f.first.InstallationID {
-		t.Fatalf("a plain drain moved the pin to %s", got)
-	}
-	if got := f.expectedValues(); !slices.Equal(got, before) {
-		t.Fatalf("a plain drain changed the domain records: %v, were %v", got, before)
-	}
-}
-
 func TestOwnerDrainMoveWithoutASiblingKeepsThePin(t *testing.T) {
 	f := newPinFixture(t, false)
 	before := f.expectedValues()
-	if _, err := f.service.DrainScoped(t.Context(), f.owner, f.first.InstallationID, false, true); err != nil {
+	if err := f.drain(f.first.InstallationID); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.pinnedInstallation(); got != f.first.InstallationID {
@@ -209,7 +195,7 @@ func TestOwnerDrainMoveWithoutASiblingKeepsThePin(t *testing.T) {
 func TestOwnerDrainMoveSkipsASiblingThatCannotServe(t *testing.T) {
 	f := newPinFixture(t, true)
 	f.exec(`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now()-interval '1 minute' WHERE id=$1`, f.sibling.NodeID)
-	if _, err := f.service.DrainScoped(t.Context(), f.owner, f.first.InstallationID, false, true); err != nil {
+	if err := f.drain(f.first.InstallationID); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.pinnedInstallation(); got != f.first.InstallationID {
@@ -225,7 +211,7 @@ func TestPlacementRetargetsWhenOnlyTheSecondAddressChanges(t *testing.T) {
 		t.Fatalf("records before: %v", got)
 	}
 	f.exec(`UPDATE paperboat.control_tunnel_nodes SET public_ingress_ipv6='2606:4700::41' WHERE id=$1`, f.first.NodeID)
-	if _, err := f.service.SetPlacement(t.Context(), f.owner, "tunnel", f.tunnel, &f.first.InstallationID); err != nil {
+	if _, err := f.service.SetPlacement(t.Context(), f.owner, f.tunnel, &f.first.InstallationID); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.expectedValues(); !slices.Equal(got, []string{"93.184.216.41", "2606:4700::41"}) {
