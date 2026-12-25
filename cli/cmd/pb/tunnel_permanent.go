@@ -75,7 +75,7 @@ func permanentName(address string) string {
 	return name
 }
 
-// isSharedFile: a temporary tunnel of one Inbox file, which has no app behind it and cannot become a lasting one.
+// isSharedFile: a temporary tunnel of one Inbox file or folder, which has no app behind it and cannot become a lasting one.
 func isSharedFile(target string) bool { return strings.HasPrefix(target, "file://") }
 
 // becameTunnel reports whether the tunnel was made lasting. The watch may not have seen it yet when something else ended

@@ -161,7 +161,7 @@ func TestMakePermanentRefusalsArePlainSentences(t *testing.T) {
 	for code, want := range map[string]string{
 		"tunnel_name_conflict": "A tunnel with this name already exists. Choose another name.",
 		"tunnel_ended":         "This tunnel has ended",
-		"tunnel_not_permanent": "a shared file always ends",
+		"tunnel_not_permanent": "a shared file or folder always ends",
 		"tunnel_limit_reached": "plan limit for running tunnels is reached",
 	} {
 		_, err := runMakePermanent(t, &permanentAPI{refusal: code}, "prv_1")

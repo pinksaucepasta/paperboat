@@ -3,19 +3,21 @@ package httpapi
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/inboxdispatch"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
 )
 
-// userMachineInboxShare shares one Inbox file as a temporary tunnel: the machine serves the file itself at the
+// userMachineInboxShare shares one Inbox file or folder as a temporary tunnel: the machine serves it itself at the
 // tunnel's address (target scheme "file", address the Inbox file id), so the server never carries its
 // bytes. It needs both the Inbox authority (404 otherwise, as the listing) and the tunnel authority
-// of POST /v1/tunnels, and answers like it. The file must be at most maxBytes: the machine answers its size, not its name.
+// of POST /v1/tunnels, and answers like it. It must be at most maxBytes, a folder all together: the machine answers the size, not a name.
 func userMachineInboxShare(machines inboxAuthority, inbox InboxAPI, leases TunnelLeaseAPI, maxBytes int64) http.HandlerFunc {
 	type request struct {
 		AccessMode string     `json:"access_mode"`
@@ -45,12 +47,12 @@ func userMachineInboxShare(machines inboxAuthority, inbox InboxAPI, leases Tunne
 			return
 		}
 		size, err := inbox.Size(r.Context(), inboxRequest(r, requestContext.Actor.AccountID))
-		if err != nil {
+		if err != nil && !errors.Is(err, inboxdispatch.ErrFileTooLarge) {
 			writeInboxDispatchError(w, r, err)
 			return
 		}
-		if size > maxBytes {
-			writeError(w, r, http.StatusRequestEntityTooLarge, "file_too_large", fmt.Sprintf("Files up to %d MB can be shared as a link. Send larger files with pb send.", maxBytes>>20))
+		if err != nil || size > maxBytes {
+			writeError(w, r, http.StatusRequestEntityTooLarge, "file_too_large", fmt.Sprintf("A file or folder up to %d MB can be shared as a link. Send a larger one with pb send.", maxBytes>>20))
 			return
 		}
 		// inbox:share (the app's narrow scope, admitted on this route only) stands for tunnels:write in this one

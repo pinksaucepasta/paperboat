@@ -1,3 +1,4 @@
+import { isFolder } from "../folder-upload"
 import type { BrowserTerminalAPI, UploadSource } from "./browser-terminal-wasm"
 
 export const FILE_TRANSFER_MAX_BATCH_FILES = 10
@@ -389,7 +390,12 @@ export class FilePasteUploader {
         action: "create",
         batch_id: operation.batchID,
         ...(appId && { app_id: appId }),
-        files: operation.prepared.map(({ file, sha256 }) => ({ basename: file.name, size: file.size, sha256 })),
+        files: operation.prepared.map(({ file, sha256 }) => ({
+          basename: file.name,
+          size: file.size,
+          sha256,
+          ...(isFolder(file) && { directory: true }),
+        })),
       }
       operation.createStarted = true
       const answer = await this.request(operation, createRequest)

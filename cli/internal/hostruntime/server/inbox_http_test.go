@@ -504,3 +504,40 @@ func TestInboxHandlerGivesTheControlPlaneOnlyASize(t *testing.T) {
 		t.Fatal("the file left the Inbox")
 	}
 }
+
+func TestInboxHandlerListsAndReadsInsideAFolder(t *testing.T) {
+	handler, root := inboxFixture(t, func(_, class string) auth.Claims { return goodInboxClaims(inbox.FileID("project"), class) })
+	if err := os.MkdirAll(filepath.Join(root, "project", "src"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "project", "src", "a b.txt"), []byte("inside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ask := func(method, query string) *httptest.ResponseRecorder {
+		request := inboxRequest(method, inbox.FileID("project"))
+		request.URL.RawQuery = query
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		return recorder
+	}
+	if got := ask(http.MethodGet, "folder="); got.Code != http.StatusOK || !strings.Contains(got.Body.String(), `"name":"src"`) || !strings.Contains(got.Body.String(), `"folder":true`) {
+		t.Fatalf("top: %d %s", got.Code, got.Body)
+	}
+	if got := ask(http.MethodGet, "folder=src"); got.Code != http.StatusOK || !strings.Contains(got.Body.String(), `"name":"a b.txt"`) {
+		t.Fatalf("src: %d %s", got.Code, got.Body)
+	}
+	if got := ask(http.MethodGet, "path=src%2Fa+b.txt"); got.Code != http.StatusOK || got.Body.String() != "inside" {
+		t.Fatalf("file: %d %s", got.Code, got.Body)
+	}
+	for _, query := range []string{"path=..%2Freport+final.pdf", "path=src", "folder=..", "folder=%2F", ""} {
+		if got := ask(http.MethodGet, query); got.Code != http.StatusNotFound {
+			t.Errorf("%q: %d %s", query, got.Code, got.Body)
+		}
+	}
+	if got := ask(http.MethodDelete, ""); got.Code != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", got.Code, got.Body)
+	}
+	if _, err := os.Stat(filepath.Join(root, "project")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("still there: %v", err)
+	}
+}

@@ -211,9 +211,30 @@ func nativeFailure(s *session, machineID, step string, err error) error {
 // machineInbox lists a machine's Inbox (the machine's newest 200) and filters it by name; truncated says the machine
 // holds more than it listed, so a search may miss older files.
 func (c *Core) machineInbox(a arguments) (any, error) {
-	machineID, q := a.str("machineId"), a.str("q")
-	if machineID == "" || len(q) > maxSearchBytes || strings.ContainsRune(q, 0) {
-		return nil, failure("invalid_request", "Choose a machine, and keep the search short.", nil)
+	q := a.str("q")
+	if len(q) > maxSearchBytes || strings.ContainsRune(q, 0) {
+		return nil, failure("invalid_request", "Keep the search short.", nil)
+	}
+	return c.listMachineInbox(a.str("machineId"), "list", nil, strings.ToLower(q), "Paperboat could not read this machine's Inbox", api.MachineInbox)
+}
+
+// machineInboxFolder lists one level of a folder in a machine's Inbox: the folder at path inside it, "" for itself.
+func (c *Core) machineInboxFolder(a arguments) (any, error) {
+	fileID, path := a.str("fileId"), a.str("path")
+	if !api.ValidMachineInboxFileID(fileID) || len(path) > transfername.MaxFolderPathBytes {
+		return nil, failure("invalid_request", "This folder cannot be opened. Refresh the machine's Inbox.", nil)
+	}
+	return c.listMachineInbox(a.str("machineId"), "read", []string{fileID}, "", "Paperboat could not open this folder",
+		func(ctx context.Context, h *http.Client, machineID string, credential api.MachineInboxCredential) ([]api.MachineInboxFile, int, error) {
+			return api.MachineInboxFolder(ctx, h, machineID, credential, path)
+		})
+}
+
+type inboxLister func(context.Context, *http.Client, string, api.MachineInboxCredential) ([]api.MachineInboxFile, int, error)
+
+func (c *Core) listMachineInbox(machineID, operation string, fileIDs []string, q, step string, list inboxLister) (any, error) {
+	if machineID == "" {
+		return nil, failure("invalid_request", "Choose a machine.", nil)
 	}
 	s, err := c.currentSession()
 	if err != nil {
@@ -222,8 +243,7 @@ func (c *Core) machineInbox(a arguments) (any, error) {
 	_, scope := s.selected() // the reply is refused if the session or the workspace changes meanwhile
 	ctx, cancel := context.WithTimeout(c.lifetime, inboxListTimeout)
 	defer cancel()
-	const step = "Paperboat could not read this machine's Inbox"
-	stream, err := c.openMachineInbox(ctx, s, machineID, "list", nil, step)
+	stream, err := c.openMachineInbox(ctx, s, machineID, operation, fileIDs, step)
 	if err != nil {
 		return nil, err
 	}
@@ -232,25 +252,23 @@ func (c *Core) machineInbox(a arguments) (any, error) {
 		files []api.MachineInboxFile
 		total int
 	}
-	list, err := untilDone(ctx, func() (listed, error) {
-		files, total, err := api.MachineInbox(ctx, stream.http, machineID, stream.credentials[0])
+	answer, err := untilDone(ctx, func() (listed, error) {
+		files, total, err := list(ctx, stream.http, machineID, stream.credentials[0])
 		return listed{files, total}, err
 	}, nil)
 	if err != nil {
 		return nil, nativeFailure(s, machineID, step, err)
 	}
-	files, total := list.files, list.total
 	if err := c.stillCurrent(s, scope); err != nil {
 		return nil, err
 	}
-	q = strings.ToLower(q)
-	items := make([]map[string]any, 0, len(files))
-	for _, f := range files {
+	items := make([]map[string]any, 0, len(answer.files))
+	for _, f := range answer.files {
 		if q == "" || strings.Contains(strings.ToLower(f.Name), q) {
-			items = append(items, map[string]any{"id": f.ID, "name": f.Name, "size": f.Size, "receivedAt": f.ReceivedAt.UTC().Format(time.RFC3339)})
+			items = append(items, map[string]any{"id": f.ID, "name": f.Name, "size": f.Size, "receivedAt": f.ReceivedAt.UTC().Format(time.RFC3339), "folder": f.Folder, "items": f.Items})
 		}
 	}
-	return map[string]any{"items": items, "total": total, "truncated": total > len(files)}, nil
+	return map[string]any{"items": items, "total": answer.total, "truncated": answer.total > len(answer.files)}, nil
 }
 
 // inboxName is the local name for a file named name on the server: its last path element only, no leading dot (the
@@ -268,18 +286,18 @@ func inboxName(name string) string {
 // machineInboxDownload streams one file of a machine's Inbox into this device's Inbox in the background; progress
 // arrives as transfer events (incoming) and files.cancel and files.retry take its transferId.
 func (c *Core) machineInboxDownload(a arguments) (any, error) {
-	machineID, fileID := a.str("machineId"), a.str("fileId")
-	if machineID == "" || !api.ValidMachineInboxFileID(fileID) {
+	machineID, fileID, path := a.str("machineId"), a.str("fileId"), a.str("path")
+	if machineID == "" || !api.ValidMachineInboxFileID(fileID) || len(path) > transfername.MaxFolderPathBytes {
 		return nil, failure("invalid_request", "This file cannot be downloaded. Refresh the machine's Inbox.", nil)
 	}
 	s, err := c.currentSession()
 	if err != nil {
 		return nil, err
 	}
-	t := &transfer{id: "x_" + uuid.NewString(), machineID: machineID, fileID: fileID, name: inboxName(a.str("name")), incoming: true, sent: map[string]int64{}}
+	t := &transfer{id: "x_" + uuid.NewString(), machineID: machineID, fileID: fileID, path: path, name: inboxName(a.str("name")), incoming: true, sent: map[string]int64{}}
 	c.mu.Lock()
 	for _, other := range c.transfers {
-		if other.incoming && other.machineID == machineID && other.fileID == fileID {
+		if other.incoming && other.machineID == machineID && other.fileID == fileID && other.path == path {
 			c.mu.Unlock()
 			return nil, failure("busy", "This file is already downloading, or waits for Retry in your transfers.", nil)
 		}
@@ -341,6 +359,7 @@ func (c *Core) runDownload(ctx context.Context, t *transfer) error {
 		return stalled(err)
 	}
 	defer machine.close()
+	machine.credentials[0].Path = t.path
 	opened, err := untilDone(stream, func() (api.MachineInboxDownload, error) {
 		return api.MachineInboxContent(stream, machine.http, t.machineID, machine.credentials[0], offset, etag)
 	}, func(late api.MachineInboxDownload) { late.Body.Close() })
@@ -779,7 +798,7 @@ func shareFailure(step string, err error) error {
 	if errors.As(err, &refused) {
 		switch refused.Code {
 		case "file_too_large":
-			return failure("file_too_large", step+": only small files can be shared as a link. Download this one instead.", err)
+			return failure("file_too_large", step+": it is too large to share as a link. Send it from the machine with pb send instead.", err)
 		case "insufficient_scope":
 			return failure("forbidden", step+": sign out and sign in again on this phone to share files.", err)
 		}
