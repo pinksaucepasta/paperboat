@@ -613,10 +613,13 @@ var githubAppSlug = regexp.MustCompile(`^[a-z0-9-]{1,100}$`)
 // DefaultReleaseBaseURL is the official release feed (installers and update
 // metadata) an official image serves its clients unless
 // PAPERBOAT_RELEASE_BASE_URL names another; empty falls back to the public URL.
+// DefaultLocalAccessBaseDomain is the domain an official image gives machines on people's own computers: public DNS leads
+// every name under it to the computer that asks, so it works for every server. Empty falls back to local.<domain>.
 var (
-	DefaultSentryDSN      string
-	DefaultSentryRelease  string
-	DefaultReleaseBaseURL string
+	DefaultSentryDSN             string
+	DefaultSentryRelease         string
+	DefaultReleaseBaseURL        string
+	DefaultLocalAccessBaseDomain string
 )
 
 func Load(ctx context.Context, opts LoadOptions) (Config, error) {

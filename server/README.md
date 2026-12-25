@@ -164,7 +164,11 @@ Overrides, only where a deployment differs from the derived names:
 - `PAPERBOAT_PUBLIC_BASE_URL`: the API on another domain (production keeps it apart from the tunnel domain)
 - `PAPERBOAT_BROWSER_LOGIN_ORIGIN`: console origins, comma-separated, primary first
 - `PAPERBOAT_ADMIN_ORIGIN`: the admin panel, on a server with its own accounts
-- `PAPERBOAT_ALLOWED_ORIGINS`, `PAPERBOAT_RUNTIME_BASE_DOMAIN`, `PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN`, `PAPERBOAT_SSH_ENDINGS`, `PAPERBOAT_MAIL_FROM`
+- `PAPERBOAT_ALLOWED_ORIGINS`, `PAPERBOAT_RUNTIME_BASE_DOMAIN`, `PAPERBOAT_SSH_ENDINGS`, `PAPERBOAT_MAIL_FROM`
+- `PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN`: where machines open on people's own computers. An official image uses `ppr.boats`
+  (`config.DefaultLocalAccessBaseDomain`, from the repository variable `PAPERBOAT_DEFAULT_LOCAL_ACCESS_DOMAIN`), which
+  leads every name to the computer that asks. A domain of your own needs one DNS record: `*.<domain>` to `127.100.0.1`.
+  A source build uses `local.<domain>` and needs the same record.
 - `PAPERBOAT_RELEASE_BASE_URL` (default: the official release feed) and `PAPERBOAT_RELEASE_DIRECTORY` (only a server
   that publishes its own releases)
 - `PAPERBOAT_HTTP_ADDRESS` (default `127.0.0.1:8080`), `PAPERBOAT_TRUSTED_PROXY_CIDRS`

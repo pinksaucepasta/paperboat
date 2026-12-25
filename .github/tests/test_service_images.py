@@ -31,13 +31,19 @@ class ServiceImageContractTest(unittest.TestCase):
         self.assertEqual(arguments["PAPERBOAT_VERSION"], "${{ inputs.release_tag || github.ref_name }}")
         # A server built without it does not start in production; the release checks it before anything is built.
         self.assertEqual(arguments["PAPERBOAT_DEFAULT_RELEASE_BASE_URL"], "${{ needs.release-authority.outputs.release_base_url }}")
+        self.assertEqual(arguments["PAPERBOAT_DEFAULT_LOCAL_ACCESS_DOMAIN"], "${{ needs.release-authority.outputs.local_access_domain }}")
         authority = workflow["jobs"]["release-authority"]
+        self.assertEqual(authority["outputs"]["local_access_domain"], "${{ steps.endpoints.outputs.local_access_domain }}")
         self.assertEqual(authority["outputs"]["release_base_url"], "${{ steps.endpoints.outputs.release_base_url }}")
         endpoints = next(step["run"] for step in authority["steps"] if step.get("id") == "endpoints")
         script = endpoints.split("<<'PY' >> \"$GITHUB_OUTPUT\"\n", 1)[1].rsplit("PY", 1)[0]
-        values = {"SERVER_URL": "https://api.example.test", "RELEASE_URL": "https://get.example.test/tuf", "RELEASE_HOST": "host.example.test"}
+        values = {"SERVER_URL": "https://api.example.test", "RELEASE_URL": "https://get.example.test/tuf", "RELEASE_HOST": "host.example.test",
+                  "LOCAL_ACCESS_DOMAIN": "local.example.test"}
         check = lambda env: subprocess.run([sys.executable, "-c", script], env=env, capture_output=True, text=True)
         self.assertIn("release_base_url=https://get.example.test\n", check(values).stdout)
+        self.assertIn("local_access_domain=local.example.test\n", check(values).stdout)
+        for refused in ("", "https://local.example.test", "local"):
+            self.assertIn("PAPERBOAT_DEFAULT_LOCAL_ACCESS_DOMAIN is required", check({**values, "LOCAL_ACCESS_DOMAIN": refused}).stderr)
         self.assertIn("PAPERBOAT_DEFAULT_RELEASE_URL is required", check({**values, "RELEASE_URL": ""}).stderr)
         self.assertIn("org.opencontainers.image.revision=${{ steps.source.outputs.sha }}",
                       build["with"]["labels"].splitlines())

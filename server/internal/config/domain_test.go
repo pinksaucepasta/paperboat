@@ -50,6 +50,16 @@ func TestDomainDerivesPublicNames(t *testing.T) {
 			t.Errorf("%s is not a reserved tunnel name", label)
 		}
 	}
+	// An official image brings its own local-access domain; the operator's setting still wins.
+	DefaultLocalAccessBaseDomain = "shared-local.test"
+	defer func() { DefaultLocalAccessBaseDomain = "" }()
+	for own, want := range map[string]string{"": "shared-local.test", "home.example.org": "home.example.org"} {
+		official := load(map[string]string{"PAPERBOAT_ENV": "production", "PAPERBOAT_DOMAIN": "example.com", "PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN": own})
+		if official.LocalAccessBaseDomain != want || !slices.Equal(official.PublishedSSHEndings(), []string{want}) {
+			t.Errorf("official image, setting %q: local access %q, ssh endings %q", own, official.LocalAccessBaseDomain, official.PublishedSSHEndings())
+		}
+	}
+	DefaultLocalAccessBaseDomain = ""
 	// Production's shape: the API and console on other domains; runtime and local access follow the API's domain.
 	over := load(map[string]string{
 		"PAPERBOAT_DOMAIN": "example-apps.net", "PAPERBOAT_PUBLIC_BASE_URL": "https://api.example.com",

@@ -104,6 +104,7 @@ jobs:
       server_url: ${{ steps.endpoints.outputs.server_url }}
       release_url: ${{ steps.endpoints.outputs.release_url }}
       release_base_url: ${{ steps.endpoints.outputs.release_base_url }}
+      local_access_domain: ${{ steps.endpoints.outputs.local_access_domain }}
       release_host: ${{ steps.endpoints.outputs.release_host }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -178,11 +179,13 @@ jobs:
           SERVER_URL: ${{ vars.PAPERBOAT_DEFAULT_SERVER_URL }}
           RELEASE_URL: ${{ vars.PAPERBOAT_DEFAULT_RELEASE_URL }}
           RELEASE_HOST: ${{ vars.PAPERBOAT_RELEASE_HOST }}
+          LOCAL_ACCESS_DOMAIN: ${{ vars.PAPERBOAT_DEFAULT_LOCAL_ACCESS_DOMAIN }}
         shell: bash
         run: |
           set -euo pipefail
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import os
+          import re
           from urllib.parse import urlsplit
 
           def endpoint(name, value, path=None):
@@ -202,10 +205,14 @@ jobs:
           host = os.environ.get('RELEASE_HOST', '')
           if not host or host != host.strip() or any(c.isspace() for c in host) or '/' in host or ':' in host:
               raise SystemExit('PAPERBOAT_RELEASE_HOST must be a canonical SSH host name or IPv4 address')
+          local = os.environ.get('LOCAL_ACCESS_DOMAIN', '')
+          if not re.fullmatch(r'[a-z0-9-]+(\.[a-z0-9-]+)+', local):
+              raise SystemExit('PAPERBOAT_DEFAULT_LOCAL_ACCESS_DOMAIN is required and must be a DNS name')
           print(f'server_url={server}')
           print(f'release_url={release}')
           print('release_base_url=' + release.removesuffix('/tuf'))
           print(f'release_host={host}')
+          print(f'local_access_domain={local}')
           PY
       - name: Configure protected origin read identity
         env:
@@ -1672,6 +1679,7 @@ jobs:
             PAPERBOAT_COMMIT=${{ steps.source.outputs.sha }}
             PAPERBOAT_SENTRY_DSN=${{ vars[matrix.sentry_variable] }}
             PAPERBOAT_DEFAULT_RELEASE_BASE_URL=${{ needs.release-authority.outputs.release_base_url }}
+            PAPERBOAT_DEFAULT_LOCAL_ACCESS_DOMAIN=${{ needs.release-authority.outputs.local_access_domain }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ steps.source.outputs.sha }}
