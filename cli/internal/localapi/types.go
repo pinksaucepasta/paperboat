@@ -417,9 +417,8 @@ type Snapshot struct {
 	// SSHEndings every ending it answers, the one to show first. Read them with SSHNames.
 	SSHDomain  string   `json:"ssh_domain,omitempty"`
 	SSHEndings []string `json:"ssh_endings,omitempty"`
-	// OwnDomain is the workspace's own domain while this computer serves it, and OwnNames the machine names that work under it.
-	OwnDomain string   `json:"own_domain,omitempty"`
-	OwnNames  []string `json:"own_names,omitempty"`
+	// MachineDomains are the domains machine names work under on this computer, the one to show first at the front.
+	MachineDomains []sshnames.Domain `json:"machine_domains,omitempty"`
 	// HomeRelay is the relay this machine advertises as its home to its peers: its own lowest latency reachable relay,
 	// from its periodic probes (each machine's relay path is RelayRegion). Absent while no relay is usable.
 	HomeRelay *HomeRelay `json:"home_relay,omitempty"`
@@ -567,7 +566,7 @@ func (s Snapshot) SSHNames() sshnames.Endings {
 	if err != nil {
 		return sshnames.Endings{}
 	}
-	return names.WithOwn(s.OwnDomain, s.OwnNames)
+	return names.WithDomains(s.MachineDomains)
 }
 
 func (s Snapshot) Validate() error {

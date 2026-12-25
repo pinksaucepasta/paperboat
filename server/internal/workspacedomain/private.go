@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/miekg/dns"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
@@ -27,6 +28,43 @@ const privateRouting = "private_access"
 // PrivateAddress is where every computer's own Paperboat answers private names (cli splitdns.BrowserGatewayIP). Public DNS
 // only says that; no server or edge is behind it.
 const PrivateAddress = "127.100.0.1"
+
+// maxInstallationDomains is how many private domains the installation can have: with a workspace's own they are as many as a
+// computer's machine guard takes (cli/internal/machineguard MaxPrivateDomains).
+const maxInstallationDomains = 7
+
+// SetDefault makes the installation's domain id the one shown to workspaces without one of their own, once it is ready; "" the
+// server's own.
+func (s *Service) SetDefault(ctx context.Context, actor, id string) error {
+	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		q := tx.Queries()
+		held, err := q.ListWorkspaceDomains(ctx, dbsqlc.ListWorkspaceDomainsParams{RowLimit: maxInstallationDomains})
+		if err != nil {
+			return err
+		}
+		was := slices.IndexFunc(held, func(row dbsqlc.WorkspaceDomain) bool { return row.IsDefault })
+		next := slices.IndexFunc(held, func(row dbsqlc.WorkspaceDomain) bool { return row.ID == id })
+		switch {
+		case id != "" && next < 0:
+			return ErrNotFound
+		case was == next:
+			return nil
+		}
+		if was >= 0 {
+			if err := q.SetDefaultPrivateDomain(ctx, dbsqlc.SetDefaultPrivateDomainParams{ID: held[was].ID, IsDefault: false, Now: s.now()}); err != nil {
+				return err
+			}
+		}
+		if next >= 0 {
+			if err := q.SetDefaultPrivateDomain(ctx, dbsqlc.SetDefaultPrivateDomainParams{ID: id, IsDefault: true, Now: s.now()}); err != nil {
+				return err
+			}
+		} else {
+			id = s.cfg.LocalDomain // no row names it
+		}
+		return s.changed(ctx, tx, actor, "default_changed", id, nil)
+	})
+}
 
 // PrivateExistsError names the workspace's private domain when a second one is added.
 type PrivateExistsError struct{ Hostname string }

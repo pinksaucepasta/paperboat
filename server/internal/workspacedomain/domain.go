@@ -3,7 +3,7 @@
 // _acme-challenge CNAME, which also delegates DNS-01 for one wildcard certificate (the domain and *.domain)
 // that every hostname under it reuses. Tunnel hostnames point at the workspace domain.
 // A domain for private access (PurposePrivate) instead names the workspace's machines on its own computers and phones; it never
-// has a tunnel or a certificate here (private.go).
+// has a tunnel or a certificate here (private.go). The installation's admin adds private ones for every workspace (Installation).
 package workspacedomain
 
 import (
@@ -30,6 +30,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 	"golang.org/x/net/idna"
 	"golang.org/x/net/publicsuffix"
 )
@@ -47,6 +48,7 @@ var (
 	ErrInvalidPurpose  = errors.New("domain purpose is invalid")
 	ErrOtherPurpose    = errors.New("domain is already added for the other purpose")
 	ErrPrivateExists   = errors.New("workspace already has a private domain")
+	ErrTooMany         = errors.New("too many private domains for every workspace")
 )
 
 // Config is the server configuration the DNS instructions come from.
@@ -61,7 +63,9 @@ type Config struct {
 type Service struct {
 	db  *db.DB
 	cfg Config
-	now func() time.Time
+	// installation: the domains are the installation's, and its callers have checked that the actor is one of its admins.
+	installation bool
+	now          func() time.Time
 	// lookup answers CheckPrivateName, nameChecks bounds how many run at once; tests replace both.
 	lookup     DNSLookup
 	nameChecks []chan struct{}
@@ -70,6 +74,13 @@ type Service struct {
 
 func New(database *db.DB, cfg Config) *Service {
 	return &Service{db: database, cfg: cfg, now: func() time.Time { return time.Now().UTC() }, lookup: SystemDNS, nameChecks: newNameCheckLanes(), laneSeed: maphash.MakeSeed()}
+}
+
+// Installation is s for the domains the installation's admin adds for every workspace: private ones, one of them the default.
+func (s *Service) Installation() *Service {
+	installation := *s
+	installation.installation = true
+	return &installation
 }
 
 // Record is one DNS record the user adds at their provider.
@@ -105,9 +116,10 @@ type Failure struct {
 type View struct {
 	ID          string   `json:"id"`
 	Hostname    string   `json:"hostname"`
-	Workspace   string   `json:"workspace"`
-	Purpose     string   `json:"purpose"` // PurposeTunnels or PurposePrivate
-	State       string   `json:"state"`   // pending_dns, verified, failed
+	Workspace   string   `json:"workspace"`         // "" for the installation's
+	Default     bool     `json:"default,omitempty"` // the installation's domain shown to workspaces without one of their own
+	Purpose     string   `json:"purpose"`           // PurposeTunnels or PurposePrivate
+	State       string   `json:"state"`             // pending_dns, verified, failed
 	Records     []Record `json:"records"`
 	Observed    []string `json:"observed_records"`
 	DNSHealth   string   `json:"dns_health"` // HealthHealthy, HealthWrongAddress, HealthMissing or HealthChecking
@@ -137,12 +149,31 @@ func teamArg(ws workspace.Scope) sql.NullString {
 	return sql.NullString{String: ws.TeamID, Valid: ws.TeamID != ""}
 }
 
-// scopeKey names the workspace in the challenge target: the same workspace always gets the same target.
-func scopeKey(account string, team sql.NullString) string {
-	if team.Valid {
-		return "team:" + team.String
+// owner is whose a domain is: a team's (account added it), an account's personal workspace, or with neither the installation's.
+type owner struct{ account, team sql.NullString }
+
+// owner is who account acts for: the selected workspace, or the installation.
+func (s *Service) owner(ctx context.Context, account string) (owner, error) {
+	if s.installation {
+		return owner{}, nil
 	}
-	return "account:" + account
+	ws := scopeOf(ctx)
+	return owner{account: sql.NullString{String: account, Valid: true}, team: teamArg(ws)}, workspace.Validate(ctx, s.db, account, ws)
+}
+
+// reference names the owner in the challenge target: the same one always gets the same target.
+func (o owner) reference() string {
+	switch {
+	case o.team.Valid:
+		return "team:" + o.team.String
+	case o.account.Valid:
+		return "account:" + o.account.String
+	}
+	return "installation"
+}
+
+func (o owner) has(row dbsqlc.WorkspaceDomain) bool {
+	return row.OwnerTeamID == o.team && (o.team.Valid || row.AccountID == o.account)
 }
 
 var labelPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -167,13 +198,13 @@ func NormalizeHostname(raw string) (string, error) {
 }
 
 // requireManager allows a personal workspace's owner, or a team's owners and admins.
-func requireManager(ctx context.Context, tx *db.Tx, account string, ws workspace.Scope) error {
-	if ws.TeamID == "" {
+func requireManager(ctx context.Context, tx *db.Tx, account string, team sql.NullString) error {
+	if !team.Valid {
 		return nil
 	}
 	var allowed bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.teams t LEFT JOIN paperboat.team_members m ON m.team_id=t.team_id AND m.account_id=$2 AND m.active
- WHERE t.team_id=$1 AND t.deleted_at IS NULL AND (t.owner_account=$2 OR (m.account_id IS NOT NULL AND paperboat.team_role_allows(m.role,'settings.manage'))))`, ws.TeamID, account).Scan(&allowed)
+ WHERE t.team_id=$1 AND t.deleted_at IS NULL AND (t.owner_account=$2 OR (m.account_id IS NOT NULL AND paperboat.team_role_allows(m.role,'settings.manage'))))`, team.String, account).Scan(&allowed)
 	if err != nil {
 		return err
 	}
@@ -193,17 +224,17 @@ func (s *Service) Add(ctx context.Context, account, actor, raw, purpose string) 
 	if err != nil {
 		return View{}, err
 	}
-	switch purpose {
-	case PurposeTunnels:
-	case PurposePrivate:
+	switch {
+	case purpose == PurposeTunnels && !s.installation:
+	case purpose == PurposePrivate:
 		if err := s.checkPrivate(hostname); err != nil {
 			return View{}, err
 		}
 	default:
 		return View{}, ErrInvalidPurpose
 	}
-	ws := scopeOf(ctx)
-	if err := workspace.Validate(ctx, s.db, account, ws); err != nil {
+	of, err := s.owner(ctx, account)
+	if err != nil {
 		return View{}, err
 	}
 	id, err := newID()
@@ -212,8 +243,30 @@ func (s *Service) Add(ctx context.Context, account, actor, raw, purpose string) 
 	}
 	var row dbsqlc.WorkspaceDomain
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := requireManager(ctx, tx, account, ws); err != nil {
+		if err := requireManager(ctx, tx, account, of.team); err != nil {
 			return err
+		}
+		q := tx.Queries()
+		existing, err := q.ListWorkspaceDomainsByHostname(ctx, hostname)
+		if err != nil {
+			return err
+		}
+		if len(existing) > 0 && of.has(existing[0]) {
+			if existing[0].Purpose != purpose {
+				return ErrOtherPurpose
+			}
+			row = existing[0]
+			return nil
+		}
+		// Nobody else has a name in, or a private domain around, one of the installation's.
+		installations, err := q.ListWorkspaceDomains(ctx, dbsqlc.ListWorkspaceDomainsParams{RowLimit: maxInstallationDomains})
+		if err != nil {
+			return err
+		}
+		for _, domain := range installations {
+			if strings.HasSuffix("."+hostname, "."+domain.Hostname) || purpose == PurposePrivate && sshnames.Overlap(hostname, domain.Hostname) {
+				return ErrReserved
+			}
 		}
 		var allowed bool
 		if err := tx.QueryRow(ctx, `SELECT paperboat.selfhost_publication_hostname_allowed($1)`, hostname).Scan(&allowed); err != nil {
@@ -223,48 +276,41 @@ func (s *Service) Add(ctx context.Context, account, actor, raw, purpose string) 
 			hostname == s.cfg.RoutingBase || strings.HasSuffix(hostname, "."+s.cfg.RoutingBase) {
 			return ErrReserved
 		}
-		q := tx.Queries()
-		team := teamArg(ws)
-		existing, err := q.GetWorkspaceDomainByHostname(ctx, hostname)
-		switch {
-		case err == nil:
-			sameWorkspace := existing.OwnerTeamID == team && (team.Valid || existing.AccountID == account)
-			if sameWorkspace {
-				if existing.Purpose != purpose {
-					return ErrOtherPurpose
-				}
-				row = existing
-				return nil
+		if s.installation {
+			if len(installations) == maxInstallationDomains {
+				return ErrTooMany
 			}
+			if existing, err = q.ListWorkspaceDomainsAround(ctx, hostname); err != nil {
+				return err
+			}
+		}
+		for _, other := range existing {
 			// A private domain is in use on computers while a lost record is checked again.
-			if existing.OwnershipState == "verified" || existing.Purpose == PurposePrivate && existing.VerifiedAt.Valid {
+			if other.OwnershipState == "verified" || other.Purpose == PurposePrivate && other.VerifiedAt.Valid {
 				return ErrConflict
 			}
 			// The workspace that loses it reads so in its own log, without who took it.
-			if err := auditDomain(ctx, tx, audit.Event{EventType: "domain.removed", ResourceID: existing.ID,
-				Reason: "Another workspace added the domain while it was not verified here."}); err != nil {
+			if err := auditDomain(ctx, tx, audit.Event{EventType: "domain.removed", ResourceID: other.ID,
+				Reason: "The domain was added somewhere else while it was not verified here."}); err != nil {
 				return err
 			}
-			if _, err := q.DeleteWorkspaceDomain(ctx, existing.ID); err != nil {
+			if _, err := q.DeleteWorkspaceDomain(ctx, other.ID); err != nil {
 				return err
 			}
-		case !errors.Is(err, pgx.ErrNoRows):
-			return err
 		}
-		if purpose == PurposePrivate {
-			if held, err := q.GetPrivateWorkspaceDomain(ctx, scopeKey(account, team)); err == nil {
+		if purpose == PurposePrivate && !s.installation {
+			if held, err := q.GetPrivateWorkspaceDomain(ctx, of.reference()); err == nil {
 				return &PrivateExistsError{Hostname: held.Hostname}
 			} else if !errors.Is(err, pgx.ErrNoRows) {
 				return err
 			}
 		}
-		row, err = q.CreateWorkspaceDomain(ctx, dbsqlc.CreateWorkspaceDomainParams{ID: id, AccountID: account, OwnerTeamID: team,
-			Hostname: hostname, ChallengeReference: scopeKey(account, team), Purpose: purpose, CreatedByActorID: actor, Now: s.now()})
+		row, err = q.CreateWorkspaceDomain(ctx, dbsqlc.CreateWorkspaceDomainParams{ID: id, AccountID: of.account, OwnerTeamID: of.team,
+			Hostname: hostname, ChallengeReference: of.reference(), Purpose: purpose, CreatedByActorID: actor, Now: s.now()})
 		if err != nil {
 			return err
 		}
-		return auditDomain(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "domain.added", ResourceID: row.ID,
-			Metadata: map[string]any{"purpose": purpose}})
+		return s.changed(ctx, tx, actor, "added", row.ID, map[string]any{"purpose": purpose})
 	})
 	if err != nil {
 		return View{}, err
@@ -273,11 +319,11 @@ func (s *Service) Add(ctx context.Context, account, actor, raw, purpose string) 
 }
 
 func (s *Service) List(ctx context.Context, account string) ([]View, error) {
-	ws := scopeOf(ctx)
-	if err := workspace.Validate(ctx, s.db, account, ws); err != nil {
+	of, err := s.owner(ctx, account)
+	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Queries().ListWorkspaceDomains(ctx, dbsqlc.ListWorkspaceDomainsParams{AccountID: account, TeamID: teamArg(ws), RowLimit: 500})
+	rows, err := s.db.Queries().ListWorkspaceDomains(ctx, dbsqlc.ListWorkspaceDomainsParams{AccountID: of.account, TeamID: of.team, RowLimit: 500})
 	if err != nil {
 		return nil, err
 	}
@@ -286,11 +332,11 @@ func (s *Service) List(ctx context.Context, account string) ([]View, error) {
 
 // Search is up to limit of the workspace's domains whose hostname contains q, without their DNS records and uses.
 func (s *Service) Search(ctx context.Context, account, q string, limit int) ([]View, error) {
-	ws := scopeOf(ctx)
-	if err := workspace.Validate(ctx, s.db, account, ws); err != nil {
+	of, err := s.owner(ctx, account)
+	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Queries().ListWorkspaceDomains(ctx, dbsqlc.ListWorkspaceDomainsParams{AccountID: account, TeamID: teamArg(ws), Q: q, RowLimit: int32(limit)})
+	rows, err := s.db.Queries().ListWorkspaceDomains(ctx, dbsqlc.ListWorkspaceDomainsParams{AccountID: of.account, TeamID: of.team, Q: q, RowLimit: int32(limit)})
 	if err != nil {
 		return nil, err
 	}
@@ -301,16 +347,16 @@ func (s *Service) Search(ctx context.Context, account, q string, limit int) ([]V
 	return out, nil
 }
 
-func (s *Service) get(ctx context.Context, account, id string) (dbsqlc.WorkspaceDomain, workspace.Scope, error) {
-	ws := scopeOf(ctx)
-	if err := workspace.Validate(ctx, s.db, account, ws); err != nil {
-		return dbsqlc.WorkspaceDomain{}, ws, err
+func (s *Service) get(ctx context.Context, account, id string) (dbsqlc.WorkspaceDomain, owner, error) {
+	of, err := s.owner(ctx, account)
+	if err != nil {
+		return dbsqlc.WorkspaceDomain{}, of, err
 	}
-	row, err := s.db.Queries().GetWorkspaceDomain(ctx, dbsqlc.GetWorkspaceDomainParams{ID: id, AccountID: account, TeamID: teamArg(ws)})
+	row, err := s.db.Queries().GetWorkspaceDomain(ctx, dbsqlc.GetWorkspaceDomainParams{ID: id, AccountID: of.account, TeamID: of.team})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return row, ws, ErrNotFound
+		return row, of, ErrNotFound
 	}
-	return row, ws, err
+	return row, of, err
 }
 
 func (s *Service) Get(ctx context.Context, account, id string) (View, error) {
@@ -342,12 +388,12 @@ func (e *InUseError) Unwrap() error { return ErrInUse }
 // Remove deletes a domain no tunnel uses. Its certificate copies live with those hostnames, so a
 // domain in use is refused with the list of uses instead of breaking them.
 func (s *Service) Remove(ctx context.Context, account, id string) error {
-	row, ws, err := s.get(ctx, account, id)
+	row, of, err := s.get(ctx, account, id)
 	if err != nil {
 		return err
 	}
 	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := requireManager(ctx, tx, account, ws); err != nil {
+		if err := requireManager(ctx, tx, account, of.team); err != nil {
 			return err
 		}
 		// Lock the row so a hostname bound concurrently either commits first (and is listed) or waits.
@@ -361,7 +407,7 @@ func (s *Service) Remove(ctx context.Context, account, id string) error {
 		if len(uses[row.ID]) > 0 {
 			return &InUseError{Uses: uses[row.ID]}
 		}
-		if err := auditDomain(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: "domain.removed", ResourceID: row.ID}); err != nil {
+		if err := s.changed(ctx, tx, account, "removed", row.ID, nil); err != nil {
 			return err
 		}
 		n, err := tx.Queries().DeleteWorkspaceDomain(ctx, row.ID)
@@ -370,6 +416,15 @@ func (s *Service) Remove(ctx context.Context, account, id string) error {
 		}
 		return err
 	})
+}
+
+// changed records what actor did to the domain id: in its workspace's log, or as an operator's for the installation's.
+func (s *Service) changed(ctx context.Context, tx *db.Tx, actor, what, id string, metadata map[string]any) error {
+	event := audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "domain." + what, ResourceID: id, Metadata: metadata}
+	if s.installation {
+		event.ActorType, event.EventType = audit.ActorAdmin, "private_domain."+what
+	}
+	return auditDomain(ctx, tx, event)
 }
 
 // auditDomain writes event about the domain ResourceID names. The database reads its workspace and hostname from the row, so
@@ -546,7 +601,7 @@ func (s *Service) Records(ctx context.Context, row dbsqlc.WorkspaceDomain, apexU
 // one answer for every region. Until DNS has one, that region's address is a server's IP address (paperboat.tunnel_region_host_v1).
 // None for a name a web tunnel has.
 func (s *Service) regionRecords(ctx context.Context, row dbsqlc.WorkspaceDomain) ([]Record, error) {
-	kind, id := "account", row.AccountID
+	kind, id := "account", row.AccountID.String
 	if row.OwnerTeamID.Valid {
 		kind, id = "team", row.OwnerTeamID.String
 	}
@@ -567,7 +622,7 @@ func (s *Service) Targets(ctx context.Context, row dbsqlc.WorkspaceDomain) ([]st
 	var targets []string
 	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var err error
-		targets, err = publicationdns.WorkspaceTargetsTx(ctx, tx, row.AccountID, row.OwnerTeamID, RoutingTarget(s.cfg.RoutingBase))
+		targets, err = publicationdns.WorkspaceTargetsTx(ctx, tx, row.AccountID.String, row.OwnerTeamID, RoutingTarget(s.cfg.RoutingBase))
 		return err
 	})
 	if errors.Is(err, publicationdns.ErrSelfhostPlacementRequired) {
@@ -587,9 +642,11 @@ func RoutingTarget(base string) string {
 }
 
 func viewOf(r dbsqlc.WorkspaceDomain, records []Record) View {
-	v := View{ID: r.ID, Hostname: r.Hostname, Workspace: "personal", Purpose: r.Purpose, Records: records, UsedBy: []Use{}, CreatedAt: r.CreatedAt.UTC().Format(time.RFC3339)}
+	v := View{ID: r.ID, Hostname: r.Hostname, Workspace: "personal", Default: r.IsDefault, Purpose: r.Purpose, Records: records, UsedBy: []Use{}, CreatedAt: r.CreatedAt.UTC().Format(time.RFC3339)}
 	if r.OwnerTeamID.Valid {
 		v.Workspace = r.OwnerTeamID.String
+	} else if !r.AccountID.Valid {
+		v.Workspace = "" // every one
 	}
 	switch r.OwnershipState {
 	case "verified":

@@ -145,6 +145,10 @@ export const operatorAction = <T>(
     ...(h.reason && { "operator-reason": encodeURIComponent(h.reason) }),
   })
 
+/** An operator write of a page shared with the console, which has its own forms: nothing to explain, one try. */
+export const act = <T>(method: "POST" | "PATCH" | "DELETE", path: string, target: string, body: object = {}) =>
+  operatorAction<T>(method, path, { target, key: crypto.randomUUID() }, body)
+
 export const operatorQuery = { key: ["operator"] as const, path: "/v1/operator/me" }
 
 /** The signed-in operator (read by the shell); undefined while loading. Pages reuse it rather than ask again. */

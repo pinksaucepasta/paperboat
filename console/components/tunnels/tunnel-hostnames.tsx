@@ -52,7 +52,7 @@ import {
 } from "@/components/tunnels/port-service"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { RowMenus, type Entry } from "@/components/row-menus"
-import { BindingDns } from "@/components/domains/dns-records"
+import { BindingDns } from "@/components/domains/binding-dns"
 import { AddressInput, hostnameOf, splitHostname, type Address } from "@/components/domains/hostname-input"
 import { Section } from "@/components/section"
 import { Badge } from "@/components/ui/badge"

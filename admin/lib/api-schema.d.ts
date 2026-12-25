@@ -10979,6 +10979,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/private-domains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the private access domains the admin added
+         * @description Domains every workspace's machine names work under, beside the server's own local_access_base_domain, which is not listed. The one with default is shown to workspaces without a domain of their own; without one the server's own is.
+         */
+        get: operations["get_v1_admin_private_domains"];
+        put?: never;
+        /**
+         * Add a private access domain for every workspace
+         * @description purpose must be private. It works once its DNS records are in place; computers and phones pick it up by themselves. Error codes: domain_reserved, domain_conflict, too_many_private_domains.
+         */
+        post: operations["post_v1_admin_private_domains"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/private-domains/{domain_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a private access domain of every workspace
+         * @description Machine names under it stop working; those under the other domains stay.
+         */
+        delete: operations["delete_v1_admin_private_domains_domain_id"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/private-domains/{domain_id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check a private access domain's DNS now */
+        post: operations["post_v1_admin_private_domains_domain_id_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/private-domains/{domain_id}/default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pick the private access domain that is shown
+         * @description For workspaces without a ready domain of their own. One that is not ready is shown only once it is.
+         */
+        post: operations["post_v1_admin_private_domains_domain_id_default"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -14850,10 +14931,8 @@ export interface components {
             sso_required?: boolean;
             /** @description With sso_required: whether the viewer's SSO sign-in currently satisfies the team. */
             sso_signed_in?: boolean;
-            /** @description The workspace's own domain for private access: its machines are also <machine>.<private_domain> on its computers and phones. */
-            private_domain?: string;
-            /** @description With private_domain: public DNS sends its names to a computer's own Paperboat, so they open there. */
-            private_domain_ready?: boolean;
+            /** @description The domains the workspace's machine names work under, all at the same time: <machine>.<domain>, on its own computers and phones. Show the first one. It is the workspace's own domain, else the default of the server's admin, else the server's local_access_base_domain, which is always listed. Only domains whose DNS records are in place are. */
+            machine_domains?: string[];
             /** @description Who can open a new tunnel that is created without an access_mode: the workspace policy file's default_access, public when it sets none. */
             default_access: {
                 /** @enum {string} */
@@ -15686,8 +15765,10 @@ export interface components {
         WorkspaceDomain: {
             id: string;
             hostname: string;
-            /** @description personal or the team slug */
+            /** @description personal or the team slug; empty for a domain the server's admin added for every workspace */
             workspace: string;
+            /** @description Present (true) for the admin's domain that is shown to workspaces without one of their own, once it is ready. */
+            default?: boolean;
             /**
              * @description tunnels: public names of tunnels. private: private names of the workspace's machines, answered only by its own computers and phones.
              * @enum {string}
@@ -44600,6 +44681,160 @@ export interface operations {
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             410: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_private_domains: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Domains. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceDomainListResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_private_domains: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceDomainCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Added. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceDomainResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    delete_v1_admin_private_domains_domain_id: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason"?: string;
+            };
+            path: {
+                domain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_private_domains_domain_id_check: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason"?: string;
+            };
+            path: {
+                domain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Check scheduled. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceDomainResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_private_domains_domain_id_default: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason"?: string;
+            };
+            path: {
+                /** @description A domain's id, or server for the server's own domain. */
+                domain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             429: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };

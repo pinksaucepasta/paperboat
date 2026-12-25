@@ -68,7 +68,7 @@ export function ServicePanel({
   onPublish: (draft: PublishDraft) => void
 }) {
   const service = useShownService(listed)
-  const [, other] = useAddresses(listed.fqdn)
+  const [, ...others] = useAddresses(listed.fqdn)
   const machine = useMachine(service.machine_id).data
   const [host, setHost] = useState<SubnetHost | null>(null)
   const alias = service.machine_alias
@@ -123,7 +123,7 @@ export function ServicePanel({
           <SubnetHosts service={service} onOpen={setHost} />
         ) : service.kind === "host" ? (
           <>
-            <Address address={service.address} url={browserUrl(service)} other={other} />
+            <Address address={service.address} url={browserUrl(service)} others={others} />
             <Connect
               address={service.address}
               ports={service.ports}
@@ -138,7 +138,7 @@ export function ServicePanel({
             <Address
               address={machine?.assigned_ip && `${machine.assigned_ip}:${service.port}`}
               url={browserUrl(service)}
-              other={other}
+              others={others}
               pattern={service.scope === "all_machines" ? `https://${readableName(service.fqdn)}` : undefined}
             />
             {machine?.assigned_ip && (
@@ -163,13 +163,13 @@ function Address({
   address,
   url,
   pattern,
-  other,
+  others = [],
 }: {
   address?: string
   url?: string
   pattern?: string
-  /** The same service's name under Paperboat's domain, when the first is under your own. */
-  other?: string
+  /** The same service's names under the domains that are not shown first. */
+  others?: string[]
 }) {
   const phone = phoneAddress(address)
   return (
@@ -181,15 +181,15 @@ function Address({
               <CopyRow value={url ?? pattern ?? ""} className="h-9 min-w-0 surface px-3.5 font-mono text-code" />
               {url && <OpenLink href={url} />}
             </dd>
-            {other && (
-              <dd className="flex items-center gap-1">
+            {others.map((other) => (
+              <dd key={other} className="flex items-center gap-1">
                 <CopyRow
                   value={`https://${readableName(other)}`}
                   className="h-9 min-w-0 surface px-3.5 font-mono text-code text-muted-foreground"
                 />
                 {url && <OpenLink href={`https://${other}`} />}
               </dd>
-            )}
+            ))}
             <dt className="sr-only">Address</dt>
           </div>
         )}

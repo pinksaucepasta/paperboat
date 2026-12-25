@@ -104,6 +104,7 @@ const pages = [
     },
   ],
   ["settings", "/settings"],
+  ["settings-domains", "/settings?tab=domains"],
   ["settings-plans", "/settings?tab=plans"],
   [
     "settings-plan-pro",

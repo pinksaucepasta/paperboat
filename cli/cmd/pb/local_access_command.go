@@ -32,7 +32,7 @@ func localAccessConfigCommand() *cobra.Command {
 		Short: "Show the domains of private addresses",
 		Long:  "Show the domains this computer uses for private addresses such as https://3000.homelab.<domain>. A workspace adds its own with `pb domain add <domain> --for private`; every computer and phone of the workspace then uses it by itself.",
 	}
-	show := &cobra.Command{Use: "show", Short: "Show the domains of private addresses", Long: "Show the domains this computer uses for private addresses, and whether the workspace's own domain works here. This is a read-only view: it changes nothing.", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error {
+	show := &cobra.Command{Use: "show", Short: "Show the domains of private addresses", Long: "Show the domains this computer uses for private addresses, and for each private domain whether it works here. This is a read-only view: it changes nothing.", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error {
 		cfg, err := config.Load(configPathFlag(command))
 		if err != nil {
 			return err

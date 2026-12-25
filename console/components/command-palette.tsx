@@ -41,7 +41,7 @@ import {
 } from "@/lib/api"
 import { copyWithToast } from "@/lib/clipboard"
 import { phoneAddress } from "@/lib/machine-addresses"
-import { useMachineDomains } from "@/lib/machine-domains"
+import { useServerDomain } from "@/lib/machine-domains"
 import { vaultUnlocked } from "@/lib/envvault/crypto"
 import { readRecents } from "@/lib/recents"
 import { matches, searchHref, searchQuery, type SearchItem, type SearchType } from "@/lib/search"
@@ -213,8 +213,8 @@ function Palette({
     router.push(href)
     if (new URL(href, window.location.href).pathname === window.location.pathname) openedUrl(href)
   }
-  // The name every machine has; a workspace's own domain may not lead to all of them.
-  const domain = useMachineDomains().at(-1)
+  // The name every machine has; another domain may not lead to all of them.
+  const domain = useServerDomain()
   const copy = (item: Copyable) => {
     onClose()
     void copyWithToast(item.address ?? "", item.label ?? "Address")

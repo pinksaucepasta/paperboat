@@ -95,7 +95,7 @@ func TestCatalogMatchesSource(t *testing.T) {
 
 // composed are the events whose writers put the name together, so no literal names them.
 var composed = strings.Fields(`config.lease_acquired config.lease_busy config.lease_lost config.lease_released config.lease_renewed
-	device_sign_in.approved device_sign_in.denied file.requested file.answered file.received file.completed
+	device_sign_in.approved device_sign_in.denied domain.added file.requested file.answered file.received file.completed
 	policy.updated policy.restored policy.rewritten recording.started recording.stopped recording.deleted tunnel.deleted tunnel.owner_lost`)
 
 func TestCatalogAreasAndDescribe(t *testing.T) {

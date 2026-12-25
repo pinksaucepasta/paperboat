@@ -24,13 +24,13 @@ func managedSSHNames(ctx context.Context, configuration func(context.Context) (c
 	return names, nil
 }
 
-// names are managedSSHNames and the workspace's own domain, for the machines that answer under it.
+// names are managedSSHNames and the other domains of the workspace's machines.
 func (cfg ManagedSSHConfig) names(ctx context.Context, configuration func(context.Context) (clientapi.ClientConfiguration, error), machines []api.UserMachine) (sshnames.Endings, error) {
 	names, err := managedSSHNames(ctx, configuration)
-	if err != nil || cfg.OwnNames == nil {
+	if err != nil || cfg.MachineDomains == nil {
 		return names, err
 	}
-	return names.WithOwn(cfg.OwnNames(ctx, machines)), nil
+	return names.WithDomains(cfg.MachineDomains(ctx, machines)), nil
 }
 
 // lanKnownHostsCommand carries a LAN host's accepted key over to the machine's other endings.

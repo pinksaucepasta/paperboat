@@ -54,6 +54,14 @@ func workspaceDomainHandler(service *workspacedomain.Service, action string) htt
 			view, err = service.Get(ctx, account, id)
 		case "check":
 			view, err = service.Check(ctx, account, id)
+		case "default":
+			if id == serverPrivateDomain {
+				id = ""
+			}
+			if err = service.SetDefault(ctx, p.User.ID, id); err == nil {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
 		case "remove":
 			if err = service.Remove(ctx, account, id); err == nil {
 				w.WriteHeader(http.StatusNoContent)
@@ -65,6 +73,26 @@ func workspaceDomainHandler(service *workspacedomain.Service, action string) htt
 			return
 		}
 		writeWorkspaceDomainError(w, r, err)
+	}
+}
+
+// serverPrivateDomain is the {domain_id} of the server's own private access domain, the default until another one is picked.
+const serverPrivateDomain = "server"
+
+// registerPrivateDomains are the private access domains the server's admin adds for every workspace, beside the server's own.
+func registerPrivateDomains(mux *http.ServeMux, opts Options) {
+	if opts.Domains == nil {
+		return
+	}
+	service := opts.Domains.Installation()
+	for route, action := range map[string]string{
+		"GET /v1/admin/private-domains":                      "list",
+		"POST /v1/admin/private-domains":                     "add",
+		"DELETE /v1/admin/private-domains/{domain_id}":       "remove",
+		"POST /v1/admin/private-domains/{domain_id}/check":   "check",
+		"POST /v1/admin/private-domains/{domain_id}/default": "default",
+	} {
+		mux.Handle(route, operatorRoute(opts, workspaceDomainHandler(service, action)))
 	}
 }
 
@@ -83,13 +111,15 @@ func writeWorkspaceDomainError(w http.ResponseWriter, r *http.Request, err error
 	case errors.Is(err, workspacedomain.ErrInvalidHostname):
 		writeError(w, r, http.StatusBadRequest, "invalid_domain", "Enter a domain you control, such as example.com or dev.example.com (no wildcard, no https://).")
 	case errors.Is(err, workspacedomain.ErrReserved):
-		writeError(w, r, http.StatusBadRequest, "domain_reserved", "That domain belongs to Paperboat. Add a domain you control.")
+		writeError(w, r, http.StatusBadRequest, "domain_reserved", "This server already uses that domain or one around it. Add another domain you control.")
 	case errors.Is(err, workspacedomain.ErrConflict):
-		writeError(w, r, http.StatusConflict, "domain_conflict", "Another workspace has verified this domain. Remove it there first, or add a subdomain of it.")
+		writeError(w, r, http.StatusConflict, "domain_conflict", "A workspace has verified this domain or one around it. Remove it there first, or add another domain.")
 	case errors.Is(err, workspacedomain.ErrForbidden):
 		writeError(w, r, http.StatusForbidden, "domain_forbidden", "Only team owners and admins add or remove team domains.")
 	case errors.Is(err, workspacedomain.ErrNotFound):
 		writeError(w, r, http.StatusNotFound, "domain_not_found", "Domain not found in this workspace.")
+	case errors.Is(err, workspacedomain.ErrTooMany):
+		writeError(w, r, http.StatusConflict, "too_many_private_domains", "A server can have 7 private access domains beside its own. Remove one first.")
 	case errors.Is(err, workspacedomain.ErrUnavailable):
 		writeError(w, r, http.StatusServiceUnavailable, "domains_unavailable", "Custom domains are not configured on this server.")
 	case errors.Is(err, workspace.ErrSSORequired), errors.Is(err, workspace.ErrInvalid), errors.Is(err, workspace.ErrForbidden):

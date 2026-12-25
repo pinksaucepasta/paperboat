@@ -67,6 +67,11 @@ var operatorPolicies = map[string]operatorPolicy{
 	"GET /v1/admin/selfhost/servers/{serverID}":                       {"operations", "serverID", "", "", false},
 	"GET /v1/admin/selfhost/joins/{joinID}":                           {"operations", "joinID", "", "", false},
 	"GET /v1/admin/selfhost/ports":                                    {"operations", "", "selfhost", "", false},
+	"GET /v1/admin/private-domains":                                   {"operations", "", "private-domains", "", false},
+	"POST /v1/admin/private-domains":                                  {"admin", "", "private-domains", "private_domain.added", false},
+	"DELETE /v1/admin/private-domains/{domain_id}":                    {"admin", "domain_id", "", "private_domain.removed", false},
+	"POST /v1/admin/private-domains/{domain_id}/check":                {"operations", "domain_id", "", "", false},
+	"POST /v1/admin/private-domains/{domain_id}/default":              {"admin", "domain_id", "", "private_domain.default_changed", false},
 	"GET /v1/admin/settings/sign-in":                                  {"admin", "", "sign-in", "", false},
 	"PUT /v1/admin/settings/sign-in":                                  {"admin", "", "sign-in", "sign_in.rules_changed", false},
 	"GET /v1/admin/settings/sign-in/providers":                        {"admin", "", "sign-in-providers", "", false},
@@ -334,7 +339,7 @@ var operatorTargetKinds = map[string]string{
 	"accounts": "account", "managed-ssh/accounts": "account", "teams": "team", "machines": "machine", "tunnels": "tunnel", "support": "support_reference",
 	"billing/workspaces": "billing_workspace", "billing/workspace-operations": "billing_workspace_operation", "publications": "hostname", "operators": "operator_account",
 	"settings/sign-in": "sign_in", "settings/sign-in/providers": "sign_in_provider", "users": "account", "users/invitations": "sign_in",
-	"regions": "region", "nodes": "node", "server-nodes": "node", "abuse-reports": "abuse_report", "ip-blocks": "ip_block", "announcements": "announcement",
+	"regions": "region", "nodes": "node", "private-domains": "workspace_domain", "server-nodes": "node", "abuse-reports": "abuse_report", "ip-blocks": "ip_block", "announcements": "announcement",
 	"notices": "customer_notice", "breakglass/runs": "emergency_run", "mint/signing-keys": "signing_key",
 	"release-authority/bundles": "release", "release-authority/requests": "release", "selfhost/servers": "selfhost_installation", "selfhost/joins": "region", "server-nodes/enrollments": "node",
 	"updates": "update", "updates/settings": "update", "updates/runs": "update", "updates/regions": "region", "main-servers": "main_server", "main-servers/join-codes": "main_server", "control-operations": "job", "problems": "problem", "transactional-mails": "mail", "plans": "plan_settings", "client-update-policy": "oldest_version", "maintenance": "maintenance",
@@ -377,6 +382,7 @@ func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
 		mux.Handle("GET /v1/admin/sentry/issues", operatorRoute(opts, trackerIssues(opts.OperatorReporting)))
 	}
 	registerOperatorInfrastructure(mux, opts)
+	registerPrivateDomains(mux, opts)
 	if opts.Announcements != nil {
 		registerOperatorAnnouncements(mux, opts)
 	}

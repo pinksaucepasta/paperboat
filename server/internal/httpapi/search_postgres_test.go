@@ -131,7 +131,7 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	accounts := auth.NewService(store, writer, nil, []string{"test-search-key"}, false)
-	handler := NewRouter(Options{Config: cfg, Auth: accounts, Workspaces: workspace.New(store), Machines: usermachines.New(store, writer, usermachines.Policy{}, nil),
+	handler := NewRouter(Options{Config: cfg, Auth: accounts, Workspaces: workspace.New(store, ""), Machines: usermachines.New(store, writer, usermachines.Policy{}, nil),
 		TunnelLeases: leases, Tunnels: tunnels, Domains: workspacedomain.New(store, workspacedomain.Config{ChallengeZone: "acme.example.test", RoutingBase: "tunnel.example.test"}),
 		MachineServices: machineservices.New(store, "local.example.test"), Recordings: recordings.New(store, cfg.Recordings, signer, "https://api.example.test"),
 		Recipes: recipes.New(store, writer, nil), APITokens: apitokens.New(store, writer, cfg.APITokens, "test-encryption-key-0123456789abcdef"), Teams: teams.NewService(store),

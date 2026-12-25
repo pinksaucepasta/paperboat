@@ -479,6 +479,7 @@ function worldOf(size: "many" | "one" | "none") {
       : [],
     join: undefined as S["SelfhostJoin"] | undefined,
     joining: { region: "", node_id: "", name: "" },
+    privateDomains: [] as S["WorkspaceDomain"][],
     mainServers: [
       {
         id: "srv_1",
@@ -1195,6 +1196,8 @@ function read(w: World, url: URL, session: string): unknown {
         url,
         (n) => n.id,
       )
+    case "private-domains":
+      return { items: w.privateDomains }
     case "server-nodes":
       return paged("nodes", w.mainServers, url, (n) => n.id)
     case "problems":
@@ -1786,6 +1789,46 @@ function writeSelfhost(
   return server
 }
 
+/** A private access domain: added, and working once `ready`. */
+const privateDomain = (hostname: string, ready: boolean): S["WorkspaceDomain"] => {
+  const record_status = ready ? "verified" : "missing"
+  return {
+    id: `wsd_${hostname}`,
+    hostname,
+    workspace: "",
+    purpose: "private",
+    state: ready ? "verified" : "pending_dns",
+    records: [
+      {
+        name: `_paperboat.${hostname}`,
+        type: "CNAME",
+        value: "3f9a1c.challenges.example.test",
+        purpose: "verification",
+        required: true,
+        record_status,
+        observed_values: [],
+      },
+      {
+        name: `*.${hostname}`,
+        type: "A",
+        value: "127.100.0.1",
+        purpose: "private_access",
+        required: true,
+        record_status,
+        observed_values: [],
+      },
+    ],
+    observed_records: [],
+    dns_health: ready ? "healthy" : "missing",
+    last_checked_at: ago(minute),
+    next_check_at: ago(-minute),
+    certificate: { state: "not_applicable" },
+    used_by: [],
+    used_by_others: 0,
+    created_at: ago(hour),
+  }
+}
+
 /** What a write answers, and its effect on what is read next. */
 function write(w: World, { method, path, body, reason }: Write): unknown {
   const [area, id, action, last] = path.replace("/v1/admin/", "").split("/").map(decodeURIComponent)
@@ -1801,6 +1844,18 @@ function write(w: World, { method, path, body, reason }: Write): unknown {
       w.users.find((u) => u.id === id),
       { status: "active", ban_reason: undefined, banned_at: undefined },
     )
+  if (area === "private-domains") {
+    // Adding one waits for DNS; "Check now" finds the records.
+    if (!id) w.privateDomains.push(privateDomain(String(body.hostname), false))
+    if (method === "DELETE") w.privateDomains = w.privateDomains.filter((d) => d.id !== id)
+    if (action === "default")
+      w.privateDomains = w.privateDomains.map((d) => ({ ...d, default: d.id === id || undefined }))
+    if (action === "check")
+      w.privateDomains = w.privateDomains.map((d) =>
+        d.id === id ? { ...privateDomain(d.hostname, true), default: d.default } : d,
+      )
+    return id ? {} : w.privateDomains.at(-1)
+  }
   if (area === "abuse-reports")
     change(
       w.reports.find((r) => r.id === id),
@@ -2117,6 +2172,7 @@ export function startFixture(port: number) {
       if ([...failing].some((path) => url.pathname.startsWith(path)))
         return refused(503, "unavailable", "This part is unavailable.")
       if (own && url.pathname in selfhostReads) return answer(selfhostReads[url.pathname])
+      if (url.pathname === "/v1/client-configuration") return answer({ local_access_base_domain: "boats.example.test" })
       const policy = policies.find((x) => x.method === req.method && x.path.test(url.pathname))
       if (!policy || !allowed(me.role, policy.may))
         return refused(403, "forbidden", "This staff role cannot perform this action.")

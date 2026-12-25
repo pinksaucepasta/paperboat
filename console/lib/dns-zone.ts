@@ -17,9 +17,3 @@ const zoneQuery = (domain: string) =>
 
 /** The zone at the DNS provider that holds `domain`; undefined until it is known, or when DNS does not say. */
 export const useZone = (domain: string) => useQuery(zoneQuery(domain)).data ?? undefined
-
-/** A record's name as a DNS provider asks for it: relative to the zone, "@" for the zone itself; whole without a zone. */
-export function recordName(name: string, zone?: string): string {
-  if (name === zone) return "@"
-  return zone && name.endsWith(`.${zone}`) ? name.slice(0, -zone.length - 1) : name
-}

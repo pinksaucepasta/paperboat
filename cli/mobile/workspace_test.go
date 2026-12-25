@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,7 +40,7 @@ type workspaceServer struct {
 	mu        sync.Mutex
 	requests  []*url.URL
 	failLists bool                // the machine list is refused
-	private   string              // the personal workspace's own domain; "www" has a public record of its own there
+	private   []string            // the personal workspace's domains before the server's; "www" has a public record of its own there
 	hook      func(*http.Request) // runs before each request is answered
 }
 
@@ -56,10 +57,11 @@ func (ws *workspaceServer) serve(w http.ResponseWriter, r *http.Request) {
 	if hook != nil {
 		hook(r)
 	}
+	domains, _ := json.Marshal(append(slices.Clone(private), "example.test"))
 	w.Header().Set("Content-Type", "application/json")
 	switch {
 	case r.URL.Path == "/v1/workspaces":
-		_, _ = io.WriteString(w, `{"data":{"items":[{"id":"personal","name":"Personal","kind":"personal","role":"owner","private_domain":"`+private+`","private_domain_ready":`+strconv.FormatBool(private != "")+`},`+
+		_, _ = io.WriteString(w, `{"data":{"items":[{"id":"personal","name":"Personal","kind":"personal","role":"owner","machine_domains":`+string(domains)+`},`+
 			`{"id":"ws3","name":"Workspace 3","kind":"team","role":"member"},`+
 			`{"id":"sso","name":"SSO team","kind":"team","role":"member","sso_required":true,"sso_signed_in":false}]}}`)
 	case r.URL.Path == "/v1/machines" && fail:

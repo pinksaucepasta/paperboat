@@ -32,8 +32,8 @@ import (
 // ProxyConfig configures explicit local browser service routes.
 type ProxyConfig struct {
 	Domain string
-	// OwnDomain is the workspace's own domain while this computer serves it, else "": a second ending of every name under Domain.
-	OwnDomain        func() string
+	// Domains are the domains served now. Each is one more ending of every name under Domain.
+	Domains          func() []string
 	HTTPListenAddr   string // e.g. "127.100.0.1:80" or ":80" or custom
 	HTTPSListenAddr  string // e.g. "127.100.0.1:443" or ":443" or custom
 	Routes           map[string]BrowserRoute
@@ -56,7 +56,7 @@ const awaitRouteTimeout = 6 * time.Second
 // Proxy serves only explicitly registered browser hostnames.
 type Proxy struct {
 	domain           string
-	ownDomain        func() string
+	domains          func() []string
 	mu               sync.RWMutex
 	routes           map[string]BrowserRoute
 	deniedHosts      map[string]bool
@@ -107,12 +107,12 @@ func NewProxy(cfg ProxyConfig) (*Proxy, error) {
 	if err != nil {
 		return nil, err
 	}
-	if cfg.OwnDomain == nil {
-		cfg.OwnDomain = func() string { return "" }
+	if cfg.Domains == nil {
+		cfg.Domains = func() []string { return nil }
 	}
 	p := &Proxy{
 		domain:           domain,
-		ownDomain:        cfg.OwnDomain,
+		domains:          cfg.Domains,
 		routes:           routes,
 		deniedHosts:      denied,
 		machines:         machines,
@@ -129,23 +129,23 @@ func NewProxy(cfg ProxyConfig) (*Proxy, error) {
 	return p, nil
 }
 
-// local is host as the routes know it. The workspace's own domain is a second ending of the same names; own is that ending when
-// host has it. The domain itself is not Paperboat's: it can be a website.
-func (p *Proxy) local(host string) (name, own string) {
-	if own = p.ownDomain(); own != "" {
-		if rest, ok := strings.CutSuffix(host, "."+own); ok {
-			return rest + "." + p.domain, own
+// RoutedName is host as the routes know it, under domain. others are more endings of the same names; ending is the one of them
+// host has. Such a domain itself is not Paperboat's: it can be a website.
+func RoutedName(host, domain string, others []string) (name, ending string) {
+	for _, other := range others {
+		if rest, ok := strings.CutSuffix(host, "."+other); ok {
+			return rest + "." + domain, other
 		}
 	}
 	return host, ""
 }
 
-// withEnding is the reverse of local: a name of the routes under the ending the browser used.
-func (p *Proxy) withEnding(name, own string) string {
-	if own == "" {
+// withEnding is the reverse of RoutedName: a name of the routes under the ending the browser used.
+func (p *Proxy) withEnding(name, ending string) string {
+	if ending == "" {
 		return name
 	}
-	return strings.TrimSuffix(name, p.domain) + own
+	return strings.TrimSuffix(name, p.domain) + ending
 }
 
 // browserRouteTable validates explicit routes and denied hostnames and indexes the routed names by
@@ -312,7 +312,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	asked := host // the browser's name, which the certificate, the service and the page's links keep
-	host, own := p.local(host)
+	host, ending := RoutedName(host, p.domain, p.domains())
 	routeHost := host
 	// https://<machine>.<domain>:<port> arrives on a listener bound to that port; the
 	// listener's port selects the same numeric route as https://<port>.<machine>.<domain>.
@@ -386,7 +386,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			address := net.JoinHostPort(first.Address.String(), strconv.Itoa(first.Port))
 			data.Reach = p.reach.check(r.Context(), first.MachineID, address, r.URL.RawQuery == retryQuery, p.dialContext).page()
 		}
-		data.rename(func(name string) string { return p.withEnding(name, own) })
+		data.rename(func(name string) string { return p.withEnding(name, ending) })
 		writePage(w, r, data)
 		return
 	}
@@ -510,7 +510,7 @@ func gatewayFailureMessage(stage string) string {
 // TLS error; none is issued for the name.
 func (p *Proxy) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	asked := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(hello.ServerName)), ".")
-	serverName, own := p.local(asked)
+	serverName, ending := RoutedName(asked, p.domain, p.domains())
 	permitted, machine := p.routedName(serverName)
 	if !permitted && !machine && p.awaitRoute != nil && p.knownMachinePort(serverName) {
 		// A service that just started is announced before its route reaches this gateway: wait for it
@@ -533,7 +533,7 @@ func (p *Proxy) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, er
 		errorreport.CaptureGateway(hello.Context(), errorreport.GatewayCertificate, "service_unavailable", nil)
 		return nil, errors.New("trusted browser certificate provider is unavailable")
 	}
-	cert, err := p.issueCertificate(hello.Context(), p.withEnding(issueFor, own))
+	cert, err := p.issueCertificate(hello.Context(), p.withEnding(issueFor, ending))
 	if err != nil {
 		errorreport.CaptureGateway(hello.Context(), errorreport.GatewayCertificate, "", err)
 		return nil, err

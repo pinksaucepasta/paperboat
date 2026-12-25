@@ -1519,7 +1519,6 @@ console
 console_client_ip_key
 console_origin
 console_url
-constrained
 constraint
 consume
 consumed
@@ -1793,6 +1792,7 @@ deeply
 default
 default_access
 default_branch
+default_changed
 default_hostname
 default_inbound_action
 default_lifetime_days
@@ -4004,6 +4004,7 @@ machine_count
 machine_credentials
 machine_decline
 machine_device_type_failed
+machine_domains
 machine_down
 machine_edge_unavailable
 machine_enrolled
@@ -8109,6 +8110,7 @@ too_many_approvals
 too_many_calls
 too_many_pending
 too_many_pending_tickets
+too_many_private_domains
 too_many_routes
 too_many_rules
 too_old

@@ -281,7 +281,7 @@ func (w *Worker) issue(ctx context.Context, row dbsqlc.WorkspaceDomain) error {
 		}
 	}
 	wildcard := "*." + row.Hostname
-	domain := tunnelcert.Domain{ID: row.ID, AccountID: row.AccountID, TargetKind: tunnelcert.TargetWorkspaceDomain, Hostname: wildcard,
+	domain := tunnelcert.Domain{ID: row.ID, AccountID: row.AccountID.String, TargetKind: tunnelcert.TargetWorkspaceDomain, Hostname: wildcard,
 		ChallengeReference: row.ChallengeReference, Generation: 1, Strategy: tunnelcert.StrategyDelegatedDNS01, Issuer: w.wc.IssuerName}
 	// The due list may be stale: the domain must still be verified right before the order starts (after CAA).
 	// A lapse after this read can still cost a CA order, but the conditional store below keeps nothing.

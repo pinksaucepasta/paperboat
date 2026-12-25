@@ -783,15 +783,13 @@ class ExitNodes {
 
 @immutable
 class CaInfo {
-  const CaInfo({this.domain, required this.fingerprint, this.installed});
+  const CaInfo({required this.fingerprint, this.installed});
 
   factory CaInfo.fromJson(Json j) => CaInfo(
-    domain: asText(j['domain']),
     fingerprint: asText(j['fingerprint']) ?? '',
     installed: j['installed'] is bool ? j['installed'] as bool : null,
   );
 
-  final String? domain;
   final String fingerprint;
 
   /// Null when Android cannot tell.

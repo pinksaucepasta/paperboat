@@ -66,9 +66,9 @@ func TestTheOwnDomainNamesOnlyItsMachines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	names = names.WithOwn("home.example.org", []string{"homelab", "not.one", "bad name", "*"})
-	if domain, machines := names.Own(); domain != "home.example.org" || !slices.Equal(machines, []string{"homelab"}) {
-		t.Fatalf("own %q %q", domain, machines)
+	names = names.WithDomains([]Domain{{Name: "home.example.org", Machines: []string{"homelab", "not.one", "bad name", "*"}}})
+	if own := names.Domains()[0]; own.Name != "home.example.org" || !slices.Equal(own.Machines, []string{"homelab"}) {
+		t.Fatalf("own %+v", own)
 	}
 	if slices.Contains(names.All(), "home.example.org") {
 		t.Fatal("the own domain stands among the endings of every name")
@@ -87,19 +87,50 @@ func TestTheOwnDomainNamesOnlyItsMachines(t *testing.T) {
 		}
 	}
 	for host, want := range map[string]string{"3000.homelab.boats.example.test": "3000.homelab.home.example.org", "other.boats.example.test": "other.boats.example.test"} {
-		if got := names.OwnHost(host); got != want {
-			t.Errorf("OwnHost(%q) = %q, want %q", host, got, want)
+		if got := names.BrowserHost(host); got != want {
+			t.Errorf("BrowserHost(%q) = %q, want %q", host, got, want)
 		}
 	}
 	if got := names.Hosts("other"); !slices.Equal(got, []string{"other.box.test", "other.boats.example.test"}) {
 		t.Errorf("Hosts of a machine without it: %q", got)
 	}
-	if domain, _ := names.Without(func(ending string) bool { return ending == "home.example.org" }).Own(); domain != "" {
+	if left := names.Without(func(ending string) bool { return ending == "home.example.org" }); left.ShownDomain() != "boats.example.test" {
 		t.Error("Without kept the own domain")
 	}
 	for _, domain := range []string{"", "org", "co.uk", "sub.box.test", "example.test", "box.test", "Home.example.org", "x y"} {
-		if own, _ := names.WithOwn(domain, []string{"homelab"}).Own(); own == domain && domain != "" {
+		if got := names.WithDomains([]Domain{{Name: domain, Machines: []string{"homelab"}}}); len(got.Domains()) != 1 {
 			t.Errorf("own domain %q accepted", domain)
 		}
+	}
+}
+
+// The server's order decides what is shown, also with the canonical domain in the middle; all of them name the machine.
+func TestDomainsKeepTheServersOrder(t *testing.T) {
+	names, err := New("boats.example.test", []string{"boats.example.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := []string{"homelab", "nas"}
+	names = names.WithDomains([]Domain{{"home.example.org", []string{"nas"}}, {"short.example", all}, {Name: "boats.example.test"}, {"later.example", all}, {"x.later.example", all}})
+	var listed []string
+	for _, domain := range names.Domains() {
+		listed = append(listed, domain.Name)
+	}
+	if want := []string{"home.example.org", "short.example", "boats.example.test", "later.example"}; !slices.Equal(listed, want) || names.ShownDomain() != want[0] {
+		t.Fatalf("domains %q shown %q, want %q", listed, names.ShownDomain(), want)
+	}
+	if got := names.Hosts("homelab"); !slices.Equal(got, []string{"homelab.short.example", "homelab.boats.example.test", "homelab.later.example"}) {
+		t.Errorf("Hosts = %q", got)
+	}
+	if got := names.BrowserHost("80.nas.boats.example.test"); got != "80.nas.home.example.org" {
+		t.Errorf("BrowserHost = %q", got)
+	}
+	for host, want := range map[string]string{"www.later.example": "later.example", "a.b.boats.example.test": "boats.example.test", "later.example": "", "example.net": ""} {
+		if got := names.DomainOf(host); got != want {
+			t.Errorf("DomainOf(%q) = %q, want %q", host, got, want)
+		}
+	}
+	if again := names.WithDomains(names.Domains()); !slices.Equal(again.Hosts("nas"), names.Hosts("nas")) {
+		t.Errorf("Domains does not give WithDomains the same names: %q", again.Hosts("nas"))
 	}
 }

@@ -68,7 +68,7 @@ func newTokenWorkspaceFixture(t *testing.T, more ...func(*db.DB, *Options)) toke
 	machines := usermachines.New(store, writer, usermachines.Policy{PairingLifetime: time.Minute}, nil)
 	machines.ConfigureInstallationEncryption("test-installation-key")
 	opts := Options{Config: cfg, Auth: auth.NewService(store, writer, nil, []string{"test-api-token-key"}, false), DeviceAuth: devices,
-		Workspaces: workspace.New(store), APITokens: f.tokens, Teams: teams.NewService(store), Policy: teams.NewService(store),
+		Workspaces: workspace.New(store, ""), APITokens: f.tokens, Teams: teams.NewService(store), Policy: teams.NewService(store),
 		Recipes: recipes.New(store, writer, nil), Machines: machines,
 		GitHub: pbgithub.NewService(store, writer, &pbgithub.FakeClient{}, cfg), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	for _, configure := range more {

@@ -1,5 +1,4 @@
 import { afterEach, expect, mock, test } from "bun:test"
-import { recordName } from "@/lib/dns-zone"
 
 mock.module("server-only", () => ({}))
 process.env.PAPERBOAT_SERVER_URL = "http://control.example.test"
@@ -8,14 +7,6 @@ const { dnsZone, findZone } = await import("@/lib/server/dns-zone")
 const realFetch = globalThis.fetch
 afterEach(() => {
   globalThis.fetch = realFetch
-})
-
-test("a record's name is relative to the zone it goes in", () => {
-  expect(recordName("*.home.example.test", "example.test")).toBe("*.home")
-  expect(recordName("_paperboat.home.example.test", "home.example.test")).toBe("_paperboat")
-  expect(recordName("example.test", "example.test")).toBe("@")
-  expect(recordName("*.notexample.test", "example.test")).toBe("*.notexample.test")
-  expect(recordName("*.home.example.test")).toBe("*.home.example.test")
 })
 
 test("the zone is the nearest name with an SOA record, and unknown when DNS does not answer", async () => {
