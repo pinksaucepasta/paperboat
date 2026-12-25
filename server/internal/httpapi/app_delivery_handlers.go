@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
