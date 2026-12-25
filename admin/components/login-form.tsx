@@ -5,9 +5,9 @@ import dynamic from "next/dynamic"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useState } from "react"
 import { Button } from "@/components/button"
-import { Input } from "@/components/input"
-import { Label } from "@/components/ui/label"
 import { ErrorReference } from "@/components/error-reference"
+import { TextField } from "@/components/fields"
+import { NewPassword } from "@/components/new-password"
 import { ApiError, api, post, type Data, type MfaState, type Operator } from "@/lib/api"
 import { orReload } from "@/lib/load-later"
 import { providerPage } from "@/lib/provider-page"
@@ -135,66 +135,61 @@ export function LoginForm() {
         </h1>
       </div>
       {credentials && (
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="email">Email</Label>
-          <Input
-            id="email"
-            type="email"
-            autoComplete="username"
-            required
-            value={email}
-            disabled={step !== "email" || busy}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-        </div>
+        <TextField
+          id="email"
+          label="Email"
+          type="email"
+          autoComplete="username"
+          required
+          value={email}
+          disabled={step !== "email" || busy}
+          onChange={setEmail}
+        />
       )}
       {step === "setup_password" && (
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="token">Setup token</Label>
-          <Input
-            id="token"
-            autoComplete="off"
-            required
-            autoFocus
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-          />
-          <span className="text-xs text-muted-foreground">
-            You are the first here. Run <code className="font-mono">paperboat-server admin operator-setup-token</code>{" "}
-            on the server to see it.
-          </span>
-        </div>
+        <TextField
+          id="token"
+          label="Setup token"
+          autoComplete="off"
+          required
+          autoFocus
+          value={token}
+          onChange={setToken}
+          hint={
+            <>
+              You are the first here. Run <code className="font-mono">paperboat-server admin operator-setup-token</code>{" "}
+              on the server to see it.
+            </>
+          }
+        />
       )}
       {choosing && (
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="name">Your name</Label>
-          <Input
+        <>
+          <TextField
             id="name"
+            label="Your name"
             autoComplete="name"
             required
             maxLength={80}
             autoFocus={step === "invited"}
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={setName}
+            hint="Your colleagues see it."
           />
-          <span className="text-xs text-muted-foreground">Your colleagues see it.</span>
-        </div>
+          <NewPassword id="password" label="Choose a password" value={password} onChange={setPassword} />
+        </>
       )}
-      {(step === "password" || choosing) && (
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="password">{choosing ? "Choose a password" : "Password"}</Label>
-          <Input
-            id="password"
-            type="password"
-            autoComplete={choosing ? "new-password" : "current-password"}
-            required
-            minLength={choosing ? 12 : undefined}
-            autoFocus={step === "password"}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-          {choosing && <span className="text-xs text-muted-foreground">12 or more characters.</span>}
-        </div>
+      {step === "password" && (
+        <TextField
+          id="password"
+          label="Password"
+          type="password"
+          autoComplete="current-password"
+          required
+          autoFocus
+          value={password}
+          onChange={setPassword}
+        />
       )}
       {step === "enroll" && enrollment && (
         <div className="flex flex-col gap-3">

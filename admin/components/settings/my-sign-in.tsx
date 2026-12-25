@@ -4,6 +4,7 @@ import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
 import { CodeField, isCode } from "@/components/code-field"
 import { TextField } from "@/components/fields"
+import { NewPassword, passwordMin, passwordRule } from "@/components/new-password"
 import { Panel } from "@/components/page"
 import { AuthenticatorCode } from "@/components/authenticator-code"
 import type { DialogControl } from "@/components/row-menu"
@@ -43,7 +44,7 @@ function PasswordDialog(control: DialogControl) {
       description="You are signed out everywhere else."
       target="me"
       submitLabel="Change password"
-      valid={present !== "" && next.length >= 12 && isCode(code)}
+      valid={present !== "" && next.length >= passwordMin && isCode(code)}
       run={() => post("/v1/operator/password", { password: present, new_password: next, code })}
     >
       {(error) => (
@@ -55,14 +56,7 @@ function PasswordDialog(control: DialogControl) {
             value={present}
             onChange={setPresent}
           />
-          <TextField
-            label="New password"
-            type="password"
-            autoComplete="new-password"
-            value={next}
-            onChange={setNext}
-            hint="12 or more characters."
-          />
+          <NewPassword label="New password" value={next} onChange={setNext} />
           <CodeField value={code} onChange={setCode} error={error} />
         </>
       )}
@@ -158,7 +152,7 @@ export function MySignIn() {
         >
           {null}
         </SettingRow>
-        <SettingRow label="Password" description="12 or more characters.">
+        <SettingRow label="Password" description={passwordRule}>
           <Button variant="outline" size="lg" onClick={() => setOpen("password")}>
             Change
           </Button>

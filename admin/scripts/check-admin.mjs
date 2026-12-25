@@ -1154,6 +1154,35 @@ try {
     await p.waitForURL(/\/login/)
   })
   // ---- a server someone runs themselves
+  await step("a one-time link and the way back from a provider are used once and sign in to the panel", async () => {
+    const sent = []
+    const visitor = async (path) => {
+      p = await signedIn("nobody-selfhost")
+      p.on("request", (r) => {
+        const { pathname } = new URL(r.url())
+        if (r.method() === "POST" && /\/(use|callback)$/.test(pathname)) sent.push([pathname, r.postDataJSON()])
+      })
+      await p.goto(ORIGIN + path)
+    }
+    await visitor("/link#token=link-FIXTURE-token")
+    await p.getByRole("heading", { name: "Create the first admin" }).waitFor()
+    expect(!p.url().includes("token"), "the token stays in the address bar")
+    expect(sent.length === 0, "opening the link used it")
+    await p.getByLabel("Name").fill("Lisa")
+    await p.getByLabel("Password").fill("a sufficiently long password")
+    await p.getByRole("button", { name: "Continue" }).click()
+    await p.waitForURL(/\/overview/)
+    await visitor("/login/provider/company?code=code-FIXTURE&state=state-FIXTURE")
+    await p.waitForURL(/\/overview/)
+    const wanted = [
+      [
+        "/api/v1/auth/links/use",
+        { token: "link-FIXTURE-token", name: "Lisa", password: "a sufficiently long password" },
+      ],
+      ["/api/v1/auth/providers/company/callback", { code: "code-FIXTURE", state: "state-FIXTURE" }],
+    ]
+    expect(JSON.stringify(sent) === JSON.stringify(wanted), `sent ${JSON.stringify(sent)}`)
+  })
   p = await signedIn("admin-selfhost")
   await step("on a phone the two picked times stack and the stopped update's two buttons share a row", async () => {
     try {

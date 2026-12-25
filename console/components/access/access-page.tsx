@@ -2,7 +2,8 @@
 
 import { ShieldCheckIcon } from "@phosphor-icons/react"
 import { useQueryClient } from "@tanstack/react-query"
-import { useApiQuery, useWorkspace, workspacesQuery } from "@/lib/api"
+import { useLayoutEffect } from "react"
+import { meQuery, useApiQuery, useWorkspace, workspacesQuery } from "@/lib/api"
 import { teamRepositoriesQuery } from "@/lib/config-sync"
 import { withAllowRule } from "@/lib/policy-rule"
 import { notOnServer, PolicyError, policyHidden, policyQuery } from "@/lib/policy"
@@ -27,6 +28,21 @@ const tabs = [
 /** For a member who may not see the policy. */
 const memberTabs = [{ id: "mine", title: "What you can reach" }, tabs[3]] as const
 
+type Draft = { workspace: string; base: number; text: string; allow: string }
+/** Where an account's unsaved file waits while the page reloads for a new release's files. */
+const draftKey = (account: string) => `pb-policy-draft:${account}`
+
+/** The file that waited, once; none where the browser keeps nothing. */
+function waitingDraft(account: string): Draft | null {
+  try {
+    const waiting = sessionStorage.getItem(draftKey(account))
+    sessionStorage.removeItem(draftKey(account))
+    return JSON.parse(waiting ?? "null") as Draft | null
+  } catch {
+    return null
+  }
+}
+
 export type AccessTab = (typeof tabs | typeof memberTabs)[number]["id"]
 
 /**
@@ -49,10 +65,13 @@ export function AccessPage() {
     enabled: workspace?.kind === "team" && allow.includes(":config_sync@"),
   })
   // The unsaved file lives here so Test can try it and switching tabs keeps it.
-  const [draft, setDraft] = useShellState<{ workspace: string; base: number; text: string; allow: string } | null>(
-    "access/access-page.tsx:draft",
-    null,
-  )
+  const [draft, setDraft] = useShellState<Draft | null>("access/access-page.tsx:draft", null)
+  const account = useApiQuery(meQuery).data?.id
+  // Before the page replaces the shell, which hands on only what is set by then.
+  useLayoutEffect(() => {
+    const waiting = account && waitingDraft(account)
+    if (waiting) setDraft((now) => now ?? waiting)
+  }, [account, setDraft])
 
   const data = policy.data
   const kept = data && draft?.workspace === workspace?.id && draft?.base === data.version ? draft : undefined
@@ -115,7 +134,15 @@ export function AccessPage() {
         ) : tab === "test" ? (
           <PolicyTest workspace={workspace.id} policy={data} draft={text !== data.policy ? text : undefined} />
         ) : (
-          <PolicyHistory workspace={workspace.id} policy={data} />
+          <PolicyHistory
+            workspace={workspace.id}
+            policy={data}
+            keepDraft={() => {
+              if (!kept) return
+              if (!account) throw new Error("Your account is still loading. Try again.")
+              sessionStorage.setItem(draftKey(account), JSON.stringify(kept))
+            }}
+          />
         )}
       </div>
     </div>

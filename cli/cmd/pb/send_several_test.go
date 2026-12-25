@@ -115,16 +115,25 @@ func severalSender(t *testing.T, machines []api.UserMachine) (run func(input str
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
 		case "GET /v1/machines":
-			writeAPIData(t, w, map[string]any{"items": machines, "pagination": api.Pagination{Limit: 200, Total: len(machines)}})
+			items := machines
+			if r.URL.Query().Get("workspace") == "team-a" {
+				items = []api.UserMachine{severalMachine("team_nas", "team-nas")}
+			}
+			writeAPIData(t, w, map[string]any{"items": items, "pagination": api.Pagination{Limit: 200, Total: len(items)}})
+		case "GET /v1/workspaces":
+			writeTestWorkspaces(t, w, "personal", "team-a")
 		case "POST /v1/team-inbox/requests":
 			writeAPIData(t, w, api.TeamInboxRequest{RequestID: "request_self", Status: "not_required"})
 		case "POST /v1/sends/prepare":
-			var in api.TeamInboxRequest // the wire form of the prepare call
+			var in struct { // the wire form of the prepare call
+				DestinationMachineID string `json:"destination_machine_id"`
+				HolderMachineID      string `json:"holder_machine_id"`
+			}
 			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 				t.Error(err)
 			}
 			mu.Lock()
-			asked = append(asked, in.DestinationMachineID)
+			asked = append(asked, strings.TrimSpace(fmt.Sprintf("%s:%s %s", r.URL.Query().Get("workspace"), in.DestinationMachineID, in.HolderMachineID)))
 			mu.Unlock()
 			if strings.HasPrefix(in.DestinationMachineID, "asks") {
 				writeAPIData(t, w, api.SendPrepareResponse{Request: api.TeamInboxRequest{RequestID: "request_asked", Status: "pending"}, FileTransferMode: "automatic"})
@@ -230,6 +239,24 @@ func TestSendToSeveralGoesOnAfterOneFails(t *testing.T) {
 	}
 	if decodeErr := json.Unmarshal([]byte(stdout), &one); err != nil || decodeErr != nil || !one.OK || len(one.Data.Transfers) != 1 || one.Data.Machines != nil {
 		t.Fatalf("one machine: %s, %v, %v", stdout, decodeErr, err)
+	}
+}
+
+// --hold-on may name a machine of another workspace; the send itself stays in its own.
+func TestHoldOnKeepsTheSendInItsWorkspace(t *testing.T) {
+	run, prepared := severalSender(t, []api.UserMachine{severalMachine("asks_1", "studio"), severalMachine("asks_2", "office")})
+	for _, to := range [][]string{{"--to", "studio"}, {"--to", "studio", "--to", "office"}} {
+		before := len(prepared())
+		stdout, stderr, err := run("", append(to, "--hold-on", "team-nas", "--no-wait")...)
+		asked := prepared()[before:]
+		if err != nil || len(asked) != len(to)/2 {
+			t.Fatalf("%v: %v, asked %q\n%s%s", to, err, asked, stdout, stderr)
+		}
+		for _, one := range asked {
+			if !strings.HasSuffix(one, " team_nas") || !strings.HasPrefix(one, "personal:") && !strings.HasPrefix(one, ":") {
+				t.Errorf("%v: asked %q, want the holder team_nas and the personal workspace", to, one)
+			}
+		}
 	}
 }
 

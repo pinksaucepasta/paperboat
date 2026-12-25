@@ -305,7 +305,7 @@ export function sendInboxFile(
   const run = async () => {
     const ask = {
       action: "inbox-send" as const,
-      send_id: crypto.randomUUID(),
+      send_id: idempotencyKey(),
       file_id: file.id,
       machine_id: to.id,
       ...(to.holderId && { holder_id: to.holderId }),
@@ -361,36 +361,56 @@ export function sendInboxFile(
 }
 
 /**
- * Sends new files to a computer that is offline. A browser has no machine identity to encrypt for that computer with, so
+ * Sends new files to computers that are offline, one after another with the function it answers. A browser has no machine identity to encrypt for that computer with, so
  * one of the person's own machines (`from`) takes the files over its encrypted connection and sends them on as pb send
- * there does: into storage, or to the machine that keeps them. Its own copy is deleted then.
+ * there does, encrypted for each computer: into storage, or to the machine that keeps them. They are uploaded once, and its
+ * own copy is deleted with the last send.
  */
 export function sendForLater(
   from: { id: string; alias: string },
   workspace: string,
   files: File[],
-  to: { id: string; label: string; holderId: string },
-  onProgress: (transferredBytes: number, filesDone: number) => void,
+  /** How many computers get them. */
+  computers: number,
   steps = { upload: uploadToInbox, list: listInbox, send: sendInboxFile },
-): { done: Promise<void>; cancel: () => void } {
-  const upload = steps.upload(from, workspace, files, ({ transferredBytes }) => onProgress(transferredBytes, 0))
+) {
+  let left = computers
+  // The files from this one on did not reach every computer, so `from` keeps them.
+  let keepFrom = files.length
+  let upload: ReturnType<typeof uploadToInbox> | undefined
+  let uploaded: Promise<{ receipts: string[]; items: InboxFile[] }> | undefined
   const total = files.reduce((sum, file) => sum + file.size, 0)
-  const done = upload.done.then(async (receipts) => {
-    const { items } = await steps.list(from.id, workspace)
-    for (const [index, file] of files.entries()) {
-      // Never by the name it had here: an older file can have that, and would be sent and deleted.
-      const receipt = receipts[index]
-      const item = receipt ? items.find((entry) => entry.name === inboxBasename(receipt)) : undefined
-      try {
-        if (!item) throw new Error(`${file.name} reached ${from.alias} but isn’t in its Inbox. Send it from there.`)
-        await steps.send(from, workspace, item, { ...to, remove: true }, () => undefined).done
-      } catch (error) {
-        throw new InboxUploadFailed((error as Error).message, index)
+  return (
+    to: { id: string; label: string; holderId: string },
+    onProgress: (transferredBytes: number, filesDone: number) => void,
+  ): { done: Promise<void>; cancel: () => void } => {
+    const last = --left === 0
+    upload ??= steps.upload(from, workspace, files, ({ transferredBytes }) => onProgress(transferredBytes, 0))
+    uploaded ??= upload.done.then(
+      async (receipts) => ({ receipts, items: (await steps.list(from.id, workspace)).items }),
+      (error: Error) => {
+        // What reached `from` has not been sent on.
+        throw new InboxUploadFailed(error.message, 0)
+      },
+    )
+    const done = uploaded.then(async ({ receipts, items }) => {
+      for (const [index, file] of files.entries()) {
+        // Never by the name it had here: an older file can have that, and would be sent and deleted.
+        const receipt = receipts[index]
+        const item = receipt ? items.find((entry) => entry.name === inboxBasename(receipt)) : undefined
+        try {
+          if (!item) throw new Error(`${file.name} reached ${from.alias} but isn’t in its Inbox. Send it from there.`)
+          const remove = last && index < keepFrom
+          await steps.send(from, workspace, item, { ...to, remove }, () => undefined).done
+        } catch (error) {
+          keepFrom = Math.min(keepFrom, index)
+          throw new InboxUploadFailed((error as Error).message, index)
+        }
+        onProgress(total, index + 1)
       }
-      onProgress(total, index + 1)
-    }
-  })
-  return { done, cancel: upload.cancel }
+    })
+    return { done, cancel: upload.cancel }
+  }
 }
 
 /** Serves an Inbox file at a temporary tunnel, as Share a file does, without uploading it again. */

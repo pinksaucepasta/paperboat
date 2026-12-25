@@ -5,6 +5,8 @@ import type { BrowserTerminalAPI, MachineRequest } from "@/lib/terminal/browser-
 import { ChannelClosed, machineChannels } from "@/lib/terminal/machine-channel"
 
 const MiB = 1 << 20
+/** Copied from, not computed per byte: making tens of MiB one by one took seconds and ran into the test's time limit. */
+const pattern = Uint8Array.from({ length: MiB + 251 }, (_, i) => i % 251)
 
 /** A machine holding one file of `size` bytes whose byte i is i % 251, and the browser's store for it. */
 function fixture(size: number, fail: (offset: number) => Error | undefined | void = () => undefined) {
@@ -31,7 +33,7 @@ function fixture(size: number, fail: (offset: number) => Error | undefined | voi
       const failure = fail(offset)
       if (failure) throw failure
       if (etag && etag !== state.etag) throw new ApiError(0, "inbox_file_changed", "The file changed on the machine.")
-      const data = Uint8Array.from({ length: Math.min(length, size - offset) }, (_, i) => (offset + i) % 251)
+      const data = pattern.slice(offset % 251, (offset % 251) + Math.min(length, size - offset))
       return { range: { name: "report.pdf", size, etag: state.etag, offset, length: data.length }, data }
     },
     sink: async () => sink,

@@ -81,6 +81,8 @@ type Core struct {
 	transfers map[string]*transfer
 	live      liveTransfers // what is moving now, for the "transfers" event (files_live.go)
 	downloads chan struct{} // slots for Inbox downloads running at once (files_remote.go)
+	// sends and phoneSends are the places of sends running at once, to machines and to phones (files.go).
+	sends, phoneSends chan struct{}
 	// downloading is the bytes of the running Inbox downloads, held against the free space each new one needs.
 	downloading int64
 	vpn         *vpnStack
@@ -163,6 +165,7 @@ func New(dataDir, serverURL, deviceName string, platform Platform) (*Core, error
 		http:     &http.Client{Timeout: 60 * time.Second, Transport: capver.Transport(&http.Transport{TLSClientConfig: tlsConfig.Clone(), Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 15 * time.Second})}, // capver: signed peer configs then carry the home relay (shared/peernetwork/capver.go:26)
 		lifetime: lifetime, stop: stop,
 		terminals: map[string]*terminal{}, transfers: map[string]*transfer{}, downloads: make(chan struct{}, maxDownloads),
+		sends: make(chan struct{}, maxSends), phoneSends: make(chan struct{}, 1),
 	}
 	if c.deviceName == "" {
 		c.deviceName = "Android phone"

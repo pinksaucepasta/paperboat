@@ -287,7 +287,7 @@ func (s CompletionSnapshot) Validate() error {
 		return ErrInvalidResponse
 	}
 	for _, item := range s.Items {
-		if !oneOf(item.Kind, "machine", "tunnel", "session", "transfer_target") || !safeCompletionValue(item.Value) || !safeText(item.Description) || item.EnvironmentID != "" && !safeValue(item.EnvironmentID) {
+		if !oneOf(item.Kind, "machine", "tunnel", "session", "transfer_target", "transfer_tag") || !safeCompletionValue(item.Value) || !safeText(item.Description) || item.EnvironmentID != "" && !safeValue(item.EnvironmentID) {
 			return ErrInvalidResponse
 		}
 	}
