@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 // A 10,000-member team rotate with every field at its protocol maximum fits the rotate body bound;
@@ -16,7 +17,7 @@ import (
 func TestVaultTeamRotateBodyBoundFitsTenThousandMembers(t *testing.T) {
 	grant := strings.Repeat("A", (environment.MaximumTeamGrantBytes*8+5)/6)
 	id := strings.Repeat("a", 128)
-	record := strings.Repeat("B", (environment.MaximumVaultRecordBytes*8+5)/6)
+	record := strings.Repeat("B", ((20+1024+64+16)*8+5)/6) // the smallest variable, with 1,024 bytes of claims
 	request := environment.VaultTeamRotate{
 		OperationID:      strings.Repeat("o", 128),
 		RemoveAccountIDs: make([]string, environment.MaximumVaultTeamMembers()),
@@ -28,7 +29,7 @@ func TestVaultTeamRotateBodyBoundFitsTenThousandMembers(t *testing.T) {
 		request.GrantEnvelopes[i], request.RemoveAccountIDs[i] = grant, id
 	}
 	request.Records.ExpectedSequence = 1 << 52
-	for i := 0; i < environment.MaximumVaultRecordBatch; i++ {
+	for i := 0; i < vaultprotocol.MaximumScopeRecords; i++ {
 		request.Records.Envelopes = append(request.Records.Envelopes, record)
 		request.Records.DocumentIDs = append(request.Records.DocumentIDs, "sha256:"+strings.Repeat("0", 64))
 	}

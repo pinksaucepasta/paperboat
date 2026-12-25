@@ -665,7 +665,7 @@ func (s *Service) RotateVaultTeam(ctx context.Context, account, teamID string, r
 		if err := writeVaultScopeTx(ctx, tx, scope, sender.WriterPublicKey[:]); err != nil {
 			return err
 		}
-		if _, err := s.RebuildVaultRecordsTx(ctx, tx, VaultLayerCoordinate{WorkspaceID: teamID, OwnerKind: "team", OwnerID: teamID}, request.Records.ExpectedSequence, request.Records.DocumentIDs, scope.Header.KeyEpoch, sender, request.Records.Envelopes, request.ConfirmTotalLoss); err != nil {
+		if err := s.RebuildVaultRecordsTx(ctx, tx, VaultLayerCoordinate{WorkspaceID: teamID, OwnerKind: "team", OwnerID: teamID}, request.Records.ExpectedSequence, request.Records.DocumentIDs, scope.Header.KeyEpoch, sender, request.Records.Envelopes, request.ConfirmTotalLoss); err != nil {
 			return err
 		}
 		for _, grant := range grants {
@@ -940,7 +940,7 @@ func (s *Service) mutatePersonalVault(ctx context.Context, account string, reque
 			if err := writeVaultScopeTx(ctx, tx, scope, incoming.metadata.WriterPublicKey[:]); err != nil {
 				return err
 			}
-			if _, err := s.RebuildVaultRecordsTx(ctx, tx, VaultLayerCoordinate{WorkspaceID: workspaceID, OwnerKind: "personal", OwnerID: account, MachineID: machine}, replacement.ExpectedSequence, replacement.DocumentIDs, scope.Header.KeyEpoch, incoming.metadata, replacement.Envelopes, reset); err != nil {
+			if err := s.RebuildVaultRecordsTx(ctx, tx, VaultLayerCoordinate{WorkspaceID: workspaceID, OwnerKind: "personal", OwnerID: account, MachineID: machine}, replacement.ExpectedSequence, replacement.DocumentIDs, scope.Header.KeyEpoch, incoming.metadata, replacement.Envelopes, reset); err != nil {
 				return err
 			}
 			delete(scopes, key)

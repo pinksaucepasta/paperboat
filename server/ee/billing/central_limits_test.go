@@ -29,7 +29,7 @@ func TestOverviewReportsCentralLimits(t *testing.T) {
 		*got[planlimits.Seats].Limit != central.Seats.Max || *got[planlimits.Seats].Min != central.Seats.Min || got[planlimits.Seats].Used != 5 || *got[planlimits.TeamsPerAccount].Limit != central.TeamsPerAccount {
 		t.Fatalf("team overview limits = %+v, central = %+v", got, central)
 	}
-	for k, want := range map[planlimits.Kind]int{planlimits.PendingInvites: central.PendingInvites, planlimits.VaultMembers: central.VaultMembers, planlimits.Variables: central.Variables, planlimits.ActiveCredentials: central.ActiveCredentials, planlimits.VaultRotate: central.VaultRotate} {
+	for k, want := range map[planlimits.Kind]int{planlimits.PendingInvites: central.PendingInvites, planlimits.VaultMembers: central.VaultMembers, planlimits.ActiveCredentials: central.ActiveCredentials, planlimits.VaultRotate: central.VaultRotate} {
 		if got[k].Limit == nil || *got[k].Limit != want {
 			t.Fatalf("%s = %+v, want limit %d (server/internal/limits)", k, got[k], want)
 		}

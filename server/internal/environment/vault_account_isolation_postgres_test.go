@@ -163,7 +163,7 @@ func TestPostgresVaultOtherAccountsDoNotSlowAnAccount(t *testing.T) {
 						return
 					default:
 					}
-					records := make([]VaultRecordMutation, MaximumVaultRecordBatch)
+					records := make([]VaultRecordMutation, 128)
 					for r := range records {
 						records[r] = VaultRecordMutation{ExpectedRevision: revision, Envelope: vaultRecordFixture(t, c, c.OwnerID, recordID(r), revision+1, 1, false)}
 					}

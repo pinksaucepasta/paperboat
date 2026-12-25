@@ -1296,7 +1296,6 @@ codes_left
 codesign
 cohort_seed
 collect
-collection
 collection_method
 collector
 collector_failed
@@ -2359,7 +2358,6 @@ envelope
 envhook
 envinject
 environment
-environment-variable
 environment_access_ended
 environment_enrollment
 environment_held
@@ -3648,7 +3646,6 @@ key_id
 key_ids
 key_name
 key_sealed
-key_state
 key_thumbprint
 key_unknown
 keychain
@@ -8412,7 +8409,6 @@ unexpected_response
 unexpectedly
 unfavorite
 unfinished
-uninitialized
 uninstall
 uninstall_activator
 uninstall_files

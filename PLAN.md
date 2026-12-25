@@ -2600,7 +2600,7 @@ i.e. device test runs, not a daemon loop: **R → A**, re-measure after the next
 | Previews/tunnels tables, running counts | 1,000 per account | `allPages()` re-pulls up to 10 × 200 every 10–30 s per tab and silently stops at 2,000; terminals list one page of 200 | A (wrong counts above the cap; ~2 req/s per idle tab at 1,000) | maintainer: PQ-04 cursors + running counts; maintainer: show "first N of total" meanwhile |
 | Participants of a shared terminal | 50 viewers | every viewer's tab polls `/sharing` every 4 s → 12.5 req/s per shared terminal | A | maintainer: participants event; maintainer: poll ≥ 60 s after |
 
-**ENV, config sync, teams/audit/usage**: bounds listed (ENV 128 records/batch, 256 KiB live; config sync
+**ENV, config sync, teams/audit/usage**: bounds listed (ENV 256 KiB in one place; config sync
 5 MiB/file, 1 min remote poll; team members 128; audit export 1M rows); load tests after staging is up: **?**.
 
 #### Robustness gaps vs reference implementations (maintainer, 2026-10-23)

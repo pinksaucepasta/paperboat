@@ -117,7 +117,7 @@ export async function readRecords(
   const seen = new Set<string>()
   let through: number | undefined
   let cursor: string | undefined
-  for (let pages = 0; pages < 100; pages++) {
+  for (;;) {
     const params = query(scope, { after_sequence: "0", limit: "200" })
     if (through !== undefined) params.set("through_sequence", String(through))
     if (cursor) params.set("cursor", cursor)
@@ -139,13 +139,12 @@ export async function readRecords(
     }
     cursor = page.next_cursor
   }
-  throw new Error("Too many ENV records to list.")
 }
 
 export type Variable = { name: string; scope: EnvScope; record: EnvRecord }
 
 /**
- * Every variable the user can read in a workspace, wherever it is set: one read, opened in one worker call. Needs the
+ * Every variable the user can read in a workspace, wherever it is set: one read, opened in the worker. Needs the
  * vault unlocked; values are never read out. `teamKeyMissing`: the team has variables, and this vault lacks its key.
  */
 export async function listVariables(
@@ -153,7 +152,13 @@ export async function listVariables(
   signal?: AbortSignal,
 ): Promise<{ variables: Variable[]; teamKeyMissing: boolean }> {
   const [vault, records] = await Promise.all([currentVault(signal), workspaceRecords(workspace, signal)])
-  const { names } = await vaultCrypto<{ names: { name: string }[] }>({ action: "record-names", vault, records })
+  const names: { name: string }[] = []
+  // At least one call, which is what refuses a locked vault.
+  do {
+    const part = records.slice(names.length, names.length + 1000)
+    const opened = await vaultCrypto<{ names: { name: string }[] }>({ action: "record-names", vault, records: part })
+    names.push(...opened.names)
+  } while (names.length < records.length)
   const variables = records.map((record, index) => ({
     name: names[index].name,
     record,
@@ -173,7 +178,7 @@ export async function listVariables(
 async function workspaceRecords(workspace: string, signal?: AbortSignal): Promise<EnvRecord[]> {
   const records: EnvRecord[] = []
   let cursor: string | undefined
-  for (let pages = 0; pages < 100; pages++) {
+  for (;;) {
     const params = new URLSearchParams({ workspace, ...(cursor && { cursor }) })
     const page = await api<WorkspaceRecords>(`environment/records?${params}`, { signal })
     if (page.records.some((record) => record.workspace_id !== workspace)) {
@@ -184,7 +189,6 @@ async function workspaceRecords(workspace: string, signal?: AbortSignal): Promis
     if (page.next_cursor === cursor || page.records.length === 0) throw new Error("The variable list did not advance.")
     cursor = page.next_cursor
   }
-  throw new Error("Too many variables to list.")
 }
 
 const coordinates = (scope: EnvScope) => ({
@@ -333,7 +337,8 @@ async function writeRecords(scope: EnvScope, change: Source & { deleted?: boolea
       body: JSON.stringify({ operation_id: operationId(), records: sealed.records }),
     })
   } catch (error) {
-    if (error instanceof ApiError && error.status === 409) {
+    // The server says what one place holds and what to do.
+    if (error instanceof ApiError && error.status === 409 && error.code !== "record_capacity_exceeded") {
       throw new Error("This changed on another machine. Reload and try again.")
     }
     throw error

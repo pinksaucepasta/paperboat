@@ -17,7 +17,6 @@ type ProductLimitKind =
   | "teams_per_account"
   | "pending_invites"
   | "vault_members"
-  | "variables"
   | "active_credentials"
   | "vault_rotate"
 export type BillingWorkspace = components["schemas"]["BillingWorkspace"] & {

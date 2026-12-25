@@ -89,7 +89,7 @@ func (c *countedControl) GetVaultRecord(ctx context.Context, coordinate api.Vaul
 	defer c.mu.Unlock()
 	return c.layerControl.GetVaultRecord(ctx, coordinate, id)
 }
-func (c *countedControl) PutVaultRecords(ctx context.Context, coordinate api.VaultLayerCoordinate, in api.VaultRecordsPut) (api.VaultRecordsResult, error) {
+func (c *countedControl) PutVaultRecords(ctx context.Context, coordinate api.VaultLayerCoordinate, in api.VaultRecordsPut) (api.VaultRecordsWritten, error) {
 	defer c.count("PUT records")()
 	return c.layerControl.PutVaultRecords(ctx, coordinate, in)
 }

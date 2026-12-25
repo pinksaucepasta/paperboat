@@ -9,10 +9,11 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 type environmentVaultRecordsAPI interface {
-	PutVaultRecords(context.Context, string, environment.VaultLayerCoordinate, environment.VaultRecordsPut) (environment.VaultRecordsPage, error)
+	PutVaultRecords(context.Context, string, environment.VaultLayerCoordinate, environment.VaultRecordsPut) (environment.VaultRecordsWritten, error)
 	ListVaultRecords(context.Context, string, environment.VaultLayerCoordinate, environment.VaultRecordsQuery) (environment.VaultRecordsPage, error)
 	GetVaultRecord(context.Context, string, environment.VaultLayerCoordinate, string) (environment.VaultRecordState, error)
 	ListVaultWorkspaceRecords(context.Context, string, string, string) (environment.VaultWorkspaceRecords, error)
@@ -25,7 +26,7 @@ func writeVaultRecordResult(w http.ResponseWriter, r *http.Request, out any, err
 		return
 	}
 	if errors.Is(err, environment.ErrLimitExceeded) {
-		writeError(w, r, http.StatusConflict, "record_capacity_exceeded", "Encrypted ENV record capacity was reached. No changes committed; reduce the batch or active records, or rotate the scope to retire old record identifiers.")
+		writeError(w, r, http.StatusConflict, "record_capacity_exceeded", fmt.Sprintf("One place holds up to %d KiB of names and values, and this would be more. Nothing was changed. Remove a variable or shorten a value, then try again.", vaultprotocol.MaximumScopeBytes>>10))
 		return
 	}
 	writeVaultScopeResult(w, r, out, err)
@@ -90,7 +91,7 @@ func registerEnvironmentVaultRecordRoutes(mux *http.ServeMux, service environmen
 				if _, ok := vaultRecordQuery(w, r); !ok {
 					return
 				}
-				limitEnvironmentJSON(w, r, 768<<10)
+				limitEnvironmentJSON(w, r, environment.MaximumVaultRecordsBodyBytes)
 				var in environment.VaultRecordsPut
 				if !decodeStrictJSON(w, r, &in) {
 					return

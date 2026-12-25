@@ -25,7 +25,7 @@ func init() {
 	strictDec, err = (cbor.DecOptions{
 		DupMapKey:        cbor.DupMapKeyEnforcedAPF,
 		MaxNestedLevels:  16,
-		MaxArrayElements: 1024,
+		MaxArrayElements: MaximumScopeBytes, // every element takes a byte: a full place comes first
 		MaxMapPairs:      16,
 		IndefLength:      cbor.IndefLengthForbidden,
 		TagsMd:           cbor.TagsAllowed,

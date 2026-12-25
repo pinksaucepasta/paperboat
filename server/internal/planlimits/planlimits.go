@@ -38,7 +38,6 @@ const (
 	TeamsPerAccount   Kind = "teams_per_account"
 	PendingInvites    Kind = "pending_invites"
 	VaultMembers      Kind = "vault_members"
-	Variables         Kind = "variables"
 	ActiveCredentials Kind = "active_credentials"
 	VaultRotate       Kind = "vault_rotate"
 )

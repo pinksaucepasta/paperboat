@@ -104,7 +104,7 @@ func parsePasswordVault(raw []byte, issuer, accountID string) (parsedPasswordVau
 	if strictDecoding.Unmarshal(envelope.UnsignedBody, &body) != nil || len(body.Header) == 0 ||
 		len(body.Header) > vaultprotocol.MaximumVaultHeaderBytes || !canonical(body.Header) || len(body.PasswordWrap) != vaultprotocol.WrappedKeyBytes ||
 		body.RecoveryWrap == nil || (len(body.RecoveryWrap) != 0 && len(body.RecoveryWrap) != vaultprotocol.WrappedKeyBytes) ||
-		len(body.Ciphertext) <= 16 || len(body.Ciphertext) > (256<<10)+16 {
+		len(body.Ciphertext) <= 16 || len(body.Ciphertext) > vaultprotocol.MaximumScopeBytes+16 {
 		return out, ErrProtocolInvalid
 	}
 	if encoded, err := canonicalEncoding.Marshal(body); err != nil || !bytes.Equal(encoded, envelope.UnsignedBody) {

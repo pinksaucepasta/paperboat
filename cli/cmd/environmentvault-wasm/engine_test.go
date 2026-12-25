@@ -839,12 +839,16 @@ func TestBrowserPersonalRotationHasNoRecordCountCap(t *testing.T) {
 	live := writeRecord(t, e, v, anchor, "TOKEN", "preserved", nil)
 	live.Sequence = 1
 	records := []recordState{live}
-	names := make([]dotenv.Variable, 4096) // with TOKEN: 4097 record IDs, above the former limit
+	names := make([]dotenv.Variable, 4096) // with TOKEN: 4097 record IDs, 1,001 of them live
 	for i := range names {
-		names[i].Name = "GONE_" + strconv.Itoa(i)
+		names[i].Name = "NAME_" + strconv.Itoa(i)
 	}
 	set := writeBatch(t, e, v, anchor, request{Values: names})
-	for _, tombstone := range writeBatch(t, e, v, anchor, request{Records: set, Deleted: true, Values: names}) {
+	for i := range set[:1000] {
+		set[i].Sequence = 1
+	}
+	records = append(records, set[:1000]...)
+	for _, tombstone := range writeBatch(t, e, v, anchor, request{Records: set, Deleted: true, Values: names[1000:]}) {
 		tombstone.Sequence = 1
 		records = append(records, tombstone)
 	}
@@ -855,7 +859,7 @@ func TestBrowserPersonalRotationHasNoRecordCountCap(t *testing.T) {
 	if err != nil {
 		t.Fatal("rotation of a scope with 4097 record IDs refused:", err)
 	}
-	if replacement := out.(map[string]any)["records"].(recordReplacement); len(replacement.DocumentIDs) != 1 || replacement.DocumentIDs[0] != live.DocumentID {
-		t.Fatal("tombstones were carried over or the live record was lost")
+	if replacement := out.(map[string]any)["records"].(recordReplacement); len(replacement.DocumentIDs) != 1001 || len(replacement.Envelopes) != 1001 || replacement.DocumentIDs[0] != live.DocumentID {
+		t.Fatal("tombstones were carried over or a live record was lost")
 	}
 }

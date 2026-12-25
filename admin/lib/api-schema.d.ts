@@ -13929,12 +13929,6 @@ export interface components {
                     /** @description Members one team ENV vault operation carries. */
                     limit: number;
                 };
-                variables?: {
-                    /** @description Current use where the overview counts it, else 0. */
-                    used: number;
-                    /** @description ENV names per scope. */
-                    limit: number;
-                };
                 active_credentials?: {
                     /** @description Current use where the overview counts it, else 0. */
                     used: number;
@@ -15309,6 +15303,13 @@ export interface components {
         };
         VaultRecordsPageResponse: {
             data: components["schemas"]["VaultRecordsPage"];
+        };
+        VaultRecordsWritten: {
+            sequence: number;
+            after_sequence: number;
+        };
+        VaultRecordsWrittenResponse: {
+            data: components["schemas"]["VaultRecordsWritten"];
         };
         VaultWorkspaceRecords: {
             records: components["schemas"]["VaultRecordState"][];
@@ -34404,7 +34405,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VaultRecordsPageResponse"];
+                    "application/json": components["schemas"]["VaultRecordsWrittenResponse"];
                 };
             };
             /** @description Exact source, member or machine authorization denied. */

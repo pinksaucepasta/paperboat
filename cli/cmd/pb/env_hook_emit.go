@@ -198,7 +198,7 @@ func requestShellEnvironment(ctx context.Context, endpoint, token, path string, 
 			Kind string `json:"kind"`
 		} `json:"error"`
 	}
-	if err := json.NewDecoder(io.LimitReader(response.Body, 2<<20)).Decode(&envelope); err != nil {
+	if err := json.NewDecoder(io.LimitReader(response.Body, 8<<20)).Decode(&envelope); err != nil {
 		return envHookResult{reason: "the Paperboat runtime sent an unreadable answer"}
 	}
 	if response.StatusCode == http.StatusOK && envelope.Data != nil {

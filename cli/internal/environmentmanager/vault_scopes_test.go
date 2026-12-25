@@ -76,7 +76,7 @@ type vaultScopesControl struct {
 	sawScopeOperation       bool
 	canary                  []byte
 	records                 map[string]api.VaultRecordsResult
-	recordOperations        map[string]api.VaultRecordsResult
+	recordOperations        map[string]api.VaultRecordsWritten
 	recordOperationRequests map[string]api.VaultRecordsPut
 	recordPuts              []api.VaultRecordsPut
 	recordSnapshots         int

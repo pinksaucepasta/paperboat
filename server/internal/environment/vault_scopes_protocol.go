@@ -26,8 +26,11 @@ type VaultScopeDocument = vaultprotocol.VaultScopeDocument
 type VaultPersonalScopeStage = vaultprotocol.VaultPersonalScopeStage
 type VaultRecordReplacement = vaultprotocol.VaultRecordReplacement
 
-const MaximumVaultScopeBytes = (256 << 10) + 2048
+const MaximumVaultScopeBytes = vaultprotocol.MaximumScopeBytes + 2048
 const MaximumTeamGrantBytes = vaultprotocol.MaximumKeyDeliveryBytes
+
+// MaximumVaultRecordsBodyBytes is the largest body that writes a place's records or stages their new key.
+const MaximumVaultRecordsBodyBytes = vaultprotocol.MaximumRecordsBytes + (MaximumVaultScopeBytes*8+5)/6 + 4096
 
 func MaximumVaultTeamMembers() int { return limits.Teams().VaultMembers }
 
@@ -35,15 +38,14 @@ func MaximumVaultTeamMembers() int { return limits.Teams().VaultMembers }
 const maximumVaultGrantsListed = 128
 
 // MaximumVaultTeamRotateBodyBytes is the largest POST teams/{id}/rotate body: every field at its protocol
-// maximum, base64url without padding, plus JSON quoting. 72,250,432 B (~68.9 MiB) for 10,000 members.
+// maximum, base64url without padding, plus JSON quoting. 88,436,501 B (~84.3 MiB) for 10,000 members.
 func MaximumVaultTeamRotateBodyBytes() int {
 	members := MaximumVaultTeamMembers()
 	return members*((MaximumTeamGrantBytes*8+5)/6+3) + // grant_envelopes
 		members*(maximumIdentifierBytes+3) + // remove_account_ids
 		(MaximumVaultScopeBytes*8+5)/6 + // scope_envelope
 		(MaximumPasswordVaultBytes*8+5)/6 + // vault_envelope
-		MaximumVaultRecordBatch*((MaximumVaultRecordBytes*8+5)/6+3) + // records.envelopes
-		MaximumVaultRecordBatch*(7+64+3) + // records.document_ids
+		vaultprotocol.MaximumRecordsBytes + // records
 		4096 // field names, counters, operation id, brackets
 }
 
@@ -115,7 +117,7 @@ func parseVaultScope(raw []byte, issuer string, writer PasswordVaultMetadata) (p
 	var env vaultScopeEnvelope
 	var h vaultScopeHeader
 	var out parsedVaultScope
-	if !decodeVaultCanonical(raw, MaximumVaultScopeBytes, &env) || !decodeVaultCanonical(env.Header, 2048, &h) || h.Domain != "paperboat.environment.vault-scope" || h.Version != 1 || h.Issuer != issuer || !validIdentifier(h.WorkspaceID) || (h.OwnerKind == "team" && h.WorkspaceID != h.OwnerID) || !validIdentifier(h.OwnerID) || (h.OwnerKind != "personal" && h.OwnerKind != "team") || (h.MachineID != "" && !validIdentifier(h.MachineID)) || (h.OwnerKind == "team" && h.MachineID != "") || !validCounter(h.KeyEpoch) || !validCounter(h.Revision) || !validCounter(h.WriterVaultGeneration) || len(h.Previous) != 32 || (h.Revision == 1) != allZeroBytes(h.Previous) || len(h.Nonce) != 12 || len(env.Ciphertext) <= 16 || len(env.Ciphertext) > (256<<10)+16 || len(env.Signature) != 64 || h.WriterAccount != writer.Head.AccountID || h.WriterVaultGeneration > writer.Head.Generation {
+	if !decodeVaultCanonical(raw, MaximumVaultScopeBytes, &env) || !decodeVaultCanonical(env.Header, 2048, &h) || h.Domain != "paperboat.environment.vault-scope" || h.Version != 1 || h.Issuer != issuer || !validIdentifier(h.WorkspaceID) || (h.OwnerKind == "team" && h.WorkspaceID != h.OwnerID) || !validIdentifier(h.OwnerID) || (h.OwnerKind != "personal" && h.OwnerKind != "team") || (h.MachineID != "" && !validIdentifier(h.MachineID)) || (h.OwnerKind == "team" && h.MachineID != "") || !validCounter(h.KeyEpoch) || !validCounter(h.Revision) || !validCounter(h.WriterVaultGeneration) || len(h.Previous) != 32 || (h.Revision == 1) != allZeroBytes(h.Previous) || len(h.Nonce) != 12 || len(env.Ciphertext) <= 16 || len(env.Ciphertext) > vaultprotocol.MaximumScopeBytes+16 || len(env.Signature) != 64 || h.WriterAccount != writer.Head.AccountID || h.WriterVaultGeneration > writer.Head.Generation {
 		return out, ErrProtocolInvalid
 	}
 	message, err := canonicalEncoding.Marshal([]any{"paperboat.environment.vault-scope-signature", uint64(1), env.Header, env.Ciphertext})

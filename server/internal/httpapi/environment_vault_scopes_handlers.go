@@ -35,7 +35,7 @@ func registerEnvironmentVaultScopeRoutes(mux *http.ServeMux, service environment
 		if !requirePersonalWorkspaceTarget(w, r) {
 			return
 		}
-		limitEnvironmentJSON(w, r, 1<<20)
+		limitEnvironmentJSON(w, r, environment.MaximumVaultRecordsBodyBytes)
 		var req environment.VaultPersonalScopeStage
 		if !decodeStrictJSON(w, r, &req) {
 			return

@@ -10613,24 +10613,6 @@
                   }
                 }
               },
-              "variables": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "used",
-                  "limit"
-                ],
-                "properties": {
-                  "used": {
-                    "type": "integer",
-                    "description": "Current use where the overview counts it, else 0."
-                  },
-                  "limit": {
-                    "type": "integer",
-                    "description": "ENV names per scope."
-                  }
-                }
-              },
               "active_credentials": {
                 "type": "object",
                 "additionalProperties": false,
@@ -15343,7 +15325,6 @@
           "records": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 128,
             "items": {
               "type": "object",
               "additionalProperties": false,
@@ -15385,6 +15366,37 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/VaultRecordsPage"
+          }
+        }
+      },
+      "VaultRecordsWritten": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sequence",
+          "after_sequence"
+        ],
+        "properties": {
+          "sequence": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "after_sequence": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        }
+      },
+      "VaultRecordsWrittenResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/VaultRecordsWritten"
           }
         }
       },
@@ -56656,7 +56668,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VaultRecordsPageResponse"
+                  "$ref": "#/components/schemas/VaultRecordsWrittenResponse"
                 }
               }
             }

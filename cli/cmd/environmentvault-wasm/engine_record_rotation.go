@@ -47,10 +47,6 @@ func (e *engine) rotateRecords(ctx context.Context, r request, scope env.VaultSc
 			clear(value)
 			continue
 		}
-		if len(out.Envelopes) >= 128 {
-			clear(value)
-			return out, env.ErrInvalid
-		}
 		id, err := env.VaultRecordIdentifier(newKey, name)
 		if err != nil {
 			clear(value)
@@ -66,7 +62,7 @@ func (e *engine) rotateRecords(ctx context.Context, r request, scope env.VaultSc
 			return out, err
 		}
 		liveBytes += bytes
-		if liveBytes > 256<<10 {
+		if liveBytes > env.MaximumScopeBytes {
 			return out, env.ErrInvalid
 		}
 		out.DocumentIDs = append(out.DocumentIDs, state.DocumentID)

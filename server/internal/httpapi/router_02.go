@@ -149,6 +149,8 @@ func bodyLimit(limit int64, next http.Handler) http.Handler {
 		requestLimit := limit
 		if strings.HasPrefix(r.URL.Path, "/v1/environment/teams/") && strings.HasSuffix(r.URL.Path, "/rotate") {
 			requestLimit = int64(environment.MaximumVaultTeamRotateBodyBytes())
+		} else if strings.HasPrefix(r.URL.Path, "/v1/environment/scopes/") && strings.HasSuffix(r.URL.Path, "/records") || strings.HasPrefix(r.URL.Path, "/v1/environment/rotate-personal/") {
+			requestLimit = environment.MaximumVaultRecordsBodyBytes
 		} else if strings.HasPrefix(r.URL.Path, "/v1/environment-") || strings.Contains(r.URL.Path, "/environment-manifests/") {
 			requestLimit = 3 << 20
 		} else if strings.HasPrefix(r.URL.Path, "/v1/environment/") {

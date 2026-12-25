@@ -9,16 +9,16 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/envname"
 	"github.com/pinksaucepasta/paperboat/shared/peertransport/endpointidentity"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 const (
 	MaximumContractInteger = uint64(1<<53 - 1)
 	MaximumManagers        = 32
 	MaximumHosts           = 512
-	MaximumVariables       = 128
 	MaximumNameBytes       = envname.MaxBytes
 	MaximumValueBytes      = 32767
-	MaximumScopeBytes      = 256 << 10
+	MaximumScopeBytes      = vaultprotocol.MaximumScopeBytes
 	MaximumEnrollmentBytes = 8 << 10
 	MaximumAbortBytes      = 2 << 10
 	MaximumBindingBytes    = 2 << 10
@@ -99,7 +99,7 @@ func ValidateVariableName(name string) error {
 }
 
 func validateNames(names []string) error {
-	if len(names) > MaximumVariables || !sort.StringsAreSorted(names) {
+	if !sort.StringsAreSorted(names) {
 		return ErrInvalid
 	}
 	seenFold := make(map[string]struct{}, len(names))

@@ -244,16 +244,6 @@ func (s *LayerStore) environment(ctx context.Context, binding LaunchContext, bun
 		}
 		floor.Floors[coordinate] = next
 	}
-	if len(values) > env.MaximumVariables {
-		return nil, ErrInvalidSnapshot
-	}
-	bytesTotal := 0
-	for name, value := range values {
-		bytesTotal += len(name) + len(value) + 2
-		if bytesTotal > env.MaximumScopeBytes {
-			return nil, ErrInvalidSnapshot
-		}
-	}
 	if len(floor.Floors) > 1024 {
 		return nil, ErrResourceExhausted
 	}

@@ -16,7 +16,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 )
 
 func vaultRecordFixture(t *testing.T, c VaultLayerCoordinate, account, id string, revision, epoch uint64, deleted bool, writerGeneration ...uint64) string {
@@ -100,7 +99,7 @@ func TestPostgresVaultRecordsCASAtomicSnapshotAndDeletion(t *testing.T) {
 		return service.PutVaultRecords(ctx, account, c, in)
 	}
 	first, err := put("record_first_", []uint64{0, 0}, []uint64{1, 1}, []bool{false, false})
-	if err != nil || first.Sequence != 1 || len(first.Records) != 2 {
+	if err != nil || first.Sequence != 1 || first.AfterSequence != 0 {
 		t.Fatalf("firstbatch=%+v err=%v", first, err)
 	}
 	if replay, err := put("record_first_", []uint64{0, 0}, []uint64{1, 1}, []bool{false, false}); err != nil || replay.Sequence != first.Sequence {
@@ -211,6 +210,38 @@ func TestPostgresVaultRecordsCASAtomicSnapshotAndDeletion(t *testing.T) {
 	}
 	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.environment_vault_record_versions WHERE owner_id=$1`, account).Scan(&rotatedCount); err != nil || rotatedCount != 0 {
 		t.Fatal("total loss reset retained records", err)
+	}
+	// 1,000 variables are written in one request and get their new key in one.
+	const many = 1000
+	write := VaultRecordsPut{OperationID: "record_many_" + account}
+	var renewed []string
+	for i := range many {
+		write.Records = append(write.Records, VaultRecordMutation{Envelope: vaultRecordFixture(t, c, account, fmt.Sprintf("%064x", i+10), 1, 3, false)})
+		renewed = append(renewed, vaultRecordFixture(t, c, account, fmt.Sprintf("%064x", i+5000), 1, 4, false))
+	}
+	written, err := service.PutVaultRecords(ctx, account, c, write)
+	if err != nil {
+		t.Fatal("writing 1,000 records:", err)
+	}
+	var documents []string
+	for cursor := ""; len(documents) == 0 || cursor != ""; {
+		page, err := service.ListVaultRecords(ctx, account, c, VaultRecordsQuery{Limit: 200, Cursor: cursor})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, record := range page.Records {
+			documents = append(documents, record.DocumentID)
+		}
+		cursor = page.NextCursor
+	}
+	if err := rotate(written.Sequence, 4, documents[1:], renewed[1:], false); !errors.Is(err, ErrVersionConflict) {
+		t.Fatal("a rotation that leaves one of 1,000 records behind was accepted", err)
+	}
+	if err := rotate(written.Sequence, 4, documents, renewed, false); err != nil {
+		t.Fatal("rotating 1,000 records:", err)
+	}
+	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.environment_vault_record_versions WHERE owner_id=$1 AND key_epoch=4`, account).Scan(&rotatedCount); err != nil || rotatedCount != many {
+		t.Fatalf("%d records under the new key, err %v", rotatedCount, err)
 	}
 
 }
@@ -331,7 +362,7 @@ func assertWorkspaceRecords(ctx context.Context, t *testing.T, store *db.DB, ser
 			t.Error(err)
 		}
 	}()
-	each := limits.Teams().Variables // the most one place holds
+	const each = 1000 // F21-170: there is no limit on the number, only on the size
 	for _, machine := range machines {
 		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines (id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state) VALUES ($1,$2,$3,'linux','amd64','/list','offline','released')`, machine, account, "environment_"+machine); err != nil {
 			t.Fatal(err)
@@ -349,16 +380,19 @@ func assertWorkspaceRecords(ctx context.Context, t *testing.T, store *db.DB, ser
 		if _, err := service.PutVaultRecords(ctx, account, c, in); err != nil {
 			t.Fatal(err)
 		}
-		more := VaultRecordsPut{OperationID: "record_more_" + machine, Records: []VaultRecordMutation{{Envelope: vaultRecordFixture(t, c, account, fmt.Sprintf("%064x", each+1), 1, 1, false)}}}
+		more := VaultRecordsPut{OperationID: "record_more_" + machine}
+		for i := range 8 { // 240,000 bytes beside the 32,000 there: over 256 KiB
+			more.Records = append(more.Records, VaultRecordMutation{Envelope: sizedVaultRecordFixture(t, c, account, fmt.Sprintf("%064x", each+i+1), 1, 1, false, 30000)})
+		}
 		if _, err := service.PutVaultRecords(ctx, account, c, more); !errors.Is(err, ErrLimitExceeded) {
-			t.Fatalf("variable %d of one place: %v, want ErrLimitExceeded", each+1, err)
+			t.Fatalf("more than 256 KiB in one place: %v, want ErrLimitExceeded", err)
 		}
 	}
 	seen := map[string]bool{}
 	cursor := ""
 	for page := 0; page == 0 || cursor != ""; page++ {
 		list, err := service.ListVaultWorkspaceRecords(ctx, account, "personal", cursor)
-		if err != nil || page > 1 {
+		if err != nil || page > 10 {
 			t.Fatalf("page %d: %v", page, err)
 		}
 		for _, record := range list.Records {

@@ -10,14 +10,16 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 const passwordVaultCustodyVersion = 1
 
 // passwordVaultRecordBytes bounds the JSON representation before it is handed
 // to encoding/json. The record can contain two envelopes and two plaintext key
-// payloads, each at its contract limit, plus a small amount of metadata.
-const passwordVaultRecordBytes = 2*((environmente2ee.MaximumVaultBytes+environmente2ee.MaximumScopeBytes)*4/3+4) + (2 << 20)
+// payloads, each at its contract limit, one operation with every record of a full
+// place, plus a small amount of metadata.
+const passwordVaultRecordBytes = 2*((environmente2ee.MaximumVaultBytes+environmente2ee.MaximumScopeBytes)*4/3+4) + vaultprotocol.MaximumRecordsBytes + (2 << 20)
 
 // PasswordVaultRecordMaximumBytes bounds custody on both native secure stores
 // and the authenticated local daemon transport.

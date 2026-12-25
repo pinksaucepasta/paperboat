@@ -14,7 +14,7 @@ import (
 
 type VaultRecordClient interface {
 	GetVaultRecord(context.Context, api.VaultLayerCoordinate, string) (api.VaultRecordState, error)
-	PutVaultRecords(context.Context, api.VaultLayerCoordinate, api.VaultRecordsPut) (api.VaultRecordsResult, error)
+	PutVaultRecords(context.Context, api.VaultLayerCoordinate, api.VaultRecordsPut) (api.VaultRecordsWritten, error)
 	VaultRecords(context.Context, api.VaultLayerCoordinate, uint64) (api.VaultRecordsResult, error)
 }
 
@@ -76,9 +76,6 @@ func (v PasswordVault) readScopeRecords(ctx context.Context, keys *env.VaultKeys
 			return nil, nil, ErrIntegrity
 		}
 		values[name] = value
-	}
-	if len(values) > env.MaximumVariables {
-		return nil, nil, ErrIntegrity
 	}
 	success = true
 	return values, result.Records, nil
@@ -169,8 +166,12 @@ func (v PasswordVault) changeScopeRecords(ctx context.Context, kind, owner, mach
 		if !ok {
 			return env.ErrInvalid
 		}
-		// Before anything is written: the server takes no more in one write.
-		if len(values) > env.MaximumVariables {
+		// Before anything is written: a place holds no more, whatever it has now.
+		size := 0
+		for name, value := range values {
+			size += len(name) + len(value)
+		}
+		if size > env.MaximumScopeBytes {
 			return &api.APIError{Status: 409, Code: "record_capacity_exceeded"}
 		}
 		if windowsErr != nil {
@@ -190,6 +191,19 @@ func (v PasswordVault) changeScopeRecords(ctx context.Context, kind, owner, mach
 			names = append(names, name)
 		}
 		sort.Strings(names)
+		// One name's record is asked for by itself, several are found in one read of the place.
+		current := func(id string) (api.VaultRecordState, error) {
+			return records.GetVaultRecord(ctx, recordCoordinate(anchor), id)
+		}
+		if stateErr != nil {
+			current = recordAmong(nil) // created just now: the server refuses a first revision of a name that does exist
+		} else if len(names) > 1 {
+			held, err := records.VaultRecords(ctx, recordCoordinate(anchor), 0)
+			if err != nil {
+				return err
+			}
+			current = recordAmong(held.Records)
+		}
 		mutations := make([]api.VaultRecordMutation, len(names))
 		failures := make([]error, len(names)+1)
 		reads := make([]func(), 0, len(names)+2)
@@ -198,7 +212,7 @@ func (v PasswordVault) changeScopeRecords(ctx context.Context, kind, owner, mach
 		}
 		for i, name := range names {
 			reads = append(reads, func() {
-				mutations[i], failures[i+1] = v.sealRecordMutation(ctx, local, keys, records, anchor, stateErr != nil, key, name, values[name], deleted)
+				mutations[i], failures[i+1] = v.sealRecordMutation(ctx, local, keys, current, anchor, key, name, values[name], deleted)
 			})
 		}
 		var recipients sourceRecipients
@@ -228,20 +242,28 @@ func (v PasswordVault) changeScopeRecords(ctx context.Context, kind, owner, mach
 	return saved, delivered, err
 }
 
-// sealRecordMutation seals one name's next revision against the server's current one. A scope this change created has
-// no records to ask for; the server refuses a first revision of a name that does exist.
-func (v PasswordVault) sealRecordMutation(ctx context.Context, local *config.PasswordVaultRecord, keys *env.VaultKeys, records VaultRecordClient, anchor env.VaultScope, created bool, key []byte, name string, value []byte, deleted bool) (api.VaultRecordMutation, error) {
+func recordAmong(records []api.VaultRecordState) func(string) (api.VaultRecordState, error) {
+	byID := make(map[string]api.VaultRecordState, len(records))
+	for _, record := range records {
+		byID[record.RecordID] = record
+	}
+	return func(id string) (api.VaultRecordState, error) {
+		record, ok := byID[id]
+		if !ok {
+			return record, &api.APIError{Status: 404}
+		}
+		return record, nil
+	}
+}
+
+// sealRecordMutation seals one name's next revision against the server's current one.
+func (v PasswordVault) sealRecordMutation(ctx context.Context, local *config.PasswordVaultRecord, keys *env.VaultKeys, current func(string) (api.VaultRecordState, error), anchor env.VaultScope, key []byte, name string, value []byte, deleted bool) (api.VaultRecordMutation, error) {
 	id, err := env.VaultRecordIdentifier(key, name)
 	if err != nil {
 		return api.VaultRecordMutation{}, err
 	}
 	coordinate := recordCoordinate(anchor)
-	var previous api.VaultRecordState
-	if created {
-		err = &api.APIError{Status: 404}
-	} else {
-		previous, err = records.GetVaultRecord(ctx, coordinate, id)
-	}
+	previous, err := current(id)
 	if !vaultAPIResourceAbsentOnly(err) && err != nil {
 		return api.VaultRecordMutation{}, err
 	}
@@ -273,7 +295,7 @@ func (v PasswordVault) publishRecordsOperation(ctx context.Context, local *confi
 	}
 	op := local.Operation
 	var in api.VaultRecordsPut
-	if op == nil || json.Unmarshal(op.Request, &in) != nil || len(in.Records) == 0 || len(in.Records) > env.MaximumVariables {
+	if op == nil || json.Unmarshal(op.Request, &in) != nil || len(in.Records) == 0 {
 		return ErrIntegrity
 	}
 	coordinate := api.VaultLayerCoordinate{WorkspaceID: op.WorkspaceID, OwnerKind: op.OwnerKind, OwnerID: op.OwnerID, MachineID: op.MachineID}
@@ -292,23 +314,8 @@ func (v PasswordVault) publishRecordsOperation(ctx context.Context, local *confi
 		}
 		return &ScopePublicationPending{Cause: err}
 	}
-	if len(out.Records) != len(in.Records) {
+	if out.Sequence == 0 {
 		return ErrIntegrity
-	}
-	want := make([]string, len(in.Records))
-	got := make([]string, len(out.Records))
-	for i, r := range in.Records {
-		want[i] = r.Envelope
-	}
-	for i, r := range out.Records {
-		got[i] = r.Envelope
-	}
-	sort.Strings(want)
-	sort.Strings(got)
-	for i := range want {
-		if want[i] != got[i] {
-			return ErrIntegrity
-		}
 	}
 	return nil
 }
