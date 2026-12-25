@@ -208,6 +208,21 @@ func TestAnUnfinishedSignInIsNoSession(t *testing.T) {
 	}
 }
 
+// The admin's word confirms the address of somebody who signed up on a server without mail; they stay signed in.
+func TestAnAdminConfirmsAnAddress(t *testing.T) {
+	s, ctx := testService(t)
+	id, _ := s.account(t, ctx)
+	if err := s.ConfirmAddress(ctx, "operator_test", id); err != nil {
+		t.Fatal(err)
+	}
+	if n := s.count(t, `SELECT count(*) FROM paperboat.users u JOIN paperboat.sessions s ON s.user_id=u.id AND s.revoked_at IS NULL WHERE u.id=$1 AND u.email_verified`, id); n == 0 {
+		t.Fatal("the address is not confirmed, or the person was signed out")
+	}
+	if err := s.ConfirmAddress(ctx, "operator_test", "user_nobody"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("nobody's address: %v", err)
+	}
+}
+
 func TestAResetLinkWorksOnceAndEndsEverySignIn(t *testing.T) {
 	s, ctx := testService(t)
 	id, email := s.account(t, ctx)

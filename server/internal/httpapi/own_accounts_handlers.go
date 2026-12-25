@@ -575,6 +575,12 @@ func registerOwnAccountAdmin(mux *http.ServeMux, opts Options) {
 		}
 		return data(w, out)
 	})
+	admin("POST /v1/admin/users/{user_id}/confirm-email", func(w http.ResponseWriter, r *http.Request, p principal) error {
+		if err := s.ConfirmAddress(r.Context(), p.User.ID, r.PathValue("user_id")); err != nil {
+			return err
+		}
+		return done(w)
+	})
 	admin("POST /v1/admin/teams", func(w http.ResponseWriter, r *http.Request, p principal) error {
 		var in struct {
 			Name  string `json:"name"`

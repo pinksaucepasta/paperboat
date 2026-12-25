@@ -55,6 +55,8 @@ type AccountRecord struct {
 	Account
 	Billing *Billing      `json:"billing,omitempty"`
 	Teams   []AccountTeam `json:"teams"`
+	// EmailVerified: the address is theirs, by a mail, a provider or the admin.
+	EmailVerified bool `json:"email_verified"`
 	// OpenAbuseReports counts unanswered reports about addresses they serve now.
 	OpenAbuseReports int64 `json:"open_abuse_reports"`
 }
@@ -108,7 +110,7 @@ func readAccounts(ctx context.Context, tx *db.Tx, target, after string, limit in
 
 func readAccount(ctx context.Context, tx *db.Tx, id string) (AccountRecord, error) {
 	var v AccountRecord
-	if err := tx.QueryRow(ctx, `SELECT u.id,`+accountColumns+` FROM users u`+accountJoins+` WHERE u.id=$1`, id).Scan(v.fields()...); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT u.id,`+accountColumns+`,u.email_verified FROM users u`+accountJoins+` WHERE u.id=$1`, id).Scan(append(v.fields(), &v.EmailVerified)...); err != nil {
 		return v, scanErr(err)
 	}
 	var err error

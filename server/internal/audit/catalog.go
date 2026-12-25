@@ -320,6 +320,7 @@ func init() {
 			"sign_in.admin_link_created":       "made a sign-in link for an admin on the server",
 			"user.invited":                     "invited to the server",
 			"user.reset_link_created":          "made a link for a new password of",
+			"user.address_confirmed":           "confirmed the email address of",
 			"operator.invited":                 "added the operator",
 			"operator.disabled":                "disabled the operator",
 			"operator.enabled":                 "enabled the operator",

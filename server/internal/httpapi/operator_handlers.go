@@ -80,6 +80,7 @@ var operatorPolicies = map[string]operatorPolicy{
 	"DELETE /v1/admin/settings/sign-in/providers/{provider_id}":       {"admin", "provider_id", "", "sign_in.provider_removed", false},
 	"POST /v1/admin/users/invitations":                                {"admin", "", "users", "user.invited", false},
 	"POST /v1/admin/users/{user_id}/reset-link":                       {"support", "user_id", "", "user.reset_link_created", false},
+	"POST /v1/admin/users/{user_id}/confirm-email":                    {"admin", "user_id", "", "user.address_confirmed", false},
 	"POST /v1/admin/teams":                                            {"admin", "", "teams", "team.created_for", false},
 	"GET /v1/admin/regions":                                           {"operations", "", "regions", "", false},
 	"GET /v1/admin/nodes":                                             {"operations", "", "nodes", "", false},

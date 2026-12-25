@@ -414,6 +414,24 @@ func (s *Service) ResetLink(ctx context.Context, operator, role, userID string) 
 	return out, err
 }
 
+// ConfirmAddress notes, on the admin's word, that an account's address is its owner's: without a mail server nothing else can.
+// Their sign-ins stay, unlike after a mailed link, because the admin vouches for the person who has the account now.
+func (s *Service) ConfirmAddress(ctx context.Context, admin, userID string) error {
+	return s.Teams.InMembershipTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if _, err := auth.ConfirmAddressTx(ctx, tx, userID); err != nil {
+			return err
+		}
+		var found bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users u JOIN user_credentials c ON c.user_id=u.id WHERE u.id=$1 AND u.status='active')`, userID).Scan(&found); err != nil {
+			return err
+		}
+		if !found {
+			return ErrNotFound // rolls the change back
+		}
+		return adminEventTx(ctx, tx, admin, "user.address_confirmed", "account", userID)
+	})
+}
+
 // MayCreateTeam applies the rule for who makes teams.
 func (s *Service) MayCreateTeam(ctx context.Context, userID string) (bool, error) {
 	rules, err := signinrules.Read(ctx, s.Store.Pool())

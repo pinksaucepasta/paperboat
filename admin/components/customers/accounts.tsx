@@ -72,6 +72,19 @@ export function ResetLink({ id, name, ...control }: { id: string; name: string }
   )
 }
 
+export function ConfirmEmail({ id, email, ...control }: { id: string; email: string } & DialogControl) {
+  return (
+    <ActionDialog
+      {...control}
+      title={`Confirm ${email}?`}
+      description="Only do this if you know the address is theirs. Links shared with this address, or with everyone at its domain, then open for them."
+      target={id}
+      submitLabel="Confirm email"
+      run={(h) => operatorAction("POST", `/v1/admin/users/${encodeURIComponent(id)}/confirm-email`, h)}
+    />
+  )
+}
+
 export function NewTeam(control: DialogControl) {
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")

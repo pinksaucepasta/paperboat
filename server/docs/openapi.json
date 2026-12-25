@@ -22646,6 +22646,7 @@
           "machines",
           "last_seen_at",
           "created_at",
+          "email_verified",
           "teams",
           "open_abuse_reports"
         ],
@@ -22655,6 +22656,10 @@
           },
           "primary_email": {
             "type": "string"
+          },
+          "email_verified": {
+            "type": "boolean",
+            "description": "The address is theirs, by a mail, a provider or the admin. Lists of emails and *@domain match only such an address."
           },
           "display_name": {
             "type": "string"
@@ -71898,6 +71903,74 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/admin/users/{user_id}/confirm-email": {
+      "post": {
+        "operationId": "post_v1_admin_users_user_id_confirm_email",
+        "summary": "Confirm the email address of a person",
+        "security": [
+          {
+            "operatorCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Confirmed. Their sign-ins stay."
           },
           "400": {
             "$ref": "#/components/responses/Error"

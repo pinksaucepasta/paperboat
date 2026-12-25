@@ -9902,6 +9902,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/users/{user_id}/confirm-email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm the email address of a person */
+        post: operations["post_v1_admin_users_user_id_confirm_email"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/users/{user_id}/reset-link": {
         parameters: {
             query?: never;
@@ -17400,6 +17417,8 @@ export interface components {
         OperatorAccountRecord: {
             id: string;
             primary_email: string;
+            /** @description The address is theirs, by a mail, a provider or the admin. Lists of emails and *@domain match only such an address. */
+            email_verified: boolean;
             display_name: string;
             /**
              * @description active, suspended (banned) or deleted
@@ -35507,6 +35526,8 @@ export interface operations {
                     access_mode?: "public" | "private" | "team";
                     /** Format: date-time */
                     expires_at: string;
+                    /** @description Who can open a private link besides its owner, after signing in with a verified email: addresses and *@domain entries, as in the tunnel's viewer policy. Only with access_mode private, and only from a signed-in person (403 viewer_policy_needs_person). */
+                    allowed_emails?: string[];
                 };
             };
         };
@@ -42128,6 +42149,36 @@ export interface operations {
                         };
                     };
                 };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_users_user_id_confirm_email: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Confirmed. Their sign-ins stay. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];

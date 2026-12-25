@@ -1,6 +1,6 @@
 "use client"
 
-import { ResetLink } from "@/components/customers/accounts"
+import { ConfirmEmail, ResetLink } from "@/components/customers/accounts"
 import { useParams } from "next/navigation"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
@@ -18,7 +18,7 @@ import { Name, Table } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
 import { teamHref } from "@/components/links"
 import { Page, Panel, RecordHeader, Tabbed } from "@/components/page"
-import { ActionMenu, copyAction } from "@/components/row-menu"
+import { ActionMenu, copyAction, type DialogControl } from "@/components/row-menu"
 import { DangerRow, DangerZone } from "@/components/section"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
@@ -74,6 +74,7 @@ export default function UserPage() {
               u
                 ? [
                     u.primary_email,
+                    own && u.status === "active" && !u.email_verified && "Email not confirmed",
                     sells && planName(u.plan),
                     <>
                       Joined <Time key="j" iso={u.created_at} relative />
@@ -91,7 +92,22 @@ export default function UserPage() {
               </Button>
             )}
             {u && (
-              <ActionMenu label="More" actions={[copyAction("email", u.primary_email), copyAction("user ID", id)]} />
+              <ActionMenu
+                label="More"
+                actions={[
+                  ...(own && admin && u.status === "active" && !u.email_verified
+                    ? [
+                        {
+                          key: "confirm",
+                          label: "Confirm email",
+                          dialog: (c: DialogControl) => <ConfirmEmail {...c} id={id} email={u.primary_email} />,
+                        },
+                      ]
+                    : []),
+                  copyAction("email", u.primary_email),
+                  copyAction("user ID", id),
+                ]}
+              />
             )}
           </RecordHeader>
           {u && (
