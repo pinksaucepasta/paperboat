@@ -15,6 +15,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/clientcaps"
 	"github.com/pinksaucepasta/paperboat/shared/edgelimits"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 // TB is the part of testing.TB SetForTest needs (no testing import in production code).
@@ -100,8 +101,8 @@ func defaults(p Plan) Limits {
 	l := Limits{
 		TeamsPerAccount:           128,
 		PendingInvites:            128,
-		VaultMembers:              10000, // the team member limit (user rule)
-		VaultRotate:               10000,
+		VaultMembers:              vaultprotocol.MaximumTeamMembers, // the team member limit (user rule)
+		VaultRotate:               vaultprotocol.MaximumTeamMembers,
 		ActiveCredentials:         128,
 		Favorites:                 5,
 		IPRuleEntries:             256,

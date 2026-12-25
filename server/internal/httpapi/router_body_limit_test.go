@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 func TestBodyLimitAllowsLargeEnvironmentRotationAndRetainsDefault(t *testing.T) {
@@ -50,7 +51,7 @@ func TestBodyLimitAllowsLargeEnvironmentRotationAndRetainsDefault(t *testing.T) 
 		{
 			name:       "team_vault_rotation_fits_its_largest_team",
 			path:       "/v1/environment/teams/team_a/rotate",
-			bodySize:   environment.MaximumVaultTeamRotateBodyBytes(environment.MaximumVaultTeamMembers()),
+			bodySize:   vaultprotocol.TeamRotateBytes(environment.MaximumVaultTeamMembers()),
 			wantStatus: http.StatusNoContent,
 		},
 		{

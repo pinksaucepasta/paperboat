@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 func TestLargeUploadsTakeOnlyTheAccountsOwnTurns(t *testing.T) {
@@ -80,7 +81,7 @@ func (c *countedReader) Read(p []byte) (int, error) {
 
 // Someone outside the team sends nothing, and a small team's rotation is no larger than its members need.
 func TestTeamRotationBodyFollowsTheTeam(t *testing.T) {
-	bound := environment.MaximumVaultTeamRotateBodyBytes(1)
+	bound := vaultprotocol.TeamRotateBytes(1)
 	for name, test := range map[string]struct {
 		err     error
 		size    int

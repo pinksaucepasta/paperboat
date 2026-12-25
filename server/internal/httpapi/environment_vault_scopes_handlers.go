@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 type environmentVaultScopesAPI interface {
@@ -228,7 +229,7 @@ func environmentVaultTeamHandler(service environmentVaultScopesAPI, operation st
 				return
 			}
 			defer release()
-			limitEnvironmentJSON(w, r, int64(environment.MaximumVaultTeamRotateBodyBytes(len(state.Members))))
+			limitEnvironmentJSON(w, r, int64(vaultprotocol.TeamRotateBytes(len(state.Members))))
 			var req environment.VaultTeamRotate
 			if !decodeStrictJSON(w, r, &req) {
 				return

@@ -126,10 +126,13 @@ func (s *daemonVaultCustody) LockEnvironmentMutations(issuer, account, subject s
 		return nil, err
 	}
 	s.lease = response.Lease
+	released := make(chan struct{})
+	go s.keepLease(released)
 	var once sync.Once
 	var releaseErr error
 	return func() error {
 		once.Do(func() {
+			close(released)
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(s.command.Context()), 5*time.Second)
@@ -139,6 +142,25 @@ func (s *daemonVaultCustody) LockEnvironmentMutations(issuer, account, subject s
 		})
 		return releaseErr
 	}, nil
+}
+
+// keepLease renews the daemon's two-minute lease while this command works: a large team's new key takes longer to
+// prepare and send. A renewal that fails shows in the next save, which the daemon then refuses.
+func (s *daemonVaultCustody) keepLease(released <-chan struct{}) {
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-released:
+			return
+		case <-ticker.C:
+			s.mu.Lock()
+			if s.lease != "" {
+				_, _ = s.request(s.command.Context(), "renew", nil)
+			}
+			s.mu.Unlock()
+		}
+	}
 }
 
 func (s *daemonVaultCustody) LockPasswordVault(issuer, account string) error {
