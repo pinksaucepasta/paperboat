@@ -1,6 +1,6 @@
 // Package teambucket is the wire contract of a team's own S3-compatible bucket. The team configures it once
 // (endpoint, bucket, region, credentials stored encrypted by the server); machines archive their terminal recordings in
-// it. Only ciphertext ever goes in the bucket; machines and browsers reach it through short-lived presigned requests the
+// it, and files sent to an offline machine wait there. Only ciphertext ever goes in the bucket; machines and browsers reach it through short-lived presigned requests the
 // server signs, and never hold the credentials.
 package teambucket
 
@@ -34,7 +34,6 @@ const (
 
 // Config is the team's bucket as the console and CLI read it. The secret key is never returned.
 type Config struct {
-	UseFiles    bool      `json:"use_files"`
 	Endpoint    string    `json:"endpoint"`
 	Region      string    `json:"region"`
 	Bucket      string    `json:"bucket"`
@@ -48,7 +47,6 @@ type Config struct {
 // bucket already exists. Saving a changed bucket checks it with a probe object; a failed check is a refusal that names
 // the step, and nothing is stored.
 type Input struct {
-	UseFiles        bool   `json:"use_files"`
 	Endpoint        string `json:"endpoint"`
 	Region          string `json:"region"`
 	Bucket          string `json:"bucket"`

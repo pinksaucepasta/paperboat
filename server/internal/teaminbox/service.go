@@ -49,6 +49,8 @@ var (
 	ErrRevoked   = errors.New("team inbox authorization was revoked")
 	ErrLimit     = errors.New("too many pending team inbox requests")
 	ErrOffline   = errors.New("team inbox recipient is offline")
+	// ErrNoStorage is ErrOffline for a teammate's machine whose team has no storage to keep the files in.
+	ErrNoStorage = fmt.Errorf("%w and its team has no storage", ErrOffline)
 	// ErrSendModeChanged: a send to a teammate came without its sealed list, or one to an own machine with it. The
 	// sender asks SendMode again and retries.
 	ErrSendModeChanged = errors.New("team inbox send mode changed")
@@ -382,13 +384,43 @@ const appSource = `EXISTS(SELECT 1 FROM phones p JOIN cli_client_sessions app ON
  AND app.device_type='app' AND app.state='active' AND app.revoked_at IS NULL AND app.user_machine_id IS NULL)`
 
 // route is where a send goes: one of the sender's own machines (live, no request), or a teammate's machine,
-// stored in the team bucket when the team keeps files there (storedPrefix set).
+// where the files wait in the team's storage (storedPrefix set) unless the send can go directly now.
 type route struct {
 	own                          bool
 	recipient, team              string
 	storedPrefix                 *string
 	state                        string
 	online, configured, observed bool
+}
+
+// receiving is whether the machine takes files right now.
+func (r route) receiving() bool { return r.state == "online" && r.online && r.configured && r.observed }
+
+// acceptanceTx is how recipient answers sender's files, and the generation of that setting.
+func acceptanceTx(ctx context.Context, tx *db.Tx, recipient, sender string) (mode string, generation uint64, err error) {
+	err = tx.QueryRow(ctx, `SELECT acceptance,generation FROM team_inbox_sender_policies WHERE recipient_account=$1 AND sender_account=$2`, recipient, sender).Scan(&mode, &generation)
+	if noRows(err) {
+		err = tx.QueryRow(ctx, `SELECT acceptance,generation FROM team_inbox_policies WHERE account_id=$1`, recipient).Scan(&mode, &generation)
+	}
+	if noRows(err) {
+		return "manual", 1, nil
+	}
+	return mode, generation, err
+}
+
+// directTx is whether a send to a teammate goes to their machine without waiting in storage: the machine takes files now
+// and nobody has to approve them first, or the sender is a phone, which cannot send into storage.
+func (r route) directTx(ctx context.Context, tx *db.Tx, sender, source string) (bool, error) {
+	if !r.receiving() {
+		return false, nil
+	}
+	mode, _, err := acceptanceTx(ctx, tx, r.recipient, sender)
+	if err != nil || mode == "automatic" {
+		return err == nil, err
+	}
+	var phone bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM phones WHERE id=$1 AND user_id=$2)`, source, sender).Scan(&phone)
+	return phone, err
 }
 
 // routeTx is the one authorization and send-mode decision Create and SendMode share.
@@ -448,14 +480,23 @@ func (s *Service) routeTx(ctx context.Context, tx *db.Tx, sender, source, destin
 	if err != nil {
 		return route{}, err
 	}
-	if s.buckets != nil {
-		store, bucketErr := s.buckets.StoreFor(ctx, tx, out.team)
-		if bucketErr == nil && store.Config().UseFiles {
-			prefix := store.Config().Prefix
-			out.storedPrefix = &prefix
-		} else if bucketErr != nil && !errors.Is(bucketErr, teambucket.ErrNotFound) {
-			return route{}, bucketErr
-		}
+	if s.buckets == nil {
+		return out, nil
+	}
+	store, err := s.buckets.StoreFor(ctx, tx, out.team)
+	if errors.Is(err, teambucket.ErrNotFound) {
+		return out, nil
+	}
+	if err != nil {
+		return route{}, err
+	}
+	direct, err := out.directTx(ctx, tx, sender, source)
+	if err != nil {
+		return route{}, err
+	}
+	if !direct {
+		prefix := store.Config().Prefix
+		out.storedPrefix = &prefix
 	}
 	return out, nil
 }
@@ -463,7 +504,7 @@ func (s *Service) routeTx(ctx context.Context, tx *db.Tx, sender, source, destin
 // keepOwnTx turns a send to the sender's own offline computer of their personal workspace into one that waits in that
 // workspace's storage, where there is such storage (only a server without plans). Otherwise the send stays live.
 func (s *Service) keepOwnTx(ctx context.Context, tx *db.Tx, sender, source, destination string, out *route) error {
-	if s.buckets == nil || auth.ScopedToken(ctx).Valid || source == destination || !out.configured || out.state == "online" && out.online && out.observed {
+	if s.buckets == nil || auth.ScopedToken(ctx).Valid || source == destination || !out.configured || out.receiving() {
 		return nil
 	}
 	if pin, pinned := workspace.Pinned(ctx); pinned && pin.TeamID != "" {
@@ -478,7 +519,7 @@ func (s *Service) keepOwnTx(ctx context.Context, tx *db.Tx, sender, source, dest
 	if errors.Is(err, teambucket.ErrNotFound) || errors.Is(err, teambucket.ErrPersonal) {
 		return nil
 	}
-	if err != nil || !store.Config().UseFiles {
+	if err != nil {
 		return err
 	}
 	prefix := store.Config().Prefix
@@ -554,15 +595,18 @@ func (s *Service) Create(ctx context.Context, in RequestInput) (Request, error) 
 			return ErrSendModeChanged
 		}
 		if r.own {
-			if r.state != "online" || !r.online || !r.configured || !r.observed {
+			if !r.receiving() {
 				return ErrOffline
 			}
 			result = Request{RequestID: in.RequestID, SenderAccount: in.SenderAccount, RecipientAccount: in.SenderAccount, SourceMachineID: in.SourceMachineID, DestinationMachineID: in.DestinationMachineID, BatchID: in.BatchID, FileCount: in.FileCount, TotalBytes: in.TotalBytes, Status: "not_required", ExpiresAt: in.ExpiresAt.UTC()}
 			return nil
 		}
 		recipient, team, storedPrefix := r.recipient, r.team, r.storedPrefix
-		if !r.configured || (storedPrefix == nil && (r.state != "online" || !r.online || !r.observed)) {
+		if !r.configured {
 			return ErrOffline
+		}
+		if storedPrefix == nil && !r.receiving() {
+			return ErrNoStorage
 		}
 		var sealedKeys, writer []byte
 		if len(in.SealedKeys) > 0 {
@@ -594,15 +638,7 @@ func (s *Service) Create(ctx context.Context, in RequestInput) (Request, error) 
 		if pending >= MaximumPending() {
 			return ErrLimit
 		}
-		var mode string
-		var generation uint64
-		err = tx.QueryRow(ctx, `SELECT acceptance,generation FROM team_inbox_sender_policies WHERE recipient_account=$1 AND sender_account=$2`, recipient, in.SenderAccount).Scan(&mode, &generation)
-		if noRows(err) {
-			err = tx.QueryRow(ctx, `SELECT acceptance,generation FROM team_inbox_policies WHERE account_id=$1`, recipient).Scan(&mode, &generation)
-		}
-		if noRows(err) {
-			mode, generation, err = "manual", 1, nil
-		}
+		mode, generation, err := acceptanceTx(ctx, tx, recipient, in.SenderAccount)
 		if err != nil {
 			return err
 		}

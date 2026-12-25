@@ -36,7 +36,6 @@ type storedBucketCall struct {
 // authorization, lifecycle transitions, immutable metadata and object keys.
 type storedTestBucket struct {
 	mu         sync.Mutex
-	enabled    bool
 	missing    bool
 	deleteErr  error
 	puts, gets []storedBucketCall
@@ -52,7 +51,7 @@ func (b *storedTestBucket) StoreFor(context.Context, *db.Tx, string) (teambucket
 	return b, nil
 }
 func (b *storedTestBucket) Config() bucket.Config {
-	return bucket.Config{Prefix: cmp.Or(b.prefix, "stored-tests"), UseFiles: b.enabled}
+	return bucket.Config{Prefix: cmp.Or(b.prefix, "stored-tests")}
 }
 func (b *storedTestBucket) PresignPut(_ context.Context, key string, size int64, digest string, ttl time.Duration) (bucket.Authority, error) {
 	b.mu.Lock()
@@ -97,7 +96,7 @@ func newStoredFixture(t *testing.T) *storedFixture {
 	f := &storedFixture{t: t, ctx: ctx, db: inboxTestStore(t), now: time.Now().UTC().Truncate(time.Second),
 		sender: "stored_sender_" + suffix, recipient: "stored_recipient_" + suffix, team: "stored-team-" + suffix,
 		source: "stored_source_" + suffix, destination: "stored_dest_" + suffix, alternate: "stored_alt_" + suffix,
-		b: &storedTestBucket{enabled: true, objects: map[string]bool{}}}
+		b: &storedTestBucket{objects: map[string]bool{}}}
 	for _, account := range []string{f.sender, f.recipient} {
 		f.exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, account)
 	}
@@ -203,11 +202,11 @@ func TestPostgresStoredCreateOfflineAndFrozenManifest(t *testing.T) {
 		t.Fatalf("offline without a bucket: %v", err)
 	}
 	f.s.SetBuckets(f.b)
-	f.b.enabled = false
-	if _, err := f.s.Create(f.ctx, live); !errors.Is(err, ErrOffline) {
-		t.Fatalf("offline with files disabled: %v", err)
+	f.b.missing = true
+	if _, err := f.s.Create(f.ctx, live); !errors.Is(err, ErrNoStorage) {
+		t.Fatalf("offline in a team without storage: %v", err)
 	}
-	f.b.enabled = true
+	f.b.missing = false
 	if _, err := f.s.SetPolicy(f.ctx, f.recipient, Policy{Acceptance: "automatic"}, 1); err != nil {
 		t.Fatal(err)
 	}
@@ -426,8 +425,8 @@ func TestPostgresStoredDeclineKeepsDecisionWhenDeleteFails(t *testing.T) {
 
 func TestPostgresStoredBucketCannotBeRemovedBeforeCleanup(t *testing.T) {
 	f := newStoredFixture(t)
-	f.exec(`INSERT INTO paperboat.team_buckets(team_id,endpoint,region,bucket,prefix,path_style,access_key_id,secret,checked_at,use_files)
- VALUES($1,'https://bucket.example.test','test-region','test-bucket','stored-tests',true,'test-access',decode('00','hex'),now(),true)`, f.team)
+	f.exec(`INSERT INTO paperboat.team_buckets(team_id,endpoint,region,bucket,prefix,path_style,access_key_id,secret,checked_at)
+ VALUES($1,'https://bucket.example.test','test-region','test-bucket','stored-tests',true,'test-access',decode('00','hex'),now())`, f.team)
 	r, err := f.create()
 	if err != nil {
 		t.Fatal(err)

@@ -2739,7 +2739,6 @@ type PersonalBucket struct {
 	Secret      []byte
 	CheckedAt   time.Time
 	UpdatedAt   time.Time
-	UseFiles    bool
 }
 
 type Phone struct {
@@ -3431,7 +3430,6 @@ type TeamBucket struct {
 	Secret      []byte
 	CheckedAt   time.Time
 	UpdatedAt   time.Time
-	UseFiles    bool
 }
 
 type TeamConfigDefault struct {

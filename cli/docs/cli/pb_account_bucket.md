@@ -31,7 +31,7 @@ pb account bucket [flags]
 ### SEE ALSO
 
 * [pb account](pb_account.md)	 - Manage your Paperboat account
-* [pb account bucket get](pb_account_bucket_get.md)	 - Show your bucket and its uses
+* [pb account bucket get](pb_account_bucket_get.md)	 - Show your bucket
 * [pb account bucket remove](pb_account_bucket_remove.md)	 - Disconnect your bucket
 * [pb account bucket set](pb_account_bucket_set.md)	 - Connect or change your bucket
 

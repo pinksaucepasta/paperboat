@@ -4629,6 +4629,7 @@ no_relay_answered
 no_rule
 no_scope
 no_ssh_target
+no_team_storage
 no_update
 no_version
 nobody
@@ -8603,7 +8604,6 @@ use
 use_authorized_credential
 use_authorized_host
 use_custom_domain
-use_files
 use_region_address
 used
 used_at

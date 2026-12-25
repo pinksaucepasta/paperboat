@@ -41,12 +41,17 @@ func teamInboxError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, http.StatusConflict, "team_inbox_conflict", "The Team Inbox request changed; refresh its status.")
 	case errors.Is(err, teaminbox.ErrLimit):
 		writeError(w, r, http.StatusTooManyRequests, "team_inbox_limit", "The recipient has too many pending transfer requests.")
+	case errors.Is(err, teaminbox.ErrNoStorage):
+		writeError(w, r, http.StatusConflict, "team_inbox_recipient_offline", "The recipient's machine is offline. "+teamStorageHint)
 	case errors.Is(err, teaminbox.ErrOffline):
-		writeError(w, r, http.StatusConflict, "team_inbox_recipient_offline", "The recipient is offline and has no team bucket enabled for files. Ask a team admin to enable bucket files, or retry when the recipient is online.")
+		writeError(w, r, http.StatusConflict, "team_inbox_recipient_offline", "The recipient's machine is offline or does not receive files. Retry when it is online.")
 	default:
 		writeError(w, r, http.StatusServiceUnavailable, "team_inbox_unavailable", "Team Inbox is temporarily unavailable.", err)
 	}
 }
+
+// teamStorageHint is what a sender can do about a teammate's offline machine.
+const teamStorageHint = "Retry when it is online, or ask a team owner or admin to connect storage for the team: files then wait there for up to 30 days."
 
 func registerTeamInboxRoutes(mux *http.ServeMux, service *teaminbox.Service, read, write func(http.Handler) http.Handler) {
 	registerStoredSenderRoutes(mux, service, read, write)

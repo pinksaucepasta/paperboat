@@ -36,7 +36,7 @@ func workspacePrefix(scope string) string {
 }
 
 func (o *ServerStorage) store(ctx context.Context, scope string) (*Store, error) {
-	return newStore(ctx, shared.Config{UseFiles: true, Endpoint: strings.TrimRight(strings.TrimSpace(o.Config.ObjectEndpoint), "/"),
+	return newStore(ctx, shared.Config{Endpoint: strings.TrimRight(strings.TrimSpace(o.Config.ObjectEndpoint), "/"),
 		Region: o.Config.ObjectRegion, Bucket: o.Config.ObjectBucket, Prefix: workspacePrefix(scope), PathStyle: o.Config.ForcePathStyle,
 		AccessKeyID: o.AccessKey}, o.SecretKey, o.Client)
 }

@@ -10,7 +10,7 @@ pb-account-bucket-set - Connect or change your bucket
 
 
 .SH DESCRIPTION
-Save your bucket after Paperboat writes, reads back and deletes a small check object in it; a failing step is named and nothing is saved. Give the secret access key on standard input (--secret-access-key-stdin), never as an argument; leave it out to keep the stored key while the endpoint stays the same. Without --use-files, files for your offline machines are not kept.
+Save your bucket after Paperboat writes, reads back and deletes a small check object in it; a failing step is named and nothing is saved. Give the secret access key on standard input (--secret-access-key-stdin), never as an argument; leave it out to keep the stored key while the endpoint stays the same.
 
 .PP
 JSON output is supported with --json.
@@ -51,10 +51,6 @@ JSON output is supported with --json.
 .PP
 \fB--secret-access-key-stdin\fP[=false]
 	read the secret access key from standard input
-
-.PP
-\fB--use-files\fP[=false]
-	hold encrypted files for your offline machines
 
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS

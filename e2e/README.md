@@ -965,11 +965,11 @@ while DNS is down, so no kept dial can land and the step must fail. Selftests: `
 
 ## G-61: a stored send to an offline teammate arrives byte-equal on accept (linux, F25-08)
 
-When the destination is a teammate's machine and the team bucket holds files (`pb team bucket set --use-files`),
+When the destination is a teammate's machine and the team has a bucket (`pb team bucket set`),
 the server decides the send is stored (`teaminbox.routeTx`): the sender seals the file list, uploads ciphertext
 parts to the team bucket and exits with a stored pending receipt; the recipient machine need not be online
 (`cli/cmd/pb/send_stored.go`). The row buys a team (`teams.create_with_member`), shares the member's machine into
-it with `files` granted to the owner, connects this run's S3 fixture store as the team bucket with `--use-files`,
+it with `files` granted to the owner, connects this run's S3 fixture store as the team bucket,
 takes the recipient machine offline and sends from the owner's machine: the receipt must say `stored: true`,
 `status: pending`, and nothing may be written on the recipient. The recipient comes online, lists the pending
 request by the receipt's id, approves it (the approving machine pulls the parts), and the file lands in its Inbox

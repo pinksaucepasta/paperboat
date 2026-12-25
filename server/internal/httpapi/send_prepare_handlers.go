@@ -118,6 +118,11 @@ func writePrepareInboxError(w http.ResponseWriter, r *http.Request, err error) {
 	if writeSDKLimitError(w, r, err) {
 		return
 	}
+	if errors.Is(err, teaminbox.ErrNoStorage) {
+		// no_team_storage lets a client say how files could wait for this machine (cli/internal/api).
+		writeErrorDetails(w, r, http.StatusConflict, "machine_offline", "Destination machine is offline. "+teamStorageHint, map[string]any{"no_team_storage": true})
+		return
+	}
 	if errors.Is(err, teaminbox.ErrOffline) {
 		writeError(w, r, http.StatusConflict, "machine_offline", "Destination machine is offline.")
 		return

@@ -17,7 +17,7 @@ import (
 )
 
 // A workspace's own bucket (shared/teambucket): a team's owners and admins, or on a server without plans a person for
-// their own, configure it and choose its uses.
+// their own, configure it.
 func registerTeamBucketRoutes(mux *http.ServeMux, s *teambucket.Service, read, write func(http.Handler) http.Handler) {
 	mux.Handle("GET /v1/teams/{team_id}/bucket", read(teamBucket(s, "get")))
 	mux.Handle("PUT /v1/teams/{team_id}/bucket", write(teamBucket(s, "put")))

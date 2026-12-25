@@ -335,8 +335,9 @@ returns `202` with a null descriptor; the client polls
 `GET /v1/team-inbox/requests/{request_id}` and then calls the existing
 `POST /v1/machines/{machine_id}/file-transfer-descriptor` once approved.
 `stored` returns `202` with `stored:true` and a null descriptor. An offline
-destination without a team bucket returns `409 machine_offline`, keeping the
-send's existing offline grace; every other error code is the inbox or
+destination without a team bucket returns `409 machine_offline`, with
+`details.no_team_storage: true` for a teammate's machine, keeping the send's
+existing offline grace; every other error code is the inbox or
 descriptor route's own code (`transfer_too_large`, `team_inbox_*`,
 `invalid_transfer_intent`, `outside_token_scope`, `outside_recipe_reach`).
 Authentication, scopes and workspace selection are the descriptor route's:

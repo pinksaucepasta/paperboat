@@ -255,7 +255,7 @@ func (s *Service) StoredUploadURLs(ctx context.Context, sender, id string, in wi
 		if err != nil {
 			return err
 		}
-		if !store.Config().UseFiles || store.Config().Prefix != prefix {
+		if store.Config().Prefix != prefix {
 			return ErrConflict
 		}
 		for _, p := range m.Parts[in.First : in.First+in.Count] {

@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
+	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 )
@@ -127,4 +129,49 @@ func TestPostgresLiveSendWaitsForTheSendersSSOSignIn(t *testing.T) {
 	if _, err := f.s.Consume(f.ctx, f.sender, r.RequestID, r.ManifestDigest); err != nil {
 		t.Fatalf("after the SSO sign-in: %v", err)
 	}
+}
+
+// A team's bucket is connected without choosing what it holds, and a teammate's files wait in it. They go directly when
+// the machine is online and nobody has to approve them, or when a phone sends, which cannot use storage.
+func TestPostgresTeamStorageHoldsFilesOnlyWhenTheyHaveToWait(t *testing.T) {
+	f := newStoredFixture(t)
+	buckets := teambucket.New(f.db, "test-bucket-custody-key")
+	secret, err := secrets.Encrypt("test-bucket-custody-key", "test-secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.exec(`INSERT INTO paperboat.team_buckets(team_id,endpoint,region,bucket,prefix,path_style,access_key_id,secret,checked_at)
+ VALUES($1,'https://bucket.example.test','test-region','test-bucket','stored-tests',true,'test-access',$2,now())`, f.team, secret)
+	f.s.SetBuckets(buckets)
+	phone := "machine_app_" + f.sender
+	f.exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at)
+ VALUES($1,$2,'client','phone','app','ios',ARRAY['machines:connect'],'active',now(),now())`, "session_"+phone, f.sender)
+	f.exec(`INSERT INTO paperboat.phones(id,user_id,installation_hash,session_id,name,os,created_at) VALUES($1,$2,$3,$3,'phone','ios',now())`, phone, f.sender, "session_"+phone)
+	send := func(what, source string, online, automatic, stored bool, status string) {
+		t.Helper()
+		state, mode := "offline", "manual"
+		if online {
+			state = "online"
+		}
+		if automatic {
+			mode = "automatic"
+		}
+		f.exec(`UPDATE paperboat.user_machines SET state=$2,online=$3 WHERE id=$1`, f.destination, state, online)
+		if err := f.s.SetSenderPolicy(f.ctx, f.recipient, f.sender, mode); err != nil {
+			t.Fatal(err)
+		}
+		in := f.input()
+		in.SourceMachineID = source
+		if got, err := f.s.SendMode(f.ctx, f.sender, source, f.destination); err != nil || got.Own || got.Stored != stored {
+			t.Errorf("%s: send mode %+v, %v, want stored %v", what, got, err, stored)
+		}
+		if r, err := f.s.Create(f.ctx, in); err != nil || r.Stored != stored || r.Status != status {
+			t.Errorf("%s: stored %v, %q, %v, want %v, %q", what, r.Stored, r.Status, err, stored, status)
+		}
+	}
+	send("offline", f.source, false, false, true, "pending")
+	send("offline, accepted automatically", f.source, false, true, true, "pending")
+	send("online, to be approved", f.source, true, false, true, "pending")
+	send("online, accepted automatically", f.source, true, true, false, "approved")
+	send("online, from a phone", phone, true, false, false, "pending")
 }
