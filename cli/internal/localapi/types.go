@@ -722,7 +722,8 @@ const recipeEnrollAnswerSlack = 30 * time.Second
 // RecipeEnrollRequest is POST /v1/local/recipe/enroll (contract A7 as amended for P8): paperboatd, as root, hands
 // the host child the recipe session it started from the token and root's recipe key, which the host child stores as
 // is. One JSON, recipeenv's: {session:{access_token, refresh_token, token_type, expires_in, cli_client_session_id,
-// scope}, recipe_key:{token_id, private_key, machine_key}}. It carries a session and private keys: never log it.
+// scope}, recipe_key:{token_id, recipe_private_key, machine_private_key}}. It carries a session and private keys:
+// never log it.
 type RecipeEnrollRequest = recipeenv.EnrollRequest
 
 // RecipeEnrollResult is the host child's answer {machine_id, identity_public_key, token_id, machine_public_key};
