@@ -1035,6 +1035,7 @@ function read(w: World, url: URL, session: string): unknown {
       return {
         ...found,
         teams: [{ id: "team_200", name: "Northwind Robotics", role: "admin" }],
+        email_verified: true,
         open_abuse_reports: id === "usr_1003" ? 2 : 0,
         ...(found.plan && {
           billing: {
