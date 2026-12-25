@@ -38,7 +38,7 @@ SENTRY_RELEASE=$want PB_ADMIN_SOURCE_MAPS=1 NEXT_DIST_DIR=$new bun run build
 PAPERBOAT_SENTRY_DSN=$dsn PB_SOURCEMAP_PROJECT=admin sh "$here/console-sourcemaps.sh" "$build/admin" "$new" "$want"
 cd "$build"
 ssh "$host" "rm -rf $dir/admin/$new"
-rsync -aR --exclude "$new/cache" package.json bun.lock ./*/package.json packages/*/package.json console/patches admin/next.config.ts admin/public "admin/$new" "$host:$dir/"
+rsync -aR --exclude "$new/cache" package.json bun.lock ./*/package.json packages/*/package.json console/patches admin/next.config.ts "admin/$new" "$host:$dir/"
 rsync -a "$here/../deploy/paperboat-admin.service" "$host:/etc/systemd/system/paperboat-admin.service"
 ssh "$host" "set -eu
   cd $dir
