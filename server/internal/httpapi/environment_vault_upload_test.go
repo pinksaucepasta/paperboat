@@ -95,8 +95,8 @@ func TestTeamRotationBodyFollowsTheTeam(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			fake := &rotateTeamFake{err: test.err}
 			body := &countedReader{Reader: strings.NewReader("{" + strings.Repeat(" ", test.size-2) + "}")}
-			r := httptest.NewRequest(http.MethodPost, "/v1/environment/teams/team_a/rotate?workspace=team_a", body)
-			r.SetPathValue("team_id", "team_a")
+			r := httptest.NewRequest(http.MethodPost, "/v1/environment/teams/audit-team/rotate?workspace=audit-team", body)
+			r.SetPathValue("team_id", "audit-team")
 			r = r.WithContext(context.WithValue(r.Context(), authContextKey{}, principal{User: auth.User{ID: "upload_a"}}))
 			w := httptest.NewRecorder()
 			environmentVaultTeamHandler(fake, "rotate")(w, r)
