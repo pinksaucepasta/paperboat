@@ -46,6 +46,7 @@ github.com/pinksaucepasta/paperboat/cli/internal/externalhttp
 github.com/pinksaucepasta/paperboat/cli/internal/fileindex
 github.com/pinksaucepasta/paperboat/cli/internal/filelock
 github.com/pinksaucepasta/paperboat/cli/internal/filetransfer
+github.com/pinksaucepasta/paperboat/cli/internal/folderunpack
 github.com/pinksaucepasta/paperboat/cli/internal/freeze
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/appidentity
@@ -192,6 +193,7 @@ github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh
 github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity
 github.com/pinksaucepasta/paperboat/cli/internal/winpipe
 github.com/pinksaucepasta/paperboat/cli/internal/workspacepref
+github.com/pinksaucepasta/paperboat/cli/internal/zipfolder
 github.com/pinksaucepasta/paperboat/cli/mobile
 github.com/pinksaucepasta/paperboat/cli/tools/http3-probe
 github.com/pinksaucepasta/paperboat/cli/tools/metric-schema
