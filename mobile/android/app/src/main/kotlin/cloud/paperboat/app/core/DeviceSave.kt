@@ -323,7 +323,7 @@ class DeviceSave(private val context: Context) {
                     add((if (below.isEmpty()) c.getString(1).orEmpty() else below.substringBefore('/')).lowercase())
                 }
             }
-        }
+        }.orEmpty()
     }.getOrDefault(emptySet())
 
     @Suppress("DEPRECATION")

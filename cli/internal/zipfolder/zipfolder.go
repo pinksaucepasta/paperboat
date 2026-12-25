@@ -141,6 +141,7 @@ func centralRecord(header *zip.FileHeader, size, start int64, crc uint32) ([]byt
 		extra, version = append(extra, large...), zip64Need
 	}
 	out := le.AppendUint32(nil, 0x02014b50)
+	//lint:ignore SA1019 the record holds the DOS date and time; CreateHeader set them from Modified
 	for _, value := range []uint16{header.CreatorVersion, version, header.Flags, header.Method, header.ModifiedTime, header.ModifiedDate} {
 		out = le.AppendUint16(out, value)
 	}
