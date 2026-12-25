@@ -97,6 +97,7 @@ func TestListKeptPlansServeTheExtremesOnPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.team_terminal_session_grants(team_id,terminal_session_id,audience,role,active) SELECT owner_team_id,'s'||id,'all_members','viewer',true FROM paperboat.user_machines WHERE owner_team_id LIKE 'kp-t%-'||$1`, s)
 	exec(`INSERT INTO paperboat.terminal_browser_access_policies(terminal_session_id,audience,allowed_emails) SELECT 'skp_other'||g||'_'||$1::text,'specific_emails',ARRAY['nobody'||g||'@example.test'] FROM generate_series(1,2000) g
  ON CONFLICT(terminal_session_id) DO UPDATE SET audience=excluded.audience,allowed_emails=excluded.allowed_emails`, s)
+	waitForOlderSnapshots(ctx, t, store)
 	for _, table := range []string{"users", "user_machines", "teams", "team_members", "team_resource_bindings", "billing_workspaces", "workspace_policies", "workspace_policy_rules", "user_machine_terminal_sessions", "team_terminal_session_grants", "terminal_browser_access_policies"} {
 		exec(`VACUUM (ANALYZE) paperboat.` + table) // autovacuum would else decide how many pages a lookup reads
 	}
@@ -171,6 +172,24 @@ func TestListKeptPlansServeTheExtremesOnPostgres(t *testing.T) {
 			}
 		}
 		compareKeptPlan(t, store, list.name, "", like, list.pages, []any{list.account, nil, scoped, teamID, "", "", "", closed, list.opts.MachineID, nil, 100, 0})
+	}
+}
+
+// waitForOlderSnapshots returns once no session of this database holds, or can still take, a snapshot older than the rows
+// written so far. While one does (autovacuum's ANALYZE can), VACUUM leaves their pages out of the visibility map and every
+// index-only scan of them reads the table too: the owner of 2,300 then reads 63,000 pages instead of 48,000.
+func waitForOlderSnapshots(ctx context.Context, t *testing.T, store *db.DB) {
+	t.Helper()
+	var written string
+	if err := store.SQL().QueryRowContext(ctx, `SELECT pg_current_xact_id()::text`).Scan(&written); err != nil {
+		t.Fatal(err)
+	}
+	// The first condition is for snapshots still to be taken: they reach back to the oldest transaction running anywhere.
+	for passed := false; !passed; time.Sleep(100 * time.Millisecond) {
+		if err := store.SQL().QueryRowContext(ctx, `SELECT pg_snapshot_xmin(pg_current_snapshot()) > $1::text::xid8 AND NOT EXISTS
+ (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND age(backend_xmin) >= age($1::text::xid8::xid))`, written).Scan(&passed); err != nil {
+			t.Fatalf("waiting for older snapshots to end: %v", err)
+		}
 	}
 }
 
