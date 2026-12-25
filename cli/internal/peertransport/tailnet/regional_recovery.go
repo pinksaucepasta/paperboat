@@ -47,10 +47,13 @@ const regionalParkedRecheck = 30 * time.Second
 const regionalStaleRetry = time.Second
 const regionalDwell = 10 * time.Second
 
-// A selected relay that only missed a sweep is kept this long after it last answered; it is probed again with a shorter
-// timeout meanwhile, so a dead one is left at most 8 s later than at its first miss.
+// While no relay answers at all, the selected one stays reported this long after it last did (regionalUnscoredStatus).
 const regionalHeardWindow = 8 * time.Second
-const regionalMissedProbeTimeout = 2 * time.Second
+
+// A sweep waits for the selected relay between regionalAnswerMin (a lost packet is sent again several times within it) and
+// regionalAnswerMax, in between by the time it usually takes (answerTime).
+const regionalAnswerMin = 500 * time.Millisecond
+const regionalAnswerMax = 2 * time.Second
 const regionalShortlist = 4
 
 type RegionalStatus struct {
@@ -99,6 +102,7 @@ type regionalRecovery struct {
 	provisioning atomic.Bool
 	inbox        chan regionalInbound
 	status       RegionalStatus
+	lost         string // the pair's relay while its connection is broken (lostRelay; protected by mu)
 	// unusableSince is when RegionalStatus first saw no usable relay (protected by mu).
 	unusableSince time.Time
 	// Protected by authority.mu; renewal timestamps do not revoke an unchanged pair.
@@ -703,7 +707,6 @@ func (r *regionalRecovery) run(ctx context.Context) {
 		}
 	})()
 	var selection regionalSelection
-	var seenPeer key.NodePublic // the peer the selected relay was last measured with
 	var fence deniedFence
 	// Every relay refusing leaves this machine with no relay path at all: recorded once per refused state.
 	streak := errorreport.Streak{Operation: "relay", Code: "transport_failed"}
@@ -712,6 +715,8 @@ func (r *regionalRecovery) run(ctx context.Context) {
 	retries := make(map[string]regionalRetry)
 	refusedAt := make(map[string]uint64) // relays that refused this machine, by the grant generation they refused
 	stale := false                       // the last look found no usable relay
+	var answered []string                // the relays that answered the last sweep
+	var usual answerTime                 // of the selected relay
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	for {
@@ -728,7 +733,7 @@ func (r *regionalRecovery) run(ctx context.Context) {
 		case <-r.wake: // a new network: refused relays get a fresh try now, as Tailscale re-dials DERP on a link change
 			fence.networkChanged()
 			clear(retries)
-			selection.misses = 0 // every carrier is cold on a new network
+			answered, usual = nil, answerTime{} // every carrier is cold on a new network
 			r.authority.NetworkChanged()
 		}
 		// Tailscale's endpoint.heartbeat stops after sessionActiveTimeout
@@ -845,32 +850,54 @@ func (r *regionalRecovery) run(ctx context.Context) {
 		// A relay that refuses authorization only excludes itself: authority is
 		// denied for the generation only when every prepared relay refused.
 		var refused, prepared atomic.Int32
-		selected, missed := selection.current(), selection.misses > 0
-		fail := func(node, stage string) { failureMu.Lock(); failures[node] = stage; failureMu.Unlock() }
+		selected := selection.current()
+		sweep, stopSweep := context.WithCancel(ctx)
+		fail := func(node, stage string) {
+			if sweep.Err() != nil && node != selected {
+				stage = "retry_backoff" // not probed to the end: its retry state stays, and the next sweep probes it again
+			}
+			failureMu.Lock()
+			failures[node] = stage
+			failureMu.Unlock()
+		}
+		// A sweep never waits for a selected relay that is silent: once the others had their time it is over, and the best of
+		// those that answered wins like any better relay, with the dwell before the pair moves again. With the connection to
+		// the selected relay broken that is when every other relay of the last sweep has answered, otherwise after the time
+		// the selected one usually takes. Tailscale's netcheck ends its report the same way, once enough regions answered plus a
+		// time scaled to their latency (net/netcheck/netcheck.go addNodeLatency, GetReport).
+		limit := usual.limit()
+		var selectedAnswered atomic.Bool
+		var others atomic.Int32 // relays of the last sweep, without the selected one, still to answer
+		inLast := func(n RegionalNode) bool { return n.NodeID != selected && slices.Contains(answered, n.NodeID) }
+		for _, n := range shortlist {
+			if inLast(n) {
+				others.Add(1)
+			}
+		}
 		// Two simultaneous preparations bound work while direct discovery continues
 		// independently in magicsock. There is no serial four-carrier dial chain.
 		slots := make(chan struct{}, 2)
 		var workers sync.WaitGroup
 		for _, n := range shortlist {
-			if retry := retries[n.NodeID]; retry.generation == n.NodeGeneration && retry.epoch == n.ProcessEpoch && time.Now().Before(retry.next) && !(missed && n.NodeID == selected) {
+			if retry := retries[n.NodeID]; retry.generation == n.NodeGeneration && retry.epoch == n.ProcessEpoch && time.Now().Before(retry.next) && n.NodeID != selected {
 				fail(n.NodeID, "retry_backoff")
 				continue
 			}
 			workers.Add(1)
 			go func(n RegionalNode) {
 				defer workers.Done()
-				select {
-				case slots <- struct{}{}:
-				case <-ctx.Done():
-					return
+				if n.NodeID != selected { // the selected relay's time runs from the start: it never queues behind a dead one
+					select {
+					case slots <- struct{}{}:
+					case <-sweep.Done():
+						fail(n.NodeID, "retry_backoff")
+						return
+					}
+					defer func() { <-slots }()
 				}
-				defer func() { <-slots }()
-				timeout := regionalProbeTimeout
-				if missed && n.NodeID == selected {
-					timeout = regionalMissedProbeTimeout
-				}
-				probe, stop := context.WithTimeout(ctx, timeout)
+				probe, stop := context.WithTimeout(sweep, regionalProbeTimeout)
 				defer stop()
+				began := time.Now()
 				if probeErr := r.engine.PrepareRelay(probe, regionalID(n.NodeID)); probeErr != nil {
 					var fatal interface{ Fatal() bool }
 					denied := errors.As(probeErr, &fatal) && fatal.Fatal()
@@ -904,13 +931,33 @@ func (r *regionalRecovery) run(ctx context.Context) {
 				// Windows' clock moves in steps (0.5 to 15.6 ms), so a near relay's answer can take none: a zero is no measurement
 				// to validRegionalScores, and one zero dropped the whole sweep.
 				results <- regionalScore{node: n, rtt: max(time.Since(start), 1), peerTransport: peerTransport, order: position[n.NodeID]}
+				r.foundRelay(n.NodeID)
+				if n.NodeID == selected {
+					usual.add(time.Since(began))
+					selectedAnswered.Store(true)
+				} else if inLast(n) && others.Add(-1) == 0 && !peer.IsZero() && r.isLost(selected) {
+					stopSweep()
+				}
 			}(n)
 		}
-		workers.Wait()
+		finished := make(chan struct{})
+		go func() { defer safego.Report(); defer close(finished); workers.Wait() }()
+		for over, tick := false, time.Tick(limit); !over; {
+			select {
+			case <-finished:
+				over = true
+			case <-tick:
+				if selected != "" && !peer.IsZero() && (!selectedAnswered.Load() || r.isLost(selected)) && len(results) > 0 {
+					stopSweep()
+				}
+			}
+		}
+		stopSweep()
 		close(results)
 		var scores []regionalScore
+		answered = nil
 		for s := range results {
-			scores = append(scores, s)
+			scores, answered = append(scores, s), append(answered, s.node.NodeID)
 		}
 		for _, n := range shortlist {
 			if stage, failed := failures[n.NodeID]; failed && stage != "retry_backoff" {
@@ -968,16 +1015,10 @@ func (r *regionalRecovery) run(ctx context.Context) {
 		}
 
 		now := time.Now()
-		_, listed := position[selected]
-		_, selectedRefused := refusedAt[selected]
 		selection.homeRegion = r.authority.preferredRegion()
-		chosen, reason := selection.choose(now, scores, listed && !selectedRefused && peer == seenPeer)
+		chosen, reason := selection.choose(now, scores)
 		if chosen.node.NodeID == "" {
-			if selection.misses > 0 {
-				timer.Reset(backoff.Jitter(regionalStaleRetry))
-			} else {
-				timer.Reset(regionalProbeDelay())
-			}
+			timer.Reset(regionalProbeDelay())
 			continue
 		}
 		if chosen.node.NodeID != selection.current() {
@@ -1035,8 +1076,8 @@ func (r *regionalRecovery) run(ctx context.Context) {
 				continue
 			}
 			selection.commit(chosen.node.NodeID, time.Now())
+			usual = answerTime{}
 		}
-		seenPeer = peer
 		backup, redundancy := regionalBackup(chosen.node, scores)
 		backupID = backup
 		status := RegionalStatus{NodeID: selection.current(), Region: chosen.node.Region, CombinedRTT: chosen.rtt, BackupNodeID: backup, Redundancy: redundancy, Reason: reason, LocalTransport: r.engine.RelayTransport(regionalID(chosen.node.NodeID)), PeerTransport: chosen.peerTransport}
@@ -1045,6 +1086,55 @@ func (r *regionalRecovery) run(ctx context.Context) {
 		r.mu.Unlock()
 		r.readyOnce.Do(func() { close(r.ready) })
 		timer.Reset(regionalProbeDelay())
+	}
+}
+
+// answerTime is how long the selected relay takes to answer, kept as TCP keeps it for its retransmission timer (RFC 6298):
+// on a line that loses packets the answers spread, and the limit grows with them.
+type answerTime struct{ mean, deviation time.Duration }
+
+func (a *answerTime) add(took time.Duration) {
+	took = max(took, 1) // Windows' clock moves in steps
+	if a.mean == 0 {
+		a.mean, a.deviation = took, took/2
+		return
+	}
+	a.deviation += ((took - a.mean).Abs() - a.deviation) / 4
+	a.mean += (took - a.mean) / 8
+}
+
+// limit is how long a sweep waits for it; the longest while no answer was measured. Three times the usual leaves room for
+// one lost packet to be sent again.
+func (a answerTime) limit() time.Duration {
+	if a.mean == 0 {
+		return regionalAnswerMax
+	}
+	return min(max(a.mean+4*a.deviation, 3*a.mean, regionalAnswerMin), regionalAnswerMax)
+}
+
+// lostRelay notes that the connection to node broke, and is whether that is news about the relay of the bound pair.
+func (r *regionalRecovery) lostRelay(node string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.peerID == "" || r.status.NodeID != node || r.lost == node {
+		return false
+	}
+	r.lost = node
+	return true
+}
+
+// isLost is whether node's connection broke and it has not answered since.
+func (r *regionalRecovery) isLost(node string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return node != "" && r.lost == node
+}
+
+func (r *regionalRecovery) foundRelay(node string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.lost == node {
+		r.lost = ""
 	}
 }
 
