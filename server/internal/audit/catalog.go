@@ -203,8 +203,6 @@ func init() {
 			"vault.deleted":                       "deleted an environment vault",
 			"vault.rekeyed":                       "re-keyed an environment vault",
 			"environment.changed":                 "changed environment variables",
-			"environment.removed":                 "removed environment variables",
-			"environment.reauthorized":            "re-authorized environment variables",
 			"environment.key_rotated":             "rotated the environment key",
 			"environment.reset":                   "reset the environment",
 			"environment.set_up":                  "set up the team's environment",
