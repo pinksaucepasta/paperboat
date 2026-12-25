@@ -78,8 +78,8 @@ func NewArchiveReader(root string, active Descriptor) (func(context.Context, str
 }
 
 // DeleteArchived deletes a terminal from the store of every owner of this account that has ended. An update removes such an
-// owner from the catalog but leaves its store, so the stores are found on disk. An error means that one of them could not
-// be read and may still have the terminal.
+// owner from the catalog but leaves its store, so the stores are found on disk. A damaged database that was set aside can
+// no longer be read, so it goes too, whatever terminals it had. An error means that a store may still have the terminal.
 func DeleteArchived(ctx context.Context, active Descriptor, id string) (workloadbridge.ArchiveDeletion, error) {
 	var out workloadbridge.ArchiveDeletion
 	select {
@@ -99,9 +99,7 @@ func DeleteArchived(ctx context.Context, active Descriptor, id string) (workload
 		}
 		d := active
 		d.Generation, d.Endpoint, d.InitialStore = entry.Name(), SessionsEndpoint(entry.Name()), false
-		if unreadable, err := store.SetAside(d.StoreRoot()); err != nil || unreadable {
-			failed = errors.Join(failed, err, ownerUnavailable("a damaged terminal history was set aside in "+d.StoreRoot()))
-		}
+		failed = errors.Join(failed, store.RemoveSetAside(d.StoreRoot()))
 		if d.Generation == active.Generation {
 			continue // this process has it open
 		}

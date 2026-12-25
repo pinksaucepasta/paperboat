@@ -166,17 +166,42 @@ func TestDeleteWaitsForAHistoryThatCannotBeRead(t *testing.T) {
 	if err := os.WriteFile(path, good, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	setAside := path + ".reset-20261225T000000Z"
-	if err := os.WriteFile(setAside, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.remote.Delete("other"); err == nil || errors.Is(err, session.ErrSessionUnknown) {
-		t.Fatalf("a damaged database was set aside: %v; want an error that does not say unknown", err)
-	}
-	if err := os.Remove(setAside); err != nil {
-		t.Fatal(err)
-	}
 	if err := f.remote.Delete("gone"); err != nil || len(f.kept(t)) != 0 {
 		t.Fatalf("delete once the history can be read: %v, the store holds %v", err, f.kept(t))
+	}
+}
+
+// A database that was set aside after damage can never be read again and may hold the deleted terminal: the first delete
+// removes it, so neither that delete nor a later one waits for it. A file reset.go did not make stays.
+func TestDeleteRemovesASetAsideHistory(t *testing.T) {
+	f := newHistoryFixture(t, false, store.Session{ID: "first", CWD: "/", State: "closed"}, store.Session{ID: "second", CWD: "/", State: "closed"})
+	active := filepath.Join(filepath.Dir(f.old.PrivateRoot()), strings.Repeat("2", 32))
+	var copies []string
+	for _, root := range []string{f.old.StoreRoot(), active} {
+		for _, suffix := range []string{"", "-wal", "-shm"} {
+			copies = append(copies, filepath.Join(root, "state.db.reset-20261225T000000Z"+suffix))
+		}
+	}
+	other := filepath.Join(active, "state.db.reset-notes")
+	for _, path := range append(slices.Clone(copies), other) {
+		if err := os.WriteFile(path, []byte("private"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"first", "second"} {
+		if err := f.remote.Delete(id); err != nil {
+			t.Fatalf("delete %s beside a set-aside history: %v", id, err)
+		}
+		for _, path := range copies {
+			if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("%s is still there after deleting %s: %v", filepath.Base(path), id, err)
+			}
+		}
+	}
+	if ids := f.kept(t); len(ids) != 0 {
+		t.Fatalf("the store still holds %v", ids)
+	}
+	if _, err := os.Lstat(other); err != nil {
+		t.Fatalf("a file that is no set-aside history was removed: %v", err)
 	}
 }

@@ -81,12 +81,19 @@ func TestSessionsPublishedAsTheLoginUserReadBack(t *testing.T) {
 	if err := errors.Join(durable.CreateSession(t.Context(), store.Session{ID: "old", Name: "old", CWD: home, Columns: 80, Rows: 24, State: "closed", Generation: 1}), durable.Close()); err != nil {
 		t.Fatal(err)
 	}
+	setAside := filepath.Join(d.StoreRoot(), "state.db.reset-20261225T000000Z")
+	if err := os.WriteFile(setAside, []byte("private"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	next := d
 	next.Generation, next.Endpoint = strings.Repeat("a", 32), SessionsEndpoint(strings.Repeat("a", 32))
 	for _, want := range []bool{true, false} {
 		if deletion, err := DeleteArchived(t.Context(), next, "old"); err != nil || deletion.Deleted != want || len(deletion.Running) != 0 {
 			t.Fatalf("delete from an ended version's store: %+v, %v; want deleted %t", deletion, err, want)
 		}
+	}
+	if _, err := os.Lstat(setAside); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the set-aside history is still there: %v", err)
 	}
 	// A catalog everyone may write is no longer the login user's alone.
 	if err := applyCatalogSecurity(SessionsCatalogRoot(), "O:"+sid+"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;"+sid+")(A;OICI;FA;;;WD)"); err != nil {
