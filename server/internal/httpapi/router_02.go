@@ -55,7 +55,7 @@ func timeout(duration time.Duration, logger *slog.Logger, next http.Handler) htt
 			limit = max(limit, githubConnectTimeout)
 		}
 		if vaultBodyLimit(r.URL.Path) > 0 {
-			limit = max(limit, vaultBodyTime)
+			limit = max(limit, vaultBodyTime(r))
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), limit)
 		defer cancel()
@@ -148,12 +148,14 @@ func acceptsEventStream(r *http.Request) bool {
 	return false
 }
 
-// vaultBodyTime is how long a request that carries a place's variables may take: the largest fits at 2.5 Mbit/s.
-const vaultBodyTime = 5 * time.Minute
+// vaultBodyTime is how long a request that carries a place's variables may take, by the size it announces.
+func vaultBodyTime(r *http.Request) time.Duration {
+	return vaultprotocol.UploadTime(min(r.ContentLength, vaultBodyLimit(r.URL.Path)))
+}
 
 // allowVaultBodyTime reads the body past the server-wide ReadTimeout; call it only after authentication.
-func allowVaultBodyTime(w http.ResponseWriter) {
-	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(vaultBodyTime))
+func allowVaultBodyTime(w http.ResponseWriter, r *http.Request) {
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(vaultBodyTime(r)))
 }
 
 // vaultSmallBody is the size up to which a body of variables needs no turn: what the other ENV routes take.
@@ -176,7 +178,7 @@ var (
 // admitVaultUpload gives a signed-in account's body of variables its longer time. A large one waits for one of the
 // account's own turns, so no account holds up another or fills the server's memory. It is false when the request ended.
 func admitVaultUpload(w http.ResponseWriter, r *http.Request, account string) (release func(), ok bool) {
-	allowVaultBodyTime(w)
+	allowVaultBodyTime(w, r)
 	if r.ContentLength >= 0 && r.ContentLength <= vaultSmallBody {
 		return func() {}, true
 	}

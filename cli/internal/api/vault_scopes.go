@@ -138,14 +138,13 @@ func (c *Client) GrantVaultTeamMember(ctx context.Context, team string, in Vault
 	return out, err
 }
 
-// vaultUploadTimeout bounds a request that carries a place's variables (the server's 5 minutes, and its answer).
-const vaultUploadTimeout = 6 * time.Minute
-
-// withVaultUploadTime gives this copy of the client vaultUploadTimeout instead of the 30-second default.
-func (c *Client) withVaultUploadTime() {
-	if c.http != nil && c.http.Timeout != 0 && c.http.Timeout < vaultUploadTimeout {
+// withVaultUploadTime gives this copy of the client the server's time for a body of that size, and a minute for the answer,
+// instead of the 30-second default.
+func (c *Client) withVaultUploadTime(bytes int) {
+	timeout := vaultprotocol.UploadTime(int64(bytes)) + time.Minute
+	if c.http != nil && c.http.Timeout != 0 && c.http.Timeout < timeout {
 		long := *c.http
-		long.Timeout = vaultUploadTimeout
+		long.Timeout = timeout
 		c.http = &long
 	}
 }
@@ -155,7 +154,7 @@ func (c *Client) RotateVaultTeam(ctx context.Context, team string, in VaultTeamR
 	if err != nil {
 		return VaultTeamState{}, err
 	}
-	scoped.withVaultUploadTime()
+	scoped.withVaultUploadTime(vaultprotocol.TeamRotateBytes(len(in.GrantEnvelopes)))
 	var out VaultTeamState
 	err = scoped.vaultDataRequest(ctx, http.MethodPost, "/v1/environment/teams/"+url.PathEscape(team)+"/rotate", in, &out)
 	return out, err
@@ -202,7 +201,7 @@ func (c *Client) ResetVault(ctx context.Context, in VaultPersonalReset) (Passwor
 func (c *Client) StageVaultPersonalScope(ctx context.Context, operation string, in VaultPersonalScopeStage) (VaultScopeDocument, error) {
 	personal := *c
 	personal.workspace = "personal"
-	personal.withVaultUploadTime()
+	personal.withVaultUploadTime(vaultprotocol.MaximumRecordsBytes)
 	c = &personal
 
 	var out VaultScopeDocument

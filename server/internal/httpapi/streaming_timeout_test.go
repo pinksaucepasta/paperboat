@@ -62,7 +62,7 @@ func TestVariablesOutliveTheRequestTimeout(t *testing.T) {
 			return
 		}
 		if vaultBodyLimit(r.URL.Path) > 0 {
-			allowVaultBodyTime(w)
+			allowVaultBodyTime(w, r)
 		}
 		if body, err := io.ReadAll(r.Body); err != nil || string(body) != "slow" {
 			w.WriteHeader(http.StatusBadRequest)
@@ -110,6 +110,30 @@ func TestVariablesOutliveTheRequestTimeout(t *testing.T) {
 	var timedOut net.Error
 	if _, err := io.ReadAll(conn); errors.As(err, &timedOut) && timedOut.Timeout() {
 		t.Error("a refused visitor still holds the connection past the server's ReadTimeout")
+	}
+}
+
+// The time follows the announced size, up to what the route takes; without a size, and elsewhere, it is five minutes.
+func TestALargeUploadGetsTimeForASlowLine(t *testing.T) {
+	const rotate = "/v1/environment/teams/team_a/rotate"
+	largest := vaultBodyLimit(rotate)
+	for _, test := range []struct {
+		path   string
+		length int64
+		want   time.Duration
+	}{
+		{rotate, 1 << 20, 5 * time.Minute}, {rotate, -1, 5 * time.Minute},
+		{rotate, largest, time.Duration(largest>>16) * time.Second}, {rotate, 1 << 40, time.Duration(largest>>16) * time.Second},
+		{"/v1/environment/scopes", 1 << 40, 5 * time.Minute},
+	} {
+		r := httptest.NewRequest(http.MethodPost, test.path, nil)
+		r.ContentLength = test.length
+		if got := vaultBodyTime(r); got != test.want {
+			t.Errorf("%s with %d bytes: %s, want %s", test.path, test.length, got, test.want)
+		}
+	}
+	if slow := time.Duration(largest*8/1_000_000) * time.Second; time.Duration(largest>>16)*time.Second < slow {
+		t.Errorf("the largest upload does not fit at 1 Mbit/s (%s)", slow)
 	}
 }
 

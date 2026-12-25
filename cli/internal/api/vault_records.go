@@ -10,6 +10,7 @@ import (
 
 	env "github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 type VaultRecordState struct {
@@ -95,7 +96,7 @@ func (c *Client) PutVaultRecords(ctx context.Context, coordinate VaultLayerCoord
 	if err := scoped.SetWorkspace(coordinate.WorkspaceID); err != nil {
 		return VaultRecordsWritten{}, err
 	}
-	scoped.withVaultUploadTime()
+	scoped.withVaultUploadTime(vaultprotocol.MaximumRecordsBytes)
 	var out VaultRecordsWritten
 	q := url.Values{"machine_id": {coordinate.MachineID}}
 	err := scoped.vaultDataRequest(ctx, http.MethodPut, vaultRecordsPath(coordinate)+"?"+q.Encode(), in, &out)

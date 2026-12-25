@@ -1,6 +1,10 @@
 package vaultprotocol
 
-import "github.com/pinksaucepasta/paperboat/shared/hybridkem"
+import (
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+)
 
 // FormatVersion is the version inside every ENV document that names a hybridkem public key: password vaults, team
 // grants, machine deliveries and the keys of stored files. 1 used X25519 alone and is refused.
@@ -47,3 +51,9 @@ const (
 
 // TeamRotateBytes is the largest VaultTeamRotate request, as JSON, of a team with that many members.
 func TeamRotateBytes(members int) int { return teamRotateBaseBytes + members*teamRotateMemberBytes }
+
+// UploadTime is how long a request with that many bytes of variables or keys may take to arrive: five minutes, and more for
+// what does not fit into them at 0.5 Mbit/s (64 KiB a second). The largest team's new key gets 22 minutes.
+func UploadTime(bytes int64) time.Duration {
+	return max(5*time.Minute, time.Duration(bytes>>16)*time.Second)
+}
