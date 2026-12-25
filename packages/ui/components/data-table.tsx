@@ -28,7 +28,7 @@ export type Column<R> =
       cell: (row: R) => React.ReactNode
       /** On the header and every cell (width, hiding on phones, alignment). */
       className?: string
-      /** On the cells only. They are muted, except the first column's, and cut to one line. */
+      /** On the cells only. They are muted, except the first column's, and cut to one line unless they set `whitespace-*`. */
       cellClassName?: string
     })
 
@@ -151,7 +151,12 @@ function Row<R>({ row, columns, actions, menu, rowProps }: { row: R } & Omit<Row
       {shownOf(columns).map((c, index) => (
         <ListCell
           key={c.header}
-          className={cn("truncate", index > 0 && "text-muted-foreground", c.className, c.cellClassName)}
+          className={cn(
+            !c.cellClassName?.includes("whitespace-") && "truncate",
+            index > 0 && "text-muted-foreground",
+            c.className,
+            c.cellClassName,
+          )}
         >
           {c.cell(row)}
         </ListCell>

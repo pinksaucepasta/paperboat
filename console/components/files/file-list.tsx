@@ -270,13 +270,14 @@ function MachineInbox({ machineId }: { machineId: string }) {
                 {
                   header: "Size",
                   className: "hidden w-[10%] text-right sm:table-cell",
-                  cellClassName: "tabular-nums",
+                  cellClassName: "whitespace-nowrap tabular-nums",
                   bar: "w-12",
                   cell: ({ file }) => formatBytes(file.size),
                 },
                 {
                   header: "Received",
                   className: "hidden w-[16%] sm:table-cell",
+                  cellClassName: "whitespace-nowrap",
                   bar: "w-24",
                   cell: ({ file }) => (
                     <span className="relative z-10">

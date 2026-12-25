@@ -161,6 +161,7 @@ function TokenTable({
         columns={[
           {
             header: "Name",
+            cellClassName: "py-2",
             bar: "w-28",
             cell: (token) => (
               <>
@@ -198,6 +199,7 @@ function TokenTable({
           {
             header: active ? "Expires" : "Ended",
             className: active ? "w-24 sm:w-32" : "w-44",
+            cellClassName: "whitespace-nowrap",
             bar: "w-20",
             cell: (token) =>
               token.revoked_at ? (
@@ -218,7 +220,7 @@ function TokenTable({
             header: "Actions",
             head: null,
             className: "w-22 text-right sm:w-24",
-            cellClassName: "text-foreground",
+            cellClassName: "whitespace-nowrap text-foreground",
             empty: true,
             cell: (token) => (
               <Button

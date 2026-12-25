@@ -67,7 +67,7 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
           {
             header: "Time",
             className: "w-36",
-            cellClassName: "text-muted-foreground tabular-nums",
+            cellClassName: "whitespace-nowrap text-muted-foreground tabular-nums",
             bar: "w-24",
             info,
             cell: (event) => (
