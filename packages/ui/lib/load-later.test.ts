@@ -26,6 +26,21 @@ test("a part whose file is gone reloads the page once, then says so", async () =
   expect(reloads()).toBe(1)
 })
 
+test("what the reload would lose is put away first; when that fails the page stays", async () => {
+  const reloads = browser()
+  const full = () => {
+    throw new Error("no room")
+  }
+  await expect(orReload(gone, full)()).rejects.toThrow("no room")
+  expect(reloads()).toBe(0)
+
+  const later = browser()
+  let before = -1
+  void orReload(gone, () => (before = later()))()
+  await Bun.sleep(1)
+  expect([before, later()]).toEqual([0, 1])
+})
+
 test("without storage it never reloads, so it cannot loop", async () => {
   const reloads = browser({
     getItem: () => {

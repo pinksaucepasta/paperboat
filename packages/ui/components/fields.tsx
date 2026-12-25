@@ -33,7 +33,7 @@ function Labelled({
   id: string
   label: React.ReactNode
   optional?: boolean
-  hint?: string
+  hint?: React.ReactNode
   wrong?: boolean
   children: React.ReactNode
 }) {
@@ -54,7 +54,7 @@ function Labelled({
 
 type Common = {
   label: React.ReactNode
-  hint?: string
+  hint?: React.ReactNode
   /** The hint says what is wrong. */ wrong?: boolean
   optional?: boolean
 }

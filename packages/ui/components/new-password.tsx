@@ -1,17 +1,13 @@
 import { TextField } from "@/components/fields"
 
-/** The shortest password the server takes. */
-const passwordMin = 12
+/** The shortest password the server takes, for customers and operators alike (server/internal/credentials MinPassword). */
+export const passwordMin = 12
+export const passwordRule = `${passwordMin} or more characters.`
 
 export function NewPassword({
-  value,
-  onChange,
   label = "Password",
-}: {
-  value: string
-  onChange: (value: string) => void
-  label?: string
-}) {
+  ...rest
+}: { value: string; onChange: (value: string) => void } & Partial<React.ComponentProps<typeof TextField>>) {
   return (
     <TextField
       label={label}
@@ -19,9 +15,8 @@ export function NewPassword({
       autoComplete="new-password"
       required
       minLength={passwordMin}
-      value={value}
-      onChange={onChange}
-      hint={`${passwordMin} or more characters.`}
+      hint={passwordRule}
+      {...rest}
     />
   )
 }

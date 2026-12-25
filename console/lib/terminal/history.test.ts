@@ -110,9 +110,15 @@ describe("loading", () => {
     next_before: next,
   })
 
+  /** Waits for what a load does, however busy this machine is; the test's own time limit ends it. */
+  const until = async (done: () => boolean) => {
+    while (!done()) await new Promise((resolve) => setTimeout(resolve, 1))
+  }
+
   test("asks page by page, takes output received meanwhile once, and waits to be allowed to swap", async () => {
     const asked: string[] = []
     let allowed = false
+    let refused = 0
     let swapped: ReturnType<typeof core> | undefined
     const load = loadHistory({
       fetch: async (from) => {
@@ -123,17 +129,17 @@ describe("loading", () => {
           : page([chunk(0, "one\r\n", 40, 6)], "0")
       },
       core: () => cores(historyCoreOptions),
-      swap: (made) => (allowed ? ((swapped = made), true) : false),
+      swap: (made) => (allowed ? ((swapped = made), true) : (refused++, false)),
       retryMs: 1,
     })
     // Sent before the boundary and already in the pages; then partly; then new.
     load.output({ channel: 1, start: "3", data: bytes("o\r\n") })
     load.output({ channel: 1, start: "8", data: bytes("\r\nthree") })
-    await new Promise((resolve) => setTimeout(resolve, 30))
+    await until(() => refused > 0)
     expect(swapped).toBeUndefined()
     load.output({ channel: 1, start: "15", data: bytes(" four") })
     allowed = true
-    await new Promise((resolve) => setTimeout(resolve, 10))
+    await until(() => swapped !== undefined)
     expect(asked).toEqual(["0", "5"])
     expect(screenRows(swapped!)).toBe("one\ntwo\nthree four")
   })
@@ -150,7 +156,7 @@ describe("loading", () => {
       core: () => cores(historyCoreOptions),
       swap: () => (swaps++, true),
     })
-    await new Promise((resolve) => setTimeout(resolve, 30))
+    await until(() => swaps > 0)
     expect(asked).toEqual(["0", "5"])
     expect(swaps).toBe(1)
   })

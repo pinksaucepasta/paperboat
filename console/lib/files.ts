@@ -305,7 +305,7 @@ export function sendInboxFile(
   const run = async () => {
     const ask = {
       action: "inbox-send" as const,
-      send_id: crypto.randomUUID(),
+      send_id: idempotencyKey(),
       file_id: file.id,
       machine_id: to.id,
       ...(to.holderId && { holder_id: to.holderId }),
