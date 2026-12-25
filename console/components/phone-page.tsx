@@ -84,20 +84,19 @@ export function PhonePage({ phone }: { phone: PhoneMachine }) {
         {(phone.online || phone.last_seen_at) && (
           <Detail label="Last seen">{phone.online ? "Connected" : <Time iso={phone.last_seen_at!} relative />}</Detail>
         )}
-        <Detail label="Files waiting">
-          {phone.phone.waiting_files === 0 ? (
-            "None"
-          ) : (
+        {phone.phone.waiting_files > 0 && (
+          <Detail label="Files waiting">
             <span className="inline-flex max-w-full items-center gap-1.5">
               <span className="truncate">
                 {waitingFiles(phone)} ({formatBytes(phone.phone.waiting_bytes)}) on {phone.phone.waiting_on.join(", ")}
               </span>
               <InfoTip label="About waiting files">
-                Open Paperboat on {phone.alias} to receive them. The machine that holds them must be online.
+                They arrive by themselves while the machine that holds them is online. If they do not, open Paperboat on{" "}
+                {phone.alias}.
               </InfoTip>
             </span>
-          )}
-        </Detail>
+          </Detail>
+        )}
         <Detail label="Machine ID" mono copy={phone.id}>
           {phone.id}
         </Detail>
