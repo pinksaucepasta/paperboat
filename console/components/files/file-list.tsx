@@ -1,6 +1,14 @@
 "use client"
 
-import { DownloadSimpleIcon, FolderIcon, LinkIcon, PaperPlaneTiltIcon, TrashIcon } from "@phosphor-icons/react"
+import {
+  DownloadSimpleIcon,
+  FileIcon,
+  FolderIcon,
+  FolderOpenIcon,
+  LinkIcon,
+  PaperPlaneTiltIcon,
+  TrashIcon,
+} from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useDeferredValue } from "react"
@@ -11,6 +19,7 @@ import {
   deleteInboxFile,
   fileKeys,
   inboxQuery,
+  inboxSize,
   requestsQuery,
   type InboxFile,
   type InboxRequest,
@@ -20,6 +29,7 @@ import { formatBytes } from "@/lib/format"
 import { useLastCount } from "@/lib/last-count"
 import { RequestFileName } from "@/components/files/request-files"
 import { downloadInboxFile } from "@/components/files/download"
+import { FolderDialog } from "@/components/files/folder-dialog"
 import { SendFilesButton, SendFilesDialog } from "@/components/files/file-dialogs"
 import { DropOverlay, usePageFileDrop } from "@/components/file-drop"
 import { ShareDialog, ShareFileButton } from "@/components/files/share-dialog"
@@ -265,7 +275,9 @@ function MachineInbox({ machineId }: { machineId: string }) {
             <LoadError what={`${owner.alias}’s Inbox`} error={inbox.error} retry={() => inbox.refetch()} />
           )}
           {truncated && (
-            <p className="text-sm text-muted-foreground">Showing the newest 200 files of {owner.alias}’s Inbox.</p>
+            <p className="text-sm text-muted-foreground">
+              Showing the newest 200 files and folders of {owner.alias}’s Inbox.
+            </p>
           )}
         </div>
       )}
@@ -273,7 +285,7 @@ function MachineInbox({ machineId }: { machineId: string }) {
       <ConfirmAction
         open={deletingSelected}
         onOpenChange={setDeletingSelected}
-        title={`Delete ${selectedRows.length} ${selectedRows.length === 1 ? "file" : "files"}?`}
+        title={`Delete ${selectedRows.length} ${selectedRows.some((row) => row.file.folder) ? (selectedRows.length === 1 ? "folder" : "files and folders") : selectedRows.length === 1 ? "file" : "files"}?`}
         description={`They’re removed from ${owner.alias}’s Inbox. This can’t be undone.`}
         action="Delete"
         pending="Deleting…"
@@ -297,12 +309,21 @@ function FileRow({ row, selected, onSelect }: { row: Row; selected: boolean; onS
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
   const { file, machine } = row
-  const [dialog, setDialog] = useShellState<"share" | "send" | "delete" | null>(
+  const [dialog, setDialog] = useShellState<"open" | "share" | "send" | "delete" | null>(
     `files/file-list.tsx:${machine.id}:${file.id}`,
     null,
   )
 
+  const download = () => downloadInboxFile(machine, workspace?.id ?? "personal", file)
+  const RowIcon = file.folder ? FolderIcon : FileIcon
+
   const entries: Entry[] = [
+    ...(file.folder
+      ? ([
+          { kind: "item", label: "Open", icon: FolderOpenIcon, onSelect: () => setDialog("open") },
+          { kind: "item", label: "Download", icon: DownloadSimpleIcon, onSelect: download },
+        ] satisfies Entry[])
+      : []),
     { kind: "item", label: "Share link…", icon: LinkIcon, onSelect: () => setDialog("share") },
     { kind: "item", label: "Send to…", icon: PaperPlaneTiltIcon, onSelect: () => setDialog("send") },
     { kind: "separator" },
@@ -319,24 +340,27 @@ function FileRow({ row, selected, onSelect }: { row: Row; selected: boolean; onS
       </td>
       <td>
         <div className="flex min-w-0 items-center gap-2">
-          {/* Clicking a file downloads it from the machine, end-to-end encrypted. */}
+          <RowIcon className="size-4 shrink-0 text-muted-foreground" />
+          {/* Clicking a file downloads it from the machine, end-to-end encrypted; a folder opens. */}
           <button
             type="button"
-            onClick={() => downloadInboxFile(machine, workspace?.id ?? "personal", file)}
+            onClick={file.folder ? () => setDialog("open") : download}
             className="truncate-x text-left font-medium trim-cap after:absolute after:inset-0"
-            title={`Download ${file.name}`}
+            title={`${file.folder ? "Open" : "Download"} ${file.name}`}
           >
             {file.name}
           </button>
-          <DownloadSimpleIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100" />
+          {!file.folder && (
+            <DownloadSimpleIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100" />
+          )}
         </div>
         {/* What the hidden columns say, on a phone. */}
         <div className="mt-1 text-xs text-muted-foreground sm:hidden">
-          {formatBytes(file.size)} · <Time iso={file.received_at} relative />
+          {inboxSize(file)} · <Time iso={file.received_at} relative />
         </div>
       </td>
       <td className="hidden text-right whitespace-nowrap text-muted-foreground tabular-nums sm:table-cell">
-        {formatBytes(file.size)}
+        {inboxSize(file)}
       </td>
       <td className="hidden whitespace-nowrap text-muted-foreground sm:table-cell">
         <span className="relative z-10">
@@ -353,6 +377,9 @@ function FileRow({ row, selected, onSelect }: { row: Row; selected: boolean; onS
       row={rowOf}
       dialogs={
         <>
+          {dialog === "open" && (
+            <FolderDialog machine={machine} folder={file} onDownload={download} onClose={() => setDialog(null)} />
+          )}
           {dialog === "share" && (
             <ShareDialog source={{ kind: "inbox", machine, file }} onClose={() => setDialog(null)} />
           )}
@@ -361,7 +388,7 @@ function FileRow({ row, selected, onSelect }: { row: Row; selected: boolean; onS
             open={dialog === "delete"}
             onOpenChange={(open) => setDialog(open ? "delete" : null)}
             title={`Delete ${file.name}?`}
-            description={`It’s removed from ${machine.alias}’s Inbox. This can’t be undone.`}
+            description={`${file.folder ? "It and everything in it are" : "It’s"} removed from ${machine.alias}’s Inbox. This can’t be undone.`}
             action="Delete"
             pending="Deleting…"
             mutation={{

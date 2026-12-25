@@ -27,7 +27,7 @@ class Phone {
   final DateTime? lastSeenAt;
 }
 
-/// One file in a machine's Inbox, as `machines.inbox` lists it.
+/// One file or folder in a machine's Inbox, as `machines.inbox` lists it.
 @immutable
 class RemoteFile {
   const RemoteFile({
@@ -35,6 +35,8 @@ class RemoteFile {
     required this.name,
     this.size = -1,
     this.receivedAt,
+    this.folder = false,
+    this.items = 0,
   });
 
   factory RemoteFile.fromJson(Json j) => RemoteFile(
@@ -42,12 +44,18 @@ class RemoteFile {
     name: asText(j['name']) ?? '',
     size: asInt(j['size'], -1),
     receivedAt: DateTime.tryParse(asText(j['receivedAt']) ?? ''),
+    folder: j['folder'] == true,
+    items: asInt(j['items']),
   );
 
   final String id;
   final String name;
   final int size;
   final DateTime? receivedAt;
+  final bool folder;
+
+  /// What a folder holds itself, counted up to 1,000.
+  final int items;
 }
 
 /// The newest files of a machine's Inbox; [truncated] when it holds more than [items] shows.

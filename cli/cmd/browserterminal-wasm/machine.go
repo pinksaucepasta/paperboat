@@ -43,9 +43,9 @@ func (r *machineRange) add(frame protocol.TerminalOutputFrame) bool {
 func browserMachineFailure(remoteCode string) (string, string) {
 	switch remoteCode {
 	case machinechannel.ErrorInboxFileNotFound:
-		return remoteCode, "That file is no longer in the machine's Inbox."
+		return remoteCode, "That file or folder is no longer in the machine's Inbox."
 	case machinechannel.ErrorInboxFileChanged:
-		return remoteCode, "The file changed on the machine. Download it again."
+		return remoteCode, "It changed on the machine. Download it again."
 	case machinechannel.ErrorInboxUnavailable:
 		return remoteCode, "The machine could not read its Inbox. Retry."
 	case "capability_disabled":

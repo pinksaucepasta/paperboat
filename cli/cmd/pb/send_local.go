@@ -80,12 +80,15 @@ type transferHistory interface {
 }
 
 func (t thisComputerTransfers) manifests() ([]filetransfer.Manifest, error) {
-	files, err := inbox.Files(t.root)
+	files, _, err := inbox.Entries(t.root, inbox.ScanLimit)
 	if err != nil {
 		return nil, err
 	}
 	manifests := make([]filetransfer.Manifest, 0, len(files))
 	for _, file := range files {
+		if file.Folder {
+			file.Size, _ = inbox.Size(t.root, file.ID) // unreadable: listed without its size
+		}
 		manifests = append(manifests, filetransfer.Manifest{
 			TransferID: selfTransferID(file.Name), SourceMachineID: t.machineID, DestinationMachineID: t.machineID, InitiatingUserID: t.userID,
 			Basename: file.Name, Size: file.Size, CommittedOffset: file.Size, State: "delivered",

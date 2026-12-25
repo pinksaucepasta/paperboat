@@ -1,0 +1,142 @@
+package tunnelmanager
+
+import (
+	"archive/zip"
+	"bytes"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+)
+
+func sharedFolderFixture(t *testing.T) (func() (string, error), string) {
+	t.Helper()
+	root := t.TempDir()
+	files := map[string]string{
+		"site/index.html": "<script>alert(1)</script>", "site/docs/a b.txt": "a b", "site/docs/tool.exe": "MZ",
+		"site/.env": "secret", "site/docs/.git/config": "secret", "outside.txt": "outside",
+	}
+	if runtime.GOOS != "windows" {
+		files["site/<img src=x onerror=alert(1)>.txt"] = "html name"
+		files["site/javascript:alert(1)"] = "colon name"
+	}
+	for name, body := range files {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, target := range map[string]string{"out.txt": filepath.Join(root, "outside.txt"), "up": ".."} {
+		if err := os.Symlink(target, filepath.Join(root, "site", link)); err != nil {
+			t.Logf("no links here: %v", err)
+		}
+	}
+	return func() (string, error) { return root, nil }, inbox.FileID("site")
+}
+
+func getShared(t *testing.T, root func() (string, error), id, path string) (*http.Response, string) {
+	t.Helper()
+	response := fileRequest(t, root, id, "GET "+path+" HTTP/1.1\r\nHost: x\r\n\r\n")
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	return response, string(body)
+}
+
+func TestSharedFolderPages(t *testing.T) {
+	root, id := sharedFolderFixture(t)
+	response, page := getShared(t, root, id, "/")
+	csp := response.Header.Get("Content-Security-Policy")
+	if response.StatusCode != http.StatusOK || response.Header.Get("Content-Type") != "text/html; charset=utf-8" || response.Header.Get("X-Content-Type-Options") != "nosniff" || !strings.HasPrefix(csp, "default-src 'none'") {
+		t.Fatalf("page: %d %v", response.StatusCode, response.Header)
+	}
+	for _, want := range []string{"<h1 title=\"site\">site</h1>", `href="./docs/"`, `href="./index.html"`, `href="./?zip"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
+	for _, never := range []string{".env", "out.txt", ">up<", "<img", "<script", `href="javascript`} {
+		if strings.Contains(page, never) {
+			t.Errorf("the page has %s", never)
+		}
+	}
+	if runtime.GOOS != "windows" && (!strings.Contains(page, "&lt;img src=x onerror=alert(1)&gt;.txt") || !strings.Contains(page, `href="./javascript:alert%281%29"`) && !strings.Contains(page, `href="./javascript:alert(1)"`)) {
+		t.Errorf("odd names: %s", page)
+	}
+	if _, page := getShared(t, root, id, "/docs/"); !strings.Contains(page, `href="./a%20b.txt"`) || !strings.Contains(page, `href="../"`) || !strings.Contains(page, `href="./../?zip"`) {
+		t.Errorf("nested page: %s", page)
+	}
+	if response, _ := getShared(t, root, id, "/docs"); response.StatusCode != http.StatusFound || response.Header.Get("Location") != "./docs/" {
+		t.Errorf("a folder without a slash: %d %q", response.StatusCode, response.Header.Get("Location"))
+	}
+}
+
+func TestSharedFolderFilesFollowTheRulesOfASharedFile(t *testing.T) {
+	root, id := sharedFolderFixture(t)
+	response, body := getShared(t, root, id, "/index.html")
+	if body != "<script>alert(1)</script>" || !strings.HasPrefix(response.Header.Get("Content-Security-Policy"), "sandbox;") || response.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("html: %q %v", body, response.Header)
+	}
+	if response, body := getShared(t, root, id, "/docs/a%20b.txt"); body != "a b" || !strings.HasPrefix(response.Header.Get("Content-Disposition"), "inline") {
+		t.Fatalf("text: %q %v", body, response.Header)
+	}
+	if response, _ := getShared(t, root, id, "/docs/tool.exe"); !strings.HasPrefix(response.Header.Get("Content-Disposition"), "attachment") {
+		t.Fatalf("exe: %v", response.Header)
+	}
+	for _, path := range []string{"/../outside.txt", "/docs/../../outside.txt", "/%2e%2e/outside.txt", "/..%2Foutside.txt", "//outside.txt", "/.env", "/docs/.git/config", "/docs/.git/", "/out.txt", "/up/outside.txt", "/up/", "/missing", "/index.html/", "/docs//", "/."} {
+		response, body := getShared(t, root, id, path)
+		if response.StatusCode != http.StatusNotFound || strings.Contains(body, "secret") || strings.Contains(body, "outside") {
+			t.Errorf("%s: %d %q", path, response.StatusCode, body)
+		}
+	}
+	folder, _ := root()
+	if err := os.RemoveAll(filepath.Join(folder, "site")); err != nil {
+		t.Fatal(err)
+	}
+	if response, _ := getShared(t, root, id, "/"); response.StatusCode != http.StatusNotFound {
+		t.Errorf("a deleted folder: %d", response.StatusCode)
+	}
+}
+
+func TestSharedFolderZip(t *testing.T) {
+	root, id := sharedFolderFixture(t)
+	response, body := getShared(t, root, id, "/?zip")
+	if response.Header.Get("Content-Type") != "application/zip" || !strings.Contains(response.Header.Get("Content-Disposition"), "site.zip") {
+		t.Fatalf("headers %v", response.Header)
+	}
+	archive, err := zip.NewReader(bytes.NewReader([]byte(body)), int64(len(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"site/docs/": "", "site/docs/a b.txt": "a b", "site/docs/tool.exe": "MZ", "site/index.html": "<script>alert(1)</script>"}
+	if runtime.GOOS != "windows" {
+		want["site/<img src=x onerror=alert(1)>.txt"] = "html name"
+		want["site/javascript:alert(1)"] = "colon name"
+	}
+	var names []string
+	for _, entry := range archive.File {
+		names = append(names, entry.Name)
+		file, err := entry.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		content, err := io.ReadAll(file) // checks the CRC too
+		if err != nil || string(content) != want[entry.Name] {
+			t.Errorf("%s: %q, %v", entry.Name, content, err)
+		}
+		file.Close()
+	}
+	if len(names) != len(want) || slices.ContainsFunc(names, func(name string) bool { _, ok := want[name]; return !ok }) {
+		t.Fatalf("the zip has %q", names)
+	}
+}

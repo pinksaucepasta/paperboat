@@ -748,10 +748,28 @@ class FakeCore implements Core {
   Future<String> machineInboxDownload(
     String machineId,
     String fileId,
-    String name,
-  ) async {
-    calls.add('machines.inboxDownload $machineId $fileId');
+    String name, {
+    String path = '',
+  }) async {
+    calls.add(
+      'machines.inboxDownload $machineId $fileId${path.isEmpty ? '' : ' $path'}',
+    );
     return 'd1';
+  }
+
+  /// What `machines.inboxFolder` answers, by the path inside the folder.
+  var remoteFolders = <String, List<RemoteFile>>{};
+
+  @override
+  Future<RemoteInbox> machineInboxFolder(
+    String machineId,
+    String fileId,
+    String path,
+  ) async {
+    calls.add('machines.inboxFolder $machineId $fileId $path');
+    final items = remoteFolders[path];
+    if (items == null) throw failure('not_found', 'It was removed.');
+    return RemoteInbox(items, total: items.length);
   }
 
   @override

@@ -457,16 +457,31 @@ class ChannelCore implements Core {
   Future<String> machineInboxDownload(
     String machineId,
     String fileId,
-    String name,
-  ) async =>
+    String name, {
+    String path = '',
+  }) async =>
       asText(
         (await _call('machines.inboxDownload', {
           'machineId': machineId,
           'fileId': fileId,
           'name': name,
+          if (path.isNotEmpty) 'path': path,
         }))['transferId'],
       ) ??
       '';
+
+  @override
+  Future<RemoteInbox> machineInboxFolder(
+    String machineId,
+    String fileId,
+    String path,
+  ) async => RemoteInbox.fromJson(
+    await _call('machines.inboxFolder', {
+      'machineId': machineId,
+      'fileId': fileId,
+      'path': path,
+    }),
+  );
 
   @override
   Future<DeleteResult> machineInboxDelete(

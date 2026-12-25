@@ -25,25 +25,29 @@ function save(blob: Blob, name: string) {
 }
 
 /**
- * Downloads an Inbox file from its machine over the encrypted channel, then hands it to the browser to save. A notice
- * shows how far it is, wherever in the console the person goes meanwhile; a failed download continues with Try again.
+ * Downloads an Inbox file, the file at `path` inside a folder there, or a whole folder (as a tar) from its machine over the
+ * encrypted channel, then hands it to the browser to save. A notice shows how far it is, wherever in the console the person
+ * goes meanwhile; a failed download continues with Try again.
  */
-export function downloadInboxFile(machine: { id: string }, workspace: string, file: InboxFile) {
-  const key = `${machine.id}/${file.id}`
+export function downloadInboxFile(machine: { id: string }, workspace: string, file: InboxFile, path?: string) {
+  const key = `${machine.id}/${file.id}${path ? `/${path}` : ""}`
   if (active.has(key)) return
   let shown = false
+  // A folder's size is known with its first bytes.
+  let total = file.folder && !path ? Infinity : file.size
   const notice = (received: number) => {
     toast.loading(`Downloading ${file.name}`, {
       id: key,
-      description: `${formatBytes(received)} of ${formatBytes(file.size)}`,
+      description: Number.isFinite(total) ? `${formatBytes(received)} of ${formatBytes(total)}` : undefined,
       duration: Infinity,
       action: { label: "Cancel", onClick: () => download.cancel() },
     })
     shown = true
   }
   let received = 0
-  const download = inboxDownload({ machineId: machine.id, workspace, file }, (bytes) => {
+  const download = inboxDownload({ machineId: machine.id, workspace, file, path }, (bytes, size) => {
     received = bytes
+    total = size
     if (shown) notice(bytes)
   })
   const run = async () => {

@@ -187,7 +187,7 @@ type IngressBinding struct {
 	IdleTimeoutMS int32  `json:"idle_timeout_ms,omitempty"` // udp: how long a silent client keeps its flow
 }
 
-// HTTPOriginScheme reports whether an http route may have this origin: a web server, a Unix socket, or one Inbox file.
+// HTTPOriginScheme reports whether an http route may have this origin: a web server, a Unix socket, or files and folders of the Inbox.
 func HTTPOriginScheme(scheme string) bool {
 	switch scheme {
 	case "http", "https", "h2c", "unix", "file":
@@ -214,8 +214,7 @@ func (b IngressBinding) Validate() error {
 			return ErrIngressDenied
 		}
 	} else if b.OriginScheme == "file" {
-		// One Inbox file id on the host (16 lowercase hex); the host resolves it in its Inbox folder.
-		if b.Protocol != "http" || len(b.OriginAddress) != 16 || strings.Trim(b.OriginAddress, "0123456789abcdef") != "" {
+		if b.Protocol != "http" || SharedFileIDs(b.OriginAddress) == nil {
 			return ErrIngressDenied
 		}
 	} else {

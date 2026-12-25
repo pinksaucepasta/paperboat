@@ -67,7 +67,7 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
       context,
       title: files.length == 1
           ? 'Delete ${files.first.name}?'
-          : 'Delete ${files.length} files?',
+          : 'Delete ${files.length} ${files.any((f) => f.folder) ? 'files and folders' : 'files'}?',
       body:
           '${files.length == 1 ? 'It’s' : 'They’re'} removed from $alias’s Inbox. This can’t be undone.',
       action: 'Delete',
@@ -79,42 +79,6 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
         showMessage(
           context,
           'Couldn’t delete ${result.failed.length} of ${files.length}: ${result.failed.first.message}',
-        );
-      }
-    } catch (e) {
-      if (context.mounted) showMessage(context, errorText(e));
-    }
-  }
-
-  /// [open]: a tap on the row. The file is copied to this device and opened once it is saved, as a file manager does;
-  /// the menu's Download only copies it.
-  Future<void> _download(
-    BuildContext context,
-    String machineId,
-    RemoteFile file, {
-    bool open = false,
-  }) async {
-    final files = AppScope.of(context).files;
-    try {
-      await files.download(
-        machineId,
-        file,
-        whenSaved: !open
-            ? null
-            : (inboxId) async {
-                try {
-                  await files.open(inboxId);
-                } catch (e) {
-                  if (context.mounted) showMessage(context, errorText(e));
-                }
-              },
-      );
-      if (context.mounted) {
-        showMessage(
-          context,
-          open
-              ? 'Downloading ${file.name}. It opens when it is saved.'
-              : 'Downloading ${file.name}',
         );
       }
     } catch (e) {
@@ -168,7 +132,14 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
                       selecting: _model.selected.isNotEmpty,
                       selected: _model.selected.contains(f.id),
                       onToggle: () => _model.toggle(f.id),
-                      onOpen: () => _download(context, id, f, open: true),
+                      onOpen: f.folder
+                          ? () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    RemoteFolderScreen(machineId: id, folder: f),
+                              ),
+                            )
+                          : () => _download(context, id, f, open: true),
                       onDownload: () => _download(context, id, f),
                       onShare: () => showShareDialog(context, id, f),
                       onDelete: () => _delete(context, alias, [f]),
@@ -219,12 +190,52 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
                 vertical: Space.x1,
               ),
               child: Text(
-                'Showing the newest 200 files of $alias’s Inbox.',
+                'Showing the newest 200 files and folders of $alias’s Inbox.',
                 style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
               ),
             ),
         ];
     }
+  }
+}
+
+/// [open]: a tap on the row. The file is copied to this device and opened once it is saved, as a file manager does;
+/// the menu's Download only copies it. [folderId] and [path]: a file inside a folder there.
+Future<void> _download(
+  BuildContext context,
+  String machineId,
+  RemoteFile file, {
+  bool open = false,
+  String? folderId,
+  String path = '',
+}) async {
+  final files = AppScope.of(context).files;
+  try {
+    await files.download(
+      machineId,
+      file,
+      folderId: folderId,
+      path: path,
+      whenSaved: !open
+          ? null
+          : (inboxId) async {
+              try {
+                await files.open(inboxId);
+              } catch (e) {
+                if (context.mounted) showMessage(context, errorText(e));
+              }
+            },
+    );
+    if (context.mounted) {
+      showMessage(
+        context,
+        open
+            ? 'Downloading ${file.name}. It opens when it is saved.'
+            : 'Downloading ${file.name}',
+      );
+    }
+  } catch (e) {
+    if (context.mounted) showMessage(context, errorText(e));
   }
 }
 
@@ -325,23 +336,25 @@ class _RemoteRow extends StatelessWidget {
   const _RemoteRow({
     super.key,
     required this.file,
-    required this.selecting,
-    required this.selected,
-    required this.onToggle,
+    this.selecting = false,
+    this.selected = false,
+    this.onToggle,
     required this.onOpen,
     required this.onDownload,
-    required this.onShare,
-    required this.onDelete,
+    this.onShare,
+    this.onDelete,
   });
 
   final RemoteFile file;
   final bool selecting;
   final bool selected;
-  final VoidCallback onToggle;
+  final VoidCallback? onToggle;
   final VoidCallback onOpen;
   final VoidCallback onDownload;
-  final VoidCallback onShare;
-  final VoidCallback onDelete;
+
+  /// Null inside a folder: only what the Inbox itself holds is shared or deleted.
+  final VoidCallback? onShare;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -349,26 +362,41 @@ class _RemoteRow extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final received = file.receivedAt;
     final details = [
-      if (formatBytes(file.size).isNotEmpty) formatBytes(file.size),
+      if (file.folder && onShare != null)
+        '${file.items}${file.items >= 1000 ? '+' : ''} ${file.items == 1 ? 'item' : 'items'}'
+      else if (!file.folder && formatBytes(file.size).isNotEmpty)
+        formatBytes(file.size),
       if (received != null) relativeTime(received, DateTime.now()),
     ].join(' · ');
     return TapRow(
       onTap: selecting ? onToggle : onOpen,
       onLongPress: onToggle,
-      trailing: selecting
+      trailing: selecting || file.folder && onShare == null
           ? null
           : PopupMenuButton<_Action>(
               tooltip: 'Actions for ${file.name}',
               icon: const Icon(Icons.more_vert),
               onSelected: (a) => switch (a) {
                 _Action.download => onDownload(),
-                _Action.share => onShare(),
-                _Action.delete => onDelete(),
+                _Action.share => onShare?.call(),
+                _Action.delete => onDelete?.call(),
               },
-              itemBuilder: (context) => const [
-                PopupMenuItem(value: _Action.download, child: Text('Download')),
-                PopupMenuItem(value: _Action.share, child: Text('Share link…')),
-                PopupMenuItem(value: _Action.delete, child: Text('Delete')),
+              itemBuilder: (context) => [
+                if (!file.folder)
+                  const PopupMenuItem(
+                    value: _Action.download,
+                    child: Text('Download'),
+                  ),
+                if (onShare != null)
+                  const PopupMenuItem(
+                    value: _Action.share,
+                    child: Text('Share link…'),
+                  ),
+                if (onDelete != null)
+                  const PopupMenuItem(
+                    value: _Action.delete,
+                    child: Text('Delete'),
+                  ),
               ],
             ),
       child: Row(
@@ -382,7 +410,7 @@ class _RemoteRow extends StatelessWidget {
               ),
             )
           else ...[
-            FileTile(name: file.name),
+            FileTile(name: file.name, folder: file.folder),
             const SizedBox(width: Space.x3),
           ],
           Expanded(
@@ -404,6 +432,125 @@ class _RemoteRow extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// One level of a folder in a machine's Inbox: its folders open in turn, its files open as those of the Inbox do.
+class RemoteFolderScreen extends StatefulWidget {
+  const RemoteFolderScreen({
+    super.key,
+    required this.machineId,
+    required this.folder,
+    this.path = '',
+  });
+
+  final String machineId;
+
+  /// The folder in the Inbox; [path] is where inside it this screen is, '' for itself.
+  final RemoteFile folder;
+  final String path;
+
+  @override
+  State<RemoteFolderScreen> createState() => _RemoteFolderScreenState();
+}
+
+class _RemoteFolderScreenState extends State<RemoteFolderScreen> {
+  late Future<RemoteInbox> _listing = _load();
+
+  Future<RemoteInbox> _load() => AppScope.read(context).files
+      .openFolder(widget.machineId, widget.folder.id, widget.path)
+      .timeout(RemoteInboxModel.loadTimeout);
+
+  void _open(RemoteFile file, {bool open = true}) {
+    final path = widget.path.isEmpty
+        ? file.name
+        : '${widget.path}/${file.name}';
+    if (file.folder) {
+      unawaited(
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => RemoteFolderScreen(
+              machineId: widget.machineId,
+              folder: widget.folder,
+              path: path,
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    unawaited(
+      _download(
+        context,
+        widget.machineId,
+        file,
+        open: open,
+        folderId: widget.folder.id,
+        path: path,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = widget.path.isEmpty
+        ? widget.folder.name
+        : widget.path.split('/').last;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+        actions: [
+          if (widget.path.isEmpty)
+            IconButton(
+              tooltip: 'Share link…',
+              icon: const Icon(Icons.share_outlined),
+              onPressed: () =>
+                  showShareDialog(context, widget.machineId, widget.folder),
+            ),
+        ],
+      ),
+      body: FutureBuilder<RemoteInbox>(
+        future: _listing,
+        builder: (context, answer) {
+          if (answer.connectionState != ConnectionState.done) {
+            return const DelayedSkeleton(child: TwoLineListSkeleton(rows: 5));
+          }
+          final error = answer.error;
+          if (error != null) {
+            return LoadError(
+              what: name,
+              message: errorText(error),
+              onRetry: () => setState(() => _listing = _load()),
+            );
+          }
+          final listing = answer.requireData;
+          if (listing.items.isEmpty) {
+            return const Center(child: Text('This folder is empty'));
+          }
+          return ListView.builder(
+            padding: Space.list(context),
+            itemCount: listing.items.length + (listing.truncated ? 1 : 0),
+            itemBuilder: (context, i) {
+              if (i == listing.items.length) {
+                return Padding(
+                  padding: const EdgeInsets.all(Space.x4),
+                  child: Text(
+                    'Showing the first ${listing.items.length} of ${listing.total}.',
+                  ),
+                );
+              }
+              final file = listing.items[i];
+              return _RemoteRow(
+                key: ValueKey(file.name),
+                file: file,
+                onOpen: () => _open(file),
+                onDownload: () => _open(file, open: false),
+              );
+            },
+          );
+        },
       ),
     );
   }

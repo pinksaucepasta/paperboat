@@ -17,12 +17,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/spf13/cobra"
 )
-
-// maximumShared is how many files and folders one link takes; the server's share route holds to it.
-const maximumShared = 100
 
 // shareLifetime is how long a link lasts when nobody chooses, as in the console's Share dialog.
 const shareLifetime = 24 * time.Hour
@@ -46,8 +44,8 @@ func shareArgs(command *cobra.Command, args []string) error {
 	if len(args) == 0 {
 		return localArgumentError("Name the file or folder to share. For example: `" + command.CommandPath() + " report.pdf`")
 	}
-	if len(args) > maximumShared {
-		return localArgumentError(fmt.Sprintf("One link takes at most %d files and folders. Put them in one folder and share that.", maximumShared))
+	if len(args) > connectorprotocol.MaxSharedFiles {
+		return localArgumentError(fmt.Sprintf("One link takes at most %d files and folders. Put them in one folder and share that.", connectorprotocol.MaxSharedFiles))
 	}
 	for _, arg := range args {
 		if isAppAddress(arg) {

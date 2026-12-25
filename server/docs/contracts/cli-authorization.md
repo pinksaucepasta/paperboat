@@ -31,7 +31,7 @@ An `app` device (the Paperboat app) requests exactly `account:read`, `machines:r
 `machines:connect`, `session:refresh`, `tunnels:read` and `inbox:share`.
 `inbox:share` narrows `tunnels:write`: it is requestable only where `tunnels:write` is
 allowed, is not part of the configured set above, and is accepted on one route only,
-`POST /v1/machines/{machine_id}/inbox/{file_id}/share`, with that route's Inbox authorization.
+`POST /v1/machines/{machine_id}/inbox/share`, with that route's Inbox authorization.
 
 Native send setup (`POST /v1/sends/prepare`) needs the file-transfer
 descriptor's `machines:connect` bearer scope; it introduces no new scope.

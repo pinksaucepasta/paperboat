@@ -17,7 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
-// InboxAPI is what the server may ask a machine about its Inbox: one file's size, and to hold a file for an app. Names
+// InboxAPI is what the server may ask a machine about its Inbox: the size of one file or folder, and to hold a file for an app. Names
 // and contents pass only between the machine and the person's own client (shared/machinechannel, inbox/native).
 type InboxAPI interface {
 	Size(context.Context, inboxdispatch.Request) (int64, error)
@@ -46,7 +46,7 @@ func inboxRequest(r *http.Request, principalID string) inboxdispatch.Request {
 // and machines are private.
 func authorizeInbox(w http.ResponseWriter, r *http.Request, machines inboxAuthority, userID string, file bool) bool {
 	if file && !inboxFileID.MatchString(r.PathValue("file_id")) {
-		writeError(w, r, http.StatusNotFound, "inbox_file_not_found", "That file is not in the machine's Inbox.")
+		writeError(w, r, http.StatusNotFound, "inbox_file_not_found", "That file or folder is not in the machine's Inbox.")
 		return false
 	}
 	if err := machines.CanManageInbox(r.Context(), userID, r.PathValue("machine_id")); err != nil {
@@ -63,7 +63,7 @@ func authorizeInbox(w http.ResponseWriter, r *http.Request, machines inboxAuthor
 func writeInboxDispatchError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, inboxdispatch.ErrFileNotFound):
-		writeError(w, r, http.StatusNotFound, "inbox_file_not_found", "That file is no longer in the machine's Inbox.")
+		writeError(w, r, http.StatusNotFound, "inbox_file_not_found", "That file or folder is no longer in the machine's Inbox.")
 	case errors.Is(err, inboxdispatch.ErrMachineOffline):
 		writeError(w, r, http.StatusConflict, "machine_offline", "The machine is offline or is not receiving files. Its Inbox can be read again when it is back.")
 	case errors.Is(err, inboxdispatch.ErrCapabilityDisabled):

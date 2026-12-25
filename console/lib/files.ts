@@ -3,6 +3,7 @@
 import { queryOptions } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
 import { api, idempotencyKey, type Data, type Schemas } from "@/lib/api"
+import { formatBytes } from "@/lib/format"
 import { vaultCrypto } from "@/lib/envvault/crypto"
 import { pipedInboxFile } from "@/lib/inbox-download"
 import { inboxBasename, InboxUploadFailed, uploadToInbox } from "@/lib/terminal/inbox-upload"
@@ -19,8 +20,17 @@ import { resourceId, type OperationOrResource, type Tunnel } from "@/lib/tunnels
  * unavailable until it is back.
  */
 
-export type InboxFile = { id: string; name: string; size: number; received_at: string }
-/** A machine's Inbox right now, newest first (`total`; the list holds the newest 200). */
+export type InboxFile = {
+  id: string
+  name: string
+  /** 0 for a folder. */
+  size: number
+  received_at: string
+  folder?: boolean
+  /** What a folder in the Inbox holds itself, counted up to 1,000. */
+  items?: number
+}
+/** A machine's Inbox right now, newest first (`total`; the list holds the newest 200), or one level of a folder in it. */
 export type InboxListing = { total: number; items: InboxFile[] }
 
 /** A Team Inbox request as `GET /v1/team-inbox/requests` lists it (teaminbox.Request). */
@@ -175,6 +185,33 @@ export const fileKeys = {
 const listInbox = (machineId: string, workspace: string) =>
   machines.request<InboxListing>(machineId, workspace, { action: "inbox-list" })
 
+/** One level of a folder in an Inbox: `path` is slash-separated, "" for the folder itself. At most 1,000 of `total`. */
+export const listInboxFolder = (machineId: string, workspace: string, folderId: string, path: string) =>
+  machines.request<InboxListing>(machineId, workspace, {
+    action: "inbox-list",
+    file_id: folderId,
+    ...(path && { path }),
+  })
+
+/** The first level of a folder in an Inbox, read live from the machine. */
+export const inboxFolderQuery = (machineId: string, workspace: string, folderId: string) =>
+  queryOptions({
+    queryKey: [...fileKeys.inboxes, machineId, folderId],
+    queryFn: () => listInboxFolder(machineId, workspace, folderId, ""),
+    // An open tree keeps what it has: refreshing under it would close the folders opened in it.
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false,
+  })
+
+/** How large it is, as a row says it: a folder by what it holds. */
+export function inboxSize({ size, folder, items = 0 }: Pick<InboxFile, "size" | "folder" | "items">) {
+  if (!folder) return formatBytes(size)
+  return `${items.toLocaleString("en")}${items >= 1000 ? "+" : ""} ${items === 1 ? "item" : "items"}`
+}
+
 /** One machine's Inbox, read live from the machine, newest first. */
 export const inboxQuery = (machineId: string, workspace: string) =>
   queryOptions({
@@ -266,10 +303,10 @@ function inboxSendFailure(code: string | undefined, from: string, to: string) {
       return `${to} is offline. Try again when it is back.`
     case "destination_storage_full":
     case "destination_cannot_store":
-      return `${to} has no room for this file.`
+      return `${to} has no room for it.`
     case "destination_file_system_limit":
     case "file_transfer_limit_exceeded":
-      return `This file is too large to send to ${to}.`
+      return `It is too large to send to ${to}.`
     case "destination_busy":
       return `${to} is receiving too many files. Try again in a moment.`
     default:
@@ -330,8 +367,8 @@ export function sendInboxFile(
     if (canceled) return
     if (answer.state === "failed") throw new Error(inboxSendFailure(answer.error, from.alias, to.label))
     if (answer.state !== "not_signed_in") return
-    // The page can only carry a file to a machine that is on.
-    if (to.holderId !== undefined)
+    // The page can only carry a file, not a folder, and only to a machine that is on.
+    if (file.folder || to.holderId !== undefined)
       throw new Error(`${from.alias} isn’t signed in to pb as you. Run pb login there, then send again.`)
 
     onUpdate({ by: "page", fraction: 0 })
@@ -393,16 +430,17 @@ export function sendForLater(
   return { done, cancel: upload.cancel }
 }
 
-/** Serves an Inbox file at a temporary tunnel, as Share a file does, without uploading it again. */
-export const shareInboxFile = async (
+/** One link (a temporary tunnel) to 1 to 100 files and folders already in a machine's Inbox. */
+export const shareInboxFiles = async (
   machineId: string,
-  fileId: string,
+  fileIds: string[],
   input: { access: Tunnel["access_mode"]; hours: number; workspace: string },
 ) =>
   resourceId(
     await post<OperationOrResource>(
-      `${filePath(machineId, fileId)}/share?${new URLSearchParams({ workspace: input.workspace })}`,
+      `machines/${encodeURIComponent(machineId)}/inbox/share?${new URLSearchParams({ workspace: input.workspace })}`,
       {
+        file_ids: fileIds,
         access_mode: input.access,
         expires_at: new Date(Date.now() + input.hours * 3_600_000).toISOString(),
       },
@@ -422,7 +460,7 @@ export const decideRequest = (request: InboxRequest, decision: "approve" | "decl
 export function shareNewFile(
   input: { machine: { id: string }; workspace: string; file: File; access: Tunnel["access_mode"]; hours: number },
   onProgress: (fraction: number) => void,
-  steps = { upload: uploadToInbox, list: listInbox, share: shareInboxFile },
+  steps = { upload: uploadToInbox, list: listInbox, share: shareInboxFiles },
 ): { done: Promise<string>; cancel: () => void } {
   const upload = steps.upload(input.machine, input.workspace, [input.file], ({ transferredBytes, totalBytes }) =>
     onProgress(totalBytes ? transferredBytes / totalBytes : 0),
@@ -435,7 +473,7 @@ export function shareNewFile(
       throw new Error(
         `${input.file.name} reached the machine but isn't in its Inbox yet. Share it from its row in a moment.`,
       )
-    return steps.share(input.machine.id, item.id, {
+    return steps.share(input.machine.id, [item.id], {
       access: input.access,
       hours: input.hours,
       workspace: input.workspace,

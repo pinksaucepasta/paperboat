@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -772,7 +773,7 @@ func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 	deadline := now.Add(8 * time.Hour)
 	lease := api.TunnelLease{
 		ID: "prv_01", AccountID: "acct_me", ActorID: "acct_me",
-		OwnerMachineID: "mch_1", OwnerSessionID: "console_01", OwnerSessionKind: "foreground", Target: api.TunnelTarget{Scheme: "file", Address: "0123456789abcdef"},
+		OwnerMachineID: "mch_1", OwnerSessionID: "console_01", OwnerSessionKind: "foreground", Target: api.TunnelTarget{Scheme: "file", Address: "0123456789abcdef,fedcba9876543210"},
 		AccessMode: "private", Endpoint: "https://quiet-river-7.tunnel.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), UserDeadline: &deadline,
 		State: "connecting", CreatedAt: now, LastRenewedAt: now, Generation: 1, ETag: `"ptv1:tunnel:cHJ2XzAx:1"`,
 	}
@@ -781,17 +782,18 @@ func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 	var gets atomic.Int32
 	c, _ := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.Method == http.MethodPost && r.URL.Path == "/v1/machines/mch_1/inbox/0123456789abcdef/share":
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/machines/mch_1/inbox/share":
 			if code := refusal.Load().(string); code != "" {
 				status := map[string]int{"file_too_large": 413, "machine_offline": 409, "insufficient_scope": 403, "inbox_file_not_found": 404, "not_on_this_server": 404}[code]
 				refuse(w, status, code)
 				return
 			}
 			var body struct {
+				FileIDs    []string  `json:"file_ids"`
 				AccessMode string    `json:"access_mode"`
 				ExpiresAt  time.Time `json:"expires_at"`
 			}
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.AccessMode != "private" || r.Header.Get("Idempotency-Key") == "" ||
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.AccessMode != "private" || !slices.Equal(body.FileIDs, []string{"0123456789abcdef", "fedcba9876543210"}) || r.Header.Get("Idempotency-Key") == "" ||
 				body.ExpiresAt.Sub(time.Now().Add(8*time.Hour)).Abs() > time.Minute {
 				t.Errorf("share body = %+v key %q (%v)", body, r.Header.Get("Idempotency-Key"), err)
 			}
@@ -809,7 +811,7 @@ func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
 		}
 	})
-	out := call(t, c, "machines.inboxShare", `{"machineId":"mch_1","fileId":"0123456789abcdef","accessMode":"private","lifetimeHours":8}`)
+	out := call(t, c, "machines.inboxShare", `{"machineId":"mch_1","fileIds":["0123456789abcdef","fedcba9876543210"],"accessMode":"private","lifetimeHours":8}`)
 	if out["url"] != "https://quiet-river-7.tunnel.example.test" || out["accessMode"] != "private" || out["expiresAt"] != deadline.Format(time.RFC3339) || gets.Load() != 2 {
 		t.Fatalf("machines.inboxShare = %v after %d reads", out, gets.Load())
 	}
@@ -821,7 +823,7 @@ func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 		"not_on_this_server":   {"not_on_this_server", "does not have this"},
 	} {
 		refusal.Store(code)
-		_, err := c.Call("machines.inboxShare", `{"machineId":"mch_1","fileId":"0123456789abcdef","accessMode":"public","lifetimeHours":1}`)
+		_, err := c.Call("machines.inboxShare", `{"machineId":"mch_1","fileIds":["0123456789abcdef","fedcba9876543210"],"accessMode":"public","lifetimeHours":1}`)
 		var shown struct{ Code, Message string }
 		if err != nil {
 			_ = json.Unmarshal([]byte(err.Error()), &shown)
@@ -831,9 +833,10 @@ func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{
-		`{"machineId":"mch_1","fileId":"0123456789abcdef","accessMode":"public","lifetimeHours":2}`,
-		`{"machineId":"mch_1","fileId":"0123456789abcdef","accessMode":"team","lifetimeHours":1}`,
-		`{"machineId":"mch_1","fileId":"../x","accessMode":"public","lifetimeHours":1}`,
+		`{"machineId":"mch_1","fileIds":["0123456789abcdef","fedcba9876543210"],"accessMode":"public","lifetimeHours":2}`,
+		`{"machineId":"mch_1","fileIds":["0123456789abcdef","fedcba9876543210"],"accessMode":"team","lifetimeHours":1}`,
+		`{"machineId":"mch_1","fileIds":["0123456789abcdef","../x"],"accessMode":"public","lifetimeHours":1}`,
+		`{"machineId":"mch_1","fileIds":[],"accessMode":"public","lifetimeHours":1}`,
 	} {
 		if code := callCode(c, "machines.inboxShare", bad); code != "invalid_request" {
 			t.Errorf("machines.inboxShare %s = %q", bad, code)

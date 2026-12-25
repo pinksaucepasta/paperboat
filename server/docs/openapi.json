@@ -4834,7 +4834,8 @@
               "address": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 512
+                "maxLength": 1699,
+                "description": "For scheme file, the Inbox file ids joined by commas."
               },
               "host_header": {
                 "type": "string",
@@ -58969,7 +58970,7 @@
         ]
       }
     },
-    "/v1/machines/{machine_id}/inbox/{file_id}/share": {
+    "/v1/machines/{machine_id}/inbox/share": {
       "parameters": [
         {
           "name": "machine_id",
@@ -58978,20 +58979,11 @@
           "schema": {
             "type": "string"
           }
-        },
-        {
-          "name": "file_id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{16}$"
-          }
         }
       ],
       "post": {
-        "summary": "Share one Paperboat Inbox file as a link",
-        "description": "Creates a temporary tunnel whose origin is that Inbox file on that machine (target scheme file, address the file id): the machine serves the file itself; the server asks it only for the file's size, never its name or bytes. HTML, Markdown, PDF, images and text open in the browser (HTML and SVG under a sandboxing Content-Security-Policy); anything else downloads. The file stays in the Inbox when the link ends. Needs the Inbox authority and the tunnel authority of POST /v1/tunnels, counts toward the plan's running tunnels, and answers like it. Errors: 404 inbox_file_not_found or user_machine_not_found, 409 machine_offline or a plan limit, 413 file_too_large (over tunnel.shared_file_max_bytes).",
+        "summary": "Share files and folders of a Paperboat Inbox as one link",
+        "description": "Creates one temporary tunnel whose origin is those files and folders of that machine's Inbox (target scheme file, address their ids joined by commas): the machine serves them itself; the server asks it only for sizes, never a name or bytes. One file opens or downloads at the link. A folder, or several items, open as a page that lists them, with their folders, their files and a zip of everything; hidden files and links are left out. HTML, Markdown, PDF, images and text open in the browser (HTML and SVG under a sandboxing Content-Security-Policy); anything else downloads. An item deleted from the Inbox leaves the page, and the link answers 404 when none is left. The files stay in the Inbox when the link ends. Needs the Inbox authority and the tunnel authority of POST /v1/tunnels, counts toward the plan's running tunnels, and answers like it. Errors: 404 inbox_file_not_found or user_machine_not_found, 409 machine_offline or a plan limit, 413 file_too_large (all together over tunnel.shared_file_max_bytes).",
         "security": [
           {
             "cookieSession": [],
@@ -59004,7 +58996,7 @@
         "x-required-bearer-scopes": [
           "tunnels:write"
         ],
-        "operationId": "post_v1_user_machines_machine_id_inbox_file_id_share",
+        "operationId": "post_v1_user_machines_machine_id_inbox_share",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -59028,9 +59020,20 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [
+                  "file_ids",
                   "expires_at"
                 ],
                 "properties": {
+                  "file_ids": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{16}$"
+                    }
+                  },
                   "access_mode": {
                     "type": "string",
                     "enum": [
