@@ -204,3 +204,20 @@ func TestSeveralSharedItems(t *testing.T) {
 		}
 	}
 }
+
+func TestSharedFolderZipsAreBounded(t *testing.T) {
+	root, id := sharedFolderFixture(t)
+	for range cap(zipSlots) {
+		zipSlots <- struct{}{}
+	}
+	response, _ := getShared(t, root, id, "/?zip")
+	for range cap(zipSlots) {
+		<-zipSlots
+	}
+	if response.StatusCode != http.StatusServiceUnavailable || response.Header.Get("Retry-After") == "" {
+		t.Fatalf("one too many: %d %v", response.StatusCode, response.Header)
+	}
+	if response, _ := getShared(t, root, id, "/?zip"); response.StatusCode != http.StatusOK {
+		t.Fatalf("after the others ended: %d", response.StatusCode)
+	}
+}

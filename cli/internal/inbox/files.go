@@ -74,7 +74,7 @@ func delivered(inbox *os.Root) ([]File, error) {
 		if !deliveredName(entry.Name()) || entry.Type() != fs.ModeDir && !entry.Type().IsRegular() {
 			continue
 		}
-		if info, err := entry.Info(); err == nil {
+		if info, err := entry.Info(); err == nil && !sharedfolder.HiddenAttribute(info) {
 			files = append(files, fileOf(info))
 		}
 	}
