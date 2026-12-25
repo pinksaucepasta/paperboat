@@ -15,9 +15,8 @@ import { ListToolbar } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { StatusDot } from "@/components/status-dot"
 import { RememberedEmpty } from "@/components/remembered-empty"
-import { TableRowsSkeleton } from "@/components/skeletons"
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { ListHead, ListTable } from "@/components/list-table"
+import { Table } from "@/components/data-table"
 
 /**
  * For pages that show one machine at a time (Files): the workspace's machines to pick from,
@@ -79,59 +78,48 @@ export function MachineChooser({ href, action }: { href: (id: string) => string;
         {action}
       </ListToolbar>
       {!(machines.isError && !machines.data) && (
-        <ListTable>
-          <colgroup>
-            <col />
-            <col className="hidden w-[30%] sm:table-column" />
-          </colgroup>
-          <ListHead>
-            <th>Machine</th>
-            <th className="hidden sm:table-cell">System</th>
-          </ListHead>
-          <tbody className="divide-y divide-divider border-b border-divider">
-            {machines.isPending ? (
-              <TableRowsSkeleton
-                rows={lastRows ?? 6}
-                list="machine-chooser:{workspace}"
-                columns={[
-                  { bar: "w-36", dot: true },
-                  { className: "hidden sm:table-cell", bar: "w-24" },
-                ]}
-              />
-            ) : (
-              shown.map((machine) => (
-                <tr
-                  key={machine.id}
-                  className="group relative transition-colors focus-within:bg-surface hover:bg-surface [&>td]:h-14 [&>td]:px-3"
-                >
-                  <td>
-                    <div className="flex h-[1lh] min-w-0 items-center gap-2">
-                      <Link
-                        href={href(machine.id)}
-                        data-machine
-                        className={cn(
-                          "min-w-0 font-medium outline-none after:absolute after:inset-0",
-                          !machine.online && "text-muted-foreground",
-                        )}
-                      >
-                        <span className="block truncate-x trim-cap">{machine.alias}</span>
-                      </Link>
-                      {/* The dot says offline; since when is on the machine's page. */}
-                      <span role="img" aria-label={machine.online ? "Online" : "Offline"}>
-                        <StatusDot online={machine.online} letters="small" />
-                      </span>
-                    </div>
-                  </td>
-                  <td className="hidden truncate text-muted-foreground sm:table-cell">
-                    {machine.reach
-                      ? reachLabel(machine.reach)
-                      : `${formatPlatform(machine.platform)} · ${machine.architecture}`}
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </ListTable>
+        <Table
+          lastLine
+          items={machines.isPending ? undefined : shown}
+          rowKey={(machine) => machine.id}
+          rowProps={() => ({ className: "focus-within:bg-surface" })}
+          placeholders={lastRows ?? 6}
+          countKey="machine-chooser:{workspace}"
+          columns={[
+            {
+              header: "Machine",
+              bar: "w-36",
+              dot: true,
+              cell: (machine) => (
+                <div className="flex h-[1lh] min-w-0 items-center gap-2">
+                  <Link
+                    href={href(machine.id)}
+                    data-machine
+                    className={cn(
+                      "min-w-0 font-medium outline-none after:absolute after:inset-0",
+                      !machine.online && "text-muted-foreground",
+                    )}
+                  >
+                    <span className="block truncate-x trim-cap">{machine.alias}</span>
+                  </Link>
+                  {/* The dot says offline; since when is on the machine's page. */}
+                  <span role="img" aria-label={machine.online ? "Online" : "Offline"}>
+                    <StatusDot online={machine.online} letters="small" />
+                  </span>
+                </div>
+              ),
+            },
+            {
+              header: "System",
+              className: "hidden w-[30%] sm:table-cell",
+              bar: "w-24",
+              cell: (machine) =>
+                machine.reach
+                  ? reachLabel(machine.reach)
+                  : `${formatPlatform(machine.platform)} · ${machine.architecture}`,
+            },
+          ]}
+        />
       )}
       {machines.isError && <LoadError what="machines" error={machines.error} retry={() => machines.refetch()} />}
       {machines.isSuccess && shown.length === 0 && (

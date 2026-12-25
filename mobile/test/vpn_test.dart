@@ -93,6 +93,23 @@ void main() {
     expect(find.textContaining('Private DNS is set to'), findsNothing);
   });
 
+  testWidgets('a domain this phone does not take from the server is named', (
+    tester,
+  ) async {
+    final core = FakeCore();
+    final onMachines = core.onMachines;
+    core.onMachines = () async => MachineList(
+      (await onMachines()).machines,
+      refusedDomain: 'boats.example.net',
+    );
+    await pumpApp(tester, core);
+    expect(
+      find.text('Names under boats.example.net don’t open on this phone'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('The server’s admin can use'), findsOneWidget);
+  });
+
   testWidgets('tapping while on turns it off', (tester) async {
     final core = FakeCore();
     await pumpApp(tester, core, stored: const {'vpnExplained': 'yes'});

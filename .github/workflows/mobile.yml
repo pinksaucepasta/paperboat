@@ -105,6 +105,7 @@ jobs:
         uses: ./.github/actions/android-apk
         with:
           server-url: ${{ vars.PAPERBOAT_DEFAULT_SERVER_URL }}
+          local-access-domain: ${{ vars.PAPERBOAT_DEFAULT_LOCAL_ACCESS_DOMAIN }}
           dsn: ${{ vars.SENTRY_DSN_MOBILE }}
       - id: resize
         if: ${{ !cancelled() }}

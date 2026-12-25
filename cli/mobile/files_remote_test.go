@@ -816,7 +816,7 @@ func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 		t.Fatalf("machines.inboxShare = %v after %d reads", out, gets.Load())
 	}
 	for code, want := range map[string][2]string{
-		"file_too_large":       {"file_too_large", "only small files"}, // the shared-file cap, not the 2 GiB download cap
+		"file_too_large":       {"file_too_large", "too large to share as a link"}, // the shared-file cap, not the 2 GiB download cap
 		"machine_offline":      {"machine_offline", "offline"},
 		"insufficient_scope":   {"forbidden", "sign in again"}, // an app signed in before inbox:share
 		"inbox_file_not_found": {"not_found", "removed"},

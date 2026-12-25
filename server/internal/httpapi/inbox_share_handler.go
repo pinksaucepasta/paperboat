@@ -65,7 +65,7 @@ func userMachineInboxShare(machines inboxAuthority, inbox InboxAPI, leases Tunne
 			writeInboxDispatchError(w, r, err)
 			return
 		}
-		if err != nil || size > maxBytes {
+		if err != nil || size < 0 || size > maxBytes {
 			writeError(w, r, http.StatusRequestEntityTooLarge, "file_too_large", fmt.Sprintf("Up to %d MB can be shared as one link. Send more with pb send.", maxBytes>>20))
 			return
 		}

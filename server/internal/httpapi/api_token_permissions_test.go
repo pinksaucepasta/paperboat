@@ -84,7 +84,7 @@ func TestNoTokenBuysOrChangesSignIn(t *testing.T) {
 func TestTokenPermissionsPostgres(t *testing.T) {
 	f := newTokenWorkspaceFixture(t, func(store *db.DB, o *Options) {
 		o.Activity = activity.New(store, o.Config.Business)
-		o.EnvironmentVariables = environment.NewService(store, nil, nil, "http://127.0.0.1:8080")
+		o.EnvironmentVariables = environment.NewService(store, "http://127.0.0.1:8080")
 	})
 	team, other := f.teams[0], f.teams[1]
 	scope := workspace.Scope{ID: team, TeamID: team}

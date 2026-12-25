@@ -336,8 +336,6 @@ func DefaultDescriptors() []Descriptor {
 		{Name: "paperboat_runtime_terminal_compression_failures_total", Kind: Counter, Labels: map[string]map[string]bool{"stage": set("encode", "decode")}},
 		{Name: "paperboat_runtime_delivery_total", Kind: Counter, Labels: map[string]map[string]bool{"kind": set("runtime", "tunnel"), "result": set("delivered", "failed", "canceled")}},
 		{Name: "paperboat_runtime_cleanup_total", Kind: Counter, Labels: map[string]map[string]bool{"kind": set("upload", "update", "session"), "result": set("removed", "preserved", "failed")}},
-		{Name: "paperboat_runtime_serve_events_total", Kind: Counter, Labels: map[string]map[string]bool{"event": set("selection", "validation", "listener_start", "listener_stop", "tunnel_registration", "readiness", "ownership_transfer", "lease_acquire", "lease_renew", "lease_release", "lease_loss", "restart", "source_invalidation", "revoke", "drain", "cleanup", "orphan_cleanup"), "result": set("ok", "failed", "canceled", "timeout", "expired", "removed", "preserved")}},
-		{Name: "paperboat_runtime_serve_latency_seconds", Kind: Histogram, Labels: map[string]map[string]bool{"stage": set("selection", "validation", "readiness", "drain", "reconciliation"), "owner": set("foreground", "detached"), "result": set("ok", "failed", "canceled", "timeout")}},
 	}
 }
 

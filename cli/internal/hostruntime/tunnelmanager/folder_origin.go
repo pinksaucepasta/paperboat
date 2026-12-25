@@ -15,7 +15,6 @@ import (
 	"path"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/sharedfolder"
@@ -24,6 +23,9 @@ import (
 
 // sharedFolderLimit is the most entries one page of a shared folder lists; the zip has them all.
 const sharedFolderLimit = 1000
+
+// zipSlots bounds the zips this machine makes at once: a public link can be asked for any number of them.
+var zipSlots = make(chan struct{}, 8)
 
 // sharedItemsName is what several files and folders in one link are called together.
 const sharedItemsName = "Shared files"
@@ -135,6 +137,16 @@ func serveListing(w http.ResponseWriter, r *http.Request, name string, entries [
 // serveZip streams what fill adds as one zip, uncompressed: a visitor costs this machine a read, not its processor. A
 // file that cannot be read ends the connection, so the visitor's browser reports a failed download, never a short one.
 func serveZip(w http.ResponseWriter, r *http.Request, name string, fill func(*zip.Writer) error) {
+	if r.Method != http.MethodHead {
+		select {
+		case zipSlots <- struct{}{}:
+			defer func() { <-zipSlots }()
+		default:
+			w.Header().Set("Retry-After", "60")
+			http.Error(w, "Too many people are downloading everything right now. Try again in a minute, or download single files.", http.StatusServiceUnavailable)
+			return
+		}
+	}
 	sharedHeaders(w, "application/zip", "attachment", name+".zip")
 	if r.Method == http.MethodHead {
 		return
@@ -168,7 +180,7 @@ func zipItem(ctx context.Context, archive *zip.Writer, root string, item inbox.F
 			return err
 		}
 		defer file.Close()
-		return addToZip(ctx, archive, file, now.Name, now.ReceivedAt)
+		return addToZip(ctx, archive, file, now.Name, now)
 	}
 	folder, entry, err := inbox.OpenFolder(root, item.ID)
 	if err != nil {
@@ -188,22 +200,23 @@ func zipFolder(ctx context.Context, archive *zip.Writer, folder *os.Root, folder
 			_, err := archive.CreateHeader(&zip.FileHeader{Name: zipName + "/", Modified: info.ModTime()})
 			return errors.Join(err, ctx.Err())
 		}
-		file, _, err := inbox.OpenInFolder(folder, name)
+		file, now, err := inbox.OpenInFolder(folder, name)
 		if err != nil {
 			return err
 		}
 		defer file.Close()
-		return addToZip(ctx, archive, file, zipName, info.ModTime())
+		return addToZip(ctx, archive, file, zipName, now)
 	})
 }
 
-func addToZip(ctx context.Context, archive *zip.Writer, file io.Reader, name string, modified time.Time) error {
+// addToZip adds an opened file as it was when opened: one that grows meanwhile is cut off there, one that shrinks is an error.
+func addToZip(ctx context.Context, archive *zip.Writer, file io.Reader, name string, opened inbox.File) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	out, err := archive.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store, Modified: modified})
+	out, err := archive.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store, Modified: opened.ReceivedAt})
 	if err == nil {
-		_, err = io.Copy(out, file)
+		_, err = io.CopyN(out, file, opened.Size)
 	}
 	return err
 }

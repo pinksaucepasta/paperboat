@@ -23,10 +23,9 @@ import { Input } from "@/components/input"
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/sheet"
 import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
-import { TableRowsSkeleton } from "@/components/skeletons"
+import { Table } from "@/components/data-table"
 import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
-import { ListHead, ListRow, ListTable } from "@/components/list-table"
 
 export function State({ tone, label }: { tone: Tone; label: string }) {
   return (
@@ -94,6 +93,8 @@ export function DomainList({
   const lastRows = useLastCount(`domains:${title}`, rows?.length)
   const selected = list.data?.find((domain) => domain.id === open)
   const uses = domains.purposes.length > 1
+  const isDefault = ({ domain }: Row) =>
+    Boolean(server && (domain ? domain.default : !list.data?.some((each) => each.default)))
 
   return (
     <section id="domains" className="flex flex-col gap-3">
@@ -110,46 +111,70 @@ export function DomainList({
       />
 
       {(list.isPending || (rows && rows.length > 0)) && (
-        <ListTable>
-          <colgroup>
-            <col className={uses ? "w-[44%] sm:w-[30%]" : undefined} />
-            {uses && <col className="hidden w-[10%] sm:table-column" />}
-            {uses && <col className="hidden md:table-column" />}
-            <col className={uses ? "w-[24%]" : "w-32 sm:w-56"} />
-            <col className="w-12" />
-          </colgroup>
-          <ListHead>
-            <th>Domain</th>
-            {uses && <th className="hidden sm:table-cell">Access</th>}
-            {uses && <th className="hidden md:table-cell">Used by</th>}
-            <th>Status</th>
-            <th aria-label="Actions" />
-          </ListHead>
-          <tbody className="divide-y divide-divider border-b border-divider">
-            {rows ? (
-              rows.map((row) => (
-                <DomainRow
-                  key={row.domain?.id ?? ""}
-                  {...row}
-                  domains={domains}
-                  shown={server && (row.domain ? row.domain.default : !list.data?.some((domain) => domain.default))}
-                  onOpen={row.domain && (() => setOpen(row.domain?.id))}
-                />
-              ))
-            ) : (
-              <TableRowsSkeleton
-                rows={lastRows || 1}
-                columns={[
-                  { bar: "w-40" },
-                  uses && { className: "hidden sm:table-cell", bar: "w-12" },
-                  uses && { className: "hidden md:table-cell", bar: "w-28" },
-                  { bar: "w-24" },
-                  { empty: true },
-                ]}
-              />
-            )}
-          </tbody>
-        </ListTable>
+        <Table
+          lastLine
+          items={rows}
+          rowKey={(row) => row.domain?.id ?? ""}
+          menu={(row, draw) =>
+            manage ? <DomainMenu {...row} domains={domains} shown={isDefault(row)} row={draw} /> : draw()
+          }
+          placeholders={lastRows || 1}
+          columns={[
+            {
+              header: "Domain",
+              className: uses ? "w-[44%] sm:w-[30%]" : undefined,
+              bar: "w-40",
+              cell: ({ hostname, domain }) => {
+                const name = "min-w-0 truncate-x trim-cap text-left font-mono text-code font-medium"
+                const status = statusOf(domain)
+                return (
+                  <div className="flex h-5 min-w-0 items-center gap-2">
+                    {domain ? (
+                      <button
+                        type="button"
+                        onClick={() => setOpen(domain.id)}
+                        className={cn(name, "outline-none after:absolute after:inset-0")}
+                      >
+                        {hostname}
+                      </button>
+                    ) : (
+                      <span className={name}>{hostname}</span>
+                    )}
+                    {status.tone === "ok" && (
+                      <HoverTip label={status.label} content={<StatusDot online letters="small" />} />
+                    )}
+                  </div>
+                )
+              },
+            },
+            uses && {
+              header: "Access",
+              className: "hidden w-[10%] sm:table-cell",
+              bar: "w-12",
+              cell: ({ domain }) => domain && <Tag>{domain.purpose === "private" ? "Private" : "Public"}</Tag>,
+            },
+            uses && {
+              header: "Used by",
+              className: "hidden md:table-cell",
+              bar: "w-28",
+              cell: ({ domain }) => domain && usedBy(domain),
+            },
+            {
+              header: "Status",
+              className: uses ? "w-[24%]" : "w-32 sm:w-56",
+              bar: "w-24",
+              cell: (row) => {
+                const status = statusOf(row.domain)
+                return (
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    {isDefault(row) && <Tag>Default</Tag>}
+                    {status.tone !== "ok" && <State tone={status.tone} label={status.label} />}
+                  </div>
+                )
+              },
+            },
+          ]}
+        />
       )}
       {list.isError && !rows && <LoadError what="domains" error={list.error} retry={() => list.refetch()} />}
       {rows?.length === 0 && <p className="text-sm text-muted-foreground">{empty}</p>}
@@ -180,17 +205,17 @@ export function DomainList({
   )
 }
 
-const works = { tone: "ok", label: "Works" } as const
+/** The server's own has no records to check. */
+const statusOf = (domain?: Domain) => (domain ? domainStatus(domain) : ({ tone: "ok", label: "Works" } as const))
 
-function DomainRow({
+function DomainMenu({
   hostname,
   domain,
   domains,
   shown,
-  onOpen,
-}: Row & { domains: Domains; shown?: boolean; onOpen?: () => void }) {
+  row,
+}: Row & { domains: Domains; shown: boolean; row: (menu?: React.ReactNode) => React.ReactElement }) {
   const [removing, setRemoving] = useShellState(`domains/domain-list.tsx:removing:${domain?.id ?? ""}`, false)
-  const status = domain ? domainStatus(domain) : works // the server's own has no records to check
   const makeDefault = useMutation({
     mutationFn: async () => domains.server?.makeDefault(domain?.id ?? ""),
     onSuccess: async () => {
@@ -224,39 +249,7 @@ function DomainRow({
         ]
       : []),
   ]
-  const name = "min-w-0 truncate-x trim-cap text-left font-mono text-code font-medium"
-  const row = (actions?: React.ReactNode) => (
-    <ListRow>
-      <td>
-        <div className="flex h-5 min-w-0 items-center gap-2">
-          {onOpen ? (
-            <button type="button" onClick={onOpen} className={cn(name, "outline-none after:absolute after:inset-0")}>
-              {hostname}
-            </button>
-          ) : (
-            <span className={name}>{hostname}</span>
-          )}
-          {status.tone === "ok" && <HoverTip label={status.label} content={<StatusDot online letters="small" />} />}
-        </div>
-      </td>
-      {domain && domains.purposes.length > 1 && (
-        <>
-          <td className="hidden sm:table-cell">
-            <Tag>{domain.purpose === "private" ? "Private" : "Public"}</Tag>
-          </td>
-          <td className="hidden truncate text-muted-foreground md:table-cell">{usedBy(domain)}</td>
-        </>
-      )}
-      <td>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          {shown && <Tag>Default</Tag>}
-          {status.tone !== "ok" && <State tone={status.tone} label={status.label} />}
-        </div>
-      </td>
-      <td className="text-right">{actions}</td>
-    </ListRow>
-  )
-  if (!domains.manage || menu.length === 0) return row()
+  if (menu.length === 0) return row()
   return (
     <RowMenus
       label={`Actions for ${hostname}`}

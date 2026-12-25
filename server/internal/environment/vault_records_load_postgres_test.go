@@ -99,7 +99,7 @@ func TestLoadVaultRecords(t *testing.T) {
 		seconds = v
 	}
 	run := strconv.FormatInt(time.Now().UnixNano(), 36)
-	service := NewService(store, nil, nil, "https://control.example")
+	service := NewService(store, "https://control.example")
 	t.Cleanup(func() {
 		c, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()

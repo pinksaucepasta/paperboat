@@ -169,6 +169,9 @@ func runTemporaryWithDomains(command *cobra.Command, target tunnellease.LeaseTar
 	defer func() {
 		if published {
 			resultErr = endPermanentTunnel(command, domainClient, foregroundLeaseID, madeHere, jsonOutput, resultErr)
+			if onlyCause(resultErr, tunnellease.ErrLeaseObserverTerminal) {
+				resultErr = commandRejection{reason: commandRejectTemporaryStopped}
+			}
 		}
 	}()
 	var ownerSessionID string

@@ -508,9 +508,12 @@ func (c *Core) transferProgress(t *transfer, n int64) {
 	c.transferEvent(t, "sending", n, "")
 }
 
-// inboxFileIDs is the argument fileIds without repeats; false when one of them is no Inbox file id.
-func (a arguments) inboxFileIDs() ([]string, bool) {
+// inboxFileIDs is the argument fileIds without repeats; false when it is not 1 to most Inbox file ids.
+func (a arguments) inboxFileIDs(most int) ([]string, bool) {
 	raw, _ := a["fileIds"].([]any)
+	if len(raw) == 0 || len(raw) > most {
+		return nil, false
+	}
 	ids := make([]string, 0, len(raw))
 	for _, v := range raw {
 		id, _ := v.(string)
@@ -529,12 +532,9 @@ func (a arguments) inboxFileIDs() ([]string, bool) {
 // (unreachable, signed out), the remaining files get that failure without more calls.
 func (c *Core) machineInboxDelete(a arguments) (any, error) {
 	machineID := a.str("machineId")
-	ids, known := a.inboxFileIDs()
-	if machineID == "" || len(ids) == 0 && known || len(ids) > maxInboxDeletes {
-		return nil, failure("invalid_request", fmt.Sprintf("Choose a machine and 1 to %d files.", maxInboxDeletes), nil)
-	}
-	if !known {
-		return nil, failure("invalid_request", "One of these files cannot be deleted. Refresh the machine's Inbox.", nil)
+	ids, ok := a.inboxFileIDs(maxInboxDeletes)
+	if machineID == "" || !ok {
+		return nil, failure("invalid_request", fmt.Sprintf("Choose a machine and 1 to %d files of its Inbox.", maxInboxDeletes), nil)
 	}
 	s, err := c.currentSession()
 	if err != nil {
@@ -615,8 +615,8 @@ func (c *Core) deleteOne(s *session, machine *machineInboxStream, machineID stri
 // did not answer for is "unknown": asking again tells whether it ever started.
 func (c *Core) machineInboxSend(a arguments) (any, error) {
 	machineID, destination, sendID := a.str("machineId"), a.str("destinationId"), a.str("sendId")
-	ids, _ := a.inboxFileIDs()
-	if machineID == "" || destination == "" || destination == machineID || len(ids) == 0 || len(ids) > connectorprotocol.MaxSharedFiles {
+	ids, ok := a.inboxFileIDs(connectorprotocol.MaxSharedFiles)
+	if machineID == "" || destination == "" || destination == machineID || !ok {
 		return nil, failure("invalid_request", fmt.Sprintf("Choose another machine and 1 to %d files.", connectorprotocol.MaxSharedFiles), nil)
 	}
 	s, err := c.currentSession()
@@ -868,8 +868,8 @@ func shareFailure(step string, err error) error {
 // the edge to route it.
 func (c *Core) machineInboxShare(a arguments) (any, error) {
 	machineID, access, hours := a.str("machineId"), a.str("accessMode"), a.integer("lifetimeHours")
-	fileIDs, _ := a.inboxFileIDs()
-	if machineID == "" || len(fileIDs) == 0 || len(fileIDs) > connectorprotocol.MaxSharedFiles || access != "public" && access != "private" || hours != 1 && hours != 8 && hours != 24 {
+	fileIDs, ok := a.inboxFileIDs(connectorprotocol.MaxSharedFiles)
+	if machineID == "" || !ok || access != "public" && access != "private" || hours != 1 && hours != 8 && hours != 24 {
 		return nil, failure("invalid_request", "This share link cannot be made. Update the app.", nil)
 	}
 	s, err := c.currentSession()

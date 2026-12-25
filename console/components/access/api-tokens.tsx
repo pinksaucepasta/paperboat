@@ -25,10 +25,9 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { ListToolbar, useUrlFilter } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { LogDrawer } from "@/components/logs/log-table"
-import { TableRowsSkeleton } from "@/components/skeletons"
 import { ErrorMessage } from "@/components/error-reference"
+import { Table } from "@/components/data-table"
 import { useShellState } from "@/lib/use-shell-state"
-import { ListHead, ListTable } from "@/components/list-table"
 
 type State = "active" | "ended"
 
@@ -153,45 +152,18 @@ function TokenTable({
   const [open, setOpen] = useState<APIToken>()
   return (
     <>
-      <ListTable>
-        <colgroup>
-          <col />
-          <col className="hidden w-[34%] md:table-column" />
-          {team && <col className="hidden w-[18%] lg:table-column" />}
-          <col className="hidden w-36 sm:table-column" />
-          <col className={active ? "w-24 sm:w-32" : "w-44"} />
-          {active && <col className="w-22 sm:w-24" />}
-        </colgroup>
-        <ListHead>
-          <th>Name</th>
-          <th className="hidden md:table-cell">Access</th>
-          {team && <th className="hidden lg:table-cell">Owner</th>}
-          <th className="hidden sm:table-cell">Last used</th>
-          <th>{active ? "Expires" : "Ended"}</th>
-          {active && <th aria-label="Actions" />}
-        </ListHead>
-        <tbody className="divide-y divide-divider border-b border-divider">
-          {!tokens && (
-            <TableRowsSkeleton
-              rows={3}
-              columns={[
-                { bar: "w-28" },
-                { className: "hidden md:table-cell", bar: "w-48" },
-                team && { className: "hidden lg:table-cell", bar: "w-28" },
-                { className: "hidden sm:table-cell", bar: "w-20" },
-                { bar: "w-20" },
-                active && { empty: true },
-              ]}
-            />
-          )}
-          {tokens?.map((token) => (
-            <tr
-              key={token.id}
-              data-token={token.name}
-              data-log-row={token.id}
-              className="relative hover:bg-surface [&>td]:h-14 [&>td]:px-3 [&>td]:py-2"
-            >
-              <td>
+      <Table
+        lastLine
+        items={tokens}
+        rowKey={(token) => token.id}
+        rowProps={(token) => ({ "data-token": token.name, "data-log-row": token.id })}
+        placeholders={3}
+        columns={[
+          {
+            header: "Name",
+            bar: "w-28",
+            cell: (token) => (
+              <>
                 {/* The whole row opens the details; Revoke sits above this button. */}
                 <button
                   type="button"
@@ -206,43 +178,61 @@ function TokenTable({
                   <span className="md:hidden">{accessSummary(token)}</span>
                   {team && <span className="hidden md:inline">{ownerOf(token)}</span>}
                 </span>
-              </td>
-              <td className="hidden truncate md:table-cell">{accessSummary(token)}</td>
-              {team && <td className="hidden truncate text-muted-foreground lg:table-cell">{ownerOf(token)}</td>}
-              <td className="hidden text-muted-foreground sm:table-cell">
-                {token.last_used_at ? <Time iso={token.last_used_at} relative /> : "Never"}
-              </td>
-              <td className="whitespace-nowrap text-muted-foreground">
-                {token.revoked_at ? (
-                  <>
-                    Revoked <Time iso={token.revoked_at} relative />
-                  </>
-                ) : active ? (
-                  <span className={now > 0 && Date.parse(token.expires_at) - now < soon ? "text-warning" : undefined}>
-                    <Time iso={token.expires_at} relative />
-                  </span>
-                ) : (
-                  <>
-                    Expired <Time iso={token.expires_at} relative />
-                  </>
-                )}
-              </td>
-              {active && (
-                <td className="text-right">
-                  <Button
-                    className="relative z-10"
-                    variant="outline"
-                    onClick={() => onRevoke(token)}
-                    aria-label={`Revoke ${token.name}`}
-                  >
-                    Revoke
-                  </Button>
-                </td>
-              )}
-            </tr>
-          ))}
-        </tbody>
-      </ListTable>
+              </>
+            ),
+          },
+          {
+            header: "Access",
+            className: "hidden w-[34%] md:table-cell",
+            cellClassName: "text-foreground",
+            bar: "w-48",
+            cell: accessSummary,
+          },
+          team && { header: "Owner", className: "hidden w-[18%] lg:table-cell", bar: "w-28", cell: ownerOf },
+          {
+            header: "Last used",
+            className: "hidden w-36 sm:table-cell",
+            bar: "w-20",
+            cell: (token) => (token.last_used_at ? <Time iso={token.last_used_at} relative /> : "Never"),
+          },
+          {
+            header: active ? "Expires" : "Ended",
+            className: active ? "w-24 sm:w-32" : "w-44",
+            bar: "w-20",
+            cell: (token) =>
+              token.revoked_at ? (
+                <>
+                  Revoked <Time iso={token.revoked_at} relative />
+                </>
+              ) : active ? (
+                <span className={now > 0 && Date.parse(token.expires_at) - now < soon ? "text-warning" : undefined}>
+                  <Time iso={token.expires_at} relative />
+                </span>
+              ) : (
+                <>
+                  Expired <Time iso={token.expires_at} relative />
+                </>
+              ),
+          },
+          active && {
+            header: "Actions",
+            head: null,
+            className: "w-22 text-right sm:w-24",
+            cellClassName: "text-foreground",
+            empty: true,
+            cell: (token) => (
+              <Button
+                className="relative z-10"
+                variant="outline"
+                onClick={() => onRevoke(token)}
+                aria-label={`Revoke ${token.name}`}
+              >
+                Revoke
+              </Button>
+            ),
+          },
+        ]}
+      />
       {tokens?.length === 0 && (
         <p className="py-12 text-center text-sm text-muted-foreground">
           {searching ? "No tokens match" : active ? "No active tokens" : "No revoked or expired tokens"}
