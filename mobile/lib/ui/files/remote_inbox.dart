@@ -570,11 +570,7 @@ class FolderScreen extends StatelessWidget {
     ),
     body: CustomScrollView(
       slivers: [
-        ListingSection(
-          machineId: machineId,
-          folder: folder,
-          listing: listing,
-        ),
+        ListingSection(machineId: machineId, folder: folder, listing: listing),
         SliverPadding(padding: Space.list(context)),
       ],
     ),
@@ -874,8 +870,7 @@ class _ShareDialogState extends State<_ShareDialog> {
               decoration: const InputDecoration(
                 labelText: 'Emails',
                 hintText: 'ana@company.com, *@company.com',
-                helperText:
-                    'They sign in with a verified email. With nobody listed, only you can open it.',
+                helperText: 'They sign in with a verified email. With nobody listed, only you can open it.',
                 helperMaxLines: 3,
               ),
             ),

@@ -676,7 +676,9 @@ class FakeCore implements Core {
     String? people,
     int? lifetimeHours,
   }) async {
-    calls.add(['files.send $machineId', ?accessMode, ?people, ?lifetimeHours].join(' '));
+    calls.add(
+      ['files.send $machineId', ?accessMode, ?people, ?lifetimeHours].join(' '),
+    );
     final error = sendError;
     if (error != null) throw error;
     return 't1';

@@ -130,8 +130,7 @@ void main() {
     tester,
   ) async {
     const tooMuch = 'Up to 2 GB can be shared as one link.';
-    final core = FakeCore()
-      ..sendError = failure('file_too_large', tooMuch);
+    final core = FakeCore()..sendError = failure('file_too_large', tooMuch);
     await shareNew(tester, core);
     await tap(tester, 'Create link');
     expect(find.text(tooMuch), findsOneWidget);
@@ -204,10 +203,7 @@ void main() {
     await tap(tester, 'People I choose');
     await tester.enterText(find.byType(TextField), 'ana@example.test ');
     await tap(tester, 'Create link');
-    expect(
-      core.calls,
-      contains('files.send m1 private ana@example.test 24'),
-    );
+    expect(core.calls, contains('files.send m1 private ana@example.test 24'));
   });
 
   testWidgets('what Android stopped is said once at the next start', (

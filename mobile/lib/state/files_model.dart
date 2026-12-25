@@ -528,13 +528,12 @@ class FilesModel extends ChangeNotifier {
     String? accessMode,
     String? people,
     int? lifetimeHours,
-  }) =>
-      _core.filesRetry(
-        id,
-        accessMode: accessMode,
-        people: people,
-        lifetimeHours: lifetimeHours,
-      );
+  }) => _core.filesRetry(
+    id,
+    accessMode: accessMode,
+    people: people,
+    lifetimeHours: lifetimeHours,
+  );
   Future<void> open(String id) => _core.inboxOpen(id);
   Future<void> share(List<String> ids) => _core.inboxShare(ids);
   Future<List<LocalFile>> localFiles(List<String> ids) =>
