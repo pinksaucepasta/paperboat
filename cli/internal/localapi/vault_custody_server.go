@@ -1,6 +1,7 @@
 package localapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,9 +16,14 @@ func (s *Server) ownsPeer(peer Peer) bool {
 	return peer.UID == s.config.OwnerUID
 }
 
-// allowVaultCustodyBody gives the owner's body the time its size needs past the server's ReadTimeout.
-func (s *Server) allowVaultCustodyBody(w http.ResponseWriter, r *http.Request, limit int64) {
-	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(s.config.Timeout + vaultCustodyTime(min(r.ContentLength, limit))))
+// readVaultCustodyBody gives the owner's body the time its size needs past the server's ReadTimeout.
+func (s *Server) readVaultCustodyBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, error) {
+	connection := http.NewResponseController(w)
+	_ = connection.SetReadDeadline(time.Now().Add(s.config.Timeout + vaultCustodyTime(min(r.ContentLength, limit))))
+	body := bytes.NewBuffer(make([]byte, 0, max(min(r.ContentLength, limit), 0)+bytes.MinRead))
+	_, err := body.ReadFrom(http.MaxBytesReader(w, r.Body, limit))
+	_ = connection.SetReadDeadline(time.Time{}) // the time is for the body to arrive; what follows is the daemon's own work
+	return body.Bytes(), err
 }
 func (s *Server) serveVaultCustody(w http.ResponseWriter, r *http.Request, requestID string) {
 	if r.Method != http.MethodPost {
@@ -28,9 +34,10 @@ func (s *Server) serveVaultCustody(w http.ResponseWriter, r *http.Request, reque
 		writeError(w, http.StatusServiceUnavailable, requestID, "vault_custody_unavailable", "ENV memory custody is unavailable")
 		return
 	}
-	s.allowVaultCustodyBody(w, r, vaultCustodyMaximumJSONBytes)
+	body, err := s.readVaultCustodyBody(w, r, vaultCustodyMaximumJSONBytes)
+	defer clear(body)
 	var req VaultCustodyRequest
-	if r.Header.Get("Content-Type") != "application/json" || decodeStrictJSON(http.MaxBytesReader(w, r.Body, vaultCustodyMaximumJSONBytes), &req) != nil {
+	if r.Header.Get("Content-Type") != "application/json" || err != nil || decodeStrictJSON(bytes.NewReader(body), &req) != nil {
 		clear(req.Value)
 		writeError(w, http.StatusBadRequest, requestID, "vault_custody_invalid", "invalid ENV memory custody request")
 		return
@@ -68,15 +75,15 @@ func (s *Server) serveVaultCustodyHandoff(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusServiceUnavailable, requestID, "vault_custody_unavailable", "ENV memory custody is unavailable")
 		return
 	}
-	s.allowVaultCustodyBody(w, r, vaultCustodyHandoffMaximumJSONBytes)
+	body, err := s.readVaultCustodyBody(w, r, vaultCustodyHandoffMaximumJSONBytes)
+	defer clear(body)
 	var req VaultCustodyHandoff
 	defer req.Clear()
-	if r.Header.Get("Content-Type") != "application/json" || decodeStrictJSON(http.MaxBytesReader(w, r.Body, vaultCustodyHandoffMaximumJSONBytes), &req) != nil {
+	if r.Header.Get("Content-Type") != "application/json" || err != nil || decodeStrictJSON(bytes.NewReader(body), &req) != nil {
 		writeError(w, http.StatusBadRequest, requestID, "vault_custody_invalid", "invalid ENV memory custody request")
 		return
 	}
 	var response VaultCustodyHandoff
-	var err error
 	switch req.Operation {
 	case "export":
 		response, err = s.config.VaultCustody.Export()

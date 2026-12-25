@@ -232,7 +232,7 @@ func TestOwnFilesAndPathsThatAreNoneAreNeverReached(t *testing.T) {
 // Where the file system ignores case, another case names the same file.
 func TestOwnFilesInAnotherCaseAreNeverListed(t *testing.T) {
 	if runtime.GOOS != "windows" && runtime.GOOS != "darwin" {
-		t.Skip("another case is another file here")
+		t.Skip("only on windows and macOS: another case is another file here")
 	}
 	root := t.TempDir()
 	for _, name := range ownNames {

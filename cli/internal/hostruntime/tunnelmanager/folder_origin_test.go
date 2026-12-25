@@ -217,11 +217,11 @@ func TestSeveralSharedItemsOfOneName(t *testing.T) {
 	}
 }
 
-// TestFolderPageForBrowser writes the pages a visitor sees, for a screenshot: PB_FOLDER_PAGE_OUT=dir.
+// TestFolderPageForBrowser writes the pages a visitor sees, for a screenshot with PB_FOLDER_PAGE_OUT=dir; otherwise it only checks that they open.
 func TestFolderPageForBrowser(t *testing.T) {
 	out := os.Getenv("PB_FOLDER_PAGE_OUT")
 	if out == "" {
-		t.Skip("set PB_FOLDER_PAGE_OUT to write the pages")
+		out = t.TempDir()
 	}
 	dir := t.TempDir()
 	files := map[string]int64{

@@ -31,5 +31,3 @@ TestInboxSendChild: .*run by TestInboxSendReadsProgressAndRefusal	tools/ci-job.s
 helper/internal/containers TestStorageIntegration: .*deploy/test_selfhost_database\.sh runs this	tools/ci-job.sh policy (deploy/test_selfhost_database.sh)
 helper/internal/database TestIntegration: .*deploy/test_selfhost_database\.sh runs this	tools/ci-job.sh policy (deploy/test_selfhost_database.sh)
 helper/internal/database TestMachine(BacksUp|Restores|GoesBack): .*run by deploy/test_selfhost_restore\.sh	tools/ci-job.sh policy (deploy/test_selfhost_restore.sh)
-internal/inbox TestOwnFilesInAnotherCaseAreNeverListed: .*another case is another file	test.yml platform job (windows-latest, windows-11-arm, macos-26: their file systems ignore case)
-internal/hostruntime/tunnelmanager TestFolderPageForBrowser: .*set PB_FOLDER_PAGE_OUT	by hand, PB_FOLDER_PAGE_OUT=dir go test -run TestFolderPageForBrowser (writes the pages a visitor sees for a screenshot, asserts nothing)
