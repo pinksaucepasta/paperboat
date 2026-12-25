@@ -5,7 +5,6 @@ package runtime
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -35,6 +34,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/sendlist"
 	"github.com/pinksaucepasta/paperboat/cli/internal/storedfiles"
 	"github.com/pinksaucepasta/paperboat/cli/internal/storedmanifest"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
@@ -183,12 +183,12 @@ func storedControlTestServer(t *testing.T, identity *runtimeidentity.Store, deli
 
 func storedControlTestDelivery(t *testing.T, plaintext []byte) (wire.Delivery, *storedfiles.Prepared, environmentkey.Material) {
 	t.Helper()
-	private, err := ecdh.X25519().GenerateKey(rand.Reader)
+	private, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
 	material := environmentkey.Material{Generation: 1}
-	copy(material.Private[:], private.Bytes())
+	copy(material.Private[:], private.Private)
 	t.Cleanup(material.Destroy)
 	writer, err := runtimeidentity.Open(runtimeidentity.Config{StateRoot: filepath.Join(t.TempDir(), "sender-identity")})
 	if err != nil {
@@ -212,7 +212,7 @@ func storedControlTestDelivery(t *testing.T, plaintext []byte) (wire.Delivery, *
 		}
 	})
 	signer := writer.Current()
-	sealed, err := environmente2ee.SealStoredFileKey(t.Context(), environmente2ee.StoredFileClaims{RequestID: "request_1", ManifestDigest: manifest, MachineID: "machine_recipient", HostPublic: private.PublicKey().Bytes(), WriterPublic: signer.Public()}, key, signer.Sign)
+	sealed, err := environmente2ee.SealStoredFileKey(t.Context(), environmente2ee.StoredFileClaims{RequestID: "request_1", ManifestDigest: manifest, MachineID: "machine_recipient", HostPublic: private.Public, WriterPublic: signer.Public()}, key, signer.Sign)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,11 +266,11 @@ func writeStoredControlTestData(t *testing.T, w http.ResponseWriter, data any) {
 
 func TestOpenFileListsLeavesOutAnotherMachinesList(t *testing.T) {
 	_, _, material := storedControlTestDelivery(t, []byte("x"))
-	private, err := ecdh.X25519().NewPrivateKey(material.Private[:])
+	private, err := hybridkemtest.KeyOf(material.Private[:])
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := ecdh.X25519().GenerateKey(rand.Reader)
+	other, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +284,7 @@ func TestOpenFileListsLeavesOutAnotherMachinesList(t *testing.T) {
 	for id, host := range map[string]struct {
 		machine string
 		key     []byte
-	}{"request_mine": {"machine_recipient", private.PublicKey().Bytes()}, "request_other": {"machine_other", other.PublicKey().Bytes()}} {
+	}{"request_mine": {"machine_recipient", private.Public}, "request_other": {"machine_other", other.Public}} {
 		request := api.SendPrepareRequest{RequestID: id}
 		key, digest, err := sendlist.Seal(t.Context(), &request, files, map[string][]byte{host.machine: host.key}, signer)
 		if err != nil {

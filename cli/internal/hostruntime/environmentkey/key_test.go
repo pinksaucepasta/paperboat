@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 )
 
 type memoryStore struct {
@@ -61,7 +63,7 @@ func (s *memoryStore) Delete(key string) error {
 	return nil
 }
 
-func TestKeyringSourceCreatesStableGenerationBoundX25519Key(t *testing.T) {
+func TestKeyringSourceCreatesStableGenerationBoundKey(t *testing.T) {
 	store := &memoryStore{}
 	source := KeyringSource{Store: store, MachineID: "mch_one", Generation: 7, Random: zeroReader{}, NotFound: func(err error) bool { return errors.Is(err, errMemoryMissing) }}
 	first, err := source.Load(context.Background())
@@ -77,7 +79,7 @@ func TestKeyringSourceCreatesStableGenerationBoundX25519Key(t *testing.T) {
 	if first != second || first.Generation != 7 {
 		t.Fatalf("keys are not stable: first=%v second=%v", first.Generation, second.Generation)
 	}
-	if public, err := first.Public(); err != nil || public == ([32]byte{}) {
+	if public, err := first.Public(); err != nil || public == ([hybridkem.PublicKeySize]byte{}) {
 		t.Fatalf("public=%x err=%v", public, err)
 	}
 	next, err := (KeyringSource{Store: store, MachineID: "mch_one", Generation: 8, Random: zeroReader{offset: 7}, NotFound: func(err error) bool { return errors.Is(err, errMemoryMissing) }}).Load(context.Background())
@@ -87,6 +89,21 @@ func TestKeyringSourceCreatesStableGenerationBoundX25519Key(t *testing.T) {
 	defer next.Destroy()
 	if next == first {
 		t.Fatal("new installation generation reused recipient key")
+	}
+}
+
+// The key of a build before hybridkem stays where it was; the machine makes itself a new one.
+func TestKeyringSourceMakesANewKeyBesideAnOldOne(t *testing.T) {
+	store := &memoryStore{values: map[string]string{"environment-host/mch_one/7": "old", "environment-host-genesis/mch_one/7": "old"}}
+	material, err := (KeyringSource{Store: store, MachineID: "mch_one", Generation: 7, Random: zeroReader{}, NotFound: func(err error) bool { return errors.Is(err, errMemoryMissing) }}).Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	material.Destroy()
+	for key, value := range store.values {
+		if len(value) > 2560 {
+			t.Errorf("%s is %d bytes: more than Windows' credential store holds", key, len(value))
+		}
 	}
 }
 
@@ -173,7 +190,7 @@ func TestKeyringSourceDoesNotRegenerateKeyWhenMarkerSurvivesKeyLoss(t *testing.T
 		t.Fatal(err)
 	}
 	material.Destroy()
-	if err := store.Delete(fmt.Sprintf("environment-host/%s/%d", source.MachineID, source.Generation)); err != nil {
+	if err := store.Delete(fmt.Sprintf("environment-recipient/%s/%d", source.MachineID, source.Generation)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := source.Load(context.Background()); !errors.Is(err, ErrGenesisMarkerInvalid) {

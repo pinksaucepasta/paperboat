@@ -2,7 +2,6 @@ package environmente2ee
 
 import (
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"sort"
@@ -117,20 +116,6 @@ func validateNames(names []string) error {
 		previous = name
 	}
 	return nil
-}
-
-func KeyIDX25519(public []byte) (string, error) {
-	if len(public) != 32 || allZero(public) {
-		return "", ErrInvalid
-	}
-	return jwkThumbprint("X25519", public, "envk_"), nil
-}
-
-func jwkThumbprint(curve string, public []byte, prefix string) string {
-	x := base64.RawURLEncoding.EncodeToString(public)
-	canonical := `{"crv":"` + curve + `","kty":"OKP","x":"` + x + `"}`
-	digest := sha256.Sum256([]byte(canonical))
-	return prefix + base64.RawURLEncoding.EncodeToString(digest[:])
 }
 
 func allZero(value []byte) bool {

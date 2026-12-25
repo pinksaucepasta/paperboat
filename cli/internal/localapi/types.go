@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
@@ -733,11 +734,11 @@ type RecipeEnrollResult = recipeenv.Enrollment
 func validRecipeEnrollRequest(r RecipeEnrollRequest) bool {
 	s, k := r.Session, r.RecipeKey
 	return s.AccessToken != "" && s.RefreshToken != "" && s.CLIClientSessionID != "" && s.TokenType == "Bearer" && s.ExpiresIn > 0 && s.ExpiresIn <= 86400 &&
-		recipe.ValidID(k.TokenID) && len(k.PrivateKey) == 32 && len(k.Machine) == 32 && (r.Name == "" || recipeenv.ValidName(r.Name))
+		recipe.ValidID(k.TokenID) && len(k.PrivateKey) == hybridkem.PrivateKeySize && len(k.Machine) == hybridkem.PrivateKeySize && (r.Name == "" || recipeenv.ValidName(r.Name))
 }
 
 // validRecipeEnrollResult reports a complete answer.
 func validRecipeEnrollResult(r RecipeEnrollResult) bool {
 	public, err := base64.StdEncoding.DecodeString(r.MachinePublicKey)
-	return safeValue(r.MachineID) && r.IdentityPublicKey != "" && len(r.IdentityPublicKey) <= 4096 && safeValue(r.TokenID) && err == nil && len(public) == 32
+	return safeValue(r.MachineID) && r.IdentityPublicKey != "" && len(r.IdentityPublicKey) <= 4096 && safeValue(r.TokenID) && err == nil && len(public) == hybridkem.PublicKeySize
 }

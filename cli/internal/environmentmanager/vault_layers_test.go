@@ -2,8 +2,6 @@ package environmentmanager
 
 import (
 	"context"
-	"crypto/ecdh"
-	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"slices"
@@ -12,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	env "github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 )
 
 type layerControl struct {
@@ -95,13 +94,13 @@ func TestVaultLayerFanoutAutomaticGlobalAndExactResume(t *testing.T) {
 	if err := v.SetScopeVariable(ctx, "personal", v.AccountID, "", "SECOND", []byte("two")); err != nil {
 		t.Fatal(err)
 	}
-	host, err := ecdh.X25519().GenerateKey(rand.Reader)
+	host, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
 	c := &layerControl{vaultScopesControl: control, deliveries: map[string]api.VaultLayerDelivery{}, operations: map[string]api.VaultLayerDelivery{}}
 	for _, machine := range []string{"machine_1", "machine_2"} {
-		c.recipients = append(c.recipients, api.VaultLayerRecipient{RecipientAccount: v.AccountID, MachineID: machine, InstallationGeneration: 1, HostKeyGeneration: 1, HostPublic: base64.RawURLEncoding.EncodeToString(host.PublicKey().Bytes()), FenceGeneration: 1})
+		c.recipients = append(c.recipients, api.VaultLayerRecipient{RecipientAccount: v.AccountID, MachineID: machine, InstallationGeneration: 1, HostKeyGeneration: 1, HostPublic: base64.RawURLEncoding.EncodeToString(host.Public), FenceGeneration: 1})
 	}
 	v.Client = c
 	if n, err := v.RefreshSource(ctx, "personal", v.AccountID, ""); err != nil || n != 2 {
@@ -113,7 +112,7 @@ func TestVaultLayerFanoutAutomaticGlobalAndExactResume(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		values, err := openLayerRecordValues(ctx, c, delivery, layer, host.Bytes())
+		values, err := openLayerRecordValues(ctx, c, delivery, layer, host.Private)
 		if err != nil || string(values["FIRST"]) != "one" || string(values["SECOND"]) != "two" {
 			t.Fatal("global values required a name selection")
 		}
@@ -144,7 +143,7 @@ func TestVaultLayerFanoutAutomaticGlobalAndExactResume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	values, err := openLayerRecordValues(ctx, c, delivery, layer, host.Bytes())
+	values, err := openLayerRecordValues(ctx, c, delivery, layer, host.Private)
 	if err != nil || len(values) != 1 || string(values["SECOND"]) != "two" {
 		t.Fatal("removed global value survived delivery")
 	}
@@ -159,11 +158,11 @@ func TestVaultLayerRejectedDeliveryReleasesOnlyProvenLayerJournal(t *testing.T) 
 			if err := v.SetScopeVariable(ctx, "personal", v.AccountID, "", "VALUE", []byte("saved")); err != nil {
 				t.Fatal(err)
 			}
-			host, err := ecdh.X25519().GenerateKey(rand.Reader)
+			host, err := hybridkemtest.NewKey()
 			if err != nil {
 				t.Fatal(err)
 			}
-			c := &layerControl{vaultScopesControl: control, deliveries: map[string]api.VaultLayerDelivery{}, operations: map[string]api.VaultLayerDelivery{}, fail: "lost", recipients: []api.VaultLayerRecipient{{RecipientAccount: v.AccountID, MachineID: "machine_1", InstallationGeneration: 1, HostKeyGeneration: 1, HostPublic: base64.RawURLEncoding.EncodeToString(host.PublicKey().Bytes()), FenceGeneration: 1}}}
+			c := &layerControl{vaultScopesControl: control, deliveries: map[string]api.VaultLayerDelivery{}, operations: map[string]api.VaultLayerDelivery{}, fail: "lost", recipients: []api.VaultLayerRecipient{{RecipientAccount: v.AccountID, MachineID: "machine_1", InstallationGeneration: 1, HostKeyGeneration: 1, HostPublic: base64.RawURLEncoding.EncodeToString(host.Public), FenceGeneration: 1}}}
 			v.Client = c
 			if _, err := v.RefreshSource(ctx, "personal", v.AccountID, ""); err == nil {
 				t.Fatal("lost ACK not retained")
@@ -247,11 +246,11 @@ func TestVaultLayerReconcileAcceptsAndReusesAcknowledgedTeamGrant(t *testing.T) 
 		t.Fatal(err)
 	}
 	v.WorkspaceID = "personal"
-	host, err := ecdh.X25519().GenerateKey(rand.Reader)
+	host, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &layerControl{vaultScopesControl: control, deliveries: map[string]api.VaultLayerDelivery{}, operations: map[string]api.VaultLayerDelivery{}, recipients: []api.VaultLayerRecipient{{RecipientAccount: v.AccountID, MachineID: "machine_team", InstallationGeneration: 1, HostKeyGeneration: 1, HostPublic: base64.RawURLEncoding.EncodeToString(host.PublicKey().Bytes()), FenceGeneration: 1}}}
+	c := &layerControl{vaultScopesControl: control, deliveries: map[string]api.VaultLayerDelivery{}, operations: map[string]api.VaultLayerDelivery{}, recipients: []api.VaultLayerRecipient{{RecipientAccount: v.AccountID, MachineID: "machine_team", InstallationGeneration: 1, HostKeyGeneration: 1, HostPublic: base64.RawURLEncoding.EncodeToString(host.Public), FenceGeneration: 1}}}
 	v.Client = c
 	puts, acks := control.putVaultCount, control.ackCount
 	if n, err := v.ReconcileLayers(ctx); err != nil || n != 1 {
@@ -269,7 +268,7 @@ func TestVaultLayerReconcileAcceptsAndReusesAcknowledgedTeamGrant(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	values, err := openLayerRecordValues(ctx, c, delivery, layer, host.Bytes())
+	values, err := openLayerRecordValues(ctx, c, delivery, layer, host.Private)
 	defer clearVaultValues(values)
 	if err != nil || string(values["TEAM_GLOBAL"]) != "test-global" {
 		t.Fatal("acknowledged Team global encrypted delivery did not decrypt")
@@ -315,11 +314,11 @@ func TestVaultLayerRefreshSkipsRecipientsOutsideTheSourceAuthority(t *testing.T)
 	if err := v.SetScopeVariable(ctx, "personal", v.AccountID, "", "FIRST", []byte("one")); err != nil {
 		t.Fatal(err)
 	}
-	host, err := ecdh.X25519().GenerateKey(rand.Reader)
+	host, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	public := base64.RawURLEncoding.EncodeToString(host.PublicKey().Bytes())
+	public := base64.RawURLEncoding.EncodeToString(host.Public)
 	recipient := func(account, machine string) api.VaultLayerRecipient {
 		return api.VaultLayerRecipient{RecipientAccount: account, MachineID: machine, InstallationGeneration: 1, HostKeyGeneration: 1, HostPublic: public, FenceGeneration: 1}
 	}
@@ -348,11 +347,11 @@ func TestVaultLayerRefreshSealsTeamKeysOnlyToActiveReaders(t *testing.T) {
 	if err := v.SetScopeVariable(ctx, "team", "team_sync", "", "TEAM_GLOBAL", []byte("test-global")); err != nil {
 		t.Fatal(err)
 	}
-	host, err := ecdh.X25519().GenerateKey(rand.Reader)
+	host, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	public := base64.RawURLEncoding.EncodeToString(host.PublicKey().Bytes())
+	public := base64.RawURLEncoding.EncodeToString(host.Public)
 	c := &layerControl{vaultScopesControl: control, deliveries: map[string]api.VaultLayerDelivery{}, operations: map[string]api.VaultLayerDelivery{}, recipients: []api.VaultLayerRecipient{
 		{RecipientAccount: v.AccountID, MachineID: "machine_member", InstallationGeneration: 1, HostKeyGeneration: 1, HostPublic: public, FenceGeneration: 1},
 		{RecipientAccount: "account_stranger", MachineID: "machine_stranger", InstallationGeneration: 1, HostKeyGeneration: 1, HostPublic: public, FenceGeneration: 1},

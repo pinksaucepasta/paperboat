@@ -93,12 +93,12 @@ func TestEnvironmentLiveExistingCustody(t *testing.T) {
 	if err != nil || !established {
 		t.Fatal("existing established ENV genesis is required")
 	}
-	floor := readExisting(filepath.Join(root, "environment", "layer-high-water.json"), (8<<20)+256)
+	floor := readExisting(filepath.Join(root, "environment", "recipient-high-water.json"), (8<<20)+256)
 	defer clear(floor)
 	// This isolated floor must never be handed to an older installed owner.
 	// The final upgraded owner consumes and acknowledges from its own baseline.
 	cachePath := os.Getenv("PAPERBOAT_ENV_LIVE_FLOOR_OUTPUT")
-	if !filepath.IsAbs(cachePath) || filepath.Clean(cachePath) == filepath.Join(root, "environment", "layer-high-water.json") {
+	if !filepath.IsAbs(cachePath) || filepath.Clean(cachePath) == filepath.Join(root, "environment", "recipient-high-water.json") {
 		t.Fatal("a distinct task-owned encrypted floor output is required")
 	}
 	if os.Getenv("PAPERBOAT_ENV_LIVE_FLOOR_REUSE") != "1" {

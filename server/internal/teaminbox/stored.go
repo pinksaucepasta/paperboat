@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	bucket "github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
@@ -184,7 +185,7 @@ func validateStored(count int, total int64, in wire.Metadata, recipients []wire.
 		return ErrInvalid
 	}
 	for _, r := range recipients {
-		if len(in.SealedKeys[r.MachineID]) < 32 || len(in.SealedKeys[r.MachineID]) > 2048 {
+		if len(in.SealedKeys[r.MachineID]) < hybridkem.Overhead || len(in.SealedKeys[r.MachineID]) > wire.MaxSealedKeyBytes {
 			return ErrInvalid
 		}
 	}

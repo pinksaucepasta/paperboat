@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 )
 
 // The server keeps each account's manifest grant and hands it only to that account; the sender alone posts them,
@@ -14,7 +15,7 @@ import (
 func TestPostgresStoredManifestGrantsOnlyToTheirAccount(t *testing.T) {
 	f := newStoredFixture(t)
 	third := "stored_third_" + f.team
-	keys := map[string][]byte{f.sender: bytes.Repeat([]byte{3}, 32), f.recipient: bytes.Repeat([]byte{4}, 32), third: bytes.Repeat([]byte{5}, 32)}
+	keys := map[string][]byte{f.sender: hybridkemtest.Public(3), f.recipient: hybridkemtest.Public(4), third: hybridkemtest.Public(5)}
 	f.s.sharingKeys = func(_ context.Context, _ *db.Tx, accounts []string) (map[string][]byte, error) {
 		out := map[string][]byte{}
 		for _, a := range accounts {
@@ -48,7 +49,7 @@ func TestPostgresStoredManifestGrantsOnlyToTheirAccount(t *testing.T) {
 	if _, err := f.s.PutManifestGrants(f.ctx, f.recipient, r.RequestID, grants); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("non-sender posted grants: %v", err)
 	}
-	stale := []ManifestGrantInput{{AccountID: f.recipient, SharingPublicKey: bytes.Repeat([]byte{9}, 32), Sealed: []byte("x")}}
+	stale := []ManifestGrantInput{{AccountID: f.recipient, SharingPublicKey: hybridkemtest.Public(9), Sealed: []byte("x")}}
 	if _, err := f.s.PutManifestGrants(f.ctx, f.sender, r.RequestID, stale); !errors.Is(err, ErrConflict) {
 		t.Fatalf("grant to a key that is not the viewer's current vault accepted: %v", err)
 	}
@@ -83,7 +84,7 @@ func TestPostgresStoredManifestGrantsOnlyToTheirAccount(t *testing.T) {
 	}
 	sso(f.recipient, false)
 	// A late seal (the viewer made a new vault) replaces the earlier grant.
-	keys[f.recipient] = bytes.Repeat([]byte{6}, 32)
+	keys[f.recipient] = hybridkemtest.Public(6)
 	late := []ManifestGrantInput{{AccountID: f.recipient, SharingPublicKey: keys[f.recipient], Sealed: []byte("late")}}
 	if _, err := f.s.PutManifestGrants(f.ctx, f.sender, r.RequestID, late); err != nil {
 		t.Fatal(err)

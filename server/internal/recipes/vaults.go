@@ -61,7 +61,7 @@ func checkWraps(ws workspace.Scope, actor string, wraps []Wrap) error {
 		return ErrInvalidInput
 	}
 	for _, w := range wraps {
-		if (w.Kind != "account" && w.Kind != "team") || w.ID == "" || len(w.Wrapped) == 0 || len(w.Wrapped) > 512 {
+		if (w.Kind != "account" && w.Kind != "team") || w.ID == "" || len(w.Wrapped) == 0 || len(w.Wrapped) > recipe.WrappedKeySize {
 			return ErrInvalidInput
 		}
 	}
@@ -208,7 +208,7 @@ func (s *Service) Rekey(ctx context.Context, actor string, ws workspace.Scope, n
 			return err
 		}
 		for _, w := range recipeWraps {
-			if len(w.Wrapped) == 0 || len(w.Wrapped) > 512 {
+			if len(w.Wrapped) == 0 || len(w.Wrapped) > recipe.WrappedKeySize {
 				return ErrInvalidInput
 			}
 			tag, err := tx.Exec(ctx, `INSERT INTO recipe_vault_wraps(recipe_id,vault_id,key_epoch,wrapped)
@@ -329,7 +329,7 @@ func syncRecipeWrapsTx(ctx context.Context, tx *db.Tx, recipeID, account string,
 			return &WrapMissingError{Vault: v}
 		}
 		w := wraps[i]
-		if len(w.Wrapped) == 0 || len(w.Wrapped) > 512 {
+		if len(w.Wrapped) == 0 || len(w.Wrapped) > recipe.WrappedKeySize {
 			return ErrInvalidInput
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO recipe_vault_wraps(recipe_id,vault_id,key_epoch,wrapped)

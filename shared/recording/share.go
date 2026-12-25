@@ -3,6 +3,7 @@ package recording
 import (
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
@@ -29,7 +30,7 @@ const (
 
 // Bounds of a share's sealed fields (cli/internal/recording share.go).
 const (
-	shareSecretSealedBytes = 32 + 32 + 16 // HPKE of a 32-byte secret
+	shareSecretSealedBytes = hybridkem.Overhead + 32
 	shareKeySealedBytes    = 12 + 32 + 16 // nonce, data key, tag
 	MaxShareTTL            = 365 * 24 * time.Hour
 	MinShareTTL            = 5 * time.Minute

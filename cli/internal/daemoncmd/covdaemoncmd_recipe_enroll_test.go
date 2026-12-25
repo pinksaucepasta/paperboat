@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/zalando/go-keyring"
 )
 
@@ -80,7 +81,7 @@ func TestCovDaemonCmdProductionRecipeEnrollStepsSaveKeyWritesRootKeyAsIs(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(public) != 32 || !bytes.Equal(public, wantPublic) {
+	if len(public) != hybridkem.PublicKeySize || !bytes.Equal(public, wantPublic) {
 		t.Fatalf("public half = %x, want the machine key's %x", public, wantPublic)
 	}
 	saved, ok, err := recipekey.Load(cfg.Path())

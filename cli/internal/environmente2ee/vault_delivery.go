@@ -3,11 +3,13 @@ package environmente2ee
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"crypto/ed25519"
-	"crypto/hpke"
 	"crypto/sha256"
 	"errors"
+	"slices"
+
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 type TeamGrantClaims struct {
@@ -39,9 +41,10 @@ type vaultDeliveryEnvelope struct {
 }
 
 func deliverySignature(domain string, e vaultDeliveryEnvelope) []byte {
-	raw, _ := encode([]any{domain + "-signature", uint64(1), e.Claims, e.Enc, e.Ciphertext})
+	raw, _ := encode([]any{domain + "-signature", uint64(vaultprotocol.FormatVersion), e.Claims, e.Enc, e.Ciphertext})
 	return raw
 }
+func deliveryInfo(domain string) []byte { return []byte(domain + "/v2") }
 func sealVaultDelivery(ctx context.Context, domain string, claims, recipient, seed, plain []byte) ([]byte, error) {
 	if len(seed) != 32 {
 		return nil, ErrInvalid
@@ -55,25 +58,17 @@ func sealVaultDelivery(ctx context.Context, domain string, claims, recipient, se
 
 // sealVaultDeliveryWithSigner lets machine identities sign without exposing their seed.
 func sealVaultDeliveryWithSigner(ctx context.Context, domain string, claims, recipient, plain []byte, sign func([]byte) []byte) ([]byte, error) {
-	if ctx == nil || sign == nil || !validVaultPublic(recipient) {
+	if ctx == nil || sign == nil || !hybridkem.ValidPublicKey(recipient) {
 		return nil, ErrInvalid
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	public, err := hpke.DHKEM(ecdh.X25519()).NewPublicKey(recipient)
-	if err != nil {
-		return nil, ErrInvalid
-	}
-	enc, sender, err := hpke.NewSender(public, hpke.HKDFSHA256(), hpke.AES256GCM(), []byte(domain+"/v1"))
+	sealed, err := hybridkem.Seal(recipient, deliveryInfo(domain), claims, plain)
 	if err != nil {
 		return nil, err
 	}
-	ciphertext, err := sender.Seal(claims, plain)
-	if err != nil {
-		return nil, err
-	}
-	e := vaultDeliveryEnvelope{Claims: claims, Enc: enc, Ciphertext: ciphertext}
+	e := vaultDeliveryEnvelope{Claims: claims, Enc: sealed[:hybridkem.EncapsulatedSize], Ciphertext: sealed[hybridkem.EncapsulatedSize:]}
 	e.Signature = sign(deliverySignature(domain, e))
 	if len(e.Signature) != ed25519.SignatureSize {
 		return nil, ErrInvalid
@@ -85,27 +80,25 @@ func sealVaultDeliveryWithSigner(ctx context.Context, domain string, claims, rec
 }
 func parseVaultDelivery(raw, writer []byte, domain string, max int) (vaultDeliveryEnvelope, error) {
 	var e vaultDeliveryEnvelope
-	if len(writer) != 32 || decodeCanonical(raw, max, &e) != nil || len(e.Enc) != 32 || len(e.Signature) != 64 || len(e.Ciphertext) <= 16 || !ed25519.Verify(writer, deliverySignature(domain, e), e.Signature) {
+	if len(writer) != 32 || decodeCanonical(raw, max, &e) != nil {
+		return e, ErrInvalid
+	}
+	if oldFormat(e.Claims) {
+		return e, ErrOldFormat
+	}
+	if len(e.Enc) != hybridkem.EncapsulatedSize || len(e.Signature) != 64 || len(e.Ciphertext) <= 16 || !ed25519.Verify(writer, deliverySignature(domain, e), e.Signature) {
 		return e, ErrInvalid
 	}
 	return e, nil
 }
 func openVaultDelivery(ctx context.Context, domain string, e vaultDeliveryEnvelope, privateBytes []byte) ([]byte, error) {
-	if ctx == nil || len(privateBytes) != 32 {
+	if ctx == nil {
 		return nil, ErrInvalid
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	private, err := hpke.DHKEM(ecdh.X25519()).NewPrivateKey(privateBytes)
-	if err != nil {
-		return nil, ErrInvalid
-	}
-	recipient, err := hpke.NewRecipient(e.Enc, private, hpke.HKDFSHA256(), hpke.AES256GCM(), []byte(domain+"/v1"))
-	if err != nil {
-		return nil, ErrInvalid
-	}
-	plain, err := recipient.Open(e.Claims, e.Ciphertext)
+	plain, err := hybridkem.Open(privateBytes, deliveryInfo(domain), e.Claims, slices.Concat(e.Enc, e.Ciphertext))
 	if err != nil {
 		return nil, ErrInvalid
 	}
@@ -116,16 +109,16 @@ func openVaultDelivery(ctx context.Context, domain string, e vaultDeliveryEnvelo
 	return plain, nil
 }
 func validTeamGrant(c TeamGrantClaims) bool {
-	return c.Domain == "paperboat.environment.team-grant" && c.Version == 1 && validVaultIssuer(c.Issuer) && validIdentifier(c.TeamID) &&
+	return c.Domain == "paperboat.environment.team-grant" && c.Version == vaultprotocol.FormatVersion && validVaultIssuer(c.Issuer) && validIdentifier(c.TeamID) &&
 		validVaultCounter(c.TeamEpoch) && validVaultCounter(c.MembershipGeneration) && validIdentifier(c.SenderAccount) && len(c.SenderWriterPublic) == 32 &&
-		validIdentifier(c.RecipientAccount) && validVaultCounter(c.RecipientVaultGeneration) && validVaultPublic(c.RecipientSharingPublic) && validIdentifier(c.OperationID)
+		validIdentifier(c.RecipientAccount) && validVaultCounter(c.RecipientVaultGeneration) && hybridkem.ValidPublicKey(c.RecipientSharingPublic) && validIdentifier(c.OperationID)
 }
 func SealTeamGrant(ctx context.Context, c TeamGrantClaims, key, writerSeed []byte) (TeamGrant, error) {
 	if len(key) != 32 || len(writerSeed) != 32 {
 		return TeamGrant{}, ErrInvalid
 	}
 	c.Domain = "paperboat.environment.team-grant"
-	c.Version = 1
+	c.Version = vaultprotocol.FormatVersion
 	signer := ed25519.NewKeyFromSeed(writerSeed)
 	defer clear(signer)
 	c.SenderWriterPublic = bytes.Clone(signer.Public().(ed25519.PublicKey))
@@ -143,12 +136,15 @@ func SealTeamGrant(ctx context.Context, c TeamGrantClaims, key, writerSeed []byt
 	return TeamGrant{Claims: c, ID: DocumentID(sha256.Sum256(raw)), Raw: raw}, nil
 }
 func ParseTeamGrant(raw, authenticatedWriter []byte) (TeamGrant, error) {
-	e, err := parseVaultDelivery(raw, authenticatedWriter, "paperboat.environment.team-grant", 4096)
-	if err != nil || len(e.Ciphertext) != 48 {
+	e, err := parseVaultDelivery(raw, authenticatedWriter, "paperboat.environment.team-grant", vaultprotocol.MaximumKeyDeliveryBytes)
+	if err != nil {
+		return TeamGrant{}, err
+	}
+	if len(e.Ciphertext) != 48 {
 		return TeamGrant{}, ErrInvalid
 	}
 	var c TeamGrantClaims
-	if decodeCanonical(e.Claims, 3072, &c) != nil || !validTeamGrant(c) || !bytes.Equal(c.SenderWriterPublic, authenticatedWriter) {
+	if decodeCanonical(e.Claims, vaultprotocol.MaximumDeliveryClaimsBytes, &c) != nil || !validTeamGrant(c) || !bytes.Equal(c.SenderWriterPublic, authenticatedWriter) {
 		return TeamGrant{}, ErrInvalid
 	}
 	return TeamGrant{Claims: c, ID: DocumentID(sha256.Sum256(raw)), Raw: bytes.Clone(raw)}, nil
@@ -159,11 +155,10 @@ func OpenTeamGrant(ctx context.Context, g TeamGrant, issuer, account string, vau
 	if g.Claims.Issuer != issuer || g.Claims.RecipientAccount != account || g.Claims.RecipientVaultGeneration > vaultGeneration || g.Claims.TeamEpoch != teamEpoch || g.Claims.MembershipGeneration != membershipGeneration || g.ID != DocumentID(sha256.Sum256(g.Raw)) {
 		return nil, ErrInvalid
 	}
-	private, err := ecdh.X25519().NewPrivateKey(sharingPrivate)
-	if err != nil || !bytes.Equal(private.PublicKey().Bytes(), g.Claims.RecipientSharingPublic) {
+	if !hybridkem.IsPair(sharingPrivate, g.Claims.RecipientSharingPublic) {
 		return nil, ErrInvalid
 	}
-	e, err := parseVaultDelivery(g.Raw, g.Claims.SenderWriterPublic, g.Claims.Domain, 4096)
+	e, err := parseVaultDelivery(g.Raw, g.Claims.SenderWriterPublic, g.Claims.Domain, vaultprotocol.MaximumKeyDeliveryBytes)
 	if err != nil {
 		return nil, err
 	}

@@ -26,7 +26,7 @@ func TestUserStateRemovalLeavesWhatPaperboatDidNotCreate(t *testing.T) {
 		"credentials/profiles/" + h32 + ".json", "credentials/profiles/" + h32 + ".json.lock.d/owner.json", "credentials/profiles/" + h32 + ".json.refresh.json",
 		"credentials/transactions/" + h32 + ".json", "credentials/pending-revocations/" + h32 + "-" + h32 + ".json", "credentials/secrets/profile-x.secret",
 		"credentials/" + h32 + h32 + ".dpapi", "credentials/" + h32 + h32 + ".dpapi.lock", "credentials/network-fingerprint-secret.lock.d/owner.json",
-		"credentials/environment-vaults/environment-password-vault-v1-x.sealed.lock.d.stale-1-2/owner.json",
+		"credentials/environment-vaults/environment-password-vault-v2-x.sealed.lock.d.stale-1-2/owner.json",
 		"file-index.json", "update-policy/" + h32 + h32 + ".json", "install.lock", "daemon.lock", "daemon.sock.lock", "diagnostics/events-1-00.ndjson",
 		"bugreports/bugreport-s.zip", "elevation/request-x/helper.exe", "machineguard/trusted-ca/a.pem", "paperboatd.log.1",
 		"runtime/state.db-wal", "runtime/carrier-0-bandwidth-usage.json", "runtime/bandwidth-usage-flows.json", "runtime/carrier-0-bandwidth-usage-flows.json", "runtime/.runtime-identity-renewal.lock", "runtime/authorization/carrier-0-jwks.json", "runtime/peer-network/secrets/x",

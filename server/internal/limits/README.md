@@ -51,7 +51,7 @@ from the server in a follow-up:
 | terminal snapshot sessions | 32 | shared/terminalprotocol/protocol.go:11 |
 | HTTP header / body | 64 KiB / 1 MiB | server/internal/config/config.go:662 |
 | rate-limit tables (MaxClients 100000, BrowserBeginMaxLive 20000) | | server/internal/config/config.go:669 |
-| env vault scope / grant bytes | 256 KiB+2048 / 4096 | server/internal/environment/vault_scopes_protocol.go:27-28 |
+| env vault scope / grant bytes | 256 KiB+2048 / 4816 | server/internal/environment/vault_scopes_protocol.go:29-30, shared/vaultprotocol/limits.go |
 | vault record size / batch | 34943 B / 128 | server/internal/environment/vault_records_protocol.go:10-11 |
 | operator ban IP blocks / grant amount | 20 / 1<<50 | server/internal/operatoractions/ipblock.go:15, planlimits/entitlements.go:47 |
 | temporary tunnel lease renewals per batch | 100 | server/internal/httpapi/tunnel_lease_renewals.go |
