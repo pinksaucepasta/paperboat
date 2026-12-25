@@ -1311,7 +1311,6 @@ collector_failed
 collector_limit_exceeded
 collector_panicked
 collision
-collision-free
 color
 column
 combined
@@ -3902,7 +3901,6 @@ local_peer_open
 local_peer_resume
 local_port
 local_read
-local_serve
 local_signing_key
 local_state
 local_state_integrity
@@ -4302,6 +4300,7 @@ may
 mb
 mbit_s
 mcp
+mcp_approvals
 mcp_auth
 mcp_calls_burst
 mcp_calls_per_minute
@@ -7045,7 +7044,6 @@ selected
 selected_at
 selected_member
 selected_members
-selected_node_missed
 selected_node_unreachable
 selected_path
 selected_roots
