@@ -1,6 +1,7 @@
 package cloud.paperboat.app.core
 
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -24,6 +25,7 @@ import org.json.JSONObject
 object CoreHolder {
     @Volatile private var core: Core? = null
     private lateinit var secrets: KeystoreSecrets
+    private lateinit var picked: PickedFiles
     private val main = Handler(Looper.getMainLooper())
     private val listeners = CopyOnWriteArraySet<(String) -> Unit>()
 
@@ -36,6 +38,7 @@ object CoreHolder {
             .putString(SERVER_URL, serverUrl).putString(REPORTING_DSN, reportingDsn).putString(RELEASE, release).apply()
         Mobile.startErrorReporting(reportingDsn, release, app.filesDir.absolutePath)
         secrets = KeystoreSecrets(app)
+        picked = PickedFiles(app)
         val opened = Mobile.new_(app.filesDir.absolutePath, serverUrl, deviceName(app), platform)
         dropStoredReports(app.cacheDir, opened.reportsAllowed())
         val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: ""
@@ -92,6 +95,7 @@ object CoreHolder {
         override fun secretGet(ref: String): String = secrets.get(ref)
         override fun secretSet(ref: String, value: String) = secrets.set(ref, value)
         override fun secretDelete(ref: String) = secrets.delete(ref)
+        override fun openFile(uri: String): Long = picked.open(Uri.parse(uri)).detachFd().toLong()
         override fun event(json: String) = emit(json)
         override fun terminalOutput(handle: String, data: ByteArray) = TerminalRegistry.model(handle).feed(data)
         override fun terminalReset(handle: String) = TerminalRegistry.model(handle).reset()

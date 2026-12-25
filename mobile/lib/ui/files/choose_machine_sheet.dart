@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/models.dart';
 import '../../state/app_models.dart';
-import '../format.dart';
 import '../machine_actions.dart';
 import '../machine_picker.dart';
 
@@ -20,8 +19,7 @@ Future<void> chooseMachineAndSend(
   List<LocalFile> files,
 ) => showSendPicker(
   context,
-  title:
-      'Send ${files.length == 1 ? files.first.name : countOf(files.length, 'files')} to',
+  title: 'Send ${files.length == 1 ? files.first.name : countPicked(files)} to',
   // Phones belong to the account: a team workspace has none, as in the console.
   phones: AppScope.of(context).workspace.current?.kind != 'team',
   onSend: (machines, phones) =>

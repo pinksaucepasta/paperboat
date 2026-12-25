@@ -13,9 +13,7 @@ import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Environment
-import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
-import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import cloud.paperboat.app.notify.FilesOpenActivity
@@ -61,6 +59,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     private var serverLink: String? = null // main thread: a link that arrived before the app listened
     private val screen = ScreenGuard(activity)
     private val deviceSave = DeviceSave(activity.applicationContext)
+    private val picked = PickedFiles(activity.applicationContext)
     private val saved = SavedFiles(activity.applicationContext, deviceSave)
 
     init {
@@ -190,8 +189,8 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                     TerminalRegistry.remove(args["handle"] as String)
                 }
                 "terminal.input" -> core().terminalWrite(args["handle"] as String, args["data"] as ByteArray).let { null }
-                "files.send" -> parse(core().sendFiles(args["machineId"] as String, detachFiles(args["files"] as List<*>)))
-                "files.sendToPhone" -> parse(core().sendFilesToPhone(args["appId"] as String, detachFiles(args["files"] as List<*>)))
+                "files.send" -> parse(core().sendFiles(args["machineId"] as String, picked.detach(args["files"] as List<*>)))
+                "files.sendToPhone" -> parse(core().sendFilesToPhone(args["appId"] as String, picked.detach(args["files"] as List<*>)))
                 "inbox.open" -> inboxIntent(args["id"] as String, Intent.ACTION_VIEW).let { null }
                 "inbox.share" -> inboxIntent(args["id"] as String, Intent.ACTION_SEND).let { null }
                 // A share link goes to another app as text: Android's own share sheet, like a received file's Share.
@@ -268,7 +267,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
 
     // --- files -----------------------------------------------------------------------------------------------------
 
-    /** [source]: "files", "photos" (the system's photo picker) or "camera". None needs a permission. */
+    /** [source]: "files", "folder" (one), "photos" (the system's photo picker) or "camera". None needs a permission. */
     private fun pick(result: MethodChannel.Result, source: String) {
         pendingPick?.success(mapOf("files" to emptyList<Any>()))
         pendingPick = result
@@ -276,6 +275,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         val documents = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
         val intent = when {
             source == "camera" -> cameraIntent()
+            source == "folder" -> Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             // Android 13's photo picker; older phones pick images in the file picker (as androidx PickVisualMedia does).
             source == "photos" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
                 Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*").putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, MAX_PHOTOS)
@@ -286,7 +286,11 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
             activity.startActivityForResult(intent, REQUEST_PICK)
         } catch (_: android.content.ActivityNotFoundException) {
             pendingPick = null
-            result.error("unavailable", if (source == "camera") "This phone has no camera app." else "This phone has no app that picks files.", null)
+            result.error("unavailable", when (source) {
+                "camera" -> "This phone has no camera app."
+                "folder" -> "This phone has no folder picker." // Android TV
+                else -> "This phone has no app that picks files."
+            }, null)
         }
     }
 
@@ -338,72 +342,12 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
 
     /** Called by MainActivity for every share-in intent (ACTION_SEND / SEND_MULTIPLE). */
     fun onShared(uris: List<Uri>) {
-        val files = uris.mapNotNull { describe(it) }
+        val files = uris.mapNotNull { picked.describe(it) }
         if (files.isEmpty()) return
         // Kept for share.pending only while the app is not listening yet: told both ways, they would be asked about twice.
         val sink = events
         if (sink == null) synchronized(sharedIn) { sharedIn.addAll(files) }
         else sink.success(mapOf("type" to "share", "files" to files))
-    }
-
-    private fun describe(uri: Uri): Map<String, Any?>? = runCatching {
-        activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
-            if (!c.moveToFirst()) return null
-            val name = c.getString(0)?.takeIf { it.isNotBlank() } ?: (uri.lastPathSegment ?: "file")
-            val size = if (c.isNull(1)) -1L else c.getLong(1)
-            mapOf("uri" to uri.toString(), "name" to name, "size" to size)
-        }
-    }.getOrNull()
-
-    /** Opens each picked or shared file and hands Go its detached fd; a stream that cannot seek is copied first. */
-    private fun detachFiles(files: List<*>): String {
-        val out = JSONArray()
-        val opened = mutableListOf<ParcelFileDescriptor>()
-        try {
-            for (entry in files) {
-                val file = entry as Map<*, *>
-                val uri = Uri.parse(file["uri"] as String)
-                val name = File(file["name"] as String).name.ifBlank { "file" }
-                var pfd = activity.contentResolver.openFileDescriptor(uri, "r") ?: throw IllegalStateException(ERROR_FILE_OPEN)
-                if (pfd.statSize < 0) {
-                    pfd.close()
-                    pfd = copyToCache(uri)
-                }
-                opened += pfd
-                out.put(JSONObject().put("name", name).put("size", pfd.statSize))
-            }
-        } catch (e: Exception) {
-            opened.forEach { runCatching { it.close() } }
-            throw e
-        }
-        // Detached only once every file opened: from here Go owns and closes each fd, sent or not.
-        opened.forEachIndexed { i, pfd -> out.getJSONObject(i).put("fd", pfd.detachFd()) }
-        return out.toString()
-    }
-
-    /** A stream without a size (some cloud providers) is copied to the cache first, at most [MAX_COPY] bytes. */
-    private fun copyToCache(uri: Uri): ParcelFileDescriptor {
-        val dir = File(activity.cacheDir, "send").apply { mkdirs() }
-        val copy = File.createTempFile("send", null, dir)
-        try {
-            val input = activity.contentResolver.openInputStream(uri) ?: throw IllegalStateException(ERROR_FILE_OPEN)
-            input.use { source ->
-                copy.outputStream().use { sink ->
-                    val buffer = ByteArray(64 * 1024)
-                    var total = 0L
-                    while (true) {
-                        val n = source.read(buffer)
-                        if (n < 0) break
-                        total += n
-                        if (total > MAX_COPY) throw IllegalStateException(ERROR_FILE_TOO_BIG)
-                        sink.write(buffer, 0, n)
-                    }
-                }
-            }
-            return ParcelFileDescriptor.open(copy, ParcelFileDescriptor.MODE_READ_ONLY) // the fd keeps the bytes
-        } finally {
-            copy.delete()
-        }
     }
 
     /** The current account's files still in the app. */
@@ -572,7 +516,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                 pendingPhoto = null
                 if (photo != null) {
                     val taken = resultCode == Activity.RESULT_OK && photo.length() > 0
-                    val files = if (taken) listOfNotNull(describe(FileProvider.getUriForFile(activity, DeviceSave.authority(activity), photo))) else emptyList()
+                    val files = if (taken) listOfNotNull(picked.describe(FileProvider.getUriForFile(activity, DeviceSave.authority(activity), photo))) else emptyList()
                     if (!taken) photo.delete()
                     pending.success(mapOf("files" to files))
                     return true
@@ -581,7 +525,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                     data?.clipData?.let { clip -> for (i in 0 until clip.itemCount) add(clip.getItemAt(i).uri) }
                     if (isEmpty()) data?.data?.let { add(it) }
                 }
-                pending.success(mapOf("files" to if (resultCode == Activity.RESULT_OK) uris.mapNotNull { describe(it) } else emptyList()))
+                pending.success(mapOf("files" to if (resultCode == Activity.RESULT_OK) uris.mapNotNull { picked.describe(it) } else emptyList()))
             }
             else -> return false
         }
@@ -671,7 +615,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         runCatching { CoreHolder.current()?.platformFailure(method, e.javaClass.simpleName) }.getOrNull()?.let(::parseCoreError)
             ?: Triple("internal", GENERIC, null)
 
-    private companion object {
+    internal companion object {
         const val REQUEST_PICK = 4101
         const val REQUEST_VPN = 4102
         const val REQUEST_NOTIFICATIONS = 4103
@@ -683,7 +627,6 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         const val ERROR_INBOX_GONE = "inbox gone"
         const val ERROR_RISKY = "risky type"
         const val ERROR_FILE_TOO_BIG = "file too big"
-        const val MAX_COPY = 2L shl 30
         const val MAX_PHOTOS = 10
         const val THUMBNAIL_PX = 256
         const val UI_WAIT_SECONDS = 10L

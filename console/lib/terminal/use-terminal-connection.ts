@@ -12,6 +12,7 @@ import { loadTerminalGlyphs } from "@/lib/terminal/glyphs"
 import { guestApi } from "@/lib/terminal/queries"
 import { identityMatchesPin, type RootPin } from "@/lib/terminal/browser-root-key"
 import type { components } from "@/lib/api-schema"
+import { droppedFiles, filesFor } from "@/lib/folder-upload"
 import { openBrowserConnection, type Ticket, type TerminalRole } from "@/lib/terminal/inbox-upload"
 import {
   loadBrowserTerminal,
@@ -393,7 +394,14 @@ export function useTerminalConnection({
   )
 
   const uploadFiles = useCallback(
-    async (files: File[]) => {
+    async (chosen: File[] | Promise<File[]>) => {
+      let files: File[]
+      try {
+        files = await filesFor(targetPlatformRef.current ?? "", await chosen)
+      } catch (reason) {
+        showFilePasteNotice((reason as Error).message)
+        return
+      }
       if (!files.length) return
       if (roleRef.current !== "owner") {
         showFilePasteNotice(filePasteMessage("owner_only"))
@@ -619,7 +627,7 @@ export function useTerminalConnection({
       }
       event.preventDefault()
       event.stopImmediatePropagation()
-      if (selection.kind === "files") void uploadFiles(selection.files)
+      if (selection.kind === "files") void uploadFiles(droppedFiles(event.clipboardData))
       else showFilePasteNotice(filePasteMessage(selection.kind))
     }
     // macOS Option+Left/Right is word motion (ESC b / ESC f) and Option+letter sends the composed character, as in Terminal.app.
@@ -655,7 +663,7 @@ export function useTerminalConnection({
       if (selection.kind === "text") return
       event.preventDefault()
       event.stopImmediatePropagation()
-      if (selection.kind === "files") void uploadFiles(selection.files)
+      if (selection.kind === "files") void uploadFiles(droppedFiles(event.dataTransfer))
       else showFilePasteNotice(filePasteMessage(selection.kind))
     }
 

@@ -22,6 +22,7 @@ import '../format.dart';
 import '../machine_actions.dart';
 import 'choose_machine_sheet.dart';
 import 'file_icon.dart';
+import 'pick_sheet.dart';
 import 'remote_inbox.dart';
 import 'team_rows.dart';
 import 'transfer_row.dart';
@@ -35,7 +36,7 @@ Future<void> sendFromFiles(BuildContext context) async {
     return;
   }
   try {
-    final files = await models.files.pick();
+    final files = await pickToSend(context);
     if (files.isEmpty || !context.mounted) return;
     await chooseMachineAndSend(context, files);
   } catch (e) {

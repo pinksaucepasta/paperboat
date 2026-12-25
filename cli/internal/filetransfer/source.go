@@ -109,7 +109,7 @@ func (b *PreparedBatch) Copy(rename func(name string) string) (*PreparedBatch, e
 		source.OriginalName = renamedFrom(original, source.Basename)
 		switch reader := source.Reader.(type) {
 		case *folderStream:
-			stream := &folderStream{root: reader.root, entries: slices.Clone(reader.entries)}
+			stream := &folderStream{root: reader.root, entries: slices.Clone(reader.entries), open: reader.open}
 			copied.streams = append(copied.streams, stream)
 			folder, changed := *source.Folder, false
 			folder.Paths, folder.Renamed = nil, nil

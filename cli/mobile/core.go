@@ -54,6 +54,8 @@ type Platform interface {
 	TerminalHistory(handle string, data []byte)
 	// Interfaces lists the network interfaces as JSON (interfaces.go): Android denies Go's own listing to apps.
 	Interfaces() (string, error)
+	// OpenFile opens a file of a picked folder by the uri SendFiles got for it and returns its descriptor, which Go closes.
+	OpenFile(uri string) (int, error)
 }
 
 // Core is the one process-wide Paperboat client. Kotlin keeps a single instance for the app's lifetime.

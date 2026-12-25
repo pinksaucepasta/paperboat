@@ -157,6 +157,7 @@ Future<List<String>> sizesFlow(
     await goTo('Files');
     await shot('07-files');
     await tap(find.text('Send files'));
+    await tap(find.text('Choose files'));
     await shot('08-choose-machine');
     await tester.binding.handlePopRoute();
     await settle();

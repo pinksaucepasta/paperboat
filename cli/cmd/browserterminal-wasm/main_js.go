@@ -135,6 +135,7 @@ func main() {
 	api.Set("cursor", js.FuncOf(apiCursor))
 	api.Set("probe", js.FuncOf(apiProbe))
 	api.Set("hashFile", js.FuncOf(apiHashFile))
+	api.Set("packFolder", js.FuncOf(apiPackFolder))
 	api.Set("fileRequest", js.FuncOf(apiFileRequest))
 	api.Set("uploadFile", js.FuncOf(apiUploadFile))
 	api.Set("inspectorRequest", js.FuncOf(apiInspectorRequest))

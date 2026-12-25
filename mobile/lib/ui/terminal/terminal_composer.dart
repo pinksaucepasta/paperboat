@@ -114,7 +114,7 @@ class _TerminalComposerState extends State<TerminalComposer> {
     if (!widget.attached) return 'Send waits for the terminal to reconnect.';
     if (!d.uploading) return '';
     final n = d.files.length;
-    final what = n == 1 ? '1 file' : '$n files';
+    final what = countPicked(d.files);
     final percent = ((d.progress ?? 0) * 100).round();
     return d.wantsEnter == null
         ? 'Uploading $what, $percent%'
@@ -211,10 +211,18 @@ class _TerminalComposerState extends State<TerminalComposer> {
                     ),
                   ],
                 ),
-                IconButton(
-                  tooltip: 'Add a file',
-                  onPressed: () => _attach('files'),
+                PopupMenuButton<String>(
+                  tooltip: 'Add a file or folder',
                   icon: const Icon(Icons.attach_file),
+                  iconColor: theme.colorScheme.onSurfaceVariant,
+                  onSelected: (source) => unawaited(_attach(source)),
+                  itemBuilder: (context) => const [
+                    PopupMenuItem(value: 'files', child: Text('Choose files')),
+                    PopupMenuItem(
+                      value: 'folder',
+                      child: Text('Choose a folder'),
+                    ),
+                  ],
                 ),
                 const Spacer(),
                 IconButton(

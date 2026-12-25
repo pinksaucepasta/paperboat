@@ -414,7 +414,7 @@ export function sendInboxFile(
  * own copy is deleted with the last send.
  */
 export function sendForLater(
-  from: { id: string; alias: string },
+  from: { id: string; alias: string; platform?: string },
   workspace: string,
   files: File[],
   /** How many computers get them. */
@@ -483,27 +483,37 @@ export const decideRequest = (request: InboxRequest, decision: "approve" | "decl
   })
 
 /**
- * Shares a new file as a link without the server in the file's path: it goes into the machine's Inbox over
- * the terminal's encrypted connection (the same upload as Send files), then the Inbox file is shared like any
- * other. Answers the new tunnel's ID. `steps` are the three calls, so a test can stand in for them.
+ * Shares new files and folders as one link without the server in their path: they go into the machine's Inbox over
+ * the terminal's encrypted connection (the same upload as Send files), then they are shared from there like any
+ * others. Answers the new tunnel's ID. `steps` are the three calls, so a test can stand in for them.
  */
-export function shareNewFile(
-  input: { machine: { id: string }; workspace: string; file: File; access: Tunnel["access_mode"]; hours: number },
+export function shareNewFiles(
+  input: {
+    machine: { id: string; platform?: string }
+    workspace: string
+    files: File[]
+    access: Tunnel["access_mode"]
+    hours: number
+  },
   onProgress: (fraction: number) => void,
   steps = { upload: uploadToInbox, list: listInbox, share: shareInboxFiles },
 ): { done: Promise<string>; cancel: () => void } {
-  const upload = steps.upload(input.machine, input.workspace, [input.file], ({ transferredBytes, totalBytes }) =>
+  const upload = steps.upload(input.machine, input.workspace, input.files, ({ transferredBytes, totalBytes }) =>
     onProgress(totalBytes ? transferredBytes / totalBytes : 0),
   )
-  const done = upload.done.then(async ([receipt]) => {
-    // The machine may have renamed it ("name (2).html") when the Inbox already held that name.
-    const name = receipt ? inboxBasename(receipt) : input.file.name
-    const item = (await steps.list(input.machine.id, input.workspace)).items.find((entry) => entry.name === name)
-    if (!item)
-      throw new Error(
-        `${input.file.name} reached the machine but isn't in its Inbox yet. Share it from its row in a moment.`,
-      )
-    return steps.share(input.machine.id, [item.id], {
+  const done = upload.done.then(async (receipts) => {
+    const { items } = await steps.list(input.machine.id, input.workspace)
+    const ids = input.files.map((file, index) => {
+      // The machine may have renamed it ("name (2).html") when the Inbox already held that name.
+      const name = receipts[index] ? inboxBasename(receipts[index]) : file.name
+      const item = items.find((entry) => entry.name === name)
+      if (!item)
+        throw new Error(
+          `${file.name} reached the machine but isn't in its Inbox yet. Share it from its row in a moment.`,
+        )
+      return item.id
+    })
+    return steps.share(input.machine.id, ids, {
       access: input.access,
       hours: input.hours,
       workspace: input.workspace,

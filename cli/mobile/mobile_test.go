@@ -66,6 +66,9 @@ func (f *fakePlatform) Event(line string)                { f.events = append(f.e
 func (f *fakePlatform) TerminalOutput(string, []byte)    {}
 func (f *fakePlatform) TerminalReset(string)             {}
 func (f *fakePlatform) TerminalHistory(string, []byte)   {}
+func (f *fakePlatform) OpenFile(path string) (int, error) {
+	return syscall.Open(path, syscall.O_RDONLY|syscall.O_CLOEXEC, 0)
+}
 func (f *fakePlatform) Interfaces() (string, error) {
 	if f.interfaces != "" {
 		return f.interfaces, nil

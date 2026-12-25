@@ -2,18 +2,25 @@
 
 import { FolderIcon } from "@phosphor-icons/react"
 import { useRef } from "react"
-import { errorToast } from "@/components/error-reference"
 import { Button } from "@/components/button"
-import { pickedFolder } from "@/lib/folder-upload"
 
-/** Beside a drop zone: a browser's file field takes files or a folder, never both. */
-export function ChooseFolder({ disabled, onFolder }: { disabled?: boolean; onFolder: (folder: File) => void }) {
+/** Beside a drop zone: a browser's file field takes files or a folder, never both, and one folder at a time. */
+export function ChooseFolder({
+  disabled,
+  another,
+  onChoose,
+}: {
+  disabled?: boolean
+  another?: boolean
+  onChoose: (files: File[]) => void
+}) {
   const input = useRef<HTMLInputElement>(null)
+  if (typeof HTMLInputElement === "undefined" || !("webkitdirectory" in HTMLInputElement.prototype)) return null
   return (
     <>
       <Button variant="secondary" size="lg" disabled={disabled} onClick={() => input.current?.click()}>
         <FolderIcon data-icon="inline-start" />
-        Choose a folder
+        {another ? "Add a folder" : "Choose a folder"}
       </Button>
       <input
         ref={(element) => {
@@ -26,12 +33,7 @@ export function ChooseFolder({ disabled, onFolder }: { disabled?: boolean; onFol
         onChange={(event) => {
           const files = Array.from(event.currentTarget.files ?? [])
           event.currentTarget.value = ""
-          try {
-            const folder = pickedFolder(files)
-            if (folder) onFolder(folder)
-          } catch (error) {
-            errorToast("Couldn’t take the folder", error as Error)
-          }
+          onChoose(files)
         }}
       />
     </>
