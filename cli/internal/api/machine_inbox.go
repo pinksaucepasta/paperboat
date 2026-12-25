@@ -278,6 +278,42 @@ func (c *Client) ShareMachineInboxFiles(ctx context.Context, machineID string, f
 	return response.Operation.ResourceID, nil
 }
 
+var (
+	// ErrInboxShareNotReady: the link exists, but no edge serves it yet.
+	ErrInboxShareNotReady = errors.New("the share link is not ready yet")
+	// ErrInboxShareEnded: the link ended before it was ready, as when its machine went offline.
+	ErrInboxShareEnded = errors.New("the share link ended before it was ready")
+)
+
+const (
+	inboxShareReadyWait = 30 * time.Second // the console's Share dialog shows the link once the edge routes it
+	inboxShareReadyPoll = time.Second
+)
+
+// WaitInboxShare returns the link ShareMachineInboxFiles made once an edge serves it, after a bounded wait.
+func (c *Client) WaitInboxShare(ctx context.Context, tunnelID string) (TunnelLease, error) {
+	for deadline := time.Now().Add(inboxShareReadyWait); ; {
+		lease, err := c.GetTunnelLease(ctx, tunnelID)
+		if err != nil {
+			return TunnelLease{}, err
+		}
+		if lease.Endpoint != "" && (lease.State == "ready" || lease.State == "origin_unavailable") {
+			return lease, nil
+		}
+		if lease.EndpointState == "ended" {
+			return TunnelLease{}, ErrInboxShareEnded
+		}
+		if time.Now().After(deadline) {
+			return TunnelLease{}, ErrInboxShareNotReady
+		}
+		select {
+		case <-ctx.Done():
+			return TunnelLease{}, errors.Join(ErrInboxShareNotReady, ctx.Err())
+		case <-time.After(inboxShareReadyPoll):
+		}
+	}
+}
+
 // SetFileTransferMode changes only the account's default transfer mode, "automatic" or "unlimited"
 // (PATCH /v1/me/preferences).
 func (c *Client) SetFileTransferMode(ctx context.Context, mode string) error {
