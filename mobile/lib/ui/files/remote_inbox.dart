@@ -28,10 +28,18 @@ import 'inbox_rows.dart';
 /// the machine's Inbox only. Keyed by the machine, so search and selection start over with it. A sliver: only the rows
 /// on screen are built.
 class ListingSection extends StatefulWidget {
-  const ListingSection({super.key, required this.machineId, this.folder});
+  const ListingSection({
+    super.key,
+    required this.machineId,
+    this.folder,
+    this.listing,
+  });
 
   final String? machineId;
+
+  /// The folder and its [listing] come together.
   final RemoteFile? folder;
+  final ListingModel? listing;
 
   @override
   State<ListingSection> createState() => _ListingSectionState();
@@ -40,12 +48,9 @@ class ListingSection extends StatefulWidget {
 class _ListingSectionState extends State<ListingSection> {
   Timer? _debounce;
 
-  late final _model = switch (widget.folder) {
-    null => AppScope.read(context).files.remoteFor(widget.machineId!),
-    final folder => AppScope.read(
-      context,
-    ).files.folderOf(widget.machineId, folder.id),
-  };
+  late final _model =
+      widget.listing ??
+      AppScope.read(context).files.remoteFor(widget.machineId!);
 
   @override
   void initState() {
@@ -488,11 +493,15 @@ Future<void> openFolder(
   BuildContext context,
   String? machineId,
   RemoteFile folder,
-) => Navigator.of(context).push(
-  MaterialPageRoute<void>(
-    builder: (_) => FolderScreen(machineId: machineId, folder: folder),
-  ),
-);
+) {
+  final listing = AppScope.read(context).files.folderOf(machineId, folder.id);
+  return Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) =>
+          FolderScreen(machineId: machineId, folder: folder, listing: listing),
+    ),
+  );
+}
 
 /// One level of a folder, with everything the Inbox's own rows have.
 class FolderScreen extends StatelessWidget {
@@ -500,10 +509,12 @@ class FolderScreen extends StatelessWidget {
     super.key,
     required this.machineId,
     required this.folder,
+    required this.listing,
   });
 
   final String? machineId;
   final RemoteFile folder;
+  final ListingModel listing;
 
   List<Widget> _actions(BuildContext context) {
     final machine = machineId;
@@ -538,11 +549,23 @@ class FolderScreen extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: Text(folder.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      actions: _actions(context),
+      actions: [
+        // While something is ticked, Share and Send are the selection's.
+        ListenableBuilder(
+          listenable: listing,
+          builder: (context, _) => Row(
+            children: listing.selected.isEmpty ? _actions(context) : const [],
+          ),
+        ),
+      ],
     ),
     body: CustomScrollView(
       slivers: [
-        ListingSection(machineId: machineId, folder: folder),
+        ListingSection(
+          machineId: machineId,
+          folder: folder,
+          listing: listing,
+        ),
         SliverPadding(padding: Space.list(context)),
       ],
     ),

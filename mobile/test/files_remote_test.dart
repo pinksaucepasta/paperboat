@@ -358,9 +358,13 @@ void main() {
     await tester.tap(find.text('project'));
     await settle(tester);
     expect(find.text('Links aren’t listed.'), findsOneWidget);
+    expect(find.byTooltip('Share link…'), findsOneWidget);
 
     await tester.longPress(find.text('src'));
     await settle(tester);
+    // Only the selection's own actions are left.
+    expect(find.byTooltip('Share link…'), findsNothing);
+    expect(find.byTooltip('Download'), findsNothing);
     await tester.tap(find.text('readme.md'));
     await settle(tester);
     await tester.tap(find.byTooltip('Share selected files'));
