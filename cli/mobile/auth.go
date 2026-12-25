@@ -481,7 +481,7 @@ func (c *Core) endSession(only *session, revoke bool) (revokeErr, err error) {
 // signOut revokes this device's session on the server and removes the account from the device (endSession). The
 // device then moves to the account used last, or stays in its empty slot to sign in; Kotlin reopens the core there,
 // and wipes the Keystore only when {accounts: 0} are left. The server chosen for sign-in is kept, as Tailscale keeps
-// its alternate server. The local CA stays: it is per domain, not per account, and may still be installed in Android.
+// its alternate server. The local CA stays: it is the device's, not an account's, and may still be installed in Android.
 func (c *Core) signOut(arguments) (any, error) {
 	revokeErr, err := c.endSession(nil, true)
 	if err != nil {

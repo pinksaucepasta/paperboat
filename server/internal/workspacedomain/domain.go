@@ -264,7 +264,7 @@ func (s *Service) Add(ctx context.Context, account, actor, raw, purpose string) 
 			return err
 		}
 		for _, domain := range installations {
-			if domain.Hostname == hostname || strings.HasSuffix(hostname, "."+domain.Hostname) || purpose == PurposePrivate && sshnames.Overlap(hostname, domain.Hostname) {
+			if strings.HasSuffix("."+hostname, "."+domain.Hostname) || purpose == PurposePrivate && sshnames.Overlap(hostname, domain.Hostname) {
 				return ErrReserved
 			}
 		}

@@ -208,7 +208,7 @@ func formatOwnedOpenSSH(endings sshnames.Endings, owned ownedOpenSSH) ([]byte, e
 func parseOwnedOpenSSH(value []byte, endings sshnames.Endings) (ownedOpenSSH, bool) {
 	lines := strings.Split(strings.TrimSuffix(string(value), "\n"), "\n")
 	var owned ownedOpenSSH
-	index, lanHosts := 1, "Host "+prefixed("*.*.", endings)+ownHosts("*.", endings)
+	index, lanHosts := 1, "Host "+prefixed("*.*.", endings)+domainHosts("*.", endings)
 	for index+10 < len(lines) && strings.HasPrefix(lines[index], "Host ") && lines[index] != lanHosts {
 		first, _, _ := strings.Cut(strings.TrimPrefix(lines[index], "Host "), " ")
 		alias, err := ParseAliasHost(first, endings)

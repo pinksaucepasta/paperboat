@@ -3,6 +3,7 @@
 import Link from "next/link"
 import { DnsHealth } from "@/components/domains/dns-records"
 import { useApiQuery, useWorkspace } from "@/lib/api"
+import { isUnder } from "@/lib/domains"
 import { workspaceDomainsQuery } from "@/lib/workspace-domains"
 
 /**
@@ -16,7 +17,7 @@ export function BindingDns({ hostname }: { hostname: string }) {
   if (!list.data) return null
   const name = hostname.replace(/^\*\./, "")
   const entry = list.data
-    .filter((domain) => name === domain.hostname || name.endsWith(`.${domain.hostname}`))
+    .filter((domain) => isUnder(name, domain.hostname))
     .sort((a, b) => b.hostname.length - a.hostname.length)[0]
   if (entry?.dns_health === "healthy") return null
   return (
