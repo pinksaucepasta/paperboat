@@ -32,7 +32,7 @@ class TransferService : Service() {
             return START_NOT_STICKY
         }
         running = this
-        if (!Transfers.busy) finish()
+        if (Transfers.ended) finish()
         return START_NOT_STICKY
     }
 

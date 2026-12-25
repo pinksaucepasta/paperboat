@@ -9,6 +9,7 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import cloud.paperboat.app.R
 import cloud.paperboat.app.core.SavedFile
+import cloud.paperboat.app.core.SavedFiles
 import cloud.paperboat.app.core.SignInBrowser
 import org.json.JSONObject
 
@@ -26,13 +27,21 @@ object Transfers {
 
     val busy get() = now.optInt("active") > 0
 
+    /** Nothing moves, and what arrived is in the save folder. */
+    val ended get() = !busy && !SavedFiles.busy
+
     /** `transfers`: start, update or end the foreground and its progress notification. */
     fun onProgress(context: Context, event: JSONObject) {
         val changed = event.optInt("active") != now.optInt("active")
         now = event
-        if (!busy) return finish(context)
+        if (ended) return finish(context)
+        if (!busy) return // [savesEnded] ends it
         TransferService.start(context)
         show(context, force = changed)
+    }
+
+    internal fun savesEnded(context: Context) {
+        if (ended) finish(context)
     }
 
     /** `transfer`: a file that arrived, was sent, or failed while the app was away. */

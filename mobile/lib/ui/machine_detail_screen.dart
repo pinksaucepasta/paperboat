@@ -7,6 +7,7 @@ import '../theme/space.dart';
 import '../widgets/device_icon.dart';
 import '../widgets/status_dot.dart';
 import 'browser_sheet.dart';
+import 'files/choose_machine_sheet.dart';
 import 'files/machine_files.dart';
 import 'format.dart';
 import 'lists.dart';

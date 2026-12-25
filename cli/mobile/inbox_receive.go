@@ -6,8 +6,10 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -52,7 +54,8 @@ func (c *Core) startReceiving(s *session) *receiver {
 	r := &receiver{cancel: cancel, done: make(chan struct{})}
 	go func() {
 		defer close(r.done)
-		c.receiveLoop(ctx, s, r)
+		c.receiveLoop(ctx, r, func(ctx context.Context) ([]api.AppDelivery, error) { return c.listDeliveries(ctx, s) },
+			func(ctx context.Context, d api.AppDelivery, p *deliveryProgress) bool { return c.collect(ctx, s, d, p) })
 	}()
 	return r
 }
@@ -78,7 +81,13 @@ func (c *Core) receiving() bool {
 	return s != nil && s.receiver.busy()
 }
 
-func (c *Core) receiveLoop(ctx context.Context, s *session, r *receiver) {
+// receiveLoop collects what waits for the device, maxActiveCollections deliveries at a time. One that waits for a free
+// collector counts as in progress and starts the moment one is free: Android keeps the app alive only while something is
+// in progress, so ten files sent one by one still arrive after the app is closed.
+func (c *Core) receiveLoop(ctx context.Context, r *receiver, list func(context.Context) ([]api.AppDelivery, error), collect func(context.Context, api.AppDelivery, *deliveryProgress) bool) {
+	waiting := map[string]bool{} // listed, never tried, no collector free
+	defer func() { c.forgetLive(slices.Collect(maps.Keys(waiting))...) }()
+	ended := make(chan struct{}, 1)
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	var mu sync.Mutex
@@ -87,7 +96,7 @@ func (c *Core) receiveLoop(ctx context.Context, s *session, r *receiver) {
 	progress := map[string]*deliveryProgress{}
 	wait := deliveryPoll
 	for {
-		deliveries, err := c.listDeliveries(ctx, s)
+		deliveries, err := list(ctx)
 		if err != nil {
 			wait = min(2*wait, deliveryPollMax)
 		} else {
@@ -108,6 +117,22 @@ func (c *Core) receiveLoop(ctx context.Context, s *session, r *receiver) {
 				delete(progress, id)
 			}
 		}
+		for id := range waiting {
+			if !listed[id] && err == nil {
+				delete(waiting, id)
+				c.forgetLive(id)
+			}
+		}
+		// The ones never tried first: one that keeps failing must not take the collector they wait for.
+		slices.SortStableFunc(deliveries, func(a, b api.AppDelivery) int {
+			switch triedA, triedB := progress[a.ID] != nil, progress[b.ID] != nil; {
+			case triedA == triedB:
+				return 0
+			case triedA:
+				return 1
+			}
+			return -1
+		})
 		mu.Unlock()
 		for _, d := range deliveries {
 			mu.Lock()
@@ -121,25 +146,40 @@ func (c *Core) receiveLoop(ctx context.Context, s *session, r *receiver) {
 			p := progress[d.ID]
 			mu.Unlock()
 			if !start {
+				if p == nil {
+					waiting[d.ID] = true
+					c.live.set(d.ID, liveTransfer{size: d.TotalBytes, incoming: true, files: d.FileCount}, c)
+				}
 				continue
 			}
+			delete(waiting, d.ID)
 			wg.Add(1)
 			r.active.Add(1)
 			go func(d api.AppDelivery, p *deliveryProgress) {
 				defer wg.Done()
 				defer r.active.Add(-1)
-				idle := c.collect(ctx, s, d, p)
+				idle := collect(ctx, d, p)
+				c.forgetLive(d.ID)
 				mu.Lock()
 				delete(collecting, d.ID)
 				if idle {
 					resting[d.ID] = time.Now().Add(deliveryRest)
 				}
 				mu.Unlock()
+				select {
+				case ended <- struct{}{}:
+				default:
+				}
 			}(d, p)
+		}
+		var next <-chan struct{}
+		if len(waiting) > 0 {
+			next = ended
 		}
 		select {
 		case <-ctx.Done():
 			return
+		case <-next:
 		case <-time.After(wait):
 		}
 	}
@@ -208,7 +248,6 @@ func (c *Core) collect(parent context.Context, s *session, d api.AppDelivery, p 
 	runCtx, stopRun := context.WithCancel(ctx)
 	defer stopRun()
 	counted := newCollection(native, c, d, stopRun, p)
-	defer counted.endLive() // a file cut short has no final event: it is not "moving" once this run ends
 	in, err := inbox.New(inbox.Config{Client: counted, MachineID: appID, SessionID: d.ID, Path: counted.dir, PollSeconds: 30})
 	if err != nil {
 		return false
@@ -252,13 +291,15 @@ func (c *Core) receiveFailed(parent context.Context, err error) {
 }
 
 // collection is inbox.Client over the holding machine that reports each file to the app and ends the run once every
-// file of the delivery has a receipt, or once nothing has been ready for collectionIdle. The holding machine may be a
+// file of the delivery has a receipt, or once nothing has been ready for collectionIdle (also a machine gone offline:
+// it must not keep a collector, nor the app awake, until the delivery expires). The holding machine may be a
 // team host someone else runs: it gets at most the files and bytes the sender declared to the server, and each file
 // only while the device has room for it.
 type collection struct {
 	inbox.Client
 	core      *Core
 	dir       string
+	id        string // the delivery
 	machineID string
 	want      int
 	maxBytes  int64
@@ -276,13 +317,14 @@ type deliveryProgress struct {
 	names    map[string]filetransfer.Manifest // accepted files, as first listed
 	bytes    int64                            // their total size
 	receipts int
+	done     int64 // size of the files with a receipt
 }
 
 func newCollection(client inbox.Client, core *Core, d api.AppDelivery, finished context.CancelFunc, p *deliveryProgress) *collection {
 	if p.names == nil {
 		p.names = map[string]filetransfer.Manifest{}
 	}
-	return &collection{Client: client, core: core, dir: core.inboxDir(), machineID: d.MachineID, want: d.FileCount, maxBytes: d.TotalBytes,
+	return &collection{Client: client, core: core, dir: core.inboxDir(), id: d.ID, machineID: d.MachineID, want: d.FileCount, maxBytes: d.TotalBytes,
 		finished: finished, progress: p, active: time.Now()}
 }
 
@@ -308,7 +350,8 @@ func (c *collection) Pending(ctx context.Context, sessionID string, waitSeconds 
 	}
 	if len(accepted) > 0 {
 		c.active = time.Now()
-	} else if err == nil && time.Since(c.active) >= collectionIdle {
+		c.showLive("", 0)
+	} else if time.Since(c.active) >= collectionIdle {
 		c.gaveUp = true
 		c.finished()
 	}
@@ -340,6 +383,7 @@ func (c *collection) Receipt(ctx context.Context, id, code, path string) error {
 	c.mu.Lock()
 	m := c.progress.names[id]
 	c.progress.receipts++
+	c.progress.done += m.Size
 	c.active = time.Now()
 	done := c.progress.receipts >= c.want
 	c.mu.Unlock()
@@ -356,17 +400,6 @@ func (c *collection) Receipt(ctx context.Context, id, code, path string) error {
 		c.finished()
 	}
 	return nil
-}
-
-// endLive takes this delivery's files off the transfers in progress.
-func (c *collection) endLive() {
-	c.mu.Lock()
-	ids := make([]string, 0, len(c.progress.names))
-	for id := range c.progress.names {
-		ids = append(ids, id)
-	}
-	c.mu.Unlock()
-	c.core.forgetLive(ids...)
 }
 
 func (c *collection) complete() bool {
@@ -387,7 +420,21 @@ func (c *collection) event(m filetransfer.Manifest, state string, sent int64, me
 	if message != "" {
 		fields["message"] = message
 	}
-	c.core.emitTransfer(fields)
+	c.core.emit("transfer", fields)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.active = time.Now()
+	if state != "sending" {
+		sent = 0 // it has its receipt, so it is in progress.done
+	}
+	c.showLive(m.Basename, min(sent, m.Size))
+}
+
+// showLive keeps the delivery in progress as one entry for every file it still brings, from the first one ready until
+// its collection ends, so nothing between two files looks finished. c.mu is held.
+func (c *collection) showLive(name string, sent int64) {
+	left := max(c.want-c.progress.receipts, 1)
+	c.core.live.set(c.id, liveTransfer{name, c.progress.done + sent, c.maxBytes, true, left}, c.core)
 }
 
 // progressBody counts downloaded bytes and reports them at most every transferEventEvery.

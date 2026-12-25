@@ -2,6 +2,8 @@ package cloud.paperboat.app.core
 
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.util.AtomicFile
 import cloud.paperboat.app.notify.Notices
 import cloud.paperboat.app.notify.Transfers
@@ -10,6 +12,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.time.Instant
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -261,25 +264,40 @@ internal class SavedFiles(private val context: Context, private val save: Device
         @Volatile private var problem: SaveError? = null
         private var told = emptySet<File>() // the files in the app the last sweep knew of; the pool's thread only
 
+        private val saving = AtomicInteger()
+
+        /** Received files are being copied to the save folder: the app must stay alive until they are there. */
+        val busy get() = saving.get() > 0
+
         /**
          * Saves what is in the app, in the background, and tells the Inbox. [announce]: the files just arrived, so with
          * the app away each becomes a notification.
          */
         fun start(context: Context, announce: Boolean) {
             val app = context.applicationContext
+            saving.incrementAndGet()
             pool.execute {
-                val before = problem?.message
-                val files = SavedFiles(app)
-                val saved = files.sweep()
-                val now = problem
-                val waiting = files.inboxes().flatMap(files::waiting).toSet()
-                val arrived = (waiting - told).isNotEmpty()
-                told = waiting
-                if (saved.isNotEmpty() || now?.message != before) CoreHolder.emit("""{"type":"inbox"}""")
-                if (!announce || Notices.appVisible) return@execute
-                saved.forEach { Transfers.saved(app, it) }
-                if (now != null && arrived) Transfers.unsaved(app, now.message.orEmpty())
+                try {
+                    sweepAll(app, announce)
+                } finally {
+                    saving.decrementAndGet()
+                    Handler(Looper.getMainLooper()).post { Transfers.savesEnded(app) }
+                }
             }
+        }
+
+        private fun sweepAll(app: Context, announce: Boolean) {
+            val before = problem?.message
+            val files = SavedFiles(app)
+            val saved = files.sweep()
+            val now = problem
+            val waiting = files.inboxes().flatMap(files::waiting).toSet()
+            val arrived = (waiting - told).isNotEmpty()
+            told = waiting
+            if (saved.isNotEmpty() || now?.message != before) CoreHolder.emit("""{"type":"inbox"}""")
+            if (!announce || Notices.appVisible) return
+            saved.forEach { Transfers.saved(app, it) }
+            if (now != null && arrived) Transfers.unsaved(app, now.message.orEmpty())
         }
     }
 }
