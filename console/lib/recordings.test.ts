@@ -5,6 +5,7 @@ import {
   formatDuration,
   parseCast,
   playerClock,
+  playerKey,
   recordingControlSentence,
   recordingNeedsAdmin,
   recordingNeedsEnv,
@@ -14,6 +15,7 @@ import {
   recordingWorkspaceFor,
   recordsSessions,
   SegmentFramer,
+  skipPause,
   startRecording,
   toBase64,
 } from "@/lib/recordings"
@@ -244,4 +246,33 @@ test("each refusal of the machine has its own sentence, and a personal machine's
 
 test("asking to record a terminal that is already recorded is no error", async () => {
   expect(await startRecording(async () => "recording_active", "team-1")).toBeUndefined()
+})
+
+test("a replay skips what is left of a pause after two seconds", () => {
+  const events = [1, 2, 60, 61].map((time) => ({ time, code: "o" as const, data: "x" }))
+  expect(skipPause(events, 2, 3.9)).toBe(3.9)
+  expect(skipPause(events, 2, 4)).toBe(60)
+  expect(skipPause(events, 3, 60.5)).toBe(60.5)
+  expect(skipPause([{ time: 30, code: "o", data: "x" }], 0, 2)).toBe(30) // a pause at the start
+  expect(skipPause(events, 4, 90)).toBe(90) // nothing follows
+})
+
+test("the player's keys, and where they are left alone", () => {
+  const press = (key: string, inside: string[] = [], more = {}) =>
+    playerKey({
+      key,
+      target: { closest: (where: string) => (inside.some((one) => where.includes(one)) ? {} : null) },
+      ...more,
+    } as unknown as KeyboardEvent)
+  expect(press(" ")).toEqual({ toggle: true })
+  expect(press("ArrowLeft")).toEqual({ move: -5 })
+  expect(press("ArrowRight", ["button"])).toEqual({ move: 5 })
+  expect(press(">")).toEqual({ faster: true })
+  expect(press("<")).toEqual({ faster: false })
+  expect(press(" ", ["button"])).toBeUndefined() // the button acts itself
+  expect(press(" ", [], { repeat: true })).toBeUndefined()
+  expect(press("ArrowRight", ["textarea"])).toBeUndefined()
+  expect(press(" ", ['[role="dialog"]'])).toBeUndefined()
+  expect(press("ArrowRight", [], { metaKey: true })).toBeUndefined()
+  expect(press("a")).toBeUndefined()
 })

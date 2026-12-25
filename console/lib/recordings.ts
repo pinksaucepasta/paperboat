@@ -490,6 +490,31 @@ export function formatClock(seconds: number) {
   return `${h ? `${h}:` : ""}${mm}:${String(s % 60).padStart(2, "0")}`
 }
 
+/** The longest pause a replay shows, in seconds (`pb recordings play --idle-limit` has the same default). */
+const longestPause = 2
+
+/** Where the clock goes when pauses are skipped: to the next event, once `longestPause` passed since the last one. */
+export function skipPause(events: CastEvent[], next: number, clock: number) {
+  const last = events[next - 1]?.time ?? 0
+  return next < events.length && clock - last >= longestPause ? Math.max(clock, events[next].time) : clock
+}
+
+export type PlayerKey = { toggle: true } | { move: number } | { faster: boolean }
+
+/** What a key does in the player; nothing while typing, in a dialog or menu, or where the key has its own use. */
+export function playerKey(event: KeyboardEvent): PlayerKey | undefined {
+  if (event.ctrlKey || event.metaKey || event.altKey) return
+  const on = (where: string) => Boolean((event.target as Element | null)?.closest?.(where))
+  if (
+    on('input:not([type="range"]), textarea, [contenteditable], [role="dialog"], [role="alertdialog"], [role="menu"]')
+  )
+    return
+  if (event.key === " " && !event.repeat && !on("button, a")) return { toggle: true }
+  if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && !on('[role="group"], [role="toolbar"]'))
+    return { move: event.key === "ArrowLeft" ? -5 : 5 }
+  if (event.key === "<" || event.key === ">") return { faster: event.key === ">" }
+}
+
 /**
  * The player's "position / total". The total rounds up, so a recording of a few keystrokes (under a second) never reads
  * 0:00; at the end the position shows the total.

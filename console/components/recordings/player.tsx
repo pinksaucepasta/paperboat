@@ -3,13 +3,17 @@
 import "@wterm/dom/css"
 import { PauseIcon, PlayIcon } from "@phosphor-icons/react"
 import { WTerm } from "@wterm/dom"
-import { useCallback, useEffect, useRef, useState } from "react"
-import { playerClock, type Cast } from "@/lib/recordings"
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
+import { formatClock, playerClock, playerKey, skipPause, type Cast } from "@/lib/recordings"
 import { loadGhosttyCores } from "@/lib/terminal/ghostty-core"
 import { loadTerminalGlyphs } from "@/lib/terminal/glyphs"
 import { terminalThemeColors, terminalThemeStyle } from "@/lib/terminal/themes"
 import { useTerminalTheme } from "@/lib/terminal/use-terminal-theme"
 import { Button } from "@/components/button"
+import { HoverTip } from "@/components/hover-tip"
+import { InfoTip } from "@/components/info-tip"
+import { Label } from "@/components/label"
+import { Switch } from "@/components/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 
 /** JetBrains Mono's advance, in em, with room for a scroll bar. */
@@ -46,6 +50,7 @@ export function Player({ cast }: { cast: Cast }) {
   const [time, setTime] = useState(0)
   const [playing, setPlaying] = useState(true)
   const [speed, setSpeed] = useState<(typeof speeds)[number]>(1)
+  const [skipping, setSkipping] = useState(true)
   const [ready, setReady] = useState(false)
   const [columns, setColumns] = useState(cast.width)
 
@@ -55,6 +60,8 @@ export function Player({ cast }: { cast: Cast }) {
       const host = hostRef.current
       if (!host) return
       const build = ++buildRef.current
+      clockRef.current = target // the next key moves on from here, also while this screen is still being built
+      setTime(target)
       const styleCell = await loadTerminalGlyphs(host)
       coresRef.current ??= await loadGhosttyCores("/terminal/ghostty-vt-0.6.1.wasm")
       if (build !== buildRef.current) return
@@ -105,6 +112,7 @@ export function Player({ cast }: { cast: Cast }) {
     let frame = requestAnimationFrame(function tick(now) {
       const term = termRef.current
       clockRef.current = Math.min(cast.duration, clockRef.current + ((now - last) / 1000) * speed)
+      if (skipping) clockRef.current = skipPause(cast.events, nextRef.current, clockRef.current)
       last = now
       let output = ""
       for (
@@ -127,13 +135,29 @@ export function Player({ cast }: { cast: Cast }) {
       frame = requestAnimationFrame(tick)
     })
     return () => cancelAnimationFrame(frame)
-  }, [playing, ready, speed, cast])
+  }, [playing, ready, speed, skipping, cast])
 
   const toggle = () => {
     if (!playing && clockRef.current >= cast.duration) void seek(0)
     setPlaying(!playing)
   }
 
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    const key = ready && playerKey(event)
+    if (!key) return
+    event.preventDefault()
+    if ("toggle" in key) toggle()
+    else if ("move" in key) void seek(Math.min(cast.duration, Math.max(0, clockRef.current + key.move)))
+    else setSpeed(speeds[Math.min(speeds.length - 1, Math.max(0, speeds.indexOf(speed) + (key.faster ? 1 : -1)))])
+  })
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => onKey(event)
+    window.addEventListener("keydown", listener)
+    return () => window.removeEventListener("keydown", listener)
+  }, [])
+
+  // Drawn again with every frame while playing, and a long recording has very many events.
+  const marks = useMemo(() => cast.events.filter((event) => event.code === "m"), [cast])
   const played = cast.duration ? (time / cast.duration) * 100 : 0
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3" data-recording-player>
@@ -165,18 +189,36 @@ export function Player({ cast }: { cast: Cast }) {
         >
           {playing ? <PauseIcon /> : <PlayIcon />}
         </Button>
-        <input
-          type="range"
-          aria-label="Position"
-          className="h-1.5 min-w-40 flex-1 cursor-pointer appearance-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/30 [&::-moz-range-thumb]:size-3.5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-(--brand) [&::-webkit-slider-thumb]:size-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-(--brand)"
-          style={{ background: `linear-gradient(to right, var(--brand) ${played}%, var(--muted) ${played}%)` }}
-          min={0}
-          max={cast.duration || 0}
-          step={0.1}
-          value={time}
-          disabled={!ready}
-          onChange={(event) => void seek(Number(event.target.value))}
-        />
+        <div className="relative min-w-40 flex-1">
+          {/* Inset by half the thumb, so that a mark is where the thumb stands at its time. */}
+          <div className="absolute inset-x-[7px] bottom-full">
+            {marks.map((mark, index) => (
+              <div
+                key={index}
+                className="absolute bottom-0.5 -translate-x-1/2"
+                style={{ left: `${cast.duration ? (mark.time / cast.duration) * 100 : 0}%` }}
+              >
+                <HoverTip
+                  label={`${formatClock(mark.time)} ${mark.data}`}
+                  trigger={<button type="button" data-recording-mark onClick={() => void seek(mark.time)} />}
+                  content={<span className="h-2 w-0.5 rounded-full bg-foreground/60" />}
+                />
+              </div>
+            ))}
+          </div>
+          <input
+            type="range"
+            aria-label="Position"
+            className="block h-1.5 w-full cursor-pointer appearance-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/30 [&::-moz-range-thumb]:size-3.5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-(--brand) [&::-webkit-slider-thumb]:size-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-(--brand)"
+            style={{ background: `linear-gradient(to right, var(--brand) ${played}%, var(--muted) ${played}%)` }}
+            min={0}
+            max={cast.duration || 0}
+            step={0.1}
+            value={time}
+            disabled={!ready}
+            onChange={(event) => void seek(Number(event.target.value))}
+          />
+        </div>
         <span className="text-muted-foreground tabular-nums" data-recording-time>
           {playerClock(time, cast.duration)}
         </span>
@@ -193,6 +235,13 @@ export function Player({ cast }: { cast: Cast }) {
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
+        <Label>
+          <Switch checked={skipping} onCheckedChange={setSkipping} />
+          Skip pauses
+        </Label>
+        <InfoTip label="Keyboard shortcuts">
+          Space plays and pauses. The left and right arrow keys move 5 seconds. &lt; and &gt; change the speed.
+        </InfoTip>
       </div>
     </div>
   )
