@@ -305,9 +305,12 @@ func TestATeamListTheServerFailedToGiveIsReadAgain(t *testing.T) {
 	}
 	hub := machineevents.NewPushed()
 	hub.Push(nil, true)
+	started := make(chan struct{})
+	firstPass := sync.OnceFunc(func() { close(started) })
 	inventory, err := localdaemon.NewInventory(localdaemon.InventoryConfig{
 		Source: localdaemon.AuthenticatedMachineSource{ServerURL: server.URL, Auth: sessionAuth{}, HTTPClient: server.Client()},
 		Store:  store, RefreshInterval: time.Second, ReconcileMachines: r.reconcile, Events: hub.Subscribe(machineevents.TopicInventory),
+		OnRefresh: func(error) { firstPass() },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -316,6 +319,9 @@ func TestATeamListTheServerFailedToGiveIsReadAgain(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- inventory.Run(ctx) }()
 	defer func() { cancel(); <-done }()
+	// Run's first pass is its own: one asked for before it began does not answer it, and it can run after that one,
+	// reading the server in the middle of a later step.
+	<-started
 	set := func(refused int, machines []api.UserMachine) {
 		server.mu.Lock()
 		defer server.mu.Unlock()
