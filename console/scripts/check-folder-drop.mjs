@@ -193,8 +193,11 @@ await step("a chosen folder waits for more in the Upload dialog, then goes up", 
   const dialog = page.getByRole("dialog")
   // A folder field names no empty folder: compare with a folder that has none.
   execFileSync("rm", ["-r", join(folder, "empty")])
+  const leftOut = dialog.getByText("Empty folders are left out. Drop the folder to keep them.")
+  expect((await leftOut.count()) === 0, "it speaks of empty folders before a folder was chosen")
   await dialog.getByLabel("Folder", { exact: true }).setInputFiles(folder)
   await dialog.getByRole("button", { name: "Add a folder" }).waitFor()
+  await leftOut.waitFor()
   expect((await page.evaluate(() => window.uploads.length)) === 0, "it went up before the person said so")
   await dialog.getByRole("button", { name: "Upload 1 folder" }).click()
   await arrived(page, 1)
