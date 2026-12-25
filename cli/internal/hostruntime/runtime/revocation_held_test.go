@@ -161,8 +161,8 @@ func TestRevocationRefreshHandsOverHeldSends(t *testing.T) {
 	refresh(0)
 	ready = `["request_1","request_unknown"]`
 	refresh(1)
-	refresh(1) // the retry waits
-	if due, ok := service.pushDue(); !ok || due > revocationMaximumRetry {
+	refresh(1) // the retry waits, spread by half (backoff.Retry)
+	if due, ok := service.pushDue(); !ok || due > revocationMaximumRetry/2*3 {
 		t.Errorf("the next try is due in %v, %v: no event tells of it", due, ok)
 	}
 	service.pushes["request_1"].next = time.Time{}
