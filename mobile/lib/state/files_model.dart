@@ -344,13 +344,20 @@ class FilesModel extends ChangeNotifier {
   bool isDownload(String transferId) => _downloads.contains(transferId);
 
   /// Copies a machine's Inbox file to this device; it shows under Transfers, then in This device's Inbox. [whenSaved]
-  /// gets the name it was saved under once it is there.
+  /// gets the name it was saved under once it is there. A file inside the folder [folderId] is named by its [path] there.
   Future<void> download(
     String machineId,
     RemoteFile file, {
     void Function(String inboxId)? whenSaved,
+    String? folderId,
+    String path = '',
   }) async {
-    final id = await _core.machineInboxDownload(machineId, file.id, file.name);
+    final id = await _core.machineInboxDownload(
+      machineId,
+      folderId ?? file.id,
+      file.name,
+      path: path,
+    );
     _downloads.add(id);
     if (whenSaved != null) _whenSaved[id] = whenSaved;
     if (transfers.any((t) => t.id == id)) return;
@@ -364,6 +371,12 @@ class FilesModel extends ChangeNotifier {
       ),
     );
   }
+
+  Future<RemoteInbox> openFolder(
+    String machineId,
+    String folderId,
+    String path,
+  ) => _core.machineInboxFolder(machineId, folderId, path);
 
   Future<ShareLink> shareLink(
     String machineId,

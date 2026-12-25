@@ -138,6 +138,7 @@ type transfer struct {
 	// incoming: a download from a machine's Inbox (files_remote.go) of fileID, not a send.
 	incoming bool
 	fileID   string
+	path     string // of a file inside the folder fileID names, "" for the file itself
 	stage    string // the download's temp file in the Inbox, kept between attempts to resume it (mu)
 	saved    string // the Inbox name the finished download got, which differs from name when that was taken (mu)
 	etag     string // the version of the machine's file its bytes belong to (mu)

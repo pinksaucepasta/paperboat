@@ -18,7 +18,7 @@ func TestOpenRefusesAFolderWindowsHides(t *testing.T) {
 	if err := syscall.SetFileAttributes(name, syscall.FILE_ATTRIBUTE_HIDDEN); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Open(folder, "secret/a.txt"); !errors.Is(err, fs.ErrNotExist) {
+	if _, _, err := Open(openRoot(t, folder), "secret/a.txt"); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("err = %v, want not found", err)
 	}
 }

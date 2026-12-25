@@ -175,10 +175,19 @@ abstract class Core {
   Future<RemoteInbox> machineInbox(String machineId, {String q = ''});
 
   /// Starts copying one Inbox file to this device; progress comes as `transfer` events (`incoming`).
+  /// [path] names a file inside the folder [fileId].
   Future<String> machineInboxDownload(
     String machineId,
     String fileId,
-    String name,
+    String name, {
+    String path = '',
+  });
+
+  /// One level of the folder [fileId] in a machine's Inbox: the folder at [path] inside it, '' for itself.
+  Future<RemoteInbox> machineInboxFolder(
+    String machineId,
+    String fileId,
+    String path,
   );
   Future<DeleteResult> machineInboxDelete(
     String machineId,

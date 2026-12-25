@@ -2,10 +2,12 @@
 
 import { UploadSimpleIcon } from "@phosphor-icons/react"
 import { useEffect, useRef, useState } from "react"
+import { errorToast } from "@/components/error-reference"
+import { droppedFiles } from "@/lib/folder-upload"
 import { useShellState } from "@/lib/use-shell-state"
 
 /**
- * Files dropped anywhere on the page (Tunnels shares one, Files sends them to an Inbox). Returns
+ * Files and folders dropped anywhere on the page (Tunnels shares one, Files sends them to an Inbox). Returns
  * the dropped files (for the dialog) and whether files are being dragged over (for the overlay).
  * A dialog's own drop zone (`data-file-drop`) keeps its drops to itself.
  */
@@ -36,8 +38,10 @@ export function usePageFileDrop() {
       depth.current = 0
       setOver(false)
       if ((event.target as Element | null)?.closest?.("[data-file-drop]")) return
-      const dropped = Array.from(event.dataTransfer?.files ?? [])
-      if (dropped.length) setFiles(dropped)
+      droppedFiles(event.dataTransfer).then(
+        (dropped) => dropped.length && setFiles(dropped),
+        (error: Error) => errorToast("Couldn’t take the folder", error),
+      )
     }
     window.addEventListener("dragenter", enter)
     window.addEventListener("dragleave", leave)

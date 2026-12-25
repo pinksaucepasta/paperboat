@@ -1,6 +1,6 @@
 "use client"
 
-import { FileIcon, UploadSimpleIcon } from "@phosphor-icons/react"
+import { FileIcon, FolderIcon, UploadSimpleIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import { useMachines, useWorkspace, type Machine } from "@/lib/api"
@@ -20,6 +20,8 @@ import {
 } from "@/components/tunnels/free-browser-gate"
 import { canTunnel } from "@/components/tunnels/machine-choice"
 import { Starting } from "@/components/tunnels/starting"
+import { ChooseFolder } from "@/components/files/choose-folder"
+import { droppedFiles, isFolder } from "@/lib/folder-upload"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -27,7 +29,7 @@ import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
 /*
- * Share a file as a link (like Vercel's drop.new), from the Files page: a new file dropped here, or one
+ * Share a file or folder as a link (like Vercel's drop.new), from the Files page: a new file dropped here, or one
  * already in a machine's Inbox ("Share link" in its row menu). The machine, who can open it and when it ends
  * are filled-in rows above the drop zone, so dropping is the only step. The links are temporary tunnels, so they stay
  * listed under Tunnels.
@@ -82,7 +84,7 @@ function rememberDestination(value: string) {
 export type ShareSource =
   /** A new file: dropped or chosen in the dialog, or `file` already in hand. `machine` is the page's machine, if any. */
   | { kind: "upload"; machine?: Machine; file?: File }
-  /** A file already in this machine's Inbox. */
+  /** A file or folder already in this machine's Inbox. */
   | { kind: "inbox"; machine: Pick<Machine, "id" | "alias">; file: InboxFile }
 
 export function ShareFileButton({ machine }: { machine?: Machine }) {
@@ -91,7 +93,7 @@ export function ShareFileButton({ machine }: { machine?: Machine }) {
     <>
       <Button variant="secondary" size="lg" onClick={() => setOpen(true)}>
         <UploadSimpleIcon data-icon="inline-start" />
-        Share a file
+        Share a file or folder
       </Button>
       {open && <ShareDialog source={{ kind: "upload", machine }} onClose={() => setOpen(false)} />}
     </>
@@ -128,7 +130,7 @@ export function ShareDialog({ source, onClose }: { source: ShareSource; onClose:
     >
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{source.kind === "inbox" ? `Share ${source.file.name}` : "Share a file"}</DialogTitle>
+          <DialogTitle>{source.kind === "inbox" ? `Share ${source.file.name}` : "Share a file or folder"}</DialogTitle>
         </DialogHeader>
         {shared ? (
           <Starting
@@ -213,6 +215,7 @@ function InboxBody({
   onCancel: () => void
 }) {
   const workspace = useWorkspace()
+  const opens = Boolean(source.file.folder) || opensInBrowser({ name: source.file.name, type: "" })
   const share = useMutation({
     mutationFn: () =>
       shareInboxFile(source.machine.id, source.file.id, {
@@ -225,16 +228,19 @@ function InboxBody({
         id,
         hostName: source.machine.alias,
         name: source.file.name,
-        opens: opensInBrowser({ name: source.file.name, type: "" }),
+        opens,
       }),
   })
-  const opens = opensInBrowser({ name: source.file.name, type: "" })
   return (
     <>
       <SettingsRows settings={settings} />
       <p className="text-xs text-muted-foreground">
-        {opens ? "It opens in the browser." : "It downloads when opened."} {source.machine.alias} serves it while the
-        link lasts.
+        {source.file.folder
+          ? "It opens as a page that lists its files and downloads them all as a zip. Hidden files are left out."
+          : opens
+            ? "It opens in the browser."
+            : "It downloads when opened."}{" "}
+        {source.machine.alias} serves it while the link lasts.
       </p>
       {share.isError && (
         <p className="text-sm text-destructive">
@@ -294,7 +300,7 @@ function UploadBody({
     upload.done.then(
       (id) => {
         registerCancel(undefined)
-        onShared({ id, hostName: destination.label, name: next.name, opens: opensInBrowser(next) })
+        onShared({ id, hostName: destination.label, name: next.name, opens: isFolder(next) || opensInBrowser(next) })
       },
       (failure: Error) => {
         registerCancel(undefined)
@@ -312,11 +318,12 @@ function UploadBody({
     start(source.file)
   })
 
+  const Icon = file && isFolder(file) ? FolderIcon : FileIcon
   if (file)
     return (
       <div className="flex flex-col gap-3 py-2">
         <div className="flex min-w-0 items-center gap-3 rounded-lg bg-surface p-3 text-sm">
-          <FileIcon className="size-5 shrink-0 text-muted-foreground" />
+          <Icon className="size-5 shrink-0 text-muted-foreground" />
           <span className="min-w-0 flex-1 truncate font-medium">{file.name}</span>
           <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{formatBytes(file.size)}</span>
         </div>
@@ -374,8 +381,7 @@ function UploadBody({
         onDrop={(event) => {
           event.preventDefault()
           setOver(false)
-          const dropped = event.dataTransfer.files[0]
-          if (dropped) start(dropped)
+          droppedFiles(event.dataTransfer).then(([dropped]) => dropped && start(dropped), setError)
         }}
         className={cn(
           "flex h-44 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-input bg-surface text-sm transition-colors outline-none hover:border-ring/60 focus-visible:ring-2 focus-visible:ring-ring/30 disabled:pointer-events-none disabled:opacity-50",
@@ -383,9 +389,10 @@ function UploadBody({
         )}
       >
         <UploadSimpleIcon className="size-5 text-muted-foreground" />
-        <span className="font-medium">{over ? "Drop to share" : "Drop a file here"}</span>
-        <span className="text-xs text-muted-foreground">or click to choose</span>
+        <span className="font-medium">{over ? "Drop to share" : "Drop a file or folder here"}</span>
+        <span className="text-xs text-muted-foreground">or click to choose a file</span>
       </button>
+      <ChooseFolder disabled={!destination} onFolder={start} />
       {error ? (
         <p className="text-sm text-destructive">
           <ErrorMessage error={error} />
@@ -393,7 +400,7 @@ function UploadBody({
       ) : (
         <p className="text-xs text-muted-foreground">
           {destination
-            ? "Web pages, Markdown, PDFs and images open in the browser; other files download."
+            ? "A folder opens as a page that lists its files. Web pages, Markdown, PDFs and images open in the browser; other files download."
             : source.machine
               ? `${source.machine.alias} cannot host files right now. Bring it online to share.`
               : "No machine can host files right now. Bring a machine online to share."}

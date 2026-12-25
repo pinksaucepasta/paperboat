@@ -21,11 +21,12 @@ import (
 // per operation; the app sends each request to the machine itself, directly or relayed, never through an edge (the
 // console reads it through the server). Everything the server and the machine send is checked, ids and names included.
 const (
-	MaxMachineInboxItems    = 200     // the machine's newest-first page
-	MaxMachineInboxDownload = 2 << 30 // the most the app downloads from an Inbox
-	MaxMachineInboxBatch    = 20      // credentials one call signs: few enough to use before they expire (90 s)
-	machineInboxListBytes   = 1 << 20
-	machineInboxNameBytes   = 1024
+	MaxMachineInboxItems       = 200     // the machine's newest-first page
+	MaxMachineInboxDownload    = 2 << 30 // the most the app downloads from an Inbox
+	MaxMachineInboxBatch       = 20      // credentials one call signs: few enough to use before they expire (90 s)
+	machineInboxListBytes      = 1 << 20
+	maxMachineInboxFolderItems = 1000 // one level of a folder in it
+	machineInboxNameBytes      = 1024
 )
 
 var machineInboxFileID = lazyre.New(`^[0-9a-f]{16}$`)
@@ -46,19 +47,24 @@ var ErrMachineInboxTooLarge = fmt.Errorf("%w: the file is over the download limi
 // ValidMachineInboxFileID reports whether id has the form the server gives Inbox files.
 func ValidMachineInboxFileID(id string) bool { return machineInboxFileID.MatchString(id) }
 
+// MachineInboxFile is a file or folder in a machine's Inbox; Items is what a folder holds itself, counted up to 1000.
 type MachineInboxFile struct {
 	ID         string    `json:"id"`
 	Name       string    `json:"name"`
 	Size       int64     `json:"size"`
 	ReceivedAt time.Time `json:"received_at"`
+	Folder     bool      `json:"folder"`
+	Items      int       `json:"items"`
 }
 
 func machineInboxPath(machineID string) string {
 	return "/v1/machines/" + url.PathEscape(machineID) + "/inbox"
 }
 
-// MachineInboxCredential is one single-use Inbox operation on one machine (and one file, except a listing).
+// MachineInboxCredential is one single-use Inbox operation on one machine (and one file or folder, except a listing).
 type MachineInboxCredential struct {
+	// Path, set by the caller, reads the file at this slash-separated path inside the folder FileID names.
+	Path        string    `json:"-"`
 	FileID      string    `json:"file_id"`
 	OperationID string    `json:"operation_id"`
 	Token       string    `json:"token"`
@@ -111,7 +117,7 @@ func (c *Client) MachineInboxNative(ctx context.Context, machineID, operation st
 
 // machineInboxCall sends one Inbox operation to the machine's own Inbox routes over h, the native stream to it. A
 // refusal comes back as an *APIError with the machine's code.
-func machineInboxCall(ctx context.Context, h *http.Client, method, machineID string, credential MachineInboxCredential, extra http.Header) (*http.Response, error) {
+func machineInboxCall(ctx context.Context, h *http.Client, method, machineID string, credential MachineInboxCredential, query url.Values, extra http.Header) (*http.Response, error) {
 	if !machineInboxMachineID.MatchString(machineID) {
 		return nil, fmt.Errorf("%w: machine id", ErrMachineInboxInvalid)
 	}
@@ -119,7 +125,11 @@ func machineInboxCall(ctx context.Context, h *http.Client, method, machineID str
 	if credential.FileID != "" {
 		path += "/" + credential.FileID
 	}
-	req, err := http.NewRequestWithContext(ctx, method, "https://"+machineID+path, nil)
+	target := "https://" + machineID + path
+	if len(query) > 0 {
+		target += "?" + query.Encode()
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +160,16 @@ func machineInboxCall(ctx context.Context, h *http.Client, method, machineID str
 
 // MachineInbox lists the newest files in a machine's Inbox and its total.
 func MachineInbox(ctx context.Context, h *http.Client, machineID string, credential MachineInboxCredential) ([]MachineInboxFile, int, error) {
-	resp, err := machineInboxCall(ctx, h, http.MethodGet, machineID, credential, nil)
+	return machineInboxListing(ctx, h, machineID, credential, nil, MaxMachineInboxItems)
+}
+
+// MachineInboxFolder lists one level of the folder credential names: the folder at path inside it, "" for itself.
+func MachineInboxFolder(ctx context.Context, h *http.Client, machineID string, credential MachineInboxCredential, path string) ([]MachineInboxFile, int, error) {
+	return machineInboxListing(ctx, h, machineID, credential, url.Values{"folder": {path}}, maxMachineInboxFolderItems)
+}
+
+func machineInboxListing(ctx context.Context, h *http.Client, machineID string, credential MachineInboxCredential, query url.Values, most int) ([]MachineInboxFile, int, error) {
+	resp, err := machineInboxCall(ctx, h, http.MethodGet, machineID, credential, query, nil)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -163,12 +182,12 @@ func MachineInbox(ctx context.Context, h *http.Client, machineID string, credent
 	if err != nil {
 		return nil, 0, fmt.Errorf("read the machine's Inbox list: %w", err)
 	}
-	if len(body) > machineInboxListBytes || json.Unmarshal(body, &out) != nil || out.Total == nil || out.Items == nil || len(*out.Items) > MaxMachineInboxItems || *out.Total < len(*out.Items) {
+	if len(body) > machineInboxListBytes || json.Unmarshal(body, &out) != nil || out.Total == nil || out.Items == nil || len(*out.Items) > most || *out.Total < len(*out.Items) {
 		return nil, 0, fmt.Errorf("%w: missing or inconsistent total and items", ErrMachineInboxInvalid)
 	}
 	seen := map[string]bool{}
 	for _, f := range *out.Items {
-		if !ValidMachineInboxFileID(f.ID) || seen[f.ID] || f.Name == "" || len(f.Name) > machineInboxNameBytes || !utf8.ValidString(f.Name) || f.Size < 0 || f.ReceivedAt.IsZero() {
+		if !ValidMachineInboxFileID(f.ID) || seen[f.ID] || f.Name == "" || len(f.Name) > machineInboxNameBytes || !utf8.ValidString(f.Name) || f.Size < 0 || f.Items < 0 || f.ReceivedAt.IsZero() {
 			return nil, 0, fmt.Errorf("%w: a file has an invalid id, name, size or time", ErrMachineInboxInvalid)
 		}
 		seen[f.ID] = true
@@ -196,7 +215,11 @@ func MachineInboxContent(ctx context.Context, h *http.Client, machineID string, 
 	if resume > 0 && etag != "" {
 		extra = http.Header{"Range": {fmt.Sprintf("bytes=%d-", resume)}, "If-Range": {etag}}
 	}
-	resp, err := machineInboxCall(ctx, h, http.MethodGet, machineID, credential, extra)
+	var query url.Values
+	if credential.Path != "" {
+		query = url.Values{"path": {credential.Path}}
+	}
+	resp, err := machineInboxCall(ctx, h, http.MethodGet, machineID, credential, query, extra)
 	if err != nil {
 		return MachineInboxDownload{}, err
 	}
@@ -226,7 +249,7 @@ func DeleteMachineInboxFile(ctx context.Context, h *http.Client, machineID strin
 	if !ValidMachineInboxFileID(credential.FileID) {
 		return fmt.Errorf("%w: file id", ErrMachineInboxInvalid)
 	}
-	resp, err := machineInboxCall(ctx, h, http.MethodDelete, machineID, credential, nil)
+	resp, err := machineInboxCall(ctx, h, http.MethodDelete, machineID, credential, nil, nil)
 	if err != nil {
 		return err
 	}

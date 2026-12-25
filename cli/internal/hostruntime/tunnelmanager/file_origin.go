@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -35,7 +36,7 @@ var sharedFileTypes = map[string]string{
 }
 
 // dialFileOrigin is the origin of a "file" temporary tunnel: an in-process HTTP server for the one Inbox file
-// whose id is the target address, reached over a pipe, so every carrier path (public, inspected, browser)
+// or folder whose id is the target address, reached over a pipe, so every carrier path (public, inspected, browser)
 // forwards to it like any HTTP origin. The id is resolved in the Inbox folder, never as a path.
 func dialFileOrigin(inboxPath func() (string, error), id string) (net.Conn, error) {
 	if inboxPath == nil {
@@ -55,7 +56,7 @@ func dialFileOrigin(inboxPath func() (string, error), id string) (net.Conn, erro
 	return client, nil
 }
 
-// sharedFileHandler serves the file at "/" only, as Tailscale's serve does for a single file
+// sharedFileHandler serves the file or folder id names. A file is at "/" only, as Tailscale's serve does for a single file
 // (ipn/ipnlocal/serve.go serveFileOrDirectory), with ranges and conditional requests from ServeContent.
 func sharedFileHandler(root, id string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -64,33 +65,48 @@ func sharedFileHandler(root, id string) http.Handler {
 			http.Error(w, "Method not allowed.", http.StatusMethodNotAllowed)
 			return
 		}
+		folder, entry, err := inbox.OpenFolder(root, id)
+		if err == nil {
+			defer folder.Close()
+			serveSharedFolder(w, r, folder, entry.Name)
+			return
+		}
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)
 			return
 		}
 		handle, file, err := inbox.Open(root, id)
-		if err != nil {
-			http.Error(w, "This shared file is no longer available.", http.StatusNotFound)
-			return
-		}
-		defer handle.Close()
-		header := w.Header()
-		contentType, inline := sharedFileTypes[strings.ToLower(filepath.Ext(file.Name))]
-		disposition := "inline"
-		if !inline {
-			contentType, disposition = "application/octet-stream", "attachment"
-		}
-		header.Set("Content-Type", contentType)
-		header.Set("Content-Disposition", disposition+"; filename*=UTF-8''"+url.PathEscape(transfername.Portable(file.Name)))
-		header.Set("X-Content-Type-Options", "nosniff")
-		header.Set("Referrer-Policy", "no-referrer")
-		header.Set("Cache-Control", "private, no-cache")
-		if strings.HasPrefix(contentType, "text/html") || contentType == "image/svg+xml" {
-			header.Set("Content-Security-Policy", sharedFileSandbox)
-		}
-		// Exactly the size Open saw: a file that grows while it is served is cut off, not extended.
-		http.ServeContent(w, r, file.Name, file.ReceivedAt, io.NewSectionReader(handle, 0, file.Size))
+		serveSharedFile(w, r, handle, file, err)
 	})
+}
+
+// serveSharedFile answers with one opened file, or says that it is gone.
+func serveSharedFile(w http.ResponseWriter, r *http.Request, handle *os.File, file inbox.File, err error) {
+	if err != nil {
+		http.Error(w, "This shared file is no longer available.", http.StatusNotFound)
+		return
+	}
+	defer handle.Close()
+	contentType, inline := sharedFileTypes[strings.ToLower(filepath.Ext(file.Name))]
+	disposition := "inline"
+	if !inline {
+		contentType, disposition = "application/octet-stream", "attachment"
+	}
+	sharedHeaders(w, contentType, disposition, file.Name)
+	if strings.HasPrefix(contentType, "text/html") || contentType == "image/svg+xml" {
+		w.Header().Set("Content-Security-Policy", sharedFileSandbox)
+	}
+	// Exactly the size Open saw: a file that grows while it is served is cut off, not extended.
+	http.ServeContent(w, r, file.Name, file.ReceivedAt, io.NewSectionReader(handle, 0, file.Size))
+}
+
+func sharedHeaders(w http.ResponseWriter, contentType, disposition, name string) {
+	header := w.Header()
+	header.Set("Content-Type", contentType)
+	header.Set("Content-Disposition", disposition+"; filename*=UTF-8''"+url.PathEscape(transfername.Portable(name)))
+	header.Set("X-Content-Type-Options", "nosniff")
+	header.Set("Referrer-Policy", "no-referrer")
+	header.Set("Cache-Control", "private, no-cache")
 }
 
 // pipeListener hands its one connection to http.Server, then blocks until that connection closes.

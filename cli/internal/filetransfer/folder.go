@@ -66,14 +66,13 @@ type folderEntry struct {
 	sent string // in the stream: rel with each part renamed for the receiver
 	dir  bool
 	size int64
-	// modified is only looked at by FolderArchive.
-	modified time.Time
 }
 
 // scanFolder lists what a folder holds in a fixed order (directories before their contents, names sorted), so the same
 // folder always streams the same bytes, which resume relies on.
 func scanFolder(root string, rename func(string) string) ([]folderEntry, *Folder, error) {
-	scan := folderScan{label: root, rename: rename}
+	var entries []folderEntry
+	folder := &Folder{}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -85,43 +84,32 @@ func scanFolder(root string, rename func(string) string) ([]folderEntry, *Folder
 		if err != nil {
 			return err
 		}
-		return scan.add(filepath.ToSlash(relative), d.Type(), d.Info)
-	})
-	return scan.entries, &scan.folder, err
-}
-
-// folderScan decides for each entry of a folder whether and how it is sent.
-type folderScan struct {
-	label   string // names the folder in an error
-	rename  func(string) string
-	entries []folderEntry
-	folder  Folder
-}
-
-func (s *folderScan) add(rel string, kind fs.FileMode, stat func() (fs.FileInfo, error)) error {
-	sent := sentPath(rel, s.rename)
-	switch {
-	case kind.IsDir():
-		s.entries = append(s.entries, folderEntry{rel: rel, sent: sent, dir: true})
-	case kind.IsRegular():
-		info, err := stat()
-		if err != nil {
-			return err
+		rel := filepath.ToSlash(relative)
+		sent := sentPath(rel, rename)
+		switch {
+		case d.IsDir():
+			entries = append(entries, folderEntry{rel: rel, sent: sent, dir: true})
+		case d.Type().IsRegular():
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			entries = append(entries, folderEntry{rel: rel, sent: sent, size: info.Size()})
+			folder.Files++
+		case d.Type()&fs.ModeSymlink != 0:
+			folder.Skipped = append(folder.Skipped, SkippedEntry{Path: rel, Kind: "symbolic link"})
+			return nil
+		default:
+			folder.Skipped = append(folder.Skipped, SkippedEntry{Path: rel, Kind: "special file"})
+			return nil
 		}
-		s.entries = append(s.entries, folderEntry{rel: rel, sent: sent, size: info.Size(), modified: info.ModTime()})
-		s.folder.Files++
-	case kind&fs.ModeSymlink != 0:
-		s.folder.Skipped = append(s.folder.Skipped, SkippedEntry{Path: rel, Kind: "symbolic link"})
+		if len(entries) > folderEntryLimit {
+			return &FolderEntriesError{Path: root, Limit: folderEntryLimit}
+		}
+		folder.add(rel, sent)
 		return nil
-	default:
-		s.folder.Skipped = append(s.folder.Skipped, SkippedEntry{Path: rel, Kind: "special file"})
-		return nil
-	}
-	if len(s.entries) > folderEntryLimit {
-		return &FolderEntriesError{Path: s.label, Limit: folderEntryLimit}
-	}
-	s.folder.add(rel, sent)
-	return nil
+	})
+	return entries, folder, err
 }
 
 // sentPath is rel with each part renamed for the receiver.
@@ -212,17 +200,14 @@ func (s *folderStream) Close() error {
 // value keeps the stream identical from one pass to the next.
 var folderModTime = time.Unix(0, 0)
 
-func (e folderEntry) header() *tar.Header {
-	if e.dir {
-		return &tar.Header{Name: e.sent + "/", ModTime: folderModTime, Typeflag: tar.TypeDir, Mode: 0o755}
-	}
-	return &tar.Header{Name: e.sent, ModTime: folderModTime, Typeflag: tar.TypeReg, Mode: 0o644, Size: e.size}
-}
-
 func writeFolderTar(w io.Writer, root string, entries []folderEntry) error {
 	archive := tar.NewWriter(w)
 	for _, entry := range entries {
-		if err := archive.WriteHeader(entry.header()); err != nil {
+		header := &tar.Header{Name: entry.sent, ModTime: folderModTime, Typeflag: tar.TypeReg, Mode: 0o644, Size: entry.size}
+		if entry.dir {
+			header.Name, header.Typeflag, header.Mode, header.Size = entry.sent+"/", tar.TypeDir, 0o755, 0
+		}
+		if err := archive.WriteHeader(header); err != nil {
 			return err
 		}
 		if !entry.dir {

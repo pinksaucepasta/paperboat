@@ -66,6 +66,9 @@ func (d *Dispatcher) sendInboxFile(authorization Authorization, root string, req
 		return failure("not_found_or_forbidden") // forgotten by a restart: starting it again could send it twice
 	}
 	file, err := inbox.Find(root, request.FileID)
+	if err == nil && file.Folder {
+		file.Size, err = inbox.Size(root, request.FileID)
+	}
 	if err != nil {
 		return inboxFailure("send", err)
 	}
@@ -90,14 +93,24 @@ func (d *Dispatcher) sendInboxFile(authorization Authorization, root string, req
 		defer safego.Report()
 		s.running <- struct{}{}
 		defer func() { <-s.running }()
+		// Looked at again now that it is this send's turn: a link put in its place meanwhile is not sent.
+		if _, err := inbox.Find(root, send.file); err != nil {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			send.ended, send.state.State, send.state.Error = time.Now(), machinechannel.InboxSendFailed, "operation_failed"
+			return
+		}
 		err := d.config.SendInboxFile(context.Background(), send.user, send.machine, send.holder, filepath.Join(root, file.Name), func(sent int64) {
 			s.mu.Lock()
 			send.state.State, send.state.Sent = machinechannel.InboxSendSending, min(max(send.state.Sent, sent), send.state.Size)
 			s.mu.Unlock()
 		})
 		var content machinechannel.InboxSend
-		if errors.Is(err, ErrInboxSendNotSignedIn) {
-			content, err = inboxContent(root, send.file)
+		if errors.Is(err, ErrInboxSendNotSignedIn) && file.Folder {
+			// A browser carries one file; a folder needs the machine's own pb send.
+			content, err = machinechannel.InboxSend{State: machinechannel.InboxSendNotSignedIn, Size: file.Size}, nil
+		} else if errors.Is(err, ErrInboxSendNotSignedIn) {
+			content, err = inboxFileContent(root, send.file)
 		}
 		if err == nil && content.State == "" && request.Remove {
 			// The page put the file here only to be sent on; one that stays is an extra file in the Inbox, not a failure.
@@ -122,8 +135,8 @@ func (d *Dispatcher) sendInboxFile(authorization Authorization, root string, req
 	return result(send.state)
 }
 
-// inboxContent names the file's content for a browser that carries it instead.
-func inboxContent(root, id string) (machinechannel.InboxSend, error) {
+// inboxFileContent names the file's content for a browser that carries it instead.
+func inboxFileContent(root, id string) (machinechannel.InboxSend, error) {
 	handle, file, err := inbox.Open(root, id)
 	if err != nil {
 		return machinechannel.InboxSend{}, err

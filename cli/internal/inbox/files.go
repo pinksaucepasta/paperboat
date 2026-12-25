@@ -1,20 +1,19 @@
 package inbox
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
-	"path/filepath"
-	"runtime"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
+	"github.com/pinksaucepasta/paperboat/cli/internal/sharedfolder"
 )
 
 const (
@@ -22,8 +21,6 @@ const (
 	ScanLimit = 5000
 	// CountLimit is the most entries of a received folder that are counted: a folder that holds more says so many.
 	CountLimit = 1000
-	// maxFolderDepth bounds how deep inside a received folder a path may reach.
-	maxFolderDepth = 64
 	// FileIDLength is the length of a file id (hex of the first 8 bytes of the name's SHA-256).
 	FileIDLength = 16
 )
@@ -60,10 +57,10 @@ func deliveredName(name string) bool {
 	return name != "" && !strings.HasPrefix(name, ".") && len(name) <= 255 && utf8.ValidString(name) && !strings.ContainsAny(name, "/\\\x00")
 }
 
-// list reads one folder level: regular files and folders. Hidden names (the receipt journal, partial downloads), links and
-// special files are left out, and so is what Paperboat could not name in a request.
-func list(folder *os.Root) ([]File, error) {
-	handle, err := folder.Open(".")
+// delivered lists the files and folders delivered to the Inbox folder, newest first; at most ScanLimit entries are read.
+// Hidden files (the receipt journal and partial downloads), links and special files are not Inbox files.
+func delivered(inbox *os.Root) ([]File, error) {
+	handle, err := inbox.Open(".")
 	if err != nil {
 		return nil, err
 	}
@@ -74,35 +71,38 @@ func list(folder *os.Root) ([]File, error) {
 	}
 	files := make([]File, 0, len(entries))
 	for _, entry := range entries {
-		if !deliveredName(entry.Name()) {
+		if !deliveredName(entry.Name()) || entry.Type() != fs.ModeDir && !entry.Type().IsRegular() {
 			continue
 		}
-		info, err := folder.Lstat(entry.Name())
-		if err != nil || !info.IsDir() && !info.Mode().IsRegular() {
-			continue
+		if info, err := entry.Info(); err == nil {
+			files = append(files, fileOf(info))
 		}
-		file := File{ID: FileID(entry.Name()), Name: entry.Name(), ReceivedAt: info.ModTime().UTC(), Folder: info.IsDir()}
-		if !file.Folder {
-			file.Size = info.Size()
-		}
-		files = append(files, file)
 	}
+	slices.SortFunc(files, func(a, b File) int {
+		return cmp.Or(b.ReceivedAt.Compare(a.ReceivedAt), strings.Compare(a.Name, b.Name))
+	})
 	return files, nil
 }
 
-// Entries lists the files and folders delivered to the Inbox folder, newest first, at most limit of them, and how many
-// there are (the scan stops at ScanLimit entries).
+func fileOf(info fs.FileInfo) File {
+	file := File{ID: FileID(info.Name()), Name: info.Name(), Size: info.Size(), ReceivedAt: info.ModTime().UTC(), Folder: info.IsDir()}
+	if file.Folder {
+		file.Size = 0
+	}
+	return file
+}
+
+// Entries lists the delivered files and folders, newest first, at most limit of them, and how many there are.
 func Entries(root string, limit int) ([]File, int, error) {
 	inbox, err := os.OpenRoot(root)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer inbox.Close()
-	files, err := list(inbox)
+	files, err := delivered(inbox)
 	if err != nil {
 		return nil, 0, err
 	}
-	newestFirst(files)
 	total := len(files)
 	files = files[:min(total, limit)]
 	for i, file := range files {
@@ -113,249 +113,159 @@ func Entries(root string, limit int) ([]File, int, error) {
 	return files, total, nil
 }
 
-func newestFirst(files []File) {
-	sort.Slice(files, func(i, j int) bool {
-		if !files[i].ReceivedAt.Equal(files[j].ReceivedAt) {
-			return files[i].ReceivedAt.After(files[j].ReceivedAt)
-		}
-		return files[i].Name < files[j].Name
-	})
-}
-
-func countItems(parent *os.Root, name string) int {
-	folder, err := enter(parent, name)
+func countItems(inbox *os.Root, name string) int {
+	folder, _, err := sharedfolder.OpenEntry(inbox, name)
 	if err != nil {
 		return 0
 	}
 	defer folder.Close()
-	handle, err := folder.Open(".")
-	if err != nil {
-		return 0
-	}
-	defer handle.Close()
-	names, _ := handle.Readdirnames(CountLimit)
-	count := 0
-	for _, name := range names {
-		if deliveredName(name) {
-			count++
-		}
-	}
-	return count
-}
-
-// Files lists the delivered files without the folders, newest first.
-func Files(root string) ([]File, error) {
-	inbox, err := os.OpenRoot(root)
-	if err != nil {
-		return nil, err
-	}
-	defer inbox.Close()
-	files, err := list(inbox)
-	files = slices.DeleteFunc(files, func(file File) bool { return file.Folder })
-	newestFirst(files)
-	return files, err
-}
-
-// FolderEntries lists one level of a delivered folder: the folder id names, or the one at path inside it (slash-separated,
-// "" for the folder itself). Folders come first, then by name; at most limit entries, and how many there are.
-func FolderEntries(root, id, path string, limit int) ([]File, int, error) {
-	folder, _, err := OpenFolder(root, id, path)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer folder.Close()
-	files, err := list(folder)
-	if err != nil {
-		return nil, 0, err
-	}
-	sort.Slice(files, func(i, j int) bool {
-		if files[i].Folder != files[j].Folder {
-			return files[i].Folder
-		}
-		return files[i].Name < files[j].Name
-	})
-	return files[:min(len(files), limit)], len(files), nil
+	infos, _ := sharedfolder.List(folder, CountLimit)
+	return len(infos)
 }
 
 // Find resolves an id to the delivered file or folder by looking at the Inbox folder, never at a path the caller supplied.
 func Find(root, id string) (File, error) {
+	inbox, file, err := find(root, id)
+	if err != nil {
+		return File{}, err
+	}
+	return file, inbox.Close()
+}
+
+// find is Find with the Inbox folder left open.
+func find(root, id string) (*os.Root, File, error) {
 	if !ValidFileID(id) {
-		return File{}, ErrFileNotFound
+		return nil, File{}, ErrFileNotFound
 	}
 	inbox, err := os.OpenRoot(root)
 	if err != nil {
-		return File{}, err
+		return nil, File{}, err
+	}
+	files, err := delivered(inbox)
+	if i := slices.IndexFunc(files, func(file File) bool { return file.ID == id }); i >= 0 {
+		return inbox, files[i], nil
+	}
+	if err == nil {
+		err = ErrFileNotFound
+	}
+	return nil, File{}, errors.Join(err, inbox.Close())
+}
+
+// OpenFolder opens a delivered folder; a link put in its place is refused. The caller closes it.
+func OpenFolder(root, id string) (*os.Root, File, error) {
+	inbox, file, err := find(root, id)
+	if err != nil {
+		return nil, File{}, err
 	}
 	defer inbox.Close()
-	entries, err := list(inbox)
-	if err != nil {
-		return File{}, err
-	}
-	for _, entry := range entries {
-		if entry.ID == id {
-			return entry, nil
-		}
-	}
-	return File{}, ErrFileNotFound
-}
-
-// parts splits a path inside a delivered folder. Every part is a plain name (not hidden, no "..", nothing absolute, no
-// drive, stream or device name on Windows), so the path can only go down.
-func parts(path string) ([]string, error) {
-	if path == "" {
-		return nil, nil
-	}
-	if transfername.FolderPathRefusal(runtime.GOOS, path) != "" {
-		return nil, ErrFileNotFound
-	}
-	names := strings.Split(path, "/")
-	if len(names) > maxFolderDepth {
-		return nil, ErrFileNotFound
-	}
-	for _, name := range names {
-		if !deliveredName(name) || !filepath.IsLocal(name) {
-			return nil, ErrFileNotFound
-		}
-	}
-	return names, nil
-}
-
-// enter opens the folder name in parent. A link is refused, also one put in the folder's place between the check and the
-// open, and nothing opened from the answer can lie outside it (os.Root).
-func enter(parent *os.Root, name string) (*os.Root, error) {
-	before, err := parent.Lstat(name)
-	if err != nil || !before.IsDir() {
-		return nil, ErrFileNotFound
-	}
-	folder, err := parent.OpenRoot(name)
-	if err != nil {
-		return nil, ErrFileNotFound
-	}
-	opened, err := folder.Stat(".")
-	if err != nil || !os.SameFile(before, opened) {
-		folder.Close()
-		return nil, ErrFileNotFound
-	}
-	return folder, nil
-}
-
-// descend opens the folder at names below the Inbox folder, one level at a time.
-func descend(root string, names []string) (*os.Root, error) {
-	folder, err := os.OpenRoot(root)
-	if err != nil {
-		return nil, err
-	}
-	for _, name := range names {
-		next, err := enter(folder, name)
-		folder.Close()
-		if err != nil {
-			return nil, err
-		}
-		folder = next
-	}
-	return folder, nil
-}
-
-// OpenFolder opens a delivered folder, or the folder at path inside it. The caller closes it.
-func OpenFolder(root, id, path string) (*os.Root, File, error) {
-	names, err := parts(path)
-	if err != nil {
-		return nil, File{}, err
-	}
-	entry, err := Find(root, id)
-	if err != nil {
-		return nil, File{}, err
-	}
-	if !entry.Folder {
+	if !file.Folder {
 		return nil, File{}, ErrFileNotFound
 	}
-	folder, err := descend(root, append([]string{entry.Name}, names...))
+	folder, err := sharedfolder.Enter(inbox, file.Name)
 	if err != nil {
-		return nil, File{}, err
+		return nil, File{}, ErrFileNotFound
 	}
-	if len(names) > 0 {
-		entry = File{Name: names[len(names)-1], Folder: true}
-	}
-	return folder, entry, nil
+	return folder, file, nil
 }
 
-// Open opens a delivered file for reading; a folder is not one.
+// Open opens a delivered file for reading; a folder is not one, and a link put in the file's place is refused.
 func Open(root, id string) (*os.File, File, error) {
-	entry, err := Find(root, id)
-	if err != nil {
-		return nil, File{}, err
-	}
-	if entry.Folder {
-		return nil, File{}, ErrFileNotFound
-	}
-	inbox, err := os.OpenRoot(root)
+	inbox, file, err := find(root, id)
 	if err != nil {
 		return nil, File{}, err
 	}
 	defer inbox.Close()
-	return openFile(inbox, entry.Name)
-}
-
-// OpenInFolder opens the file at path inside a delivered folder for reading.
-func OpenInFolder(root, id, path string) (*os.File, File, error) {
-	above, name := "", path
-	if i := strings.LastIndexByte(path, '/'); i >= 0 {
-		above, name = path[:i], path[i+1:]
-	}
-	if names, err := parts(path); err != nil || len(names) == 0 {
+	if file.Folder {
 		return nil, File{}, ErrFileNotFound
 	}
-	folder, _, err := OpenFolder(root, id, above)
-	if err != nil {
-		return nil, File{}, err
-	}
-	defer folder.Close()
-	return openFile(folder, name)
+	return opened(sharedfolder.OpenEntry(inbox, file.Name))
 }
 
-// openFile opens the regular file name in folder. A link is refused, also one put in the file's place between the check
-// and the open.
-func openFile(folder *os.Root, name string) (*os.File, File, error) {
-	before, err := folder.Lstat(name)
-	if err != nil || !before.Mode().IsRegular() {
-		return nil, File{}, ErrFileNotFound
-	}
-	handle, err := folder.Open(name)
+// OpenInFolder opens the file at path, slash-separated, inside an open delivered folder (sharedfolder says what is there).
+func OpenInFolder(folder *os.Root, path string) (*os.File, File, error) {
+	return opened(sharedfolder.Open(folder, path))
+}
+
+func opened(handle *os.File, info fs.FileInfo, err error) (*os.File, File, error) {
 	if err != nil {
 		return nil, File{}, ErrFileNotFound
 	}
-	info, err := handle.Stat()
-	if err != nil || !os.SameFile(before, info) {
+	if info.IsDir() {
 		handle.Close()
 		return nil, File{}, ErrFileNotFound
 	}
-	return handle, File{ID: FileID(name), Name: name, Size: info.Size(), ReceivedAt: info.ModTime().UTC()}, nil
+	return handle, fileOf(info), nil
+}
+
+// FolderEntries lists one level of an open delivered folder: the folder at path inside it, "" for the folder itself.
+// Folders come first, then by name; at most limit entries, and how many there are (at most ScanLimit are read).
+func FolderEntries(folder *os.Root, path string, limit int) ([]File, int, error) {
+	handle, info, err := sharedfolder.Open(folder, cmp.Or(path, "."))
+	if err != nil {
+		return nil, 0, ErrFileNotFound
+	}
+	defer handle.Close()
+	if !info.IsDir() {
+		return nil, 0, ErrFileNotFound
+	}
+	infos, err := sharedfolder.List(handle, ScanLimit)
+	if err != nil {
+		return nil, 0, err
+	}
+	files := make([]File, 0, len(infos))
+	for _, info := range infos {
+		files = append(files, fileOf(info))
+	}
+	slices.SortFunc(files, func(a, b File) int {
+		if a.Folder != b.Folder {
+			if a.Folder {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+	return files[:min(len(files), limit)], len(files), nil
+}
+
+// Size is a delivered file's size, or that of all the files in a delivered folder.
+func Size(root, id string) (int64, error) {
+	file, err := Find(root, id)
+	if err != nil || !file.Folder {
+		return file.Size, err
+	}
+	folder, _, err := OpenFolder(root, id)
+	if err != nil {
+		return 0, err
+	}
+	defer folder.Close()
+	var size int64
+	err = sharedfolder.Walk(folder, func(_ string, info fs.FileInfo) error {
+		if !info.IsDir() {
+			size += info.Size()
+		}
+		return nil
+	})
+	return size, err
 }
 
 // Remove deletes one delivered file, or a delivered folder with everything in it; the receipt journal is left as it is.
 // Links inside the folder are deleted, never what they point to.
 func Remove(root, id string) error {
-	entry, err := Find(root, id)
-	if err != nil {
-		return err
-	}
-	inbox, err := os.OpenRoot(root)
+	inbox, file, err := find(root, id)
 	if err != nil {
 		return err
 	}
 	defer inbox.Close()
-	info, err := inbox.Lstat(entry.Name)
-	if err != nil || info.IsDir() != entry.Folder || !info.IsDir() && !info.Mode().IsRegular() {
+	info, err := inbox.Lstat(file.Name)
+	if err != nil || file.Folder && info.Mode().Type() != fs.ModeDir || !file.Folder && !info.Mode().IsRegular() {
 		return ErrFileNotFound
 	}
-	if entry.Folder {
-		return inbox.RemoveAll(entry.Name)
+	if file.Folder {
+		return inbox.RemoveAll(file.Name)
 	}
-	if err := inbox.Remove(entry.Name); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return ErrFileNotFound
-		}
+	if err := inbox.Remove(file.Name); !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return nil
+	return ErrFileNotFound
 }

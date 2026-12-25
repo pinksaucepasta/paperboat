@@ -58990,8 +58990,8 @@
         }
       ],
       "post": {
-        "summary": "Share one Paperboat Inbox file as a link",
-        "description": "Creates a temporary tunnel whose origin is that Inbox file on that machine (target scheme file, address the file id): the machine serves the file itself; the server asks it only for the file's size, never its name or bytes. HTML, Markdown, PDF, images and text open in the browser (HTML and SVG under a sandboxing Content-Security-Policy); anything else downloads. The file stays in the Inbox when the link ends. Needs the Inbox authority and the tunnel authority of POST /v1/tunnels, counts toward the plan's running tunnels, and answers like it. Errors: 404 inbox_file_not_found or user_machine_not_found, 409 machine_offline or a plan limit, 413 file_too_large (over tunnel.shared_file_max_bytes).",
+        "summary": "Share one Paperboat Inbox file or folder as a link",
+        "description": "Creates a temporary tunnel whose origin is that Inbox file or folder on that machine (target scheme file, address the file id): the machine serves it itself; the server asks it only for the size, never a name or bytes. A folder opens as a page that lists it, with its folders, its files and a zip of everything; hidden files and links are left out. HTML, Markdown, PDF, images and text open in the browser (HTML and SVG under a sandboxing Content-Security-Policy); anything else downloads. The file or folder stays in the Inbox when the link ends. Needs the Inbox authority and the tunnel authority of POST /v1/tunnels, counts toward the plan's running tunnels, and answers like it. Errors: 404 inbox_file_not_found or user_machine_not_found, 409 machine_offline or a plan limit, 413 file_too_large (over tunnel.shared_file_max_bytes).",
         "security": [
           {
             "cookieSession": [],

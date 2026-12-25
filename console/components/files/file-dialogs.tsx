@@ -1,6 +1,6 @@
 "use client"
 
-import { CheckCircleIcon, FileIcon, UploadSimpleIcon, WarningCircleIcon } from "@phosphor-icons/react"
+import { CheckCircleIcon, FileIcon, FolderIcon, UploadSimpleIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import { useQueries, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import { useWorkspace, type Machine } from "@/lib/api"
@@ -9,6 +9,7 @@ import { InboxUploadFailed, uploadToInbox } from "@/lib/terminal/inbox-upload"
 import {
   fileKeys,
   holdersQuery,
+  inboxSize,
   sendForLater,
   sendInboxFile,
   sendInboxFileToPhone,
@@ -16,6 +17,7 @@ import {
   type InboxSendUpdate,
 } from "@/lib/files"
 import { sendToEach } from "@/lib/send-many"
+import { droppedFiles, isFolder } from "@/lib/folder-upload"
 import { formatBytes } from "@/lib/format"
 import { formatDuration } from "@/lib/recordings"
 import { cn } from "@/lib/utils"
@@ -28,12 +30,14 @@ import {
   type Destination,
 } from "@/components/files/destinations"
 import { Button } from "@/components/button"
+import { ChooseFolder } from "@/components/files/choose-folder"
+import { errorToast } from "@/components/error-reference"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { useShellState } from "@/lib/use-shell-state"
 
 /** What a row shows of a file: one from this browser, or one already in a machine's Inbox. */
-type Item = { name: string; size: number }
+type Item = Pick<InboxFile, "name" | "size" | "folder" | "items">
 type Upload = { file: Item; progress: number; state: "waiting" | "sending" | "sent" | "failed"; error?: string }
 type Run = {
   destination: Destination
@@ -73,10 +77,11 @@ export function SendFilesButton({
 }
 
 function UploadRow({ entry }: { entry: Upload }) {
+  const Icon = entry.file.folder || isFolder(entry.file) ? FolderIcon : FileIcon
   return (
     <li className="flex min-w-0 flex-col gap-1.5 rounded-lg bg-surface p-3 text-sm">
       <div className="flex min-w-0 items-center gap-3">
-        <FileIcon className="size-4 shrink-0 text-muted-foreground" />
+        <Icon className="size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1 truncate">{entry.file.name}</span>
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
           {entry.state === "sent" ? (
@@ -84,7 +89,7 @@ function UploadRow({ entry }: { entry: Upload }) {
           ) : entry.state === "failed" ? (
             <WarningCircleIcon weight="fill" className="size-4 text-destructive" aria-label="Failed" />
           ) : (
-            formatBytes(entry.file.size)
+            inboxSize(entry.file)
           )}
         </span>
       </div>
@@ -137,6 +142,7 @@ function pace(runs: Run[]) {
   const total = runs.reduce((sum, run) => sum + run.uploads.reduce((size, { file }) => size + file.size, 0), 0)
   const sent = runs.reduce((sum, run) => sum + (run.sent ?? 0), 0)
   const seconds = (performance.now() - Math.min(...runs.map((run) => run.started ?? Infinity))) / 1000
+  if (!total) return "" // a folder: its size is not known here
   if (!sent) return ` ${formatBytes(total)}`
   const speed = sent / seconds
   return ` ${formatBytes(sent)} of ${formatBytes(total)}${seconds > 1 && sent < total ? `, ${formatBytes(speed)}/s, about ${formatDuration(Math.ceil((total - sent) / speed))} left` : ""}`
@@ -160,7 +166,7 @@ function FileDropZone({
   onFiles,
 }: {
   disabled: boolean
-  /** Replaces "Drop files here" (files already waiting for a destination). */
+  /** Replaces "Drop files or folders here" (files already waiting for a destination). */
   title?: string
   hint?: string
   onFiles: (files: File[]) => void
@@ -183,7 +189,9 @@ function FileDropZone({
         onDrop={(event) => {
           event.preventDefault()
           setOver(false)
-          onFiles(Array.from(event.dataTransfer.files))
+          droppedFiles(event.dataTransfer).then(onFiles, (error: Error) =>
+            errorToast("Couldn’t take the folder", error),
+          )
         }}
         className={cn(
           "flex h-44 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-input bg-surface text-sm transition-colors outline-none hover:border-ring/60 focus-visible:ring-2 focus-visible:ring-ring/30 disabled:pointer-events-none disabled:opacity-50",
@@ -191,8 +199,8 @@ function FileDropZone({
         )}
       >
         <UploadSimpleIcon className="size-5 text-muted-foreground" />
-        <span className="font-medium">{title ?? (over ? "Drop to send" : "Drop files here")}</span>
-        <span className="text-xs text-muted-foreground">{hint ?? "or click to choose"}</span>
+        <span className="font-medium">{title ?? (over ? "Drop to send" : "Drop files or folders here")}</span>
+        <span className="text-xs text-muted-foreground">{hint ?? "or click to choose files"}</span>
       </button>
       <input
         ref={inputRef}
@@ -242,7 +250,10 @@ export function SendFilesDialog({
   const canHold = Boolean(inbox || holders.length)
   // The machine that sends to an offline computer.
   const carrier = inbox?.machine ?? carriers.find((entry) => entry.id === machine?.id) ?? carriers[0]
-  const options = all.filter((entry) => entry.id !== inbox?.machine.id)
+  // The app collects files, not folders.
+  const options = all.filter(
+    (entry) => entry.id !== inbox?.machine.id && !(inbox?.file.folder && entry.kind === "phone"),
+  )
   // A phone opened from its own row or page is a destination before the list of phones has loaded.
   if (phone && !options.some((entry) => entry.id === phone.id)) options.push(phoneDestination(phone))
   const usable = options.filter((entry) =>
@@ -318,6 +329,8 @@ export function SendFilesDialog({
     }
     update(run, each({ state: "sending" }))
     try {
+      if (target.kind === "phone" && chosen.some(isFolder))
+        throw new Error("The phone app receives files, not folders. Send a zip of it.")
       if (inbox && target.kind === "phone") {
         await sendInboxFileToPhone(inbox.machine.id, inbox.file.id, target.id, workspace?.id ?? "personal")
       } else if (inbox) {
@@ -480,6 +493,7 @@ export function SendFilesDialog({
                 onFiles={(chosen) => void startFiles(chosen)}
               />
             )}
+            {!inbox && !waiting && <ChooseFolder disabled={!ready} onFolder={(folder) => void startFiles([folder])} />}
             {needsHolder && known && holder && (
               <Field className="gap-1.5">
                 <FieldLabel>Machine that keeps the files until then</FieldLabel>
