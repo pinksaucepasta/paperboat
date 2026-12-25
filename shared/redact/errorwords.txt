@@ -3758,17 +3758,13 @@ leads
 leaf
 leak
 lease
-lease_acquire
 lease_busy
 lease_deadline
 lease_expired
 lease_id
 lease_invalid
-lease_loss
 lease_lost
 lease_recovery
-lease_release
-lease_renew
 leased_writes
 leases
 least
@@ -3838,8 +3834,6 @@ listener_id
 listener_packet_close
 listener_refused
 listener_restart
-listener_start
-listener_stop
 listener_tls_443
 listeners
 listening
@@ -4973,7 +4967,6 @@ original_owned
 original_owned_set
 originhealth
 origins
-orphan_cleanup
 orphaned
 os
 os_boot_id
@@ -5074,7 +5067,6 @@ ownerpath
 owners
 ownership
 ownership_mode
-ownership_transfer
 owns
 ownstorage
 p50_ms
@@ -5230,8 +5222,6 @@ paperboat_runtime_operations_total
 paperboat_runtime_readiness
 paperboat_runtime_renewal_failures_total
 paperboat_runtime_restart_total
-paperboat_runtime_serve_events_total
-paperboat_runtime_serve_latency_seconds
 paperboat_runtime_service_restarts_total
 paperboat_runtime_service_uptime_seconds
 paperboat_runtime_state_evidence
@@ -7439,7 +7429,6 @@ source_file
 source_function
 source_id
 source_identity_unavailable
-source_invalidation
 source_line
 source_machine_id
 source_machine_name
@@ -8334,7 +8323,6 @@ tunnel_public_ports_owner
 tunnel_readiness
 tunnel_reconnecting
 tunnel_recovery
-tunnel_registration
 tunnel_routes
 tunnel_routes_changed
 tunnel_routes_id_tunnel_unique
