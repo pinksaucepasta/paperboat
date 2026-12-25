@@ -15,7 +15,7 @@ func TestEnvironmentPolicyTakesThreeFullPlaces(t *testing.T) {
 	if !validEnvironment(environment) {
 		t.Fatal("3,000 variables of 750 KB were refused")
 	}
-	for i := range 5 {
+	for i := range MaximumProcessEnvironmentBytes/32767 + 1 {
 		environment = append(environment, fmt.Sprintf("BIG_%d=%s", i, strings.Repeat("v", 32767)))
 	}
 	if validEnvironment(environment) {
