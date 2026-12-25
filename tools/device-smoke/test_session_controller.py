@@ -13,7 +13,7 @@ SCRIPT = Path(__file__).with_name('session_controller.py')
 
 class PhaseAdmissionTests(unittest.TestCase):
     def test_exact_phase_gate_is_exclusive_for_each_controller(self):
-        for state in ['terminal_attach_required', 'preview_protocol_required', 'inbox_sender_required', 'private_access_required']:
+        for state in ['terminal_attach_required', 'temporary_protocol_required', 'inbox_sender_required', 'private_access_required']:
             with self.subTest(state=state), tempfile.TemporaryDirectory() as directory:
                 gate = Path(directory) / 'accepted'
                 refused = Path(directory) / 'refused'
@@ -33,7 +33,7 @@ class PhaseAdmissionTests(unittest.TestCase):
                 repeated = subprocess.run(command, capture_output=True, timeout=5)
                 self.assertNotEqual(repeated.returncode, 0)
                 self.assertEqual(gate.read_bytes(), b'original owner')
-                mismatch = subprocess.run(args + ['--expected-state', 'terminal_attach_required' if state != 'terminal_attach_required' else 'preview_protocol_required'], capture_output=True, timeout=5)
+                mismatch = subprocess.run(args + ['--expected-state', 'terminal_attach_required' if state != 'terminal_attach_required' else 'temporary_protocol_required'], capture_output=True, timeout=5)
                 self.assertNotEqual(mismatch.returncode, 0)
                 self.assertEqual(mismatch.stdout, b'')
 

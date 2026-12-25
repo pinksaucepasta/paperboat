@@ -2,19 +2,22 @@
 
 import { CheckIcon, CircleNotchIcon, PencilSimpleIcon, XIcon } from "@phosphor-icons/react"
 import { useRouter } from "next/navigation"
+import { useOwnerName } from "@/lib/api"
+import { addressTips, phoneAddress } from "@/lib/machine-addresses"
 import { phoneSystem, waitingFiles, type PhoneMachine } from "@/lib/phones"
 import { formatBytes } from "@/lib/format"
 import { useShellState } from "@/lib/use-shell-state"
 import { PhoneDot, RemovePhone, useRenamePhone } from "@/components/phone-rows"
-import { Detail } from "@/components/machine-overview"
+import { Detail } from "@/components/detail"
 import { DeviceIcon } from "@/components/device-icon"
 import { SendFilesButton } from "@/components/files/file-dialogs"
 import { InfoTip } from "@/components/info-tip"
-import { DangerZone, SectionHeading } from "@/components/section"
+import { DangerRow, DangerZone, SectionHeading } from "@/components/section"
 import { Time } from "@/components/time"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
+import { Button } from "@/components/button"
+import { Input } from "@/components/input"
 import { ErrorMessage } from "@/components/error-reference"
+import { PageTitle } from "@/components/page-main"
 
 function Details({ children }: { children: React.ReactNode }) {
   return (
@@ -33,6 +36,9 @@ function Details({ children }: { children: React.ReactNode }) {
 export function PhonePage({ phone }: { phone: PhoneMachine }) {
   const router = useRouter()
   const [confirming, setConfirming] = useShellState("phone-page.tsx:confirming", false)
+  const owner = useOwnerName(phone)
+  const computerIp = phone.assigned_ip
+  const phoneIp = phoneAddress(computerIp)
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-10 px-4 py-6 md:px-8 md:py-8">
       <div className="flex flex-wrap items-start gap-4">
@@ -43,20 +49,41 @@ export function PhonePage({ phone }: { phone: PhoneMachine }) {
       </div>
       <Details>
         <Detail label="Name">{phone.alias}</Detail>
+        {owner && <Detail label="Owner">{owner}</Detail>}
+        {computerIp && (
+          <Detail
+            label="Computer IP"
+            tip={<InfoTip label="About Computer IP">{addressTips.computer}</InfoTip>}
+            mono
+            copy={computerIp}
+          >
+            {computerIp}
+          </Detail>
+        )}
+        {phoneIp && (
+          <Detail
+            label="Phone IP"
+            tip={<InfoTip label="About Phone IP">{addressTips.phone}</InfoTip>}
+            mono
+            copy={phoneIp}
+          >
+            {phoneIp}
+          </Detail>
+        )}
+        <Detail label="OS">{phoneSystem(phone)}</Detail>
         {/* What the app reports itself; a phone that has not yet leaves the row out rather than empty. */}
         {phone.phone.model && <Detail label="Model">{phone.phone.model}</Detail>}
-        <Detail label="OS">{phoneSystem(phone)}</Detail>
         {phone.phone.app_version && (
-          <Detail label="App version" mono>
+          <Detail label="Version" mono>
             {phone.phone.app_version}
           </Detail>
         )}
-        <Detail label="Last seen">
-          {phone.online ? "Connected" : phone.last_seen_at && <Time iso={phone.last_seen_at} relative />}
-        </Detail>
-        <Detail label="Signed in">
+        <Detail label="Added">
           <Time iso={phone.phone.signed_in_at} />
         </Detail>
+        {(phone.online || phone.last_seen_at) && (
+          <Detail label="Last seen">{phone.online ? "Connected" : <Time iso={phone.last_seen_at!} relative />}</Detail>
+        )}
         <Detail label="Files waiting">
           {phone.phone.waiting_files === 0 ? (
             "None"
@@ -75,13 +102,16 @@ export function PhonePage({ phone }: { phone: PhoneMachine }) {
           {phone.id}
         </Detail>
       </Details>
-      <DangerZone
-        title="Remove machine"
-        description="It is signed out right away. To use it again, sign in from the app."
-        action="Remove machine"
-        onAction={() => setConfirming(true)}
-      >
-        {confirming && <RemovePhone phone={phone} onClose={() => setConfirming(false)} onDone={() => router.push("/")} />}
+      <DangerZone>
+        <DangerRow
+          title="Remove machine"
+          description="It is signed out right away. To use it again, sign in from the app."
+          action="Remove machine"
+          onAction={() => setConfirming(true)}
+        />
+        {confirming && (
+          <RemovePhone phone={phone} onClose={() => setConfirming(false)} onDone={() => router.push("/")} />
+        )}
       </DangerZone>
     </div>
   )
@@ -101,11 +131,15 @@ function PhoneTitle({ phone }: { phone: PhoneMachine }) {
     return (
       <div className="group/title flex min-w-0 items-center gap-1">
         <DeviceIcon type={phone.device_type} className="mr-1 size-6" />
-        <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{phone.alias}</h1>
-        <PhoneDot phone={phone} letters={/^[a-z]/.test(phone.alias) ? "small" : undefined} className="ml-1.5 text-2xl" />
+        <PageTitle>{phone.alias}</PageTitle>
+        <PhoneDot
+          phone={phone}
+          letters={/^[a-z]/.test(phone.alias) ? "small" : undefined}
+          className="ml-1.5 text-2xl"
+        />
         <Button
           variant="ghost"
-          size="icon-sm"
+          size="icon-lg"
           aria-label="Rename"
           onClick={() => {
             setName(phone.alias)
@@ -140,13 +174,13 @@ function PhoneTitle({ phone }: { phone: PhoneMachine }) {
           autoComplete="off"
           spellCheck={false}
         />
-        <Button type="submit" variant="ghost" size="icon-sm" aria-label="Save" disabled={!final || save.isPending}>
+        <Button type="submit" variant="ghost" size="icon-lg" aria-label="Save" disabled={!final || save.isPending}>
           {save.isPending ? <CircleNotchIcon className="size-4 animate-spin" /> : <CheckIcon className="size-4" />}
         </Button>
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
+          size="icon-lg"
           aria-label="Cancel"
           onClick={() => setEditing(false)}
           disabled={save.isPending}

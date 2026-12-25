@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 )
 
 type portableWrappingKey [32]byte
@@ -43,7 +45,7 @@ func TestPortableSourcePersistsDedicatedRecipientWithoutPlaintext(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if firstPublic == ([32]byte{}) || bytes.Equal(first.Private[:], wrapping[:]) {
+	if firstPublic == ([hybridkem.PublicKeySize]byte{}) || bytes.Equal(first.Private[:], wrapping[:]) {
 		t.Fatal("portable source did not create a separate recipient key")
 	}
 

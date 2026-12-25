@@ -37,7 +37,7 @@ func TestLivePlatformCertificateDeploymentProbe(t *testing.T) {
 		t.Fatal("open platform certificate store failed")
 	}
 	definitions, err := tunnelcert.PlatformCertificateTargetDefinitions(tunnelcert.PlatformCertificateBases{
-		PreviewBaseDomain: cfg.Preview.BaseDomain, TunnelBaseDomain: cfg.Tunnel.BaseDomain,
+		TunnelBaseDomain:  cfg.Tunnel.BaseDomain,
 		RuntimeBaseDomain: cfg.RuntimeBaseDomain,
 	})
 	if err != nil || len(definitions) != 2 {

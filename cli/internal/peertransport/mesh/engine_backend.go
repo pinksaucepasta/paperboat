@@ -67,6 +67,8 @@ type locoBackend struct {
 	allowedPeers           map[key.NodePublic]netip.Addr
 	// contacts are the allowed peers' direct contacts from the signed configuration (peer_contacts.go).
 	contacts map[key.NodePublic]PeerContact
+	// peerProcesses are the peers' processes as their start ids tell them (held_contact.go).
+	peerProcesses map[key.NodePublic]peerProcess
 	// onLocalEndpoints is Server.OnLocalEndpoints.
 	onLocalEndpoints func()
 	policyMu         sync.Mutex // serializes policy replacement through machine synchronization

@@ -232,3 +232,35 @@ func TestTimelessDigestIgnoresTimestampsOnly(t *testing.T) {
 		t.Fatal("a changed state has the same digest")
 	}
 }
+
+type rejectingTransport struct{ body atomic.Value }
+
+func (r *rejectingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusAccepted, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(r.body.Load().(string)))}, nil
+}
+
+// An observation the server stored only in part is repeated in minutes, not at the hourly heartbeat; one refused at the
+// sharing limit waits for a place, and a complete one ends the repeats.
+func TestPartlyRejectedObservationIsRepeatedSoon(t *testing.T) {
+	transport := &rejectingTransport{}
+	transport.body.Store(`{"data":{}}`)
+	service, stop := quietObservationService(t, transport, nil)
+	defer stop()
+	for _, c := range []struct {
+		answer string
+		want   time.Duration
+	}{
+		{`{"data":{"auxiliary_rejections":[{"observation":"update","code":"update_observation_unavailable"}]}}`, runtimeObservationUnsettled},
+		{`{"data":{"auxiliary_rejections":[{"observation":"machine_services","code":"machine_service_limit_reached"}]}}`, time.Hour},
+		{`{"data":{"auxiliary_rejections":[{"observation":"terminal_sessions","code":"terminal_sessions_unavailable"}]}}`, runtimeObservationUnsettled},
+		{`{"data":{}}`, time.Hour},
+	} {
+		transport.body.Store(c.answer)
+		if err := service.sender.Send(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := service.successWait(); got != c.want {
+			t.Fatalf("after %s the next observation follows in %v, want %v", c.answer, got, c.want)
+		}
+	}
+}

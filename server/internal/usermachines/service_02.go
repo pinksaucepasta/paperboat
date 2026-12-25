@@ -158,6 +158,7 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 		in.RuntimeVersions = json.RawMessage(`{}`)
 	}
 	var result UserMachine
+	var refusedID string // the team machine this account may not manage now
 	// Setup may occupy a seat: it queues on the account's machine lock before its snapshot, as approve does.
 	err := planlimits.InTxHolding(ctx, s.db, planlimits.Scope{Account: userID}, planlimits.Machines, func(ctx context.Context, tx *db.Tx) error {
 		if err := teams.Lock(ctx, tx); err != nil {
@@ -175,6 +176,7 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 					return err
 				}
 				if !canManage {
+					refusedID = row.ID
 					return ErrMachineIdentityConflict
 				}
 			}
@@ -267,13 +269,16 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 			return err
 		}
 		result = mapMachine(row)
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.setup", ResourceType: "machine", ResourceID: row.ID, IdempotencyKey: "machine.setup:" + row.ID})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.set_up", ResourceType: "machine", ResourceID: row.ID, IdempotencyKey: "machine.set_up:" + row.ID})
 	})
 	var aliasConflict *pgconn.PgError
 	if errors.As(err, &aliasConflict) && aliasConflict.Code == "23505" && (aliasConflict.ConstraintName == "user_machines_owner_alias" || aliasConflict.ConstraintName == "user_machines_active_alias") {
 		return UserMachine{}, ErrMachineNameConflict
 	}
 
+	if refusedID != "" {
+		return UserMachine{}, s.nameSSORefusal(ctx, userID, refusedID, err)
+	}
 	if err == nil {
 		result.Installation = &ClientInstallation{ControlURL: s.issuer, HelperListenAddress: fmt.Sprintf("127.0.0.1:%d", s.helperListenPort)}
 	}
@@ -356,9 +361,6 @@ func (s *Service) CreatePairing(ctx context.Context, in PairingInput) (Pairing, 
 			switch enrollment.InstallationState {
 			case "cancelled", "revoked", "deleted":
 				return ErrEnrollmentTokenInvalid
-			}
-			if err := authorizeResetPairingTx(ctx, tx, enrollment.ID, enrollment.Generation, verifierHash[:]); err != nil {
-				return err
 			}
 			// The same client retrying after a lost response (same token, verifier and key) resumes its own
 			// claim instead of a 409: only the holder of the verifier can do this (Tailscale's
@@ -543,7 +545,7 @@ type CapabilityAvailability struct {
 
 type MachineCapabilities struct {
 	FileReceive          CapabilityAvailability `json:"file_receive"`
-	PreviewLaunch        CapabilityAvailability `json:"preview_launch"`
+	TunnelHost           CapabilityAvailability `json:"tunnel_host"`
 	TerminalHost         CapabilityAvailability `json:"terminal_host"`
 	SessionHost          CapabilityAvailability `json:"session_host"`
 	KeepAwake            CapabilityAvailability `json:"keep_awake"`
@@ -551,7 +553,7 @@ type MachineCapabilities struct {
 }
 
 func defaultConfiguredCapabilities() []string {
-	return []string{"file_receive", "preview_launch", "terminal_host", "session_host", "ssh_host", "keep_awake", "environment_injection"}
+	return []string{"file_receive", "tunnel_host", "terminal_host", "session_host", "ssh_host", "keep_awake", "environment_injection"}
 }
 
 type RuntimeDiagnostics struct {
@@ -595,6 +597,7 @@ func (s *Service) Overview(ctx context.Context, userID string) (Overview, error)
 type TerminalSession struct {
 	ID           string     `json:"id"`
 	Name         string     `json:"name"`
+	Named        bool       `json:"named"` // a person chose Name
 	Machine      string     `json:"machine"`
 	IsDefault    bool       `json:"is_default"`
 	State        string     `json:"state"`
@@ -643,7 +646,7 @@ func (s *Service) SetTransferDestinationDefault(ctx context.Context, userID, mac
 			return err
 		}
 		result = mapMachine(row)
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "transfer_destination.default_set", ResourceType: "user", ResourceID: userID, Metadata: map[string]any{"machine_id": machineID}})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "inbox.folder_changed", ResourceType: "user", ResourceID: userID, Metadata: map[string]any{"machine_id": machineID}})
 	})
 	return result, err
 }
@@ -654,7 +657,7 @@ func (s *Service) ClearTransferDestinationDefault(ctx context.Context, userID st
 		if err != nil || changed == 0 {
 			return err
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "transfer_destination.default_cleared", ResourceType: "user", ResourceID: userID})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "inbox.folder_reset", ResourceType: "user", ResourceID: userID})
 	})
 }
 
@@ -717,6 +720,9 @@ func (s *Service) SetTerminalSessionTransferDestination(ctx context.Context, use
 		row, err := s.machineForCapability(ctx, tx.Queries(), dbsqlc.GetUserMachineForCapabilityParams{
 			ID: machineID, UserID: userID, Capability: "files",
 		})
+		if errors.Is(err, teams.ErrSSORequired) {
+			return err
+		}
 		if errors.Is(err, sql.ErrNoRows) || row.State == "revoked" || row.State == "disconnected" || row.State == "deleted" || row.SeatState != "occupied" {
 			return ErrTransferDestinationInvalid
 		}
@@ -736,7 +742,7 @@ func (s *Service) SetTerminalSessionTransferDestination(ctx context.Context, use
 			return ErrTransferDestinationInvalid
 		}
 		result = mapMachine(row)
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "transfer_destination.session_set", ResourceType: "terminal_session", ResourceID: sessionID, Metadata: map[string]any{"machine_id": machineID}})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "inbox.session_folder_changed", ResourceType: "terminal_session", ResourceID: sessionID, Metadata: map[string]any{"machine_id": machineID}})
 	})
 	return result, err
 }
@@ -765,7 +771,7 @@ func (s *Service) ClearTerminalSessionTransferDestination(ctx context.Context, u
 		if updated.RowsAffected() != 1 {
 			return ErrNotFound
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "transfer_destination.session_cleared", ResourceType: "terminal_session", ResourceID: sessionID})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "inbox.session_folder_reset", ResourceType: "terminal_session", ResourceID: sessionID})
 	})
 }
 

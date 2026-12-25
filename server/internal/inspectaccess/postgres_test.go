@@ -54,13 +54,11 @@ func TestInspectorAuthorizationPostgres(t *testing.T) {
 	exm := "usr_ia_ex_" + suffix
 	team := "team_ia_" + suffix
 	lease := "prv_ia_" + suffix
-	operation := "op_ia_" + suffix
 	session := "owner-session-ia-" + suffix
 	machine := "mch_ia_" + suffix
 	node := "edge-ia-" + suffix
 	tunnel := "tun_ia_" + suffix
-	route := "rte_ia_" + suffix
-	endpoint := "https://ia-" + suffix + ".preview.example.test"
+	route, leasedRoute := "rte_ia_"+suffix, testutil.LeasedTunnel{ID: lease}.Route()
 	host := "00000000-0000-8000-8000-" + suffix[len(suffix)-12:] + ".tunnels.example.test"
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	exec := func(q string, args ...any) {
@@ -82,8 +80,7 @@ func TestInspectorAuthorizationPostgres(t *testing.T) {
 		_, _ = store.SQL().ExecContext(c, `DELETE FROM paperboat.inspector_credentials WHERE account_id IN($1,$2,$3,$4,$5)`, owner, mate, viewer, stranger, exm)
 		_, _ = store.SQL().ExecContext(c, `DELETE FROM paperboat.billing_workspaces WHERE team_id=$1`, team)
 		_, _ = store.SQL().ExecContext(c, `DELETE FROM paperboat.teams WHERE team_id=$1`, team)
-		_, _ = store.SQL().ExecContext(c, `DELETE FROM paperboat.preview_leases WHERE id=$1`, lease)
-		_, _ = store.SQL().ExecContext(c, `DELETE FROM paperboat.operations WHERE id=$1`, operation)
+		_, _ = store.SQL().ExecContext(c, `DELETE FROM paperboat.tunnels WHERE id=$1`, lease)
 		_, _ = store.SQL().ExecContext(c, `DELETE FROM paperboat.tunnels WHERE id=$1`, tunnel)
 		_, _ = store.SQL().ExecContext(c, `DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, node)
 		_, _ = store.SQL().ExecContext(c, `DELETE FROM paperboat.control_environments WHERE id IN (SELECT environment_id FROM paperboat.user_machines WHERE id=$1)`, machine)
@@ -95,21 +92,18 @@ func TestInspectorAuthorizationPostgres(t *testing.T) {
 	publicKey := base64.RawURLEncoding.EncodeToString(key[:])
 	exec(`INSERT INTO paperboat.user_machines  (id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,public_identity_key,installation_generation,worker_generation,worker_service_scope,connector_state) VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',true,$4,1,1,'system','ready')`, machine, owner, "env_ia_"+suffix, publicKey)
 	exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,carrier_endpoint_host,carrier_endpoint_tcp_port,carrier_endpoint_quic_port,carrier_server_spki_sha256,carrier_server_certificate_chain_pem,state,ready,capacity,last_heartbeat_at) VALUES($1,'test','1.0',$2,'edge.example.test',24001,24002,'edge.example.test',25001,25002,'sha256:'||repeat('b',64),'test-public-certificate-chain','ready',true,'{}',$3)`, node, "epoch-ia-"+suffix, now)
-	exec(`INSERT INTO paperboat.preview_leases(owner_session_kind,id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,target_scheme,target_address,access_mode,lease_deadline,allocation_state,edge_state,origin_state,terminal_state,created_at,last_renewed_at) VALUES('foreground',$1,$2,$3,$3,$4,$5,'http','127.0.0.1:3000','team',$6,'ready','ready','ready','active',$7,$7)`, lease, endpoint, owner, machine, session, now.Add(time.Hour), now)
-	operationHash := sha256.Sum256([]byte("ia-operation:" + operation))
-	exec(`INSERT INTO paperboat.operations(id,account_id,idempotency_key,request_hash,operation_type,resource_kind,resource_id,phase,state,progress,retrying,outcome,correlation_id,created_at,updated_at) VALUES($1,$2,$1,$3,'preview.create','preview_lease',$4,'connecting','running',60,false,'changed',$5,$6,$6)`, operation, owner, operationHash[:], lease, "cor_"+operation, now)
-	exec(`INSERT INTO paperboat.preview_lease_create_operations(account_id,preview_id,operation_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, owner, lease, operation)
-	testutil.EnginePreview{Suffix: suffix, Lease: lease, Account: owner, Machine: machine, Node: node, Epoch: "epoch-ia-" + suffix, PublicKey: publicKey, RouteRevision: 7, Now: now}.Serve(t, exec)
+	testutil.LeasedTunnel{ID: lease, Host: "ia-" + suffix + ".tunnels.example.test", Account: owner, Machine: machine, Session: session, AccessMode: "team", Created: now, Ready: true}.Insert(t, store.SQL())
+	testutil.ServedLease{Suffix: suffix, Tunnel: lease, Account: owner, Machine: machine, Node: node, Epoch: "epoch-ia-" + suffix, PublicKey: publicKey, RouteRevision: 7, Now: now}.Serve(t, exec)
 	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,desired_state,access_mode,generation,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,created_at,updated_at) VALUES($1,$2,$1,'active','team',3,$3,$4,$6,$2,$5,$5)`, tunnel, owner, "endpoint_00000000-0000-4000-8000-"+suffix[len(suffix)-12:], "https://"+host, now, machine)
 	exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,origin_scheme,origin_address,generation,desired_state,created_by_actor_id,updated_by_actor_id,created_at,updated_at) VALUES($1,$2,'web','http','catch_all','http','127.0.0.1:3000',7,'active',$3,$3,$4,$4)`, route, tunnel, owner, now)
 	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, owner)
 	// Team grants authorize only on a paid team.
 	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES($1,$2,'active','team-pro',3,$3,$4)`, "bw_"+team, team, now.Add(-time.Hour), now.Add(time.Hour))
 	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true),($1,$3,1,'member',true),($1,$4,1,'member',true),($1,$5,1,'member',true)`, team, owner, mate, viewer, exm)
-	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation) VALUES($1,'preview',$2,$3,true,1),($1,'tunnel',$4,$3,true,1)`, team, lease, owner, tunnel)
+	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation) VALUES($1,'tunnel',$2,$3,true,1),($1,'tunnel',$4,$3,true,1)`, team, lease, owner, tunnel)
 	// The view-only teammate holds use grants: viewing must never imply
 	// inspect or replay.
-	exec(`INSERT INTO paperboat.team_resource_grants(team_id,account_id,resource_kind,resource_id,permission,generation,active) VALUES($1,$2,'preview',$3,'use',1,true),($1,$2,'tunnel',$4,'use',1,true)`, team, viewer, lease, tunnel)
+	exec(`INSERT INTO paperboat.team_resource_grants(team_id,account_id,resource_kind,resource_id,permission,generation,active) VALUES($1,$2,'tunnel',$3,'use',1,true),($1,$2,'tunnel',$4,'use',1,true)`, team, viewer, lease, tunnel)
 	// One inspector grant travels the real teams issuance path (permission
 	// validation, generation fencing, audit); the rest use direct fixtures.
 	teamSvc := teams.NewService(store)
@@ -117,13 +111,13 @@ func TestInspectorAuthorizationPostgres(t *testing.T) {
 	if e := store.SQL().QueryRowContext(ctx, `SELECT generation FROM paperboat.teams WHERE team_id=$1`, team).Scan(&teamGen); e != nil {
 		t.Fatal(e)
 	}
-	if _, err = teamSvc.Grant(ctx, owner, team, teams.GrantRequest{OperationID: "op_grant_ia_" + suffix, ExpectedGeneration: teamGen, AccountID: mate, ResourceKind: "preview", ResourceID: lease, Permission: "inspect", Active: true}); err != nil {
+	if _, err = teamSvc.Grant(ctx, owner, team, teams.GrantRequest{OperationID: "op_grant_ia_" + suffix, ExpectedGeneration: teamGen, AccountID: mate, ResourceKind: "tunnel", ResourceID: lease, Permission: "inspect", Active: true}); err != nil {
 		t.Fatalf("teams grant inspect via API: %v", err)
 	}
-	teamstest.SetResourceAccess(t, store, team, mate, "preview", lease, "replay", true)
+	teamstest.SetResourceAccess(t, store, team, mate, "tunnel", lease, "replay", true)
 	teamstest.SetResourceAccess(t, store, team, mate, "tunnel", tunnel, "inspect", true)
 	teamstest.SetResourceAccess(t, store, team, mate, "tunnel", tunnel, "replay", true)
-	teamstest.SetResourceAccess(t, store, team, exm, "preview", lease, "inspect", true)
+	teamstest.SetResourceAccess(t, store, team, exm, "tunnel", lease, "inspect", true)
 
 	svc := NewService(store)
 	svc.now = func() time.Time { return now }
@@ -144,31 +138,31 @@ func TestInspectorAuthorizationPostgres(t *testing.T) {
 		return svc.Authorize(ctx, AuthorizeRequest{MachineAccount: machine, Token: token, ResourceKind: kind, ResourceID: id, RouteID: route, Action: action})
 	}
 
-	// Owner holds both actions by ownership on both resources, with the stable
-	// attachment route triple and a 10-second decision.
-	ownerPreview, err := issue(owner, "preview", lease, lease, "inspect")
+	// Owner holds both actions by ownership on both resources, with the route's
+	// generation and a 10-second decision.
+	ownerLeased, err := issue(owner, "tunnel", lease, leasedRoute, "inspect")
 	if err != nil {
 		t.Fatalf("owner issue inspect: %v", err)
 	}
-	ownerDecision, err := authorize(owner, ownerPreview.Token, "preview", lease, lease, "inspect")
+	ownerDecision, err := authorize(owner, ownerLeased.Token, "tunnel", lease, leasedRoute, "inspect")
 	if err != nil {
 		t.Fatalf("owner authorize: %v", err)
 	}
 	if ownerDecision.AccountID != owner || ownerDecision.OwnerAccountID != owner || ownerDecision.ResourceGeneration != 7 || ownerDecision.RouteGeneration != 7 || ownerDecision.TargetGeneration != 7 || ownerDecision.ExpiresAt.Sub(now) > 10*time.Second {
 		t.Fatalf("owner decision=%+v", ownerDecision)
 	}
-	// Before readiness (ready_at NULL) the inspector opens as soon as an edge serves the route, like the preview itself
-	// (india/anvit 2026-12-17 02:40Z: ready_at waits for every holder and the host's retry): issue, authorize and the
+	// Before readiness the inspector opens as soon as an edge serves the route, like the tunnel itself
+	// (india/anvit 2026-12-17 02:40Z: readiness waits for every holder and the host's retry): issue, authorize and the
 	// edge channel rest on the edge's own served report.
-	exec(`UPDATE paperboat.preview_leases SET ready_at=NULL WHERE id=$1`, lease)
+	exec(`UPDATE paperboat.tunnels SET summary_code='pending' WHERE id=$1`, lease)
 	// ResolveAccess reads the node registry, so the node is a registered regional edge here.
 	regional := `UPDATE paperboat.control_tunnel_nodes SET region='test-region',failure_domain='test-domain',roles=ARRAY['edge']::text[],transports=ARRAY['http3','http2']::text[],capacity_observed_at=$2,registry_expires_at=$3 WHERE id=$1`
 	exec(regional, node, now, now.Add(time.Hour))
-	early, err := issue(owner, "preview", lease, lease, "inspect")
+	early, err := issue(owner, "tunnel", lease, leasedRoute, "inspect")
 	if err != nil {
 		t.Fatalf("inspector before readiness: %v", err)
 	}
-	if _, err = authorize(owner, early.Token, "preview", lease, lease, "inspect"); err != nil {
+	if _, err = authorize(owner, early.Token, "tunnel", lease, leasedRoute, "inspect"); err != nil {
 		t.Fatalf("inspector authorize before readiness: %v", err)
 	}
 	// A second holder edge serves the route too: each edge's channel resolves to its own carrier (an unfiltered first row
@@ -178,10 +172,10 @@ func TestInspectorAuthorizationPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,carrier_endpoint_host,carrier_endpoint_tcp_port,carrier_endpoint_quic_port,carrier_server_spki_sha256,carrier_server_certificate_chain_pem,state,ready,capacity,last_heartbeat_at) VALUES($1,'test','1.0',$2,'edge2.example.test',24001,24002,'edge2.example.test',25001,25002,'sha256:'||repeat('c',64),'test-public-certificate-chain','ready',true,'{}',$3)`, node2, epoch2, now)
 	exec(regional, node2, now, now.Add(time.Hour))
 	exec(`INSERT INTO paperboat.control_routes(id,environment_id,kind,public_host,target_host,target_port) SELECT $1,environment_id,'runtime_https_wss',$1||'.runtime.example.test','127.0.0.1',38080 FROM paperboat.user_machines WHERE id=$2`, "runtime2_"+suffix, machine)
-	exec(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,preview_session_id,admission,expires_at,active) SELECT $1,machine_id,account_id,installation_generation,worker_generation,process_id,generation,$2,$3,public_identity_key,route_revision,$4,$4,admission,expires_at,active FROM paperboat.runtime_carrier_attachments WHERE machine_id=$5 AND edge_node_id=$6`, "runtime2_"+suffix, node2, epoch2, session2, machine, node)
-	exec(`INSERT INTO paperboat.endpoint_edge_assignments(route_id,endpoint_id,edge_node_id,edge_process_epoch,carrier_session_id,generation,observed_ready,observed_at) VALUES($1,$1,$2,$3,$4,1,true,$5)`, lease, node2, epoch2, session2, now)
+	exec(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,lease_session_id,admission,expires_at,active) SELECT $1,machine_id,account_id,installation_generation,worker_generation,process_id,generation,$2,$3,public_identity_key,route_revision,$4,$4,admission,expires_at,active FROM paperboat.runtime_carrier_attachments WHERE machine_id=$5 AND edge_node_id=$6`, "runtime2_"+suffix, node2, epoch2, session2, machine, node)
+	exec(`INSERT INTO paperboat.endpoint_edge_assignments(route_id,endpoint_id,edge_node_id,edge_process_epoch,carrier_session_id,generation,observed_ready,observed_at) VALUES($6,$1,$2,$3,$4,1,true,$5)`, lease, node2, epoch2, session2, now, leasedRoute)
 	for _, edge := range [][2]string{{node, "epoch-ia-" + suffix}, {node2, epoch2}} {
-		access, err := svc.ResolveAccess(ctx, AccessRequest{AccountID: owner, Token: early.Token, ResourceKind: "preview", ResourceID: lease, RouteID: lease, Action: "inspect", Transport: "edge", EdgeNodeID: edge[0], EdgeProcessEpoch: edge[1]})
+		access, err := svc.ResolveAccess(ctx, AccessRequest{AccountID: owner, Token: early.Token, ResourceKind: "tunnel", ResourceID: lease, RouteID: leasedRoute, Action: "inspect", Transport: "edge", EdgeNodeID: edge[0], EdgeProcessEpoch: edge[1]})
 		if err != nil || access.Carrier.EdgeNodeID != edge[0] || access.Carrier.EdgeProcessEpoch != edge[1] {
 			t.Fatalf("inspector edge channel on %s before readiness = %+v, %v", edge[0], access.Carrier, err)
 		}
@@ -192,18 +186,18 @@ func TestInspectorAuthorizationPostgres(t *testing.T) {
 	if err = svc.RevokeCredential(ctx, owner, early.CredentialID); err != nil {
 		t.Fatal(err)
 	}
-	exec(`UPDATE paperboat.preview_leases SET ready_at=$2 WHERE id=$1`, lease, now)
+	exec(`UPDATE paperboat.tunnels SET summary_code='ready' WHERE id=$1`, lease)
 	if _, err = issue(owner, "tunnel", tunnel, route, "replay"); err != nil {
 		t.Fatalf("owner issue tunnel replay: %v", err)
 	}
 
 	// Console inspector channel (F17): a credential resolves only for its own
-	// holder, to the machine that serves the preview or tunnel.
-	ownerBrowser, err := svc.ResolveBrowserCredential(ctx, owner, ownerPreview.CredentialID)
+	// holder, to the machine that serves the tunnel.
+	ownerBrowser, err := svc.ResolveBrowserCredential(ctx, owner, ownerLeased.CredentialID)
 	if err != nil || ownerBrowser.MachineID != machine || ownerBrowser.WorkspaceID != "personal" || ownerBrowser.Action != "inspect" || ownerBrowser.ResourceGeneration != 7 || ownerBrowser.OwnerAccountID != owner {
 		t.Fatalf("owner browser credential=%+v err=%v", ownerBrowser, err)
 	}
-	if _, err := svc.ResolveBrowserCredential(ctx, stranger, ownerPreview.CredentialID); err != ErrNotAuthorized {
+	if _, err := svc.ResolveBrowserCredential(ctx, stranger, ownerLeased.CredentialID); err != ErrNotAuthorized {
 		t.Fatalf("another user's credential resolved: %v", err)
 	}
 	ownerTunnel, err := issue(owner, "tunnel", tunnel, route, "inspect")
@@ -235,6 +229,25 @@ func TestInspectorAuthorizationPostgres(t *testing.T) {
 			t.Fatalf("team credential used with a token of %q = %v", pin, err)
 		}
 	}
+	// Who holds it through a team needs that team's SSO sign-in, for a new one and to keep one open.
+	exec(`UPDATE paperboat.teams SET sso_required=true,sso_session_seconds=3600 WHERE team_id=$1`, team)
+	_, issued := issue(mate, "tunnel", tunnel, route, "inspect")
+	_, opened := svc.ResolveBrowserCredential(ctx, mate, mateTunnel.CredentialID)
+	_, used := authorize(owner, mateTunnel.Token, "tunnel", tunnel, route, "inspect")
+	_, found := svc.Targets(ctx, mate, tunnel, "inspect")
+	for what, err := range map[string]error{"issue": issued, "open": opened, "use": used, "targets": found} {
+		if err != teams.ErrSSORequired {
+			t.Errorf("%s with the SSO sign-in due: %v", what, err)
+		}
+	}
+	if _, err := issue(owner, "tunnel", tunnel, route, "inspect"); err != nil {
+		t.Errorf("the owner of the tunnel is asked for the team's SSO: %v", err)
+	}
+	exec(`UPDATE paperboat.team_members SET sso_verified_at=now() WHERE team_id=$1 AND account_id=$2`, team, mate)
+	if _, err := issue(mate, "tunnel", tunnel, route, "inspect"); err != nil {
+		t.Errorf("after the SSO sign-in: %v", err)
+	}
+	exec(`UPDATE paperboat.teams SET sso_required=false WHERE team_id=$1`, team)
 	if renewed, err := svc.Renew(ctx, owner, ownerTunnel.CredentialID, 5*time.Minute); err != nil || renewed.Before(ownerTunnel.ExpiresAt) {
 		t.Fatalf("tunnel renew=%v err=%v", renewed, err)
 	}
@@ -245,7 +258,7 @@ func TestInspectorAuthorizationPostgres(t *testing.T) {
 	exec(`UPDATE paperboat.tunnels SET desired_state='active' WHERE id=$1`, tunnel)
 
 	// Renewal keeps an open channel's credential alive in place: same ID and token, later expiry; others and the dead are refused.
-	renewable, err := issue(owner, "preview", lease, lease, "inspect")
+	renewable, err := issue(owner, "tunnel", lease, leasedRoute, "inspect")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +277,7 @@ func TestInspectorAuthorizationPostgres(t *testing.T) {
 	if _, err = svc.ResolveBrowserCredential(ctx, owner, renewable.CredentialID); err != nil {
 		t.Fatalf("renewed credential expired at its original expiry: %v", err)
 	}
-	if _, err = svc.Renew(ctx, owner, ownerPreview.CredentialID, 5*time.Minute); err != ErrNotAuthorized {
+	if _, err = svc.Renew(ctx, owner, ownerLeased.CredentialID, 5*time.Minute); err != ErrNotAuthorized {
 		t.Fatalf("an expired credential was renewed: %v", err)
 	}
 	svc.now = func() time.Time { return now }
@@ -276,32 +289,32 @@ func TestInspectorAuthorizationPostgres(t *testing.T) {
 	}
 
 	// Authorized teammate holds both actions on both resources.
-	matePreviewReplay, err := issue(mate, "preview", lease, lease, "replay")
+	mateLeasedReplay, err := issue(mate, "tunnel", lease, leasedRoute, "replay")
 	if err != nil {
 		t.Fatalf("mate issue replay: %v", err)
 	}
-	if _, err = authorize(owner, matePreviewReplay.Token, "preview", lease, lease, "replay"); err != nil {
+	if _, err = authorize(owner, mateLeasedReplay.Token, "tunnel", lease, leasedRoute, "replay"); err != nil {
 		t.Fatalf("mate authorize replay: %v", err)
 	}
 	if _, err = issue(mate, "tunnel", tunnel, route, "inspect"); err != nil {
 		t.Fatalf("mate issue tunnel inspect: %v", err)
 	}
-	if mateBrowser, err := svc.ResolveBrowserCredential(ctx, mate, matePreviewReplay.CredentialID); err != nil || mateBrowser.Action != "replay" || mateBrowser.MachineID != machine {
+	if mateBrowser, err := svc.ResolveBrowserCredential(ctx, mate, mateLeasedReplay.CredentialID); err != nil || mateBrowser.Action != "replay" || mateBrowser.MachineID != machine {
 		t.Fatalf("granted teammate browser credential=%+v err=%v", mateBrowser, err)
 	}
 
 	// View-only teammate and unrelated user are denied without side effects.
 	before := credentialCount()
-	if _, err = issue(viewer, "preview", lease, lease, "inspect"); err == nil {
+	if _, err = issue(viewer, "tunnel", lease, leasedRoute, "inspect"); err == nil {
 		t.Fatal("use-granted viewer issued inspect")
 	}
 	if _, err = issue(viewer, "tunnel", tunnel, route, "replay"); err == nil {
 		t.Fatal("use-granted viewer issued replay")
 	}
-	if _, err = issue(stranger, "preview", lease, lease, "inspect"); err == nil {
+	if _, err = issue(stranger, "tunnel", lease, leasedRoute, "inspect"); err == nil {
 		t.Fatal("unrelated user issued inspect")
 	}
-	if _, err = authorize(owner, "iat_forged", "preview", lease, lease, "inspect"); err == nil {
+	if _, err = authorize(owner, "iat_forged", "tunnel", lease, leasedRoute, "inspect"); err == nil {
 		t.Fatal("forged token authorized")
 	}
 	if got := credentialCount(); got != before {
@@ -309,51 +322,51 @@ func TestInspectorAuthorizationPostgres(t *testing.T) {
 	}
 
 	// Wrong selectors, wrong action and foreign machine account fail closed.
-	if _, err = authorize(owner, matePreviewReplay.Token, "preview", lease, lease, "inspect"); err == nil {
+	if _, err = authorize(owner, mateLeasedReplay.Token, "tunnel", lease, leasedRoute, "inspect"); err == nil {
 		t.Fatal("replay credential authorized for inspect")
 	}
-	if _, err = authorize(owner, matePreviewReplay.Token, "tunnel", tunnel, route, "replay"); err == nil {
-		t.Fatal("preview credential authorized for tunnel")
+	if _, err = authorize(owner, mateLeasedReplay.Token, "tunnel", tunnel, route, "replay"); err == nil {
+		t.Fatal("one tunnel's credential authorized for another")
 	}
-	if _, err = authorize(stranger, matePreviewReplay.Token, "preview", lease, lease, "replay"); err == nil {
+	if _, err = authorize(stranger, mateLeasedReplay.Token, "tunnel", lease, leasedRoute, "replay"); err == nil {
 		t.Fatal("foreign machine account authorized")
 	}
 
-	// Removing one grant preserves the other action: revoke mate's preview
+	// Removing one grant preserves the other action: revoke mate's temporary tunnel
 	// replay grant only. Outstanding replay credentials die immediately while
 	// inspect (and the tunnel replay grant) keep working.
-	teamstest.SetResourceAccess(t, store, team, mate, "preview", lease, "replay", false)
-	if _, err = authorize(owner, matePreviewReplay.Token, "preview", lease, lease, "replay"); err == nil {
+	teamstest.SetResourceAccess(t, store, team, mate, "tunnel", lease, "replay", false)
+	if _, err = authorize(owner, mateLeasedReplay.Token, "tunnel", lease, leasedRoute, "replay"); err == nil {
 		t.Fatal("revoked replay credential still authorized")
 	}
-	if _, err = issue(mate, "preview", lease, lease, "replay"); err == nil {
+	if _, err = issue(mate, "tunnel", lease, leasedRoute, "replay"); err == nil {
 		t.Fatal("revoked replay re-issued")
 	}
-	matePreviewInspect, err := issue(mate, "preview", lease, lease, "inspect")
+	mateLeasedInspect, err := issue(mate, "tunnel", lease, leasedRoute, "inspect")
 	if err != nil {
 		t.Fatalf("mate inspect after replay revocation: %v", err)
 	}
-	if _, err = authorize(owner, matePreviewInspect.Token, "preview", lease, lease, "inspect"); err != nil {
+	if _, err = authorize(owner, mateLeasedInspect.Token, "tunnel", lease, leasedRoute, "inspect"); err != nil {
 		t.Fatalf("mate inspect after replay revocation: %v", err)
 	}
 
 	// Inspect-only cannot replay: the ex-member path first proves a teammate
 	// with only inspect is denied replay issuance.
-	exmInspect, err := issue(exm, "preview", lease, lease, "inspect")
+	exmInspect, err := issue(exm, "tunnel", lease, leasedRoute, "inspect")
 	if err != nil {
 		t.Fatalf("exmember issue inspect: %v", err)
 	}
-	if _, err = issue(exm, "preview", lease, lease, "replay"); err == nil {
+	if _, err = issue(exm, "tunnel", lease, leasedRoute, "replay"); err == nil {
 		t.Fatal("inspect-only member issued replay")
 	}
 	_ = exmInspect
 
 	// Revoked member loses everything immediately: deactivate membership.
 	exec(`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, team, exm)
-	if _, err = authorize(owner, exmInspect.Token, "preview", lease, lease, "inspect"); err == nil {
+	if _, err = authorize(owner, exmInspect.Token, "tunnel", lease, leasedRoute, "inspect"); err == nil {
 		t.Fatal("removed member credential still authorized")
 	}
-	if _, err = issue(exm, "preview", lease, lease, "inspect"); err == nil {
+	if _, err = issue(exm, "tunnel", lease, leasedRoute, "inspect"); err == nil {
 		t.Fatal("removed member re-issued")
 	}
 

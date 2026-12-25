@@ -601,7 +601,7 @@ func TestWindowsPasswordVaultDPAPIBounds(t *testing.T) {
 	ref := passwordVaultSecretRef("https://vault.example", fmt.Sprintf("native-%d", time.Now().UnixNano()))
 	store := KeyringStore{}
 	t.Cleanup(func() { cleanupWindowsKeyringFixture(ref) })
-	value := string(bytes.Repeat([]byte("v"), passwordVaultRecordBytes))
+	value := strings.Repeat("v", passwordVaultRecordBytes)
 	if err := store.Set(ref, value); err != nil {
 		t.Fatalf("store maximum vault record: %v", err)
 	}
@@ -616,7 +616,7 @@ func TestWindowsPasswordVaultDPAPIBounds(t *testing.T) {
 	if err != nil || actual != value {
 		t.Fatalf("rejected write changed authoritative record: %v", err)
 	}
-	for _, other := range []string{"ordinary-auth", ref + "x", "environment-password-vault-v1-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"} {
+	for _, other := range []string{"ordinary-auth", ref + "x", "environment-password-vault-v2-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"} {
 		if windowsSecretMaxBytes(other) != windowsCredentialBlobMaxBytes {
 			t.Fatal("noncanonical reference received expanded allowance")
 		}

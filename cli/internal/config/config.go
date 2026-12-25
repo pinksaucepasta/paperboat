@@ -69,6 +69,8 @@ type Config struct {
 	// path is where this config was loaded from (or would be written to).
 	path                  string `json:"-"`
 	dialRetriesConfigured bool
+	// serverSaved: someone named the server, ServerURL is not only the build's default filled in.
+	serverSaved bool
 }
 
 // StatusBarConfig controls the optional local status line. It has no effect on
@@ -290,12 +292,19 @@ func Load(path string) (*Config, error) {
 		}
 	}
 
+	cfg.serverSaved = strings.TrimSpace(cfg.ServerURL) != ""
 	cfg.applyDefaults()
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
 	return cfg, nil
 }
+
+// ServerSaved is whether the file names the server, which a sign-in or pairing does.
+func (c *Config) ServerSaved() bool { return c.serverSaved }
+
+// SetServer names the server, also when it is the build's default: Save then writes it.
+func (c *Config) SetServer(address string) { c.ServerURL, c.serverSaved = address, true }
 
 func (c *Config) applyDefaults() {
 	if strings.TrimSpace(c.ServerURL) == "" {
@@ -377,7 +386,7 @@ func (c *Config) Validate() error {
 	}
 	seenFavorites := make(map[string]struct{}, len(c.Favorites))
 	for _, favorite := range c.Favorites {
-		if favorite.Kind != "machine" && favorite.Kind != "session" && favorite.Kind != "preview" {
+		if favorite.Kind != "machine" && favorite.Kind != "session" {
 			return fmt.Errorf("favorites contains unsupported kind %q", favorite.Kind)
 		}
 		if strings.TrimSpace(favorite.ID) == "" {
@@ -494,6 +503,7 @@ func validStatusColor(value string) bool {
 
 // Save writes the config to its path, creating parent dirs as needed.
 func (c *Config) Save() error {
+	c.serverSaved = strings.TrimSpace(c.ServerURL) != "" && (c.serverSaved || c.ServerURL != strings.TrimSpace(buildinfo.DefaultServerURL))
 	c.applyDefaults()
 	if err := c.Validate(); err != nil {
 		return err
@@ -506,7 +516,7 @@ func (c *Config) Save() error {
 		c.path = p
 	}
 	// Created like a shared-lock parent: from an elevated token a plain MkdirAll leaves Administrators as the
-	// owner, which the locks taken beside the config (LockLocalAccess) refuse.
+	// owner, which the locks taken beside the config refuse.
 	if _, err := os.Lstat(filepath.Dir(c.path)); errors.Is(err, os.ErrNotExist) {
 		err = prepareSharedLockParent(filepath.Dir(c.path))
 		if err != nil {
@@ -515,7 +525,11 @@ func (c *Config) Save() error {
 	} else if err != nil {
 		return safeConfigCause("config directory could not be read", err)
 	}
-	data, err := json.MarshalIndent(c, "", "  ")
+	file := *c
+	if !c.serverSaved { // a setting changed before any sign-in: the default filled in is nobody's choice of a server
+		file.ServerURL = ""
+	}
+	data, err := json.MarshalIndent(file, "", "  ")
 	if err != nil {
 		return safeConfigCause("config file could not be encoded", err)
 	}

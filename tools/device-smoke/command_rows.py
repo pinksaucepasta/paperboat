@@ -154,8 +154,7 @@ def rows(args):
     out.append(r)
 
     r = Row('C150', 'env rotate cancel'); r.help(); r.invalid(hint='invalid|confirm|Usage')
-    account = json.loads(run('auth', 'status', '--json')[1])['account']['id']
-    code, o, e = run('env', 'rotate', 'cancel', '--confirm', 'CANCEL ENV ROTATE ' + account, '--json')
+    code, o, e = run('env', 'rotate', 'cancel', '--yes', '--json')
     r.expect('nothing' in (o + e).lower() or 'no rotation' in (o + e).lower() or '"ok":true' in o.replace(' ', ''),
              'cancel with no rotation in progress does not say there is nothing to cancel')
     out.append(r)
@@ -216,9 +215,9 @@ def rows(args):
 
     r = Row('C263', 'account delete'); r.help()
     code, o, e = run('account', 'delete')
-    r.expect(code == 0 and '/settings/account' in o + e, 'account delete does not print the console link')
+    r.expect(code == 0 and '/account/delete' in o + e, 'account delete does not print the console link')
     d = r.json_ok()
-    r.expect(isinstance(d, dict) and str(d.get('console_url', '')).endswith('/settings/account'), 'account delete --json lacks console_url')
+    r.expect(isinstance(d, dict) and str(d.get('console_url', '')).endswith('/account/delete'), 'account delete --json lacks console_url')
     r.expect(run('auth', 'status', '--json')[0] == 0, 'the account is no longer signed in after account delete')
     out.append(r)
     r = Row('C286', 'env names access'); r.help(); r.invalid('maybe', hint='on\\|off|use:')
@@ -289,7 +288,7 @@ def rows(args):
     r = Row('C228', 'config'); r.help(); r.invalid('bogus')
     v = Row('C228', 'config show').json_ok()
     absolute = (PureWindowsPath if DEVICE else Path)((v or {}).get('path', '')).is_absolute()  # the device's own path form
-    r.expect(isinstance(v, dict) and v.get('server_url') and absolute, 'config show lacks server_url/path')
+    r.expect(isinstance(v, dict) and v.get('server') and absolute, 'config show lacks server/path')
     out.append(r)
 
     r = Row('C236', 'config path'); r.help()

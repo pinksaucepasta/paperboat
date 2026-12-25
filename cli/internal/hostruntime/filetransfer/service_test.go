@@ -691,105 +691,70 @@ func TestCancelIsIdempotentAndRemovesPartial(t *testing.T) {
 }
 
 func TestCancelActiveWaitsForAppendBeforeRemovingPartial(t *testing.T) {
-	for _, updating := range []bool{false, true} {
-		t.Run(fmt.Sprintf("update_pending_%t", updating), func(t *testing.T) {
-			service, _, root := newService(t)
-			created, err := service.Create(context.Background(), requestFor([]byte("x")))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if service.ActiveCount() != 0 {
-				t.Fatal("queued transfer counted as active upload")
-			}
-			id := created[0].ID
-			reader := &blockedUploadReader{started: make(chan struct{}), release: make(chan struct{})}
-			var once sync.Once
-			releaseReader := func() { once.Do(func() { close(reader.release) }) }
-			defer releaseReader()
-			appendDone := make(chan error, 1)
-			go func() {
-				_, appendErr := service.Append(context.Background(), id, 0, reader)
-				appendDone <- appendErr
-			}()
-			select {
-			case <-reader.started:
-			case <-time.After(time.Second):
-				t.Fatal("append did not begin reading")
-			}
-			if service.ActiveCount() != 1 {
-				t.Fatal("running upload was not counted")
-			}
-			var drainDone chan error
-			if updating {
-				drainDone = make(chan error, 1)
-				drainCtx, stopDrain := context.WithTimeout(context.Background(), 3*time.Second)
-				defer stopDrain()
-				go func() { drainDone <- service.BeginUpdate(drainCtx, "capability_update") }()
-				deadline := time.Now().Add(time.Second)
-				for {
-					_, err := service.Create(context.Background(), CreateRequest{})
-					// The update fence is its own answer, not the concurrency limit: a sender waits it out.
-					if hasCode(err, UpdateInProgress) {
-						break
-					}
-					if time.Now().After(deadline) {
-						t.Fatal("update did not close mutation admission")
-					}
-					time.Sleep(time.Millisecond)
-				}
-			}
-			cancelDone := make(chan error, 1)
-			go func() { cancelDone <- service.CancelActive(context.Background()) }()
-			select {
-			case <-service.CancellationSignal(id):
-			case <-time.After(time.Second):
-				t.Fatal("cancel did not signal the active append")
-			}
-			select {
-			case err := <-cancelDone:
-				t.Fatalf("cancel returned before active append closed: %v", err)
-			case <-time.After(50 * time.Millisecond):
-			}
-			releaseReader()
-			select {
-			case err := <-appendDone:
-				if !hasCode(err, Canceled) {
-					t.Fatalf("append err=%v", err)
-				}
-			case <-time.After(time.Second):
-				t.Fatal("append did not stop after cancellation")
-			}
-			select {
-			case err := <-cancelDone:
-				if err != nil {
-					t.Fatalf("cancel err=%v", err)
-				}
-			case <-time.After(time.Second):
-				t.Fatal("cancel did not finish after append closed")
-			}
-			if service.ActiveCount() != 0 {
-				t.Fatal("canceled upload still counted as active")
-			}
-			if _, err := os.Stat(filepath.Join(root, id+".part")); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("partial remains after cancellation: %v", err)
-			}
-			stored, err := service.Get(context.Background(), id)
-			if err != nil || stored.State != "canceled" {
-				t.Fatalf("cancellation was not durable: state=%s err=%v", stored.State, err)
-			}
-			if updating {
-				if err := <-drainDone; err != nil {
-					t.Fatalf("cancellation cleanup did not release the pending drain: %v", err)
-				}
-				if err := service.EndUpdate("capability_update"); err != nil {
-					t.Fatal(err)
-				}
-				if err := service.CancelActive(context.Background()); err != nil {
-					t.Fatalf("cancellation recovery retained cleanup: %v", err)
-				}
-			}
-
-		})
+	service, _, root := newService(t)
+	created, err := service.Create(context.Background(), requestFor([]byte("x")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if service.ActiveCount() != 0 {
+		t.Fatal("queued transfer counted as active upload")
+	}
+	id := created[0].ID
+	reader := &blockedUploadReader{started: make(chan struct{}), release: make(chan struct{})}
+	var once sync.Once
+	releaseReader := func() { once.Do(func() { close(reader.release) }) }
+	defer releaseReader()
+	appendDone := make(chan error, 1)
+	go func() {
+		_, appendErr := service.Append(context.Background(), id, 0, reader)
+		appendDone <- appendErr
+	}()
+	select {
+	case <-reader.started:
+	case <-time.After(time.Second):
+		t.Fatal("append did not begin reading")
+	}
+	if service.ActiveCount() != 1 {
+		t.Fatal("running upload was not counted")
+	}
+	cancelDone := make(chan error, 1)
+	go func() { cancelDone <- service.CancelActive(context.Background()) }()
+	select {
+	case <-service.CancellationSignal(id):
+	case <-time.After(time.Second):
+		t.Fatal("cancel did not signal the active append")
+	}
+	select {
+	case err := <-cancelDone:
+		t.Fatalf("cancel returned before active append closed: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	releaseReader()
+	select {
+	case err := <-appendDone:
+		if !hasCode(err, Canceled) {
+			t.Fatalf("append err=%v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("append did not stop after cancellation")
+	}
+	select {
+	case err := <-cancelDone:
+		if err != nil {
+			t.Fatalf("cancel err=%v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("cancel did not finish after append closed")
+	}
+	if service.ActiveCount() != 0 {
+		t.Fatal("canceled upload still counted as active")
+	}
+	if _, err := os.Stat(filepath.Join(root, id+".part")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("partial remains after cancellation: %v", err)
+	}
+	stored, err := service.Get(context.Background(), id)
+	if err != nil || stored.State != "canceled" {
+		t.Fatalf("cancellation was not durable: state=%s err=%v", stored.State, err)
 	}
 }
 
@@ -1196,7 +1161,7 @@ func TestAcquireIsBoundedWithoutACallerDeadline(t *testing.T) {
 	service.slotMu.Lock()
 	service.active = service.config.Policy.Current().MaxConcurrentTransfers
 	service.slotMu.Unlock()
-	err := service.acquire(context.Background())
+	err := service.acquire(context.Background(), nil)
 	var transferErr *Error
 	if !errors.As(err, &transferErr) || transferErr.Code != ResourceLimit {
 		t.Fatalf("acquire with no free slot = %v, want ResourceLimit", err)

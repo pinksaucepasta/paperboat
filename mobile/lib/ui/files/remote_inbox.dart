@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/files_models.dart';
+import '../../core/models.dart';
 import '../../state/app_models.dart';
 import '../../state/errors.dart';
 import '../../state/remote_inbox_model.dart';
@@ -16,27 +17,35 @@ import '../../widgets/row_skeletons.dart';
 import '../../widgets/search_field.dart';
 import '../../widgets/sheets.dart';
 import '../../widgets/states.dart';
-import '../../widgets/tap_row.dart';
 import '../format.dart';
+import '../machine_picker.dart';
 import '../open_url.dart';
 import '../paged_list.dart' show searchFrom;
-import 'file_icon.dart';
+import 'inbox_rows.dart';
 
-/// A machine's Inbox: search, download, share link and delete, as the console's Files page has them.
-/// Keyed by the machine, so search and selection start over with it. A sliver: only the rows on screen are built.
-class RemoteInboxSection extends StatefulWidget {
-  const RemoteInboxSection({super.key, required this.machineId});
+/// A machine's Inbox, one [folder] in it, or a folder received on this phone ([machineId] null): ticks, the bar, and
+/// per row what the source offers (console's Files page for a machine; Open and Android's share sheet here). Search is
+/// the machine's Inbox only. Keyed by the machine, so search and selection start over with it. A sliver: only the rows
+/// on screen are built.
+class ListingSection extends StatefulWidget {
+  const ListingSection({super.key, required this.machineId, this.folder});
 
-  final String machineId;
+  final String? machineId;
+  final RemoteFile? folder;
 
   @override
-  State<RemoteInboxSection> createState() => _RemoteInboxSectionState();
+  State<ListingSection> createState() => _ListingSectionState();
 }
 
-class _RemoteInboxSectionState extends State<RemoteInboxSection> {
+class _ListingSectionState extends State<ListingSection> {
   Timer? _debounce;
 
-  late final _model = AppScope.read(context).files.remoteFor(widget.machineId);
+  late final _model = switch (widget.folder) {
+    null => AppScope.read(context).files.remoteFor(widget.machineId!),
+    final folder => AppScope.read(
+      context,
+    ).files.folderOf(widget.machineId, folder.id),
+  };
 
   @override
   void initState() {
@@ -58,18 +67,23 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
     });
   }
 
+  /// Back from a folder, what it holds may have changed (a delete there), so this listing is read again.
+  Future<void> _openFolder(RemoteFile folder) async {
+    await openFolder(context, widget.machineId, folder);
+    if (mounted) await _model.load(query: _model.query);
+  }
+
   Future<void> _delete(
     BuildContext context,
     String alias,
     List<RemoteFile> files,
   ) async {
+    final from = widget.machineId == null ? 'this phone' : '$alias’s Inbox';
     final ok = await confirm(
       context,
-      title: files.length == 1
-          ? 'Delete ${files.first.name}?'
-          : 'Delete ${files.length} files?',
+      title: 'Delete ${namesOf(files)}?',
       body:
-          '${files.length == 1 ? 'It’s' : 'They’re'} removed from $alias’s Inbox. This can’t be undone.',
+          '${files.length == 1 ? 'It’s' : 'They’re'} removed from $from. This can’t be undone.',
       action: 'Delete',
     );
     if (!ok || !context.mounted) return;
@@ -86,40 +100,62 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
     }
   }
 
-  /// [open]: a tap on the row. The file is copied to this device and opened once it is saved, as a file manager does;
-  /// the menu's Download only copies it.
-  Future<void> _download(
-    BuildContext context,
-    String machineId,
-    RemoteFile file, {
-    bool open = false,
-  }) async {
-    final files = AppScope.of(context).files;
-    try {
-      await files.download(
-        machineId,
-        file,
-        whenSaved: !open
-            ? null
-            : (inboxId) async {
-                try {
-                  await files.open(inboxId);
-                } catch (e) {
-                  if (context.mounted) showMessage(context, errorText(e));
-                }
-              },
-      );
-      if (context.mounted) {
-        showMessage(
-          context,
-          open
-              ? 'Downloading ${file.name}. It opens when it is saved.'
-              : 'Downloading ${file.name}',
+  Widget _row(BuildContext context, String alias, RemoteFile f) {
+    final machine = widget.machineId;
+    void open() {
+      if (f.folder) {
+        unawaited(_openFolder(f));
+      } else if (machine == null) {
+        unawaited(
+          runReceived(context, () => AppScope.read(context).files.open(f.id)),
         );
+      } else {
+        unawaited(_download(context, machine, f, open: true));
       }
-    } catch (e) {
-      if (context.mounted) showMessage(context, errorText(e));
     }
+
+    void delete() => unawaited(_delete(context, alias, [f]));
+    return FileRow(
+      key: ValueKey(f.id),
+      file: f,
+      details: rowDetails(f),
+      selecting: _model.selected.isNotEmpty,
+      selected: _model.selected.contains(f.id),
+      onToggle: () => _model.toggle(f.id),
+      onOpen: open,
+      actions: machine == null
+          ? [
+              ('Open', open),
+              ('Share', () => shareReceived(context, [f])),
+              ('Send to…', () => sendReceived(context, [f])),
+              ('Delete', delete),
+            ]
+          : [
+              ('Download', () => _download(context, machine, f)),
+              ('Share link…', () => showShareDialog(context, machine, [f])),
+              ('Send to…', () => _sendOn(context, machine, alias, [f])),
+              ('Delete', delete),
+            ],
+    );
+  }
+
+  Widget _bar(BuildContext context, String alias, List<RemoteFile> files) {
+    final machine = widget.machineId;
+    return SelectionBar(
+      count: files.length,
+      onClear: _model.clearSelection,
+      shareIcon: machine == null ? Icons.share_outlined : Icons.link,
+      tooMany: machine == null
+          ? 'At most $maxTogether are shared at once'
+          : 'One link holds at most $maxTogether',
+      onShare: () => machine == null
+          ? shareReceived(context, files)
+          : showShareDialog(context, machine, files),
+      onSend: () => machine == null
+          ? sendReceived(context, files)
+          : _sendOn(context, machine, alias, files),
+      onDelete: () => _delete(context, alias, files),
+    );
   }
 
   @override
@@ -128,8 +164,9 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
     return ListenableBuilder(
       listenable: _model,
       builder: (context, _) {
-        final id = widget.machineId;
-        final alias = models.machines.byId(id)?.alias ?? 'this machine';
+        final alias =
+            models.machines.byId(widget.machineId ?? '')?.alias ??
+            'this machine';
         final selected = [
           for (final f in _model.inbox.items)
             if (_model.selected.contains(f.id)) f,
@@ -145,36 +182,27 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
               SliverList.list(
                 children: [
                   if (selected.isNotEmpty)
-                    _SelectionBar(
-                      count: selected.length,
-                      onClear: _model.clearSelection,
-                      onDelete: () => _delete(context, alias, selected),
-                    )
+                    _bar(context, alias, selected)
                   // Search shows once the list is long enough to need it (and stays while one is typed).
-                  else if (_model.query.isNotEmpty ||
-                      _model.inbox.items.length > searchFrom)
-                    SearchField(hint: 'Search files', onChanged: _search),
+                  else if (widget.folder == null &&
+                      (_model.query.isNotEmpty ||
+                          _model.inbox.items.length > searchFrom))
+                    SearchField(
+                      hint: 'Search files',
+                      initial: _model.query,
+                      onChanged: _search,
+                    ),
                   ..._head(context, _model, alias),
                 ],
               ),
               if (_model.state == LoadState.ready)
                 SliverList.builder(
                   itemCount: _model.inbox.items.length,
-                  itemBuilder: (context, i) {
-                    final f = _model.inbox.items[i];
-                    return _RemoteRow(
-                      key: ValueKey(f.id),
-                      file: f,
-                      selecting: _model.selected.isNotEmpty,
-                      selected: _model.selected.contains(f.id),
-                      onToggle: () => _model.toggle(f.id),
-                      onOpen: () => _download(context, id, f, open: true),
-                      onDownload: () => _download(context, id, f),
-                      onShare: () => showShareDialog(context, id, f),
-                      onDelete: () => _delete(context, alias, [f]),
-                    );
-                  },
+                  itemBuilder: (context, i) =>
+                      _row(context, alias, _model.inbox.items[i]),
                 ),
+              if (_model.state == LoadState.ready && _model.inbox.leftOut)
+                const SliverToBoxAdapter(child: _Note('Links aren’t listed.')),
             ],
           ),
         );
@@ -183,18 +211,20 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
   }
 
   /// What stands above the rows, or instead of them.
-  List<Widget> _head(
-    BuildContext context,
-    RemoteInboxModel model,
-    String alias,
-  ) {
+  List<Widget> _head(BuildContext context, ListingModel model, String alias) {
     final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     switch (model.state) {
       case LoadState.loading:
         return const [DelayedSkeleton(child: TwoLineListSkeleton(rows: 3))];
       case LoadState.failed:
-        return [_RemoteFailure(alias: alias, model: model)];
+        return [
+          _RemoteFailure(
+            alias: alias,
+            what: widget.folder?.name ?? '$alias’s Inbox',
+            model: model,
+          ),
+        ];
       case LoadState.ready:
         final items = model.inbox.items;
         if (items.isEmpty) {
@@ -202,7 +232,9 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
             Padding(
               padding: const EdgeInsets.all(Space.x6),
               child: Text(
-                model.query.isEmpty
+                widget.folder != null
+                    ? 'This folder is empty'
+                    : model.query.isEmpty
                     ? '$alias’s Inbox is empty'
                     : 'No files match “${model.query}”',
                 style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
@@ -213,66 +245,174 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
         }
         return [
           if (model.inbox.truncated)
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: Space.x4,
-                vertical: Space.x1,
-              ),
-              child: Text(
-                'Showing the newest 200 files of $alias’s Inbox.',
-                style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-              ),
+            _Note(
+              widget.folder == null
+                  ? 'Showing the newest 200 files and folders of $alias’s Inbox.'
+                  : 'Showing the first ${items.length} of ${model.inbox.total}.',
             ),
         ];
     }
   }
 }
 
-class _SelectionBar extends StatelessWidget {
-  const _SelectionBar({
-    required this.count,
-    required this.onClear,
-    required this.onDelete,
-  });
-
-  final int count;
-  final VoidCallback onClear;
-  final VoidCallback onDelete;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: Space.x2),
-      child: Row(
-        children: [
-          IconButton(
-            tooltip: 'Clear selection',
-            onPressed: onClear,
-            icon: const Icon(Icons.close),
-          ),
-          Expanded(
-            child: Text(
-              '$count selected',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-          ),
-          IconButton(
-            tooltip: 'Delete selected files',
-            onPressed: onDelete,
-            icon: const Icon(Icons.delete_outline),
-          ),
-        ],
-      ),
+/// [open]: a tap on the row. The file is copied to this device and opened once it is saved, as a file manager does;
+/// the menu's Download only copies it.
+Future<void> _download(
+  BuildContext context,
+  String machineId,
+  RemoteFile file, {
+  bool open = false,
+}) async {
+  final files = AppScope.of(context).files;
+  try {
+    await files.download(
+      machineId,
+      file,
+      whenSaved: !open
+          ? null
+          : (inboxId) async {
+              try {
+                await files.open(inboxId);
+              } catch (e) {
+                if (context.mounted) showMessage(context, errorText(e));
+              }
+            },
     );
+    if (context.mounted) {
+      showMessage(
+        context,
+        open
+            ? 'Downloading ${file.name}. It opens when it is saved.'
+            : 'Downloading ${file.name}',
+      );
+    }
+  } catch (e) {
+    if (context.mounted) showMessage(context, errorText(e));
   }
 }
 
+/// Asks which machines and phones get [files]; the one that has them sends them there itself, and one that fails stops
+/// no other.
+Future<void> _sendOn(
+  BuildContext context,
+  String machineId,
+  String alias,
+  List<RemoteFile> files,
+) => showSendPicker(
+  context,
+  title: 'Send ${namesOf(files)} to',
+  // Phones belong to the account: a team workspace has none, as in the console.
+  phones: AppScope.read(context).workspace.current?.kind != 'team',
+  from: machineId,
+  onSend: (machines, phones, keepers) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final model = AppScope.read(context).files;
+    String placeOf(List<String> names) =>
+        names.length == 1 ? names.single : countOf(names.length, 'machines');
+    final place = placeOf([
+      for (final m in machines) m.alias,
+      for (final p in phones) p.name,
+    ]);
+    showMessageOn(messenger, '$alias is sending ${namesOf(files)} to $place');
+    final sent = <String>[];
+    final kept = <String>[];
+    final refused = <String>[];
+    // [waits] says where the files are when [name] does not have them yet.
+    Future<void> send(
+      String id,
+      String name, {
+      String? waits,
+      String holderId = '',
+      bool phone = false,
+    }) async {
+      try {
+        final failed = await model.sendOn(
+          machineId,
+          files,
+          id,
+          holderId: holderId,
+          phone: phone,
+        );
+        if (failed.isEmpty) {
+          waits == null ? sent.add(name) : kept.add(waits);
+          return;
+        }
+        final some = files.length == 1
+            ? ''
+            : '${failed.length} of ${files.length} not sent. ';
+        refused.add('$some${_sendFailure(failed.values.first, alias, name)}');
+      } catch (e) {
+        refused.add('Not sent to $name: ${errorText(e)}');
+      }
+    }
+
+    Future<void> toMachine(Machine m) {
+      final keeper = keepers.where((k) => k.id == m.id).firstOrNull;
+      if (keeper == null) return send(m.id, m.alias);
+      return send(
+        m.id,
+        m.alias,
+        waits: keptNote(namesOf(files), files.length, m, keeper),
+        holderId: keeper.stored ? '' : keeper.holderId,
+      );
+    }
+
+    await Future.wait([
+      for (final m in machines) toMachine(m),
+      for (final p in phones)
+        send(
+          p.id,
+          p.name,
+          waits: p.online
+              ? null
+              : 'Waiting on $alias. Open Paperboat on ${p.name} to receive; $alias must be online then.',
+          phone: true,
+        ),
+    ]);
+    showMessageOn(
+      messenger,
+      [
+        ...refused.toSet(),
+        ...kept,
+        if (refused.isEmpty && sent.isNotEmpty)
+          'Sent ${namesOf(files)} to ${placeOf(sent)}',
+      ].join(' '),
+    );
+  },
+);
+
+/// Why a machine's own send did not arrive, in the console's words (console/lib/files.ts inboxSendFailure).
+String _sendFailure(String code, String from, String to) => switch (code) {
+  'not_signed_in' =>
+    '$from isn’t signed in to pb as you. Run pb login there, then send again.',
+  'holder_unavailable' =>
+    'The machine chosen to keep the files can’t any more. Send again.',
+  'receiver_key_missing' =>
+    '$to has not registered the key that waiting files are encrypted for. It does that when Paperboat starts there. Send again then.',
+  'lost' =>
+    'The connection to $from was lost. It may still be sending; look in $to’s Inbox.',
+  'machine_offline' => '$to is offline. Try again when it is back.',
+  'destination_storage_full' ||
+  'destination_cannot_store' => '$to has no room for it.',
+  'destination_file_system_limit' ||
+  'file_transfer_limit_exceeded' => 'It is too large to send to $to.',
+  'destination_busy' =>
+    '$to is receiving too many files. Try again in a moment.',
+  'inbox_file_not_found' => 'It is no longer in $from’s Inbox.',
+  _ => '$from couldn’t send it. Run pb send there to see why.',
+};
+
 /// Why the machine's Inbox could not be read, in the console's words, and what to do.
 class _RemoteFailure extends StatelessWidget {
-  const _RemoteFailure({required this.alias, required this.model});
+  const _RemoteFailure({
+    required this.alias,
+    required this.what,
+    required this.model,
+  });
 
   final String alias;
-  final RemoteInboxModel model;
+  final String what;
+  final ListingModel model;
 
   @override
   Widget build(BuildContext context) {
@@ -295,7 +435,7 @@ class _RemoteFailure extends StatelessWidget {
         return SizedBox(
           height: 200,
           child: LoadError(
-            what: '$alias’s Inbox',
+            what: what,
             message: model.error,
             onRetry: model.load,
           ),
@@ -307,7 +447,7 @@ class _RemoteFailure extends StatelessWidget {
     BuildContext context,
     String title,
     String fix,
-    RemoteInboxModel model,
+    ListingModel model,
   ) => Padding(
     padding: const EdgeInsets.all(Space.x4),
     child: ReasonCard(
@@ -319,111 +459,111 @@ class _RemoteFailure extends StatelessWidget {
   );
 }
 
-enum _Action { download, share, delete }
+/// A line of small print above or under the rows.
+class _Note extends StatelessWidget {
+  const _Note(this.text);
 
-class _RemoteRow extends StatelessWidget {
-  const _RemoteRow({
-    super.key,
-    required this.file,
-    required this.selecting,
-    required this.selected,
-    required this.onToggle,
-    required this.onOpen,
-    required this.onDownload,
-    required this.onShare,
-    required this.onDelete,
-  });
-
-  final RemoteFile file;
-  final bool selecting;
-  final bool selected;
-  final VoidCallback onToggle;
-  final VoidCallback onOpen;
-  final VoidCallback onDownload;
-  final VoidCallback onShare;
-  final VoidCallback onDelete;
+  final String text;
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    final received = file.receivedAt;
-    final details = [
-      if (formatBytes(file.size).isNotEmpty) formatBytes(file.size),
-      if (received != null) relativeTime(received, DateTime.now()),
-    ].join(' · ');
-    return TapRow(
-      onTap: selecting ? onToggle : onOpen,
-      onLongPress: onToggle,
-      trailing: selecting
-          ? null
-          : PopupMenuButton<_Action>(
-              tooltip: 'Actions for ${file.name}',
-              icon: const Icon(Icons.more_vert),
-              onSelected: (a) => switch (a) {
-                _Action.download => onDownload(),
-                _Action.share => onShare(),
-                _Action.delete => onDelete(),
-              },
-              itemBuilder: (context) => const [
-                PopupMenuItem(value: _Action.download, child: Text('Download')),
-                PopupMenuItem(value: _Action.share, child: Text('Share link…')),
-                PopupMenuItem(value: _Action.delete, child: Text('Delete')),
-              ],
-            ),
-      child: Row(
-        children: [
-          if (selecting)
-            Padding(
-              padding: const EdgeInsets.only(right: Space.x3),
-              child: Icon(
-                selected ? Icons.check_box : Icons.check_box_outline_blank,
-                semanticLabel: selected ? 'Selected' : 'Not selected',
-              ),
-            )
-          else ...[
-            FileTile(name: file.name),
-            const SizedBox(width: Space.x3),
-          ],
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  file.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.titleMedium,
-                ),
-                if (details.isNotEmpty)
-                  Text(
-                    details,
-                    style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                  ),
-              ],
-            ),
-          ),
-        ],
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: Space.x4,
+        vertical: Space.x1,
+      ),
+      child: Text(
+        text,
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
       ),
     );
   }
+}
+
+/// A folder of an Inbox on a screen of its own, over a machine's ([machineId]) or this phone's (null).
+Future<void> openFolder(
+  BuildContext context,
+  String? machineId,
+  RemoteFile folder,
+) => Navigator.of(context).push(
+  MaterialPageRoute<void>(
+    builder: (_) => FolderScreen(machineId: machineId, folder: folder),
+  ),
+);
+
+/// One level of a folder, with everything the Inbox's own rows have.
+class FolderScreen extends StatelessWidget {
+  const FolderScreen({
+    super.key,
+    required this.machineId,
+    required this.folder,
+  });
+
+  final String? machineId;
+  final RemoteFile folder;
+
+  List<Widget> _actions(BuildContext context) {
+    final machine = machineId;
+    return [
+      if (machine == null) ...[
+        IconButton(
+          tooltip: 'Share',
+          icon: const Icon(Icons.share_outlined),
+          onPressed: () => shareReceived(context, [folder]),
+        ),
+        IconButton(
+          tooltip: 'Send to…',
+          icon: const Icon(Icons.send_outlined),
+          onPressed: () => sendReceived(context, [folder]),
+        ),
+      ] else ...[
+        IconButton(
+          tooltip: 'Download',
+          icon: const Icon(Icons.download_outlined),
+          onPressed: () => _download(context, machine, folder),
+        ),
+        IconButton(
+          tooltip: 'Share link…',
+          icon: const Icon(Icons.share_outlined),
+          onPressed: () => showShareDialog(context, machine, [folder]),
+        ),
+      ],
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(folder.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      actions: _actions(context),
+    ),
+    body: CustomScrollView(
+      slivers: [
+        ListingSection(machineId: machineId, folder: folder),
+        SliverPadding(padding: Space.list(context)),
+      ],
+    ),
+  );
 }
 
 /// The console's Share link dialog: who can open it and for how long, then the link to copy or open.
 Future<void> showShareDialog(
   BuildContext context,
   String machineId,
-  RemoteFile file,
+  List<RemoteFile> files,
 ) => showAppDialog<void>(
   context,
-  builder: (_) => _ShareDialog(machineId: machineId, file: file),
+  builder: (_) => _ShareDialog(machineId: machineId, files: files),
 );
 
 class _ShareDialog extends StatefulWidget {
-  const _ShareDialog({required this.machineId, required this.file});
+  const _ShareDialog({required this.machineId, required this.files});
 
   final String machineId;
-  final RemoteFile file;
+  final List<RemoteFile> files;
 
   @override
   State<_ShareDialog> createState() => _ShareDialogState();
@@ -444,7 +584,7 @@ class _ShareDialogState extends State<_ShareDialog> {
     try {
       final link = await AppScope.of(context).files.shareLink(
         widget.machineId,
-        widget.file,
+        widget.files,
         accessMode: _access,
         lifetimeHours: _hours,
       );
@@ -474,7 +614,7 @@ class _ShareDialogState extends State<_ShareDialog> {
         horizontal: Space.x4,
         vertical: Space.x6,
       ),
-      title: Text('Share ${widget.file.name}'),
+      title: Text('Share ${namesOf(widget.files)}'),
       content: SingleChildScrollView(
         child: link == null ? _form(context) : _done(context, link, cs),
       ),
@@ -516,7 +656,7 @@ class _ShareDialogState extends State<_ShareDialog> {
           children: [
             for (final (value, label) in const [
               ('public', 'Anyone with the link'),
-              ('private', 'Only you'),
+              ('private', 'Only me'),
             ])
               ChoiceChip(
                 label: Text(label),
@@ -526,14 +666,14 @@ class _ShareDialogState extends State<_ShareDialog> {
           ],
         ),
         const SizedBox(height: Space.x4),
-        Text('Link works for', style: text.titleSmall),
+        Text('Ends', style: text.titleSmall),
         const SizedBox(height: Space.x2),
         Wrap(
           spacing: Space.x2,
           children: [
             for (final h in shareLifetimeHours)
               ChoiceChip(
-                label: Text(h == 1 ? '1 hour' : '$h hours'),
+                label: Text(h == 1 ? 'In 1 hour' : 'In $h hours'),
                 selected: _hours == h,
                 onSelected: (_) => setState(() => _hours = h),
               ),

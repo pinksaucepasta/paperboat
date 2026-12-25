@@ -40,7 +40,7 @@ type PortableSource struct {
 
 // NewPortableSource creates a source bound to one local machine identity and
 // installation generation. A missing sealed file creates a new dedicated
-// X25519 ENV recipient key. A present file must decrypt and authenticate with
+// ENV recipient key. A present file must decrypt and authenticate with
 // the same identity-derived wrapping key; it is never silently replaced.
 func NewPortableSource(config PortableConfig, identity EnvironmentWrappingKeyProvider) (*PortableSource, error) {
 	if !filepath.IsAbs(config.StateRoot) || !validIdentity(config.MachineID) || config.Generation == 0 || identity == nil {

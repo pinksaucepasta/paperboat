@@ -10,11 +10,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	runtimeadmission "github.com/pinksaucepasta/paperboat/shared/admission"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	runtimeadmission "github.com/pinksaucepasta/paperboat/shared/admission"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
@@ -50,6 +51,11 @@ type BrowserAccess struct {
 	// OnFailure receives the edge's own failures in sign-in (reporting.InternalFailure); control's are reported by
 	// the control client.
 	OnFailure func(context.Context, error)
+	// keyAnswers holds the decisions of access keys for their own life (10 s): a script's requests do not each wait for the
+	// server, and a deleted key stops within that time.
+	keyAnswers runtimeadmission.Kept[connectorprotocol.IngressDecision]
+	// Changes tells open connections that access to their route changed.
+	Changes *AccessChanges
 }
 type browserDecisionKey struct{}
 
@@ -59,8 +65,8 @@ func reservedBrowserCookie(name string) bool {
 }
 func stripBrowserRequestCredentials(h http.Header) {
 	for name := range h {
-		if strings.HasPrefix(strings.ToLower(name), "paperboat-") {
-			h.Del(name)
+		if connectorprotocol.ReservedHeader(name) {
+			delete(h, name)
 		}
 	}
 	var cookies []string
@@ -248,12 +254,12 @@ func (b *BrowserAccess) switchAccountPage(ctx context.Context, w http.ResponseWr
 // invalidCredentials answers 401 for a request whose own cookies or access token are malformed, before any name is looked
 // up, so every name (existing or not) gets the same answer. It reports whether it answered.
 func invalidCredentials(w http.ResponseWriter, r *http.Request) bool {
-	values := r.Header.Values("Paperboat-Access-Token")
+	values := requestAccessKeys(r.Context()).values
 	switch {
 	case browserReservedDuplicates(r):
 		writeErrorPage(w, 401, "Your Paperboat sign-in cookie is not valid. Clear cookies for this site and open the address again.")
 	case len(values) > 0 && (len(values) != 1 || values[0] == "" || strings.TrimSpace(values[0]) != values[0]):
-		writeErrorPage(w, 401, "The access credential sent with this request is not valid. Create a new one and try again.")
+		writeErrorPage(w, 401, "The access key sent with this request is not valid. Send one key, once, in the header or in the link.")
 	default:
 		return false
 	}
@@ -263,7 +269,7 @@ func invalidCredentials(w http.ResponseWriter, r *http.Request) bool {
 // unknownName answers a request for a name that no route serves and that never reached the HTTP handler (the shared TLS
 // listener's unknown-name page). It gives what Policy gives such a name: a signed-out page load starts sign-in, a
 // signed-in one gets notFoundPage, anything else the plain 404, and the sign-in callback still runs. Keep it in step
-// with the unknown-host branch of Policy.ServeHTTP, except lazy preview activation: a name only reaches the HTTP
+// with the unknown-host branch of Policy.ServeHTTP, except lazy temporary tunnel activation: a name only reaches the HTTP
 // handler (and so Activate) once the listener admits it, and a name admitted nowhere never could activate.
 // host (the TLS server name) replaces the Host header, so begin and the callback act on the name that was reached.
 func (b *BrowserAccess) unknownName(w http.ResponseWriter, r *http.Request, host string) {
@@ -272,15 +278,15 @@ func (b *BrowserAccess) unknownName(w http.ResponseWriter, r *http.Request, host
 		b.callback(w, r, false)
 		return
 	}
-	if b.validate() && invalidCredentials(w, r) {
+	r, ok := takeAccessKeys(w, r)
+	if !ok || b.validate() && invalidCredentials(w, r) {
 		return
 	}
 	token, hasSession := browserCookie(r, browserEdgeCookie)
-	machine := len(r.Header.Values("Paperboat-Access-Token")) > 0
 	switch {
-	case !hasSession && !machine && b.validate() && browserNavigation(r):
+	case !hasSession && b.validate() && browserNavigation(r):
 		b.begin(w, r, host)
-	case hasSession && !machine:
+	case hasSession:
 		b.unservedSession(w, r, host, token)
 	default:
 		writeErrorPage(w, http.StatusNotFound, "")
@@ -328,7 +334,7 @@ func browserNavigation(r *http.Request) bool {
 
 // pageLoad reports a browser page load: a navigation of a document or a frame. A client that sends no Sec-Fetch
 // headers (older browsers, some embedded views) is a page load when it asks for HTML. A WebSocket upgrade, a fetch/XHR
-// and every subresource are not. The Free plan's sign-in gate (Config.NavigationGated) applies only to page loads.
+// and every subresource are not.
 func pageLoad(r *http.Request) bool {
 	if isWebSocketUpgrade(r.Header) {
 		return false
@@ -378,16 +384,16 @@ func lazyActivationError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	switch {
 	case errors.Is(err, control.ErrLazyGenerationConflict):
-		writeErrorPage(w, http.StatusConflict, "This preview was just updated. Reload the page.")
+		writeErrorPage(w, http.StatusConflict, "This tunnel was just updated. Reload the page.")
 	case errors.Is(err, control.ErrLazyCapacity):
 		w.Header().Set("Retry-After", "1")
-		writeErrorPage(w, http.StatusTooManyRequests, "Too many previews are starting right now. Wait a moment and reload the page.")
+		writeErrorPage(w, http.StatusTooManyRequests, "Too many tunnels are starting right now. Wait a moment and reload the page.")
 	case errors.Is(err, control.ErrLazyForwardingFailed):
-		writeErrorPage(w, http.StatusServiceUnavailable, "The preview did not receive this request. Reload the page to send it again.")
+		writeErrorPage(w, http.StatusServiceUnavailable, "The tunnel did not receive this request. Reload the page to send it again.")
 	case errors.Is(err, control.ErrLazyCooldown):
 		w.Header().Set("X-Paperboat-Error", "activation_cooldown")
 		w.Header().Set("Retry-After", "2")
-		writeErrorPage(w, http.StatusServiceUnavailable, "This preview did not start. Wait two seconds and reload the page.")
+		writeErrorPage(w, http.StatusServiceUnavailable, "This tunnel did not start. Wait two seconds and reload the page.")
 	case errors.Is(err, control.ErrLazyHostOffline):
 		w.Header().Set("X-Paperboat-Error", "host_offline")
 		w.Header().Set("Retry-After", "1")
@@ -399,9 +405,9 @@ func lazyActivationError(w http.ResponseWriter, r *http.Request, err error) {
 		w.Header().Set("X-Paperboat-Error", "upstream_unavailable")
 		writeErrorPage(w, http.StatusBadGateway, upstreamUnavailableMessage)
 	case errors.Is(err, control.ErrLazyActivationTimeout), errors.Is(err, context.DeadlineExceeded):
-		writeErrorPage(w, http.StatusGatewayTimeout, "This preview took too long to start. Reload the page to try again.")
+		writeErrorPage(w, http.StatusGatewayTimeout, "This tunnel took too long to start. Reload the page to try again.")
 	default:
-		writeErrorPage(w, http.StatusServiceUnavailable, "This preview could not start. Wait a moment and reload the page.")
+		writeErrorPage(w, http.StatusServiceUnavailable, "This tunnel could not start. Wait a moment and reload the page.")
 	}
 }
 
@@ -428,7 +434,7 @@ func (b *BrowserAccess) lazyAuthority() LazyAuthority {
 	return authority
 }
 
-func (b *BrowserAccess) activateLazy(ctx context.Context, host, token string, machine bool) error {
+func (b *BrowserAccess) activateLazy(ctx context.Context, host, token string) error {
 	authority := b.lazyAuthority()
 	if authority == nil {
 		if report := b.onFailure(); report != nil {
@@ -437,11 +443,7 @@ func (b *BrowserAccess) activateLazy(ctx context.Context, host, token string, ma
 		}
 		return control.ErrControlUnavailable
 	}
-	input := control.BrowserAuthorizeRequest{Token: token, Host: host, ResourceKind: "lazy_policy"}
-	if machine {
-		input.CredentialKind = "machine"
-	}
-	_, err := authority.Activate(ctx, input)
+	_, err := authority.Activate(ctx, control.BrowserAuthorizeRequest{Token: token, Host: host, ResourceKind: "lazy_policy"})
 	return err
 }
 func (b *BrowserAccess) begin(w http.ResponseWriter, r *http.Request, host string) {
@@ -479,12 +481,13 @@ func browserDecisionMatches(d connectorprotocol.IngressDecision, m route.RouteMa
 	if generation == 0 {
 		generation = r.Revision
 	}
-	return d.Validate(time.Now().UTC()) == nil && d.Binding.Hostname == m.Host && d.Binding.RouteID == id && d.Binding.RouteGeneration >= generation && d.Binding.AccountID == r.AccountID && ((r.ResourceKind == "preview" && d.Binding.PublicationID == r.TunnelID) || (r.ResourceKind != "preview" && d.Binding.TunnelID == r.TunnelID)) && d.Binding.Audience == r.AccessMode && (r.ViewerPolicyGeneration == 0 || d.PolicyGeneration == r.ViewerPolicyGeneration) && d.EdgeNodeID == r.Node && d.EdgeProcessEpoch == r.EdgeProcessEpoch && d.ConnectorID == r.ConnectorID && d.SessionID == r.ConnectorSessionID && d.ProcessGeneration == r.ConnectorProcessGeneration && d.ConfigGeneration == r.ConfigGeneration
+	return d.Validate(time.Now().UTC()) == nil && d.Binding.Hostname == m.Host && d.Binding.RouteID == id && d.Binding.RouteGeneration >= generation && d.Binding.AccountID == r.AccountID && d.Binding.TunnelID == r.TunnelID && d.Binding.Audience == r.AccessMode && (r.ViewerPolicyGeneration == 0 || d.PolicyGeneration == r.ViewerPolicyGeneration) && d.EdgeNodeID == r.Node && d.EdgeProcessEpoch == r.EdgeProcessEpoch && d.ConnectorID == r.ConnectorID && d.SessionID == r.ConnectorSessionID && d.ProcessGeneration == r.ConnectorProcessGeneration && d.ConfigGeneration == r.ConfigGeneration
 }
 
 // authorize owns one request's refresh loop. Context cancellation closes the
-// transport's body and upgraded stream; permission is never cached across users.
-func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m route.RouteMatch) (*http.Request, func(), bool) {
+// transport's body and upgraded stream; permission is never cached across users. refusal is what a script that may not
+// open the link reads ("" for a private link: the default says nothing about it).
+func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m route.RouteMatch, refusal string) (*http.Request, func(), bool) {
 	if !b.validate() {
 		answerInternalFailure(w, r, b.onFailure(), "browser_access", accessCheckUnavailable, errBrowserAccessUnconfigured)
 		return r, func() {}, false
@@ -493,9 +496,9 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 		return r, func() {}, false
 	}
 	token, ok := browserCookie(r, browserEdgeCookie)
-	machine := false
-	if values := r.Header.Values("Paperboat-Access-Token"); len(values) > 0 {
-		token, ok, machine = values[0], true, true
+	withKey := false
+	if keys := requestAccessKeys(r.Context()).values; len(keys) > 0 {
+		token, ok, withKey = keys[0], true, true
 	}
 	if !ok {
 		// Only a page load can sign in. Anything else gets what a name that does not exist gets: a 401 here would tell
@@ -509,11 +512,11 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 	}
 	// These checks answer before control is asked, so they answer a name that does not exist alike (404): a 403 here
 	// would tell a signed-in visitor which private names exist.
-	if !machine && crossSiteSubresource(r, m.Host) {
+	if !withKey && crossSiteSubresource(r, m.Host) {
 		writeErrorPage(w, http.StatusNotFound, "")
 		return r, func() {}, false
 	}
-	if !machine && (r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions || isWebSocketUpgrade(r.Header)) {
+	if !withKey && (r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions || isWebSocketUpgrade(r.Header)) {
 		if len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != "https://"+m.Host {
 			writeErrorPage(w, http.StatusNotFound, "")
 			return r, func() {}, false
@@ -522,22 +525,33 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 	kind := m.Rule.ResourceKind
 	if kind == "" {
 		kind = "tunnel"
-		if m.Rule.Kind == route.PreviewHTTPSWSS || string(m.Rule.Kind) == dataCarrierPreviewPrivateRouteKind {
-			kind = "preview"
-		}
 	}
 	id := ruleRouteID(m.Rule)
 	input := control.BrowserAuthorizeRequest{Token: token, Host: m.Host, ResourceKind: kind, ResourceID: browserResourceID(m.Rule), RouteID: id}
-	if machine {
-		input.CredentialKind = "machine"
+	if withKey {
+		input.CredentialKind = "access_key"
 	}
-	lookup, stop := context.WithTimeout(r.Context(), 2*time.Second)
-	d, err := b.Authority.Authorize(lookup, input)
-	stop()
+	var d connectorprotocol.IngressDecision
+	var err error
+	answer, kept := "", false
+	asked := b.Changes.seen()
+	if withKey {
+		answer = keptKeyAnswer(input)
+		// A changed route, carrier or access setting reaches this edge with the route: the kept answer no longer matches it.
+		if d, kept = b.keyAnswers.Get(answer); kept && !browserDecisionMatches(d, m) {
+			b.keyAnswers.Drop(answer)
+			kept = false
+		}
+	}
+	if !kept {
+		lookup, stop := context.WithTimeout(r.Context(), 2*time.Second)
+		d, err = b.Authority.Authorize(lookup, input)
+		stop()
+	}
 	// A real session that ended (it ran out, or the console session under it was replaced by a new sign-in) answers
 	// 401: a page load drops the dead cookie and signs in again. Control answers 401 only for a grant it issued, so a
 	// made-up cookie still gets what a missing name gets.
-	if errors.Is(err, control.ErrBrowserUnauthenticated) && !machine && browserNavigation(r) {
+	if errors.Is(err, control.ErrBrowserUnauthenticated) && !withKey && browserNavigation(r) {
 		http.SetCookie(w, &http.Cookie{Name: browserEdgeCookie, Value: "", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: -1})
 		b.begin(w, r, m.Host)
 		return r, func() {}, false
@@ -545,8 +559,14 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 	// User decision 2026-12-02: a visitor a live route does not admit (signed out, another account, removed from its
 	// list) gets the no-access page with a sign-in, never "not found": that is how an owner opens it on another device.
 	if errors.Is(err, control.ErrBrowserDenied) || errors.Is(err, control.ErrBrowserUnauthenticated) {
-		if machine || !browserNavigation(r) {
-			writeErrorPage(w, http.StatusForbidden, "")
+		if withKey && browserNavigation(r) { // a page load whose key is refused signs in like one without a key
+			none := accessKeys{inLink: requestAccessKeys(r.Context()).inLink}
+			return b.authorize(w, r.WithContext(context.WithValue(r.Context(), accessKeysContextKey{}, none)), m, refusal)
+		}
+		if withKey && refusal == "" { // a wrong key must not tell which private names exist
+			writeErrorPage(w, http.StatusNotFound, "")
+		} else if withKey || !browserNavigation(r) {
+			writeErrorPage(w, http.StatusForbidden, refusal)
 		} else {
 			b.noAccessPage(r.Context(), w, m.Host, b.NavigationGated != nil && b.NavigationGated(m.Host))
 		}
@@ -560,6 +580,12 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 		writeErrorPage(w, http.StatusServiceUnavailable, retryMessage)
 		return r, func() {}, false
 	}
+	if withKey && !kept {
+		b.keyAnswers.Put(answer, d, d.ExpiresAt)
+		if b.Changes.seen() != asked {
+			b.keyAnswers.Drop(answer)
+		}
+	}
 	lease, err := runtimeadmission.Admit(r.Context(), d.ExpiresAt, nil)
 	if err != nil {
 		browserError(w, r, err)
@@ -567,23 +593,30 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 	}
 	ctx := context.WithValue(lease.Context(), browserDecisionKey{}, d)
 	input.GrantID, input.Token = d.GrantID, ""
-	stopWatch := lease.Poll(func(check context.Context) error {
+	notices, stopNotices := b.Changes.watch(id)
+	fresh := b.Changes.seen() == asked
+	stopWatch := lease.PollNotified(notices, func(check context.Context) error {
+		if fresh { // Poll starts with a check; this request was just admitted, and nothing changed since it asked
+			fresh = false
+			return nil
+		}
 		next, e := b.Authority.Authorize(check, input)
 		if errors.Is(e, control.ErrBrowserDenied) || errors.Is(e, control.ErrBrowserUnauthenticated) {
+			b.keyAnswers.Drop(answer)
 			return runtimeadmission.ErrRevoked
 		}
 		if e != nil {
 			return e
 		}
-		// Only the carrier may differ: a replaced carrier's open streams finish on it while it drains (at most
-		// previewDrainGrace); a changed route, access mode, policy or viewer revokes at once.
+		// Only the carrier may differ: a replaced carrier's open streams finish on it while its
+		// superseded admission lasts (datacarrier/superseded.go); a changed route, access mode, policy or viewer revokes at once.
 		if next.Validate(time.Now().UTC()) != nil || !d.SameAccess(next) {
 			return runtimeadmission.ErrRevoked
 		}
 		d = next
 		return nil
 	})
-	return r.WithContext(ctx), func() { lease.Close(); stopWatch() }, true
+	return r.WithContext(ctx), func() { lease.Close(); stopWatch(); stopNotices() }, true
 }
 
 func hasBrowserDecision(ctx context.Context, m route.RouteMatch) bool {
@@ -592,7 +625,7 @@ func hasBrowserDecision(ctx context.Context, m route.RouteMatch) bool {
 }
 
 // crossSiteSubresource rejects cookie-authorized requests that another site, or
-// another preview/tunnel host sharing this registrable domain, started without a
+// another tunnel host sharing this registrable domain, started without a
 // top-level navigation. Without a public-suffix listing those hosts are
 // same-site, so SameSite=Lax alone does not separate them. A request without
 // Sec-Fetch-Site (old browsers, scripts) is not proven same-site: it passes only
@@ -620,7 +653,7 @@ func ruleRouteID(rule route.RouteRule) string {
 }
 
 // browserResourceID is the resource a browser session is bound to: the tunnel for a route that rides a
-// runtime carrier (TunnelID then names the carrier), otherwise TunnelID (previews, connector tunnels).
+// runtime carrier (TunnelID then names the carrier), otherwise TunnelID.
 func browserResourceID(rule route.RouteRule) string {
 	if rule.ResourceID != "" {
 		return rule.ResourceID

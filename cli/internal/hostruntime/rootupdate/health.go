@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 )
 
 // defaultSettleLimit bounds how long ConfirmOrRollback waits, after the stability window, for the host's own report
@@ -23,9 +24,9 @@ type Health struct {
 	Machines int      `json:"machines"`        // machines it lists (cached ones included)
 }
 
-// offlineCodes are the health items of a computer cut off from the Paperboat server or the network (its relay path
+// offlineCodes are the health items of a computer cut off from the Paperboat server (down or in maintenance) or the network (its relay path
 // fails over then too): an update commits on them and the machine reconnects later (update matrix S11).
-var offlineCodes = []string{"control_plane_unavailable", "network_down", "relay_failover"}
+var offlineCodes = []string{"control_plane_unavailable", maintenance.Code, "network_down", "relay_failover"}
 
 // signedOutCodes are the health items of a signed-out host and nothing else (localdaemon signedOutSnapshot).
 var signedOutCodes = []string{"authentication_required"}

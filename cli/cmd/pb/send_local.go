@@ -80,12 +80,15 @@ type transferHistory interface {
 }
 
 func (t thisComputerTransfers) manifests() ([]filetransfer.Manifest, error) {
-	files, err := inbox.Files(t.root)
+	files, _, err := inbox.Entries(t.root, inbox.ScanLimit)
 	if err != nil {
 		return nil, err
 	}
 	manifests := make([]filetransfer.Manifest, 0, len(files))
 	for _, file := range files {
+		if file.Folder {
+			file.Size, _ = inbox.Size(t.root, file.ID) // unreadable: listed without its size
+		}
 		manifests = append(manifests, filetransfer.Manifest{
 			TransferID: selfTransferID(file.Name), SourceMachineID: t.machineID, DestinationMachineID: t.machineID, InitiatingUserID: t.userID,
 			Basename: file.Name, Size: file.Size, CommittedOffset: file.Size, State: "delivered",
@@ -155,7 +158,7 @@ func deliverFolderToThisComputer(root string, source filetransfer.Source) (strin
 	if _, err := rand.Read(random[:]); err != nil {
 		return "", err
 	}
-	staging := filepath.Join(root, ".pb-folder-"+hex.EncodeToString(random[:]))
+	staging := filepath.Join(root, inbox.SelfFolderPrefix+hex.EncodeToString(random[:]))
 	if err := os.Mkdir(staging, 0o700); err != nil {
 		return "", err
 	}
@@ -214,7 +217,11 @@ func deliverFolderToThisComputer(root string, source filetransfer.Source) (strin
 		return "", inbox.ErrDeliveredDigest
 	}
 	for index := 1; index <= 1000; index++ {
-		candidate := filepath.Join(root, transfername.Numbered(source.Basename, index))
+		name := transfername.Numbered(source.Basename, index)
+		if inbox.OwnedFileName(name) {
+			continue
+		}
+		candidate := filepath.Join(root, name)
 		if runtime.GOOS == "windows" {
 			// Windows rename never replaces an existing name, so it is the claim.
 			if _, err := os.Lstat(candidate); !errors.Is(err, os.ErrNotExist) {

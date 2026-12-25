@@ -274,7 +274,7 @@ func configAssignmentMissingOnly(err error) bool {
 
 func buildConfigSyncProjection(ctx context.Context, backend configSyncSourceBackend, machine configsync.SourceConfig, requested string, current api.ConfigAssignment, names configSyncMachineNames, cacheRoot, credentialRoot, home string) (configSyncProjection, error) {
 	if current.ConsentState == "revoked" {
-		// A revoked assignment (an unassign or a team-default unadopt) names no repository this machine
+		// A revoked assignment (an unassign, or the team removed the repository) names no repository this machine
 		// may read; only the file decides now. Its version still fences the next write.
 		current = api.ConfigAssignment{ID: current.ID, MachineID: current.MachineID, Version: current.Version, ConsentState: current.ConsentState}
 	}
@@ -458,7 +458,7 @@ func runConfigSyncSourceCommandWithService(cmd *cobra.Command, args []string, ap
 	if err != nil {
 		return err
 	}
-	stateRoot, err := previewRuntimeStateRoot()
+	stateRoot, err := localRuntimeStateRoot()
 	if err != nil {
 		return err
 	}
@@ -470,6 +470,10 @@ func runConfigSyncSourceCommandWithService(cmd *cobra.Command, args []string, ap
 	requested, rule, err := configSyncRuleChoice(cmd.Context(), client, registration.MachineID, machine, requested, current)
 	if err != nil {
 		return err
+	}
+	if rule.ReadOnly && machine.Mode == nil {
+		mode := configsync.ModePullOnly
+		machine.Mode = &mode
 	}
 	projection, err := buildConfigSyncProjection(cmd.Context(), client, machine, requested, current, configSyncMachineNamesFor(machines, registration.MachineID), filepath.Join(stateRoot, "config-sync", "repository-read"), credentialRoot, home)
 	if err != nil {
@@ -528,7 +532,11 @@ func runConfigSyncSourceCommandWithService(cmd *cobra.Command, args []string, ap
 		if rule.TeamID != "" {
 			workspace = "the policy of team " + rule.TeamID
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "Repository: %s (chosen by %s rule for %s; choose another with --repository)\n", rule.Repository, workspace, rule.Target)
+		choice := ""
+		if rule.AllowOtherRepository {
+			choice = "; choose another with --repository"
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "Repository: %s (chosen by %s rule for %s%s)\n", rule.Repository, workspace, rule.Target, choice)
 	}
 	for _, warning := range projection.Warnings {
 		cliout.Warning(cmd.OutOrStdout(), warning)
@@ -541,15 +549,20 @@ func runConfigSyncSourceCommandWithService(cmd *cobra.Command, args []string, ap
 
 // configSyncRuleChoice returns the repository a workspace policy config_sync rule picks when the
 // owner made no choice for this machine (--repository, pull/push in the machine file, or a
-// machine-chosen assignment): precedence is machine choice > rule > none. A rule repository the
-// owner has not connected yet is connected now (registration only; files sync after consent).
+// machine-chosen assignment): precedence is machine choice > rule > none, unless the rule allows no
+// other repository. A rule repository the owner has not connected yet is connected now
+// (registration only; files sync after consent).
 func configSyncRuleChoice(ctx context.Context, client *api.Client, machineID string, machine configsync.SourceConfig, requested string, current api.ConfigAssignment) (string, api.ConfigMachineRule, error) {
-	if requested != "" || machine.Pull != nil || machine.Push != nil || current.ID != "" && current.ConsentState != "revoked" && current.Source != "tag_rule" {
-		return requested, api.ConfigMachineRule{}, nil
-	}
 	rule, err := client.ConfigMachineRule(ctx, machineID)
 	if err != nil {
 		return "", api.ConfigMachineRule{}, friendlyCommandError(err)
+	}
+	chosen := requested != "" || machine.Pull != nil || machine.Push != nil
+	if chosen && !rule.AllowOtherRepository {
+		return "", api.ConfigMachineRule{}, configSyncRefusal(fmt.Sprintf("The policy of team %s chooses this machine's config repository: %s. Run pb config sync apply without --repository and without pull or push in this machine's config-sync.jsonc.", rule.TeamID, rule.Repository))
+	}
+	if rule.AllowOtherRepository && (chosen || current.ID != "" && current.ConsentState != "revoked" && current.Source != "tag_rule") {
+		return requested, api.ConfigMachineRule{}, nil
 	}
 	if !rule.Matched {
 		return "", api.ConfigMachineRule{}, nil

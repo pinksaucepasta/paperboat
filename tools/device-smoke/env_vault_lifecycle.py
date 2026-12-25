@@ -127,7 +127,7 @@ def main():
             need(run('lock'), 'lock after recover')
             need(unlock(original), 'unlock after recover')
             # Local custody removal is not a reset: the password restores it.
-            need(run('remove', '--confirm', 'REMOVE LOCAL ENV ' + account_id()), 'remove local custody')
+            need(run('remove', '--yes'), 'remove local custody')
             refuse(run('password', '--password-stdin', stdin='x'), 'key operation after custody removal')
             need(unlock(original), 'unlock after custody removal')
             need(run('resume'), 'resume')
@@ -140,7 +140,7 @@ def main():
             if mark not in before['names']:
                 raise RuntimeError('the value reset must delete is not listed')
             codes.append(base / 'reset-recovery')
-            need(run('reset', '--confirm', 'RESET ENV ' + account_id(), '--password-file', str(original),
+            need(run('reset', '--yes', '--password-file', str(original),
                      '--recovery-file', str(codes[-1])), 'reset')
             owner_only(codes[-1])
             after = personal_inventory()

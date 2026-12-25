@@ -19,15 +19,15 @@ pb env team reset <team> [flags]
 ### Examples
 
 ```
-  pb env team reset team_abc123 --confirm "RESET ENV TEAM team_abc123"
+  pb env team reset team_abc123
 ```
 
 ### Options
 
 ```
-      --confirm string   exact confirmation phrase: RESET ENV TEAM <team>
-  -h, --help             help for reset
-      --json             print JSON
+  -h, --help   help for reset
+      --json   print JSON
+      --yes    do not ask for confirmation
 ```
 
 ### Options inherited from parent commands

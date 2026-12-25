@@ -184,7 +184,7 @@ class Posix:
     def uninstall(self):
         # The system install is root's: over ssh an unprivileged run is refused with the exact `sudo -- ...` command
         # pb prints, so run that (the ssh/container user here has passwordless sudo).
-        done = self.sh(PB_FIND + 'sudo -n -- "$P" uninstall --confirmation "UNINSTALL PAPERBOAT" --hostname "$(hostname)" 2>&1; rc=$?; rm -rf "$HOME/rcp-work"; exit $rc', timeout=420)
+        done = self.sh(PB_FIND + 'sudo -n -- "$P" uninstall --yes 2>&1; rc=$?; rm -rf "$HOME/rcp-work"; exit $rc', timeout=420)
         if done.code and 'pb is not installed' not in done.text:
             raise AssertionError('pb uninstall: ' + done.tail())
 
@@ -319,7 +319,7 @@ class Windows:
         if not self.present():
             return
         # the host name is the one pb compares
-        done = self.pb('uninstall', '--confirmation', 'UNINSTALL PAPERBOAT', '--hostname', self.hostname(), '--json', timeout=420)
+        done = self.pb('uninstall', '--yes', '--json', timeout=420)
         self._pb = None
         receipt = json_data(done)
         # Windows ends the uninstall in a helper after the command returned: wait for its status before looking or reinstalling

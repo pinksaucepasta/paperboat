@@ -26,7 +26,7 @@ func TestValidateResourceLimitsAreCompleteAndBounded(t *testing.T) {
 		func(value *ResourceLimits) { value.MaxInputDecisions = 100_001 },
 		func(value *ResourceLimits) { value.HistoryBytes = (64 << 20) + 1 },
 		func(value *ResourceLimits) { value.MaxConcurrentTransfers = 17 },
-		func(value *ResourceLimits) { value.MaxPreviewTargets = 1025 },
+		func(value *ResourceLimits) { value.MaxLeaseTargets = 1025 },
 		func(value *ResourceLimits) { value.MaxConcurrentProbes = 65 },
 		func(value *ResourceLimits) { value.MaxConcurrentOps = 257 },
 	}

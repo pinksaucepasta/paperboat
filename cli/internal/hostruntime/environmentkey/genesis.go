@@ -11,10 +11,12 @@ import (
 	"io"
 	"strings"
 	"sync"
+
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 )
 
 const (
-	genesisMarkerSchema = "paperboat.environment-host-genesis/v1"
+	genesisMarkerSchema = "paperboat.environment-host-genesis/v2"
 	genesisMACDomain    = "paperboat-environment-host-genesis-marker-v1\x00"
 	genesisNonceSize    = 32
 )
@@ -41,7 +43,7 @@ type genesisMarkerRecord struct {
 	MachineID              string       `json:"machine_id"`
 	InstallationGeneration uint64       `json:"installation_generation"`
 	HostKeyGeneration      uint64       `json:"host_key_generation"`
-	HostPublicKey          string       `json:"host_public_key"`
+	HostKeyID              string       `json:"host_key_id"`
 	State                  GenesisState `json:"state"`
 	Nonce                  string       `json:"nonce"`
 }
@@ -57,7 +59,7 @@ type authenticatedGenesisMarker struct {
 var genesisMarkerMu sync.Mutex
 
 func (s KeyringSource) genesisReference() string {
-	return fmt.Sprintf("environment-host-genesis/%s/%d", s.MachineID, s.Generation)
+	return fmt.Sprintf("environment-recipient-genesis/%s/%d", s.MachineID, s.Generation)
 }
 
 func (s KeyringSource) GenesisState() (state GenesisState, resultErr error) {
@@ -171,10 +173,15 @@ func (s KeyringSource) createGenesisMarker(material Material) error {
 	if err != nil {
 		return err
 	}
+	// The id, not the key: Windows' credential store holds at most 2,560 bytes.
+	keyID, err := hybridkem.KeyID(public[:])
+	if err != nil {
+		return err
+	}
 	record := genesisMarkerRecord{
 		Schema: genesisMarkerSchema, MachineID: s.MachineID,
 		InstallationGeneration: s.Generation, HostKeyGeneration: material.Generation,
-		HostPublicKey: base64.RawURLEncoding.EncodeToString(public[:]), State: GenesisFresh,
+		HostKeyID: keyID, State: GenesisFresh,
 		Nonce: base64.RawURLEncoding.EncodeToString(nonce),
 	}
 	clear(nonce)
@@ -286,7 +293,10 @@ func validateGenesisRecord(record genesisMarkerRecord, material Material, machin
 		return ErrGenesisMarkerInvalid
 	}
 	public, err := material.Public()
-	if err != nil || record.HostPublicKey != base64.RawURLEncoding.EncodeToString(public[:]) {
+	if err != nil {
+		return ErrGenesisMarkerInvalid
+	}
+	if keyID, err := hybridkem.KeyID(public[:]); err != nil || record.HostKeyID != keyID {
 		return ErrGenesisMarkerInvalid
 	}
 	nonce, err := base64.RawURLEncoding.Strict().DecodeString(record.Nonce)

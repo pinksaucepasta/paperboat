@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Skew check (release gate): the previous release's pb, edge, relay and pbh against a server built from HEAD.
-# TestE2ECore in skew mode (server/internal/app, PAPERBOAT_E2E_PREVIOUS): machines on the previous pb pair with
-# the HEAD server through the previous edge and relay; every core (pair, exec, ssh, send), edge (tunnel, preview)
+# TestE2ECore in skew mode (server/ee/e2e, PAPERBOAT_E2E_PREVIOUS): machines on the previous pb pair with
+# the HEAD server through the previous edge and relay; every core (pair, exec, ssh, send), edge (tunnel, temporary tunnel)
 # and team path runs; then the edge, relay and each machine's pb move to HEAD in place and everything runs again.
 # Runs on a Linux host with Docker and PostgreSQL: the host is the second argument, else $SKEW_HOST, else the
 # skew_host of tools/device-smoke/targets.json.
 #   tools/device-smoke/skew_check.sh [previous-ref] [host]
 #   tools/device-smoke/skew_check.sh --preflight <host>  # only check the specified host
 # previous-ref is any git ref (a release tag, or origin/main before the first release exists).
+# The previous console and admin panel are checked by contract: what they read and send against this server's API document
+# (tools/api_compat.py).
 # Then the schema stage: the previous release's server and e2e on a database migrated to HEAD (expand/contract:
 # a rollback after migrations must work; see deploy/README.md "Migrations and rollback"). SKEW_CHECK_ONLY=schema
 # runs only that stage.

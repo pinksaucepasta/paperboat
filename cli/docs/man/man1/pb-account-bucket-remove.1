@@ -1,0 +1,52 @@
+.nh
+.TH "PB-ACCOUNT-BUCKET-REMOVE" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-account-bucket-remove - Disconnect your bucket
+
+
+.SH SYNOPSIS
+\fBpb account bucket remove [flags]\fP
+
+
+.SH DESCRIPTION
+Disconnect your own bucket. Paperboat forgets the stored access key; what the bucket already holds stays there. New recordings and waiting files then go to the server's storage, where the server has one.
+
+.PP
+JSON output is supported with --json.
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP[=false]
+	help for remove
+
+.PP
+\fB--json\fP[=false]
+	print JSON
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--config\fP=""
+	path to the CLI config file
+
+.PP
+\fB--no-customization\fP[=false]
+	ignore local shortcuts, command defaults, and TUI preferences
+
+.PP
+\fB--server\fP=""
+	paperboat-server base URL override
+
+.PP
+\fB--workspace\fP=""
+	resource workspace selector: personal or a team slug
+
+
+.SH EXAMPLE
+.EX
+  pb account bucket remove
+.EE
+
+
+.SH SEE ALSO
+\fBpb-account-bucket(1)\fP

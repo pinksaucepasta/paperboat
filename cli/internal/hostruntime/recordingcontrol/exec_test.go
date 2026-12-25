@@ -3,6 +3,7 @@ package recordingcontrol
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -74,7 +75,7 @@ func TestExecRecordingDecision(t *testing.T) {
 	if _, err := controller.config.Policies.Replace(policy); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := controller.ExecRecording("admin", true); !errors.Is(err, ErrUnavailable) || Code(err) != wire.ErrorUnavailable {
+	if _, err := controller.ExecRecording("admin", true); !errors.Is(err, ErrOff) || Code(err) != wire.ErrorOff {
 		t.Fatalf("--record without the plan: %v", err)
 	}
 	if request, err := controller.ExecRecording("watched", false); err != nil || request != nil {
@@ -121,6 +122,7 @@ func TestExecRecordingReportsCarryKindCommandRunAsAndExit(t *testing.T) {
 		{ID: "rec_00000000-0000-4000-8000-000000000022", SessionID: "op_live", Kind: wire.KindExec, CommandSealed: []byte{3}, Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now},
 		{ID: "rec_00000000-0000-4000-8000-000000000023", SessionID: "op_gone", Kind: wire.KindExec, CommandSealed: []byte{4}, Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now},
 		{ID: "rec_00000000-0000-4000-8000-000000000024", SessionID: "sess", Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now},
+		{ID: "rec_00000000-0000-4000-8000-000000000025", SessionID: "sess_over", NameSealed: []byte{5}, CommandSealed: []byte{6}, KeySealed: make([]byte, wire.KeySealedBytes), Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now, EndedAt: &now, EndReason: recordings.ReasonSessionEnded},
 	}}
 	controller, queue := testController(t, policyWith(1, first.key), sessions)
 	controller.config.Executions = &fakeExecutions{running: map[string]bool{"op_live": true}}
@@ -151,6 +153,13 @@ func TestExecRecordingReportsCarryKindCommandRunAsAndExit(t *testing.T) {
 	}
 	if s := byRecording[sessions.metas[3].ID][wire.KindStarted]; s.Kind != wire.KindTerminal || s.RunAs != "" || s.CommandSealed != nil {
 		t.Fatalf("terminal started %+v", s)
+	}
+	over := byRecording[sessions.metas[4].ID]
+	if s := over[wire.KindStarted]; string(s.NameSealed) != "\x05" || string(s.CommandSealed) != "\x06" || len(s.KeySealed) != wire.KeySealedBytes {
+		t.Fatalf("named terminal started %+v", s)
+	}
+	if s := over[wire.KindStopped]; string(s.CommandSealed) != "\x06" || s.NameSealed != nil || s.KeySealed != nil {
+		t.Fatalf("named terminal stopped %+v", s)
 	}
 }
 
@@ -203,5 +212,40 @@ func TestSkippedStartedReportIsNotSent(t *testing.T) {
 	controller.report()
 	if events := queue.Oldest(100); len(events) != 0 || len(controller.ledger.Sent) != 0 {
 		t.Fatalf("queued %d reports after the prune, ledger %v", len(events), controller.ledger.Sent)
+	}
+}
+
+// Each reason a machine does not record has its own code; a personal machine's never names a team's, and someone who may
+// not record is told that before anything about the key.
+func TestEachRefusalHasItsOwnCode(t *testing.T) {
+	first := newKey(t, "team_1", 1, nil)
+	for name, c := range map[string]struct {
+		change func(*wire.Policy)
+		actor  string
+		want   string
+	}{
+		"never fetched": {func(p *wire.Policy) { *p = wire.Policy{} }, "admin", wire.ErrorPolicyPending},
+		"no plan":       {func(p *wire.Policy) { p.Enabled, p.Disabled = false, wire.ErrorTeamPlanRequired }, "admin", wire.ErrorTeamPlanRequired},
+		"suspended":     {func(p *wire.Policy) { p.Enabled, p.Disabled = false, wire.ErrorOff }, "admin", wire.ErrorOff},
+		"no key":        {func(p *wire.Policy) { p.Keys = nil }, "admin", wire.ErrorKeyUnavailable},
+		"unverified":    {func(p *wire.Policy) { p.Keys[0].PublicKey = nil }, "admin", wire.ErrorKeyUnverified},
+		"member":        {func(p *wire.Policy) { p.ManualStart, p.Keys = wire.ManualStartAdmins, nil }, "dev", wire.ErrorForbidden},
+		"not the owner": {func(p *wire.Policy) {
+			p.TeamID, p.ManualStart, p.Keys = wire.PersonalScope("admin"), wire.ManualStartAdmins, nil
+		}, "dev", wire.ErrorOwnerOnly},
+	} {
+		policy := policyWith(1, first.key)
+		c.change(&policy)
+		store, err := OpenPolicyStore(filepath.Join(t.TempDir(), "policy.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = store.Replace(policy)
+		if got := Code(store.Current().manualStart(c.actor)); got != c.want || !wire.StartRefusal(got) {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+	if Code(recordings.ErrStorage) != wire.ErrorStorage || Code(session.ErrRecordingUnavailable) != wire.ErrorUnavailable {
+		t.Error("the recorder's own failures lost their codes")
 	}
 }

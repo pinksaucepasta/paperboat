@@ -95,7 +95,16 @@ async function uncreatedTeam(team: string, owner: string): Promise<VaultTeam> {
     generation: summary.generation,
     key_epoch: 0,
     record_sequence: 0,
-    members: [{ account_id: owner, membership_generation: own.membership_generation, role: "owner", active: true, grant_epoch: 0, env_permission: "write" }],
+    members: [
+      {
+        account_id: owner,
+        membership_generation: own.membership_generation,
+        role: "owner",
+        active: true,
+        grant_epoch: 0,
+        env_permission: "write",
+      },
+    ],
   } as unknown as VaultTeam
 }
 
@@ -191,12 +200,18 @@ export async function rotateTeamVault(team: string, options: { remove?: string[]
   if (recipients.length > MAXIMUM_VAULT_TEAM_MEMBERS || removed.size > MAXIMUM_VAULT_TEAM_MEMBERS) {
     throw new Error(VAULT_TEAM_TOO_LARGE)
   }
-  const sharing = await Promise.all(
-    recipients
-      .map((member) =>
-        api<Sharing>(`environment/users/${encodeURIComponent(member.account_id)}/sharing?workspace=personal`),
-      ),
-  )
+  // 32 at a time: a browser refuses thousands of requests at once.
+  const sharing: Sharing[] = []
+  for (let from = 0; from < recipients.length; from += 32) {
+    const some = recipients.slice(from, from + 32)
+    sharing.push(
+      ...(await Promise.all(
+        some.map((member) =>
+          api<Sharing>(`environment/users/${encodeURIComponent(member.account_id)}/sharing?workspace=personal`),
+        ),
+      )),
+    )
+  }
   const scope: EnvScope = { kind: "team", owner: team, machine: "", workspace: team }
   const frozen: { records: EnvRecord[]; sequence: number } = options.lostKey
     ? { records: [], sequence: state.record_sequence }
@@ -269,9 +284,9 @@ export async function rotatePersonalKey(): Promise<void> {
     )
   } catch (error) {
     // Drop the half-staged rotation on the server; the vault stays as it was.
-    await api(`environment/rotate-personal/${encodeURIComponent(operation)}?workspace=personal`, { method: "DELETE" }).catch(
-      () => undefined,
-    )
+    await api(`environment/rotate-personal/${encodeURIComponent(operation)}?workspace=personal`, {
+      method: "DELETE",
+    }).catch(() => undefined)
     lockVault()
     throw error
   }

@@ -1,11 +1,14 @@
 "use client"
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { actionLabels, PolicyError, type AccessChange, type Policy, type Validation } from "@/lib/policy"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { actionLabels, personName, PolicyError, type AccessChange, type Policy, type Validation } from "@/lib/policy"
+import { ensureRecordingKey, recordingKeyQuery, recordingMessage, recordsSessions } from "@/lib/recordings"
+import { toast } from "sonner"
+import { FieldName } from "@/components/fields"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
+import { Field } from "@/components/ui/field"
+import { Input } from "@/components/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
@@ -17,6 +20,7 @@ import { useShellState } from "@/lib/use-shell-state"
  */
 export function ChangesDialog({
   workspace,
+  names,
   title,
   verb,
   review,
@@ -25,6 +29,7 @@ export function ChangesDialog({
   onDone,
 }: {
   workspace: string
+  names: Policy["names"]
   title: string
   verb: string
   /** The changes known before running (the editor validates the draft); restore learns them from a 412. */
@@ -50,9 +55,15 @@ export function ChangesDialog({
   const confirm = pending?.confirm ?? (reviewed.data?.access_changes.length ? reviewed.data.confirm : undefined)
   const save = useMutation({
     mutationFn: () => run({ message: message.trim() || undefined, confirm }),
-    onSuccess: async () => {
+    onSuccess: async (saved) => {
       await queryClient.invalidateQueries({ queryKey: ["policy", workspace] })
       onDone()
+      if (workspace === "personal") return
+      // A record rule records from now on, so it needs the key: the first one makes generation 1 (no-op after).
+      void (recordsSessions(saved.policy) ? ensureRecordingKey(workspace) : Promise.resolve())
+        .catch((error: unknown) => toast.error(recordingMessage(error)))
+        // A replay rule adds or removes viewers, who need a copy of the key.
+        .finally(() => queryClient.invalidateQueries({ queryKey: recordingKeyQuery(workspace).queryKey }))
     },
     onError: (error) => {
       if (error instanceof PolicyError && error.status === 412 && error.details.confirm)
@@ -81,7 +92,7 @@ export function ChangesDialog({
             them in the editor first.
           </p>
         ) : changes ? (
-          <ChangeList changes={changes} />
+          <ChangeList changes={changes} names={names} />
         ) : (
           <p className="text-sm text-muted-foreground">Paperboat checks who gains or loses access before it saves.</p>
         )}
@@ -90,9 +101,9 @@ export function ChangesDialog({
         )}
         <div className="border-t border-divider pt-4">
           <Field className="gap-1.5">
-            <FieldLabel htmlFor="policy-message" className="flex justify-between">
-              Message <span className="font-normal text-muted-foreground">Optional</span>
-            </FieldLabel>
+            <FieldName htmlFor="policy-message" optional>
+              Message
+            </FieldName>
             <Input
               id="policy-message"
               value={message}
@@ -141,7 +152,8 @@ export function ChangesDialog({
   )
 }
 
-export function ChangeList({ changes }: { changes: AccessChange[] }) {
+/** Without `names` (not loaded yet) people are their e-mail. */
+export function ChangeList({ changes, names }: { changes: AccessChange[]; names?: Policy["names"] }) {
   if (!changes.length) return <p className="text-sm text-muted-foreground">Nobody gains or loses access.</p>
   return (
     <ul className="flex max-h-72 flex-col overflow-y-auto text-sm" data-access-changes>
@@ -151,7 +163,9 @@ export function ChangeList({ changes }: { changes: AccessChange[] }) {
             {change.change === "gained" ? "Gains" : "Loses"}
           </span>
           <span className="min-w-0 flex-1">
-            <span className="font-medium">{change.subject}</span>{" "}
+            <span className="font-medium">
+              {names && change.subject.startsWith("user:") ? personName(names, change.subject) : change.subject}
+            </span>{" "}
             <span className="text-muted-foreground">{actionLabels[change.action] ?? change.action} on</span>{" "}
             <span className="font-medium">{change.target}</span>
             {change.ports && (

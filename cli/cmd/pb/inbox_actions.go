@@ -7,12 +7,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
 var errOwnerOnlyFileInvalid = errors.New("invalid owner-only file")
@@ -128,7 +130,11 @@ func inboxDecisionCommand(c *command.Context, action string) error {
 	}
 	message := "Declined. Nothing is received."
 	if action == "approve" {
-		message = "Accepted. The files arrive in the Inbox of " + firstNonEmpty(request.DestinationMachineName, "this computer") + "."
+		destination := firstNonEmpty(request.DestinationMachineName, "this computer")
+		if request.Stored && request.HeldMachineID == "" && machineID != "" { // storage delivers to the computer that accepts
+			destination = "this computer"
+		}
+		message = "Accepted. The files arrive in the Inbox of " + destination + "."
 	}
 	_, err = fmt.Fprintln(c.Writer, message)
 	return err
@@ -161,6 +167,11 @@ func inboxPolicyCommand(c *command.Context) error {
 		return json.NewEncoder(c.Writer).Encode(map[string]any{"schema_version": "1.0", "ok": true, "data": policy})
 	}
 	fmt.Fprintf(c.Writer, "Acceptance: %s\nReceipt email: %t\n", policy.Acceptance, policy.ReceiptEmail)
+	if policy.ReceiptEmail {
+		if configuration, err := client.ClientConfiguration(c.Context); err == nil && !slices.Contains(configuration.Features, serverfeature.Mail) {
+			fmt.Fprintln(c.Writer, "This server sends no email: only a team with its own mail server sends receipts. `pb inbox` lists what arrived.")
+		}
+	}
 	return nil
 }
 

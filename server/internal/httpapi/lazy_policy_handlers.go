@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/lazyaccess"
+	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
 type LazyPolicyAPI interface {
@@ -33,6 +34,7 @@ func registerLazyPolicyRoutes(mux *http.ServeMux, service LazyPolicyAPI, read, w
 				if !decodeLazyPolicy(w, r, &input) {
 					return
 				}
+				r = withSSONamed(r, principal.User.ID, usermachines.SSOSubject{Machine: input.MachineID})
 				out, err = service.Upsert(r.Context(), principal.User.ID, input)
 			case "list":
 				policies, listErr := service.List(r.Context(), principal.User.ID)

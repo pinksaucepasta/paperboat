@@ -34,7 +34,12 @@ const organization = {
   sameAs: socials.flatMap((social) => (social.href ? [social.href] : [])),
 }
 // The site's name for search results, on the home page only (Google reads it there).
-const website = { "@context": "https://schema.org", "@type": "WebSite", name: "Paperboat", url: new URL("/", Astro.site).href }
+const website = {
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  name: "Paperboat",
+  url: new URL("/", Astro.site).href,
+}
 const graph = [
   organization,
   ...(Astro.url.pathname === "/" ? [website] : []),
@@ -72,7 +77,9 @@ const graph = [
     <meta name="twitter:title" content={title} />
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={ogImage} />
-    {graph.map((item) => <script type="application/ld+json" set:html={JSON.stringify(item)} />)}
+    {graph.map((item) => (
+      <script type="application/ld+json" set:html={JSON.stringify(item)} />
+    ))}
   </head>
   <body data-console={new URL(consoleUrl).origin}>
     <a class="skip" href="#main">Skip to content</a>

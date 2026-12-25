@@ -42,12 +42,12 @@ var Agents = []Agent{
 	{ID: "claude-code", Title: "Claude Code", Home: ".claude"},
 	{ID: "claude-desktop", Title: "Claude Desktop"}, // reads no skill folder
 	{ID: "codex", Title: "Codex"},
-	{ID: "cursor", Title: "Cursor (Grok Build)"},
+	{ID: "cursor", Title: "Grok Build"}, // Cursor until November 2026; its files are still named after it
 	{ID: "vscode", Title: "VS Code"},
 	{ID: "copilot-cli", Title: "Copilot CLI"},
 	{ID: "antigravity", Title: "Antigravity", Home: ".gemini/config"}, // its app and CLI read the shared folder, its IDE does not
 	{ID: "gemini-cli", Title: "Gemini CLI"},
-	{ID: "windsurf", Title: "Windsurf (Devin Desktop)"},
+	{ID: "devin-desktop", Title: "Devin Desktop"},
 	{ID: "zed", Title: "Zed"},
 	{ID: "opencode", Title: "OpenCode"},
 	{ID: "kilo", Title: "Kilo Code"},

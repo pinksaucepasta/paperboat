@@ -20,7 +20,7 @@ class RealHomeGuard(unittest.TestCase):
         return False
 
     def test_every_setup_command_is_refused_in_the_real_home(self):
-        for arguments in (['install', '--json'], ['pair'], ['reset'], ['uninstall'], ['logout'], ['auth', 'login'],
+        for arguments in (['install', '--json'], ['pair'], ['reset'], ['uninstall'], ['logout'], ['login'],
                           ['service', 'uninstall'], ['--workspace', 'personal', 'reset']):
             self.assertTrue(self.refused(arguments, HOME=REAL), arguments)
             self.assertTrue(self.refused(arguments), arguments)

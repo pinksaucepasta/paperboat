@@ -14,8 +14,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -167,55 +165,6 @@ func TestConcurrentStartupWithMaximumDiagnosticHistory(t *testing.T) {
 	}
 }
 
-// Two processes at exit on a slow disk: one writer's sync stalls past every save bound, and a second must still open
-// the ring, append and finish its own shutdown. A sync under writer.lock made the second one lose its records.
-func TestASiblingsStalledDiskSyncDoesNotStopAnotherWritersShutdown(t *testing.T) {
-	previous := syncDiagnosticFile
-	var first atomic.Bool
-	stalled, resume := make(chan struct{}), make(chan struct{})
-	syncDiagnosticFile = func(file *os.File) error {
-		if first.CompareAndSwap(false, true) {
-			close(stalled)
-			<-resume
-		}
-		return previous(file)
-	}
-	t.Cleanup(func() { syncDiagnosticFile = previous })
-	config := DiskConfig{Directory: filepath.Join(t.TempDir(), "diagnostics"), OwnerUID: os.Geteuid()}
-	sibling, err := NewDiskRing(config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer sibling.Close()
-	var released sync.Once
-	release := func() { released.Do(func() { close(resume) }) }
-	defer release()
-	if err := sibling.Record(concurrencyEvent(t, "sibling")); err != nil {
-		t.Fatal(err)
-	}
-	<-stalled
-	ring, err := NewDiskRing(config)
-	if err != nil {
-		t.Fatalf("open beside a stalled sync: %v", err)
-	}
-	if err := ring.Record(concurrencyEvent(t, "exiting")); err != nil {
-		t.Fatal(err)
-	}
-	shutdown, stop := context.WithTimeout(t.Context(), time.Second)
-	defer stop()
-	if err := errors.Join(ring.Flush(shutdown), ring.CloseContext(shutdown)); err != nil {
-		t.Fatalf("shutdown beside a stalled sync: %v (%+v)", err, ring.Stats())
-	}
-	release()
-	if err := sibling.Flush(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	data, err := sibling.ReadAll(t.Context(), DefaultMaximumBytes)
-	if err != nil || bytes.Count(data, []byte{'\n'}) != 2 {
-		t.Fatalf("want both writers' records: %q %v", data, err)
-	}
-}
-
 // A ring opened while the lock stayed busy skipped recovery: its first append must still repair a crashed tail.
 func TestARingOpenedBesideABusyWriterRepairsACrashedTailBeforeAppending(t *testing.T) {
 	config := DiskConfig{Directory: filepath.Join(t.TempDir(), "diagnostics"), OwnerUID: os.Geteuid()}
@@ -314,9 +263,9 @@ func TestAStorageFaultOutlivesATimedOutFlushAndClose(t *testing.T) {
 	<-ring.done
 }
 
-// A sibling keeps its segment open while it syncs outside writer.lock. Windows refuses to delete such a file: expiry
+// A sibling keeps a segment open while it reads it outside writer.lock. Windows refuses to delete such a file: expiry
 // and the byte budget must leave it for a later append instead of failing this writer as if storage were broken.
-func TestASegmentASiblingStillSyncsDoesNotFailAnotherWritersRemoval(t *testing.T) {
+func TestASegmentASiblingStillReadsDoesNotFailAnotherWritersRemoval(t *testing.T) {
 	for name, tc := range map[string]struct {
 		limit int64
 		size  int
@@ -611,9 +560,9 @@ func TestSaturatedDiskFlushDoesNotBlockProducersOrShutdown(t *testing.T) {
 }
 
 // Native roles shut down together and retain their final diagnostics. A queued burst, even of thousands
-// of events, becomes durable within the product's shutdown bound: the daemon closes its recorder with
+// of events, is written within the product's shutdown bound: the daemon closes its recorder with
 // Close (diskOperationTimeout), and a pb process within its shared shutdown deadline. The writer drains a
-// burst in bounded appends with one fsync each, so every event survives, in the order it was recorded.
+// burst in bounded appends so every event survives, in the order it was recorded.
 func TestQueuedDiagnosticBurstDrainsWithinShutdownBudget(t *testing.T) {
 	const events = 2048
 	ring, err := NewDiskRing(DiskConfig{Directory: filepath.Join(t.TempDir(), "diagnostics"), OwnerUID: os.Geteuid(), QueueCapacity: 2 * events})
@@ -635,7 +584,7 @@ func TestQueuedDiagnosticBurstDrainsWithinShutdownBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := ring.Close(); err != nil {
-		t.Fatalf("queued shutdown diagnostics did not become durable within the shutdown bound: %v", err)
+		t.Fatalf("queued shutdown diagnostics were not written within the shutdown bound: %v", err)
 	}
 	stats := ring.Stats()
 	if stats.DroppedRecords != 0 || stats.FailedRecords != 0 {

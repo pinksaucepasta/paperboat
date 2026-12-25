@@ -161,7 +161,7 @@ func TestObservedPeriodicWorkerReportsRealCyclesAndAbsorbedFailure(t *testing.T)
 	started := make(chan int)
 	permit := make(chan struct{})
 	cycles := 0
-	worker := observedWorker(nil, "worker_machines", periodicPreviewTunnelWorker(time.Millisecond, func(ctx context.Context) error {
+	worker := observedWorker(nil, "worker_machines", periodicTunnelWorker(time.Millisecond, func(ctx context.Context) error {
 		cycles++
 		select {
 		case started <- cycles:

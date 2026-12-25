@@ -7,18 +7,17 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	tunnelshared "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 	"strings"
 	"testing"
 	"time"
 
+	tunnelshared "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
+
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 )
 
 type fakeTunnelRepository struct {
-	preview          PreviewSource
-	countCalls       int
 	managementOwner  string
 	managementShared bool
 	managementErr    error
@@ -94,16 +93,15 @@ func (f *fakeTunnelRepository) Get(_ context.Context, _, _ string) (dbsqlc.Tunne
 	return f.tunnel, nil
 }
 
-func (f *fakeTunnelRepository) List(_ context.Context, _ string, _ *ListPosition, _ int) ([]dbsqlc.Tunnel, error) {
+func (f *fakeTunnelRepository) List(_ context.Context, _ string, _ *ListPosition, limit int) (TunnelRows, error) {
 	if f.listErr != nil {
-		return nil, f.listErr
+		return TunnelRows{}, f.listErr
 	}
-	return f.list, nil
+	return TunnelRows{Rows: f.list[:min(limit, len(f.list))], More: len(f.list) > limit, Total: len(f.list)}, nil
 }
 
-func (f *fakeTunnelRepository) Count(_ context.Context, _ string) (int, error) {
-	f.countCalls++
-	return len(f.list), f.listErr
+func (f *fakeTunnelRepository) CountRunning(context.Context, string) (*TunnelCounts, error) {
+	return &TunnelCounts{Live: len(f.list)}, f.listErr
 }
 
 func (f *fakeTunnelRepository) Patch(_ context.Context, input PatchRecord) (MutationRecord, error) {
@@ -118,20 +116,29 @@ func (f *fakeTunnelRepository) SettleAddressMoves(context.Context, AddressSettle
 	return nil
 }
 
-func (f *fakeTunnelRepository) PreviewSource(context.Context, string, string) (PreviewSource, error) {
-	return f.preview, nil
+func (f *fakeTunnelRepository) AccessChoices(context.Context, string, string) ([]string, error) {
+	return []string{AccessPrivate, AccessTeam, AccessPublic}, nil
 }
 
-func (f *fakeTunnelRepository) SettlePreviewHandovers(context.Context, time.Time) error { return nil }
+func (f *fakeTunnelRepository) MakeLasting(context.Context, LastingRecord) (MutationRecord, error) {
+	return MutationRecord{}, errors.New("not used")
+}
 
-func (f *fakeTunnelRepository) ViewFacts(context.Context, string, []string) (ViewFacts, error) {
+func (f *fakeTunnelRepository) SettleLasting(context.Context, time.Time) error { return nil }
+
+func (f *fakeTunnelRepository) ViewFacts(context.Context, []string, []string) (ViewFacts, error) {
 	return ViewFacts{AddressChanges: f.addressChanges}, nil
 }
 
 func (f *fakeTunnelRepository) CheckAddress(_ context.Context, _, _, label string) (AddressCheck, error) {
 	f.checkedLabel = label
 	host := label + ".tunnels.example.test"
-	return AddressCheck{Host: host, Current: "https://"+host == f.tunnel.StableEndpoint, Free: !f.addressTaken, SelfHosted: f.addressSelfHost}, f.addressErr
+	return AddressCheck{Host: host, Current: "https://"+host == f.tunnel.StableEndpoint, Free: !f.addressTaken, Fixed: f.addressSelfHost}, f.addressErr
+}
+
+func (f *fakeTunnelRepository) CheckNewAddress(_ context.Context, _, host string) (AddressCheck, error) {
+	f.checkedLabel = host
+	return AddressCheck{Host: host, Free: !f.addressTaken, Fixed: f.addressSelfHost}, f.addressErr
 }
 
 func (f *fakeTunnelRepository) Transition(_ context.Context, input StateRecord) (MutationRecord, error) {
@@ -152,8 +159,8 @@ func (f *fakeTunnelRepository) ReconcileExpired(context.Context, ExpiryRecord) (
 
 var testNow = time.Date(2026, 8, 30, 10, 0, 0, 0, time.UTC)
 
-func testRequest(host bool) previewtunnelapi.RequestContext {
-	actor := previewtunnelapi.Actor{
+func testRequest(host bool) tunnelapi.RequestContext {
+	actor := tunnelapi.Actor{
 		AccountID: "acct_1", ActorID: "user_1", Role: "user",
 		Scopes: []string{"tunnels:read", "tunnels:write"},
 	}
@@ -161,7 +168,7 @@ func testRequest(host bool) previewtunnelapi.RequestContext {
 		actor.MachineID = "host_1"
 		actor.HostID = "host_1"
 	}
-	return previewtunnelapi.RequestContext{Actor: actor, RequestID: "req_1", CorrelationID: "corr_1"}
+	return tunnelapi.RequestContext{Actor: actor, RequestID: "req_1", CorrelationID: "corr_1"}
 }
 
 func testHash() [sha256.Size]byte {
@@ -230,7 +237,7 @@ func TestCreateTunnelRejectsMissingOrForgedHost(t *testing.T) {
 		Name: "demo", Origin: OriginRequest{Scheme: "http", Address: "127.0.0.1:3000"},
 		MutationInput: MutationInput{IdempotencyKey: "op_create_1", RequestHash: testHash()},
 	}
-	if _, err := service.CreateTunnel(context.Background(), testRequest(false), input); !errors.Is(err, previewtunnelapi.ErrHostActorRequired) {
+	if _, err := service.CreateTunnel(context.Background(), testRequest(false), input); !errors.Is(err, tunnelapi.ErrHostActorRequired) {
 		t.Fatalf("missing host error = %v", err)
 	}
 	repository := &fakeTunnelRepository{verifyErr: ErrHostNotFound}
@@ -241,7 +248,7 @@ func TestCreateTunnelRejectsMissingOrForgedHost(t *testing.T) {
 	mismatched := testRequest(true)
 	mismatched.Actor.MachineID = "different-machine"
 	service = testService(t, &fakeTunnelRepository{}, sequentialID())
-	if _, err := service.CreateTunnel(context.Background(), mismatched, input); !errors.Is(err, previewtunnelapi.ErrHostActorRequired) {
+	if _, err := service.CreateTunnel(context.Background(), mismatched, input); !errors.Is(err, tunnelapi.ErrHostActorRequired) {
 		t.Fatalf("mismatched host/machine error = %v", err)
 	}
 }
@@ -323,7 +330,7 @@ func TestStatusExplainsSelfhostDomainPrerequisite(t *testing.T) {
 
 func TestOperationViewMapsUncertainToCanonicalFailure(t *testing.T) {
 	operation := testOperation("op_1", "tun_1", "connecting", "uncertain", "uncertain")
-	view := previewtunnelapi.OperationView(operation, "req_1")
+	view := tunnelapi.OperationView(operation, "req_1")
 	if view.State != "failed" || view.Error == nil || view.Error.Code != "operation_outcome_uncertain" || view.Error.Outcome != "uncertain" {
 		t.Fatalf("uncertain operation = %+v", view)
 	}
@@ -504,26 +511,6 @@ func (f *fakeTunnelRepository) ResolveManagementAccount(_ context.Context, actor
 		return f.managementOwner, f.managementShared, nil
 	}
 	return actor, false, nil
-}
-
-// A first page that is not full is every tunnel, so the total needs no count query; a full page or a later page still counts.
-func TestListTunnelsCountsOnlyWhenThePageDoesNotHoldEverything(t *testing.T) {
-	row := func(id string) dbsqlc.Tunnel {
-		return dbsqlc.Tunnel{ID: id, AccountID: "acct_1", DesiredState: DesiredActive, AccessMode: AccessPrivate, Generation: 1, CreatedAt: testNow, UpdatedAt: testNow, SummaryTransitionedAt: testNow}
-	}
-	repository := &fakeTunnelRepository{list: []dbsqlc.Tunnel{row("tun_1"), row("tun_2")}}
-	service := testService(t, repository, sequentialID())
-	page, err := service.ListTunnels(context.Background(), testRequest(false), "", 5)
-	if err != nil || page.Total != 2 || len(page.Items) != 2 || repository.countCalls != 0 {
-		t.Fatalf("complete first page total=%d items=%d counts=%d err=%v", page.Total, len(page.Items), repository.countCalls, err)
-	}
-	page, err = service.ListTunnels(context.Background(), testRequest(false), "", 1)
-	if err != nil || page.Total != 2 || len(page.Items) != 1 || page.NextCursor == "" || repository.countCalls != 1 {
-		t.Fatalf("partial first page total=%d items=%d counts=%d err=%v", page.Total, len(page.Items), repository.countCalls, err)
-	}
-	if _, err = service.ListTunnels(context.Background(), testRequest(false), page.NextCursor, 5); err != nil || repository.countCalls != 2 {
-		t.Fatalf("later page counts=%d err=%v", repository.countCalls, err)
-	}
 }
 
 type defaultAccessRepository struct {

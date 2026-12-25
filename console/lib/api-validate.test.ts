@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { api, ApiError, checked } from "@/lib/api"
-import { checkResponse, documentedOperations, operationFor, operationSchema, problem, sharedSchema } from "@/lib/api-validate"
+import {
+  checkResponse,
+  documentedOperations,
+  operationFor,
+  operationSchema,
+  problem,
+  sharedSchema,
+} from "@/lib/api-validate"
 
 import { sample, type Schema } from "@/lib/api-sample"
 import openapi from "../../server/docs/openapi.json"
@@ -20,7 +27,14 @@ describe("the validator", () => {
   const schema: Schema = {
     type: "object",
     required: ["id", "items"],
-    properties: { id: { type: "string" }, count: { type: "integer" }, items: { type: "array", items: { type: "object", required: ["alias"], properties: { alias: { type: "string" } } } } },
+    properties: {
+      id: { type: "string" },
+      count: { type: "integer" },
+      items: {
+        type: "array",
+        items: { type: "object", required: ["alias"], properties: { alias: { type: "string" } } },
+      },
+    },
   }
   test("ignores fields it does not know", () => {
     expect(problem(schema, { id: "a", items: [{ alias: "x", brand_new: { deep: 1 } }], extra: true })).toBeUndefined()
@@ -76,7 +90,8 @@ describe("every documented operation", () => {
       const value = sample(schema) as Record<string, unknown>
       const wrongType = [fieldSchema.type].flat()[0] === "string" ? 7 : "not what was documented"
       const named = (message?: string) => message?.includes(`data.${name}`) ?? false
-      if ([fieldSchema.type].flat().length === 1 && fieldSchema.type) expect([key, named(problem(schema, { ...value, [name]: wrongType }))]).toEqual([key, true])
+      if ([fieldSchema.type].flat().length === 1 && fieldSchema.type)
+        expect([key, named(problem(schema, { ...value, [name]: wrongType }))]).toEqual([key, true])
       const without = { ...value }
       delete without[name]
       expect([key, problem(schema, without)]).toEqual([key, `data.${name} is missing`])
@@ -94,20 +109,32 @@ describe("operations", () => {
     expect(operationFor("GET", "no/such/path")).toBeUndefined()
   })
   test("a tunnel rename answered 202 with its operation is a documented answer, not an unreadable one", () => {
-    const operation = sample(sharedSchema("PreviewTunnelOperation"))
+    const operation = sample(sharedSchema("TunnelOperation"))
     expect(checkResponse("PATCH", "tunnels/tunnel_1", operation)).toBeUndefined()
     expect(checkResponse("PATCH", "tunnels/tunnel_1", sample(sharedSchema("Tunnel")))).toBeUndefined()
     expect(checkResponse("PATCH", "tunnels/tunnel_1", { id: 1 })).toContain("matches none of the shapes")
   })
-  test("an undocumented path is not checked", () => expect(checkResponse("GET", "no/such/path", "anything")).toBeUndefined())
+  test("an undocumented path is not checked", () =>
+    expect(checkResponse("GET", "no/such/path", "anything")).toBeUndefined())
   test("a documented literal path is never checked as the `{id}` path beside it", () => {
     // What production answered when the console showed "data.id is missing" on Connect a repository.
-    expect(checkResponse("GET", "config-repositories/candidates?workspace=personal&limit=20", { items: [], next_cursor: "" })).toBeUndefined()
+    expect(
+      checkResponse("GET", "config-repositories/candidates?workspace=personal&limit=20", {
+        items: [],
+        failed_accounts: [],
+        next_cursor: "",
+      }),
+    ).toBeUndefined()
     for (const [path, item] of Object.entries(openapi.paths)) {
       for (const method of Object.keys(item)) {
         const found = operationFor(method.toUpperCase(), path.slice("/v1/".length).replace(/\{[^}]+\}/g, "an-id"))
         // Undocumented-for-the-validator is fine; another path's shape is not.
-        if (found && path.startsWith("/v1/")) expect([method, path, found.split(" ")[1].replace(/\{[^}]+\}/g, "{}")]).toEqual([method, path, path.replace(/\{[^}]+\}/g, "{}")])
+        if (found && path.startsWith("/v1/"))
+          expect([method, path, found.split(" ")[1].replace(/\{[^}]+\}/g, "{}")]).toEqual([
+            method,
+            path,
+            path.replace(/\{[^}]+\}/g, "{}"),
+          ])
       }
     }
   })
@@ -116,8 +143,16 @@ describe("operations", () => {
 describe("api() at the boundary", () => {
   const realFetch = globalThis.fetch
   afterEach(() => (globalThis.fetch = realFetch))
-  const answer = (data: unknown) => (globalThis.fetch = (() => Promise.resolve(Response.json({ data }))) as unknown as typeof fetch)
-  const me = { id: "u1", email: "a@example.test", display_name: "A", status: "active", role: "user", workos_subject: "user_1" }
+  const answer = (data: unknown) =>
+    (globalThis.fetch = (() => Promise.resolve(Response.json({ data }))) as unknown as typeof fetch)
+  const me = {
+    id: "u1",
+    email: "a@example.test",
+    display_name: "A",
+    status: "active",
+    role: "user",
+    workos_subject: "user_1",
+  }
 
   test("returns the data of a right answer and ignores extra fields", async () => {
     answer({ ...me, a_field_added_later: [1, 2] })

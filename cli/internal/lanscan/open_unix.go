@@ -103,6 +103,11 @@ func Connected(ctx context.Context, file *os.File) (net.Conn, error) {
 		if err == nil {
 			_, err = unix.Getpeername(int(fd))
 		}
+		if errors.Is(err, unix.EINVAL) { // macOS: the attempt failed between the two questions
+			if code, optErr := unix.GetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_ERROR); optErr == nil && code != 0 {
+				err = os.NewSyscallError("connect", syscall.Errno(code))
+			}
+		}
 		if errors.Is(err, unix.ENOTCONN) {
 			return false // still connecting
 		}

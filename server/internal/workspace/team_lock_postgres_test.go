@@ -67,7 +67,7 @@ func TestWorkspaceAndTeamReadsDoNotWaitForTheTeamLockOnPostgres(t *testing.T) {
 		}
 	}()
 
-	workspaces, teamService := New(store), teams.NewService(store)
+	workspaces, teamService := New(store, ""), teams.NewService(store)
 	reads := map[string]func(context.Context) error{
 		"workspace.Validate personal": func(ctx context.Context) error {
 			return workspaces.Validate(ctx, owner, Scope{ID: "personal"})

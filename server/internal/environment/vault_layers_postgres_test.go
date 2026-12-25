@@ -16,6 +16,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 // Uses the real v1 CBOR claims and signature transcript, not unsigned delivery
@@ -33,17 +36,17 @@ func signedVaultLayerFixture(t *testing.T, source VaultScopeState, recipient Vau
 		}
 		return raw
 	}
-	public, err := DecodeCanonicalBase64URL(recipient.HostPublic, 32)
+	public, err := DecodeCanonicalBase64URL(recipient.HostPublic, hybridkem.PublicKeySize)
 	if err != nil {
 		t.Fatal(err)
 	}
-	claims := vaultLayerClaims{Domain: "paperboat.environment.host-layer", Version: 1, Issuer: "https://control.example", RecipientAccount: recipient.RecipientAccount, MachineID: recipient.MachineID, InstallationGeneration: recipient.InstallationGeneration, HostKeyGeneration: recipient.HostKeyGeneration, HostPublic: public, DeliveryGeneration: recipient.DeliveryGeneration + 1, Previous: digest(recipient.DocumentID), FenceGeneration: recipient.FenceGeneration, Source: vaultLayerSourceClaims{WorkspaceID: source.WorkspaceID, OwnerKind: source.OwnerKind, OwnerID: source.OwnerID, MachineID: source.MachineID, KeyEpoch: source.KeyEpoch, Revision: source.Revision, Digest: digest(source.DocumentID)}, WriterAccount: writer.Head.AccountID, WriterVaultGeneration: writer.Head.Generation, WriterPublic: writer.WriterPublicKey[:]}
+	claims := vaultLayerClaims{Domain: "paperboat.environment.host-layer", Version: vaultprotocol.FormatVersion, Issuer: "https://control.example", RecipientAccount: recipient.RecipientAccount, MachineID: recipient.MachineID, InstallationGeneration: recipient.InstallationGeneration, HostKeyGeneration: recipient.HostKeyGeneration, HostPublic: public, DeliveryGeneration: recipient.DeliveryGeneration + 1, Previous: digest(recipient.DocumentID), FenceGeneration: recipient.FenceGeneration, Source: vaultLayerSourceClaims{WorkspaceID: source.WorkspaceID, OwnerKind: source.OwnerKind, OwnerID: source.OwnerID, MachineID: source.MachineID, KeyEpoch: source.KeyEpoch, Revision: source.Revision, Digest: digest(source.DocumentID)}, WriterAccount: writer.Head.AccountID, WriterVaultGeneration: writer.Head.Generation, WriterPublic: writer.WriterPublicKey[:]}
 	encoded, err := EncodeCanonical(claims)
 	if err != nil {
 		t.Fatal(err)
 	}
-	enc, ciphertext := bytes.Repeat([]byte{4}, 32), bytes.Repeat([]byte{5}, 48)
-	transcript, err := EncodeCanonical([]any{claims.Domain + "-signature", uint64(1), encoded, enc, ciphertext})
+	enc, ciphertext := bytes.Repeat([]byte{4}, hybridkem.EncapsulatedSize), bytes.Repeat([]byte{5}, 48)
+	transcript, err := EncodeCanonical([]any{claims.Domain + "-signature", uint64(vaultprotocol.FormatVersion), encoded, enc, ciphertext})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +122,7 @@ func TestPostgresVaultLayersFanoutSignedPublicationAndWorkspaceIsolation(t *test
 	for machine, account := range hosts {
 		exec(`INSERT INTO user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,configured_capabilities) VALUES($1,$2,$3,'linux','amd64','/vault-layer-test','online','released',ARRAY['environment_injection'])`, machine, account, "env_"+machine)
 	}
-	service := NewService(store, nil, nil, "https://control.example")
+	service := NewService(store, "https://control.example")
 	vaults := map[string]PasswordVaultMetadata{}
 	rawVaults := map[string][]byte{}
 	for _, account := range []string{owner, member} {
@@ -135,7 +138,7 @@ func TestPostgresVaultLayersFanoutSignedPublicationAndWorkspaceIsolation(t *test
 		rawVaults[account] = raw
 	}
 	for machine, account := range hosts {
-		recipient, err := service.RegisterVaultHostKey(ctx, account, machine, VaultHostKeyRequest{OperationID: "register_" + machine, InstallationGeneration: 1, HostKeyGeneration: 1, HostPublic: b64VaultPublic(bytes.Repeat([]byte{19}, 32))})
+		recipient, err := service.RegisterVaultHostKey(ctx, account, machine, VaultHostKeyRequest{OperationID: "register_" + machine, InstallationGeneration: 1, HostKeyGeneration: 1, HostPublic: b64VaultPublic(hybridkemtest.Public(19))})
 		if err != nil || recipient.MachineID != machine {
 			t.Fatalf("register host %s: %v", machine, err)
 		}

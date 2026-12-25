@@ -128,9 +128,7 @@ void main() {
     expect(find.text('3 files'), findsOneWidget);
   });
 
-  testWidgets('a sealed request can be declined here, not approved', (
-    tester,
-  ) async {
+  testWidgets('a sealed request can be approved here', (tester) async {
     final core = FakeCore()
       ..requests = [
         const FileRequest(
@@ -144,7 +142,7 @@ void main() {
     await pumpApp(tester, core);
     await openFiles(tester);
     expect(find.text('3 files'), findsOneWidget);
-    expect(find.text('Approve'), findsNothing);
+    expect(find.text('Approve'), findsOneWidget);
     expect(find.text('Decline'), findsOneWidget);
   });
 
@@ -170,10 +168,38 @@ void main() {
           destinationName: 'nas',
           state: ServerTransferState.failed,
         ),
+        const ServerTransfer(
+          id: 's3',
+          files: [(name: 'plan.pdf', size: 1)],
+          totalBytes: 1,
+          destinationName: 'laptop',
+          holderName: 'pi',
+          state: ServerTransferState.paused,
+          pauseReason: 'waiting_destination_offline',
+        ),
+        const ServerTransfer(
+          id: 's4',
+          files: [(name: 'plan.pdf', size: 1)],
+          totalBytes: 1,
+          destinationName: 'desk',
+          holderName: 'pi',
+          state: ServerTransferState.paused,
+          pauseReason: 'waiting_destination_starting',
+        ),
       ];
     await pumpApp(tester, core);
     await openFiles(tester);
     expect(find.text('Transfers'), findsOneWidget);
+    expect(
+      find.text(
+        'Waiting on pi for laptop. pi must be on when laptop comes back.',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Waiting on pi until Paperboat has started on desk.'),
+      findsOneWidget,
+    );
     expect(
       find.text('nas is offline. It continues when it is back.'),
       findsOneWidget,
@@ -248,6 +274,254 @@ void main() {
     expect(core.calls, contains('machines.inboxDelete m1 f1,f2'));
   });
 
+  const project = RemoteFile(id: 'd1', name: 'project', folder: true, items: 2);
+
+  testWidgets('a folder opens level by level, and a file in it downloads', (
+    tester,
+  ) async {
+    final core = FakeCore()
+      ..remoteFiles = [project, ...files]
+      ..remoteFolders = {
+        'd1': const [
+          RemoteFile(id: 'd2', name: 'src', folder: true),
+          RemoteFile(id: 'f3', name: 'readme.md', size: 7),
+          RemoteFile(id: 'f5', name: '.env', size: 3),
+        ],
+        'd2': const [RemoteFile(id: 'f4', name: 'main.go', size: 12)],
+      };
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await openNasInbox(tester);
+    expect(find.text('2 items'), findsOneWidget);
+
+    await tester.tap(find.text('project'));
+    await settle(tester);
+    expect(find.text('readme.md'), findsOneWidget);
+    expect(find.text('Links aren’t listed.'), findsNothing);
+    // A hidden file is a row like any other.
+    expect(find.byTooltip('Actions for .env'), findsOneWidget);
+    await tester.tap(find.text('.env'));
+    await settle(tester);
+    expect(core.calls, contains('machines.inboxDownload m1 f5'));
+    expect(core.calls, isNot(contains('machines.inboxFolder m1 d2')));
+    await tester.tap(find.text('src'));
+    await settle(tester);
+    await tester.tap(find.text('main.go'));
+    await settle(tester);
+    expect(core.calls, contains('machines.inboxDownload m1 f4'));
+  });
+
+  testWidgets('a whole folder downloads from its menu and its page', (
+    tester,
+  ) async {
+    final core = FakeCore()
+      ..remoteFiles = const [project]
+      ..remoteFolders = {
+        'd1': const [RemoteFile(id: 'd2', name: 'src', folder: true)],
+        'd2': const [],
+      };
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await openNasInbox(tester);
+    await pickAction(tester, 'project', 'Download');
+    expect(core.calls, contains('machines.inboxDownload m1 d1 folder project'));
+    expect(find.text('project.zip'), findsOneWidget);
+
+    await tester.tap(find.text('project'));
+    await settle(tester);
+    await pickAction(tester, 'src', 'Download');
+    expect(core.calls, contains('machines.inboxDownload m1 d2 folder src'));
+    await tester.tap(find.text('src'));
+    await settle(tester);
+    expect(find.text('This folder is empty'), findsOneWidget);
+    core.calls.clear();
+    await tester.tap(find.byTooltip('Download'));
+    await settle(tester);
+    expect(core.calls, contains('machines.inboxDownload m1 d2 folder src'));
+  });
+
+  testWidgets('items in a folder are selected and shared, and one deleted', (
+    tester,
+  ) async {
+    final core = FakeCore()
+      ..remoteFiles = const [project]
+      ..folderLeftOut = true
+      ..remoteFolders = {
+        'd1': const [
+          RemoteFile(id: 'd2', name: 'src', folder: true),
+          RemoteFile(id: 'f3', name: 'readme.md', size: 7),
+        ],
+      };
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await openNasInbox(tester);
+    await tester.tap(find.text('project'));
+    await settle(tester);
+    expect(find.text('Links aren’t listed.'), findsOneWidget);
+
+    await tester.longPress(find.text('src'));
+    await settle(tester);
+    await tester.tap(find.text('readme.md'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Share selected files'));
+    await settle(tester);
+    await tester.tap(find.text('Create link'));
+    await settle(tester);
+    expect(core.calls, contains('machines.inboxShare m1 d2,f3 public 24'));
+    await tester.tapAt(const Offset(4, 4));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Clear selection'));
+    await settle(tester);
+
+    await pickAction(tester, 'readme.md', 'Delete');
+    await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+    await settle(tester);
+    expect(core.calls, contains('machines.inboxDelete m1 f3'));
+    expect(find.text('readme.md'), findsNothing);
+    // Back on the Inbox, it is read again.
+    core.calls.clear();
+    await tester.pageBack();
+    await settle(tester);
+    expect(core.calls, contains('machines.inbox m1 '));
+  });
+
+  testWidgets('a folder that is gone says so', (tester) async {
+    final core = FakeCore()..remoteFiles = const [project];
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await openNasInbox(tester);
+    await tester.tap(find.text('project'));
+    await settle(tester);
+    expect(find.text('It was removed.'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+  });
+
+  testWidgets('selected files and folders are shared as one link', (
+    tester,
+  ) async {
+    final core = FakeCore()..remoteFiles = [project, ...files];
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await openNasInbox(tester);
+    await tester.longPress(find.text('project'));
+    await settle(tester);
+    await tester.tap(find.text('notes.txt'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Share selected files'));
+    await settle(tester);
+    expect(find.text('Share 2 files and folders'), findsOneWidget);
+    await tester.tap(find.text('Create link'));
+    await settle(tester);
+    expect(core.calls, contains('machines.inboxShare m1 d1,f2 12 public 24'));
+  });
+
+  testWidgets('the machine sends selected files to another one', (
+    tester,
+  ) async {
+    final core = FakeCore()
+      ..onMachines = (() async => MachineList([nas, studio]))
+      ..remoteFiles = [project, ...files]
+      ..sendStates = ['sent', 'sending', 'failed'];
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await openNasInbox(tester);
+    await tester.longPress(find.text('project'));
+    await settle(tester);
+    await tester.tap(find.text('notes.txt'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Send selected files'));
+    await settle(tester);
+    expect(find.text('Send 2 files and folders to'), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('studio-workstation'),
+      ),
+    );
+    await settle(tester);
+    await tester.tap(find.text('Send to studio-workstation'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(core.calls, contains('machines.inboxSend m1 d1,f2 ${studio.id}'));
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+    // Only the one still on its way is asked about again.
+    expect(core.calls, contains('machines.inboxSend m1 f2 ${studio.id} s1'));
+    expect(
+      find.text(
+        '1 of 2 not sent. nas couldn’t send it. Run pb send there to see why.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('the machine sends to a phone and to an offline computer', (
+    tester,
+  ) async {
+    final core = FakeCore()
+      ..onMachines = (() async => MachineList([nas, laptop]))
+      ..otherPhones = const [Phone(id: 'p1', name: 'Pixel 9')]
+      ..remoteFiles = files
+      // The first answers of both, then what each poll finds.
+      ..sendStates = ['sending', 'sending', 'sent', 'sent'];
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await openNasInbox(tester);
+    await pickAction(tester, 'notes.txt', 'Send to…');
+    Finder inSheet(String text) => find.descendant(
+      of: find.byType(BottomSheet),
+      matching: find.text(text),
+    );
+    expect(inSheet('nas'), findsNothing);
+    await tester.tap(inSheet('laptop'));
+    await settle(tester);
+    await tester.tap(inSheet('Pixel 9'));
+    await settle(tester);
+    expect(core.calls, contains('files.keepers m2 from m1'));
+    expect(
+      find.text(
+        'laptop is offline. nas keeps the files, encrypted, for up to 7 days and sends them when laptop is back. nas must be on at that time.',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Send to 2 machines'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+    expect(core.calls.where((c) => c.startsWith('machines.inboxSend')), [
+      'machines.inboxSend m1 f2 m2 holder m1',
+      'machines.inboxSend m1 f2 p1 phone',
+      'machines.inboxSend m1 f2 m2 s1 holder m1',
+      'machines.inboxSend m1 f2 p1 s1 phone',
+    ]);
+    expect(
+      find.text(
+        'nas has notes.txt for laptop and sends it when laptop is back. nas must be on at that time. '
+        'Waiting on nas. Open Paperboat on Pixel 9 to receive; nas must be online then.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a folder is sent on to a phone', (tester) async {
+    final core = FakeCore()
+      ..onMachines = (() async => MachineList([nas]))
+      ..otherPhones = const [Phone(id: 'p1', name: 'Pixel 9', online: true)]
+      ..remoteFiles = const [project]
+      ..sendStates = ['sent'];
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await openNasInbox(tester);
+    await pickAction(tester, 'project', 'Send to…');
+    await tester.tap(find.text('Pixel 9'));
+    await settle(tester);
+    await tester.tap(find.text('Send to Pixel 9'));
+    await settle(tester);
+    expect(core.calls, contains('machines.inboxSend m1 d1 p1 phone'));
+    expect(find.text('Sent project to Pixel 9'), findsOneWidget);
+  });
+
   testWidgets('an offline machine says so and offers Try again', (
     tester,
   ) async {
@@ -267,12 +541,12 @@ void main() {
     await openNasInbox(tester);
     // The Files screen under it keeps its own rows; only the machine's Inbox is asked about.
     final loading = find.descendant(
-      of: find.byType(RemoteInboxSection),
+      of: find.byType(ListingSection),
       matching: find.byType(Skeleton),
     );
     expect(loading, findsWidgets);
 
-    await tester.pump(RemoteInboxModel.loadTimeout);
+    await tester.pump(ListingModel.loadTimeout);
     await settle(tester);
     expect(
       find.textContaining('could not read this machine’s Inbox'),
@@ -341,11 +615,11 @@ void main() {
     await openNasInbox(tester);
 
     await pickAction(tester, 'backup.tar', 'Share link…');
-    await tester.tap(find.text('Only you'));
-    await tester.tap(find.text('8 hours'));
+    await tester.tap(find.text('Only me'));
+    await tester.tap(find.text('In 8 hours'));
     await tester.tap(find.text('Create link'));
     await settle(tester);
-    expect(core.calls, contains('machines.inboxShare m1 f1 private 8'));
+    expect(core.calls, contains('machines.inboxShare m1 f1 2048 private 8'));
     expect(find.text('https://share.example.test/f/f1'), findsOneWidget);
     // The link sits in a read-only field with its copy button inside; no Done, and the line says who and until when.
     final dialog = find.byType(AlertDialog);
@@ -360,7 +634,7 @@ void main() {
     );
     await tester.tap(find.byTooltip('Copy link'));
     await settle(tester);
-    expect(find.text('Copied link'), findsOneWidget);
+    expect(find.text('Link copied'), findsOneWidget);
     // Open and Share are one row at the dialog's right edge.
     final open = tester.getRect(
       find.descendant(of: dialog, matching: find.text('Open')),
@@ -386,7 +660,7 @@ void main() {
       final now = DateTime.utc(2026, 12, 21, 12);
       expect(
         expiryText(now.add(const Duration(hours: 3)), now),
-        'expires in 3 h',
+        'expires in 3 hours',
       );
       expect(
         expiryText(now.add(const Duration(hours: 30)), now),

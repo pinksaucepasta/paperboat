@@ -25,11 +25,12 @@ import { sections } from "@/lib/sections"
 import { EnvUnlock } from "@/components/environment/env-unlock"
 import { TokenOnce } from "@/components/recipes/token-once"
 import { SchemaHelp } from "@/components/schema-help"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { Textarea } from "@/components/ui/textarea"
 import { ErrorMessage } from "@/components/error-reference"
+import { TextButton } from "@/components/text-button"
 import { useShellState } from "@/lib/use-shell-state"
 
 const maxBytes = 64 << 10
@@ -139,7 +140,7 @@ export function RecipeEditor({ recipe, start }: { recipe?: Recipe; start?: { nam
         }}
       >
         {!recipe && (
-          <Field className="max-w-md gap-1.5">
+          <Field className="gap-1.5">
             <FieldLabel htmlFor="recipe-name">Name</FieldLabel>
             <Input
               id="recipe-name"
@@ -197,14 +198,10 @@ export function RecipeEditor({ recipe, start }: { recipe?: Recipe; start?: { nam
           <ul className="flex flex-col gap-1 text-sm text-destructive" data-recipe-errors>
             {found.map((item, index) => (
               <li key={index}>
-                <button
-                  type="button"
-                  className="text-left underline-offset-2 hover:underline"
-                  onClick={() => jump(item)}
-                >
+                <TextButton className="text-left underline-offset-2 hover:underline" onClick={() => jump(item)}>
                   {item.line > 0 ? `${item.line}:${item.column} ` : ""}
                   {item.message}
-                </button>
+                </TextButton>
               </li>
             ))}
           </ul>
@@ -232,6 +229,7 @@ export function RecipeEditor({ recipe, start }: { recipe?: Recipe; start?: { nam
             variant="outline"
             size="lg"
             disabled={save.isPending}
+            nativeButton={false}
             render={<Link href={recipe ? `${listPath}/${recipe.name}` : listPath} />}
           >
             Cancel
@@ -248,7 +246,9 @@ export function RecipeEditor({ recipe, start }: { recipe?: Recipe; start?: { nam
         </div>
       </form>
       {/* Outside the form: the card is a form of its own, and a nested one would submit this one (password in the URL). */}
-      {locked && <EnvUnlock title="This recipe reads vaults. Unlock your variables to give it their keys, then save again." />}
+      {locked && (
+        <EnvUnlock title="This recipe reads vaults. Unlock your variables to give it their keys, then save again." />
+      )}
     </div>
   )
 }

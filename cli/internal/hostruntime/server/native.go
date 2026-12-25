@@ -296,6 +296,9 @@ func (c *nativeConnection) WriteStructured(frame protocol.Frame) error {
 	if err != nil {
 		return err
 	}
+	if len(data) > nativeproto.MaxRecordSize {
+		return &protocol.Error{Code: protocol.Oversized}
+	}
 	return nativeproto.WriteRecord(c.control, nativeproto.RecordStructured, data, true)
 }
 

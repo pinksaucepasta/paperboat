@@ -167,7 +167,7 @@ class Polls(unittest.TestCase):
         self.assertEqual(sorted(listed - set(refetch_files())), [], 'sweep.mjs names a file with no poll')
 
     def test_each_table_interval_is_in_its_source(self):
-        constants = {'terminalRefreshMs': 60000}  # intervals the source names, not spells
+        constants = {'terminalRefreshMs': 60000, 'domainsRefresh': 5000}  # intervals the source names, not spells
         for poll in node('s.POLLS'):
             text = (CONSOLE / poll['source']).read_text(encoding='utf-8')
             wanted = poll['every'] * 1000

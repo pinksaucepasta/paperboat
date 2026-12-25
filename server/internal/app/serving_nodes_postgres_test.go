@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
@@ -39,7 +39,7 @@ func (f *wildcardFixture) workspace(name string, regions ...string) []string {
 			f.exec(query, id)
 		}
 	})
-	proof := previewattachment.MachineProof{UserID: id, MachineID: id, OperationID: "operation_serving", InstallationGeneration: 1}
+	proof := carrierauth.MachineProof{UserID: id, MachineID: id, OperationID: "operation_serving", InstallationGeneration: 1}
 	out, err := (&runtimeattachment.Service{DB: f.store}).Attach(context.Background(), proof, runtimewire.Request{OperationID: proof.OperationID, ProcessID: "process_serving", WorkerGeneration: 1, InstallationGeneration: 1, RuntimeListenPort: 48080})
 	if err != nil {
 		f.t.Fatal(err)
@@ -78,7 +78,7 @@ func TestServingNodesAreTheSameInDNSAndAttach(t *testing.T) {
 	a, b, c := "wc_a_"+f.stamp, "wc_b_"+f.stamp, "wc_c_"+f.stamp
 	f.sync()
 	published := map[string]bool{}
-	for _, address := range f.public.calls[0].Addresses {
+	for _, address := range f.published.calls[0].Addresses {
 		published[ipOf[address]] = true
 	}
 	for name, pair := range map[string][]string{"one": {a, b}, "two": {c, a}} {

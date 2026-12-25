@@ -16,6 +16,12 @@ func Jitter(d time.Duration) time.Duration {
 	return d/2 + time.Duration(rand.Int64N(int64(d)))
 }
 
+// Spread shortens the period d of repeated work by up to a fifth. With an exact period, machines that once ran together
+// (a server restart holds them all up) ran together every time after, and each burst held up and gathered more.
+func Spread(d time.Duration) time.Duration {
+	return d - time.Duration(rand.Int64N(max(1, int64(d/5))))
+}
+
 // Retry is the wait before retry n (1 for the first) of a failing call: base doubling to max, then
 // jittered. n below 1 counts as 1.
 func Retry(n int, base, max time.Duration) time.Duration {

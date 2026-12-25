@@ -11,7 +11,9 @@ describe("callbackRetry (G-02)", () => {
     expect(later?.location).toContain("attempt=5")
   })
   test("gives up after the last attempt", () => {
-    expect(callbackRetry(new URL(`https://c.test/auth/callback?code=a&state=b&attempt=${maxCallbackRetries}`), "1")).toBeUndefined()
+    expect(
+      callbackRetry(new URL(`https://c.test/auth/callback?code=a&state=b&attempt=${maxCallbackRetries}`), "1"),
+    ).toBeUndefined()
   })
   test("the page refreshes to the escaped address", () => {
     const page = callbackRetryPage('/auth/callback?code=a"b&attempt=1', 4)

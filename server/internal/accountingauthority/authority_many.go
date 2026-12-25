@@ -160,7 +160,7 @@ func retainTx(ctx context.Context, tx *db.Tx, node string, bindings []Binding, c
 		b := bindings[i]
 		authority[k], environment[k], route[k], revision[k] = b.ID, b.Environment, b.Route, b.Revision
 		workspace[k], user[k] = workspaces[b.Team+"\x00"+b.User].id, b.User
-		issued[k], expires[k], retain[k] = b.IssuedAt, b.ExpiresAt, b.ExpiresAt.Add(2*DeliveryWindow)
+		issued[k], expires[k], retain[k] = b.IssuedAt, b.ExpiresAt, b.ExpiresAt.Add(retention)
 	}
 	written, err := tx.Query(ctx, `INSERT INTO usage_accounting_authorities(
  authority_id,edge_node_id,environment_id,route_id,route_revision,workspace_id,

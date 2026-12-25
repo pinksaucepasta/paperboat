@@ -25,4 +25,5 @@ const json = { "content-type": "application/json" }
 export const markNoticesRead = (ids: string[]) =>
   apiAction("announcements/read", { method: "POST", headers: json, body: JSON.stringify({ ids }) })
 
-export const dismissBanner = (id: string) => apiAction(`announcements/${encodeURIComponent(id)}/dismiss`, { method: "POST" })
+export const dismissBanner = (id: string) =>
+  apiAction(`announcements/${encodeURIComponent(id)}/dismiss`, { method: "POST" })

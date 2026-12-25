@@ -18,6 +18,10 @@ type MachineNames struct {
 	Shared map[string][]string
 	// Workspace is the selected one, whose machines these are.
 	Workspace string
+	// Domains are the domains its machines' names work under, the one to show first at the front. DomainsUnknown: the workspaces
+	// could not be listed.
+	Domains        []string
+	DomainsUnknown bool
 }
 
 // maxNamedMachines bounds the name table: the routed limit with room for offline, revoked and deleted machines.

@@ -2,6 +2,7 @@ package inbox
 
 import (
 	"errors"
+	"runtime"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
@@ -18,12 +19,41 @@ func TestOwnedFileNameCoversTheInboxsOwnFiles(t *testing.T) {
 		".paperboat-transfer-transfer_0f8e2c1a-9b3d-4e5f-a617-28394a5b6c7d.part.bak": false,
 		".paperboat-inbox-probe-123":                                                 true,
 		"..paperboat-receipts.json5577006791947779410":                               true, // atomicfile temporary (Unix)
+		".paperboat-links.json":                                                      true,
+		".paperboat-links.lock":                                                      true,
+		"..paperboat-links.json5577006791947779410":                                  true,
+		".paperboat-links.json.bak":                                                  false,
 		".paperboat-0123456789abcdef0123456789abcdef":                                true, // atomicfile temporary (Windows)
 		"report.pdf":                   false,
 		".paperboat-receipts.json.bak": false,
+		".paperboat-unpack-transfer_0f8e2c1a-9b3d-4e5f-a617-28394a5b6c7d": true,
+		".transfer_0f8e2c1a-9b3d-4e5f-a617-28394a5b6c7d.publish":          true,
+		".self_0123456789abcdef.publish":                                  true,
+		".notes.publish":                                                  false,
+		"transfer_0f8e2c1a-9b3d-4e5f-a617-28394a5b6c7d.publish":           false,
+		".pb-folder-0123456789abcdef":                                     true,
+		".pb-folder-notes":                                                false,
+		".paperboat-saved.json":                                           true,
+		".paperboat-saved.json.new":                                       true,
+		".paperboat-saved.json.bak":                                       true,
+		".paperboat-saved-0123456789abcdef.json":                          true,
+		".paperboat-saved-0123456789abcdef.json.new":                      true,
+		".paperboat-saved-notes.json":                                     false,
+		".paperboat-saved-0123456789ABCDEf.json.old":                      false,
+		".paperboat-saved":                                                false,
+		".env":                                                            false,
+		".paperboat":                                                      false,
+		".paperboat-receipts (2).json":                                    false,
 	} {
 		if got := OwnedFileName(name); got != want {
 			t.Fatalf("%q: %v, want %v", name, got, want)
+		}
+	}
+	// Another case of a name is that name where the file system says so.
+	folds := runtime.GOOS == "windows" || runtime.GOOS == "darwin"
+	for _, name := range []string{".Paperboat-Receipts.JSON", ".PAPERBOAT-LINKS.LOCK", ".paperboat-link\u017f.json"} {
+		if got := OwnedFileName(name); got != folds {
+			t.Fatalf("%q: %v, want %v", name, got, folds)
 		}
 	}
 }

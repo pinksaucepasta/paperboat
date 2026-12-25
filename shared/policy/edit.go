@@ -10,14 +10,14 @@ import (
 // The console's per-machine "Manage access" dialog, `pb team machine-grant` and the team ENV
 // grant (`pb team grant ... env`) edit the policy through these functions. A "simple rule" is
 // one they own: exactly one src (role:member or a user), exactly one dst (a machine with machine
-// capabilities, env:team with ENV actions, or a preview or tunnel with inspect/replay), an allow
+// capabilities, env:team with ENV actions, or a tunnel with inspect/replay), an allow
 // list, no ports, no note. Every other
 // rule stays as the file has it.
 
 // SimpleRule is one per-machine or team ENV grant as the simple view shows it.
 type SimpleRule struct {
 	Subject string   // "role:member" or "user:<email>"
-	Target  string   // "machine:<name>", "env:team", "preview:<name>" or "tunnel:<name>"
+	Target  string   // "machine:<name>", "env:team" or "tunnel:<name>"
 	Allow   []string // sorted actions
 }
 
@@ -43,7 +43,7 @@ func simple(r Rule) (SimpleRule, bool) {
 	switch kind, _, _ := strings.Cut(r.Dst[0], ":"); {
 	case r.Dst[0] == "env:team":
 		actions = ENVActions
-	case kind == "preview" || kind == "tunnel":
+	case kind == "tunnel":
 		actions = ResourceActions
 	case kind != "machine" || r.Dst[0] == "machine:*" || r.Dst[0] == "machine:":
 		return SimpleRule{}, false

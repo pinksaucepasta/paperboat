@@ -1,7 +1,16 @@
 import { describe, expect, test } from "bun:test"
 import { TerminalOutputFlow } from "../../public/terminal/output-flow.js"
 
-type Event = { type: string; connection_id: string; channel?: number; stream_id?: number; start_sequence?: string; next_sequence?: string; data?: Uint8Array; screen?: Uint8Array }
+type Event = {
+  type: string
+  connection_id: string
+  channel?: number
+  stream_id?: number
+  start_sequence?: string
+  next_sequence?: string
+  data?: Uint8Array
+  screen?: Uint8Array
+}
 
 // The page returns a batch's credit after it has handled it; here that is the next tick.
 function flowWithConsumer() {
@@ -90,11 +99,23 @@ describe("worker output flow", () => {
       schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
       cancel: () => undefined,
     })
-    const attached = { type: "attached", connection_id: "c", screen: new Uint8Array(), columns: 80, rows: 24, resumed: true }
+    const attached = {
+      type: "attached",
+      connection_id: "c",
+      screen: new Uint8Array(),
+      columns: 80,
+      rows: 24,
+      resumed: true,
+    }
     expect(flow.push(attached as Event)).toBe(true)
     const chunk = 4 << 10
     for (let n = 0; n < 16; n++) {
-      const replay = { ...output(0), start_sequence: String(n * chunk), next_sequence: String((n + 1) * chunk), data: new Uint8Array(chunk) }
+      const replay = {
+        ...output(0),
+        start_sequence: String(n * chunk),
+        next_sequence: String((n + 1) * chunk),
+        data: new Uint8Array(chunk),
+      }
       expect(flow.push(replay)).toBe(true)
     }
     flow.flush()
@@ -114,7 +135,8 @@ describe("worker output flow", () => {
       setTimer: (() => 1) as unknown as typeof setTimeout,
       clearTimer: () => undefined,
     })
-    for (let n = 0; n < 5000; n++) expect(flow.push({ ...output(n), channel: n % 2 === 0 ? 1 : 3, data: new Uint8Array(40 << 10) })).toBe(true)
+    for (let n = 0; n < 5000; n++)
+      expect(flow.push({ ...output(n), channel: n % 2 === 0 ? 1 : 3, data: new Uint8Array(40 << 10) })).toBe(true)
     expect(overflowed).toBe(0)
     expect(flow.lagging).toBe(true)
     expect(resyncs).toBe(1) // asked for a screen once, however much more output was dropped
@@ -172,7 +194,8 @@ describe("worker output flow", () => {
       }) as unknown as typeof setTimeout,
       clearTimer: () => undefined,
     })
-    for (let n = 0; n < 5000 && !timer; n++) flow.push({ ...output(n), channel: n % 2 === 0 ? 1 : 3, data: new Uint8Array(40 << 10) })
+    for (let n = 0; n < 5000 && !timer; n++)
+      flow.push({ ...output(n), channel: n % 2 === 0 ? 1 : 3, data: new Uint8Array(40 << 10) })
     expect(overflowed).toBe(0)
     timer!()
     expect(overflowed).toBe(1)

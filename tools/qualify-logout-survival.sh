@@ -35,6 +35,6 @@ inside 'for s in $(loginctl list-sessions --no-legend | awk "\$3==\"tester\" {pr
 inside 'systemctl is-active --quiet paperboatd.service' || fail "paperboatd stopped at logout"
 
 step "uninstall removes the daemon and the command"
-inside_user '/usr/local/bin/pb uninstall --confirmation "UNINSTALL PAPERBOAT" --hostname "$(hostname)"' > "$work/uninstall" 2>&1 || { tail -20 "$work/uninstall"; fail "uninstall failed"; }
+inside_user '/usr/local/bin/pb uninstall --yes' > "$work/uninstall" 2>&1 || { tail -20 "$work/uninstall"; fail "uninstall failed"; }
 inside '! test -e /etc/systemd/system/paperboatd.service && ! test -e /usr/local/bin/pb' || fail "uninstall left the daemon unit or the command"
 echo "PASS logout survival on $base ($(inside 'uname -m'))"

@@ -17,7 +17,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
-	"github.com/pinksaucepasta/paperboat/server/internal/billing"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
@@ -71,7 +70,7 @@ func TestAuthLoginMeCSRFLogoutAndAudit(t *testing.T) {
 
 	var auditCount int
 	if err := store.SQL().QueryRowContext(context.Background(), `
-SELECT count(*) FROM paperboat.audit_events WHERE event_type IN ('auth.login', 'auth.logout')`).Scan(&auditCount); err != nil {
+SELECT count(*) FROM paperboat.audit_events WHERE event_type IN ('user.signed_in', 'user.signed_out')`).Scan(&auditCount); err != nil {
 		t.Fatal(err)
 	}
 	if auditCount < 2 {
@@ -164,7 +163,7 @@ func TestWorkOSCallbackRejectsMissingState(t *testing.T) {
 func TestCookieWriteRequiresCSRFButPersonalFreeNeedsNoSubscription(t *testing.T) {
 	store, router := newAuthIntegrationRouter(t)
 	cookies := loginCookies(t, router, "workos_free:free@example.com:Free User")
-	accounts := auth.NewService(store, audit.NewWriter(store), testauth.FakeWorkOSVerifier{}, []string{"test-session-key"}, true, "https://login.example.test")
+	accounts := auth.NewService(store, audit.NewWriter(store), testauth.FakeSignInVerifier{}, []string{"test-session-key"}, true, "https://login.example.test")
 	protected := authTestOriginHandler{next: requireAuth(accounts, requireCSRF(accounts, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })))}
 	for _, withCSRF := range []bool{false, true} {
 		r := httptest.NewRequest(http.MethodPost, "/personal-action", strings.NewReader(`{}`))
@@ -210,7 +209,7 @@ func TestSafeIntegrationTestDSNRequiresTestLikeDatabaseName(t *testing.T) {
 	}
 }
 
-func newAuthIntegrationRouter(t *testing.T) (*db.DB, http.Handler) {
+func newAuthIntegrationRouter(t *testing.T, change ...func(*Options)) (*db.DB, http.Handler) {
 	t.Helper()
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
@@ -229,18 +228,14 @@ func newAuthIntegrationRouter(t *testing.T) (*db.DB, http.Handler) {
 	}
 	resetIntegrationTables(t, store)
 	auditWriter := audit.NewWriter(store)
-	service := auth.NewService(store, auditWriter, testauth.FakeWorkOSVerifier{}, []string{"test-session-key"}, true, "https://login.example.test")
+	service := auth.NewService(store, auditWriter, testauth.FakeSignInVerifier{}, []string{"test-session-key"}, true, "https://login.example.test")
 	machineService := auth.NewDeviceService(store, auditWriter, config.Default().CLIAuth, []string{"test-machine-hash-key"})
 	machineService.ConfigureAuthorizationEncryptionKey("test-enrollment-key")
-	billingService := billing.NewWorkspaceService(store, nil, "test-billing-key")
-	if err := billingService.InitializeAllowancePolicy(context.Background(), nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	userMachineService := usermachines.New(store, auditWriter, usermachines.Policy{PairingLifetime: 10 * time.Minute}, billingService)
+	userMachineService := usermachines.New(store, auditWriter, usermachines.Policy{PairingLifetime: 10 * time.Minute}, openSeat{})
 	userMachineService.ConfigureInstallationEncryption("test-enrollment-key")
 	machineService.SetEnroller(usermachines.DeviceEnroller{Service: userMachineService})
 	cfg := config.Default()
-	return store, authTestOriginHandler{next: NewRouter(Options{
+	options := Options{
 		Config: cfg,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		ReadinessChecker: readinessFunc(func(context.Context) error {
@@ -249,10 +244,13 @@ func newAuthIntegrationRouter(t *testing.T) (*db.DB, http.Handler) {
 		Auth:                 service,
 		DeviceAuth:           machineService,
 		AccountPreferences:   accountprefs.New(store),
-		WorkspaceBilling:     billingService,
 		Machines:             userMachineService,
-		EnvironmentVariables: environment.NewService(store, nil, nil, "http://127.0.0.1:8080"),
-	})}
+		EnvironmentVariables: environment.NewService(store, "http://127.0.0.1:8080"),
+	}
+	for _, f := range change {
+		f(&options)
+	}
+	return store, authTestOriginHandler{next: NewRouter(options)}
 }
 
 type authTestOriginHandler struct{ next http.Handler }
@@ -279,7 +277,7 @@ BEGIN
 	INTO tables
 	FROM pg_tables
 	WHERE schemaname = 'paperboat'
-	  AND tablename NOT IN ('schema_migrations', 'goose_db_version');
+	  AND tablename NOT IN ('schema_migrations', 'goose_db_version', 'proof_nonces_since');
 
 	IF tables IS NOT NULL THEN
 		EXECUTE 'TRUNCATE TABLE ' || tables || ' CASCADE';
@@ -460,13 +458,20 @@ func TestAccountPreferencesFileTransferModePostgres(t *testing.T) {
 	if code, body := call(http.MethodPatch, `{"file_transfer_mode":"unlimited"}`); code != http.StatusOK || !strings.Contains(body, `"file_transfer_mode":"unlimited"`) {
 		t.Fatalf("restore unlimited: %d %s", code, body)
 	}
+	// The terminal theme is Automatic until one is chosen, changes alone and keeps the rest.
+	if code, body := call(http.MethodGet, ""); code != http.StatusOK || !strings.Contains(body, `"terminal_theme":"automatic"`) {
+		t.Fatalf("default terminal theme: %d %s", code, body)
+	}
+	if code, body := call(http.MethodPatch, `{"terminal_theme":"solarized-light"}`); code != http.StatusOK || !strings.Contains(body, `"terminal_theme":"solarized-light"`) || !strings.Contains(body, `"file_transfer_mode":"unlimited"`) {
+		t.Fatalf("set terminal theme: %d %s", code, body)
+	}
 	// A field this route does not have is ignored (a released pb may send one), an invalid value is refused.
-	for _, bad := range []string{`{"file_transfer_mode":"fast"}`, `not json`} {
+	for _, bad := range []string{`{"file_transfer_mode":"fast"}`, `{"terminal_theme":"No Theme"}`, `{"terminal_theme":""}`, `not json`} {
 		if code, body := call(http.MethodPatch, bad); code != http.StatusBadRequest {
 			t.Fatalf("patch %s: %d %s", bad, code, body)
 		}
 	}
-	if code, body := call(http.MethodPatch, `{}`); code != http.StatusOK || !strings.Contains(body, `"file_transfer_mode":"unlimited"`) {
+	if code, body := call(http.MethodPatch, `{}`); code != http.StatusOK || !strings.Contains(body, `"file_transfer_mode":"unlimited"`) || !strings.Contains(body, `"terminal_theme":"solarized-light"`) {
 		t.Fatalf("empty patch must keep the value: %d %s", code, body)
 	}
 	rec := httptest.NewRecorder()
@@ -475,6 +480,32 @@ func TestAccountPreferencesFileTransferModePostgres(t *testing.T) {
 	router.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("cookie patch without CSRF: %d", rec.Code)
+	}
+}
+
+// Where the relays are the server owner's own, transfers are Unlimited and there is no mode to choose.
+func TestNoTransferModeToChooseOnOwnRelaysPostgres(t *testing.T) {
+	_, router := newAuthIntegrationRouter(t, func(o *Options) { o.AccountPreferences.UseOwnRelays() })
+	cookies := loginCookies(t, router, "own:own@example.test:Own")
+	csrfToken := csrfCookie(t, cookies)
+	call := func(method, body string) (int, string) {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(method, "/v1/me/preferences", strings.NewReader(body))
+		addCookies(req, cookies)
+		if method == http.MethodPatch {
+			req.Header.Set(auth.CSRFHeaderName, csrfToken)
+		}
+		router.ServeHTTP(rec, req)
+		return rec.Code, rec.Body.String()
+	}
+	if code, body := call(http.MethodGet, ""); code != http.StatusOK || !strings.Contains(body, `"file_transfer_mode":"unlimited"`) {
+		t.Fatalf("preference: %d %s", code, body)
+	}
+	if code, body := call(http.MethodPatch, `{"file_transfer_mode":"automatic"}`); code != http.StatusNotFound || !strings.Contains(body, `"not_on_this_server"`) {
+		t.Fatalf("change: %d %s", code, body)
+	}
+	if code, body := call(http.MethodPatch, `{"env_names_listable":false}`); code != http.StatusOK || !strings.Contains(body, `"file_transfer_mode":"unlimited"`) {
+		t.Fatalf("another preference: %d %s", code, body)
 	}
 }
 

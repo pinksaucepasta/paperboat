@@ -1,6 +1,5 @@
 // Package ingressprojection projects the current publication authority into the exact connector and
-// target that an edge may forward to: durable tunnel resources and ephemeral previews each yield a
-// restricted route. The result must be combined with an independently checked browser or native grant;
+// target that an edge may forward to: each tunnel route, of a lasting or a temporary tunnel, yields a restricted route. The result must be combined with an independently checked browser or native grant;
 // it never authorizes a viewer by itself.
 package ingressprojection
 
@@ -24,8 +23,6 @@ import (
 
 // SQLIngressSource projects current publication authority and retains its minimal
 // accounting binding for delayed signed usage.
-// Existing tunnel tables represent durable resources. Ephemeral creation and
-// public TCP allocation will supply their own persisted lifecycle fields.
 type SQLIngressSource struct {
 	DB    *db.DB
 	Quota accountingauthority.QuotaChecker
@@ -82,22 +79,14 @@ func (s SQLIngressSource) Edge(ctx context.Context, nodeID, epoch string) ([]wir
 		return nil, wire.ErrInvalidInput
 	}
 	s.edge = true
-	durable, err := s.project(ctx, nodeID, epoch, "public", "", "")
-	if err != nil {
-		return nil, err
-	}
-	previews, err := s.publicPreviews(ctx, nodeID, epoch)
-	if err != nil {
-		return nil, err
-	}
-	return append(durable, previews...), nil
+	return s.project(ctx, nodeID, epoch, "public", "", "")
 }
 
 // engineTunnelIngressSQL projects the public (or, for a browser grant, the restricted) authority of
 // tunnel routes served on the endpoint engine (PLAN 3a step 4) for one edge process: the route
 // rides on the agent's runtime carrier, so the decision's connector, session, generations and
 // tunnel id are that carrier's identity, which is what the edge's stream preface carries. The route
-// id names the tunnel route. Parameters: now, edge node, edge epoch, audience, route, hostname.
+// id names the tunnel route. A temporary tunnel is served only while its lease runs. Parameters: now, edge node, edge epoch, audience, route, hostname.
 const engineTunnelIngressSQL = `
 WITH valid_carrier AS MATERIALIZED (
  -- The edge's valid carriers in one pass; the account's edge eligibility runs once per account, not once per route.
@@ -112,23 +101,27 @@ WITH valid_carrier AS MATERIALIZED (
 SELECT t.account_id,environment.id,(ra.admission->'binding'->>'tunnel_id'),t.generation,r.id,r.generation,ra.machine_id,m.installation_generation,
  publication.hostname,CASE WHEN r.protocol IN ('tcp','udp','tls') THEN '' ELSE COALESCE(r.path_prefix,'/') END,r.origin_scheme,r.origin_address,
  r.tls_verification,COALESCE(r.tls_server_name,''),COALESCE(r.tls_ca,''),COALESCE(r.mtls_credential_reference,''),COALESCE(r.tls_pin,''),
- COALESCE(r.public_tcp_listener_id,''),COALESCE(r.public_tcp_port,0),r.protocol,CASE WHEN r.protocol='udp' THEN r.idle_timeout_ms ELSE 0 END,
+ COALESCE(r.public_tcp_listener_id,''),COALESCE(r.public_tcp_port,0),
+ CASE WHEN r.protocol IN ('tcp','udp') THEN COALESCE(t.entry_region,'') ELSE '' END,
+ r.protocol,CASE WHEN r.protocol='udp' THEN r.idle_timeout_ms ELSE 0 END,
  publication.publication_id,publication.publication_generation,
  x.edge_node_id,x.edge_process_epoch,(c.admission->'binding'->>'connector_id'),c.session_id,c.process_generation,
  (c.admission->'binding'->>'config_generation')::bigint,c.generation,viewer_policy.viewer_policy_generation,
- LEAST($1::timestamptz + interval '10 seconds',t.expires_at,identity.expires_at,c.expires_at,node.registry_expires_at,node.last_heartbeat_at+interval '15 seconds')
+ LEAST($1::timestamptz + interval '10 seconds',t.expires_at,l.lease_deadline,identity.expires_at,c.expires_at,node.registry_expires_at,node.last_heartbeat_at+interval '15 seconds')
 FROM endpoint_edge_assignments x
-JOIN endpoints e ON e.id=x.endpoint_id AND e.kind='tunnel' AND e.desired_state='active'
+JOIN endpoints e ON e.id=x.endpoint_id AND e.desired_state='active'
 JOIN tunnels t ON t.id=e.tunnel_id
+JOIN users owner ON owner.id=t.account_id AND owner.status='active'
+LEFT JOIN tunnel_leases l ON l.tunnel_id=t.id
 JOIN endpoint_routes er ON er.id=x.route_id
 JOIN tunnel_routes r ON r.id=er.tunnel_route_id AND r.tunnel_id=t.id
 -- A lateral lookup by route id, fenced (OFFSET 0): under this query's written join order a plain join to the view
 -- recomputed it over every route in the database for each row.
 CROSS JOIN LATERAL (SELECT v.effective_access_mode,v.viewer_policy_generation FROM paperboat.current_tunnel_route_viewer_policy v WHERE v.route_id=r.id OFFSET 0) viewer_policy
-LEFT JOIN LATERAL (
+JOIN LATERAL (
  SELECT COALESCE(r.match_hostname,substring(t.stable_endpoint from 9)) AS hostname,r.id AS publication_id,r.generation AS publication_generation
- WHERE paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)='managed-only' OR r.protocol IN ('tcp','udp')
- OR (r.match_type='exact' AND EXISTS(SELECT 1 FROM tunnel_domains exact_domain WHERE exact_domain.account_id=t.account_id AND exact_domain.tunnel_id=t.id AND exact_domain.route_id=r.id AND exact_domain.hostname=r.match_hostname AND exact_domain.deleted_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=exact_domain.workspace_domain_id AND wd.ownership_state='verified') AND exact_domain.conflict_state='clear' AND exact_domain.match_type='exact' AND (r.protocol='http' OR(exact_domain.certificate_strategy='none' AND exact_domain.certificate_state='not_applicable'))))
+ WHERE EXISTS(SELECT 1 FROM paperboat.tunnel_has_name(t.id,COALESCE(r.match_hostname,substring(t.stable_endpoint from 9))) n
+  WHERE n.custom OR r.protocol IN ('tcp','udp') OR paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)='managed-only')
  UNION ALL
  SELECT d.hostname,d.id,d.generation FROM tunnel_domains d
  WHERE r.protocol IN ('http','tls') AND d.account_id=t.account_id
@@ -146,7 +139,7 @@ JOIN runtime_carrier_attachments ra ON ra.machine_id=e.agent_machine_id AND ra.e
  AND ra.edge_process_epoch=x.edge_process_epoch
  AND ra.agent_capabilities @> ARRAY['endpoints','tunnel_endpoints']::text[]
 -- The assignment's carrier, and during a worker handover's bounded overlap the carrier it replaced: the edge
--- keeps the route there until the new carrier serves it (migrations 227, 228; preview_ingress.go).
+-- keeps the route there until the new carrier serves it (migrations 227, 228).
 CROSS JOIN LATERAL (
  SELECT ra.admission,ra.session_id,ra.worker_generation AS process_generation,x.generation,ra.expires_at WHERE ra.session_id=x.carrier_session_id
  UNION ALL
@@ -160,16 +153,17 @@ JOIN machine_control_sessions identity ON identity.machine_id=m.id AND identity.
 JOIN control_tunnel_nodes node ON node.id=x.edge_node_id AND node.process_epoch=x.edge_process_epoch
 WHERE x.edge_node_id=$2 AND x.edge_process_epoch=$3 AND x.desired='active' AND node.tunnel_endpoints_epoch=x.edge_process_epoch
  AND ra.route_id IN (SELECT route_id FROM valid_carrier)
- AND (t.owner_team_id IS NULL OR paperboat.workspace_tunnel_management_allowed(t.account_id,t.owner_team_id,t.id))
+ AND (t.owner_team_id IS NULL OR (paperboat.team_paid_entitled(t.owner_team_id) AND paperboat.workspace_tunnel_stands(t.account_id,t.owner_team_id,t.id)))
+ AND (l.tunnel_id IS NULL OR (l.end_reason IS NULL AND l.lease_deadline>$1))
  AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>$1)
  AND environment.desired_state='active' AND environment.revoked_at IS NULL
  AND viewer_policy.effective_access_mode=$4
  AND ($5::text='' OR r.id=$5)
  AND ($6::text='' OR publication.hostname=$6)
- AND r.desired_state='active' AND r.deleted_at IS NULL AND r.protocol IN ('http','tcp','udp','tls')
+ AND r.desired_state='active' AND r.deleted_at IS NULL AND r.protocol IN ('http','tcp','udp','tls') AND paperboat.tunnel_path_prefix_valid(r.path_prefix)
  AND (r.protocol<>'tls' OR r.match_hostname=substring(t.stable_endpoint from 9))
  AND (r.match_type IN ('managed','exact') OR ($4<>'public' AND r.match_type='catch_all'))
- AND ((r.protocol='http' AND r.origin_scheme IN ('http','https','h2c')) OR (r.protocol IN ('tcp','tls') AND r.origin_scheme='tcp') OR (r.protocol='udp' AND r.origin_scheme='udp'))
+ AND ((r.protocol='http' AND r.origin_scheme IN ('http','https','h2c','unix','file')) OR (r.protocol IN ('tcp','tls') AND r.origin_scheme='tcp') OR (r.protocol='udp' AND r.origin_scheme='udp'))
  AND r.tls_verification IN ('not_applicable','system','custom_ca','insecure','pinned')
  AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.state NOT IN ('pending','revoked','deleted')
  AND m.seat_state='occupied' AND m.public_identity_key=ra.public_identity_key
@@ -259,7 +253,7 @@ func (s SQLIngressSource) scanIngressRows(ctx context.Context, now time.Time, qu
 		var d wire.IngressDecision
 		var routeCA string
 		b := &d.Binding
-		if err = rows.Scan(&b.AccountID, &b.EnvironmentID, &b.TunnelID, &b.ResourceGeneration, &b.RouteID, &b.RouteGeneration, &b.HostID, &b.InstallationGeneration, &b.Hostname, &b.PathPrefix, &b.OriginScheme, &b.OriginAddress, &b.TLSVerification, &b.TLSServerName, &routeCA, &b.MTLSCredentialReference, &b.TLSPin, &b.ListenerID, &b.PublicPort, &b.Protocol, &b.IdleTimeoutMS, &b.PublicationID, &b.PublicationGeneration, &d.EdgeNodeID, &d.EdgeProcessEpoch, &d.ConnectorID, &d.SessionID, &d.ProcessGeneration, &d.ConfigGeneration, &d.AssignmentGeneration, &d.PolicyGeneration, &d.ExpiresAt); err != nil {
+		if err = rows.Scan(&b.AccountID, &b.EnvironmentID, &b.TunnelID, &b.ResourceGeneration, &b.RouteID, &b.RouteGeneration, &b.HostID, &b.InstallationGeneration, &b.Hostname, &b.PathPrefix, &b.OriginScheme, &b.OriginAddress, &b.TLSVerification, &b.TLSServerName, &routeCA, &b.MTLSCredentialReference, &b.TLSPin, &b.ListenerID, &b.PublicPort, &b.Entry, &b.Protocol, &b.IdleTimeoutMS, &b.PublicationID, &b.PublicationGeneration, &d.EdgeNodeID, &d.EdgeProcessEpoch, &d.ConnectorID, &d.SessionID, &d.ProcessGeneration, &d.ConfigGeneration, &d.AssignmentGeneration, &d.PolicyGeneration, &d.ExpiresAt); err != nil {
 			return nil, err
 		}
 		b.TLSCASHA256 = wire.OriginCAFingerprint(routeCA) // the agent checks the CA it has against the one authorized
@@ -299,21 +293,22 @@ func completeIngressProjection(d *wire.IngressDecision, now time.Time) error {
 	if b.PublicationGeneration == 0 {
 		b.PublicationGeneration = b.RouteGeneration
 	}
-	b.Lifecycle = wire.TunnelDurable
 	b.Audience = "public"
 	b.ConnectionMethod = "edge"
-	host, port, err := net.SplitHostPort(b.OriginAddress)
-	if err != nil {
-		return wire.ErrIngressDenied
+	if b.OriginScheme != "unix" && b.OriginScheme != "file" {
+		host, port, err := net.SplitHostPort(b.OriginAddress)
+		if err != nil {
+			return wire.ErrIngressDenied
+		}
+		if host == "localhost" {
+			host = "127.0.0.1"
+		}
+		ip := net.ParseIP(host)
+		if ip == nil || !ip.IsLoopback() {
+			return wire.ErrIngressDenied
+		}
+		b.OriginAddress = net.JoinHostPort(ip.String(), port)
 	}
-	if host == "localhost" {
-		host = "127.0.0.1"
-	}
-	ip := net.ParseIP(host)
-	if ip == nil || !ip.IsLoopback() {
-		return wire.ErrIngressDenied
-	}
-	b.OriginAddress = net.JoinHostPort(ip.String(), port)
 	d.Action = "view"
 	d.IssuedAt = now
 	id, err := uuid.NewRandom()

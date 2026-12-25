@@ -1,23 +1,20 @@
 "use client"
 
+import { UserIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { grantMachine, machineCapabilities, moveMachine, teamQuery, type Team } from "@/lib/teams"
 import { NativeSelect } from "@/components/native-select"
 import { ConfirmAction } from "@/components/list-toolbar"
+import { RowMenus } from "@/components/row-menus"
 import { Section } from "@/components/section"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { ErrorMessage } from "@/components/error-reference"
+import { Label } from "@/components/label"
+import { Table } from "@/components/data-table"
 
 type Grant = NonNullable<Team["machine_grants"]>[number]
 type Audience = { account: string }
@@ -40,6 +37,15 @@ function grantedLabels(grant: Grant | undefined) {
   return machineCapabilities.filter((c) => grant.capabilities.includes(c.id)).map((c) => c.label)
 }
 
+function whoHasAccess(team: Team, machineId: string) {
+  const whole = grantedLabels(grantFor(team, machineId, everyone)).length > 0
+  const people = (team.machine_grants ?? []).filter(
+    (g) => g.machine_id === machineId && g.audience === "selected_member" && g.active,
+  ).length
+  const who = [whole && "Team", people > 0 && `${people} ${people === 1 ? "person" : "people"}`]
+  return who.filter(Boolean).join(", ") || "No access"
+}
+
 /**
  * What members may do on the team's machines. Owners and admins (and a machine's owner) choose, per
  * machine, the actions the whole team or one member may use; nothing is allowed until it is granted.
@@ -48,12 +54,12 @@ export function MachineAccess({
   team,
   admin,
   accountId,
-  emails,
+  names,
 }: {
   team: Team
   admin: boolean
   accountId: string | undefined
-  emails: Map<string, string>
+  names: Map<string, string>
 }) {
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState<string | null>(null)
@@ -69,33 +75,42 @@ export function MachineAccess({
         body: "A machine in the team is not usable by members until you grant it. Grant the whole team, or one member, only what they need.",
       }}
     >
-      <ul className="flex flex-col divide-y divide-divider border-b border-divider">
-        {machines.map((m) => {
-          const labels = grantedLabels(grantFor(team, m.machine_id, everyone))
-          const members = (team.machine_grants ?? []).filter(
-            (g) => g.machine_id === m.machine_id && g.audience === "selected_member" && g.active,
-          ).length
-          return (
-            <li key={m.machine_id} className="flex min-h-12 flex-wrap items-center gap-3 py-2 text-sm">
-              <span className="min-w-0 flex-1 basis-60">
-                <span className="font-medium">{m.alias}</span>
-                <span className="block text-muted-foreground">
-                  {labels.length ? `Team: ${labels.join(", ")}` : "No access for the team"}
-                  {members > 0 && ` · ${members} ${members === 1 ? "member" : "members"} with their own access`}
-                </span>
-              </span>
-              <Button variant="outline" onClick={() => setEditing(m.machine_id)}>
-                Manage access
-              </Button>
-              {admin && m.owner_team_id === team.team_id && (
-                <Button variant="outline" onClick={() => setMoving(m.machine_id)}>
-                  Move to Personal
-                </Button>
-              )}
-            </li>
+      <Table
+        data-machine-access
+        lastLine
+        items={machines}
+        rowKey={(m) => m.machine_id}
+        menu={(m, draw) =>
+          admin && m.owner_team_id === team.team_id ? (
+            <RowMenus
+              label={`Actions for ${m.alias}`}
+              entries={[
+                { kind: "item", label: "Move to Personal", icon: UserIcon, onSelect: () => setMoving(m.machine_id) },
+              ]}
+              row={draw}
+            />
+          ) : (
+            draw()
           )
-        })}
-      </ul>
+        }
+        columns={[
+          {
+            header: "Machine",
+            className: "w-1/2",
+            cell: (m) => (
+              <button
+                type="button"
+                aria-label={`Manage access to ${m.alias}`}
+                onClick={() => setEditing(m.machine_id)}
+                className="block w-full truncate text-left font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
+              >
+                {m.alias}
+              </button>
+            ),
+          },
+          { header: "Who has access", cell: (m) => whoHasAccess(team, m.machine_id) },
+        ]}
+      />
       {moving && (
         <ConfirmAction
           open
@@ -120,7 +135,7 @@ export function MachineAccess({
               team={team}
               machineId={machine.machine_id}
               alias={machine.alias}
-              emails={emails}
+              names={names}
               onDone={() => setEditing(null)}
             />
           )}
@@ -134,13 +149,13 @@ export function AccessForm({
   team,
   machineId,
   alias,
-  emails,
+  names,
   onDone,
 }: {
   team: Team
   machineId: string
   alias: string
-  emails: Map<string, string>
+  names: Map<string, string>
   onDone: () => void
 }) {
   const queryClient = useQueryClient()
@@ -178,29 +193,23 @@ export function AccessForm({
     >
       <DialogHeader>
         <DialogTitle>Access to {alias}</DialogTitle>
-        <DialogDescription>
-          Members can use only what is ticked. Access for one member is added to what the whole team has.
-        </DialogDescription>
       </DialogHeader>
       <Field className="gap-1.5">
         <FieldLabel htmlFor="machine-access-audience">Who</FieldLabel>
-        <NativeSelect
-          id="machine-access-audience"
-          value={account}
-          onChange={(event) => setAccount(event.target.value)}
-        >
+        <NativeSelect id="machine-access-audience" value={account} onChange={(event) => setAccount(event.target.value)}>
           <option value="">Everyone in the team</option>
           {people.map((member) => (
             <option key={member.account_id} value={member.account_id}>
-              {emails.get(member.account_id) ?? member.display_name ?? member.account_id}
+              {names.get(member.account_id)}
             </option>
           ))}
         </NativeSelect>
+        {account && <p className="text-xs text-muted-foreground">Added to what the whole team has.</p>}
       </Field>
       <ul className="flex flex-col gap-3">
         {machineCapabilities.map((capability) => (
           <li key={capability.id}>
-            <label className="flex cursor-pointer items-start gap-2.5 text-sm">
+            <Label className="flex cursor-pointer items-start gap-2.5 text-sm">
               <Checkbox
                 className="mt-0.5"
                 checked={checked.includes(capability.id)}
@@ -220,7 +229,7 @@ export function AccessForm({
                   </span>
                 )}
               </span>
-            </label>
+            </Label>
           </li>
         ))}
       </ul>

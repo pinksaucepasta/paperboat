@@ -11,8 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/sharedfolder"
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
 )
 
@@ -69,30 +69,18 @@ type folderEntry struct {
 }
 
 // scanFolder lists what a folder holds in a fixed order (directories before their contents, names sorted), so the same
-// folder always streams the same bytes, which resume relies on.
-func scanFolder(root string, rename func(string) string) ([]folderEntry, *Folder, error) {
+// folder always streams the same bytes, which resume relies on. opened, when set, is root itself, listed in its place.
+func scanFolder(root string, opened *os.Root, rename func(string) string) ([]folderEntry, *Folder, error) {
 	var entries []folderEntry
 	folder := &Folder{}
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	visit := func(rel string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if path == root {
+		if rel == "." {
 			return nil
 		}
-		relative, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		rel := filepath.ToSlash(relative)
-		sent := rel
-		if rename != nil {
-			parts := strings.Split(rel, "/")
-			for i := range parts {
-				parts[i] = rename(parts[i])
-			}
-			sent = strings.Join(parts, "/")
-		}
+		sent := sentPath(rel, rename)
 		switch {
 		case d.IsDir():
 			entries = append(entries, folderEntry{rel: rel, sent: sent, dir: true})
@@ -113,13 +101,71 @@ func scanFolder(root string, rename func(string) string) ([]folderEntry, *Folder
 		if len(entries) > folderEntryLimit {
 			return &FolderEntriesError{Path: root, Limit: folderEntryLimit}
 		}
-		folder.Paths = append(folder.Paths, sent)
-		if sent != rel && filepath.Base(sent) != filepath.Base(rel) {
-			folder.Renamed = append(folder.Renamed, RenamedEntry{From: rel, To: sent})
-		}
+		folder.add(rel, sent)
 		return nil
-	})
+	}
+	var err error
+	if opened != nil {
+		err = fs.WalkDir(opened.FS(), ".", visit)
+	} else {
+		err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			relative, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			return visit(filepath.ToSlash(relative), d, nil)
+		})
+	}
 	return entries, folder, err
+}
+
+// ContentSize is the bytes of the regular files under absolute paths, reading no file. A path that cannot be read
+// counts 0: Prepare names it afterwards.
+func ContentSize(paths []string) int64 {
+	var total int64
+	for _, path := range paths {
+		info, err := os.Lstat(path)
+		if err == nil && info.Mode()&os.ModeSymlink != 0 {
+			// Followed, as Prepare follows a link given on the command line.
+			if path, err = filepath.EvalSymlinks(path); err == nil {
+				info, err = os.Lstat(path)
+			}
+		}
+		switch {
+		case err != nil:
+		case info.IsDir():
+			if entries, _, err := scanFolder(path, nil, nil); err == nil {
+				for _, entry := range entries {
+					total += entry.size
+				}
+			}
+		case info.Mode().IsRegular():
+			total += info.Size()
+		}
+	}
+	return total
+}
+
+// sentPath is rel with each part renamed for the receiver.
+func sentPath(rel string, rename func(string) string) string {
+	if rename == nil {
+		return rel
+	}
+	parts := strings.Split(rel, "/")
+	for i := range parts {
+		parts[i] = rename(parts[i])
+	}
+	return strings.Join(parts, "/")
+}
+
+func (f *Folder) add(rel, sent string) {
+	f.Paths = append(f.Paths, sent)
+	if sent != rel && filepath.Base(sent) != filepath.Base(rel) {
+		f.Renamed = append(f.Renamed, RenamedEntry{From: rel, To: sent})
+	}
 }
 
 // folderStream is the tar of a folder as a ReadSeeker: reading starts a writer that walks the entries once; seeking
@@ -128,9 +174,12 @@ func scanFolder(root string, rename func(string) string) ([]folderEntry, *Folder
 type folderStream struct {
 	root    string
 	entries []folderEntry
-	mu      sync.Mutex
-	pos     int64
-	reader  *io.PipeReader
+	// open opens an entry of a folder that has no path here (PickedFolder) or is never read by path (Limits.Inside);
+	// nil reads it below root.
+	open   func(rel string) (*os.File, error)
+	mu     sync.Mutex
+	pos    int64
+	reader *io.PipeReader
 }
 
 func (s *folderStream) Read(p []byte) (int, error) {
@@ -138,7 +187,7 @@ func (s *folderStream) Read(p []byte) (int, error) {
 	if s.reader == nil {
 		reader, writer := io.Pipe()
 		s.reader = reader
-		go func() { writer.CloseWithError(writeFolderTar(writer, s.root, s.entries)) }()
+		go func() { writer.CloseWithError(s.writeFolderTar(writer)) }()
 	}
 	reader := s.reader
 	s.mu.Unlock()
@@ -187,24 +236,23 @@ func (s *folderStream) Close() error {
 	return nil
 }
 
-// folderModTime is fixed: the receiver does not keep modification times (a single file does not either), and a fixed
-// value keeps the stream identical from one pass to the next.
-var folderModTime = time.Unix(0, 0)
-
-func writeFolderTar(w io.Writer, root string, entries []folderEntry) error {
+func (s *folderStream) writeFolderTar(w io.Writer) error {
 	archive := tar.NewWriter(w)
-	for _, entry := range entries {
-		header := &tar.Header{Name: entry.sent, ModTime: folderModTime, Typeflag: tar.TypeReg, Mode: 0o644, Size: entry.size}
-		if entry.dir {
-			header.Name, header.Typeflag, header.Mode, header.Size = entry.sent+"/", tar.TypeDir, 0o755, 0
-		}
-		if err := archive.WriteHeader(header); err != nil {
+	for _, entry := range s.entries {
+		if err := archive.WriteHeader(transfername.FolderHeader(entry.sent, entry.dir, entry.size)); err != nil {
 			return err
 		}
-		if !entry.dir {
-			if err := copyFolderFile(archive, filepath.Join(root, filepath.FromSlash(entry.rel)), entry.size); err != nil {
-				return err
-			}
+		if entry.dir {
+			continue
+		}
+		var err error
+		if s.open != nil {
+			err = copyPickedFile(archive, entry, s.open)
+		} else {
+			err = copyFolderFile(archive, filepath.Join(s.root, filepath.FromSlash(entry.rel)), entry.size)
+		}
+		if err != nil {
+			return err
 		}
 	}
 	return archive.Close()
@@ -232,14 +280,58 @@ func copyFolderFile(w io.Writer, path string, size int64) error {
 	return nil
 }
 
+// enter opens the folder at rel, slash-separated below top, refusing a link at every step. The caller closes it.
+func enter(top *os.Root, rel string) (*os.Root, error) {
+	dir := top
+	for part := range strings.SplitSeq(rel, "/") {
+		next, err := sharedfolder.Enter(dir, part)
+		if dir != top {
+			dir.Close()
+		}
+		if err != nil {
+			return nil, err
+		}
+		dir = next
+	}
+	return dir, nil
+}
+
+// openBelow is folderStream.open for the folder at rel below top, which is path on disk: every step from top to the file
+// is opened again without following a link, so one put there since the scan, on the folder or inside it, fails the send.
+func openBelow(top *os.Root, rel, path string) func(string) (*os.File, error) {
+	return func(entry string) (file *os.File, err error) {
+		full := rel + "/" + entry
+		at := strings.LastIndexByte(full, '/')
+		dir, err := enter(top, full[:at])
+		if err == nil {
+			file, _, err = sharedfolder.OpenEntry(dir, full[at+1:])
+			dir.Close()
+		}
+		if errors.Is(err, fs.ErrNotExist) {
+			err = &SourceChangedError{Path: filepath.Join(path, filepath.FromSlash(entry))}
+		}
+		return file, err
+	}
+}
+
 // prepareFolder opens a folder for sending: it scans it, hashes the tar stream once (bounded by the file limit, since the
 // folder is one transfer) and leaves a stream positioned at the start.
-func prepareFolder(path string, limits Limits) (Source, error) {
+// With top (Limits.Inside) it is the folder at rel below it, and nothing of it is read by path.
+func prepareFolder(path string, limits Limits, top *os.Root, rel string) (Source, error) {
 	name := filepath.Base(path)
 	if filepath.Dir(path) == path {
 		return Source{}, fmt.Errorf("%s is a drive or file system root; send a folder inside it", path)
 	}
-	entries, folder, err := scanFolder(path, limits.Rename)
+	var opened *os.Root
+	if top != nil {
+		entered, err := enter(top, rel)
+		if err != nil {
+			return Source{}, fmt.Errorf("open folder %s: %w", path, err)
+		}
+		defer entered.Close()
+		opened = entered
+	}
+	entries, folder, err := scanFolder(path, opened, limits.Rename)
 	if err != nil {
 		var tooMany *FolderEntriesError
 		if errors.As(err, &tooMany) {
@@ -255,10 +347,18 @@ func prepareFolder(path string, limits Limits) (Source, error) {
 		return Source{}, &LimitError{Scope: LimitFileBytes, Name: name, Value: content, Limit: limits.MaxFileBytes}
 	}
 	stream := &folderStream{root: path, entries: entries}
+	if top != nil {
+		stream.open = openBelow(top, rel, path)
+	}
+	return folderSource(name, stream, folder, limits.MaxFileBytes)
+}
+
+// folderSource hashes the stream once, at most maxBytes of it, and leaves it at the start.
+func folderSource(name string, stream *folderStream, folder *Folder, maxBytes int64) (Source, error) {
 	hash := sha256.New()
-	read, err := io.CopyBuffer(hash, io.LimitReader(stream, limits.MaxFileBytes+1), make([]byte, 32<<10))
-	if err == nil && read > limits.MaxFileBytes {
-		err = &LimitError{Scope: LimitFileBytes, Name: name, Value: read, Limit: limits.MaxFileBytes}
+	read, err := io.CopyBuffer(hash, io.LimitReader(stream, maxBytes+1), make([]byte, 32<<10))
+	if err == nil && read > maxBytes {
+		err = &LimitError{Scope: LimitFileBytes, Name: name, Value: read, Limit: maxBytes}
 	}
 	if err != nil {
 		_ = stream.Close()

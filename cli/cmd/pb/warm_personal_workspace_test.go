@@ -14,7 +14,7 @@ import (
 // serve the personal workspace (the account's own personal machines) or no command ever uses it.
 func TestPersonalWorkspaceResolvesOwnMachinesFromWarmSnapshot(t *testing.T) {
 	machine := func(id, alias, ownership, owner string) localapi.MachineStatus {
-		return localapi.MachineStatus{ID: id, EnvironmentID: "env_" + id, WorkspaceRoot: "/root", Alias: alias, Ownership: ownership, OwnerAccount: owner, Eligible: true, RuntimeState: "ready", Generation: 2, SelectedPath: "none", TransferReadiness: "unavailable", PreviewReadiness: "unavailable", SSHReadiness: "unavailable", NATMappingIPv4: "unknown", NATMappingIPv6: "unknown", CaptivePortal: "unknown", PMTU: "unknown", RouterProtocol: "unknown", RouterMapping: "unknown", MappingLifetime: "unknown", UpdateHealth: "unknown"}
+		return localapi.MachineStatus{ID: id, EnvironmentID: "env_" + id, WorkspaceRoot: "/root", Alias: alias, Ownership: ownership, OwnerAccount: owner, Eligible: true, RuntimeState: "ready", Generation: 2, SelectedPath: "none", TransferReadiness: "unavailable", LeaseReadiness: "unavailable", SSHReadiness: "unavailable", NATMappingIPv4: "unknown", NATMappingIPv6: "unknown", CaptivePortal: "unknown", PMTU: "unknown", RouterProtocol: "unknown", RouterMapping: "unknown", MappingLifetime: "unknown", UpdateHealth: "unknown"}
 	}
 	snapshot := localapi.Snapshot{Schema: localapi.SnapshotSchemaV1, Generation: 1, ObservedAt: time.Now().UTC(), DaemonState: "ready", DaemonVersion: "dev", Machines: []localapi.MachineStatus{
 		machine("mch_own", "build", "personal", "acct_me"),

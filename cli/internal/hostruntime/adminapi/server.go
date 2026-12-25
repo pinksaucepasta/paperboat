@@ -14,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 )
 
 // ErrNotRoot is what a user-mode paperboatd (no root, usermode.Enabled) answers for a root-only feature. Serve
@@ -66,7 +67,7 @@ func opTimeout(op Op) time.Duration {
 	switch op {
 	case OpStatus, OpUpdateState:
 		return 10 * time.Second
-	case OpUpdateNow, OpUpdateFrom:
+	case OpUpdateNow, OpToServerVersion, OpJoinVersion, OpUpdateFrom:
 		return 17 * time.Minute
 	case OpRecipeBind:
 		return RecipeEnrollLimit + 2*time.Minute // the recipe session and binding around the host child's enroll
@@ -342,6 +343,24 @@ func dispatch(ctx context.Context, request Request, sup Supervisor) (json.RawMes
 		return nil, sup.Repair(ctx)
 	case OpUpdateNow:
 		return sup.UpdateNow(ctx)
+	case OpToServerVersion:
+		var args ToServerVersionArgs
+		if err := decodeArgs(request.Args, &args); err != nil {
+			return nil, err
+		}
+		if args.Agreed != "" && !releaseindex.IsVersion(args.Agreed) {
+			return nil, badRequest("the agreed version is not a release")
+		}
+		return sup.ToServerVersion(ctx, args)
+	case OpJoinVersion:
+		var args JoinVersionArgs
+		if err := decodeArgs(request.Args, &args); err != nil {
+			return nil, err
+		}
+		if !releaseindex.IsVersion(args.Version) {
+			return nil, badRequest("the version is not a release")
+		}
+		return sup.JoinVersion(ctx, args)
 	case OpUpdateState:
 		return sup.UpdateState(ctx)
 	case OpUninstall:
@@ -480,7 +499,10 @@ func validLoginName(name string) bool {
 
 func errorResponse(err error) Response {
 	var bad badRequestError
+	var coded *Error
 	switch {
+	case errors.As(err, &coded):
+		return Response{Code: coded.Code, Error: coded.Message}
 	case errors.As(err, &bad):
 		return Response{Code: CodeBadRequest, Error: bad.message}
 	case errors.Is(err, statedir.ErrNotInstalled):

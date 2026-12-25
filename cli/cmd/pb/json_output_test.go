@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"os"
 	"path/filepath"
@@ -325,19 +325,19 @@ func TestCLIJSONServerValidationRefusalIsNotLocalIO(t *testing.T) {
 	}
 }
 
-// F21-168: at the local service's preview cap the failure names that limit with its own code, not "the service did not
-// keep the preview open: it is restarting" (39 of 1,000 creations on staging).
-func TestPreviewSessionLimitIsTypedAndNamed(t *testing.T) {
-	err := previewFailure(ErrPreviewOwnerSessionUnavailable.Error(), ErrPreviewOwnerSessionUnavailable, preview.ErrOwnerSessionLeaseLimit)
+// F21-168: at the local service's temporary tunnel cap the failure names that limit with its own code, not "the service did not
+// keep the temporary tunnel open: it is restarting" (39 of 1,000 creations on staging).
+func TestTemporarySessionLimitIsTypedAndNamed(t *testing.T) {
+	err := temporaryFailure(ErrTemporaryOwnerSessionUnavailable.Error(), ErrTemporaryOwnerSessionUnavailable, tunnellease.ErrOwnerSessionLeaseLimit)
 	got := classifyCLIJSONError(err)
-	if got.Code != "preview_session_limit_reached" || got.Category != "conflict" || got.StateChanged != false || got.Recovery == "" {
+	if got.Code != "tunnel_session_limit_reached" || got.Category != "conflict" || got.StateChanged != false || got.Recovery == "" {
 		t.Fatalf("classified = %+v", got)
 	}
-	if !strings.Contains(got.Message, "most previews") || strings.Contains(got.Message, "restarting") {
+	if !strings.Contains(got.Message, "most temporary tunnels") || strings.Contains(got.Message, "restarting") {
 		t.Fatalf("message = %q", got.Message)
 	}
-	other := classifyCLIJSONError(previewFailure(ErrPreviewOwnerSessionUnavailable.Error(), ErrPreviewOwnerSessionUnavailable, context.DeadlineExceeded))
-	if other.Code == "preview_session_limit_reached" || !strings.Contains(other.Message, "restarting") {
+	other := classifyCLIJSONError(temporaryFailure(ErrTemporaryOwnerSessionUnavailable.Error(), ErrTemporaryOwnerSessionUnavailable, context.DeadlineExceeded))
+	if other.Code == "tunnel_session_limit_reached" || !strings.Contains(other.Message, "restarting") {
 		t.Fatalf("an unrelated owner-session failure was reported as the limit: %+v", other)
 	}
 }

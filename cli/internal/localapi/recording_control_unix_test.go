@@ -25,7 +25,7 @@ func TestRecordingControlCarriesRefusalCodes(t *testing.T) {
 	answer := error(nil)
 	server, err := NewServer(ServerConfig{SocketPath: socket, OwnerUID: os.Geteuid(), OwnerGID: os.Getegid(), Source: snapshotSourceFunc(func(context.Context) (Snapshot, error) { return validSnapshot(), nil }), RecordingControl: func(_ context.Context, _ Peer, request RecordingControlRequest) (RecordingControlResult, error) {
 		if answer != nil {
-			return RecordingControlResult{}, answer
+			return RecordingControlResult{SessionID: "s1", MachineID: "m1"}, answer
 		}
 		return RecordingControlResult{SessionID: "s1", Recording: &wire.State{ID: "rec_00000000-0000-4000-8000-000000000001", Trigger: wire.TriggerRule, StartedAt: time.Unix(1, 0)}}, nil
 	}})
@@ -45,8 +45,13 @@ func TestRecordingControlCarriesRefusalCodes(t *testing.T) {
 	if result, err := client.RecordingControl(t.Context(), start); err != nil || result.SessionID != "s1" || result.Recording == nil {
 		t.Fatalf("start %+v %v", result, err)
 	}
+	for _, code := range []string{wire.ErrorForbidden, wire.ErrorKeyUnavailable, wire.ErrorOwnerOnly, wire.ErrorInactive} {
+		answer = codedRefusal(code)
+		if result, err := client.RecordingControl(t.Context(), start); err != nil || result.Refusal != code || result.MachineID != "m1" {
+			t.Fatalf("%s reached the CLI as %+v %v", code, result, err)
+		}
+	}
 	for refusal, code := range map[error]string{
-		codedRefusal(wire.ErrorForbidden):                                         wire.ErrorForbidden,
 		codedRefusal("some_host_detail"):                                          "recording_control_unavailable",
 		&RecordingControlError{Code: RecordingAmbiguousCode, Message: "name one"}: RecordingAmbiguousCode,
 	} {

@@ -248,7 +248,7 @@ func TestHTTPServicePanicAbortPrivacyAndRecovery(t *testing.T) {
 
 // An edge holds every machine's carriers at once and counts none of them against a limit: capacity is watched
 // by resource alerts, not a carrier cap (prod 2026-10-23: a cap sized by the accept queue depth, 16, refused
-// the 17th carrier with 503 and new machines could not connect or serve previews).
+// the 17th carrier with 503 and new machines could not connect or serve temporary tunnels).
 func TestHTTPServiceHoldsMoreCarriersThanItsQueueDepth(t *testing.T) {
 	clientTLS, serverTLS, _ := testEndpointCertificates(t)
 	identity := testCarrierIdentity()

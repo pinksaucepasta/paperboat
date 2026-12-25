@@ -17,14 +17,14 @@ func TestBrowserAccessActivateUsesSignedEdgeRequest(t *testing.T) {
 			t.Fatalf("activation request = %s %s %#v", r.Method, r.URL.Path, r.Header)
 		}
 		var input BrowserAuthorizeRequest
-		if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.Host != "p3000-abcdefghijklmnop.preview.example.test" || input.ResourceKind != "lazy_policy" || input.ResourceID != "" || input.RouteID != "" || input.Token != "credential" {
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.Host != "p3000-abcdefghijklmnop.tunnels.example.test" || input.ResourceKind != "lazy_policy" || input.ResourceID != "" || input.RouteID != "" || input.Token != "credential" {
 			t.Fatalf("activation input = %#v err=%v", input, err)
 		}
 		body, _ := json.Marshal(want)
 		return response(http.StatusOK, string(body)), nil
 	})
 	authority := &BrowserAccessClient{HTTP: client, NodeID: "edge_1", ProcessEpoch: "epoch_12345678"}
-	got, err := authority.Activate(context.Background(), BrowserAuthorizeRequest{Host: "p3000-abcdefghijklmnop.preview.example.test", Token: "credential", ResourceKind: "lazy_policy"})
+	got, err := authority.Activate(context.Background(), BrowserAuthorizeRequest{Host: "p3000-abcdefghijklmnop.tunnels.example.test", Token: "credential", ResourceKind: "lazy_policy"})
 	if err != nil || got.DecisionID != want.DecisionID {
 		t.Fatalf("decision=%#v err=%v", got, err)
 	}

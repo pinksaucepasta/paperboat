@@ -44,4 +44,11 @@ func TestNodeNameForEveryInstallation(t *testing.T) {
 	if !strings.Contains(args, "--env "+reporting.NodeNameEnv+"=paperboat-server-1") {
 		t.Fatalf("the server container is not given its node name: %s", args)
 	}
+	// A node joins on the same machine: the next pbh apply must not see another server.
+	if err := os.WriteFile(filepath.Join(server, "selfhost.json"), []byte(state), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if after := strings.Join(serverArgs(server, testServerConfig(), "x", false, serverRun{slot: "a"}), " "); after != args {
+		t.Fatalf("the server changed with the node: %s, before %s", after, args)
+	}
 }

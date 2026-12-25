@@ -64,3 +64,15 @@ func TestTransferRefusalNamesTheOfflineSide(t *testing.T) {
 		}
 	}
 }
+
+// A send to a teammate's offline machine whose team has no storage says that storage would hold the files.
+func TestOfflineTeammateWithoutStorageNamesTheStorage(t *testing.T) {
+	err := &api.APIError{Status: http.StatusConflict, Code: "machine_offline", Machine: "build-box", Details: map[string]any{"no_team_storage": true}}
+	want := strings.TrimSuffix(offlineBuildBox, ".") + "; or ask a team admin to connect storage (`pb team bucket set`): files then wait there for offline machines."
+	if got := commandFailureMessage(err, classifyCommandFailure(err)); got != want {
+		t.Errorf("commandFailureMessage = %q, want %q", got, want)
+	}
+	if got := classifyCLIJSONError(err).Message; got != want {
+		t.Errorf("JSON message = %q, want %q", got, want)
+	}
+}

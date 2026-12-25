@@ -65,6 +65,10 @@ func accountDelete(sessions *auth.Service, service *accountdeletion.Service) htt
 			return
 		}
 		err := service.Delete(r.Context(), principal.User, principal.Session.SignedInAt, input.ConfirmEmail)
+		if errors.Is(err, accountdeletion.ErrLastAdmin) {
+			writeError(w, r, http.StatusConflict, "last_admin", "You are the last admin of this server. Make somebody else an admin first.")
+			return
+		}
 		var owned *accountdeletion.OwnedTeamsError
 		switch {
 		case err == nil:

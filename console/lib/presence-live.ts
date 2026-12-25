@@ -19,18 +19,21 @@ const pause = (ms: number, signal: AbortSignal) =>
 async function quiet(client: QueryClient, signal: AbortSignal) {
   for (let tries = 0; tries < 20 && !signal.aborted; tries++) {
     await pause(second / 2, signal)
-    const last = Math.max(0, ...performance.getEntriesByType("resource").map((file) => (file as PerformanceResourceTiming).responseEnd))
+    const last = Math.max(
+      0,
+      ...performance.getEntriesByType("resource").map((file) => (file as PerformanceResourceTiming).responseEnd),
+    )
     if (document.readyState === "complete" && !client.isFetching() && performance.now() - last > second) return
   }
 }
 
-/** Holds one request at the server, which answers when a machine the account can see changed, or after 25 s. */
+/** Holds one request at the server, which answers when a machine or preference of the account changed, or after 25 s. */
 async function follow(client: QueryClient, signal: AbortSignal) {
   // Read with the page, then what the tab last heard, also from before it was hidden: a change since is answered at once.
   let generation = client.getQueryData<string>(queryKeys.presence) ?? ""
   if (generation) setPresenceLive(true)
   await quiet(client, signal)
-  for (let failures = 0; !signal.aborted; ) {
+  for (let failures = 0; !signal.aborted;) {
     const asked = Date.now()
     try {
       const { generation: next } = await api<Data<"/v1/machines/events">>(
@@ -49,6 +52,7 @@ async function follow(client: QueryClient, signal: AbortSignal) {
         continue
       }
       readPresence()
+      void client.invalidateQueries({ queryKey: queryKeys.preferences })
       await pause(3 * second, signal) // many machines changing together (a fleet update) are read together
     } catch (error) {
       if (signal.aborted) return
@@ -61,7 +65,7 @@ async function follow(client: QueryClient, signal: AbortSignal) {
   }
 }
 
-/** Keeps the wait while the tab is visible and shows a machine's presence. Returns the cleanup. */
+/** Keeps the wait while the tab is visible and shows a machine's presence or a preference. Returns the cleanup. */
 export function followPresence(client: QueryClient): () => void {
   let running: AbortController | undefined
   let leaving: ReturnType<typeof setTimeout> | undefined
@@ -70,12 +74,19 @@ export function followPresence(client: QueryClient): () => void {
     running = undefined
     setPresenceLive(false)
   }
+  // Read, not only asked for: a guest has no account to follow.
+  const preferencesShown = () =>
+    client
+      .getQueryCache()
+      .findAll({ queryKey: queryKeys.preferences, type: "active" })
+      .some(({ state }) => state.data)
+  const shown = () => presenceShown() || preferencesShown()
   const check = () => {
     clearTimeout(leaving)
     if (document.visibilityState !== "visible") return stop()
-    if (!presenceShown()) {
+    if (!shown()) {
       // The next page usually shows machines too.
-      if (running) leaving = setTimeout(() => !presenceShown() && stop(), second)
+      if (running) leaving = setTimeout(() => !shown() && stop(), second)
       return
     }
     if (running) return
@@ -83,7 +94,13 @@ export function followPresence(client: QueryClient): () => void {
     void follow(client, running.signal)
   }
   const unsubscribe = client.getQueryCache().subscribe(({ type }) => {
-    if (type === "observerAdded" || type === "observerRemoved" || type === "observerOptionsUpdated") check()
+    if (
+      (type === "updated" && !running) ||
+      type === "observerAdded" ||
+      type === "observerRemoved" ||
+      type === "observerOptionsUpdated"
+    )
+      check()
   })
   document.addEventListener("visibilitychange", check)
   check()
