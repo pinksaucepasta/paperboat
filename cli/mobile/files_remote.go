@@ -819,11 +819,9 @@ func (c *Core) teamInboxTransfers(arguments) (any, error) {
 		}
 		requests = append(requests, page...)
 	}
-	var phones []api.PhoneSend
-	if w, _ := s.selected(); w.ID == personalWorkspace.ID { // phones are the person's own, not a team's
-		if phones, err = client.PhoneSends(ctx); err != nil {
-			return nil, remoteFailure("Paperboat could not list what waits for your phones", err)
-		}
+	phones, err := client.PhoneSends(ctx) // the person's own, whatever the workspace, as phones.list
+	if err != nil {
+		return nil, remoteFailure("Paperboat could not list what waits for your phones", err)
 	}
 	if err := done(); err != nil {
 		return nil, err
