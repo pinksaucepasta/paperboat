@@ -105,7 +105,8 @@ func (c *Core) inboxDelete(a arguments) (any, error) {
 
 const (
 	maxSendFiles       = 100                    // one pick; the server's policy may allow fewer
-	maxTransfers       = 8                      // sends kept at once, running or failed and waiting for Retry (each holds open files)
+	maxTransfers       = 100                    // sends kept at once: running, waiting for a place, or failed and waiting for Retry (each holds open files)
+	maxSends           = 4                      // sends to machines running at once; more wait for a place
 	transferEventEvery = 100 * time.Millisecond // progress events at most 10/s
 	approvalPoll       = 2 * time.Second
 	offlinePoll        = 5 * time.Second
@@ -149,6 +150,7 @@ type transfer struct {
 
 	mu       sync.Mutex
 	cancel   context.CancelFunc // set while running
+	leave    func()             // gives up its place among the sends that run at once; only its own run uses it
 	sent     map[string]int64   // committed bytes per receiver transfer id
 	lastSent time.Time
 	stopped  string // why the core cancelled it (a workspace switch), shown on its "cancelled" event
@@ -391,8 +393,33 @@ func (c *Core) progress(t *transfer, transferID string, offset int64) {
 	}
 }
 
+// takePlace waits until fewer than maxSends sends run. Those to phones run one at a time: they all go to one machine,
+// which takes two batches at once.
+func (c *Core) takePlace(ctx context.Context, t *transfer) error {
+	places := c.sends
+	if t.appID != "" {
+		places = c.phoneSends
+	}
+	select {
+	case places <- struct{}{}:
+	default:
+		c.transferEvent(t, "waiting", t.committed(), "Waiting for other sends to finish.")
+		select {
+		case places <- struct{}{}:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	t.leave = sync.OnceFunc(func() { <-places })
+	return nil
+}
+
 func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 	c.transferEvent(t, "preparing", 0, "")
+	if err := c.takePlace(ctx, t); err != nil {
+		return err
+	}
+	defer func() { t.leave() }()
 	s, err := c.currentSession()
 	if err != nil {
 		return err
@@ -420,7 +447,7 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 		files[i] = api.TeamInboxFile{Basename: src.Basename, Size: src.Size, SHA256: hex.EncodeToString(src.SHA256[:])}
 	}
 	var prepared api.SendPrepareResponse
-	err = c.whileOffline(ctx, t, machine.Alias, func() error {
+	err = c.whileOffline(ctx, t, machine.Alias, true, func() error {
 		if client, err = c.client(s); err != nil {
 			return err
 		}
@@ -447,6 +474,10 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 	if request.Status == "consumed" {
 		request.Status = "approved" // a retry after a lost answer: the first call consumed the approval
 	}
+	asked := request.Status == "pending"
+	if asked {
+		t.leave() // an answer can take long
+	}
 	for request.Status == "pending" {
 		c.transferEvent(t, "waiting", 0, "Waiting for the owner of "+machine.Alias+" to accept these files.")
 		select {
@@ -470,6 +501,11 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 	default:
 		t.newRequest()
 		return failure("expired", "The request to send to "+machine.Alias+" expired. Tap Retry to ask again.", nil)
+	}
+	if asked {
+		if err := c.takePlace(ctx, t); err != nil {
+			return err
+		}
 	}
 	requestID, digest := request.RequestID, request.ManifestDigest
 	if request.Status == "not_required" {
@@ -565,7 +601,7 @@ func (c *Core) upload(ctx context.Context, s *session, t *transfer, to sendTarge
 	}()
 	descriptorFor := func(ctx context.Context) (api.FileTransfer, error) {
 		var out api.FileTransfer
-		err := c.whileOffline(ctx, t, machine.Alias, func() (err error) {
+		err := c.whileOffline(ctx, t, machine.Alias, false, func() (err error) {
 			out, err = withStepTimeout(ctx, to.describe)
 			return err
 		})
@@ -700,8 +736,9 @@ func (t *transfer) hash(platform string) error {
 }
 
 // whileOffline repeats call while the destination is offline, as `pb send` does (retryWhileMachineOffline), telling
-// the screen why it waits; it gives up after ten minutes.
-func (c *Core) whileOffline(ctx context.Context, t *transfer, alias string, call func() error) error {
+// the screen why it waits; it gives up after ten minutes. leave lets another send run meanwhile: before the upload only,
+// which may renew its descriptor on another goroutine.
+func (c *Core) whileOffline(ctx context.Context, t *transfer, alias string, leave bool, call func() error) error {
 	deadline := time.Now().Add(10 * time.Minute)
 	for {
 		err := call()
@@ -709,11 +746,19 @@ func (c *Core) whileOffline(ctx context.Context, t *transfer, alias string, call
 		if err == nil || !errors.As(err, &refused) || refused.Code != "machine_offline" || time.Now().After(deadline) {
 			return err
 		}
+		if leave {
+			t.leave()
+		}
 		c.transferEvent(t, "waiting", t.committed(), alias+" is offline. The send starts when it is back.")
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-time.After(offlinePoll):
+		}
+		if leave {
+			if err := c.takePlace(ctx, t); err != nil {
+				return err
+			}
 		}
 	}
 }

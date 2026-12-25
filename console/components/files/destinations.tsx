@@ -8,6 +8,7 @@ import { tagsLive } from "@/lib/policy"
 import { narrowed, tagsOf } from "@/lib/send-many"
 import { useShellState } from "@/lib/use-shell-state"
 import { useTimeFormat } from "@/lib/use-time-format"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { DeviceIcon } from "@/components/device-icon"
 import { tagLabel } from "@/components/machine-tags"
 import { StatusDot } from "@/components/status-dot"
@@ -99,7 +100,7 @@ function DestinationPicker({
   const ready = shown.filter((entry) => !blocked(entry))
   const listed = [...ready, ...shown.filter((entry) => blocked(entry))]
   return (
-    <Command shouldFilter={false}>
+    <Command shouldFilter={false} data-destination-picker>
       <CommandInput placeholder="Search machines" value={search} onValueChange={setSearch} />
       {tags.length > 0 && (
         <div role="group" aria-label="Tags" className="flex max-h-24 flex-wrap gap-1 overflow-y-auto px-2.5 pt-2 pb-1">
@@ -193,10 +194,23 @@ export function DestinationChips({
 }) {
   const [open, setOpen] = useShellState("files/destinations.tsx:open", false)
   const blocked = useBlocked(canHold, canCarry)
+  const narrow = useIsMobile()
   const add = (ids: string[]) => {
     if (ids.length === rest.length) setOpen(false)
     onAdd(ids)
   }
+  const trigger = {
+    "data-choice": "files-add-destination",
+    className:
+      "inline-flex h-6 items-center gap-0.5 rounded-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+    children: (
+      <>
+        {selected.length ? "Add machine" : "Choose machine"}
+        <CaretDownIcon className="size-3 text-muted-foreground" />
+      </>
+    ),
+  }
+  const picker = <DestinationPicker rest={rest} blocked={blocked} onAdd={add} />
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
       <span>To</span>
@@ -227,20 +241,32 @@ export function DestinationChips({
       {!selected.length && !rest.length && (
         <span className="font-medium text-foreground">{pending ? "…" : "no machine"}</span>
       )}
-      {rest.length > 0 && (
-        <Popover open={open} onOpenChange={setOpen}>
-          <PopoverTrigger
-            data-choice="files-add-destination"
-            className="inline-flex h-6 items-center gap-0.5 rounded-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
-          >
-            {selected.length ? "Add machine" : "Choose machine"}
-            <CaretDownIcon className="size-3 text-muted-foreground" />
-          </PopoverTrigger>
-          <PopoverContent align="start" className="w-72 max-w-(--available-width) gap-0 p-0">
-            <DestinationPicker rest={rest} blocked={blocked} onAdd={add} />
-          </PopoverContent>
-        </Popover>
-      )}
+      {rest.length > 0 &&
+        (narrow ? (
+          // Part of the page: over it, it would cover Send.
+          <>
+            <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} {...trigger} />
+            {open && (
+              <div
+                className="w-full overflow-hidden rounded-lg text-popover-foreground ring-1 ring-foreground/10 [&_[data-slot=command-list]]:max-h-48"
+                onKeyDown={(event) => {
+                  if (event.key !== "Escape") return
+                  event.stopPropagation()
+                  setOpen(false)
+                }}
+              >
+                {picker}
+              </div>
+            )}
+          </>
+        ) : (
+          <Popover open={open} onOpenChange={setOpen}>
+            <PopoverTrigger {...trigger} />
+            <PopoverContent align="start" className="w-72 max-w-(--available-width) gap-0 p-0">
+              {picker}
+            </PopoverContent>
+          </Popover>
+        ))}
     </div>
   )
 }

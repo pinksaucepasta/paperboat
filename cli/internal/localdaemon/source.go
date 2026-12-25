@@ -200,6 +200,7 @@ func (s AuthenticatedMachineSource) ListCompletionItems(ctx context.Context, mac
 // machineCompletionItems are the names the machine list alone gives.
 func machineCompletionItems(machines []api.UserMachine) []localapi.CompletionItem {
 	items := make([]localapi.CompletionItem, 0, len(machines)*3)
+	tags := map[string]bool{}
 	for _, machine := range machines {
 		description := completionDescription(machine.Alias, machine.State)
 		if machine.Alias != "" {
@@ -211,6 +212,12 @@ func machineCompletionItems(machines []api.UserMachine) []localapi.CompletionIte
 				items = append(items, localapi.CompletionItem{Kind: "transfer_target", Value: machine.Alias, Description: description, EnvironmentID: machine.EnvironmentID})
 			}
 			items = append(items, localapi.CompletionItem{Kind: "transfer_target", Value: machine.ID, Description: description, EnvironmentID: machine.EnvironmentID})
+			for _, tag := range machine.Tags {
+				if !tags[tag] {
+					tags[tag] = true
+					items = append(items, localapi.CompletionItem{Kind: "transfer_tag", Value: tag, Description: "Machines with this tag"})
+				}
+			}
 		}
 	}
 	return items

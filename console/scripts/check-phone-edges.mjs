@@ -357,7 +357,7 @@ try {
         await send.getByRole("button", { name: "Remove apple" }).click()
         check(`${tag}: one machine of a tag can be taken out again`, (await chips()) === "mach_1 mach_9", await chips())
         await send.getByRole("button", { name: "Add machine" }).click()
-        await page.locator("[data-slot=popover-content]").getByPlaceholder("Search machines").fill("app")
+        await page.locator("[data-destination-picker]").getByPlaceholder("Search machines").fill("app")
         await page.keyboard.press("Enter")
         check(
           `${tag}: a machine is found and added by keyboard`,
@@ -464,7 +464,10 @@ try {
         )
         await page.getByRole("option", { name: /Pixel 6a/ }).click()
         if (shots) await page.screenshot({ caret: "initial", path: `${shots}/send-inbox-file-${tag}.png` })
-        await page.keyboard.press("Escape") // the picker stays open; on a phone it lies over Send
+        // The picker stays open; on a phone it is part of the dialog, and Send is in reach below it.
+        if (size === "phone")
+          check(`${tag}: the open picker leaves Send free`, await page.locator("[data-destination-picker]").isVisible())
+        else await page.keyboard.press("Escape")
         await sendTo.getByRole("button", { name: "Send", exact: true }).click()
         await sendTo
           .getByText("apple has 1 file for Pixel 6a. Open Paperboat there to get it. apple must be on at that time.")

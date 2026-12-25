@@ -14,20 +14,18 @@ String filesReason(Machine m, Workspace? workspace) {
       : '${text.title}. ${text.fix}';
 }
 
-/// Asks which machine or phone gets [files], then starts the transfer.
+/// Asks which machines and phones get [files], then starts the transfers.
 Future<void> chooseMachineAndSend(
   BuildContext context,
   List<LocalFile> files,
-) => showMachinePicker(
+) => showSendPicker(
   context,
   title:
       'Send ${files.length == 1 ? files.first.name : countOf(files.length, 'files')} to',
-  files: true,
-  onChosen: (machine) => startSending(context, machine, files),
   // Phones belong to the account: a team workspace has none, as in the console.
-  onPhone: AppScope.of(context).workspace.current?.kind == 'team'
-      ? null
-      : (phone) => startSendingToPhone(context, phone, files),
+  phones: AppScope.of(context).workspace.current?.kind != 'team',
+  onSend: (machines, phones) =>
+      startSendingToAll(context, machines, phones, files),
 );
 
 /// Whose Inbox the Files page shows: this device's or a machine's.

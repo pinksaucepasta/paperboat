@@ -53,7 +53,7 @@ func configureShellCompletion(root *cobra.Command) {
 		}
 	}
 	if command, _, err := root.Find([]string{"send"}); err == nil && command != nil {
-		_ = command.RegisterFlagCompletionFunc("to", transferTargetCompletion)
+		_ = command.RegisterFlagCompletionFunc("to", sendToCompletion)
 		_ = command.RegisterFlagCompletionFunc("session", allSessionCompletion)
 	}
 	if command, _, err := root.Find([]string{"send", "destination", "set"}); err == nil && command != nil {
@@ -103,6 +103,15 @@ func transferTargetCompletion(command *cobra.Command, args []string, toComplete 
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
 	return localCompletion(command, "transfer_target", "", toComplete)
+}
+
+// sendToCompletion offers what pb send --to takes: a machine, tag:<name> or all, also after the files.
+func sendToCompletion(command *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+	values, directive := localCompletionKinds(command, map[string]bool{"transfer_target": true, "transfer_tag": true}, "", toComplete)
+	if strings.HasPrefix(allMachines, strings.ToLower(toComplete)) {
+		values = append(values, allMachines+"\tEvery other machine that takes files from you")
+	}
+	return values, directive
 }
 
 func sessionCompletion(command *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {

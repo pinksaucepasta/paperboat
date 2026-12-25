@@ -191,6 +191,8 @@ void main() {
 
       await tester.tap(find.text('Tablet'));
       await settle(tester);
+      await tester.tap(find.text('Send to Tablet'));
+      await settle(tester);
       expect(core.calls, contains('files.sendToPhone p2'));
       expect(find.text('Sending to Tablet'), findsOneWidget);
       expect(find.text('To Tablet · Preparing'), findsOneWidget);
@@ -256,6 +258,8 @@ void main() {
 
     await tester.tap(find.text('nas'));
     await settle(tester);
+    await tester.tap(find.text('Send to nas'));
+    await settle(tester);
     expect(core.calls, contains('files.send m1'));
     expect(find.text('Sending to nas'), findsOneWidget);
     expect(find.text('To nas · Preparing'), findsOneWidget);
@@ -296,6 +300,60 @@ void main() {
     await tester.tap(find.text('Clear finished'));
     await settle(tester);
     expect(find.text('To nas · Sent'), findsNothing);
+  });
+
+  testWidgets('send to several: a tag, Add all, one more, one taken out', (
+    tester,
+  ) async {
+    Machine machine(String id, List<String> tags, {bool online = true}) =>
+        Machine(
+          id: id,
+          alias: 'box-$id',
+          online: online,
+          canReceiveFiles: true,
+          tags: tags,
+        );
+    final core = FakeCore()
+      ..onMachines = () async => MachineList([
+        machine('a', ['tag:ci']),
+        machine('b', ['tag:ci', 'tag:web']),
+        machine('c', ['tag:web']),
+        machine('d', ['tag:ci'], online: false),
+      ]);
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await tester.tap(find.text('Send files'));
+    await settle(tester);
+    expect(find.text('Choose a machine'), findsOneWidget);
+    expect(find.text('Add all 3'), findsOneWidget);
+
+    // Two tags are the machines with both; one is every machine with it, the offline one not counted.
+    await tester.tap(find.widgetWithText(FilterChip, 'ci'));
+    await tester.tap(find.widgetWithText(FilterChip, 'web'));
+    await settle(tester);
+    expect(find.text('box-b'), findsOneWidget);
+    expect(find.text('box-a'), findsNothing);
+    await tester.tap(find.widgetWithText(FilterChip, 'web'));
+    await settle(tester);
+    expect(find.text('box-d'), findsOneWidget);
+    await tester.tap(find.text('Add all 2'));
+    await settle(tester);
+    expect(find.text('Send to 2 machines'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(FilterChip, 'ci'));
+    await settle(tester);
+    await tester.tap(find.text('box-c'));
+    await settle(tester);
+    expect(find.text('Send to 3 machines'), findsOneWidget);
+    await tester.tap(find.byTooltip('Remove box-b'));
+    await settle(tester);
+    await tester.tap(find.text('Send to 2 machines'));
+    await settle(tester);
+    expect(core.calls.where((c) => c.startsWith('files.send')), [
+      'files.send a',
+      'files.send c',
+    ]);
+    expect(find.text('Sending to 2 machines'), findsOneWidget);
   });
 
   testWidgets('a receiving error shows what failed and can be copied', (
@@ -348,6 +406,8 @@ void main() {
     await settle(tester);
     expect(find.text('Send shared.txt to'), findsOneWidget);
     await tester.tap(find.text('nas'));
+    await settle(tester);
+    await tester.tap(find.text('Send to nas'));
     await settle(tester);
     expect(core.calls, contains('files.send m1'));
   });
