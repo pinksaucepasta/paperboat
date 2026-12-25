@@ -109,7 +109,7 @@ func TestExitUseDoesNotReadTheMachine(t *testing.T) {
 			writeAPIData(t, w, map[string]any{"items": []any{map[string]any{"machine_id": "machine_destination", "alias": "destination", "services": []any{}, "port_names": []any{}, "top_level_names": []any{}, "exit_node": true}}})
 		},
 	}
-	names, inRow, err := runCounted(t, []localapi.MachineStatus{readableMachine()}, answer, "exit", "use", "destination")
+	names, inRow, _, err := runCountedToTheEnd(t, []localapi.MachineStatus{readableMachine()}, []int{2}, answer, "exit", "use", "destination")
 	slices.Sort(names)
 	if err != nil || inRow != 1 || !slices.Equal(names, []string{"GET /v1/client-configuration", "GET /v1/machine-services"}) {
 		t.Fatalf("use: requests=%q in a row=%d err=%v", names, inRow, err)

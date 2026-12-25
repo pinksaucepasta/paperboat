@@ -22,8 +22,8 @@ import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { Section, SectionHeading, SettingRow } from "@/components/section"
-import { TableRowsSkeleton } from "@/components/skeletons"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
+import { Table } from "@/components/data-table"
 
 type Confirm = "on" | "rotate" | "reset"
 
@@ -68,7 +68,9 @@ export function EnvTeamAccess() {
             label="Share variables with the team"
             description={
               owner ? (
-                <>Off. Members you give access to can use them on machines in {team.name}.{lockedNote}</>
+                <>
+                  Off. Members you give access to can use them on machines in {team.name}.{lockedNote}
+                </>
               ) : (
                 "Off. Only the team’s owner can turn them on."
               )
@@ -97,7 +99,9 @@ export function EnvTeamAccess() {
               {owner && (
                 <SettingRow
                   label="Start over"
-                  description={<>Deletes every variable of the team, for when nobody has the key any more.{lockedNote}</>}
+                  description={
+                    <>Deletes every variable of the team, for when nobody has the key any more.{lockedNote}</>
+                  }
                 >
                   <Button variant="outline" disabled={!unlocked} onClick={() => setConfirm("reset")}>
                     Start over…
@@ -191,58 +195,67 @@ function Members({
           <ErrorMessage error={giveAll.error} />
         </p>
       )}
-      <table className="w-full table-fixed text-sm">
-        <colgroup>
-          <col />
-          <col className="w-[38%] sm:w-[30%]" />
-          {admin && <col className="w-12" />}
-        </colgroup>
-        <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-          <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-            <th>Member</th>
-            <th>Access</th>
-            {admin && <th aria-label="Actions" />}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-divider border-b border-divider">
-          {!state || !members || !people ? (
-            <TableRowsSkeleton rows={2} columns={[{ bar: "w-36" }, { bar: "w-24" }, admin && { empty: true }]} />
-          ) : (
-            members.map((member) => (
-              <MemberRow
-                key={member.account_id}
+      <Table
+        lastLine
+        items={state && people && members}
+        rowKey={(member) => member.account_id}
+        rowProps={(member) => ({ "data-member": member.account_id })}
+        menu={
+          admin &&
+          ((member, draw) =>
+            state ? (
+              <MemberMenu
                 team={team}
                 state={state}
                 member={member}
                 name={name(member.account_id)}
-                admin={admin}
                 unlocked={unlocked}
                 onChanged={onChanged}
+                row={draw}
               />
+            ) : (
+              draw()
             ))
-          )}
-        </tbody>
-      </table>
+        }
+        placeholders={2}
+        columns={[
+          { header: "Member", bar: "w-36", cell: (member) => name(member.account_id) },
+          {
+            header: "Access",
+            className: "w-[38%] sm:w-[30%]",
+            cellClassName: "text-foreground",
+            bar: "w-24",
+            cell: (member) => (
+              <div className="flex min-w-0 flex-col">
+                <span className="truncate">{accessOf(member)}</span>
+                {state && needsKey(member, state) && (
+                  <span className="truncate text-xs text-muted-foreground">Needs the key</span>
+                )}
+              </div>
+            ),
+          },
+        ]}
+      />
     </section>
   )
 }
 
-function MemberRow({
+function MemberMenu({
   team,
   state,
   member,
   name,
-  admin,
   unlocked,
   onChanged,
+  row,
 }: {
   team: Workspace
   state: VaultTeam
   member: TeamMember
   name: string
-  admin: boolean
   unlocked: boolean
   onChanged: () => Promise<unknown>
+  row: (actions?: React.ReactNode) => React.ReactElement
 }) {
   const [removing, setRemoving] = useState(false)
   const permission = member.env_permission
@@ -304,22 +317,7 @@ function MemberRow({
         onSelect: () => setRemoving(true),
       },
   ].filter((entry) => entry !== false)
-  const row = (actions?: React.ReactNode) => (
-    <tr
-      data-member={member.account_id}
-      className="transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3"
-    >
-      <td className="truncate">{name}</td>
-      <td>
-        <div className="flex min-w-0 flex-col">
-          <span className="truncate">{accessOf(member)}</span>
-          {waits && <span className="truncate text-xs text-muted-foreground">Needs the key</span>}
-        </div>
-      </td>
-      {admin && <td className="text-right">{actions}</td>}
-    </tr>
-  )
-  if (!admin || entries.length === 0) return row()
+  if (entries.length === 0) return row()
   return (
     <RowMenus
       label={`Actions for ${name}`}

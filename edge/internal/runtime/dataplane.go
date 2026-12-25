@@ -19,7 +19,7 @@ type DataPlaneSpec struct {
 	// when supplied it must be stopped before carrier listeners are closed.
 	Certificates    Component
 	Runtime         Component
-	Preview         Component
+	Tunnel          Component
 	Node            Component
 	Routes          Component
 	PublicTCP       Component
@@ -56,12 +56,12 @@ func (d *DataPlane) Start(ctx context.Context) error {
 	if d.spec.Certificates != nil {
 		components = append(components, d.spec.Certificates)
 	}
-	if d.spec.Preview != nil {
+	if d.spec.Tunnel != nil {
 		// Publish and ACK the complete admission snapshot before opening the
 		// carrier listener. Hosts are permitted to dial only after that ACK, and
 		// the listener's PeerBinding therefore sees the admitted identity on the
 		// first connection.
-		components = append(components, d.spec.Preview)
+		components = append(components, d.spec.Tunnel)
 	}
 	if d.spec.Runtime != nil {
 		components = append(components, d.spec.Runtime)
@@ -120,10 +120,10 @@ func (d *DataPlane) Shutdown(ctx context.Context) error {
 	if d.spec.Runtime != nil {
 		order = append(order, d.spec.Runtime)
 	}
-	if d.spec.Preview != nil {
-		// Reconcile and detach preview routes while authenticated carrier peers
+	if d.spec.Tunnel != nil {
+		// Reconcile and detach tunnel routes while authenticated carrier peers
 		// are still alive. Carrier shutdown follows this component.
-		order = append(order, d.spec.Preview)
+		order = append(order, d.spec.Tunnel)
 	}
 	if d.spec.Certificates != nil {
 		// Stop pulling/acknowledging certificate actions before carrier

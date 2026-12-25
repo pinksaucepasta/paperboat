@@ -61,6 +61,10 @@ func canHold(m api.UserMachine) bool {
 
 func (c *Core) runPhoneTransfer(ctx context.Context, t *transfer) error {
 	c.transferEvent(t, "preparing", 0, "")
+	if err := c.takePlace(ctx, t); err != nil {
+		return err
+	}
+	defer func() { t.leave() }()
 	s, err := c.currentSession()
 	if err != nil {
 		return err
@@ -108,7 +112,7 @@ func (c *Core) runPhoneTransfer(ctx context.Context, t *transfer) error {
 	}
 	to := sendTarget{machine: holder, name: phone.Alias, source: source, destination: t.appID, mode: mode}
 	var grant api.AppDeliveryGrant
-	err = c.whileOffline(ctx, t, holder.Alias, func() (err error) {
+	err = c.whileOffline(ctx, t, holder.Alias, true, func() (err error) {
 		grant, err = withStepTimeout(ctx, describe)
 		return err
 	})

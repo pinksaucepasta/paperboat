@@ -128,7 +128,7 @@ func (m *Mesh) admitName(open nodemesh.Open) error {
 	err := a.Admit(open.Name)
 	// Announced (its carrier is attached) but not served yet: not_holder would make the forwarder forget this node until
 	// it announces the name again, which it never does while the carrier stays (12-17 eu-1: one early refusal, then
-	// every forward of a Live preview failed with 503 although this holder served it seconds later).
+	// every forward of a Live temporary tunnel failed with 503 although this holder served it seconds later).
 	// holds re-reads at most every 5 ms; Held's authority read is the held snapshot (control.IngressAuthority.snapshotFor).
 	if err != nil && !errors.Is(err, ErrDraining) && !errors.Is(err, ErrBusy) && m.holds(open.Name) {
 		return errNotReady

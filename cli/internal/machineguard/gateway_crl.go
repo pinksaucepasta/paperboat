@@ -5,10 +5,12 @@ package machineguard
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"io"
 	"net"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
@@ -57,6 +59,15 @@ type replayConn struct {
 }
 
 func (c replayConn) Read(p []byte) (int, error) { return c.reader.Read(p) }
+
+// SyscallConn shows the connection's own socket to its attribution (stillOpen).
+func (c replayConn) SyscallConn() (syscall.RawConn, error) {
+	conn, ok := c.Conn.(syscall.Conn)
+	if !ok {
+		return nil, errors.ErrUnsupported
+	}
+	return conn.SyscallConn()
+}
 
 // CloseWrite lets the accept broker half-close a replayed connection like the TCP one it wraps.
 func (c replayConn) CloseWrite() error {

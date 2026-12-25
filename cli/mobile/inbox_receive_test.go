@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -257,5 +258,54 @@ func TestDeliveryCompletesAcrossRetries(t *testing.T) {
 	}
 	if !second.complete() {
 		t.Fatalf("both files saved across two runs but the delivery is not complete (%d receipts)", p.receipts)
+	}
+}
+
+// Android keeps the app alive after it is closed only while something is in progress: neither the moment between two
+// files nor a delivery waiting for a free collector may look finished, and a waiting one starts without the next poll.
+func TestReceivingLooksFinishedOnlyWhenEverythingArrived(t *testing.T) {
+	c, p := sendCore(t)
+	var mu sync.Mutex
+	left := []api.AppDelivery{{ID: "d1", FileCount: 2, TotalBytes: 10}, {ID: "d2", FileCount: 2, TotalBytes: 10}, {ID: "d3", FileCount: 2, TotalBytes: 10}, {ID: "d4", FileCount: 2, TotalBytes: 10}}
+	list := func(context.Context) ([]api.AppDelivery, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]api.AppDelivery(nil), left...), nil
+	}
+	finished := make(chan struct{}, 4)
+	collect := func(_ context.Context, d api.AppDelivery, _ *deliveryProgress) bool {
+		holder := &fakeHolder{files: map[string][]byte{}, receipts: map[string]string{}}
+		holder.hold(d.ID+"-a.txt", "hello")
+		holder.hold(d.ID+"-b.txt", "world")
+		runCollection(t, c, holder, d, nil)
+		mu.Lock()
+		left = slices.DeleteFunc(left, func(l api.AppDelivery) bool { return l.ID == d.ID })
+		mu.Unlock()
+		finished <- struct{}{}
+		return false
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		c.receiveLoop(ctx, &receiver{}, list, collect)
+	}()
+	for range 4 {
+		select {
+		case <-finished:
+		case <-time.After(deliveryPoll / 2):
+			t.Error("a waiting delivery did not start when a collector was free")
+		}
+	}
+	cancel()
+	<-stopped
+	var active []float64
+	for len(p.events) > 0 {
+		if e := <-p.events; e["type"] == "transfers" {
+			active = append(active, e["active"].(float64))
+		}
+	}
+	if len(active) == 0 || slices.Index(active, 0) != len(active)-1 {
+		t.Fatalf("files in progress over time: %v; want 0 only at the end", active)
 	}
 }

@@ -17,10 +17,10 @@ import (
 	"github.com/coder/websocket"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
@@ -132,7 +132,7 @@ VALUES($1,'default','1.0',$2,'ready',true,now(),$3,$3,ARRAY['edge']::text[],ARRA
 
 	// The worker attaches its carriers; both edges observe them; the route is applied to the active one.
 	carriers := &runtimeattachment.Service{DB: database}
-	proof := previewattachment.MachineProof{UserID: account, MachineID: machine, OperationID: "operation_edge_move", InstallationGeneration: 1}
+	proof := carrierauth.MachineProof{UserID: account, MachineID: machine, OperationID: "operation_edge_move", InstallationGeneration: 1}
 	attach := func(request runtimewire.Request) map[string]runtimewire.Admission {
 		t.Helper()
 		answer, err := carriers.Attach(ctx, proof, request)
@@ -147,7 +147,7 @@ VALUES($1,'default','1.0',$2,'ready',true,now(),$3,$3,ARRAY['edge']::text[],ARRA
 	}
 	observe := func(node string, carrier runtimewire.Admission) {
 		t.Helper()
-		edge := previewattachment.PreviewEdgeIdentity{NodeID: node, ProcessEpoch: epochs[node]}
+		edge := carrierauth.LeaseEdgeIdentity{NodeID: node, ProcessEpoch: epochs[node]}
 		if err := carriers.Observe(ctx, edge, []runtimewire.Observation{{RouteID: route, SessionID: carrier.Binding.SessionID, AttachmentGeneration: carrier.AttachmentGeneration, Ready: true}}); err != nil {
 			t.Fatal(err)
 		}

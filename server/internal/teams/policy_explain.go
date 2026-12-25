@@ -67,7 +67,7 @@ func (s *Service) ExplainPolicy(ctx context.Context, account, ws string, r Polic
 				return err
 			}
 		}
-		_, c, errs := policy.Validate([]byte(source), inv, s.policy.Limits())
+		doc, c, errs := policy.Validate([]byte(source), inv, s.policy.Limits())
 		if compileFailed(errs) {
 			return &PolicyInvalidError{Errors: errs}
 		}
@@ -127,6 +127,9 @@ func (s *Service) ExplainPolicy(ctx context.Context, account, ws string, r Polic
 				if !delivered {
 					d.KeyDelivered = &delivered
 				}
+			}
+			if d.Allowed && r.Action == policy.ActionFiles && sc.w.TeamID != "" {
+				d.HoldFiles = doc.HoldsFiles()
 			}
 			out.Decision = &d
 		case r.Dst != "" && r.Action != "":

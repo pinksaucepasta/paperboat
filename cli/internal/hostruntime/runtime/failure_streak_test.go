@@ -19,6 +19,7 @@ import (
 	clientconfig "github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 )
 
@@ -190,7 +191,7 @@ func TestStoredFilePullReportsItsFailureStreakOnce(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"data":{"transfers":[]}}`)), Request: r}, nil
 		})})
 		client.SetMachineAuth(revocationTestAuth{})
-		control := &storedFileControl{client: client, operationID: func() (string, error) {
+		control := &storedFileControl{client: client, receiver: &filetransfer.Service{}, operationID: func() (string, error) {
 			pulls.Add(1)
 			if broken.Load() {
 				return "", errors.New("operation identifiers unavailable")

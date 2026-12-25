@@ -19,7 +19,7 @@ import (
 	hostconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/privateproxyconfig"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
-	"github.com/pinksaucepasta/paperboat/cli/internal/privatepreviewproxy"
+	"github.com/pinksaucepasta/paperboat/cli/internal/privatetunnelproxy"
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 	"github.com/spf13/cobra"
 )
@@ -41,7 +41,7 @@ func exitUseCommand() *cobra.Command {
 	command := &cobra.Command{Use: "use <machine>", Short: "Send browser traffic through a machine", Long: `Send web browsing and apps that use the system proxy on this computer through <machine>. The machine
 must be offered as an exit node and the policy must allow you the action exit_node on it.
 Addresses on your own network, private ranges and Paperboat's own names never go through
-it. The choice is kept for this OS user until pb exit off or pb auth logout; the local proxy
+it. The choice is kept for this OS user until pb exit off or pb logout; the local proxy
 picks it up within a few seconds. A proxy setting you or your company already made is left in
 place, and web browsing then does not go through the machine.`, Example: "  pb exit use homelab", Args: commandArgs(cobra.ExactArgs(1)),
 		RunE: func(command *cobra.Command, args []string) error {
@@ -230,7 +230,7 @@ func readLocalProxy(ctx context.Context) (browser, socks5 string) {
 	if err != nil {
 		setting = privateproxyconfig.BrowserUnset
 	}
-	return string(setting), privatepreviewproxy.SOCKSAddress(ctx, privatepreviewproxy.AddressPath(hostconfig.RuntimeRoot()))
+	return string(setting), privatetunnelproxy.SOCKSAddress(ctx, privatetunnelproxy.AddressPath(hostconfig.RuntimeRoot()))
 }
 
 func exitSelectionPath(ctx context.Context) (string, error) {

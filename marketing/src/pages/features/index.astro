@@ -8,10 +8,9 @@ import Page from "../../layouts/Page.astro"
 import PageHero from "../../components/PageHero.astro"
 import NightEnd from "../../components/NightEnd.astro"
 import Icon from "../../components/Icon.astro"
-import Upcoming from "../../components/Upcoming.astro"
 import { featureGroups, features, useCases, type Feature } from "../../features"
 import { breadcrumbSchema } from "../../schema"
-import { localDomain, previewDomain } from "../../site"
+import { localDomain, sshDomain, tunnelDomain } from "../../site"
 
 const groups = {
   "Work on your machines": {
@@ -19,19 +18,36 @@ const groups = {
     title: "Work on your machines.",
     line: "A shell, a command, a file or a port on any machine you own, as if it were the one in front of you.",
     // Spans add up to whole rows of three.
-    order: [["terminal", 2], ["exec", 1], ["ssh", 1], ["private-access", 2], ["recordings", 2], ["files", 1]],
+    order: [
+      ["terminal", 2],
+      ["exec", 1],
+      ["ssh", 1],
+      ["private-access", 2],
+      ["recordings", 2],
+      ["files", 1],
+    ],
   },
   "Put things online": {
     key: "online",
     title: "Put things online.",
-    line: "A link for what you're building, a permanent address for what you run, on servers you choose.",
-    order: [["previews", 2], ["tunnels", 1], ["self-hosting", 3]],
+    line: "A link for what you're building, a lasting address for what you run, on our servers or yours.",
+    order: [
+      ["tunnels", 2],
+      ["self-hosting", 1],
+    ],
   },
   "Set up and share": {
     key: "setup",
     title: "Set up and share.",
     line: "Secrets, config and access, the same on every machine and every teammate.",
-    order: [["recipes", 2], ["env", 1], ["teams", 1], ["console", 2], ["config-sync", 3]],
+    order: [
+      ["recipes", 2],
+      ["env", 1],
+      ["teams", 1],
+      ["console", 2],
+      ["config-sync", 2],
+      ["mcp", 1],
+    ],
   },
 } as const
 
@@ -47,241 +63,187 @@ const useCaseTints: Record<string, string> = { "ai-agents": "#dfe7ff", teams: "#
 const useCaseIcons: Record<string, string> = { "ai-agents": "robot", teams: "users-three", homelab: "house-line" }
 const termArt = [
   '<span class="dim">you@laptop $</span> pb connect studio',
-  '<span class="ok">↳ reattached</span> npm run dev',
+  '<span class="ok">reattached</span> npm run dev',
   'ready on :3000 <span class="dim">· still running</span>',
 ].join("\n")
-const recArt = ['<span class="dim">02:51</span> systemctl restart api', '<span class="dim">02:53</span> <span class="ok">● api.service active</span>'].join("\n")
+const recArt = [
+  '<span class="dim">02:51</span> systemctl restart api',
+  '<span class="dim">02:53</span> <span class="ok">● api.service active</span>',
+].join("\n")
 const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
 ---
 
 <Page
   title="Features | Paperboat"
-  description="Terminals, SSH, files, private addresses, previews, tunnels, secrets, recipes and recordings, in one install."
+  description="Terminals, SSH, files, private addresses, tunnels, secrets, recipes and MCP for AI agents, in one install."
   schema={[breadcrumbSchema(Astro.site, [["Features", "/features/"]])]}
 >
   <div class="d-page">
     <PageHero title="Everything in one install" tint="#e3e9fb">
-      <p slot="lede">Install Paperboat on your machines and all of this works between them, on Linux, macOS and Windows. Free for personal use.</p>
+      <p slot="lede">
+        Install Paperboat on your machines and all of this works between them, on Linux, macOS and Windows. Free for
+        personal use.
+      </p>
 
       <div class="all">
-        {
-          featureGroups.map((group) => (
-            <div class="all-col">
-              <p class="all-group">{group}</p>
-              <ul>
-                {features
-                  .filter((item) => item.group === group)
-                  .map((item) => (
-                    <li>
-                      <a class="all-row" href={`/features/${item.slug}/`}>
-                        <span class={`chip ${groups[group].key}`}>
-                          <Icon name={item.icon} size={15} />
-                        </span>
-                        <span>{item.name}</span>
-                      </a>
-                    </li>
-                  ))}
-              </ul>
-            </div>
-          ))
-        }
+        {featureGroups.map((group) => <div class="all-col">
+          <p class="all-group">{group}</p>
+          <ul>
+            {features
+              .filter((item) => item.group === group)
+              .map((item) => <li>
+                <a class="all-row" href={`/features/${item.slug}/`}>
+                  <span class={`chip ${groups[group].key}`}>
+                    <Icon name={item.icon} size={15} />
+                  </span>
+                  <span>{item.name}</span>
+                </a>
+              </li>)}
+          </ul>
+        </div>)}
       </div>
     </PageHero>
 
-    {
-      featureGroups.map((group) => {
-        const g = groups[group]
-        return (
-          <section class={`wrap block group ${g.key}`} aria-labelledby={`${g.key}-title`}>
-            <div class="d-head">
-              <h2 class="d-title" id={`${g.key}-title`}>{g.title}</h2>
-              <p>{g.line}</p>
-            </div>
-            <ul class="bento">
-              {g.order.map(([slug, span]) => {
-                const item = bySlug(slug)
-                return (
-                  <li class={`cell span-${span}`}>
-                    <a href={`/features/${item.slug}/`}>
-                      <div class="cell-text">
-                        <span class={`chip ${g.key}`}>
-                          <Icon name={item.icon} size={18} />
-                        </span>
-                        <h3>{item.name}</h3>
-                        <p>{item.line}</p>
-                      </div>
+    {featureGroups.map((group) => {
+      const g = groups[group]
+      return <section class={`wrap block group ${g.key}`} aria-labelledby={`${g.key}-title`}>
+        <div class="d-head">
+          <h2 class="d-title" id={`${g.key}-title`}>{g.title}</h2>
+          <p>{g.line}</p>
+        </div>
+        <ul class="bento">
+          {g.order.map(([slug, span]) => {
+            const item = bySlug(slug)
+            return <li class={`cell span-${span}`}>
+              <a href={`/features/${item.slug}/`}>
+                <div class="cell-text">
+                  <span class={`chip ${g.key}`}>
+                    <Icon name={item.icon} size={18} />
+                  </span>
+                  <h3>{item.name}</h3>
+                  <p>{item.line}</p>
+                </div>
 
-                      {slug === "terminal" && (
-                        <div class="art dark">
-                          <div class="art-bar d-mono">studio · default · 3h 12m</div>
-                          <pre class="d-mono" set:html={termArt} />
-                        </div>
-                      )}
-                      {slug === "private-access" && (
-                        <div class="art ports">
-                          {[
-                            ["3000", `3000.studio.${localDomain}`],
-                            ["8080", `api.studio.${localDomain}`],
-                            ["5432", "studio:5432"],
-                          ].map(([port, name]) => (
-                            <div class="port d-mono">
-                              <span class="port-n">:{port}</span>
-                              <span class="arrow" aria-hidden="true"><Icon name="arrow-right" class="link-arrow" /></span>
-                              <span class="port-name">{name}</span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                      {slug === "recordings" && (
-                        <div class="art dark rec">
-                          <div class="art-bar d-mono">
-                            <span>rec · prod-2 · 4m 31s</span>
-                            <span class="red">● replay</span>
-                          </div>
-                          <div class="scrub" aria-hidden="true">
-                            <span class="played" />
-                            <i style="left:18%" />
-                            <i style="left:46%" />
-                            <i style="left:63%" class="here" />
-                          </div>
-                          <pre class="d-mono" set:html={recArt} />
-                        </div>
-                      )}
-                      {slug === "previews" && (
-                        <div class="art browser-art">
-                          <div class="url-bar d-mono">
-                            <Icon name="lock-simple" size={11} />
-                            quiet-river-4821.{previewDomain}
-                          </div>
-                          <ul class="reqs d-mono">
-                            <li><span class="ok2">200</span><span>GET /</span><span class="ms">38 ms</span></li>
-                            <li><span class="ok2">200</span><span>GET /api/session</span><span class="ms">61 ms</span></li>
-                            <li><span class="warn2">404</span><span>GET /favicon.png</span><span class="ms">4 ms</span></li>
-                          </ul>
-                        </div>
-                      )}
-                      {slug === "self-hosting" && (
-                        <div class="art hosts">
-                          {[
-                            ["Relay", "relay.example.com", "carries encrypted traffic when a direct path fails"],
-                            ["Edge", "edge.example.com", "serves your previews and tunnels"],
-                          ].map(([name, host, line]) => (
-                            <div class="host">
-                              <span class="host-icon">
-                                <Icon name="hard-drives" size={16} />
-                              </span>
-                              <div>
-                                <b>{name}</b>
-                                <code class="d-mono">{host}</code>
-                                <span>{line}</span>
-                              </div>
-                              <span class="yours d-mono">yours</span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                      {slug === "recipes" && (
-                        <div class="art fleet">
-                          <div class="fleet-head d-mono">
-                            <span>recipe ci</span>
-                            <span>32 machines</span>
-                          </div>
-                          <div class="dots" aria-hidden="true">
-                            {fleet.map((starting) => (
-                              <i class:list={{ starting }} />
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                      {slug === "console" && (
-                        <div class="art console-art">
-                          <div class="side">
-                            {["studio", "homelab", "prod-2", "ci-runner-12"].map((name, n) => (
-                              <span class:list={["m", { on: n === 0 }]}>
-                                <i />
-                                {name}
-                              </span>
-                            ))}
-                          </div>
-                          <div class="pane dark">
-                            <span class="d-mono">ana@studio:~$ git status</span>
-                            <span class="d-mono dim">nothing to commit</span>
-                          </div>
-                        </div>
-                      )}
-                      {slug === "config-sync" && (
-                        <div class="art sync">
-                          <div class="repo d-mono">
-                            <Icon name="git-branch" size={14} />
-                            ana/dotfiles
-                          </div>
-                          <span class="line-to" aria-hidden="true" />
-                          <div class="machines">
-                            {["laptop", "studio", "homelab"].map((name) => (
-                              <span class="d-mono">
-                                {name} <em>in sync</em>
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      )}
+                {slug === "terminal" && <div class="art dark">
+                  <div class="art-bar d-mono">studio · default · 3h 12m</div>
+                  <pre class="d-mono" set:html={termArt} />
+                </div>}
+                {slug === "private-access" && <div class="art ports">
+                  {[
+                    ["3000", `3000.studio.${localDomain}`],
+                    ["8080", `api.studio.${localDomain}`],
+                    ["5432", "studio:5432"],
+                  ].map(([port, name]) => <div class="port d-mono">
+                    <span class="port-n">:{port}</span>
+                    <span class="arrow" aria-hidden="true"><Icon name="arrow-right" class="link-arrow" /></span>
+                    <span class="port-name">{name}</span>
+                  </div>)}
+                </div>}
+                {slug === "recordings" && <div class="art dark rec">
+                  <div class="art-bar d-mono">
+                    <span>rec · prod-2 · 4m 31s</span>
+                    <span class="red">● replay</span>
+                  </div>
+                  <div class="scrub" aria-hidden="true">
+                    <span class="played" />
+                    <i style="left: 18%" />
+                    <i style="left: 46%" />
+                    <i style="left: 63%" class="here" />
+                  </div>
+                  <pre class="d-mono" set:html={recArt} />
+                </div>}
+                {slug === "tunnels" && <div class="art browser-art">
+                  <div class="url-bar d-mono">
+                    <Icon name="lock-simple" size={11} />
+                    quiet-river-4821.{tunnelDomain}
+                  </div>
+                  <ul class="reqs d-mono">
+                    <li><span class="ok2">200</span><span>GET /</span><span class="ms">38 ms</span></li>
+                    <li><span class="ok2">200</span><span>GET /api/session</span><span class="ms">61 ms</span></li>
+                    <li><span class="warn2">404</span><span>GET /favicon.png</span><span class="ms">4 ms</span></li>
+                  </ul>
+                </div>}
+                {slug === "self-hosting" && <div class="art mini">
+                  <div class="row d-mono"><span>your server</span><em class="good">online</em></div>
+                  <div class="row d-mono"><span>plan limits</span><em>none</em></div>
+                </div>}
+                {slug === "recipes" && <div class="art fleet">
+                  <div class="fleet-head d-mono">
+                    <span>recipe ci</span>
+                    <span>32 machines</span>
+                  </div>
+                  <div class="dots" aria-hidden="true">
+                    {fleet.map((starting) => (
+                      <i class:list={{ starting }} />
+                    ))}
+                  </div>
+                </div>}
+                {slug === "console" && <div class="art console-art">
+                  <div class="side">
+                    {["studio", "homelab", "prod-2", "ci-runner-12"].map((name, n) => <span
+                      class:list={["m", { on: n === 0 }]}
+                    >
+                      <i />
+                      {name}
+                    </span>)}
+                  </div>
+                  <div class="pane dark">
+                    <span class="d-mono">ana@studio:~$ git status</span>
+                    <span class="d-mono dim">nothing to commit</span>
+                  </div>
+                </div>}
+                {slug === "config-sync" && <div class="art sync">
+                  <div class="repo d-mono">
+                    <Icon name="git-branch" size={14} />
+                    ana/dotfiles
+                  </div>
+                  <span class="line-to" aria-hidden="true" />
+                  <div class="machines">
+                    {["laptop", "studio", "homelab"].map((name) => <span class="d-mono">
+                      {name} <em>in sync</em>
+                    </span>)}
+                  </div>
+                </div>}
 
-                      {slug === "exec" && (
-                        <div class="art mini">
-                          <div class="row d-mono"><span>make test</span><em class="good">exit 0</em></div>
-                          <div class="row d-mono"><span>make lint</span><em class="bad">exit 2</em></div>
-                        </div>
-                      )}
-                      {slug === "ssh" && (
-                        <div class="art mini">
-                          <div class="row d-mono"><span>ssh studio</span><em class="good">signed in</em></div>
-                          <div class="row d-mono"><span>certificate</span><em>12 hours</em></div>
-                        </div>
-                      )}
-                      {slug === "files" && (
-                        <div class="art mini">
-                          <div class="row d-mono"><span>build.tar.gz</span><em>48 MB</em></div>
-                          <div class="bar-done" aria-hidden="true"><span /></div>
-                          <div class="row d-mono"><span>studio · Inbox</span><em class="good">delivered</em></div>
-                        </div>
-                      )}
-                      {slug === "tunnels" && (
-                        <div class="art mini">
-                          <div class="row d-mono"><span>api.example.com</span><em class="good">live</em></div>
-                          <div class="row d-mono"><span>port 8080</span><em>HTTPS</em></div>
-                        </div>
-                      )}
-                      {slug === "env" && (
-                        <div class="art mini">
-                          {["API_KEY", "DATABASE_URL"].map((name) => (
-                            <div class="row d-mono">
-                              <span>{name}</span>
-                              <em class="good">encrypted</em>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                      {slug === "teams" && (
-                        <div class="art mini">
-                          <div class="row d-mono"><span>raj <Icon name="arrow-right" class="link-arrow" /> prod</span><em class="good">allowed</em></div>
-                          <div class="row d-mono"><span>maya <Icon name="arrow-right" class="link-arrow" /> db-1</span><em class="bad">denied</em></div>
-                        </div>
-                      )}
+                {slug === "exec" && <div class="art mini">
+                  <div class="row d-mono"><span>make test</span><em class="good">exit 0</em></div>
+                  <div class="row d-mono"><span>make lint</span><em class="bad">exit 2</em></div>
+                </div>}
+                {slug === "ssh" && <div class="art mini">
+                  <div class="row d-mono"><span>ssh studio.{sshDomain}</span><em class="good">signed in</em></div>
+                  <div class="row d-mono"><span>certificate</span><em>12 hours</em></div>
+                </div>}
+                {slug === "files" && <div class="art mini">
+                  <div class="row d-mono"><span>build.tar.gz</span><em>48 MB</em></div>
+                  <div class="bar-done" aria-hidden="true"><span /></div>
+                  <div class="row d-mono"><span>studio · Inbox</span><em class="good">delivered</em></div>
+                </div>}
+                {slug === "mcp" && <div class="art mini">
+                  <div class="row d-mono"><span>exec · studio</span><em class="good">done</em></div>
+                  <div class="row d-mono"><span>delete a tunnel</span><em>asks you</em></div>
+                </div>}
+                {slug === "env" && <div class="art mini">
+                  {["API_KEY", "DATABASE_URL"].map((name) => <div class="row d-mono">
+                    <span>{name}</span>
+                    <em class="good">encrypted</em>
+                  </div>)}
+                </div>}
+                {slug === "teams" && <div class="art mini">
+                  <div class="row d-mono">
+                    <span>raj <Icon name="arrow-right" class="link-arrow" /> prod</span><em class="good">allowed</em>
+                  </div>
+                  <div class="row d-mono">
+                    <span>maya <Icon name="arrow-right" class="link-arrow" /> db-1</span><em class="bad">denied</em>
+                  </div>
+                </div>}
 
-                      <code class="cmd d-mono">
-                        <span class="dollar">$</span> {item.command}
-                      </code>
-                    </a>
-                  </li>
-                )
-              })}
-            </ul>
-          </section>
-        )
-      })
-    }
-
-    <div class="wrap next"><div class="next-frame"><Upcoming /></div></div>
+                <code class="cmd d-mono"> <span class="dollar">$</span> {item.command} </code>
+              </a>
+            </li>
+          })}
+        </ul>
+      </section>
+    })}
 
     <section class="wrap block uses-block" aria-labelledby="uses-title">
       <div class="d-head">
@@ -289,20 +251,16 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
         <p>Three ways people use Paperboat, each with its own page.</p>
       </div>
       <ul class="uses">
-        {
-          useCases.map((item) => (
-            <li>
-              <a href={`/use-cases/${item.slug}/`} style={`--tint:${useCaseTints[item.slug]}`}>
-                <span class="use-icon">
-                  <Icon name={useCaseIcons[item.slug]} size={20} />
-                </span>
-                <b>{item.name}</b>
-                <span class="use-line">{item.line}</span>
-                <span class="use-go" aria-hidden="true"><Icon name="arrow-right" class="link-arrow" /></span>
-              </a>
-            </li>
-          ))
-        }
+        {useCases.map((item) => <li>
+          <a href={`/use-cases/${item.slug}/`} style={`--tint:${useCaseTints[item.slug]}`}>
+            <span class="use-icon">
+              <Icon name={useCaseIcons[item.slug]} size={20} />
+            </span>
+            <b>{item.name}</b>
+            <span class="use-line">{item.line}</span>
+            <span class="use-go" aria-hidden="true"><Icon name="arrow-right" class="link-arrow" /></span>
+          </a>
+        </li>)}
       </ul>
     </section>
 
@@ -311,16 +269,6 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
 </Page>
 
 <style>
-  .next {
-    padding-top: var(--s6);
-  }
-
-  .next-frame {
-    border: 0.5px solid var(--rule);
-    border-radius: var(--radius-lg);
-    overflow: hidden;
-  }
-
   /* Under the hero text, on the wash itself: every feature by name, in its group, linking to its page. */
   .all {
     display: grid;
@@ -418,10 +366,6 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
     .span-2 {
       grid-column: span 2;
     }
-
-    .span-3 {
-      grid-column: span 3;
-    }
   }
 
   .cell a {
@@ -486,25 +430,6 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
 
   .dollar {
     color: #9a9ca3;
-  }
-
-  /* Wide cells put the picture beside the text. */
-  @media (min-width: 900px) {
-    .span-3 a {
-      display: grid;
-      grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
-      grid-template-rows: 1fr auto;
-      column-gap: var(--s7);
-    }
-
-    .span-3 .art {
-      grid-row: span 2;
-      align-self: center;
-    }
-
-    .span-3 .cmd {
-      align-self: end;
-    }
   }
 
   /* The small pictures. */
@@ -657,65 +582,6 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
 
   .warn2 {
     color: #b45309;
-  }
-
-  .hosts {
-    display: grid;
-    gap: var(--s2);
-  }
-
-  @media (min-width: 620px) {
-    .hosts {
-      grid-template-columns: 1fr 1fr;
-    }
-  }
-
-  .host {
-    display: flex;
-    gap: 12px;
-    align-items: flex-start;
-    padding: 14px;
-    border: 0.5px solid var(--rule);
-    border-radius: 10px;
-    background: var(--ground);
-  }
-
-  .host div {
-    display: grid;
-    gap: 2px;
-    flex: 1;
-    min-width: 0;
-  }
-
-  .host b {
-    font-size: var(--text-small);
-    color: var(--ink);
-  }
-
-  .host code {
-    color: #3d4047;
-  }
-
-  .host div span {
-    color: var(--fog);
-  }
-
-  .host-icon {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 30px;
-    height: 30px;
-    border-radius: 8px;
-    background: #fff1e3;
-    color: #b45309;
-  }
-
-  .yours {
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: #e2f4ea;
-    color: #127a45;
   }
 
   .fleet {

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Feature run on one update-test target (a VM or a CI runner): probes every feature from the controller container while the
-# target runs pb update. Usage: features.py RUNDIR CANDIDATE|- PREVIEW_URL TUNNEL_URL
+# target runs pb update. Usage: features.py RUNDIR CANDIDATE|- TEMPORARY_URL TUNNEL_URL
 # CANDIDATE '-' runs the same windows with no update (quiet baseline).
 import subprocess,sys,pathlib,json,os,time,datetime
 os.umask(0o077)

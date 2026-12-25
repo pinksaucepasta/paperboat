@@ -16,11 +16,11 @@ class GreenListTests(unittest.TestCase):
 
     def test_only_checks_confined_to_the_target_with_a_runner_are_kept(self):
         self.assertTrue(green_list.involves_only('exec-main:linux-linux', 'linux'))
-        self.assertTrue(green_list.involves_only('preview:linux', 'linux'))
+        self.assertTrue(green_list.involves_only('temporary:linux', 'linux'))
         self.assertFalse(green_list.involves_only('exec-main:linux-macos', 'linux'))
-        self.assertFalse(green_list.involves_only('preview-browser', 'linux'))
-        self.assertTrue(green_list.has_runner('preview-manage:linux-linux', 'test_application_pairs preview-manage x'))
-        self.assertFalse(green_list.has_runner('preview-browser:linux-background', 'skipped preview-manage'))
+        self.assertFalse(green_list.involves_only('temporary-browser', 'linux'))
+        self.assertTrue(green_list.has_runner('temporary-manage:linux-linux', 'test_application_pairs temporary-manage x'))
+        self.assertFalse(green_list.has_runner('temporary-browser:linux-background', 'skipped temporary-manage'))
 
     def test_a_check_that_ever_passed_stays_when_a_later_run_fails_it(self):
         with tempfile.TemporaryDirectory() as directory:

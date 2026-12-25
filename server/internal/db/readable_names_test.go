@@ -65,8 +65,8 @@ func TestReadableHostnameReservationsOnPostgres(t *testing.T) {
 	if got := reserve(machine+"-other", 3000, alternative); got != alternative {
 		t.Fatalf("collision recovery %q", got)
 	}
-	for _, kind := range []string{"tunnel", "preview"} {
-		_, err = store.SQL().ExecContext(ctx, `SELECT paperboat.claim_managed_hostname($1,$2,$3)`, host, kind, "names-resource-"+suffix)
+	{
+		_, err = store.SQL().ExecContext(ctx, `SELECT paperboat.claim_managed_hostname($1,'tunnel',$2)`, host, "names-resource-"+suffix)
 		var pg *pgconn.PgError
 		if !errors.As(err, &pg) || pg.Code != "23505" || pg.ConstraintName != "managed_hostname_reserved" {
 			t.Fatalf("cross-producer collision %v", err)
@@ -77,14 +77,14 @@ func TestReadableHostnameReservationsOnPostgres(t *testing.T) {
 	var wg sync.WaitGroup
 	start := make(chan struct{})
 	results := make(chan error, 2)
-	for _, kind := range []string{"tunnel", "preview"} {
+	for _, id := range []string{"names-race-a-", "names-race-b-"} {
 		wg.Add(1)
-		go func(kind string) {
+		go func(id string) {
 			defer wg.Done()
 			<-start
-			_, err := store.SQL().ExecContext(ctx, `SELECT paperboat.claim_managed_hostname($1,$2,$3)`, raceHost, kind, "names-race-"+suffix)
+			_, err := store.SQL().ExecContext(ctx, `SELECT paperboat.claim_managed_hostname($1,'tunnel',$2)`, raceHost, id+suffix)
 			results <- err
-		}(kind)
+		}(id)
 	}
 	close(start)
 	wg.Wait()

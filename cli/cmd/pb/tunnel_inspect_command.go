@@ -16,6 +16,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 	"github.com/spf13/cobra"
 )
 
@@ -218,7 +219,7 @@ func productionInspectorClients(command *cobra.Command) (*inspectorClients, erro
 	remote := &inspectorNativeClient{daemon: d.peerLocal}
 	return &inspectorClients{server: server, daemon: remote, ctx: command.Context(),
 		prepare: func(ctx context.Context, grant api.InspectorCredential, target inspectorTarget, action string) error {
-			access, err := server.ResolveInspectorAccess(ctx, grant.Token, target.kind, target.resource, target.route, action, "native")
+			access, err := server.ResolveInspectorAccess(ctx, grant.Token, tunnelv1.Kind, target.resource, target.route, action, "native")
 			if err == nil {
 				remote.access = access
 			}
@@ -226,10 +227,9 @@ func productionInspectorClients(command *cobra.Command) (*inspectorClients, erro
 		}}, nil
 }
 
-// inspectorTarget is one exact credential scope: kind plus resource and route
-// IDs as the server binds them (preview leases use the lease ID twice).
+// inspectorTarget is one exact credential scope: the tunnel and route IDs as the server binds them.
 type inspectorTarget struct {
-	kind, resource, route string
+	resource, route string
 }
 
 func resolveTunnelInspectorTarget(ctx context.Context, client *api.Client, tunnelSelector, routeFlag, action string) (inspectorTarget, error) {
@@ -237,7 +237,7 @@ func resolveTunnelInspectorTarget(ctx context.Context, client *api.Client, tunne
 		if !validInspectorResourceID(routeFlag) {
 			return inspectorTarget{}, errors.New("route argument is invalid")
 		}
-		return inspectorTarget{kind: "tunnel", resource: tunnelSelector, route: routeFlag}, nil
+		return inspectorTarget{resource: tunnelSelector, route: routeFlag}, nil
 	}
 	targets, err := client.ResolveInspectorTargets(ctx, tunnelSelector, action)
 	if err != nil {
@@ -264,7 +264,7 @@ func resolveTunnelInspectorTarget(ctx context.Context, client *api.Client, tunne
 		}
 		return inspectorTarget{}, fmt.Errorf("tunnel has %d routes; retry with --route set to one of: %s", len(selected), strings.Join(ids, ", "))
 	}
-	return inspectorTarget{kind: "tunnel", resource: selected[0].ResourceID, route: selected[0].RouteID}, nil
+	return inspectorTarget{resource: selected[0].ResourceID, route: selected[0].RouteID}, nil
 }
 
 // withInspectorGrant issues the caller's own grant for one action, runs the
@@ -276,7 +276,7 @@ func withInspectorGrant(clients *inspectorClients, target inspectorTarget, actio
 		return errInspectorGrantDenied
 	}
 	for attempt := 0; attempt < 2; attempt++ {
-		grant, err := tunnelDependenciesOf(clients.ctx).issueInspector(clients.ctx, clients.server, target.kind, target.resource, target.route, action)
+		grant, err := tunnelDependenciesOf(clients.ctx).issueInspector(clients.ctx, clients.server, tunnelv1.Kind, target.resource, target.route, action)
 		if err != nil {
 			return err
 		}
@@ -309,24 +309,6 @@ func daemonDenied(status int, payload []byte) bool {
 func tunnelInspectCommand() *cobra.Command {
 	command := tunnelCommand("inspect <tunnel>", "Show daemon-local HTTP captures", cobra.ExactArgs(1), runTunnelInspect)
 	command.Flags().String("route", "", "inspect one route ID (required when the tunnel has several routes)")
-	command.Flags().String("cursor", "", "continue after a capture cursor")
-	command.Flags().Int("limit", 20, "maximum captures per request (1-100)")
-	command.Flags().String("min-size", "", "only captures whose response body is at least this big, for example 100KB or 2MB")
-	command.Flags().String("min-request-size", "", "only captures whose request body is at least this big")
-	command.Flags().String("id", "", "show one capture by ID, with its headers and bodies")
-	command.Flags().Bool("curl", false, "print the capture named by --id as a curl command")
-	command.Flags().String("shell", "", "write the --curl command for bash (also zsh), powershell or cmd (default: this system's)")
-	command.Flags().Bool("enable", false, "enable capture for this resource")
-	command.Flags().Bool("disable", false, "disable capture for this resource")
-	command.Flags().Bool("body", false, "capture request/response bodies with --enable")
-	command.Flags().Bool("raw", false, "retain exact raw requests for replay with --enable")
-	command.Flags().Bool("purge", false, "purge retained captures for this resource")
-	tunnelJSONFlag(command)
-	return command
-}
-
-func previewInspectCommand() *cobra.Command {
-	command := tunnelCommand("inspect <preview>", "Show daemon-local HTTP captures", cobra.ExactArgs(1), runPreviewInspect)
 	command.Flags().String("cursor", "", "continue after a capture cursor")
 	command.Flags().Int("limit", 20, "maximum captures per request (1-100)")
 	command.Flags().String("min-size", "", "only captures whose response body is at least this big, for example 100KB or 2MB")
@@ -392,7 +374,7 @@ func readTunnelInspectOptions(command *cobra.Command) (tunnelInspectOptions, err
 	}
 	if (options.withBody || options.withRaw) && !options.enable {
 		return options, usageError{err: errors.New("--body and --raw require --enable"),
-			publicMessage: "--body and --raw only work together with --enable, for example `pb preview inspect <preview> --enable --body`"}
+			publicMessage: "--body and --raw only work together with --enable, for example `pb tunnel inspect <tunnel> --enable --body`"}
 	}
 	selected := 0
 	for _, active := range []bool{options.purge, options.enable, options.disable, options.captureID != ""} {
@@ -433,24 +415,6 @@ func runTunnelInspect(command *cobra.Command, args []string) error {
 	return runInspectorView(command, clients, target, options, args[0])
 }
 
-func runPreviewInspect(command *cobra.Command, args []string) error {
-	if !validInspectorResourceID(args[0]) {
-		return errors.New("preview argument is invalid")
-	}
-	options, err := readTunnelInspectOptions(command)
-	if err != nil {
-		return err
-	}
-	clients, err := tunnelDependenciesOf(command.Context()).inspector(command)
-	if err != nil {
-		return err
-	}
-	if clients.close != nil {
-		defer clients.close()
-	}
-	return runInspectorView(command, clients, inspectorTarget{kind: "preview", resource: args[0], route: args[0]}, options, args[0])
-}
-
 func runInspectorView(command *cobra.Command, clients *inspectorClients, target inspectorTarget, options tunnelInspectOptions, display string) error {
 	action := "inspect"
 	if options.enable || options.disable || options.purge {
@@ -459,7 +423,7 @@ func runInspectorView(command *cobra.Command, clients *inspectorClients, target 
 	return withInspectorGrant(clients, target, action, func(ctx context.Context, grant string) (bool, error) {
 		switch {
 		case options.purge:
-			payload, status, err := clients.daemon.do(ctx, grant, http.MethodDelete, "/v1/inspector/records", nil, url.Values{"kind": {target.kind}, "resource": {target.resource}, "route": {target.route}})
+			payload, status, err := clients.daemon.do(ctx, grant, http.MethodDelete, "/v1/inspector/records", nil, url.Values{"kind": {tunnelv1.Kind}, "resource": {target.resource}, "route": {target.route}})
 			if err != nil {
 				return false, err
 			}
@@ -469,7 +433,7 @@ func runInspectorView(command *cobra.Command, clients *inspectorClients, target 
 			return false, tunnelOutput(command, map[string]string{"resource_id": display, "purged": "true"}, "Purged inspector captures for "+display)
 		case options.enable || options.disable:
 			payload, status, err := clients.daemon.do(ctx, grant, http.MethodPut, "/v1/inspector/policy", map[string]any{
-				"resource_kind": target.kind, "resource_id": target.resource, "route_id": target.route, "enabled": options.enable,
+				"resource_kind": tunnelv1.Kind, "resource_id": target.resource, "route_id": target.route, "enabled": options.enable,
 				"capture_request_body": options.withBody, "capture_response_body": options.withBody, "capture_raw": options.withRaw,
 			}, nil)
 			if err != nil {
@@ -484,7 +448,7 @@ func runInspectorView(command *cobra.Command, clients *inspectorClients, target 
 			}
 			return false, tunnelOutput(command, map[string]string{"resource_id": display, "capture": state}, "Inspector capture "+state+" for "+display)
 		case options.captureID != "":
-			payload, status, err := clients.daemon.do(ctx, grant, http.MethodGet, "/v1/inspector/records/"+options.captureID, nil, url.Values{"kind": {target.kind}, "resource": {target.resource}, "route": {target.route}})
+			payload, status, err := clients.daemon.do(ctx, grant, http.MethodGet, "/v1/inspector/records/"+options.captureID, nil, url.Values{"kind": {tunnelv1.Kind}, "resource": {target.resource}, "route": {target.route}})
 			if err != nil {
 				return false, err
 			}
@@ -504,7 +468,7 @@ func runInspectorView(command *cobra.Command, clients *inspectorClients, target 
 			}
 			return false, tunnelOutput(command, record, captureText(record))
 		default:
-			payload, status, err := clients.daemon.do(ctx, grant, http.MethodGet, "/v1/inspector/records", nil, url.Values{"kind": {target.kind}, "resource": {target.resource}, "route": {target.route}, "cursor": {options.cursor}, "limit": {strconv.Itoa(options.limit)},
+			payload, status, err := clients.daemon.do(ctx, grant, http.MethodGet, "/v1/inspector/records", nil, url.Values{"kind": {tunnelv1.Kind}, "resource": {target.resource}, "route": {target.route}, "cursor": {options.cursor}, "limit": {strconv.Itoa(options.limit)},
 				"min_response_bytes": {strconv.FormatInt(options.minSize, 10)}, "min_request_bytes": {strconv.FormatInt(options.minBody, 10)}})
 			if err != nil {
 				return false, err
@@ -573,14 +537,6 @@ func tunnelReplayCommand() *cobra.Command {
 	return command
 }
 
-func previewReplayCommand() *cobra.Command {
-	command := tunnelCommand("replay <preview> <capture-id>", "Send one captured HTTP request again, as it was or edited", cobra.ExactArgs(2), runPreviewReplay)
-	command.Flags().String("idempotency-key", "", "explicit idempotency key for safe retry (generated when omitted)")
-	replayEditFlags(command)
-	tunnelJSONFlag(command)
-	return command
-}
-
 func runTunnelReplay(command *cobra.Command, args []string) error {
 	if !validInspectorResourceID(args[0]) {
 		return errors.New("tunnel argument is invalid")
@@ -598,20 +554,6 @@ func runTunnelReplay(command *cobra.Command, args []string) error {
 		return err
 	}
 	return runInspectorReplay(command, clients, target, args[1])
-}
-
-func runPreviewReplay(command *cobra.Command, args []string) error {
-	if !validInspectorResourceID(args[0]) {
-		return errors.New("preview argument is invalid")
-	}
-	clients, err := tunnelDependenciesOf(command.Context()).inspector(command)
-	if err != nil {
-		return err
-	}
-	if clients.close != nil {
-		defer clients.close()
-	}
-	return runInspectorReplay(command, clients, inspectorTarget{kind: "preview", resource: args[0], route: args[0]}, args[1])
 }
 
 func runInspectorReplay(command *cobra.Command, clients *inspectorClients, target inspectorTarget, captureID string) error {
@@ -633,7 +575,7 @@ func runInspectorReplay(command *cobra.Command, clients *inspectorClients, targe
 	if err != nil {
 		return err
 	}
-	replay := map[string]any{"resource_kind": target.kind, "resource_id": target.resource, "route_id": target.route, "capture_id": captureID, "idempotency_key": key}
+	replay := map[string]any{"resource_kind": tunnelv1.Kind, "resource_id": target.resource, "route_id": target.route, "capture_id": captureID, "idempotency_key": key}
 	if edit != nil {
 		replay["edit"] = edit
 	}

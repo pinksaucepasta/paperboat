@@ -50,9 +50,8 @@ func installationState(t *testing.T, capability string) string {
 }
 
 func TestMistypedCommandLineIsAUsageError(t *testing.T) {
-	t.Setenv("PAPERBOAT_DEBUG", "")
 	var cases [][]string
-	for _, command := range [][]string{{"install"}, {"selfhost", "code"}, {"serve"}, {"logs"}, {"restart"}, {"update"}, {"update-apply"}, {"doctor"}, {"uninstall"}} {
+	for _, command := range [][]string{{"install"}, {"apply"}, {"serve"}, {"logs"}, {"restart"}, {"update"}, {"update-apply"}, {"doctor"}, {"uninstall"}} {
 		cases = append(cases, append(append([]string{}, command...), "--bogus"))
 	}
 	for _, args := range cases {
@@ -68,11 +67,10 @@ func TestMistypedCommandLineIsAUsageError(t *testing.T) {
 	}{
 		{[]string{"logs", "--lines", "many"}, `invalid value "many" for flag -lines`},
 		{[]string{"restart", "--state-dir"}, "flag needs an argument: -state-dir"},
-		{[]string{"install", "--relay=perhaps"}, `invalid boolean value "perhaps" for -relay`},
+		{[]string{"install", "--no-service=perhaps"}, `invalid boolean value "perhaps" for -no-service`},
 		{[]string{"logs", "--lines", "0"}, "--lines must be 1 to"},
-		{[]string{"logs", "relay", "edge"}, "at most one component"},
-		{[]string{"install", "--relay", "--edge"}, "choose only one of"},
-		{[]string{"uninstall", "--remove-data"}, "requires both"},
+		{[]string{"logs", "relay", "edge"}, "at most one part"},
+		{[]string{"uninstall", "--remove-data"}, "add --yes"},
 		{[]string{"doctor", "extra"}, "unexpected doctor arguments"},
 		{[]string{"status", "--bogus"}, "status accepts no arguments"},
 		{[]string{"--bogus"}, "unknown flag --bogus; run pbh help"},
@@ -87,7 +85,6 @@ func TestMistypedCommandLineIsAUsageError(t *testing.T) {
 }
 
 func TestRefusalPrintsOnlyItsMessage(t *testing.T) {
-	t.Setenv("PAPERBOAT_DEBUG", "")
 	// pbh logs on an installation without the named component refuses with an authored message and no cause.
 	dir := installationState(t, "relay")
 	code, seen := terminal(t, "logs", "--state-dir", dir, "edge")
@@ -97,21 +94,19 @@ func TestRefusalPrintsOnlyItsMessage(t *testing.T) {
 }
 
 func TestFailureOnATerminalPrintsNoStructuredRecord(t *testing.T) {
-	t.Setenv("PAPERBOAT_DEBUG", "")
 	missing := filepath.Join(t.TempDir(), "missing")
-	code, seen := terminal(t, "selfhost", "code", "--state-dir", missing)
+	code, seen := terminal(t, "logs", "--state-dir", missing)
 	if code != 1 || !strings.HasPrefix(seen, "pbh: ") || !strings.Contains(seen, "support reference ") || strings.Count(seen, "\n") != 1 || strings.Contains(seen, `"schema"`) {
 		t.Fatalf("exit %d, stderr %q", code, seen)
 	}
-	t.Setenv("PAPERBOAT_DEBUG", "1")
-	if _, seen = terminal(t, "selfhost", "code", "--state-dir", missing); !strings.Contains(seen, `"schema":"paperboat.edge_event.v1"`) {
+	if _, seen = terminal(t, "--debug", "logs", "--state-dir", missing); !strings.Contains(seen, `"schema":"paperboat.edge_event.v1"`) {
 		t.Fatalf("debug run lacks the structured record: %q", seen)
 	}
 }
 
 // The service's stderr is the journal, which keeps the structured record.
 func TestServiceKeepsStructuredRecordInItsJournal(t *testing.T) {
-	for args, want := range map[string]bool{"serve": true, "update-apply": true, "install": false, "update": false, "": false} {
+	for args, want := range map[string]bool{"serve": true, "update-apply": true, "update-settle": true, "install": false, "update": false, "": false} {
 		if got := serviceCommand(strings.Fields(args)); got != want {
 			t.Errorf("serviceCommand(%q) = %v", args, got)
 		}
@@ -120,7 +115,6 @@ func TestServiceKeepsStructuredRecordInItsJournal(t *testing.T) {
 
 // A command that re-runs itself with sudo adds nothing to what the elevated process printed, and keeps its status.
 func TestElevatedRefusalIsNotReportedTwice(t *testing.T) {
-	t.Setenv("PAPERBOAT_DEBUG", "")
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "sudo"), []byte("#!/bin/sh\necho 'pbh: refused by the elevated run' >&2\nexit 2\n"), 0o755); err != nil {
 		t.Fatal(err)

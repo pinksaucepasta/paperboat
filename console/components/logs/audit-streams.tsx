@@ -14,21 +14,14 @@ import {
 } from "@/lib/audit-streams"
 import { sameHost } from "@/lib/same-host"
 import { useTimeFormat } from "@/lib/use-time-format"
-import { CopyRow } from "@/components/copy-button"
+import { TextField } from "@/components/fields"
+import { OneTimeSecret } from "@/components/one-time-secret"
+import { S3Fields } from "@/components/s3-fields"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { Row, Section, SettingRow } from "@/components/section"
-import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
-import { Switch } from "@/components/ui/switch"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
+import { Switch } from "@/components/switch"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
@@ -91,7 +84,7 @@ function Destination({
 }) {
   const time = useTimeFormat()
   const queryClient = useQueryClient()
-  const [editing, setEditing] = useShellState("logs/audit-streams.tsx:editing", false)
+  const [editing, setEditing] = useShellState(`logs/audit-streams.tsx:editing:${kind}`, false)
   const [removing, setRemoving] = useState(false)
   const test = useMutation({
     mutationFn: () => testAuditStream(team, kind),
@@ -143,7 +136,11 @@ function Destination({
             label="Include network flows"
             htmlFor={`stream-${kind}-flows`}
             description={
-              flows.isError ? <span className="text-destructive"><ErrorMessage error={flows.error} /></span> : undefined
+              flows.isError ? (
+                <span className="text-destructive">
+                  <ErrorMessage error={flows.error} />
+                </span>
+              ) : undefined
             }
           >
             <Switch
@@ -262,18 +259,20 @@ function StreamDialog({
       else onOpenChange(false)
     },
   })
-  const field = (name: Exclude<keyof Draft, "include_flows">, label: string, props: React.ComponentProps<typeof Input> = {}) => (
-    <Field className="gap-1.5">
-      <FieldLabel htmlFor={`stream-${name}`}>{label}</FieldLabel>
-      <Input
-        id={`stream-${name}`}
-        value={draft[name]}
-        onChange={(event) => setDraft({ ...draft, [name]: event.target.value })}
-        autoComplete="off"
-        spellCheck={false}
-        {...props}
-      />
-    </Field>
+  const field = (
+    name: "url" | "header_name" | "header_value",
+    label: string,
+    props: Partial<React.ComponentProps<typeof TextField>> = {},
+  ) => (
+    <TextField
+      id={`stream-${name}`}
+      label={label}
+      value={draft[name]}
+      onChange={(value) => setDraft({ ...draft, [name]: value })}
+      autoComplete="off"
+      spellCheck={false}
+      {...props}
+    />
   )
   const close = (next: boolean) => {
     if (!next) {
@@ -285,28 +284,20 @@ function StreamDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="gap-4 sm:max-w-lg">
+    // The signing secret is shown once: while it is up, or on its way, only its Done closes.
+    <Dialog open={open} onOpenChange={(next) => (next || (!secret && !save.isPending)) && close(next)}>
+      <DialogContent className="gap-4 sm:max-w-lg" showCloseButton={!secret}>
         <DialogHeader>
           <DialogTitle>
             {secret ? "Signing secret" : `${stream ? "Edit" : "Set up"} ${kinds[kind].title} streaming`}
           </DialogTitle>
-          <DialogDescription>
-            {secret
-              ? "Every request carries Pb-Signature: t=<time>,v1=<HMAC-SHA256 of “t.body” with this secret>. Copy it now; it is not shown again."
-              : kinds[kind].about}
-          </DialogDescription>
         </DialogHeader>
         {secret ? (
           <>
-            <CopyRow value={secret} className="font-mono text-code">
-              {secret}
-            </CopyRow>
-            <DialogFooter>
-              <Button size="lg" onClick={() => close(false)}>
-                Done
-              </Button>
-            </DialogFooter>
+            <p className="text-sm text-muted-foreground">
+              Use this secret to check that log entries really come from Paperboat.
+            </p>
+            <OneTimeSecret secrets={[{ value: secret, copyLabel: "Copy secret" }]} onDone={() => close(false)} />
           </>
         ) : (
           <form
@@ -323,43 +314,26 @@ function StreamDialog({
                   required: true,
                   placeholder: "https://siem.example.com/ingest",
                 })}
-                {field("header_name", "Header name (optional)", { placeholder: "Authorization" })}
+                {field("header_name", "Header name", { optional: true, placeholder: "Authorization" })}
                 {draft.header_name.trim() &&
                   // A header that is already stored keeps its value unless a new one is entered.
-                  field(
-                    "header_value",
-                    keepsHeader ? "Header value (leave empty to keep the current one)" : "Header value",
-                    {
-                      type: "password",
-                      required: !keepsHeader,
-                    },
-                  )}
+                  field("header_value", "Header value", {
+                    type: "password",
+                    required: !keepsHeader,
+                    placeholder: keepsHeader ? "Unchanged" : undefined,
+                  })}
               </>
             ) : (
-              <>
-                {field("url", "Endpoint", {
-                  type: "url",
-                  required: true,
-                  placeholder: "https://s3.eu-central-1.amazonaws.com",
-                })}
-                <div className="grid grid-cols-2 gap-3">
-                  {field("region", "Region", { required: true })}
-                  {field("bucket", "Bucket", { required: true })}
-                </div>
-                {field("prefix", "Prefix (optional)")}
-                {field("access_key_id", "Access key ID", { required: true })}
-                {field(
-                  "secret_access_key",
-                  keepsSecret ? "Secret access key (leave empty to keep the current one)" : "Secret access key",
-                  {
-                    type: "password",
-                    required: !keepsSecret,
-                  },
-                )}
+              <S3Fields
+                id="stream"
+                value={{ ...draft, endpoint: draft.url }}
+                onChange={(name, value) => setDraft({ ...draft, [name === "endpoint" ? "url" : name]: value })}
+                keepsSecret={keepsSecret}
+              >
                 <p className="text-xs text-muted-foreground">
-                  The key only needs permission to put objects under the prefix.
+                  The key only needs permission to put objects in the folder.
                 </p>
-              </>
+              </S3Fields>
             )}
             {save.isError && (
               <p className="text-sm text-destructive">

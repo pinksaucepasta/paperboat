@@ -10,9 +10,10 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
-// One change in a 50-machine account wakes only the machines whose view of it changed: a preview lease change only
+// One change in a 50-machine account wakes only the machines whose view of it changed: a temporary tunnel only
 // its owner machine (the host runtime that attaches it, and the observer that waits on the owner), a machine's own
 // configuration change only that machine. Every other machine's held wait stays held, so it costs no topic re-read and
 // no refetch. Prior art: NetBird computes the affected peers first and updates only them (management/server/peer.go:1605
@@ -105,13 +106,13 @@ SELECT $1||'_m'||g,$1,$1||'_e'||g,'m-'||g,'linux','amd64','/w','online','occupie
 		}
 	}
 
-	known := map[string]int64{TopicPreviews: 0, TopicConfig: 0}
-	only(round(known, func() {
-		exec(`INSERT INTO paperboat.preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,lease_deadline) VALUES($1,$2,$3,$3,$4,'session','foreground','http','127.0.0.1:3000',now()+interval '1 hour')`,
-			"preview_"+stamp, "https://p-"+stamp+".preview.example.test", account, machine(7))
-	}), machine(7), TopicPreviews)
+	known := map[string]int64{TopicTunnels: 0, TopicConfig: 0}
+	told := round(known, func() {
+		testutil.LeasedTunnel{ID: "leased_" + stamp, Host: "p-" + stamp + ".tunnels.example.test", Account: account, Machine: machine(7)}.Insert(t, database.SQL())
+	})
+	only(told, machine(7), TopicTunnels)
 
-	known[TopicPreviews] = 1 // the owner machine has seen the lease's generation
+	known[TopicTunnels] = told[machine(7)][TopicTunnels] // the owner machine has seen the new tunnel
 	only(round(known, func() {
 		exec(`UPDATE paperboat.user_machines SET availability_desired_version=availability_desired_version+1 WHERE id=$1`, machine(3))
 	}), machine(3), TopicConfig)

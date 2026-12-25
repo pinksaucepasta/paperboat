@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -172,6 +173,16 @@ func run(args []string) error {
 			return errors.New("usage: paperboat-tuf add-selfhost -repository DIR -version VERSION -artifacts DIR [-channel stable|next] (bytes are served from the GitHub release selfhost-VERSION)")
 		}
 		return addSelfhost(*repo, *version, *artifacts, *channel)
+	case "version-file":
+		fs := flag.NewFlagSet("version-file", flag.ContinueOnError)
+		repo := fs.String("repository", "", "repository directory that already signs this release's pb")
+		version := fs.String("version", "", "release version")
+		artifacts := fs.String("artifacts", "", "directory holding the self-host packages; release.json is written there")
+		app := fs.String("app", "", "the release's signed "+releaseindex.AndroidAsset)
+		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 || *repo == "" || *version == "" || *artifacts == "" || *app == "" {
+			return errors.New("usage: paperboat-tuf version-file -repository DIR -version VERSION -artifacts DIR -app FILE")
+		}
+		return writeVersionFile(*repo, *version, *artifacts, *app)
 	case "status":
 		fs := flag.NewFlagSet("status", flag.ContinueOnError)
 		repo := fs.String("repository", "", "repository directory")
@@ -328,8 +339,8 @@ func publishWithPolicy(repo, version, artifacts string, qualificationEvidencePat
 	// Validate every prior target before withdrawing products from the new set.
 	currentTargets := make(map[string]*metadata.TargetFiles)
 	for name, prior := range targets.Signed.Targets {
-		if isSelfhostTarget(name) {
-			currentTargets[name] = prior // a pb release keeps the published self-host bundle
+		if isSelfhostTarget(name) || isVersionTarget(name) {
+			currentTargets[name] = prior // a pb release keeps the published self-host bundle and every version
 		}
 	}
 	for _, target := range supportedReleaseTargets() {
@@ -412,6 +423,9 @@ func publishWithPolicy(repo, version, artifacts string, qualificationEvidencePat
 		index := releaseIndex{Schema: "paperboat.release-index/v1", ReleaseID: "rel_" + version, Version: version, Channel: channel, Severity: severity, CreatedAt: createdAt, Platform: platform, Architecture: architecture, BinaryFormat: format, Targets: []componentTarget{component}, HostdAPIMin: 1, HostdAPIMax: 2, RuntimeAPIMin: 1, RuntimeAPIMax: 2, RolloutPolicyRevision: deploymentPlan.PolicyRevision, SupervisorMaintenance: supervisorMaintenance, Stability: stability, NativeTested: nativeTested, TestedWindowsBuilds: testedBuilds, OpenSSHPackageID: openSSHID, OpenSSHApprovedVersion: openSSHVersion, ManifestSHA256: manifestSHA256, DeploymentPlanSHA256: deploymentPlanSHA256, DeploymentPlan: &planCopy}
 		index.MinimumVersion = previousIndex.MinimumVersion
 		index.RevokedVersions = append([]string(nil), previousIndex.RevokedVersions...)
+		if plan := previousIndex.DeploymentPlan; plan != nil && plan.RolloutState == releasepolicy.RolloutStateQuarantined && !slices.Contains(index.RevokedVersions, previousIndex.Version) {
+			index.RevokedVersions = append(index.RevokedVersions, previousIndex.Version) // a quarantined release stays withdrawn after the next one
+		}
 		custom := assetTargetCustom{Schema: "paperboat.tuf-asset/v1", Kind: "github-release-asset", Version: version, Platform: platform, Architecture: architecture, Format: format, AssetName: assetName, Repository: githubRepository, URL: downloadURL, SHA256: digest, Length: info.Length, ReleaseIndex: index}
 		customBody, err := json.Marshal(custom)
 		if err != nil {
@@ -693,8 +707,8 @@ func mutateRollout(repo, operation string, revision uint64, percentage uint8) er
 	}
 	updates := make([]update, 0, len(supportedReleaseTargets()))
 	for name, info := range targets.Signed.Targets {
-		if isSelfhostTarget(name) {
-			continue // the self-host bundle has no rollout policy
+		if isSelfhostTarget(name) || isVersionTarget(name) {
+			continue // neither the self-host bundle nor the kept versions have a rollout policy
 		}
 		if info == nil || len(info.Hashes["sha256"]) != sha256.Size || info.Custom == nil {
 			return fmt.Errorf("signed release asset %s is unavailable", name)
@@ -795,6 +809,9 @@ func signTargetsSet(repo string, root *metadata.Metadata[metadata.RootType], tar
 	targets.Signed.Expires = now.Add(90 * 24 * time.Hour)
 	targets.ClearSignatures()
 	if err := sign(targets); err != nil {
+		return err
+	}
+	if err := checkTargetsSize(len(mustMetadataBytes(targets))); err != nil {
 		return err
 	}
 	snapshot.Signed.Version++

@@ -7,13 +7,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
-	servepkg "github.com/pinksaucepasta/paperboat/cli/internal/serve"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
@@ -61,9 +59,9 @@ func TestLocalServerEndLineKeepsItsLabels(t *testing.T) {
 	}
 }
 
-// What `pb serve` and `pb preview` serve from: the server's end lines and net/http's own complaints go to the local
+// A local server in a pb command: its end lines and net/http's own complaints go to the local
 // diagnostics record, and nothing reaches the terminal the user is serving from.
-func TestLocalServeLogsToDiagnosticsNeverTheTerminal(t *testing.T) {
+func TestLocalServerLogsToDiagnosticsNeverTheTerminal(t *testing.T) {
 	recorder := diagnostics.NewMemoryRecorder()
 	defer recorder.Close()
 	reader, writer, err := os.Pipe()
@@ -75,7 +73,7 @@ func TestLocalServeLogsToDiagnosticsNeverTheTerminal(t *testing.T) {
 	stdout, stderr := os.Stdout, os.Stderr
 	os.Stdout, os.Stderr = writer, writer
 	restored := false
-	restoreLogger := configureProcessLogging([]string{"serve"}, recorder, supportref.New(), nil)
+	restoreLogger := configureProcessLogging([]string{"tunnel"}, recorder, supportref.New(), nil)
 	restore := func() {
 		if !restored {
 			restored = true
@@ -85,20 +83,18 @@ func TestLocalServeLogsToDiagnosticsNeverTheTerminal(t *testing.T) {
 		}
 	}
 	defer restore()
-	server, err := servepkg.Start(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(httpaccess.Wrap(httpaccess.Options{Server: "local_api", FailuresOnly: true}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/private-panic":
 			panic("private-panic-value")
 		case "/private-broken":
 			w.WriteHeader(http.StatusInternalServerError)
 		}
-	}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	})))
+	defer server.Close()
 	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 10 * time.Second}
 	get := func(path string) {
-		if response, err := client.Get("http://127.0.0.1:" + strconv.Itoa(int(server.Port())) + path); err == nil {
+		if response, err := client.Get(server.URL + path); err == nil {
 			_, _ = io.Copy(io.Discard, response.Body)
 			_ = response.Body.Close()
 		}
@@ -116,17 +112,13 @@ func TestLocalServeLogsToDiagnosticsNeverTheTerminal(t *testing.T) {
 	for deadline := time.Now().Add(5 * time.Second); len(ends()) == 0 && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 		get("/private-broken")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := server.Shutdown(ctx); err != nil {
-		t.Fatal(err)
-	}
+	server.Close()
 	restore()
 	if written := <-terminal; len(written) != 0 {
 		t.Fatalf("terminal output: %q", written)
 	}
 	found := ends()
-	if len(found) == 0 || found[0].Fields["stage"] != "local_serve" || found[0].Fields["http_status"] != "500" {
+	if len(found) == 0 || found[0].Fields["stage"] != "local_api" || found[0].Fields["http_status"] != "500" {
 		t.Fatalf("diagnostics: %+v", found)
 	}
 	for _, event := range recorder.Recent() {

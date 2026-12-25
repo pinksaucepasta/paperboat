@@ -7,7 +7,7 @@ import uuid
 
 from install_lifecycle import registration
 from pairing_lifecycle import command_result
-from preview_lifecycle import serving
+from temporary_lifecycle import serving
 import winhost
 
 PB = winhost.pb_path()

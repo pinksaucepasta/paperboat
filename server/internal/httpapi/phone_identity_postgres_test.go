@@ -22,7 +22,7 @@ func TestPhoneKeepsItsMachineIDPostgres(t *testing.T) {
 	mine := loginCookies(t, router, "workos_phone_id:phone-id@example.com:Phone")
 	theirs := loginCookies(t, router, "workos_phone_id_2:phone-id-2@example.com:Other")
 	account, other := userIDByEmail(t, store, "phone-id@example.com"), userIDByEmail(t, store, "phone-id-2@example.com")
-	scopes := []string{"account:read", "machines:read", "machines:connect", "session:refresh", "previews:read", "tunnels:read", "inbox:share"}
+	scopes := []string{"account:read", "machines:read", "machines:connect", "session:refresh", "tunnels:read", "inbox:share"}
 	signIn := func(cookies []*http.Cookie, installation, name string) tokenResponse {
 		t.Helper()
 		return approveDevice(t, router, cookies, requestDevice(t, router, map[string]any{"client_id": "paperboat", "client_label": name,

@@ -6,6 +6,7 @@ import '../../theme/space.dart';
 import '../../widgets/section_header.dart';
 import '../../widgets/sheets.dart';
 import 'extra_key_defs.dart';
+import 'extra_keys.dart';
 
 /// Edit the extra-keys row: reorder, remove, add a key from the catalog or one of the person's own
 /// (ConnectBot's keyboard editor, data/keyboard/KeyboardRepository.kt).
@@ -163,8 +164,8 @@ class ExtraKeysEditorScreen extends StatelessWidget {
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: ExcludeSemantics(
-                                child: Text(
-                                  key.label,
+                                child: ExtraKeyFace(
+                                  key,
                                   style: AppText.mono(weight: 500)
                                       .copyWith(color: cs.onSecondaryContainer),
                                 ),
@@ -301,7 +302,7 @@ class _KeyPicker extends StatelessWidget {
                       button: true,
                       enabled: !have.contains(key.id),
                       child: ActionChip(
-                        label: Text(key.label, style: AppText.mono()),
+                        label: ExtraKeyFace(key, style: AppText.mono()),
                         onPressed: have.contains(key.id)
                             ? null
                             : () => Navigator.of(context).pop(key),

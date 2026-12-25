@@ -146,23 +146,26 @@ func TestMachineServiceCurrentAuthorityExactBinding(t *testing.T) {
 	if err := s.validateMachineService(context.Background(), b); !errors.Is(err, admission.ErrRevoked) {
 		t.Fatal("revocation accepted")
 	}
-	// A binding from a newer announcement than this host has made is not one it can vouch for.
+	// A binding from a newer announcement is of the worker that is taking over (pb update): the server judges it.
 	b.AnnouncementGeneration = 4
-	if err := s.validateMachineService(context.Background(), b); !errors.Is(err, admission.ErrRevoked) || calls != 4 {
-		t.Fatal("a binding newer than the announcement reached authority", err, calls)
+	if err := s.validateMachineService(context.Background(), b); !errors.Is(err, admission.ErrRevoked) || calls != 5 {
+		t.Fatal("the server's refusal of a newer binding was not asked for or ignored", err, calls)
+	}
+	status = http.StatusOK
+	if err := s.validateMachineService(context.Background(), b); err != nil || calls != 6 {
+		t.Fatal("a binding of the worker that is taking over was refused", err, calls)
 	}
 	// An unrelated service starting or stopping advances the generation (for access to this very
 	// machine, `pb access`'s own listener does). A binding issued before that still works while its
 	// exact service is announced, and stops working the moment it is not.
 	s.machineServicesGeneration = 5
 	s.machineServicesPorts = append(s.machineServicesPorts, api.MachineServicePort{Port: 41807, AddressFamily: "ipv4"})
-	status = http.StatusOK
 	b.AnnouncementGeneration = 3
-	if err := s.validateMachineService(context.Background(), b); err != nil || calls != 5 {
+	if err := s.validateMachineService(context.Background(), b); err != nil || calls != 7 {
 		t.Fatal("an unrelated service change ended access to a service that is still announced", err, calls)
 	}
 	s.machineServicesPorts = []api.MachineServicePort{{Port: 41807, AddressFamily: "ipv4"}}
-	if err := s.validateMachineService(context.Background(), b); !errors.Is(err, admission.ErrRevoked) || calls != 5 {
+	if err := s.validateMachineService(context.Background(), b); !errors.Is(err, admission.ErrRevoked) || calls != 7 {
 		t.Fatal("a withdrawn service stayed reachable", err, calls)
 	}
 }

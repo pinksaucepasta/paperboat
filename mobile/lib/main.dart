@@ -26,22 +26,19 @@ Future<void> main() async {
     Settings.load(store),
     TerminalPrefs.load(store),
   ).wait;
-  // Reporting starts only when the person has not turned it off (Settings, Error reports).
+  final models = AppModels(
+    core: ChannelCore(reportingDsn: _reportingDsn, release: _release),
+    settings: settings,
+    serverUrl: _serverUrl,
+    terminalPrefs: terminalPrefs,
+  );
+  // Reporting starts once the core allows it, and only when the person has not turned it off (Settings, Error reports).
   await followReporting(
     dsn: _reportingDsn,
     release: _release,
-    enabled: () => settings.errorReports,
-    changes: settings,
+    enabled: () => models.sendsReports,
+    changes: Listenable.merge([settings, models.reportsAllowed]),
   );
   unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
-  runApp(
-    PaperboatApp(
-      models: AppModels(
-        core: ChannelCore(reportingDsn: _reportingDsn, release: _release),
-        settings: settings,
-        serverUrl: _serverUrl,
-        terminalPrefs: terminalPrefs,
-      ),
-    ),
-  );
+  runApp(PaperboatApp(models: models));
 }

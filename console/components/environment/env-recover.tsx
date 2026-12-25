@@ -6,7 +6,7 @@ import { newRecoveryCode, recoverVault } from "@/lib/envvault/protection"
 import { unlockVault } from "@/lib/envvault/vault"
 import { PasswordForm, RecoveryCodeStep } from "@/components/environment/env-recovery-code"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { useShellState } from "@/lib/use-shell-state"
 
 /**

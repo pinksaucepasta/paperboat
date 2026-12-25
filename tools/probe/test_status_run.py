@@ -38,9 +38,9 @@ class CanarySteps(unittest.TestCase):
         self.state(100)
         browser = tempfile.TemporaryDirectory(); self.addCleanup(browser.cleanup)
         started = (datetime.now(timezone.utc) - timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        (Path(browser.name) / "status.json").write_text(json.dumps({"browser_last": {"started": started, "steps": [{"step": "browser_status_preview", "ok": True}]}}))
+        (Path(browser.name) / "status.json").write_text(json.dumps({"browser_last": {"started": started, "steps": [{"step": "browser_status_temporary", "ok": True}]}}))
         with patch.dict("os.environ", {"BROWSER_CANARY_STATE": browser.name}):
-            self.assertEqual([s["step"] for s in status_run.canary_steps()], ["exec_b_to_a", "browser_status_preview"])
+            self.assertEqual([s["step"] for s in status_run.canary_steps()], ["exec_b_to_a", "browser_status_temporary"])
 
 
 if __name__ == "__main__":

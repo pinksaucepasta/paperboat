@@ -4,7 +4,8 @@
 // identity fail locally and quietly until a growing, jittered delay has passed, when exactly one
 // request probes whether the identity works again. Requests without an identity (public key sets,
 // say) or with another one (the credential of a new sign-in) are never held back, and a success of
-// the rejected identity closes the breaker.
+// the rejected identity closes the breaker. It also holds every request while the server says maintenance
+// (maintenance.go).
 package controlbackoff
 
 import (
@@ -58,6 +59,7 @@ type Transport struct {
 	streak   int
 	until    time.Time
 	probing  bool
+	hold     maintenanceHold
 }
 
 func (t *Transport) now() time.Time {
@@ -90,16 +92,27 @@ func (t *Transport) identity(request *http.Request) (key [sha256.Size]byte, ok b
 }
 
 func (t *Transport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if held := t.heldForMaintenance(request); held != nil {
+		return held, nil
+	}
 	key, ok := t.identity(request)
 	if !ok {
-		return t.Base.RoundTrip(request)
+		return t.send(request)
 	}
 	probe, err := t.admit(key)
 	if err != nil {
 		return nil, err
 	}
-	response, err := t.Base.RoundTrip(request)
+	response, err := t.send(request)
 	t.observe(key, probe, response, err)
+	return response, err
+}
+
+func (t *Transport) send(request *http.Request) (*http.Response, error) {
+	response, err := t.Base.RoundTrip(request)
+	if err == nil && t.Host != "" && request.URL.Host == t.Host {
+		t.noteMaintenance(request.URL, response)
+	}
 	return response, err
 }
 

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"net/url"
@@ -191,6 +192,29 @@ func (s *Store) Unsynced(ctx context.Context, work func() error) error {
 		return storeFailure("runtime state sync mode failed", workErr, err)
 	}
 	return workErr
+}
+
+// unsyncedConn is the store's connection with commits that reach the disk with the next synced commit. Nobody else uses the
+// connection until release makes it sync again.
+type unsyncedConn struct{ *sql.Conn }
+
+func (s *Store) unsyncedConn(ctx context.Context) (*unsyncedConn, error) {
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := conn.ExecContext(ctx, "PRAGMA synchronous=NORMAL"); err != nil {
+		(&unsyncedConn{conn}).release()
+		return nil, err
+	}
+	return &unsyncedConn{conn}, nil
+}
+
+func (c *unsyncedConn) release() {
+	if _, err := c.ExecContext(context.Background(), "PRAGMA synchronous=FULL"); err != nil {
+		_ = c.Raw(func(any) error { return driver.ErrBadConn }) // dropped: the next connection opens with FULL
+	}
+	_ = c.Close() // back to the pool; what was committed stays committed
 }
 
 func (s *Store) migrate(ctx context.Context) (resultErr error) {

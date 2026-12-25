@@ -251,7 +251,7 @@ func TestRunRuntimeServiceMapsUACCancellationToTypedError(t *testing.T) {
 		shellExecuteExForRun = previous
 		isCurrentProcessElevatedForRun = previousElevated
 	}()
-	err = RunRuntimeService(context.Background(), executable, ActionPurge, nil)
+	err = RunRuntimeService(context.Background(), executable, ActionPurge)
 	if !errors.Is(err, ErrElevationDenied) {
 		t.Fatalf("error = %v, want ErrElevationDenied", err)
 	}
@@ -332,7 +332,7 @@ func TestRunOperationAllowsCanonicalRestoreWhileHelperRemainsPinned(t *testing.T
 		return 0, windows.ERROR_CANCELLED
 	}
 	isCurrentProcessElevatedForRun = func() bool { return false }
-	err := RunRuntimeService(context.Background(), source, ActionPurge, nil)
+	err := RunRuntimeService(context.Background(), source, ActionPurge)
 	if observed != nil {
 		t.Fatal(observed)
 	}
@@ -369,7 +369,7 @@ func TestRunOperationRejectsReparseExecutableBeforeLaunch(t *testing.T) {
 		return 0, windows.ERROR_CANCELLED
 	}
 	isCurrentProcessElevatedForRun = func() bool { return false }
-	if err := RunRuntimeService(context.Background(), alias, ActionPurge, nil); !errors.Is(err, ErrElevationUnavailable) {
+	if err := RunRuntimeService(context.Background(), alias, ActionPurge); !errors.Is(err, ErrElevationUnavailable) {
 		t.Fatalf("reparse source error = %v, want invalid executable", err)
 	}
 	if launched {
@@ -399,7 +399,7 @@ func TestRunOperationRetainsPinnedHelperUntilLateLaunchCompletes(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- RunRuntimeService(ctx, source, ActionPurge, nil) }()
+	go func() { done <- RunRuntimeService(ctx, source, ActionPurge) }()
 	var helper string
 	select {
 	case helper = <-launched:
@@ -753,25 +753,6 @@ func TestTimedOutStepMessageNamesThePhaseOnce(t *testing.T) {
 	step := RuntimeInstallFailureMessage("install_runtime")
 	if strings.Count(message, step) != 1 || !strings.Contains(message, "install Paperboat machine guard: context deadline exceeded") {
 		t.Fatalf("message = %q", message)
-	}
-}
-
-// G-33: while bootstrap spins its own step for the administrator step, the bridge prints no "still working" lines
-// into the spinner; restore brings them back.
-func TestSuppressProgressSilencesAndRestoresBridgeReports(t *testing.T) {
-	previous := bridgeProgress
-	t.Cleanup(func() { bridgeProgress = previous })
-	reports := 0
-	bridgeProgress = func(time.Duration) { reports++ }
-	restore := SuppressProgress()
-	bridgeProgress(time.Second)
-	if reports != 0 {
-		t.Fatal("a report reached the terminal while suppressed")
-	}
-	restore()
-	bridgeProgress(time.Second)
-	if reports != 1 {
-		t.Fatalf("reports after restore = %d, want 1", reports)
 	}
 }
 

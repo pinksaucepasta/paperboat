@@ -56,15 +56,22 @@ func emitEnvironmentHook(command *cobra.Command, shell string) {
 	if shell != "bash" && shell != "zsh" && shell != "fish" && shell != envhook.PowerShell {
 		return
 	}
-	ctx, cancel := context.WithTimeout(command.Context(), envHookBudget)
+	budget, path := envHookBudget, runtime.ShellEnvironmentPath
+	if load, _ := command.Flags().GetBool("load"); load { // the user asked for the values now, like pb env run
+		budget, path = envRunBudget, runtime.ShellEnvironmentLaunchPath
+	}
+	ctx, cancel := context.WithTimeout(command.Context(), budget)
 	defer cancel()
 	record, err := readEnvHookRecord(command)
 	if err != nil {
 		return
 	}
-	result := loadEnvironmentHook(ctx, command, record)
+	result := withRecipeVaults(ctx, command, loadFromRuntime(ctx, command, record, path))
 	if result.quiet {
 		return
+	}
+	if result.held && result.reason == "" {
+		fmt.Fprintln(command.ErrOrStderr(), environmentHeldMessage)
 	}
 	if result.reason != "" {
 		writeEnvHookNotice(envDependenciesOf(ctx).hookTerminal, fmt.Sprintf("Paperboat ENV not loaded: %s. Run `pb env hook --status`.\n", result.reason))
@@ -191,7 +198,7 @@ func requestShellEnvironment(ctx context.Context, endpoint, token, path string, 
 			Kind string `json:"kind"`
 		} `json:"error"`
 	}
-	if err := json.NewDecoder(io.LimitReader(response.Body, 2<<20)).Decode(&envelope); err != nil {
+	if err := json.NewDecoder(io.LimitReader(response.Body, 8<<20)).Decode(&envelope); err != nil {
 		return envHookResult{reason: "the Paperboat runtime sent an unreadable answer"}
 	}
 	if response.StatusCode == http.StatusOK && envelope.Data != nil {
@@ -225,7 +232,7 @@ func requestShellEnvironment(ctx context.Context, endpoint, token, path string, 
 // workerLocalEndpoint reads the loopback address and owner-only control token
 // the runtime worker publishes in its state directory.
 func workerLocalEndpoint() (string, string, error) {
-	stateRoot, err := previewRuntimeStateRoot()
+	stateRoot, err := localRuntimeStateRoot()
 	if err != nil {
 		return "", "", err
 	}

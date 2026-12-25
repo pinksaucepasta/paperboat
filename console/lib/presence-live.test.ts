@@ -5,13 +5,18 @@ import { sampleFor } from "@/lib/api-sample"
 import { machineQuery } from "@/lib/api"
 import { watchPresence } from "@/lib/presence"
 import { followPresence } from "@/lib/presence-live"
+import { queryKeys } from "@/lib/query-keys"
 
 let visible = "visible"
 const page = new EventTarget() as Document
 Object.defineProperties(page, { visibilityState: { get: () => visible }, readyState: { value: "complete" } })
 const real = { window: globalThis.window, document: globalThis.document, fetch: globalThis.fetch }
-Object.assign(globalThis, { window: Object.assign(new EventTarget(), { location: { pathname: "/", search: "" } }), document: page })
+Object.assign(globalThis, {
+  window: Object.assign(new EventTarget(), { location: { pathname: "/", search: "" } }),
+  document: page,
+})
 afterAll(() => void Object.assign(globalThis, real))
+const random = Math.random
 
 let generation = 1
 let reads = 0
@@ -29,6 +34,7 @@ function change() {
 
 beforeEach(() => {
   jest.useFakeTimers()
+  Math.random = () => 0.5 // the waits are spread at random: a draw near either end moved a read into the next minute
   visible = "visible"
   working = true
   reads = 0
@@ -55,7 +61,10 @@ beforeEach(() => {
     return Response.json({ data: { generation: String(generation) } })
   }) as unknown as typeof fetch
   const client = new QueryClient()
-  client.setQueryData(machineQuery("m1").queryKey, sampleFor("GET /v1/machines/{machine_id}", { id: "m1", online: true }) as never)
+  client.setQueryData(
+    machineQuery("m1").queryKey,
+    sampleFor("GET /v1/machines/{machine_id}", { id: "m1", online: true }) as never,
+  )
   cleanups = [
     watchPresence(client),
     followPresence(client),
@@ -65,6 +74,7 @@ beforeEach(() => {
 afterEach(() => {
   for (const end of cleanups.reverse()) end()
   jest.useRealTimers()
+  Math.random = random
 })
 
 async function advance(seconds: number) {
@@ -106,6 +116,27 @@ test("a hidden tab waits for nothing; what it missed is read when it is shown", 
   page.dispatchEvent(new Event("visibilitychange"))
   expect((await advance(2)).reads).toBeGreaterThanOrEqual(1)
   expect(waits.some((wait) => wait.known === known)).toBe(true)
+})
+
+test("a page that shows a preference and no machine follows it too, and a guest's page follows nothing", async () => {
+  for (const end of cleanups.reverse()) end()
+  const page = (queryFn: () => Promise<unknown>) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    cleanups = [
+      followPresence(client),
+      new QueryObserver(client, { queryKey: queryKeys.preferences, queryFn }).subscribe(() => {}),
+    ]
+  }
+  let themes = 0
+  page(async () => ++themes)
+  await advance(5)
+  const before = themes
+  change()
+  await advance(0.5)
+  expect(themes).toBe(before + 1)
+  for (const end of cleanups.reverse()) end()
+  page(() => Promise.reject(new Error("no account")))
+  expect((await advance(20)).waits).toBe(0)
 })
 
 test("a server that is stopping is not asked in a loop", async () => {

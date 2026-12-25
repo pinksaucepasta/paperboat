@@ -16,9 +16,9 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/exitnode"
-	"github.com/pinksaucepasta/paperboat/cli/internal/prompt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
+	"github.com/pinksaucepasta/paperboat/shared/prompt"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/spf13/cobra"
 )
 
@@ -34,7 +34,7 @@ func actionHomeServices(command *cobra.Command) error {
 		id: "services", title: "Services", detail: "Loading services", pick: true,
 		load: func(ctx context.Context) ([]api.Service, error) {
 			services, err := client.ListServices(ctx, "")
-			return servicesHere(services, movedAddresses(ctx)), err
+			return servicesHere(services, movedAddresses(ctx), namesHere(ctx)), err
 		},
 		menu: func(services []api.Service) selector.Options {
 			return selector.Options{Title: "Services", Subtitle: "Hosts and ports your machines share. Ctrl+Y copies the address.", Items: serviceItems(services), Select: "open",
@@ -405,7 +405,11 @@ func neighborItems(found api.Discovered) []selector.Item {
 		if len(n.Names) > 0 {
 			title, ip = n.Names[0], n.IP
 		}
-		items = append(items, selector.Item{ID: n.IP, Title: title, Description: facts(ip, n.Vendor), Search: n.MAC})
+		ports := announcedPorts(n)
+		if ports != "" {
+			ports = "ports " + ports
+		}
+		items = append(items, selector.Item{ID: n.IP, Title: title, Description: facts(ip, n.Vendor, ports, n.MAC)})
 	}
 	return items
 }

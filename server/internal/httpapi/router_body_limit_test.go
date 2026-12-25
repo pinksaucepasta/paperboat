@@ -7,6 +7,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/environment"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 func TestBodyLimitAllowsLargeEnvironmentRotationAndRetainsDefault(t *testing.T) {
@@ -44,6 +47,36 @@ func TestBodyLimitAllowsLargeEnvironmentRotationAndRetainsDefault(t *testing.T) 
 			path:       "/v1/environment/rotate-personal",
 			bodySize:   (2 << 20) + 1,
 			wantStatus: http.StatusRequestEntityTooLarge,
+		},
+		{
+			name:       "team_vault_rotation_fits_its_largest_team",
+			path:       "/v1/environment/teams/team_a/rotate",
+			bodySize:   vaultprotocol.TeamRotateBytes(environment.MaximumVaultTeamMembers()),
+			wantStatus: http.StatusNoContent,
+		},
+		{
+			name:       "a_full_place_of_variables",
+			path:       "/v1/environment/scopes/personal/account_a/records",
+			bodySize:   environment.MaximumVaultRecordsBodyBytes,
+			wantStatus: http.StatusNoContent,
+		},
+		{
+			name:       "a_full_place_of_variables_under_a_new_key",
+			path:       "/v1/environment/rotate-personal/operation_a/scopes",
+			bodySize:   environment.MaximumVaultRecordsBodyBytes,
+			wantStatus: http.StatusNoContent,
+		},
+		{
+			name:       "recording_key_grants_fit_a_thousand_viewers",
+			path:       "/v1/teams/team_a/recording-key/grants",
+			bodySize:   4 << 20,
+			wantStatus: http.StatusNoContent,
+		},
+		{
+			name:       "recipe_rotation_fits_a_thousand_machines",
+			path:       "/v1/workspaces/personal/recipes/ci/rotate",
+			bodySize:   3 << 20,
+			wantStatus: http.StatusNoContent,
 		},
 		{
 			name:       "unrelated_route_keeps_one_megabyte_default",

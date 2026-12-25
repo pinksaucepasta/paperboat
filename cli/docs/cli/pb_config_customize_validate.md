@@ -34,5 +34,5 @@ pb config customize validate [flags]
 
 ### SEE ALSO
 
-* [pb config customize](pb_config_customize.md)	 - Customize local shortcuts, command defaults, and TUI appearance
+* [pb config customize](pb_config_customize.md)	 - Import, check or reset local shortcuts, command defaults and appearance
 

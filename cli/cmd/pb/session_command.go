@@ -11,7 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
@@ -24,7 +24,7 @@ func sessionCobraCommand() *cobra.Command {
 		}
 		return command.Help()
 	}}
-	attach := &cobra.Command{Use: "attach [environment] [session]", Short: "Choose and attach to a durable terminal session", Args: commandArgs(cobra.MaximumNArgs(2)), RunE: func(cobraCommand *cobra.Command, args []string) error {
+	attach := &cobra.Command{Use: "attach [machine] [session]", Short: "Choose and attach to a durable terminal session", Args: commandArgs(cobra.MaximumNArgs(2)), RunE: func(cobraCommand *cobra.Command, args []string) error {
 		if err := validateConnectInvocation(cobraCommand); err != nil {
 			return err
 		}
@@ -48,7 +48,7 @@ func sessionCobraCommand() *cobra.Command {
 			target, err = resolveTerminalTargetOrDefault(ctx.Context, ctx, client, d.cfg, "")
 		default:
 			var environmentRef string
-			if environmentRef, err = selectEnvironment(ctx.Context, client, "Choose an environment"); err == nil {
+			if environmentRef, err = selectEnvironment(ctx.Context, client, "Choose a machine"); err == nil {
 				target, err = resolveTerminalEnvironmentTarget(ctx.Context, client, environmentRef)
 			}
 		}
@@ -73,11 +73,12 @@ func sessionCobraCommand() *cobra.Command {
 		if err := cobraCommand.Flags().Set("session", sessionRef); err != nil {
 			return err
 		}
-		return actionConnectTarget(actionContext(cobraCommand, nil), target.id)
+		return actionConnectTarget(cobraCommand, actionContext(cobraCommand, nil), target.id)
 	}}
 	attach.Flags().String("session", "", "")
 	_ = attach.Flags().MarkHidden("session")
 	attach.Flags().Bool("debug", false, "show the pb versions used by this terminal session")
+	addRecordFlag(attach)
 	addStatusBarFlags(attach)
 	group.AddCommand(attach)
 	list := &cobra.Command{Use: "list [machine]", Short: "List terminal sessions on every machine, or on one", Args: commandArgs(cobra.MaximumNArgs(1)), RunE: actionRun(sessionList)}
@@ -102,7 +103,7 @@ func sessionCobraCommand() *cobra.Command {
 		} else {
 			addYesFlag(entry)
 			entry.Flags().Bool("json", false, "print JSON")
-			entry.Flags().Bool("all", false, child.name+" all sessions in the environment")
+			entry.Flags().Bool("all", false, child.name+" all sessions on the machine")
 		}
 		group.AddCommand(entry)
 	}
@@ -247,7 +248,7 @@ func sessionClose(c *command.Context) error {
 			}
 		}
 		if !c.Bool("json") {
-			fmt.Fprintf(c.ErrWriter, "Environment: %s (%s)\n", target.name, target.id)
+			fmt.Fprintf(c.ErrWriter, "Machine: %s (%s)\n", target.name, target.id)
 			fmt.Fprintf(c.ErrWriter, "Open sessions to close: %d\n", len(open))
 		}
 		ids := make([]string, 0, len(open))
@@ -345,7 +346,7 @@ func sessionDelete(c *command.Context) error {
 		}
 		selected := slices.DeleteFunc(sessions, func(item api.TerminalSession) bool { return item.IsDefault || item.State != "closed" })
 		if !c.Bool("json") {
-			fmt.Fprintf(c.ErrWriter, "Environment: %s (%s)\n", target.name, target.id)
+			fmt.Fprintf(c.ErrWriter, "Machine: %s (%s)\n", target.name, target.id)
 			fmt.Fprintf(c.ErrWriter, "Closed non-default sessions to delete: %d\n", len(selected))
 		}
 		ids := make([]string, 0, len(selected))

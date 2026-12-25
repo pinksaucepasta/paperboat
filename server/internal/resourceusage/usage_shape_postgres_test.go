@@ -48,17 +48,21 @@ func TestUsageDetailQueryReadsTheWindowOncePostgres(t *testing.T) {
 	}
 	exec(`INSERT INTO users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@usage.invalid','active')`, user)
 	t.Cleanup(func() {
-		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM resource_bandwidth_hourly WHERE workspace_id=$1`, workspaceID)
+		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM bandwidth_hourly WHERE workspace_hash=hashtextextended($1,0)`, workspaceID)
 		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM users WHERE id=$1`, user)
 	})
 	// 30 machines x 1000 resources x 2 paths, a day row for each of the last 3 days.
 	const resources = 30 * 1000
 	for _, span := range []struct{ name, step, count string }{{"day", "1 day", "3"}} {
-		exec(`INSERT INTO resource_bandwidth_hourly(workspace_id,span,bucket_start,resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id,actor_account_id,resource_name,machine_name,node_name,upload_bytes,download_bytes,events)
-SELECT $1,$2,date_trunc($2,$3::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'-n*$4::interval,'terminal','t'||m||'_'||r,'','m'||m,CASE WHEN p=0 THEN 'edge' ELSE 'relay' END,'managed','node','','name','machine','node',1,2,1
-FROM generate_series(1,30) m, generate_series(1,1000) r, generate_series(0,1) p, generate_series(0,$5::int-1) n`, workspaceID, span.name, now, span.step, span.count)
+		exec(`WITH paths AS MATERIALIZED (
+ INSERT INTO bandwidth_paths(id,last_seen,workspace_id,resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id,actor_account_id,resource_name,machine_name,node_name)
+ SELECT gen_random_uuid(),current_date,$1,'terminal','t'||m||'_'||r,'','m'||m,CASE WHEN p=0 THEN 'edge' ELSE 'relay' END,'managed','node','','name','machine','node'
+ FROM generate_series(1,30) m, generate_series(1,1000) r, generate_series(0,1) p RETURNING id
+) INSERT INTO bandwidth_hourly(workspace_hash,bucket_start,path_id,upload_bytes,download_bytes,last_end,events,is_day)
+SELECT hashtextextended($1,0),day,id,1,2,day,1,true
+FROM paths, generate_series(0,$5::int-1) n, LATERAL (SELECT date_trunc($2,$3::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'-n*$4::interval AS day) d`, workspaceID, span.name, now, span.step, span.count)
 	}
-	exec(`ANALYZE resource_bandwidth_hourly`)
+	exec(`ANALYZE bandwidth_hourly, bandwidth_paths`)
 
 	service := New(store)
 	start := time.Now()
@@ -76,7 +80,7 @@ FROM generate_series(1,30) m, generate_series(1,1000) r, generate_series(0,1) p,
 	}
 
 	rows, err := store.SQL().QueryContext(ctx, "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) "+detailQuery,
-		workspaceID, now.Add(-30*24*time.Hour), now, "", "", "", "", false, "", false, "", "", MaxResources, 0, MaxPaths, 0)
+		workspaceID, now.Add(-30*24*time.Hour), now, "", "", "", "", false, "", false, "", "", MaxResources, 0, MaxPaths, 0, "day")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,10 +96,10 @@ FROM generate_series(1,30) m, generate_series(1,1000) r, generate_series(0,1) p,
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	// Each read of the window scans the hour and day bucket table in at most three branches (usageSource).
+	// Each read of the window scans the hour and day bucket table in at most three branches, and once for each partial edge hour (usageSource).
 	// At least one scan: a plan that names the table differently would otherwise pass this check without counting anything.
-	if n := len(regexp.MustCompile(`(?:Seq Scan|Index Scan|Index Only Scan|Bitmap Heap Scan)(?: using \S+)? on resource_bandwidth_hourly\b`).FindAllString(plan.String(), -1)); n < 1 || n > 3 {
-		t.Fatalf("the detail query scans the bucket table %d times, want 1 to 3 (the window once):\n%s", n, plan.String())
+	if n := len(regexp.MustCompile(`(?:Seq Scan|Index Scan|Index Only Scan|Bitmap Heap Scan)(?: using \S+)? on bandwidth_hourly\b`).FindAllString(plan.String(), -1)); n < 1 || n > 5 {
+		t.Fatalf("the detail query scans the bucket table %d times, want 1 to 5 (the window once):\n%s", n, plan.String())
 	}
 	m := regexp.MustCompile(`CTE paths\n\s+->\s+[^\n]*actual rows=(\d+)`).FindStringSubmatch(plan.String())
 	if m == nil {

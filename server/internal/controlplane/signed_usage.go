@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/accountingauthority"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
@@ -53,11 +54,21 @@ func (s *EdgeService) verifyUsage(ctx context.Context, request edgeUsageRequest)
 	if strictUsageJSON(request.Payload, &envelope) != nil || envelope.Algorithm != "EdDSA" || envelope.KeyID == "" {
 		return usageSignatureError("envelope invalid")
 	}
-	publicKey, err := s.store.Queries().GetActiveControlUsageVerificationKey(ctx, dbsqlc.GetActiveControlUsageVerificationKeyParams{KeyID: envelope.KeyID, EdgeNodeID: request.Node, Now: s.clock()})
-	if err := verificationKeyLookupError(publicKey, err); err != nil {
+	now := s.clock()
+	// Reports signed with the key before this one may still wait in the edge's queue, for as long as any report is taken.
+	olderUntil := now.Add(accountingauthority.DeliveryWindow)
+	key, err := s.store.Queries().GetActiveControlUsageVerificationKey(ctx, dbsqlc.GetActiveControlUsageVerificationKeyParams{KeyID: envelope.KeyID, EdgeNodeID: request.Node, Now: now, OlderUntil: olderUntil})
+	if err := verificationKeyLookupError(key.PublicKey, err); err != nil {
 		return err
 	}
-	return verifySignedUsageEnvelope(ed25519.PublicKey(publicKey), envelope, request)
+	if err := verifySignedUsageEnvelope(ed25519.PublicKey(key.PublicKey), envelope, request); err != nil || !key.Replaces {
+		return err
+	}
+	// The first report signed with a renewed key: it works, so the key it replaced ends.
+	if err := s.store.Queries().EndOlderControlUsageVerificationKeys(ctx, dbsqlc.EndOlderControlUsageVerificationKeysParams{KeyID: envelope.KeyID, OlderUntil: olderUntil}); err != nil {
+		return fmt.Errorf("end the usage key before this one: %w", err)
+	}
+	return nil
 }
 
 // verificationKeyLookupError refuses the report (a permanent 400 the edge dead-letters) only when no active key

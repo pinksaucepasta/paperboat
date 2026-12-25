@@ -3,7 +3,9 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -13,13 +15,13 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
-	"github.com/pinksaucepasta/paperboat/cli/internal/prompt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/pinksaucepasta/paperboat/shared/machinename"
+	"github.com/pinksaucepasta/paperboat/shared/prompt"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/spf13/cobra"
 )
 
-// actionHomeMachines is the menu of every machine, as `pb machine` and `pb environments` open it.
+// actionHomeMachines is the menu of every machine, as `pb machine` opens it.
 func actionHomeMachines(command *cobra.Command) error {
 	return machinesMenu(command, homeDataFor(command))
 }
@@ -40,7 +42,7 @@ func machinesMenu(command *cobra.Command, home *homeData) error {
 			}
 			return append(items, addMachineItem)
 		}
-		subtitle := "Enter opens a terminal"
+		subtitle := ""
 		if len(view.machines) == 0 {
 			subtitle = "No machines yet. Add this or another computer."
 		}
@@ -48,13 +50,13 @@ func machinesMenu(command *cobra.Command, home *homeData) error {
 			return runHomeSelection(command, home, selector.Result{Item: items[0]})
 		}
 		selection, err := homeDependenciesOf(ctx).menu(selector.Options{
-			Context: ctx, Stdin: os.Stdin, Output: command.ErrOrStderr(), Title: "Machines", Subtitle: subtitle, Items: rows(), Selected: selected, Select: "connect",
+			Context: ctx, Stdin: os.Stdin, Output: command.ErrOrStderr(), Title: "Machines", Subtitle: subtitle, Items: rows(), Selected: selected, Select: "open",
 			Refresh: func(refreshCtx context.Context) ([]selector.Item, error) {
 				err := home.refresh(refreshCtx)
 				return rows(), err
 			},
 			RefreshEvery: homeRefreshEvery, RefreshNow: true,
-			Keys: []selector.Key{{Key: "tab", Action: "actions", Desc: "actions", Row: true}, {Key: "ctrl+t", Action: "send", Desc: "send files"}, {Key: "ctrl+f", Action: "pin", Desc: "pin", Row: true}, {Key: "ctrl+r", Action: "refresh", Desc: "refresh"}},
+			Keys: []selector.Key{{Key: "ctrl+t", Action: "send", Desc: "send files"}, {Key: "ctrl+f", Action: "pin", Desc: "pin", Row: true}, {Key: "ctrl+r", Action: "refresh", Desc: "refresh"}},
 		})
 		if err != nil {
 			return err
@@ -95,17 +97,49 @@ func waitForHome(command *cobra.Command, home *homeData, title string) (homeView
 	})
 }
 
-// openMachine opens a terminal on a machine that can give one, and its menu otherwise or when asked.
-func openMachine(command *cobra.Command, home *homeData, machine api.UserMachine, actions bool) error {
+// openMachine opens a machine's menu; a terminal is its first row.
+func openMachine(command *cobra.Command, home *homeData, machine api.UserMachine) error {
 	defer home.expire()
-	if !actions && machine.Online && machine.ID != home.snapshot().currentMachine && terminalHostError(machine) == nil {
-		return executeInteractiveCommand(command, []string{"connect", machine.ID, "new"})
-	}
 	client, err := home.backend()
 	if err != nil {
 		return err
 	}
 	return machineMenu(command, client, machine)
+}
+
+// actionHomeAddMachine shows the commands that add a machine; Enter copies one. The machine is in the list once it joined.
+func actionHomeAddMachine(command *cobra.Command) error {
+	var result struct {
+		Data struct {
+			ExpiresAt time.Time `json:"expires_at"`
+			Posix     string    `json:"linux_macos_command"`
+			Windows   string    `json:"windows_command"`
+		} `json:"data"`
+	}
+	if err := homeLoading(command, "Add machine", "Getting the command", func(ctx context.Context) error {
+		output := &homeOutput{}
+		if err := runHomeChild(ctx, command, []string{"machine", "add", "--json"}, strings.NewReader(""), output, io.Discard); err != nil {
+			return err
+		}
+		return json.Unmarshal([]byte(output.String()), &result)
+	}); err != nil {
+		return err
+	}
+	added, selected := result.Data, ""
+	for {
+		choice, err := chooseIn(command, selector.Options{
+			Title: "Add machine", Subtitle: "Run the command on the other computer. It works until " + added.ExpiresAt.Local().Format("15:04") + ".", Select: "copy", Selected: selected,
+			Items: []selector.Item{
+				{ID: added.Posix, Title: "Copy for Linux or macOS", Description: added.Posix},
+				{ID: added.Windows, Title: "Copy for Windows PowerShell", Description: added.Windows},
+			},
+		})
+		if err != nil {
+			return err
+		}
+		selected = choice.ID
+		copyNamed(command, "Command", choice.ID)
+	}
 }
 
 func actionHomeSessions(command *cobra.Command) error {

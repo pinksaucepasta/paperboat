@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CI end-to-end, 3 server instances (tools/ci-job.sh e2e-multi): the real server services (server/internal/app TestE2EServe,
+# CI end-to-end, 3 server instances (tools/ci-job.sh e2e-multi): the real server services (server/ee/e2e TestE2EServe,
 # identity provider faked) on PostgreSQL, systemd containers each running a real `pb` that pairs, then the stages in
 # E2E_STAGES (pair exec installpair multi; installpair = the curl one-liner in containers with and without systemd;
 # multi = 3 server instances behind TestE2EProxy, one SIGKILLed). Any failing step fails
@@ -51,11 +51,11 @@ v=dev-e2e; p=github.com/pinksaucepasta/paperboat/cli/internal/buildinfo
 (cd cli && CGO_ENABLED=0 go build -trimpath -ldflags "-X $p.Version=$v -X $p.Commit=$(git rev-parse HEAD) -X $p.ProtocolVersion=1 -X $p.DefaultServerURL=https://$host:$port -X $p.DefaultReleaseURL=https://$host:$port" -o "$work/pb" ./cmd/pb)
 
 step "server"
-(cd server && go test -c -o "$work/server.test" ./internal/app)
+(cd server && go test -c -o "$work/server.test" ./ee/e2e)
 instance() { # n [extra env]: one server process; instance 1 seeds the account and writes tokens.json
   local n=$1; shift
   # exec: the background pid is the server process itself, so the SIGKILL below reaches it
-  (cd server/internal/app && exec env PAPERBOAT_E2E_DIR=$work PAPERBOAT_E2E_URL=https://$host:$port "$@" \
+  (cd server/ee/e2e && exec env PAPERBOAT_E2E_DIR=$work PAPERBOAT_E2E_URL=https://$host:$port "$@" \
     "$work/server.test" -test.v -test.timeout 30m -test.run '^TestE2EServe$' >"$work/server$n.log" 2>&1) &
   pids[$n]=$!
 }
@@ -71,7 +71,7 @@ for _ in $(seq 120); do [ -s "$work/tokens.json" ] && break; sleep 1; done
 [ -s "$work/tokens.json" ] || { tail -30 "$work/server.log"; echo "server did not start" >&2; exit 1; }
 if has multi; then
   for n in 2 3; do pn=p$n; instance $n "${multi[@]}" PAPERBOAT_E2E_FOLLOWER=1 PAPERBOAT_E2E_INTERNAL=127.0.0.1:${!pn}; done
-  (cd server/internal/app && env PAPERBOAT_E2E_DIR=$work PAPERBOAT_E2E_BACKENDS=127.0.0.1:$p1,127.0.0.1:$p2,127.0.0.1:$p3 \
+  (cd server/ee/e2e && env PAPERBOAT_E2E_DIR=$work PAPERBOAT_E2E_BACKENDS=127.0.0.1:$p1,127.0.0.1:$p2,127.0.0.1:$p3 \
     PAPERBOAT_E2E_LISTEN=0.0.0.0:$port PAPERBOAT_E2E_TLS_CERT=$work/tls.pem PAPERBOAT_E2E_TLS_KEY=$work/tls.key \
     "$work/server.test" -test.v -test.run '^TestE2EProxy$' >"$work/proxy.log" 2>&1) &
 fi

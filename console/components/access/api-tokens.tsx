@@ -3,10 +3,11 @@
 import { KeyIcon, PlusIcon } from "@phosphor-icons/react"
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
-import { useWorkspace } from "@/lib/api"
-import { actionLabels, apiTokensQuery, notOnServer, PolicyError, revokeApiToken, type APIToken } from "@/lib/policy"
+import { useState } from "react"
+import { meQuery, useApiQuery, useWorkspace } from "@/lib/api"
+import { apiTokensQuery, madeBy, notOnServer, PolicyError, revokeApiToken, type APIToken } from "@/lib/policy"
 import { queryKeys } from "@/lib/query-keys"
-import { targetName } from "@/lib/token-scope"
+import { accessSummary, permissionLines } from "@/lib/token-scope"
 import { useDebounced } from "@/hooks/use-debounced"
 import { useNow } from "@/lib/use-now"
 import { Time } from "@/components/time"
@@ -18,13 +19,14 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
-import { Button } from "@/components/ui/button"
+} from "@/components/alert-dialog"
+import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { ListToolbar, useUrlFilter } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
-import { TableRowsSkeleton } from "@/components/skeletons"
+import { LogDrawer } from "@/components/logs/log-table"
 import { ErrorMessage } from "@/components/error-reference"
+import { Table } from "@/components/data-table"
 import { useShellState } from "@/lib/use-shell-state"
 
 type State = "active" | "ended"
@@ -42,7 +44,7 @@ export function ApiTokens() {
   const [revoking, setRevoking] = useShellState<APIToken | null>("access/api-tokens.tsx:revoking", null)
   const counts = active.data?.pages[0]
   const create = (
-    <Button size="lg" render={<Link href="/access/tokens/new" />}>
+    <Button size="lg" nativeButton={false} render={<Link href="/access/tokens/new" />}>
       <PlusIcon data-icon="inline-start" />
       Create token
     </Button>
@@ -126,19 +128,6 @@ export function ApiTokens() {
   )
 }
 
-/** What a token may do, one line per scope entry: the permissions, then where. */
-function Access({ scope }: { scope: APIToken["scope"] }) {
-  if (!scope?.length) return <>Full access</>
-  return scope.map((entry, index) => (
-    <span key={index} className="block">
-      {entry.allow.map((action) => actionLabels[action] ?? action).join(", ")}{" "}
-      <span className="text-muted-foreground">
-        on {entry.dst.map((target) => (target === "machine:*" ? "all machines" : targetName(target))).join(", ")}
-      </span>
-    </span>
-  ))
-}
-
 const soon = 7 * 86_400_000
 
 function TokenTable({
@@ -152,101 +141,143 @@ function TokenTable({
   tokens?: APIToken[]
   state: State
   searching: boolean
-  /** A team lists every member's tokens, so whose they are matters. */
+  /** A team's owner and admins see every member's tokens, so whose they are matters. */
   team: boolean
   onRevoke: (token: APIToken) => void
 }) {
   const now = useNow(60_000)
+  const me = useApiQuery(meQuery).data
+  const ownerOf = (token: APIToken) => madeBy(token.created_by, token.created_by_name, me?.email)
   const active = state === "active"
+  const [open, setOpen] = useState<APIToken>()
   return (
     <>
-      <table className="w-full table-fixed text-sm">
-        <colgroup>
-          <col />
-          <col className="hidden w-[34%] md:table-column" />
-          {team && <col className="hidden w-[18%] lg:table-column" />}
-          <col className="hidden w-36 sm:table-column" />
-          <col className={active ? "w-32" : "w-44"} />
-          {active && <col className="w-24" />}
-        </colgroup>
-        <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-          <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-            <th>Name</th>
-            <th className="hidden md:table-cell">Access</th>
-            {team && <th className="hidden lg:table-cell">Created by</th>}
-            <th className="hidden sm:table-cell">Last used</th>
-            <th>{active ? "Expires" : "Ended"}</th>
-            {active && <th aria-label="Actions" />}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-divider border-b border-divider">
-          {!tokens && (
-            <TableRowsSkeleton
-              rows={3}
-              columns={[
-                { bar: "w-28" },
-                { className: "hidden md:table-cell", bar: "w-48" },
-                team && { className: "hidden lg:table-cell", bar: "w-28" },
-                { className: "hidden sm:table-cell", bar: "w-20" },
-                { bar: "w-20" },
-                active && { empty: true },
-              ]}
-            />
-          )}
-          {tokens?.map((token) => (
-            <tr key={token.id} data-token={token.name} className="[&>td]:h-14 [&>td]:px-3 [&>td]:py-2">
-              <td>
-                <span className="block truncate font-medium" title={token.name}>
+      <Table
+        lastLine
+        items={tokens}
+        rowKey={(token) => token.id}
+        rowProps={(token) => ({ "data-token": token.name, "data-log-row": token.id })}
+        placeholders={3}
+        columns={[
+          {
+            header: "Name",
+            cellClassName: "py-2",
+            bar: "w-28",
+            cell: (token) => (
+              <>
+                {/* The whole row opens the details; Revoke sits above this button. */}
+                <button
+                  type="button"
+                  className="block w-full truncate text-left font-medium after:absolute after:inset-0"
+                  title={token.name}
+                  onClick={() => setOpen(token)}
+                >
                   {token.name}
+                </button>
+                {/* On a narrow screen one line under the name says what the hidden columns would. */}
+                <span className="block truncate text-xs text-muted-foreground lg:hidden">
+                  <span className="md:hidden">{accessSummary(token)}</span>
+                  {team && <span className="hidden md:inline">{ownerOf(token)}</span>}
                 </span>
-                {/* On a phone the Access column folds under the name. */}
-                <span className="block text-xs text-muted-foreground md:hidden">
-                  <Access scope={token.scope} />
+              </>
+            ),
+          },
+          {
+            header: "Access",
+            className: "hidden w-[34%] md:table-cell",
+            cellClassName: "text-foreground",
+            bar: "w-48",
+            cell: accessSummary,
+          },
+          team && { header: "Owner", className: "hidden w-[18%] lg:table-cell", bar: "w-28", cell: ownerOf },
+          {
+            header: "Last used",
+            className: "hidden w-36 sm:table-cell",
+            bar: "w-20",
+            cell: (token) => (token.last_used_at ? <Time iso={token.last_used_at} relative /> : "Never"),
+          },
+          {
+            header: active ? "Expires" : "Ended",
+            className: active ? "w-24 sm:w-32" : "w-44",
+            cellClassName: "whitespace-nowrap",
+            bar: "w-20",
+            cell: (token) =>
+              token.revoked_at ? (
+                <>
+                  Revoked <Time iso={token.revoked_at} relative />
+                </>
+              ) : active ? (
+                <span className={now > 0 && Date.parse(token.expires_at) - now < soon ? "text-warning" : undefined}>
+                  <Time iso={token.expires_at} relative />
                 </span>
-              </td>
-              <td className="hidden break-words md:table-cell">
-                <Access scope={token.scope} />
-              </td>
-              {team && (
-                <td className="hidden truncate text-muted-foreground lg:table-cell">
-                  {token.created_by.replace(/^user:/, "")}
-                </td>
-              )}
-              <td className="hidden text-muted-foreground sm:table-cell">
-                {token.last_used_at ? <Time iso={token.last_used_at} relative /> : "Never"}
-              </td>
-              <td className="whitespace-nowrap text-muted-foreground">
-                {token.revoked_at ? (
-                  <>
-                    Revoked <Time iso={token.revoked_at} relative />
-                  </>
-                ) : active ? (
-                  <span className={now > 0 && Date.parse(token.expires_at) - now < soon ? "text-warning" : undefined}>
-                    <Time iso={token.expires_at} relative />
-                  </span>
-                ) : (
-                  <>
-                    Expired <Time iso={token.expires_at} relative />
-                  </>
-                )}
-              </td>
-              {active && (
-                <td className="text-right">
-                  <Button variant="outline" onClick={() => onRevoke(token)} aria-label={`Revoke ${token.name}`}>
-                    Revoke
-                  </Button>
-                </td>
-              )}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+              ) : (
+                <>
+                  Expired <Time iso={token.expires_at} relative />
+                </>
+              ),
+          },
+          active && {
+            header: "Actions",
+            head: null,
+            className: "w-22 text-right sm:w-24",
+            cellClassName: "whitespace-nowrap text-foreground",
+            empty: true,
+            cell: (token) => (
+              <Button
+                className="relative z-10"
+                variant="outline"
+                onClick={() => onRevoke(token)}
+                aria-label={`Revoke ${token.name}`}
+              >
+                Revoke
+              </Button>
+            ),
+          },
+        ]}
+      />
       {tokens?.length === 0 && (
         <p className="py-12 text-center text-sm text-muted-foreground">
           {searching ? "No tokens match" : active ? "No active tokens" : "No revoked or expired tokens"}
         </p>
       )}
+      {open && (
+        <LogDrawer
+          open
+          onOpenChange={(next) => !next && setOpen(undefined)}
+          rowId={open.id}
+          title={open.name}
+          fields={[
+            ["Access", accessSummary(open)],
+            ["Owner", team && ownerOf(open)],
+            ["Last used", open.last_used_at ? <Time key="used" iso={open.last_used_at} relative /> : "Never"],
+            [
+              open.revoked_at ? "Revoked" : active ? "Expires" : "Expired",
+              <Time key="end" iso={open.revoked_at ?? open.expires_at} relative />,
+            ],
+          ]}
+        >
+          <Permissions label="Areas" lines={permissionLines(open).areas} />
+          <Permissions label="On machines" lines={permissionLines(open).onMachines} />
+        </LogDrawer>
+      )}
     </>
+  )
+}
+
+function Permissions({ label, lines }: { label: string; lines: [name: string, value: string][] }) {
+  if (lines.length === 0) return null
+  return (
+    <section className="w-full not-first:mt-4" data-token-permissions>
+      <h3 className="pb-1.5 font-medium">{label}</h3>
+      <ul className="border-t border-divider">
+        {lines.map(([name, value]) => (
+          <li key={name} className="flex justify-between gap-6 border-b border-divider py-1.5">
+            <span className="shrink-0">{name}</span>
+            <span className="min-w-0 text-right break-words text-muted-foreground">{value}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 

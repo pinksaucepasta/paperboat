@@ -55,6 +55,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/envname"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
 
@@ -132,7 +133,7 @@ type Enrollment struct {
 	IdentityPublicKey string `json:"identity_public_key"` // ed25519, base64 (URL or standard, padded or not)
 	TokenID           string `json:"token_id"`
 	// MachinePublicKey is the public half of the recipe machine key the host child saved and reported to the server
-	// (X25519, base64). It must equal MachinePublic() of the key root sent, or the binding is refused (L9 D2).
+	// (base64). It must equal MachinePublic() of the key root sent, or the binding is refused (L9 D2).
 	MachinePublicKey string `json:"machine_public_key"`
 }
 
@@ -182,8 +183,8 @@ type Deps struct {
 // Binding is root/recipe-binding.json.
 type Binding struct {
 	TokenID           string `json:"token_id"`
-	PrivateKey        []byte `json:"private_key"`
-	Machine           []byte `json:"machine_key"`
+	PrivateKey        []byte `json:"recipe_private_key"`
+	Machine           []byte `json:"machine_private_key"`
 	MachineID         string `json:"machine_id"`
 	IdentityPublicKey []byte `json:"identity_public_key"`
 }
@@ -352,7 +353,7 @@ func (s *Service) Bind(ctx context.Context, token, name string) error {
 	if err != nil {
 		return notBound(fmt.Sprintf("read the recipe machine key: %v", err))
 	}
-	if reported, err := decodeKey32(enrolled.MachinePublicKey); err != nil || !bytes.Equal(reported, machinePublic) {
+	if reported, err := decodeKey(enrolled.MachinePublicKey, hybridkem.PublicKeySize); err != nil || !bytes.Equal(reported, machinePublic) {
 		return notBound("pairing from the recipe reported another recipe machine key; the binding was not written")
 	}
 	if s.deps.BindOwner != nil {
@@ -822,8 +823,8 @@ func loadBinding() (Binding, bool, error) {
 		return Binding{}, false, err
 	}
 	var b Binding
-	if err := json.Unmarshal(data, &b); err != nil || !recipe.ValidID(b.TokenID) || len(b.PrivateKey) != 32 || len(b.Machine) != 32 || !validMachineID(b.MachineID) || len(b.IdentityPublicKey) != ed25519.PublicKeySize {
-		return Binding{}, false, errors.New("the recipe binding is damaged; an administrator runs pb pair pbr_… again")
+	if err := json.Unmarshal(data, &b); err != nil || !recipe.ValidID(b.TokenID) || len(b.PrivateKey) != hybridkem.PrivateKeySize || len(b.Machine) != hybridkem.PrivateKeySize || !validMachineID(b.MachineID) || len(b.IdentityPublicKey) != ed25519.PublicKeySize {
+		return Binding{}, false, errors.New("the recipe binding is damaged or from an older version; an administrator runs pb pair pbr_… again")
 	}
 	return b, true, nil
 }

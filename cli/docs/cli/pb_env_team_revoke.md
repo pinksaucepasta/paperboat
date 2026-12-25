@@ -19,17 +19,17 @@ pb env team revoke <team> [flags]
 ### Examples
 
 ```
-  pb env team revoke team_abc123 --remove account_abc123 --confirm "ROTATE ENV TEAM team_abc123"
+  pb env team revoke team_abc123 --remove account_abc123
 ```
 
 ### Options
 
 ```
-      --confirm string       exact confirmation phrase for this destructive rotation
   -h, --help                 help for revoke
       --json                 print JSON
       --remove stringArray   account to remove; repeat for multiple accounts
       --total-loss           discard the previous team values while rotating the team key
+      --yes                  do not ask for confirmation
 ```
 
 ### Options inherited from parent commands

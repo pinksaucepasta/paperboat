@@ -28,11 +28,11 @@ func TestRuntimeObservationRecordsTheReporterVersionOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
 	if err := db.Migrate(context.Background(), store); err != nil {
 		t.Fatal(err)
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
 	s := fmt.Sprint(time.Now().UnixNano())
 	user, machine := "rv_user_"+s, "rv_machine_"+s
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, user); err != nil {

@@ -133,20 +133,20 @@ func validMachineID(id string) bool {
 }
 
 func decodePublicKey(text string) ([]byte, error) {
-	key, err := decodeKey32(text)
+	key, err := decodeKey(text, ed25519.PublicKeySize)
 	if err != nil {
 		return nil, errors.New("invalid identity public key")
 	}
 	return key, nil
 }
 
-// decodeKey32 decodes a 32-byte key in any base64 alphabet, padded or not (ed25519 and X25519 public keys).
-func decodeKey32(text string) ([]byte, error) {
+// decodeKey decodes a key of size bytes in any base64 alphabet, padded or not.
+func decodeKey(text string, size int) ([]byte, error) {
 	text = strings.TrimSpace(text)
 	for _, encoding := range []*base64.Encoding{base64.RawURLEncoding, base64.URLEncoding, base64.RawStdEncoding, base64.StdEncoding} {
-		if key, err := encoding.DecodeString(text); err == nil && len(key) == 32 {
+		if key, err := encoding.DecodeString(text); err == nil && len(key) == size {
 			return key, nil
 		}
 	}
-	return nil, errors.New("invalid 32-byte key")
+	return nil, fmt.Errorf("invalid %d-byte key", size)
 }

@@ -31,6 +31,11 @@ func ValidateUpdatePolicy(p UpdatePolicy) error {
 			return errors.New("invalid update policy")
 		}
 	}
+	if p.ServerVersion != "" {
+		if _, err := selfupdate.CompareVersions(p.ServerVersion, p.ServerVersion); err != nil {
+			return errors.New("invalid update policy")
+		}
+	}
 	return nil
 }
 

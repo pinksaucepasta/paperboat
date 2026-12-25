@@ -70,6 +70,7 @@ type Manifest struct {
 	Basename             string    `json:"basename"`
 	Size                 int64     `json:"size"`
 	SHA256               string    `json:"sha256"`
+	Directory            bool      `json:"directory,omitempty"` // the bytes are the tar of a folder, to be unpacked
 	CommittedOffset      int64     `json:"committed_offset"`
 	State                string    `json:"state"`
 	ResultCode           string    `json:"result_code,omitempty"`
@@ -81,12 +82,14 @@ type Batch struct {
 	BatchID   string     `json:"batch_id"`
 	Transfers []Manifest `json:"transfers"`
 	Paths     []string   `json:"-"`
+	FileIDs   []string   `json:"-"` // the ids of the delivered items in the receiving machine's Inbox, "" when it named none
 }
 type completion struct {
 	Transfer Manifest `json:"transfer"`
 	Result   struct {
-		Code string `json:"code"`
-		Path string `json:"path"`
+		Code   string `json:"code"`
+		Path   string `json:"path"`
+		FileID string `json:"file_id"`
 	} `json:"result"`
 }
 
@@ -257,6 +260,10 @@ func (c *Client) VerifyPolicy(ctx context.Context, expected Policy) error {
 	return nil
 }
 
+// ErrHeldBatchEnded means that the machine gave up an earlier upload of this batch (idle for too long, or canceled) and deleted
+// what it had. The files need a new batch.
+var ErrHeldBatchEnded = errors.New("the machine no longer holds the start of this batch")
+
 func (c *Client) sendBatchPlaintext(ctx context.Context, batchID, sessionID string, sources []Source) (Batch, error) {
 	if c.binding.SourceMachineID == "" || c.binding.DestinationMachineID == "" || c.binding.InitiatingUserID == "" || c.binding.SourceMachineID == c.binding.DestinationMachineID || len(sources) < 1 || len(sources) > DefaultMaxBatchFiles {
 		return Batch{}, errors.New("file transfer batch must contain at least one file and at most the batch bound")
@@ -303,6 +310,9 @@ func (c *Client) sendBatchPlaintext(ctx context.Context, batchID, sessionID stri
 				return batch, errors.New("file transfer manifest does not match the requested batch")
 			}
 			seen[manifest.TransferID] = true
+			if c.Held && (manifest.State == "canceled" || manifest.State == "failed") {
+				return batch, ErrHeldBatchEnded
+			}
 		}
 	}
 	workers := c.MaxConcurrent
@@ -355,7 +365,7 @@ func (c *Client) sendBatchPlaintext(ctx context.Context, batchID, sessionID stri
 	if err := <-errs; err != nil {
 		return c.failedBatch(ctx, batch, err)
 	}
-	batch.Paths = make([]string, len(batch.Transfers))
+	batch.Paths, batch.FileIDs = make([]string, len(batch.Transfers)), make([]string, len(batch.Transfers))
 	for i := range batch.Transfers {
 		var completed completion
 		if err := c.retryJSONRequest(ctx, http.MethodPost, c.Endpoint+"/"+batch.Transfers[i].TransferID+"/complete", operationID("complete", batch.Transfers[i].TransferID), "", 0, nil, &completed); err != nil {
@@ -372,7 +382,7 @@ func (c *Client) sendBatchPlaintext(ctx context.Context, batchID, sessionID stri
 			}
 		}
 		batch.Transfers[i] = completed.Transfer
-		batch.Paths[i] = completed.Result.Path
+		batch.Paths[i], batch.FileIDs[i] = completed.Result.Path, completed.Result.FileID
 		if completed.Result.Code == "pending" && !c.Held {
 			waitDuration := c.DeliveryTimeout
 			if waitDuration <= 0 {

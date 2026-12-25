@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 )
 
 func key(t *testing.T, gen int64, signer ed25519.PrivateKey, team string) (Key, ed25519.PrivateKey) {
@@ -14,7 +16,7 @@ func key(t *testing.T, gen int64, signer ed25519.PrivateKey, team string) (Key, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	k := Key{Generation: gen, PublicKey: make([]byte, 32), SigningPublicKey: pub}
+	k := Key{Generation: gen, PublicKey: make([]byte, hybridkem.PublicKeySize), SigningPublicKey: pub}
 	rand.Read(k.PublicKey)
 	if signer != nil {
 		k.RotationSignature = ed25519.Sign(signer, RotationMessage(team, gen, k.PublicKey, k.SigningPublicKey, k.ResetPublicKey))
@@ -43,7 +45,7 @@ func TestRotationAcceptsOnlyASuccessorSignedByThePreviousSigningKey(t *testing.T
 	if VerifyRotation("team_a", g1, g2) {
 		t.Fatal("changed public key accepted")
 	}
-	if (Key{Generation: 1, PublicKey: make([]byte, 32), SigningPublicKey: make([]byte, 32), RotationSignature: make([]byte, 64)}).ValidKey() {
+	if (Key{Generation: 1, PublicKey: make([]byte, hybridkem.PublicKeySize), SigningPublicKey: make([]byte, 32), RotationSignature: make([]byte, 64)}).ValidKey() {
 		t.Fatal("generation 1 with a rotation signature accepted")
 	}
 }
@@ -60,7 +62,7 @@ func TestResetAcceptsOnlyASuccessorSignedByThePinnedResetKey(t *testing.T) {
 	g1.ResetPublicKey = ownerPub
 	next := func(signer ed25519.PrivateKey, gen int64) Key {
 		pub, _, _ := ed25519.GenerateKey(rand.Reader)
-		k := Key{Generation: gen, PublicKey: make([]byte, 32), SigningPublicKey: pub, ResetPublicKey: ownerPub}
+		k := Key{Generation: gen, PublicKey: make([]byte, hybridkem.PublicKeySize), SigningPublicKey: pub, ResetPublicKey: ownerPub}
 		rand.Read(k.PublicKey)
 		k.ResetSignature = ed25519.Sign(signer, ResetMessage("team_a", gen, k.PublicKey, k.SigningPublicKey, k.ResetPublicKey))
 		return k
@@ -111,6 +113,8 @@ func TestReportValidatesPerKind(t *testing.T) {
 		{KindStarted, Report{RecordingID: id, SessionID: "sess_1", Kind: KindTerminal, Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now}},
 		{KindStarted, Report{RecordingID: id, SessionID: "op_12345678", Kind: KindExec, CommandSealed: make([]byte, MaxCommandSealedBytes), RunAs: strings.Repeat("é", MaxRunAsBytes/2), Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now}},
 		{KindStarted, Report{RecordingID: id, SessionID: "op_12345678", Kind: KindExec, Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now}},
+		{KindStarted, Report{RecordingID: id, SessionID: "s", NameSealed: make([]byte, MaxNameSealedBytes), CommandSealed: []byte{1}, KeySealed: make([]byte, KeySealedBytes), Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now}},
+		{KindStopped, Report{RecordingID: id, CommandSealed: []byte{1}, Reason: ReasonSessionEnded, EndedAt: now}}, // a terminal's title changed
 		{KindStopped, Report{RecordingID: id, Kind: KindExec, ExitCode: new(int32(-1073741819)), Reason: ReasonSessionEnded, EndedAt: now}},
 		{KindStopped, Report{RecordingID: id, ExitCode: new(int32(0)), Reason: ReasonSessionEnded, EndedAt: now}}, // the server keeps it on exec rows only
 		{KindDeleted, Report{RecordingID: id, Reason: ReasonRetention}},
@@ -135,7 +139,10 @@ func TestReportValidatesPerKind(t *testing.T) {
 		{"recording_other", Report{RecordingID: id}},
 		{KindStarted, Report{RecordingID: id, SessionID: "s", Kind: "ssh", Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now}},
 		{KindStarted, Report{RecordingID: id, SessionID: "s", Kind: "Exec", Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now}},
-		{KindStarted, Report{RecordingID: id, SessionID: "s", CommandSealed: []byte{1}, Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now}},
+		{KindStarted, Report{RecordingID: id, SessionID: "s", NameSealed: make([]byte, MaxNameSealedBytes+1), Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now}},
+		{KindStarted, Report{RecordingID: id, SessionID: "s", KeySealed: make([]byte, KeySealedBytes-1), Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now}},
+		{KindStopped, Report{RecordingID: id, NameSealed: []byte{1}, Reason: ReasonSessionEnded, EndedAt: now}},
+		{KindDeleted, Report{RecordingID: id, CommandSealed: []byte{1}, Reason: ReasonRetention}},
 		{KindStarted, Report{RecordingID: id, SessionID: "s", Kind: KindTerminal, RunAs: "root", Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now}},
 		{KindStarted, Report{RecordingID: id, SessionID: "s", Kind: KindExec, ExitCode: new(int32(0)), Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now}},
 		{KindStopped, Report{RecordingID: id, Kind: KindExec, RunAs: "root", Reason: ReasonSessionEnded, EndedAt: now}},

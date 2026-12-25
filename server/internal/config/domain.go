@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"net"
 	"net/url"
 	"slices"
@@ -10,13 +11,13 @@ import (
 )
 
 // applyDomain derives the server's public names from its one input, the base domain D, the way Pangolin's installer
-// asks only for a base domain and defaults the dashboard to pangolin.<base> (install/main.go): previews and tunnels
-// are <name>.preview.D (one domain for both: separate tunnel certificates are not supported yet), the API api.D.
+// asks only for a base domain and defaults the dashboard to pangolin.<base> (install/main.go): tunnels
+// are <name>.tunnel.D (one domain for both: separate tunnel certificates are not supported yet), the API api.D.
 // Every other name hangs off the API host's parent (the infrastructure domain, D unless the API moves): app.<infra>
 // the console, runtime.<infra> host runtimes. D itself is the operator's own site and is never derived into a
-// marketing site (Mail.SiteURL, allowed origins): production sets those explicitly. local.<infra> holds
-// local-access names (resolved only on clients, like Tailscale's ts.net and NetBird's DNS domain) and
-// challenges.<infra> is the ACME DNS-01 zone; those labels are reserved tunnel names (defaultReservedSubdomains). A
+// marketing site (Mail.SiteURL, allowed origins): production sets those explicitly. Local-access names are under
+// DefaultLocalAccessBaseDomain, shared by every server like Tailscale's ts.net; a source build has none and takes
+// local.<infra>, whose wildcard record to 127.100.0.1 the server makes (selfhost.NodeNames). challenges.<infra> is the ACME DNS-01 zone; those labels are reserved tunnel names (defaultReservedSubdomains). A
 // field changed from its default (by the environment or a config file) keeps its value, so a deployment overrides
 // only what differs.
 func (c *Config) applyDomain() {
@@ -30,8 +31,7 @@ func (c *Config) applyDomain() {
 			*target = derived
 		}
 	}
-	set(&c.Preview.BaseDomain, def.Preview.BaseDomain, "preview."+d)
-	set(&c.Tunnel.BaseDomain, def.Tunnel.BaseDomain, c.Preview.BaseDomain)
+	set(&c.Tunnel.BaseDomain, def.Tunnel.BaseDomain, "tunnel."+d)
 	set(&c.HTTP.PublicBaseURL, def.HTTP.PublicBaseURL, "https://api."+d)
 	infra := d
 	if u, err := url.Parse(c.HTTP.PublicBaseURL); err == nil {
@@ -41,9 +41,13 @@ func (c *Config) applyDomain() {
 	}
 	set(&c.HTTP.BrowserLoginOrigin, def.HTTP.BrowserLoginOrigin, "https://app."+infra)
 	console := c.HTTP.BrowserLoginOrigin
+	set(&c.HTTP.AdminOrigin, def.HTTP.AdminOrigin, "https://admin."+infra)
 	site := c.Mail.SiteURL // only ever explicit (PAPERBOAT_MAIL_SITE_URL)
 	if slices.Equal(c.HTTP.AllowedOrigins, def.HTTP.AllowedOrigins) {
-		c.HTTP.AllowedOrigins = c.HTTP.TrustedBrowserOrigins()
+		c.HTTP.AllowedOrigins = slices.Clone(c.HTTP.TrustedBrowserOrigins())
+		if !slices.Contains(c.HTTP.AllowedOrigins, c.HTTP.AdminOrigin) {
+			c.HTTP.AllowedOrigins = append(c.HTTP.AllowedOrigins, c.HTTP.AdminOrigin)
+		}
 		if site != "" && !slices.Contains(c.HTTP.AllowedOrigins, site) {
 			c.HTTP.AllowedOrigins = append(c.HTTP.AllowedOrigins, site)
 		}
@@ -57,11 +61,10 @@ func (c *Config) applyDomain() {
 	}
 	set(&c.Mail.From, def.Mail.From, "Paperboat <noreply@mail."+mailDomain+">")
 	set(&c.RuntimeBaseDomain, def.RuntimeBaseDomain, "runtime."+infra)
-	set(&c.LocalAccessBaseDomain, def.LocalAccessBaseDomain, "local."+infra)
+	set(&c.LocalAccessBaseDomain, def.LocalAccessBaseDomain, cmp.Or(DefaultLocalAccessBaseDomain, "local."+infra))
 	set(&c.Certificates.ChallengeZone, def.Certificates.ChallengeZone, "challenges."+infra)
 	if c.Secrets.TestFixturesToken != "" {
 		set(&c.TestFixtures.Domain, def.TestFixtures.Domain, "smoke."+infra)
-		set(&c.TestFixtures.ZoneID, def.TestFixtures.ZoneID, c.Certificates.DNSZoneID)
 	}
 }
 

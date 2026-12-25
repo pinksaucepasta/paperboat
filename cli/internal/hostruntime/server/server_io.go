@@ -141,13 +141,30 @@ func (w *lockedWriter) close() {
 func controlQueue(w *lockedWriter) chan writerRequest { return w.requests }
 func outputQueue(w *lockedWriter) chan writerRequest  { return w.output }
 
+// write sends one structured frame. An answer over the connection's frame limit is replaced by an error for the same
+// request, so its caller fails at once instead of waiting; write still reports it as not delivered.
 func (w *lockedWriter) write(frame protocol.Frame) error {
-	return w.enqueue(controlQueue, func() error {
-		if connection, ok := w.connection.(FramedConnection); ok {
-			return connection.WriteStructured(frame)
+	var undelivered error
+	err := w.enqueue(controlQueue, func() error {
+		err := w.writeStructured(frame)
+		var refused *protocol.Error
+		if frame.Type != "response" || !errors.As(err, &refused) || refused.Code != protocol.Oversized {
+			return err
 		}
-		return protocol.WriteFrame(w.writer, frame)
+		undelivered = err
+		return w.writeStructured(errorFrame(frame.RequestID, string(protocol.Oversized), "the answer is too large to send", false))
 	})
+	if err != nil {
+		return err
+	}
+	return undelivered
+}
+
+func (w *lockedWriter) writeStructured(frame protocol.Frame) error {
+	if connection, ok := w.connection.(FramedConnection); ok {
+		return connection.WriteStructured(frame)
+	}
+	return protocol.WriteFrame(w.writer, frame)
 }
 
 func (w *lockedWriter) writeTerminalOutput(streamID uint32, frame protocol.BinaryFrame) error {

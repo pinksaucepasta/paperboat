@@ -73,6 +73,24 @@ func TestPostgresSetRefusesPastFavoriteLimit(t *testing.T) {
 			if err := service.Set(tc.ctx, user, "machine", machines[0], true); err != nil {
 				t.Fatalf("repeat favorite at the limit: %v", err)
 			}
+			// The favorite of a deleted machine takes no place.
+			if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machines SET deleted_at=now() WHERE id=$1`, machines[0]); err != nil {
+				t.Fatal(err)
+			}
+			if err := service.Set(tc.ctx, user, "machine", machines[2], true); err != nil {
+				t.Fatalf("favorite in the place of a deleted machine: %v", err)
+			}
+			// Nor does that of a closed terminal.
+			session := machines[1] + ":fav-closed"
+			if _, err := store.SQL().ExecContext(ctx, `DELETE FROM paperboat.user_favorites WHERE user_id=$1 AND resource_id=$2`, user, machines[1]); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_favorites(user_id,kind,resource_id) VALUES($1,'session',$2)`, user, session); err != nil {
+				t.Fatal(err)
+			}
+			if err := service.Set(tc.ctx, user, "machine", machines[1], true); err != nil {
+				t.Fatalf("favorite in the place of a closed terminal: %v", err)
+			}
 		})
 	}
 }

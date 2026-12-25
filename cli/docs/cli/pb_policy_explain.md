@@ -32,7 +32,7 @@ pb policy explain [flags]
 ```
       --action string      the action, such as exec or private_access
       --api-token string   narrow the answer to one of your API tokens, by name
-      --dst string         what: machine:<alias>, preview:<name>, tunnel:<name>, tag:<tag>
+      --dst string         what: machine:<alias>, tunnel:<name>, tag:<tag>
       --file string        explain a draft policy file instead of the saved policy
   -h, --help               help for explain
       --json               print JSON

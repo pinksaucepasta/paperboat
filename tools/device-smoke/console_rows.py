@@ -196,7 +196,7 @@ def console_recording_replay(m):
     m.at(prefix, '%s env init --password-stdin' % f.PB, stdin=password)
     m.at(prefix, 'echo %s > policy.json && %s policy set policy.json --workspace %s --yes --message console-recording-replay && rm policy.json'
          % (shlex.quote(json.dumps(REPLAY_POLICY)), f.PB, team))
-    m.at(prefix, '%s team machine transfer-to-team %s %s --confirm %s --generation %s --json' % (f.PB, team, target_id, target_id, f.team_generation(m, prefix, team)))
+    m.at(prefix, '%s team machine transfer-to-team %s %s --yes --generation %s --json' % (f.PB, team, target_id, f.team_generation(m, prefix, team)))
     m.callback(f.leave_team, m, prefix, team, target_id)
     bridge = f.ConsoleStart(m, prefix, owner_state)
     bridge.start()

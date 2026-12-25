@@ -18,15 +18,15 @@ import (
 // certificateInputsDerived are the production certificate names the server now derives or generates.
 var certificateInputsDerived = []string{
 	"PAPERBOAT_CERTIFICATES_ENABLED", "PAPERBOAT_CERTIFICATES_DIRECTORY_URL", "PAPERBOAT_CERTIFICATES_ISSUER",
-	"PAPERBOAT_CERTIFICATES_CAA_RESOLVER", "PAPERBOAT_CERTIFICATES_DNS_PROVIDER", "PAPERBOAT_CERTIFICATES_PUBLIC_DNS_ZONE_ID",
-	"PAPERBOAT_CERTIFICATES_DNS_TOKEN_REFERENCE", "PAPERBOAT_CERTIFICATES_ACCOUNT_KEY_REFERENCE",
+	"PAPERBOAT_CERTIFICATES_CAA_RESOLVER", "PAPERBOAT_CERTIFICATES_DNS_PROVIDER", "PAPERBOAT_CERTIFICATES_DNS_SETTINGS",
+	"PAPERBOAT_CERTIFICATES_ACCOUNT_KEY_REFERENCE",
 	"PAPERBOAT_CERTIFICATES_MASTER_KEY_REFERENCE", "PAPERBOAT_CERTIFICATES_DISTRIBUTION_CREDENTIAL_REFERENCE",
-	"PAPERBOAT_CERTIFICATES_OWNER_ID", "PAPERBOAT_SERVER_INSTANCES",
+	"PAPERBOAT_CERTIFICATES_OWNER_ID", "PAPERBOAT_SERVER_INSTANCES", "PAPERBOAT_CERTIFICATES_MANAGE_EDGE_WILDCARDS",
 }
 
-const dnsTokenPath = "/run/secrets/cloudflare_dns_token"
+const dnsSettingsPath = "/run/secrets/dns_settings"
 
-// minimalCertificateEnv is production's environment with only the zone id and a DNS token file for certificates.
+// minimalCertificateEnv is production's environment with only the file of the DNS key for certificates.
 func minimalCertificateEnv(t *testing.T) (map[string]string, map[string]string) {
 	env, files := productionEnv()
 	for _, name := range append(slices.Clone(productionDerived), certificateInputsDerived...) {
@@ -34,8 +34,8 @@ func minimalCertificateEnv(t *testing.T) (map[string]string, map[string]string) 
 	}
 	env["PAPERBOAT_DOMAIN"] = "apps-example.test"
 	env["PAPERBOAT_STATE_DIRECTORY"] = filepath.Join(t.TempDir(), "state")
-	env["PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE"] = dnsTokenPath
-	files[dnsTokenPath] = "cloudflare-dns-token\n"
+	env["PAPERBOAT_CERTIFICATES_DNS_SETTINGS_FILE"] = dnsSettingsPath
+	files[dnsSettingsPath] = `{"api_token":"dns-token"}` + "\n"
 	return env, files
 }
 
@@ -51,7 +51,7 @@ func loadWith(env, files map[string]string) (Config, error) {
 	})
 }
 
-func TestProductionCertificatesNeedOnlyZoneAndTokenFile(t *testing.T) {
+func TestProductionCertificatesNeedOnlyTheDNSKey(t *testing.T) {
 	env, files := minimalCertificateEnv(t)
 	cfg := loadFixture(t, env, files)
 	if err := cfg.Validate(); err != nil {
@@ -59,12 +59,12 @@ func TestProductionCertificatesNeedOnlyZoneAndTokenFile(t *testing.T) {
 	}
 	cert, refs := cfg.Certificates, cfg.Secrets.CertificateReferences
 	if !cert.Enabled || cert.DirectoryURL != "https://acme-v02.api.letsencrypt.org/directory" || cert.Issuer != "letsencrypt" ||
-		cert.DNSProvider != "cloudflare" || cert.CAAResolver == "" || cert.PublicDNSZoneID != cert.DNSZoneID || cert.OwnerID == "" {
+		cert.DNSProvider != "cloudflare" || cert.CAAResolver == "" || cert.OwnerID == "" {
 		t.Fatalf("derived certificate settings: %+v", cert)
 	}
-	if refs[cert.DNSTokenReference] != "cloudflare-dns-token" || refs[cert.DistributionCredentialReference] != cfg.Secrets.EdgeControlCredential ||
+	if refs[cert.DistributionCredentialReference] != cfg.Secrets.EdgeControlCredential ||
 		len(refs[cert.MasterKeyReference]) < 32 {
-		t.Fatal("derived references do not resolve to the token, edge credential and master key")
+		t.Fatal("derived references do not resolve to the edge credential and master key")
 	}
 	block, _ := pem.Decode([]byte(refs[cert.AccountKeyReference]))
 	if block == nil {
@@ -95,8 +95,7 @@ func TestProductionCertificatesKeepExplicitValues(t *testing.T) {
 		"PAPERBOAT_CERTIFICATES_DIRECTORY_URL":                     "https://acme.example.test/directory",
 		"PAPERBOAT_CERTIFICATES_ISSUER":                            "example-ca",
 		"PAPERBOAT_CERTIFICATES_CAA_RESOLVER":                      "192.0.2.53:53",
-		"PAPERBOAT_CERTIFICATES_PUBLIC_DNS_ZONE_ID":                "public-zone",
-		"PAPERBOAT_CERTIFICATES_DNS_TOKEN_REFERENCE":               "secret://cloudflare/dns",
+		"PAPERBOAT_CERTIFICATES_DNS_PROVIDER":                      "rfc2136",
 		"PAPERBOAT_CERTIFICATES_ACCOUNT_KEY_REFERENCE":             "secret://acme/account",
 		"PAPERBOAT_CERTIFICATES_MASTER_KEY_REFERENCE":              "secret://paperboat/master",
 		"PAPERBOAT_CERTIFICATES_DISTRIBUTION_CREDENTIAL_REFERENCE": "secret://edge/distribution",
@@ -107,9 +106,9 @@ func TestProductionCertificatesKeepExplicitValues(t *testing.T) {
 	}
 	cfg := loadFixture(t, env, files)
 	cert := cfg.Certificates
-	got := []string{cert.DirectoryURL, cert.Issuer, cert.CAAResolver, cert.PublicDNSZoneID, cert.DNSTokenReference,
+	got := []string{cert.DirectoryURL, cert.Issuer, cert.CAAResolver, cert.DNSProvider,
 		cert.AccountKeyReference, cert.MasterKeyReference, cert.DistributionCredentialReference, cert.OwnerID}
-	want := []string{"https://acme.example.test/directory", "example-ca", "192.0.2.53:53", "public-zone", "secret://cloudflare/dns",
+	want := []string{"https://acme.example.test/directory", "example-ca", "192.0.2.53:53", "rfc2136",
 		"secret://acme/account", "secret://paperboat/master", "secret://edge/distribution", "server_01"}
 	if !reflect.DeepEqual(got, want) || len(cfg.Secrets.CertificateReferences) != 0 {
 		t.Fatalf("explicit values replaced: %v, %d derived references", got, len(cfg.Secrets.CertificateReferences))
@@ -128,8 +127,7 @@ func TestProductionCertificatesKeepExplicitValues(t *testing.T) {
 
 func TestProductionCertificatesNameTheMissingSetting(t *testing.T) {
 	for missing, setting := range map[string]string{
-		"PAPERBOAT_CERTIFICATES_DNS_ZONE_ID":    "PAPERBOAT_CERTIFICATES_DNS_ZONE_ID",
-		"PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE": "PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE",
+		"PAPERBOAT_CERTIFICATES_DNS_SETTINGS_FILE": "PAPERBOAT_CERTIFICATES_DNS_SETTINGS",
 	} {
 		env, files := minimalCertificateEnv(t)
 		delete(env, missing)
@@ -185,5 +183,24 @@ func TestExplicitMasterKeyRefusedOverGeneratedOne(t *testing.T) {
 	env["PAPERBOAT_STATE_DIRECTORY"] = filepath.Join(t.TempDir(), "fresh")
 	if _, err := loadWith(env, files); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// With a DNS key the server makes its records itself, unless the environment says no or the key may make only certificate records.
+func TestTheServerMakesItsRecordsWithADNSKey(t *testing.T) {
+	for _, test := range []struct {
+		name, value string
+		want        bool
+	}{{"", "", true}, {"PAPERBOAT_CERTIFICATES_MANAGE_EDGE_WILDCARDS", "false", false}, {"PAPERBOAT_CERTIFICATES_DNS_WRITE_BASE", "staging.apps-example.test", false}} {
+		env, files := minimalCertificateEnv(t)
+		if test.name != "" {
+			env[test.name] = test.value
+		}
+		if got := loadFixture(t, env, files).Certificates.ManageEdgeWildcards; got != test.want {
+			t.Errorf("%s=%s: %t", test.name, test.value, got)
+		}
+	}
+	if cfg, err := loadWith(map[string]string{"PAPERBOAT_DOMAIN": "apps-example.test"}, nil); err != nil || cfg.Certificates.ManageEdgeWildcards {
+		t.Errorf("without a key: %v", err)
 	}
 }

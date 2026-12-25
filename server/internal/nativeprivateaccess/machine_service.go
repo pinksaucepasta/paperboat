@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/admission"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"reflect"
@@ -35,14 +36,15 @@ func (r *SQLResolver) resolveMachineService(ctx context.Context, in Request) (Ta
 	}
 	defer release()
 	var out Target
+	inserted := false // kept over a replay: what follows the commit is then still done
 	err = db.RetrySerializable(ctx, func() (e error) {
-		out, e = r.resolveMachineServiceAttempt(ctx, in)
+		out, e = r.resolveMachineServiceAttempt(ctx, in, &inserted)
 		return e
 	})
 	return out, err
 }
 
-func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Request) (target Target, returnErr error) {
+func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Request, inserted *bool) (target Target, returnErr error) {
 	protocol, port, e := wire.ParseRoute(in.RouteID)
 	if e != nil || in.Protocol != protocol {
 		return Target{}, ErrInvalid
@@ -56,9 +58,14 @@ func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Reque
 	}()
 	// Grants of one CLI session queue here, so the existing-session lookup and the insert below cannot both miss
 	// and issue two sessions, and the SDK operation count is read after the previous grant's insert.
-	var locked string
-	if e := tx.QueryRowContext(ctx, `SELECT id FROM paperboat.cli_client_sessions WHERE id=$1 AND user_id=$2 FOR NO KEY UPDATE`, in.CLIClientSessionID, in.UserID).Scan(&locked); e != nil {
+	var email, name, token string
+	if e := tx.QueryRowContext(ctx, `SELECT u.primary_email,u.display_name,CASE WHEN c.api_token_id IS NULL AND c.recipe_id IS NULL THEN '' ELSE coalesce(nullif(t.name,''),nullif(r.name,''),'token') END
+ FROM paperboat.cli_client_sessions c JOIN paperboat.users u ON u.id=c.user_id LEFT JOIN paperboat.api_tokens t ON t.id=c.api_token_id LEFT JOIN paperboat.recipes r ON r.id=c.recipe_id
+ WHERE c.id=$1 AND c.user_id=$2 FOR NO KEY UPDATE OF c`, in.CLIClientSessionID, in.UserID).Scan(&email, &name, &token); e != nil {
 		return Target{}, mapResolveError(e)
+	}
+	if token != "" { // it acts as its creator, who is not the one connecting
+		email, name = "", ""
 	}
 	if e := auth.AuthorizeAPITokenSession(ctx, tx, in.UserID, in.CLIClientSessionID, in.ResourceID, "private_access", port); e != nil {
 		if e == auth.ErrOutsideTokenScope {
@@ -78,7 +85,7 @@ func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Reque
 			if off, offErr := machineservices.TeamPrivateAccessOffTx(ctx, tx, in.UserID, in.ResourceID); offErr == nil && off {
 				return Target{}, machineservices.ErrTeamPrivateAccessOff
 			}
-			return Target{}, ErrDenied
+			return Target{}, machineservices.SSODueTx(ctx, tx, in.UserID, in.ResourceID, "", port, ErrDenied)
 		}
 		return Target{}, e
 	}
@@ -89,7 +96,7 @@ func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Reque
 		}
 	}
 	now := r.now()
-	out := Target{AccountID: in.AccountID, UserID: in.UserID, ResourceKind: "machine_service", ResourceID: in.ResourceID, MachineID: in.ResourceID, RouteID: in.RouteID, Protocol: protocol, TargetScheme: protocol, PolicyGeneration: authority.Generation}
+	out := Target{AccountID: in.AccountID, UserID: in.UserID, ResourceKind: "machine_service", ResourceID: in.ResourceID, MachineID: in.ResourceID, RouteID: in.RouteID, Protocol: protocol, TargetScheme: protocol, PolicyGeneration: authority.Generation, Email: email, Name: name, TokenName: token}
 	// No FOR SHARE: a share lock on rows the machine heartbeat rewrites would make the grant wait on every heartbeat.
 	var services []byte
 	var snapshotExpiry time.Time
@@ -120,16 +127,15 @@ func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Reque
 		tokenOperation = in.OperationID
 	}
 	e = tx.QueryRowContext(ctx, `SELECT id FROM paperboat.user_machine_access_sessions WHERE user_id=$1 AND user_machine_id=$2 AND cli_client_session_id=$3 AND machine_service_port=$4 AND machine_service_source_kind=$5 AND machine_service_source_id=$6 AND machine_service_source_generation=$7 AND team_id IS NOT DISTINCT FROM nullif($8,'') AND state='active' AND revoked_at IS NULL AND expires_at>$9 AND ($10='' OR operation_id=$10) AND machine_service_team_fence=paperboat.machine_service_team_fence(user_id,user_machine_id,machine_service_source_kind,machine_service_source_id,team_id) ORDER BY created_at DESC LIMIT 1`, in.UserID, in.ResourceID, in.CLIClientSessionID, port, authority.SourceKind, authority.SourceID, authority.Generation, authority.TeamID, now, tokenOperation).Scan(&out.AccessSessionID)
-	inserted := false
 	if pureNativeRejection(e, sql.ErrNoRows) {
 		if token, ok := auth.SDKSessionFromContext(ctx); ok {
 			if err := planlimits.CheckSDKCount(ctx, func(ctx context.Context, q string, args ...any) planlimits.SDKRow {
 				return tx.QueryRowContext(ctx, q, args...)
-			}, in.UserID, token, "operations"); err != nil {
+			}, in.UserID, token); err != nil {
 				return Target{}, err
 			}
 		}
-		inserted = true
+		*inserted = true
 		out.AccessSessionID = "session_" + uuid.NewString()
 		_, e = tx.ExecContext(ctx, `INSERT INTO paperboat.user_machine_access_sessions(credential_kind,id,user_machine_id,user_id,environment_id,cli_client_session_id,http_base_url,expires_at,team_id,capabilities,operation_id,machine_service_port,machine_service_source_kind,machine_service_source_id,machine_service_source_generation,machine_service_team_fence) VALUES('control_plane_signed',$1,$2,$3,$4,$5,'',$6,nullif($7,''),ARRAY['private_access'],$8,$9,$10,$11,$12,paperboat.machine_service_team_fence($3,$2,$10,$11,nullif($7,'')))`, out.AccessSessionID, in.ResourceID, in.UserID, out.EnvironmentID, in.CLIClientSessionID, admission.Deadline(now, r.AdmissionLifetime), authority.TeamID, in.OperationID, port, authority.SourceKind, authority.SourceID, authority.Generation)
 	}
@@ -139,8 +145,8 @@ func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Reque
 	if e = tx.Commit(); e != nil {
 		return Target{}, e
 	}
-	if inserted {
-		if e = r.announceSession(ctx, out.MachineID, authority.TeamID); e != nil {
+	if *inserted {
+		if e = r.announceSession(ctx, out.MachineID, authority.TeamID, in.UserID); e != nil {
 			return Target{}, e
 		}
 	}
@@ -151,9 +157,13 @@ func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Reque
 // session of one machine bumps the same topic row (see usermachines.renewPeerNetwork). A machine always knows its own
 // account's computers, but a team member with no standing right on it only while a session of theirs lasts: without the
 // peer_network topic, the one its signed network renews on, it kept closing their connections once the first had expired.
-func (r *SQLResolver) announceSession(ctx context.Context, machineID, teamID string) error {
+// A team's session opened without its SSO sign-in by somebody who may is recorded (teams.SSOGuardTx).
+func (r *SQLResolver) announceSession(ctx context.Context, machineID, teamID, account string) error {
 	publish := `SELECT paperboat.publish_access_session_topic($1::text[])`
 	if teamID != "" {
+		if err := r.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return teams.SSOGuardTx(ctx, tx, teamID, account) }); err != nil {
+			return err
+		}
 		publish = `SELECT paperboat.publish_team_access_session_topics($1::text[])`
 	}
 	_, err := r.database.ExecContext(ctx, publish, "{"+machineID+"}")

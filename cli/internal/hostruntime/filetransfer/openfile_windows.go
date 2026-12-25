@@ -35,3 +35,14 @@ func openSpoolFile(path string, write bool) (*os.File, error) {
 	}
 	return os.NewFile(uintptr(handle), path), nil
 }
+
+// tryLockSpoolFile takes the file for this open handle alone; closing it lets go. The locked byte lies past any content,
+// because a Windows lock also stops other handles from reading what it covers.
+func tryLockSpoolFile(file *os.File) (bool, error) {
+	past := windows.Overlapped{OffsetHigh: 1 << 30}
+	err := windows.LockFileEx(windows.Handle(file.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &past)
+	if errors.Is(err, windows.ERROR_LOCK_VIOLATION) {
+		return false, nil
+	}
+	return err == nil, err
+}

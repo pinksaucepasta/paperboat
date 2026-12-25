@@ -16,6 +16,7 @@ type cursorTerminal struct {
 	produced     uint64
 	boundaries   []outputBoundary
 	sequenceSink func(int)
+	outputSink   func(int, uint64)
 	readMu       sync.Mutex
 	writeMu      sync.Mutex
 	helper       *helperTerminalConn
@@ -25,6 +26,9 @@ type cursorTerminal struct {
 
 func newCursorTerminal(ctx context.Context, helper *helperTerminalConn, sequence *atomic.Int64, sink func(int)) *cursorTerminal {
 	c := &cursorTerminal{helper: helper, sequence: sequence, sequenceSink: sink}
+	if helper.target != nil {
+		c.outputSink = helper.target.OutputSink
+	}
 	c.ReconnectingConn = NewObservedReconnectingConn(ctx, &cursorTerminalSource{helperTerminalConn: helper, owner: c}, 1, 0, nil, nil, nil, TelemetryContext{}, func(options *reconnectingOptions) {
 		options.passive = true
 		options.observer = func(event ReconnectEvent) {
@@ -53,7 +57,7 @@ func (c *cursorTerminal) ObserveLinkState(observer func(bool)) { c.observer.Stor
 // ObserveRecording follows the helper link directly. The link learns its session's REC state from the attach answer, so
 // an observer is told at once and every later change reaches it in the order the host sent it, ahead of the output that
 // follows it. (Going through the reconnect supervisor made REC arrive after the first output.)
-func (c *cursorTerminal) ObserveRecording(observer func(bool)) { c.helper.ObserveRecording(observer) }
+func (c *cursorTerminal) ObserveRecording(observer func(string)) { c.helper.ObserveRecording(observer) }
 func (c *cursorTerminal) Write(data []byte) (int, error) {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()

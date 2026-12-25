@@ -13,6 +13,8 @@ import (
 // resetPrefix names the one kept copy of a runtime state database that was set aside.
 const resetPrefix = "state.db.reset-"
 
+const resetTime = "20060102T150405Z"
+
 // ErrStateReset marks a runtime state database that was set aside because it failed validation (an older
 // release's schema, or corruption); a fresh store was started. It is reported, not a crash.
 var ErrStateReset = errors.New("runtime state was reset: the previous database failed validation and was set aside")
@@ -31,6 +33,27 @@ func Open(ctx context.Context, config Config) (*Store, error) {
 		}
 	}
 	return store, err
+}
+
+// RemoveSetAside removes the databases OpenResetting set aside in root, with their WAL and shared-memory files. Nothing
+// reads them again, and they may hold the output of a deleted terminal.
+func RemoveSetAside(root string) error {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return err
+	}
+	var failed error
+	for _, entry := range entries {
+		stamp, found := strings.CutPrefix(entry.Name(), resetPrefix)
+		stamp = strings.TrimSuffix(strings.TrimSuffix(stamp, "-wal"), "-shm")
+		if _, err := time.Parse(resetTime, stamp); !found || err != nil || !entry.Type().IsRegular() {
+			continue
+		}
+		if err := os.Remove(filepath.Join(root, entry.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
+			failed = errors.Join(failed, err)
+		}
+	}
+	return failed
 }
 
 // OpenResetting opens the runtime state store. When the existing database fails schema validation or is corrupt
@@ -65,7 +88,7 @@ func OpenResetting(ctx context.Context, config Config, now func() time.Time) (st
 			}
 		}
 	}
-	reset = filepath.Join(config.Root, resetPrefix+now().UTC().Format("20060102T150405Z"))
+	reset = filepath.Join(config.Root, resetPrefix+now().UTC().Format(resetTime))
 	//paperboat:allow-source-policy atomic-replacement owner=runtime-store reason=failed-database-quarantine-move
 	if renameErr := os.Rename(path, reset); renameErr != nil {
 		return nil, "", errors.Join(err, renameErr)

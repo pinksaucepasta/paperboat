@@ -59,8 +59,8 @@ func newIsolationFixture(t *testing.T) *isolationFixture {
 			_, _ = f.store.SQL().ExecContext(c, `DELETE FROM paperboat.`+table+` LIKE $1`, f.run+"%")
 		}
 	})
-	f.service = NewService(f.store, nil, nil, "https://control.example")
-	f.probeService = NewService(f.probeStore, nil, nil, "https://control.example")
+	f.service = NewService(f.store, "https://control.example")
+	f.probeService = NewService(f.probeStore, "https://control.example")
 	f.probeName = f.run + "_probe"
 	f.probeCoordinate = f.account(f.probeName)
 	return f
@@ -163,7 +163,7 @@ func TestPostgresVaultOtherAccountsDoNotSlowAnAccount(t *testing.T) {
 						return
 					default:
 					}
-					records := make([]VaultRecordMutation, MaximumVaultRecordBatch)
+					records := make([]VaultRecordMutation, 128)
 					for r := range records {
 						records[r] = VaultRecordMutation{ExpectedRevision: revision, Envelope: vaultRecordFixture(t, c, c.OwnerID, recordID(r), revision+1, 1, false)}
 					}

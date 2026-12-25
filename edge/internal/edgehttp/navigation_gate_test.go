@@ -13,8 +13,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
-// Only a browser page load is gated on the Free plan: a document or frame navigation, or an old client that sends no
-// Sec-Fetch headers but asks for HTML. fetch/XHR, WebSocket upgrades, subresources and webhooks pass.
+// A browser page load is a document or frame navigation, or an old client that sends no Sec-Fetch headers but asks for
+// HTML. fetch/XHR, WebSocket upgrades, subresources and webhooks are not.
 func TestPageLoadDetection(t *testing.T) {
 	for _, c := range []struct {
 		name    string
@@ -51,8 +51,8 @@ func TestPageLoadDetection(t *testing.T) {
 }
 
 // A public tunnel route the server marked navigation-gated (Free plan): a page load without a session starts sign-in
-// (or, when it cannot, answers the plan's sign-in page) and never reaches the carrier; a signed-in page load and every
-// non-page request reach it. A host the server did not mark (Pro/Team) is fully public.
+// (or, when it cannot, answers the plan's sign-in page), anything else is told to bring an access key, and neither reaches
+// the carrier; a signed-in page load does. A host the server did not mark (Pro/Team) is fully public.
 func TestFreeNavigationGateOnAPublicTunnelRoute(t *testing.T) {
 	match, decision := browserTestMatch()
 	host := match.Host
@@ -64,7 +64,7 @@ func TestFreeNavigationGateOnAPublicTunnelRoute(t *testing.T) {
 	rule.EdgeFailureDomain, rule.AssignmentID, rule.AssignmentGeneration = "region_01", "assignment_01", 1
 	paid := rule
 	paid.ID, paid.RouteID, paid.Hostname, paid.Target = "route_paid", "route_paid", "paid.customer.test", "route_paid"
-	routes := route.NewRegistry("preview.example.test", "runtime.example.test")
+	routes := route.NewRegistry()
 	if err := routes.ApplyGeneration(context.Background(), 1, []route.RouteRule{rule, paid}, func(context.Context, []route.RouteRule) error { return nil }, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -78,10 +78,10 @@ func TestFreeNavigationGateOnAPublicTunnelRoute(t *testing.T) {
 		lastAssertion = request.Header.Get("Paperboat-Visitor-Assertion")
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("ok")), Request: request}, nil
 	})
-	policy, err := NewGatewayWithTransports(Config{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 8192, MaxBodyBytes: 4096, Routes: routes,
+	policy, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 8192, MaxBodyBytes: 4096, Routes: routes,
 		BrowserAccess:   &BrowserAccess{Authority: authority},
 		NavigationGated: func(h string) bool { return h == host }},
-		"127.0.0.1:1", durablePolicyRoundTripFunc(func(*http.Request) (*http.Response, error) { return nil, io.EOF }), canonical)
+		"127.0.0.1:1", canonical)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestFreeNavigationGateOnAPublicTunnelRoute(t *testing.T) {
 			t.Fatalf("%s: %d calls %d body %q", name, got.Code, calls, got.Body.String())
 		}
 	}
-	// everything that is not a page load passes unauthenticated
+	// everything that is not a page load needs an access key
 	for name, c := range map[string]struct {
 		method  string
 		headers map[string]string
@@ -120,9 +120,10 @@ func TestFreeNavigationGateOnAPublicTunnelRoute(t *testing.T) {
 		"subresource":  {"GET", map[string]string{"Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "script"}},
 		"webhook post": {"POST", map[string]string{"Content-Type": "application/json"}},
 		"api client":   {"GET", map[string]string{"Accept": "application/json"}},
+		"websocket":    {"GET", map[string]string{"Connection": "Upgrade", "Upgrade": "websocket"}},
 	} {
 		before := calls
-		if got := serve(host, c.method, c.headers, false); got.Code != http.StatusOK || calls != before+1 {
+		if got := serve(host, c.method, c.headers, false); got.Code != http.StatusUnauthorized || !strings.Contains(got.Body.String(), "needs an access key") || calls != before {
 			t.Fatalf("%s: %d calls %d", name, got.Code, calls-before)
 		}
 	}
@@ -162,7 +163,7 @@ func TestEndedSessionSignsInAgainOnAGatedRoute(t *testing.T) {
 	rule.Protocol, rule.OriginScheme, rule.HostID, rule.ObservedState = "http", "http", decision.Binding.HostID, "ready"
 	rule.ConfigContentHash = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	rule.EdgeFailureDomain, rule.AssignmentID, rule.AssignmentGeneration = "region_01", "assignment_01", 1
-	routes := route.NewRegistry("preview.example.test", "runtime.example.test")
+	routes := route.NewRegistry()
 	if err := routes.ApplyGeneration(context.Background(), 1, []route.RouteRule{rule}, func(context.Context, []route.RouteRule) error { return nil }, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -172,10 +173,10 @@ func TestEndedSessionSignsInAgainOnAGatedRoute(t *testing.T) {
 		calls++
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("ok")), Request: request}, nil
 	})
-	policy, err := NewGatewayWithTransports(Config{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 8192, MaxBodyBytes: 4096, Routes: routes,
+	policy, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 8192, MaxBodyBytes: 4096, Routes: routes,
 		BrowserAccess:   &BrowserAccess{Authority: authority},
 		NavigationGated: func(h string) bool { return h == host }},
-		"127.0.0.1:1", durablePolicyRoundTripFunc(func(*http.Request) (*http.Response, error) { return nil, io.EOF }), canonical)
+		"127.0.0.1:1", canonical)
 	if err != nil {
 		t.Fatal(err)
 	}

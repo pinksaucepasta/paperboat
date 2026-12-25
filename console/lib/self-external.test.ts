@@ -50,7 +50,8 @@ describe("self/external", () => {
       "https://site.example.test/",
       "https://site.example.test/x",
       "blob:https://site.example.test/1",
-    ]) await forbidden(await ask(origin))
+    ])
+      await forbidden(await ask(origin))
     expect(calls).toBe(0)
   })
   test("unset, malformed and non-http site URLs refuse everyone, including Origin: null", async () => {
@@ -82,7 +83,10 @@ describe("self/external", () => {
     expect(calls).toBe(0)
   })
   test("only the session cookie goes upstream, and both renewed cookies come back", async () => {
-    const renewed = ["__Host-pb-session=new; Path=/; Secure; HttpOnly; SameSite=Lax", "__Host-pb-csrf=c2; Path=/; Secure; SameSite=Lax"]
+    const renewed = [
+      "__Host-pb-session=new; Path=/; Secure; HttpOnly; SameSite=Lax",
+      "__Host-pb-csrf=c2; Path=/; Secure; SameSite=Lax",
+    ]
     upstream(async () => {
       const headers = new Headers()
       for (const value of renewed) headers.append("set-cookie", value)

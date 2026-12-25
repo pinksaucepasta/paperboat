@@ -143,7 +143,7 @@ func freshEnrollmentResetCommand() *cobra.Command {
 			return pair.Run()
 		},
 	}
-	addYesFlags(command, "reset without asking")
+	command.Flags().BoolP("yes", "y", false, "reset without asking")
 	command.Flags().String("enrollment-token-file", "", "optional absolute owner-only enrollment token file; the computer is added again with it after the reset")
 	command.Flags().String("state-root", "", "runtime state directory that holds an unfinished enrollment to resume")
 	command.Flags().Bool("json", false, "print JSON")

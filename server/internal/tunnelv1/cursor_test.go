@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 )
 
 func TestTunnelCursorBindsFamilyAndRejectsUnknownFields(t *testing.T) {
@@ -15,7 +15,7 @@ func TestTunnelCursorBindsFamilyAndRejectsUnknownFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	position := ListPosition{CreatedAt: time.Date(2026, 8, 30, 10, 0, 0, 0, time.UTC), ID: "tun_1"}
+	position := ListPosition{CreatedAt: time.Date(2026, 8, 30, 10, 0, 0, 0, time.UTC), ID: "tun_1", Paused: true}
 	cursor, err := codec.Encode("acct_1", position)
 	if err != nil {
 		t.Fatal(err)
@@ -25,11 +25,11 @@ func TestTunnelCursorBindsFamilyAndRejectsUnknownFields(t *testing.T) {
 	}
 
 	for _, replacement := range []string{
-		`{"version":1,"kind":"preview_lease","account_id":"acct_1","created_at":"2026-08-30T10:00:00Z","id":"tun_1"}`,
+		`{"version":1,"kind":"tunnel_lease","account_id":"acct_1","created_at":"2026-08-30T10:00:00Z","id":"tun_1"}`,
 		`{"version":1,"kind":"tunnel","account_id":"acct_1","created_at":"2026-08-30T10:00:00Z","id":"tun_1","extra":true}`,
 	} {
 		forged := base64.RawURLEncoding.EncodeToString([]byte(replacement)) + "." + base64.RawURLEncoding.EncodeToString(codec.sign([]byte(replacement)))
-		if _, err := codec.Decode(forged, "acct_1"); !errors.Is(err, previewtunnelapi.ErrInvalidCursor) {
+		if _, err := codec.Decode(forged, "acct_1"); !errors.Is(err, tunnelapi.ErrInvalidCursor) {
 			t.Errorf("forged cursor %q error = %v, want ErrInvalidCursor", replacement, err)
 		}
 	}

@@ -2,13 +2,14 @@ package workspace
 
 import (
 	"context"
-	"github.com/google/uuid"
-	"github.com/pinksaucepasta/paperboat/server/internal/config"
-	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
 func TestWorkspaceNamesUseCurrentTeamNamePostgres(t *testing.T) {
@@ -24,11 +25,11 @@ func TestWorkspaceNamesUseCurrentTeamNamePostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
 	if err := db.Migrate(context.Background(), store); err != nil {
 		t.Fatal(err)
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
 	suffix := strings.ReplaceAll(uuid.NewString(), "-", "")
 	owner, other := "ws_owner_"+suffix, "ws_other_"+suffix
 	named, fallback, foreign := "ws-named-"+suffix, "ws-fallback-"+suffix, "ws-foreign-"+suffix
@@ -50,7 +51,7 @@ func TestWorkspaceNamesUseCurrentTeamNamePostgres(t *testing.T) {
 	execute(`INSERT INTO users(id,workos_subject,primary_email,status) SELECT x,x,x||'@workspace.test','active' FROM unnest($1::text[]) x`, []string{owner, other})
 	execute(`INSERT INTO teams(team_id,owner_account,generation,display_name) VALUES($1,$4,1,'API audit dev'),($2,$4,1,NULL),($3,$5,1,'Private team')`, named, fallback, foreign, owner, other)
 	execute(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$4,1,'admin',true),($2,$4,1,'admin',true),($3,$5,1,'admin',true)`, named, fallback, foreign, owner, other)
-	service := New(store)
+	service := New(store, "")
 	check := func(expected string) {
 		t.Helper()
 		items, err := service.List(ctx, owner)
@@ -127,7 +128,7 @@ func TestWorkspaceListSaysWhenATeamNeedsSSOPostgres(t *testing.T) {
 		($1,$2,1,'admin',true,false,NULL),($1,$3,1,'member',true,false,NULL),($1,$4,1,'member',true,true,NULL),($1,$5,1,'member',true,false,now()),($6,$3,1,'member',true,false,NULL)`,
 		needs, owner, member, exempt, fresh, plain)
 	execute(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, plain, owner)
-	service := New(store)
+	service := New(store, "")
 	state := func(account, team string) (bool, *bool) {
 		t.Helper()
 		items, err := service.List(ctx, account)

@@ -2,7 +2,8 @@ import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 import { Suspense } from "react"
 import { safeReturnPath } from "@/lib/return-path"
-import { prefetchSession, type PageReads } from "@/lib/server/prefetch"
+import { prefetchMaintenance, prefetchSession, type PageReads } from "@/lib/server/prefetch"
+import { MaintenanceFound } from "@/components/maintenance"
 import { ServerData } from "@/components/server-data"
 import { ShellDelay } from "@/components/shell-delay"
 import { ShellScope } from "@/lib/use-shell-state"
@@ -13,13 +14,7 @@ import { ShellScope } from "@/lib/use-shell-state"
  * params render on the server instead of only after hydration. The static shell shows `children`
  * meanwhile, hidden for its first 300 ms.
  */
-export function WithSession({
-  reads,
-  children,
-}: {
-  reads?: PageReads
-  children: React.ReactNode
-}) {
+export function WithSession({ reads, children }: { reads?: PageReads; children: React.ReactNode }) {
   return (
     // The shell waits a moment before showing (globals.css .shell-delay); a fast server render
     // replaces it unseen. The wrapper keeps the frame's flex column.
@@ -48,4 +43,10 @@ export async function Session({ reads, children }: { reads?: PageReads; children
       {children}
     </ServerData>
   )
+}
+
+/** The maintenance page in the first HTML; once per page, beside its sessions. */
+export async function ServerMaintenance() {
+  const maintenance = await prefetchMaintenance()
+  return maintenance ? <MaintenanceFound maintenance={maintenance} /> : null
 }

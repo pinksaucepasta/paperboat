@@ -39,7 +39,6 @@ pb team machine [flags]
 ### SEE ALSO
 
 * [pb team](pb_team.md)	 - Manage teams, members and permissions
-* [pb team machine approval](pb_team_machine_approval.md)	 - Set whether machines members add wait for an owner or admin
 * [pb team machine approve](pb_team_machine_approve.md)	 - Accept a machine a member asked to add to the team
 * [pb team machine decline](pb_team_machine_decline.md)	 - Decline a machine a member asked to add to the team
 * [pb team machine grant](pb_team_machine_grant.md)	 - Set all-member or selected-member machine capabilities

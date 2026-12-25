@@ -34,13 +34,13 @@ func TestWorkerFailuresAreSafeAndRecoveryRetainsAuthority(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		routes, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: a.Binding.EdgeProcessEpoch})
+		routes, err := edgehttp.NewRuntimeRouteRegistry(edgehttp.RuntimeRouteRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: a.Binding.EdgeProcessEpoch})
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer routes.Close()
 		source := &runtimeSourceFake{admissions: []runtimewire.Admission{a}}
-		worker := &RuntimeCarrierWorker{Reporter: reporter, Source: source, Expected: expected, Routes: routes, Endpoints: endpointRegistry(t, a.Binding.EdgeProcessEpoch), Timeout: time.Second}
+		worker := &RuntimeCarrierWorker{Reporter: reporter, Source: source, Expected: expected, Routes: routes, Timeout: time.Second}
 		if err := worker.reconcile(ctx, nil); err != nil || len(expected.Snapshot()) != 1 {
 			t.Fatal("initial runtime authority was not installed")
 		}
@@ -72,7 +72,7 @@ func TestWorkerFailuresAreSafeAndRecoveryRetainsAuthority(t *testing.T) {
 	if err := command.Run(); err != nil {
 		t.Fatalf("worker helper failed: %v\n%s\n%s", err, stdout.String(), stderr.String())
 	}
-	if strings.Contains(stderr.String(), "PRIVATE_") || strings.Contains(stderr.String(), "a.preview.example.test") {
+	if strings.Contains(stderr.String(), "PRIVATE_") || strings.Contains(stderr.String(), "a.tunnels.example.test") {
 		t.Fatal("private worker payload leaked")
 	}
 	var faults []reporting.Fault

@@ -27,7 +27,7 @@ const maxManagedSSHRequest = 64 << 10
 type managedSSHService interface {
 	IssueCertificate(context.Context, managedssh.IssueCertificateRequest) (managedssh.Certificate, error)
 	TrustedUserCAs(context.Context, managedssh.UserCAsRequest) (managedssh.TrustedUserCASet, error)
-	RotateUserCA(context.Context, string, time.Time) ([]managedssh.UserCA, error)
+	RotateUserCA(context.Context, string, string, time.Time) ([]managedssh.UserCA, error)
 	RegisterTarget(context.Context, managedssh.RegisterTargetRequest) (managedssh.MachineTarget, error)
 	UpdateTargetPort(context.Context, managedssh.UpdateTargetPortRequest) (managedssh.MachineTarget, error)
 	GetTarget(context.Context, managedssh.GetTargetRequest) (managedssh.MachineTarget, error)
@@ -70,7 +70,8 @@ func managedSSHCertificate(service managedSSHService) http.HandlerFunc {
 
 func managedSSHRotateUserCA(service managedSSHService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		cas, err := service.RotateUserCA(r.Context(), r.PathValue("account_id"), time.Now().UTC())
+		p, _ := principalFromContext(r.Context())
+		cas, err := service.RotateUserCA(r.Context(), p.User.ID, r.PathValue("account_id"), time.Now().UTC())
 		if errors.Is(err, managedssh.ErrRotationInvalid) {
 			writeManagedSSHInvalid(w, r)
 			return

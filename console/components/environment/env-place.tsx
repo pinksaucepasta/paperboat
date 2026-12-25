@@ -7,7 +7,7 @@ import { inVault, samePlace, type Place } from "@/lib/envvault/places"
 import { listNamedVaults, namedVaultsKey } from "@/lib/recipe-vaults"
 import { MachinePicker } from "@/components/machine-picker"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { useShellState } from "@/lib/use-shell-state"
 
 const windows = (machine: Machine | undefined) => machine?.platform.toLowerCase() === "windows"
@@ -33,7 +33,8 @@ export function usePlaceLabel(places: Place[]) {
   const machines = useMachines()
   const alias = (id: string) => machines.data?.find((machine) => machine.id === id)?.alias
   // A value can be set for a machine of the user's that is not in this workspace any more.
-  const unknown = machines.isSuccess && places.some((place) => !inVault(place) && place.machine && !alias(place.machine))
+  const unknown =
+    machines.isSuccess && places.some((place) => !inVault(place) && place.machine && !alias(place.machine))
   const own = useApiQuery({ ...machinesQuery("personal"), enabled: unknown && workspace?.id !== "personal" })
   return (place: Place) => {
     if (inVault(place)) return `Vault ${place.vault}`
@@ -52,7 +53,10 @@ export function usePlaceChoice(initial: { kind: Kind; machine?: string | null })
   const me = useApiQuery(meQuery).data
   const team = useTeamVariables()
   const [kind, setKind] = useShellState<Kind>("environment/env-place.tsx:kind", initial.kind)
-  const [machineId, setMachineId] = useShellState<string | null>("environment/env-place.tsx:machine", initial.machine ?? null)
+  const [machineId, setMachineId] = useShellState<string | null>(
+    "environment/env-place.tsx:machine",
+    initial.machine ?? null,
+  )
   const [vault, setVault] = useShellState<string | null>("environment/env-place.tsx:vault", null)
   const machine = useMachine(kind === "machine" ? machineId : undefined).data
   const machines = useMachines().data
@@ -103,7 +107,9 @@ export function PlaceField({
     queryFn: ({ signal }) => listNamedVaults(workspace!.id, signal),
     enabled: withVaults && Boolean(workspace),
   })
-  const others = (vaults.data ?? []).filter((entry) => !not || !samePlace(not, { vault: entry.name, workspace: workspace?.id ?? "" }))
+  const others = (vaults.data ?? []).filter(
+    (entry) => !not || !samePlace(not, { vault: entry.name, workspace: workspace?.id ?? "" }),
+  )
   const isNow = (scope: "team" | "all") =>
     Boolean(not && !inVault(not) && !not.machine && (not.kind === "team") === (scope === "team"))
   return (

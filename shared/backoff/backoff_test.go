@@ -25,6 +25,20 @@ func TestRetryDoublesToTheCapWithSpreadJitter(t *testing.T) {
 }
 
 // Long failure streaks keep waiting the cap: doubling a large base must not overflow into a zero wait.
+func TestSpreadStaysWithinTheLastFifthOfThePeriod(t *testing.T) {
+	seen := map[time.Duration]bool{}
+	for range 200 {
+		got := Spread(5 * time.Minute)
+		if got <= 4*time.Minute || got > 5*time.Minute {
+			t.Fatalf("Spread(5m) = %v outside (4m, 5m]", got)
+		}
+		seen[got] = true
+	}
+	if len(seen) < 50 || Spread(0) != 0 {
+		t.Fatalf("%d distinct periods of 200, Spread(0) = %v", len(seen), Spread(0))
+	}
+}
+
 func TestRetryNeverOverflowsIntoAZeroWait(t *testing.T) {
 	for _, c := range []struct{ base, max time.Duration }{{5 * time.Minute, 6 * time.Hour}, {10 * time.Second, time.Minute}, {15 * time.Second, 5 * time.Minute}, {time.Second, time.Minute}} {
 		for n := 1; n <= 200; n++ {

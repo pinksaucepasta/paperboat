@@ -16,8 +16,14 @@ import (
 type TeamInboxFile = storedfiles.File
 
 type TeamInboxRequest struct {
-	StoredUploaded         bool   `json:"stored_uploaded"`
-	Stored                 bool   `json:"stored"`
+	StoredUploaded bool `json:"stored_uploaded"`
+	Stored         bool `json:"stored"`
+	// HeldMachineID is the machine that keeps a stored send's sealed files when no storage does, and Waiting why they have
+	// not arrived: uploading, approval, holder_offline, holder_signed_out, destination_offline, destination_starting
+	// or delivering.
+	HeldMachineID          string `json:"held_machine_id,omitempty"`
+	HeldMachineName        string `json:"held_machine_name,omitempty"`
+	Waiting                string `json:"waiting,omitempty"`
 	RequestID              string `json:"request_id"`
 	TeamID                 string `json:"team_id"`
 	SenderAccount          string `json:"sender_account"`
@@ -79,12 +85,37 @@ type TeamInboxSendMode struct {
 	HostKeys map[string][]byte `json:"host_keys"`
 }
 
-func (c *Client) TeamInboxSendMode(ctx context.Context, source, destination string) (TeamInboxSendMode, error) {
+func (c *Client) TeamInboxSendMode(ctx context.Context, source, destination, holder string) (TeamInboxSendMode, error) {
 	var out TeamInboxSendMode
-	err := c.do(ctx, http.MethodGet, "/v1/team-inbox/send-mode?"+url.Values{"source_machine_id": {source}, "destination_machine_id": {destination}}.Encode(), nil, &out)
+	query := url.Values{"source_machine_id": {source}, "destination_machine_id": {destination}}
+	if holder != "" {
+		query.Set("holder_machine_id", holder)
+	}
+	err := c.do(ctx, http.MethodGet, "/v1/team-inbox/send-mode?"+query.Encode(), nil, &out)
 	if err == nil && !out.Own && out.HostKeys == nil {
 		err = errors.New("the server's send mode answer is incomplete; retry")
 	}
+	return out, err
+}
+
+// InboxHolder is a machine that can keep files for an offline computer.
+type InboxHolder struct {
+	MachineID string `json:"machine_id"`
+	Name      string `json:"name"`
+}
+
+// InboxHolders is who can keep files for an offline computer: storage (Stored), or one of Holders. NotAllowed says that a
+// machine could, but the policy (hold_files) does not let it.
+type InboxHolders struct {
+	Holders    []InboxHolder `json:"holders"`
+	Stored     bool          `json:"stored"`
+	NotAllowed bool          `json:"not_allowed"`
+}
+
+func (c *Client) TeamInboxHolders(ctx context.Context, source, destination string) (InboxHolders, error) {
+	var out InboxHolders
+	query := url.Values{"source_machine_id": {source}, "destination_machine_id": {destination}}
+	err := c.do(ctx, http.MethodGet, "/v1/team-inbox/holders?"+query.Encode(), nil, &out)
 	return out, err
 }
 
@@ -151,6 +182,25 @@ func (c *Client) DecideTeamInboxRequest(ctx context.Context, requestID, action s
 
 func (c *Client) CompleteTeamInboxRequest(ctx context.Context, requestID, digest string) error {
 	return c.do(ctx, http.MethodPost, "/v1/team-inbox/requests/"+url.PathEscape(requestID)+"/complete", map[string]string{"manifest_digest": digest}, &TeamInboxRequest{})
+}
+
+// CancelTeamInboxRequest takes back the sender's files that wait: the sealed copy is deleted.
+func (c *Client) CancelTeamInboxRequest(ctx context.Context, requestID string) (TeamInboxRequest, error) {
+	var out TeamInboxRequest
+	err := c.do(ctx, http.MethodPost, "/v1/team-inbox/requests/"+url.PathEscape(requestID)+"/cancel", struct{}{}, &out)
+	return out, err
+}
+
+// HeldFilesDescriptor is the upload of a held send's sealed files: the sender's to the machine that keeps them or, with
+// holder, from that machine to the computer they are for.
+func (c *Client) HeldFilesDescriptor(ctx context.Context, requestID, holder string) (AppDeliveryGrant, error) {
+	var out AppDeliveryGrant
+	body := map[string]string{}
+	if holder != "" {
+		body["holder_machine_id"] = holder
+	}
+	err := c.do(ctx, http.MethodPost, "/v1/team-inbox/requests/"+url.PathEscape(requestID)+"/held/descriptor", body, &out)
+	return out, err
 }
 
 // TransferProgress is the sender's report on a transfer it started from an approved request (PLAN 3b File

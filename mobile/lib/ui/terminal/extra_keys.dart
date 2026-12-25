@@ -18,6 +18,28 @@ const _repeatEvery = Duration(milliseconds: 80);
 const _rowHeight = 37.5;
 const _minKeyWidth = 40.0;
 
+/// What is drawn on a key: its label, or an icon for the arrows (text arrows look bad on phones).
+class ExtraKeyFace extends StatelessWidget {
+  const ExtraKeyFace(this.def, {super.key, required this.style});
+
+  final ExtraKeyDef def;
+  final TextStyle style;
+
+  static const _icons = {
+    'left': Icons.arrow_back,
+    'up': Icons.arrow_upward,
+    'down': Icons.arrow_downward,
+    'right': Icons.arrow_forward,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = def.custom ? null : _icons[def.key];
+    if (icon == null) return Text(def.label, maxLines: 1, style: style);
+    return Icon(icon, size: (style.fontSize ?? 14) * 1.3, color: style.color);
+  }
+}
+
 /// The person's keys in rows (Termux's two rows by default). Keys share a
 /// row's width equally, as Termux's grid does (ExtraKeysView.java:472-482). Ctrl and Alt latch for the next key
 /// typed on the rows or on Android's keyboard, and a long press locks them until they are tapped off; the
@@ -35,8 +57,11 @@ class ExtraKeys extends StatelessWidget {
     required this.onKey,
     required this.onText,
     required this.onModifiers,
+    this.leading,
   });
 
+  /// A fixed control before the keys.
+  final Widget? leading;
   final List<ExtraKeyDef> keys;
   final bool ctrl;
   final bool alt;
@@ -87,23 +112,30 @@ class ExtraKeys extends StatelessWidget {
         border: Border(top: BorderSide(color: cs.outlineVariant)),
       ),
       padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      child: Row(
         children: [
-          for (final row in rows)
-            SizedBox(
-              height: height,
-              child: _KeyRow(
-                keys: row,
-                ctrl: ctrl,
-                alt: alt,
-                ctrlLocked: ctrlLocked,
-                altLocked: altLocked,
-                onPress: (k) => _press(context, k),
-                onModifier: (m, {required lock}) =>
-                    _modifier(context, m, lock: lock),
-              ),
+          ?leading,
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final row in rows)
+                  SizedBox(
+                    height: height,
+                    child: _KeyRow(
+                      keys: row,
+                      ctrl: ctrl,
+                      alt: alt,
+                      ctrlLocked: ctrlLocked,
+                      altLocked: altLocked,
+                      onPress: (k) => _press(context, k),
+                      onModifier: (m, {required lock}) =>
+                          _modifier(context, m, lock: lock),
+                    ),
+                  ),
+              ],
             ),
+          ),
         ],
       ),
     );
@@ -295,8 +327,8 @@ class _KeyCellState extends State<_KeyCell> {
             elevation: 4,
             borderRadius: BorderRadius.circular(8),
             child: Center(
-              child: Text(
-                popup.label,
+              child: ExtraKeyFace(
+                popup,
                 style: AppText.mono(weight: 500).copyWith(color: cs.onPrimary),
               ),
             ),
@@ -365,9 +397,8 @@ class _KeyCellState extends State<_KeyCell> {
                   // With large text "PgUp" is wider than its key.
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
-                    child: Text(
-                      def.label,
-                      maxLines: 1,
+                    child: ExtraKeyFace(
+                      def,
                       style: AppText.mono(weight: 500).copyWith(
                         color: on || _down ? cs.onPrimary : cs.onSurface,
                       ),
@@ -380,8 +411,8 @@ class _KeyCellState extends State<_KeyCell> {
                     top: 1,
                     right: 3,
                     child: ExcludeSemantics(
-                      child: Text(
-                        popup.label,
+                      child: ExtraKeyFace(
+                        popup,
                         style: AppText.mono(size: 12).copyWith(
                           color:
                               (on || _down ? cs.onPrimary : cs.onSurfaceVariant)

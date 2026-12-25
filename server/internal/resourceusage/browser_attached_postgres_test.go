@@ -11,6 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 )
 
@@ -33,10 +34,7 @@ func TestClosedBrowserTerminalFreesItsSlotAtOncePostgres(t *testing.T) {
 	if err := db.Migrate(ctx, store); err != nil {
 		t.Fatal(err)
 	}
-	limits := config.Default().Billing.Limits
-	limits.BrowserTerminals.Free = 1
-	planlimits.Configure(limits, "")
-	t.Cleanup(func() { planlimits.Configure(config.Default().Billing.Limits, "") })
+	limits.SetForTest(t, limits.Free, func(l *limits.Limits) { l.BrowserTerminals = 1 })
 	x := fmt.Sprint(time.Now().UnixNano())
 	user, machine := "ba_u_"+x, "ba_m_"+x
 	exec := func(q string, args ...any) {
@@ -102,7 +100,6 @@ func TestTenBrowserTerminalsOpenAndClosedOnFreePostgres(t *testing.T) {
 	if err := db.Migrate(ctx, store); err != nil {
 		t.Fatal(err)
 	}
-	planlimits.Configure(config.Default().Billing.Limits, "")
 	x := fmt.Sprint(time.Now().UnixNano())
 	user, machine := "bt_u_"+x, "bt_m_"+x
 	exec := func(q string, args ...any) {

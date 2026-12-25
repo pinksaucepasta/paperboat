@@ -51,7 +51,7 @@ func TestControlAnswersAreOutcomesNotFailures(t *testing.T) {
 			return distribution.RequestCertificate(ctx, "edge_1", "edge_epoch_1", "stray.example.test")
 		},
 		"inspector": func(ctx context.Context, c *HTTPClient) error {
-			_, err := (&InspectorAccessClient{HTTP: c, NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"}).Authorize(ctx, "token", "preview", "preview_1", "route_1", "inspect")
+			_, err := (&InspectorAccessClient{HTTP: c, NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"}).Authorize(ctx, "token", "tunnel", "tunnel_1", "route_1", "inspect")
 			return err
 		},
 		"browser": func(ctx context.Context, c *HTTPClient) error {
@@ -81,7 +81,7 @@ func TestControlAnswersAreOutcomesNotFailures(t *testing.T) {
 			return err
 		},
 	}
-	denied := `{"schema":"paperboat.preview-tunnel/v1","kind":"private_access_authorization","allowed":false,"reason":"denied"}`
+	denied := `{"schema":"paperboat.tunnel/v1","kind":"private_access_authorization","allowed":false,"reason":"denied"}`
 	for _, tc := range []struct {
 		name, call string
 		status     int

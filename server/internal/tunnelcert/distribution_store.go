@@ -37,6 +37,8 @@ type DistributionActionStore interface {
 	Pending(ctx context.Context, nodeID, epoch, after string, limit int, now time.Time) ([]DistributionAction, error)
 	// Complete records an edge result for a pending, unexpired action; false when there is none.
 	Complete(ctx context.Context, key, status, code string, now time.Time) (bool, error)
+	// Forget deletes an action, so that the next Put with its key is a new one.
+	Forget(ctx context.Context, key string) error
 	// Purge deletes expired pending actions and results older than the retention.
 	Purge(context.Context, time.Time) error
 }
@@ -172,6 +174,11 @@ func (s sqlDistributionActionStore) Complete(ctx context.Context, key, status, c
 	return tag.RowsAffected() == 1, err
 }
 
+func (s sqlDistributionActionStore) Forget(ctx context.Context, key string) error {
+	_, err := s.db.Pool().Exec(ctx, `DELETE FROM paperboat.tunnel_certificate_distribution_actions WHERE action_key=$1`, key)
+	return err
+}
+
 func (s sqlDistributionActionStore) Purge(ctx context.Context, now time.Time) error {
 	_, err := s.db.Pool().Exec(ctx, `DELETE FROM paperboat.tunnel_certificate_distribution_actions
  WHERE (status IS NULL AND expires_at <= $1) OR completed_at <= $2`, now, now.Add(-distributionResultRetention))
@@ -241,6 +248,13 @@ func (m *MemoryDistributionActionStore) Complete(_ context.Context, key, status,
 	a.Status, a.Code, a.SealedCertificate, a.SealedPrivateKey = status, code, nil, nil
 	m.actions[key] = a
 	return true, nil
+}
+
+func (m *MemoryDistributionActionStore) Forget(_ context.Context, key string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.actions, key)
+	return nil
 }
 
 func (m *MemoryDistributionActionStore) Purge(_ context.Context, now time.Time) error {

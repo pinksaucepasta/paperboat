@@ -11,7 +11,7 @@ import cloud.paperboat.app.terminal.TerminalPlugin
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 
-/** Hosts the Flutter UI, the core bridge and the native terminal; receives files shared from other apps. */
+/** Hosts the Flutter UI, the core bridge and the native terminal; receives shared files and server links. */
 class MainActivity : FlutterActivity() {
     private var core: CorePlugin? = null
 
@@ -74,6 +74,12 @@ class MainActivity : FlutterActivity() {
 
     private fun shared(intent: Intent?) {
         if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        if (intent.action == Intent.ACTION_VIEW) {
+            // Anyone can make such a link: the app only shows the address and asks, and the core checks it.
+            val link = intent.data?.takeIf { it.scheme == "paperboat" && it.host == "server" } ?: return
+            runCatching { link.getQueryParameter("address") }.getOrNull()?.trim()?.takeIf { it.length in 1..300 }?.let { core?.onServerLink(it) }
+            return
+        }
         val uris: List<Uri> = runCatching {
             when (intent.action) {
                 Intent.ACTION_SEND -> listOfNotNull(stream(intent))

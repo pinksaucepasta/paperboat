@@ -8,6 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store/storesqlc"
 	"github.com/pinksaucepasta/paperboat/shared/operationrevocation"
+	"github.com/pinksaucepasta/paperboat/shared/storedfiles"
 )
 
 type FileTransfer struct {
@@ -485,4 +486,21 @@ func fileTransferFromSQLC(row storesqlc.FileTransfer) FileTransfer {
 		State: row.State, ResultCode: row.ResultCode.String, ReceiptPath: row.ReceiptPath.String,
 		CreatedAt: time.Unix(0, row.CreatedAt).UTC(), ExpiresAt: time.Unix(0, row.ExpiresAt).UTC(),
 	}
+}
+
+// HeldFiles is every file of one delivery kept for an app, in the order they came, also the ones it already collected.
+func (s *Store) HeldFiles(ctx context.Context, d operationrevocation.HeldDelivery) (files []storedfiles.File, resultErr error) {
+	defer protectStoreError(&resultErr)
+	rows, err := s.db.QueryContext(ctx, `SELECT basename,size,sha256 FROM file_transfers WHERE session_id=? AND delivery_client_id=? AND destination_machine_id=delivery_client_id AND state<>'canceled' ORDER BY rowid`, d.DeliveryID, d.AppID)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var file storedfiles.File
+		if err := rows.Scan(&file.Basename, &file.Size, &file.SHA256); err != nil {
+			return nil, storeFailure("runtime state query failed", err, rows.Close())
+		}
+		files = append(files, file)
+	}
+	return files, storeFailure("runtime state query failed", rows.Err(), rows.Close())
 }

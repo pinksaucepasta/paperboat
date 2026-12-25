@@ -67,7 +67,7 @@ func TestNSSWriteNeedsItsFullBudgetToStart(t *testing.T) {
 }
 
 func TestNSSHotJournalIsRolledBackBeforeTheReadOnlyListing(t *testing.T) {
-	_, _, rootPEM := renewalFixture(t, 365)
+	rootPEM := localRootPEM(t)
 	root, err := parseLocalTrustRoot(rootPEM)
 	if err != nil {
 		t.Fatal(err)
@@ -107,7 +107,7 @@ func TestNSSHealsAWriteKilledAtItsBound(t *testing.T) {
 	if _, err := exec.LookPath("certutil"); err != nil {
 		t.Skip("certutil (NSS tools) is not installed")
 	}
-	_, _, rootPEM := renewalFixture(t, 365)
+	rootPEM := localRootPEM(t)
 	root, err := parseLocalTrustRoot(rootPEM)
 	if err != nil {
 		t.Fatal(err)

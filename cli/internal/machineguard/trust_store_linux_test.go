@@ -45,7 +45,7 @@ func requirePresent(t *testing.T, want bool, paths ...string) {
 	}
 }
 
-// removeLocalTrust (a browser domain's root retired by applyBrowserDomainTrust) removes that root's trust file and
+// removeLocalTrust (a root whose key cannot be opened here any more) removes that root's trust file and
 // nothing else: other roots' trust stays, the root's own state stays (the caller owns it), one trust update runs.
 func TestRemoveLocalTrustRemovesOnlyThatRoot(t *testing.T) {
 	if os.Geteuid() != 0 {
@@ -53,7 +53,7 @@ func TestRemoveLocalTrustRemovesOnlyThatRoot(t *testing.T) {
 	}
 	directory, updates := useTrustStore(t)
 	state := t.TempDir()
-	retired, kept := createOwnedRootFixture(t, state, "retired.example.test"), createOwnedRootFixture(t, state, "active.example.test")
+	retired, kept := createOwnedRootFixture(t, state, localRootName), createOwnedRootFixture(t, state, "active.example.test")
 	retiredFile, keptFile := writeTrustFile(t, directory, retired), writeTrustFile(t, directory, kept)
 	if err := removeLocalTrust(t.Context(), Config{}, retired.pem); err != nil {
 		t.Fatal(err)
@@ -68,7 +68,7 @@ func TestRemoveLocalTrustRemovesOnlyThatRoot(t *testing.T) {
 // Trust material at the guard's path that is not root's, and a cancelled call, are left exactly as they are.
 func TestRemoveLocalTrustRefusesBeforeChangingTrust(t *testing.T) {
 	directory, updates := useTrustStore(t)
-	owned := createOwnedRootFixture(t, t.TempDir(), "active.example.test")
+	owned := createOwnedRootFixture(t, t.TempDir(), localRootName)
 	path := writeTrustFile(t, directory, owned)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -85,8 +85,8 @@ func TestRemoveLocalTrustRefusesBeforeChangingTrust(t *testing.T) {
 	}
 }
 
-// cleanupHistoricalTrustExcept (after a CA renewal) removes every recorded root that is neither active nor an approved
-// browser domain, trust file and state, with one trust update, and keeps the active root.
+// cleanupHistoricalTrustExcept (after a CA renewal) removes every recorded root that is not the active one, trust file and state, with one trust
+// update, and keeps the active root.
 func TestCleanupHistoricalTrustExceptRemovesRetiredRoots(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("the guard's certificate state must be root's")

@@ -2,16 +2,25 @@
 
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
-import { useApiQuery } from "@/lib/api"
-import { policyVersionQuery, policyVersionsQuery, restorePolicy, type Policy, type PolicyVersion } from "@/lib/policy"
+import { meQuery, useApiQuery } from "@/lib/api"
+import {
+  madeBy,
+  personName,
+  policyVersionQuery,
+  policyVersionsQuery,
+  restorePolicy,
+  type Policy,
+  type PolicyVersion,
+} from "@/lib/policy"
 import { ChangesDialog } from "@/components/access/changes-dialog"
 import { Time } from "@/components/time"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { ErrorMessage } from "@/components/error-reference"
 import { LoadError } from "@/components/load-error"
 import { useIsMobile } from "@/hooks/use-mobile"
+import { orReload } from "@/lib/load-later"
 
 const kinds: Record<PolicyVersion["kind"], string> = {
   saved: "Saved",
@@ -21,7 +30,17 @@ const kinds: Record<PolicyVersion["kind"], string> = {
 }
 
 /** Every saved version, newest first; compare one with the current file and restore it. */
-export function PolicyHistory({ workspace, policy }: { workspace: string; policy: Policy }) {
+export function PolicyHistory({
+  workspace,
+  policy,
+  keepDraft,
+}: {
+  workspace: string
+  policy: Policy
+  /** Puts the unsaved file away for a reload. */
+  keepDraft: () => void
+}) {
+  const me = useApiQuery(meQuery).data
   const versions = useInfiniteQuery(policyVersionsQuery(workspace))
   const items = versions.data?.pages.flatMap((page) => page.versions) ?? []
   const total = versions.data?.pages[0]?.total ?? 0
@@ -35,37 +54,55 @@ export function PolicyHistory({ workspace, policy }: { workspace: string; policy
       </p>
     )
   if (!items.length) return <p className="text-sm text-muted-foreground">No versions yet.</p>
+  const about = (version: PolicyVersion) => (
+    <>
+      <Time iso={version.created_at} relative />
+      {policy.workspace !== "personal" &&
+        ` · ${version.author ? madeBy(version.author, personName(policy.names, version.author), me?.email) : "Paperboat"}`}
+      {version.api_token && ` with API token ${version.api_token}`}
+      {version.recipe && ` with recipe ${version.recipe}`}
+      {(version.gained > 0 || version.lost > 0) && ` · ${version.gained} gained, ${version.lost} lost`}
+    </>
+  )
   return (
     <div className="flex flex-col border-t border-divider">
       {items.map((version) => (
         <div key={version.version} className="flex flex-col border-b border-divider" data-version={version.version}>
-          <div className="flex min-h-12 flex-wrap items-center gap-3 py-2 text-sm">
-            <span className="w-12 font-medium tabular-nums">v{version.version}</span>
-            <span className="min-w-0 flex-1">
-              <span>{version.message || kinds[version.kind]}</span>
-              <span className="block text-muted-foreground">
-                <Time iso={version.created_at} relative /> · {version.author?.replace(/^user:/, "") ?? "Paperboat"}
-                {version.api_token && ` with API token ${version.api_token}`}
-                {version.recipe && ` with recipe ${version.recipe}`}
-                {(version.gained > 0 || version.lost > 0) && ` · ${version.gained} gained, ${version.lost} lost`}
-              </span>
-            </span>
-            {version.version === policy.version ? (
-              <span className="text-muted-foreground">Current</span>
-            ) : (
-              <>
-                <Button variant="outline" onClick={() => setOpen(open === version.version ? null : version.version)}>
-                  {open === version.version ? "Hide diff" : "Diff"}
-                </Button>
-                {policy.can_edit === "all" && (
-                  <Button variant="outline" onClick={() => setRestoring(version.version)}>
-                    Restore
+          <div className="flex min-h-12 items-center gap-3 py-2 text-sm">
+            <span className="w-10 shrink-0 font-medium tabular-nums">v{version.version}</span>
+            {/* Where the columns don't fit, the line opens who saved it and when. */}
+            <button
+              type="button"
+              aria-expanded={open === version.version}
+              className="min-w-0 flex-1 truncate rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/30 md:pointer-events-none"
+              onClick={() => setOpen(open === version.version ? null : version.version)}
+            >
+              {version.message || kinds[version.kind]}
+            </button>
+            <span className="hidden min-w-0 flex-[2] truncate text-muted-foreground md:block">{about(version)}</span>
+            <span className="flex w-40 shrink-0 justify-end gap-3">
+              {version.version === policy.version ? (
+                <span className="text-muted-foreground">Current</span>
+              ) : (
+                <>
+                  <Button variant="outline" onClick={() => setOpen(open === version.version ? null : version.version)}>
+                    {open === version.version ? "Hide diff" : "Diff"}
                   </Button>
-                )}
-              </>
-            )}
+                  {policy.can_edit === "all" && (
+                    <Button variant="outline" onClick={() => setRestoring(version.version)}>
+                      Restore
+                    </Button>
+                  )}
+                </>
+              )}
+            </span>
           </div>
-          {open === version.version && <VersionDiff workspace={workspace} version={version.version} current={policy} />}
+          {open === version.version && (
+            <>
+              <p className="pb-3 text-sm text-muted-foreground md:hidden">{about(version)}</p>
+              <VersionDiff workspace={workspace} version={version.version} current={policy} keepDraft={keepDraft} />
+            </>
+          )}
         </div>
       ))}
       <div className="flex items-center gap-3 pt-3 text-sm text-muted-foreground">
@@ -81,6 +118,7 @@ export function PolicyHistory({ workspace, policy }: { workspace: string; policy
       </div>
       {restoring !== null && (
         <ChangesDialog
+          names={policy.names}
           workspace={workspace}
           title={`Restore version ${restoring}`}
           verb="Restore"
@@ -95,7 +133,17 @@ export function PolicyHistory({ workspace, policy }: { workspace: string; policy
   )
 }
 
-function VersionDiff({ workspace, version, current }: { workspace: string; version: number; current: Policy }) {
+function VersionDiff({
+  workspace,
+  version,
+  current,
+  keepDraft,
+}: {
+  workspace: string
+  version: number
+  current: Policy
+  keepDraft: () => void
+}) {
   const old = useApiQuery(policyVersionQuery(workspace, version))
   const before = old.data?.policy
   const phone = useIsMobile()
@@ -103,10 +151,12 @@ function VersionDiff({ workspace, version, current }: { workspace: string; versi
   // The diff library and the JSONC grammar arrive with the first diff opened, not with the page.
   const view = useQuery({
     queryKey: ["policy-diff", workspace, version, current.version],
-    queryFn: async ({ signal }) => {
-      const code = await import("@/components/access/policy-diff")
-      return { PolicyDiff: code.PolicyDiff, diff: await code.loadDiff(before!, current.policy, signal) }
-    },
+    // Its worker and grammar are files of the release too, so they are inside.
+    queryFn: ({ signal }) =>
+      orReload(async () => {
+        const code = await import("@/components/access/policy-diff")
+        return { PolicyDiff: code.PolicyDiff, diff: await code.loadDiff(before!, current.policy, signal) }
+      }, keepDraft)(),
     enabled: before !== undefined && before !== current.policy,
     staleTime: Infinity,
     gcTime: 0,
@@ -122,7 +172,7 @@ function VersionDiff({ workspace, version, current }: { workspace: string; versi
     <div className="mb-3 overflow-hidden surface rounded-lg" data-policy-diff>
       <div className="flex min-h-9 flex-wrap items-center justify-between gap-2 px-3 py-1 text-xs text-muted-foreground">
         <span>
-          v{version} → v{current.version} (current)
+          v{version} compared with v{current.version} (current)
         </span>
         {!phone && (
           <ToggleGroup
@@ -130,7 +180,6 @@ function VersionDiff({ workspace, version, current }: { workspace: string; versi
             onValueChange={(next) => next[0] && setStyle(next[0])}
             variant="outline"
             spacing={0}
-            size="sm"
             aria-label="Diff layout"
           >
             <ToggleGroupItem value="unified">Unified</ToggleGroupItem>

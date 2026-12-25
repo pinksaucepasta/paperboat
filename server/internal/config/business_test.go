@@ -10,8 +10,7 @@ func TestBusinessDefaultsMatchTheUserDecisions(t *testing.T) {
 	if err := b.validate(); err != nil {
 		t.Fatal(err)
 	}
-	if b.StripeTax ||
-		b.AuditRetentionFree != 30*day || b.AuditRetentionPro != 90*day || b.AuditRetentionTeam != 365*day ||
+	if b.AuditRetentionFree != 30*day || b.AuditRetentionPro != 90*day || b.AuditRetentionTeam != 365*day ||
 		b.FlowRetentionFree != 0 || b.FlowRetentionPro != 30*day || b.FlowRetentionTeam != 90*day || b.FlowRowsPerMachineHour != 1000 {
 		t.Fatalf("business defaults = %+v", b)
 	}
@@ -61,17 +60,5 @@ func TestBusinessValidationRejectsUnsafeValues(t *testing.T) {
 		if b.validate() == nil {
 			t.Errorf("%s: accepted", name)
 		}
-	}
-}
-
-func TestStripeTaxSwitchFromEnvironment(t *testing.T) {
-	c := Default()
-	lookup := func(k string) (string, bool) { return "true", k == "PAPERBOAT_BILLING_STRIPE_TAX" }
-	if err := overlayEnv(&c, lookup, nil); err != nil || !c.Business.StripeTax {
-		t.Fatalf("stripe tax = %v, err = %v", c.Business.StripeTax, err)
-	}
-	bad := func(k string) (string, bool) { return "maybe", k == "PAPERBOAT_BILLING_STRIPE_TAX" }
-	if err := overlayEnv(&c, bad, nil); err == nil {
-		t.Fatal("invalid switch accepted")
 	}
 }

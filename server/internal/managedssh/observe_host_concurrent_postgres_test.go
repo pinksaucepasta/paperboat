@@ -26,11 +26,12 @@ func TestObserveHostWaitsForAMachineWritePostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
 	if err := db.Migrate(context.Background(), store); err != nil {
 		t.Fatal(err)
 	}
+	// Started after Migrate: a cold database takes longer to migrate than the body may run.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 	now := time.Now().UTC().Truncate(time.Second)
 	suffix := strings.ToLower(strings.ReplaceAll(t.Name(), "/", "_")) + time.Now().Format("150405.000000000")
 	suffix = strings.ReplaceAll(suffix, ".", "")

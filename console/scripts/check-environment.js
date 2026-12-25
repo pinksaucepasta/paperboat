@@ -48,7 +48,10 @@
   pass("name listed after set", Boolean(listed))
   await until(() => !document.getElementById("env-value") || null)
   const fields = [...document.querySelectorAll("input, textarea")]
-  pass("no field holds the value once it is saved", !valueInput.isConnected && !fields.some((f) => f.value.includes(value)))
+  pass(
+    "no field holds the value once it is saved",
+    !valueInput.isConnected && !fields.some((f) => f.value.includes(value)),
+  )
   pass("value never in page text", !page().includes(value))
   pass("password never in page text", !page().includes(password))
   const html = document.documentElement.outerHTML
@@ -58,7 +61,11 @@
   const menu = row().querySelector('button[aria-label^="Actions for"]')
   for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"])
     menu.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerType: "mouse" }))
-  ;(await until(() => [...document.querySelectorAll("[role=menuitem]")].find((item) => item.textContent.trim() === "Remove…")))?.click()
+  ;(
+    await until(() =>
+      [...document.querySelectorAll("[role=menuitem]")].find((item) => item.textContent.trim() === "Remove…"),
+    )
+  )?.click()
   const confirm = await until(() =>
     [...document.querySelectorAll("[role=alertdialog] button")].find((b) => b.textContent.trim() === "Remove"),
   )

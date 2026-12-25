@@ -49,7 +49,8 @@ type OwnerIdentity struct {
 }
 
 type Server struct {
-	ArchiveMetadata   func(context.Context, string) (ArchiveMetadata, error)
+	ArchiveMetadata   func(context.Context, string, bool) (ArchiveMetadata, error)
+	DeleteArchived    func(context.Context, string) (ArchiveDeletion, error)
 	Endpoint          string
 	Token             []byte
 	Sessions          session.Service
@@ -272,9 +273,7 @@ func (s *Server) handler() http.Handler {
 			}
 		case "owner":
 			if parts[1] == "archive-metadata" && s.SessionOnly && s.ArchiveMetadata != nil {
-				var request struct {
-					Generation string `json:"generation"`
-				}
+				var request archiveRequest
 				decoder := json.NewDecoder(bytes.NewReader(body))
 				decoder.DisallowUnknownFields()
 				var extra any
@@ -282,9 +281,20 @@ func (s *Server) handler() http.Handler {
 					err = session.ErrInvalidSession
 				} else {
 					var metadata ArchiveMetadata
-					metadata, err = s.ArchiveMetadata(ctx, request.Generation)
+					metadata, err = s.ArchiveMetadata(ctx, request.Generation, request.Held)
 					if err == nil {
 						result, err = json.Marshal(metadata)
+					}
+				}
+			} else if parts[1] == "archive-delete" && s.SessionOnly && s.DeleteArchived != nil {
+				var request archiveDeletionRequest
+				if json.Unmarshal(body, &request) != nil || request.ID == "" {
+					err = session.ErrInvalidSession
+				} else {
+					var deletion ArchiveDeletion
+					deletion, err = s.DeleteArchived(ctx, request.ID)
+					if err == nil {
+						result, err = json.Marshal(deletion)
 					}
 				}
 			} else if parts[1] == "retire" && s.SessionOnly && s.Retire != nil {
