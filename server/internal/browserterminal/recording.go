@@ -64,7 +64,8 @@ func (a MachineAuthorizer) ResolveRecordingShare(ctx context.Context, visitorID,
 
 func (a MachineAuthorizer) recordingDecision(ctx context.Context, userID, recordingID, team, machine, owner string, err error) (Decision, error) {
 	if refusedReplay(err) {
-		// An answered refusal ends an open replay channel at once; any other error is an outage the edge waits out.
+		// An answered refusal ends an open replay channel at once; a due sign-in of the team (teams.ErrSSORequired)
+		// does too and keeps its own answer; any other error is an outage the edge waits out.
 		return Decision{}, ErrForbidden
 	}
 	if err != nil {

@@ -412,6 +412,11 @@ func TestPostgresRecordingShareForTheTeam(t *testing.T) {
 
 	f.exec(`UPDATE paperboat.teams SET sso_required=true WHERE team_id=$1`, f.team)
 	opens("a member whose sign-in is due", f.admin, teams.ErrSSORequired)
+	opens("the owner, who comes in without it", f.owner, nil)
+	var bypassed int
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='sso.bypassed' AND resource_id=$1`, f.team).Scan(&bypassed); err != nil || bypassed != 1 {
+		t.Fatalf("the owner's way in without the sign-in is recorded %d times, %v", bypassed, err)
+	}
 	f.exec(`UPDATE paperboat.teams SET sso_required=false WHERE team_id=$1`, f.team)
 
 	f.exec(`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, f.team, f.admin)

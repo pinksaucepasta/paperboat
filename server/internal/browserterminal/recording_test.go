@@ -13,6 +13,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
@@ -235,7 +236,7 @@ func TestRemovedReplayPermissionIsAnAnsweredRefusal(t *testing.T) {
 			t.Errorf("%v became %v, which the edge treats as an outage", refusal, err)
 		}
 	}
-	for _, refusal := range []error{recordings.ErrShareEnded, recordings.ErrShareSignIn, recordings.ErrShareNotAllowed} {
+	for _, refusal := range []error{recordings.ErrShareEnded, recordings.ErrShareSignIn, recordings.ErrShareNotAllowed, teams.ErrSSORequired} {
 		_, err := MachineAuthorizer{Recordings: refusingReplays{refusal}}.ResolveRecordingShare(context.Background(), "", testShareID)
 		if !expectedTerminalRejection(err) {
 			t.Errorf("%v became %v, which the edge treats as an outage", refusal, err)

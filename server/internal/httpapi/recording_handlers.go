@@ -77,6 +77,8 @@ func recordingReplay(s *recordings.Service, gateway *browserterminal.Gateway, si
 			out.Role, out.EdgeNodeID, out.OwnerAccountID = ticket.Role, decision.EdgeNodeID, decision.OwnerAccountID
 			out.RootKeyID, out.RootPublicKey, out.RootFingerprint = root.KeyID, base64.RawURLEncoding.EncodeToString(root.PublicKey), hex.EncodeToString(root.Fingerprint[:])
 			writeJSON(w, http.StatusOK, SuccessResponse{Data: out})
+		case expectedHTTPErrorOnly(err, teams.ErrSSORequired):
+			writeWorkspaceError(w, r, workspace.ErrSSORequired)
 		case expectedHTTPErrorOnly(err, browserterminal.ErrBrowserKeyInvalid):
 			writeError(w, r, http.StatusBadRequest, "invalid_browser_key", "Create a new browser key and retry.")
 		case expectedHTTPErrorOnly(err, browserterminal.ErrForbidden, browserterminal.ErrTicketInvalid, browserterminal.ErrSessionInactive):

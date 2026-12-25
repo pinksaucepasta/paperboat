@@ -83,7 +83,7 @@ func recordingsShare(c *command.Context) error {
 		return shareFailure("its sharing could not be read", err)
 	}
 	if change.audience == wire.ShareTeam && wire.IsPersonalScope(state.TeamID) {
-		return localArgumentError("this recording is your own, not a team's; say who can open it with --allow EMAIL")
+		return localArgumentError("this recording is your own, not a team's; say who can open it: --allow EMAIL, or --public for anyone with the link")
 	}
 	if err := change.apply(state.Share); err != nil {
 		return err

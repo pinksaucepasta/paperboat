@@ -19217,7 +19217,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description recording_share_not_allowed: it is not shared with this account; origin_failed. */
+            /** @description recording_share_not_allowed: it is not shared with this account; team_sso_required: the team it is shared with asks for its own sign-in; origin_failed. */
             403: {
                 headers: {
                     [name: string]: unknown;

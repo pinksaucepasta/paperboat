@@ -10,6 +10,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/browserterminal"
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 )
@@ -121,6 +123,8 @@ func recordingShareOpen(s *recordings.Service, authentication *auth.Service, gat
 			writeJSON(w, http.StatusOK, SuccessResponse{Data: out})
 		case expectedHTTPErrorOnly(err, browserterminal.ErrHostUnavailable):
 			writeJSON(w, http.StatusOK, SuccessResponse{Data: out})
+		case expectedHTTPErrorOnly(err, teams.ErrSSORequired):
+			writeWorkspaceError(w, r, workspace.ErrSSORequired)
 		case expectedHTTPErrorOnly(err, browserterminal.ErrBrowserKeyInvalid):
 			writeError(w, r, http.StatusBadRequest, "invalid_browser_key", "Create a new browser key and retry.")
 		case expectedHTTPErrorOnly(err, browserterminal.ErrForbidden, browserterminal.ErrTicketInvalid, browserterminal.ErrSessionInactive):

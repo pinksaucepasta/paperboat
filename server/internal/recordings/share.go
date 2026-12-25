@@ -357,6 +357,11 @@ func (s *Service) OpenShare(ctx context.Context, visitor, share string, in recor
 		if err := visitorTx(ctx, tx, row, t.team, visitor); err != nil {
 			return err
 		}
+		if row.Audience == recording.ShareTeam { // records who came in without the team's sign-in
+			if err := teams.SSOGuardTx(ctx, tx, t.team, visitor); err != nil {
+				return err
+			}
+		}
 		audience = row.Audience
 		out = recording.SharedRecording{RecordingID: row.recordingID, KeyGeneration: t.keyGeneration, KeySealed: row.keySealed, NameSealed: row.nameSealed,
 			Kind: t.kind, StartedAt: t.started, Archived: t.archived > 0}

@@ -238,6 +238,7 @@ function Live({
   const change = ({ audience, emails, seconds }: Partial<Terms>) => {
     if (seconds !== undefined) save.mutate({ ttl_seconds: seconds })
     else if (audience === "specific_emails") setInviting(share.audience !== "specific_emails")
+    else if (audience === share.audience) setInviting(false)
     else if (audience) save.mutate({ audience })
     // Nobody left would be nobody at all, which is what Stop sharing does.
     else if (emails?.length) save.mutate({ audience: "specific_emails", allowed_emails: emails })

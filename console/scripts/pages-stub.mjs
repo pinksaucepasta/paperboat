@@ -1463,7 +1463,7 @@ function answer(path, url, scenario, wrote) {
       share: state.recordingShares[m[1]],
       public_refused: url.searchParams.get("plan") === "free" ? "plan" : "",
       emails_refused: "",
-      team_id: `personal:${me.id}`,
+      team_id: m[1] === "rec_3" ? `personal:${me.id}` : "acme",
       key_generation: 1,
       key_sealed: "c2VhbGVk",
       name_sealed: "c2VhbGVk",
