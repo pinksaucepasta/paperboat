@@ -9,7 +9,7 @@
 #                                         (LINT_ONLY=1: only gofmt, vet, policy checks and extras; the shards run the tests)
 #   console admin                         bun run check
 #   visual                                RUN=<before>..<after>: every page of console and admin at both commits, and the pixels that differ
-#                                         (tools/web-visual-diff.mjs; PACKAGES=<part of a page name> narrows it); only when named
+#                                         (tools/web-visual-diff.mjs; PACKAGES=<pattern of page names> narrows it); only when named
 #   smoke                                 the device harness's and quick-update's Python unit tests
 #   policy                                the repository's own checks (tools, deploy, probe, status, migration numbers, domains, doc links)
 #   e2e | e2e-multi                       the end-to-end core / three server instances

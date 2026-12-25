@@ -1,6 +1,6 @@
 // Photographs console and admin at two commits against the same stubs and counts the pixels that differ, page by page.
 // Only tools/ci-job.sh's `visual` job runs it (never a shared machine):  tools/circle-test.sh visual -run <before>..<after>
-//   node tools/web-visual-diff.mjs BEFORE_DIR AFTER_DIR OUT     both trees built; PW_MODULE, PW_CHROMIUM, PNG_MODULE; ONLY=<part of a page name>
+//   node tools/web-visual-diff.mjs BEFORE_DIR AFTER_DIR OUT     both trees built; PW_MODULE, PW_CHROMIUM, PNG_MODULE; ONLY=<pattern of page names>
 // The pages are those of admin/scripts/shots.mjs and console/scripts/shots-selfhost.mjs, plus the console's lists below. BEFORE is
 // photographed twice: a pixel counts only when AFTER differs from both, so what moves by itself is reported apart ("noise").
 // OUT/summary.md is the table; OUT/visual.tgz holds before | after | differing pixels of every page.
@@ -238,7 +238,7 @@ async function shoot(tree, look, out, port) {
   const found = {};
   const photograph = async (title, { origin, path, act, cookies, prepare }) => {
     const name = `${title}-${look}`;
-    if (!name.includes(process.env.ONLY ?? "")) return;
+    if (!new RegExp(process.env.ONLY ?? "").test(name)) return;
     const notes = (found[name] = []);
     const context = await browser.newContext({
       viewport: { width, height: width > 600 ? 900 : 780 },
@@ -346,11 +346,16 @@ async function shoot(tree, look, out, port) {
     })),
   };
   const consolePages = [
-    ...selfhostPages.map((page) => [
-      `own-${page[0]}`,
-      ...page.slice(1, 5),
-      page[5] ?? "selfhost",
-    ]),
+    ...selfhostPages.map(
+      ([title, path, act, signedOut, workspace, server = "selfhost"]) => [
+        `own-${title}`,
+        path,
+        act,
+        signedOut,
+        workspace,
+        server,
+      ],
+    ),
     ...lists,
   ];
   for (const [
@@ -700,7 +705,14 @@ async function consoleStub() {
       /^environment-vault$/,
       () => ({
         issuer: "https://api.example.test",
-        vault: { account_id: ana.id },
+        // Whole: the stub's own filler does not look into a oneOf.
+        vault: {
+          issuer: "https://api.example.test",
+          account_id: ana.id,
+          generation: 1,
+          document_id: `sha256:${"0".repeat(64)}`,
+          envelope: "sealed",
+        },
       }),
     ],
     [/^environment\/grants$/, () => ({ grants: [] })],
