@@ -5,7 +5,7 @@ import { queryKeys } from "@/lib/query-keys"
 import { api, idempotencyKey, type Data, type Schemas } from "@/lib/api"
 import { vaultCrypto } from "@/lib/envvault/crypto"
 import { pipedInboxFile } from "@/lib/inbox-download"
-import { inboxBasename, uploadToInbox } from "@/lib/terminal/inbox-upload"
+import { inboxBasename, InboxUploadFailed, uploadToInbox } from "@/lib/terminal/inbox-upload"
 import type { InboxSend } from "@/lib/terminal/browser-terminal-wasm"
 import { clean } from "@/lib/terminal/details"
 import { machines, type MachineChannels } from "@/lib/terminal/machine-channel"
@@ -218,9 +218,50 @@ export const sendInboxFileToPhone = (machineId: string, fileId: string, appId: s
     { app_id: appId },
   )
 
+/** Who can keep files for an offline computer: storage (`stored`), or one of the machines. */
+export const holdersQuery = (source: string, destination: string, workspace: string) =>
+  queryOptions({
+    queryKey: ["inbox-holders", workspace, source, destination],
+    queryFn: ({ signal }) =>
+      api<Data<"/v1/team-inbox/holders">>(
+        `team-inbox/holders?${new URLSearchParams({ source_machine_id: source, destination_machine_id: destination, workspace })}`,
+        { signal },
+      ),
+    refetchInterval: 30_000,
+  })
+
+/** Takes back files that wait: the kept copy is deleted. */
+export const cancelRequest = (request: InboxRequest) =>
+  post(`team-inbox/requests/${encodeURIComponent(request.request_id)}/cancel`)
+
+/** Why files that a machine or storage keeps have not arrived; undefined when nothing waits. */
+export function waitingText(request: InboxRequest, to: string): string | undefined {
+  const holder = request.held_machine_name || "a machine"
+  switch (request.waiting) {
+    case "uploading":
+      return `Not sent completely to ${holder}. If it isn’t still sending, cancel it and send again.`
+    case "approval":
+      return `Waiting on ${holder} until ${to}’s owner accepts.`
+    case "holder_offline":
+      return `${holder} keeps the files and is offline. They arrive when both machines are on.`
+    case "holder_signed_out":
+      return `Nobody who may send files to ${to} is signed in to pb on ${holder}. Run pb login there.`
+    case "destination_offline":
+      return `Waiting on ${holder} for ${to}. ${holder} must be on when ${to} comes back.`
+    case "delivering":
+      return `On its way from ${holder}.`
+  }
+  if (!request.stored || !["pending", "approved", "consumed"].includes(request.status)) return
+  return request.status === "pending"
+    ? `Waiting in storage until ${to}’s owner accepts.`
+    : `Waiting in storage for ${to}.`
+}
+
 /** Why the machine's own pb send did not arrive, by its error code. */
 function inboxSendFailure(code: string | undefined, from: string, to: string) {
   switch (code) {
+    case "holder_unavailable":
+      return "The machine chosen to keep the files can’t any more. Send again and choose another."
     case "machine_offline":
       return `${to} is offline. Try again when it is back.`
     case "destination_storage_full":
@@ -249,7 +290,8 @@ export function sendInboxFile(
   from: { id: string; alias: string },
   workspace: string,
   file: InboxFile,
-  to: { id: string; label: string },
+  /** `holderId`: the destination is offline, and this machine keeps the file for it ("": storage does). */
+  to: { id: string; label: string; holderId?: string; remove?: boolean },
   onUpdate: (update: InboxSendUpdate) => void,
   steps = {
     request: machines.request,
@@ -261,7 +303,14 @@ export function sendInboxFile(
   let canceled = false
   let cancelUpload = () => undefined as void
   const run = async () => {
-    const ask = { action: "inbox-send" as const, send_id: crypto.randomUUID(), file_id: file.id, machine_id: to.id }
+    const ask = {
+      action: "inbox-send" as const,
+      send_id: crypto.randomUUID(),
+      file_id: file.id,
+      machine_id: to.id,
+      ...(to.holderId && { holder_id: to.holderId }),
+      ...(to.remove && { remove: true }),
+    }
     let answer = await steps.request<InboxSend>(from.id, workspace, ask)
     for (let lost = 0; answer.state === "starting" || answer.state === "sending";) {
       if (canceled) return
@@ -281,6 +330,9 @@ export function sendInboxFile(
     if (canceled) return
     if (answer.state === "failed") throw new Error(inboxSendFailure(answer.error, from.alias, to.label))
     if (answer.state !== "not_signed_in") return
+    // The page can only carry a file to a machine that is on.
+    if (to.holderId !== undefined)
+      throw new Error(`${from.alias} isn’t signed in to pb as you. Run pb login there, then send again.`)
 
     onUpdate({ by: "page", fraction: 0 })
     const { etag, sha256, size } = answer
@@ -306,6 +358,38 @@ export function sendInboxFile(
       cancelUpload()
     },
   }
+}
+
+/**
+ * Sends new files to a computer that is offline. A browser has no machine identity to encrypt for that computer with, so
+ * one of the person's own machines (`from`) takes the files over its encrypted connection and sends them on as pb send
+ * there does: into storage, or to the machine that keeps them. Its own copy is deleted then.
+ */
+export function sendForLater(
+  from: { id: string; alias: string },
+  workspace: string,
+  files: File[],
+  to: { id: string; label: string; holderId: string },
+  onProgress: (transferredBytes: number, filesDone: number) => void,
+  steps = { upload: uploadToInbox, list: listInbox, send: sendInboxFile },
+): { done: Promise<void>; cancel: () => void } {
+  const upload = steps.upload(from, workspace, files, ({ transferredBytes }) => onProgress(transferredBytes, 0))
+  const total = files.reduce((sum, file) => sum + file.size, 0)
+  const done = upload.done.then(async (receipts) => {
+    const { items } = await steps.list(from.id, workspace)
+    for (const [index, file] of files.entries()) {
+      const name = receipts[index] ? inboxBasename(receipts[index]) : file.name
+      const item = items.find((entry) => entry.name === name)
+      try {
+        if (!item) throw new Error(`${file.name} reached ${from.alias} but isn’t in its Inbox. Send it from there.`)
+        await steps.send(from, workspace, item, { ...to, remove: true }, () => undefined).done
+      } catch (error) {
+        throw new InboxUploadFailed((error as Error).message, index)
+      }
+      onProgress(total, index + 1)
+    }
+  })
+  return { done, cancel: upload.cancel }
 }
 
 /** Serves an Inbox file at a temporary tunnel, as Share a file does, without uploading it again. */

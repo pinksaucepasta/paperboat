@@ -209,6 +209,8 @@ func writeAppDeliveryError(w http.ResponseWriter, r *http.Request, err error) bo
 		writeError(w, r, http.StatusNotFound, "not_found", "The app, machine or delivery was not found.")
 	case errors.Is(err, usermachines.ErrMachineCapabilityUnavailable):
 		writeError(w, r, http.StatusConflict, "machine_capability_unavailable", "This machine does not receive files, so it cannot hold them for the app. Turn on receiving files on it.")
+	case errors.Is(err, teaminbox.ErrHoldRefused):
+		writeError(w, r, http.StatusConflict, "hold_not_allowed", "The team's policy (hold_files) does not allow this machine to hold files for your phone. Send from one of your own machines.")
 	case errors.Is(err, usermachines.ErrMachineOffline):
 		writeError(w, r, http.StatusConflict, "machine_offline", "The machine holding the files is offline.")
 	default:

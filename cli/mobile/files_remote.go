@@ -685,7 +685,8 @@ func (c *Core) teamInboxDecide(a arguments) (any, error) {
 }
 
 // teamInboxTransfers is the console's Transfers list (console/components/files/transfers.tsx:22-29): approved
-// requests the user sends or receives that are sending, paused, or failed and not yet expired.
+// requests the user sends or receives that are sending, paused, or failed and not yet expired, and files that a machine or
+// storage keeps until their computer is back ("paused", for the reason "waiting_...").
 func (c *Core) teamInboxTransfers(arguments) (any, error) {
 	s, err := c.currentSession()
 	if err != nil {
@@ -697,9 +698,13 @@ func (c *Core) teamInboxTransfers(arguments) (any, error) {
 		return nil, err
 	}
 	defer cancel()
-	requests, _, err := client.TeamInboxRequestsPage(ctx, map[string][]string{"state": {"approved"}}, maxTeamInboxRows)
-	if err != nil {
-		return nil, remoteFailure("Paperboat could not list your transfers", err)
+	var requests []api.TeamInboxRequest
+	for _, state := range []string{"approved", "pending", "consumed"} {
+		page, _, err := client.TeamInboxRequestsPage(ctx, map[string][]string{"state": {state}}, maxTeamInboxRows)
+		if err != nil {
+			return nil, remoteFailure("Paperboat could not list your transfers", err)
+		}
+		requests = append(requests, page...)
 	}
 	if err := done(); err != nil {
 		return nil, err
@@ -707,8 +712,9 @@ func (c *Core) teamInboxTransfers(arguments) (any, error) {
 	now := serverclock.Now()
 	rows := []map[string]any{}
 	for _, r := range requests {
-		live := r.TransferState == "sending" || r.TransferState == "paused" || r.TransferState == "failed" && r.ExpiresAt.After(now)
-		if r.Status != "approved" || !live || me == "" || r.SenderAccount != me && r.RecipientAccount != me {
+		waiting := r.Stored && r.ExpiresAt.After(now) && (r.Status != "pending" || r.SenderAccount == me)
+		live := r.Status == "approved" && (r.TransferState == "sending" || r.TransferState == "paused" || r.TransferState == "failed" && r.ExpiresAt.After(now))
+		if !live && !waiting || me == "" || r.SenderAccount != me && r.RecipientAccount != me {
 			continue
 		}
 		if err := validRequest(r); err != nil {
@@ -720,6 +726,15 @@ func (c *Core) teamInboxTransfers(arguments) (any, error) {
 			"state": r.TransferState, "outgoing": r.SenderAccount == me}
 		if r.PauseReason != "" {
 			out["pauseReason"] = r.PauseReason
+		}
+		if waiting {
+			reason := r.Waiting
+			if reason == "" && r.Status == "pending" {
+				reason = "approval"
+			} else if reason == "" {
+				reason = "storage"
+			}
+			out["state"], out["pauseReason"], out["holderName"] = "paused", "waiting_"+reason, r.HeldMachineName
 		}
 		rows = append(rows, out)
 	}

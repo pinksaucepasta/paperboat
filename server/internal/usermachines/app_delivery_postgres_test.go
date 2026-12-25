@@ -587,3 +587,37 @@ func TestMachineHearsWhichHeldDeliveriesEndedPostgres(t *testing.T) {
 		t.Fatal("an unbounded list was accepted")
 	}
 }
+
+// hold_files counts for phones: a team that does not let its machines hold files refuses a new hold, and what already
+// waits is not handed over. The person's own machines hold whatever the team says.
+func TestHoldFilesPolicyCountsForPhonesPostgres(t *testing.T) {
+	f, _, _ := newWorkspaceDescriptorFixture(t)
+	mate := addTeammate(t, f)
+	teamstest.SetMachineAccess(t, f.store, f.teamOne, f.machine, "", "terminal", "files")
+	session := "app_policy_" + f.suffix
+	app := phoneID(session)
+	addCLISession(t, f, session, mate, "app")
+	if _, err := f.service.holdAppDelivery(f.ctx, mate, app, f.machine, "fb_policy", 1, 1, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if may, err := f.service.mayHoldForApp(f.ctx, mate, f.machine); err != nil || !may {
+		t.Fatalf("by default a machine of the team holds = %v, %v", may, err)
+	}
+	if _, err := f.store.SQL().ExecContext(f.ctx, `INSERT INTO paperboat.workspace_policies(team_id,version,source,updated_at) VALUES($1,1,$2,now())
+ ON CONFLICT(team_id) DO UPDATE SET source=excluded.source`, f.teamOne, `{"hold_files":"own","rules":[]}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.service.PrepareInboxAppDelivery(f.ctx, mate, app, f.machine); !errors.Is(err, teaminbox.ErrHoldRefused) {
+		t.Errorf("hold on a team machine = %v, want ErrHoldRefused", err)
+	}
+	if list, err := f.service.AppDeliveries(f.ctx, mate, session); err != nil || len(list) != 0 {
+		t.Errorf("the app still lists %+v, %v", list, err)
+	}
+	var left int
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.phone_deliveries WHERE phone_id=$1`, app).Scan(&left); err != nil || left != 0 {
+		t.Errorf("%d deliveries are left, %v", left, err)
+	}
+	if may, err := f.service.mayHoldForApp(f.ctx, f.account, f.machine); err != nil || !may {
+		t.Errorf("the owner's own machine holds = %v, %v", may, err)
+	}
+}
