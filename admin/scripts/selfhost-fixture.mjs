@@ -155,6 +155,8 @@ export const selfhostReads = {
     command: "curl -fsSL https://get.example.test/selfhost | sh -s -- --join pbj_Q4M2-7KXA-N9RT",
     expires_at: ahead(hour),
   },
+  "/v1/auth/links/use": { state: "signed_in" },
+  "/v1/auth/providers/company/callback": { state: "signed_in" },
   "/v1/auth/links/inspect": {
     kind: "first_admin",
     expires_at: ahead(hour),

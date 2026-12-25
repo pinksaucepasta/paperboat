@@ -20,6 +20,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { ErrorMessage } from "@/components/error-reference"
 import { LoadError } from "@/components/load-error"
 import { useIsMobile } from "@/hooks/use-mobile"
+import { orReload } from "@/lib/load-later"
 
 const kinds: Record<PolicyVersion["kind"], string> = {
   saved: "Saved",
@@ -29,7 +30,16 @@ const kinds: Record<PolicyVersion["kind"], string> = {
 }
 
 /** Every saved version, newest first; compare one with the current file and restore it. */
-export function PolicyHistory({ workspace, policy }: { workspace: string; policy: Policy }) {
+export function PolicyHistory({
+  workspace,
+  policy,
+  keepDraft,
+}: {
+  workspace: string
+  policy: Policy
+  /** Puts the unsaved file away for a reload. */
+  keepDraft: () => void
+}) {
   const me = useApiQuery(meQuery).data
   const versions = useInfiniteQuery(policyVersionsQuery(workspace))
   const items = versions.data?.pages.flatMap((page) => page.versions) ?? []
@@ -90,7 +100,7 @@ export function PolicyHistory({ workspace, policy }: { workspace: string; policy
           {open === version.version && (
             <>
               <p className="pb-3 text-sm text-muted-foreground md:hidden">{about(version)}</p>
-              <VersionDiff workspace={workspace} version={version.version} current={policy} />
+              <VersionDiff workspace={workspace} version={version.version} current={policy} keepDraft={keepDraft} />
             </>
           )}
         </div>
@@ -123,7 +133,17 @@ export function PolicyHistory({ workspace, policy }: { workspace: string; policy
   )
 }
 
-function VersionDiff({ workspace, version, current }: { workspace: string; version: number; current: Policy }) {
+function VersionDiff({
+  workspace,
+  version,
+  current,
+  keepDraft,
+}: {
+  workspace: string
+  version: number
+  current: Policy
+  keepDraft: () => void
+}) {
   const old = useApiQuery(policyVersionQuery(workspace, version))
   const before = old.data?.policy
   const phone = useIsMobile()
@@ -131,10 +151,12 @@ function VersionDiff({ workspace, version, current }: { workspace: string; versi
   // The diff library and the JSONC grammar arrive with the first diff opened, not with the page.
   const view = useQuery({
     queryKey: ["policy-diff", workspace, version, current.version],
-    queryFn: async ({ signal }) => {
-      const code = await import("@/components/access/policy-diff")
-      return { PolicyDiff: code.PolicyDiff, diff: await code.loadDiff(before!, current.policy, signal) }
-    },
+    // Its worker and grammar are files of the release too, so they are inside.
+    queryFn: ({ signal }) =>
+      orReload(async () => {
+        const code = await import("@/components/access/policy-diff")
+        return { PolicyDiff: code.PolicyDiff, diff: await code.loadDiff(before!, current.policy, signal) }
+      }, keepDraft)(),
     enabled: before !== undefined && before !== current.policy,
     staleTime: Infinity,
     gcTime: 0,

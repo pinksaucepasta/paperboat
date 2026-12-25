@@ -340,6 +340,7 @@ console_browser() { # against stub servers, no real one
     WORKOS_REDIRECT_URI=http://127.0.0.1:3171/auth/callback exec bunx next dev -p 3171) >/tmp/ci-output/console-dev.log 2>&1 &
   for _ in $(seq 60); do curl -s -o /dev/null --max-time 60 http://127.0.0.1:3171 && break; sleep 1; done
   ORIGIN=http://127.0.0.1:3171 in_dir console timeout 600 node scripts/check-selfhost-words.mjs
+  ORIGIN=http://127.0.0.1:3171 in_dir console timeout 300 node scripts/check-arrivals.mjs
 }
 
 smoke_job() {

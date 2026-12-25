@@ -1,5 +1,5 @@
 import type { InboxFile } from "@/lib/files"
-import { ApiError } from "@/lib/api"
+import { ApiError, idempotencyKey } from "@/lib/api"
 import type { PipedFile } from "@/lib/terminal/browser-terminal-wasm"
 import { ChannelClosed, machines, type MachineChannels } from "@/lib/terminal/machine-channel"
 
@@ -43,7 +43,7 @@ function blobSink(): Sink {
 async function fileSink(): Promise<Sink> {
   const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle(storeFolder, { create: true })
   await sweep(folder)
-  const name = crypto.randomUUID()
+  const name = idempotencyKey()
   const handle = await folder.getFileHandle(name, { create: true })
   const writable = await handle.createWritable()
   return {

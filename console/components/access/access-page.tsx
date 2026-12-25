@@ -2,6 +2,7 @@
 
 import { ShieldCheckIcon } from "@phosphor-icons/react"
 import { useQueryClient } from "@tanstack/react-query"
+import { useEffect } from "react"
 import { useApiQuery, useWorkspace, workspacesQuery } from "@/lib/api"
 import { teamRepositoriesQuery } from "@/lib/config-sync"
 import { withAllowRule } from "@/lib/policy-rule"
@@ -27,6 +28,10 @@ const tabs = [
 /** For a member who may not see the policy. */
 const memberTabs = [{ id: "mine", title: "What you can reach" }, tabs[3]] as const
 
+type Draft = { workspace: string; base: number; text: string; allow: string }
+/** Where the unsaved file waits while the page reloads for a new release's files. */
+const draftKey = "pb-policy-draft"
+
 export type AccessTab = (typeof tabs | typeof memberTabs)[number]["id"]
 
 /**
@@ -49,10 +54,12 @@ export function AccessPage() {
     enabled: workspace?.kind === "team" && allow.includes(":config_sync@"),
   })
   // The unsaved file lives here so Test can try it and switching tabs keeps it.
-  const [draft, setDraft] = useShellState<{ workspace: string; base: number; text: string; allow: string } | null>(
-    "access/access-page.tsx:draft",
-    null,
-  )
+  const [draft, setDraft] = useShellState<Draft | null>("access/access-page.tsx:draft", null)
+  useEffect(() => {
+    const waiting = sessionStorage.getItem(draftKey)
+    sessionStorage.removeItem(draftKey)
+    if (waiting) setDraft(JSON.parse(waiting) as Draft)
+  }, [setDraft])
 
   const data = policy.data
   const kept = data && draft?.workspace === workspace?.id && draft?.base === data.version ? draft : undefined
@@ -115,7 +122,11 @@ export function AccessPage() {
         ) : tab === "test" ? (
           <PolicyTest workspace={workspace.id} policy={data} draft={text !== data.policy ? text : undefined} />
         ) : (
-          <PolicyHistory workspace={workspace.id} policy={data} />
+          <PolicyHistory
+            workspace={workspace.id}
+            policy={data}
+            keepDraft={() => kept && sessionStorage.setItem(draftKey, JSON.stringify(kept))}
+          />
         )}
       </div>
     </div>

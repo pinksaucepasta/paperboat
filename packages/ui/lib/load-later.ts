@@ -5,13 +5,15 @@ const key = "pb-reloaded-for-a-part"
 /**
  * A loader for next/dynamic. A part whose file is gone (a new release while the page is open) reloads the page, which
  * brings the new files; if one fails again right after that, the error page says so instead of reloading in a loop.
- * Offline nothing is reloaded: the browser would replace the page with its own.
+ * Offline nothing is reloaded: the browser would replace the page with its own. `keep` puts away what the reload would
+ * lose; when it fails, the page stays.
  */
 export const orReload =
-  <T>(load: () => Promise<T>) =>
+  <T>(load: () => Promise<T>, keep?: () => void) =>
   () =>
     load().catch((error: unknown): Promise<T> => {
       if (typeof window === "undefined" || navigator.onLine === false || !mayReload()) throw error
+      keep?.()
       window.location.reload()
       // Nothing shows until the page is replaced.
       return new Promise(() => {})
