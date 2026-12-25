@@ -8172,6 +8172,7 @@ transfer_mode
 transfer_progress
 transfer_readiness
 transfer_state
+transfer_tag
 transfer_target
 transfer_throttled
 transfer_to_personal

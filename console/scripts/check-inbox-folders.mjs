@@ -16,9 +16,11 @@ const pass = (step, ok, detail = "") => {
 const received_at = new Date(Date.now() - 60_000).toISOString()
 const file = (id, name, size) => ({ id, name, size, received_at })
 const folder = (id, name, items, tree) => ({ ...file(id, name, 0), folder: true, items, ...(tree && { tree }) })
+// No "/": no file's name has one. And no "src", which the folder beside it is found by.
+const markup = "<img alt=x onerror=alert(1)>.md"
 const inbox = [
   folder("00000000000000d1", "project", 2, {
-    "": [folder("00000000000000d2", "src", 2), file("00000000000000f2", "<b>read me</b>.md", 12)],
+    "": [folder("00000000000000d2", "src", 2), file("00000000000000f2", markup, 12)],
     src: [folder("00000000000000d3", "deep", 1), file("00000000000000f3", "main.go", 2_100)],
     "src/deep": [file("00000000000000f4", "notes.txt", 5)],
   }),
@@ -62,7 +64,10 @@ await Promise.all([
     const dialog = page.locator("[data-inbox-folder]")
     const item = (name) => dialog.getByRole("treeitem", { name })
     await item(/src/).waitFor()
-    pass("a name with HTML in it is text", (await item("<b>read me</b>.md").count()) === 1)
+    pass(
+      "a name with HTML in it is text",
+      (await item(markup).count()) === 1 && (await dialog.locator("img[alt=x]").count()) === 0,
+    )
     pass("nothing nested is there before its folder opens", (await item(/main\.go/).count()) === 0)
     await item(/src/).click()
     await item(/main\.go/).waitFor()
@@ -135,12 +140,9 @@ await Promise.all([
     await page.getByRole("button", { name: "Send 2", exact: true }).click()
     const dialog = page.getByRole("dialog")
     await dialog.getByText("Send 2 files and folders").waitFor()
-    await dialog
-      .getByRole("button", { name: /Add machine|Choose/ })
-      .first()
-      .click()
-    await page.getByRole("menuitemcheckbox").or(page.getByRole("menuitem")).first().click()
-    await page.keyboard.press("Escape")
+    await dialog.getByRole("button", { name: "Choose machine" }).click()
+    await page.getByRole("option", { name: /macbook/ }).click()
+    await page.keyboard.press("Escape") // the picker stays open
     await dialog.getByRole("button", { name: "Send", exact: true }).click()
     await dialog.getByText(/^Sent 2 of 2 to /).waitFor()
     pass("the machine sends both on", true)

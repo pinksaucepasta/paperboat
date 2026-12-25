@@ -71,7 +71,7 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 | `terminal.input` | `{handle, data: Uint8List}` | `null` (extra-keys row; the native view sends typed keys itself) |
 | `files.pick` | `{source?: "files"\|"folder"\|"photos"\|"camera"}` | `{files: [LocalFile]}` (system picker, one folder of it, the photo picker, or one picture from the camera app written to the app's cache; no permission; empty list if cancelled) |
 | `files.thumbnail` | `{uri}` | a small JPEG (bytes) of a picked picture, or `null` |
-| `files.send` | `{machineId, files: [LocalFile]}` | `{transferId}`; progress via events |
+| `files.send` | `{machineId, files: [LocalFile]}` | `{transferId}`; progress via events. Four sends to machines and one to a phone run at once, the rest wait (`waiting`); at most 100 are kept, failed ones that wait for Retry included |
 | `phones.list` | `{}` | `{phones: [{id, name, online: bool, lastSeenAt?: String}]}`: the account's other phones signed in with the app (the phones of `GET /v1/machines` in the personal workspace, without this one). `online`: Paperboat is open on it. Go core (`cli/mobile/files_phones.go`), default branch |
 | `files.sendToPhone` | `{appId, files: [LocalFile]}` | `{transferId}`; progress as `files.send`'s, with `appId` in place of a machine. The files wait on one of the account's own online machines (never a team's) until that phone collects them; `done` once the machine has them all, with a `message` naming that machine when the phone is closed. The server refuses another account's phone, a signed-out one and this device itself |
 | `files.cancel` | `{transferId}` | `null` |

@@ -350,6 +350,8 @@ void main() {
         matching: find.text('studio-workstation'),
       ),
     );
+    await settle(tester);
+    await tester.tap(find.text('Send to studio-workstation'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(core.calls, contains('machines.inboxSend m1 d1,f2 ${studio.id}'));

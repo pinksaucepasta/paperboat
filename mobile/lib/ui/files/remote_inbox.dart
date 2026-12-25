@@ -243,39 +243,55 @@ Future<void> _download(
   }
 }
 
-/// Asks which machine gets [files]; the one that has them sends them there itself.
+/// Asks which machines get [files]; the one that has them sends them there itself, and one that fails stops no other.
 Future<void> _sendOn(
   BuildContext context,
   String machineId,
   String alias,
   List<RemoteFile> files,
-) => showMachinePicker(
+) => showSendPicker(
   context,
   title: 'Send ${namesOf(files)} to',
-  files: true,
-  onChosen: (to) async {
+  phones: false,
+  onSend: (machines, _) async {
     final messenger = ScaffoldMessenger.of(context);
-    if (to.id == machineId) {
+    final model = AppScope.read(context).files;
+    final to = [
+      for (final m in machines)
+        if (m.id != machineId) m,
+    ];
+    if (to.isEmpty) {
       showMessageOn(messenger, 'Choose another machine than $alias');
       return;
     }
-    final model = AppScope.read(context).files;
+    final place = to.length == 1
+        ? to.single.alias
+        : countOf(to.length, 'machines');
+    showMessageOn(messenger, '$alias is sending ${namesOf(files)} to $place');
+    final refused = <String>[];
+    await Future.wait([
+      for (final m in to)
+        () async {
+          try {
+            final failed = await model.sendOn(machineId, files, m.id);
+            if (failed.isEmpty) return;
+            final some = files.length == 1
+                ? ''
+                : '${failed.length} of ${files.length} not sent. ';
+            refused.add(
+              '$some${_sendFailure(failed.values.first, alias, m.alias)}',
+            );
+          } catch (e) {
+            refused.add('Not sent to ${m.alias}: ${errorText(e)}');
+          }
+        }(),
+    ]);
     showMessageOn(
       messenger,
-      '$alias is sending ${namesOf(files)} to ${to.alias}',
+      refused.isEmpty
+          ? 'Sent ${namesOf(files)} to $place'
+          : refused.toSet().join(' '),
     );
-    try {
-      final failed = await model.sendOn(machineId, files, to.id);
-      showMessageOn(
-        messenger,
-        failed.isEmpty
-            ? 'Sent ${namesOf(files)} to ${to.alias}'
-            : '${files.length == 1 ? '' : '${failed.length} of ${files.length} not sent. '}'
-                  '${_sendFailure(failed.values.first, alias, to.alias)}',
-      );
-    } catch (e) {
-      showMessageOn(messenger, errorText(e));
-    }
   },
 );
 

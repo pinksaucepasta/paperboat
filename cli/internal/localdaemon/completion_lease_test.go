@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -119,5 +120,23 @@ func TestCompletionKeepsMachineNamesWhenLeasesAndSessionsFail(t *testing.T) {
 	}
 	if !names["studio"] || !names["machine_owner"] {
 		t.Fatalf("machine names lost: %v", items)
+	}
+}
+
+// pb send --to completes the tags of the machines that take files, each once.
+func TestCompletionHasTheTagsOfMachinesThatTakeFiles(t *testing.T) {
+	takes := api.MachineCapabilities{FileReceive: api.MachineCapability{Configured: true}}
+	var tags []string
+	for _, item := range machineCompletionItems([]api.UserMachine{
+		{ID: "m_1", Alias: "one", Tags: []string{"tag:ci", "tag:web"}, Capabilities: takes},
+		{ID: "m_2", Alias: "two", Tags: []string{"tag:ci"}, Capabilities: takes},
+		{ID: "m_3", Alias: "three", Tags: []string{"tag:view"}},
+	}) {
+		if item.Kind == "transfer_tag" {
+			tags = append(tags, item.Value)
+		}
+	}
+	if strings.Join(tags, " ") != "tag:ci tag:web" {
+		t.Fatalf("tags = %q", tags)
 	}
 }
