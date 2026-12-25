@@ -48,6 +48,8 @@ var (
 	ErrRevoked   = errors.New("team inbox authorization was revoked")
 	ErrLimit     = errors.New("too many pending team inbox requests")
 	ErrOffline   = errors.New("team inbox recipient is offline")
+	// ErrNoKey: files cannot wait for the machine yet, it has not registered the key they are sealed for.
+	ErrNoKey = errors.New("team inbox recipient's machine has no key")
 	// ErrNoStorage is ErrOffline for a teammate's machine whose team has no storage to keep the files in.
 	ErrNoStorage = fmt.Errorf("%w and its team has no storage", ErrOffline)
 	// ErrHoldRefused is ErrOffline where the team's policy (hold_files) lets no machine keep the files meanwhile.
@@ -650,7 +652,12 @@ func (s *Service) Create(ctx context.Context, in RequestInput) (Request, error) 
 			}
 		}
 		if storedPrefix != nil {
-			if _, err := storedRecipientsTx(ctx, tx, recipient); err != nil {
+			if recipient == in.SenderAccount || r.holder != "" {
+				err = hasKeyTx(ctx, tx, recipient, in.DestinationMachineID) // no other machine can get them
+			} else {
+				_, err = storedRecipientsTx(ctx, tx, recipient)
+			}
+			if err != nil {
 				return err
 			}
 			in.ExpiresAt = now.Add(storedfiles.Lifetime)

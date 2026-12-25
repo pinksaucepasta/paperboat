@@ -3,6 +3,7 @@
 package mobile
 
 import (
+	"archive/tar"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -188,6 +189,68 @@ func TestSendHashRewindsAndRenamesForTheReceiver(t *testing.T) {
 	}
 	if rest, _ := io.ReadAll(src.Reader); string(rest) != "hello world" {
 		t.Fatal("the file was not rewound for sending")
+	}
+}
+
+// A picked folder goes out as pb send's folder, its files opened only while they are read, and is named for the receiver.
+func TestSendFolderIsPackedFromWhatThePhoneOpens(t *testing.T) {
+	dir := t.TempDir()
+	for name, body := range map[string]string{"one": "first", "two": strings.Repeat("2", 700)} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	platform, open := &fakePlatform{}, 0
+	tr := &transfer{files: []*os.File{nil}, openFile: func(uri string) (int, error) { open++; return platform.OpenFile(uri) }}
+	tr.folders = map[int]sendFile{0: {Name: "photos", Folder: []sendFolderEntry{
+		{Path: "b/two?.txt", URI: filepath.Join(dir, "two"), Size: 700},
+		{Path: "empty"}, {Path: "b"},
+		{Path: "a.txt", URI: filepath.Join(dir, "one"), Size: 5},
+	}}}
+	if err := tr.hash("windows"); err != nil {
+		t.Fatal(err)
+	}
+	source := tr.sources[0]
+	if source.Folder == nil || source.Basename != "photos" || tr.size != source.Size {
+		t.Fatalf("source = %+v", source)
+	}
+	digest := sha256.New()
+	archive := tar.NewReader(io.TeeReader(source.Reader, digest))
+	var names []string
+	for {
+		header, err := archive.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, header.Name)
+	}
+	if _, err := io.Copy(digest, source.Reader); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(names, "|"); got != "a.txt|b/|b/two_.txt|empty/" || [32]byte(digest.Sum(nil)) != source.SHA256 {
+		t.Fatalf("entries %s, or the bytes sent are not the ones hashed", got)
+	}
+	if open != 4 { // two files, read once for the hash and once for sending
+		t.Fatalf("opened %d files", open)
+	}
+	tr.closeFiles()
+
+	tr = &transfer{files: []*os.File{nil}, openFile: platform.OpenFile, folders: map[int]sendFile{0: {Name: "photos", Folder: []sendFolderEntry{{Path: "a.txt", URI: filepath.Join(dir, "one"), Size: 9}}}}}
+	if err := tr.hash("linux"); err == nil || !strings.Contains(err.Error(), "a.txt in photos changed") {
+		t.Fatalf("a file of another size: %v", err)
+	}
+}
+
+// Phones collect files only, as pb send says, and nothing of the refused send stays open.
+func TestSendFolderToAPhoneIsRefusedAndClosesTheFiles(t *testing.T) {
+	c, _ := sendCore(t)
+	fd := detachedFD(t, "f.txt", "x")
+	_, err := c.SendFilesToPhone("machine_2", fmt.Sprintf(`[{"fd":%d,"name":"f.txt","size":1},{"name":"photos","folder":[]}]`, fd))
+	if err == nil || !strings.Contains(err.Error(), "files, not folders") || fdOpen(fd) {
+		t.Fatalf("a folder for a phone: %v", err)
 	}
 }
 

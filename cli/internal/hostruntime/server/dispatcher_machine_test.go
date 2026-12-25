@@ -1,10 +1,12 @@
 package server
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -171,3 +173,99 @@ func (v claimsVerifier) Verify(context.Context, string, auth.Policy) (auth.Claim
 type anyPolicy struct{}
 
 func (anyPolicy) Policy(protocol.Frame) (auth.Policy, error) { return auth.Policy{}, nil }
+
+func TestMachineChannelBrowsesReadsAndDeletesAFolder(t *testing.T) {
+	d, root, call := machineChannelFixture(t)
+	big := bytes.Repeat([]byte("0123456789"), 15<<10)
+	for name, body := range map[string][]byte{"project/a.txt": []byte("hello"), "project/src/big.bin": big, "project/.env": []byte("secret")} {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, body, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id := inbox.FileID("project")
+	list := func(request machinechannel.Request) inboxListing {
+		t.Helper()
+		request.Action = machinechannel.ActionInboxList
+		answer, _, code := call(machineInbox, request)
+		var listing inboxListing
+		if code != "" || json.Unmarshal(answer, &listing) != nil {
+			t.Fatalf("list %s %q", answer, code)
+		}
+		return listing
+	}
+	if top := list(machinechannel.Request{}); top.Total != 1 || !top.Items[0].Folder || top.Items[0].Items != 2 {
+		t.Fatalf("inbox %+v", top)
+	}
+	if inside := list(machinechannel.Request{FileID: id}); inside.Total != 2 || inside.Items[0].Name != "src" || !inside.Items[0].Folder || inside.Items[1].Name != "a.txt" {
+		t.Fatalf("folder %+v", inside)
+	}
+	if nested := list(machinechannel.Request{FileID: id, Path: "src"}); nested.Total != 1 || nested.Items[0].Name != "big.bin" {
+		t.Fatalf("nested %+v", nested)
+	}
+	if _, got, code := call(machineInbox, machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: id, Path: "src/big.bin", Length: machinechannel.MaxInboxRange}); code != "" || !bytes.Equal(got, big) {
+		t.Fatalf("a file in the folder: %d bytes %q", len(got), code)
+	}
+
+	// The whole folder, in two ranges of the same tar.
+	read := machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: id, Length: 100_000}
+	answer, first, code := call(machineInbox, read)
+	var declared machinechannel.InboxRange
+	if code != "" || json.Unmarshal(answer, &declared) != nil || declared.Name != "project.tar" || declared.Etag == "" {
+		t.Fatalf("%s %q", answer, code)
+	}
+	read.Offset, read.Length, read.Etag = 100_000, machinechannel.MaxInboxRange, declared.Etag
+	_, rest, code := call(machineInbox, read)
+	if code != "" || int64(len(first)+len(rest)) != declared.Size {
+		t.Fatalf("%d and %d of %d bytes, %q", len(first), len(rest), declared.Size, code)
+	}
+	names := map[string]bool{}
+	for entries := tar.NewReader(bytes.NewReader(append(first, rest...))); ; {
+		header, err := entries.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		names[header.Name] = true
+	}
+	if len(names) != 3 || !names["a.txt"] || !names["src/"] || !names["src/big.bin"] {
+		t.Fatalf("tar holds %v", names)
+	}
+	d.inboxArchives.archives = nil // forgotten: the unchanged folder is laid out the same
+	if _, again, code := call(machineInbox, read); code != "" || !bytes.Equal(again, rest) {
+		t.Fatalf("after it was forgotten: %d bytes %q", len(again), code)
+	}
+	if err := os.WriteFile(filepath.Join(root, "project", "b.txt"), []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d.inboxArchives.archives = nil
+	if _, _, code := call(machineInbox, read); code != machinechannel.ErrorInboxFileChanged {
+		t.Fatalf("a changed folder: %q", code)
+	}
+
+	for name, tc := range map[string]struct {
+		request machinechannel.Request
+		code    string
+	}{
+		"out of the folder":        {machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: id, Path: "../project/a.txt", Length: 1}, machinechannel.ErrorInboxFileNotFound},
+		"a hidden file":            {machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: id, Path: ".env", Length: 1}, machinechannel.ErrorInboxFileNotFound},
+		"a listing out of it":      {machinechannel.Request{Action: machinechannel.ActionInboxList, FileID: id, Path: ".."}, machinechannel.ErrorInboxFileNotFound},
+		"a path with no folder":    {machinechannel.Request{Action: machinechannel.ActionInboxList, Path: "project"}, "invalid_request"},
+		"deleting inside a folder": {machinechannel.Request{Action: machinechannel.ActionInboxDelete, FileID: id, Path: "a.txt"}, "invalid_request"},
+	} {
+		if _, _, code := call(machineInbox, tc.request); code != tc.code {
+			t.Errorf("%s: %q, want %q", name, code, tc.code)
+		}
+	}
+	if _, _, code := call(Authorization{BrowserMachine: true}, machinechannel.Request{Action: machinechannel.ActionInboxList, FileID: id}); code != "not_found_or_forbidden" {
+		t.Errorf("without the inbox scope: %q", code)
+	}
+	if _, _, code := call(machineInbox, machinechannel.Request{Action: machinechannel.ActionInboxDelete, FileID: id}); code != "" {
+		t.Fatalf("delete: %q", code)
+	}
+	if _, err := os.Stat(filepath.Join(root, "project")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the folder is still there: %v", err)
+	}
+}

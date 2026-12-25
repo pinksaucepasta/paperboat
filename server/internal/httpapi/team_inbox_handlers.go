@@ -48,6 +48,8 @@ func teamInboxError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, http.StatusConflict, "team_inbox_recipient_offline", holdRefusedText)
 	case errors.Is(err, teaminbox.ErrHolder):
 		writeError(w, r, http.StatusConflict, "holder_unavailable", "That machine cannot hold the files: it must be online, receive files from you, and be signed in to pb by somebody who may send files to the destination.")
+	case errors.Is(err, teaminbox.ErrNoKey):
+		writeError(w, r, http.StatusConflict, "receiver_key_missing", "Files can't wait for this computer yet: it has not registered the key they are encrypted for. It does that when Paperboat starts there. Send again then.")
 	case errors.Is(err, teaminbox.ErrNoStorage):
 		writeError(w, r, http.StatusConflict, "team_inbox_recipient_offline", "The recipient's machine is offline. "+teamStorageHint)
 	case errors.Is(err, teaminbox.ErrOffline):

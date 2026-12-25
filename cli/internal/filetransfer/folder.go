@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
 )
@@ -137,9 +136,11 @@ func (f *Folder) add(rel, sent string) {
 type folderStream struct {
 	root    string
 	entries []folderEntry
-	mu      sync.Mutex
-	pos     int64
-	reader  *io.PipeReader
+	// open opens an entry of a folder that has no path here (PickedFolder); nil reads it below root.
+	open   func(rel string) (*os.File, error)
+	mu     sync.Mutex
+	pos    int64
+	reader *io.PipeReader
 }
 
 func (s *folderStream) Read(p []byte) (int, error) {
@@ -147,7 +148,7 @@ func (s *folderStream) Read(p []byte) (int, error) {
 	if s.reader == nil {
 		reader, writer := io.Pipe()
 		s.reader = reader
-		go func() { writer.CloseWithError(writeFolderTar(writer, s.root, s.entries)) }()
+		go func() { writer.CloseWithError(s.writeFolderTar(writer)) }()
 	}
 	reader := s.reader
 	s.mu.Unlock()
@@ -196,24 +197,23 @@ func (s *folderStream) Close() error {
 	return nil
 }
 
-// folderModTime is fixed: the receiver does not keep modification times (a single file does not either), and a fixed
-// value keeps the stream identical from one pass to the next.
-var folderModTime = time.Unix(0, 0)
-
-func writeFolderTar(w io.Writer, root string, entries []folderEntry) error {
+func (s *folderStream) writeFolderTar(w io.Writer) error {
 	archive := tar.NewWriter(w)
-	for _, entry := range entries {
-		header := &tar.Header{Name: entry.sent, ModTime: folderModTime, Typeflag: tar.TypeReg, Mode: 0o644, Size: entry.size}
-		if entry.dir {
-			header.Name, header.Typeflag, header.Mode, header.Size = entry.sent+"/", tar.TypeDir, 0o755, 0
-		}
-		if err := archive.WriteHeader(header); err != nil {
+	for _, entry := range s.entries {
+		if err := archive.WriteHeader(transfername.FolderHeader(entry.sent, entry.dir, entry.size)); err != nil {
 			return err
 		}
-		if !entry.dir {
-			if err := copyFolderFile(archive, filepath.Join(root, filepath.FromSlash(entry.rel)), entry.size); err != nil {
-				return err
-			}
+		if entry.dir {
+			continue
+		}
+		var err error
+		if s.open != nil {
+			err = copyPickedFile(archive, entry, s.open)
+		} else {
+			err = copyFolderFile(archive, filepath.Join(s.root, filepath.FromSlash(entry.rel)), entry.size)
+		}
+		if err != nil {
+			return err
 		}
 	}
 	return archive.Close()
@@ -263,11 +263,15 @@ func prepareFolder(path string, limits Limits) (Source, error) {
 	if content > limits.MaxFileBytes {
 		return Source{}, &LimitError{Scope: LimitFileBytes, Name: name, Value: content, Limit: limits.MaxFileBytes}
 	}
-	stream := &folderStream{root: path, entries: entries}
+	return folderSource(name, &folderStream{root: path, entries: entries}, folder, limits.MaxFileBytes)
+}
+
+// folderSource hashes the stream once, at most maxBytes of it, and leaves it at the start.
+func folderSource(name string, stream *folderStream, folder *Folder, maxBytes int64) (Source, error) {
 	hash := sha256.New()
-	read, err := io.CopyBuffer(hash, io.LimitReader(stream, limits.MaxFileBytes+1), make([]byte, 32<<10))
-	if err == nil && read > limits.MaxFileBytes {
-		err = &LimitError{Scope: LimitFileBytes, Name: name, Value: read, Limit: limits.MaxFileBytes}
+	read, err := io.CopyBuffer(hash, io.LimitReader(stream, maxBytes+1), make([]byte, 32<<10))
+	if err == nil && read > maxBytes {
+		err = &LimitError{Scope: LimitFileBytes, Name: name, Value: read, Limit: maxBytes}
 	}
 	if err != nil {
 		_ = stream.Close()

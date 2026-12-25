@@ -7207,23 +7207,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/machines/{machine_id}/inbox/{file_id}/share": {
+    "/v1/machines/{machine_id}/inbox/share": {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 machine_id: string;
-                file_id: string;
             };
             cookie?: never;
         };
         get?: never;
         put?: never;
         /**
-         * Share one Paperboat Inbox file as a link
-         * @description Creates a temporary tunnel whose origin is that Inbox file on that machine (target scheme file, address the file id): the machine serves the file itself; the server asks it only for the file's size, never its name or bytes. HTML, Markdown, PDF, images and text open in the browser (HTML and SVG under a sandboxing Content-Security-Policy); anything else downloads. The file stays in the Inbox when the link ends. Needs the Inbox authority and the tunnel authority of POST /v1/tunnels, counts toward the plan's running tunnels, and answers like it. Errors: 404 inbox_file_not_found or user_machine_not_found, 409 machine_offline or a plan limit, 413 file_too_large (over tunnel.shared_file_max_bytes).
+         * Share files and folders of a Paperboat Inbox as one link
+         * @description Creates one temporary tunnel whose origin is those files and folders of that machine's Inbox (target scheme file, address their ids joined by commas): the machine serves them itself; the server asks it only for sizes, never a name or bytes. One file opens or downloads at the link. A folder, or several items, open as a page that lists them, with their folders, their files and a zip of everything; hidden files and links are left out. HTML, Markdown, PDF, images and text open in the browser (HTML and SVG under a sandboxing Content-Security-Policy); anything else downloads. An item deleted from the Inbox leaves the page, and the link answers 404 when none is left. The files stay in the Inbox when the link ends. Needs the Inbox authority and the tunnel authority of POST /v1/tunnels, counts toward the plan's running tunnels, and answers like it. Errors: 404 inbox_file_not_found or user_machine_not_found, 409 machine_offline or a plan limit, 413 file_too_large (all together over tunnel.shared_file_max_bytes).
          */
-        post: operations["post_v1_user_machines_machine_id_inbox_file_id_share"];
+        post: operations["post_v1_user_machines_machine_id_inbox_share"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7266,7 +7265,7 @@ export interface paths {
         put?: never;
         /**
          * Reach a machine's Paperboat Inbox over the app's native stream
-         * @description For an app session only. After the Inbox authority check (the machine's owner, or an owner or admin of its team, with file access), returns a native stream grant on the machine (an app collection credential, transfer direction receive, for a session no files are held for) and one single-use Inbox credential per operation. The app opens the stream directly or relayed, never through an edge, and sends GET /v1/inbox-files (list), GET /v1/inbox-files/{file_id} (read) or DELETE /v1/inbox-files/{file_id} to the machine with the credential as bearer and its operation_id as X-Paperboat-Operation-Id. Credentials live 90 seconds; at most 20 per call.
+         * @description For an app session only. After the Inbox authority check (the machine's owner, or an owner or admin of its team, with file access), returns a native stream grant on the machine (an app collection credential, transfer direction receive, for a session no files are held for) and one single-use Inbox credential per operation. The app opens the stream directly or relayed, never through an edge, and sends GET /v1/inbox-files (list), GET /v1/inbox-files/{file_id} (read), DELETE /v1/inbox-files/{file_id} or POST /v1/inbox-files/{file_id} (send: the machine sends it to another one itself) to the machine with the credential as bearer and its operation_id as X-Paperboat-Operation-Id. Credentials live 90 seconds; at most 20 per call.
          */
         post: operations["create_machine_inbox_native_access"];
         delete?: never;
@@ -12490,6 +12489,7 @@ export interface components {
             /** @description Where the tunnel's first route leads on its machine. On read and list responses; absent without routes. */
             target?: {
                 scheme: string;
+                /** @description For scheme file, the Inbox file ids joined by commas. */
                 address: string;
                 /** @description The Host header the origin receives instead of the public host; a bare host name, for http, https and h2c targets only. */
                 host_header?: string;
@@ -35480,7 +35480,7 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    post_v1_user_machines_machine_id_inbox_file_id_share: {
+    post_v1_user_machines_machine_id_inbox_share: {
         parameters: {
             query?: {
                 /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
@@ -35491,13 +35491,13 @@ export interface operations {
             };
             path: {
                 machine_id: string;
-                file_id: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
                 "application/json": {
+                    file_ids: string[];
                     /** @enum {string} */
                     access_mode?: "public" | "private" | "team";
                     /** Format: date-time */
@@ -35595,8 +35595,8 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    operation: "list" | "read" | "delete";
-                    /** @description Required for read and delete, absent for list. */
+                    operation: "list" | "read" | "delete" | "send";
+                    /** @description Required for read, delete and send, absent for list. */
                     file_ids?: string[];
                 };
             };

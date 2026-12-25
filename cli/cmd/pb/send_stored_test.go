@@ -287,7 +287,7 @@ func TestStoredSendUploadErrorKeepsSignedAddressPrivate(t *testing.T) {
 	hash := sha256.Sum256(content)
 	request := api.TeamInboxRequest{RequestID: "request_1", ManifestDigest: strings.Repeat("ab", 32), Stored: true}
 	client := api.New(backend.URL, config.Credential{AccessToken: "test-access", ExpiresAt: time.Now().Add(time.Hour)}, backend.Client())
-	err = sendStoredFiles(t.Context(), &cobra.Command{}, client, request, []filetransfer.Source{{Basename: "file.bin", Size: int64(len(content)), SHA256: hash, Reader: bytes.NewReader(content)}}, bytes.Repeat([]byte{3}, 32), "recipient", true, nil)
+	err = sendStoredFiles(t.Context(), &cobra.Command{}, client, request, []filetransfer.Source{{Basename: "file.bin", Size: int64(len(content)), SHA256: hash, Reader: bytes.NewReader(content)}}, bytes.Repeat([]byte{3}, 32), api.UserMachine{Alias: "recipient"}, true, nil)
 	if err == nil || !strings.Contains(err.Error(), "upload stored file part 1") || strings.Contains(err.Error(), "upload-secret") || strings.Contains(err.Error(), bucket.URL) {
 		t.Fatalf("upload error lost the step or exposed the signed address: %v", err)
 	}

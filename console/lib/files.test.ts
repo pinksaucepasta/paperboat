@@ -1,11 +1,13 @@
 import { expect, test } from "bun:test"
 import {
   displayRequestFiles,
+  inboxNames,
+  inboxSize,
   liveNames,
   pickHost,
   sendForLater,
   sendInboxFile,
-  shareNewFile,
+  shareNewFiles,
   storedNames,
   waitingText,
   type InboxFile,
@@ -38,20 +40,26 @@ function steps(options: { receipt?: string; items?: InboxFile[]; uploadFails?: s
   const list = async () => ({ total: 1, items: options.items ?? [item("file_1", "report.html")] })
   const share = async (
     machineId: string,
-    fileId: string,
+    fileIds: string[],
     input: { access: string; hours: number; workspace: string },
   ) => {
-    calls.shared.push([machineId, fileId, input])
+    calls.shared.push([machineId, ...fileIds, input])
     return "tunnel_1"
   }
-  return { calls, steps: { upload, list, share } as unknown as NonNullable<Parameters<typeof shareNewFile>[2]> }
+  return { calls, steps: { upload, list, share } as unknown as NonNullable<Parameters<typeof shareNewFiles>[2]> }
 }
-const input = { machine: { id: "machine_1" }, workspace: "personal", file, access: "private" as const, hours: 8 }
+const input = {
+  machine: { id: "machine_1" },
+  workspace: "personal",
+  files: [file],
+  access: "private" as const,
+  hours: 8,
+}
 
 test("a new file goes into the machine's Inbox, then that Inbox file is shared with the chosen defaults", async () => {
   const { calls, steps: fake } = steps()
   const fractions: number[] = []
-  const result = await shareNewFile(input, (fraction) => fractions.push(fraction), fake).done
+  const result = await shareNewFiles(input, (fraction) => fractions.push(fraction), fake).done
   expect(result).toBe("tunnel_1")
   expect(calls.upload).toEqual([["machine_1", "personal", "report.html"]])
   expect(calls.shared).toEqual([["machine_1", "file_1", { access: "private", hours: 8, workspace: "personal" }]])
@@ -63,22 +71,34 @@ test("the Inbox file is found under the name the machine gave it, not the upload
     receipt: "C:\\Users\\u\\Downloads\\Paperboat\\report (2).html",
     items: [item("file_old", "report.html"), item("file_new", "report (2).html")],
   })
-  await shareNewFile(input, () => undefined, fake).done
+  await shareNewFiles(input, () => undefined, fake).done
   expect(calls.shared).toEqual([["machine_1", "file_new", { access: "private", hours: 8, workspace: "personal" }]])
 })
 
 test("a file missing from the Inbox or a failed upload is a sentence, and nothing is shared", async () => {
   const missing = steps({ items: [item("other", "other.txt")] })
-  await expect(shareNewFile(input, () => undefined, missing.steps).done).rejects.toThrow(/isn't in its Inbox yet/)
+  await expect(shareNewFiles(input, () => undefined, missing.steps).done).rejects.toThrow(/isn't in its Inbox yet/)
   expect(missing.calls.shared).toEqual([])
   const failed = steps({ uploadFails: "The browser terminal limit is reached." })
-  await expect(shareNewFile(input, () => undefined, failed.steps).done).rejects.toThrow(/browser terminal limit/)
+  await expect(shareNewFiles(input, () => undefined, failed.steps).done).rejects.toThrow(/browser terminal limit/)
   expect(failed.calls.shared).toEqual([])
+})
+
+test("several files and folders become one link", async () => {
+  const { calls, steps: fake } = steps({
+    items: [item("old", "photos"), item("folder", "photos (2)"), item("page", "report.html")],
+  })
+  const upload = () => ({ done: Promise.resolve(["/x/photos (2)", "/x/report.html"]), cancel() {} })
+  const files = [{ name: "photos", size: 1 } as File, file]
+  await shareNewFiles({ ...input, files }, () => undefined, { ...fake, upload }).done
+  expect(calls.shared).toEqual([
+    ["machine_1", "folder", "page", { access: "private", hours: 8, workspace: "personal" }],
+  ])
 })
 
 test("canceling cancels the upload", () => {
   const { calls, steps: fake } = steps()
-  shareNewFile(input, () => undefined, fake).cancel()
+  shareNewFiles(input, () => undefined, fake).cancel()
   expect(calls.canceled).toBe(1)
 })
 
@@ -456,4 +476,33 @@ test("a waiting send says what it waits for", () => {
   expect(request({ stored: true })).toBe("Waiting in storage for laptop.")
   expect(request({ stored: true, status: "completed" })).toBeUndefined()
   expect(request({})).toBeUndefined()
+})
+
+test("several files and folders go by their number, one by its name, and a folder is as large as what it holds", () => {
+  const folder: InboxFile = { ...item("d1", "photos"), folder: true, items: 1000, size: 0 }
+  expect(inboxNames([folder])).toBe("photos")
+  expect(inboxNames([item("f1", "a.txt"), item("f2", "b.txt")])).toBe("2 files")
+  expect(inboxNames([folder, folder])).toBe("2 folders")
+  expect(inboxNames([folder, item("f1", "a.txt")])).toBe("2 files and folders")
+  expect(inboxSize(folder)).toBe("1,000+ items")
+  expect(inboxSize({ size: 0, folder: true, items: 1 })).toBe("1 item")
+})
+
+test("a folder on a machine that is not signed in as the person is not carried by the page", async () => {
+  const uploads: unknown[] = []
+  const steps = {
+    request: async () => ({ state: "not_signed_in", sent: 0, size: 5 }),
+    upload: () => uploads.push(1),
+    wait: async () => undefined,
+  } as unknown as Parameters<typeof sendInboxFile>[5]
+  const send = sendInboxFile(
+    homelab,
+    "personal",
+    { ...item("d1", "photos"), folder: true },
+    laptop,
+    () => undefined,
+    steps,
+  )
+  await expect(send.done).rejects.toThrow(/Run pb login there/)
+  expect(uploads).toEqual([])
 })

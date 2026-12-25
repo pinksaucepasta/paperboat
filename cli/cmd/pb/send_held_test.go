@@ -12,12 +12,15 @@ import (
 func TestHeldSendsSayWhatTheyWaitFor(t *testing.T) {
 	r := api.TeamInboxRequest{RequestID: "request_1", Status: "approved", Stored: true, SourceMachineID: "machine_1", HeldMachineID: "machine_1", HeldMachineName: "laptop",
 		DestinationMachineName: "homelab", ExpiresAt: time.Date(2026, 12, 31, 12, 0, 0, 0, time.Local)}
-	if got, want := heldSendText(r, "homelab"), "Waiting on this machine for homelab (request_1). The files arrive when it is back online; this machine must be online then. They are kept until Dec 31 12:00."; got != want {
+	if got, want := heldSendText(r, api.UserMachine{Alias: "homelab"}), "Waiting on this machine for homelab (request_1). The files arrive when it is back online; this machine must be online then. They are kept until Dec 31 12:00."; got != want {
 		t.Errorf("kept here:\n%s\nwant\n%s", got, want)
 	}
 	asked := r
 	asked.Status, asked.HeldMachineID, asked.HeldMachineName = "pending", "machine_2", "nas"
-	if got := heldSendText(asked, "homelab"); !strings.HasPrefix(got, "Waiting on nas for homelab's owner to accept (request_1).") || !strings.Contains(got, "nas must be online then") {
+	if got := heldSendText(r, api.UserMachine{Alias: "homelab", Online: true}); !strings.Contains(got, "The files arrive when Paperboat has started there; this machine must be online then.") {
+		t.Errorf("to a computer whose Paperboat starts: %q", got)
+	}
+	if got := heldSendText(asked, api.UserMachine{Alias: "homelab"}); !strings.HasPrefix(got, "Waiting on nas for homelab's owner to accept (request_1).") || !strings.Contains(got, "nas must be online then") {
 		t.Errorf("kept on another machine until it is accepted: %s", got)
 	}
 	for waiting, want := range map[string]string{

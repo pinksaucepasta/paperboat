@@ -42,6 +42,10 @@ class MachinesModel extends ChangeNotifier {
     state = LoadState.ready;
   }
 
+  /// One of the person's own machines is online and takes files: it can take what is for a phone or an offline computer.
+  bool get canHold =>
+      machines.any((m) => m.filesReady && !m.shared && !m.teamOwned);
+
   Machine? byId(String id) {
     for (final m in all) {
       if (m.id == id) return m;

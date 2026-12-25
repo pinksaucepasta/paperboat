@@ -1070,7 +1070,7 @@ func friendlyAPIError(err error) string {
 			message += "; the team's policy (hold_files) does not allow this machine to hold files for it"
 		}
 		return message
-	case "holder_unavailable": // the server's sentence says what the machine needs
+	case "holder_unavailable", "receiver_key_missing": // the server's sentence says what the machine needs
 		return cmp.Or(apiErr.ServerMessage, apiErr.Message)
 	case "machine_revoked":
 		return "this machine has been disconnected or revoked; repair or reconnect it in the Paperboat dashboard"

@@ -30,7 +30,7 @@ import (
 // testAppScopes is what the Paperboat app's token holds (auth appScopes, cli api.AppScopes).
 var testAppScopes = []string{"account:read", "machines:read", "machines:connect", "session:refresh", "tunnels:read", "inbox:share"}
 
-const inboxShareRoute = "POST /v1/machines/{machine_id}/inbox/{file_id}/share"
+const inboxShareRoute = "POST /v1/machines/{machine_id}/inbox/share"
 
 type sourceLine struct{ file, text string }
 

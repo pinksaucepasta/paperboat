@@ -17,11 +17,12 @@ String filesReason(Machine m, Workspace? workspace) {
 /// Asks which machines and phones get [files], then starts the transfers.
 Future<void> chooseMachineAndSend(
   BuildContext context,
-  List<LocalFile> files,
-) => showSendPicker(
+  List<LocalFile> files, {
+  String? chosen,
+}) => showSendPicker(
   context,
-  title:
-      'Send ${files.length == 1 ? files.first.name : countOf(files.length, 'files')} to',
+  chosen: chosen,
+  title: 'Send ${files.length == 1 ? files.first.name : countPicked(files)} to',
   // Phones belong to the account: a team workspace has none, as in the console.
   phones: AppScope.of(context).workspace.current?.kind != 'team',
   onSend: (machines, phones) =>

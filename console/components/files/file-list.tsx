@@ -1,6 +1,14 @@
 "use client"
 
-import { DownloadSimpleIcon, FolderIcon, LinkIcon, PaperPlaneTiltIcon, TrashIcon } from "@phosphor-icons/react"
+import {
+  DownloadSimpleIcon,
+  FileIcon,
+  FolderIcon,
+  FolderOpenIcon,
+  LinkIcon,
+  PaperPlaneTiltIcon,
+  TrashIcon,
+} from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useDeferredValue } from "react"
@@ -10,7 +18,10 @@ import {
   decideRequest,
   deleteInboxFile,
   fileKeys,
+  inboxNames,
   inboxQuery,
+  inboxSize,
+  maxSharedFiles,
   requestsQuery,
   type InboxFile,
   type InboxRequest,
@@ -20,6 +31,7 @@ import { formatBytes } from "@/lib/format"
 import { useLastCount } from "@/lib/last-count"
 import { RequestFileName } from "@/components/files/request-files"
 import { downloadInboxFile } from "@/components/files/download"
+import { FolderDialog } from "@/components/files/folder-dialog"
 import { SendFilesButton, SendFilesDialog } from "@/components/files/file-dialogs"
 import { DropOverlay, usePageFileDrop } from "@/components/file-drop"
 import { ShareDialog, ShareFileButton } from "@/components/files/share-dialog"
@@ -101,7 +113,11 @@ function MachineInbox({ machineId }: { machineId: string }) {
   const q = useDeferredValue(search.trim().toLowerCase())
   const pages = usePageParam(`files|${q}|${machineId}`)
   const [selected, setSelected] = useShellState<Set<string>>("files/file-list.tsx:selected", new Set())
-  const [deletingSelected, setDeletingSelected] = useShellState("files/file-list.tsx:deletingSelected", false)
+  const [together, setTogether] = useShellState<"share" | "send" | "delete" | null>(
+    "files/file-list.tsx:together",
+    null,
+  )
+  const [opened, setOpened] = useShellState<string | null>("files/file-list.tsx:opened", null)
   const drop = usePageFileDrop()
 
   const offline =
@@ -120,6 +136,7 @@ function MachineInbox({ machineId }: { machineId: string }) {
   const from = (page - 1) * cursorPageSize
   const shown = rows.slice(from, from + cursorPageSize)
   const truncated = inbox.data && inbox.data.total > inbox.data.items.length
+  const openedRow = opened === null ? undefined : rows.find((row) => row.file.id === opened)
   const selectedRows = rows.filter((row) => selected.has(rowKey(row)))
   const allSelected = shown.length > 0 && shown.every((row) => selected.has(rowKey(row)))
   const toggle = (keys: string[], on: boolean) =>
@@ -193,19 +210,39 @@ function MachineInbox({ machineId }: { machineId: string }) {
       ) : (
         <div className="flex flex-col gap-3">
           <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search files" }}>
-            {selectedRows.length > 0 && (
-              <Button
-                variant="secondary"
-                size="lg"
-                className="text-destructive"
-                onClick={() => setDeletingSelected(true)}
-              >
-                <TrashIcon data-icon="inline-start" />
-                Delete {selectedRows.length}
-              </Button>
+            {/* What is selected takes the place of what starts with a new file. */}
+            {selectedRows.length > 0 ? (
+              <>
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  disabled={selectedRows.length > maxSharedFiles}
+                  title={selectedRows.length > maxSharedFiles ? `One link holds at most ${maxSharedFiles}` : undefined}
+                  onClick={() => setTogether("share")}
+                >
+                  <LinkIcon data-icon="inline-start" />
+                  Share {selectedRows.length}
+                </Button>
+                <Button variant="secondary" size="lg" onClick={() => setTogether("send")}>
+                  <PaperPlaneTiltIcon data-icon="inline-start" />
+                  Send {selectedRows.length}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  className="text-destructive"
+                  onClick={() => setTogether("delete")}
+                >
+                  <TrashIcon data-icon="inline-start" />
+                  Delete {selectedRows.length}
+                </Button>
+              </>
+            ) : (
+              <>
+                <ShareFileButton machine={machine} />
+                <SendFilesButton machine={machine} />
+              </>
             )}
-            <ShareFileButton machine={machine} />
-            <SendFilesButton machine={machine} />
           </ListToolbar>
 
           {!(inbox.isError && !inbox.data) && (
@@ -217,7 +254,7 @@ function MachineInbox({ machineId }: { machineId: string }) {
                 "data-selected": selected.has(rowKey(row)) || undefined,
                 className: "data-selected:bg-surface",
               })}
-              menu={(row, draw) => <FileMenu row={row} draw={draw} />}
+              menu={(row, draw) => <FileMenu row={row} draw={draw} onOpen={() => setOpened(row.file.id)} />}
               placeholders={lastRows ?? 12}
               columns={[
                 {
@@ -249,20 +286,31 @@ function MachineInbox({ machineId }: { machineId: string }) {
                   cell: ({ file, machine }) => (
                     <>
                       <div className="flex min-w-0 items-center gap-2">
-                        {/* Clicking a file downloads it from the machine, end-to-end encrypted. */}
+                        {file.folder ? (
+                          <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
+                        ) : (
+                          <FileIcon className="size-4 shrink-0 text-muted-foreground" />
+                        )}
+                        {/* Clicking a file downloads it from the machine, end-to-end encrypted; a folder opens. */}
                         <button
                           type="button"
-                          onClick={() => downloadInboxFile(machine, workspace?.id ?? "personal", file)}
+                          onClick={() =>
+                            file.folder
+                              ? setOpened(file.id)
+                              : downloadInboxFile(machine, workspace?.id ?? "personal", file)
+                          }
                           className="truncate-x text-left font-medium trim-cap after:absolute after:inset-0"
-                          title={`Download ${file.name}`}
+                          title={`${file.folder ? "Open" : "Download"} ${file.name}`}
                         >
                           {file.name}
                         </button>
-                        <DownloadSimpleIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100" />
+                        {!file.folder && (
+                          <DownloadSimpleIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100" />
+                        )}
                       </div>
                       {/* What the hidden columns say, on a phone. */}
                       <div className="mt-1 text-xs text-muted-foreground sm:hidden">
-                        {formatBytes(file.size)} · <Time iso={file.received_at} relative />
+                        {inboxSize(file)} · <Time iso={file.received_at} relative />
                       </div>
                     </>
                   ),
@@ -272,7 +320,7 @@ function MachineInbox({ machineId }: { machineId: string }) {
                   className: "hidden w-[10%] text-right sm:table-cell",
                   cellClassName: "tabular-nums",
                   bar: "w-12",
-                  cell: ({ file }) => formatBytes(file.size),
+                  cell: ({ file }) => inboxSize(file),
                 },
                 {
                   header: "Received",
@@ -295,16 +343,38 @@ function MachineInbox({ machineId }: { machineId: string }) {
             <LoadError what={`${owner.alias}’s Inbox`} error={inbox.error} retry={() => inbox.refetch()} />
           )}
           {truncated && (
-            <p className="text-sm text-muted-foreground">Showing the newest 200 files of {owner.alias}’s Inbox.</p>
+            <p className="text-sm text-muted-foreground">
+              Showing the newest 200 files and folders of {owner.alias}’s Inbox.
+            </p>
           )}
         </div>
       )}
 
+      {openedRow && (
+        <FolderDialog
+          machine={openedRow.machine}
+          folder={openedRow.file}
+          onDownload={() => downloadInboxFile(openedRow.machine, workspace?.id ?? "personal", openedRow.file)}
+          onClose={() => setOpened(null)}
+        />
+      )}
+      {together === "share" && selectedRows.length > 0 && (
+        <ShareDialog
+          source={{ kind: "inbox", machine: owner, files: selectedRows.map((row) => row.file) }}
+          onClose={() => setTogether(null)}
+        />
+      )}
+      {together === "send" && selectedRows.length > 0 && (
+        <SendFilesDialog
+          inbox={{ machine: owner, files: selectedRows.map((row) => row.file) }}
+          onClose={() => setTogether(null)}
+        />
+      )}
       <ConfirmAction
-        open={deletingSelected}
-        onOpenChange={setDeletingSelected}
-        title={`Delete ${selectedRows.length} ${selectedRows.length === 1 ? "file" : "files"}?`}
-        description={`They’re removed from ${owner.alias}’s Inbox. This can’t be undone.`}
+        open={together === "delete" && selectedRows.length > 0}
+        onOpenChange={(open) => setTogether(open ? "delete" : null)}
+        title={`Delete ${inboxNames(selectedRows.map((row) => row.file))}?`}
+        description={`${selectedRows.length === 1 ? "It’s" : "They’re"} removed from ${owner.alias}’s Inbox. This can’t be undone.`}
         action="Delete"
         pending="Deleting…"
         mutation={{
@@ -323,7 +393,16 @@ function MachineInbox({ machineId }: { machineId: string }) {
   )
 }
 
-function FileMenu({ row, draw }: { row: Row; draw: (menu: React.ReactNode) => React.ReactElement }) {
+function FileMenu({
+  row,
+  draw,
+  onOpen,
+}: {
+  row: Row
+  draw: (menu: React.ReactNode) => React.ReactElement
+  /** Shows what a folder holds. */
+  onOpen: () => void
+}) {
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
   const { file, machine } = row
@@ -332,7 +411,15 @@ function FileMenu({ row, draw }: { row: Row; draw: (menu: React.ReactNode) => Re
     null,
   )
 
+  const download = () => downloadInboxFile(machine, workspace?.id ?? "personal", file)
+
   const entries: Entry[] = [
+    ...(file.folder
+      ? ([
+          { kind: "item", label: "Open", icon: FolderOpenIcon, onSelect: onOpen },
+          { kind: "item", label: "Download", icon: DownloadSimpleIcon, onSelect: download },
+        ] satisfies Entry[])
+      : []),
     { kind: "item", label: "Share link…", icon: LinkIcon, onSelect: () => setDialog("share") },
     { kind: "item", label: "Send to…", icon: PaperPlaneTiltIcon, onSelect: () => setDialog("send") },
     { kind: "separator" },
@@ -346,14 +433,14 @@ function FileMenu({ row, draw }: { row: Row; draw: (menu: React.ReactNode) => Re
       dialogs={
         <>
           {dialog === "share" && (
-            <ShareDialog source={{ kind: "inbox", machine, file }} onClose={() => setDialog(null)} />
+            <ShareDialog source={{ kind: "inbox", machine, files: [file] }} onClose={() => setDialog(null)} />
           )}
-          {dialog === "send" && <SendFilesDialog inbox={{ machine, file }} onClose={() => setDialog(null)} />}
+          {dialog === "send" && <SendFilesDialog inbox={{ machine, files: [file] }} onClose={() => setDialog(null)} />}
           <ConfirmAction
             open={dialog === "delete"}
             onOpenChange={(open) => setDialog(open ? "delete" : null)}
             title={`Delete ${file.name}?`}
-            description={`It’s removed from ${machine.alias}’s Inbox. This can’t be undone.`}
+            description={`${file.folder ? "It and everything in it are" : "It’s"} removed from ${machine.alias}’s Inbox. This can’t be undone.`}
             action="Delete"
             pending="Deleting…"
             mutation={{

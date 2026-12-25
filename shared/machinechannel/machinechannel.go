@@ -24,7 +24,7 @@ const (
 	ActionInboxList   = "inbox-list"
 	ActionInboxRead   = "inbox-read"
 	ActionInboxDelete = "inbox-delete"
-	// ActionInboxSend has the machine itself send the file to MachineID, as pb send there does, and answers InboxSend. The
+	// ActionInboxSend has the machine itself send the file or folder to MachineID, as pb send there does, and answers InboxSend. The
 	// first request with a SendID starts the send; the same request again says how far it is.
 	ActionInboxSend = "inbox-send"
 
@@ -47,6 +47,9 @@ type Request struct {
 	FileID string `json:"file_id,omitempty"`
 	Offset int64  `json:"offset,omitempty"`
 	Length int64  `json:"length,omitempty"`
+	// Path goes inside the delivered folder FileID names, slash-separated: ActionInboxList lists that one folder level, and
+	// ActionInboxRead reads that file. A read of the folder itself, without a Path, reads a tar of it.
+	Path string `json:"path,omitempty"`
 	// Etag names the file's content as an earlier InboxRange did; a read continues only that content.
 	Etag string `json:"etag,omitempty"`
 	// SendID, MachineID (the destination) and HolderID (which machine keeps the file while that is offline, "" for the
@@ -89,7 +92,7 @@ type InboxSend struct {
 	Sent  int64  `json:"sent"`
 	Size  int64  `json:"size"`
 	Error string `json:"error,omitempty"` // pb send's error code
-	// Etag and SHA256 (hex) come with InboxSendNotSignedIn.
+	// Etag and SHA256 (hex) come with InboxSendNotSignedIn for a file; without them it is a folder, which no browser carries.
 	Etag   string `json:"etag,omitempty"`
 	SHA256 string `json:"sha256,omitempty"`
 }

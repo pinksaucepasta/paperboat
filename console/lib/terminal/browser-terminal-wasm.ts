@@ -42,7 +42,10 @@ export type BrowserTerminalEvent = {
 /** A request on a machine channel and the answer to an Inbox read (shared/machinechannel on the Go side). */
 export type MachineRequest = {
   action: "inbox-list" | "inbox-read" | "inbox-delete" | "inbox-send" | "terminal-details"
+  /** With `inbox-list`: a folder in the Inbox, whose content is listed. */
   file_id?: string
+  /** Inside the folder `file_id` names, slash-separated: the folder to list or the file to read. A folder read without it is a tar. */
+  path?: string
   offset?: number
   length?: number
   etag?: string
@@ -97,6 +100,14 @@ export type BrowserTerminalAPI = {
   resize(id: string, columns: number, rows: number): Promise<void | { error: string; message: string }>
   ack(id: string, nextSequence: string): Promise<void | { error: string; message: string }>
   hashFile(file: File): Promise<{ sha256: string } | { error: string; message: string }>
+  /** The headers that make a folder's files the tar pb send makes (cli/cmd/browserterminal-wasm/folder.go). */
+  packFolder(request: {
+    platform: string
+    name: string
+    paths: string[]
+    /** -1 for a folder. */
+    sizes: number[]
+  }): Promise<{ layout: string; data: Uint8Array<ArrayBuffer> } | { error: string; message: string }>
   fileRequest(
     id: string,
     request: Record<string, unknown>,
@@ -369,6 +380,7 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
     ack: (id, next) => call("ack", [id, next]),
     // Reads the whole file: 2 GB take longer than the default bound, which would stop the worker under every terminal.
     hashFile: (file) => call("hashFile", [file], 0, undefined, 10 * 60_000),
+    packFolder: (request) => call("packFolder", [JSON.stringify(request)], 0, undefined, 2 * 60_000),
     fileRequest: (id, request) => {
       const bytes = new TextEncoder().encode(JSON.stringify(request)).byteLength
       if (bytes > 48 << 10)

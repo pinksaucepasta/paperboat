@@ -9,6 +9,8 @@ import '../widgets/copy.dart';
 import '../widgets/reason_card.dart';
 import '../widgets/sheets.dart';
 import 'browser_sheet.dart';
+import 'files/choose_machine_sheet.dart';
+import 'files/pick_sheet.dart';
 import 'format.dart';
 import 'machine_detail_screen.dart';
 import 'machine_icon_sheet.dart';
@@ -113,28 +115,43 @@ Future<void> startSendingToAll(
 ) async {
   final model = AppScope.of(context).files;
   final messenger = ScaffoldMessenger.of(context);
-  final sends = <(String, Future<void> Function())>[
-    for (final m in machines) (m.alias, () => model.send(m, files)),
-    for (final p in phones) (p.name, () => model.sendToPhone(p, files)),
+  final later = [
+    for (final m in machines)
+      if (!m.filesReady) m,
+  ];
+  final names = [
+    for (final m in machines) m.alias,
+    for (final p in phones) p.name,
+  ];
+  final sends = <(List<String>, Future<void> Function())>[
+    for (final m in machines)
+      if (m.filesReady) ([m.alias], () => model.send(m, files)),
+    // Together: the files go to the machine that sends them on once.
+    if (later.isNotEmpty)
+      (
+        [for (final m in later) m.alias],
+        () => model.sendLater(later, files),
+      ),
+    for (final p in phones) ([p.name], () => model.sendToPhone(p, files)),
   ];
   final refused = <String>[];
   Object? why;
-  for (final (name, send) in sends) {
+  for (final (to, send) in sends) {
     try {
       await send();
     } catch (e) {
-      refused.add(name);
+      refused.addAll(to);
       why ??= e;
     }
   }
-  final started = sends.length - refused.length;
+  final started = names.length - refused.length;
   showMessageOn(
     messenger,
     [
       if (started > 0)
-        'Sending to ${sends.length == 1 ? sends.single.$1 : countOf(started, 'machines')}',
+        'Sending to ${names.length == 1 ? names.single : countOf(started, 'machines')}',
       if (why != null)
-        sends.length == 1
+        names.length == 1
             ? errorText(why)
             : 'Not sent to ${refused.join(', ')}: ${errorText(why)}',
     ].join('. '),
@@ -144,13 +161,20 @@ Future<void> startSendingToAll(
 /// Picks files and sends them to [machine]; says why instead when it cannot take them. True when a transfer started.
 Future<bool> sendFilesTo(BuildContext context, Machine machine) async {
   final toPhone = machine.phone != null; // a closed phone gets them later
-  if (!toPhone && !machine.filesReady) {
+  final models = AppScope.of(context);
+  final later = machine.canReceiveLater && models.machines.canHold;
+  if (!toPhone && !machine.filesReady && !later) {
     await showWhyBlocked(context, machine, files: true);
     return false;
   }
   try {
-    final files = await AppScope.of(context).files.pick();
+    final files = await pickToSend(context);
     if (files.isEmpty || !context.mounted) return false;
+    if (!toPhone && !machine.filesReady) {
+      // The sheet says what keeps them until the machine is back.
+      await chooseMachineAndSend(context, files, chosen: machine.id);
+      return false;
+    }
     if (toPhone) {
       await startSendingToPhone(
         context,
@@ -186,7 +210,7 @@ class WhyBlocked extends StatelessWidget {
     return ReasonCard(
       icon: switch (why) {
         Blocked.offline => Icons.cloud_off,
-        Blocked.notSetUp => Icons.system_update_alt,
+        Blocked.starting => Icons.hourglass_empty,
         _ => Icons.lock_outline,
       },
       title: text.title,
@@ -208,12 +232,15 @@ Future<void> showWhyBlocked(
   BuildContext context,
   Machine machine, {
   required bool files,
-}) => showSheet<void>(
+}) => showReason(context, WhyBlocked(machine: machine, files: files));
+
+/// A sheet with [card], which says why something cannot be done.
+Future<void> showReason(BuildContext context, Widget card) => showSheet<void>(
   context,
   builder: (sheet) => SafeArea(
     child: Padding(
       padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x6),
-      child: WhyBlocked(machine: machine, files: files),
+      child: card,
     ),
   ),
 );

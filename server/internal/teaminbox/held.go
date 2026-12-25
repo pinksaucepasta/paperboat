@@ -1,6 +1,7 @@
 package teaminbox
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 
@@ -41,13 +42,13 @@ func holderKind(sender, team string) string {
 
 // heldColumns are the machine that keeps request r's files, its name, and why they have not arrived yet: they are still
 // on their way to it (uploading), nobody accepted them (approval), it is offline (holder_offline), nobody who may send
-// files to the computer is signed in to pb on it (holder_signed_out), or the computer is offline (destination_offline).
+// files to the computer is signed in to pb on it (holder_signed_out), or the computer does not take files now (destination_offline).
 var heldColumns = `coalesce(r.held_machine_id,''),coalesce((SELECT h.alias FROM paperboat.user_machines h WHERE h.id=r.held_machine_id),''),
  CASE WHEN r.held_machine_id IS NULL OR r.status NOT IN('pending','approved','consumed') OR r.expires_at<=now() THEN ''
  WHEN NOT r.stored_uploaded THEN 'uploading' WHEN r.status='pending' THEN 'approval'
  WHEN NOT EXISTS(SELECT 1 FROM paperboat.user_machines h WHERE h.id=r.held_machine_id AND h.online) THEN 'holder_offline'
  WHEN NOT EXISTS(SELECT 1 FROM paperboat.user_machines h WHERE h.id=r.held_machine_id AND ` + signedInTo("r.stored_machine_id") + `) THEN 'holder_signed_out'
- WHEN NOT EXISTS(SELECT 1 FROM paperboat.user_machines d WHERE d.id=r.stored_machine_id AND d.online) THEN 'destination_offline'
+ WHEN NOT EXISTS(SELECT 1 FROM paperboat.user_machines d WHERE d.id=r.stored_machine_id AND ` + receiving("d") + `) THEN 'destination_offline'
  ELSE 'delivering' END`
 
 // Holder is a machine that can keep a send for an offline computer. Kind is whose it is, in the policy's words
@@ -108,7 +109,13 @@ func (s *Service) Holders(ctx context.Context, sender, source, destination strin
 		if err != nil || !r.configured || r.receiving() || auth.ScopedToken(ctx).Valid {
 			return err // delivered now, or refused whoever holds it
 		}
-		if out.Stored = r.holder == "" && r.storedPrefix != nil; out.Stored {
+		out.Stored = r.holder == "" && r.storedPrefix != nil
+		if recipient := cmp.Or(r.recipient, sender); !out.Stored || recipient == sender {
+			if err := hasKeyTx(ctx, tx, recipient, destination); err != nil {
+				return err
+			}
+		}
+		if out.Stored {
 			return nil
 		}
 		team, err := machineTeamTx(ctx, tx, destination, r)

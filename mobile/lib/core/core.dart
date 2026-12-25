@@ -157,6 +157,16 @@ abstract class Core {
 
   /// [filesSend] to one of [phones]: the files wait on one of the account's machines until it collects them.
   Future<String> filesSendToPhone(String phoneId, List<LocalFile> files);
+
+  /// [filesSend] to computers that are offline, one transfer each: one of the account's machines gets the files once and
+  /// sends them on, to storage or to a machine that keeps them.
+  Future<List<String>> filesSendLater(
+    List<String> machineIds,
+    List<LocalFile> files,
+  );
+
+  /// What would keep files for these computers while they are offline.
+  Future<List<Keeper>> filesKeepers(List<String> machineIds);
   Future<void> filesCancel(String transferId);
   Future<void> filesRetry(String transferId);
 
@@ -175,20 +185,37 @@ abstract class Core {
   Future<RemoteInbox> machineInbox(String machineId, {String q = ''});
 
   /// Starts copying one Inbox file to this device; progress comes as `transfer` events (`incoming`).
+  /// [path] names a file inside the folder [fileId].
   Future<String> machineInboxDownload(
     String machineId,
     String fileId,
-    String name,
+    String name, {
+    String path = '',
+  });
+
+  /// One level of the folder [fileId] in a machine's Inbox: the folder at [path] inside it, '' for itself.
+  Future<RemoteInbox> machineInboxFolder(
+    String machineId,
+    String fileId,
+    String path,
   );
   Future<DeleteResult> machineInboxDelete(
     String machineId,
     List<String> fileIds,
   );
 
-  /// A link anyone (`public`) or only the signed-in owner (`private`) can open, for [lifetimeHours] hours.
+  /// Has the machine send files and folders to [destinationId] itself; with [sendId], says how far they are.
+  Future<InboxSends> machineInboxSend(
+    String machineId,
+    List<String> fileIds,
+    String destinationId, {
+    String sendId = '',
+  });
+
+  /// One link that anyone (`public`) or only the signed-in owner (`private`) can open, for [lifetimeHours] hours.
   Future<ShareLink> machineInboxShare(
     String machineId,
-    String fileId, {
+    List<String> fileIds, {
     required String accessMode,
     required int lifetimeHours,
   });

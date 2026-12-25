@@ -90,9 +90,9 @@ to after you confirm, or with --yes. A machine that is itself named "all" is rea
 Your phones receive files too, by name or ID, from any machine of yours. A phone whose app is
 closed gets them when Paperboat is opened on it; the sending machine must be online then.
 
-Files for a computer that is offline wait on this machine for up to 7 days, encrypted so that
-only that computer can open them, and arrive when it is back; this machine must be online and
-signed in to pb then. --hold-on names another machine to keep them. A team's policy file says
+Files for a computer that is offline, or whose Paperboat is starting, wait on this machine for up
+to 7 days, encrypted so that only that computer can open them, and arrive when it takes files again;
+this machine must be online and signed in to pb then. --hold-on names another machine to keep them. A team's policy file says
 which machines may (hold_files). pb send list shows what waits; pb send cancel takes it back.
 
 In a team that connected storage (pb team bucket), files for a teammate wait there encrypted instead,

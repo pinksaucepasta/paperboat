@@ -393,6 +393,11 @@ func (c *Core) renameMachine(a arguments) (any, error) {
 	return map[string]any{"name": m.Alias}, nil
 }
 
+// receivesNow is whether files sent to m go there at once, not to storage or a machine that keeps them.
+func receivesNow(m api.UserMachine) bool {
+	return m.Online && m.State == "online" && m.Capabilities.FileReceive.Configured && m.Capabilities.FileReceive.Observed
+}
+
 // phoneRow is a phone of the account as the app shows it; own is this phone's machine id.
 func phoneRow(m api.UserMachine, own string) map[string]any {
 	row := map[string]any{
@@ -414,8 +419,9 @@ func machineRow(m api.UserMachine, domain string, routes map[string]splitdns.Bro
 		// components/files/file-dialogs.tsx:20): the machine is online and runs the host that serves it.
 		"canTerminal": m.Online && m.State == "online" && m.Capabilities.TerminalHost.Configured &&
 			m.Capabilities.TerminalHost.Observed && !m.PolicyOff("terminal"),
-		"canReceiveFiles": m.Online && m.Capabilities.FileReceive.Configured && m.Capabilities.FileReceive.Observed &&
-			!m.PolicyOff("files"),
+		"canReceiveFiles": receivesNow(m) && !m.PolicyOff("files"),
+		// Offline or starting, but files can wait for it, as the console decides (components/files/file-dialogs.tsx usable).
+		"canReceiveLater": !receivesNow(m) && m.State != "revoked" && m.State != "disconnected" && m.Capabilities.FileReceive.Configured && !m.PolicyOff("files"),
 		"terminalBlocked": blocked(m, m.Capabilities.TerminalHost, "terminal"),
 		"filesBlocked":    blocked(m, m.Capabilities.FileReceive, "files"),
 		"canManage":       m.CanManage,
@@ -433,16 +439,16 @@ func machineRow(m api.UserMachine, domain string, routes map[string]splitdns.Bro
 }
 
 // blocked says why an action is unavailable on a machine, so the app can name the fix: "" (available), "offline",
-// "not_allowed" (the access rules turn it off: an owner or admin changes them in the console) or "not_set_up" (the
-// machine's Paperboat service does not run it yet: install or update Paperboat on that machine).
+// "not_allowed" (the access rules turn it off, for this person or for everybody, which is what Configured says: an owner
+// or admin changes them in the console) or "starting" (Paperboat has just started there and has not reported it yet).
 func blocked(m api.UserMachine, capability api.MachineCapability, action string) string {
 	switch {
 	case !m.Online || m.State != "online":
 		return "offline"
-	case m.PolicyOff(action):
+	case m.PolicyOff(action) || !capability.Configured:
 		return "not_allowed"
-	case !capability.Configured || !capability.Observed:
-		return "not_set_up"
+	case !capability.Observed:
+		return "starting"
 	}
 	return ""
 }

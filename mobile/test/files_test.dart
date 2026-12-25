@@ -178,6 +178,8 @@ void main() {
       await openFiles(tester);
       await tester.tap(find.text('Send files'));
       await settle(tester);
+      await tester.tap(find.text('Choose files'));
+      await settle(tester);
       expect(find.text('nas'), findsOneWidget);
       expect(find.text('Pixel'), findsOneWidget);
       expect(find.text('Last seen 2 hours ago'), findsOneWidget);
@@ -235,12 +237,45 @@ void main() {
       await openFiles(tester);
       await tester.tap(find.text('Send files'));
       await settle(tester);
+      await tester.tap(find.text('Choose files'));
+      await settle(tester);
       expect(find.text('Needs one of your machines online'), findsOneWidget);
+      expect(find.byIcon(Icons.info_outline), findsNothing);
       await tester.tap(find.text('Pixel'));
       await settle(tester);
+      expect(find.text('None of your machines is online'), findsOneWidget);
       expect(core.calls, isNot(contains('files.sendToPhone p1')));
     },
   );
+
+  testWidgets('a folder waits for more, then all of it goes to one machine', (
+    tester,
+  ) async {
+    var picks = 0;
+    final core = FakeCore();
+    core.onPick = () async => [
+      picks++ == 0
+          ? const LocalFile(uri: 'tree/1', name: 'photos', folder: true)
+          : const LocalFile(uri: 'doc/2', name: 'note.txt', size: 4),
+    ];
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await tester.tap(find.text('Send files'));
+    await settle(tester);
+    await tester.tap(find.text('Choose a folder'));
+    await settle(tester);
+    expect(core.calls, contains('files.pick folder'));
+    expect(find.text('Send 1 folder'), findsOneWidget);
+    await tester.tap(find.text('Add files'));
+    await settle(tester);
+    expect(find.text('photos'), findsOneWidget);
+    await tester.tap(find.text('Send 2 items'));
+    await settle(tester);
+    expect(find.text('Send 2 items to'), findsOneWidget);
+    await tester.tap(find.text('nas'));
+    await settle(tester);
+    expect(core.calls, contains('files.send m1'));
+  });
 
   testWidgets('send: pick, choose a machine, watch progress, cancel, retry', (
     tester,
@@ -250,6 +285,8 @@ void main() {
     await openFiles(tester);
 
     await tester.tap(find.text('Send files'));
+    await settle(tester);
+    await tester.tap(find.text('Choose files'));
     await settle(tester);
     expect(find.text('Send photo.jpg to'), findsOneWidget);
     expect(find.text('nas'), findsOneWidget);
@@ -300,6 +337,66 @@ void main() {
     await tester.tap(find.text('Clear finished'));
     await settle(tester);
     expect(find.text('To nas · Sent'), findsNothing);
+  });
+
+  testWidgets('files wait for computers that take none now', (tester) async {
+    final core = FakeCore();
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await tester.tap(find.text('Send files'));
+    await settle(tester);
+    await tester.tap(find.text('Choose files'));
+    await settle(tester);
+    expect(find.text('Paperboat is starting'), findsOneWidget);
+    await tester.tap(find.text('pi'));
+    await settle(tester);
+    expect(
+      find.text(
+        'Paperboat is starting on pi. nas keeps the files, encrypted, for up '
+        'to 7 days and sends them when pi is ready. nas must be on at that time.',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byTooltip('Remove pi'));
+    await settle(tester);
+    // nas, laptop and pi; the access rules keep desk out.
+    await tester.tap(find.text('Add all 3'));
+    await settle(tester);
+    expect(
+      find.textContaining('Some computers can’t take files now. nas keeps'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Send to 3 machines'));
+    await settle(tester);
+    expect(core.calls.where((c) => c.startsWith('files.send')), [
+      'files.send m1',
+      'files.sendLater m2 m4',
+    ]);
+    expect(find.text('Sending to 3 machines'), findsOneWidget);
+  });
+
+  testWidgets('nothing keeps the files: the sheet says so and cannot send', (
+    tester,
+  ) async {
+    final core = FakeCore()..keeper = Keeper.new;
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await tester.tap(find.text('Send files'));
+    await settle(tester);
+    await tester.tap(find.text('Choose files'));
+    await settle(tester);
+    await tester.tap(find.text('laptop'));
+    await settle(tester);
+    expect(
+      find.text(
+        'laptop is offline, and no machine that is on can keep the files. Turn '
+        'on a machine signed in to pb, or send when laptop is back.',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Send to laptop'));
+    await settle(tester);
+    expect(core.calls.where((c) => c.startsWith('files.send')), isEmpty);
   });
 
   testWidgets('send to several: a tag, Add all, one more, one taken out', (
@@ -479,8 +576,8 @@ void main() {
       );
       expect(
         find.text(
-          'Paperboat on pi cannot receive files yet. '
-          'Install or update Paperboat on pi.',
+          'Paperboat is starting on pi. Try again in a moment. '
+          'If it stays like this, run pb doctor on pi.',
         ),
         findsOneWidget,
       );

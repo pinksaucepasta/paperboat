@@ -33,6 +33,7 @@ final nas = Machine(
     ),
     MachineService(port: 8080, host: '8080.nas.example.test'),
   ],
+  tags: const ['tag:home', 'tag:prod'],
 );
 
 final laptop = Machine(
@@ -48,6 +49,8 @@ final laptop = Machine(
   lastSeenAt: DateTime.now().subtract(const Duration(hours: 3)),
   canTerminal: true,
   canReceiveFiles: true,
+  canReceiveLater: true,
+  tags: const ['tag:home'],
 );
 
 /// Every detail filled in with values as long as the server's own.
@@ -85,9 +88,10 @@ const desk = Machine(
   dnsName: 'desk.example.test',
   terminalBlocked: Blocked.notAllowed,
   filesBlocked: Blocked.notAllowed,
+  tags: ['tag:office'],
 );
 
-/// Online, with a Paperboat that does not offer files yet.
+/// Online, with a Paperboat that is starting: files can wait for it.
 const pi = Machine(
   id: 'm4',
   alias: 'pi',
@@ -99,7 +103,9 @@ const pi = Machine(
   address: '100.127.0.8',
   dnsName: 'pi.example.test',
   canTerminal: true,
-  filesBlocked: Blocked.notSetUp,
+  canReceiveLater: true,
+  filesBlocked: Blocked.starting,
+  tags: ['tag:home'],
 );
 
 const _mb = 1000000;
@@ -684,6 +690,25 @@ class FakeCore implements Core {
     return 't1';
   }
 
+  /// What `files.keepers` answers for each computer: nas keeps the files.
+  Keeper Function(String id) keeper = (id) => Keeper(id, holder: 'nas');
+
+  @override
+  Future<List<Keeper>> filesKeepers(List<String> machineIds) async => [
+    for (final id in machineIds) keeper(id),
+  ];
+
+  @override
+  Future<List<String>> filesSendLater(
+    List<String> machineIds,
+    List<LocalFile> files,
+  ) async {
+    calls.add('files.sendLater ${machineIds.join(' ')}');
+    final error = sendError;
+    if (error != null) throw error;
+    return [for (final id in machineIds) 'later-$id'];
+  }
+
   @override
   Future<void> filesCancel(String transferId) async =>
       calls.add('files.cancel $transferId');
@@ -749,10 +774,28 @@ class FakeCore implements Core {
   Future<String> machineInboxDownload(
     String machineId,
     String fileId,
-    String name,
-  ) async {
-    calls.add('machines.inboxDownload $machineId $fileId');
+    String name, {
+    String path = '',
+  }) async {
+    calls.add(
+      'machines.inboxDownload $machineId $fileId${path.isEmpty ? '' : ' $path'}',
+    );
     return 'd1';
+  }
+
+  /// What `machines.inboxFolder` answers, by the path inside the folder.
+  var remoteFolders = <String, List<RemoteFile>>{};
+
+  @override
+  Future<RemoteInbox> machineInboxFolder(
+    String machineId,
+    String fileId,
+    String path,
+  ) async {
+    calls.add('machines.inboxFolder $machineId $fileId $path');
+    final items = remoteFolders[path];
+    if (items == null) throw failure('not_found', 'It was removed.');
+    return RemoteInbox(items, total: items.length);
   }
 
   @override
@@ -765,17 +808,37 @@ class FakeCore implements Core {
   }
 
   @override
+  Future<InboxSends> machineInboxSend(
+    String machineId,
+    List<String> fileIds,
+    String destinationId, {
+    String sendId = '',
+  }) async {
+    calls.add(
+      'machines.inboxSend $machineId ${fileIds.join(',')} $destinationId $sendId'
+          .trim(),
+    );
+    return InboxSends('s1', [
+      for (final id in fileIds)
+        (id: id, state: sendStates.removeAt(0), error: ''),
+    ]);
+  }
+
+  /// The states the next asks of `machines.inboxSend` answer, one per file.
+  var sendStates = <String>[];
+
+  @override
   Future<ShareLink> machineInboxShare(
     String machineId,
-    String fileId, {
+    List<String> fileIds, {
     required String accessMode,
     required int lifetimeHours,
   }) async {
     calls.add(
-      'machines.inboxShare $machineId $fileId $accessMode $lifetimeHours',
+      'machines.inboxShare $machineId ${fileIds.join(',')} $accessMode $lifetimeHours',
     );
     return ShareLink(
-      url: 'https://share.example.test/f/$fileId',
+      url: 'https://share.example.test/f/${fileIds.first}',
       expiresAt: DateTime.utc(2030),
       accessMode: accessMode,
     );

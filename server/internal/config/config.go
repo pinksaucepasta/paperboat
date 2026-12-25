@@ -386,7 +386,7 @@ type TestFixtures struct {
 
 type Tunnel struct {
 	BaseDomain string `json:"base_domain"`
-	// SharedFileMaxBytes is the largest Inbox file that can be shared as a link.
+	// SharedFileMaxBytes is the largest Inbox file or folder that can be shared as a link.
 	SharedFileMaxBytes int64 `json:"shared_file_max_bytes"`
 	// ReservedSubdomains are labels under BaseDomain no tunnel owner may choose as their address (our own
 	// hostnames and names that read as official). Replacing the list in the configuration replaces these.

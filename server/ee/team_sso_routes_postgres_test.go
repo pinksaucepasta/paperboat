@@ -240,7 +240,7 @@ func ssoBodies() map[string]string {
 		"PUT /v1/machines/{machine_id}/front-desk":                                 `{"port":8080,"scheme":"http"}`,
 		"POST /v1/machines/{machine_id}/inbox/native":                              `{"operation":"list"}`,
 		"POST /v1/machines/{machine_id}/inbox/{file_id}/send":                      `{"app_id":"machine_ssowalk_phone"}`,
-		"POST /v1/machines/{machine_id}/inbox/{file_id}/share":                     `{"expires_at":"` + soon + `"}`,
+		"POST /v1/machines/{machine_id}/inbox/share":                               `{"file_ids":["0123456789abcdef"],"expires_at":"` + soon + `"}`,
 		"POST /v1/machines/{machine_id}/machine-installations":                     `{"verifier":"` + strings.Repeat("v", 43) + `","public_identity_key":"` + raw(32) + `","installation_generation":1}`,
 		"POST /v1/machines/{machine_id}/maintenance-approvals":                     `{"action":"update","target_version":"1.2.3"}`,
 		"PUT /v1/machines/{machine_id}/private-access-policy":                      `{"expected_generation":1,"personal_auto_enabled":true}`,

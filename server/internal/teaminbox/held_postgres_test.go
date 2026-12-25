@@ -194,6 +194,52 @@ func TestPostgresHeldForOneselfOnTheSendingMachine(t *testing.T) {
 	}
 }
 
+// A computer that is online but does not take files yet (its Paperboat is starting) gets them like one that was offline.
+func TestPostgresHeldUntilTheComputerTakesFiles(t *testing.T) {
+	f := newStoredFixture(t)
+	f.b.missing = true
+	mine := "own_" + f.destination
+	f.machine(mine, f.sender, true)
+	f.exec(`UPDATE paperboat.user_machines SET observed_capabilities='{}' WHERE id=$1`, mine)
+	f.signIn(f.source, f.sender)
+	in := f.input()
+	in.DestinationMachineID = mine
+
+	var key []byte
+	if err := f.db.SQL().QueryRowContext(f.ctx, `DELETE FROM paperboat.environment_vault_hosts WHERE machine_id=$1 RETURNING host_public`, mine).Scan(&key); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.Holders(f.ctx, f.sender, f.source, mine); !errors.Is(err, ErrNoKey) {
+		t.Errorf("who can keep files nobody could open = %v, want ErrNoKey", err)
+	}
+	if _, err := f.s.Create(f.ctx, in); !errors.Is(err, ErrNoKey) {
+		t.Errorf("a send nobody could open = %v, want ErrNoKey", err)
+	}
+	f.exec(`INSERT INTO paperboat.environment_vault_hosts(machine_id,account_id,installation_generation,host_key_generation,host_public) VALUES($1,$2,1,1,$3)`, mine, f.sender, key)
+
+	list, err := f.s.Holders(f.ctx, f.sender, f.source, mine)
+	if err != nil || !slices.ContainsFunc(list.Holders, func(h Holder) bool { return h.MachineID == f.source }) {
+		t.Fatalf("holders = %+v, %v", list, err)
+	}
+	r, err := f.s.Create(f.ctx, in)
+	if err != nil || r.Status != "approved" || r.HeldMachineID != f.source {
+		t.Fatalf("create = %+v, %v", r, err)
+	}
+	f.keep(r, mine)
+	if waiting, state := f.waiting(r.RequestID), f.state(f.source, r.RequestID); waiting != "destination_offline" || state != HeldWaits {
+		t.Errorf("before it takes files: %q, the holder does %q", waiting, state)
+	}
+	woken := f.woken(f.source)
+	f.exec(`UPDATE paperboat.user_machines SET observed_capabilities=ARRAY['file_receive'] WHERE id=$1`, mine)
+	if f.woken(f.source) == woken {
+		t.Error("the holder does not hear that the computer takes files")
+	}
+	if leg, err := f.s.PushHeld(f.ctx, f.source, "signin_"+f.source, r.RequestID); err != nil || leg.MachineID != mine {
+		t.Fatalf("push = %+v, %v", leg, err)
+	}
+	f.received(r, mine)
+}
+
 // received is the computer opening what was handed over.
 func (f *storedFixture) received(r Request, machine string) {
 	f.t.Helper()

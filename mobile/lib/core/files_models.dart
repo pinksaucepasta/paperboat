@@ -27,7 +27,35 @@ class Phone {
   final DateTime? lastSeenAt;
 }
 
-/// One file in a machine's Inbox, as `machines.inbox` lists it.
+/// What keeps files for a computer that is offline: storage, or the machine [holder]; neither when nothing can.
+@immutable
+class Keeper {
+  const Keeper(
+    this.id, {
+    this.stored = false,
+    this.holder = '',
+    this.notAllowed = false,
+  });
+
+  factory Keeper.fromJson(Json j) => Keeper(
+    asText(j['id']) ?? '',
+    stored: j['stored'] == true,
+    holder: asText(j['holder']) ?? '',
+    notAllowed: j['notAllowed'] == true,
+  );
+
+  /// The computer that is offline.
+  final String id;
+  final bool stored;
+  final String holder;
+
+  /// A machine could, but the team's policy does not let it.
+  final bool notAllowed;
+
+  bool get keeps => stored || holder.isNotEmpty;
+}
+
+/// One file or folder in a machine's Inbox, as `machines.inbox` lists it.
 @immutable
 class RemoteFile {
   const RemoteFile({
@@ -35,6 +63,8 @@ class RemoteFile {
     required this.name,
     this.size = -1,
     this.receivedAt,
+    this.folder = false,
+    this.items = 0,
   });
 
   factory RemoteFile.fromJson(Json j) => RemoteFile(
@@ -42,12 +72,18 @@ class RemoteFile {
     name: asText(j['name']) ?? '',
     size: asInt(j['size'], -1),
     receivedAt: DateTime.tryParse(asText(j['receivedAt']) ?? ''),
+    folder: j['folder'] == true,
+    items: asInt(j['items']),
   );
 
   final String id;
   final String name;
   final int size;
   final DateTime? receivedAt;
+  final bool folder;
+
+  /// What a folder holds itself, counted up to 1,000.
+  final int items;
 }
 
 /// The newest files of a machine's Inbox; [truncated] when it holds more than [items] shows.
@@ -89,7 +125,39 @@ class DeleteResult {
   final List<({String id, String code, String message})> failed;
 }
 
-/// A link to one Inbox file, from `machines.inboxShare`.
+/// What several files and folders are called together; one goes by its name.
+String namesOf(List<RemoteFile> files) {
+  if (files.length == 1) return files.first.name;
+  final folders = files.where((f) => f.folder).length;
+  return '${files.length} ${folders == 0
+      ? 'files'
+      : folders == files.length
+      ? 'folders'
+      : 'files and folders'}';
+}
+
+/// The most files and folders one link leads to, and one send takes.
+const maxTogether = 100;
+
+/// How far a machine is with sending its Inbox files to another one, from `machines.inboxSend`.
+@immutable
+class InboxSends {
+  const InboxSends(this.sendId, this.sends);
+
+  factory InboxSends.fromJson(Json j) => InboxSends(asText(j['sendId']) ?? '', [
+    for (final s in asJsonList(j['sends']))
+      (
+        id: asText(s['id']) ?? '',
+        state: asText(s['state']) ?? 'unknown',
+        error: asText(s['error']) ?? '',
+      ),
+  ]);
+
+  final String sendId;
+  final List<({String id, String state, String error})> sends;
+}
+
+/// A link to files and folders of an Inbox, from `machines.inboxShare`.
 @immutable
 class ShareLink {
   const ShareLink({required this.url, this.expiresAt, this.accessMode = ''});

@@ -2712,6 +2712,7 @@ flush_status
 flushing
 focus_events
 folder
+folder_refused
 folders
 follow
 followed
@@ -3234,6 +3235,7 @@ inbox_range_end
 inbox_read
 inbox_request
 inbox_requests
+inbox_send
 inbox_size
 inbox_state
 inbox_unavailable
@@ -6066,6 +6068,7 @@ receive
 received
 received_at
 receiver
+receiver_key_missing
 receives
 receiving
 recent_events
@@ -7266,6 +7269,7 @@ shared_file_max_bytes
 shared_output
 shared_payload_parents
 shared_secret
+sharedfolder
 shares
 sharing
 sharing_id

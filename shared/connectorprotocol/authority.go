@@ -134,7 +134,7 @@ func wireHostnamePattern(value string) bool {
 }
 
 func validateWireConfigRoute(route ConfigRoute) error {
-	if ValidateIdentifier(route.ID) != nil || strings.TrimSpace(route.Name) != route.Name || len(route.Name) == 0 || len(route.Name) > 80 || strings.TrimSpace(route.OriginAddress) != route.OriginAddress || len(route.OriginAddress) == 0 || len(route.OriginAddress) > 512 || strings.ContainsAny(route.OriginAddress, "\r\n@") {
+	if ValidateIdentifier(route.ID) != nil || strings.TrimSpace(route.Name) != route.Name || len(route.Name) == 0 || len(route.Name) > 80 || strings.TrimSpace(route.OriginAddress) != route.OriginAddress || !ValidOriginAddressSize(route.OriginScheme, route.OriginAddress) || strings.ContainsAny(route.OriginAddress, "\r\n@") {
 		return ErrInvalidInput
 	}
 	if (route.Protocol == "udp") != (route.OriginScheme == "udp") || route.ProxyProtocol != "" && (route.Protocol != "udp" || route.ProxyProtocol != "first" && route.ProxyProtocol != "every") {

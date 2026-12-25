@@ -48,12 +48,12 @@ enum Blocked {
   notAllowed,
 
   /// Paperboat on the machine does not offer it: install or update Paperboat there.
-  notSetUp;
+  starting;
 
   static Blocked parse(Object? value) => switch (value) {
     'offline' => offline,
     'not_allowed' => notAllowed,
-    'not_set_up' => notSetUp,
+    'starting' => starting,
     _ => none,
   };
 }
@@ -209,6 +209,7 @@ class Machine {
     this.lastSeenAt,
     this.canTerminal = false,
     this.canReceiveFiles = false,
+    this.canReceiveLater = false,
     this.terminalBlocked = Blocked.none,
     this.filesBlocked = Blocked.none,
     this.shared = false,
@@ -241,6 +242,7 @@ class Machine {
     lastSeenAt: DateTime.tryParse(asText(j['lastSeenAt']) ?? ''),
     canTerminal: j['canTerminal'] == true,
     canReceiveFiles: j['canReceiveFiles'] == true,
+    canReceiveLater: j['canReceiveLater'] == true,
     terminalBlocked: Blocked.parse(j['terminalBlocked']),
     filesBlocked: Blocked.parse(j['filesBlocked']),
     shared: j['shared'] == true,
@@ -300,6 +302,9 @@ class Machine {
   final DateTime? lastSeenAt;
   final bool canTerminal;
   final bool canReceiveFiles;
+
+  /// It is offline, and files can wait for it.
+  final bool canReceiveLater;
   final Blocked terminalBlocked;
   final Blocked filesBlocked;
   final bool shared;
@@ -354,7 +359,7 @@ class Machine {
   Blocked _why(bool can, Blocked reason) {
     if (!online) return Blocked.offline;
     if (can) return Blocked.none;
-    return reason == Blocked.none ? Blocked.notSetUp : reason;
+    return reason == Blocked.none ? Blocked.starting : reason;
   }
 }
 
@@ -626,21 +631,44 @@ class TerminalOpen {
 
 @immutable
 class LocalFile {
-  const LocalFile({required this.uri, required this.name, this.size = -1});
+  const LocalFile({
+    required this.uri,
+    required this.name,
+    this.size = -1,
+    this.folder = false,
+  });
 
   factory LocalFile.fromJson(Json j) => LocalFile(
     uri: asText(j['uri']) ?? '',
     name: asText(j['name']) ?? '',
     size: asInt(j['size'], -1),
+    folder: j['folder'] == true,
   );
 
-  Json toJson() => {'uri': uri, 'name': name, 'size': size};
+  Json toJson() => {
+    'uri': uri,
+    'name': name,
+    'size': size,
+    if (folder) 'folder': true,
+  };
 
   final String uri;
   final String name;
 
-  /// Bytes, or -1 when Android does not say.
+  /// Bytes, or -1 when Android does not say, as for a folder.
   final int size;
+  final bool folder;
+}
+
+/// "3 files", "1 folder", or "3 items" when there are both.
+String countPicked(List<LocalFile> files) {
+  final folders = files.where((f) => f.folder).length;
+  final noun = folders == 0
+      ? 'file'
+      : folders == files.length
+      ? 'folder'
+      : 'item';
+  return '${files.length} $noun${files.length == 1 ? '' : 's'}';
 }
 
 @immutable

@@ -338,11 +338,19 @@ pass(
   await goto("/")
 }
 
-// 6) Share a file / Send files on /files.
+// 6) Share a file or folder / Send files on /files.
 for (const way of ["back", "forward", "esc", "close"]) {
-  await dialogRound("files-share", "/files", "Files", way, "Share a file", "Share a file", async () => {
-    await sleep(500)
-  })
+  await dialogRound(
+    "files-share",
+    "/files",
+    "Files",
+    way,
+    "Share a file or folder",
+    "Share a file or folder",
+    async () => {
+      await sleep(500)
+    },
+  )
   await dialogRound("files-send", "/files", "Files", way, "Send files", "Send files", async () => {
     await sleep(500)
   })

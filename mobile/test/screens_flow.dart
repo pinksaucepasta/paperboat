@@ -622,10 +622,17 @@ Future<List<String>> screensFlow(
     );
     await shot('18-files-sending');
     await tap(find.text('Send files'));
+    await shot('19-files-choose-what');
+    await tap(find.text('Choose files'));
     await shot('19-files-choose-machine');
-    await tap(find.text('Add all 3'));
+    await tap(find.widgetWithText(FilterChip, 'home'));
+    await shot('19-files-choose-tag-on');
+    await tap(find.widgetWithText(FilterChip, 'home'));
+    await tap(find.text('Add all 5'));
     await shot('19a-files-chosen');
     await tap(find.byTooltip('Remove nas'));
+    await tap(find.byTooltip('Remove laptop'));
+    await tap(find.byTooltip('Remove pi'));
     await tap(find.byTooltip('Remove Pixel 9'));
     await tap(find.text('Send to Galaxy Tab'));
     core.emit(
@@ -642,6 +649,37 @@ Future<List<String>> screensFlow(
       ),
     );
     await shot('19b-files-sent-to-phone');
+  });
+
+  // Many machines and tags: the tags leave the list its room.
+  await step(() async {
+    const tags = [
+      'backup', 'build', 'ci', 'db', 'edge', 'gpu', //
+      'home', 'office', 'prod', 'staging', 'test', 'web',
+    ];
+    core = home()
+      ..onMachines = () async => MachineList([
+        for (var i = 0; i < 40; i++)
+          Machine(
+            id: 'many$i',
+            alias: '${tags[i % 12]}-${i ~/ 12 + 1}',
+            online: i % 5 != 4,
+            platform: 'linux',
+            deviceType: 'server',
+            canReceiveFiles: i % 5 != 4,
+            canReceiveLater: i % 5 == 4,
+            lastSeenAt: DateTime.now().subtract(Duration(hours: i + 1)),
+            tags: ['tag:${tags[i % 12]}', 'tag:${tags[(i + 5) % 12]}'],
+          ),
+      ]);
+    await boot(core);
+    await goTo('Files');
+    await tap(find.text('Send files'));
+    await tap(find.text('Choose files'));
+    await shot('19d-files-choose-of-40');
+    await tap(find.widgetWithText(FilterChip, 'backup'));
+    await tap(find.textContaining('Add all'));
+    await shot('19d-files-chosen-of-40');
   });
 
   await step(() async {
