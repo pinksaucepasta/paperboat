@@ -1,10 +1,10 @@
 "use client"
 
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQueryClient, type QueryKey } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { meQuery, useApiQuery, useMachines, usePhones, useWorkspace } from "@/lib/api"
+import { cancelPhoneSend, meQuery, useApiQuery, useMachines, usePhones, useWorkspace } from "@/lib/api"
 import { cancelRequest, fileKeys, requestsQuery, waitingText, type InboxRequest } from "@/lib/files"
-import { waitingFiles, type PhoneMachine } from "@/lib/phones"
+import type { PhoneMachine } from "@/lib/phones"
 import { RequestFileName } from "@/components/files/request-files"
 import { formatBytes } from "@/lib/format"
 import { pauseText, transferModesLive } from "@/lib/transfer-mode"
@@ -16,8 +16,8 @@ import { SectionHeading } from "@/components/section"
 /**
  * Transfers in progress (approved Team Inbox requests that are sending, paused or failed), to or
  * from your machines, with how far each got. Paused ones say what they wait for. Files that a machine or storage keeps
- * for a computer that is offline are listed until they arrive; their sender can cancel them. Files a phone has not
- * collected are one line per phone: the server knows how many they are and where, not their names.
+ * for a computer that is offline are listed until they arrive; their sender can cancel them. So are
+ * files a phone has not collected.
  */
 export function Transfers({ scope }: { scope?: string | null }) {
   const workspace = useWorkspace()
@@ -28,7 +28,11 @@ export function Transfers({ scope }: { scope?: string | null }) {
     enabled: Boolean(workspace) && transferModesLive.progress,
   })
   const phones = usePhones(workspace?.kind === "personal")
-  const waiting = (phones.data ?? []).filter((phone) => phone.phone.waiting_files > 0 && (!scope || phone.id === scope))
+  const waiting = (phones.data ?? []).flatMap((phone) =>
+    phone.phone.waiting
+      .filter((send) => !scope || phone.id === scope || send.machine_id === scope)
+      .map((send) => ({ phone, send })),
+  )
   const now = useNow(60_000)
   // A failed transfer stays listed only until its request expires; after that it can't be retried.
   const running = (requests.data ?? []).filter(
@@ -56,8 +60,8 @@ export function Transfers({ scope }: { scope?: string | null }) {
             mine={request.sender_account === me?.id}
           />
         ))}
-        {waiting.map((phone) => (
-          <PhoneRow key={phone.id} phone={phone} />
+        {waiting.map(({ phone, send }) => (
+          <PhoneRow key={send.id} phone={phone} send={send} />
         ))}
       </div>
     </div>
@@ -69,6 +73,7 @@ const waits = (request: InboxRequest, account?: string) =>
   Boolean(waitingText(request, "")) && (request.status !== "pending" || request.sender_account === account)
 
 function TransferRow({ request, from, to, mine }: { request: InboxRequest; from: string; to: string; mine: boolean }) {
+  const workspace = useWorkspace()
   const waiting = waitingText(request, to)
   const total = request.total_bytes
   const done = request.committed_bytes ?? 0
@@ -84,7 +89,9 @@ function TransferRow({ request, from, to, mine }: { request: InboxRequest; from:
             {formatBytes(total)} · {waiting}
           </span>
         </div>
-        {mine && <CancelSend request={request} to={to} />}
+        {mine && (
+          <Cancel call={() => cancelRequest(request)} changed={fileKeys.requests(workspace?.id ?? "")} to={to} />
+        )}
       </div>
     )
   return (
@@ -103,29 +110,40 @@ function TransferRow({ request, from, to, mine }: { request: InboxRequest; from:
   )
 }
 
-function PhoneRow({ phone }: { phone: PhoneMachine }) {
-  const on = phone.phone.waiting_on.join(", ")
+/** Files the phone has not collected yet, on the machine that keeps them. */
+function PhoneRow({ phone, send }: { phone: PhoneMachine; send: PhoneMachine["phone"]["waiting"][number] }) {
   return (
-    <div className="flex flex-col gap-1 py-3 text-sm">
-      <div className="flex min-w-0 items-baseline gap-1">
-        <span className="shrink-0">{waitingFiles(phone)}</span>
-        <span className="truncate text-muted-foreground">to {phone.alias}</span>
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 text-sm">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex min-w-0 items-baseline gap-1">
+          <RequestFileName
+            request={{
+              request_id: send.id,
+              file_count: send.file_count,
+              total_bytes: send.total_bytes,
+              stored: false,
+              phone: true,
+            }}
+          />
+          <span className="shrink-0 text-muted-foreground">to {phone.alias}</span>
+        </div>
+        <span className="text-xs text-muted-foreground">
+          {formatBytes(send.total_bytes)} · Waiting on {send.machine_name}, which must be on. If they do not arrive,
+          open Paperboat on {phone.alias}.
+        </span>
       </div>
-      <span className="text-xs text-muted-foreground">
-        {formatBytes(phone.phone.waiting_bytes)} · Waiting on {on}, which must be on. If they do not arrive, open
-        Paperboat on {phone.alias}.
-      </span>
+      <Cancel call={() => cancelPhoneSend(phone.id, send.id)} changed={["machines"]} to={phone.alias} />
     </div>
   )
 }
 
-function CancelSend({ request, to }: { request: InboxRequest; to: string }) {
+/** Cancel beside files that wait; `changed` names the list to read again. */
+function Cancel({ call, changed, to }: { call: () => Promise<unknown>; changed: QueryKey; to: string }) {
   const queryClient = useQueryClient()
-  const workspace = useWorkspace()
   const cancel = useMutation({
-    mutationFn: () => cancelRequest(request),
+    mutationFn: call,
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: fileKeys.requests(workspace?.id ?? "") })
+      await queryClient.invalidateQueries({ queryKey: changed })
       toast.success(`Canceled. ${to} doesn’t get the files.`)
     },
     onError: (error) => errorToast("Couldn’t cancel the send", error),

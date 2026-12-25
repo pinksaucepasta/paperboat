@@ -338,6 +338,7 @@ github.com/pinksaucepasta/paperboat/server/internal/ownstorage
 github.com/pinksaucepasta/paperboat/server/internal/peeridentity
 github.com/pinksaucepasta/paperboat/server/internal/peersessions
 github.com/pinksaucepasta/paperboat/server/internal/perf
+github.com/pinksaucepasta/paperboat/server/internal/phonewake
 github.com/pinksaucepasta/paperboat/server/internal/planlimits
 github.com/pinksaucepasta/paperboat/server/internal/posthogcapture
 github.com/pinksaucepasta/paperboat/server/internal/posthogquery

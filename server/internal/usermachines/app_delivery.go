@@ -341,6 +341,15 @@ func (s *Service) FinishAppDelivery(ctx context.Context, userID, appID, delivery
 	return nil
 }
 
+// CancelAppDelivery forgets one send that waits for one of the user's phones; the machine that keeps it deletes it when it
+// asks next which of its deliveries ended.
+func (s *Service) CancelAppDelivery(ctx context.Context, userID, appID, deliveryID string) error {
+	if err := s.requireApp(ctx, userID, appID); err != nil {
+		return err
+	}
+	return s.FinishAppDelivery(ctx, userID, appID, deliveryID)
+}
+
 // appHoldMachine is appDeliveryMachine for a machine the policy lets keep files for the user's phones.
 func (s *Service) appHoldMachine(ctx context.Context, userID, machineID string) (dbsqlc.UserMachine, error) {
 	machine, err := s.appDeliveryMachine(ctx, userID, machineID)

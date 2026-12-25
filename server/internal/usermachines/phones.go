@@ -26,6 +26,8 @@ type Phone struct {
 	WaitingFiles int       `json:"waiting_files"`
 	WaitingBytes int64     `json:"waiting_bytes"`
 	WaitingOn    []string  `json:"waiting_on"` // those machines' names
+	// Waiting is each send that waits, oldest first.
+	Waiting []AppDelivery `json:"waiting"`
 }
 
 // PhoneDevice is what a phone says it runs on. A field it has not reported is left out.
@@ -77,8 +79,9 @@ func phones(ctx context.Context, tx *db.Tx, userID string, ids []string, seen ti
 		return nil, nil
 	}
 	rows, err := tx.Query(ctx, `SELECT p.id,p.name,p.os,coalesce(s.last_used_at>$3,false),s.last_used_at,s.approved_at,
- coalesce(p.model,''),coalesce(p.os_version,''),coalesce(p.app_version,''),coalesce(w.files,0),coalesce(w.bytes,0),coalesce(w.machines,'') FROM`+signedInPhone+`
- LEFT JOIN LATERAL (SELECT sum(d.file_count)::bigint AS files,sum(d.total_bytes)::bigint AS bytes,string_agg(DISTINCT m.alias,',') AS machines
+ coalesce(p.model,''),coalesce(p.os_version,''),coalesce(p.app_version,''),coalesce(w.files,0),coalesce(w.bytes,0),coalesce(w.machines,''),coalesce(w.waiting,'[]') FROM`+signedInPhone+`
+ LEFT JOIN LATERAL (SELECT sum(d.file_count)::bigint AS files,sum(d.total_bytes)::bigint AS bytes,string_agg(DISTINCT m.alias,',') AS machines,
+   json_agg(json_build_object('id',d.id,'machine_id',m.id,'machine_name',m.alias,'file_count',d.file_count,'total_bytes',d.total_bytes,'expires_at',d.expires_at) ORDER BY d.created_at,d.id) AS waiting
   FROM phone_deliveries d JOIN user_machines m ON m.id=d.source_machine_id WHERE d.phone_id=p.id AND d.expires_at>now() AND `+appDeliveryAllowed+`) w ON true
  WHERE p.user_id=$1 AND p.id=ANY($2::text[])`, userID, ids, seen)
 	if err != nil {
@@ -93,10 +96,14 @@ func phones(ctx context.Context, tx *db.Tx, userID string, ids []string, seen ti
 			Availability:       AvailabilityPolicy{Schema: AvailabilityPolicySchemaV1, DesiredMode: "allow_sleep", Status: "unsupported", UpdateHealth: "unknown"},
 			RuntimeDiagnostics: RuntimeDiagnostics{WorkerGeneration: 1, WorkerServiceScope: "unknown", ConnectorState: "unavailable"},
 			Phone:              &Phone{WaitingOn: []string{}}}
+		var waiting []byte
 		var lastUsed sql.NullTime
 		var machines string // comma-separated: a machine's name has none
 		if err := rows.Scan(&m.ID, &m.Alias, &m.Platform, &m.Online, &lastUsed, &m.Phone.SignedInAt, &m.Phone.Model, &m.Phone.OSVersion, &m.Phone.AppVersion,
-			&m.Phone.WaitingFiles, &m.Phone.WaitingBytes, &machines); err != nil {
+			&m.Phone.WaitingFiles, &m.Phone.WaitingBytes, &machines, &waiting); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(waiting, &m.Phone.Waiting); err != nil {
 			return nil, err
 		}
 		m.Phone.SignedInAt = m.Phone.SignedInAt.UTC()

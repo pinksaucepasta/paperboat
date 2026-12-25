@@ -89,7 +89,7 @@ var ssoElsewhere = map[string]string{
 	"/oauth2/": ssoSignIn, "/v1/auth/": ssoSignIn, "/v1/browser-access/i": ssoSignIn,
 	"/v1/operator/": ssoOperator, "/v1/operations/status/nodes": ssoOperator,
 	"/v1/account": ssoOwn, "/v1/me": ssoOwn, "/v1/e2ee/": ssoOwn, "/v1/endpoints/": ssoOwn, "/v1/github/": ssoOwn, "/v1/mcp-": ssoOwn, "/v1/peer-": ssoOwn,
-	"/v1/billing/workspaces/personal": ssoOwn, "/v1/diagnostic-upload-intents": ssoOwn, "/v1/transfer-destination-default": ssoOwn, "/v1/apps/{app_id}/device": ssoOwn, "/v1/apps/{app_id}/deliveries/{delivery_id}/held": ssoOwn, "GET /v1/selfhost/ports": ssoPublic, "/v1/app-deliveries": ssoOwn,
+	"/v1/billing/workspaces/personal": ssoOwn, "/v1/diagnostic-upload-intents": ssoOwn, "/v1/transfer-destination-default": ssoOwn, "/v1/apps/{app_id}/device": ssoOwn, "/v1/apps/{app_id}/deliveries": ssoOwn, "GET /v1/selfhost/ports": ssoPublic, "/v1/app-deliveries": ssoOwn,
 	"/v1/file-transfer-sessions/release": ssoOwn, "/v1/operation-access-sessions/release": ssoOwn,
 	"/v1/environment-vault": ssoOwnVault, "/v1/environment/grants": ssoOwnVault, "GET /v1/environment/scopes": ssoOwnVault, "POST /v1/environment/teams": ssoOwnVault,
 	"/v1/environment/users/": ssoOwnVault, "/v1/environment/rotate-personal": ssoOwnVault,

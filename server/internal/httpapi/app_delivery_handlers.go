@@ -30,6 +30,7 @@ func registerAppDeliveryRoutes(mux *http.ServeMux, opts Options) {
 	mux.Handle("DELETE /v1/app-deliveries/{delivery_id}", connect(appDeliveryFinish(opts.Machines)))
 	// The sender says the machine has every file of the delivery: pb with its bearer, the console with its cookie.
 	mux.Handle("POST /v1/apps/{app_id}/deliveries/{delivery_id}/held", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireCSRF(opts.Auth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, appDeliveryHeld(opts.Machines))))))
+	mux.Handle("DELETE /v1/apps/{app_id}/deliveries/{delivery_id}", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireCSRF(opts.Auth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, appDeliveryCancel(opts.Machines))))))
 	if opts.TeamInbox != nil {
 		mux.Handle("POST /v1/team-inbox/requests/{request_id}/held/descriptor", connect(heldFilesGrant(opts.Machines)))
 	}
@@ -102,6 +103,21 @@ func appDeliveryHeld(service *usermachines.Service) http.HandlerFunc {
 			return
 		}
 		if writeAppDeliveryError(w, r, service.KeepAppDelivery(r.Context(), p.User.ID, r.PathValue("app_id"), r.PathValue("delivery_id"))) {
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// appDeliveryCancel is Cancel beside a send that waits for a phone.
+func appDeliveryCancel(service *usermachines.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, ok := principalFromContext(r.Context())
+		if !ok {
+			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Sign in to cancel the files.")
+			return
+		}
+		if writeAppDeliveryError(w, r, service.CancelAppDelivery(r.Context(), p.User.ID, r.PathValue("app_id"), r.PathValue("delivery_id"))) {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)

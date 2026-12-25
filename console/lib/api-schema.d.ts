@@ -3091,6 +3091,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/apps/{app_id}/deliveries/{delivery_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Cancel a send that waits for a phone
+         * @description Forgets a delivery the phone has not collected; the machine that keeps its files deletes them. 404 when the phone is not one of the caller's signed-in phones, or nothing of that id waits for it.
+         */
+        delete: operations["cancel_app_delivery"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/apps/{app_id}/deliveries/{delivery_id}/held": {
         parameters: {
             query?: never;
@@ -15480,6 +15500,17 @@ export interface components {
                 waiting_bytes: number;
                 /** @description Those machines' names. */
                 waiting_on: string[];
+                /** @description Each send that waits for it, oldest first. POST /v1/team-inbox/files with their ids lets the machine that keeps the files name them. */
+                waiting: {
+                    id: string;
+                    machine_id: string;
+                    machine_name: string;
+                    file_count: number;
+                    /** Format: int64 */
+                    total_bytes: number;
+                    /** Format: date-time */
+                    expires_at: string;
+                }[];
             };
             /** @description Present only when nothing but an access rule for ports, services, the exit node or recordings lets the caller see the machine: what the caller may use on it. The machine's details (platform, architecture, folders, versions, tags, device type, times, availability, update) are empty then. */
             reach?: {
@@ -17372,10 +17403,12 @@ export interface components {
                     /** @description The lists this grant opens, to send with it unchanged. */
                     lists: {
                         request_id: string;
-                        manifest_digest: string;
-                        sealed_manifest: string;
-                        sealed_key: string;
-                        writer_public: string;
+                        /** @description The phone request_id waits for: the machine names the files it keeps, and there is nothing sealed to open. */
+                        phone_id?: string;
+                        manifest_digest?: string;
+                        sealed_manifest?: string;
+                        sealed_key?: string;
+                        writer_public?: string;
                     }[];
                 }[];
             };
@@ -25142,6 +25175,33 @@ export interface operations {
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             429: components["responses"]["Error"];
+        };
+    };
+    cancel_app_delivery: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                app_id: string;
+                delivery_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Canceled. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     hold_app_delivery: {

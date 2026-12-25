@@ -10,6 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
 	"github.com/pinksaucepasta/paperboat/shared/operationrevocation"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
+	"github.com/pinksaucepasta/paperboat/shared/storedfiles"
 )
 
 // CleanupExpired removes transfer records and content after their independent retention deadline, and folders a killed
@@ -105,6 +106,11 @@ func (s *Service) CleanupExpired(ctx context.Context) error {
 // HeldDeliveries names what this machine keeps for apps to collect.
 func (s *Service) HeldDeliveries(ctx context.Context) ([]operationrevocation.HeldDelivery, error) {
 	return s.config.Store.HeldFileTransfers(ctx)
+}
+
+// HeldFiles names the files of one delivery this machine keeps for an app.
+func (s *Service) HeldFiles(ctx context.Context, d operationrevocation.HeldDelivery) ([]storedfiles.File, error) {
+	return s.config.Store.HeldFiles(ctx, d)
 }
 
 // HeldArrived gets a token when a batch kept for another device is complete. For one consumer.

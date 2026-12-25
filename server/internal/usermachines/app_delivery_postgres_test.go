@@ -165,7 +165,24 @@ func TestAppDeliveryHeldForTheAccountsOnlineAppPostgres(t *testing.T) {
 			t.Fatal("an address that is gone was kept")
 		}
 	}
-	if err := f.service.FinishAppDelivery(ctx, f.account, phoneID(stale), waiting.DeliveryID); err != nil {
+	// The machine that keeps the files may be asked for their names, by the phone's owner only.
+	exec(`UPDATE paperboat.user_machines SET state='online',online=true WHERE id=$1`, f.machine)
+	if grants, err := f.service.FileListGrants(ctx, f.account, []string{waiting.DeliveryID}); err != nil || len(grants) != 1 || grants[0].MachineID != f.machine || len(grants[0].Lists) != 1 || grants[0].Lists[0].RequestID != waiting.DeliveryID || grants[0].Lists[0].PhoneID != phoneID(stale) {
+		t.Fatalf("grants for the names = %+v, %v", grants, err)
+	}
+	if grants, err := f.service.FileListGrants(ctx, "acct_other", []string{waiting.DeliveryID}); err != nil || len(grants) != 0 {
+		t.Fatalf("another account may ask for the names: %+v, %v", grants, err)
+	}
+	if got, err := f.service.Phone(ctx, f.account, phoneID(stale)); err != nil || len(got.Phone.Waiting) != 1 || got.Phone.Waiting[0].ID != waiting.DeliveryID || got.Phone.Waiting[0].FileCount != 3 || got.Phone.Waiting[0].ExpiresAt.IsZero() {
+		t.Fatalf("what waits = %+v, %v", got.Phone, err)
+	}
+	// Cancel is its owner's, and names the phone.
+	for _, other := range [][2]string{{"acct_other", phoneID(stale)}, {f.account, phoneID(app)}} {
+		if err := f.service.CancelAppDelivery(ctx, other[0], other[1], waiting.DeliveryID); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("%v canceled: %v", other, err)
+		}
+	}
+	if err := f.service.CancelAppDelivery(ctx, f.account, phoneID(stale), waiting.DeliveryID); err != nil {
 		t.Fatal(err)
 	}
 

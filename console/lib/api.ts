@@ -532,6 +532,10 @@ export function removeMachine(id: string): Promise<unknown> {
   return api(`machines/${encodeURIComponent(id)}`, { method: "DELETE" })
 }
 
+/** Forgets one send that waits for one of the reader's phones. */
+export const cancelPhoneSend = (phone: string, send: string) =>
+  api(`apps/${encodeURIComponent(phone)}/deliveries/${encodeURIComponent(send)}`, { method: "DELETE" })
+
 /** Who the machine belongs to, from the signed-in account's point of view. */
 export function machineOwner(machine: Machine, me: Me | undefined): "you" | "team" | "shared" | undefined {
   if (machine.owner_team_id) return "team"

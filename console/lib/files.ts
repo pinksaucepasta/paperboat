@@ -41,6 +41,10 @@ export type InboxListing = { total: number; items: InboxFile[]; left_out?: boole
 /** A Team Inbox request as `GET /v1/team-inbox/requests` lists it (teaminbox.Request). */
 export type InboxRequest = Schemas["TeamInboxRequest"]
 
+/** What naming a send's files needs of it: a request, or a send that waits for a phone (`phone`). */
+export type NamedSend = Pick<InboxRequest, "request_id" | "file_count" | "total_bytes" | "stored"> &
+  Partial<Pick<InboxRequest, "sealed_manifest" | "manifest_digest" | "stored_uploaded">> & { phone?: boolean }
+
 /** What a request row says about its files. */
 export type RequestFiles = { title: string; more: number; encrypted: boolean }
 
@@ -51,7 +55,7 @@ export type NamedFile = { basename: string; size: number; sha256: string }
  * The single place a request's files become words. Paperboat has only the number and size the sender declared; `opened`
  * is the list, and one that says something else is not shown as if it were that.
  */
-export function displayRequestFiles(request: InboxRequest, opened?: NamedFile[]): RequestFiles {
+export function displayRequestFiles(request: NamedSend, opened?: NamedFile[]): RequestFiles {
   const count = request.file_count
   const counted = `${count} ${count === 1 ? "file" : "files"}`
   if (opened && !matches(request, opened))
@@ -62,7 +66,7 @@ export function displayRequestFiles(request: InboxRequest, opened?: NamedFile[])
 }
 
 /** Whether an opened list is the number of files and the size the sender declared. */
-const matches = (request: InboxRequest, files: NamedFile[]) =>
+const matches = (request: NamedSend, files: NamedFile[]) =>
   files.length === request.file_count && files.reduce((sum, file) => sum + file.size, 0) === request.total_bytes
 
 type FileListGrant = Data<"/v1/team-inbox/files", "post">["grants"][number]
@@ -72,7 +76,7 @@ type FileListGrant = Data<"/v1/team-inbox/files", "post">["grants"][number]
  * the page's encrypted channel. A request whose machine does not answer is left out.
  */
 export async function liveNames(
-  requests: InboxRequest[],
+  requests: NamedSend[],
   workspace: string,
   steps: { grants: (ids: string[]) => Promise<FileListGrant[]>; request: MachineChannels["request"] } = {
     grants: async (request_ids) =>
@@ -110,11 +114,11 @@ export async function liveNames(
   return named
 }
 
-let asked: InboxRequest[] = []
+let asked: NamedSend[] = []
 let answer: Promise<Record<string, NamedFile[]>> | undefined
 
 /** One request's names (`null`: its machine did not answer). The rows of a list ask one by one and share one question. */
-export function liveNamesOf(request: InboxRequest, workspace: string): Promise<NamedFile[] | null> {
+export function liveNamesOf(request: NamedSend, workspace: string): Promise<NamedFile[] | null> {
   asked.push(request)
   answer ??= new Promise((resolve) => setTimeout(resolve)).then(() => {
     const requests = asked

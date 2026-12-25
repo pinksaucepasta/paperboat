@@ -115,6 +115,16 @@ const phoneMachine = make("Machine", {
     waiting_files: 2,
     waiting_bytes: 3_400_000,
     waiting_on: ["apple"],
+    waiting: [
+      {
+        id: "delivery_1",
+        machine_id: "mach_1",
+        machine_name: "apple",
+        file_count: 2,
+        total_bytes: 3_400_000,
+        expires_at: new Date(Date.now() + 86400_000).toISOString(),
+      },
+    ],
   },
 })
 machines.push(phoneMachine)

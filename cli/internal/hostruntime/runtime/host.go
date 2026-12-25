@@ -24,7 +24,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 	"github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
-	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/bandwidth"
@@ -344,9 +343,9 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 			return nil, err
 		}
 	}
-	var openFileLists func(context.Context, []terminaldetails.SealedList) ([]terminaldetails.FileList, error)
+	lists := fileLists{held: transferService.HeldFiles}
 	if stored, ok := storedControl.(*storedFileControl); ok {
-		openFileLists = stored.openFileLists
+		lists.sealed = stored.openFileLists
 	}
 	var recordingControl *recordingcontrol.Controller
 	var recordingDecisions server.RecordingControl
@@ -369,7 +368,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 		FileTransfers: transferService, Exec: executions,
 		SSH: dependencies.ManagedSSH, Capabilities: dependencies.Capabilities,
 		Inspector: browserInspector(dependencies.Inspector),
-		InboxPath: config.InboxPath, SendInboxFile: sendInboxFile, Grants: dependencies.Authorizer, OpenFileLists: openFileLists,
+		InboxPath: config.InboxPath, SendInboxFile: sendInboxFile, Grants: dependencies.Authorizer, OpenFileLists: lists.open,
 	})
 	if err != nil {
 		return nil, err

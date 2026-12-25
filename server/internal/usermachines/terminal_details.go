@@ -113,19 +113,26 @@ func (s *Service) signDetails(account string, grant terminaldetails.Grant, scope
 	return grant, err
 }
 
+// namingMachine is the account's own machine m, when it can be asked for names.
+const namingMachine = `m.user_id=$1 AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.state='online' AND m.online`
+
 // FileListGrants lets a person's own client have their machines open the sealed file lists of sends to or from them:
 // the receiving machine for the recipient, the sending one for the sender. A request that is not the person's, or whose
-// machine is offline or got no key, is left out, and so is one a team's SSO sign-in is due for. The names never come here.
+// machine is offline or got no key, is left out, and so is one a team's SSO sign-in is due for. A request may also be a
+// delivery that waits for the person's phone: the machine that keeps it names its files. The names never come here.
 func (s *Service) FileListGrants(ctx context.Context, account string, requests []string) ([]terminaldetails.Grant, error) {
 	grants := []terminaldetails.Grant{}
 	if s.controlSigner == nil {
 		return grants, nil
 	}
-	rows, err := s.db.SQL().QueryContext(ctx, `SELECT m.id,m.environment_id,m.installation_generation,r.request_id,r.manifest_digest,r.sealed_manifest,decode(r.sealed_keys->>m.id,'base64'),r.writer_public
+	rows, err := s.db.SQL().QueryContext(ctx, `SELECT m.id,m.environment_id,m.installation_generation,r.request_id,r.manifest_digest,r.sealed_manifest,decode(r.sealed_keys->>m.id,'base64'),r.writer_public,'',r.created_at AS at
  FROM paperboat.team_inbox_requests r JOIN paperboat.user_machines m ON m.id=CASE WHEN r.recipient_account=$1 THEN r.destination_machine_id ELSE r.source_machine_id END
  WHERE r.request_id=ANY($2) AND (r.recipient_account=$1 OR r.sender_account=$1) AND r.sealed_keys ? m.id AND NOT `+teaminbox.RecipientSSODue+`
-  AND m.user_id=$1 AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.state='online' AND m.online
- ORDER BY m.id,r.created_at DESC,r.request_id`, account, requests)
+  AND `+namingMachine+`
+ UNION ALL SELECT m.id,m.environment_id,m.installation_generation,d.id,'',NULL,NULL,NULL,d.phone_id,d.created_at
+ FROM paperboat.phone_deliveries d JOIN paperboat.user_machines m ON m.id=d.source_machine_id
+ WHERE d.id=ANY($2) AND d.user_id=$1 AND d.expires_at>now() AND `+namingMachine+`
+ ORDER BY 1,at DESC,4`, account, requests)
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +141,7 @@ func (s *Service) FileListGrants(ctx context.Context, account string, requests [
 	for rows.Next() {
 		var machine terminaldetails.Grant
 		var list terminaldetails.SealedList
-		if err := rows.Scan(&machine.MachineID, &machine.EnvironmentID, &machine.MachineGeneration, &list.RequestID, &list.ManifestDigest, &list.SealedManifest, &list.SealedKey, &list.WriterPublic); err != nil {
+		if err := rows.Scan(&machine.MachineID, &machine.EnvironmentID, &machine.MachineGeneration, &list.RequestID, &list.ManifestDigest, &list.SealedManifest, &list.SealedKey, &list.WriterPublic, &list.PhoneID, new(time.Time)); err != nil {
 			return nil, err
 		}
 		encoded, err := json.Marshal(list)

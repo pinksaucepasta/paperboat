@@ -15884,7 +15884,8 @@
               "signed_in_at",
               "waiting_files",
               "waiting_bytes",
-              "waiting_on"
+              "waiting_on",
+              "waiting"
             ],
             "properties": {
               "model": {
@@ -15916,6 +15917,45 @@
                   "type": "string"
                 },
                 "description": "Those machines' names."
+              },
+              "waiting": {
+                "type": "array",
+                "description": "Each send that waits for it, oldest first. POST /v1/team-inbox/files with their ids lets the machine that keeps the files name them.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "machine_id",
+                    "machine_name",
+                    "file_count",
+                    "total_bytes",
+                    "expires_at"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "machine_id": {
+                      "type": "string"
+                    },
+                    "machine_name": {
+                      "type": "string"
+                    },
+                    "file_count": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "total_bytes": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
               }
             }
           },
@@ -22482,15 +22522,15 @@
                         "type": "object",
                         "additionalProperties": false,
                         "required": [
-                          "request_id",
-                          "manifest_digest",
-                          "sealed_manifest",
-                          "sealed_key",
-                          "writer_public"
+                          "request_id"
                         ],
                         "properties": {
                           "request_id": {
                             "type": "string"
+                          },
+                          "phone_id": {
+                            "type": "string",
+                            "description": "The phone request_id waits for: the machine names the files it keeps, and there is nothing sealed to open."
                           },
                           "manifest_digest": {
                             "type": "string"
@@ -38368,6 +38408,66 @@
             "$ref": "#/components/responses/Error"
           },
           "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/apps/{app_id}/deliveries/{delivery_id}": {
+      "delete": {
+        "operationId": "cancel_app_delivery",
+        "summary": "Cancel a send that waits for a phone",
+        "description": "Forgets a delivery the phone has not collected; the machine that keeps its files deletes them. 404 when the phone is not one of the caller's signed-in phones, or nothing of that id waits for it.",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "delivery_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Canceled."
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
             "$ref": "#/components/responses/Error"
           }
         }

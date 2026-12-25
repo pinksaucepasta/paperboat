@@ -132,6 +132,7 @@ const phone = machine("m5", "Pixel 9", "android", true, {
     waiting_files: 0,
     waiting_bytes: 0,
     waiting_on: [],
+    waiting: [],
   },
 })
 const alias = (id) => machines.find((m) => m.id === id).alias
