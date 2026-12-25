@@ -222,11 +222,11 @@ async function visiting(device, colorScheme, at) {
     await visitor.page.waitForTimeout(1500)
     await shot("visitor", visitor.page)
     pass(`${at}: a visitor sees the name and the recording`, (await title.innerText()).startsWith("nightly deploy"))
-    const asked = visitor.requests.filter((request) => new URL(request.url()).pathname.endsWith("/rsh_open/open"))
+    const opens = visitor.requests.filter((request) => new URL(request.url()).pathname.endsWith("/rsh_open/open"))
     pass(
       `${at}: a whole copy in the bucket plays without asking the machine`,
-      asked.length > 0 && asked.every((request) => request.postDataJSON()?.complete === true),
-      asked.map((request) => request.postData()).join(" "),
+      opens.length > 0 && opens.every((request) => request.postDataJSON()?.complete === true),
+      opens.map((request) => request.postData()).join(" "),
     )
     pass(
       `${at}: nothing of the page is wider than the screen`,

@@ -506,10 +506,11 @@ export function playerKey(event: KeyboardEvent): PlayerKey | undefined {
   if (event.ctrlKey || event.metaKey || event.altKey) return
   const on = (where: string) => Boolean((event.target as Element | null)?.closest?.(where))
   if (on('[role="dialog"], [role="alertdialog"], [role="menu"]')) return
-  // The terminal's own text field is in the way of selecting text, not a place to type.
-  if (on('input:not([type="range"]), textarea, [contenteditable]') && !on(".terminal-host")) return
+  // The picture is not a place to type, although the terminal has a text field there and calls itself a group.
+  const picture = on(".terminal-host")
+  if (on('input:not([type="range"]), textarea, [contenteditable]') && !picture) return
   if (event.key === " " && !event.repeat && !on("button, a")) return { toggle: true }
-  if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && !on('[role="group"], [role="toolbar"]'))
+  if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && (picture || !on('[role="group"], [role="toolbar"]')))
     return { move: event.key === "ArrowLeft" ? -5 : 5 }
   if (event.key === "<" || event.key === ">") return { faster: event.key === ">" }
 }
