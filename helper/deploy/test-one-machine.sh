@@ -146,8 +146,8 @@ export PAPERBOAT_TUF_CI=1 PAPERBOAT_GITHUB_REPOSITORY=$repository
 mkdir -p "$work/feed"
 PAPERBOAT_TUF_ONLINE_KEY=$(cat "$work/keys/online.key") && export PAPERBOAT_TUF_ONLINE_KEY
 "$work/tuf" init -repository "$work/feed/tuf" -trusted-root "$work/keys/root.json"
-pbh_of() { # VERSION OUT
-  (cd "$root/helper" && CGO_ENABLED=0 go build -trimpath -tags e2etest -ldflags "-X main.version=$1 -X main.defaultReleaseURL=https://$feed/tuf \
+pbh_of() { # VERSION OUT [RELEASE HOST]
+  (cd "$root/helper" && CGO_ENABLED=0 go build -trimpath -tags e2etest -ldflags "-X main.version=$1 -X main.defaultReleaseURL=https://${3:-$feed}/tuf \
     -X $shared/releaseindex.e2eDownloadHost=$feed -X $shared/tufroot.e2eRoot=$(base64 -w0 <"$work/keys/root.json")" -o "$2" ./cmd/pbh)
 }
 release() { # VERSION: signs it as the newest release
@@ -558,14 +558,13 @@ sudo test ! -e "$state" || fail "$state is still there"
 [ ! -e /etc/paperboat ] && ! pg_lsclusters -h | grep -q paperboat || fail "the settings or the database are still there"
 step "our own cloud: the edition with WorkOS and Stripe, its console and tunnels under another domain"
 zone | sed 's/^/update delete /' | change
-# It also publishes the releases, under get.: the one name whose record is made by hand and whose certificate comes over port 80.
-sudo install -d -m 0755 /opt/paperboat/releases/current/tuf/targets
-echo '{}' | sudo tee /opt/paperboat/releases/current/tuf/targets/probe.json >/dev/null
+# It also publishes the releases, under the get. name its pbh was built with: the one name whose record is made by hand and whose certificate comes over port 80.
 echo "update add get.$domain 5 A $here" | change
 sudo nft delete table inet pb_test
 sed 's/challenges dns-01/& http-01/' "$work/ca.conf" >"$work/ca2.conf" && cat "$work/ca2.conf" >"$work/ca.conf" # the mounted file stays the same one
 docker exec pb-test-ca caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || fail "the certificate authority takes no http-01"
 install_line
+pbh_of "$v1" "$work/own" "get.$domain" && sudo install -m 0755 "$work/own" /usr/local/lib/paperboat-selfhost/pbh
 sudo install -d -m 0755 /etc/paperboat
 openssl genrsa 2048 2>/dev/null | sudo install -m 0600 /dev/stdin /etc/paperboat/github-app.pem
 sudo install -m 0600 /dev/stdin "$settings" <<SETTINGS
@@ -609,6 +608,10 @@ until_other || fail "app.$other leads to '$(record "app.$other")'"
 [ -z "$(record "app.$domain")" ] || fail "the console has a second name"
 [ "$(visit "app.$other/")" = page-console:1 ] && [ "$(visit "admin.$domain/")" = page-admin:1 ] || fail "the pages do not open"
 visit "api.$domain/healthz" >/dev/null || fail "the API does not answer"
+releases=/opt/paperboat/releases # as the release workflow finds an empty machine and publishes the first release
+[ -d "$releases/staging" ] && [ -d "$releases/current" ] && [ ! -e "$releases/current/tuf" ] || fail "the machine is not ready for the first release"
+sudo install -d -m 0755 "$releases/current/tuf/targets"
+echo '{}' | sudo tee "$releases/current/tuf/targets/probe.json" >/dev/null
 [ "$(visit "get.$domain/tuf/targets/probe.json")" = '{}' ] || fail "the releases are not served"
 echo "update add shop.$domain 5 A $here" | change
 site "shop.$domain" shop

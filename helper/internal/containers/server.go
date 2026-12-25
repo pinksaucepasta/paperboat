@@ -149,7 +149,7 @@ func (c ServerConfig) Hosts() []string {
 	if !c.PagesOnly {
 		hosts = append(hosts, c.APIHost())
 	}
-	if !c.PagesOnly && publishesReleases() {
+	if !c.PagesOnly && c.publishesReleases() {
 		hosts = append(hosts, "get."+c.Domain)
 	}
 	if c.Images.Console != "" {
@@ -164,10 +164,12 @@ func (c ServerConfig) Hosts() []string {
 	return hosts
 }
 
-func publishesReleases() bool {
-	info, err := os.Stat(filepath.Join(ReleasesRoot, "current", "tuf"))
-	return err == nil && info.IsDir()
+func (c ServerConfig) publishesReleases() bool {
+	return ReleaseHost != "" && "get."+c.Domain == ReleaseHost
 }
+
+// ReleaseHost is where every pbh of this build gets its updates (main sets it from the build's release address).
+var ReleaseHost string
 
 // ReleasesRoot is the host directory the release workflow publishes the signed TUF origin into
 // (.github/workflows/release.yml, as releases/current, swapped atomically). The server and the proxy mount the parent,
@@ -334,9 +336,9 @@ func serverEnvironment(dir string, c ServerConfig, address string, in ServerInpu
 		"PAPERBOAT_HTTP_ADDRESS=" + address,
 		"PAPERBOAT_STATE_DIRECTORY=" + serverDataDir(dir),
 	}
-	// The signed origin the release workflow publishes (/tuf metadata, client update floors), mounted read-only. Only
-	// once one is published (production): a self-hosted server has none, and would report its metadata unreadable.
-	if publishesReleases() {
+	// The signed origin the release workflow publishes (/tuf metadata, client update floors), mounted read-only. Only on
+	// Paperboat's own server: a self-hosted one has none, and would report its metadata unreadable.
+	if c.publishesReleases() {
 		env = append(env, "PAPERBOAT_RELEASE_DIRECTORY="+releasesInContainer+"/current")
 	}
 	// The proxy is pbh's own Caddy on loopback and it replaces X-Forwarded-For with its direct peer (no trusted_proxies),
@@ -453,7 +455,7 @@ func caddyfile(c ServerConfig, route serverRoute, sites ...Site) string {
 		global += "\n\tlocal_certs\n\tskip_install_trust"
 	}
 	automatic := []string{"auto_https"}
-	if c.OverDNS && !publishesReleases() && len(sites) == 0 { // the download name and the owner's sites are not among the machine's
+	if c.OverDNS && !c.publishesReleases() && len(sites) == 0 { // the download name and the owner's sites are not among the machine's
 		automatic = append(automatic, "disable_certs")
 	}
 	if c.BehindEdge {
@@ -480,7 +482,7 @@ func caddyfile(c ServerConfig, route serverRoute, sites ...Site) string {
 		return "{\n\t" + global + "\n}\n"
 	}
 	file := fmt.Sprintf("{\n\t%s\n}\n%s {\n\t%s\n}\n", global, c.APIHost(), api)
-	if !publishesReleases() {
+	if !c.publishesReleases() {
 		return file
 	}
 	return file + fmt.Sprintf(`%s {

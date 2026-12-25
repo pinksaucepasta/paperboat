@@ -423,6 +423,21 @@ func withLabel(args []string, label string) []string {
 	return append([]string{args[0], args[1], "--label", label}, args[2:]...)
 }
 
+// MakeReleaseDirs creates what the containers mount and, on Paperboat's own server, what the release workflow publishes
+// into; the first release then brings the tuf directory itself.
+func MakeReleaseDirs(c ServerConfig) error {
+	dirs := []string{filepath.Join(ReleasesRoot, "current")}
+	if c.publishesReleases() {
+		dirs = append(dirs, filepath.Join(ReleasesRoot, "staging"))
+	}
+	for _, dir := range dirs {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // prepareServerFiles creates the server's own directory. The release origin is created by install (the service may
 // not write outside the state directory).
 func prepareServerFiles(dir string) error {
@@ -633,6 +648,7 @@ func removeProxyVolume(ctx context.Context, volume string) error {
 // removeEmptyReleaseDirs takes away what install created for the release origin: releases/current, releases and
 // their parent, each only while empty (os.Remove refuses a directory that holds a published release).
 func removeEmptyReleaseDirs() {
+	_ = os.Remove(filepath.Join(ReleasesRoot, "staging")) // only Paperboat's own server has it
 	for _, dir := range []string{filepath.Join(ReleasesRoot, "current"), ReleasesRoot, filepath.Dir(ReleasesRoot)} {
 		if os.Remove(dir) != nil {
 			return

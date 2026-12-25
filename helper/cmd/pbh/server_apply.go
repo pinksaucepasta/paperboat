@@ -154,7 +154,7 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 	}
 	// The release workflow publishes into it; until a release does, the server serves no release metadata. Every
 	// server container mounts it, the configuration check below too.
-	if err := os.MkdirAll(filepath.Join(containers.ReleasesRoot, "current"), 0o755); err != nil {
+	if err := containers.MakeReleaseDirs(*c); err != nil {
 		return err
 	}
 	// Before anything changes: what the new server will read, checked by the new server itself.

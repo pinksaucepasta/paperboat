@@ -124,12 +124,7 @@ func TestServerConfigAndSecretsAreOwnerOnlyAndApart(t *testing.T) {
 // show it.
 func TestServerContainersTakeSecretsByPath(t *testing.T) {
 	dir := t.TempDir()
-	releases := ReleasesRoot
-	ReleasesRoot = t.TempDir()
-	t.Cleanup(func() { ReleasesRoot = releases })
-	if err := os.MkdirAll(filepath.Join(ReleasesRoot, "current", "tuf"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	publishTestReleases(t)
 	c := testServerConfig()
 	for name, value := range map[string]string{"workos-api-key": "sk_live_value", "certificates-dns-settings": "cf_token_value",
 		"database-dsn": "postgres://paperboat:pgpassvalue@db.example.test/paperboat", "diagnostics-access-key": "diagaccessvalue"} {
@@ -169,9 +164,7 @@ func TestServerContainersTakeSecretsByPath(t *testing.T) {
 	if server := strings.Join(serverArgs(dir, c, "owner", false, serverRun{slot: "a", in: LiveServerInputs(dir)}), " "); !strings.Contains(server, "PAPERBOAT_SENTRY_ENABLED=true") {
 		t.Errorf("the owner's DSN does not turn reporting on: %s", server)
 	}
-	if err := os.RemoveAll(filepath.Join(ReleasesRoot, "current", "tuf")); err != nil {
-		t.Fatal(err)
-	}
+	ReleaseHost = "get.example.test" // Paperboat's own, as on every self-hosted server
 	if args := strings.Join(serverArgs(dir, c, "owner", false, serverRun{slot: "a", in: LiveServerInputs(dir)}), " "); strings.Contains(args, "RELEASE_DIRECTORY") {
 		t.Errorf("a server with no published release origin is told to watch one: %s", args)
 	}
@@ -181,7 +174,7 @@ func TestServerContainersTakeSecretsByPath(t *testing.T) {
 	if !strings.Contains(server, "src="+ReleasesRoot+",dst=/srv/paperboat-releases,readonly") || !strings.Contains(proxy, "src="+ReleasesRoot+",dst=/srv/paperboat-releases,readonly") {
 		t.Errorf("the release origin is not mounted read-only: %s %s", server, proxy)
 	}
-	// Without published releases, as on every self-hosted server, there is no download name: nothing to point at this machine.
+	// On a self-hosted server there is no download name: nothing to point at this machine.
 	if file := caddyfile(c, serverRoute{Serving: serverSlots["a"]}); !strings.Contains(file, "api.pb.example.test {") || strings.Contains(file, "get.") || len(c.Hosts()) != 1 {
 		t.Errorf("Caddyfile without releases:\n%s", file)
 	}
@@ -195,11 +188,38 @@ func TestServerContainersTakeSecretsByPath(t *testing.T) {
 // publishTestReleases makes this installation the one that publishes the releases.
 func publishTestReleases(t *testing.T) {
 	t.Helper()
-	saved := ReleasesRoot
-	ReleasesRoot = t.TempDir()
-	t.Cleanup(func() { ReleasesRoot = saved })
-	if err := os.MkdirAll(filepath.Join(ReleasesRoot, "current", "tuf"), 0o755); err != nil {
-		t.Fatal(err)
+	root, host := ReleasesRoot, ReleaseHost
+	ReleasesRoot, ReleaseHost = t.TempDir(), "get."+testServerConfig().Domain
+	t.Cleanup(func() { ReleasesRoot, ReleaseHost = root, host })
+}
+
+// An empty machine is ready for the first release after one pbh apply: the workflow refuses a tuf directory without a list in
+// it, and needs the staging directory. A self-hosted server gets neither.
+func TestOnlyPaperboatsOwnServerIsReadyForTheFirstRelease(t *testing.T) {
+	publishTestReleases(t)
+	made := func() string {
+		if err := MakeReleaseDirs(testServerConfig()); err != nil {
+			t.Fatal(err)
+		}
+		entries, err := os.ReadDir(ReleasesRoot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		names := []string{}
+		for _, entry := range entries {
+			names = append(names, entry.Name())
+		}
+		if inside, err := os.ReadDir(filepath.Join(ReleasesRoot, "current")); err != nil || len(inside) != 0 {
+			t.Errorf("current holds %v (%v)", inside, err)
+		}
+		return strings.Join(names, " ")
+	}
+	if got := made(); got != "current staging" {
+		t.Errorf("own server: %s", got)
+	}
+	ReleasesRoot, ReleaseHost = t.TempDir(), "get.example.test"
+	if got := made(); got != "current" {
+		t.Errorf("self-hosted server: %s", got)
 	}
 }
 

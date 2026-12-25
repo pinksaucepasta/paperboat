@@ -61,6 +61,7 @@ const defaultBinaries = "/usr/local/lib/paperboat-selfhost"
 
 func main() {
 	useOwnEnvironment()
+	containers.ReleaseHost = strings.TrimSuffix(strings.TrimPrefix(defaultReleaseURL, "https://"), "/tuf")
 	reporter, err := reporting.NewOnNode("paperboat-selfhost", reportName(defaultState))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error reporting is off:", err)
