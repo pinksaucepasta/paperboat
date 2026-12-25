@@ -18,6 +18,14 @@ import (
 // a choice the workspace's default applies), how long, custom domains and the Host the app sees.
 func addLinkFlags(command *cobra.Command) {
 	command.Flags().SortFlags = false
+	addAudienceFlags(command)
+	command.Flags().Duration("ttl", 0, "how long the link stays up, such as 30m or 24h; without it, until you stop or delete it")
+	command.Flags().StringSlice("domain", nil, "serve it at this verified custom domain too (repeatable)")
+	command.Flags().String("host-header", "", "send this Host to the app instead of the public host (http, https, h2c targets; for dev servers with a host allow-list)")
+}
+
+// addAudienceFlags are the choices of who can open a link.
+func addAudienceFlags(command *cobra.Command) {
 	command.Flags().Bool("public", false, "let anyone with the link open it (on Free, only you and the people you add)")
 	command.Flags().Bool("private", false, "only you can open it")
 	command.Flags().Bool("team", false, "teammates you grant access can open it")
@@ -25,9 +33,6 @@ func addLinkFlags(command *cobra.Command) {
 	command.MarkFlagsMutuallyExclusive("public", "private", "team")
 	command.MarkFlagsMutuallyExclusive("public", viewerAllowFlag)
 	command.MarkFlagsMutuallyExclusive("team", viewerAllowFlag)
-	command.Flags().Duration("ttl", 0, "how long the link stays up, such as 30m or 24h; without it, until you stop or delete it")
-	command.Flags().StringSlice("domain", nil, "serve it at this verified custom domain too (repeatable)")
-	command.Flags().String("host-header", "", "send this Host to the app instead of the public host (http, https, h2c targets; for dev servers with a host allow-list)")
 }
 
 // hostHeaderFlag is the checked --host-header for a target of this scheme, or "".

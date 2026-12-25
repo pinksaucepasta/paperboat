@@ -9,7 +9,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,56 +26,7 @@ import (
 // `pb send <file> --to <this computer>` copies the file into this computer's own Inbox, where it is
 // listed like a received file, and makes no file transfer. A second send never replaces the first.
 func TestSendToThisComputerCopiesIntoItsOwnInbox(t *testing.T) {
-	_, configPath := localDaemonReadinessTestConfig(t, true)
-	t.Setenv("PAPERBOAT_TERMINAL_SESSION_ID", "")
-	directory := filepath.Dir(configPath)
-	file := filepath.Join(directory, "notes.txt")
-	if err := os.WriteFile(file, []byte("notes for later"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	state, err := identity.Open(identity.Config{StateRoot: helperconfig.RuntimeRoot()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	registration, err := state.Registration()
-	if err != nil {
-		t.Fatal(err)
-	}
-	inboxPath := filepath.Join(directory, "Inbox")
-	if err := inbox.EnsurePath(inboxPath); err != nil { // secured as the product does; Windows validates its ACL
-		t.Fatal(err)
-	}
-	var requests []string
-	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests = append(requests, r.URL.Path)
-		switch r.URL.Path {
-		case "/v1/machines":
-			machine := api.UserMachine{ID: registration.MachineID, Alias: "thiscomputer", OwnerAccount: "user_1", State: "ready", Online: true, Capabilities: api.MachineCapabilities{FileReceive: api.MachineCapability{Configured: true, Observed: true}}}
-			writeAPIData(t, w, map[string]any{"items": []api.UserMachine{machine}, "pagination": api.Pagination{Limit: 200, Total: 1}})
-		case "/v1/team-inbox/requests":
-			writeAPIData(t, w, api.TeamInboxRequest{RequestID: "request_self", Status: "not_required"})
-		default:
-			t.Errorf("a send to this computer reached %s", r.URL.Path)
-			w.WriteHeader(404)
-		}
-	}))
-	defer backend.Close()
-	writeTestProfileOf(t, directory, configPath, backend.URL, config.Account{ID: "user_1"})
-	registration.ServerURL, registration.InboxPath = backend.URL, inboxPath
-	registration.UpdatedAt = time.Now().UTC()
-	if err = state.SaveRegistration(registration); err != nil {
-		t.Fatal(err)
-	}
-	server, _ := localDaemonReadinessServer(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- server.Run(ctx) }()
-	defer stopLocalDaemonReadinessServer(t, cancel, done)
-	paths, err := hostDependenciesOf(t.Context()).daemonPaths()
-	if err != nil {
-		t.Fatal(err)
-	}
-	waitForCommandSocket(t, paths.SocketPath)
+	configPath, file, inboxPath, _, requests := selfSendFixture(t, func(http.ResponseWriter, *http.Request) bool { return false })
 
 	run := func(args ...string) string {
 		t.Helper()
@@ -150,9 +103,76 @@ func TestSendToThisComputerCopiesIntoItsOwnInbox(t *testing.T) {
 			t.Fatalf("%s in the Inbox: %q %v", name, content, err)
 		}
 	}
-	for _, path := range requests {
+	for _, path := range requests() {
 		if path != "/v1/machines" && path != "/v1/team-inbox/requests" {
-			t.Fatalf("requests=%v", requests)
+			t.Fatalf("requests=%v", requests())
 		}
+	}
+}
+
+// selfSendFixture is a computer signed in as user_1 with its own Inbox and a file to send. answer takes the requests
+// a plain send to itself does not make.
+func selfSendFixture(t *testing.T, answer func(http.ResponseWriter, *http.Request) bool) (configPath, file, inboxPath, machineID string, requests func() []string) {
+	t.Helper()
+	_, configPath := localDaemonReadinessTestConfig(t, true)
+	t.Setenv("PAPERBOAT_TERMINAL_SESSION_ID", "")
+	directory := filepath.Dir(configPath)
+	file = filepath.Join(directory, "notes.txt")
+	if err := os.WriteFile(file, []byte("notes for later"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	state, err := identity.Open(identity.Config{StateRoot: helperconfig.RuntimeRoot()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	registration, err := state.Registration()
+	if err != nil {
+		t.Fatal(err)
+	}
+	inboxPath = filepath.Join(directory, "Inbox")
+	if err := inbox.EnsurePath(inboxPath); err != nil { // secured as the product does; Windows validates its ACL
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var asked []string
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked = append(asked, r.URL.Path)
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/v1/machines":
+			machine := api.UserMachine{ID: registration.MachineID, Alias: "thiscomputer", OwnerAccount: "user_1", State: "ready", Online: true, Capabilities: api.MachineCapabilities{FileReceive: api.MachineCapability{Configured: true, Observed: true}}}
+			writeAPIData(t, w, map[string]any{"items": []api.UserMachine{machine}, "pagination": api.Pagination{Limit: 200, Total: 1}})
+		case "/v1/team-inbox/requests":
+			writeAPIData(t, w, api.TeamInboxRequest{RequestID: "request_self", Status: "not_required"})
+		default:
+			if answer(w, r) {
+				return
+			}
+			t.Errorf("a send to this computer reached %s", r.URL.Path)
+			w.WriteHeader(404)
+		}
+	}))
+	t.Cleanup(backend.Close)
+	writeTestProfileOf(t, directory, configPath, backend.URL, config.Account{ID: "user_1"})
+	registration.ServerURL, registration.InboxPath = backend.URL, inboxPath
+	registration.UpdatedAt = time.Now().UTC()
+	if err = state.SaveRegistration(registration); err != nil {
+		t.Fatal(err)
+	}
+	server, _ := localDaemonReadinessServer(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- server.Run(ctx) }()
+	t.Cleanup(func() { stopLocalDaemonReadinessServer(t, cancel, done) })
+	paths, err := hostDependenciesOf(t.Context()).daemonPaths()
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForCommandSocket(t, paths.SocketPath)
+	return configPath, file, inboxPath, registration.MachineID, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(asked)
 	}
 }

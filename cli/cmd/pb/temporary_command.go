@@ -38,6 +38,9 @@ func temporaryTargetArgs(command *cobra.Command, args []string) error {
 		}
 		return localArgumentError("Name the port or address to share. For example: `" + command.CommandPath() + " 3000`")
 	}
+	if err := sharedPathRefusal(command, args[0]); err != nil {
+		return err
+	}
 	if !isDecimal(args[0]) && !strings.ContainsAny(args[0], ":/") {
 		err := commandInvocationError(command, cobra.NoArgs(command, args))
 		if usage := (usageError{}); errors.As(err, &usage) && usage.publicMessage != "" {

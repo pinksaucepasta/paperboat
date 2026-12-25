@@ -141,6 +141,7 @@ Run these on a computer you added. `studio` stands for the name of another one:
 ```sh
 pb connect studio               # a terminal on studio
 pb send report.pdf --to studio  # a file into studio's Paperboat Inbox
+pb share report.pdf             # a web link to a file
 pb tunnel 3000                  # a public address for port 3000 here, until you press Ctrl+C
 ```
 

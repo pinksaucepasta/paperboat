@@ -5,6 +5,8 @@ tunnel that ends by itself, normally with the terminal it runs in. `pb tunnel cr
 that stays, through connector, network, service, and host restarts. Both keep one stable
 endpoint while their live connector or edge assignment changes.
 
+To give someone a file or a folder instead of an app, use `pb share <path>`: see [pb share](cli/pb_share.md).
+
 ## Share a port for a while
 
 Expose a local port, URL, or Unix socket:

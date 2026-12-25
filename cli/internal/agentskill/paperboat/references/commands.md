@@ -58,6 +58,7 @@ To give the person a terminal, tell them to run `pb connect homelab`.
 | An exact path on the machine | `pb scp -r ./site homelab:/srv/` |
 | Only what changed, or a large folder | `pb rsync -az --dry-run --delete ./dist/ homelab:/srv/app/` |
 | A person should find it | `pb send ./report --to laptop` |
+| A person should open it in a browser | `pb share report.pdf --private` |
 | Several machines should get it | `pb send app.tar --to tag:ci --to laptop` (`tag:ci+web`: both tags; `all`: every machine) |
 
 - `pb scp` and `pb rsync` take the flags of scp and rsync. Run rsync with `--dry-run` before `--delete`.

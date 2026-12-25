@@ -67,28 +67,12 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 	if sessionID == "" && !cobraCommand.Flags().Changed("session") {
 		sessionID = strings.TrimSpace(os.Getenv("PAPERBOAT_TERMINAL_SESSION_ID"))
 	}
-	ctx := actionContext(cobraCommand, paths)
-	dependencies, err := buildDeps(ctx)
+	run, err := newSendRun(cobraCommand, paths, jsonOutput)
 	if err != nil {
 		return err
 	}
-	if account, _ := cobraCommand.Flags().GetString("as-account"); account != "" && signedInAccount(cobraCommand).ID != account {
-		return config.ErrNoCredentials // signed in as somebody else: their rights and name are not the asker's
-	}
-	client, err := newWorkspaceAPIClient(ctx, dependencies.cfg.ServerURL, dependencies.auth)
-	if err != nil {
-		return err
-	}
-	sourceMachineID, err := configuredMachineID()
-	if err != nil {
-		return err
-	}
-	if err := requireLocalDaemonService(ctx.Context, dependencies.cfg); err != nil {
-		return fmt.Errorf("prepare local peer transport: %w", err)
-	}
-	run := sendRun{command: cobraCommand, ctx: ctx, dependencies: dependencies, client: client, sourceMachineID: sourceMachineID, sessionID: sessionID, jsonOutput: jsonOutput, prepare: func(platform string) (*filetransfer.PreparedBatch, error) {
-		return prepareSendPaths(ctx.Context, cobraCommand, client, paths, platform)
-	}}
+	run.sessionID = sessionID
+	ctx, client, sourceMachineID := run.ctx, run.client, run.sourceMachineID
 	if severalMachines(destinationRefs) {
 		return sendToSeveral(run, destinationRefs)
 	}
@@ -165,6 +149,32 @@ type sendRun struct {
 	prepare func(platform string) (*filetransfer.PreparedBatch, error)
 	// turn is set when the send goes to several machines: this one's place among the few that send at once.
 	turn *sendTurn
+}
+
+// newSendRun is the send of paths from this computer, for pb send and pb share.
+func newSendRun(cobraCommand *cobra.Command, paths []string, jsonOutput bool) (sendRun, error) {
+	ctx := actionContext(cobraCommand, paths)
+	dependencies, err := buildDeps(ctx)
+	if err != nil {
+		return sendRun{}, err
+	}
+	if account, _ := cobraCommand.Flags().GetString("as-account"); account != "" && signedInAccount(cobraCommand).ID != account {
+		return sendRun{}, config.ErrNoCredentials // signed in as somebody else: their rights and name are not the asker's
+	}
+	client, err := newWorkspaceAPIClient(ctx, dependencies.cfg.ServerURL, dependencies.auth)
+	if err != nil {
+		return sendRun{}, err
+	}
+	sourceMachineID, err := configuredMachineID()
+	if err != nil {
+		return sendRun{}, err
+	}
+	if err := requireLocalDaemonService(ctx.Context, dependencies.cfg); err != nil {
+		return sendRun{}, fmt.Errorf("prepare local peer transport: %w", err)
+	}
+	return sendRun{command: cobraCommand, ctx: ctx, dependencies: dependencies, client: client, sourceMachineID: sourceMachineID, jsonOutput: jsonOutput, prepare: func(platform string) (*filetransfer.PreparedBatch, error) {
+		return prepareSendPaths(ctx.Context, cobraCommand, client, paths, platform)
+	}}, nil
 }
 
 // send is the one way files go to one machine. known: destination comes from the daemon's snapshot, so the server decides

@@ -217,6 +217,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb set](pb_set.md) | Change which account uses Paperboat on this computer (administrator) |
 | [pb setup](pb_setup.md) | Set up this machine for Paperboat |
 | [pb sftp](pb_sftp.md) | Run sftp with Paperboat machine resolution |
+| [pb share](pb_share.md) | Make one web link to files and folders |
 | [pb ssh](pb_ssh.md) | Connect to a machine with OpenSSH |
 | [pb ssh doctor](pb_ssh_doctor.md) | Check SSH integration for a machine |
 | [pb ssh trust-host](pb_ssh_trust-host.md) | Approve a changed SSH host identity |
