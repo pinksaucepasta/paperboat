@@ -267,9 +267,7 @@ class _PickerState extends State<_Picker> {
     List<Phone> phones,
     void Function(List<Machine> machines, List<Phone> phones) onSend,
   ) {
-    final to = [
-      for (final id in _chosen) ...machines.where((m) => m.id == id),
-    ];
+    final to = [for (final id in _chosen) ...machines.where((m) => m.id == id)];
     final toPhones = [
       for (final id in _chosen) ...phones.where((p) => p.id == id),
     ];
@@ -305,12 +303,7 @@ class _PickerState extends State<_Picker> {
               ),
             ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(
-              Space.x4,
-              Space.x2,
-              Space.x4,
-              0,
-            ),
+            padding: const EdgeInsets.fromLTRB(Space.x4, Space.x2, Space.x4, 0),
             child: FilledButton(
               onPressed: chosen.isEmpty ? null : () => onSend(to, toPhones),
               child: Text(

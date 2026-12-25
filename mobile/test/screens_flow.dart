@@ -624,7 +624,7 @@ Future<List<String>> screensFlow(
     await tap(find.text('Send files'));
     await shot('19-files-choose-machine');
     await tap(find.text('Add all 3'));
-    await shot('19b-files-chosen');
+    await shot('19a-files-chosen');
     await tap(find.byTooltip('Remove nas'));
     await tap(find.byTooltip('Remove Pixel 9'));
     await tap(find.text('Send to Galaxy Tab'));

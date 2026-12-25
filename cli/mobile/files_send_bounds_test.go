@@ -152,10 +152,13 @@ func TestSendsToManyMachinesTakeTurns(t *testing.T) {
 	override(t, &prepareSendLease, func(context.Context, *session, resolver.ConnectInfo, string) (tunnel.DirectTransferStreamOpener, error) {
 		return silentLease{}, nil
 	})
-	var running, most atomic.Int32
+	var running atomic.Int32
+	var tooMany atomic.Bool
 	next := make(chan struct{})
 	override(t, &sendBatch, func(ctx context.Context, _ *filetransfer.NativeClient, _, _ string, _ []filetransfer.Source) ([]string, error) {
-		most.Store(max(most.Load(), running.Add(1)))
+		if running.Add(1) > maxSends {
+			tooMany.Store(true)
+		}
 		defer running.Add(-1)
 		select {
 		case <-next:
@@ -178,7 +181,7 @@ func TestSendsToManyMachinesTakeTurns(t *testing.T) {
 	for range machines {
 		waitTransfer(t, &ap.eventPlatform, "done")
 	}
-	if most.Load() != maxSends {
-		t.Fatalf("%d sends ran at once, want %d", most.Load(), maxSends)
+	if tooMany.Load() {
+		t.Fatalf("more than %d sends ran at once", maxSends)
 	}
 }

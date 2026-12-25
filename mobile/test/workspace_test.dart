@@ -521,6 +521,8 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('nas'));
     await settle(tester);
+    await tester.tap(find.text('Send to nas'));
+    await settle(tester);
     expect(find.text(again), findsOneWidget);
     expect(find.textContaining('Failed'), findsNothing);
   });
