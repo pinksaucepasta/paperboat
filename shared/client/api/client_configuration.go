@@ -23,6 +23,8 @@ type ClientConfiguration struct {
 	ConsoleURL         string `json:"console_url"`
 	// Features are the optional things this server has (shared/serverfeature); a name it does not list is missing there.
 	Features []string `json:"features"`
+	// SharedFileMaxBytes is the most one share link takes, files and folders together.
+	SharedFileMaxBytes int64 `json:"shared_file_max_bytes"`
 	// PrivacyURL is the privacy policy page; empty when the server has no marketing site address.
 	PrivacyURL string `json:"privacy_url"`
 	// PurchaseConsent is the no-refund wording a buyer accepts before paying, and its version.

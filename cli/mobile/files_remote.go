@@ -872,14 +872,14 @@ func (c *Core) filesSetTransferMode(a arguments) (any, error) {
 }
 
 // shareFailure is remoteFailure for the share route, whose own refusals read differently: its size cap is the
-// server's shared-file limit (a few MB, not the 2 GiB download cap), and an app signed in before inbox:share
+// server's shared-file limit in the server's words, not the 2 GiB download cap, and an app signed in before inbox:share
 // existed has to sign in again to get it.
 func shareFailure(step string, err error) error {
 	var refused *api.APIError
 	if errors.As(err, &refused) {
 		switch refused.Code {
 		case "file_too_large":
-			return failure("file_too_large", step+": it is too large to share as a link. Send it from the machine with pb send instead.", err)
+			return failure("file_too_large", refused.ServerMessage, err)
 		case "insufficient_scope":
 			return failure("forbidden", step+": sign out and sign in again on this phone to share files.", err)
 		}
@@ -907,6 +907,10 @@ func (c *Core) machineInboxShare(a arguments) (any, error) {
 	ctx, cancel := context.WithTimeout(c.lifetime, time.Minute)
 	defer cancel()
 	step := "Paperboat could not make a share link"
+	// Without an answer the server's own check decides.
+	if configuration, err := client.ClientConfiguration(ctx); err == nil && a.integer("bytes") > configuration.SharedFileMaxBytes {
+		return nil, failure("file_too_large", connectorprotocol.SharedTooLarge(configuration.SharedFileMaxBytes), nil)
+	}
 	expires := serverclock.Now().Add(time.Duration(hours) * time.Hour).UTC()
 	id, err := client.ShareMachineInboxFiles(ctx, machineID, fileIDs, access, expires)
 	if err != nil {

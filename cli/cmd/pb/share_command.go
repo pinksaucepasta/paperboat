@@ -119,6 +119,14 @@ func runShareCommand(cobraCommand *cobra.Command, paths []string) error {
 	if err != nil {
 		return friendlyCommandError(err)
 	}
+	configuration, err := run.client.ClientConfiguration(run.ctx.Context)
+	if err != nil {
+		return friendlyCommandError(err)
+	}
+	if err := sharedSizeRefusal(paths, configuration.SharedFileMaxBytes); err != nil {
+		return err
+	}
+	run.prepare = shareable(run.prepare, configuration.SharedFileMaxBytes)
 	stdout := cobraCommand.OutOrStdout()
 	delivered := &machineSend{Writer: io.Discard} // send keeps its result here instead of printing it
 	cobraCommand.SetOut(delivered)
@@ -142,6 +150,34 @@ func runShareCommand(cobraCommand *cobra.Command, paths []string) error {
 	}
 	link, err := run.shareDelivered(machine, batch, shareOptionsChosen{access: chosenAccess(cobraCommand, allowed), allowed: allowed, ttl: ttl})
 	return run.printShared(machine, batch, link, err)
+}
+
+// sharedSizeRefusal refuses more than one link takes by the sizes on disk, before anything is read.
+func sharedSizeRefusal(paths []string, limit int64) error {
+	absolute := make([]string, 0, len(paths))
+	for _, path := range paths {
+		if full, err := sendSourcePath(path); err == nil { // else Prepare names it
+			absolute = append(absolute, full)
+		}
+	}
+	total := filetransfer.ContentSize(absolute)
+	if total <= limit {
+		return nil
+	}
+	return usageError{err: &filetransfer.LimitError{Scope: filetransfer.LimitBatchBytes, Value: total, Limit: limit}, refusal: true,
+		publicMessage: connectorprotocol.SharedTooLarge(limit)}
+}
+
+// shareable words a send too large to prepare as what one link takes: Automatic transfers may take less.
+func shareable(prepare func(string) (*filetransfer.PreparedBatch, error), limit int64) func(string) (*filetransfer.PreparedBatch, error) {
+	return func(platform string) (*filetransfer.PreparedBatch, error) {
+		prepared, err := prepare(platform)
+		var over *filetransfer.LimitError
+		if errors.As(err, &over) && over.Scope != filetransfer.LimitBatchFiles {
+			return nil, usageError{err: err, refusal: true, publicMessage: connectorprotocol.SharedTooLarge(min(limit, over.Limit))}
+		}
+		return prepared, err
+	}
 }
 
 // shareMachine is the machine that serves the link: --on, else this computer. One that cannot is refused before anything is sent.

@@ -831,11 +831,12 @@ class FakeCore implements Core {
   Future<ShareLink> machineInboxShare(
     String machineId,
     List<String> fileIds, {
+    required int bytes,
     required String accessMode,
     required int lifetimeHours,
   }) async {
     calls.add(
-      'machines.inboxShare $machineId ${fileIds.join(',')} $accessMode $lifetimeHours',
+      'machines.inboxShare $machineId ${fileIds.join(',')} $bytes $accessMode $lifetimeHours',
     );
     return ShareLink(
       url: 'https://share.example.test/f/${fileIds.first}',

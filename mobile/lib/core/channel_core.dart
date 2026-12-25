@@ -534,12 +534,14 @@ class ChannelCore implements Core {
   Future<ShareLink> machineInboxShare(
     String machineId,
     List<String> fileIds, {
+    required int bytes,
     required String accessMode,
     required int lifetimeHours,
   }) async => ShareLink.fromJson(
     await _call('machines.inboxShare', {
       'machineId': machineId,
       'fileIds': fileIds,
+      'bytes': bytes,
       'accessMode': accessMode,
       'lifetimeHours': lifetimeHours,
     }),

@@ -446,6 +446,7 @@ class FilesModel extends ChangeNotifier {
   }) => _core.machineInboxShare(
     machineId,
     [for (final f in files) f.id],
+    bytes: files.fold(0, (sum, f) => f.size > 0 ? sum + f.size : sum),
     accessMode: accessMode,
     lifetimeHours: lifetimeHours,
   );

@@ -6,6 +6,12 @@ import (
 	"testing"
 )
 
+func TestSharedTooLarge(t *testing.T) {
+	if got := SharedTooLarge(2 << 20); got != "Up to 2 MB can be shared as one link. Send more with pb send." {
+		t.Error(got)
+	}
+}
+
 func TestSharedFileIDs(t *testing.T) {
 	ids := make([]string, MaxSharedFiles+1)
 	for i := range ids {

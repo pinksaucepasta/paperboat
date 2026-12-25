@@ -12143,6 +12143,11 @@ export interface components {
             tunnel_base_domain: string;
             /** Format: hostname */
             runtime_base_domain: string;
+            /**
+             * Format: int64
+             * @description The most bytes one share link takes, files and folders together (POST /v1/machines/{machine_id}/inbox/share): refuse more before copying anything.
+             */
+            shared_file_max_bytes: number;
             /** @description The optional things this server has, such as billing, team_sso or mail (shared/serverfeature lists them). Show or offer such a thing only when its name is here, and ignore a name you do not know. A request for a missing endpoint answers 404 not_on_this_server. */
             features: string[];
             /**
