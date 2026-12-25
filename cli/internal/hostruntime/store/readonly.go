@@ -61,6 +61,41 @@ func OpenReadOnly(ctx context.Context, root string) (_ *Store, resultErr error) 
 	return s, nil
 }
 
+// DeleteStoppedSession deletes a session and its output from the store of a process that has ended, whatever version wrote
+// it, and reports whether the store had it. The caller holds the store's lock. It never migrates the store: an update
+// that is rolled back starts that version again.
+func DeleteStoppedSession(ctx context.Context, root, id string) (found bool, resultErr error) {
+	defer protectStoreError(&resultErr)
+	path := filepath.Join(root, "state.db")
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !filepath.IsAbs(root) || !info.Mode().IsRegular() {
+		return false, ErrCorrupt
+	}
+	dsn := &url.URL{Scheme: "file", Path: sqliteURIPath(path)}
+	query := dsn.Query()
+	query.Set("mode", "rw")
+	query.Add("_pragma", "busy_timeout(5000)")
+	query.Add("_pragma", "foreign_keys(ON)") // the output goes with its session
+	dsn.RawQuery = query.Encode()
+	db, err := sql.Open("sqlite", dsn.String())
+	if err != nil {
+		return false, err
+	}
+	defer func() { resultErr = errors.Join(resultErr, db.Close()) }()
+	result, err := db.ExecContext(ctx, `DELETE FROM sessions WHERE id=?`, id)
+	if err != nil {
+		return false, err
+	}
+	changed, err := result.RowsAffected()
+	return changed > 0, err
+}
+
 // BoundedSessionMetadata reads the records that fit both bounds, in one read transaction. The oldest sessions that are
 // over (closed or exited) are left out first; only the others can be too many.
 func (s *Store) BoundedSessionMetadata(ctx context.Context, maximum, maximumBytes int) (_ []Session, resultErr error) {

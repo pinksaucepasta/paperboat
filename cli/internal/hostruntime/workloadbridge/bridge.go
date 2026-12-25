@@ -50,6 +50,7 @@ type OwnerIdentity struct {
 
 type Server struct {
 	ArchiveMetadata   func(context.Context, string, bool) (ArchiveMetadata, error)
+	DeleteArchived    func(context.Context, string) (ArchiveDeletion, error)
 	Endpoint          string
 	Token             []byte
 	Sessions          session.Service
@@ -283,6 +284,17 @@ func (s *Server) handler() http.Handler {
 					metadata, err = s.ArchiveMetadata(ctx, request.Generation, request.Held)
 					if err == nil {
 						result, err = json.Marshal(metadata)
+					}
+				}
+			} else if parts[1] == "archive-delete" && s.SessionOnly && s.DeleteArchived != nil {
+				var request archiveDeletionRequest
+				if json.Unmarshal(body, &request) != nil || request.ID == "" {
+					err = session.ErrInvalidSession
+				} else {
+					var deletion ArchiveDeletion
+					deletion, err = s.DeleteArchived(ctx, request.ID)
+					if err == nil {
+						result, err = json.Marshal(deletion)
 					}
 				}
 			} else if parts[1] == "retire" && s.SessionOnly && s.Retire != nil {

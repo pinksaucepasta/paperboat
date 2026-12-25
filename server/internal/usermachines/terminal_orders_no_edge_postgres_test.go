@@ -113,10 +113,18 @@ func TestNoEdgeCloseAndDeleteReachTheHostPostgres(t *testing.T) {
 	if orders := report(closed); !slices.Equal(orders, []TerminalSessionOrder{{ID: id, Action: "delete"}}) {
 		t.Fatalf("the host still lists a deleted session: orders %+v, want delete %s", orders, id)
 	}
-	// The host's whole list no longer has it (here: an empty list), so the delete is settled.
-	report()
+	// Missing from the report is not gone: the history may still be on the host. Only the host's word settles the delete.
+	if orders := report(); !slices.Equal(orders, []TerminalSessionOrder{{ID: id, Action: "delete"}}) {
+		t.Fatalf("the host does not list a deleted session: orders %+v, want delete %s", orders, id)
+	}
+	if state, _ := operation("delete_history"); state != "pending" {
+		t.Fatalf("delete of a session missing from the report = %s, want pending", state)
+	}
+	if orders := report(TerminalStateObservation{ID: id, State: "deleted"}); len(orders) != 0 {
+		t.Fatalf("a session the host deleted was ordered again: %+v", orders)
+	}
 	if state, _ := operation("delete_history"); state != "applied" {
-		t.Fatalf("delete after the host dropped the session = %s, want applied", state)
+		t.Fatalf("delete after the host named the session as deleted = %s, want applied", state)
 	}
 }
 
@@ -152,10 +160,10 @@ func TestNoEdgeCloseOfASessionTheHostNeverHadSettlesPostgres(t *testing.T) {
 	}
 }
 
-// A full report leaves the oldest ended sessions out, so a deleted one missing from it may still be on the host: its delete
-// stays pending and is ordered until the host names it as deleted. (Missing counted as gone: the history stayed on the host
+// A deleted session missing from a report, full or not, may still be on the host: its delete stays pending and is ordered
+// until the host names it as deleted. (Missing counted as gone: the history stayed on the host
 // and showed as deleted.) More pending deletes than one answer orders all get their turn, the oldest first.
-func TestAFullReportSettlesOnlyDeletesTheHostNamesPostgres(t *testing.T) {
+func TestAReportSettlesOnlyDeletesTheHostNamesPostgres(t *testing.T) {
 	f, environmentID, _ := noEdgeTerminal(t)
 	const pending = terminalprotocol.MaxDeletedTerminals + 20
 	if _, err := f.store.SQL().ExecContext(f.ctx, `INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,idempotency_key,desired_state,runtime_state,closed_reason,closed_at,deleted_at)
@@ -202,14 +210,15 @@ func TestAFullReportSettlesOnlyDeletesTheHostNamesPostgres(t *testing.T) {
 	if orders = report(named); len(orders) != 20 || unsettled() != 20 {
 		t.Fatalf("after the host named %d as deleted: %d orders, %d pending; want 20 and 20", terminalprotocol.MaxDeletedTerminals, len(orders), unsettled())
 	}
-	// A full list can hold a session that is just being deleted: it is still full.
-	deleting := slices.Clone(full)
-	deleting[0].State = "deleted"
-	if orders = report(deleting); len(orders) != 20 || unsettled() != 20 {
-		t.Fatalf("a full list with one being deleted: %d orders, %d pending; want 20 and 20", len(orders), unsettled())
+	// A short report proves no more than a full one.
+	if last := report(nil); len(last) != 20 || unsettled() != 20 {
+		t.Fatalf("an empty report: %d orders, %d pending; want 20 and 20", len(last), unsettled())
 	}
-	// One below the limit is everything the host has: missing is gone.
-	if orders = report(full[1:]); len(orders) != 0 || unsettled() != 0 {
-		t.Fatalf("a report that is not full: %d orders, %d pending; want none", len(orders), unsettled())
+	named = nil
+	for _, order := range orders {
+		named = append(named, TerminalStateObservation{ID: order.ID, State: "deleted"})
+	}
+	if orders = report(named); len(orders) != 0 || unsettled() != 0 {
+		t.Fatalf("after the host named the rest: %d orders, %d pending; want none", len(orders), unsettled())
 	}
 }
