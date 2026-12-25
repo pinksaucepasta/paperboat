@@ -12,7 +12,7 @@ import (
 )
 
 func TestLinuxSystemTrustDenialIsPending(t *testing.T) {
-	_, _, rootPEM := renewalFixture(t, 365)
+	rootPEM := localRootPEM(t)
 	root, err := parseLocalTrustRoot(rootPEM)
 	if err != nil {
 		t.Fatal(err)

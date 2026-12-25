@@ -7,6 +7,7 @@ import { Suspense } from "react"
 import { sections } from "@/lib/sections"
 import { MachinePicker } from "@/components/machine-picker"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
+import { PageMain } from "@/components/page-main"
 import { Skeleton } from "@/components/ui/skeleton"
 
 /**
@@ -39,7 +40,7 @@ export function SectionPage({
           </Suspense>
         )}
       </PageHeader>
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 md:px-8 md:py-8">{children}</main>
+      <PageMain>{children}</PageMain>
     </>
   )
 }

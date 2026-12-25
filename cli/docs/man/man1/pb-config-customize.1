@@ -2,7 +2,7 @@
 .TH "PB-CONFIG-CUSTOMIZE" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-config-customize - Customize local shortcuts, command defaults, and TUI appearance
+pb-config-customize - Import, check or reset local shortcuts, command defaults and appearance
 
 
 .SH SYNOPSIS
@@ -10,9 +10,9 @@ pb-config-customize - Customize local shortcuts, command defaults, and TUI appea
 
 
 .SH DESCRIPTION
-Customize local shortcuts, command defaults, themes, accent colors, keybindings,
-list density, home order and visibility, favorite actions, columns and preview panels.
-Changes stay in a draft until Save changes; leaving a changed draft offers discard.
+Local shortcuts, command defaults, themes, accent colors, keybindings,
+list density, home order and visibility, favorite actions, columns and tunnel panels.
+Edit them with pb config. In the editor, changes stay in a draft until Save changes; leaving a changed draft offers discard.
 Preferences are stored alongside the selected CLI config in a .preferences.json file.
 They are local only and are not synchronized to the account.
 
@@ -25,30 +25,30 @@ invocation without executing it. Use --no-customization to bypass preferences.
 
 .PP
 Themes are terminal, dark, light and mono. Arrow keys, Enter, Escape and Ctrl+C stay
-available. Settings cannot be hidden. Preview URL, status, errors
+available. Settings cannot be hidden. Temporary tunnel URL, status, errors
 and controls remain visible even when optional panels are hidden.
 
 .PP
 The editor validates changes and detects concurrent saves. Invalid preferences can
 be repaired with import or reset; these commands remain available without loading
-the invalid file. --json displays preferences without starting the editor.
+the invalid file.
 
 .PP
-JSON output is supported with --json.
+With --json, this command group lists its available commands.
 
 
 .SH OPTIONS
 \fB-h\fP, \fB--help\fP[=false]
 	help for customize
 
-.PP
-\fB--json\fP[=false]
-	print local preferences instead of opening the editor
-
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS
 \fB--config\fP=""
 	path to the CLI config file
+
+.PP
+\fB--json\fP[=false]
+	print machine-readable JSON
 
 .PP
 \fB--no-customization\fP[=false]
@@ -65,7 +65,6 @@ JSON output is supported with --json.
 
 .SH EXAMPLE
 .EX
-  pb config customize
   pb config customize path
   pb config customize show --json
   pb config customize explain -- mac -- uptime

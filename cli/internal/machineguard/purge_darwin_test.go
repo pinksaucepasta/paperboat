@@ -48,7 +48,7 @@ func (f *darwinPurgeFixture) run(_ context.Context, name string, args ...string)
 
 func (f *darwinPurgeFixture) restoreProxy(context.Context) error {
 	f.calls = append(f.calls, "restore-proxy")
-	return os.RemoveAll(filepath.Join(f.paths.StateDir, previewProxyJournal)) // as the real restore does
+	return os.RemoveAll(filepath.Join(f.paths.StateDir, leaseProxyJournal)) // as the real restore does
 }
 
 func (f *darwinPurgeFixture) purge(ctx context.Context) error {

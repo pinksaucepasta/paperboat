@@ -13,7 +13,8 @@ function series(vantage: string, pattern: string, newestAgoMs = 5000): Series {
   }))
   return { vantage, samples }
 }
-const decide = (prev: "operational" | "degraded" | "major" | "delayed", s: Series) => decideUnit(prev, NOW, s, SLOW).state
+const decide = (prev: "operational" | "degraded" | "major" | "delayed", s: Series) =>
+  decideUnit(prev, NOW, s, SLOW).state
 
 test("red needs three failed checks in a row; two are not enough", () => {
   assert.equal(decide("operational", series("cloudflare", "..xxx")), "major")

@@ -9,6 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/appidentity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/health"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
@@ -45,6 +47,8 @@ type DaemonConfig struct {
 	LAN localapi.LANBroker
 	// WorkerOpenSSH counts the managed SSH connections the hostd worker bridges (reported with the open connections).
 	WorkerOpenSSH func(context.Context) (int, error)
+	// Whois names the visitor of an open private connection to an app (localapi.ServerConfig.Whois).
+	Whois func(context.Context, string, netip.AddrPort) (appidentity.Visitor, error)
 	// HostFileTransfers counts the incoming file transfers the host side serves; RecipeEnroll enrolls this machine
 	// from a recipe token. Both are set by the host child (localapi.ServerConfig).
 	HostFileTransfers func(context.Context) (int, error)
@@ -67,6 +71,8 @@ type DaemonConfig struct {
 	InventoryEvents *machineevents.Subscription
 	// AccessEvents wakes it at once for an access change (see InventoryConfig.AccessEvents).
 	AccessEvents *machineevents.Subscription
+	// PresenceEvents: see InventoryConfig.PresenceEvents.
+	PresenceEvents *machineevents.Subscription
 	// InboxEvents reads the Team Inbox counts again (see InventoryConfig.InboxEvents).
 	InboxEvents *machineevents.Subscription
 	// LocalAccessChanged wakes it when a local access step clears or fails (see InventoryConfig.Nudge).
@@ -145,7 +151,7 @@ func Run(ctx context.Context, config DaemonConfig) (runErr error) {
 		return err
 	}
 	diagnosticAPI := &diagnosticService{recorder: recorder, snapshots: store, stateRoot: config.Paths.StateRoot, ownerUID: config.OwnerUID, clock: diagnosticClock, peer: config.PeerDiagnostics}
-	inventory, err := NewInventory(InventoryConfig{Source: config.Source, Store: store, RefreshInterval: config.RefreshInterval, RequestTimeout: config.RequestTimeout, Clock: config.Clock, ReconcileMachines: config.ReconcileMachines, ApplyWorkspace: config.ApplyWorkspace, Events: config.InventoryEvents, AccessEvents: config.AccessEvents, InboxEvents: config.InboxEvents, WarmPeers: peerWarmer(config.WarmPeerMetadata, config.RequestTimeout, observePeerMetadata), Nudge: config.LocalAccessChanged, CachePath: inventoryCachePath(config.Paths.StateRoot), OnRefresh: inventoryRefreshObserver(ctx, recorder), OnMachines: func(refreshCtx context.Context, machines []api.UserMachine) {
+	inventory, err := NewInventory(InventoryConfig{Source: config.Source, Store: store, RefreshInterval: config.RefreshInterval, RequestTimeout: config.RequestTimeout, Clock: config.Clock, ReconcileMachines: config.ReconcileMachines, ApplyWorkspace: config.ApplyWorkspace, Events: config.InventoryEvents, AccessEvents: config.AccessEvents, PresenceEvents: config.PresenceEvents, InboxEvents: config.InboxEvents, WarmPeers: peerWarmer(config.WarmPeerMetadata, config.RequestTimeout, observePeerMetadata), Nudge: config.LocalAccessChanged, CachePath: inventoryCachePath(config.Paths.StateRoot), OnRefresh: inventoryRefreshObserver(ctx, recorder), OnMachines: func(refreshCtx context.Context, machines []api.UserMachine) {
 		if config.OnMachines != nil {
 			config.OnMachines(refreshCtx, machines)
 		}
@@ -204,6 +210,7 @@ func Run(ctx context.Context, config DaemonConfig) (runErr error) {
 		LAN:               config.LAN,
 		FileTransfers:     config.FileTransfers,
 		WorkerOpenSSH:     config.WorkerOpenSSH,
+		Whois:             config.Whois,
 		HostFileTransfers: config.HostFileTransfers,
 		UpdateGate:        config.UpdateGate,
 		RecipeEnroll:      config.RecipeEnroll,

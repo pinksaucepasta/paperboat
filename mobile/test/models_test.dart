@@ -42,7 +42,7 @@ void main() {
 
     test('offline with a last-seen time says how long ago', () {
       final seen = now.subtract(const Duration(hours: 3));
-      expect(machineStatus(machine(seen: seen), now), 'Last seen 3 h ago');
+      expect(machineStatus(machine(seen: seen), now), 'Last seen 3 hours ago');
     });
 
     test('offline without a last-seen time is Offline', () {
@@ -61,16 +61,21 @@ void main() {
       expect(relativeTime(now, now), 'just now');
       expect(
         relativeTime(now.subtract(const Duration(minutes: 5)), now),
-        '5 min ago',
+        '5 minutes ago',
       );
       expect(
         relativeTime(now.subtract(const Duration(days: 2)), now),
-        '2 d ago',
+        '2 days ago',
       );
       expect(
         relativeTime(now.subtract(const Duration(days: 65)), now),
-        '2 mo ago',
+        '2 months ago',
       );
+      expect(
+        relativeTime(now.subtract(const Duration(days: 1)), now),
+        'yesterday',
+      );
+      expect(untilText(now.add(const Duration(hours: 3)), now), 'in 3 hours');
     });
   });
 
@@ -195,7 +200,7 @@ void main() {
         'canTerminal': false,
         'canReceiveFiles': false,
         'terminalBlocked': 'not_allowed',
-        'filesBlocked': 'not_set_up',
+        'filesBlocked': 'starting',
         'services': [
           {
             'port': 3000,
@@ -206,9 +211,9 @@ void main() {
         ],
       });
       expect(m.terminalBlocked, Blocked.notAllowed);
-      expect(m.filesBlocked, Blocked.notSetUp);
+      expect(m.filesBlocked, Blocked.starting);
       expect(m.terminalWhy, Blocked.notAllowed);
-      expect(m.filesWhy, Blocked.notSetUp);
+      expect(m.filesWhy, Blocked.starting);
       expect(m.services.map((s) => s.port), [3000, 22]);
       expect(m.services.first.host, '3000.desk.example.test');
       expect(m.services.first.names, ['grafana.example.test']);
@@ -216,7 +221,7 @@ void main() {
     });
 
     test(
-      'an offline machine is offline first, an unknown block is not set up',
+      'an offline machine is offline first, an unknown block is starting',
       () {
         final offline = Machine.fromJson({
           'id': 'm',
@@ -231,31 +236,28 @@ void main() {
           'alias': 'a',
           'online': true,
         });
-        expect(unknown.filesWhy, Blocked.notSetUp);
+        expect(unknown.filesWhy, Blocked.starting);
         expect(Blocked.parse('something_new'), Blocked.none);
       },
     );
 
     test('the list rows parse, and an empty url stays empty', () {
-      final p = PreviewLink.fromJson({
-        'id': 'p',
-        'url': '',
-        'target': 'localhost:80',
-        'state': 'active',
-        'machineId': 'm1',
-        'endsAt': '2026-12-20T10:00:00Z',
-      });
-      expect(p.target, 'localhost:80');
-      expect(p.url, '');
-      expect(p.machineId, 'm1');
-      expect(p.endsAt, DateTime.utc(2026, 12, 20, 10));
       final t = TunnelLink.fromJson({
         'id': 't',
         'name': 'api',
-        'url': 'https://b.example.test',
+        'url': '',
+        'target': 'localhost:80',
         'state': 'paused',
         'status': 'healthy',
+        'machineId': 'm1',
+        'access': 'people',
+        'endsAt': '2026-12-20T10:00:00Z',
       });
+      expect(t.target, 'localhost:80');
+      expect(t.url, '');
+      expect(t.machineId, 'm1');
+      expect(t.access, 'people');
+      expect(t.endsAt, DateTime.utc(2026, 12, 20, 10));
       expect(t.state, 'paused');
       expect(t.status, 'healthy');
       final row = TerminalRow.fromJson({
@@ -273,16 +275,6 @@ void main() {
       expect(row.running, 'vim');
       expect(row.shared, isTrue);
       expect(TerminalRow.fromJson({}).shared, isFalse);
-    });
-
-    test('core.init carries the local domain', () {
-      final s = CoreState.fromJson({
-        'signedIn': true,
-        'vpn': {'state': 'off'},
-        'localDomain': 'example.test',
-      });
-      expect(s.localDomain, 'example.test');
-      expect(CoreState.fromJson({'vpn': {}}).localDomain, '');
     });
   });
 
@@ -360,9 +352,10 @@ void main() {
         expect(t.fix, contains('policy file'));
       },
     );
-    test('not set up: install or update Paperboat on the machine', () {
-      final t = blockedText(m, Blocked.notSetUp, what: 'files');
-      expect(t.fix, 'Install or update Paperboat on desk.');
+    test('starting: again in a moment', () {
+      final t = blockedText(m, Blocked.starting, what: 'files');
+      expect(t.title, 'Paperboat is starting on desk');
+      expect(t.fix, contains('Try again in a moment.'));
     });
   });
 

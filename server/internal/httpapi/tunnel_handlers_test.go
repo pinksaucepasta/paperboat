@@ -15,9 +15,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
@@ -29,44 +29,54 @@ type tunnelAPIStub struct {
 	patchErr        error
 	stateResult     tunnelv1.MutationResult
 	stateErr        error
-	createReq       previewtunnelapi.RequestContext
+	createReq       tunnelapi.RequestContext
 	createWorkspace workspace.Scope
 	createSelected  bool
 	patchReq        tunnelv1.PatchTunnelRequest
 	check           tunnelv1.SubdomainCheck
 	checkErr        error
 	checkedLabel    string
-	mutationReq     previewtunnelapi.RequestContext
+	mutationReq     tunnelapi.RequestContext
 	listCalls       int
 	listFilters     workspace.InventoryFilters
+	listStates      []string
 }
 
-func (s *tunnelAPIStub) CreateTunnel(ctx context.Context, request previewtunnelapi.RequestContext, _ tunnelv1.CreateTunnelRequest) (tunnelv1.MutationResult, error) {
+func (s *tunnelAPIStub) CreateTunnel(ctx context.Context, request tunnelapi.RequestContext, _ tunnelv1.CreateTunnelRequest) (tunnelv1.MutationResult, error) {
 	s.createReq = request
 	s.createWorkspace, s.createSelected = workspace.FromContext(ctx)
 	return s.createResult, s.createErr
 }
 
-func (s *tunnelAPIStub) ListTunnels(ctx context.Context, _ previewtunnelapi.RequestContext, _ string, _ int) (tunnelv1.TunnelPage, error) {
+func (s *tunnelAPIStub) ListTunnels(ctx context.Context, _ tunnelapi.RequestContext, _ string, _ int) (tunnelv1.TunnelPage, error) {
 	s.listCalls++
 	s.listFilters = workspace.InventoryFiltersFromContext(ctx)
+	s.listStates = append(s.listStates, s.listFilters.State)
 	return tunnelv1.TunnelPage{}, nil
 }
 
-func (s *tunnelAPIStub) GetTunnel(context.Context, previewtunnelapi.RequestContext, string) (tunnelv1.TunnelView, error) {
+func (s *tunnelAPIStub) CountRunningTunnels(context.Context, tunnelapi.RequestContext) (*tunnelv1.TunnelCounts, error) {
+	return &tunnelv1.TunnelCounts{Live: 1, Paused: 1}, nil
+}
+
+func (s *tunnelAPIStub) CursorAfter(context.Context, tunnelapi.RequestContext, time.Time, string) (string, error) {
+	return "", nil
+}
+
+func (s *tunnelAPIStub) GetTunnel(context.Context, tunnelapi.RequestContext, string) (tunnelv1.TunnelView, error) {
 	return tunnelv1.TunnelView{}, nil
 }
 
-func (s *tunnelAPIStub) CheckSubdomain(_ context.Context, _ previewtunnelapi.RequestContext, _, label string) (tunnelv1.SubdomainCheck, error) {
+func (s *tunnelAPIStub) CheckSubdomain(_ context.Context, _ tunnelapi.RequestContext, _, label, _ string) (tunnelv1.SubdomainCheck, error) {
 	s.checkedLabel = label
 	return s.check, s.checkErr
 }
 
-func (s *tunnelAPIStub) MakePreviewPermanent(context.Context, previewtunnelapi.RequestContext, string, string, tunnelv1.MutationInput) (tunnelv1.MutationResult, error) {
+func (s *tunnelAPIStub) MakeLasting(context.Context, tunnelapi.RequestContext, string, string, tunnelv1.MutationInput) (tunnelv1.MutationResult, error) {
 	return s.createResult, s.createErr
 }
 
-func (s *tunnelAPIStub) PatchTunnel(_ context.Context, request previewtunnelapi.RequestContext, _ string, input tunnelv1.PatchTunnelRequest) (tunnelv1.MutationResult, error) {
+func (s *tunnelAPIStub) PatchTunnel(_ context.Context, request tunnelapi.RequestContext, _ string, input tunnelv1.PatchTunnelRequest) (tunnelv1.MutationResult, error) {
 	s.patchReq = input
 	s.patchReq.MutationInput = input.MutationInput
 	s.patchReq.Name = input.Name
@@ -77,22 +87,22 @@ func (s *tunnelAPIStub) PatchTunnel(_ context.Context, request previewtunnelapi.
 	return s.patchResult, s.patchErr
 }
 
-func (s *tunnelAPIStub) PauseTunnel(_ context.Context, request previewtunnelapi.RequestContext, _ string, _ tunnelv1.MutationInput) (tunnelv1.MutationResult, error) {
+func (s *tunnelAPIStub) PauseTunnel(_ context.Context, request tunnelapi.RequestContext, _ string, _ tunnelv1.MutationInput) (tunnelv1.MutationResult, error) {
 	s.mutationReq = request
 	return s.stateResult, s.stateErr
 }
 
-func (s *tunnelAPIStub) ResumeTunnel(_ context.Context, request previewtunnelapi.RequestContext, _ string, _ tunnelv1.MutationInput) (tunnelv1.MutationResult, error) {
+func (s *tunnelAPIStub) ResumeTunnel(_ context.Context, request tunnelapi.RequestContext, _ string, _ tunnelv1.MutationInput) (tunnelv1.MutationResult, error) {
 	s.mutationReq = request
 	return s.stateResult, s.stateErr
 }
 
-func (s *tunnelAPIStub) DeleteTunnel(_ context.Context, request previewtunnelapi.RequestContext, _ string, _ tunnelv1.MutationInput) (tunnelv1.MutationResult, error) {
+func (s *tunnelAPIStub) DeleteTunnel(_ context.Context, request tunnelapi.RequestContext, _ string, _ tunnelv1.MutationInput) (tunnelv1.MutationResult, error) {
 	s.mutationReq = request
 	return s.stateResult, s.stateErr
 }
 
-func (s *tunnelAPIStub) Status(context.Context, previewtunnelapi.RequestContext, string) (tunnelv1.HealthView, error) {
+func (s *tunnelAPIStub) Status(context.Context, tunnelapi.RequestContext, string) (tunnelv1.HealthView, error) {
 	return tunnelv1.HealthView{}, nil
 }
 
@@ -141,11 +151,11 @@ func tunnelMutationResult(state, phase string) tunnelv1.MutationResult {
 		Tunnel: tunnelv1.TunnelView{
 			Schema: tunnelv1.Schema, Kind: "tunnel", ID: "tun_1", AccountID: "acct_1", Name: "demo",
 			DesiredState: tunnelv1.DesiredActive, AccessMode: tunnelv1.AccessPublic, Generation: 1,
-			ETag: previewtunnelapi.ETag("tunnel", "tun_1", 1), StableEndpointID: "endpoint_11111111-1111-4111-8111-111111111111",
+			ETag: tunnelapi.ETag("tunnel", "tun_1", 1), StableEndpointID: "endpoint_11111111-1111-4111-8111-111111111111",
 			StableEndpoint: "https://11111111-1111-4111-8111-111111111111.tunnels.example.test", CreatedByHostID: "machine_1",
 			CreatedByActorID: "acct_1", SummaryCode: "pending", CreatedAt: now, UpdatedAt: now,
 		},
-		Operation: previewtunnelapi.Operation{
+		Operation: tunnelapi.Operation{
 			Schema: tunnelv1.Schema, Kind: "operation", ID: "op_1", ResourceKind: "tunnel", ResourceID: "tun_1",
 			Phase: phase, State: state, Progress: 40, CorrelationID: "corr_1", CreatedAt: now, UpdatedAt: now,
 		},
@@ -179,7 +189,7 @@ func TestTunnelCreateUsesSignedMachineIdentityAndOperationBinding(t *testing.T) 
 	request.Header.Set("X-Paperboat-Machine-Identity", "signed-machine-identity")
 	request.Header.Set("X-Paperboat-Machine-Proof", base64.RawURLEncoding.EncodeToString([]byte("signed-proof")))
 	response := httptest.NewRecorder()
-	tunnelCreate(service, verifier).ServeHTTP(response, request)
+	tunnelCreate(service, verifier, ratelimit.New(60, 10, 1000)).ServeHTTP(response, request)
 	if response.Code != http.StatusAccepted || !verifier.called {
 		t.Fatalf("status=%d verifier_called=%v body=%s", response.Code, verifier.called, response.Body.String())
 	}
@@ -208,7 +218,7 @@ func TestTunnelCreateRejectsProofReplayUnderDifferentIdempotencyKey(t *testing.T
 	request.Header.Set("X-Paperboat-Machine-Identity", "signed-machine-identity")
 	request.Header.Set("X-Paperboat-Machine-Proof", base64.RawURLEncoding.EncodeToString([]byte("signed-proof")))
 	response := httptest.NewRecorder()
-	tunnelCreate(service, verifier).ServeHTTP(response, request)
+	tunnelCreate(service, verifier, ratelimit.New(60, 10, 1000)).ServeHTTP(response, request)
 	if response.Code != http.StatusUnauthorized || service.createReq.Actor.AccountID != "" {
 		t.Fatalf("replayed proof status=%d request=%+v body=%s", response.Code, service.createReq, response.Body.String())
 	}
@@ -240,7 +250,7 @@ func TestTunnelCreateRejectsMissingOrInvalidMachineProof(t *testing.T) {
 				request.Header.Set("X-Paperboat-Machine-Proof", test.proof)
 			}
 			response := httptest.NewRecorder()
-			tunnelCreate(service, verifier).ServeHTTP(response, request)
+			tunnelCreate(service, verifier, ratelimit.New(60, 10, 1000)).ServeHTTP(response, request)
 			if response.Code != http.StatusUnauthorized || verifier.called || service.createReq.Actor.AccountID != "" {
 				t.Fatalf("status=%d verifier_called=%v request=%+v body=%s", response.Code, verifier.called, service.createReq, response.Body.String())
 			}
@@ -257,7 +267,7 @@ func TestTunnelCreateRejectsAuthenticatedClientWithoutMachineProof(t *testing.T)
 	request := tunnelHandlerRequest(http.MethodPost, "/v1/tunnels", []byte(`{"name":"demo","origin":{"scheme":"http","address":"127.0.0.1:3000"}}`))
 	request.Header.Set("Idempotency-Key", "op_create_1")
 	response := httptest.NewRecorder()
-	tunnelCreate(service, &tunnelIdentityVerifier{}).ServeHTTP(response, request)
+	tunnelCreate(service, &tunnelIdentityVerifier{}, ratelimit.New(60, 10, 1000)).ServeHTTP(response, request)
 	if response.Code != http.StatusUnauthorized || service.createReq.Actor.AccountID != "" {
 		t.Fatalf("status=%d request=%+v body=%s", response.Code, service.createReq, response.Body.String())
 	}
@@ -299,7 +309,7 @@ func TestTunnelPatchDistinguishesExplicitExpiryRemovalAndReturnsCanonicalOperati
 	service := &tunnelAPIStub{patchResult: tunnelMutationResult("running", "connecting")}
 	request := tunnelHandlerRequest(http.MethodPatch, "/v1/tunnels/tun_1", []byte(`{"expires_at":null}`))
 	request.SetPathValue("tunnel_id", "tun_1")
-	request.Header.Set("If-Match", previewtunnelapi.ETag("tunnel", "tun_1", 1))
+	request.Header.Set("If-Match", tunnelapi.ETag("tunnel", "tun_1", 1))
 	request.Header.Set("Idempotency-Key", "op_patch_1")
 	response := httptest.NewRecorder()
 	tunnelPatch(service, &tunnelIdentityVerifier{}, nil).ServeHTTP(response, request)
@@ -336,7 +346,7 @@ func TestTunnelCreateBindsSignedWorkspace(t *testing.T) {
 			request.Header.Set("X-Paperboat-Machine-Proof", base64.RawURLEncoding.EncodeToString([]byte("signed-proof")))
 			request.Header.Set("Idempotency-Key", "op_create_1")
 			recorder := httptest.NewRecorder()
-			tunnelCreate(service, verifier).ServeHTTP(recorder, request)
+			tunnelCreate(service, verifier, ratelimit.New(60, 10, 1000)).ServeHTTP(recorder, request)
 			if recorder.Code != test.want {
 				t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
 			}
@@ -351,10 +361,10 @@ func TestTunnelCreateBindsSignedWorkspace(t *testing.T) {
 }
 
 func TestPublisherTeamSubscriptionRequiredErrors(t *testing.T) {
-	for name, write := range map[string]func(http.ResponseWriter, *http.Request, error){"tunnel": writeTunnelError, "preview": writePreviewLeaseError} {
+	for name, write := range map[string]func(http.ResponseWriter, *http.Request, error){"tunnel": writeTunnelError} {
 		t.Run(name, func(t *testing.T) {
 			response := httptest.NewRecorder()
-			write(response, httptest.NewRequest(http.MethodPost, "/v1/"+name+"s", nil), previewtunnelstore.ErrTeamSubscriptionRequired)
+			write(response, httptest.NewRequest(http.MethodPost, "/v1/"+name+"s", nil), tunnelstore.ErrTeamSubscriptionRequired)
 			if response.Code != http.StatusForbidden {
 				t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 			}
@@ -380,7 +390,7 @@ func TestTunnelListDesiredStateFilter(t *testing.T) {
 	for _, tc := range []struct {
 		state  string
 		status int
-	}{{"active", 200}, {"paused", 200}, {"deleted", 200}, {"stopped", 400}} {
+	}{{"active", 200}, {"paused", 200}, {"deleted", 200}, {"stopped", 200}, {"unknown", 400}} {
 		t.Run(tc.state, func(t *testing.T) {
 			service := &tunnelAPIStub{}
 			recorder := httptest.NewRecorder()
@@ -389,8 +399,8 @@ func TestTunnelListDesiredStateFilter(t *testing.T) {
 				t.Fatalf("state=%s status=%d body=%s", tc.state, recorder.Code, recorder.Body.String())
 			}
 			if tc.status == http.StatusOK {
-				if service.listCalls != 1 || service.listFilters.State != tc.state {
-					t.Fatalf("accepted state not forwarded: calls=%d filters=%+v", service.listCalls, service.listFilters)
+				if len(service.listStates) == 0 || service.listStates[0] != tc.state {
+					t.Fatalf("accepted state not forwarded: states read=%v", service.listStates)
 				}
 			} else if service.listCalls != 0 {
 				t.Fatal("invalid state reached service")
@@ -422,7 +432,7 @@ func TestTunnelMutationsAcceptHostMachineProof(t *testing.T) {
 				}}
 				request := tunnelMachineHandlerRequest(test.method, test.path, []byte(test.body))
 				request.SetPathValue("tunnel_id", "tun_1")
-				request.Header.Set("If-Match", previewtunnelapi.ETag("tunnel", "tun_1", 1))
+				request.Header.Set("If-Match", tunnelapi.ETag("tunnel", "tun_1", 1))
 				request.Header.Set("Idempotency-Key", "op_mutate_1")
 				request.Header.Set("Authorization", "Bearer signed-machine-identity")
 				request.Header.Set("X-Paperboat-Machine-Identity", "signed-machine-identity")
@@ -453,7 +463,7 @@ func TestTunnelPatchSubdomainReachesTheServiceAndIsRateLimitedPerAccount(t *test
 	patch := func(body string) *httptest.ResponseRecorder {
 		request := tunnelHandlerRequest(http.MethodPatch, "/v1/tunnels/tun_1", []byte(body))
 		request.SetPathValue("tunnel_id", "tun_1")
-		request.Header.Set("If-Match", previewtunnelapi.ETag("tunnel", "tun_1", 1))
+		request.Header.Set("If-Match", tunnelapi.ETag("tunnel", "tun_1", 1))
 		request.Header.Set("Idempotency-Key", "op_patch_1")
 		response := httptest.NewRecorder()
 		tunnelPatch(service, &tunnelIdentityVerifier{}, limiter).ServeHTTP(response, request)
@@ -489,7 +499,7 @@ func TestTunnelErrorsNameTheSubdomainProblem(t *testing.T) {
 		service := &tunnelAPIStub{patchErr: tc.err}
 		request := tunnelHandlerRequest(http.MethodPatch, "/v1/tunnels/tun_1", []byte(`{"subdomain":"helloworld"}`))
 		request.SetPathValue("tunnel_id", "tun_1")
-		request.Header.Set("If-Match", previewtunnelapi.ETag("tunnel", "tun_1", 1))
+		request.Header.Set("If-Match", tunnelapi.ETag("tunnel", "tun_1", 1))
 		request.Header.Set("Idempotency-Key", "op_patch_1")
 		response := httptest.NewRecorder()
 		tunnelPatch(service, &tunnelIdentityVerifier{}, nil).ServeHTTP(response, request)
@@ -519,7 +529,7 @@ func TestTunnelSubdomainAvailabilityAnswersAndIsRateLimited(t *testing.T) {
 	if again := get(); again.Code != http.StatusTooManyRequests {
 		t.Fatalf("second check: status=%d", again.Code)
 	}
-	// A preview's ID (or any non-tunnel) is just an unknown tunnel here: previews have no address to check or change.
+	// A temporary tunnel's ID (or any non-tunnel) is just an unknown tunnel here: temporary tunnels have no address to check or change.
 	service.checkErr = tunnelv1.ErrNotFound
 	request := tunnelHandlerRequest(http.MethodGet, "/v1/tunnels/prv_1/subdomain-availability?subdomain=helloworld", nil)
 	request.SetPathValue("tunnel_id", "prv_1")

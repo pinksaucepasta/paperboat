@@ -9,7 +9,8 @@ import { isPhone } from "@/lib/phones"
 import { recentMachines, rememberMachine } from "@/lib/recent-machines"
 import { cn } from "@/lib/utils"
 import { CrumbPickerTrigger, FieldPickerTrigger, pickerOption } from "@/components/crumb-picker"
-import { MachineOptionLabel, StatusDot } from "@/components/machine-status"
+import { MachineOptionLabel } from "@/components/machine-status"
+import { StatusDot } from "@/components/status-dot"
 import {
   Command,
   CommandEmpty,
@@ -18,7 +19,7 @@ import {
   CommandItem,
   CommandList,
   CommandSeparator,
-} from "@/components/ui/command"
+} from "@/components/command"
 import { Popover, PopoverContent } from "@/components/ui/popover"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useShellState } from "@/lib/use-shell-state"
@@ -50,7 +51,14 @@ export function MachinePicker({ value, onChange, allowAll = false, field = false
   })
 
   const suggestions = useMemo(
-    () => (page.data ? suggest(page.data.items.filter((machine) => !isPhone(machine)), value, workspace ? recentMachines(workspace.id) : []) : []),
+    () =>
+      page.data
+        ? suggest(
+            page.data.items.filter((machine) => !isPhone(machine)),
+            value,
+            workspace ? recentMachines(workspace.id) : [],
+          )
+        : [],
     // Recents are read when the list opens; they only change by choosing here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [page.data, value, workspace, open],

@@ -42,11 +42,12 @@ func TestAdminCommandsStayRoot(t *testing.T) {
 func TestEveryAdministratorOpsCommandStaysRoot(t *testing.T) {
 	t.Setenv("PB_RECIPE", "")
 	commands := map[adminapi.Op][]string{
-		adminapi.OpTrust:      {"trust"},
-		adminapi.OpUninstall:  {"uninstall"},
-		adminapi.OpUpdateFrom: {"update", "--from", "/tmp/pb"},
-		adminapi.OpSetUser:    {"set", "--user", "alice"},
-		adminapi.OpRecipeBind: {"pair", "pbr_abc"},
+		adminapi.OpTrust:       {"trust"},
+		adminapi.OpJoinVersion: {joinVersionCommandName, "2026.12.10.1"},
+		adminapi.OpUninstall:   {"uninstall"},
+		adminapi.OpUpdateFrom:  {"update", "--from", "/tmp/pb"},
+		adminapi.OpSetUser:     {"set", "--user", "alice"},
+		adminapi.OpRecipeBind:  {"pair", "pbr_abc"},
 	}
 	for op, role := range adminapi.Required {
 		if role != adminapi.RoleAdmin {
@@ -77,7 +78,7 @@ func notInstalledRoot(t *testing.T) {
 func TestSudoBeforeInstallIsRefused(t *testing.T) {
 	notInstalledRoot(t)
 	err := becomeLoginUserUnlessAdmin([]string{"auth", "status"})
-	if err == nil || !strings.Contains(err.Error(), "`pb auth status` without sudo") || !strings.Contains(err.Error(), "`sudo pb install`") {
+	if err == nil || !strings.Contains(err.Error(), "`pb auth status` without sudo") || !strings.Contains(err.Error(), "first with `pb install`") {
 		t.Fatalf("sudo pb status before install: %v", err)
 	}
 	if err := becomeLoginUserUnlessAdmin([]string{"machine"}); err == nil || !strings.Contains(err.Error(), "`sudo pb machine`") {

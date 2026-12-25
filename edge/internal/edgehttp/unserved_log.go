@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// unservedPerSecond bounds the preview_unserved lines: visitors choose the names, so the log must not grow with them.
+// unservedPerSecond bounds the tunnel_unserved lines: visitors choose the names, so the log must not grow with them.
 const unservedPerSecond = 20
 
 var unserved struct {
@@ -40,10 +40,10 @@ func logUnserved(stage, host string, attrs ...any) {
 		digest := sha256.Sum256([]byte(host))
 		head = append(head, "name", hex.EncodeToString(digest[:6]))
 	}
-	slog.Info("preview_unserved", append(head, attrs...)...)
+	slog.Info("tunnel_unserved", append(head, attrs...)...)
 }
 
-// forwardedSample bounds the preview_forwarded lines; the unserved budget stays for real failures.
+// forwardedSample bounds the tunnel_forwarded lines; the unserved budget stays for real failures.
 var forwardedSample = &sampledLog{limit: unservedPerSecond}
 
 // logForwarded records that this node passed a visitor of host on to the nodes holding it (best first). The node that
@@ -55,7 +55,7 @@ func logForwarded(host string, holders []string) {
 		return
 	}
 	digest := sha256.Sum256([]byte(host))
-	slog.Info("preview_forwarded", "node", currentNode(), "node_id", currentNodeID(), "name", hex.EncodeToString(digest[:6]), "holders", strings.Join(holders, ","), "suppressed", suppressed)
+	slog.Info("tunnel_forwarded", "node", currentNode(), "node_id", currentNodeID(), "name", hex.EncodeToString(digest[:6]), "holders", strings.Join(holders, ","), "suppressed", suppressed)
 }
 
 // syncAge is how old the authority's ingress snapshot is, in milliseconds; -1 when it cannot say.

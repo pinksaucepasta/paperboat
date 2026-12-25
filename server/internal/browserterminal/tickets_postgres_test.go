@@ -160,7 +160,7 @@ func TestBrowserInspectorTicketIsBoundToItsCredentialPostgres(t *testing.T) {
 	defer store.SQL().ExecContext(ctx, `DELETE FROM users WHERE id=$1`, userID)
 	defer store.SQL().ExecContext(ctx, `DELETE FROM inspector_credentials WHERE credential_id=$1`, credentialID)
 	exec(`INSERT INTO sessions (id,user_id,session_hash,csrf_hash,expires_at) VALUES ($1,$2,$3,$4,now()+interval '1 hour')`, browserSessionID, userID, "session_hash_"+suffix, "csrf_hash_"+suffix)
-	exec(`INSERT INTO inspector_credentials (credential_id,token_hash,account_id,resource_kind,resource_id,route_id,action,resource_generation,route_generation,target_generation,owner_account_id,issued_at,expires_at) VALUES ($1,$2,$3,'preview','prv_x','prv_x','inspect',1,1,1,$3,now(),now()+interval '4 minutes')`, credentialID, []byte(fmt.Sprintf("%-32.32s", suffix)), userID)
+	exec(`INSERT INTO inspector_credentials (credential_id,token_hash,account_id,resource_kind,resource_id,route_id,action,resource_generation,route_generation,target_generation,owner_account_id,issued_at,expires_at) VALUES ($1,$2,$3,'tunnel','tun_x','rte_x','inspect',1,1,1,$3,now(),now()+interval '4 minutes')`, credentialID, []byte(fmt.Sprintf("%-32.32s", suffix)), userID)
 	tickets := TicketStore{DB: store}
 	base := Ticket{UserID: userID, BrowserSessionID: browserSessionID, InspectorCredentialID: credentialID, Origin: "https://dashboard.example.test", Role: RoleInspector, PolicyGeneration: 1, BrowserPublicKeySHA256: testBrowserKeyDigest}
 	issued, err := tickets.Issue(ctx, base)

@@ -3,7 +3,7 @@ package errorreport
 import "errors"
 
 // ReachCause is why a machine could not be reached, as the local machine page words it. A dial error names it
-// through DiagnosticReach (hostruntime/preview, tunnel), so the page never reads error text.
+// through DiagnosticReach (hostruntime/tunnellease, tunnel), so the page never reads error text.
 type ReachCause string
 
 const (

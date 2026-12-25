@@ -14,7 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 )
 
-const browserHashChunk = 32 << 10
+const browserHashChunk = 1 << 20
 
 var browserHashSlots = make(chan struct{}, 2)
 
@@ -91,6 +91,22 @@ func apiHashFile(_ js.Value, args []js.Value) any {
 	})
 }
 
+// apiPackFolder(request) resolves with {layout, data} (folder.go), or a refusal the person can read.
+func apiPackFolder(_ js.Value, args []js.Value) any {
+	if len(args) != 1 || args[0].Type() != js.TypeString {
+		return errorObject("invalid_request", "The folder could not be read.")
+	}
+	request := []byte(args[0].String())
+	return browserPromise(func() any {
+		//paperboat:allow-source-policy sleep owner=browserterminal reason=wasm-event-loop-cooperative-yield
+		layout, headers, err := packFolder(request, func() { time.Sleep(time.Millisecond) })
+		if err != nil {
+			return errorObject("folder_refused", err.Error())
+		}
+		return jsObject(map[string]any{"layout": string(layout), "data": jsByteArray(headers)})
+	})
+}
+
 func apiFileRequest(_ js.Value, args []js.Value) any {
 	if len(args) != 2 {
 		return errorObject("invalid_request", "The file request is invalid.")
@@ -111,39 +127,48 @@ func apiFileRequest(_ js.Value, args []js.Value) any {
 }
 
 func (connection *browserTerminal) fileRequest(payload json.RawMessage) any {
+	response, failed := connection.fileCall(payload)
+	if failed != nil {
+		return failed
+	}
+	return js.Global().Get("JSON").Call("parse", string(response.Payload))
+}
+
+// fileCall sends one file request and returns its response, or the {error, message} to resolve.
+func (connection *browserTerminal) fileCall(payload json.RawMessage) (protocol.Frame, any) {
 	requestID, err := randomID("file_request")
 	if err != nil {
-		return errorObject("file_failed", "The file request could not be created.")
+		return protocol.Frame{}, errorObject("file_failed", "The file request could not be created.")
 	}
 	operationID, err := randomID("operation")
 	if err != nil {
-		return errorObject("file_failed", "The file request could not be created.")
+		return protocol.Frame{}, errorObject("file_failed", "The file request could not be created.")
 	}
 	frame := protocol.Frame{Type: "request", RequestID: requestID, Version: protocol.ProtocolVersion, OperationID: operationID, Capability: "file-transfer.v1", DeadlineMS: 10000, Payload: payload}
 	encoded, err := json.Marshal(frame)
 	if err != nil || frame.Validate() != nil || len(encoded) > protocol.MaxStructuredFrame {
-		return errorObject("invalid_request", "The file request is invalid.")
+		return protocol.Frame{}, errorObject("invalid_request", "The file request is invalid.")
 	}
 	reply := make(chan protocol.Frame, 1)
 	connection.mu.Lock()
 	if !connection.attached || connection.stopping.Load() {
 		connection.mu.Unlock()
-		return errorObject("connection_closed", "Reconnect to resume the file upload.")
+		return protocol.Frame{}, errorObject("connection_closed", "Reconnect to resume the file upload.")
 	}
 	if !connection.filesAvailable {
 		connection.mu.Unlock()
-		return errorObject("capability_required", "Update Paperboat on this machine to upload files from the web terminal.")
+		return protocol.Frame{}, errorObject("capability_required", "Update Paperboat on this machine to upload files from the web terminal.")
 	}
 	if len(connection.fileRequests) >= 2 {
 		connection.mu.Unlock()
-		return errorObject("file_busy", "Wait for the current file upload.")
+		return protocol.Frame{}, errorObject("file_busy", "Wait for the current file upload.")
 	}
 	connection.fileRequests[requestID] = reply
 	err = connection.writes.enqueue(terminalWrite{kind: appKindStructured, payloads: [][]byte{encoded}, bytes: len(encoded) + 5, file: true})
 	connection.mu.Unlock()
 	defer func() { connection.mu.Lock(); delete(connection.fileRequests, requestID); connection.mu.Unlock() }()
 	if err != nil {
-		return errorObject("file_busy", "The encrypted connection is busy. Retry the upload.")
+		return protocol.Frame{}, errorObject("file_busy", "The encrypted connection is busy. Retry the upload.")
 	}
 	timer := time.NewTimer(12 * time.Second)
 	defer timer.Stop()
@@ -154,19 +179,19 @@ func (connection *browserTerminal) fileRequest(payload json.RawMessage) any {
 				Code string `json:"code"`
 			}
 			if json.Unmarshal(response.Payload, &body) != nil {
-				return errorObject("invalid_response", "The machine returned an invalid file response.")
+				return protocol.Frame{}, errorObject("invalid_response", "The machine returned an invalid file response.")
 			}
 			if body.Code == "credential_expired" {
 				connection.emit("state", map[string]any{"state": "reconnecting", "code": body.Code, "message": "Refreshing terminal access to resume the file upload."})
 			}
 			code, message := browserFileFailure(body.Code)
-			return errorObject(code, message)
+			return protocol.Frame{}, errorObject(code, message)
 		}
-		return js.Global().Get("JSON").Call("parse", string(response.Payload))
+		return response, nil
 	case <-connection.fileDone:
-		return errorObject("connection_closed", "Reconnect to resume the file upload.")
+		return protocol.Frame{}, errorObject("connection_closed", "Reconnect to resume the file upload.")
 	case <-timer.C:
-		return errorObject("file_timeout", "The file upload was interrupted. Reconnect to resume it.")
+		return protocol.Frame{}, errorObject("file_timeout", "The file upload was interrupted. Reconnect to resume it.")
 	}
 }
 

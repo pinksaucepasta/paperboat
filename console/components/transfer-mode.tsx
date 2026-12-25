@@ -11,6 +11,8 @@ import {
 } from "@/lib/transfer-mode"
 import { Section } from "@/components/section"
 import { ErrorMessage } from "@/components/error-reference"
+import { Label } from "@/components/label"
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 
 /** Settings → File transfers: Automatic or Unlimited, for this account on every machine. */
 export function TransferModeSection() {
@@ -21,33 +23,32 @@ export function TransferModeSection() {
     onSuccess: (next) => queryClient.setQueryData(preferencesQuery.queryKey, next),
   })
   if (!transferModesLive.preference) return null
-  const current = change.variables ?? preferences.data?.file_transfer_mode
+  const current = (change.isPending ? change.variables : undefined) ?? preferences.data?.file_transfer_mode
   return (
     <Section title="File transfers">
       {/* While the preference loads, the same choices show with neither selected. */}
-      <div role="radiogroup" aria-label="File transfers" className="flex flex-col gap-2 py-3 text-sm">
+      <RadioGroup
+        aria-label="File transfers"
+        className="flex flex-col gap-2 py-3 text-sm"
+        value={current ?? null}
+        onValueChange={(mode) => mode && change.mutate(mode)}
+        disabled={change.isPending || preferences.isPending}
+      >
         {(Object.keys(transferModes) as TransferMode[]).map((mode) => (
-          <label key={mode} className="flex cursor-pointer items-start gap-3">
-            <input
-              type="radio"
-              name="file-transfer-mode"
-              className="mt-1"
-              checked={current === mode}
-              disabled={change.isPending || preferences.isPending}
-              onChange={() => change.mutate(mode)}
-            />
+          <Label key={mode} className="flex cursor-pointer items-start gap-3">
+            <RadioGroupItem value={mode} className="mt-0.5" />
             <span className="flex flex-col">
               <span className="font-medium">{transferModes[mode].label}</span>
               <span className="text-muted-foreground">{transferModes[mode].detail}</span>
             </span>
-          </label>
+          </Label>
         ))}
         {change.isError && (
           <p className="text-destructive">
             <ErrorMessage error={change.error} />
           </p>
         )}
-      </div>
+      </RadioGroup>
     </Section>
   )
 }

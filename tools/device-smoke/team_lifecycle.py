@@ -169,7 +169,7 @@ def main():
                 cleanup_owner = current_team['owner_account']
                 assert cleanup_owner in (owner['account']['id'], recipient['account']['id'])
                 deleted = call('team', 'delete', team_id, '--generation',
-                               str(current_team['generation']), '--confirm', team_id, '--json',
+                               str(current_team['generation']), '--yes', '--json',
                                teammate=cleanup_owner == recipient['account']['id'])
                 assert deleted['deleted']
                 assert not any(t['team_id'] == team_id for t in call('team', 'list', '--json'))

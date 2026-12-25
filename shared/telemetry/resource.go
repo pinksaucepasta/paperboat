@@ -15,7 +15,7 @@ import (
 
 // ContractSchemaV1 is the language-neutral resource schema shared by the
 // server, host runtime, edge and dashboard.
-const ContractSchemaV1 = "paperboat.preview-tunnel/v1"
+const ContractSchemaV1 = "paperboat.tunnel/v1"
 
 const (
 	KindHealth         = "health"
@@ -31,7 +31,7 @@ const DimensionControl health.Dimension = "control"
 var (
 	resourceIDPattern     = lazyre.New(`^[A-Za-z0-9._:-]{3,128}$`)
 	healthResourceKindSet = map[string]struct{}{
-		"preview_lease": {}, "tunnel": {}, "route": {}, "domain_binding": {}, "connector": {},
+		"tunnel": {}, "route": {}, "domain_binding": {}, "connector": {},
 	}
 	actorTypeSet              = map[string]struct{}{"user": {}, "host": {}, "system": {}, "edge": {}}
 	metadataKeyPattern        = lazyre.New(`(?i)(token|secret|private[_-]?key|authorization|password|cookie)`)
@@ -174,7 +174,6 @@ type LogEntry struct {
 	Kind          string         `json:"kind"`
 	ID            string         `json:"id"`
 	TunnelID      string         `json:"tunnel_id,omitempty"`
-	PreviewID     string         `json:"preview_id,omitempty"`
 	RouteID       string         `json:"route_id,omitempty"`
 	ConnectorID   string         `json:"connector_id,omitempty"`
 	SessionID     string         `json:"session_id,omitempty"`
@@ -193,19 +192,19 @@ type LogEntry struct {
 }
 
 type LogEntryInput struct {
-	ID, TunnelID, PreviewID, RouteID, ConnectorID, SessionID string
-	RequestID, OperationID, ResourceKind, ResourceID         string
-	Level                                                    EventSeverity
-	Component, Code, Message, CorrelationID, Cursor          string
-	Metadata                                                 map[string]any
-	OccurredAt                                               time.Time
+	ID, TunnelID, RouteID, ConnectorID, SessionID    string
+	RequestID, OperationID, ResourceKind, ResourceID string
+	Level                                            EventSeverity
+	Component, Code, Message, CorrelationID, Cursor  string
+	Metadata                                         map[string]any
+	OccurredAt                                       time.Time
 }
 
 func (e LogEntry) Validate() error {
 	if e.Schema != ContractSchemaV1 || e.Kind != KindLog || !ValidOpaqueID(e.ID) || !ValidEventSeverity(e.Level) || !componentPattern.MatchString(e.Component) || !canonicalEventTypePattern.MatchString(e.Code) || e.Message == "" || !safe.CorrelationID(e.CorrelationID) || e.OccurredAt.IsZero() || !ValidOpaqueID(e.Cursor) || !ValidOptionalLogIdentity(e.RequestID, "request_", "req_") || !ValidOptionalLogIdentity(e.OperationID, "operation_", "op_") || (e.ResourceKind != "" && !ValidEventResourceKind(e.ResourceKind)) || (e.ResourceID != "" && !ValidOpaqueID(e.ResourceID)) {
 		return safe.NewError(safe.ErrorInvalidEvent, "validate log entry")
 	}
-	for _, id := range []string{e.TunnelID, e.PreviewID, e.RouteID, e.ConnectorID, e.SessionID} {
+	for _, id := range []string{e.TunnelID, e.RouteID, e.ConnectorID, e.SessionID} {
 		if id != "" && !ValidOpaqueID(id) {
 			return safe.NewError(safe.ErrorInvalidID, "validate log entry")
 		}
@@ -286,7 +285,7 @@ func ValidOpaqueID(value string) bool {
 
 func hasKnownOpaqueNamespace(value string) bool {
 	for _, prefix := range []string{
-		"account_", "actor_", "assignment_", "certificate_", "connector_", "cor_", "corr_", "correlation_", "cur_", "machine_", "domain_", "edge_", "err_", "event_", "evt_", "gen_", "host_", "log_", "machine_", "op_", "operation_", "preview_", "prv_", "req_", "request_", "resource_", "route_", "session_", "tunnel_", "tun_",
+		"account_", "actor_", "assignment_", "certificate_", "connector_", "cor_", "corr_", "correlation_", "cur_", "machine_", "domain_", "edge_", "err_", "event_", "evt_", "gen_", "host_", "log_", "machine_", "op_", "operation_", "prv_", "req_", "request_", "resource_", "route_", "session_", "tunnel_", "tun_",
 	} {
 		if strings.HasPrefix(strings.ToLower(value), prefix) {
 			return true

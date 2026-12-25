@@ -1,10 +1,6 @@
 package main
 
 import (
-	"crypto/ecdh"
-	"crypto/ed25519"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 
 	env "github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
@@ -67,8 +63,16 @@ func (e *engine) recordingOperation(r request) (any, error) {
 			return nil, errors.New("A recording segment failed verification.")
 		}
 		return map[string]any{"text": string(text), "final": reader.Final()}, nil
-	case "recording-command-open":
-		return e.recordingCommandOpen(r)
+	case "recording-names-open":
+		return e.recordingNamesOpen(r)
+	case "recording-name-seal":
+		return e.recordingNameSeal(r)
+	case "recording-share-create":
+		return e.recordingShareCreate(r)
+	case "recording-share-secret":
+		return e.recordingShareSecret(r)
+	case "recording-share-open":
+		return e.recordingShareOpen(r)
 	case "recording-close":
 		if reader := e.recordings[r.Handle]; reader != nil {
 			reader.Close()
@@ -84,25 +88,38 @@ func (e *engine) recordingKeyCreate(r request) (any, error) {
 	if r.TeamID == "" || len(r.Viewers) == 0 || len(r.Viewers) > maxRecordingViewers {
 		return nil, env.ErrInvalid
 	}
-	private, err := ecdh.X25519().GenerateKey(rand.Reader)
+	viewers, err := wireViewers(r.Viewers)
 	if err != nil {
 		return nil, err
 	}
-	signingPublic, signing, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		return nil, err
-	}
-	bundle := recording.Bundle{Private: private.Bytes(), Signing: signing}
-	defer clear(bundle.Private)
-	defer clear(bundle.Signing)
-	grants, err := sealRecordingGrants(r.TeamID, 1, bundle, r.Viewers)
+	made, err := recording.CreateKey(r.TeamID, viewers)
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{
-		"key":    map[string]any{"generation": 1, "public_key": encoded(private.PublicKey().Bytes()), "signing_public_key": encoded(signingPublic)},
-		"grants": grants,
+		"key":    map[string]any{"generation": 1, "public_key": encoded(made.Key.PublicKey), "signing_public_key": encoded(made.Key.SigningPublicKey)},
+		"grants": encodedGrants(made.Grants),
 	}, nil
+}
+
+func wireViewers(in []recordingViewer) ([]wire.Viewer, error) {
+	viewers := make([]wire.Viewer, 0, len(in))
+	for _, viewer := range in {
+		public, err := decode(viewer.SharingPublicKey)
+		if err != nil || viewer.AccountID == "" {
+			return nil, env.ErrInvalid
+		}
+		viewers = append(viewers, wire.Viewer{AccountID: viewer.AccountID, SharingPublicKey: public})
+	}
+	return viewers, nil
+}
+
+func encodedGrants(in []wire.Grant) []recordingGrant {
+	grants := make([]recordingGrant, len(in))
+	for i, grant := range in {
+		grants[i] = recordingGrant{AccountID: grant.AccountID, SharingPublicKey: encoded(grant.SharingPublicKey), Sealed: encoded(grant.Sealed)}
+	}
+	return grants
 }
 
 // recordingKeyGrant opens this account's copy and seals the same generation for pending viewers.
@@ -178,13 +195,9 @@ func (e *engine) recordingKeyReset(r request) (any, error) {
 	if err != nil || r.TeamID == "" || r.Generation < 1 || len(r.Viewers) == 0 || len(r.Viewers) > maxRecordingViewers {
 		return nil, env.ErrInvalid
 	}
-	viewers := make([]wire.Viewer, 0, len(r.Viewers))
-	for _, viewer := range r.Viewers {
-		public, err := decode(viewer.SharingPublicKey)
-		if err != nil || viewer.AccountID == "" {
-			return nil, env.ErrInvalid
-		}
-		viewers = append(viewers, wire.Viewer{AccountID: viewer.AccountID, SharingPublicKey: public})
+	viewers, err := wireViewers(r.Viewers)
+	if err != nil {
+		return nil, err
 	}
 	request, err := recording.ResetKey(e.keys.WriterSeed, r.TeamID, wire.KeyState{Key: &wire.Key{Generation: r.Generation, ResetPublicKey: resetPublic}, Viewers: viewers})
 	if errors.Is(err, recording.ErrNotResetAuthority) {
@@ -193,14 +206,10 @@ func (e *engine) recordingKeyReset(r request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	grants := make([]recordingGrant, len(request.Grants))
-	for i, grant := range request.Grants {
-		grants[i] = recordingGrant{AccountID: grant.AccountID, SharingPublicKey: encoded(grant.SharingPublicKey), Sealed: encoded(grant.Sealed)}
-	}
 	key := request.Key
 	return map[string]any{
 		"key":    map[string]any{"generation": key.Generation, "public_key": encoded(key.PublicKey), "signing_public_key": encoded(key.SigningPublicKey), "reset_public_key": encoded(key.ResetPublicKey), "reset_signature": encoded(key.ResetSignature)},
-		"grants": grants,
+		"grants": encodedGrants(request.Grants),
 	}, nil
 }
 
@@ -254,22 +263,67 @@ func (e *engine) recordingKey(r request) ([]byte, error) {
 	return teamKey, nil
 }
 
-// recordingCommandOpen opens an exec recording's sealed command line; the team key is dropped at once.
-func (e *engine) recordingCommandOpen(r request) (any, error) {
-	sealed, err := decode(r.CommandSealed)
-	if err != nil || len(sealed) == 0 || len(sealed) > wire.MaxCommandSealedBytes {
-		return nil, env.ErrInvalid
-	}
+// recordingNamesOpen opens what a recording is called and what ran in it; the team key is dropped at once.
+func (e *engine) recordingNamesOpen(r request) (any, error) {
 	teamKey, err := e.recordingKey(r)
 	if err != nil {
 		return nil, err
 	}
 	defer clear(teamKey)
-	command, err := recording.OpenCommand(teamKey, r.RecordingID, r.KeyGeneration, sealed)
+	return openNames(teamKey, r)
+}
+
+func openNames(teamKey []byte, r request) (map[string]string, error) {
+	name, err := decodeOptional(r.NameSealed)
 	if err != nil {
-		return nil, errors.New("This recording's command line failed verification.")
+		return nil, env.ErrInvalid
 	}
-	return map[string]string{"command": command}, nil
+	command, err := decodeOptional(r.CommandSealed)
+	if err != nil {
+		return nil, env.ErrInvalid
+	}
+	out := map[string]string{}
+	if len(name) > 0 {
+		if out["name"], err = recording.OpenName(teamKey, r.RecordingID, r.KeyGeneration, name); err != nil {
+			return nil, errors.New("This recording's name failed verification.")
+		}
+	}
+	if len(command) > 0 {
+		if out["command"], err = recording.OpenCommand(teamKey, r.RecordingID, r.KeyGeneration, command); err != nil {
+			return nil, errors.New("This recording's command line failed verification.")
+		}
+	}
+	return out, nil
+}
+
+// recordingNameSeal seals a new name to the recording's own key generation, and for its share when it has one.
+func (e *engine) recordingNameSeal(r request) (any, error) {
+	teamKey, err := e.recordingKey(r)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(teamKey)
+	public, err := recording.PublicKey(teamKey)
+	if err != nil {
+		return nil, err
+	}
+	sealed, err := recording.SealName(public, r.RecordingID, r.KeyGeneration, r.Name)
+	if err != nil {
+		return nil, errors.New("A name is one line of up to 256 bytes.")
+	}
+	out := map[string]string{"name_sealed": encoded(sealed)}
+	if r.SecretSealed != "" {
+		secret, err := openShareSecret(teamKey, r)
+		if err != nil {
+			return nil, err
+		}
+		shared, err := recording.SealShareName(secret, r.RecordingID, r.KeyGeneration, r.Name)
+		if err != nil {
+			return nil, err
+		}
+		out["share_name_sealed"] = encoded(shared)
+	}
+	return out, nil
 }
 
 // recordingOpen opens the key generation that sealed one recording and keeps a reader for its segments.
@@ -278,20 +332,10 @@ func (e *engine) recordingOpen(r request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(e.recordings) >= maxRecordingHandles {
-		clear(teamKey)
-		return nil, errors.New("Too many recordings are open. Close one first.")
-	}
-	id := make([]byte, 16)
-	if _, err := rand.Read(id); err != nil {
-		clear(teamKey)
+	handle, err := e.keepReader(recording.NewReader(teamKey, r.RecordingID, r.KeyGeneration))
+	if err != nil {
 		return nil, err
 	}
-	handle := hex.EncodeToString(id)
-	if e.recordings == nil {
-		e.recordings = map[string]*recording.Reader{}
-	}
-	e.recordings[handle] = recording.NewReader(teamKey, r.RecordingID, r.KeyGeneration)
 	return map[string]string{"handle": handle}, nil
 }
 

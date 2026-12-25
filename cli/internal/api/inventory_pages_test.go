@@ -91,11 +91,12 @@ func TestRepositoryCandidatesExhaustProviderPages(t *testing.T) {
 			}
 			next = ""
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"items": []ConfigRepositoryCandidate{{ExternalID: fmt.Sprint(calls)}}, "next_cursor": next}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"items": []ConfigRepositoryCandidate{{ExternalID: "both"}, {ExternalID: fmt.Sprint(calls)}},
+			"failed_accounts": []map[string]string{{"login": fmt.Sprint("account-", calls), "message": "Connect it again."}}, "next_cursor": next}})
 	}))
 	defer server.Close()
-	items, err := New(server.URL, config.Credential{}, server.Client()).ConfigRepositoryCandidates(t.Context())
-	if err != nil || len(items) != 2 || calls != 2 {
-		t.Fatalf("items=%v calls=%d err=%v", items, calls, err)
+	items, failed, err := New(server.URL, config.Credential{}, server.Client()).ConfigRepositoryCandidates(t.Context())
+	if err != nil || len(items) != 3 || calls != 2 || len(failed) != 2 || failed[1].Login != "account-2" {
+		t.Fatalf("items=%v failed=%v calls=%d err=%v", items, failed, calls, err)
 	}
 }

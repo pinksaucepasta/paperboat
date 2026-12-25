@@ -39,8 +39,6 @@ func (*Client) Certificate(context.Context, string) (CertificateBundle, error) {
 	return CertificateBundle{}, ErrUnsupported
 }
 
-func InstallBrowserDomain(context.Context, string, string, string) ([][]byte, error) {
-	return nil, ErrUnsupported
-}
-func FailClosed(context.Context) error { return nil }
-func NotifyReady() error               { return nil }
+func (*Client) ReplacePrivateDomains(context.Context, []string) error { return ErrUnsupported }
+func FailClosed(context.Context) error                                { return nil }
+func NotifyReady() error                                              { return nil }

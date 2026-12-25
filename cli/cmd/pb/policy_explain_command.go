@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
 func policyExplainCommand() *cobra.Command {
@@ -49,7 +50,7 @@ owners, admins and auditors anyone's.`, Example: "  pb policy explain\n  pb poli
 		return printExplanation(command.OutOrStdout(), explanation)
 	}}
 	command.Flags().String("src", "", "who: user:<email>")
-	command.Flags().String("dst", "", "what: machine:<alias>, preview:<name>, tunnel:<name>, tag:<tag>")
+	command.Flags().String("dst", "", "what: machine:<alias>, tunnel:<name>, tag:<tag>")
 	command.Flags().String("action", "", "the action, such as exec or private_access")
 	command.Flags().Int("port", 0, "the port, for private_access")
 	command.Flags().String("file", "", "explain a draft policy file instead of the saved policy")
@@ -73,6 +74,13 @@ func printExplanation(w io.Writer, explanation api.PolicyExplanation) error {
 		}
 		if decision.KeyDelivered != nil && !*decision.KeyDelivered {
 			fmt.Fprintln(w, "Key not delivered yet: a key holder runs `pb env grants sync` to give it")
+		}
+		switch decision.HoldFiles {
+		case "":
+		case policy.HoldFilesOff:
+			fmt.Fprintln(w, "While the machine is offline: files are not held (hold_files is off)")
+		default:
+			fmt.Fprintf(w, "While the machine is offline: files may wait on another machine, unless storage is connected (hold_files: %s)\n", decision.HoldFiles)
 		}
 	}
 	for _, table := range []struct {

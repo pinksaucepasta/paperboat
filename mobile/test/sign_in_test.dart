@@ -43,6 +43,97 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a server link shows the address and changes nothing until the '
+      'person agrees', (tester) async {
+    final core = signedOut();
+    await pumpApp(tester, core);
+    const link = ServerLinkEvent('https://pb.example.test');
+    core.emit(link);
+    await settle(tester);
+    expect(find.text('Use this server?'), findsOneWidget);
+    expect(
+      find.widgetWithText(TextField, 'https://pb.example.test'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+    expect(core.calls.where((c) => c.startsWith('server.set')), isEmpty);
+
+    core.emit(link);
+    await settle(tester);
+    await tester.tap(find.text('Use server'));
+    await settle(tester);
+    expect(core.calls, contains('server.set https://pb.example.test'));
+  });
+
+  testWidgets('a link’s address is shown whole and as it will be used', (
+    tester,
+  ) async {
+    final core = signedOut();
+    await pumpApp(tester, core);
+    core.emit(const ServerLinkEvent(' \n\n '));
+    await settle(tester);
+    expect(find.text('Use this server?'), findsNothing);
+
+    final long = 'https://paperboat.${'team.' * 30}example.test';
+    core.emit(ServerLinkEvent('\n\n\n\n$long\n'));
+    await settle(tester);
+    final field = tester.widget<TextField>(
+      find.widgetWithText(TextField, long),
+    );
+    // No line limit: nothing of it is scrolled out of sight.
+    expect(field.maxLines, isNull);
+    await tester.ensureVisible(find.text('Use server'));
+    await tester.tap(find.text('Use server'));
+    await settle(tester);
+    expect(core.calls, contains('server.set $long'));
+  });
+
+  testWidgets('a second link does not put a dialog over the first', (
+    tester,
+  ) async {
+    final core = signedOut();
+    await pumpApp(tester, core);
+    core.emit(const ServerLinkEvent('https://pb.example.test'));
+    await settle(tester);
+    core.emit(const ServerLinkEvent('https://other.example.test'));
+    await settle(tester);
+    expect(find.text('Use this server?'), findsOneWidget);
+    await tester.tap(find.text('Use server'));
+    await settle(tester);
+    expect(core.calls.where((c) => c.startsWith('server.set')), [
+      'server.set https://pb.example.test',
+    ]);
+  });
+
+  testWidgets('a link that arrives during a sign-in is forgotten', (
+    tester,
+  ) async {
+    final core = signedOut()..onSignInWait = () => Completer<Account>().future;
+    await pumpApp(tester, core);
+    await tester.tap(find.text('Sign in'));
+    await settle(tester);
+    core.emit(const ServerLinkEvent('https://pb.example.test'));
+    await settle(tester);
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+    expect(find.text('Use this server?'), findsNothing);
+  });
+
+  testWidgets('a server link while signed in says to sign out first', (
+    tester,
+  ) async {
+    final core = FakeCore();
+    await pumpApp(tester, core);
+    core.emit(const ServerLinkEvent('https://pb.example.test'));
+    await settle(tester);
+    expect(
+      find.text('Sign out before using https://pb.example.test.'),
+      findsOneWidget,
+    );
+    expect(core.calls.where((c) => c.startsWith('server.set')), isEmpty);
+  });
+
   testWidgets('shows the code, opens the page, and signs in when approved', (
     tester,
   ) async {
@@ -293,6 +384,7 @@ void main() {
     await settle(tester);
     expect(core.calls, contains('server.set https://pb.example.test'));
     expect(find.text('Server: https://pb.example.test'), findsOneWidget);
+    expect(core.errorReports, isFalse); // by default only with our own
 
     await tester.tap(find.text('Change server'));
     await settle(tester);
@@ -302,5 +394,6 @@ void main() {
     await settle(tester);
     expect(core.calls, contains('server.set '));
     expect(find.textContaining('Server:'), findsNothing);
+    expect(core.errorReports, isTrue);
   });
 }

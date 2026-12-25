@@ -78,13 +78,13 @@ func withNewerFields(value any) any {
 // A type that cannot decode its own filled form (a strict custom decoder) is named in the log, not skipped silently.
 func TestEveryResponseTypeIgnoresFieldsAddedByANewerServer(t *testing.T) {
 	for _, prototype := range []any{
-		Favorite{}, ConfigRepository{}, ConfigRepositoryCandidate{}, ConfigAssignment{}, ConfigMachineRule{}, ConfigTeamDefault{},
+		Favorite{}, ConfigRepository{}, ConfigRepositoryCandidate{}, ConfigAssignment{}, ConfigMachineRule{},
 		ConfigWarningFacts{}, ConfigOperation{}, E2EEBootstrapResult{},
 		MachineEnrollmentStart{}, UserMachine{}, AuthenticatedMachineInstallation{}, MachineControlCredential{}, Me{},
 		AvailabilityPolicy{}, ManagedSSHTarget{}, ManagedSSHHostKeySet{}, ManagedSSHUserCAs{},
 		ManagedSSHCertificate{}, SendPrepareResponse{}, TransferDestinationDefault{}, ConnectionDescriptor{}, ExecDescriptor{},
 		FileTransfer{}, TerminalSession{}, TerminalSessionCloseResult{}, HostedEdgePage{},
-		EnvironmentVariableCollection{}, EnvVault{}, GitHubNativeLink{}, InspectorCredential{}, IPRules{}, LazyPolicy{},
+		EnvVault{}, GitHubNativeLink{}, InspectorCredential{}, IPRules{}, LazyPolicy{},
 		MachineServicesMachine{}, MachineLatency{}, PasswordVaultHead{}, PeerNetworkRegistrationResult{},
 		PeerNetworkConfigurationResult{}, Policy{}, PolicyValidation{}, PolicyExplanation{}, PolicyVersionPage{},
 		APITokenCreated{}, APITokenPage{}, APIToken{}, MachineTagsView{}, Service{}, Discovered{}, Neighbor{}, FrontDesk{}, Recipe{},
@@ -94,7 +94,7 @@ func TestEveryResponseTypeIgnoresFieldsAddedByANewerServer(t *testing.T) {
 		TunnelPage{}, Tunnel{}, TunnelMutation{}, TunnelRoutePage{}, TunnelRoute{}, TunnelRouteMutation{}, TunnelDomainPage{},
 		TunnelDomain{}, TunnelDomainMutation{}, TunnelOperation{}, TunnelHealth{}, TunnelLogPage{}, TunnelEventPage{},
 		VaultScopeState{}, VaultSharingState{}, VaultTeamState{}, VaultGrantState{}, VaultPersonalScopes{}, VaultScopeDocument{},
-		VaultLayerRecipient{}, VaultLayerDelivery{}, VaultLayerContext{}, VaultRecordState{}, VaultRecordsResult{}, VaultRecordsPage{},
+		VaultLayerRecipient{}, VaultLayerDelivery{}, VaultLayerContext{}, VaultRecordState{}, VaultRecordsResult{}, VaultRecordsWritten{}, VaultRecordsPage{},
 		WorkspaceLimits{},
 		UpdatePolicy{}, recording.List{}, recording.Replay{}, recording.KeyState{}, recording.Key{}, teambucket.Config{},
 	} {

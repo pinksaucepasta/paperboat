@@ -118,10 +118,10 @@ func TestPersonalizedHomeOrderVisibilityAndPinnedActions(t *testing.T) {
 	doc := preferences.Default()
 	doc.Shortcuts = map[string]preferences.Shortcut{"mac": {Command: []string{"ssh"}, Args: []string{"mac", "{args}"}}}
 	doc.TUI.Favorites = []string{"mac"}
-	doc.TUI.HomeOrder = []string{"previews", "machines"}
+	doc.TUI.HomeOrder = []string{"share", "machines"}
 	doc.TUI.HomeHidden = []string{"team", "settings"}
 	items := personalizedHomeItems(doc)
-	if items[0].ID != "shortcut:mac" || items[1].ID != "previews" || items[2].ID != "machines" {
+	if items[0].ID != "shortcut:mac" || items[1].ID != "share" || items[2].ID != "machines" {
 		t.Fatalf("wrong order: %+v", items)
 	}
 	ids := []string{}

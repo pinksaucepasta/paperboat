@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The canary preview's origin, run on a canary machine (stdlib only; probe.sh copies it there): serves DIR like
+"""The canary temporary's origin, run on a canary machine (stdlib only; probe.sh copies it there): serves DIR like
 `python3 -m http.server` on a loopback port the kernel picks, and echoes WebSocket messages on /ws (probe_ws.py).
 
   ws_origin.py DIR      prints "Serving HTTP on 127.0.0.1 port N ..." once it listens"""

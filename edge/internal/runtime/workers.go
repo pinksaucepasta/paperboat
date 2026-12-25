@@ -8,19 +8,18 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
-	"github.com/pinksaucepasta/paperboat/shared/safego"
-	"io"
 	"log/slog"
 	"net"
 	"reflect"
+	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
@@ -305,7 +304,7 @@ func (w *NodeWorker) run(ctx context.Context) {
 			continue
 		}
 		err := w.heartbeat(ctx, at)
-		if errors.Is(err, control.ErrNodeRefused) {
+		if errors.Is(err, control.ErrNodeRefused) || errors.Is(err, control.ErrCredentialRefused) {
 			w.refused(ctx, err, at)
 		} else {
 			w.refusedWait, w.refusedUntil = 0, time.Time{}
@@ -384,12 +383,20 @@ func (w *NodeWorker) recordError(ctx context.Context, err error) {
 // runtime, a region enabled again) is picked up without a restart.
 const maxRefusedWait = time.Hour
 
-// refused holds heartbeats back after a registration refusal, for a wait that doubles per refusal, from one interval
-// up to maxRefusedWait. The caller records the error.
+// maxCredentialWait is the cap for a refused credential: every other background request waits for the heartbeat then
+// (control.HTTPClient.heldRequest), so a credential the server accepts again must be noticed soon.
+const maxCredentialWait = 30 * time.Second
+
+// refused holds heartbeats back after a refusal, for a wait that doubles per refusal, from one interval up to
+// maxRefusedWait, or maxCredentialWait when it is the credential. The caller records the error.
 func (w *NodeWorker) refused(ctx context.Context, err error, at time.Time) {
-	w.refusedWait = min(max(2*w.refusedWait, w.Interval, time.Second), maxRefusedWait)
+	longest := maxRefusedWait
+	if errors.Is(err, control.ErrCredentialRefused) {
+		longest = maxCredentialWait
+	}
+	w.refusedWait = min(max(2*w.refusedWait, w.Interval, time.Second), longest)
 	w.refusedUntil = at.Add(w.refusedWait)
-	slog.ErrorContext(ctx, "edge node registration refused; asking again later", "node_id", w.Registration.NodeID, "retry_in", w.refusedWait.String(), "error", err.Error())
+	slog.ErrorContext(ctx, "edge node refused; asking again later", "node_id", w.Registration.NodeID, "retry_in", w.refusedWait.String(), "error", err.Error())
 }
 
 func (w *NodeWorker) LastError() error {
@@ -411,7 +418,7 @@ func (w *NodeWorker) Shutdown(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	if !w.refusedUntil.IsZero() { // run has ended: a refused node is not registered, its last heartbeat only gets a 409
+	if !w.refusedUntil.IsZero() { // run has ended: a refused node's last heartbeat is only refused again
 		return nil
 	}
 	_, err := w.Sink.Heartbeat(ctx, w.Manager.Observation(w.Registration.NodeID, w.Registration.ProcessEpoch, w.now()))
@@ -432,11 +439,8 @@ type RouteWorker struct {
 	// Quiet, when set, reports a process that is not the reporting one (control.HTTPClient.Silent): its reconcile
 	// failures are not reported.
 	Quiet func() bool
-	// Registry owns the canonical durable HTTP generation. Legacy helper and
-	// retained preview assignments use LegacyRegistry so a successful empty
-	// canonical snapshot cannot erase their independent ownership.
+	// Registry owns the canonical durable HTTP generation.
 	Registry                   *route.Registry
-	LegacyRegistry             *route.Registry
 	Source                     control.RouteSource
 	Observer                   control.RouteObserver
 	InvalidateIngressAuthority func()
@@ -497,14 +501,15 @@ type RouteWorker struct {
 	canonicalSet                   bool
 	canonicalHash                  [sha256.Size]byte
 	canonicalGeneration            uint64
-	canonicalPendingSet            bool
-	canonicalPendingHash           [sha256.Size]byte
 	canonicalPendingGeneration     uint64
 	canonicalPendingAdmissions     bool
 	canonicalPendingAdmissionsHash [sha256.Size]byte
 	canonicalAssignments           []control.RouteAssignment
 	canonicalPendingDetached       []control.RouteAssignment
 	canonicalPublicationPending    bool
+	canonicalReportedAt            time.Time            // the last report of every served assignment (reportReady)
+	replacedUntil                  map[string]time.Time // when each replaced worker's grace ends, by assignment and session
+	refused                        refusals
 }
 
 // RouteCarrier is implemented by the edge's authenticated carrier registry.
@@ -514,7 +519,6 @@ type RouteWorker struct {
 // synthetic control-plane ping.
 type RouteCarrier interface {
 	ProbeRoutes(context.Context, []route.RouteRule) error
-	OpenRouteStream(context.Context, route.RouteRule, string) (io.ReadWriteCloser, error)
 }
 
 // PrivateRouteCarrier is the optional access-only probe boundary. Private TCP
@@ -544,7 +548,9 @@ func (w *RouteWorker) Start(ctx context.Context) error {
 	err := w.reconcile(workerCtx)
 	if err != nil && transientControlUnavailable(err) && workerCtx.Err() == nil {
 		// A transient control outage is a valid degraded startup. The worker
-		// remains alive and retries on its configured pulse/ticker.
+		// remains alive and retries on its configured pulse/ticker. So are tunnels that
+		// wait (routesWaiting), such as for a certificate: a replacement edge takes no certificate steps before it has
+		// taken over (CertificateDistributionWorker.Pause).
 	} else if err != nil {
 		// Invalid local state and canceled startup are terminal. Publish the
 		// result before releasing a concurrent Shutdown waiter, then close the
@@ -687,8 +693,11 @@ func (w *RouteWorker) recordReconcile(ctx context.Context, err error) {
 	// so doing that would turn a short outage into a permanent startup loop.
 	// Non-transient failures still make the node unavailable until a successful
 	// reconcile proves the local state safe again.
-	if err == nil || !transientControlUnavailable(err) {
-		w.State.SetControlAvailable(err == nil)
+	// Tunnels that wait are no fault of the node either, even when nothing else is served: the server gives no certificate
+	// to a node that is not ready, so one that waits for its certificate would wait for ever.
+	_, waiting := err.(routesWaiting) // joined with another failure, that one decides
+	if err == nil || waiting || !transientControlUnavailable(err) {
+		w.State.SetControlAvailable(err == nil || waiting)
 	}
 	// Publish the diagnostic only after the readiness projection has been
 	// updated. Callers use LastError as the completion fence for a reconcile;
@@ -697,10 +706,10 @@ func (w *RouteWorker) recordReconcile(ctx context.Context, err error) {
 	w.mu.Lock()
 	w.lastErr = err
 	w.mu.Unlock()
-	if err != nil {
+	if err != nil && !errors.Is(err, control.ErrCredentialRefused) { // the node worker logs that, on its backoff
 		slog.Warn("route_reconcile_failed", "error", err.Error())
 	}
-	// Routes and previews served here go stale or missing while this fails: one exception per streak, not per pass. A
+	// Routes and temporary tunnels served here go stale or missing while this fails: one exception per streak, not per pass. A
 	// sole control request failure is the control client's streak (ControlFailure), observed here only.
 	if err == nil {
 		w.Reporter.RecoverStreak("", "route_reconcile")
@@ -738,7 +747,7 @@ func transientControlUnavailable(err error) bool {
 		if current == nil {
 			return false
 		}
-		if current == control.ErrControlUnavailable {
+		if _, waiting := current.(routesWaiting); waiting || current == control.ErrControlUnavailable {
 			continue
 		}
 		value := reflect.ValueOf(current)
@@ -851,23 +860,50 @@ func (w *RouteWorker) reconcileAccessor(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		mapped := make([]datacarrier.DurableAdmission, 0, len(values))
-		for _, value := range values {
-			mapped = append(mapped, control.PrivateAccessCarrierDurable(value))
+		mapped, leftOut, cause := privateAdmissions(values, w.NodeID, w.ProcessEpoch, time.Now().UTC())
+		if len(leftOut) != 0 && len(mapped) == 0 {
+			return cause // not one bad entry (this node's clock or carrier certificate): what the edge holds stays
 		}
-		if err = w.AccessorAdmissions.Replace(mapped, time.Now().UTC()); err != nil {
+		var refused *datacarrier.AdmissionsLeftOut
+		if err = w.AccessorAdmissions.Replace(mapped, time.Now().UTC()); errors.As(err, &refused) {
+			leftOut, cause = append(leftOut, refused.RouteIDs...), errors.Join(cause, err)
+		} else if err != nil {
 			return err
 		}
+		w.refused.report(ctx, w.Reporter, "tunnel_admission", "private_connections_left_out", leftOut, cause)
 		w.noteAdmitted(false, true)
 	}
 	return nil
 }
 
-func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
-	// invalid collects canonical rows excluded from serving. They are reported
-	// through the reconcile error after every valid assignment has been handled.
-	var invalid error
-	defer func() { result = errors.Join(result, invalid) }()
+// privateAdmissions returns the admissions this edge can take, and the routes of those it leaves out: one it finds invalid,
+// or several for one route of one connection, of which it cannot tell the right one.
+func privateAdmissions(values []control.PrivateAccessCarrierAdmission, nodeID, processEpoch string, now time.Time) (taken []datacarrier.DurableAdmission, leftOut []string, cause error) {
+	type place struct {
+		identity datacarrier.Identity
+		routeID  string
+	}
+	count := make(map[place]int, len(values))
+	for _, value := range values {
+		a := control.PrivateAccessCarrierDurable(value)
+		count[place{a.Identity, a.RouteID}]++
+	}
+	for _, value := range values {
+		a := control.PrivateAccessCarrierDurable(value)
+		err := control.ValidatePrivateAccessCarrierAdmission(value, nodeID, processEpoch, now)
+		if err == nil && count[place{a.Identity, a.RouteID}] > 1 {
+			err = control.ErrControlUnavailable
+		}
+		if err != nil {
+			leftOut, cause = append(leftOut, value.RouteID), err
+			continue
+		}
+		taken = append(taken, a)
+	}
+	return taken, leftOut, cause
+}
+
+func (w *RouteWorker) reconcileRoutes(ctx context.Context) error {
 	var (
 		desired   []control.RouteAssignment
 		canonical bool
@@ -877,6 +913,9 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
 	if source, ok := w.Source.(control.RouteSnapshotSource); ok {
 		snapshot, err = source.DesiredRouteSnapshot(ctx, w.NodeID, w.ProcessEpoch)
 		if err != nil {
+			if !errors.Is(err, control.ErrRouteSnapshotMoved) {
+				w.canonicalReportedAt = time.Time{} // the server was away or restarted: tell it everything once
+			}
 			return err
 		}
 		if !snapshot.Complete && snapshot.Canonical {
@@ -906,11 +945,14 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
 		if w.ProcessEpoch == "" || w.Carrier == nil && w.Ready == nil || w.Observer == nil {
 			return route.ErrGenerationNotReady
 		}
-		selectedAssignments, selectInvalid, err := selectCanonicalAssignments(desired, w.NodeID, w.ProcessEpoch)
-		invalid = selectInvalid
-		if err != nil {
-			return err
+		var selectedAssignments []control.RouteAssignment
+		var refused []control.RouteAssignment
+		desired, selectedAssignments, refused = selectCanonicalAssignments(desired, w.NodeID, w.ProcessEpoch)
+		refusedIDs := make([]string, 0, len(refused))
+		for _, assignment := range refused {
+			refusedIDs = append(refusedIDs, assignment.RouteID)
 		}
+		w.refused.report(ctx, w.Reporter, "route_refused", "routes_left_out", refusedIDs, route.ErrInvalid)
 		if w.DurableAdmissions == nil {
 			return route.ErrGenerationNotReady
 		}
@@ -925,7 +967,7 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
 			published[assignment.AssignmentID] = true
 		}
 		for _, assignment := range desired {
-			if isCanonicalAssignment(assignment) && assignment.State == "draining" && !published[assignment.AssignmentID] {
+			if assignment.State == "draining" && !published[assignment.AssignmentID] {
 				w.canonicalPendingDetached = mergeCanonicalAssignments(w.canonicalPendingDetached, []control.RouteAssignment{assignment})
 			}
 		}
@@ -936,7 +978,7 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
 		// matcher generation while it probes the replacement. Fence the old
 		// route first, canceling its stream leases and acknowledging detach only
 		// after those leases have released.
-		if err := w.fenceChangedViewerPolicy(ctx, desired, selectedAssignments); err != nil {
+		if err := w.fenceChangedViewerPolicy(ctx, desired, selectedAssignments, refused); err != nil {
 			return err
 		}
 		// A complete snapshot can contain assignments for several tunnels. A
@@ -944,19 +986,18 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
 		// assignment. Resolve each tunnel independently so a ready tunnel can
 		// still be published while another tunnel keeps its LKG (or remains
 		// pending when it has no LKG yet).
-		candidateHash := canonicalRouteHash(selectedAssignments)
+		candidateHash := canonicalRouteHash(slices.Concat(selectedAssignments, refused))
 		probeCandidate := !w.canonicalSet || candidateHash != w.canonicalHash || !w.Registry.HasActiveGeneration()
 		// Carrier probing is authenticated by the durable admission authority.
 		// Install the exact candidate/LKG pending set before opening any probe
 		// stream, otherwise a healthy carrier is incorrectly reported as missing
 		// during the first reconcile after a control update.
 		if probeCandidate && len(selectedAssignments) != 0 && (!w.canonicalPendingAdmissions || w.canonicalPendingAdmissionsHash != candidateHash) {
-			admissionAssignments := canonicalPendingAdmissionAssignments(selectedAssignments, w.canonicalAssignments, desired)
-			admissions, admissionErr := CanonicalDurableAdmissions(admissionAssignments)
+			admissions, admissionErr := w.pendingAdmissions(selectedAssignments, w.canonicalAssignments, desired)
 			if admissionErr != nil {
 				return admissionErr
 			}
-			if err := w.DurableAdmissions.Replace(admissions, time.Now().UTC()); err != nil {
+			if err := w.admit(ctx, admissions); err != nil {
 				return err
 			}
 			w.canonicalPendingAdmissions = true
@@ -991,36 +1032,24 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
 			}
 		}
 		supersededSelection := append(append([]control.RouteAssignment(nil), activeAssignments...), failedAssignments...)
-		supersededAssignments, err := canonicalSupersededAssignments(desired, supersededSelection, w.NodeID, w.ProcessEpoch)
-		if err != nil {
-			return err
-		}
+		supersededAssignments := canonicalSupersededAssignments(desired, supersededSelection)
 		httpAssignments, _, _ := splitCanonicalAssignments(activeAssignments)
-		rules := CanonicalRouteRules(httpAssignments)
+		rules := append(CanonicalRouteRules(httpAssignments), refusalRules(refused, httpAssignments)...)
 		sortRouteRules(rules)
-		contentHash := canonicalRouteHash(activeAssignments)
+		contentHash := canonicalRouteHash(slices.Concat(activeAssignments, refused))
 		localGeneration := w.canonicalGeneration
 		changed := !w.canonicalSet || contentHash != w.canonicalHash || !w.Registry.HasActiveGeneration()
 		if changed {
-			if w.canonicalPendingSet && contentHash == w.canonicalPendingHash {
-				localGeneration = w.canonicalPendingGeneration
-			} else {
-				if w.canonicalPendingGeneration > localGeneration {
-					localGeneration = w.canonicalPendingGeneration
-				}
-				localGeneration++
-			}
-			if localGeneration == 0 {
-				localGeneration = 1
-			}
+			// Never the number of a generation staged before: a retry's rules can differ in what the hash leaves out (the
+			// observed state), and the registry refuses other rules under the same number.
+			localGeneration = max(localGeneration, w.canonicalPendingGeneration) + 1
 			for index := range rules {
 				rules[index].Generation = localGeneration
 			}
 			if err := w.Registry.StageGeneration(localGeneration, rules); err != nil {
 				return err
 			}
-			w.canonicalPendingSet = true
-			w.canonicalPendingHash = contentHash
+			w.refused.report(ctx, w.Reporter, "route_refused", "routes_in_conflict", route.Ties(rules), route.ErrMatchConflict)
 			w.canonicalPendingGeneration = localGeneration
 			// Keep the last-known-good active assignment authorized while a
 			// replacement is staged and probed. The matcher still serves the old
@@ -1033,12 +1062,11 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
 			// design. A new pending set is installed only when the previous one has
 			// not yet crossed that fence.
 			if len(selectedAssignments) != 0 && !w.canonicalPendingAdmissions {
-				admissionAssignments := canonicalPendingAdmissionAssignments(selectedAssignments, w.canonicalAssignments, desired)
-				admissions, admissionErr := CanonicalDurableAdmissions(admissionAssignments)
+				admissions, admissionErr := w.pendingAdmissions(selectedAssignments, w.canonicalAssignments, desired)
 				if admissionErr != nil {
 					return admissionErr
 				}
-				if err := w.DurableAdmissions.Replace(admissions, time.Now().UTC()); err != nil {
+				if err := w.admit(ctx, admissions); err != nil {
 					return err
 				}
 				w.canonicalPendingAdmissions = true
@@ -1050,7 +1078,9 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
 			if len(probeFailures) != 0 {
 				observedAssignments = readyAssignments
 			}
-			if err := w.Observer.ObserveRoutes(ctx, w.NodeID, canonicalRouteObservations(observedAssignments, "prepared")); err != nil {
+			// Only what changed: the server takes a prepared route as not ready, so the others would lose their visitors.
+			fresh := changedCanonicalAssignments(w.canonicalAssignments, observedAssignments)
+			if err := w.Observer.ObserveRoutes(ctx, w.NodeID, canonicalRouteObservations(fresh, "prepared")); err != nil {
 				return err
 			}
 			// Server authority is committed before publication. Fence any cache
@@ -1068,15 +1098,14 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
 			// Promotion is now complete. Retire the prior admission so future
 			// requests cannot select the drained connector, while streams that
 			// were already established continue under their stream lifetime.
-			admissionAssignments := activeAssignments
+			activeAdmissions, activeAdmissionErr := CanonicalDurableAdmissions(activeAssignments)
 			if len(probeFailures) != 0 {
-				admissionAssignments = canonicalPendingAdmissionAssignments(selectedAssignments, activeAssignments, desired)
+				activeAdmissions, activeAdmissionErr = w.pendingAdmissions(selectedAssignments, activeAssignments, desired)
 			}
-			activeAdmissions, activeAdmissionErr := CanonicalDurableAdmissions(admissionAssignments)
 			if activeAdmissionErr != nil {
 				return activeAdmissionErr
 			}
-			if err := w.DurableAdmissions.Replace(activeAdmissions, time.Now().UTC()); err != nil {
+			if err := w.admit(ctx, activeAdmissions); err != nil {
 				return err
 			}
 			w.canonicalPendingAdmissions = len(probeFailures) != 0
@@ -1084,34 +1113,31 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
 				w.canonicalPendingAdmissionsHash = candidateHash
 			}
 			w.canonicalGeneration, w.canonicalHash, w.canonicalSet = localGeneration, contentHash, true
-			w.canonicalPendingSet = false
 			w.canonicalPendingDetached = mergeCanonicalAssignments(
 				detachedCanonicalAssignments(w.canonicalAssignments, activeAssignments), supersededAssignments,
 			)
 			w.canonicalAssignments = append([]control.RouteAssignment(nil), activeAssignments...)
+			all := w.canonicalPublicationPending
 			w.canonicalPublicationPending = true
-			if err := w.Observer.ObserveRoutes(ctx, w.NodeID, canonicalRouteObservations(observedAssignments, "ready")); err != nil {
+			if err := w.reportReady(ctx, observedAssignments, fresh, all); err != nil {
 				return err
 			}
-			w.canonicalPublicationPending = false
 			if err := w.flushCanonicalDetached(ctx); err != nil {
 				return err
 			}
 		}
 		if !changed {
-			admissionAssignments := activeAssignments
 			if len(probeFailures) != 0 {
 				// Keep both the LKG and any staged candidate while a failed tunnel
 				// is retried. Its route is not in the active matcher until it is
 				// ready, but dropping the candidate here loses the durable retry
 				// context and can make an LKG replacement fail closed.
-				admissionAssignments = canonicalPendingAdmissionAssignments(selectedAssignments, w.canonicalAssignments, desired)
 				if !w.canonicalPendingAdmissions {
-					admissions, admissionErr := CanonicalDurableAdmissions(admissionAssignments)
+					admissions, admissionErr := w.pendingAdmissions(selectedAssignments, w.canonicalAssignments, desired)
 					if admissionErr != nil {
 						return admissionErr
 					}
-					if err := w.DurableAdmissions.Replace(admissions, time.Now().UTC()); err != nil {
+					if err := w.admit(ctx, admissions); err != nil {
 						return err
 					}
 					w.canonicalPendingAdmissions = true
@@ -1119,11 +1145,11 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
 				}
 			}
 			if len(probeFailures) == 0 {
-				admissions, admissionErr := CanonicalDurableAdmissions(admissionAssignments)
+				admissions, admissionErr := CanonicalDurableAdmissions(activeAssignments)
 				if admissionErr != nil {
 					return admissionErr
 				}
-				if err := w.DurableAdmissions.Replace(admissions, time.Now().UTC()); err != nil {
+				if err := w.admit(ctx, admissions); err != nil {
 					return err
 				}
 			}
@@ -1138,123 +1164,101 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
 			if len(probeFailures) != 0 {
 				observedAssignments = readyAssignments
 			}
-			if err := w.Observer.ObserveRoutes(ctx, w.NodeID, canonicalRouteObservations(observedAssignments, "ready")); err != nil {
+			if err := w.reportReady(ctx, observedAssignments, nil, w.canonicalPublicationPending); err != nil {
 				return err
 			}
-			w.canonicalPublicationPending = false
 			if err := w.flushCanonicalDetached(ctx); err != nil {
 				return err
 			}
 		}
 	}
-
-	// A process-fenced canonical snapshot may contain the retained legacy
-	// control_routes projection as well. Keep that projection in its own
-	// registry and report its observations independently; canonical activation
-	// above must never replace or erase it. For a legacy-only response, desired
-	// is unchanged and this remains the original atomic replacement path.
-	legacyDesired := desired
-	if canonical {
-		legacyDesired = make([]control.RouteAssignment, 0, len(desired))
-		for _, assignment := range desired {
-			if !isCanonicalAssignment(assignment) {
-				legacyDesired = append(legacyDesired, assignment)
-			}
-		}
-	}
-	legacyRegistry := w.LegacyRegistry
-	if legacyRegistry == nil {
-		legacyRegistry = w.Registry
-	}
-	attachments := make([]route.Attachment, 0, len(legacyDesired))
-	for _, assignment := range legacyDesired {
-		if assignment.NodeID != w.NodeID {
-			return route.ErrInvalid
-		}
-		attachments = append(attachments, route.Attachment{ID: assignment.RouteID, Revision: assignment.Revision, Environment: assignment.Environment, Node: assignment.NodeID, Generation: assignment.Generation, Kind: route.Kind(assignment.Kind), Host: assignment.PublicHost, Target: net.JoinHostPort(assignment.TargetHost, strconv.Itoa(int(assignment.TargetPort))), PreviewState: assignment.PreviewState, PreviewReason: assignment.PreviewReason})
-	}
-	if err := legacyRegistry.Replace(attachments); err != nil {
-		return err
-	}
-	if w.Observer == nil {
-		return nil
-	}
-	if len(legacyDesired) == 0 {
-		return nil
-	}
-	observations := make([]control.RouteObservation, 0, len(legacyDesired))
-	for _, assignment := range legacyDesired {
-		observations = append(observations, control.RouteObservation{RouteID: assignment.RouteID, RouteRevision: int64(assignment.Revision), EdgeNodeID: assignment.NodeID, ConnectorGeneration: int64(assignment.Generation)})
-	}
-	return w.Observer.ObserveRoutes(ctx, w.NodeID, observations)
+	return nil
 }
 
-// selectCanonicalAssignments returns the serving set. A staged or active row that
-// fails validation is excluded and reported in invalid so it cannot block the
-// valid rows; any other error is fatal for the snapshot.
-func selectCanonicalAssignments(desired []control.RouteAssignment, nodeID, processEpoch string) (result []control.RouteAssignment, invalid, err error) {
+// selectCanonicalAssignments returns the rows of desired this edge can act on and, of those, the serving set. A row that
+// fails validation, and a route whose rows contradict each other, are in neither but in refused, so one bad route costs only
+// itself and never the generation.
+func selectCanonicalAssignments(desired []control.RouteAssignment, nodeID, processEpoch string) (usable, serving, refused []control.RouteAssignment) {
 	selected := make(map[string]control.RouteAssignment)
+	contradicting := make(map[string]bool)
 	for _, assignment := range desired {
-		if !isCanonicalAssignment(assignment) {
-			// The control endpoint may return legacy helper rows alongside
-			// canonical durable assignments. They belong to the legacy owner.
+		if validateCanonicalAssignment(assignment, nodeID, processEpoch) != nil || !withdrawnAssignment(assignment) && !matcherTakes(assignment) {
+			refused = append(refused, assignment)
 			continue
 		}
-		state := assignment.State
-		if state == "" {
-			state = "active"
-		}
-		if state == "draining" || state == "detached" {
-			// Only identity is needed to drain and acknowledge the row.
-			if err := validateCanonicalAssignment(assignment, nodeID, processEpoch); err != nil {
-				return nil, nil, err
-			}
-			continue
-		}
-		if state != "staged" && state != "active" {
-			return nil, nil, route.ErrInvalid
-		}
-		if err := validateCanonicalAssignment(assignment, nodeID, processEpoch); err != nil {
-			invalid = errors.Join(invalid, fmt.Errorf("assignment %q excluded: %w", assignment.AssignmentID, err))
-			continue
+		usable = append(usable, assignment)
+		if withdrawnAssignment(assignment) {
+			continue // only its identity is needed, to drain and acknowledge it
 		}
 		selectionKey := assignment.RouteID + "\x00" + assignment.ConnectorID
 		current, exists := selected[selectionKey]
-		if !exists {
-			selected[selectionKey] = assignment
-			continue
-		}
-		currentState := current.State
-		if currentState == "" {
-			currentState = "active"
-		}
+		staged, currentStaged := assignment.State == "staged", current.State == "staged"
 		switch {
-		case current.AssignmentID == assignment.AssignmentID:
-			// A repeated row is idempotent. Keep the staged form when the
-			// server changes only its observation state.
-			if currentState == "active" && state == "staged" {
-				selected[selectionKey] = assignment
-			}
-		case currentState == "active" && state == "staged":
+		case !exists, staged && !currentStaged:
+			// The staged candidate stays authoritative until its exact ready acknowledgement is accepted.
 			selected[selectionKey] = assignment
-		case currentState == "staged" && state == "active":
-			// The staged candidate remains authoritative until its exact ready
-			// acknowledgement is accepted.
-		default:
-			return nil, nil, route.ErrMatchConflict
+		case current.AssignmentID != assignment.AssignmentID && staged == currentStaged:
+			contradicting[canonicalPolicyRouteKey(assignment)], contradicting[canonicalPolicyRouteKey(current)] = true, true
 		}
 	}
-	result = make([]control.RouteAssignment, 0, len(selected))
+	policies := make(map[string]control.RouteAssignment, len(selected))
 	for _, assignment := range selected {
-		result = append(result, assignment)
-	}
-	sort.Slice(result, func(i, j int) bool {
-		if result[i].RouteID != result[j].RouteID {
-			return result[i].RouteID < result[j].RouteID
+		key := canonicalPolicyRouteKey(assignment)
+		if other, exists := policies[key]; exists && (other.AccessMode != assignment.AccessMode || other.ViewerPolicyGeneration != assignment.ViewerPolicyGeneration) {
+			contradicting[key] = true
 		}
-		return result[i].AssignmentID < result[j].AssignmentID
+		policies[key] = assignment
+	}
+	usable = slices.DeleteFunc(usable, func(a control.RouteAssignment) bool {
+		out := !withdrawnAssignment(a) && contradicting[canonicalPolicyRouteKey(a)]
+		if out {
+			refused = append(refused, a)
+		}
+		return out
 	})
-	return result, invalid, nil
+	serving = make([]control.RouteAssignment, 0, len(selected))
+	for _, assignment := range selected {
+		if !contradicting[canonicalPolicyRouteKey(assignment)] {
+			serving = append(serving, assignment)
+		}
+	}
+	sort.Slice(serving, func(i, j int) bool {
+		if serving[i].RouteID != serving[j].RouteID {
+			return serving[i].RouteID < serving[j].RouteID
+		}
+		return serving[i].AssignmentID < serving[j].AssignmentID
+	})
+	return usable, serving, refused
+}
+
+func withdrawnAssignment(assignment control.RouteAssignment) bool {
+	return assignment.State == "draining" || assignment.State == "detached"
+}
+
+// matcherTakes reports whether the matcher takes every rule of the assignment (its path prefix and its domains' names):
+// one it refuses would stop the whole generation.
+func matcherTakes(assignment control.RouteAssignment) bool {
+	return !slices.ContainsFunc(CanonicalRouteRules([]control.RouteAssignment{assignment}), func(rule route.RouteRule) bool { return rule.Valid() != nil })
+}
+
+// refusalRules hold the addresses of the refused web routes, unless another row of the route is served. A row whose address
+// or path cannot be read has none, nor has one without a hostname: it would refuse every name.
+func refusalRules(refused, served []control.RouteAssignment) []route.RouteRule {
+	var rules []route.RouteRule
+	seen := make(map[string]bool)
+	for _, assignment := range served {
+		seen[assignment.RouteID] = true
+	}
+	for _, rule := range CanonicalRouteRules(slices.DeleteFunc(slices.Clone(refused), func(a control.RouteAssignment) bool { return withdrawnAssignment(a) || seen[a.RouteID] })) {
+		// The name is in the ID: a refused row can name two domains by one ID, and two rules with one ID stop the generation.
+		rule = route.RouteRule{ID: strings.Join([]string{"refused", rule.ID, rule.MatchType, rule.Hostname + rule.WildcardSuffix}, " "), RouteID: rule.RouteID, TunnelID: rule.TunnelID, Kind: rule.Kind, MatchType: rule.MatchType, Hostname: rule.Hostname,
+			WildcardSuffix: rule.WildcardSuffix, PathPrefix: rule.PathPrefix, Priority: rule.Priority, Target: "refused", DesiredState: rule.DesiredState, Refused: true}
+		if rule.Hostname+rule.WildcardSuffix != "" && !seen[rule.ID] && rule.Valid() == nil {
+			seen[rule.ID] = true
+			rules = append(rules, rule)
+		}
+	}
+	return rules
 }
 
 // CanonicalRouteRules builds the matcher rules of the canonical (process-fenced) route assignments.
@@ -1297,9 +1301,9 @@ func CanonicalRouteRules(assignments []control.RouteAssignment) []route.RouteRul
 			Kind: route.Kind(assignment.Kind), MatchType: assignment.MatchType, Hostname: hostname,
 			WildcardSuffix: assignment.WildcardSuffix, PathPrefix: assignment.PathPrefix, Priority: assignment.Priority,
 			Target: assignment.RouteID, Protocol: assignment.Protocol, OriginScheme: assignment.OriginScheme,
-			AccessMode:   assignment.AccessMode,
+			AccessMode: assignment.AccessMode, Temporary: assignment.Temporary,
 			PreserveHost: assignment.PreserveHost, HostOverride: assignment.HostOverride, RewriteRules: edgeRewriteRules(assignment),
-			DesiredState: assignment.DesiredState, ObservedState: observedState, Reason: assignment.PreviewReason,
+			DesiredState: assignment.DesiredState, ObservedState: observedState, Reason: assignment.RouteReason,
 		}
 		rules = append(rules, base)
 		for _, domain := range assignment.DomainBindings {
@@ -1362,7 +1366,7 @@ func canonicalTCPRouteRules(assignments []control.RouteAssignment) []route.Route
 			ConfigGeneration: assignment.ConfigGeneration, ConfigContentHash: assignment.ConfigContentHash, MachineIdentityPublicKey: assignment.MachineIdentityPublicKey,
 			MachineIdentityThumbprint: assignment.MachineIdentityThumbprint, Node: assignment.NodeID, EdgeProcessEpoch: assignment.EdgeProcessEpoch,
 			EdgeFailureDomain: assignment.EdgeFailureDomain, Kind: route.Kind(assignment.Kind), Protocol: assignment.Protocol, AccessMode: assignment.AccessMode, ViewerPolicyGeneration: assignment.ViewerPolicyGeneration, Target: assignment.RouteID,
-			PublicTCPListenerID: assignment.PublicTCPListenerID, PublicTCPPort: assignment.PublicTCPPort,
+			PublicTCPListenerID: assignment.PublicTCPListenerID, PublicTCPPort: assignment.PublicTCPPort, Entry: assignment.Entry,
 			DesiredState: assignment.DesiredState, ObservedState: assignment.ObservedState})
 	}
 	sortRouteRules(rules)
@@ -1544,8 +1548,17 @@ func probeFailure(failures []error) error {
 			failed = append(failed, failure)
 		}
 	}
-	return errors.Join(failed...)
+	if len(failed) == 0 {
+		return nil
+	}
+	return routesWaiting{errors.Join(failed...)}
 }
+
+// routesWaiting is why none of the tunnels here can be served yet: a certificate not here, a port another program holds.
+// It is logged and reported as a failed reconcile, but the edge starts and stays ready for every other tunnel.
+type routesWaiting struct{ error }
+
+func (e routesWaiting) Unwrap() error { return e.error }
 
 func isCanonicalAssignment(assignment control.RouteAssignment) bool {
 	return assignment.Canonical || assignment.AssignmentID != "" || assignment.Kind == string(route.TunnelHTTPSWSS) || assignment.Kind == string(route.TunnelTCP) || assignment.Kind == string(route.TunnelUDP) || assignment.Kind == string(route.TunnelTLS) || assignment.Kind == string(route.TunnelPrivateTCP) || assignment.ConfigContentHash != ""
@@ -1560,9 +1573,9 @@ func isCanonicalAssignment(assignment control.RouteAssignment) bool {
 // succeeds the caller replaces the registry with activeAssignments only.
 func canonicalPendingAdmissionAssignments(candidate, previous, desired []control.RouteAssignment) []control.RouteAssignment {
 	result := append([]control.RouteAssignment(nil), candidate...)
-	selected := make(map[string]struct{}, len(result))
+	selected := make(map[string]control.RouteAssignment, len(result))
 	for _, assignment := range result {
-		selected[assignment.AssignmentID] = struct{}{}
+		selected[assignment.AssignmentID] = assignment
 	}
 	desiredState := make(map[string]string, len(desired))
 	for _, assignment := range desired {
@@ -1579,7 +1592,7 @@ func canonicalPendingAdmissionAssignments(candidate, previous, desired []control
 		if assignment.AssignmentID == "" {
 			continue
 		}
-		if _, exists := selected[assignment.AssignmentID]; exists {
+		if next, exists := selected[assignment.AssignmentID]; exists && !replacedWorker(assignment, next) {
 			continue
 		}
 		// An assignment omitted from the complete snapshot, or already marked
@@ -1592,9 +1605,64 @@ func canonicalPendingAdmissionAssignments(candidate, previous, desired []control
 			continue
 		}
 		result = append(result, assignment)
-		selected[assignment.AssignmentID] = struct{}{}
 	}
 	return result
+}
+
+// replacedWorkerGrace is how long the worker an update replaced gets new streams next to its successor, from when the edge
+// first saw both. The server authorizes its carrier as long (runtimeattachment.previousCarrierGrace).
+const replacedWorkerGrace = 30 * time.Second
+
+// admit installs the admissions of the tunnels' connections. One the registry cannot take is reported and costs only its
+// own route.
+func (w *RouteWorker) admit(ctx context.Context, admissions []datacarrier.DurableAdmission) error {
+	err := w.DurableAdmissions.Replace(admissions, time.Now().UTC())
+	var refused *datacarrier.AdmissionsLeftOut
+	var routes []string
+	if errors.As(err, &refused) {
+		routes = refused.RouteIDs
+	} else if err != nil {
+		return err
+	}
+	w.refused.report(ctx, w.Reporter, "tunnel_admission", "tunnel_connections_left_out", routes, err)
+	return nil
+}
+
+// pendingAdmissions admits the candidates and the previous assignments still needed next to them; a replaced worker's
+// only until its grace ends, however often the candidate is retried.
+func (w *RouteWorker) pendingAdmissions(candidate, previous, desired []control.RouteAssignment) ([]datacarrier.DurableAdmission, error) {
+	admissions, err := CanonicalDurableAdmissions(canonicalPendingAdmissionAssignments(candidate, previous, desired))
+	if err != nil {
+		return nil, err
+	}
+	successor := make(map[string]string, len(candidate))
+	for _, assignment := range candidate {
+		successor[assignment.AssignmentID] = assignment.ConnectorSessionID
+	}
+	until := make(map[string]time.Time)
+	for i := range admissions {
+		admission := &admissions[i]
+		if session, ok := successor[admission.AssignmentID]; !ok || session == admission.Identity.SessionID {
+			continue
+		}
+		key := admission.AssignmentID + "\x00" + admission.Identity.SessionID
+		if admission.ServesUntil = w.replacedUntil[key]; admission.ServesUntil.IsZero() {
+			admission.ServesUntil = time.Now().Add(replacedWorkerGrace)
+		}
+		until[key] = admission.ServesUntil
+	}
+	w.replacedUntil = until
+	return admissions, nil
+}
+
+// replacedWorker reports whether next is previous's assignment moved to a newer worker of the same machine (pb update):
+// a tunnel's assignment keeps its id then, and only the carrier's session tells the two apart.
+func replacedWorker(previous, next control.RouteAssignment) bool {
+	return previous.AccountID == next.AccountID && previous.HostID == next.HostID && previous.TunnelID == next.TunnelID &&
+		previous.RouteID == next.RouteID && previous.AssignmentGeneration < next.AssignmentGeneration &&
+		previous.MachineIdentityPublicKey == next.MachineIdentityPublicKey &&
+		previous.AccessMode == next.AccessMode && previous.ViewerPolicyGeneration == next.ViewerPolicyGeneration &&
+		previous.ConnectorSessionID != next.ConnectorSessionID
 }
 
 // CanonicalDurableAdmissions builds the carrier admissions of the canonical route assignments.
@@ -1655,32 +1723,14 @@ func detachedCanonicalAssignments(previous, current []control.RouteAssignment) [
 	return result
 }
 
-func canonicalSupersededAssignments(desired, selected []control.RouteAssignment, nodeID, processEpoch string) ([]control.RouteAssignment, error) {
-	selectedIDs := make(map[string]struct{}, len(selected))
+func canonicalSupersededAssignments(desired, selected []control.RouteAssignment) []control.RouteAssignment {
+	seen := make(map[string]struct{}, len(selected))
 	for _, assignment := range selected {
-		selectedIDs[assignment.AssignmentID] = struct{}{}
+		seen[assignment.AssignmentID] = struct{}{}
 	}
-	seen := make(map[string]struct{})
 	result := make([]control.RouteAssignment, 0)
 	for _, assignment := range desired {
-		if !isCanonicalAssignment(assignment) {
-			continue
-		}
-		state := assignment.State
-		if state == "" {
-			state = "active"
-		}
-		if err := validateCanonicalAssignment(assignment, nodeID, processEpoch); err != nil {
-			if state == "draining" {
-				return nil, err
-			}
-			// Invalid serving rows were excluded and reported by selection.
-			continue
-		}
-		if state != "active" && state != "draining" {
-			continue
-		}
-		if _, exists := selectedIDs[assignment.AssignmentID]; exists {
+		if !isCanonicalAssignment(assignment) || assignment.State != "" && assignment.State != "active" && assignment.State != "draining" {
 			continue
 		}
 		if _, exists := seen[assignment.AssignmentID]; exists {
@@ -1690,7 +1740,7 @@ func canonicalSupersededAssignments(desired, selected []control.RouteAssignment,
 		result = append(result, assignment)
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].AssignmentID < result[j].AssignmentID })
-	return result, nil
+	return result
 }
 
 func mergeCanonicalAssignments(left, right []control.RouteAssignment) []control.RouteAssignment {
@@ -1711,6 +1761,46 @@ func mergeCanonicalAssignments(left, right []control.RouteAssignment) []control.
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].AssignmentID < result[j].AssignmentID })
 	return result
+}
+
+// reportReady reports the served assignments the server does not have as ready: the fresh ones and those its snapshot calls
+// otherwise. All of them go after a request that failed, and every fullReportEvery as the net. The server locks each reported
+// tunnel and works out its health again, so repeating every one on every tick cost it more than all else 20,000 machines did.
+func (w *RouteWorker) reportReady(ctx context.Context, served, fresh []control.RouteAssignment, all bool) error {
+	now := time.Now()
+	all = all || now.Sub(w.canonicalReportedAt) >= fullReportEvery
+	due := served
+	if !all {
+		due = append([]control.RouteAssignment(nil), fresh...)
+		for _, assignment := range served {
+			if assignment.ObservedState != "ready" && !slices.ContainsFunc(fresh, func(f control.RouteAssignment) bool { return f.AssignmentID == assignment.AssignmentID }) {
+				due = append(due, assignment)
+			}
+		}
+	}
+	if err := w.Observer.ObserveRoutes(ctx, w.NodeID, canonicalRouteObservations(due, "ready")); err != nil {
+		return err
+	}
+	w.canonicalPublicationPending = false
+	if all {
+		w.canonicalReportedAt = now
+	}
+	return nil
+}
+
+// changedCanonicalAssignments are those of current that previous does not hold exactly.
+func changedCanonicalAssignments(previous, current []control.RouteAssignment) []control.RouteAssignment {
+	held := make(map[string][sha256.Size]byte, len(previous))
+	for _, assignment := range previous {
+		held[assignment.AssignmentID] = canonicalRouteHash([]control.RouteAssignment{assignment})
+	}
+	var changed []control.RouteAssignment
+	for _, assignment := range current {
+		if hash, ok := held[assignment.AssignmentID]; !ok || hash != canonicalRouteHash([]control.RouteAssignment{assignment}) {
+			changed = append(changed, assignment)
+		}
+	}
+	return changed
 }
 
 func (w *RouteWorker) flushCanonicalDetached(ctx context.Context) error {
@@ -1911,6 +2001,7 @@ func canonicalRouteHash(assignments []control.RouteAssignment) [sha256.Size]byte
 		OriginScheme               string                  `json:"origin_scheme"`
 		AccessMode                 string                  `json:"access_mode"`
 		ViewerPolicyGeneration     uint64                  `json:"viewer_policy_generation"`
+		Temporary                  bool                    `json:"temporary"`
 		PreserveHost               bool                    `json:"preserve_host"`
 		HostOverride               string                  `json:"host_override"`
 		TargetRouteID              string                  `json:"target_route_id"`
@@ -1934,7 +2025,7 @@ func canonicalRouteHash(assignments []control.RouteAssignment) [sha256.Size]byte
 			MatchHostname: assignment.MatchHostname, WildcardSuffix: assignment.WildcardSuffix,
 			PathPrefix: assignment.PathPrefix, Priority: assignment.Priority, Protocol: assignment.Protocol,
 			OriginScheme: assignment.OriginScheme, PreserveHost: assignment.PreserveHost, HostOverride: assignment.HostOverride,
-			AccessMode: assignment.AccessMode, ViewerPolicyGeneration: assignment.ViewerPolicyGeneration,
+			AccessMode: assignment.AccessMode, ViewerPolicyGeneration: assignment.ViewerPolicyGeneration, Temporary: assignment.Temporary,
 			DomainBindings: canonicalDomainBindings(assignment.DomainBindings),
 			TargetRouteID:  assignment.TargetRouteID, TargetConnectorSessionID: assignment.TargetConnectorSessionID,
 			TargetConnectorProcessGen: assignment.TargetConnectorProcessGen, TargetConfigGeneration: assignment.TargetConfigGeneration,
@@ -1954,7 +2045,7 @@ func canonicalRouteHash(assignments []control.RouteAssignment) [sha256.Size]byte
 // or viewer-policy generation is probed. Existing StreamLeases are canceled
 // and fully released before the old assignment is acknowledged as detached.
 // Unaffected routes in the complete local snapshot remain active.
-func (w *RouteWorker) fenceChangedViewerPolicy(ctx context.Context, desired, selected []control.RouteAssignment) error {
+func (w *RouteWorker) fenceChangedViewerPolicy(ctx context.Context, desired, selected, refused []control.RouteAssignment) error {
 	if w == nil || len(w.canonicalAssignments) == 0 || len(selected) == 0 {
 		return nil
 	}
@@ -1963,12 +2054,7 @@ func (w *RouteWorker) fenceChangedViewerPolicy(ctx context.Context, desired, sel
 		if assignment.Kind != string(route.TunnelHTTPSWSS) {
 			continue
 		}
-		key := canonicalPolicyRouteKey(assignment)
-		if current, exists := selectedPolicies[key]; exists &&
-			(current.AccessMode != assignment.AccessMode || current.ViewerPolicyGeneration != assignment.ViewerPolicyGeneration) {
-			return route.ErrInvalid
-		}
-		selectedPolicies[key] = assignment
+		selectedPolicies[canonicalPolicyRouteKey(assignment)] = assignment
 	}
 	fencedRoutes := make(map[string]struct{})
 	for _, previous := range w.canonicalAssignments {
@@ -2006,7 +2092,7 @@ func (w *RouteWorker) fenceChangedViewerPolicy(ctx context.Context, desired, sel
 	if generation == 0 {
 		return route.ErrInvalid
 	}
-	rules := CanonicalRouteRules(remaining)
+	rules := append(CanonicalRouteRules(remaining), refusalRules(refused, remaining)...)
 	sortRouteRules(rules)
 	for index := range rules {
 		rules[index].Generation = generation
@@ -2017,12 +2103,11 @@ func (w *RouteWorker) fenceChangedViewerPolicy(ctx context.Context, desired, sel
 	if err := w.Registry.MarkGenerationReady(generation); err != nil {
 		return err
 	}
-	admissionAssignments := canonicalPendingAdmissionAssignments(selected, remaining, desired)
-	admissions, err := CanonicalDurableAdmissions(admissionAssignments)
+	admissions, err := w.pendingAdmissions(selected, remaining, desired)
 	if err != nil {
 		return err
 	}
-	if err := w.DurableAdmissions.Replace(admissions, time.Now().UTC()); err != nil {
+	if err := w.admit(ctx, admissions); err != nil {
 		return err
 	}
 	w.canonicalPendingAdmissions = true
@@ -2046,8 +2131,6 @@ func (w *RouteWorker) fenceChangedViewerPolicy(ctx context.Context, desired, sel
 		w.canonicalHash = canonicalRouteHash(remaining)
 		w.canonicalSet = true
 		w.canonicalAssignments = append([]control.RouteAssignment(nil), remaining...)
-		w.canonicalPendingSet = false
-		w.canonicalPendingHash = [sha256.Size]byte{}
 		w.canonicalPendingGeneration = 0
 		w.canonicalPendingDetached = mergeCanonicalAssignments(w.canonicalPendingDetached, detached)
 	}

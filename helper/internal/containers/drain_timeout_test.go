@@ -25,7 +25,7 @@ func TestHandoverOutlastsTheEdgeShutdown(t *testing.T) {
 }
 
 // Prod canary 12-05..12-11 (websocket close 1006): stopping paperboat-selfhost gave the edge docker stop --time 5,
-// so open preview websockets died 6 s later, mid-drain. Every stop now lets the edge drain: its container's
+// so open temporary tunnel websockets died 6 s later, mid-drain. Every stop now lets the edge drain: its container's
 // stop timeout is DrainTimeout, and pbh's stop uses it instead of its own 5 s.
 func TestStoppingTheEdgeContainerLetsItDrain(t *testing.T) {
 	bin := t.TempDir()

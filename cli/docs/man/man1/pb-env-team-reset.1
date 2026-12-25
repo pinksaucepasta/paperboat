@@ -23,16 +23,16 @@ JSON output is supported with --json.
 
 
 .SH OPTIONS
-\fB--confirm\fP=""
-	exact confirmation phrase: RESET ENV TEAM <team>
-
-.PP
 \fB-h\fP, \fB--help\fP[=false]
 	help for reset
 
 .PP
 \fB--json\fP[=false]
 	print JSON
+
+.PP
+\fB--yes\fP[=false]
+	do not ask for confirmation
 
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS
@@ -54,7 +54,7 @@ JSON output is supported with --json.
 
 .SH EXAMPLE
 .EX
-  pb env team reset team_abc123 --confirm "RESET ENV TEAM team_abc123"
+  pb env team reset team_abc123
 .EE
 
 

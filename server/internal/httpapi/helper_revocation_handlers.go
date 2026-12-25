@@ -10,11 +10,12 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
+	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/operationrevocation"
 )
 
-func helperRevocations(edge *controlplane.EdgeService, identities *controlplane.EnrollmentService) http.HandlerFunc {
+func helperRevocations(edge *controlplane.EdgeService, identities *controlplane.EnrollmentService, inbox *teaminbox.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		maxBody := int64(operationrevocation.MaxLiveJTIs*160 + operationrevocation.MaxHeldDeliveries*320)
 		body, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
@@ -26,6 +27,8 @@ func helperRevocations(edge *controlplane.EdgeService, identities *controlplane.
 		var input struct {
 			ActiveJTIs     []string                           `json:"active_jtis"`
 			HeldDeliveries []operationrevocation.HeldDelivery `json:"held_deliveries"`
+			// SignedInSession is the machine's pb sign-in, sent when it changed; "" is none.
+			SignedInSession *string `json:"signed_in_session"`
 		}
 		var extra any
 		if decoder.Decode(&input) != nil || decoder.Decode(&extra) != io.EOF {
@@ -61,9 +64,38 @@ func helperRevocations(edge *controlplane.EdgeService, identities *controlplane.
 			// Revocations must reach the host whatever happens to files that wait; it asks again.
 			slog.WarnContext(r.Context(), "held deliveries were not checked", "environment_id", identity.EnvironmentID, "error", err.Error())
 		}
+		var ready []string
+		signInSaved := false
+		if inbox != nil {
+			ids := make([]string, len(input.HeldDeliveries))
+			for i, held := range input.HeldDeliveries {
+				ids[i] = held.DeliveryID
+			}
+			states, err := inbox.HeldRequests(r.Context(), identity.MachineID, ids)
+			if err != nil {
+				slog.WarnContext(r.Context(), "held sends were not checked", "machine_id", identity.MachineID, "error", err.Error())
+			}
+			for id, state := range states {
+				switch state {
+				case teaminbox.HeldEnded:
+					ended = append(ended, id)
+				case teaminbox.HeldReady:
+					ready = append(ready, id)
+				}
+			}
+			if input.SignedInSession != nil {
+				if err := inbox.ReportSignIn(r.Context(), identity.MachineID, *input.SignedInSession); err != nil {
+					slog.WarnContext(r.Context(), "the machine's sign-in was not saved", "machine_id", identity.MachineID, "error", err.Error())
+				} else {
+					signInSaved = true
+				}
+			}
+		}
 		writeJSON(w, http.StatusOK, struct {
 			JTIs            []string `json:"jtis"`
 			EndedDeliveries []string `json:"ended_deliveries,omitempty"`
-		}{JTIs: jtis, EndedDeliveries: ended})
+			ReadyDeliveries []string `json:"ready_deliveries,omitempty"`
+			SignInSaved     bool     `json:"sign_in_saved,omitempty"`
+		}{JTIs: jtis, EndedDeliveries: ended, ReadyDeliveries: ready, SignInSaved: signInSaved})
 	}
 }

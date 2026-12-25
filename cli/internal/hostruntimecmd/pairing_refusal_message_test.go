@@ -13,4 +13,7 @@ func TestPairingRefusalMessages(t *testing.T) {
 	if got := runtimeFailureMessage(errors.Join(errors.New("request"), bootstrap.ErrMachineNameTaken)); got != machineNameTakenMessage {
 		t.Fatalf("name taken: %q", got)
 	}
+	if got := runtimeFailureMessage(errors.Join(errors.New("request"), bootstrap.ErrTeamSSORequired)); got != teamSSOMessage {
+		t.Fatalf("team SSO: %q", got)
+	}
 }

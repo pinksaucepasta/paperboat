@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 )
 
@@ -21,6 +22,7 @@ func TestRouteRewriteRulesRoundTripOnPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testutil.VerifiedWorkspaceDomain(t, f.database.SQL(), account, "", strings.ReplaceAll("api-rules-"+f.suffix+".example.test", "_", "-"))
 	route := trk07RouteInput(f, account, host, tunnelID, routeID, "api", "api-rules-"+f.suffix+".example.test")
 	route.RewriteRules = canonical
 	created, err := f.repository.CreateResourceRoute(ctx, route)

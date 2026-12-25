@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -163,6 +164,7 @@ func (s *managedSSHKeyReconciler) run(ctx context.Context, done chan<- struct{},
 
 func (s *managedSSHKeyReconciler) reconcile(ctx context.Context) error {
 	s.ready.Store(false)
+	epoch := s.host.RefreshEpoch()
 	sequence := s.sequence.Add(1)
 	suffix := s.registration.MachineID + "-" + strconv.FormatUint(uint64(s.registration.InstallationGeneration), 10) + "-" + strconv.FormatUint(s.workerGeneration, 10) + "-refresh-" + strconv.FormatUint(sequence, 10)
 	keys, active, err := reconcileManagedSSHAuthorityWithOperations(ctx, s.client, s.identity, s.registration, s.observationGeneration(), s.publicKeys, "managed-ssh-observe-"+suffix, "managed-ssh-keys-"+suffix)
@@ -180,12 +182,14 @@ func (s *managedSSHKeyReconciler) reconcile(ctx context.Context) error {
 	if err != nil {
 		// Paperboat unreachable: the last verified keys stay until a revocation the host receives, as
 		// the peer network does (user decision "offline until revoked", F5-08). An explicit answer
-		// (refused, revoked, host keys in use, invalid) still removes them.
-		if !s.hostKeyInUse.Load() && retryableManagedSSHAuthorityError(err) {
+		// (refused, revoked, host keys in use, invalid) still removes them. A set older than the recorded one, or a
+		// worker that stops, says nothing about the keys another worker has written.
+		if !s.hostKeyInUse.Load() && (retryableManagedSSHAuthorityError(err) || errors.Is(err, auth.ErrCASetStale) || ctx.Err() != nil) {
 			return &managedSSHAuthorityUnavailable{cause: err}
 		}
+		s.host.RefreshEnded(epoch, false)
 		s.applied = nil
-		_, cleanupErr := reconcileAuthorizedKeys(s.home, s.ownerUID, nil)
+		cleanupErr := s.writeKeys(ctx, nil)
 		if cleanupErr == nil && s.hostKeyInUse.Load() {
 			return &managedSSHHostKeyInUse{cause: err}
 		}
@@ -201,12 +205,15 @@ func (s *managedSSHKeyReconciler) reconcile(ctx context.Context) error {
 		set.bridgeOnly = s.host.BridgeOnly()
 	}
 	s.applied = nil
-	if _, err = reconcileAuthorizedKeys(s.home, s.ownerUID, set); err == nil {
+	if err = s.writeKeys(ctx, set); err == nil {
 		s.applied = set
 	}
 	s.noteOwnerTrust(err, set)
-	if managedSSHServiceBusy(err) {
-		// Paperboat's service is restarting or busy: the files it wrote stay; asking again is enough.
+	if err == nil || errors.Is(err, adminapi.ErrOwnerUntrusted) { // an untrusted owner is refused by name (Host.Serve)
+		s.host.RefreshEnded(epoch, true)
+	}
+	if managedSSHServiceBusy(err) || errors.Is(err, auth.ErrCASetStale) {
+		// Paperboat's service is restarting or busy, or another worker has newer keys: the files stay; asking again is enough.
 		err = &managedSSHAuthorityUnavailable{cause: err}
 	}
 	s.ready.Store(err == nil && active)
@@ -216,6 +223,14 @@ func (s *managedSSHKeyReconciler) reconcile(ctx context.Context) error {
 // reconcileAuthorizedKeys is reconcilePlatformAuthorizedKeys; tests answer for paperboatd.
 var reconcileAuthorizedKeys = reconcilePlatformAuthorizedKeys
 
+// writeKeys makes set the managed keys (nil: none) under the lock all workers of the machine share.
+func (s *managedSSHKeyReconciler) writeKeys(ctx context.Context, set *managedSSHCASet) error {
+	return s.caSets.replace(ctx, set, func() error {
+		_, err := reconcileAuthorizedKeys(s.home, s.ownerUID, set)
+		return err
+	})
+}
+
 // followBridgeSources rewrites the trusted CAs' lines, without asking the server, when the addresses the bridge connects
 // to sshd from have changed since: on a Mac the machine guard's aliases can come back after a restart, or go missing.
 func (s *managedSSHKeyReconciler) followBridgeSources() {
@@ -223,7 +238,9 @@ func (s *managedSSHKeyReconciler) followBridgeSources() {
 		return
 	}
 	s.applied.bridgeOnly = !s.applied.bridgeOnly
-	if _, err := reconcileAuthorizedKeys(s.home, s.ownerUID, s.applied); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), s.timeout)
+	defer cancel()
+	if err := s.writeKeys(ctx, s.applied); err != nil {
 		s.applied.bridgeOnly = !s.applied.bridgeOnly // offered again at the next tick
 		slog.Warn("managed SSH trust could not follow the bridge's source addresses", "error", err)
 	}
@@ -250,7 +267,9 @@ func (s *managedSSHKeyReconciler) noteOwnerTrust(err error, set *managedSSHCASet
 // ownerTrusted offers the kept set to paperboatd again (a local call, no server request) and reports whether the
 // owner is trusted now, so the next pass asks the server for the current set.
 func (s *managedSSHKeyReconciler) ownerTrusted() bool {
-	_, err := reconcileAuthorizedKeys(s.home, s.ownerUID, s.untrustedSet)
+	ctx, cancel := context.WithTimeout(context.Background(), s.timeout)
+	defer cancel()
+	err := s.writeKeys(ctx, s.untrustedSet)
 	return !errors.Is(err, adminapi.ErrOwnerUntrusted) && !managedSSHServiceBusy(err)
 }
 

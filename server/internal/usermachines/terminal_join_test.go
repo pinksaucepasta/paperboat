@@ -131,7 +131,7 @@ func TestPostgresTerminalJoinExactAuthorityAndIdempotency(t *testing.T) {
 	}
 	var count int
 	var actor string
-	if err = database.SQL().QueryRowContext(ctx, `SELECT count(*),min(actor_user_id) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='team.terminal_session_joined'`, team).Scan(&count, &actor); err != nil || count != 1 || actor != member {
+	if err = database.SQL().QueryRowContext(ctx, `SELECT count(*),min(actor_user_id) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='terminal.joined'`, team).Scan(&count, &actor); err != nil || count != 1 || actor != member {
 		t.Fatalf("audit count=%d actor=%s err=%v", count, actor, err)
 	}
 	if _, err = database.SQL().ExecContext(ctx, `UPDATE paperboat.billing_workspaces SET period_end=now()-interval '1 second' WHERE team_id=$1`, team); err != nil {

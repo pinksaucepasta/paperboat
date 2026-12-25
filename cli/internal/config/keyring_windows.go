@@ -14,7 +14,7 @@ type KeyringStore struct{}
 
 // Only the canonical hashed ENV vault namespace permits larger DPAPI records.
 func windowsSecretMaxBytes(ref string) int {
-	const prefix = "environment-password-vault-v1-"
+	const prefix = "environment-password-vault-v2-"
 	suffix := strings.TrimPrefix(ref, prefix)
 	if strings.HasPrefix(ref, prefix) && len(suffix) == 32 && suffix == strings.ToLower(suffix) {
 		if _, err := hex.DecodeString(suffix); err == nil {

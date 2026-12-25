@@ -41,6 +41,12 @@ func TestIndependentOwnerRetirementOverPrivateWire(t *testing.T) {
 	server := &Server{Endpoint: filepath.Join(root, "ipc", "owner.sock"), Token: token, Sessions: manager, SessionOnly: true, Identity: &identity, Retire: manager.Retire, MaximumConcurrent: 8, Ready: make(chan error, 1), Fence: func() hostdproto.Status {
 		return hostdproto.Status{State: hostdproto.StateActive, WorkerID: identity.Generation, Epoch: 1}
 	}, AcquireActive: func(string, uint64) (func(), error) { return func() {}, nil }}
+	server.DeleteArchived = func(_ context.Context, id string) (ArchiveDeletion, error) {
+		if id == "unreadable" {
+			return ArchiveDeletion{Deleted: true}, errors.New("a store could not be read")
+		}
+		return ArchiveDeletion{Deleted: id == "old", Running: []string{"other"}}, nil
+	}
 	done := make(chan error, 1)
 	go func() { done <- server.Run(ctx) }()
 	if err := <-server.Ready; err != nil {
@@ -60,6 +66,15 @@ func TestIndependentOwnerRetirementOverPrivateWire(t *testing.T) {
 	actual, err := client.OwnerIdentity(ctx)
 	if err != nil || actual != identity {
 		t.Fatalf("identity mismatch: %v", err)
+	}
+	// A delete from the ended owners' stores carries its whole answer, and a store that cannot be read stays an error.
+	for _, id := range []string{"old", "unknown"} {
+		if deletion, err := client.DeleteArchived(ctx, id); err != nil || deletion.Deleted != (id == "old") || len(deletion.Running) != 1 || deletion.Running[0] != "other" {
+			t.Fatalf("delete %s from the archive: %+v, %v", id, deletion, err)
+		}
+	}
+	if _, err := client.DeleteArchived(ctx, "unreadable"); err == nil || errors.Is(err, session.ErrSessionUnknown) {
+		t.Fatalf("delete with an unreadable store: %v; want an error that does not say unknown", err)
 	}
 	wrong := append([]byte(nil), token...)
 	wrong[0]++

@@ -30,7 +30,7 @@ func (s *inspectorAuthorityStub) Authorize(_ context.Context, token, kind, resou
 
 func TestInspectorEdgeAccessTraversesExactOwnerCarrier(t *testing.T) {
 	identity := replicaIdentity("host_pinned", "connector_pinned", "session_pinned", 3)
-	edgeCarrier, ownerCarrier := testEdgePreviewCarrierPair(t, identity)
+	edgeCarrier, ownerCarrier := testEdgeLeaseCarrierPair(t, identity)
 	defer edgeCarrier.Close()
 	defer ownerCarrier.Close()
 	rule := replicaRule()
@@ -42,11 +42,6 @@ func TestInspectorEdgeAccessTraversesExactOwnerCarrier(t *testing.T) {
 	if err := registry.AttachReplica(edgeCarrier, "key", "thumb", replicaState(rule, 3, rule.AssignmentID, "region_01", time.Millisecond, 2)); err != nil {
 		t.Fatal(err)
 	}
-	preview, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "epoch_0001"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer preview.Close()
 	authority := &inspectorAuthorityStub{access: control.InspectorAccess{
 		CredentialID: "iac_test", OwnerAccountID: identity.AccountID, MachineID: identity.HostID,
 		ResourceKind: "tunnel", ResourceID: identity.TunnelID, RouteID: rule.RouteID,
@@ -59,7 +54,7 @@ func TestInspectorEdgeAccessTraversesExactOwnerCarrier(t *testing.T) {
 		if !errors.Is(cause, io.ErrUnexpectedEOF) && !errors.Is(cause, io.EOF) {
 			t.Errorf("original response cause lost: %v", cause)
 		}
-	}, Authority: authority, Carriers: registry, PreviewCarriers: preview}
+	}, Authority: authority, Carriers: registry}
 	done := make(chan error, 1)
 	go func() {
 		for attempt := range 2 {
@@ -109,13 +104,29 @@ func TestInspectorEdgeAccessTraversesExactOwnerCarrier(t *testing.T) {
 	}
 }
 
+// A temporary tunnel is inspected over the same carrier path as any tunnel: the server names its default route.
+func TestInspectorReachesATemporaryTunnel(t *testing.T) {
+	identity := testEdgeLeaseIdentity(1, 1)
+	edgeCarrier, _ := testEdgeLeaseCarrierPair(t, identity)
+	carriers, _, rule := temporaryTunnel(t, edgeCarrier, "app.tunnels.example.test", "team")
+	carrier := control.InspectorCarrier{AccountID: identity.AccountID, MachineID: identity.HostID, TunnelID: identity.TunnelID, ConnectorID: identity.ConnectorID, SessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, Generation: identity.Generation,
+		RouteID: rule.RouteID, AssignmentID: rule.AssignmentID, AssignmentGeneration: rule.AssignmentGeneration, RouteGeneration: rule.RouteGeneration, ConfigContentHash: rule.ConfigContentHash, EdgeNodeID: rule.Node, EdgeProcessEpoch: rule.EdgeProcessEpoch}
+	stream, err := carriers.openInspectorStream(context.Background(), carrier, "request_inspect")
+	if err != nil {
+		t.Fatalf("inspector stream of a temporary tunnel: %v", err)
+	}
+	_ = stream.Close()
+	carrier.AssignmentGeneration++
+	if _, err := carriers.openInspectorStream(context.Background(), carrier, "request_inspect"); !errors.Is(err, ErrDataCarrierRouteUnavailable) {
+		t.Fatalf("a carrier the server names with another generation: %v", err)
+	}
+}
+
 func TestInspectorEdgeAccessDeniesBeforeCarrierAndBoundsBody(t *testing.T) {
 	registry, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 	defer registry.Close()
-	preview, _ := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "epoch_0001"})
-	defer preview.Close()
 	authority := &inspectorAuthorityStub{err: errors.New("denied")}
-	handler := &InspectorEdgeAccess{Authority: authority, Carriers: registry, PreviewCarriers: preview}
+	handler := &InspectorEdgeAccess{Authority: authority, Carriers: registry}
 
 	missing := httptest.NewRecorder()
 	handler.ServeHTTP(missing, httptest.NewRequest(http.MethodGet, "https://app.tunnels.example.test/.paperboat/inspector/v1/records?kind=tunnel&resource=tunnel_replica&route=route_replica", nil))

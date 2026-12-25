@@ -65,7 +65,7 @@ VALUES ($1, $2, $3, 'active')`, environmentID, "workspace_"+suffix, userID); err
 	if _, err := store.SQL().ExecContext(ctx, `
 INSERT INTO paperboat.user_machines (id, user_id, environment_id, platform, architecture, workspace_root,
    state, seat_state, public_identity_key, configured_capabilities) VALUES ($1, $2, $3, 'linux', 'amd64', '/workspace', 'offline', 'released',
-        $4, ARRAY['file_receive','preview_launch']::text[])`, machineID, userID, environmentID, publicIdentityKey); err != nil {
+        $4, ARRAY['file_receive','tunnel_host']::text[])`, machineID, userID, environmentID, publicIdentityKey); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.SQL().ExecContext(ctx, `

@@ -2,16 +2,16 @@
 .TH "PB-SEND-CANCEL" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-send-cancel - Cancel a file transfer batch
+pb-send-cancel - Take back a waiting send, or with --on cancel a file transfer batch
 
 
 .SH SYNOPSIS
-\fBpb send cancel <transfer-id> [flags]\fP
+\fBpb send cancel <id> [flags]\fP
 
 
 .SH DESCRIPTION
-Cancel one outgoing transfer batch by its transfer ID. --on is required: name the machine
-the files were sent to. The command prints the batch's resulting state; files that were already
+Take back a waiting send by its ID in pb send list: the kept copy is deleted. With --on, the machine the
+files were sent to, cancel one outgoing transfer batch by its transfer ID. The command prints the batch's resulting state; files that were already
 delivered are not deleted.
 
 .PP
@@ -28,7 +28,7 @@ JSON output is supported with --json.
 
 .PP
 \fB--on\fP=""
-	machine the files were sent to, by name or ID (required)
+	machine the files were sent to, by name or ID; without it, sends that wait for an offline machine or an approval
 
 .PP
 \fB--session\fP=""
@@ -54,6 +54,7 @@ JSON output is supported with --json.
 
 .SH EXAMPLE
 .EX
+  pb send cancel request_abc
   pb send cancel transfer_abc --on laptop
 .EE
 

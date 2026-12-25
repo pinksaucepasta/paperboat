@@ -27,7 +27,7 @@ type keychainVaultStore struct {
 }
 
 func keychainVaultReference(ref string) bool {
-	const prefix = "environment-password-vault-v1-"
+	const prefix = "environment-password-vault-v2-"
 	if !strings.HasPrefix(ref, prefix) {
 		return false
 	}

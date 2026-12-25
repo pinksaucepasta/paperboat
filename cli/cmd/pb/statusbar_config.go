@@ -98,6 +98,14 @@ func statusBarConfigCommand() *cobra.Command {
 		bar.SetConnection("failed")
 		bar.FailureFor("preview", "Connection lost")
 		fmt.Fprintln(command.OutOrStdout(), bar.Render(width))
+		title := "off"
+		switch {
+		case cfg.StatusBar.TerminalTitle && cfg.StatusBar.Privacy:
+			title = "Paperboat - private / session"
+		case cfg.StatusBar.TerminalTitle:
+			title = "Paperboat - paperboat / default"
+		}
+		fmt.Fprintf(command.OutOrStdout(), "Terminal title: %s\n", title)
 		return nil
 	}}
 	preview.Flags().Int("width", 0, "preview width (20-500 columns)")

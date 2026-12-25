@@ -28,7 +28,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/devicedetect"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
-	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 )
 
 var (
@@ -37,6 +36,7 @@ var (
 	ErrPairingDenied              = errors.New("machine pairing was denied")
 	ErrMachineNameTaken           = errors.New("a machine with this name is already in the account")
 	ErrMachineOtherAccount        = errors.New("this machine's identity is enrolled in another account")
+	ErrTeamSSORequired            = errors.New("the team that owns this machine requires its SSO sign-in")
 	ErrPairingExpired             = errors.New("machine pairing expired")
 	ErrInstallationUnavailable    = errors.New("machine installation material is unavailable")
 	ErrEnrollmentTokenExpired     = errors.New("enrollment token expired")
@@ -71,6 +71,8 @@ type Pairing struct {
 	ID        string    `json:"id"`
 	UserCode  string    `json:"user_code"`
 	ExpiresAt time.Time `json:"expires_at"`
+	// Installation is the material of a pairing its enrollment token approved; nil: WaitForMaterial asks for it.
+	Installation *Material `json:"installation,omitempty"`
 }
 
 type Material struct {
@@ -129,6 +131,11 @@ func CreatePairing(ctx context.Context, config Config) (Pairing, error) {
 	if pairing.ID == "" || pairing.UserCode == "" || !serverclock.Now().UTC().Before(pairing.ExpiresAt) {
 		return Pairing{}, bootstrapRequestFailure(ErrInvalid)
 	}
+	if pairing.Installation != nil {
+		if err := checkMaterial(config, *pairing.Installation, false); err != nil {
+			return Pairing{}, err
+		}
+	}
 	return pairing, nil
 }
 
@@ -178,13 +185,20 @@ func requestMaterial(ctx context.Context, config Config, base string, body []byt
 	if err := request(ctx, client(config), http.MethodPost, base+"/v1/machines/pairings/installation", body, &material); err != nil {
 		return Material{}, err
 	}
-	if err := validateMaterial(material, runtimeEnrolled); err != nil {
-		return Material{}, bootstrapRequestFailure(err)
-	}
-	if normalizeBootstrapURL(material.ControlURL) != normalizeBootstrapURL(config.ServerURL) {
-		return Material{}, bootstrapRequestFailure(fmt.Errorf("%w: control URL does not match pairing server", ErrInvalid))
+	if err := checkMaterial(config, material, runtimeEnrolled); err != nil {
+		return Material{}, err
 	}
 	return material, nil
+}
+
+func checkMaterial(config Config, material Material, runtimeEnrolled bool) error {
+	if err := validateMaterial(material, runtimeEnrolled); err != nil {
+		return bootstrapRequestFailure(err)
+	}
+	if normalizeBootstrapURL(material.ControlURL) != normalizeBootstrapURL(config.ServerURL) {
+		return bootstrapRequestFailure(fmt.Errorf("%w: control URL does not match pairing server", ErrInvalid))
+	}
+	return nil
 }
 
 func validateMaterial(material Material, runtimeEnrolled bool) error {
@@ -356,7 +370,7 @@ func validate(config Config) (string, error) {
 func client(config Config) *http.Client {
 	base := config.HTTP
 	if base == nil {
-		base = &http.Client{Transport: httptransport.Default(), Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return ErrInvalid }}
+		base = &http.Client{Transport: api.SharedTransport(), Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return ErrInvalid }}
 	}
 	copyClient := *base
 	copyClient.Transport = errorreport.TransportOperation(base.Transport, config.ServerURL, "machine_pairing")
@@ -476,6 +490,9 @@ func requestOnce(ctx context.Context, client *http.Client, method, target string
 		if refused := api.PlanLimitRefusal(response.StatusCode, envelope.Error.Code, envelope.Error.Details); refused != nil {
 			return joinBootstrapErrors(refused, closeBootstrapResponse(response))
 		}
+		if refused := api.MaintenanceRefusal(response.StatusCode, envelope.Error.Code, envelope.Error.Details); refused != nil {
+			return joinBootstrapErrors(refused, closeBootstrapResponse(response))
+		}
 		outcome := ErrInvalid
 		switch envelope.Error.Code {
 		case "enrollment_token_expired":
@@ -506,6 +523,8 @@ func requestOnce(ctx context.Context, client *http.Client, method, target string
 			outcome = ErrMachineNameTaken
 		case "machine_identity_conflict":
 			outcome = ErrMachineOtherAccount
+		case "team_sso_required":
+			outcome = ErrTeamSSORequired
 		}
 		failure := bootstrapServerError(outcome, response)
 		if response.StatusCode == http.StatusServiceUnavailable && (envelope.Error.Code == "database_busy" || envelope.Error.Code == "service_busy") {

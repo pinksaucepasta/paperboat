@@ -88,7 +88,7 @@ func (s *Service) listInventory(ctx context.Context, account string, opts Invent
 	recipes := map[string]string{}
 	// The page's ids and their rows come from one snapshot: read separately, a machine retired (disconnected,
 	// revoked, deleted) between the two reads failed the whole list with 500.
-	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
+	err := s.db.InReadOnlySnapshotKeepingPlans(ctx, func(ctx context.Context, tx *db.Tx) error {
 		ids, total = ids[:0], -1
 		phoneIDs := []string{}
 		clear(phonesByID)
@@ -284,7 +284,7 @@ func inventoryFilter(ctx context.Context, account string, opts InventoryOptions)
 	with = `WITH rules AS (
  SELECT tm.team_id,r.policy_id,r.target_kind,r.target_id FROM team_members tm
  JOIN workspace_policies p ON p.team_id=tm.team_id
- JOIN workspace_policy_rules r ON r.policy_id=p.id AND NOT r.deny AND r.action IN ('terminal','exec','managed_ssh','files','preview_manage','tunnel_manage','private_access','exit_node','inspect','replay','recording_view')
+ JOIN workspace_policy_rules r ON r.policy_id=p.id AND NOT r.deny AND r.action IN ('terminal','exec','managed_ssh','files','tunnel_manage','private_access','exit_node','inspect','replay','recording_view')
  WHERE tm.account_id=$1 AND tm.active AND ($3::text IS NULL OR tm.team_id=$3) AND (r.subject_kind IN ('all','role') OR (r.subject_kind='account' AND r.subject_id=$1)
   OR (r.subject_kind='group' AND EXISTS(SELECT 1 FROM workspace_policy_groups g WHERE g.policy_id=r.policy_id AND g.group_name=r.subject_id AND g.account_id=$1)))
 ), candidates AS (
@@ -310,11 +310,11 @@ func inventoryFilter(ctx context.Context, account string, opts InventoryOptions)
 	// the access functions on each before applying the candidate list (1 s per unscoped list on prod at ~300
 	// machines in total, 2026-11-12; the edges' and daemons' control calls queued behind it).
 	predicate = ` FROM (SELECT l.* FROM candidates c CROSS JOIN LATERAL (SELECT * FROM live_user_machines WHERE id=c.id OFFSET 0) l OFFSET 0) m WHERE (
- (NOT $2::boolean AND ((m.owner_team_id IS NULL AND m.user_id=$1) OR machine_management_allowed($1,m.id) OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) cap WHERE machine_capability_allowed($1,m.id,cap))
+ (NOT $2::boolean AND ((m.owner_team_id IS NULL AND m.user_id=$1) OR machine_management_allowed($1,m.id) OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap WHERE machine_capability_allowed($1,m.id,cap))
   OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND team_machine_reached($1,b.team_id,m.id))))
  OR ($2::boolean AND $3::text IS NULL AND m.user_id=$1 AND m.owner_team_id IS NULL)
  OR ($2::boolean AND $3::text IS NOT NULL AND EXISTS(SELECT 1 FROM teams t JOIN team_members member USING(team_id) WHERE t.team_id=$3 AND t.deleted_at IS NULL AND NOT t.suspended AND member.account_id=$1 AND member.active)
- AND ((m.owner_team_id=$3 AND machine_management_allowed($1,m.id)) OR (team_machine_bound_for($1,$3,m.id) AND EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) cap WHERE NOT isempty(workspace_policy_rule_ports($1,$3,m.id,cap))))
+ AND ((m.owner_team_id=$3 AND machine_management_allowed($1,m.id)) OR (team_machine_bound_for($1,$3,m.id) AND EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap WHERE NOT isempty(workspace_policy_rule_ports($1,$3,m.id,cap))))
   OR (team_machine_bound_for($1,$3,m.id) AND ((m.owner_team_id IS NULL AND m.user_id=$1) OR ` + teamManager + `)) OR team_machine_reached($1,$3,m.id))))
  AND ($4='' OR position(lower($4) in lower(m.alias||' '||m.id||' '||coalesce((SELECT '127.100.'||(l.address_slot/256)||'.'||(l.address_slot%256)
   FROM control_sync_leases l WHERE l.account_id=$1 AND l.machine_id=m.id),'')))>0 OR lower(m.alias)=split_part(lower($4),'.',1))

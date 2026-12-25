@@ -27,13 +27,13 @@ var (
 	// ErrBrowserCapacity: control's 429 browser_access_busy (too many sign-ins or credentials in progress for the
 	// address), a retryable state, not an outage.
 	ErrBrowserCapacity        = errors.New("browser access is busy")
-	ErrLazyHostOffline        = errors.New("lazy preview host offline")
-	ErrLazyOriginUnavailable  = errors.New("lazy preview origin unavailable")
-	ErrLazyActivationTimeout  = errors.New("lazy preview activation timed out")
-	ErrLazyGenerationConflict = errors.New("lazy preview generation changed")
-	ErrLazyForwardingFailed   = errors.New("lazy preview forwarding failed")
-	ErrLazyCooldown           = errors.New("lazy preview activation cooling down")
-	ErrLazyCapacity           = errors.New("lazy preview activation capacity exceeded")
+	ErrLazyHostOffline        = errors.New("lazy tunnel host offline")
+	ErrLazyOriginUnavailable  = errors.New("lazy tunnel origin unavailable")
+	ErrLazyActivationTimeout  = errors.New("lazy temporary tunnel activation timed out")
+	ErrLazyGenerationConflict = errors.New("lazy temporary tunnel generation changed")
+	ErrLazyForwardingFailed   = errors.New("lazy temporary tunnel forwarding failed")
+	ErrLazyCooldown           = errors.New("lazy temporary tunnel activation cooling down")
+	ErrLazyCapacity           = errors.New("lazy temporary tunnel activation capacity exceeded")
 )
 
 type BrowserBegin struct {
@@ -112,7 +112,7 @@ func (c *BrowserAccessClient) Lookup(ctx context.Context, token, host, path stri
 }
 
 // Activate asks the browser authority to instantiate a dormant restricted
-// preview. The returned decision is evidence of server authorization; callers
+// temporary tunnel. The returned decision is evidence of server authorization; callers
 // still acquire the resulting route and authorize its concrete binding.
 func (c *BrowserAccessClient) Activate(ctx context.Context, in BrowserAuthorizeRequest) (connectorprotocol.IngressDecision, error) {
 	var out connectorprotocol.IngressDecision

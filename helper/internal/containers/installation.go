@@ -54,7 +54,7 @@ func WaitInstallationReady(ctx context.Context, dir string, previous map[string]
 		clients[role] = client
 	}
 	if len(clients) == 0 {
-		return errors.New("installation has no configured runtimes")
+		return nil // its owner turned both roles off
 	}
 	images, err := LoadImages(dir)
 	if err != nil {

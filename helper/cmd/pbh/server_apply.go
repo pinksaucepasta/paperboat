@@ -11,22 +11,37 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
+	"github.com/pinksaucepasta/paperboat/helper/internal/steps"
+	"github.com/pinksaucepasta/paperboat/relay/selfhost"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
-// serverInstall is one run of `pbh install --server`: the configuration it applies and what it replaces.
+// serverInstall is one run of `pbh apply`: the configuration it applies and what it replaces.
 type serverInstall struct {
 	dir      string
 	config   containers.ServerConfig
 	previous containers.ServerConfig
 	existing bool
-	envFile  envFileChange // the settings file and its secrets (nil: the installation's own)
-	upgrade  containers.UpgradeRequest
+	envFile  envFileChange // what the settings file gives the server
+	// sites are the owner's other websites; with keepSites those of the last apply stay.
+	sites     []containers.Site
+	keepSites bool
+	upgrade   containers.UpgradeRequest
 	// schemaSkewOK: a schema-skew check passed for going back to this older server (--schema-skew-ok)
 	schemaSkewOK bool
+	// restoring: the names still lead to the old machine, so only the server itself is looked at.
+	restoring    bool
+	certificates bool // only until the names have their first certificates: the node comes after this (installServer)
+	databaseHere bool // pbh runs the database, on this machine
+	// join makes this machine known to the server that runs now: only then does it get its names and certificate.
+	join func(context.Context) error
 }
 
 // Install waits this long for the service to report the new server ready (a first migration, image start), and
@@ -49,17 +64,17 @@ var (
 	hostCheck    = checkServerHost // binds the real ports 80 and 443 and resolves the API name
 )
 
-// serverProbe asks https://<host>/healthz through this host's port 443, so it checks the proxy's certificate for that
+// serverProbe asks https://<host><path> at address, this host's proxy, so it checks the proxy's certificate for that
 // name without depending on how the name resolves here. roots nil means the system roots. Tests replace it.
-var serverProbe = func(ctx context.Context, host string, roots *x509.CertPool) error {
+var serverProbe = func(ctx context.Context, address, host, path string, roots *x509.CertPool) error {
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	transport := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots},
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return dialer.DialContext(ctx, network, "127.0.0.1:443")
+			return dialer.DialContext(ctx, network, address)
 		}}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Timeout: 10 * time.Second, Transport: transport}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+host+"/healthz", nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+host+path, nil)
 	if err != nil {
 		return err
 	}
@@ -70,6 +85,43 @@ var serverProbe = func(ctx context.Context, host string, roots *x509.CertPool) e
 	response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		return fmt.Errorf("HTTP %d", response.StatusCode)
+	}
+	return nil
+}
+
+// installServer is applyServerInstall for a machine that may run a node too. The edge there asks its server over HTTPS before it
+// opens port 443, and without a DNS company the certificate for that comes only through port 443. So until the node is set up the
+// server's own proxy has the port and gets the certificates; then it moves behind the edge, which hands it the later renewals.
+func installServer(ctx context.Context, in serverInstall, noService bool, out io.Writer) error {
+	if !in.config.BehindEdge || noService || in.restoring {
+		return applyServerInstall(ctx, in, noService, out)
+	}
+	ready, err := selfhost.RuntimeReady(in.dir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if ready {
+		return applyServerInstall(ctx, in, noService, out)
+	}
+	if !in.existing { // the edge takes ports 80 and 443 later: who holds one is said now, not by an edge that does not start
+		alone := in.config
+		alone.BehindEdge = false
+		if err := hostCheck(alone, false); err != nil {
+			return err
+		}
+	}
+	if in.config.TLS != containers.TLSACME || in.config.OverDNS {
+		return applyServerInstall(ctx, in, noService, out)
+	}
+	in.config.BehindEdge, in.certificates = false, true
+	if err := applyServerInstall(ctx, in, noService, out); err != nil {
+		return err
+	}
+	steps.Say(out, "Setting up tunnels")
+	in.previous, in.existing = in.config, true
+	in.config.BehindEdge, in.certificates = true, false
+	if err := applyServerInstall(ctx, in, noService, out); err != nil {
+		return servedError{err} // the server serves since the first step
 	}
 	return nil
 }
@@ -91,25 +143,22 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		}
 		return containers.SaveServerConfig(in.dir, *c)
 	}
-	if err := ensureServerImages(ctx, *c, out); err != nil {
-		return err
-	}
 	// Before the containers start, so they log to the journal it sizes (as install does for a relay or edge).
-	if _, err := setupJournal(ctx, out); err != nil {
-		return commandError("the log size setting is invalid: " + err.Error() + "; fix it and rerun pbh install")
+	if _, err := setupJournal(ctx, pbhSetting, out); err != nil {
+		return commandError("the log size setting is invalid: " + err.Error() + "; fix it in the settings file and run pbh apply again")
 	}
 	if !in.existing {
-		if err := hostCheck(*c, c.TLS == containers.TLSACME); err != nil {
+		if err := hostCheck(*c, c.TLS == containers.TLSACME && !in.restoring && !c.OverDNS); err != nil {
 			return err
 		}
 	}
 	// The release workflow publishes into it; until a release does, the server serves no release metadata. Every
 	// server container mounts it, the configuration check below too.
-	if err := os.MkdirAll(filepath.Join(containers.ReleasesRoot, "current"), 0o755); err != nil {
+	if err := containers.MakeReleaseDirs(*c); err != nil {
 		return err
 	}
 	// Before anything changes: what the new server will read, checked by the new server itself.
-	staged, discard, err := containers.StageServerInputs(in.dir, in.envFile.secrets, in.envFile.result(in.dir))
+	staged, discard, err := containers.StageServerInputs(in.dir, in.envFile.secrets, in.envFile.content)
 	if err != nil {
 		return err
 	}
@@ -161,27 +210,42 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 	if err := containers.SaveServerConfig(in.dir, *c); err != nil {
 		return err
 	}
+	if !in.keepSites {
+		if err := containers.SaveSites(in.dir, in.sites); err != nil {
+			return withMessage("the websites in "+containers.SitesFolder+" could not be taken over", err)
+		}
+	}
 	if rollout && in.existing {
 		if err := containers.WriteUpgradeRequest(in.dir, in.upgrade); err != nil {
 			return err
 		}
 	}
-	fmt.Fprintln(out, "Starting the Paperboat server (migrations, server, HTTPS proxy).")
-	if err := installService(ctx); err != nil {
+	steps.Say(out, "Starting the server")
+	if err := restartService(ctx, in.dir); err != nil {
 		return err
 	}
 	served, err = waitServerReady(ctx, in.dir, c.Images.Server, started, serverWait(in.upgrade), out)
 	if err != nil {
 		return err
 	}
-	timeout := serverHTTPSTimeout
-	if in.existing {
-		timeout = time.Minute
+	if in.restoring {
+		return nil
 	}
-	if err := waitPublicHTTPS(ctx, in.dir, *c, timeout); err != nil {
+	if err := in.join(ctx); err != nil {
 		return err
 	}
-	printServerDone(out, in)
+	timeout := serverHTTPSTimeout
+	// A page that is new here may need its certificate, and over DNS the first one may still be on its way, as after a restore.
+	samePages := c.Images.Console == in.previous.Images.Console && c.Images.Admin == in.previous.Images.Admin
+	if in.existing && !in.certificates && !c.OverDNS && samePages {
+		timeout = time.Minute
+	}
+	if err := waitPublicHTTPS(ctx, in.dir, *c, c.HTTPSAddress(), timeout); err != nil {
+		return err
+	}
+	if !in.certificates {
+		printServerDone(out, in)
+	}
 	return nil
 }
 
@@ -194,12 +258,29 @@ func serverWait(r containers.UpgradeRequest) time.Duration {
 	return serverInstallTimeout + 2*containers.MigrateTimeout + r.Duration() + containers.ServerDrainTimeout
 }
 
-func ensureServerImages(ctx context.Context, c containers.ServerConfig, out io.Writer) error {
-	for _, image := range []string{c.Images.Server, c.Images.Proxy} {
-		fmt.Fprintf(out, "Preparing image %s\n", image)
+// ensureServerImages fetches what is not on this machine yet, private images with the settings file's registry login. It
+// runs before anything changes.
+func ensureServerImages(ctx context.Context, c containers.ServerConfig, file *settings.File, out io.Writer) error {
+	known, err := registryLogin(file)
+	if err != nil {
+		return err
+	}
+	for _, part := range [][2]string{{"server", c.Images.Server}, {"proxy", c.Images.Proxy}, {"console", c.Images.Console}, {"admin panel", c.Images.Admin}} {
+		image := part[1]
+		if image == "" {
+			continue
+		}
+		steps.Say(out, "Preparing the "+part[0])
 		pull, cancel := context.WithTimeout(ctx, serverPullTimeout)
-		err := containers.EnsureImage(pull, image)
+		var login *containers.RegistryLogin
+		if c.Images.Server == "" || containers.SameRegistry(image, c.Images.Server) { // without the server all come from the release's registry
+			login = known
+		}
+		err := containers.EnsureImage(pull, image, login)
 		cancel()
+		if errors.Is(err, containers.ErrRegistryLogin) {
+			return withMessage(fmt.Sprintf("the image registry refused %s and %s; correct them in %s, nothing was changed", installation.RegistryUser, installation.RegistryToken, settingsPath), err)
+		}
 		if err != nil {
 			return fmt.Errorf("%w: %w", commandError("image "+image+" is not available; check network access to the registry and rerun, nothing was changed"), err)
 		}
@@ -207,38 +288,84 @@ func ensureServerImages(ctx context.Context, c containers.ServerConfig, out io.W
 	return nil
 }
 
+// registryLogin is the settings file's login for private images, nil without one.
+func registryLogin(file *settings.File) (*containers.RegistryLogin, error) {
+	user := file.Get(installation.RegistryUser)
+	token, err := file.Value(installation.RegistryToken)
+	if err != nil {
+		return nil, commandError(settingsPath + ": " + err.Error())
+	}
+	if (user == "") != (token == "") {
+		return nil, commandError(fmt.Sprintf("%s: %s and %s go together", settingsPath, installation.RegistryUser, installation.RegistryToken))
+	}
+	if user == "" {
+		return nil, nil
+	}
+	return &containers.RegistryLogin{User: user, Token: token}, nil
+}
+
 // checkServerHost runs before a first install changes anything: the ports Caddy and the server bind are free, and
-// the API name resolves (Let's Encrypt reaches this host through it).
+// the API name resolves (Let's Encrypt reaches this host through it), unless the server makes that record itself.
 func checkServerHost(c containers.ServerConfig, public bool) error {
-	for _, address := range []string{":80", ":443", "127.0.0.1:8080", "127.0.0.1:8081"} { // 8081: an upgrade's new server
-		listener, err := net.Listen("tcp", address)
-		if err != nil {
-			return commandError(fmt.Sprintf("port %s is in use on this host; the server's HTTPS proxy and API need it, stop what holds it (ss -ltnp) and rerun", strings.TrimPrefix(address, ":")))
+	addresses := []string{":80", ":443", "127.0.0.1:8080", "127.0.0.1:8081"} // 8081: an upgrade's new server
+	if c.BehindEdge {                                                        // the edge's own ports are checked with the node
+		addresses = append(addresses[2:], c.HTTPSAddress())
+	}
+	for _, address := range addresses {
+		if err := portFree(address); err != nil {
+			return err
 		}
-		listener.Close()
 	}
 	if !public {
 		return nil // a private install's names resolve where its clients are (LAN DNS, hosts files)
 	}
 	lookup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	for _, host := range []string{c.APIHost(), c.DownloadHost()} {
+	for _, host := range c.Hosts() {
 		if addresses, err := net.DefaultResolver.LookupHost(lookup, host); err != nil || len(addresses) == 0 {
-			return commandError(fmt.Sprintf("%s does not resolve: create an A (and AAAA) record for it pointing at this host's public address, then rerun", host))
+			return commandError(fmt.Sprintf("%s does not resolve: add an A record for it to this machine's public address, then run pbh apply", host))
 		}
 	}
 	return nil
 }
 
+// portFree refuses a TCP port that something on this machine has already.
+func portFree(address string) error {
+	listener, err := net.Listen("tcp", address)
+	if err == nil {
+		return listener.Close()
+	}
+	port := strings.TrimPrefix(address, ":")
+	if errors.Is(err, syscall.EADDRINUSE) && (port == "80" || port == "443") {
+		return commandError(fmt.Sprintf("port %s is taken by %s. Stop that program or use another machine, then run pbh apply", port, portHolder(port)))
+	}
+	return commandError(fmt.Sprintf("port %s is in use: stop what holds it (ss -ltnp), then run pbh apply", port))
+}
+
+var listeningProgram = regexp.MustCompile(`users:\(\("([^"]+)"`)
+
+// portHolder is the program that listens on the TCP port, as ss names it to root.
+func portHolder(port string) string {
+	listed, err := execCommander(context.Background(), "ss", "-Hltnp", "sport = :"+port)
+	if found := listeningProgram.FindStringSubmatch(listed); err == nil && found != nil {
+		return found[1]
+	}
+	return "another program"
+}
+
 // waitServerReady waits for the service to report this server image ready, printing an upgrade's steps, and fails as
-// soon as it reports a failure. served is true once the image serves: from then on nothing is rolled back.
+// soon as it reports a failure. A machine that only runs pages has no server image, "". served is true once the image serves: from then on nothing is rolled back.
 func waitServerReady(ctx context.Context, dir, image string, since time.Time, timeout time.Duration, out io.Writer) (served bool, err error) {
 	wait, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	said, restore := "", time.Time{}
+	what, logs := "server", "pbh logs server"
+	if image == "" {
+		what, logs = "pages", "pbh logs"
+	}
 	for {
 		status, err := containers.ReadServerStatus(dir)
-		if err == nil && !status.At.Before(since) && status.ServerImage == image {
+		if err == nil && !status.Started.Before(since) && status.ServerImage == image {
 			if !status.RestorePoint.IsZero() && !status.RestorePoint.Equal(restore) {
 				restore = status.RestorePoint
 				fmt.Fprintln(out, "Restore point (UTC, before the first migration):", restore.Format(time.RFC3339))
@@ -247,7 +374,7 @@ func waitServerReady(ctx context.Context, dir, image string, since time.Time, ti
 			case "ready":
 				return true, nil
 			case "failed":
-				return false, commandError("the server did not start: " + status.Detail + " (pbh logs server shows more)")
+				return false, commandError("the " + what + " did not start: " + status.Detail + " (" + logs + " shows more)")
 			case "migrate_failed":
 				return true, commandError("the new server serves every request, but its post-deployment migrations did not run: " + status.Detail +
 					". Nothing was rolled back (the previous server would not read the schema); fix forward with a new build")
@@ -260,15 +387,15 @@ func waitServerReady(ctx context.Context, dir, image string, since time.Time, ti
 		}
 		select {
 		case <-wait.Done():
-			return false, commandError("the server did not report ready within " + timeout.String() + "; check pbh status and pbh logs server")
+			return false, commandError("the " + what + " did not report ready within " + timeout.String() + "; check pbh status and " + logs)
 		case <-time.After(time.Second):
 		}
 	}
 }
 
-// waitPublicHTTPS waits until the proxy serves both names with a valid certificate. With TLSInternal it first copies
+// waitPublicHTTPS waits until the names answer at address, the proxy or the edge before it, with a valid certificate. With TLSInternal it first copies
 // the proxy's CA out (clients must trust it) and checks against that CA.
-func waitPublicHTTPS(ctx context.Context, dir string, c containers.ServerConfig, timeout time.Duration) error {
+func waitPublicHTTPS(ctx context.Context, dir string, c containers.ServerConfig, address string, timeout time.Duration) error {
 	wait, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var roots *x509.CertPool
@@ -280,8 +407,11 @@ func waitPublicHTTPS(ctx context.Context, dir string, c containers.ServerConfig,
 			}
 		}
 		if c.TLS != containers.TLSInternal || roots != nil { // the CA is in hand: probe again on every pass
-			if last = serverProbe(wait, c.APIHost(), roots); last == nil {
-				last = serverProbe(wait, c.DownloadHost(), roots)
+			last = nil
+			for _, host := range c.Hosts() {
+				if last == nil {
+					last = serverProbe(wait, address, host, c.ProbePath(host), roots)
+				}
 			}
 			if last == nil {
 				return nil
@@ -289,11 +419,18 @@ func waitPublicHTTPS(ctx context.Context, dir string, c containers.ServerConfig,
 		}
 		select {
 		case <-wait.Done():
-			hint := fmt.Sprintf("check that %s and %s point at this host and that ports 80 and 443 are open to the internet (Let's Encrypt connects to them)", c.APIHost(), c.DownloadHost())
+			hint := fmt.Sprintf("check that %s points at this host and that ports 80 and 443 are open to the internet (Let's Encrypt connects to them)", strings.Join(c.Hosts(), " and "))
+			if c.OverDNS {
+				hint = "check that the key in " + installation.DNSPrefix + "* works (pbh logs server)"
+			}
 			if c.TLS == containers.TLSInternal {
 				hint = "check pbh logs proxy"
 			}
-			return fmt.Errorf("%w: %w", commandError("the server runs, but HTTPS on "+c.APIHost()+" does not answer with a valid certificate: "+hint+", then rerun pbh install"), last)
+			what := "the server runs, but HTTPS on " + c.APIHost()
+			if c.PagesOnly {
+				what = "HTTPS on " + strings.Join(c.Hosts(), " and ")
+			}
+			return fmt.Errorf("%w: %w", commandError(what+" does not answer with a valid certificate: "+hint+", then run pbh apply again"), last)
 		case <-time.After(3 * time.Second):
 		}
 	}
@@ -313,16 +450,8 @@ func proxyRoots(ctx context.Context, dir string) (*x509.CertPool, error) {
 }
 
 func printServerDone(out io.Writer, in serverInstall) {
-	c := in.config
-	if in.existing {
-		fmt.Fprintf(out, "Paperboat server upgraded; https://%s is healthy.\n", c.APIHost())
-		return
-	}
-	fmt.Fprintf(out, "Paperboat server installed: https://%s\nSign in with %s: that account is the first operator.\nBack up the database where it runs: pbh does not manage it.\n", c.APIHost(), c.Email)
-	if c.TLS == containers.TLSInternal {
-		// Only the CA certificate (public) is printed or copied, never the proxy's key.
-		ca := containers.ProxyCAFile(in.dir)
-		fmt.Fprintf(out, "Certificates come from this server's own CA, which every client must trust. On a Linux client:\n  sudo cp %s /usr/local/share/ca-certificates/paperboat.crt && sudo update-ca-certificates\nOn edges and relays pass it as pbh install --control-ca %s.\n", ca, ca)
+	if in.existing { // a first install ends with firstScreen
+		fmt.Fprintf(out, "Settings applied. https://%s works.\n", in.config.APIHost())
 	}
 }
 
@@ -330,7 +459,7 @@ func printServerDone(out io.Writer, in serverInstall) {
 type serverFiles map[string][]byte // nil value: the file did not exist
 
 func snapshotServerFiles(dir string, secrets map[string]string) (serverFiles, error) {
-	paths := []string{filepath.Join(dir, containers.ServerConfigFile), containers.ServerEnvFile(dir)}
+	paths := []string{filepath.Join(dir, containers.ServerConfigFile), containers.ServerEnvFile(dir), containers.PageSettingsFile(dir, "console"), containers.PageSettingsFile(dir, "admin"), containers.SitesFile(dir)}
 	for name := range secrets {
 		paths = append(paths, filepath.Join(containers.ServerSecretsDir(dir), name))
 	}
@@ -360,20 +489,7 @@ func snapshotServerFiles(dir string, secrets map[string]string) (serverFiles, er
 // restarts the previous release and waits until it serves again.
 func rollbackServerInstall(ctx context.Context, in serverInstall, files serverFiles, out io.Writer) error {
 	if !in.existing {
-		// Its secret files stay owner-only in the state directory; a rerun replaces them. Disabled, so a reboot does
-		// not start a service that has no configuration.
-		_, stop := systemctlCommand(ctx, "systemctl", "disable", "--now", "paperboat-selfhost.service")
-		if stop == nil { // a stopped service leaves its containers for the next one to adopt: none will
-			stop = containers.TeardownServer(ctx, in.dir, false)
-		}
-		// The env file goes too: a rerun without --env-file must not reuse a setting that kept the server from serving.
-		var removed []error
-		for _, name := range []string{filepath.Join(in.dir, containers.ServerConfigFile), containers.ServerEnvFile(in.dir)} {
-			if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
-				removed = append(removed, err)
-			}
-		}
-		return errors.Join(append(removed, stop)...)
+		return takeServerAway(ctx, in.dir)
 	}
 	fmt.Fprintln(out, "Upgrade failed; restoring the previous server release's files (it kept serving).")
 	var errs []error
@@ -390,7 +506,7 @@ func rollbackServerInstall(ctx context.Context, in serverInstall, files serverFi
 		return err
 	}
 	since := time.Now()
-	if err := installService(ctx); err != nil {
+	if err := restartService(ctx, in.dir); err != nil {
 		return err
 	}
 	if _, err := waitServerReady(ctx, in.dir, in.previous.Images.Server, since, serverInstallTimeout, out); err != nil {
@@ -398,4 +514,21 @@ func rollbackServerInstall(ctx context.Context, in serverInstall, files serverFi
 	}
 	fmt.Fprintln(out, "The previous server release serves again.")
 	return nil
+}
+
+// takeServerAway undoes a first install. Its secret files stay owner-only in the state directory; a rerun replaces them. Disabled, so
+// a reboot does not start a service that has no configuration.
+func takeServerAway(ctx context.Context, dir string) error {
+	_, stop := systemctlCommand(ctx, "systemctl", "disable", "--now", "paperboat-selfhost.service")
+	if stop == nil { // a stopped service leaves its containers for the next one to adopt: none will
+		stop = containers.TeardownServer(ctx, dir, false)
+	}
+	// The rendered settings go too: none may outlive the install that did not serve.
+	var removed []error
+	for _, name := range []string{filepath.Join(dir, containers.ServerConfigFile), containers.ServerEnvFile(dir)} {
+		if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+			removed = append(removed, err)
+		}
+	}
+	return errors.Join(append(removed, stop)...)
 }

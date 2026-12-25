@@ -11,11 +11,12 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
+	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
 // A healthy hub: a tunnels push refetches at once, otherwise the list is refetched only by the
-// 5-minute safety poll (Tailscale pushes netmap deltas; the poll only bounds a missed push).
-func TestEngineTunnelsRefetchOnPushAndFiveMinuteSafetyInterval(t *testing.T) {
+// hourly safety poll (Tailscale pushes netmap deltas; the poll only bounds a missed push).
+func TestEngineTunnelsRefetchOnPushAndHourly(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		changes := make(chan map[machineevents.Topic]int64)
 		hub, err := machineevents.NewWithWaiter(func(ctx context.Context, _ map[machineevents.Topic]int64) (map[machineevents.Topic]int64, error) {
@@ -36,11 +37,13 @@ func TestEngineTunnelsRefetchOnPushAndFiveMinuteSafetyInterval(t *testing.T) {
 		defer hub.Shutdown(context.Background())
 		var fetches atomic.Int32
 		service := newRuntimeAttachmentTestService(t, roundTripperFunc(func(r *http.Request) (*http.Response, error) {
-			fetches.Add(1)
+			if r.URL.Path == runtimewire.HostTunnelsPath { // the hour also renews the machine's credential
+				fetches.Add(1)
+			}
 			return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"data":{"tunnels":[]}}`)), Request: r}, nil
 		}))
 		service.tunnelsServed = true
-		engine := &EngineTunnels{Service: service, Events: events}
+		engine := &EngineTunnels{Service: service, Events: events, Keeper: testKeeper(t, nil)}
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		done := make(chan struct{})
@@ -49,15 +52,16 @@ func TestEngineTunnelsRefetchOnPushAndFiveMinuteSafetyInterval(t *testing.T) {
 		if fetches.Load() != 1 {
 			t.Fatalf("initial fetches = %d", fetches.Load())
 		}
-		time.Sleep(5*time.Minute - time.Second)
+		// The fetch runs up to a fifth before the hour (backoff.Spread), never after them.
+		time.Sleep(48 * time.Minute)
 		synctest.Wait()
 		if fetches.Load() != 1 {
 			t.Fatalf("early safety fetch: %d", fetches.Load())
 		}
-		time.Sleep(time.Second)
+		time.Sleep(12 * time.Minute)
 		synctest.Wait()
 		if fetches.Load() != 2 {
-			t.Fatalf("five minute fetches = %d", fetches.Load())
+			t.Fatalf("hourly fetches = %d", fetches.Load())
 		}
 		changes <- map[machineevents.Topic]int64{machineevents.TopicTunnels: 1}
 		synctest.Wait()

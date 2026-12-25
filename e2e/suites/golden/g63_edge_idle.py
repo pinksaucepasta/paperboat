@@ -163,6 +163,7 @@ def run(t):
     web_url = made['web']['tunnel']['stable_endpoint'].rstrip('/') + '/'
     https_port = urlsplit(made['web']['tunnel']['stable_endpoint']).port or 443
     with t.step('HTTPS serves before the streams open'):
+        common.access_key(t, origin, names['web'], web_url)
         t.wait_until(common.serves(web_url, marker), 180, 'HTTPS on the edge to serve', interval=3)
 
     with t.setup('pb access on the client machine'):

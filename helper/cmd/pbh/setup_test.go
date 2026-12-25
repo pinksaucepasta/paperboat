@@ -1,0 +1,275 @@
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/pinksaucepasta/paperboat/helper/internal/database"
+	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
+	"github.com/pinksaucepasta/paperboat/shared/prompt"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
+)
+
+// answers plays the owner: the first unused answer whose key begins the title; the secrets are never asked for as plain text.
+type answers struct {
+	t       *testing.T
+	given   [][2]string
+	tested  int
+	refuse  int
+	company string
+
+	places      []string
+	refusePlace int
+}
+
+func (a *answers) next(title string) (string, error) {
+	for i, g := range a.given {
+		if strings.HasPrefix(title, g[0]) {
+			a.given = append(a.given[:i:i], a.given[i+1:]...)
+			if g[1] == "ESC" {
+				return "", prompt.ErrCanceled
+			}
+			return g[1], nil
+		}
+	}
+	a.t.Fatalf("asked %q, for which there is no answer", title)
+	return "", nil
+}
+
+func (a *answers) asker() asker {
+	return asker{
+		choose: func(title, about, selected string, rows []selector.Item) (string, error) {
+			answer, err := a.next(title)
+			if answer == "ENTER" {
+				answer = selected
+			}
+			for _, row := range rows {
+				if row.ID == answer {
+					return answer, err
+				}
+				if strings.Contains(row.Description+about, "hidden") {
+					a.t.Errorf("%q shows a secret", title)
+				}
+			}
+			if err == nil {
+				a.t.Errorf("%q has no row %q", title, answer)
+			}
+			return answer, err
+		},
+		text: func(title, _, initial string, good func(string) error) (string, error) {
+			answer, err := a.next(title)
+			if answer == "ENTER" {
+				answer = initial
+			}
+			if err == nil {
+				if strings.Contains(answer, "hidden") {
+					a.t.Errorf("%q asks for a secret in plain sight", title)
+				}
+				err = good(answer)
+			}
+			return answer, err
+		},
+		secret: func(title, _, _ string) (string, error) { return a.next(title) },
+		tick: func(title string, _ []selector.Item, ticked map[string]bool) error {
+			answer, err := a.next(title)
+			clear(ticked)
+			for _, part := range strings.Split(answer, ",") {
+				ticked[part] = true
+			}
+			return err
+		},
+		out: io.Discard,
+		nameServers: func(_ context.Context, name string) ([]*net.NS, error) {
+			if name == "example.com." {
+				return []*net.NS{{Host: "ada.ns.cloudflare.com."}}, nil
+			}
+			return nil, &net.DNSError{IsNotFound: true}
+		},
+		testKey: func(_ context.Context, company string, _ map[string]string, zone, domain string) error {
+			a.tested++
+			a.company = company + " " + zone + " " + domain
+			if a.refuse > 0 {
+				a.refuse--
+				return errors.New("the key was refused")
+			}
+			return nil
+		},
+		testPlace: func(_ context.Context, b database.Backups) error {
+			a.places = append(a.places, b.Places[0].Describe())
+			if a.refusePlace > 0 {
+				a.refusePlace--
+				return errors.New("no such folder")
+			}
+			return nil
+		},
+		hostKey: func(context.Context, string, int) (string, string, error) { return testHostKey, "SHA256:abc", nil },
+		tryDatabase: func(_ context.Context, value string) error {
+			if !strings.HasPrefix(value, "postgres://") {
+				return errors.New("not a connection string")
+			}
+			return nil
+		},
+		addresses: func() []string { return []string{"10.0.0.4"} },
+	}
+}
+
+// testHostKey is a public key made for this test.
+var testHostKey = "ssh-ed25519 " + base64.StdEncoding.EncodeToString(append([]byte("\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20"), make([]byte, 32)...))
+
+func TestSetupWritesTheAnswersIntoTheSettingsFile(t *testing.T) {
+	file, err := settings.Parse("# mine\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &answers{t: t, refuse: 1, given: [][2]string{
+		{"Which domain", "boat.example.com"},
+		{"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-wrong"}, {"Cloudflare Second", ""}, // refused by the company: asked again
+		{"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-key"}, {"Cloudflare Second", ""},
+		{"What is your email", "you@example.com"},
+		{"What should run", "some"}, {"Which parts", "console,admin"},
+		{"What is the S3", "s3.example.com"}, {"Which region", "eu"}, {"What is the bucket", "boat"}, {"What is the access", "hidden-id"}, {"What is the secret", "hidden-secret"}, {"Does your storage", "ENTER"},
+		{"What is your database", "nonsense"}, {"What is your database", "postgres://u:hidden-pw@db.example.com/paperboat"},
+		{"Do you want to add", "no"},
+		{"Ready to install", "parts"}, {"What should run", "all"}, // the database comes here too, so its backups are asked
+		{"How often", "ENTER"}, {"Also save", "yes"}, {"How many days", "ENTER"}, {"Where should backups", "disk"}, {"Which folder", "/mnt/nas"}, {"Which subfolder", ""},
+		{"Ready to install", "email"}, {"What is your email", "ESC"}, // back to the summary
+		{"Ready to install", "ENTER"},
+	}}
+	apply, err := a.asker().setup(t.Context(), file)
+	if err != nil || !apply {
+		t.Fatal(apply, err)
+	}
+	if len(a.given) != 0 || a.tested != 2 || a.company != "cloudflare example.com boat.example.com" {
+		t.Errorf("left %v, tried %d keys, last at %q", a.given, a.tested, a.company)
+	}
+	for name, want := range map[string]string{"PAPERBOAT_DOMAIN": "boat.example.com", "PAPERBOAT_DNS_PROVIDER": "cloudflare", "PAPERBOAT_OPERATOR_EMAIL": "you@example.com",
+		"PAPERBOAT_PARTS": "database,storage,server,console,admin,node,watcher", "PAPERBOAT_STORAGE_ENDPOINT": "", "PAPERBOAT_DATABASE_DSN": "", "PAPERBOAT_SMTP_HOST": "",
+		"PAPERBOAT_BACKUP_SCHEDULE": "daily", "PAPERBOAT_BACKUP_ANY_SECOND": "true", "PAPERBOAT_BACKUP_KEEP_DAYS": "28", "PAPERBOAT_BACKUP_TO_DIR": "/mnt/nas"} {
+		if got := file.Get(name); got != want {
+			t.Errorf("%s is %q, not %q", name, got, want)
+		}
+	}
+	if !strings.HasPrefix(file.Text(), "# mine\n") || !strings.Contains(file.Text(), "hidden-key") || strings.Contains(file.Text(), "hidden-wrong") {
+		t.Error("the file lost its comment or has the wrong key")
+	}
+
+	// With everything answered it starts at the summary.
+	again := &answers{t: t, given: [][2]string{{"Ready to install", "save"}}}
+	if apply, err := again.asker().setup(t.Context(), file); err != nil || apply {
+		t.Fatal(apply, err)
+	}
+}
+
+func TestSetupStopsAtADomainNobodyServes(t *testing.T) {
+	file, _ := settings.Parse("PAPERBOAT_PARTS=server")
+	a := &answers{t: t, given: [][2]string{{"Which domain", "boat.nowhere.test"}}}
+	if _, err := a.asker().setup(t.Context(), file); err == nil || !strings.Contains(err.Error(), "boat.nowhere.test") {
+		t.Fatal(err)
+	}
+}
+
+// The database of a server elsewhere is a part to join with, set up first; it stays that.
+func TestJoinWithTheDatabase(t *testing.T) {
+	a := &answers{t: t, given: [][2]string{{"What do you want", "join"}, {"What should this machine", "ESC"}, {"What do you want", "join"}, {"What should this machine", "database"}}}
+	if what, err := a.asker().start(); err != nil || what != "database" || len(a.given) != 0 {
+		t.Fatal(what, err)
+	}
+	file, err := newSettings(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a = &answers{t: t, given: [][2]string{{"Which address", "10.0.0.4"}, {"What is the address of the server", "10.0.0.5"}, {"How often", "none"}, {"Ready to install", "parts"}, {"Ready to install", "ENTER"}}}
+	ask := a.asker()
+	ask.addresses = func() []string { return []string{"10.0.0.4"} }
+	if apply, err := ask.setup(t.Context(), file); err != nil || !apply || !databaseAlone(file) || shownParts(file) != "only the database" || len(a.given) != 0 {
+		t.Fatal(err, file.Text(), a.given)
+	}
+}
+
+func TestNothingNextToTheServer(t *testing.T) {
+	file, _ := settings.Parse("PAPERBOAT_PARTS=server,database,storage\n")
+	a := &answers{t: t, given: [][2]string{{"What should run", "some"}, {"Which parts", ""}}}
+	if err := a.asker().parts(t.Context(), file); err != nil || file.Get("PAPERBOAT_PARTS") != "server" {
+		t.Fatal(err, file.Text())
+	}
+}
+
+// Esc goes back to the question before, whose answer can change; on the first one it leaves.
+func TestEscGoesBackOneQuestion(t *testing.T) {
+	file, _ := settings.Parse("PAPERBOAT_PARTS=server,database,storage\nPAPERBOAT_DOMAIN=boat.example.com\nPAPERBOAT_BACKUP_SCHEDULE=none\n")
+	a := &answers{t: t, given: [][2]string{{"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-one"}, {"Cloudflare Second", ""}, {"What is your email", "ESC"},
+		{"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-two"}, {"Cloudflare Second", ""}, {"What is your email", "you@example.com"}, {"Ready to install", "save"}}}
+	if _, err := a.asker().setup(t.Context(), file); err != nil || file.Get("PAPERBOAT_DNS_API_TOKEN") != "hidden-two" || len(a.given) != 0 {
+		t.Fatal(err, a.given)
+	}
+	a = &answers{t: t, given: [][2]string{{"What should run", "some"}, {"Which parts", "ESC"}, {"What should run", "ESC"}}} // the list goes back to its own question
+	file, _ = settings.Parse("")
+	if _, err := a.asker().setup(t.Context(), file); !leftWithEsc(err) || len(a.given) != 0 {
+		t.Fatal(err, a.given)
+	}
+	a = &answers{t: t, given: [][2]string{{"Which domain", "ESC"}}}
+	file, _ = settings.Parse("PAPERBOAT_PARTS=server,database\n")
+	if _, err := a.asker().setup(t.Context(), file); !leftWithEsc(err) {
+		t.Fatal(err)
+	}
+}
+
+// The proxy of the shell is never a question: it is a line of the summary, and one that was taken out stays out.
+func TestSetupTakesTheProxyOfTheShell(t *testing.T) {
+	const proxy = "http://user:hidden-pw@proxy.example.test:3128"
+	for _, name := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy", "NODE_USE_ENV_PROXY"} {
+		t.Setenv(name, "")
+	}
+	before := shellProxy
+	t.Cleanup(func() { shellProxy = before })
+	shellProxy = proxy
+	first := [][2]string{{"What should run", "all"}, {"Which domain", "boat.example.com"}, {"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-key"}, {"Cloudflare Second", ""},
+		{"What is your email", "you@example.com"}, {"How often", "none"}, {"Do you want to add", "no"}}
+	file, _ := newSettings(false)
+	a := &answers{t: t, given: append(slices.Clone(first), [2]string{"Ready to install", "save"})}
+	if _, err := a.asker().setup(t.Context(), file); err != nil || file.Get("PAPERBOAT_HTTPS_PROXY") != proxy || os.Getenv("HTTPS_PROXY") != proxy || shownProxy(file) != "proxy.example.test:3128" {
+		t.Fatal(err, shownProxy(file))
+	}
+	file, _ = newSettings(false)
+	a = &answers{t: t, given: append(slices.Clone(first), [][2]string{{"Ready to install", "proxy"}, {"Which proxy", ""}, {"Ready to install", "save"}}...)}
+	if _, err := a.asker().setup(t.Context(), file); err != nil || strings.Contains(file.Text(), "PROXY") || os.Getenv("HTTPS_PROXY") != "" {
+		t.Fatal(err, os.Getenv("HTTPS_PROXY") != "")
+	}
+	a = &answers{t: t, given: [][2]string{{"Ready to install", "save"}}} // the next pbh setup
+	if _, err := a.asker().setup(t.Context(), file); err != nil || strings.Contains(file.Text(), "PROXY") {
+		t.Fatal("the proxy came back", err)
+	}
+}
+
+// The owner's S3 is tried like a backup place, in a folder of its own, and asked again when it is refused.
+func TestOwnStorageIsTried(t *testing.T) {
+	s3 := func(bucket string) [][2]string {
+		return [][2]string{{"What is the S3", "https://s3.example.com/"}, {"Which region", "eu"}, {"What is the bucket", bucket}, {"What is the access", "hidden-id"},
+			{"What is the secret", "hidden-secret"}, {"Does your storage", "yes"}}
+	}
+	file, _ := settings.Parse("PAPERBOAT_PARTS=server,database,storage\n")
+	a := &answers{t: t, refusePlace: 1, given: append(append([][2]string{{"Where should files", "elsewhere"}}, s3("wrong")...), s3("boat")...)}
+	if err := a.asker().storage(t.Context(), file); err != nil || len(a.given) != 0 || file.Get("PAPERBOAT_STORAGE_BUCKET") != "boat" || file.Get("PAPERBOAT_PARTS") != "database,server" {
+		t.Fatal(err, a.given)
+	}
+	if len(a.places) != 2 || a.places[0] == a.places[1] || !strings.Contains(a.places[1], "boat") {
+		t.Errorf("tried %q", a.places)
+	}
+	if strings.Contains(file.Text(), "BACKUP") {
+		t.Error("the check left a backup place in the file")
+	}
+	for _, untried := range []string{"PAPERBOAT_PARTS=server,database\nPAPERBOAT_HTTPS_PROXY=http://proxy.example.test:3128\n", "PAPERBOAT_PARTS=server\n"} {
+		a = &answers{t: t, refusePlace: 1, given: s3("boat")}
+		file, _ = settings.Parse(untried)
+		if err := a.asker().storage(t.Context(), file); err != nil || len(a.places) != 0 {
+			t.Fatal(untried, err, a.places)
+		}
+	}
+}

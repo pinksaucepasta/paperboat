@@ -23,16 +23,16 @@ JSON output is supported with --json.
 
 
 .SH OPTIONS
-\fB--confirm\fP=""
-	exact confirmation phrase: ROTATE ENV TEAM <team>
-
-.PP
 \fB-h\fP, \fB--help\fP[=false]
 	help for rotate
 
 .PP
 \fB--json\fP[=false]
 	print JSON
+
+.PP
+\fB--yes\fP[=false]
+	do not ask for confirmation
 
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS
@@ -54,7 +54,7 @@ JSON output is supported with --json.
 
 .SH EXAMPLE
 .EX
-  pb env team rotate team_abc123 --confirm "ROTATE ENV TEAM team_abc123"
+  pb env team rotate team_abc123 --yes
 .EE
 
 

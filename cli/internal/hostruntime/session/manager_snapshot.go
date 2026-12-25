@@ -3,12 +3,15 @@ package session
 import (
 	"context"
 	"io"
+	"slices"
 	"sort"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
 	"github.com/pinksaucepasta/paperboat/shared/sessionname"
+	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 )
 
 func (m *Manager) Snapshot(sessionID string) (Snapshot, error) {
@@ -61,6 +64,40 @@ func (m *Manager) List() []Snapshot {
 	}
 	sort.Slice(snapshots, func(i, j int) bool { return snapshots[i].Name < snapshots[j].Name })
 	return snapshots
+}
+
+// MaxListedRecords is how many terminals a list has room for: the server takes no longer report from a machine.
+const MaxListedRecords = terminalprotocol.MaxListedTerminals
+
+// HoldsProcess is false for a terminal that is over: closed, or its shell ended by itself, which people see as closed
+// too. Both stay for 30 days or longer and count towards nothing.
+func (s State) HoldsProcess() bool { return s != Closed && s != Exited && s != Deleted }
+
+// WithoutOldestClosed is a list that fits: the oldest terminals that are over are left out, not deleted.
+func WithoutOldestClosed(snapshots []Snapshot) []Snapshot {
+	excess := len(snapshots) - MaxListedRecords
+	if excess <= 0 {
+		return snapshots
+	}
+	var closed []Snapshot
+	for _, snapshot := range snapshots {
+		if !snapshot.State.HoldsProcess() {
+			closed = append(closed, snapshot)
+		}
+	}
+	slices.SortFunc(closed, func(a, b Snapshot) int { return a.endedAt().Compare(b.endedAt()) })
+	leftOut := make(map[string]bool, excess)
+	for _, snapshot := range closed[:min(excess, len(closed))] {
+		leftOut[snapshot.ID] = true
+	}
+	return slices.DeleteFunc(snapshots, func(snapshot Snapshot) bool { return leftOut[snapshot.ID] })
+}
+
+func (s Snapshot) endedAt() time.Time {
+	if s.Exit == nil {
+		return time.Time{}
+	}
+	return s.Exit.ExitedAt
 }
 
 func (m *Manager) get(sessionID string) (*managedSession, error) {

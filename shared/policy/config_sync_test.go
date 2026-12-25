@@ -2,6 +2,8 @@ package policy
 
 import (
 	"reflect"
+	"slices"
+	"strconv"
 	"testing"
 )
 
@@ -72,5 +74,32 @@ func TestRewriteDropsConfigSyncRulesThatLostTheirTargets(t *testing.T) {
 	d, errs := Parse(out)
 	if len(errs) > 0 || len(d.ConfigSync) != 1 || !reflect.DeepEqual(d.ConfigSync[0], ConfigSyncRule{Dst: []string{"tag:kept"}, Repository: "tag:gone", Branch: "tag:gone"}) {
 		t.Fatalf("rewritten %s: %+v %v", out, d.ConfigSync, errs)
+	}
+}
+
+func TestAllowOtherRepositoryIsATeamsChoice(t *testing.T) {
+	src := func(value string) []byte {
+		return []byte(`{"config_sync":[{"dst":["machine:*"],"repository":"https://git.example.test/x.git"` + value + `}]}`)
+	}
+	for value, want := range map[string]string{"": "default", `,"allow_other_repository":true`: "true", `,"allow_other_repository":false`: "false"} {
+		d, _, errs := Validate(src(value), team(), Limits{})
+		if len(errs) > 0 {
+			t.Fatalf("%s: %v", value, errs)
+		}
+		got := "default"
+		if allow := d.ConfigSync[0].AllowOtherRepository; allow != nil {
+			got = strconv.FormatBool(*allow)
+		}
+		if got != want {
+			t.Errorf("%q reads as %s", value, got)
+		}
+	}
+	personal := team()
+	personal.Team = false
+	if _, _, errs := Validate(src(`,"allow_other_repository":false`), personal, Limits{}); !slices.Contains(codes(errs), "/config_sync/0/allow_other_repository team_only") {
+		t.Errorf("personal policy: %v", codes(errs))
+	}
+	if _, errs := Parse(src(`,"allow_other_repository":"no"`)); len(errs) == 0 {
+		t.Error("a text was read as a choice")
 	}
 }

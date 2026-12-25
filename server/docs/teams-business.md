@@ -7,7 +7,7 @@ ships.
 ## Roles
 
 Every team member has exactly one role. Roles are **administrative permissions only**: using
-machines, ENV, previews and tunnels is decided by the workspace policy (`pb policy`, console
+machines, ENV, tunnels is decided by the workspace policy (`pb policy`, console
 Access), never by a role. Every role takes a seat.
 
 | Role | Who it is for |
@@ -39,7 +39,8 @@ Access), never by a role. Every role takes a seat.
   without `members.manage` and never make someone an admin; only the owner makes or removes admins.
 - `settings.manage`: team name, machine approval, private access, team machines, resource grants.
 - `security.manage`: SSO, verified domains, Require SSO, SSO exemptions, directory sync.
-- `audit.read`: search and export the audit log, see streaming status.
+- `audit.read`: search and export the whole audit log, see streaming status. Every other member searches and exports
+  what they did themselves and what happened on machines they own, since each machine is theirs.
 - `audit.stream`: configure audit log streaming.
 - `billing.manage`: plan, seats, top-ups, Manage billing (Stripe portal).
 - `team.own`: delete the team, transfer ownership.
@@ -69,13 +70,20 @@ never sees SAML metadata or provider credentials.
 **Require SSO.** When turned on, members reach the team (console, API, CLI, API tokens, new
 connections) only after an SSO sign-in within the team's **SSO session length** (default 7 days,
 1–30). Without one, requests get `403 team_sso_required`; the member signs in again with their
-work email. Connections already open keep running. While Require SSO is on, invitations go only
-to addresses in verified domains. Before turning it on, Paperboat lists the members who would lose
-access until they sign in through SSO; you confirm that list.
+work email. Files a teammate sent wait in their Team Inbox until then; leaving the team is always possible. While Require SSO is on, invitations go only to addresses in verified domains. Before
+turning it on, Paperboat lists the members who would lose access until they sign in through SSO; you
+confirm that list.
+
+A member's open connections end at their next check once the sign-in runs out: browser terminals,
+recordings, the team's tunnels and their inspector, and private access to the team's machines within
+about 10 seconds; `pb` terminals, exec, SSH and file transfers when the machine next renews its list
+of who may connect, at most 25 minutes later while it reaches Paperboat. People a public link lets in
+by their email, whoever opens a shared recording by its link, and access keys are not asked for the
+team's SSO.
 
 **Break-glass.** The owner, and up to `business.sso_exempt_max` (5) members marked **SSO exempt**,
 keep access without SSO, so a broken provider never locks the team out; the owner can always turn
-Require SSO off. Each access without SSO is recorded (`team.sso_bypassed`, once a day per person).
+Require SSO off. Each access without SSO is recorded (`sso.bypassed`, once a day per person).
 
 **JIT provisioning** (off by default): people with an email in a verified domain who sign in
 through the team's SSO become members automatically (a seat is added).
@@ -120,7 +128,8 @@ Portal, SSO, Directory Sync and Events.
 
 Every workspace has an audit log: console **Activity**, `pb team activity`, and the API
 `GET /v1/activity?workspace=<personal|team>`. In a team, the owner, admins and auditors read it
-(`audit.read`); in a personal workspace, its owner.
+(`audit.read`), every other member only what they did and what happened on their own machines; in a personal
+workspace, its owner.
 
 ### Event
 
@@ -131,17 +140,19 @@ The same shape in the API, the export and the stream:
 | `id` | Stable event ID. |
 | `occurred_at` | When it happened (UTC, RFC 3339). |
 | `workspace` | `personal:<account>` or `team:<team>`. |
-| `action` | What happened, `<namespace>.<verb>`, e.g. `team.role`, `user_machine.renamed`, `private_access.denied`. |
+| `action` | What happened, `<thing>.<what happened>`, e.g. `member.role_changed`, `machine.renamed`, `private_access.denied`. |
 | `area` | Where the action is filed: `account`, `machines`, `sessions`, `network`, `files`, `environment`, `team`, `agents`, `billing`, `support`, or `other` for an action the catalog (`server/internal/audit/catalog.go`) does not name. |
 | `phrase` | What happened as the middle of a sentence (`<actor> <phrase> <target>`), from the same catalog. |
-| `actor.kind` | `user`, `api_token` (a user acting through an API token), `recipe` (a machine paired from a recipe acting as its creator), `directory` (directory sync), `operator` (Paperboat staff), `system`. |
-| `actor.id`, `actor.email` | The account and its email when the event happened. |
-| `actor.token_id` | The API token used, when one was. |
+| `actor.kind` | `user`, `api_token` (a user acting through an API token), `recipe` (a machine paired from a recipe acting as its creator), `agent` (an AI agent acting for its user), `directory` (directory sync), `operator` (Paperboat staff), `system`. |
+| `actor.id`, `actor.email`, `actor.display_name` | The account, its email when the event happened, and what the person is called now (left out when they gave no name; a person as the target has it too). Paperboat staff is only ever `Paperboat`. |
+| `actor.token_id` | The API token used, or the AI agent's connection, when there was one. |
 | `actor.recipe_id` | The recipe whose machine acted, when one did. |
 | `target.kind`, `target.id`, `target.name` | What it happened to, with its name at that time. |
+| `targets` | What else it was about: `type`, `id` and `name` each (the member whose role changed, the machine that was shared). |
+| `changes` | Settings that changed: `field`, `before` and `after` each. |
 | `machine` | The machine involved, if any, with its name at that time. |
 | `result` | `success` or `denied`. |
-| `reason` | For denials, a stable code (e.g. `team_sso_required`). |
+| `reason` | For denials, a stable code (e.g. `team_sso_required`). When Paperboat staff acted, the reason the team was sent. |
 | `ip`, `user_agent` | Where a signed-in request came from. |
 | `request_id` | Matches the `Request-Id` response header and support references. |
 | `details` | Documented keys only (role, permission, capabilities, format, …). Never contents, ENV values or secrets. |
@@ -157,69 +168,51 @@ use the names of `pb policy explain`, checked in this order:
 
 | Reason | Why |
 |---|---|
-| `outside_token_scope` | The API token used is limited to other machines or capabilities. |
+| `outside_token_scope` | The API token used is limited to other machines, capabilities or areas. |
 | `outside_recipe_reach` | The machine was paired from a recipe whose `[[reach]]` does not cover the target or action. |
 | `team_sso_required` | The team requires SSO and the member has no recent SSO sign-in. |
 | `machine_not_in_workspace` | Not a member, the team is suspended or unpaid, or the machine is not in the workspace. |
 | `policy` | The workspace policy does not allow this capability; `details.policy_version` is the version that decided (`pb policy explain --version`). |
 | `not_found` | No such machine. |
 
-Private access (ports) is `private_access.allowed` / `private_access.denied`.
+Private access (ports) is `private_access.used` / `private_access.denied`.
 
 ### Event catalog
 
-Every action is `<namespace>.<verb>`. The namespaces, which a test keeps equal to the server:
+Every action is `<thing>.<what happened>`: `machine.added`, `member.role_changed`. These are all of them, by area, which
+a test keeps equal to the server:
 
 <!-- event-catalog:start -->
-| Namespace | Events about |
-|---|---|
-| `abuse_report` | Paperboat operations: triage of reports about public preview and tunnel hostnames. |
-| `api_token` | API tokens created and revoked. |
-| `auth` | Sign-in, sign-out, CLI device approval and revocation. |
-| `billing` | Plan, seats, top-ups, Customer Portal sessions, bandwidth exhaustion. |
-| `client_update_policy` | Paperboat operations: the CLI update policy. |
-| `config` | Config sync: assignments, consents, conflicts, credentials. |
-| `control` | Paperboat operations: recovered control operations. |
-| `diagnostic_upload` | Support diagnostics uploaded by a user. |
-| `domain` | Custom domains: created, verification, deleted. |
-| `edge` | Paperboat operations: edge nodes and usage keys. |
-| `environment` | Named ENV vaults created, re-keyed and deleted. |
-| `environment_manifest` | ENV manifests (never values). |
-| `github` | GitHub connection and config repository. |
-| `helper` | Self-hosted helper enrollment and replacement. |
-| `machine` | Machine setup and access: `machine.access_started`, `machine.access_denied`. |
-| `managed_ssh` | Managed SSH targets and host keys. |
-| `mcp` | AI agents (`agents` area): a hosted agent connected, expired or disconnected; the toolsets it may change; the approvals it asked for; every tool call, hosted and from `pb mcp` (`mcp.tool.called`, details `tool`, `client_name`, `outcome`, `duration_ms`, `source`, never arguments or output). |
-| `mint` | Paperboat operations: credential signing keys. |
-| `operation` | Preview and tunnel operations completed or cancelled. |
-| `operator` | Paperboat operations: staff actions on an account. |
-| `operator_reporting` | Paperboat operations: staff reports read. |
-| `peer_endpoint` | Peer certificates and enrollments of machines and the CLI. |
-| `peer_network` | Peer network keys and certificates. |
-| `personal` | The personal workspace policy (`personal.policy.updated`, …). |
-| `preview` | Previews created, ready, renewed, stopped. |
-| `private_access` | Private access to machine ports: grants, allowed, denied. |
-| `recipe` | Recipes created, updated, rotated and revoked. |
-| `release_authority` | Paperboat operations: release signing authority. |
-| `route` | Tunnel routes. |
-| `sdk` | SDK operations that ran while Paperboat was offline, reported after reconnect. |
-| `selfhost` | Relays and edges removed: who, the node, its DNS name and addresses (kept after the node rows are deleted). |
-| `support` | Support references looked up. |
-| `team` | Team membership, invitations, roles, sharing, grants, policy, SSO, directory sync, audit export and streaming. |
-| `terminal` | Terminal browser access and access codes. |
-| `transfer_destination` | Default and per-session file transfer destinations. |
-| `tunnel` | Tunnels: created, updated, paused, domains. |
-| `user_machine` | Machines: enrollment, approval, renames, availability, removal. |
+| Area | About | Actions |
+|---|---|---|
+| `account` | Sign-in, sign-out, tokens, recipes and connected accounts. | `api_token.created`, `api_token.revoked`, `api_token.signed_in`, `cli.approved`, `cli.signed_out`, `device_sign_in.approved`, `device_sign_in.completed`, `device_sign_in.denied`, `device_sign_in.requested`, `github.connected`, `recipe.created`, `recipe.revoked`, `recipe.rotated`, `recipe.session_started`, `recipe.updated`, `user.banned`, `user.encryption_keys_created`, `user.password_changed`, `user.password_reset`, `user.provider_connected`, `user.provider_disconnected`, `user.recovery_code_used`, `user.recovery_codes_replaced`, `user.registered`, `user.second_factor_off`, `user.second_factor_on`, `user.session_ended`, `user.sign_in_failed`, `user.signed_in`, `user.signed_out`, `user.signed_out_elsewhere`, `user.signed_out_everywhere`, `user.unbanned` |
+| `agents` | AI agents: connecting one, what it may change, the approvals it asks for and every tool call. | `agent.connected`, `agent.disconnected`, `agent.permissions_changed`, `agent.sign_in_expired`, `agent.tool_called`, `agent_approval.approved`, `agent_approval.denied`, `agent_approval.expired`, `agent_approval.requested`, `agent_approval.used` |
+| `machines` | Machines: adding, sharing, removing, SSH and network identities. | `machine.access_granted`, `machine.added`, `machine.deleted`, `machine.denied`, `machine.disconnected`, `machine.enrollment_cancelled`, `machine.enrollment_restarted`, `machine.enrollment_started`, `machine.installation_failed`, `machine.installation_prepared`, `machine.installation_resumed`, `machine.installation_retried`, `machine.moved_to_personal`, `machine.moved_to_team`, `machine.removed`, `machine.renamed`, `machine.replaced`, `machine.revoked`, `machine.set_up`, `machine.setup_resumed`, `machine.shared`, `machine.sleep_settings_changed`, `machine.team_accepted`, `machine.team_declined`, `machine.team_removed`, `machine.team_requested`, `machine.type_changed`, `machine.unshared`, `machine.update_answered`, `machine.update_requested`, `network_certificate.registered`, `network_certificate.renewed`, `network_certificate.revoked`, `network_identity.renewed`, `network_identity.requested`, `network_keys.registered`, `network_keys.rotated`, `ssh.host_keys_accepted`, `ssh.host_keys_seen`, `ssh.port_changed`, `ssh.registered`, `ssh.registered_again`, `ssh.user_key_rotated` |
+| `sessions` | Access to machines and terminals, and session recordings. | `machine.access_denied`, `machine.access_ended`, `machine.access_started`, `recording.access_granted`, `recording.commands_listed`, `recording.deleted`, `recording.key_created`, `recording.key_reset`, `recording.key_rotated`, `recording.renamed`, `recording.replayed`, `recording.share_changed`, `recording.share_opened`, `recording.share_stopped`, `recording.shared`, `recording.started`, `recording.stopped`, `sdk.authorized`, `sdk.operation_ended`, `terminal.browser_access_changed`, `terminal.code_access_changed`, `terminal.join_authorized`, `terminal.joined`, `terminal.share_ended`, `terminal.shared` |
+| `network` | Tunnels, domains, private access and your own servers. | `access_key.created`, `access_key.deleted`, `domain.added`, `domain.removed`, `private_access.denied`, `private_access.edge_refused`, `private_access.granted`, `private_access.used`, `server.changed`, `server.enrolled`, `server.enrollment_issued`, `server.line_created`, `server.removed`, `server.replaced`, `server.shared_added`, `server.update_requested`, `team.private_access_changed`, `team.tunnels_changed`, `tunnel.access_changed`, `tunnel.address_change_failed`, `tunnel.address_change_started`, `tunnel.address_changed`, `tunnel.created`, `tunnel.deleted`, `tunnel.domain_created`, `tunnel.domain_deleted`, `tunnel.expired`, `tunnel.operation_cancelled`, `tunnel.owner_lost`, `tunnel.paused`, `tunnel.resumed`, `tunnel.route_created`, `tunnel.route_deleted`, `tunnel.route_updated`, `tunnel.started`, `tunnel.stopped`, `tunnel.updated` |
+| `files` | File transfers and Inbox folders. | `bucket.configured`, `bucket.removed`, `file.answered`, `file.canceled`, `file.completed`, `file.received`, `file.requested`, `inbox.folder_changed`, `inbox.folder_reset`, `inbox.session_folder_changed`, `inbox.session_folder_reset` |
+| `environment` | ENV and config sync. Never a value. | `config.assigned`, `config.conflict_answered`, `config.conflict_resolved`, `config.lease_acquired`, `config.lease_busy`, `config.lease_lost`, `config.lease_released`, `config.lease_renewed`, `config.repository_connected`, `config.repository_created`, `config.repository_disconnected`, `config.sync_allowed`, `config.sync_stopped`, `config.team_repository_connected`, `config.team_repository_disconnected`, `config.unassigned`, `config.update_approved`, `config.warning_replaced`, `environment.access_granted`, `environment.changed`, `environment.key_rotated`, `environment.names_setting_changed`, `environment.reset`, `environment.set_up`, `vault.created`, `vault.deleted`, `vault.rekeyed` |
+| `team` | Members, invitations, policy, SSO, directory sync, exports and streaming. | `audit_log.exported`, `audit_stream.configured`, `audit_stream.failing`, `audit_stream.removed`, `directory.group_role_changed`, `directory.invitation_role_changed`, `directory.member_added`, `directory.member_invited`, `directory.member_removed`, `directory.member_role_changed`, `directory.owner_kept`, `directory.settings_changed`, `flow_log.exported`, `invitation.cancelled`, `invitation.declined`, `invitation.resent`, `invitation.sent`, `member.joined`, `member.joined_by_registration`, `member.joined_by_sso`, `member.left`, `member.removed`, `member.role_changed`, `policy.restored`, `policy.rewritten`, `policy.updated`, `sso.bypassed`, `sso.exemption_changed`, `sso.settings_changed`, `sso.setup_opened`, `sso.signed_in`, `team.access_granted`, `team.banned`, `team.created`, `team.deleted`, `team.ownership_transferred`, `team.renamed`, `team.unbanned`, `team_bucket.configured`, `team_bucket.removed` |
+| `billing` | Plan, seats, payments and limits. | `allowance.ended`, `allowance.granted`, `bandwidth.limit_reached`, `payment.not_applied`, `payment.portal_replaced`, `payment.recovered`, `plan.addons_changed`, `plan.changed`, `plan.grant_ended`, `plan.granted` |
+| `support` | Support references and diagnostics. | `diagnostics.allowed`, `diagnostics.uploaded`, `support_reference.looked_up` |
 <!-- event-catalog:end -->
 
-Namespaces marked "Paperboat operations" are about running the service and are never in a
-workspace log.
+What Paperboat's own staff does to a team or its machines, tunnels or plan is in the same log, with `Paperboat` as the
+actor and, when the team was sent one, the reason. What it does to a person's account (a ban, signing them out) is
+in no workspace's log; a ban is mailed to the person.
+
+When an account is deleted, its events stay and its email goes from them. Its account ID stays, also where the account is
+the target.
 
 ### Retention
 
 Events are kept by the workspace's plan: Free 30 days, Pro 90 days, Team 365 days (server config
 `business.audit_retention_*`). Nothing can change an event, and nothing but the retention job can
 delete one; no event younger than 30 days can be deleted at all.
+
+Events older than 8 to 15 days are kept compressed (`audit_chunks`: up to 1,000 events of one workspace in a row,
+packed by the server's retention worker). Every list, filter, search, export and stream reads both. An expired event is
+out of every list, export and search of the workspace at once and out of its chunk within a day.
 
 Network flow logs (one row per connection a machine admitted or refused) are kept by plan too: Free
 off, Pro 30 days, Team 90 days (server config `business.flow_retention_*`; `0` turns flow logs off
@@ -229,20 +222,20 @@ for that plan, and no plan keeps flows longer than its audit events). Each machi
 ### Search and filter
 
 Query parameters (all optional, each at most once): `actor` (account ID, email or API token ID),
-`action` (up to 20, comma-separated; each exact, or a prefix: `team` matches `team.*`), `target` (resource or machine ID),
+`action` (up to 20, comma-separated; each exact, or the word before the dot: `team` matches every `team.…`), `target` (resource or machine ID, or the ID of one of its `targets`),
 `result` (`success`/`denied`), `since` and `until` (RFC 3339), `q` (text in the action, target
 name or actor email), `area` (one of the areas above; another value is refused), `machine_id`, `limit` (1–200) and
 `cursor` (from `next_cursor`). Each page also says `retention_days`, how long the workspace keeps its events.
 
 ### Export (Team plan)
 
-`GET /v1/activity/export?workspace=<team>&format=csv|json` with the same filters downloads every
+`GET /v1/activity/export?workspace=<team>&format=csv|jsonl` with the same filters downloads every
 matching event, newest first, up to `business.audit_export_max_rows`. CSV columns: `id,
 occurred_at, workspace, action, result, reason, actor_kind, actor_id, actor_email,
 actor_token_id, actor_recipe_id, target_kind, target_id, target_name, machine_id, machine_name, ip, user_agent,
-request_id, details` (details as JSON; cells starting with `= + - @` are prefixed with `'` so
-spreadsheets never run them). JSON is one array of events. Each export is itself recorded as
-`team.activity_exported`.
+request_id, details, targets, changes` (the last three as JSON; cells starting with `= + - @` are prefixed with `'` so
+spreadsheets never run them). JSON is one event per line (`application/x-ndjson`). Each export is itself recorded as
+`audit_log.exported`.
 
 ### Streaming to a SIEM (Team plan)
 
@@ -277,8 +270,8 @@ Destinations must be on the public internet over https. On failure Paperboat ret
 exponential backoff up to `business.audit_stream_max_backoff` (1 hour); events wait until
 delivered or until their retention ends. The stream status shows the last delivery, the last
 error and how many events wait. After `business.audit_stream_alert_after` (1 hour) of failures
-the owners and admins get one email, and `team.activity_stream_failing` is recorded. **Send test
-event** (`POST .../test`) delivers one `team.activity_stream_test` event right away.
+the owners and admins get one email, and `audit_stream.failing` is recorded. **Send test
+event** (`POST .../test`) delivers one `audit_stream.test` event right away.
 
 **Network flows** (`"include_flows": true` on the PUT): the same destination also gets the team's
 network flow rows once they are final (ended, or refused), after the audit batch of each delivery.

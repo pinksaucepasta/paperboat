@@ -25,7 +25,7 @@ type ledger struct {
 	mu      sync.Mutex
 	Sent    map[string]string `json:"sent"`
 	Deleted map[string]string `json:"deleted,omitempty"`
-	// Archived is how many leading segments of each recording are in the team bucket.
+	// Archived is how many leading segments of each recording need no copy: they are in the team bucket, pruned or personal.
 	Archived map[string]int `json:"archived,omitempty"`
 }
 
@@ -71,7 +71,7 @@ func started(meta recordings.Meta) wire.Report {
 		kind = wire.KindTerminal
 	}
 	return wire.Report{RecordingID: meta.ID, SessionID: meta.SessionID, Trigger: meta.Trigger, ActorAccountID: meta.StartedBy, KeyGeneration: meta.KeyGeneration, Accounts: meta.Accounts, StartedAt: meta.StartedAt,
-		Kind: kind, CommandSealed: meta.CommandSealed, RunAs: meta.RunAs}
+		Kind: kind, NameSealed: meta.NameSealed, CommandSealed: meta.CommandSealed, KeySealed: meta.KeySealed, RunAs: meta.RunAs}
 }
 
 func stopped(meta recordings.Meta) wire.Report {
@@ -79,6 +79,9 @@ func stopped(meta recordings.Meta) wire.Report {
 	if meta.ExitCode != nil {
 		code := int32(*meta.ExitCode) // a Windows code above MaxInt32 keeps its bits, as the wire documents
 		report.ExitCode = &code
+	}
+	if meta.Kind != wire.KindExec {
+		report.CommandSealed = meta.CommandSealed // the window title may have changed since the start
 	}
 	if meta.EndReason == recordings.ReasonStopped {
 		report.ActorAccountID = meta.StoppedBy

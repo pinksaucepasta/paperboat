@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,10 +17,11 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 	"gvisor.dev/gvisor/pkg/tcpip"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
 	"gvisor.dev/gvisor/pkg/tcpip/header"
@@ -37,7 +39,7 @@ import (
 // 100.127.0.0/16, excludes this app so the core's own sockets never loop) and hands its fd here, as tailscale-android
 // does (~/ref/tailscale-android/libtailscale/net.go:186-216). Flows end in a userspace gVisor stack; every TCP flow is
 // carried to the same port on the machine by the laptop's per-connection path (NativePrivateTCPAccess.DialMachine,
-// cli/internal/hostruntime/preview/native_private_tcp.go:187, bridged like daemoncmd/coordinator_forward.go:114-191).
+// cli/internal/hostruntime/tunnellease/native_private_tcp.go:187, bridged like daemoncmd/coordinator_forward.go:114-191).
 // UDP is carried per target instead (udp.go).
 
 const (
@@ -210,7 +212,7 @@ func (c *Core) NetworkChanged(dnsServers, privateDNS, defaultInterface string, n
 		privateDNS = "private DNS" // never show the user a malformed name; the warning still stands
 	}
 	c.mu.Lock()
-	c.dns = servers
+	vpn := c.vpn != nil
 	changed := c.privateDNS != privateDNS
 	c.privateDNS = privateDNS
 	moved := network != c.network || defaultInterface != c.networkInterface
@@ -219,7 +221,12 @@ func (c *Core) NetworkChanged(dnsServers, privateDNS, defaultInterface string, n
 	if network != 0 {
 		c.lastNetwork = network
 	}
-	s := c.session
+	askAgain := replaced || !slices.Equal(c.dns, servers) // two networks can both have their DNS at 192.168.1.1
+	c.dns = servers
+	if askAgain { // another network can have a host of its own by a machine's name
+		c.names = new(sshnames.Checker)
+	}
+	s, names := c.session, c.names
 	c.mu.Unlock()
 	if changed {
 		c.emit("vpn", c.vpnState())
@@ -236,6 +243,15 @@ func (c *Core) NetworkChanged(dnsServers, privateDNS, defaultInterface string, n
 		}
 		if moved {
 			c.TerminalReconnectAll()
+		}
+		if askAgain && vpn {
+			_, _, _ = c.refreshInventory(c.lifetime) // the names the VPN answers
+		}
+		c.mu.Lock()
+		latest := names == c.names // else the change after this one does it
+		c.mu.Unlock()
+		if askAgain && latest {
+			c.inventory.keepNamesOf(names)
 		}
 	}()
 }
@@ -441,7 +457,7 @@ func (v *vpnStack) acceptTCP(c *Core, r *tcp.ForwarderRequest) {
 			}
 			ours := func(name string) bool {
 				if service {
-					return host.web && name != "" && name == host.name
+					return host.web && name != "" && c.inventory.canonical(name) == host.name
 				}
 				return v.gateway.isMachineName(target, name)
 			}
@@ -570,7 +586,7 @@ func (g *flowGuard) dial(ctx context.Context, dial func(context.Context, string,
 	defer cancel()
 	remote, err := dial(ctx, machineID, port)
 	var refused *api.APIError
-	if errors.Is(err, preview.ErrPrivateTCPAccessForbidden) || errors.Is(err, lanroute.ErrNoAccess) || errors.Is(err, lanroute.ErrNotPublished) || errors.As(err, &refused) && refused.Code == "service_not_announced" {
+	if errors.Is(err, tunnellease.ErrPrivateTCPAccessForbidden) || errors.Is(err, lanroute.ErrNoAccess) || errors.Is(err, lanroute.ErrNotPublished) || errors.As(err, &refused) && refused.Code == "service_not_announced" {
 		g.refuse(machineID, port)
 	}
 	return remote, err

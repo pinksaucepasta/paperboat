@@ -118,11 +118,11 @@ func TestMachineEventsWaitAuthenticatesAndAnswersChangesOrNothing(t *testing.T) 
 		handler.ServeHTTP(response, request)
 		return response
 	}
-	body := `{"topics":{"previews":4,"machine_access":0}}`
+	body := `{"topics":{"tunnels":4,"machine_access":0}}`
 
-	changed := &machineEventWaiterFake{changed: map[string]int64{"previews": 5}}
-	if r := send(changed, bootstrapVerifier{claims: claims}, body, nil); r.Code != http.StatusOK || strings.TrimSpace(r.Body.String()) != `{"topics":{"previews":5}}` ||
-		changed.machine != "machine_01" || changed.known["previews"] != 4 || changed.maxWait != machineevents.MaxWait {
+	changed := &machineEventWaiterFake{changed: map[string]int64{"tunnels": 5}}
+	if r := send(changed, bootstrapVerifier{claims: claims}, body, nil); r.Code != http.StatusOK || strings.TrimSpace(r.Body.String()) != `{"topics":{"tunnels":5}}` ||
+		changed.machine != "machine_01" || changed.known["tunnels"] != 4 || changed.maxWait != machineevents.MaxWait {
 		t.Fatalf("changed: status=%d body=%s waiter=%+v", r.Code, r.Body.String(), changed)
 	} else if got := verifyMachineEventsAnswer(t, provider, r.Header().Get(MachineEventsAnswerHeader), body); got["kind"] != "changed" || got["sub"] != "machine_01" {
 		t.Fatalf("changed answer claims = %v", got)
@@ -152,7 +152,7 @@ func TestMachineEventsWaitAuthenticatesAndAnswersChangesOrNothing(t *testing.T) 
 	reject("wrong content type", http.StatusUnsupportedMediaType, bootstrapVerifier{claims: claims}, body, func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") })
 	reject("no topics field", http.StatusBadRequest, bootstrapVerifier{claims: claims}, `{}`, nil)
 	reject("unknown topic", http.StatusBadRequest, bootstrapVerifier{claims: claims}, `{"topics":{"billing":1}}`, nil)
-	reject("negative generation", http.StatusBadRequest, bootstrapVerifier{claims: claims}, `{"topics":{"previews":-1}}`, nil)
+	reject("negative generation", http.StatusBadRequest, bootstrapVerifier{claims: claims}, `{"topics":{"tunnels":-1}}`, nil)
 	reject("no proof", http.StatusUnauthorized, bootstrapVerifier{claims: claims}, body, func(r *http.Request) { r.Header.Del("X-Paperboat-Machine-Proof") })
 	other := claims
 	other.OperationID = "another_operation"
@@ -202,8 +202,8 @@ func TestMachineEventsWaitForUserIsLimitedToTheUsersOwnMachine(t *testing.T) {
 // An answer that cannot be signed is not sent unsigned: the wait fails closed with a retryable error.
 func TestMachineEventsFailClosedWithoutSigning(t *testing.T) {
 	claims := controlplane.MachineRequestClaims{MachineID: "machine_01", UserID: "account_01", OperationID: "events_01", InstallationGeneration: 1}
-	handler := machineEventsWait(&machineEventWaiterFake{changed: map[string]int64{"previews": 5}}, bootstrapVerifier{claims: claims}, MachineEventSigning{}, nil)
-	request := httptest.NewRequest(http.MethodPost, MachineEventsPath, strings.NewReader(`{"topics":{"previews":4}}`))
+	handler := machineEventsWait(&machineEventWaiterFake{changed: map[string]int64{"tunnels": 5}}, bootstrapVerifier{claims: claims}, MachineEventSigning{}, nil)
+	request := httptest.NewRequest(http.MethodPost, MachineEventsPath, strings.NewReader(`{"topics":{"tunnels":4}}`))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("X-Paperboat-Machine-Identity", strings.Repeat("m", 48))
 	request.Header.Set("X-Paperboat-Machine-Proof", base64.RawURLEncoding.EncodeToString([]byte("proof")))
@@ -219,7 +219,7 @@ type bootstrapVerifier struct {
 	claims controlplane.MachineRequestClaims
 }
 
-func (v bootstrapVerifier) VerifyMachineRequest(context.Context, string, []byte, string, string, []byte) (controlplane.MachineRequestClaims, error) {
+func (v bootstrapVerifier) VerifyMachineWait(context.Context, string, []byte, string, string, []byte) (controlplane.MachineRequestClaims, error) {
 	return v.claims, nil
 }
 
@@ -243,8 +243,8 @@ func TestMachineEventsWaitRecordsPresenceAndSurvivesAFailingRecord(t *testing.T)
 		if failing {
 			presence.err = errors.New("database unavailable")
 		}
-		handler := machineEventsWait(&machineEventWaiterFake{changed: map[string]int64{"previews": 5}}, bootstrapVerifier{claims: claims}, signing, presence)
-		request := httptest.NewRequest(http.MethodPost, MachineEventsPath, strings.NewReader(`{"topics":{"previews":4}}`))
+		handler := machineEventsWait(&machineEventWaiterFake{changed: map[string]int64{"tunnels": 5}}, bootstrapVerifier{claims: claims}, signing, presence)
+		request := httptest.NewRequest(http.MethodPost, MachineEventsPath, strings.NewReader(`{"topics":{"tunnels":4}}`))
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("X-Paperboat-Machine-Identity", strings.Repeat("m", 48))
 		request.Header.Set("X-Paperboat-Machine-Proof", base64.RawURLEncoding.EncodeToString([]byte("proof")))

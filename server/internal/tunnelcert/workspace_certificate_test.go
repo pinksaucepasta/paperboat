@@ -90,6 +90,27 @@ func TestCoordinatorWorkspaceDomainRecoversUnrecordedFirstCertificate(t *testing
 	}
 }
 
+// A hostname that moved to another route while its certificate was being staged leaves that attempt under the former
+// route; the next pass finishes with the same certificate instead of refusing it for good.
+func TestCoordinatorFinishesTheAttemptOfAHostnameThatChangedRoute(t *testing.T) {
+	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
+	issuer := &testIssuer{bundle: testBundle(t, []string{"app.example.test"}, now, 60*24*time.Hour)}
+	coordinator, _, distributor, _ := coordinatorForTest(t, issuer)
+	domain := testDomain("app.example.test", StrategyDelegatedDNS01)
+	domain.RouteID = "rte_former"
+	distributor.FailAt = "stage"
+	if _, err := coordinator.Ensure(context.Background(), domain); err == nil {
+		t.Fatal("staging was meant to fail")
+	}
+	distributor.FailAt = ""
+	domain.RouteID = "rte_next"
+	domain.Generation++
+	result, err := coordinator.Ensure(context.Background(), domain)
+	if err != nil || !result.Issued || len(issuer.seen) != 1 {
+		t.Fatalf("after the move = %+v, %v, issuer calls %d; want the same certificate finished", result, err, len(issuer.seen))
+	}
+}
+
 func TestWorkspaceChallengeTargetDependsOnWorkspaceAndHostnameOnly(t *testing.T) {
 	a, err := WorkspaceChallengeTarget("account:usr_1", "dev.example.com", "challenges.example.test")
 	if err != nil {

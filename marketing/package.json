@@ -9,7 +9,9 @@
     "preview": "astro preview",
     "check": "astro check",
     "check:status": "node checks/status.mjs",
-    "check:site": "node checks/site-check.mjs"
+    "check:site": "node checks/site-check.mjs",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "dependencies": {
     "@fontsource-variable/figtree": "^5.3.1",
@@ -24,6 +26,8 @@
     "@fontsource/geist": "^5.3.1",
     "@phosphor-icons/core": "^2.1.1",
     "@resvg/resvg-js": "^2.6.2",
+    "prettier": "3.10.3",
+    "prettier-plugin-astro": "1.1.2",
     "satori": "^0.67.1",
     "typescript": "^5.9.3"
   }

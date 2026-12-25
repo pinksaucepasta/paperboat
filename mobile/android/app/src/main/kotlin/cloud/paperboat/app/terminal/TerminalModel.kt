@@ -1,5 +1,9 @@
 package cloud.paperboat.app.terminal
 
+// What the terminal with the older output keeps above the screen.
+private const val HISTORY_LINES = 20_000
+private const val HISTORY_SCROLLBACK_BYTES = 32 * 1024 * 1024
+
 /**
  * One terminal: the libghostty handle and the output that arrived before the first layout.
  * It outlives views: a view attaches to draw and to type, and detaches when Flutter disposes it.
@@ -24,6 +28,11 @@ class TerminalModel internal constructor(val handle: String) {
   // terminal when it is created. Bounded (512 KiB) like T3 Code's replay ring.
   private var pending: TerminalOutputBuffer? = TerminalOutputBuffer()
 
+  // A second terminal with the older output, fed like the shown one: it takes its place once nobody is looking back.
+  private var older = 0L
+  private var olderSizes = HostSizeScanner()
+  private var needle = "" // what is being searched for; the terminal is not replaced meanwhile
+
   @Volatile private var viewOwner: Any? = null
   @Volatile private var onChanged: (() -> Unit)? = null
 
@@ -44,10 +53,12 @@ class TerminalModel internal constructor(val handle: String) {
           null
         }
         else -> {
+          if (older != 0L) feedOlder(older, olderSizes, data, cellWidth, cellHeight)
           val replies = feedLocked(data)
           bell = GhosttyBridge.nativeTakeBells(session) > 0
           // New output invalidates a selection, otherwise the copy toolbar drifts off the grid.
           clearSelectionLocked()
+          replaceLocked()
           replies
         }
       }
@@ -67,6 +78,51 @@ class TerminalModel internal constructor(val handle: String) {
       createLocked()
     }
     changed(responses)
+  }
+
+  /**
+   * The terminal again with its older output, built by the core. It takes this one's place while the view is at the
+   * bottom with nothing selected; scrolled up, it waits. Called between two calls of [feed], so building it off the
+   * lock misses no output and holds up no frame.
+   */
+  fun history(data: ByteArray) {
+    val sizes = HostSizeScanner()
+    val width: Int
+    val height: Int
+    val next = synchronized(lock) {
+      if (closed || session == 0L) return
+      width = cellWidth
+      height = cellHeight
+      newTerminalLocked()
+    }
+    if (next == 0L) return
+    GhosttyBridge.nativeKeepScrollback(next, HISTORY_LINES, HISTORY_SCROLLBACK_BYTES)
+    feedOlder(next, sizes, data, width, height)
+    synchronized(lock) {
+      if (older != 0L) GhosttyBridge.nativeDestroy(older)
+      older = next
+      olderSizes = sizes
+      // Closed meanwhile.
+      if (session == 0L) destroyLocked() else replaceLocked()
+    }
+    changed(null)
+  }
+
+  /** Matches and the marked one, see [GhosttyBridge.nativeSearch]. */
+  internal fun search(text: String, step: Int): IntArray {
+    val found = synchronized(lock) {
+      if (session == 0L) {
+        intArrayOf(0, -1)
+      } else {
+        // The same needle and no step is a no-op for the matches.
+        val result = GhosttyBridge.nativeSearch(session, text.toByteArray(Charsets.UTF_8), if (text == needle) step else 0)
+        needle = text
+        if (text.isEmpty()) replaceLocked()
+        result
+      }
+    }
+    changed(null)
+    return found
   }
 
   internal fun attach(owner: Any, listener: () -> Unit) {
@@ -156,7 +212,10 @@ class TerminalModel internal constructor(val handle: String) {
   }
 
   internal fun scroll(rows: Int) {
-    synchronized(lock) { if (session != 0L) GhosttyBridge.nativeScroll(session, rows) }
+    synchronized(lock) {
+      if (session != 0L) GhosttyBridge.nativeScroll(session, rows)
+      replaceLocked()
+    }
     changed(null)
   }
 
@@ -173,7 +232,10 @@ class TerminalModel internal constructor(val handle: String) {
   }
 
   internal fun clearSelection() {
-    synchronized(lock) { clearSelectionLocked() }
+    synchronized(lock) {
+      clearSelectionLocked()
+      replaceLocked()
+    }
     changed(null)
   }
 
@@ -189,10 +251,16 @@ class TerminalModel internal constructor(val handle: String) {
 
   internal fun bracketedPaste(): Boolean = mode(GhosttyBridge.MODE_BRACKETED_PASTE)
 
+  /** The program is in the middle of a redraw it asked to show as one (mode 2026). */
+  internal fun redrawing(): Boolean = mode(GhosttyBridge.MODE_SYNCHRONIZED_OUTPUT)
+
   /** Typed text or keys: back to the live screen, then to the machine. */
   internal fun input(text: String) {
     if (text.isEmpty()) return
-    synchronized(lock) { if (session != 0L) GhosttyBridge.nativeScrollToBottom(session) }
+    synchronized(lock) {
+      if (session != 0L) GhosttyBridge.nativeScrollToBottom(session)
+      replaceLocked()
+    }
     sink?.write(text.toByteArray(Charsets.UTF_8))
     changed(null)
   }
@@ -220,17 +288,43 @@ class TerminalModel internal constructor(val handle: String) {
   /** Creates the terminal once the grid size is known; returns the terminal's replies. */
   private fun createLocked(): ByteArray? {
     if (grid.cols <= 0 || grid.rows <= 0) return null
-    session = GhosttyBridge.nativeCreate(
-      grid.cols, grid.rows, cellWidth, cellHeight,
-      theme.foreground, theme.background, theme.cursor, theme.palette,
-    )
+    session = newTerminalLocked()
     if (session == 0L) return null
-    if (conpty) GhosttyBridge.nativeSetConpty(session)
     val replay = pending?.data
     pending = null
     if (replay == null || replay.isEmpty()) return null
     // Output that arrived before the first layout: nobody was looking, so its BELs do not ring.
     return feedLocked(replay).also { GhosttyBridge.nativeTakeBells(session) }
+  }
+
+  private fun newTerminalLocked(): Long {
+    val made = GhosttyBridge.nativeCreate(
+      grid.cols, grid.rows, cellWidth, cellHeight,
+      theme.foreground, theme.background, theme.cursor, theme.palette,
+    )
+    if (made != 0L && conpty) GhosttyBridge.nativeSetConpty(made)
+    return made
+  }
+
+  /** What the older output asks the program or answers is thrown away. */
+  private fun feedOlder(terminal: Long, sizes: HostSizeScanner, data: ByteArray, cellWidth: Int, cellHeight: Int) {
+    for (piece in sizes.scan(data)) {
+      when (piece) {
+        is Piece.Output -> GhosttyBridge.nativeFeed(terminal, piece.data)
+        is Piece.HostSize -> GhosttyBridge.nativeResize(terminal, piece.cols, piece.rows, cellWidth, cellHeight)
+      }
+    }
+  }
+
+  /** Swaps the terminal with the older output in, within one frame. */
+  private fun replaceLocked() {
+    if (older == 0L || selecting || needle.isNotEmpty() || GhosttyBridge.nativeScrolledUp(session)) return
+    GhosttyBridge.nativeDestroy(session)
+    session = older
+    older = 0L
+    applyThemeLocked()
+    GhosttyBridge.nativeResize(session, grid.cols, grid.rows, cellWidth, cellHeight)
+    GhosttyBridge.nativeTakeBells(session)
   }
 
   /** Output in order with the host's size requests: the grid follows each one (see HostSize.kt). */
@@ -254,8 +348,11 @@ class TerminalModel internal constructor(val handle: String) {
 
   private fun destroyLocked() {
     if (session != 0L) GhosttyBridge.nativeDestroy(session)
+    if (older != 0L) GhosttyBridge.nativeDestroy(older)
     session = 0L
+    older = 0L
     selecting = false
+    needle = ""
   }
 
   // The sink is called outside the lock: it may block on the core.

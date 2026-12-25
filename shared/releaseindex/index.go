@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"strings"
@@ -252,6 +253,15 @@ func versionRevoked(version string, revoked []string) bool {
 	return false
 }
 
+// Permits reports whether version may still be installed: not withdrawn, and not below the oldest permitted one. The index of the
+// newest release says it for every older one too.
+func (i Index) Permits(version string) bool {
+	if i.Version == version && (i.Revoked || i.DeploymentPlan != nil && i.DeploymentPlan.RolloutState == releasepolicy.RolloutStateQuarantined) {
+		return false
+	}
+	return !versionRevoked(version, i.RevokedVersions) && (i.MinimumVersion == "" || compareVersion(version, i.MinimumVersion) >= 0)
+}
+
 // Eligible is retained as a strict compatibility wrapper. Without a live
 // failure-domain observation it always refuses selection, preventing old
 // callers from silently reverting to wildcard eligibility.
@@ -341,4 +351,34 @@ func compareVersion(left, right string) int {
 func lowerHex(value string) bool {
 	_, err := hex.DecodeString(value)
 	return err == nil && value == strings.ToLower(value)
+}
+
+// ImagesFile is the file in the signed self-host bundle that names the container images of its version.
+const ImagesFile = "images.json"
+
+// Images are the container images of one release, by part ("server", "server-ee", "console", "admin", "edge", "relay" and the
+// images of others that pbh runs): each the image with its sha256 digest, never a tag alone. pbh runs only these.
+type Images struct {
+	Version string            `json:"version"`
+	Images  map[string]string `json:"images"`
+}
+
+// imagePattern is an image pinned to its content: name[:tag]@sha256:<digest>. The tag is only for people; Docker pulls the digest.
+var imagePattern = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}@sha256:[0-9a-f]{64}$`)
+
+// ParseImages reads the images.json of version. A list of another version, or one image without its digest, refuses the whole list.
+func ParseImages(data []byte, version string) (Images, error) {
+	var list Images
+	if len(data) > 64<<10 || json.Unmarshal(data, &list) != nil || len(list.Images) == 0 {
+		return Images{}, errors.New("the release's image list is not valid")
+	}
+	if list.Version != version {
+		return Images{}, fmt.Errorf("the image list is of release %q, not %q", list.Version, version)
+	}
+	for part, image := range list.Images {
+		if !imagePattern.MatchString(image) {
+			return Images{}, fmt.Errorf("the release's image list names %q without its sha256 digest", part)
+		}
+	}
+	return list, nil
 }

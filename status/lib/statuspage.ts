@@ -11,11 +11,19 @@ const CORS = { "access-control-allow-origin": "*", "access-control-allow-methods
 const iso = (ms: number) => new Date(ms).toISOString()
 
 const STATUS: Record<Exclude<PublicComponent["state"], "new">, string> = {
-  operational: "operational", degraded: "degraded_performance", major: "major_outage",
+  operational: "operational",
+  degraded: "degraded_performance",
+  major: "major_outage",
   maintenance: "under_maintenance",
   delayed: "degraded_performance", // no result yet: never "operational"
 }
-const INDICATOR_TEXT = { none: "All Systems Operational", minor: "Minor Service Outage", major: "Partial System Outage", critical: "Major System Outage", maintenance: "Service Under Maintenance" }
+const INDICATOR_TEXT = {
+  none: "All Systems Operational",
+  minor: "Minor Service Outage",
+  major: "Partial System Outage",
+  critical: "Major System Outage",
+  maintenance: "Service Under Maintenance",
+}
 
 /** none | minor | major | critical (every component down) | maintenance, from the components' states; an open incident is at least minor. */
 export function indicator(states: string[], incidentOpen: boolean): keyof typeof INDICATOR_TEXT {
@@ -28,8 +36,19 @@ export function bodies(snap: Snapshot, origin: string, now: number) {
   const page = { id: "paperboat", name: "Paperboat", url: origin, time_zone: "Etc/UTC", updated_at: iso(snap.at) }
   const comps = snap.public.components.flatMap((c) => (c.state === "new" ? [] : [{ ...c, state: c.state }])) // a component still collecting data is not published yet
   const components = comps.map((c, i) => ({
-    id: c.id, name: c.name, status: STATUS[c.state], created_at: iso(c.days.length ? Date.parse(c.days[0].day) : c.since), updated_at: iso(c.since),
-    position: i + 1, description: c.note, showcase: true, start_date: null, group_id: null, page_id: page.id, group: false, only_show_if_degraded: false,
+    id: c.id,
+    name: c.name,
+    status: STATUS[c.state],
+    created_at: iso(c.days.length ? Date.parse(c.days[0].day) : c.since),
+    updated_at: iso(c.since),
+    position: i + 1,
+    description: c.note,
+    showcase: true,
+    start_date: null,
+    group_id: null,
+    page_id: page.id,
+    group: false,
+    only_show_if_degraded: false,
   }))
   const byId = new Map(components.map((c) => [c.id, c]))
   const mine = (ids: string[]) => ids.flatMap((id) => byId.get(id) ?? [])
@@ -39,15 +58,37 @@ export function bodies(snap: Snapshot, origin: string, now: number) {
     const status = (c: (typeof components)[number]) => (i.resolved === null ? c.status : "operational")
     const monitoring = i.updates.filter((u) => u.status === "monitoring").map((u) => u.ts)
     return {
-      id: i.id, name: i.title, status: i.status, created_at: iso(i.created), updated_at: iso(i.updated),
+      id: i.id,
+      name: i.title,
+      status: i.status,
+      created_at: iso(i.created),
+      updated_at: iso(i.updated),
       monitoring_at: monitoring.length ? iso(Math.min(...monitoring)) : null,
-      resolved_at: i.resolved === null ? null : iso(i.resolved), impact: i.impact, shortlink: `${origin}/incidents/${i.id}`, started_at: iso(i.created), page_id: page.id,
+      resolved_at: i.resolved === null ? null : iso(i.resolved),
+      impact: i.impact,
+      shortlink: `${origin}/incidents/${i.id}`,
+      started_at: iso(i.created),
+      page_id: page.id,
       incident_updates: i.updates.map((u) => ({
-        id: `${i.id}-${u.ts}`, status: u.status, body: u.body, incident_id: i.id, created_at: iso(u.ts), updated_at: iso(u.ts), display_at: iso(u.ts),
-        affected_components: affected.map((c) => ({ code: c.id, name: c.name, old_status: status(c), new_status: status(c) })),
-        deliver_notifications: true, custom_tweet: null, tweet_id: null,
+        id: `${i.id}-${u.ts}`,
+        status: u.status,
+        body: u.body,
+        incident_id: i.id,
+        created_at: iso(u.ts),
+        updated_at: iso(u.ts),
+        display_at: iso(u.ts),
+        affected_components: affected.map((c) => ({
+          code: c.id,
+          name: c.name,
+          old_status: status(c),
+          new_status: status(c),
+        })),
+        deliver_notifications: true,
+        custom_tweet: null,
+        tweet_id: null,
       })),
-      components: affected, reminder_intervals: null,
+      components: affected,
+      reminder_intervals: null,
     }
   }
   const incidents = snap.public.incidents.slice(0, LIMIT).map((i) => incident(i))
@@ -56,25 +97,56 @@ export function bodies(snap: Snapshot, origin: string, now: number) {
     const status = now < m.starts ? "scheduled" : now < m.ends ? "in_progress" : "completed"
     const affected = mine(m.components)
     const at = (ms: number, s: string, body: string) => ({
-      id: `${m.id}-${s}`, status: s, body, incident_id: m.id, created_at: iso(ms), updated_at: iso(ms), display_at: iso(ms),
-      affected_components: affected.map((c) => ({ code: c.id, name: c.name, old_status: "operational", new_status: s === "in_progress" ? "under_maintenance" : "operational" })),
-      deliver_notifications: true, custom_tweet: null, tweet_id: null,
+      id: `${m.id}-${s}`,
+      status: s,
+      body,
+      incident_id: m.id,
+      created_at: iso(ms),
+      updated_at: iso(ms),
+      display_at: iso(ms),
+      affected_components: affected.map((c) => ({
+        code: c.id,
+        name: c.name,
+        old_status: "operational",
+        new_status: s === "in_progress" ? "under_maintenance" : "operational",
+      })),
+      deliver_notifications: true,
+      custom_tweet: null,
+      tweet_id: null,
     })
     const updates = [at(m.created, "scheduled", m.body || m.title)]
-    if (status !== "scheduled") updates.unshift(at(m.starts, "in_progress", "Scheduled maintenance is currently in progress."))
-    if (status === "completed") updates.unshift(at(m.ends, "completed", "The scheduled maintenance has been completed."))
+    if (status !== "scheduled") updates.unshift(at(m.starts, "in_progress", "Maintenance is currently in progress."))
+    if (status === "completed") updates.unshift(at(m.ends, "completed", "The maintenance has been completed."))
     return {
-      id: m.id, name: m.title, status, created_at: iso(m.created), updated_at: updates[0].updated_at, monitoring_at: null,
-      resolved_at: status === "completed" ? iso(m.ends) : null, impact: "maintenance", shortlink: origin, started_at: iso(m.created), page_id: page.id,
-      incident_updates: updates, components: affected, scheduled_for: iso(m.starts), scheduled_until: iso(m.ends),
+      id: m.id,
+      name: m.title,
+      status,
+      created_at: iso(m.created),
+      updated_at: updates[0].updated_at,
+      monitoring_at: null,
+      resolved_at: status === "completed" ? iso(m.ends) : null,
+      impact: "maintenance",
+      shortlink: origin,
+      started_at: iso(m.created),
+      page_id: page.id,
+      incident_updates: updates,
+      components: affected,
+      scheduled_for: iso(m.starts),
+      scheduled_until: iso(m.ends),
     }
   }
-  const all = [...snap.public.maintenance].reverse().slice(0, LIMIT).map((m) => maintenance(m))
+  const all = [...snap.public.maintenance]
+    .reverse()
+    .slice(0, LIMIT)
+    .map((m) => maintenance(m))
   const live = snap.public.maintenance.map((m) => maintenance(m))
   const upcoming = live.filter((m) => m.status === "scheduled")
   const active = live.filter((m) => m.status === "in_progress")
   const unresolved = incidents.filter((i) => i.resolved_at === null)
-  const ind = indicator(comps.map((c) => c.state), unresolved.length > 0)
+  const ind = indicator(
+    comps.map((c) => c.state),
+    unresolved.length > 0,
+  )
   const status = { indicator: ind, description: INDICATOR_TEXT[ind] }
 
   return {
@@ -90,13 +162,28 @@ export function bodies(snap: Snapshot, origin: string, now: number) {
 }
 
 const reply = (body: unknown, status = 200, cache = "no-store") =>
-  new Response(body === null ? null : JSON.stringify(body), { status, headers: { ...CORS, "content-type": "application/json; charset=utf-8", "cache-control": cache } })
+  new Response(body === null ? null : JSON.stringify(body), {
+    status,
+    headers: { ...CORS, "content-type": "application/json; charset=utf-8", "cache-control": cache },
+  })
 
 /** GET /api/v2/*: public, no auth, CORS open. Like Statuspage it always answers the last known state and tools judge its age from page.updated_at; 503 only when there is no data at all. */
-export async function statuspage(request: Request, db: D1Database, origin: string, path: string, now: number): Promise<Response> {
+export async function statuspage(
+  request: Request,
+  db: D1Database,
+  origin: string,
+  path: string,
+  now: number,
+): Promise<Response> {
   if (request.method === "OPTIONS") return reply(null, 204)
-  if (request.method !== "GET" && request.method !== "HEAD") return new Response(JSON.stringify({ error: "method not allowed" }), { status: 405, headers: { ...CORS, allow: "GET, HEAD, OPTIONS", "content-type": "application/json; charset=utf-8" } })
-  try { return await answer(db, origin, path, now) } catch (e) {
+  if (request.method !== "GET" && request.method !== "HEAD")
+    return new Response(JSON.stringify({ error: "method not allowed" }), {
+      status: 405,
+      headers: { ...CORS, allow: "GET, HEAD, OPTIONS", "content-type": "application/json; charset=utf-8" },
+    })
+  try {
+    return await answer(db, origin, path, now)
+  } catch (e) {
     console.error("status api v2", e instanceof Error ? e.message : e)
     await reportFailure("status-api-v2", e, { rearmMs: 10 * 60_000 }) // no success to observe here: at most one event per 10 minutes
     return reply({ error: "internal error" }, 500) // with the CORS headers, so a browser tool reads the error
@@ -105,7 +192,8 @@ export async function statuspage(request: Request, db: D1Database, origin: strin
 
 async function answer(db: D1Database, origin: string, path: string, now: number): Promise<Response> {
   const snap = await readSnapshot(db)
-  if (!snap || !snap.at || snap.public.components.every((c) => c.state === "new")) return reply({ error: "status data delayed" }, 503)
+  if (!snap || !snap.at || snap.public.components.every((c) => c.state === "new"))
+    return reply({ error: "status data delayed" }, 503)
   const body = bodies(snap, origin, now)[path]
   return body === undefined ? reply({ error: "not found" }, 404) : reply(body, 200, "public, max-age=15")
 }

@@ -62,7 +62,7 @@ func TestLocalMachineIndexDoesNotForward(t *testing.T) {
 }
 
 func TestLocalCRLIsValidatedMetadataOnly(t *testing.T) {
-	ca, err := LoadOrCreateConstrainedCA(t.TempDir(), testBrowserDomain)
+	ca, err := LoadOrCreateRoot(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

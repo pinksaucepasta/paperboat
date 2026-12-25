@@ -27,8 +27,8 @@ const (
 	// SSO and SCIM grant a team the SAML single sign-on or directory sync add-on without a subscription item (amount 1).
 	SSO  Kind = "sso"
 	SCIM Kind = "scim"
-	// PublicBrowser lifts the Free plan's browser sign-in gate (amount 1): browser page loads of the workspace's public
-	// previews and HTTP tunnels no longer need sign-in (SQL workspace_navigation_gated).
+	// PublicBrowser lets a Free workspace open its HTTP tunnels to anyone (amount 1): no visitor or script
+	// needs a sign-in or an access key (SQL workspace_navigation_gated).
 	PublicBrowser Kind = "public_browser"
 )
 
@@ -39,8 +39,7 @@ var GrantKinds = map[Kind]struct{ Personal, Team bool }{
 	Machines:           {true, true},
 	Publications:       {true, true},
 	BrowserTerminals:   {true, true},
-	PublicTCP:          {true, true},
-	PublicUDP:          {true, true},
+	RawTunnels:         {true, true},
 	Seats:              {false, true},
 	ViewersPerTerminal: {true, true},
 	SSO:                {false, true},
@@ -98,7 +97,11 @@ func ViewersPerSharedTerminalFor(ctx context.Context, q queryer, scope Scope) (i
 	if err != nil {
 		return 0, err
 	}
-	limit, _ := effective(value, ok, ViewersPerSharedTerminal())
+	plan, err := planTx(ctx, q, scope)
+	if err != nil {
+		return 0, err
+	}
+	limit, _ := effective(value, ok, included(plan).ViewersPerSharedTerminal)
 	return limit, nil
 }
 
@@ -115,25 +118,37 @@ func TeamCeilingFor(ctx context.Context, q queryer, team string, kind Kind) (int
 // SeatsOverrideTx is the operator's seat override of a team, when one runs.
 func SeatsOverrideTx(ctx context.Context, q queryer, team string) (int, bool, error) {
 	value, ok, err := OverrideTx(ctx, q, Scope{Team: team}.workspaceID(), Seats)
-	return int(min(value, int64(1<<31-1))), ok, err
+	return seatsOf(value), ok, err
+}
+
+func seatsOf(override int64) int { return int(min(override, int64(1<<31-1))) }
+
+// paidAddonSQL is the add-on the team named by the parameter pays for now, or ”.
+func paidAddonSQL(team string) string {
+	return `coalesce((SELECT w.addon FROM billing_workspaces w WHERE w.team_id=` + team + ` AND w.user_id IS NULL AND w.addon IS NOT NULL
+ AND (w.addon_until IS NULL OR w.addon_until>now()) AND team_paid_entitled(` + team + `)),'')`
+}
+
+// addonsOf combines the paid add-on with the operator's running grants.
+func addonsOf(addon string, granted map[Kind]int64) (sso, scim bool) {
+	_, grantedSSO := granted[SSO]
+	_, grantedSCIM := granted[SCIM]
+	return addon == "sso" || addon == "sso_scim" || grantedSSO, addon == "scim" || addon == "sso_scim" || grantedSCIM
 }
 
 // AddonsTx says whether the team may use SAML single sign-on and directory sync: it has the paid add-on (or its removal has not
 // reached the end of the paid period) while its plan is paid, or an operator granted it.
 func AddonsTx(ctx context.Context, q queryer, team string) (sso, scim bool, err error) {
 	var addon string
-	if err = q.QueryRow(ctx, `SELECT coalesce((SELECT w.addon FROM billing_workspaces w WHERE w.team_id=$1 AND w.user_id IS NULL AND w.addon IS NOT NULL
- AND (w.addon_until IS NULL OR w.addon_until>now()) AND team_paid_entitled($1)),'')`, team).Scan(&addon); err != nil {
+	if err = q.QueryRow(ctx, `SELECT `+paidAddonSQL("$1"), team).Scan(&addon); err != nil {
 		return false, false, err
 	}
-	sso, scim = addon == "sso" || addon == "sso_scim", addon == "scim" || addon == "sso_scim"
 	granted, err := OverridesTx(ctx, q, "team:"+team, SSO, SCIM)
 	if err != nil {
 		return false, false, err
 	}
-	_, grantedSSO := granted[SSO]
-	_, grantedSCIM := granted[SCIM]
-	return sso || grantedSSO, scim || grantedSCIM, nil
+	sso, scim = addonsOf(addon, granted)
+	return sso, scim, nil
 }
 
 // Grant is one row of billing_workspace_grants.
@@ -205,7 +220,7 @@ func RevokeTx(ctx context.Context, tx *db.Tx, actor, workspaceID, grantID string
 
 // GrantsTx lists the workspace's grants, running ones first and then the latest that ended, at most 200.
 func GrantsTx(ctx context.Context, tx *db.Tx, workspaceID string) ([]Grant, error) {
-	rows, err := tx.Query(ctx, `SELECT id,workspace_id,kind,amount,ends_at,reason,created_by,created_at,revoked_at,(`+runningGrant+`) FROM billing_workspace_grants WHERE workspace_id=$1 ORDER BY (`+runningGrant+`) DESC,created_at DESC LIMIT 200`, workspaceID)
+	rows, err := tx.Query(ctx, `SELECT id,workspace_id,kind,amount,ends_at,reason,coalesce((SELECT coalesce(nullif(a.display_name,''),a.email) FROM operator_accounts a WHERE a.id=created_by),created_by),created_at,revoked_at,(`+runningGrant+`) FROM billing_workspace_grants WHERE workspace_id=$1 ORDER BY (`+runningGrant+`) DESC,created_at DESC LIMIT 200`, workspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -239,7 +254,7 @@ type LimitRow struct {
 	Used     int  `json:"used"`
 	Plan     int  `json:"plan"`
 	Override *int `json:"override,omitempty"`
-	// Limit is what is enforced: nil only for a team without an override (advertised unlimited) or a self-hosted public TCP edge.
+	// Limit is what is enforced: nil only for a team without an override (advertised unlimited) or a self-hosted tunnel edge.
 	Limit *int `json:"limit"`
 }
 
@@ -261,16 +276,15 @@ func LimitsTx(ctx context.Context, tx *db.Tx, workspaceID string) ([]LimitRow, e
 	if err != nil {
 		return nil, err
 	}
-	set := current.Load()
 	out := []LimitRow{}
-	for _, kind := range []Kind{Machines, Publications, BrowserTerminals, PublicTCP, PublicUDP} {
+	for _, kind := range []Kind{Machines, Publications, BrowserTerminals, RawTunnels} {
 		row := LimitRow{Kind: kind, Used: usage[kind].Used, Limit: usage[kind].Limit}
-		if kind == PublicTCP || kind == PublicUDP {
+		if kind == RawTunnels {
 			if !usage[kind].SelfHosted {
-				row.Plan = publicPortLimit(set.limits, kind, plan, seats)
+				row.Plan = rawTunnelLimit(plan, seats)
 			}
 		} else {
-			row.Plan = limitFor(set.limits, kind, plan)
+			row.Plan = limitFor(kind, plan)
 		}
 		if usage[kind].Granted && usage[kind].Limit != nil {
 			v := *usage[kind].Limit

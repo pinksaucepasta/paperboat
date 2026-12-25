@@ -1,54 +1,51 @@
 // The status page's components: which units each has and which vantage points report them. Plain TypeScript so every bundler reads it.
 export default {
-  "vantages": [
-    "vantage-a",
-    "vantage-b"
-  ],
-  "components": [
+  vantages: ["vantage-a", "vantage-b"],
+  components: [
     {
-      "id": "api",
-      "name": "Sign-in & API",
-      "note": "Staging control plane.",
-      "units": [
+      id: "api",
+      name: "Sign-in & API",
+      note: "Staging control plane.",
+      units: [
         {
-          "id": "api_health",
-          "name": "Service ready",
-          "vantage": "vantage-a",
-          "slowMs": 3000
+          id: "api_health",
+          name: "Service ready",
+          vantage: "vantage-a",
+          slowMs: 3000,
         },
         {
-          "id": "api_read",
-          "name": "Public read",
-          "vantage": "vantage-a",
-          "slowMs": 3000
-        }
-      ]
+          id: "api_read",
+          name: "Public read",
+          vantage: "vantage-a",
+          slowMs: 3000,
+        },
+      ],
     },
     {
-      "id": "relays",
-      "name": "Relays",
-      "note": "Staging relay.",
-      "units": [
+      id: "relays",
+      name: "Relays",
+      note: "Staging relay.",
+      units: [
         {
-          "id": "relay_anvitstg",
-          "name": "Staging relay",
-          "vantage": "vantage-a",
-          "slowMs": 3000
-        }
-      ]
+          id: "relay_anvitstg",
+          name: "Staging relay",
+          vantage: "vantage-a",
+          slowMs: 3000,
+        },
+      ],
     },
     {
-      "id": "edges",
-      "name": "Edges",
-      "note": "Staging edge.",
-      "units": [
+      id: "edges",
+      name: "Edges",
+      note: "Staging edge.",
+      units: [
         {
-          "id": "edge_anvitstg",
-          "name": "Staging edge",
-          "vantage": "vantage-a",
-          "slowMs": 3000
-        }
-      ]
-    }
-  ]
+          id: "edge_anvitstg",
+          name: "Staging edge",
+          vantage: "vantage-a",
+          slowMs: 3000,
+        },
+      ],
+    },
+  ],
 }

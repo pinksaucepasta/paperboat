@@ -57,7 +57,18 @@ type DeviceAuthorization struct {
 	ExpiresIn, Interval                                            int
 }
 
-type DeviceTokenInput struct{ ClientID, DeviceCode, Network string }
+type DeviceTokenInput struct {
+	ClientID, DeviceCode, Network string
+	// Wait holds the poll of a pending grant until it is decided, at most MaxDevicePollWait.
+	Wait time.Duration
+}
+
+const (
+	// MaxDevicePollWait bounds a held sign-in poll below the request timeout and pb's own 15 s.
+	MaxDevicePollWait = 10 * time.Second
+	// devicePollCheck is how often a held poll reads the grant's state.
+	devicePollCheck = 500 * time.Millisecond
+)
 
 type TokenSet struct {
 	AccessToken, RefreshToken, TokenType, Scope, CLIClientSessionID string
@@ -85,7 +96,7 @@ var ErrWorkspaceForbidden = errors.New("workspace is unavailable for new machine
 // DeviceEnroller is the machine side of a device login: it checks the destination workspace
 // at approval, mints the enrollment, and describes a machine that is already enrolled.
 type DeviceEnroller interface {
-	ValidateWorkspace(ctx context.Context, userID, workspaceID string) error
+	ValidateWorkspace(ctx context.Context, tx *db.Tx, userID, workspaceID string) error
 	IssueEnrollment(ctx context.Context, userID, grantID, workspaceID string) (DeviceEnrollment, error)
 	EnrolledMachine(ctx context.Context, userID, machineID string) (EnrolledMachine, bool, error)
 	// Admission says whether a machine this account adds to the workspace is accepted at once or waits.
@@ -123,10 +134,12 @@ type ClientPrincipal struct {
 	User      User
 	Scopes    []string
 	// APITokenID is set for a session started from an API token (StartAPITokenSession);
-	// APITokenScoped when that token has a scope; APITokenTeamID is the token's team, "" for the personal workspace.
+	// APITokenScoped when that token is limited (a scope or permissions); APITokenTeamID is the token's team, "" for the personal workspace.
 	APITokenID     string
 	APITokenScoped bool
 	APITokenTeamID string
+	// APITokenPermissions are a limited token's levels by area.
+	APITokenPermissions TokenPermissions
 	// RecipeID is set for a session started from a recipe (StartRecipeSession); MachineID is
 	// the machine the session runs on, which its recipe's reach never limits.
 	RecipeID     string
@@ -160,6 +173,8 @@ type DeviceService struct {
 	cfg                        config.CLIAuth
 	keys                       [][]byte
 	enroller                   DeviceEnroller
+	draining                   <-chan struct{} // closes when the server drains; nil: never
+	ownAccounts                bool
 	now                        func() time.Time
 }
 
@@ -186,6 +201,10 @@ func (s *DeviceService) checkNetwork(ctx context.Context, network string) error 
 
 // MaxClientLabelLength is the longest name (bytes) a signed-in device may have, at sign-in and when renamed.
 func (s *DeviceService) MaxClientLabelLength() int { return s.cfg.MaxClientLabelLength }
+
+// EndHeldPollsOn answers every held and later poll "pending" at once when draining closes, so pb asks the server's
+// replacement (machineevents.Hub.DrainSignal, which ends the event waits).
+func (s *DeviceService) EndHeldPollsOn(draining <-chan struct{}) { s.draining = draining }
 
 func (s *DeviceService) SetEnroller(enroller DeviceEnroller) { s.enroller = enroller }
 
@@ -232,7 +251,7 @@ func (s *DeviceService) Authorize(ctx context.Context, in DeviceAuthorizationInp
 		if err := tx.Queries().CreateDeviceGrant(ctx, dbsqlc.CreateDeviceGrantParams{ID: grantID, ClientID: in.ClientID, ClientLabel: in.ClientLabel, DeviceType: in.DeviceType, Os: strings.TrimSpace(in.OS), Scopes: normalizedScopes(in.Scopes), DeviceCodeHash: s.hash(deviceCode), UserCodeHash: s.hashUserCode(userCode), IssuedAt: now, ExpiresAt: expires, PollIntervalSeconds: int32(interval), CreatedNetworkHash: s.hash(in.Network), Enroll: in.Enroll, EnrolledMachineID: nullText(in.EnrolledMachineID), RequestedWorkspace: nullText(in.Workspace), InstallationHash: installation}); err != nil {
 			return err
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: "auth.device.requested", ResourceType: "device_grant", ResourceID: grantID, IdempotencyKey: "auth.device.requested:" + grantID, Metadata: map[string]any{"client_id": in.ClientID, "device_type": in.DeviceType}})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: "device_sign_in.requested", ResourceType: "device_grant", ResourceID: grantID, IdempotencyKey: "device_sign_in.requested:" + grantID, Metadata: map[string]any{"client_id": in.ClientID, "device_type": in.DeviceType}})
 	})
 	if err != nil {
 		return DeviceAuthorization{}, fmt.Errorf("create device grant: %w", err)
@@ -266,10 +285,73 @@ func (s *DeviceService) Poll(ctx context.Context, in DeviceTokenInput) (TokenSet
 	if _, err := s.db.SQL().ExecContext(ctx, `DELETE FROM paperboat.device_token_redemptions WHERE grant_id IN (SELECT grant_id FROM paperboat.device_token_redemptions WHERE expires_at <= $1 ORDER BY expires_at LIMIT 100)`, s.now()); err != nil {
 		return TokenSet{}, err
 	}
+	out, err := s.pollGrant(ctx, in, false)
+	var pending *DeviceError
+	if in.Wait <= 0 || !errors.As(err, &pending) || pending.Code != "authorization_pending" {
+		return out, err
+	}
+	// The browser's approval is answered at once, as Tailscale's control holds a node's login request, instead of at
+	// the next poll. The rate limits above count a held poll once; they bound how many one network can hold.
+	decided, waitErr := s.waitDeviceDecision(ctx, in.DeviceCode, min(in.Wait, MaxDevicePollWait))
+	if waitErr != nil {
+		return TokenSet{}, waitErr
+	}
+	if !decided {
+		return out, err
+	}
+	return s.pollGrant(ctx, in, true)
+}
+
+// waitDeviceDecision reports whether the grant left pending within wait. It holds no transaction or lock meanwhile.
+func (s *DeviceService) waitDeviceDecision(ctx context.Context, deviceCode string, wait time.Duration) (bool, error) {
+	return waitDecision(ctx, s.draining, wait, func(ctx context.Context) (pending bool, err error) {
+		err = s.db.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.device_grants WHERE device_code_hash = ANY(string_to_array($1,' ')) AND state='pending')`, s.hashList(deviceCode)).Scan(&pending)
+		return pending, err
+	})
+}
+
+// waitDecision asks isPending until it says no (true). It gives up (false: still pending) after wait, when the server
+// drains and when a read fails, since the client asks again; only the request's own end is an error.
+func waitDecision(ctx context.Context, draining <-chan struct{}, wait time.Duration, isPending func(context.Context) (bool, error)) (bool, error) {
+	held, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	ticker := time.NewTicker(devicePollCheck)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-held.Done():
+			return false, ctx.Err()
+		case <-draining:
+			return false, nil
+		case <-ticker.C:
+		}
+		pending, err := isPending(held)
+		if err != nil {
+			return false, ctx.Err()
+		}
+		if !pending {
+			return true, nil
+		}
+	}
+}
+
+// errAccountRateDue ends the first transaction of pollGrant for a grant that hands out tokens.
+var errAccountRateDue = errors.New("the account's rate is not taken yet")
+
+// pollGrant answers one poll of the grant. held is the second look of one held poll: it is not a new poll, so the
+// poll interval does not refuse it.
+//
+// A grant that hands out tokens runs the transaction twice: the first finds it so and ends, then the rate and the
+// enrollment are taken on their own connections, and the second checks the grant again and hands out the tokens. Taking them inside
+// it held one connection while waiting for another. Both are safe to repeat: the enrollment is one per grant.
+func (s *DeviceService) pollGrant(ctx context.Context, in DeviceTokenInput, held bool) (TokenSet, error) {
+	var due dbsqlc.GetDeviceGrantForPollRow // the grant the first transaction found
+	rateTaken := false
+	var enrollment *DeviceEnrollment
 	var out TokenSet
 	var outcomeErr error
 	var completionLatency int64 = -1
-	err := s.inTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+	poll := func(ctx context.Context, tx *db.Tx) error {
 		// A replayed transaction (40001) starts from the state before the first attempt.
 		out, outcomeErr, completionLatency = TokenSet{}, nil, -1
 		q := tx.Queries()
@@ -286,6 +368,10 @@ func (s *DeviceService) Poll(ctx context.Context, in DeviceTokenInput) (TokenSet
 		if !s.matchesHash(grant.DeviceCodeHash, in.DeviceCode) {
 			return &DeviceError{Code: "invalid_grant"}
 		}
+		due = grant
+		if err := s.checkSignInAddress(ctx, tx); err != nil {
+			return err
+		}
 		now := s.now()
 		if !now.Before(grant.ExpiresAt) {
 			if err := q.ExpireDeviceGrant(ctx, grant.ID); err != nil {
@@ -300,7 +386,7 @@ func (s *DeviceService) Poll(ctx context.Context, in DeviceTokenInput) (TokenSet
 			return nil
 		case "consumed":
 			var err error
-			out, err = s.recoverDeviceTokens(ctx, tx, grant.ID, grant.UserID, now)
+			out, err = s.recoverDeviceTokens(ctx, tx, grant.ID, grant.UserID, now, rateTaken)
 			return err
 		case "expired":
 			return &DeviceError{Code: "invalid_grant"}
@@ -319,7 +405,7 @@ func (s *DeviceService) Poll(ctx context.Context, in DeviceTokenInput) (TokenSet
 			}
 		}
 		interval := int(grant.PollIntervalSeconds)
-		if now.Before(grant.NextPollAt) {
+		if !held && now.Before(grant.NextPollAt) {
 			interval += 5
 			err = q.SlowDeviceGrantPoll(ctx, dbsqlc.SlowDeviceGrantPollParams{ID: grant.ID, PollIntervalSeconds: int32(interval), NextPollAt: now.Add(time.Duration(interval) * time.Second)})
 			if err != nil {
@@ -340,19 +426,8 @@ func (s *DeviceService) Poll(ctx context.Context, in DeviceTokenInput) (TokenSet
 		default:
 			return &DeviceError{Code: "invalid_grant"}
 		}
-		if err := s.takeRate(ctx, "account:"+grant.UserID, s.cfg.AccountActionsPerMinute); err != nil {
-			return err
-		}
-		var enrollment *DeviceEnrollment
-		if grant.Enroll {
-			if s.enroller == nil {
-				return errors.New("device enrollment is not configured")
-			}
-			issued, err := s.enroller.IssueEnrollment(ctx, grant.UserID, grant.ID, grant.WorkspaceTeamID.String)
-			if err != nil {
-				return fmt.Errorf("issue device enrollment: %w", err)
-			}
-			enrollment = &issued
+		if !rateTaken {
+			return errAccountRateDue
 		}
 		access, refresh := randomToken(32), randomToken(32)
 		sessionID := newID("session")
@@ -386,14 +461,14 @@ func (s *DeviceService) Poll(ctx context.Context, in DeviceTokenInput) (TokenSet
 		if rows != 1 {
 			return &DeviceError{Code: "invalid_grant"}
 		}
-		if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: grant.UserID, ActorType: audit.ActorUser, EventType: "auth.client.approved", ResourceType: "client_session", ResourceID: sessionID, IdempotencyKey: "auth.client.approved:" + sessionID, Metadata: map[string]any{"client_id": grant.ClientID}}); err != nil {
+		if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: grant.UserID, ActorType: audit.ActorUser, EventType: "cli.approved", ResourceType: "client_session", ResourceID: sessionID, IdempotencyKey: "cli.approved:" + sessionID, Metadata: map[string]any{"client_id": grant.ClientID}}); err != nil {
 			return err
 		}
 		completionLatency = now.Sub(grant.IssuedAt).Milliseconds()
 		if completionLatency < 0 {
 			completionLatency = 0
 		}
-		if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: grant.UserID, ActorType: audit.ActorUser, EventType: "auth.device.completed", ResourceType: "device_grant", ResourceID: grant.ID, IdempotencyKey: "auth.device.completed:" + grant.ID, Metadata: map[string]any{"client_id": grant.ClientID, "cli_client_session_id": sessionID, "latency_ms": completionLatency}}); err != nil {
+		if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: grant.UserID, ActorType: audit.ActorUser, EventType: "device_sign_in.completed", ResourceType: "device_grant", ResourceID: grant.ID, IdempotencyKey: "device_sign_in.completed:" + grant.ID, Metadata: map[string]any{"client_id": grant.ClientID, "cli_client_session_id": sessionID, "latency_ms": completionLatency}}); err != nil {
 			return err
 		}
 		out = TokenSet{AccessToken: access, RefreshToken: refresh, TokenType: "Bearer", ExpiresIn: int(s.cfg.AccessTokenLifetime / time.Second), Scope: grant.Scopes, CLIClientSessionID: sessionID, Enrollment: enrollment, MachineID: phoneID}
@@ -411,7 +486,25 @@ func (s *DeviceService) Poll(ctx context.Context, in DeviceTokenInput) (TokenSet
 		}
 		_, err = tx.Exec(ctx, `UPDATE device_grants SET cli_client_session_id=$2 WHERE id=$1`, grant.ID, sessionID)
 		return err
-	})
+	}
+	err := s.inTx(ctx, poll)
+	if errors.Is(err, errAccountRateDue) {
+		if err := s.takeRate(ctx, "account:"+due.UserID, s.cfg.AccountActionsPerMinute); err != nil {
+			return TokenSet{}, err
+		}
+		rateTaken = true
+		if due.State == "approved" && due.Enroll {
+			if s.enroller == nil {
+				return TokenSet{}, errors.New("device enrollment is not configured")
+			}
+			issued, err := s.enroller.IssueEnrollment(ctx, due.UserID, due.ID, due.WorkspaceTeamID.String)
+			if err != nil {
+				return TokenSet{}, fmt.Errorf("issue device enrollment: %w", err)
+			}
+			enrollment = &issued
+		}
+		err = s.inTx(ctx, poll)
+	}
 	if err != nil {
 		return TokenSet{}, err
 	}
@@ -496,7 +589,10 @@ func (s *DeviceService) Decide(ctx context.Context, userCode, userID string, app
 		}
 		var teamID sql.NullString
 		if approve && grant.State == "pending" {
-			if teamID, err = s.approvedWorkspace(ctx, grant.Enroll, userID, workspaceID); err != nil {
+			if err = s.checkSignInAddress(ctx, tx); err != nil {
+				return err
+			}
+			if teamID, err = s.approvedWorkspace(ctx, tx, grant.Enroll, userID, workspaceID); err != nil {
 				return err
 			}
 		}
@@ -518,7 +614,7 @@ func (s *DeviceService) Decide(ctx context.Context, userCode, userID string, app
 		if err != nil {
 			return err
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "auth.device." + wanted, ResourceType: "device_grant", ResourceID: grant.ID, IdempotencyKey: "auth.device." + wanted + ":" + grant.ID, Metadata: map[string]any{"client_id": grant.ClientID}})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "device_sign_in." + wanted, ResourceType: "device_grant", ResourceID: grant.ID, IdempotencyKey: "device_sign_in." + wanted + ":" + grant.ID, Metadata: map[string]any{"client_id": grant.ClientID}})
 	})
 	if err != nil {
 		return DeviceRequest{}, err
@@ -531,7 +627,7 @@ func (s *DeviceService) Decide(ctx context.Context, userCode, userID string, app
 
 // approvedWorkspace resolves the destination of an approval into the team to enroll into
 // (invalid for Personal). A device that is not joining takes no destination.
-func (s *DeviceService) approvedWorkspace(ctx context.Context, enroll bool, userID, workspaceID string) (sql.NullString, error) {
+func (s *DeviceService) approvedWorkspace(ctx context.Context, tx *db.Tx, enroll bool, userID, workspaceID string) (sql.NullString, error) {
 	workspaceID = strings.TrimSpace(workspaceID)
 	if !enroll {
 		if workspaceID != "" {
@@ -545,7 +641,7 @@ func (s *DeviceService) approvedWorkspace(ctx context.Context, enroll bool, user
 	if s.enroller == nil {
 		return sql.NullString{}, errors.New("device enrollment is not configured")
 	}
-	if err := s.enroller.ValidateWorkspace(ctx, userID, workspaceID); errors.Is(err, ErrWorkspaceForbidden) {
+	if err := s.enroller.ValidateWorkspace(ctx, tx, userID, workspaceID); errors.Is(err, ErrWorkspaceForbidden) {
 		return sql.NullString{}, &DeviceError{Code: "workspace_forbidden"}
 	} else if err != nil {
 		return sql.NullString{}, err
@@ -564,7 +660,11 @@ func (s *DeviceService) Authenticate(ctx context.Context, token string) (ClientP
 		}
 		return ClientPrincipal{}, fmt.Errorf("authenticate client access token: %w", err)
 	}
-	p := ClientPrincipal{SessionID: row.ID, APITokenID: row.ApiTokenID, APITokenScoped: row.ApiTokenScoped, APITokenTeamID: row.ApiTokenTeamID, RecipeID: row.RecipeID, RecipeTeamID: row.RecipeTeamID, MachineID: row.UserMachineID, Scopes: strings.Fields(row.Scopes), User: User{ID: row.UserID, WorkOSSubject: row.WorkosSubject, PrimaryEmail: row.PrimaryEmail, DisplayName: row.DisplayName, Status: row.Status, Role: Role(row.Role), CreatedAt: row.CreatedAt}}
+	permissions, err := ParseTokenPermissions(row.ApiTokenPermissions)
+	if err != nil {
+		return ClientPrincipal{}, fmt.Errorf("stored api token permissions: %w", err)
+	}
+	p := ClientPrincipal{SessionID: row.ID, APITokenPermissions: permissions, APITokenID: row.ApiTokenID, APITokenScoped: row.ApiTokenScoped, APITokenTeamID: row.ApiTokenTeamID, RecipeID: row.RecipeID, RecipeTeamID: row.RecipeTeamID, MachineID: row.UserMachineID, Scopes: strings.Fields(row.Scopes), User: User{ID: row.UserID, ProviderSubject: row.WorkosSubject, PrimaryEmail: row.PrimaryEmail, DisplayName: row.DisplayName, Status: row.Status, Role: Role(row.Role), CreatedAt: row.CreatedAt}}
 	touchInterval := int32(s.cfg.ClientSessionTouchInterval / time.Second)
 	if touchInterval < 1 {
 		touchInterval = 1
@@ -589,10 +689,10 @@ func (s *DeviceService) Refresh(ctx context.Context, token, attemptID string) (T
 		return TokenSet{}, err
 	}
 	var out TokenSet
-	var replay bool
+	var ended bool // the session is over: refused after its end is stored
 	err := s.inTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		// A replayed transaction (40001) starts from the state before the first attempt.
-		out, replay = TokenSet{}, false
+		out, ended = TokenSet{}, false
 		q := tx.Queries()
 		stored, err := q.GetClientRefreshTokenForUpdate(ctx, s.hashList(token))
 		if errors.Is(err, sql.ErrNoRows) {
@@ -623,11 +723,15 @@ func (s *DeviceService) Refresh(ctx context.Context, token, attemptID string) (T
 			if err != nil || matched {
 				return err
 			}
-			replay = true
+			ended = true
 			return s.revokeTx(ctx, tx, stored.CLIClientSessionID, "refresh_replay")
 		}
 		if !s.now().Before(stored.ExpiresAt) {
 			return ErrUnauthenticated
+		}
+		if over, err := s.signInOverTx(ctx, tx, stored.CLIClientSessionID); err != nil || over {
+			ended = over
+			return err
 		}
 		now := s.now()
 		access, refresh := randomToken(32), randomToken(32)
@@ -643,7 +747,7 @@ func (s *DeviceService) Refresh(ctx context.Context, token, attemptID string) (T
 	if err != nil {
 		return TokenSet{}, err
 	}
-	if replay {
+	if ended {
 		return TokenSet{}, ErrUnauthenticated
 	}
 	return out, nil
@@ -700,7 +804,7 @@ func (s *DeviceService) revokeTx(ctx context.Context, tx *db.Tx, sid, reason str
 	if _, err = q.ExpireAuthenticatedMachineInstallationPairingsForCLISession(ctx, dbsqlc.ExpireAuthenticatedMachineInstallationPairingsForCLISessionParams{Now: now, CLIClientSessionID: sql.NullString{String: sid, Valid: true}}); err != nil {
 		return err
 	}
-	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: identity.UserID, ActorType: audit.ActorUser, EventType: "auth.client.revoked", ResourceType: "client_session", ResourceID: sid, IdempotencyKey: "auth.client.revoked:" + sid, Metadata: map[string]any{"client_id": identity.ClientID, "reason": reason}})
+	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: identity.UserID, ActorType: audit.ActorUser, EventType: "cli.signed_out", ResourceType: "client_session", ResourceID: sid, IdempotencyKey: "cli.signed_out:" + sid, Metadata: map[string]any{"client_id": identity.ClientID, "reason": reason}})
 }
 
 func (s *DeviceService) RevokeClient(ctx context.Context, userID, sid, reason string) error {
@@ -883,14 +987,14 @@ func (s *DeviceService) userCodeHashList(v string) string {
 	return s.hashList("user-code:" + normalizeUserCode(v))
 }
 
-// appScopes: an app reads the account, its machines and their previews and tunnels (to open them) and connects to
-// machines; it never revokes other clients, uploads diagnostics or manages previews, tunnels and operations. It may
-// share a machine's Inbox file as a link: inbox:share is accepted on POST /v1/machines/{id}/inbox/{file_id}/share
-// only (httpapi router), where it stands for previews:write. Keep in step with cli api.AppScopes.
-var appScopes = []string{"account:read", "machines:read", "machines:connect", "session:refresh", "previews:read", "tunnels:read", "inbox:share"}
+// appScopes: an app reads the account, its machines and their tunnels (to open them) and connects to
+// machines; it never revokes other clients, uploads diagnostics or manages tunnels and operations. It may
+// share files of a machine's Inbox as a link: inbox:share is accepted on POST /v1/machines/{id}/inbox/share
+// only (httpapi router), where it stands for tunnels:write. Keep in step with cli api.AppScopes.
+var appScopes = []string{"account:read", "machines:read", "machines:connect", "session:refresh", "tunnels:read", "inbox:share"}
 
-// requestableScopes is the exact scope set a device type must ask for. inbox:share is a narrowing of previews:write,
-// so an app may hold it wherever previews:write is allowed; it is not in the configured list, which desktop clients
+// requestableScopes is the exact scope set a device type must ask for. inbox:share is a narrowing of tunnels:write,
+// so an app may hold it wherever tunnels:write is allowed; it is not in the configured list, which desktop clients
 // must request exactly.
 func requestableScopes(deviceType string, allowed []string) []string {
 	if deviceType != "app" {
@@ -898,7 +1002,7 @@ func requestableScopes(deviceType string, allowed []string) []string {
 	}
 	return slices.DeleteFunc(slices.Clone(appScopes), func(v string) bool {
 		if v == "inbox:share" {
-			v = "previews:write"
+			v = "tunnels:write"
 		}
 		return !slices.Contains(allowed, v)
 	})

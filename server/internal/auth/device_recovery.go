@@ -15,8 +15,9 @@ import (
 )
 
 // recoverDeviceTokens recovers only the original still-active credential pair.
-// The caller holds the device grant lock; the device code is the recovery secret.
-func (s *DeviceService) recoverDeviceTokens(ctx context.Context, tx *db.Tx, grantID, userID string, now time.Time) (TokenSet, error) {
+// The caller holds the device grant lock; the device code is the recovery secret. Until the account's rate is taken
+// (outside this transaction) it answers errAccountRateDue.
+func (s *DeviceService) recoverDeviceTokens(ctx context.Context, tx *db.Tx, grantID, userID string, now time.Time, rateTaken bool) (TokenSet, error) {
 	var ciphertext []byte
 	var sessionID string
 	var accessExpiry, expiry time.Time
@@ -38,8 +39,8 @@ func (s *DeviceService) recoverDeviceTokens(ctx context.Context, tx *db.Tx, gran
 	if status != "active" {
 		return TokenSet{}, &DeviceError{Code: "access_denied"}
 	}
-	if err := s.takeRate(ctx, "account:"+userID, s.cfg.AccountActionsPerMinute); err != nil {
-		return TokenSet{}, err
+	if !rateTaken {
+		return TokenSet{}, errAccountRateDue
 	}
 	plaintext, err := secrets.DecryptBytes([]byte(s.authorizationEncryptionKey), ciphertext)
 	if err != nil {

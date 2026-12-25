@@ -20,7 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
-// update-matrix S3_signed_out_P2 (CircleCI 4298, 4304, 4451, 4547): pb auth logout left the running daemon reporting
+// update-matrix S3_signed_out_P2 (CircleCI 4298, 4304, 4451, 4547): pb logout left the running daemon reporting
 // the signed-in machine until its next refresh, so the updater's pre-swap baseline was "ready" and the new version,
 // which read the store and reported signed out, was rolled back as worse. Logout must make the daemon refresh, after
 // the credentials are gone.
@@ -75,7 +75,7 @@ func TestLogoutMakesTheDaemonReportTheSignOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !refreshedSignedOut.Load() {
-		t.Fatal("pb auth logout did not ask the running daemon to refresh after removing the credentials")
+		t.Fatal("pb logout did not ask the running daemon to refresh after removing the credentials")
 	}
 	if stdout.String() != "Signed out\n" || stderr.Len() != 0 {
 		t.Fatalf("logout output %q / %q", stdout.String(), stderr.String())

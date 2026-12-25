@@ -16,18 +16,23 @@ import '../../widgets/sheets.dart';
 import '../../widgets/states.dart';
 import '../../widgets/status_dot.dart';
 import 'extra_keys.dart';
+import 'terminal_composer.dart';
 import 'terminal_links_sheet.dart';
 import 'terminal_overlay.dart';
+import 'terminal_search.dart';
 import 'terminal_settings_screen.dart';
+import 'terminal_theme_sheet.dart';
 import 'terminal_themes.dart';
 import 'terminal_view.dart';
 
 enum _Action {
   newTab,
+  search,
   selectAll,
   links,
   larger,
   smaller,
+  theme,
   settings,
   detach,
   end,
@@ -41,6 +46,7 @@ class TerminalScreen extends StatefulWidget {
     required this.machineId,
     this.sessionId,
     this.name = '',
+    this.named = false,
     this.newSession = false,
   });
 
@@ -52,6 +58,9 @@ class TerminalScreen extends StatefulWidget {
 
   /// The name of [sessionId], when the caller knows it.
   final String name;
+
+  /// A person chose [name].
+  final bool named;
   final bool newSession;
 
   @override
@@ -67,6 +76,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
   bool _altLock = false;
   String? _latchHandle;
   bool _typed = false;
+  String? _searching; // the handle of the terminal being searched
+  String? _composing; // the handle of the terminal the composer is open over
   bool _opening = false;
   String? _openError;
 
@@ -104,6 +115,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
           machine,
           sessionId: widget.sessionId,
           name: widget.name,
+          named: widget.named,
         );
       } else {
         final running = await models.terminals.resumable(machine.id);
@@ -111,6 +123,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
           machine,
           sessionId: running?.id,
           name: running?.name ?? '',
+          named: running?.named ?? false,
         );
       }
     } catch (e) {
@@ -192,6 +205,24 @@ class _TerminalScreenState extends State<TerminalScreen> {
     }
   }
 
+  void _closeSearch() {
+    setState(() => _searching = null);
+    _viewCall(() => _controller?.search('', 0));
+    _viewCall(() => _controller?.focus());
+  }
+
+  void _toggleComposer(TerminalTab tab) {
+    if (_searching != null) _closeSearch();
+    final open = _composing != tab.handle;
+    setState(() => _composing = open ? tab.handle : null);
+    if (!open) _viewCall(() => _controller?.focus());
+  }
+
+  void _closeComposer() {
+    setState(() => _composing = null);
+    _viewCall(() => _controller?.focus());
+  }
+
   Future<void> _closeTab(TerminalTab tab, {required bool end}) async {
     final hub = AppScope.of(context).terminals;
     final messenger = ScaffoldMessenger.of(context);
@@ -205,17 +236,14 @@ class _TerminalScreenState extends State<TerminalScreen> {
   }
 
   Future<void> _detach(TerminalTab tab, String machine) async {
-    showMessage(
-      context,
-      '${tab.name.isEmpty ? 'The terminal' : tab.name} keeps running on $machine',
-    );
+    showMessage(context, '${tab.label} keeps running on $machine');
     await _closeTab(tab, end: false);
   }
 
   Future<void> _confirmEnd(TerminalTab tab, String machine) async {
     final sure = await confirm(
       context,
-      title: 'Close ${tab.name.isEmpty ? 'this terminal' : tab.name}?',
+      title: 'Close ${tab.label}?',
       body:
           'The shell on $machine ends for everyone, along with anything running in it.',
       action: 'Close terminal',
@@ -230,10 +258,17 @@ class _TerminalScreenState extends State<TerminalScreen> {
     switch (action) {
       case _Action.newTab:
         _newTab();
+      case _Action.search:
+        setState(() {
+          _composing = null;
+          _searching = tab.handle;
+        });
       case _Action.selectAll:
         _controller?.selectAll();
       case _Action.links:
         _showLinks();
+      case _Action.theme:
+        showTerminalThemes(context, AppScope.read(context));
       case _Action.settings:
         Navigator.of(context).push(
           MaterialPageRoute<void>(
@@ -318,6 +353,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
       onSelected: (a) => _menu(a, tab, models.settings),
       itemBuilder: (context) => [
         const PopupMenuItem(value: _Action.newTab, child: Text('New terminal')),
+        const PopupMenuItem(value: _Action.search, child: Text('Search')),
         const PopupMenuItem(
           value: _Action.selectAll,
           child: Text('Select all'),
@@ -331,15 +367,14 @@ class _TerminalScreenState extends State<TerminalScreen> {
           value: _Action.smaller,
           child: Text('Smaller text'),
         ),
+        const PopupMenuItem(value: _Action.theme, child: Text('Theme')),
         const PopupMenuItem(
           value: _Action.settings,
           child: Text('Terminal settings'),
         ),
         const PopupMenuDivider(),
-        if (tab.phase == TerminalPhase.ended)
-          const PopupMenuItem(value: _Action.detach, child: Text('Close tab'))
-        else ...[
-          const PopupMenuItem(value: _Action.detach, child: Text('Detach')),
+        const PopupMenuItem(value: _Action.detach, child: Text('Close tab')),
+        if (tab.phase != TerminalPhase.ended)
           PopupMenuItem(
             value: _Action.end,
             child: Text(
@@ -347,7 +382,6 @@ class _TerminalScreenState extends State<TerminalScreen> {
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           ),
-        ],
       ],
     ),
   ];
@@ -362,6 +396,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
       models.terminalPrefs.themeId,
       dark: Theme.of(context).brightness == Brightness.dark,
     );
+    final machine = models.machines.byId(widget.machineId);
     if (tab == null) {
       if (_openError != null) {
         return LoadError(
@@ -404,7 +439,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
           _Tabs(
             tabs: tabs,
             selected: tab,
-            onSelect: (h) => models.terminals.select(widget.machineId, h),
+            onSelect: (h) {
+              if (_searching != null) _closeSearch();
+              models.terminals.select(widget.machineId, h);
+            },
             onNew: _newTab,
           ),
         Expanded(
@@ -450,6 +488,38 @@ class _TerminalScreenState extends State<TerminalScreen> {
                     foreground: theme.foregroundColor,
                   ),
                 ),
+                if (_searching == tab.handle)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: covered,
+                    child: TerminalSearchBar(
+                      search: (text, step) async =>
+                          await _controller?.search(text, step) ??
+                          (total: 0, index: -1),
+                      onClose: _closeSearch,
+                    ),
+                  ),
+                if (_composing == tab.handle && machine != null)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: covered,
+                    child: TerminalComposer(
+                      key: ValueKey('composer ${tab.sessionId}'),
+                      draftKey: '${tab.machineId}/${tab.sessionId}',
+                      machine: machine,
+                      attached: tab.phase == TerminalPhase.attached,
+                      submit: (text, enter) async {
+                        final controller = _controller;
+                        if (controller == null) {
+                          throw StateError('the terminal is not on screen');
+                        }
+                        await controller.submit(text, enter: enter);
+                      },
+                      onClose: _closeComposer,
+                    ),
+                  ),
               ],
             ),
           ),
@@ -461,6 +531,12 @@ class _TerminalScreenState extends State<TerminalScreen> {
             // Or the row would shrink, and the terminal grow, as the keyboard hides the system's bar.
             maintainBottomViewPadding: true,
             child: ExtraKeys(
+              leading: IconButton(
+                tooltip: 'Write a prompt',
+                isSelected: _composing == tab.handle,
+                onPressed: () => _toggleComposer(tab),
+                icon: const Icon(Icons.edit_note),
+              ),
               keys: models.terminalPrefs.extraKeys,
               scale: models.terminalPrefs.keyScale,
               ctrl: _ctrl,
@@ -493,7 +569,7 @@ String _phaseWord(TerminalPhase phase) => switch (phase) {
   TerminalPhase.connecting => 'Connecting',
   TerminalPhase.reconnecting => 'Reconnecting',
   TerminalPhase.closed => 'Closed',
-  TerminalPhase.ended => 'Ended',
+  TerminalPhase.ended => 'Closed',
   TerminalPhase.failed => 'Connection lost',
 };
 
@@ -568,8 +644,7 @@ class _TabChip extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label:
-          '${tab.name.isEmpty ? 'Terminal' : tab.name}, ${_phaseWord(tab.phase)}',
+      label: '${tab.label}, ${_phaseWord(tab.phase)}',
       excludeSemantics: true,
       onTap: onTap,
       child: InkWell(
@@ -587,10 +662,11 @@ class _TabChip extends StatelessWidget {
             children: [
               StatusDot(on: true, color: dot, letters: DotLetters.mixed),
               const SizedBox(width: Space.x2),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 140),
+              // One width, so that a title that changes moves no tab.
+              SizedBox(
+                width: 140,
                 child: Text(
-                  tab.name.isEmpty ? 'Terminal' : tab.name,
+                  tab.label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppText.mono(size: 13, weight: selected ? 600 : 400)

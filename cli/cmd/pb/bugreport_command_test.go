@@ -8,11 +8,11 @@ import (
 	bugreportpkg "github.com/pinksaucepasta/paperboat/cli/internal/bugreport"
 )
 
-// One way only: plain pb bugreport uploads, --local keeps it here, --upload no longer exists.
+// One way only: plain pb bugreport uploads, --local keeps it here.
 func TestBugreportFlags(t *testing.T) {
 	command, _, err := newRootCommand().Find([]string{"bugreport"})
-	if err != nil || command.Flags().Lookup("local") == nil || command.Flags().Lookup("record") == nil || command.Flags().Lookup("upload") != nil {
-		t.Fatalf("flags: local=%v record=%v upload=%v err=%v", command.Flags().Lookup("local"), command.Flags().Lookup("record"), command.Flags().Lookup("upload"), err)
+	if err != nil || command.Flags().Lookup("local") == nil || command.Flags().Lookup("record") == nil {
+		t.Fatalf("flags: local=%v record=%v err=%v", command.Flags().Lookup("local"), command.Flags().Lookup("record"), err)
 	}
 	if lookup := command.Flags().Lookup("local"); lookup.DefValue != "false" {
 		t.Fatalf("--local must be off by default, got %q", lookup.DefValue)

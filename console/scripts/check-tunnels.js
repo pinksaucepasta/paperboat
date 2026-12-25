@@ -67,21 +67,25 @@
   const host = new URL(mine.stable_endpoint).hostname
   pass("row shows its address", listed.includes(host))
 
-  // New tunnel: machine, port, name and access; Create waits for a name. Nothing is created.
+  // New tunnel: machine, port, access, address and how long; Create without a port says so. Nothing is created.
   button("New tunnel")?.click()
   const create = await until(() => dialog())
   const submit = create && button("Create tunnel", create)
   pass(
-    "New tunnel asks for a name, a machine, a port and who can open it",
+    "New tunnel asks for a machine, a port, who can open it and an address",
     Boolean(
-      create?.querySelector("#tunnel-name") &&
-        create.querySelector("#tunnel-port") &&
-        /Machine/.test(create.innerText) &&
-        create.querySelector('[aria-label^="Who can open it"]'),
+      create?.querySelector("#tunnel-address") &&
+      create.querySelector("#tunnel-port") &&
+      /Machine/.test(create.innerText) &&
+      create.querySelector('[aria-label^="Who can open it"]'),
     ),
     create?.innerText.replace(/\s+/g, " ").slice(0, 120) ?? "",
   )
-  pass("Create tunnel waits for a name", Boolean(submit?.disabled))
+  submit?.click()
+  pass(
+    "Create tunnel without a port says what is missing",
+    Boolean(await until(() => /Enter a port/.test(dialog()?.innerText ?? ""))),
+  )
   await closeDialog()
   pass("nothing was created", (await tunnels()).length === known.length)
 
@@ -90,8 +94,8 @@
   // The page draws its sections before its heading has the tunnel's name: wait for both.
   const opened = await until(() => (text().includes("Danger zone") && text().startsWith(name) ? text() : null))
   pass("tunnel page opens", Boolean(opened))
-  const healthy = await until(() => /Healthy/.test(text()), 30000)
-  pass("status is Healthy", Boolean(healthy))
+  const live = await until(() => document.querySelector('[aria-label="Live"]') !== null, 30000)
+  pass("status is Live", Boolean(live))
   pass(
     "page shows address and machine link",
     text().includes(host) &&
@@ -140,7 +144,10 @@
     resumed = Boolean(await until(async () => (await get(base)).desired_state === "active", 6000))
   }
   pass("resumed on the server", resumed)
-  pass("healthy again after resume", Boolean(await until(() => /Healthy/.test(text()), 120000)))
+  pass(
+    "live again after resume",
+    Boolean(await until(() => document.querySelector('[aria-label="Live"]') !== null, 120000)),
+  )
 
   // Public hostname route with a path.
   const routesBefore = (await get(`${base}/routes`)).items.length

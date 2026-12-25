@@ -95,6 +95,9 @@ func TestIdleTerminalStreamStillEndsWhenTheSessionExits(t *testing.T) {
 			}
 			continue
 		}
+		if event := (*StreamEvent)(nil); errors.As(err, &event) {
+			continue // what the session shows
+		}
 		var end *StreamEnd
 		if !errors.As(err, &end) {
 			t.Fatalf("stream ended with %v, want the terminal stream end", err)
