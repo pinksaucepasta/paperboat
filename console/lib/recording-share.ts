@@ -4,6 +4,7 @@ import { queryOptions } from "@tanstack/react-query"
 import { api, checked, send, unavailable, type Schemas } from "@/lib/api"
 import { readAnswer, refusal } from "@/lib/request"
 import type { ReplaySource } from "@/lib/recordings-replay"
+import { linkEnds } from "@/lib/tunnels"
 import { recordingVault, type Recording } from "@/lib/recordings"
 
 /*
@@ -17,13 +18,10 @@ export type RecordingShare = Schemas["RecordingShare"]
 export type SharedRecording = Schemas["SharedRecording"]
 type Audience = RecordingShare["audience"]
 
-const hour = 3_600
-const day = 24 * hour
+const day = 86_400
 /** How long a link works, in seconds; 0 until it is stopped. */
 export const shareTerms = [
-  { value: hour, label: "In 1 hour" },
-  { value: 8 * hour, label: "In 8 hours" },
-  { value: day, label: "In 24 hours" },
+  ...linkEnds,
   { value: 7 * day, label: "In 7 days" },
   { value: 30 * day, label: "In 30 days" },
   { value: 0, label: "Never" },
@@ -106,9 +104,6 @@ export const sharedWith: Record<Audience, string> = {
   specific_emails: "people you chose",
   team: "its team",
 }
-
-/** Why sharing with this audience is refused, in words. */
-export const refusals = { policy: "Your policy doesn’t allow it.", plan: "On paid plans." }
 
 /** What the page of a link shows before the recording itself. */
 export type SharedAbout = Pick<Recording, "kind" | "started_at"> & { name?: string; ended_at: string }

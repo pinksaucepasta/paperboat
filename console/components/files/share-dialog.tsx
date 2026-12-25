@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react"
 import { clientConfigQuery, useApiQuery, useMachines, useWorkspace, type Machine } from "@/lib/api"
 import { inboxNames, shareInboxFiles, sharedTooLarge, pickHost, shareNewFiles, type InboxFile } from "@/lib/files"
 import { formatBytes } from "@/lib/format"
-import { opensInBrowser } from "@/lib/tunnels"
+import { linkEnds, opensInBrowser } from "@/lib/tunnels"
 import { viewerListProblem } from "@/lib/viewer-access"
 import { AccessList } from "@/components/access-list"
 import { Choice } from "@/components/choice"
@@ -36,12 +36,6 @@ import { useShellState } from "@/lib/use-shell-state"
  * are filled-in rows above the drop zone, so dropping is the only step. The links are temporary tunnels, so they stay
  * listed under Tunnels.
  */
-
-const lifetimes = [
-  { hours: 1, label: "In 1 hour" },
-  { hours: 8, label: "In 8 hours" },
-  { hours: 24, label: "In 24 hours" },
-]
 
 /**
  * Where a new file is hosted. Machines today; "Team storage" will be one more kind in this list, with its own
@@ -215,7 +209,7 @@ function SettingsRows({ settings }: { settings: Settings }) {
           name="share-file-ends"
           title="Ends"
           value={String(settings.hours)}
-          options={lifetimes.map(({ hours, label }) => ({ value: String(hours), label }))}
+          options={linkEnds.map(({ value, label }) => ({ value: String(value / 3_600), label }))}
           onChange={(value) => settings.setHours(Number(value))}
         />
       </Setting>

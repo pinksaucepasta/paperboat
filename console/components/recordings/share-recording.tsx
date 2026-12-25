@@ -8,7 +8,6 @@ import { recordingMessage } from "@/lib/recordings"
 import {
   createShare,
   openShareLink,
-  refusals,
   shareLink,
   shareQuery,
   shareTerms,
@@ -19,19 +18,20 @@ import {
 } from "@/lib/recording-share"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { AccessList } from "@/components/access-list"
-import { Choice, ChoiceText } from "@/components/choice"
+import { Choice } from "@/components/choice"
 import { CopyRow } from "@/components/copy-button"
 import { EnvUnlock } from "@/components/environment/env-unlock"
 import { ErrorMessage } from "@/components/error-reference"
 import { useVaultUnlocked } from "@/components/recordings/recording-names"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
-import { DropdownMenuItem } from "@/components/dropdown-menu"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { audiences } from "@/components/tunnels/free-browser-gate"
+import { AudienceChoice } from "@/components/tunnels/free-browser-gate"
 import { Skeleton } from "@/components/ui/skeleton"
 
 type Audience = RecordingShare["audience"]
+/** The server's audiences in the words every "Who can open it" menu uses. */
+const audienceNames = { public: "anyone", specific_emails: "people", team: "team" } as const
 type Terms = { audience: Audience; emails: string[]; seconds?: number }
 
 /** Shares one recording by link: who can open it, when it ends, the link, and stopping it. A live share's changes apply at once. */
@@ -82,57 +82,23 @@ function TermsFields({
   disabled: boolean
   onChange: (change: Partial<Terms>) => void
 }) {
-  const plan = state.public_refused === "plan"
   return (
     <>
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,9rem)] gap-3">
         <Field className="min-w-0 gap-1.5">
           <FieldLabel>Who can open it</FieldLabel>
-          <Choice
+          <AudienceChoice
             field
-            name="recording-share-audience"
-            title="Who can open it"
-            value={terms.audience}
-            // One choice is still a menu: it names what a plan or a policy adds.
-            min={1}
+            name="recording-share"
+            value={audienceNames[terms.audience]}
+            gated={state.public_refused === "plan"}
+            closed={state.public_refused === "policy"}
+            upgradeDetail="On paid plans."
+            me={false}
+            team={!state.team_id.startsWith("personal:")}
             disabled={disabled}
-            options={[
-              {
-                value: "specific_emails",
-                label: audiences.people.label,
-                detail: state.emails_refused ? refusals.policy : audiences.people.detail,
-                disabled: Boolean(state.emails_refused),
-              },
-              // Your own recordings belong to no team.
-              ...(state.team_id.startsWith("personal:")
-                ? []
-                : [
-                    {
-                      value: "team",
-                      label: audiences.team.label,
-                      detail: state.emails_refused ? refusals.policy : audiences.team.detail,
-                      disabled: Boolean(state.emails_refused),
-                    },
-                  ]),
-              ...(plan
-                ? []
-                : [
-                    {
-                      value: "public",
-                      label: audiences.anyone.label,
-                      detail: state.public_refused ? refusals.policy : audiences.anyone.detail,
-                      disabled: Boolean(state.public_refused),
-                    },
-                  ]),
-            ]}
-            onChange={(audience) => onChange({ audience: audience as Audience })}
-            last={
-              plan && (
-                <DropdownMenuItem render={<Link href="/billing" />} className="gap-3 pr-2">
-                  <ChoiceText label={audiences.anyone.label} detail={refusals.plan} />
-                  <span className="shrink-0 font-medium text-foreground">Upgrade</span>
-                </DropdownMenuItem>
-              )
+            onChange={(next) =>
+              onChange({ audience: next === "anyone" ? "public" : next === "team" ? "team" : "specific_emails" })
             }
           />
         </Field>

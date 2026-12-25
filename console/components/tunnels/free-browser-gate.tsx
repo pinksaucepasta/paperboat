@@ -130,6 +130,7 @@ export function AudienceChoice({
   team,
   theirs,
   field,
+  upgradeDetail = "In Pro, or on your own edge.",
 }: {
   /** Names this menu among those on a page: an open menu survives the static shell → server page swap. */
   name: string
@@ -153,6 +154,8 @@ export function AudienceChoice({
   theirs?: boolean
   /** In a dialog: boxed like its other fields. */
   field?: boolean
+  /** What opens it to anyone, where the plan does not. */
+  upgradeDetail?: string
 }) {
   return (
     <Choice
@@ -162,6 +165,7 @@ export function AudienceChoice({
       label={label}
       value={value}
       disabled={disabled}
+      min={gated && !closed ? 1 : undefined} // one answer is still a menu: it names what a plan adds
       onChange={(next) => onChange(next as Audience)}
       options={offeredAudiences({ value, gated, closed, me, people, team }).map((each) => ({
         value: each,
@@ -172,7 +176,7 @@ export function AudienceChoice({
         gated &&
         !closed && (
           <DropdownMenuItem render={<Link href={upgradeHref(upgradeUrl)} />} className="gap-3 pr-2">
-            <ChoiceText label={audiences.anyone.label} detail="In Pro, or on your own edge." />
+            <ChoiceText label={audiences.anyone.label} detail={upgradeDetail} />
             <span className="shrink-0 font-medium text-foreground">Upgrade</span>
           </DropdownMenuItem>
         )

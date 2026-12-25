@@ -416,6 +416,13 @@ export type OperationOrResource = { kind: string; id: string; resource_id?: stri
 export const resourceId = (result: OperationOrResource) =>
   result.kind === "operation" ? result.resource_id! : result.id
 
+/** The ends a link can have, in seconds: a shared file's, and a recording's first ones. */
+export const linkEnds = [
+  { value: 3_600, label: "In 1 hour" },
+  { value: 8 * 3_600, label: "In 8 hours" },
+  { value: 24 * 3_600, label: "In 24 hours" },
+]
+
 /** Whether a temporary tunnel can be kept: a file shared from a machine cannot, a lasting tunnel only forwards to a service. */
 export const canMakePermanent = (tunnel: TemporaryTunnel) => tunnel.target.scheme !== "file"
 
