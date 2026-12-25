@@ -119,10 +119,10 @@ func (e *engine) teamOperation(ctx context.Context, r request) (any, error) {
 	if err := e.current(r.Vault); err != nil {
 		return nil, err
 	}
-	if r.Team == nil || r.Team.ID != r.Owner || r.Operation == "" || len(r.Team.Members) > 10000 {
+	if r.Team == nil || r.Team.ID != r.Owner || r.Operation == "" || len(r.Team.Members) > vaultprotocol.MaximumTeamMembers {
 		return nil, env.ErrInvalid
 	}
-	if len(r.Sharing) > 128 || len(r.Remove) > 128 {
+	if len(r.Sharing) > vaultprotocol.MaximumTeamMembers || len(r.Remove) > vaultprotocol.MaximumTeamMembers {
 		return nil, errVaultTeamTooLarge
 	}
 	t := *r.Team

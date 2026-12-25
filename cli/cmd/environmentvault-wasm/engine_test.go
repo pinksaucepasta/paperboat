@@ -438,13 +438,19 @@ func TestBrowserTeamGrantAcceptAndRotation(t *testing.T) {
 		t.Fatal("accepted grant cannot open team record")
 	}
 	alicePublic, _ := hybridkemtest.KeyOf(alice.keys.SharingPrivate)
-	out, err = alice.run(ctx, request{Action: "team-rotate", Vault: a, Team: &team, Owner: team.ID, Operation: "operation-rotate", Remove: []string{b.Account}, Sharing: []sharingState{{Account: a.Account, Generation: a.Generation, Public: encoded(alicePublic.Public)}}, RecordSequence: 1, Records: []recordState{teamRecord}})
+	remaining := []sharingState{{Account: a.Account, Generation: a.Generation, Public: encoded(alicePublic.Public)}}
+	for i := range 200 { // more than the 128 the browser once stopped at
+		id := "account-" + strconv.Itoa(i)
+		team.Members = append(team.Members, teamMember{AccountID: id, MembershipGeneration: 1, Role: "member", Active: true, EnvPermission: "read", GrantEpoch: 1})
+		remaining = append(remaining, sharingState{Account: id, Generation: 1, Public: encoded(bobPublic.Public)})
+	}
+	out, err = alice.run(ctx, request{Action: "team-rotate", Vault: a, Team: &team, Owner: team.ID, Operation: "operation-rotate", Remove: []string{b.Account}, Sharing: remaining, RecordSequence: 1, Records: []recordState{teamRecord}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	payload := out.(map[string]any)
-	if len(payload["grant_envelopes"].([]string)) != 1 {
-		t.Fatal("removed member received successor grant")
+	if sealed := len(payload["grant_envelopes"].([]string)); sealed != len(remaining) {
+		t.Fatalf("%d sealed keys for the %d members who stay", sealed, len(remaining))
 	}
 	replacement := payload["records"].(recordReplacement)
 	if replacement.ExpectedSequence != 1 || len(replacement.DocumentIDs) != 1 || replacement.DocumentIDs[0] != teamRecord.DocumentID || len(replacement.Envelopes) != 1 {

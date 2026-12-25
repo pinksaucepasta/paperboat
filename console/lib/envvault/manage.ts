@@ -200,11 +200,18 @@ export async function rotateTeamVault(team: string, options: { remove?: string[]
   if (recipients.length > MAXIMUM_VAULT_TEAM_MEMBERS || removed.size > MAXIMUM_VAULT_TEAM_MEMBERS) {
     throw new Error(VAULT_TEAM_TOO_LARGE)
   }
-  const sharing = await Promise.all(
-    recipients.map((member) =>
-      api<Sharing>(`environment/users/${encodeURIComponent(member.account_id)}/sharing?workspace=personal`),
-    ),
-  )
+  // 32 at a time: a browser refuses thousands of requests at once.
+  const sharing: Sharing[] = []
+  for (let from = 0; from < recipients.length; from += 32) {
+    const some = recipients.slice(from, from + 32)
+    sharing.push(
+      ...(await Promise.all(
+        some.map((member) =>
+          api<Sharing>(`environment/users/${encodeURIComponent(member.account_id)}/sharing?workspace=personal`),
+        ),
+      )),
+    )
+  }
   const scope: EnvScope = { kind: "team", owner: team, machine: "", workspace: team }
   const frozen: { records: EnvRecord[]; sequence: number } = options.lostKey
     ? { records: [], sequence: state.record_sequence }
