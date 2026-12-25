@@ -9,11 +9,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// wakes is the sum of the machine's tunnels and previews topic generations: each wake adds one per topic.
+// wakes is the generation of the machine's tunnels topic: each wake adds one.
 func (f *nearestFixture) wakes(machine string) int {
 	f.t.Helper()
 	var n int
-	if err := f.db.Pool().QueryRow(f.ctx, `SELECT coalesce(sum(generation),0) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic IN ('tunnels','previews')`, machine).Scan(&n); err != nil {
+	if err := f.db.Pool().QueryRow(f.ctx, `SELECT coalesce(sum(generation),0) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='tunnels'`, machine).Scan(&n); err != nil {
 		f.t.Fatal(err)
 	}
 	return n
@@ -43,11 +43,11 @@ func TestReplaceRegionMovesWorkspacesAndWakesOnceOnPostgres(t *testing.T) {
 	if len(got) != 2 || slices.Contains(got, region(drained)) || !slices.Contains(got, region(spare)) {
 		t.Fatalf("pair=%v, want %s replaced by %s", got, region(drained), region(spare))
 	}
-	if f.wakes(machine) != before+2 || f.wakes(machine2) != before2+2 {
-		t.Fatalf("wakes %d->%d, %d->%d: want one notice (tunnels+previews) per machine", before, f.wakes(machine), before2, f.wakes(machine2))
+	if f.wakes(machine) != before+1 || f.wakes(machine2) != before2+1 {
+		t.Fatalf("wakes %d->%d, %d->%d: want one notice per machine", before, f.wakes(machine), before2, f.wakes(machine2))
 	}
 	moved, kept, err = ReplaceRegion(f.ctx, f.db, region(drained), time.Now())
-	if err != nil || moved != 0 || kept != 0 || f.wakes(machine) != before+2 || f.wakes(machine2) != before2+2 {
+	if err != nil || moved != 0 || kept != 0 || f.wakes(machine) != before+1 || f.wakes(machine2) != before2+1 {
 		t.Fatalf("replay moved=%d kept=%d err=%v wakes=%d: want nothing moved and no second notice", moved, kept, err, f.wakes(machine))
 	}
 }
@@ -64,7 +64,7 @@ func TestSweepReplacementWakesMachinesOnPostgres(t *testing.T) {
 	if _, err := Sweep(f.ctx, f.db, time.Now(), true); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.wakes(machine); got != before+2 {
+	if got := f.wakes(machine); got != before+1 {
 		t.Fatalf("wakes %d->%d after the sweep moved the pair, want one notice", before, got)
 	}
 }
@@ -99,7 +99,7 @@ func TestQueuedWakeSurvivesCrashBeforeDrainOnPostgres(t *testing.T) {
 	if sweeps := f.sweepLists(); len(sweeps) != 0 {
 		t.Fatalf("the sweep would re-place the workspace itself: %v", sweeps)
 	}
-	if got := f.wakes(machine); got != before+2 {
+	if got := f.wakes(machine); got != before+1 {
 		t.Fatalf("wakes %d -> %d: the queued wake was lost", before, got)
 	}
 	var queued int

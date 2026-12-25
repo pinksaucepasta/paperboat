@@ -23,8 +23,7 @@ export type VaultPlace = { vault: string; workspace: string }
 export type Place = EnvScope | VaultPlace
 export const inVault = (place: Place): place is VaultPlace => "vault" in place
 
-export const precedence =
-  "The closest value wins: one machine, then all your machines, then the team."
+export const precedence = "The closest value wins: one machine, then all your machines, then the team."
 
 /** 0 is closest. */
 const distance = (scope: EnvScope) => (scope.machine ? 0 : scope.kind === "personal" ? 1 : 2)
@@ -70,9 +69,7 @@ export const savePlace = (place: Place, source: Source, windows: boolean): Promi
   inVault(place) ? namedVaultNames(place.workspace, place.vault, source) : saveVariables(place, source, windows)
 
 export const removeFrom = (place: Place, name: string): Promise<unknown> =>
-  inVault(place)
-    ? namedVaultNames(place.workspace, place.vault, { remove: [name] })
-    : removeVariables(place, [name])
+  inVault(place) ? namedVaultNames(place.workspace, place.vault, { remove: [name] }) : removeVariables(place, [name])
 
 /** Copies a variable's value to another place without showing it: it is opened and sealed again in the worker. */
 export async function copyTo(

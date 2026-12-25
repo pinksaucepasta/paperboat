@@ -3,36 +3,30 @@
 import { useQueries } from "@tanstack/react-query"
 import { useApiQuery } from "@/lib/api"
 import { type LiveItem } from "@/lib/network"
-import { domainsQuery, hostOf, tunnelsPageQuery } from "@/lib/tunnels"
+import { domainsQuery, tunnelsPageQuery } from "@/lib/tunnels"
 import { State } from "@/components/domains/domain-list"
 import { domainStates } from "@/components/tunnels/tunnel-hostnames"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { useShellState } from "@/lib/use-shell-state"
 
 /*
  * Changing between Paperboat's regions and your own strands what runs on the old ones, so the
- * server refuses while previews or tunnels run (409 previews_running) and names them. These are the dialog's two follow-ups: list what is running and stop it after a typed
+ * server refuses while tunnels run (409 tunnels_running) and names them. These are the dialog's two follow-ups: list what is running and stop it after a typed
  * confirmation, then, once the regions changed, say what to start again and how the domains are doing.
  */
 
 export const CONFIRM_SWITCH = "switch regions"
-
-const verb = { preview: "ends", tunnel: "is paused" } as const
-const noun = { preview: "Preview", tunnel: "Tunnel" } as const
 
 /** What the server named as running: each with what stopping does to it. */
 function LiveList({ items, count }: { items: LiveItem[]; count: number }) {
   return (
     <ul className="flex flex-col gap-1.5 text-sm" aria-label="Running on the current regions">
       {items.map((item) => (
-        <li key={`${item.kind}:${item.id}`} className="flex items-baseline gap-2">
-          <span className="w-16 shrink-0 text-muted-foreground">{noun[item.kind]}</span>
-          <span className="min-w-0 truncate font-medium">
-            {item.kind === "preview" ? hostOf(item.name) : item.name}
-          </span>
-          <span className="ml-auto shrink-0 text-muted-foreground">{verb[item.kind]}</span>
+        <li key={item.id} className="flex items-baseline gap-2">
+          <span className="min-w-0 truncate font-medium">{item.name}</span>
+          <span className="ml-auto shrink-0 text-muted-foreground">{item.temporary ? "ends" : "is paused"}</span>
         </li>
       ))}
       {count > items.length && (
@@ -67,7 +61,7 @@ export function StopAndSwitch({
       <p className="text-sm">These are running on the current regions and have to stop before you switch:</p>
       <LiveList items={items} count={count} />
       <p className="text-sm text-muted-foreground">
-        Tunnels are paused, not deleted. After the switch, create the previews again and resume the tunnels.
+        Resume the paused ones after the switch. Create the ended ones again.
       </p>
       <Field className="gap-1.5">
         <FieldLabel htmlFor="confirm-switch" className="font-normal text-muted-foreground">
@@ -112,14 +106,15 @@ export function SwitchedEdges({
   const rows = shown.flatMap((tunnel, index) =>
     (domains[index]?.data ?? []).map((domain) => ({ tunnel: tunnel.name, ...domain })),
   )
-  const settled = rows.length > 0 && rows.every((row) => domainStates[row.state].tone === "ok")
+  const settled =
+    rows.length > 0 && rows.every((row) => domainStates[row.state].tone === "ok" && !row.certificate.failure)
   return (
     <div className="flex flex-col gap-4">
       {(stopped.length > 0 || toOwnServers) && (
         <p className="text-sm">
-          {stopped.length > 0 && "Create the stopped previews again and resume the paused tunnels."}
+          {stopped.length > 0 && "Resume the paused tunnels and create the ended ones again."}
           {stopped.length > 0 && toOwnServers && " "}
-          {toOwnServers && "On your own servers, previews and tunnel hostnames need a custom domain."}
+          {toOwnServers && "On your own nodes, tunnels need your own domain."}
         </p>
       )}
       {rows.length > 0 && (

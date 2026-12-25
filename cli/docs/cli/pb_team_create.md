@@ -1,10 +1,10 @@
 ## pb team create
 
-Create a team by paying for its seats
+Create a team
 
 ### Synopsis
 
-Create a team by paying for its seats. The command prints a Checkout link, opens it in a
+Create a team. The command prints a Checkout link, opens it in a
 browser when it can, and then waits until payment completes and the team exists. The owner uses
 one of the seats.
 

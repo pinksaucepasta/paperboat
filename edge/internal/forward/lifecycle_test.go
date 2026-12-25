@@ -169,9 +169,9 @@ func (c trio) replacement(t *testing.T, old *node) *node {
 }
 
 // TestMeshSwapZeroFailedForwards swaps one node's process twice back to back in a three-node mesh, the lowest and
-// the highest node id: the new process links to every peer while the old one serves, the preview it holds moves from
+// the highest node id: the new process links to every peer while the old one serves, the temporary tunnel it holds moves from
 // the old to the new process, the old one releases and exits. Visitors through the swapping node to a peer's route,
-// and through the peers to the moving preview, never fail; a stream forwarded to the old process survives the swap.
+// and through the peers to the moving temporary tunnel, never fail; a stream forwarded to the old process survives the swap.
 func TestMeshSwapZeroFailedForwards(t *testing.T) {
 	for _, swapID := range []string{"edge-a", "edge-c"} {
 		t.Run(swapID, func(t *testing.T) {
@@ -255,8 +255,8 @@ func TestMeshSwapZeroFailedForwards(t *testing.T) {
 				}
 				serving.Store(next) // the listener moves to the new process
 				old.mesh.Release()
-				next.held.put("app2.example.test") // the preview's carrier moves: attaches to the new process
-				eventually(t, "the peers to see the new process hold the preview and the old one draining", func() bool {
+				next.held.put("app2.example.test") // the temporary tunnel's carrier moves: attaches to the new process
+				eventually(t, "the peers to see the new process hold the tunnel and the old one draining", func() bool {
 					for _, p := range peers {
 						if h := p.mesh.Directory().Holders("app2.example.test"); len(h) != 2 || !h[1].Draining {
 							return false
@@ -269,7 +269,7 @@ func TestMeshSwapZeroFailedForwards(t *testing.T) {
 				if got := old.mesh.Stats().Accepted; got != accepted {
 					t.Fatalf("peers sent %d new forwards to the draining process", got-accepted)
 				}
-				old.held.drop("app2.example.test") // the preview leaves the old process
+				old.held.drop("app2.example.test") // the temporary tunnel leaves the old process
 				time.Sleep(300 * time.Millisecond)
 				if first {
 					if err := echoOnce(inflight, "still here after the release"); err != nil {

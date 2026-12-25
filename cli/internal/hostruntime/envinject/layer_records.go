@@ -99,9 +99,6 @@ func (s *LayerStore) openRecords(ctx context.Context, binding LaunchContext, del
 			}
 		}
 	}
-	if len(cached) > env.MaximumVariables {
-		return nil, nil, nil, ErrInvalidSnapshot
-	}
 	values := map[string][]byte{}
 	records := make([]api.VaultRecordState, 0, len(cached))
 	cipherBytes := 0
@@ -131,7 +128,7 @@ func (s *LayerStore) openRecords(ctx context.Context, binding LaunchContext, del
 			return fail()
 		}
 		cipherBytes += length
-		if cipherBytes > 256<<10 {
+		if cipherBytes > env.MaximumScopeBytes {
 			return fail()
 		}
 		records = append(records, record)

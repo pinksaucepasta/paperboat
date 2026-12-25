@@ -75,7 +75,7 @@ class Retry(unittest.TestCase):
 
     def test_the_browser_runner_and_the_build_host_ask_again_too(self):
         answers = [done(255, b'', REFUSED), done(0, b'hello', b'')]
-        for make in (lambda: build.BuildHost('hermes').run('echo hello'),
+        for make in (lambda: build.BuildHost('pbvm2').run('echo hello'),
                      lambda: browser.BrowserHost.ssh(mock.Mock(alias='linuxpool-47'), 'echo hello')):
             calls = []
             with mock.patch.object(ssh.subprocess, 'run', lambda argv, **kw: calls.append(argv) or answers[len(calls) - 1]), \

@@ -12,14 +12,14 @@ import (
 )
 
 // guardPACRefresh is how often hostd re-sends its PAC (plus up to a sixth of jitter): a restarted guard has lost
-// every registration and refuses this user's previews and exit node until hostd is back, within guardPACRefresh * 7/6.
+// every registration and refuses this user's temporary tunnels and exit node until hostd is back, within guardPACRefresh * 7/6.
 const guardPACRefresh = 10 * time.Second
 
-// ErrMachineGuardUnavailable is why private previews are degraded when the root machine guard cannot be reached.
-// It names the repair; the host reports it as the preview_recovery component's reason and pb doctor shows it.
-var ErrMachineGuardUnavailable = errors.New("private previews need the machine guard, which is not reachable; it runs inside the Paperboat service; restart it with: pb daemon restart")
+// ErrMachineGuardUnavailable is why private temporary tunnels are degraded when the root machine guard cannot be reached.
+// It names the repair; the host reports it as the tunnel_recovery component's reason and pb doctor shows it.
+var ErrMachineGuardUnavailable = errors.New("private temporary tunnels need the machine guard, which is not reachable; it runs inside the Paperboat service; restart it with: pb daemon restart")
 
-// guardPAC hands this user's private-preview PAC to the root machine guard (macOS), which serves it from the one
+// guardPAC hands this user's private-tunnel PAC to the root machine guard (macOS), which serves it from the one
 // system auto-proxy URL. hostd never changes a system proxy setting itself.
 type guardPAC struct {
 	// set registers body with the guard (empty withdraws); after an error the next call reconnects.
@@ -128,18 +128,18 @@ func fetchLoopbackPAC(ctx context.Context, url string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	//paperboat:allow-source-policy default-http owner=private-preview reason=bounded-loopback-fetch-context-timeout
+	//paperboat:allow-source-policy default-http owner=private-tunnel reason=bounded-loopback-fetch-context-timeout
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
-		return "", fmt.Errorf("read the private preview PAC: %w", err)
+		return "", fmt.Errorf("read the private temporary tunnel PAC: %w", err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("read the private preview PAC: status %d", response.StatusCode)
+		return "", fmt.Errorf("read the private temporary tunnel PAC: status %d", response.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, 32<<10+1))
 	if err != nil || len(body) > 32<<10 {
-		return "", fmt.Errorf("read the private preview PAC: %w (limit 32 KiB)", err)
+		return "", fmt.Errorf("read the private temporary tunnel PAC: %w (limit 32 KiB)", err)
 	}
 	return string(body), nil
 }

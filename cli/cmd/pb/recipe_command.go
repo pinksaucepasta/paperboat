@@ -12,6 +12,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 	"github.com/spf13/cobra"
 )
@@ -20,7 +21,7 @@ import (
 func recipeCobraCommand() *cobra.Command {
 	root := &cobra.Command{Use: "recipe", Short: "Create and manage recipes that pair and set up machines", Long: `A recipe is a small JSON file (with comments, .jsonc) that says what happens on a machine when it
 joins: its tags, what it may reach, which ENV vaults it reads, which repository it
-pulls config from, which preview or tunnel it opens, and when it is removed. Create
+pulls config from, which tunnel it opens, and when it is removed. Create
 one with pb recipe create -f ci.jsonc; the printed token, set as PB_RECIPE, pairs and
 sets up a machine with one command and no prompt.`, Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error { return command.Help() }}
 	root.AddCommand(recipeCreateCommand(), recipeListCommand(), recipeShowCommand(), recipeUpdateCommand(), recipeRotateCommand(), recipeRevokeCommand(), recipeSchemaCommand())
@@ -123,12 +124,16 @@ func recipeInstallLines(command *cobra.Command, client *api.Client) (map[string]
 	if err != nil {
 		return nil, friendlyCommandError(err)
 	}
-	base, err := installerBase(discovery.InstallerBaseURL)
+	base, err := installerBase(discovery)
+	if err != nil {
+		return nil, err
+	}
+	variables, err := installerVariables(discovery)
 	if err != nil {
 		return nil, err
 	}
 	// PB_RECIPE is read from the environment (a CI secret, say), so the lines carry no token.
-	return map[string]string{"linux_macos": posixInstallCommand(base), "windows": windowsInstallCommand(base)}, nil
+	return map[string]string{"linux_macos": posixInstallCommand(base, variables...), "windows": windowsInstallCommand(base, variables...)}, nil
 }
 
 func writeRecipeSummary(out io.Writer, r recipe.Recipe, stored api.Recipe) {
@@ -149,9 +154,6 @@ func writeRecipeSummary(out io.Writer, r recipe.Recipe, stored api.Recipe) {
 	}
 	if r.Config != nil {
 		row("Config", "pulled from repository "+r.Config.Repository)
-	}
-	for _, p := range r.Preview {
-		row("Preview", fmt.Sprintf("port %d for %s", p.Port, p.TTL))
 	}
 	for _, t := range r.Tunnel {
 		target := t.From
@@ -277,7 +279,7 @@ func recipeMachineState(m api.RecipeMachine) string {
 func recipeUpdateCommand() *cobra.Command {
 	command := &cobra.Command{Use: "update -f <file>", Short: "Change a recipe from its file", Long: `Change a recipe to what its file now says; the recipe is named by the file's base
 name. The token stays the same. Online machines from the recipe apply the new
-revision at once (tags change server-side; ENV, config, preview and tunnel sections
+revision at once (tags change server-side; ENV, config and tunnel sections
 are created, changed or removed on each machine).`, Example: "  pb recipe update -f ci.jsonc", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, args []string) error {
 		path, err := recipeFileFlag(command)
 		if err != nil {
@@ -297,7 +299,7 @@ are created, changed or removed on each machine).`, Example: "  pb recipe update
 			if err != nil {
 				return friendlyCommandError(err)
 			}
-			if len(current.PublicKey) != 32 {
+			if len(current.PublicKey) != hybridkem.PublicKeySize {
 				return fmt.Errorf("recipe %s has no public key to wrap vault keys to; rotate it (pb recipe rotate %s) and update again", name, name)
 			}
 			if wraps, err = recipeVaultWraps(command, name, vaults, current.PublicKey, recipeTokenID(current.Token)); err != nil {
@@ -346,8 +348,9 @@ func recipeChangedSections(before, after json.RawMessage) []string {
 
 func recipeRotateCommand() *cobra.Command {
 	command := &cobra.Command{Use: "rotate <name>", Short: "Give a recipe a new token; its machines keep working", Long: `Give a recipe a new token. The old token stops working at once; machines already
-paired from it keep running. Without --confirm, print what changes and the
-confirmation code; run it again with --confirm <code>. The new token is printed once:
+paired from it keep running. In a terminal pb shows what changes and asks. In a
+script it prints a confirmation code; run it again with --confirm <code>, which
+applies exactly the version that was shown. The new token is printed once:
 replace PB_RECIPE everywhere the old one is stored.`, Example: "  pb recipe rotate ci\n  pb recipe rotate ci --confirm K3M9QX", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
 		client, workspace, err := policyClient(command, args)
 		if err != nil {
@@ -368,27 +371,37 @@ replace PB_RECIPE everywhere the old one is stored.`, Example: "  pb recipe rota
 		if err := json.Unmarshal(currentRecipe.Recipe, &current); err != nil {
 			return fmt.Errorf("read recipe %s: %w", args[0], err)
 		}
-		var wraps []api.RecipeVaultWrap
-		// Each running machine gets the new key sealed to its own key, so it keeps its vaults.
-		var sealed []api.RecipeMachineSeal
 		unsealed := 0
-		if confirm != "" {
-			if wraps, err = recipeVaultWraps(command, args[0], current.Vaults(), token.PublicKey(), token.ID); err != nil {
+		rotate := func(confirm string) (api.Recipe, error) {
+			var wraps []api.RecipeVaultWrap
+			// Each running machine gets the new key sealed to its own key, so it keeps its vaults.
+			var sealed []api.RecipeMachineSeal
+			unsealed = 0
+			if confirm != "" {
+				if wraps, err = recipeVaultWraps(command, args[0], current.Vaults(), token.PublicKey(), token.ID); err != nil {
+					return api.Recipe{}, err
+				}
+				for _, m := range machines {
+					if len(m.PublicKey) != hybridkem.PublicKeySize {
+						unsealed++
+						continue
+					}
+					box, err := recipe.SealRecipeKey(m.PublicKey, token.ID, token.PrivateKey())
+					if err != nil {
+						return api.Recipe{}, fmt.Errorf("seal the new recipe key for %s: %w", m.Name, err)
+					}
+					sealed = append(sealed, api.RecipeMachineSeal{MachineID: m.ID, Sealed: box})
+				}
+			}
+			return client.RotateRecipe(command.Context(), workspace, args[0], api.RecipeRotate{Auth: token.Auth(), PublicKey: token.PublicKey(), VaultWraps: wraps, MachineKeys: sealed, Confirm: confirm})
+		}
+		rotated, err := rotate(confirm)
+		if details, ok := api.RecipeConfirmationDetails(err); ok && confirm == "" && canAsk(command) {
+			if err := askYesNo(command, fmt.Sprintf("Give %s a new token? The old one stops working at once; its %d machine%s will keep running.", args[0], len(details.Impact.Machines), plural(len(details.Impact.Machines)))); err != nil {
 				return err
 			}
-			for _, m := range machines {
-				if len(m.PublicKey) != 32 {
-					unsealed++
-					continue
-				}
-				box, err := recipe.SealRecipeKey(m.PublicKey, token.ID, token.PrivateKey())
-				if err != nil {
-					return fmt.Errorf("seal the new recipe key for %s: %w", m.Name, err)
-				}
-				sealed = append(sealed, api.RecipeMachineSeal{MachineID: m.ID, Sealed: box})
-			}
+			rotated, err = rotate(details.Confirm)
 		}
-		rotated, err := client.RotateRecipe(command.Context(), workspace, args[0], api.RecipeRotate{Auth: token.Auth(), PublicKey: token.PublicKey(), VaultWraps: wraps, MachineKeys: sealed, Confirm: confirm})
 		if details, ok := api.RecipeConfirmationDetails(err); ok {
 			if wantsJSON(command) {
 				return writeCLIJSON(command.OutOrStdout(), map[string]any{"state": "confirmation_required", "confirm": details.Confirm, "impact": details.Impact})
@@ -413,34 +426,41 @@ replace PB_RECIPE everywhere the old one is stored.`, Example: "  pb recipe rota
 		}
 		return err
 	}}
-	command.Flags().String("confirm", "", "the confirmation code printed without --confirm")
+	command.Flags().String("confirm", "", "the confirmation code a script got from the run without --confirm")
 	command.Flags().Bool("json", false, "print JSON (the new token included, once)")
 	return command
 }
 
 func recipeRevokeCommand() *cobra.Command {
 	command := &cobra.Command{Use: "revoke <name>", Short: "Revoke a recipe and remove its machines", Long: `Revoke a recipe: its token stops working and every machine paired from it is
-removed. Without --confirm, print what changes and the confirmation code; run it
-again with --confirm <code>. Use pb recipe rotate instead to replace a leaked token
-and keep the machines.`, Example: "  pb recipe revoke ci\n  pb recipe revoke ci --confirm 7RT2WD", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
+removed. In a terminal pb shows what changes and asks you to type the recipe's
+name. In a script it prints a confirmation code; run it again with --confirm <code>,
+which applies exactly the version that was shown. Use pb recipe rotate instead to
+replace a leaked token and keep the machines.`, Example: "  pb recipe revoke ci\n  pb recipe revoke ci --confirm 7RT2WD", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
 		client, workspace, err := policyClient(command, args)
 		if err != nil {
 			return err
 		}
 		confirm, _ := command.Flags().GetString("confirm")
 		revoked, err := client.RevokeRecipe(command.Context(), workspace, args[0], confirm)
+		if details, ok := api.RecipeConfirmationDetails(err); ok && confirm == "" && canAsk(command) {
+			impact := fmt.Sprintf("Revoke recipe %s? Its token stops working and its %d machine%s will be removed: %s.", args[0], len(details.Impact.Machines), plural(len(details.Impact.Machines)), recipeMachineNames(details.Impact))
+			if len(details.Impact.Machines) == 0 {
+				impact = "Revoke recipe " + args[0] + "? Its token stops working."
+			}
+			if err := askName(command, impact, func() (string, error) { return args[0], nil }); err != nil {
+				return err
+			}
+			revoked, err = client.RevokeRecipe(command.Context(), workspace, args[0], details.Confirm)
+		}
 		if details, ok := api.RecipeConfirmationDetails(err); ok {
 			if wantsJSON(command) {
 				return writeCLIJSON(command.OutOrStdout(), map[string]any{"state": "confirmation_required", "confirm": details.Confirm, "impact": details.Impact})
 			}
 			out := command.OutOrStdout()
 			fmt.Fprintf(out, "Revoking %s:\n  - its token stops working\n", args[0])
-			names := make([]string, 0, len(details.Impact.Machines))
-			for _, m := range details.Impact.Machines {
-				names = append(names, m.Name)
-			}
-			if len(names) > 0 {
-				fmt.Fprintf(out, "  - its %d machine%s will be removed: %s\n", len(names), plural(len(names)), strings.Join(names, ", "))
+			if count := len(details.Impact.Machines); count > 0 {
+				fmt.Fprintf(out, "  - its %d machine%s will be removed: %s\n", count, plural(count), recipeMachineNames(details.Impact))
 			}
 			fmt.Fprintf(out, "Revoke with: pb recipe revoke %s --confirm %s\n", args[0], details.Confirm)
 			return nil
@@ -458,9 +478,17 @@ and keep the machines.`, Example: "  pb recipe revoke ci\n  pb recipe revoke ci 
 		}
 		return nil
 	}}
-	command.Flags().String("confirm", "", "the confirmation code printed without --confirm")
+	command.Flags().String("confirm", "", "the confirmation code a script got from the run without --confirm")
 	command.Flags().Bool("json", false, "print JSON")
 	return command
+}
+
+func recipeMachineNames(impact api.RecipeImpact) string {
+	names := make([]string, 0, len(impact.Machines))
+	for _, m := range impact.Machines {
+		names = append(names, m.Name)
+	}
+	return strings.Join(names, ", ")
 }
 
 // recipeTokenID is the public id in a masked token ("pbr_<id>_…").

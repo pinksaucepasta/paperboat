@@ -16,7 +16,9 @@ import winhost
 
 # Comparisons of exact values use PowerShell's case-sensitive operators (-ceq/-cne/-cmatch): Unix compares exactly.
 PREAMBLE = "$ProgressPreference='SilentlyContinue';$ErrorActionPreference='Stop';"
-INBOX = "(Join-Path (Join-Path $env:USERPROFILE 'Paperboat') 'Inbox')"
+INBOX = "(Join-Path (Join-Path $env:USERPROFILE 'Downloads') 'Paperboat')"
+# The same folder in a Python line run on a Linux or macOS target (cli/internal/inbox DefaultPath).
+UNIX_INBOX = "(Path.home()/('Paperboat/Inbox' if __import__('sys').platform=='darwin' else 'Downloads/Paperboat'))"
 _platforms = {}
 PIECE = 800  # base64 characters of a staged script per pb exec: keeps each command under pb's 4096-character limit
 

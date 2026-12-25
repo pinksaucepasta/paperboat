@@ -8,6 +8,9 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/nativeprivateaccess"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 func nativePrivateGrant(service *nativeprivateaccess.Service) http.HandlerFunc {
@@ -37,6 +40,7 @@ func nativePrivateGrant(service *nativeprivateaccess.Service) http.HandlerFunc {
 			writeError(w, r, http.StatusBadRequest, "invalid_request", "Native private access request is invalid.")
 			return
 		}
+		r = withSSONamed(r, p.User.ID, usermachines.SSOSubject{Machine: body.ResourceID})
 		grant, err := service.Issue(r.Context(), nativeprivateaccess.Request{AccountID: p.User.ID, UserID: p.User.ID, CLIClientSessionID: p.Client.SessionID, OperationID: body.OperationID, ResourceKind: body.ResourceKind, ResourceID: body.ResourceID, RouteID: body.RouteID, Protocol: body.Protocol, ServiceID: body.ServiceID, TargetAddress: body.TargetAddress})
 		if writeSDKLimitError(w, r, err) {
 			return
@@ -55,6 +59,8 @@ func nativePrivateGrant(service *nativeprivateaccess.Service) http.HandlerFunc {
 			writeError(w, r, http.StatusForbidden, "port_not_allowed", "No access to this port of the service. An access rule must allow it.")
 		case err == nativeprivateaccess.ErrDeniedByRule:
 			writeError(w, r, http.StatusForbidden, "denied_by_rule", "An access rule blocks this host. Ask a workspace admin.")
+		case err == teams.ErrSSORequired:
+			writeWorkspaceError(w, r, workspace.ErrSSORequired)
 		case err == nativeprivateaccess.ErrDenied:
 			writeError(w, r, http.StatusForbidden, "forbidden", "Native private access is not allowed.")
 		case err != nil:

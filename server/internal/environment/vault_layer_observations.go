@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 	"slices"
 
@@ -30,8 +31,12 @@ func validLayerObservation(o VaultLayerObservation) bool {
 	return validLayerCoordinate(o.Coordinate()) && validCounter(o.DeliveryGeneration) && digestExpression.MatchString(o.DocumentID) && validCounter(o.FenceGeneration) && stringsVaultKeyID(o.HostRecipientKeyID) && validCounter(o.ObservationSeq) && !o.ObservedAt.IsZero() && ((o.State == "applied" && o.ErrorCode == nil) || (o.State == "failed" && o.ErrorCode != nil && *o.ErrorCode == "environment_projection_invalid"))
 }
 func layerObservationMatches(o VaultLayerObservation, d VaultLayerDelivery) bool {
-	public, err := DecodeCanonicalBase64URL(d.Recipient.HostPublic, 32)
-	return err == nil && len(public) == 32 && d.State == "ready" && o.Coordinate() == d.Source.VaultLayerCoordinate && o.DeliveryGeneration == d.Recipient.DeliveryGeneration && o.DocumentID == d.Recipient.DocumentID && o.FenceGeneration == d.Recipient.FenceGeneration && o.HostRecipientKeyID == vaultHostKeyID(public)
+	public, err := DecodeCanonicalBase64URL(d.Recipient.HostPublic, hybridkem.PublicKeySize)
+	if err != nil {
+		return false
+	}
+	keyID, err := hybridkem.KeyID(public)
+	return err == nil && d.State == "ready" && o.Coordinate() == d.Source.VaultLayerCoordinate && o.DeliveryGeneration == d.Recipient.DeliveryGeneration && o.DocumentID == d.Recipient.DocumentID && o.FenceGeneration == d.Recipient.FenceGeneration && o.HostRecipientKeyID == keyID
 }
 
 // RecordVaultLayerObservations records metadata only. Authenticate the current recipient before replaying

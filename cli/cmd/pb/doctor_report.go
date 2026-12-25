@@ -96,10 +96,10 @@ func doctorProblem(check doctorpkg.Check) bool {
 // doctorFixLine is the one thing to do about a problem: its command, or the action when no command does it.
 func doctorFixLine(check doctorpkg.Check) string {
 	if check.Fix != "" {
-		return "→ fix: " + check.Fix
+		return "fix: " + check.Fix
 	}
 	if check.Recovery != "" {
-		return "→ " + check.Recovery
+		return check.Recovery
 	}
 	return ""
 }
@@ -109,7 +109,7 @@ func doctorVerdict(report doctorpkg.Report, colour bool) string {
 	for _, check := range report.Checks {
 		switch {
 		case check.Code == "daemon" && check.Summary == doctorOwnerStoppedSummary:
-			return doctorSymbol(doctorpkg.StatusFail, colour) + " Paperboat is offline (stopped by you) → run `pb daemon start`"
+			return doctorSymbol(doctorpkg.StatusFail, colour) + " Paperboat is offline (stopped by you): run `pb daemon start`"
 		case doctorProblem(check):
 			problems++
 			failed = failed || check.Status == doctorpkg.StatusFail

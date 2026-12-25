@@ -5,17 +5,38 @@ answer in the chat. If the person or the project wants a Markdown file, write th
 
 ## Make the link
 
-`pb preview` serves a port, not a file, so a small web server hands out the page.
+A finished page, file or folder goes out with `pb share`. It needs no web server:
 
-1. Make a new folder and write the page there as `index.html`. Never serve the project folder or your home folder: they
-   can hold keys and `.env` files.
+1. Make a new folder and write the page there as `index.html`. Share only what you made for the person, never the project
+   folder or your home folder: they can hold keys and `.env` files.
 
    ```sh
    mktemp -d
    ```
 
-2. Start a web server for only that folder, detached as here and not as a task of your session, so that it runs on when
-   you finish. Put in the folder from step 1 and a free port:
+2. Make the link to the page. `pb share` copies it into this computer's Inbox and serves the copy:
+
+   ```sh
+   pb share /tmp/tmp.a1b2c3/index.html --private --ttl 8h --json
+   ```
+
+   A folder opens as a page that lists its files, so put everything the page needs into the one file. `--on <machine>` lets
+   another machine of the person serve it, also while this one is off.
+
+3. Give the person the link with a summary of two or three lines, so that they can also answer without opening it:
+
+   > The plan is here: <link>. Only you can open it, signed in to Paperboat, also on your phone. It ends in 8 hours.
+
+The link keeps the page as it was shared. To change it, write the file again, share it again and give the new link; stop
+the old one with `pb tunnel delete <id>` (`tunnel_id` in the answer). Delete your folder when you finish.
+
+## Only for a page that needs scripts
+
+`pb share` shows a finished page. A page that runs scripts or loads other files beside it needs a web server and
+`pb tunnel`:
+
+1. Start a web server for only the page's folder, detached as here and not as a task of your session, so that it runs on
+   when you finish. Put in the folder and a free port:
 
    ```sh
    nohup python3 -m http.server 8765 --bind 127.0.0.1 --directory /tmp/tmp.a1b2c3 > /dev/null 2>&1 &
@@ -29,19 +50,15 @@ answer in the chat. If the person or the project wants a Markdown file, write th
 
    Without Python, any static web server for that one folder will do.
 
-3. Check that the answer is your page, not another server on that port. Then make the link:
+2. Check that the answer is your page, not another server on that port. Then make the link:
 
    ```sh
    curl -s http://127.0.0.1:8765/
-   pb preview 8765 --private --ttl 8h --background --json
+   pb tunnel 8765 --private --ttl 8h --background --json
    ```
 
-4. Give the person the link with a summary of two or three lines, so that they can also answer without opening it:
-
-   > The plan is here: <link>. Only you can open it, signed in to Paperboat, also on your phone. It ends in 8 hours.
-
 To change the page, write the same file again; the link stays. Leave it running when you finish. When the person is done,
-stop the preview and the web server and delete the folder.
+stop the temporary tunnel and the web server and delete the folder.
 
 ## The page
 

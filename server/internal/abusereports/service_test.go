@@ -64,7 +64,7 @@ func TestSubmitListAndRetentionOnPostgres(t *testing.T) {
 	now := time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
 	s := New(store)
 	s.now = func() time.Time { return now }
-	s.ConfigureMail(config.TransactionalMail{From: "notices@example.test", AbuseMailbox: "abuse@mail.example.test"}, true)
+	s.ConfigureMail(config.TransactionalMail{From: "notices@example.test", SupportEmail: "contact@mail.example.test"}, true)
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.abuse_reports(id,hostname,url,reason,created_at) VALUES('abuse_00000000-0000-4000-8000-'||lpad((extract(epoch from now())*1000)::bigint::text,12,'0'),$1,'https://'||$1,'spam',$2)`, host, now.Add(-Retention-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestSubmitListAndRetentionOnPostgres(t *testing.T) {
 		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM paperboat.transactional_mail_outbox WHERE mail_id = ANY($1)`, []string{"abuse-report:" + first.ID, "abuse-report:" + second.ID})
 	})
 	var alerts int
-	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.transactional_mail_outbox WHERE mail_id = ANY($1) AND payload->'to'->>0='abuse@mail.example.test'`, []string{"abuse-report:" + first.ID, "abuse-report:" + second.ID}).Scan(&alerts); err != nil || alerts != 2 {
+	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.transactional_mail_outbox WHERE mail_id = ANY($1) AND payload->'to'->>0='contact@mail.example.test'`, []string{"abuse-report:" + first.ID, "abuse-report:" + second.ID}).Scan(&alerts); err != nil || alerts != 2 {
 		t.Fatalf("alerts=%d err=%v", alerts, err)
 	}
 	older, err := s.List(ctx, host, "", "", reports[0].CreatedAt, "", 10)
@@ -130,31 +130,31 @@ func TestSubmitListAndRetentionOnPostgres(t *testing.T) {
 	if open, err := s.List(ctx, host, "", "open", time.Time{}, "", 10); err != nil || open.Total != 2 || open.Reports[0].Status != "open" {
 		t.Fatalf("new reports are open: %+v err=%v", open, err)
 	}
-	dismissed, err := s.Triage(ctx, operator, first.ID, "dismissed", " Not ours: a third-party host. ", "TICKET-7")
-	if err != nil || dismissed.Status != "dismissed" || dismissed.TriagedBy != operator || dismissed.TriagedAt == nil || dismissed.TriageNote != "Not ours: a third-party host." {
+	dismissed, err := s.Triage(ctx, operator, first.ID, "dismissed", " Not ours: a third-party host. ")
+	if err != nil || dismissed.Status != "dismissed" || dismissed.TriagedBy != operator+"@test.invalid" || dismissed.TriagedAt == nil || dismissed.TriageNote != "Not ours: a third-party host." {
 		t.Fatalf("dismissed=%+v err=%v", dismissed, err)
 	}
 	if open, err := s.List(ctx, host, "", "open", time.Time{}, "", 10); err != nil || open.Total != 1 || open.Reports[0].ID != second.ID {
 		t.Fatalf("open queue after the dismissal=%+v err=%v", open, err)
 	}
 	var audited int
-	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='abuse_report.triaged' AND resource_id=$1 AND actor_user_id=$2 AND metadata->>'reference'='TICKET-7'`, first.ID, operator).Scan(&audited); err != nil || audited != 1 {
+	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='abuse_report.answered' AND resource_id=$1 AND actor_user_id=$2`, first.ID, operator).Scan(&audited); err != nil || audited != 1 {
 		t.Fatalf("triage audit rows=%d err=%v", audited, err)
 	}
-	reopened, err := s.Triage(ctx, operator, first.ID, "open", "back to the queue", "TICKET-8")
+	reopened, err := s.Triage(ctx, operator, first.ID, "open", "back to the queue")
 	if err != nil || reopened.Status != "open" || reopened.TriagedBy != "" || reopened.TriagedAt != nil || reopened.TriageNote != "" {
 		t.Fatalf("reopened=%+v err=%v", reopened, err)
 	}
-	if _, err := s.Triage(ctx, support, first.ID, "dismissed", "", "TICKET-9"); !errors.Is(err, ErrForbidden) {
+	if _, err := s.Triage(ctx, support, first.ID, "dismissed", ""); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("support triage err=%v", err)
 	}
-	if _, err := s.Triage(ctx, operator, "abuse_00000000-0000-4000-8000-000000000000", "dismissed", "", "TICKET-9"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Triage(ctx, operator, "abuse_00000000-0000-4000-8000-000000000000", "dismissed", ""); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing report err=%v", err)
 	}
-	if _, err := s.Triage(ctx, operator, first.ID, "closed", "", "TICKET-9"); !errors.Is(err, ErrInvalid) {
+	if _, err := s.Triage(ctx, operator, first.ID, "closed", ""); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("unknown status err=%v", err)
 	}
-	if _, err := s.Triage(ctx, operator, first.ID, "dismissed", strings.Repeat("x", 1001), "TICKET-9"); !errors.Is(err, ErrInvalid) {
+	if _, err := s.Triage(ctx, operator, first.ID, "dismissed", strings.Repeat("x", 1001)); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("over-long note err=%v", err)
 	}
 	if _, err := s.List(ctx, host, "", "closed", time.Time{}, "", 10); !errors.Is(err, ErrInvalid) {
@@ -163,8 +163,8 @@ func TestSubmitListAndRetentionOnPostgres(t *testing.T) {
 }
 
 func TestAlertMessageEscapesReporterText(t *testing.T) {
-	m := alertMessage(config.TransactionalMail{From: "n@example.test", AbuseMailbox: "abuse@mail.example.test"}, Report{ID: "abuse_x", Hostname: "a.example.test", URL: "https://a.example.test/<script>", Reason: "<i>phishing</i>", Details: "<b>hi</b>", ReporterEmail: "r@example.test"})
-	if strings.Contains(m.HTML, "<script>") || strings.Contains(m.HTML, "<b>hi") || strings.Contains(m.HTML, "<i>") || m.To[0] != "abuse@mail.example.test" || !strings.Contains(m.Subject, "a.example.test") {
+	m := alertMessage(config.TransactionalMail{From: "n@example.test", SupportEmail: "contact@mail.example.test"}, Report{ID: "abuse_x", Hostname: "a.example.test", URL: "https://a.example.test/<script>", Reason: "<i>phishing</i>", Details: "<b>hi</b>", ReporterEmail: "r@example.test"})
+	if strings.Contains(m.HTML, "<script>") || strings.Contains(m.HTML, "<b>hi") || strings.Contains(m.HTML, "<i>") || m.To[0] != "contact@mail.example.test" || !strings.Contains(m.Subject, "a.example.test") {
 		t.Fatalf("alert = %+v", m)
 	}
 }

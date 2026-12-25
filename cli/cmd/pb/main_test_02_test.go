@@ -182,7 +182,7 @@ func TestShellCompletionIsBoundedSilentAndResourceSpecific(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := newRootCommand()
-	for _, path := range [][]string{{"ping"}, {"wait"}, {"preview", "stop"}, {"session", "attach"}, {"session", "delete"}} {
+	for _, path := range [][]string{{"ping"}, {"wait"}, {"tunnel", "delete"}, {"session", "attach"}, {"session", "delete"}} {
 		command, _, err := root.Find(path)
 		if err != nil || command.ValidArgsFunction == nil {
 			t.Fatalf("completion hook missing for %v: %v", path, err)
@@ -204,16 +204,16 @@ func TestPerformUninstallCleanupRunsEveryStepAndAggregatesFailures(t *testing.T)
 	var calls []string
 	failure := errors.New("control service unavailable")
 	err := performUninstallCleanupShowing(context.Background(), nil, nil, []uninstallCleanupStep{
-		{name: "previews", run: func() error { calls = append(calls, "previews"); return failure }},
+		{name: "temporary tunnels", run: func() error { calls = append(calls, "temporary tunnels"); return failure }},
 		{name: "daemon", run: func() error { calls = append(calls, "daemon"); return nil }},
 		{name: "runtime", run: func() error { calls = append(calls, "runtime"); return errors.New("service removal failed") }},
 		{name: "user state", run: func() error { calls = append(calls, "user-state"); return nil }},
 		{name: "product", run: func() error { calls = append(calls, "product"); return nil }},
 	})
-	if got, want := strings.Join(calls, ","), "previews,daemon,runtime,user-state,product"; got != want {
+	if got, want := strings.Join(calls, ","), "temporary tunnels,daemon,runtime,user-state,product"; got != want {
 		t.Fatalf("cleanup calls = %q, want %q", got, want)
 	}
-	if !errors.Is(err, failure) || !strings.Contains(err.Error(), "previews:") || !strings.Contains(err.Error(), "runtime:") {
+	if !errors.Is(err, failure) || !strings.Contains(err.Error(), "temporary tunnels:") || !strings.Contains(err.Error(), "runtime:") {
 		t.Fatalf("cleanup error = %v", err)
 	}
 }

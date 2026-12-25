@@ -1,6 +1,7 @@
 package cloud.paperboat.app.core
 
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -10,6 +11,7 @@ import cloud.paperboat.app.terminal.TerminalSink
 import cloud.paperboat.core.mobile.Core
 import cloud.paperboat.core.mobile.Mobile
 import cloud.paperboat.core.mobile.Platform
+import java.io.File
 import java.net.NetworkInterface
 import java.util.Collections
 import java.util.concurrent.CopyOnWriteArraySet
@@ -23,6 +25,7 @@ import org.json.JSONObject
 object CoreHolder {
     @Volatile private var core: Core? = null
     private lateinit var secrets: KeystoreSecrets
+    private lateinit var picked: PickedFiles
     private val main = Handler(Looper.getMainLooper())
     private val listeners = CopyOnWriteArraySet<(String) -> Unit>()
 
@@ -35,7 +38,9 @@ object CoreHolder {
             .putString(SERVER_URL, serverUrl).putString(REPORTING_DSN, reportingDsn).putString(RELEASE, release).apply()
         Mobile.startErrorReporting(reportingDsn, release, app.filesDir.absolutePath)
         secrets = KeystoreSecrets(app)
+        if (!::picked.isInitialized) picked = PickedFiles(app).also { it.release() }
         val opened = Mobile.new_(app.filesDir.absolutePath, serverUrl, deviceName(app), platform)
+        dropStoredReports(app.cacheDir, opened.reportsAllowed())
         val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: ""
         opened.setDevice("${Build.MANUFACTURER} ${Build.MODEL}".trim(), Build.VERSION.RELEASE, version)
         core = opened
@@ -48,6 +53,14 @@ object CoreHolder {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val url = prefs.getString(SERVER_URL, null) ?: return null
         return open(context, url, prefs.getString(REPORTING_DSN, null) ?: "", prefs.getString(RELEASE, null) ?: "")
+    }
+
+    /**
+     * Sentry keeps a crash it could not send in the cache folder (its AndroidOptionsInitializer) and sends it when it
+     * starts next. The app starts it only after the core allowed reports; what is stored while they are not is deleted.
+     */
+    internal fun dropStoredReports(cacheDir: File, allowed: Boolean) {
+        if (!allowed) File(cacheDir, "sentry").deleteRecursively()
     }
 
     fun current(): Core? = core
@@ -74,17 +87,22 @@ object CoreHolder {
     fun addListener(listener: (String) -> Unit) = listeners.add(listener)
     fun removeListener(listener: (String) -> Unit) = listeners.remove(listener)
 
-    fun emit(line: String) {
-        main.post { listeners.forEach { it(line) } }
+    fun emit(line: String) = onMain { listeners.forEach { it(line) } }
+
+    /** Runs [task] on the main thread, after every event sent before. */
+    fun onMain(task: () -> Unit) {
+        main.post(task)
     }
 
     private val platform = object : Platform {
         override fun secretGet(ref: String): String = secrets.get(ref)
         override fun secretSet(ref: String, value: String) = secrets.set(ref, value)
         override fun secretDelete(ref: String) = secrets.delete(ref)
+        override fun openFile(uri: String): Long = picked.open(Uri.parse(uri)).detachFd().toLong()
         override fun event(json: String) = emit(json)
         override fun terminalOutput(handle: String, data: ByteArray) = TerminalRegistry.model(handle).feed(data)
         override fun terminalReset(handle: String) = TerminalRegistry.model(handle).reset()
+        override fun terminalHistory(handle: String, data: ByteArray) = TerminalRegistry.model(handle).history(data)
 
         /**
          * Android denies Go's interface listing to apps, so the core asks here (cli/mobile/interfaces.go); as

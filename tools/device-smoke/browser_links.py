@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""The browser rows (CHECKLIST F9-10): a new Free account's public tunnel and fresh preview, opened by real Chromium and
+"""The browser rows (CHECKLIST F9-10): a new Free account's public tunnel and fresh temporary tunnel, opened by real Chromium and
 WebKit through every edge, signed out and signed in as the owner, and what the console says about them. Every other row
-fetches with curl or scripts, which the Free plan sign-in gate never meets.
+fetches with curl or scripts from an account whose links are open to anyone (operator_fixture.py public-links).
 
 usage: browser_links.py ID[,ID...] [--expect-version V]    one JSON line per id: {"check", "status", "seconds", "detail"}
 
@@ -35,11 +35,11 @@ PROBE = Path(__file__).resolve().parent.parent / 'probe'
 ROWS = {
     'browser-tunnel-signed-out': 'browser_tunnel_out_',
     'browser-tunnel-owner': 'browser_tunnel_owner_',
-    'browser-preview-signed-out': 'browser_preview_out_',
-    'browser-preview-owner': 'browser_preview_owner_',
+    'browser-temporary-signed-out': 'browser_temporary_out_',
+    'browser-temporary-owner': 'browser_temporary_owner_',
     'browser-console-status': 'browser_status_',
 }
-STATUS_STEPS = ('browser_status_tunnel', 'browser_status_preview', 'browser_status_listed')
+STATUS_STEPS = ('browser_status_tunnel', 'browser_status_temporary', 'browser_status_listed')
 PORT = 18099
 
 
@@ -60,7 +60,7 @@ def row_result(row, run, edges):
     if bad:
         return False, '%d of %d failed: %s' % (len(bad), len(wanted), ' ;; '.join(bad))
     if row == 'browser-console-status':
-        return True, 'the console calls no link live while its visitors get a 5xx (tunnel, fresh preview, listed previews)'
+        return True, 'the console calls no link live while its visitors get a 5xx (tunnel, fresh temporary tunnel, listed temporary tunnels)'
     engines = sorted({s['engine'] for name in wanted for s in steps[name].get('scenarios', [])})
     return True, '%s through %d edges (%s) ended as expected' % (' and '.join(engines), len(edges), ' '.join(edges))
 

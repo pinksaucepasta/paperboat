@@ -2,8 +2,8 @@
 
 import Link from "next/link"
 import { GaugeIcon } from "@phosphor-icons/react"
-import { allowanceWindow, billingQuery, formatSpeed } from "@/lib/billing"
-import { useApiQuery, useWorkspace } from "@/lib/api"
+import { allowanceWindow, useBilling, formatSpeed } from "@/lib/billing"
+import { useWorkspace } from "@/lib/api"
 import { useTimeFormat } from "@/lib/use-time-format"
 
 /**
@@ -13,7 +13,7 @@ import { useTimeFormat } from "@/lib/use-time-format"
  */
 export function QuotaBanner() {
   const workspace = useWorkspace()
-  const billing = useApiQuery(billingQuery(workspace))
+  const billing = useBilling(workspace)
   const time = useTimeFormat()
   const data = billing.data
   if (!workspace || !data?.throttled) return null

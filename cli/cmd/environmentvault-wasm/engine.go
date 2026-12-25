@@ -68,7 +68,11 @@ type request struct {
 	Chain          []recordingLink  `json:"chain"`
 	Handle         string           `json:"handle"`
 	File           string           `json:"file"`           // recording-segment: one segment file
-	CommandSealed  string           `json:"command_sealed"` // recording-command-open: an exec recording's sealed command line
+	NameSealed     string           `json:"name_sealed"`    // recording-names-open: what the recording is called, and
+	CommandSealed  string           `json:"command_sealed"` // what ran in it (either may be empty)
+	KeySealed      string           `json:"key_sealed"`     // recording-share-create, -open: the recording's data key
+	SecretSealed   string           `json:"secret_sealed"`  // recording-share-secret, recording-name-seal: a share's secret
+	Secret         string           `json:"secret"`         // recording-share-open: the secret behind the link's "#"
 
 	// Named vaults (PLAN F26), byte fields standard base64 as the server sends them.
 	VaultWraps      []env.NamedVaultWrap `json:"vault_wraps"`
@@ -111,7 +115,10 @@ func (s vaultState) verified() (env.VaultHead, []byte, error) {
 		return env.VaultHead{}, nil, env.ErrInvalid
 	}
 	head, _, err := env.InspectPasswordVault(raw)
-	if err != nil || head.Issuer != s.Issuer || head.AccountID != s.Account || head.Generation != s.Generation || digest(head.ID) != s.DocumentID {
+	if err != nil {
+		return env.VaultHead{}, nil, err
+	}
+	if head.Issuer != s.Issuer || head.AccountID != s.Account || head.Generation != s.Generation || digest(head.ID) != s.DocumentID {
 		return env.VaultHead{}, nil, env.ErrInvalid
 	}
 	return head, raw, nil
@@ -170,6 +177,8 @@ func (e *engine) run(ctx context.Context, r request) (any, error) {
 		return e.writeRecords(ctx, r)
 	case "scope-create":
 		return e.createScope(ctx, r)
+	case "recipe-token":
+		return newRecipeToken(r)
 	case "dotenv":
 		return readDotenv(r)
 	case "scope-candidate", "scope-reconcile":
@@ -374,7 +383,8 @@ func (e *engine) run(ctx context.Context, r request) (any, error) {
 		return e.hostLayer(ctx, r)
 	case "team-create", "team-grant", "team-accept", "team-rotate":
 		return e.teamOperation(ctx, r)
-	case "recording-key-create", "recording-key-grant", "recording-key-rotate", "recording-key-reset", "recording-open", "recording-segment", "recording-close", "recording-command-open":
+	case "recording-key-create", "recording-key-grant", "recording-key-rotate", "recording-key-reset", "recording-open", "recording-segment", "recording-close", "recording-names-open", "recording-name-seal",
+		"recording-share-create", "recording-share-secret", "recording-share-open":
 		return e.recordingOperation(r)
 	case "stored-names":
 		return e.storedNames(ctx, r)

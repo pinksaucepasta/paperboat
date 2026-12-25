@@ -38,7 +38,7 @@ func TestSharedTunnelManagementOnPostgres(t *testing.T) {
 	})
 	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, team, member)
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, team, host, owner)
-	teamstest.SetMachineAccess(t, f.database, team, host, "", "preview_manage")
+	teamstest.SetMachineAccess(t, f.database, team, host, "", "files")
 	check := func(want bool) {
 		t.Helper()
 		account, shared, err := f.repository.ResolveManagementAccount(ctx, member, tunnel)
@@ -52,7 +52,7 @@ func TestSharedTunnelManagementOnPostgres(t *testing.T) {
 	}
 	check(false)
 	exec(`UPDATE paperboat.tunnels SET access_mode='private' WHERE id=$1`, tunnel)
-	check(false) // A preview grant is not tunnel management.
+	check(false) // Access to the machine's files is not tunnel management.
 	teamstest.SetMachineAccess(t, f.database, team, host, "", "tunnel_manage")
 	check(true)
 	request := testRequest(false)
@@ -104,7 +104,7 @@ func TestSharedTunnelManagementOnPostgres(t *testing.T) {
 		}
 	}
 	listed, err := f.repository.List(ctx, member, nil, 10)
-	if err != nil || len(listed) != 1 || listed[0].ID != tunnel {
+	if err != nil || len(listed.Rows) != 1 || listed.Rows[0].ID != tunnel {
 		t.Fatalf("shared list: %+v %v", listed, err)
 	}
 	teamstest.SetMachineAccess(t, f.database, team, host, "")
@@ -118,7 +118,7 @@ func TestSharedTunnelManagementOnPostgres(t *testing.T) {
 	teamstest.SetMachineAccess(t, f.database, team, host, "", "tunnel_manage")
 	exec(`UPDATE paperboat.user_machines SET configured_capabilities='{}' WHERE id=$1`, host)
 	check(false)
-	exec(`UPDATE paperboat.user_machines SET configured_capabilities=ARRAY['preview_launch'],owner_team_id=$2 WHERE id=$1`, host, team)
+	exec(`UPDATE paperboat.user_machines SET configured_capabilities=ARRAY['tunnel_host'],owner_team_id=$2 WHERE id=$1`, host, team)
 	check(true)
 	if _, _, err = f.repository.ResolveManagementAccount(ctx, owner, tunnel); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("team ownership left issuer access: %v", err)
@@ -133,9 +133,13 @@ func TestSharedTunnelManagementOnPostgres(t *testing.T) {
 func TestSharedTunnelManagementKeepsActorAndDeniesPublication(t *testing.T) {
 	repo := &fakeTunnelRepository{managementOwner: "owner_other", managementShared: true}
 	service := testService(t, repo, sequentialID())
-	public := AccessPublic
-	if _, err := service.PatchTunnel(context.Background(), testRequest(false), "tun_1", PatchTunnelRequest{AccessMode: &public}); !errors.Is(err, ErrMachinePublicationDenied) {
-		t.Fatalf("public patch: %v", err)
+	// Who may change the access is decided in the change's transaction (TestTunnelSaysItsTeamAndWhoMayOpenItOnPostgres), by
+	// the mode as it is stored.
+	for mode, want := range map[string]error{" Team ": nil, "": ErrInvalidInput, " ": ErrInvalidInput} {
+		_, err := service.PatchTunnel(context.Background(), testRequest(false), "tun_1", PatchTunnelRequest{AccessMode: &mode, MutationInput: MutationInput{ExpectedGeneration: 1, IdempotencyKey: "shared-mode", RequestHash: testHash()}})
+		if !errors.Is(err, want) || want == nil && *repo.patch.AccessMode != AccessTeam {
+			t.Fatalf("%q patch: %v, sent %v", mode, err, repo.patch.AccessMode)
+		}
 	}
 	name := "new-name"
 	_, err := service.PatchTunnel(context.Background(), testRequest(false), "tun_1", PatchTunnelRequest{Name: &name, MutationInput: MutationInput{ExpectedGeneration: 1, IdempotencyKey: "shared-patch", RequestHash: testHash()}})

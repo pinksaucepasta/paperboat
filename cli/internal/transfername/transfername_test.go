@@ -87,7 +87,7 @@ func TestNumberedNameStaysWithinTheFileSystemLimit(t *testing.T) {
 			}
 		}
 	}
-	if Numbered("data.bin", 1) != "data.bin" || Numbered("data.bin", 2) != "data (2).bin" {
+	if Numbered("data.bin", 1) != "data.bin" || Numbered("data.bin", 2) != "data (2).bin" || Numbered(".env", 2) != ".env (2)" || Numbered(".env.local", 2) != ".env (2).local" {
 		t.Error("a short name changed")
 	}
 }

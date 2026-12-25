@@ -17,7 +17,7 @@ type SDKLimitError struct {
 }
 
 func (e *SDKLimitError) Error() string {
-	return fmt.Sprintf("SDK %s limit reached; wait or close an active session/operation", e.Kind)
+	return fmt.Sprintf("API token %s limit reached", e.Kind)
 }
 
 type sdkRates struct{ sessions, descriptors *ratelimit.Limiter }
@@ -48,32 +48,28 @@ func AllowSDKRequest(account, token, kind string) error {
 // SDKRow is shared by pgx and database/sql transaction adapters.
 type SDKRow interface{ Scan(...any) error }
 
-// CheckSDKCount serializes reservations with their insert transaction. An operation holds its reservation
-// while its admission is live (expires_at, minutes) until a signed destination outcome or a revocation
-// releases it early. Without the expiry bound, an operation no destination ever ends (a terminal, a client
-// that died before connecting) held its slot until the token was revoked, and ~10 runs filled a token's
-// cap for good (2026-11-12). A semaphore lease that expires unless renewed, as Teleport's
+// CheckSDKCount limits the operations of tokens and recipes that run at once. It serializes reservations with their
+// insert transaction. An operation holds its reservation while its admission is live (expires_at, minutes) until a
+// signed destination outcome or a revocation releases it early. Without the expiry bound, an operation no destination
+// ever ends (a terminal, a client that died before connecting) held its slot until the token was revoked, and ~10 runs
+// filled a token's cap for good (2026-11-12). A semaphore lease that expires unless renewed, as Teleport's
 // lib/services/semaphore.go does; nothing renews an admission.
-func CheckSDKCount(ctx context.Context, query func(context.Context, string, ...any) SDKRow, account, token, kind string) error {
+func CheckSDKCount(ctx context.Context, query func(context.Context, string, ...any) SDKRow, account, token string) error {
 	var locked any
-	if err := query(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,7311))`, "sdk:"+account+":"+kind).Scan(&locked); err != nil {
+	if err := query(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,7311))`, "sdk:"+account+":operations").Scan(&locked); err != nil {
 		return err
 	}
 	limits := current.Load().limits.SDK
-	// token is an API token id (sessions and operations) or a recipe id (operations).
-	perToken, perAccount := limits.SessionsPerToken, limits.SessionsPerAccount
-	from := `FROM paperboat.cli_client_sessions c JOIN paperboat.api_tokens t ON t.id=c.api_token_id WHERE c.user_id=$1 AND c.state='active' AND c.revoked_at IS NULL AND t.revoked_at IS NULL AND t.expires_at>now()`
-	owner := `t.id`
-	if kind == "operations" {
-		perToken, perAccount, owner = limits.OperationsPerToken, limits.OperationsPerAccount, `coalesce(c.api_token_id,c.recipe_id)`
-		from = `FROM paperboat.user_machine_access_sessions a JOIN paperboat.cli_client_sessions c ON c.id=a.cli_client_session_id AND c.user_id=a.user_id WHERE a.user_id=$1 AND a.state='active' AND a.revoked_at IS NULL AND a.expires_at>now() AND c.state='active' AND c.revoked_at IS NULL AND (c.api_token_id IS NOT NULL OR c.recipe_id IS NOT NULL)`
-	}
+	// token is an API token id or a recipe id.
 	var tokenCount, accountCount int
-	if err := query(ctx, `SELECT count(*) FILTER(WHERE `+owner+`=$2),count(*) `+from, account, token).Scan(&tokenCount, &accountCount); err != nil {
+	if err := query(ctx, `SELECT count(*) FILTER(WHERE coalesce(c.api_token_id,c.recipe_id)=$2),count(*) FROM paperboat.user_machine_access_sessions a
+ JOIN paperboat.cli_client_sessions c ON c.id=a.cli_client_session_id AND c.user_id=a.user_id
+ WHERE a.user_id=$1 AND a.state='active' AND a.revoked_at IS NULL AND a.expires_at>now() AND c.state='active' AND c.revoked_at IS NULL
+ AND (c.api_token_id IS NOT NULL OR c.recipe_id IS NOT NULL)`, account, token).Scan(&tokenCount, &accountCount); err != nil {
 		return err
 	}
-	if tokenCount >= perToken || accountCount >= perAccount {
-		return &SDKLimitError{Kind: kind, RetryAfter: time.Second}
+	if tokenCount >= limits.OperationsPerToken || accountCount >= limits.OperationsPerAccount {
+		return &SDKLimitError{Kind: "operations", RetryAfter: time.Second}
 	}
 	return nil
 }

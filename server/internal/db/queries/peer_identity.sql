@@ -226,16 +226,6 @@ WHERE machine.id = sqlc.arg(endpoint_id) AND machine.user_id = sqlc.arg(user_id)
 ON CONFLICT DO NOTHING
 RETURNING *;
 
--- name: CreateCLIPeerEndpointEnrollmentRequest :one
-INSERT INTO peer_endpoint_enrollment_requests
-  (id, operation_key, request_hash, user_id, endpoint_id, generation,
-   quic_public_key, role, created_at, expires_at)
-VALUES
-  (sqlc.arg(id), sqlc.arg(operation_key), sqlc.arg(request_hash), sqlc.arg(user_id),
-   sqlc.arg(endpoint_id), sqlc.arg(generation), sqlc.arg(quic_public_key), 'cli', sqlc.arg(created_at), sqlc.arg(expires_at))
-ON CONFLICT DO NOTHING
-RETURNING *;
-
 -- name: GetPeerEndpointEnrollmentRequestByOperation :one
 SELECT * FROM peer_endpoint_enrollment_requests
 WHERE operation_key = sqlc.arg(operation_key);
@@ -256,27 +246,6 @@ WHERE request.operation_key = sqlc.arg(operation_key)
     WHERE machine.id = request.endpoint_id AND machine.user_id = request.user_id
       AND machine.installation_generation = request.generation
       AND machine.revoked_at IS NULL AND machine.deleted_at IS NULL
-  )
-RETURNING *;
-
--- name: RenewExpiredCLIPeerEndpointEnrollmentRequest :one
-UPDATE peer_endpoint_enrollment_requests request
-SET state = 'pending', created_at = sqlc.arg(created_at), expires_at = sqlc.arg(expires_at),
-    quic_public_key = sqlc.arg(quic_public_key),
-    fulfilled_at = NULL, certificate_fingerprint = NULL
-WHERE request.operation_key = sqlc.arg(operation_key)
-  AND request.request_hash = sqlc.arg(request_hash)
-  AND request.user_id = sqlc.arg(user_id)
-  AND request.endpoint_id = sqlc.arg(endpoint_id)
-  AND request.generation = sqlc.arg(generation)
-  AND request.role = 'cli' AND request.state = 'expired'
-  AND NOT EXISTS (
-    SELECT 1 FROM peer_endpoint_enrollment_requests pending
-    WHERE pending.user_id = request.user_id
-      AND pending.endpoint_id = request.endpoint_id
-      AND pending.generation = request.generation
-      AND pending.state = 'pending'
-      AND pending.operation_key <> request.operation_key
   )
 RETURNING *;
 

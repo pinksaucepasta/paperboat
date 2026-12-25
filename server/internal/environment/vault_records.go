@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 const vaultRecordCursorLifetime = 10 * time.Minute
@@ -68,10 +69,13 @@ func authorizeVaultRecordsTx(ctx context.Context, tx *db.Tx, account string, c V
 	}
 	return epoch, nil
 }
-func (s *Service) PutVaultRecords(ctx context.Context, account string, c VaultLayerCoordinate, in VaultRecordsPut) (VaultRecordsPage, error) {
-	out := VaultRecordsPage{Records: []VaultRecordState{}}
-	if !validLayerCoordinate(c) || len(in.Records) == 0 || len(in.Records) > MaximumVaultRecordBatch {
+func (s *Service) PutVaultRecords(ctx context.Context, account string, c VaultLayerCoordinate, in VaultRecordsPut) (VaultRecordsWritten, error) {
+	var out VaultRecordsWritten
+	if !validLayerCoordinate(c) || len(in.Records) == 0 {
 		return out, ErrProtocolInvalid
+	}
+	if len(in.Records) > vaultprotocol.MaximumScopeRecords {
+		return out, ErrLimitExceeded
 	}
 	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := lockVaultWorkspace(ctx, tx, true, c.WorkspaceID, account); err != nil {
@@ -106,13 +110,13 @@ func (s *Service) PutVaultRecords(ctx context.Context, account string, c VaultLa
 			if err != nil {
 				return err
 			}
-			total += len(raw)
-			if total > (256<<10)+MaximumVaultRecordBatch*2048 {
-				return ErrLimitExceeded
-			}
 			r, err := parseVaultRecord(raw, s.passwordVaultIssuer, writer)
 			if err != nil {
 				return err
+			}
+			total += r.CiphertextBytes
+			if total > vaultprotocol.MaximumScopeBytes {
+				return ErrLimitExceeded
 			}
 			if (VaultLayerCoordinate{WorkspaceID: r.Claims.WorkspaceID, OwnerKind: r.Claims.OwnerKind, OwnerID: r.Claims.OwnerID, MachineID: r.Claims.MachineID}) != c || r.Claims.KeyEpoch != epoch {
 				return ErrKeyAuthorizationRequired
@@ -125,7 +129,7 @@ func (s *Service) PutVaultRecords(ctx context.Context, account string, c VaultLa
 			ids = append(ids, r.Claims.RecordID)
 		}
 		// One read of every record's current revision and one insert for the batch, not two round trips per
-		// record: the batch holds the vault lock for that long (128 records: ~190 ms, F21-170).
+		// record: the batch holds the vault lock for that long.
 		current := make(map[string]uint64, len(ids))
 		rows, err := tx.Query(ctx, `SELECT DISTINCT ON(record_id) record_id,revision FROM environment_vault_record_versions WHERE `+recordScopePredicate+` AND record_id=ANY($6::text[]) ORDER BY record_id,revision DESC`, append(recordArgs(c, epoch), ids)...)
 		if err != nil {
@@ -144,42 +148,28 @@ func (s *Service) PutVaultRecords(ctx context.Context, account string, c VaultLa
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		var revisions []uint64
-		var deleted []bool
-		var documents []string
-		var envelopes [][]byte
-		var ciphertext []int
 		for i, r := range parsed {
 			if current[r.Claims.RecordID] != in.Records[i].ExpectedRevision {
 				return ErrVersionConflict
 			}
-			state := recordState(c, r, sequence, writer.WriterPublicKey[:])
-			revisions, deleted, documents = append(revisions, state.Revision), append(deleted, state.Deleted), append(documents, state.DocumentID)
-			envelopes, ciphertext = append(envelopes, r.Raw), append(ciphertext, r.CiphertextBytes)
-			out.Records = append(out.Records, state)
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO environment_vault_record_versions(workspace_id,owner_kind,owner_id,machine_id,key_epoch,record_id,revision,deleted,sequence,document_id,envelope,ciphertext_bytes,writer_public)
- SELECT $1,$2,$3,$4,$5,v.record_id,v.revision,v.deleted,$7,v.document_id,v.envelope,v.ciphertext_bytes,$8
- FROM unnest($6::text[],$9::bigint[],$10::boolean[],$11::text[],$12::bytea[],$13::integer[]) AS v(record_id,revision,deleted,document_id,envelope,ciphertext_bytes)`,
-			append(recordArgs(c, epoch), ids, sequence, writer.WriterPublicKey[:], revisions, deleted, documents, envelopes, ciphertext)...)
-		if err != nil {
+		if err := insertVaultRecordsTx(ctx, tx, c, epoch, sequence, writer.WriterPublicKey[:], parsed); err != nil {
 			return err
 		}
-		var held, live, bytes int
+		var held, bytes int
 		// The stored binary values expand to unpadded base64url on both read paths.
 		err = tx.QueryRow(ctx, `SELECT
  COALESCE(sum((4::bigint * octet_length(envelope) + 2) / 3
    + (4 * octet_length(writer_public) + 2) / 3 + octet_length(document_id) + $6::bigint),0),
- count(*) FILTER (WHERE NOT deleted),
  COALESCE(sum(ciphertext_bytes) FILTER (WHERE NOT deleted),0)
  FROM (
  SELECT DISTINCT ON (record_id) deleted, ciphertext_bytes, envelope, writer_public, document_id
  FROM environment_vault_record_versions WHERE `+recordScopePredicate+` ORDER BY record_id, revision DESC
- ) current`, append(recordArgs(c, epoch), connectorprotocol.VaultRecordSnapshotOverhead)...).Scan(&held, &live, &bytes)
+ ) current`, append(recordArgs(c, epoch), connectorprotocol.VaultRecordSnapshotOverhead)...).Scan(&held, &bytes)
 		if err != nil {
 			return err
 		}
-		if held > connectorprotocol.MaximumSnapshotBytes || live > 128 || bytes > MaximumVaultRecordLiveBytes {
+		if held > connectorprotocol.MaximumSnapshotBytes || bytes > vaultprotocol.MaximumScopeBytes {
 			return ErrLimitExceeded
 		}
 		_, err = tx.Exec(ctx, `UPDATE environment_vault_record_heads SET sequence=$5 WHERE workspace_id=$1 AND owner_kind=$2 AND owner_id=$3 AND machine_id=$4`, c.WorkspaceID, c.OwnerKind, c.OwnerID, c.MachineID, sequence)
@@ -194,6 +184,24 @@ func (s *Service) PutVaultRecords(ctx context.Context, account string, c VaultLa
 		return saveVaultOperationTx(ctx, tx, account, in.OperationID, digest, out)
 	})
 	return out, err
+}
+
+// insertVaultRecordsTx stores one revision of each record with one statement.
+func insertVaultRecordsTx(ctx context.Context, tx *db.Tx, c VaultLayerCoordinate, epoch, sequence uint64, writer []byte, records []parsedVaultRecord) error {
+	var ids, documents []string
+	var revisions []uint64
+	var deleted []bool
+	var envelopes [][]byte
+	var ciphertext []int
+	for _, r := range records {
+		ids, revisions, deleted = append(ids, r.Claims.RecordID), append(revisions, r.Claims.Revision), append(deleted, r.Claims.Deleted)
+		documents, envelopes, ciphertext = append(documents, DocumentID(r.Raw)), append(envelopes, r.Raw), append(ciphertext, r.CiphertextBytes)
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO environment_vault_record_versions(workspace_id,owner_kind,owner_id,machine_id,key_epoch,record_id,revision,deleted,sequence,document_id,envelope,ciphertext_bytes,writer_public)
+ SELECT $1,$2,$3,$4,$5,v.record_id,v.revision,v.deleted,$7,v.document_id,v.envelope,v.ciphertext_bytes,$8
+ FROM unnest($6::text[],$9::bigint[],$10::boolean[],$11::text[],$12::bytea[],$13::integer[]) AS v(record_id,revision,deleted,document_id,envelope,ciphertext_bytes)`,
+		append(recordArgs(c, epoch), ids, sequence, writer, revisions, deleted, documents, envelopes, ciphertext)...)
+	return err
 }
 func pruneVaultRecordHistoryTx(ctx context.Context, tx *db.Tx, c VaultLayerCoordinate, epoch uint64, cutoff time.Time) error {
 	// A version is needed only for snapshots before the sequence that supersedes it.
@@ -355,7 +363,7 @@ func (s *Service) GetVaultRecord(ctx context.Context, account string, c VaultLay
 // callers cannot name another member's private coordinate.
 func (s *Service) ListVaultHostRecords(ctx context.Context, machineOwner, machine, actor, workspace string, c VaultLayerCoordinate, q VaultRecordsQuery) (VaultRecordsPage, error) {
 	var out VaultRecordsPage
-	launch, err := s.VaultLayerContext(ctx, machineOwner, machine, actor, workspace)
+	launch, err := s.layerContext(ctx, machineOwner, machine, actor, workspace)
 	if err != nil {
 		return out, err
 	}

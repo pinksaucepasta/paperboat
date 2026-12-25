@@ -2,7 +2,6 @@ package environmentkey
 
 import (
 	"context"
-	"crypto/ecdh"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -12,9 +11,11 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 )
 
-const privateKeySize = 32
+const privateKeySize = hybridkem.PrivateKeySize
 
 var (
 	ErrUnavailable    = errors.New("secure environment host key storage is unavailable")
@@ -22,7 +23,7 @@ var (
 	ErrSecretNotFound = errors.New("environment host key is not stored")
 )
 
-// Material is the dedicated X25519 recipient key for one host installation.
+// Material is the dedicated recipient key for one host installation.
 // Callers must call Destroy as soon as they no longer need the private bytes.
 type Material struct {
 	Generation uint64
@@ -36,14 +37,18 @@ func (m *Material) Destroy() {
 	clear(m.Private[:])
 }
 
-func (m Material) Public() ([privateKeySize]byte, error) {
-	private, err := ecdh.X25519().NewPrivateKey(m.Private[:])
+func (m Material) Public() ([hybridkem.PublicKeySize]byte, error) {
+	public, err := hybridkem.PublicKey(m.Private[:])
 	if err != nil {
-		return [privateKeySize]byte{}, ErrInvalid
+		return [hybridkem.PublicKeySize]byte{}, ErrInvalid
 	}
-	var public [privateKeySize]byte
-	copy(public[:], private.PublicKey().Bytes())
-	return public, nil
+	return [hybridkem.PublicKeySize]byte(public), nil
+}
+
+// keyReference names the private key in the store. Keys from before the post-quantum recipients have another name: they are
+// never read as one of these.
+func (s KeyringSource) keyReference() string {
+	return fmt.Sprintf("environment-recipient/%s/%d", s.MachineID, s.Generation)
 }
 
 // StateIntegrityKey derives a host-local key for authenticating monotonic ENV
@@ -170,7 +175,7 @@ func (s KeyringSource) loadMaterial() (Material, bool, error) {
 	if err := s.validate(); err != nil {
 		return Material{}, false, err
 	}
-	ref := fmt.Sprintf("environment-host/%s/%d", s.MachineID, s.Generation)
+	ref := s.keyReference()
 	encoded, err := s.Store.Get(ref)
 	created := false
 	if err != nil && s.NotFound(err) {
@@ -215,7 +220,7 @@ func (s KeyringSource) loadExistingMaterial() (Material, error) {
 	if err := s.validate(); err != nil {
 		return Material{}, err
 	}
-	ref := fmt.Sprintf("environment-host/%s/%d", s.MachineID, s.Generation)
+	ref := s.keyReference()
 	encoded, err := s.Store.Get(ref)
 	if err != nil {
 		if s.NotFound(err) {

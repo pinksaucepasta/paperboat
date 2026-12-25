@@ -50,9 +50,9 @@ func probeDoctorGuardVersion(ctx context.Context) doctorpkg.Check {
 		check.Summary = trustPendingMessage(status, "")
 		return check
 	}
-	if status.Ready && status.DefaultBrowserDomain != "" && !status.TrustReady {
+	if status.Ready && status.BrowserDomain != "" && !status.TrustReady {
 		check.Status = doctorpkg.StatusWarning
-		check.Summary = browserTrustPendingMessage(runtime.GOOS, status.DefaultBrowserDomain, trustNotTrusted)
+		check.Summary = browserTrustPendingMessage(runtime.GOOS, status.BrowserDomain, trustNotTrusted)
 		check.Recovery, check.Fix = "Run `pb trust` and approve the certificate prompt (on a Mac, at its screen).", "pb trust"
 	}
 	return check

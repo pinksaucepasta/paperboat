@@ -407,17 +407,17 @@ func (d *Directory) Names() int {
 	return n
 }
 
-// TCPPorts lists the public ports of the raw TCP tunnels some peer holds (keys tcp:<port>), ascending. It scans the
+// TCPPorts lists the public ports of the raw TCP tunnels some peer holds (nodemesh.TCPKey), ascending. It scans the
 // key space once per call; the listener asks every reconcile tick (2 s), which a few hundred thousand keys serve.
 // shortcut: a separate port index would make this O(ports), when a node holds more than ~1M names.
-func (d *Directory) TCPPorts() []uint16 { return d.ports(nodemesh.ParseTCPKey) }
+func (d *Directory) TCPPorts() []nodemesh.EntryPort { return d.ports(nodemesh.ParseTCPKey) }
 
 // ports lists the ports of the keys parse takes, as TCPPorts does.
-func (d *Directory) ports(parse func(string) (uint16, bool)) []uint16 {
+func (d *Directory) ports(parse func(string) (nodemesh.EntryPort, bool)) []nodemesh.EntryPort {
 	now := d.now()
 	d.mu.RLock()
 	defer d.mu.RUnlock()
-	seen := map[uint16]struct{}{}
+	seen := map[nodemesh.EntryPort]struct{}{}
 	for key := range d.byKey {
 		if port, ok := parse(key); ok {
 			seen[port] = struct{}{}
@@ -437,10 +437,12 @@ func (d *Directory) ports(parse func(string) (uint16, bool)) []uint16 {
 			}
 		}
 	}
-	ports := make([]uint16, 0, len(seen))
+	ports := make([]nodemesh.EntryPort, 0, len(seen))
 	for port := range seen {
 		ports = append(ports, port)
 	}
-	slices.Sort(ports)
+	slices.SortFunc(ports, func(a, b nodemesh.EntryPort) int {
+		return cmp.Or(cmp.Compare(a.Port, b.Port), strings.Compare(a.Entry, b.Entry))
+	})
 	return ports
 }

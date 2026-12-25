@@ -24,8 +24,8 @@ func TestInspectorAdmissionPlanningIsBoundedOnPostgres(t *testing.T) {
 	var total float64
 	for i := 0; i < 21; i++ {
 		var raw []byte
-		err := conn.QueryRowContext(f.ctx, "EXPLAIN (ANALYZE, FORMAT JSON) "+inspectorAdmissionsQuery,
-			f.account+"_m_0", f.account, time.Now(), []string{}).Scan(&raw)
+		err := conn.QueryRowContext(f.ctx, "EXPLAIN (ANALYZE, FORMAT JSON) "+accessGrantsQuery,
+			f.account, f.account+"_m_0", time.Now(), []string{}, []string{}, []string{}, []string{}).Scan(&raw)
 		if err != nil {
 			t.Fatal(err)
 		}

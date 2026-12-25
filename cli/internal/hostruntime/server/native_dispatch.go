@@ -1,25 +1,22 @@
 package server
 
 import (
-	"cmp"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/appidentity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
-	"github.com/pinksaucepasta/paperboat/cli/internal/inspector"
-	"github.com/pinksaucepasta/paperboat/shared/admission"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
@@ -36,7 +33,6 @@ var ErrNativeDispatchUnavailable = errors.New("native worker dispatch is unavail
 var ErrNativeDispatchBusy = errors.New("native worker dispatch capacity is exhausted")
 
 type NativeDispatchConfig struct {
-	CaptureStore      *inspector.Store
 	Token             string
 	MaximumConcurrent int
 	HandshakeTimeout  time.Duration
@@ -59,7 +55,6 @@ type NativeDispatchConfig struct {
 }
 type nativeDispatchEnvelope struct {
 	Header  json.RawMessage            `json:"header,omitempty"`
-	Binding *nativeprivate.Binding     `json:"binding,omitempty"`
 	Resume  *NativeDispatchResumePeer  `json:"resume,omitempty"`
 	Offline *NativeDispatchOfflinePeer `json:"offline,omitempty"`
 }
@@ -123,7 +118,6 @@ func (c *dispatchResumeConn) CloseWrite() error {
 
 type nativeDispatchResponse struct {
 	AccessSessionID string                 `json:"access_session_id,omitempty"`
-	ValidUntil      time.Time              `json:"valid_until,omitempty"`
 	SSH             *managedssh.HostTarget `json:"ssh,omitempty"`
 }
 
@@ -262,10 +256,6 @@ func NewNativeDispatchHandler(config NativeDispatchConfig) (*NativeDispatchHandl
 		operation := strings.TrimPrefix(r.URL.Path, NativeDispatchPath)
 		needsHeader := operation == "authorize" || operation == "stream"
 		if needsHeader {
-			if envelope.Binding != nil {
-				http.Error(w, "invalid dispatch binding", http.StatusBadRequest)
-				return
-			}
 			header, err = streamauth.Parse(envelope.Header, serverclock.Now().UTC())
 			if err != nil || peerconsumer.ProtocolCapability(header.Consumer) == "" {
 				if err == nil {
@@ -317,7 +307,7 @@ func NewNativeDispatchHandler(config NativeDispatchConfig) (*NativeDispatchHandl
 				return
 			}
 			if operation == "stream" {
-				if header.Consumer == "ssh" || header.Consumer == "private_http" {
+				if header.Consumer == "ssh" {
 					http.Error(w, "invalid dispatch stream", http.StatusBadRequest)
 					return
 				}
@@ -365,103 +355,8 @@ func NewNativeDispatchHandler(config NativeDispatchConfig) (*NativeDispatchHandl
 				}
 				return
 			}
-		case "current", "private":
-			if envelope.Binding == nil || config.Current == nil {
-				http.Error(w, "invalid dispatch binding", http.StatusBadRequest)
-				return
-			}
-			binding := *envelope.Binding
-			// The canonical binding alone determines the target; IPC never accepts
-			// a caller-selected network, hostname or filesystem path.
-			encoded, encodeErr := json.Marshal(binding)
-			verified, verifyErr := nativeprivate.Decode(encoded, serverclock.Now().UTC())
-			if operation == "current" {
-				verified = binding
-				verifyErr = binding.ValidateShape()
-			}
-			if encodeErr != nil || verifyErr != nil {
-				recordNativeAdmissionFailure("private_binding", errors.Join(encodeErr, verifyErr))
-				http.Error(w, "invalid dispatch binding", http.StatusBadRequest)
-				return
-			}
-			var revoked <-chan struct{}
-			response.ValidUntil, revoked, err = config.Current(r.Context(), verified)
-			if err != nil && !errors.Is(err, ErrNativePrivateBinding) && !errors.Is(err, admission.ErrRevoked) {
-				http.Error(w, "dispatch authority unavailable", http.StatusServiceUnavailable)
-				return
-			}
-			if err != nil || operation == "private" && !response.ValidUntil.After(serverclock.Now()) {
-				recordNativeAdmissionFailure("private_access", cmp.Or(err, errNativePrivateAccessExpired))
-				http.Error(w, "dispatch binding denied", http.StatusForbidden)
-				return
-			}
-			select {
-			case <-revoked:
-				http.Error(w, "dispatch binding revoked", http.StatusForbidden)
-				return
-			default:
-			}
-			if verified.ExpiresAt.Before(response.ValidUntil) {
-				response.ValidUntil = verified.ExpiresAt
-			}
-			if operation == "private" {
-				if config.DialPrivate == nil {
-					http.Error(w, "dispatch unavailable", http.StatusServiceUnavailable)
-					return
-				}
-				lease, err := admission.Admit(r.Context(), response.ValidUntil, revoked)
-				if err != nil {
-					http.Error(w, "dispatch binding denied", http.StatusForbidden)
-					return
-				}
-				defer lease.Close()
-				lifetime := lease.Context()
-				if config.CaptureStore != nil && verified.Protocol == "http" {
-					resourceID := verified.RouteID
-					if verified.ResourceKind == "preview" {
-						resourceID = verified.ResourceID
-					}
-					if pending, captureErr := config.CaptureStore.TryBegin(resourceID); captureErr == nil {
-						defer func() {
-							_, _ = config.CaptureStore.Finish(pending, inspector.CompletedCapture{
-								Method: http.MethodConnect, RawURL: (&url.URL{Scheme: verified.TargetScheme, Host: verified.TargetAddress}).String(),
-								ResourceGeneration: verified.ResourceGeneration, RouteGeneration: verified.RouteGeneration, TargetGeneration: verified.TargetGeneration,
-								RequestUnsupported: true, ResponseUnsupported: true, ErrorCode: "opaque_native_connection",
-							})
-						}()
-					}
-				}
-				origin, err := config.DialPrivate(lifetime, verified)
-				if err != nil {
-					http.Error(w, "dispatch origin unavailable", http.StatusServiceUnavailable)
-					return
-				}
-				defer origin.Close()
-				connection, err := nativeDispatchHijack(r.Context(), w)
-				if err != nil {
-					return
-				}
-				defer connection.Close()
-				stopLeaseWatch()
-				releaseAdmission()
-				stop := context.AfterFunc(lifetime, func() { _ = origin.Close(); _ = connection.Close() })
-				defer stop()
-				done := make(chan struct{})
-				defer close(done)
-				go func() {
-					select {
-					case <-revoked:
-						_ = origin.Close()
-						_ = connection.Close()
-					case <-done:
-					case <-lifetime.Done():
-					}
-				}()
-				_ = bridgeNativePrivateTCP(connection, origin)
-				return
-			}
 		case "ssh-target":
-			if envelope.Binding != nil || config.SSHTarget == nil {
+			if config.SSHTarget == nil {
 				http.Error(w, "dispatch unavailable", http.StatusServiceUnavailable)
 				return
 			}
@@ -498,7 +393,7 @@ func nativeDispatchError(status int) error {
 
 // BridgeNativeDispatch preserves byte ordering, backpressure and half-close
 // through the private IPC hop without retaining payloads or replaying writes.
-func BridgeNativeDispatch(left, right net.Conn) error { return bridgeNativePrivateTCP(left, right) }
+func BridgeNativeDispatch(left, right net.Conn) error { return appidentity.Join(left, right) }
 
 // Retain only the verifier's finite code, never its credential or error text.
 func recordNativeAdmissionFailure(stage string, err error) {

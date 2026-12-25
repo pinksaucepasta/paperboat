@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"maps"
 	"net/url"
 	"strings"
 	"time"
@@ -17,17 +17,18 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/publicationdns"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 )
 
 func (r *SQLRepository) ListResourceRoutes(ctx context.Context, accountID, tunnelID string, after *ListPosition, limit int) ([]dbsqlc.TunnelRoute, error) {
-	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(tunnelID) == "" || limit < 1 || limit > previewtunnelapi.MaximumPageLimit+1 {
+	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(tunnelID) == "" || limit < 1 || limit > tunnelapi.MaximumPageLimit+1 {
 		return nil, ErrInvalidInput
 	}
 	createdAt, id := resourceAfter(after)
@@ -77,6 +78,9 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 		if err := authorizeTunnelManagementTx(ctx, tx); err != nil {
 			return err
 		}
+		if err := refuseTemporaryTx(ctx, tx, input.AccountID, input.TunnelID); err != nil {
+			return err
+		}
 		q := tx.Queries()
 		tunnel, err := q.GetTunnelForResourceV1(ctx, dbsqlc.GetTunnelForResourceV1Params{TunnelID: input.TunnelID, AccountID: input.AccountID})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -87,14 +91,6 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 		}
 		if tunnel.DesiredState == DesiredDeleted {
 			return ErrTerminalState
-		}
-		input.Hostname = serverOwnedHostname(tunnel, input)
-		candidate := routeCandidate(input)
-		if err := rejectManagedHTTPForSelfhostOnly(ctx, tx, input.AccountID, candidate.Protocol, candidate.MatchType, input.RouteID); err != nil {
-			return err
-		}
-		if err := validateEffectiveRouteCandidate(tunnel, candidate); err != nil {
-			return err
 		}
 		op, replayed, err := beginResourceOperation(ctx, q, resourceOperationInput{
 			ID: input.OperationID, AccountID: input.AccountID, IdempotencyKey: input.IdempotencyKey,
@@ -119,10 +115,20 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 			}
 			return nil
 		}
+		if err := nameRouteTx(ctx, tx, tunnel, input.Protocol, &input); err != nil {
+			return err
+		}
+		candidate := routeCandidate(input)
+		if err := rejectManagedHTTPForSelfhostOnly(ctx, tx, input.AccountID, candidate.Protocol, candidate.MatchType, input.RouteID); err != nil {
+			return err
+		}
+		if err := validateEffectiveRouteCandidate(tunnel, candidate); err != nil {
+			return err
+		}
 		conflict, err := q.HasConflictingTunnelRouteV1(ctx, dbsqlc.HasConflictingTunnelRouteV1Params{
 			TunnelID: input.TunnelID, ExcludeID: input.RouteID, MatchType: candidate.MatchType,
 			Protocol:   candidate.Protocol,
-			PathPrefix: candidate.PathPrefix, MatchHostname: candidate.MatchHostname, WildcardSuffix: candidate.WildcardSuffix,
+			PathPrefix: candidate.PathPrefix, MatchHostname: candidate.MatchHostname, WildcardSuffix: candidate.WildcardSuffix, Priority: candidate.Priority,
 		})
 		if err != nil {
 			return translate(err)
@@ -133,7 +139,10 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 		if err := checkAbusedService(candidate.OriginScheme, candidate.OriginAddress, input.Origin.AcknowledgeAbuseRisk); err != nil {
 			return err
 		}
-		if err := checkPublicPortLimit(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: tunnel.OwnerTeamID.String}, candidate.Protocol); err != nil {
+		if err := checkPublicPortLimit(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: tunnel.OwnerTeamID.String}, tunnel.ID, candidate.Protocol); err != nil {
+			return err
+		}
+		if err := chooseEntryRegionTx(ctx, tx, tunnel.ID, input.Region); err != nil {
 			return err
 		}
 		if publicPortProtocol(candidate.Protocol) || candidate.Protocol == "tls" {
@@ -159,6 +168,9 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 		if err := openRules(tx, &route); err != nil {
 			return err
 		}
+		if err := handOverDomainsTx(ctx, tx, input.TunnelID, route.ID, "", input.Now); err != nil {
+			return err
+		}
 		updatedTunnel, err := q.BumpTunnelGenerationForResourceV1(ctx, dbsqlc.BumpTunnelGenerationForResourceV1Params{TunnelID: input.TunnelID, AccountID: input.AccountID, Now: input.Now})
 		if err != nil {
 			return translate(err)
@@ -174,9 +186,9 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 			return err
 		}
 		if err := recordResourceChange(ctx, q, resourceAuditInput{
-			AuditEventID: input.AuditEventID, ParentAuditEventID: input.ParentAuditEventID,
-			AccountID: input.AccountID, ActorID: auditActorID(input.ActorID, input.AuditActorID), ActorType: input.ActorType,
-			EventType: "route.created", ParentEventType: "tunnel.route_created", ResourceType: "route", ResourceID: route.ID,
+			AuditEventID: input.AuditEventID,
+			AccountID:    input.AccountID, ActorID: auditActorID(input.ActorID, input.AuditActorID), ActorType: input.ActorType,
+			EventType: "tunnel.route_created", ResourceType: "route", ResourceID: route.ID,
 			TunnelID: input.TunnelID, OperationID: op.ID, IdempotencyKey: input.IdempotencyKey, RequestID: input.RequestID,
 			CorrelationID: input.CorrelationID, SourceMachineID: input.SourceMachineID, Now: input.Now,
 			Metadata: routeAuditMetadata(route),
@@ -201,6 +213,9 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 	}
 	err = r.inMachineTx(ctx, machine, func(ctx context.Context, tx *db.Tx) error {
 		if err := authorizeTunnelManagementTx(ctx, tx); err != nil {
+			return err
+		}
+		if err := refuseTemporaryTx(ctx, tx, input.AccountID, input.TunnelID); err != nil {
 			return err
 		}
 		q := tx.Queries()
@@ -242,6 +257,15 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 		if current.Generation != input.ExpectedGeneration {
 			return ErrGenerationConflict
 		}
+		if input.MatchTypeSet {
+			protocol := current.Protocol
+			if input.ProtocolSet {
+				protocol = input.Protocol
+			}
+			if err := nameRouteTx(ctx, tx, tunnel, protocol, &input); err != nil {
+				return err
+			}
+		}
 		candidate := routeCandidateFromRecord(current, input)
 		if err := rejectManagedHTTPForSelfhostOnly(ctx, tx, input.AccountID, candidate.Protocol, candidate.MatchType, current.ID); err != nil {
 			return err
@@ -261,7 +285,7 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 			conflict, conflictErr := q.HasConflictingTunnelRouteV1(ctx, dbsqlc.HasConflictingTunnelRouteV1Params{
 				TunnelID: input.TunnelID, ExcludeID: current.ID, MatchType: candidate.MatchType,
 				Protocol:   candidate.Protocol,
-				PathPrefix: candidate.PathPrefix, MatchHostname: candidate.MatchHostname, WildcardSuffix: candidate.WildcardSuffix,
+				PathPrefix: candidate.PathPrefix, MatchHostname: candidate.MatchHostname, WildcardSuffix: candidate.WildcardSuffix, Priority: candidate.Priority,
 			})
 			if conflictErr != nil {
 				return translate(conflictErr)
@@ -273,6 +297,12 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 		changed := routeRecordChanges(current, input)
 		now := input.Now
 		if changed {
+			// On a paused tunnel it does not run yet: resuming checks.
+			if tunnel.DesiredState == DesiredActive && publicPortProtocol(candidate.Protocol) && candidate.DesiredState == DesiredActive && current.DesiredState != DesiredActive {
+				if err := planlimits.CheckRawTunnelBackTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: tunnel.OwnerTeamID.String}, tunnel.ID, false); err != nil {
+					return err
+				}
+			}
 			params := updateRouteParams(input)
 			if params.SealedRules, err = tx.SealRules(input.RewriteRules); err != nil {
 				return err
@@ -285,6 +315,13 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 				return translate(updateErr)
 			}
 			if err := openRules(tx, &updated); err != nil {
+				return err
+			}
+			formerName := ""
+			if routeHostname(updated) != routeHostname(current) {
+				formerName = routeHostname(current)
+			}
+			if err := handOverDomainsTx(ctx, tx, input.TunnelID, current.ID, formerName, now); err != nil {
 				return err
 			}
 			current = updated
@@ -312,9 +349,9 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 			return err
 		}
 		if err := recordResourceChange(ctx, q, resourceAuditInput{
-			AuditEventID: input.AuditEventID, ParentAuditEventID: input.ParentAuditEventID,
-			AccountID: input.AccountID, ActorID: auditActorID(input.ActorID, input.AuditActorID), ActorType: input.ActorType,
-			EventType: "route.updated", ParentEventType: "tunnel.route_updated", ResourceType: "route", ResourceID: current.ID,
+			AuditEventID: input.AuditEventID,
+			AccountID:    input.AccountID, ActorID: auditActorID(input.ActorID, input.AuditActorID), ActorType: input.ActorType,
+			EventType: "tunnel.route_updated", ResourceType: "route", ResourceID: current.ID,
 			TunnelID: input.TunnelID, OperationID: op.ID, IdempotencyKey: input.IdempotencyKey, RequestID: input.RequestID,
 			CorrelationID: input.CorrelationID, SourceMachineID: input.SourceMachineID, Now: now,
 			Metadata: routeAuditMetadata(current),
@@ -339,6 +376,9 @@ func (r *SQLRepository) DeleteResourceRoute(ctx context.Context, input RouteReco
 	}
 	err = r.inMachineTx(ctx, machine, func(ctx context.Context, tx *db.Tx) error {
 		if err := authorizeTunnelManagementTx(ctx, tx); err != nil {
+			return err
+		}
+		if err := refuseTemporaryTx(ctx, tx, input.AccountID, input.TunnelID); err != nil {
 			return err
 		}
 		q := tx.Queries()
@@ -392,6 +432,9 @@ func (r *SQLRepository) DeleteResourceRoute(ctx context.Context, input RouteReco
 		if err := openRules(tx, &current); err != nil {
 			return err
 		}
+		if err := handOverDomainsTx(ctx, tx, input.TunnelID, current.ID, "", input.Now); err != nil {
+			return err
+		}
 		tunnel, err := q.BumpTunnelGenerationForResourceV1(ctx, dbsqlc.BumpTunnelGenerationForResourceV1Params{TunnelID: input.TunnelID, AccountID: input.AccountID, Now: input.Now})
 		if err != nil {
 			return translate(err)
@@ -407,9 +450,9 @@ func (r *SQLRepository) DeleteResourceRoute(ctx context.Context, input RouteReco
 			return err
 		}
 		if err := recordResourceChange(ctx, q, resourceAuditInput{
-			AuditEventID: input.AuditEventID, ParentAuditEventID: input.ParentAuditEventID,
-			AccountID: input.AccountID, ActorID: auditActorID(input.ActorID, input.AuditActorID), ActorType: input.ActorType,
-			EventType: "route.deleted", ParentEventType: "tunnel.route_deleted", ResourceType: "route", ResourceID: current.ID,
+			AuditEventID: input.AuditEventID,
+			AccountID:    input.AccountID, ActorID: auditActorID(input.ActorID, input.AuditActorID), ActorType: input.ActorType,
+			EventType: "tunnel.route_deleted", ResourceType: "route", ResourceID: current.ID,
 			TunnelID: input.TunnelID, OperationID: op.ID, IdempotencyKey: input.IdempotencyKey, RequestID: input.RequestID,
 			CorrelationID: input.CorrelationID, SourceMachineID: input.SourceMachineID, Now: input.Now,
 			Metadata: map[string]any{"generation": current.Generation}, Message: "route deletion persisted; connector drain pending",
@@ -543,7 +586,7 @@ func routeCandidateFromRecord(current dbsqlc.TunnelRoute, input RouteRecord) dbs
 	if input.MatchTypeSet {
 		candidate.MatchType = input.MatchType
 	}
-	if input.HostnameSet {
+	if input.HostnameSet && !publicPortProtocol(current.Protocol) { // their shown name is the entry region's, not the stored one
 		candidate.MatchHostname = input.Hostname
 	}
 	if input.WildcardSuffixSet {
@@ -584,18 +627,70 @@ func routeCandidateFromRecord(current dbsqlc.TunnelRoute, input RouteRecord) dbs
 	return candidate
 }
 
-// serverOwnedHostname gives a managed TLS, TCP or UDP route the tunnel's authoritative
-// endpoint host. A self-hosted-only account sees its customer URL (or none, for a
-// TCP-only tunnel) as the tunnel endpoint, so the client cannot know the managed
-// name the edge keys the route on.
-func serverOwnedHostname(tunnel dbsqlc.Tunnel, input RouteRecord) sql.NullString {
-	if input.Protocol != "tls" && !publicPortProtocol(input.Protocol) || input.MatchType != "managed" {
-		return input.Hostname
+// nameRouteTx settles which name the written route answers at. A managed route is always at the tunnel's own address,
+// which the server fills in: a client may read a customer hostname (or none) as the tunnel's address and cannot know the
+// name the edge keys the route on. An exact or wildcard name must be under a verified domain of the tunnel's workspace;
+// it is served once it is bound to this tunnel (paperboat.tunnel_has_name).
+func nameRouteTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, protocol string, input *RouteRecord) error {
+	switch input.MatchType {
+	case "managed":
+		endpoint, err := url.Parse(tunnel.StableEndpoint)
+		if err != nil {
+			return fmt.Errorf("address of tunnel %s: %w", tunnel.ID, err)
+		}
+		own := strings.ToLower(endpoint.Hostname())
+		if wanted := input.Hostname.String; protocol == "http" && wanted != "" && wanted != own {
+			// While an address change runs the tunnel answers at both names; the route follows it when it settles.
+			var incoming bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.tunnel_has_name($1,$2) WHERE NOT custom)`, tunnel.ID, wanted).Scan(&incoming); err != nil {
+				return err
+			}
+			if !incoming {
+				return ErrForeignHostname
+			}
+		}
+		input.Hostname, input.HostnameSet = nullableString(own), true
+	case "exact":
+		_, err := workspacedomain.Covering(ctx, tx, input.AccountID, tunnel.OwnerTeamID, input.Hostname.String)
+		return err
+	case "one_label_wildcard":
+		_, err := workspacedomain.Covering(ctx, tx, input.AccountID, tunnel.OwnerTeamID, "*."+input.WildcardSuffix.String)
+		return err
 	}
-	if endpoint, err := url.Parse(tunnel.StableEndpoint); err == nil && endpoint.Hostname() != "" {
-		return nullableString(strings.ToLower(endpoint.Hostname()))
+	return nil
+}
+
+// routeHostname is the name a route itself asks for; "" for a catch-all.
+func routeHostname(route dbsqlc.TunnelRoute) string {
+	if route.WildcardSuffix.Valid {
+		return "*." + route.WildcardSuffix.String
 	}
-	return input.Hostname
+	return route.MatchHostname.String
+}
+
+// handOverDomainsTx keeps every hostname of the tunnel bound to a web route that answers at it: its certificate is
+// fetched, renewed and spread for that one route. When the route was deleted or disabled, or moved away from formerName,
+// another active route at the hostname takes the binding, and with none the binding stays. A hostname a disabled route
+// had besides its own name goes back to it once it is active again.
+func handOverDomainsTx(ctx context.Context, tx *db.Tx, tunnelID, movedRoute, formerName string, now time.Time) error {
+	_, err := tx.Exec(ctx, `WITH next AS (
+ SELECT d.id, CASE WHEN home.desired_state='active' THEN home.id ELSE heir.id END AS route_id,
+  CASE WHEN home.desired_state='active' THEN NULL WHEN home.id IS NOT NULL THEN home.id
+   WHEN holder.deleted_at IS NULL AND d.hostname<>$3 AND d.hostname IS DISTINCT FROM COALESCE(holder.match_hostname,'*.'||holder.wildcard_suffix) THEN holder.id END AS home_route_id
+ FROM paperboat.tunnel_domains d
+ JOIN paperboat.tunnel_routes holder ON holder.id=d.route_id AND holder.protocol='http'
+ LEFT JOIN paperboat.tunnel_routes home ON home.id=d.home_route_id AND home.protocol='http' AND home.deleted_at IS NULL
+ LEFT JOIN LATERAL (SELECT r.id FROM paperboat.tunnel_routes r WHERE r.tunnel_id=d.tunnel_id AND r.id<>holder.id AND r.protocol='http'
+  AND r.desired_state='active' AND r.deleted_at IS NULL AND COALESCE(r.match_hostname,'*.'||r.wildcard_suffix)=d.hostname ORDER BY r.priority,r.id LIMIT 1) heir ON true
+ WHERE d.tunnel_id=$1 AND d.deleted_at IS NULL AND (home.desired_state='active' OR heir.id IS NOT NULL
+  AND (holder.desired_state<>'active' OR holder.deleted_at IS NOT NULL OR holder.id=$2 AND d.hostname=$3))
+), moved AS (
+ UPDATE paperboat.tunnel_domains d SET route_id=next.route_id,home_route_id=next.home_route_id,generation=d.generation+1,updated_at=$4
+ FROM next WHERE d.id=next.id RETURNING d.id,d.route_id
+)
+UPDATE paperboat.tunnel_certificate_records c SET route_id=moved.route_id FROM moved WHERE c.domain_id=moved.id AND c.target_kind='durable_route'`,
+		tunnelID, movedRoute, formerName, now)
+	return translate(err)
 }
 
 // validateEffectiveRouteCandidate validates the merged post-mutation route,
@@ -671,7 +766,7 @@ func routeTLSNullValues(origin RouteOriginRequest) (string, sql.NullString, sql.
 
 func routeAuditMetadata(route dbsqlc.TunnelRoute) map[string]any {
 	return map[string]any{
-		"generation": route.Generation, "protocol": wireProtocol(route.Protocol), "origin_scheme": route.OriginScheme,
+		"generation": route.Generation, "protocol": tunnelstore.WireProtocol(route.Protocol), "origin_scheme": route.OriginScheme,
 		"desired_state": route.DesiredState, "origin_tls_verification": route.TlsVerification,
 		"origin_tls_insecure": route.TlsVerification == "insecure",
 	}
@@ -692,39 +787,7 @@ func createResourceConfigGeneration(ctx context.Context, q *dbsqlc.Queries, tunn
 			return translate(err)
 		}
 	}
-	routes, err := q.ListActiveTunnelRoutesForSnapshotV1(ctx, tunnel.ID)
-	if err != nil {
-		return translate(err)
-	}
-	snapshot, err := resourceConfigSnapshot(tunnel, routes)
-	if err != nil {
-		return err
-	}
-	hash := sha256.Sum256(snapshot)
-	previous := sql.NullInt64{Int64: tunnel.Generation - 1, Valid: tunnel.Generation > 1}
-	_, err = q.CreatePreviewTunnelConfigGeneration(ctx, dbsqlc.CreatePreviewTunnelConfigGenerationParams{
-		TunnelID: tunnel.ID, Generation: tunnel.Generation, PreviousGeneration: previous, ContentHash: hash[:], Snapshot: snapshot,
-		ActivationState: "pending", CreatedByActorID: actorID, Now: now, RetainedUntil: now.Add(configGenerationRetention),
-	})
-	return translate(err)
-}
-
-func resourceConfigSnapshot(tunnel dbsqlc.Tunnel, routes []dbsqlc.TunnelRoute) ([]byte, error) {
-	var expiresAt *time.Time
-	if tunnel.ExpiresAt.Valid {
-		value := tunnel.ExpiresAt.Time.UTC()
-		expiresAt = &value
-	}
-	items := make([]connectorprotocol.ConfigRoute, 0, len(routes))
-	for _, route := range routes {
-		items = append(items, snapshotRoute(route))
-	}
-	encoded, err := json.Marshal(connectorprotocol.ConfigSnapshot{Schema: Schema, Kind: "tunnel_config_snapshot", TunnelID: tunnel.ID, Generation: uint64(tunnel.Generation), Name: tunnel.Name, DesiredState: tunnel.DesiredState,
-		AccessMode: tunnel.AccessMode, StableEndpointID: tunnel.StableEndpointID, StableEndpoint: tunnel.StableEndpoint, ExpiresAt: expiresAt, Routes: items})
-	if err != nil {
-		return nil, err
-	}
-	return canonicalConfigSnapshot(encoded, tunnel.ID, uint64(tunnel.Generation))
+	return translate(tunnelstore.CreateConfigGeneration(ctx, q, tunnel, actorID, now))
 }
 
 type resourceOperationInput struct {
@@ -744,7 +807,7 @@ func beginResourceOperation(ctx context.Context, q *dbsqlc.Queries, input resour
 	// remain exact resource fences. Account lookup, kind, type and request hash
 	// still bind replay, and callers load the result under its original parent.
 	generatedResource := input.OperationType == "route.create" && input.ResourceKind == "route" || input.OperationType == "domain.create" && input.ResourceKind == "domain_binding" || (input.OperationType == "connector.enrollment.issue" || input.OperationType == "connector.enrollment.exchange") && input.ResourceKind == "connector"
-	op, replayed, err := previewtunnelstore.BeginOperation(ctx, q, dbsqlc.CreatePreviewTunnelOperationParams{
+	op, replayed, err := tunnelstore.BeginOperation(ctx, q, dbsqlc.CreateTunnelOperationParams{
 		ID: input.ID, AccountID: input.AccountID, IdempotencyKey: input.IdempotencyKey, RequestHash: input.RequestHash[:],
 		OperationType: input.OperationType, ResourceKind: input.ResourceKind, ResourceID: nullableString(input.ResourceID),
 		Phase: "persisting", State: "running", Progress: 20, Outcome: "unchanged", CorrelationID: input.CorrelationID,
@@ -753,72 +816,46 @@ func beginResourceOperation(ctx context.Context, q *dbsqlc.Queries, input resour
 }
 
 func completeResourceOperation(ctx context.Context, q *dbsqlc.Queries, operationID, resourceID, phase, outcome string, now time.Time) (dbsqlc.Operation, error) {
-	op, err := q.CompletePreviewTunnelOperation(ctx, dbsqlc.CompletePreviewTunnelOperationParams{ResourceID: nullableString(resourceID), Phase: phase,
+	op, err := q.CompleteTunnelOperation(ctx, dbsqlc.CompleteTunnelOperationParams{ResourceID: nullableString(resourceID), Phase: phase,
 		State: "succeeded", Progress: 100, Outcome: outcome, ResultReference: nullableString(resourceID), UpdatedAt: now.UTC(),
 		CompletedAt: sql.NullTime{Time: now.UTC(), Valid: true}, ID: operationID})
 	return op, translate(err)
 }
 
 func advanceResourceOperation(ctx context.Context, q *dbsqlc.Queries, operationID, resourceID, phase string, progress int16, now time.Time) (dbsqlc.Operation, error) {
-	op, err := q.CompletePreviewTunnelOperation(ctx, dbsqlc.CompletePreviewTunnelOperationParams{ResourceID: nullableString(resourceID), Phase: phase,
+	op, err := q.CompleteTunnelOperation(ctx, dbsqlc.CompleteTunnelOperationParams{ResourceID: nullableString(resourceID), Phase: phase,
 		State: "running", Progress: progress, Outcome: "changed", ResultReference: sql.NullString{}, UpdatedAt: now.UTC(), CompletedAt: sql.NullTime{}, ID: operationID})
 	return op, translate(err)
 }
 
 type resourceAuditInput struct {
-	AuditEventID       string
-	ParentAuditEventID string
-	AccountID          string
-	ActorID            string
-	ActorType          string
-	EventType          string
-	ParentEventType    string
-	ResourceType       string
-	ResourceID         string
-	TunnelID           string
-	OperationID        string
-	IdempotencyKey     string
-	RequestID          string
-	CorrelationID      string
-	SourceMachineID    string
-	Now                time.Time
-	Metadata           map[string]any
-	Message            string
+	AuditEventID    string
+	AccountID       string
+	ActorID         string
+	ActorType       string
+	EventType       string
+	ResourceType    string
+	ResourceID      string
+	TunnelID        string
+	OperationID     string
+	IdempotencyKey  string
+	RequestID       string
+	CorrelationID   string
+	SourceMachineID string
+	Now             time.Time
+	Metadata        map[string]any
+	Message         string
 }
 
+// recordResourceChange writes a change of a route or domain of a tunnel as one event of the tunnel, and its log line.
 func recordResourceChange(ctx context.Context, q *dbsqlc.Queries, input resourceAuditInput) error {
-	if err := insertResourceAudit(ctx, q, input.AuditEventID, input.AccountID, input.ActorID, input.ActorType, input.EventType, "update", "changed", input.ResourceType, input.ResourceID,
-		input.IdempotencyKey, input.RequestID, input.CorrelationID, input.SourceMachineID, input.Now, input.Metadata); err != nil {
+	metadata := map[string]any{"resource_kind": input.ResourceType, "resource_id": input.ResourceID}
+	maps.Copy(metadata, input.Metadata)
+	if err := insertAudit(ctx, q, input.AuditEventID, input.AccountID, input.ActorID, input.ActorType, input.EventType, "update", "changed", input.TunnelID,
+		input.IdempotencyKey, input.RequestID, input.CorrelationID, input.SourceMachineID, input.Now, metadata); err != nil {
 		return err
-	}
-	if input.ParentAuditEventID != "" {
-		metadata := map[string]any{"resource_kind": input.ResourceType, "resource_id": input.ResourceID}
-		for key, value := range input.Metadata {
-			metadata[key] = value
-		}
-		if err := insertResourceAudit(ctx, q, input.ParentAuditEventID, input.AccountID, input.ActorID, input.ActorType, input.ParentEventType, "update", "changed", "tunnel", input.TunnelID,
-			input.IdempotencyKey, input.RequestID, input.CorrelationID, input.SourceMachineID, input.Now, metadata); err != nil {
-			return err
-		}
 	}
 	return insertResourceLog(ctx, q, input)
-}
-
-func insertResourceAudit(ctx context.Context, q *dbsqlc.Queries, id, accountID, actorID, actorType, eventType, changeType, outcome, resourceType, resourceID, idempotencyKey, requestID, correlationID, sourceMachineID string, createdAt time.Time, metadata map[string]any) error {
-	safe, err := previewtunnelapi.SafeMetadata(metadata)
-	if err != nil {
-		return err
-	}
-	encoded, err := json.Marshal(safe)
-	if err != nil {
-		return fmt.Errorf("encode resource audit metadata: %w", err)
-	}
-	_, err = q.InsertPreviewTunnelAuditEvent(ctx, dbsqlc.InsertPreviewTunnelAuditEventParams{
-		ID: id, AccountID: nullableString(accountID), ActorID: nullableString(actorID), ActorUserID: actorUserID(actorType, actorID), ActorType: actorType,
-		EventType: eventType, ChangeType: changeType, Outcome: outcome, ResourceType: resourceType, ResourceID: resourceID,
-		IdempotencyKey: nullableString(idempotencyKey), RequestID: nullableString(requestID), CorrelationID: nullableString(correlationID), SourceMachineID: nullableString(sourceMachineID), Metadata: encoded, CreatedAt: createdAt.UTC(),
-	})
-	return translate(err)
 }
 
 func insertResourceLog(ctx context.Context, q *dbsqlc.Queries, input resourceAuditInput) error {
@@ -828,7 +865,7 @@ func insertResourceLog(ctx context.Context, q *dbsqlc.Queries, input resourceAud
 	if err := validateLogCorrelation(input.CorrelationID); err != nil {
 		return err
 	}
-	safe, err := previewtunnelapi.SafeMetadata(input.Metadata)
+	safe, err := tunnelapi.SafeMetadata(input.Metadata)
 	if err != nil {
 		return err
 	}
@@ -861,7 +898,7 @@ func validateRouteRecord(input RouteRecord, requireGeneration bool) error {
 }
 
 func (r *SQLRepository) ListResourceDomains(ctx context.Context, accountID, tunnelID string, after *ListPosition, limit int) ([]dbsqlc.TunnelDomain, error) {
-	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(tunnelID) == "" || limit < 1 || limit > previewtunnelapi.MaximumPageLimit+1 {
+	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(tunnelID) == "" || limit < 1 || limit > tunnelapi.MaximumPageLimit+1 {
 		return nil, ErrInvalidInput
 	}
 	createdAt, id := resourceAfter(after)
@@ -910,6 +947,9 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		if route.DeletedAt.Valid || route.DesiredState == "deleted" {
 			return ErrRouteNotFound
 		}
+		if publicPortProtocol(route.Protocol) {
+			return refusePortNameTx(ctx, tx, route)
+		}
 		var allowed bool
 		if err := tx.QueryRow(ctx, `SELECT paperboat.workspace_edge_mode(account_id,owner_team_id)='managed-only' OR paperboat.selfhost_publication_hostname_allowed($3) FROM paperboat.tunnels WHERE id=$1 AND account_id=$2`, input.TunnelID, input.AccountID, input.Hostname).Scan(&allowed); err != nil {
 			return err
@@ -939,18 +979,26 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		if err != nil {
 			return err
 		}
-		if existing, lookupErr := q.GetTunnelDomainByHostnameV1(ctx, input.Hostname); lookupErr == nil {
-			if err := domainClaimError(existing, workspaceDomain.ID, input.Now); err != nil {
-				return err
-			}
-		} else if !errors.Is(lookupErr, pgx.ErrNoRows) {
-			return translate(lookupErr)
+		if err := claimableHostnameTx(ctx, q, input.Hostname, workspaceDomain.ID, input.Now); err != nil {
+			return err
 		}
-		targets, err := publicationdns.ResolveTargetsTx(ctx, tx, "tunnel", input.TunnelID, tunnel.StableEndpoint)
+		if route.Protocol == "http" {
+			match := dbsqlc.HasConflictingTunnelRouteV1Params{TunnelID: input.TunnelID, ExcludeID: route.ID, Protocol: route.Protocol, PathPrefix: route.PathPrefix, Priority: route.Priority, MatchType: "exact", MatchHostname: nullableString(input.Hostname)}
+			if suffix, wildcard := strings.CutPrefix(input.Hostname, "*."); wildcard {
+				match.MatchType, match.MatchHostname, match.WildcardSuffix = "one_label_wildcard", sql.NullString{}, nullableString(suffix)
+			}
+			conflict, err := q.HasConflictingTunnelRouteV1(ctx, match)
+			if err != nil {
+				return translate(err)
+			}
+			if conflict {
+				return ErrRouteConflict
+			}
+		}
+		targets, err := publicationdns.ResolveTargetsTx(ctx, tx, input.TunnelID, tunnel.StableEndpoint)
 		if err != nil {
 			return err
 		}
-
 		input.DNSTarget = targets[0]
 		if input.DNSProvider == "" {
 			input.DNSProvider = "generic"
@@ -974,6 +1022,13 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		if err != nil {
 			return translate(err)
 		}
+		// Bound to a disabled route, the hostname is lent at once to an active one that answers there.
+		if err := handOverDomainsTx(ctx, tx, input.TunnelID, route.ID, "", input.Now); err != nil {
+			return err
+		}
+		if domain, err = q.GetTunnelDomainV1(ctx, dbsqlc.GetTunnelDomainV1Params{DomainID: domain.ID, AccountID: input.AccountID, TunnelID: input.TunnelID}); err != nil {
+			return translate(err)
+		}
 		if domain.CertificateStrategy == "none" {
 			// Passthrough has no certificate step: RefreshHealth completes it once every edge serves the binding.
 			op, err = advanceResourceOperation(ctx, q, op.ID, domain.ID, "connecting", 60, input.Now)
@@ -983,8 +1038,8 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		if err != nil {
 			return err
 		}
-		if err := recordResourceChange(ctx, q, resourceAuditInput{AuditEventID: input.AuditEventID, ParentAuditEventID: input.ParentAuditEventID, AccountID: input.AccountID,
-			ActorID: auditActorID(input.ActorID, input.AuditActorID), ActorType: input.ActorType, EventType: "domain.created", ParentEventType: "tunnel.domain_created",
+		if err := recordResourceChange(ctx, q, resourceAuditInput{AuditEventID: input.AuditEventID, AccountID: input.AccountID,
+			ActorID: auditActorID(input.ActorID, input.AuditActorID), ActorType: input.ActorType, EventType: "tunnel.domain_created",
 			ResourceType: "domain_binding", ResourceID: domain.ID, TunnelID: input.TunnelID, OperationID: op.ID, IdempotencyKey: input.IdempotencyKey,
 			RequestID: input.RequestID, CorrelationID: input.CorrelationID, SourceMachineID: input.SourceMachineID, Now: input.Now,
 			Metadata: map[string]any{"hostname": input.Hostname, "workspace_domain_id": workspaceDomain.ID}, Message: "domain binding persisted under its verified workspace domain"}); err != nil {
@@ -994,6 +1049,18 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		return nil
 	})
 	return result, translate(err)
+}
+
+// claimableHostnameTx refuses a hostname another binding holds, or held until a moment ago.
+func claimableHostnameTx(ctx context.Context, q *dbsqlc.Queries, hostname, workspaceDomainID string, now time.Time) error {
+	existing, err := q.GetTunnelDomainByHostnameV1(ctx, hostname)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return translate(err)
+	}
+	return domainClaimError(existing, workspaceDomainID, now)
 }
 
 // domainClaimError says why a hostname cannot be bound: another binding holds it, or it was removed
@@ -1057,14 +1124,14 @@ func (r *SQLRepository) DeleteResourceDomain(ctx context.Context, input DomainRe
 		if current.Generation != input.ExpectedGeneration {
 			return ErrGenerationConflict
 		}
-		current, err = q.DeleteTunnelDomainV1(ctx, dbsqlc.DeleteTunnelDomainV1Params{Now: sql.NullTime{Time: input.Now, Valid: true}, QuarantineUntil: sql.NullTime{Time: input.Now.Add(previewtunnelstore.DomainQuarantine), Valid: true}, DomainID: input.DomainID, AccountID: input.AccountID, TunnelID: input.TunnelID, ExpectedGeneration: input.ExpectedGeneration})
+		current, err = q.DeleteTunnelDomainV1(ctx, dbsqlc.DeleteTunnelDomainV1Params{Now: sql.NullTime{Time: input.Now, Valid: true}, QuarantineUntil: sql.NullTime{Time: input.Now.Add(endpoints.DomainQuarantine), Valid: true}, DomainID: input.DomainID, AccountID: input.AccountID, TunnelID: input.TunnelID, ExpectedGeneration: input.ExpectedGeneration})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrGenerationConflict
 		}
 		if err != nil {
 			return translate(err)
 		}
-		if err := tunnelcert.RevokeDurableCertificatesTx(ctx, tx, input.AccountID, input.TunnelID, input.DomainID, input.Now); err != nil {
+		if err := tunnelcert.RevokeDomainCertificatesTx(ctx, tx, input.AccountID, input.TunnelID, input.DomainID, input.Now); err != nil {
 			return err
 		}
 		current, err = q.GetTunnelDomainV1(ctx, dbsqlc.GetTunnelDomainV1Params{DomainID: input.DomainID, AccountID: input.AccountID, TunnelID: input.TunnelID})
@@ -1075,8 +1142,8 @@ func (r *SQLRepository) DeleteResourceDomain(ctx context.Context, input DomainRe
 		if err != nil {
 			return err
 		}
-		if err := recordResourceChange(ctx, q, resourceAuditInput{AuditEventID: input.AuditEventID, ParentAuditEventID: input.ParentAuditEventID, AccountID: input.AccountID,
-			ActorID: auditActorID(input.ActorID, input.AuditActorID), ActorType: input.ActorType, EventType: "domain.deleted", ParentEventType: "tunnel.domain_deleted",
+		if err := recordResourceChange(ctx, q, resourceAuditInput{AuditEventID: input.AuditEventID, AccountID: input.AccountID,
+			ActorID: auditActorID(input.ActorID, input.AuditActorID), ActorType: input.ActorType, EventType: "tunnel.domain_deleted",
 			ResourceType: "domain_binding", ResourceID: current.ID, TunnelID: input.TunnelID, OperationID: op.ID, IdempotencyKey: input.IdempotencyKey,
 			RequestID: input.RequestID, CorrelationID: input.CorrelationID, SourceMachineID: input.SourceMachineID, Now: input.Now,
 			Metadata: map[string]any{"state": "quarantined"}, Message: "domain binding and certificates revoked; user DNS preserved"}); err != nil {
@@ -1109,19 +1176,11 @@ func validateDomainRecord(input DomainRecord, requireGeneration bool) error {
 	return nil
 }
 
-func (r *SQLRepository) ListResourceTunnelLogs(ctx context.Context, accountID, tunnelID string, after int64, limit int) ([]dbsqlc.ListTunnelLogsV1Row, error) {
-	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(tunnelID) == "" || after < 0 || limit < 1 || limit > previewtunnelapi.MaximumPageLimit+1 {
+func (r *SQLRepository) ListResourceTunnelLogs(ctx context.Context, accountID, tunnelID string, after int64, limit int) ([]dbsqlc.TunnelLogEntry, error) {
+	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(tunnelID) == "" || after < 0 || limit < 1 || limit > tunnelapi.MaximumPageLimit+1 {
 		return nil, ErrInvalidInput
 	}
 	rows, err := r.db.Queries().ListTunnelLogsV1(ctx, dbsqlc.ListTunnelLogsV1Params{AccountID: accountID, TunnelID: nullableString(tunnelID), AfterSequence: sql.NullInt64{Int64: after, Valid: true}, RowLimit: int32(limit)})
-	return rows, translate(err)
-}
-
-func (r *SQLRepository) ListResourcePreviewLogs(ctx context.Context, accountID, previewID string, after int64, limit int) ([]dbsqlc.TunnelLogEntry, error) {
-	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(previewID) == "" || after < 0 || limit < 1 || limit > previewtunnelapi.MaximumPageLimit+1 {
-		return nil, ErrInvalidInput
-	}
-	rows, err := r.db.Queries().ListPreviewLogsV1(ctx, dbsqlc.ListPreviewLogsV1Params{AccountID: accountID, PreviewID: nullableString(previewID), AfterSequence: sql.NullInt64{Int64: after, Valid: true}, RowLimit: int32(limit)})
 	return rows, translate(err)
 }
 

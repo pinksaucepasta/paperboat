@@ -62,6 +62,10 @@ class Checks(unittest.TestCase):
         self.assertFalse(self.run_one(kind="http", url=self.base + "/ok", expect="other")["ok"])
         self.assertEqual(self.run_one(kind="http", url=self.base + "/down")["error"], "status 503")
 
+    def test_a_check_that_names_its_status_passes_on_that_one_only(self):
+        self.assertTrue(self.run_one(kind="http", url=self.base + "/down", status=503)["ok"])
+        self.assertEqual(self.run_one(kind="http", url=self.base + "/ok", status=404)["error"], "status 200")
+
     def test_release_metadata_must_not_be_expired(self):
         self.assertTrue(self.run_one(kind="tuf", url=self.base + "/tuf")["ok"])
         self.assertFalse(self.run_one(kind="tuf", url=self.base + "/tuf-old")["ok"])
@@ -318,6 +322,12 @@ class Nodes(unittest.TestCase):
         self.assertEqual(got[0]["url"], "https://relay.node.example.test:443/")
         self.assertEqual(sr.node_checks(self.NODES, {}), [c for c in got if c["kind"] == "relay"])  # no tunnel URL: no edge check, never a wrong one
 
+    def test_nodes_the_caller_read_are_used_as_they_are_with_their_key_and_status(self):
+        nodes = [{**self.NODES[0], "pin": "sha256//abc="}, self.NODES[1]]
+        cfg = {"nodes": nodes, "edge_check_url": "https://nobody.example.test/", "edge_status": 404}
+        relay, edge = sr.node_checks(sr.fetch_nodes(cfg), cfg)
+        self.assertEqual((relay["pin"], edge["status"]), ("sha256//abc=", 404))
+
     def test_runtime_base_domain_wires_carrier_tunnel_for_dns_edges_and_shared_relays(self):
         nodes = [
             {"id": "anvit", "role": "relay", "host": "anvit.node.example.test", "tcp_port": 443},
@@ -517,11 +527,11 @@ class Reporting(unittest.TestCase):
         return {"url": "http://example.test/api/probe", "vantage": "vantage-a", "key_file": key.name,
                 "net_urls": ["http://a.test", "http://b.test"], "checks": [{"unit": "api_health", "kind": "http", "url": "http://x.test"}]}
 
-    def test_a_preview_that_a_retry_served_does_not_count_against_the_public_page(self):
-        steps = [{"step": "preview", "ok": False, "recovered": True, "error": "first_attempt=404, ok after 2.1 s"},
+    def test_a_temporary_that_a_retry_served_does_not_count_against_the_public_page(self):
+        steps = [{"step": "temporary", "ok": False, "recovered": True, "error": "first_attempt=404, ok after 2.1 s"},
                  {"step": "edge_x", "ok": False, "error": "first_attempt=404, still failing after 20.0 s"}]
-        got = sr.step_results(steps, {"preview": "preview", "edge_x": "edge"})
-        self.assertEqual([(r["unit"], r["ok"]) for r in got], [("preview", True), ("edge", False)])
+        got = sr.step_results(steps, {"temporary": "temporary", "edge_x": "edge"})
+        self.assertEqual([(r["unit"], r["ok"]) for r in got], [("temporary", True), ("edge", False)])
         self.assertEqual(got[0]["error"], "")
 
     def test_steps_map_to_units_and_unknown_steps_are_dropped(self):

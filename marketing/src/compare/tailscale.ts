@@ -4,21 +4,24 @@ import { cells } from "./shared"
 // Every claim below was read on these pages on 2026-12-02. "No" means the page describes no such feature.
 const sources = {
   userspace: "https://tailscale.com/docs/concepts/userspace-networking",
-  ssh: "https://tailscale.com/kb/1193/tailscale-ssh",
-  console: "https://tailscale.com/kb/1216/tailscale-ssh-console",
+  ssh: "https://tailscale.com/docs/features/tailscale-ssh",
+  console: "https://tailscale.com/docs/features/tailscale-ssh/tailscale-ssh-console",
   recorder: "https://tailscale.com/docs/features/tsrecorder",
   pam: "https://tailscale.com/docs/privileged-access-management/what-is-tailscale-pam",
   pamS3: "https://tailscale.com/docs/privileged-access-management/how-to/session-recordings-s3",
-  taildrop: "https://tailscale.com/kb/1106/taildrop",
-  funnel: "https://tailscale.com/kb/1223/funnel",
-  serve: "https://tailscale.com/kb/1312/serve",
-  policy: "https://tailscale.com/kb/1337/policy-syntax",
-  keys: "https://tailscale.com/kb/1085/auth-keys",
-  api: "https://tailscale.com/kb/1101/api",
+  taildrop: "https://tailscale.com/docs/features/taildrop",
+  funnel: "https://tailscale.com/docs/features/tailscale-funnel",
+  serve: "https://tailscale.com/docs/features/tailscale-serve",
+  policy: "https://tailscale.com/docs/reference/syntax/policy-file",
+  keys: "https://tailscale.com/docs/features/access-control/auth-keys",
+  api: "https://tailscale.com/docs/reference/tailscale-api",
   cli: "https://tailscale.com/docs/reference/tailscale-cli",
   peer: "https://tailscale.com/docs/features/peer-relay",
-  derp: "https://tailscale.com/kb/1118/custom-derp-servers",
-  outage: "https://tailscale.com/kb/1091/what-happens-if-the-coordination-server-is-down",
+  derp: "https://tailscale.com/docs/reference/derp-servers/custom-derp-servers",
+  outage: "https://tailscale.com/docs/reference/coordination-server-down",
+  subnet: "https://tailscale.com/docs/features/subnet-routers",
+  exit: "https://tailscale.com/docs/features/exit-nodes",
+  ai: "https://tailscale.com/docs/develop-with-ai",
   download: "https://tailscale.com/download",
   pricing: "https://tailscale.com/pricing",
 }
@@ -27,11 +30,12 @@ export const tailscale: Product = {
   slug: "tailscale",
   label: "Tailscale",
   tagline: "Terminals that are still running when you come back, and secrets on every machine.",
-  description: "Tailscale connects your devices. Paperboat adds terminals that keep running, previews, files and secrets.",
+  description:
+    "Tailscale connects your devices. Paperboat adds terminals that keep running, tunnels, files and secrets.",
   verdict:
-    "Tailscale connects your devices into one private network and leaves the work to the tools you run on it. Paperboat is that work: terminals that keep running, files, secrets, previews and tunnels, and it runs next to Tailscale.",
+    "Tailscale connects your devices into one private network and leaves the work to the tools you run on it. Paperboat is that work: terminals that keep running, files, secrets and tunnels, and it runs next to Tailscale.",
   pickThem: [
-    "You need iPhones, iPads and tablets on the network: Tailscale has iOS and Android apps.",
+    "You need iPhones and iPads on the network: Tailscale has an iOS app, Paperboat does not yet.",
     "You need subnet routers and exit nodes that carry every app's traffic, UDP included.",
     "You want network-wide rules, with grants, ACLs and re-authentication for sensitive SSH.",
     "You want single sign-on on every plan, and free personal use for up to 6 users.",
@@ -86,7 +90,7 @@ export const tailscale: Product = {
     {
       label: "Run relays yourself",
       them: { text: "Peer relays; custom DERP servers in alpha", source: sources.peer },
-      us: "Relays and tunnel servers, every plan",
+      us: "Your own region: tunnels and relay, on every plan",
     },
     {
       label: "Price",
@@ -105,7 +109,7 @@ export const tailscale: Product = {
     },
     {
       title: "Public links on your own domains",
-      body: "Previews and permanent tunnels use your domain on every plan, with HTTP/1–3, gRPC, TLS passthrough and raw TCP and UDP, and a request inspector.",
+      body: "Tunnels use your domain on every plan, with HTTP/1–3, gRPC, TLS passthrough and a request inspector. TCP and UDP get an address and port of their own.",
     },
     {
       title: "Recordings on every plan",
@@ -128,7 +132,7 @@ export const tailscale: Product = {
     },
     {
       title: "A network for everything",
-      body: "Subnet routers and exit nodes carry every app's traffic, and every device gets a MagicDNS name. Paperboat publishes LAN hosts by name and address, over TCP and UDP, and its exit node serves browsers and apps that use a proxy.",
+      body: "Subnet routers and exit nodes carry every app's traffic, and every device gets a MagicDNS name. Paperboat publishes a whole network too, over TCP and UDP, but on a computer its exit node only serves browsers and apps that use a proxy.",
       source: sources.pricing,
     },
     {
@@ -143,7 +147,7 @@ export const tailscale: Product = {
     },
   ],
   together:
-    "Many people run both. Keep Tailscale for the network: iPhones, UDP, and exit nodes for every app. Use Paperboat on the machines you work on, for terminals that keep running, previews, files and secrets. Paperboat adds no network adapter, so the two don't conflict.",
+    "Many people run both. Keep Tailscale for the network: iPhones, and exit nodes that carry every app. Use Paperboat on the machines you work on, for terminals that keep running, tunnels, files and secrets. Paperboat adds no network adapter, so the two don't conflict.",
   cells: cells(sources, {
     terminal_persistent: ["No, a standard SSH session", "ssh"],
     terminal_replay: ["No", "ssh"],
@@ -161,15 +165,17 @@ export const tailscale: Product = {
     env_secrets: ["No", "pricing"],
     env_where: ["n/a"],
     config_sync: ["No", "pricing"],
-    preview_url: ["Yes, Funnel, one command (beta)", "funnel"],
-    preview_inspect: ["No", "funnel"],
-    preview_private: ["Yes, Serve, to your tailnet", "serve"],
+    tunnel_quick: ["Yes, Funnel, one command (beta)", "funnel"],
+    tunnel_inspect: ["No", "funnel"],
+    tunnel_private: ["Yes, Serve, to your tailnet", "serve"],
     tunnel_permanent: ["A ts.net name for each device", "funnel"],
     tunnel_domains: ["No, ts.net names only", "funnel"],
     tunnel_protocols: ["TLS on ports 443, 8443 and 10000", "funnel"],
     tunnel_dns: ["n/a, ts.net names only", "funnel"],
     private_network: ["Yes, peer-to-peer, with subnet routers", "pricing"],
     private_names: ["An HTTPS name per device, through Serve", "serve"],
+    network_subnet: ["Yes, subnet routers, on every plan", "subnet"],
+    network_exit: ["Yes, for every app, on every plan", "exit"],
     no_client: ["No, each device runs the Tailscale app", "download"],
     // 1.107: cmd/containerboot/settings.go:111 (TS_USERSPACE defaults to true) and 259-272 (what it then refuses)
     containers: ["Yes; without a TUN device, programs reach peers through a SOCKS5 or HTTP proxy", "userspace"],
@@ -188,6 +194,7 @@ export const tailscale: Product = {
     outage: ["Mostly, until device keys expire", "outage"],
     updates: ["No, an upgrade ends Tailscale SSH sessions", "ssh"],
     automation: ["Yes, a CLI with --json, and an API", "cli"],
+    mcp: ["For its docs only", "ai"],
     platforms: ["Linux, macOS, Windows, iOS, Android", "download"],
     pricing_model: ["Per user: $8 or $18 a month", "pricing"],
     free_tier: ["Personal: 6 users, non-commercial use", "pricing"],
@@ -203,20 +210,20 @@ export const tailscale: Product = {
   },
   switching: [
     {
-      text: "Install Paperboat on each machine with the one-line installer and sign in. Tailscale can stay where it is.",
+      text: "Install Paperboat on each machine with the one-command installer and sign in. Tailscale can stay where it is.",
     },
     {
       text: "Open a Paperboat terminal for work that must outlast the connection, and use pb ssh or the generated SSH host names where you used tailnet addresses.",
     },
     {
-      text: "Replace Funnel links with a preview or a tunnel on your own domain.",
-      code: "pb preview 3000",
+      text: "Replace Funnel links with a tunnel on your own domain.",
+      code: "pb 3000",
     },
     {
       text: "Move what you send with Taildrop to the machines' Inboxes, and put shared variables in ENV.",
     },
     {
-      text: "Publish the LAN hosts you use with pb service publish. Keep Tailscale for iPhones and exit nodes for every app, and remove it from a machine only when nothing depends on it.",
+      text: "Publish the LAN hosts or the network you use with pb service publish. Keep Tailscale for iPhones and exit nodes for every app, and remove it from a machine only when nothing depends on it.",
     },
   ],
   faq: [
@@ -226,7 +233,7 @@ export const tailscale: Product = {
     },
     {
       q: "Is Paperboat a replacement for my Tailscale network?",
-      a: "No. Paperboat gives you machines you work on, with terminals, files, secrets and links. It also reaches hosts on a machine's LAN, over TCP and UDP.",
+      a: "No. Paperboat gives you machines you work on, with terminals, files, secrets and links. It also reaches the network a machine is on, over TCP and UDP.",
     },
     {
       q: "Is Paperboat end-to-end encrypted like WireGuard?",

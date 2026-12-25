@@ -50,6 +50,9 @@ def broken(files: dict[str, str], exists) -> list[str]:
                 if not any(exists(Path(c)) for c in candidates):
                     found.append(f"{path}:{number}: {target}")
                 continue
+            if path == ".github/pull_request_template.md" and relative.startswith("../blob/main/"):
+                # Shown as a pull request's text, where the link starts at /<owner>/<repository>/pull/<number>.
+                relative = "/" + relative.removeprefix("../blob/main/")
             resolved = (Path(path).parent / relative) if not relative.startswith("/") else Path(relative.lstrip("/"))
             if not exists(Path(resolved.as_posix())):
                 found.append(f"{path}:{number}: {target}")

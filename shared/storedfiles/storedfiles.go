@@ -4,6 +4,7 @@ package storedfiles
 
 import (
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 	"time"
 )
@@ -17,7 +18,10 @@ const (
 	MaxSealedManifestBytes = 16384 + SealedManifestOverhead
 	SealedManifestOverhead = 32 + 12 + 16
 	MaxFiles               = 10
-	MachinePath            = "/v1/machine/stored-transfers"
+	// MaxSealedKeyBytes bounds a signed key sealed to one machine or account (cli/internal/environmente2ee stored_file.go):
+	// its claims name the recipient's public key, two ids and a digest.
+	MaxSealedKeyBytes = 640 + hybridkem.PublicKeySize + hybridkem.Overhead + 32
+	MachinePath       = "/v1/machine/stored-transfers"
 )
 
 // File is one entry of the sealed manifest. Only the sender, the recipient and
@@ -26,6 +30,8 @@ type File struct {
 	Basename string `json:"basename"`
 	Size     int64  `json:"size"`
 	SHA256   string `json:"sha256"`
+	// Directory says the bytes are the tar of a folder, which the receiver unpacks into a folder named Basename.
+	Directory bool `json:"directory,omitempty"`
 }
 
 // Declared reports whether files are the number of files and the total size the sender told the server.
@@ -58,9 +64,11 @@ type Metadata struct {
 type Delivery struct {
 	SourceMachineID string `json:"source_machine_id"`
 	SenderAccount   string `json:"sender_account"`
-	RequestID       string `json:"request_id"`
-	ManifestDigest  string `json:"manifest_digest"`
-	SealedManifest  []byte `json:"sealed_manifest"`
+	// Held: the sealed parts come from the machine that kept them, not from a bucket.
+	Held           bool   `json:"held,omitempty"`
+	RequestID      string `json:"request_id"`
+	ManifestDigest string `json:"manifest_digest"`
+	SealedManifest []byte `json:"sealed_manifest"`
 	// FileCount and TotalBytes are the request row's: the opened manifest must match both.
 	FileCount  int      `json:"file_count"`
 	TotalBytes int64    `json:"total_bytes"`

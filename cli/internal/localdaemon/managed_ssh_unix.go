@@ -30,6 +30,8 @@ type ManagedSSHConfig struct {
 	Executable           string
 	OwnerUID             uint32
 	InheritedAgentSocket string
+	// MachineDomains are the domains machine names work under here (daemoncmd Coordinator.MachineDomains).
+	MachineDomains func(ctx context.Context, machines []api.UserMachine) []sshnames.Domain
 }
 
 type ManagedSSHRuntime struct {
@@ -74,12 +76,12 @@ func StartManagedSSH(ctx context.Context, cfg ManagedSSHConfig, machines []api.U
 	clientConfiguration := cachedClientConfiguration(client.ClientConfiguration, func() time.Time { return clientConfigurationNow() })
 	install := func(refreshCtx context.Context, machines []api.UserMachine) error {
 		// The endings come from discovery and may change: read at most every clientConfigurationTTL.
-		names, err := managedSSHNames(refreshCtx, clientConfiguration)
+		names, err := cfg.names(refreshCtx, clientConfiguration, machines)
 		if err != nil {
 			return err
 		}
 		knownHosts := filepath.Join(cfg.RuntimeDirectory, ManagedSSHKnownHostsFile)
-		if err := atomicfile.Write(knownHosts, managedSSHKnownHosts(machines, names), atomicfile.CurrentOwnerOptions(0o600)); err != nil {
+		if err := atomicfile.Write(knownHosts, managedSSHKnownHosts(machines, names), atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, Volatile: true}); err != nil {
 			return fmt.Errorf("write managed SSH known hosts: %w", err)
 		}
 		result, err := managedssh.InstallOpenSSHConfig(managedssh.OpenSSHConfig{

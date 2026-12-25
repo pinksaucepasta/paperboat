@@ -42,12 +42,13 @@ VALUES($1,$1,decode(md5($2)||md5($2),'hex'),decode(md5($1)||md5($1),'hex'),'fixt
 	exec(`INSERT INTO paperboat.edge_dns_publications(hostname,owner_id,resource_generation,readiness_version,observed_at,publication_generation,desired_addresses,state,created_at,updated_at)
 VALUES($1,$2,1,'test',now(),1,'["192.0.2.20"]','verified',now(),now())`, host, "selfhost_node_tunnel:"+label)
 	t.Cleanup(func() { exec(`DELETE FROM paperboat.edge_dns_publications WHERE hostname=$1`, host) })
+	allOwn := false // whether every signed relay counts as the account's own
 	signedTunnels := func() map[string]string {
 		t.Helper()
 		f.service.nodes.mu.Lock()
 		delete(f.service.nodes.entries, f.account) // relayNodes caches per account
 		f.service.nodes.mu.Unlock()
-		rows, err := f.service.relayNodes(context.Background(), f.account, f.now)
+		rows, err := f.service.relayNodes(context.Background(), f.service.store.SQL(), f.account, f.now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -71,7 +72,9 @@ VALUES($1,$2,1,'test',now(),1,'["192.0.2.20"]','verified',now(),now())`, host, "
 			t.Fatalf("decode %v, check %v", err, claims.Check(f.now))
 		}
 		got := map[string]string{}
+		allOwn = true
 		for _, n := range claims.Nodes {
+			allOwn = allOwn && n.SelfHosted()
 			got[n.NodeID] = n.TunnelURL
 		}
 		return got
@@ -84,5 +87,13 @@ VALUES($1,$2,1,'test',now(),1,'["192.0.2.20"]','verified',now(),now())`, host, "
 	exec(`UPDATE paperboat.control_tunnel_nodes SET tls_spki_sha256=NULL WHERE id=$1`, shared)
 	if got := signedTunnels(); got[shared] != "" {
 		t.Fatalf("an unpinned relay was signed a tunnel URL: %v", got)
+	}
+	if allOwn {
+		t.Fatal("a managed relay was announced as the account's own")
+	}
+	// Where the relays are the server owner's own, an Unlimited transfer may cross every one.
+	f.service.UseOwnRelays()
+	if signedTunnels(); !allOwn {
+		t.Fatal("a relay of a server with its own accounts was announced as managed")
 	}
 }

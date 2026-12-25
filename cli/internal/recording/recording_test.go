@@ -2,21 +2,21 @@ package recording
 
 import (
 	"bytes"
-	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 	"strings"
 	"testing"
 	"time"
 )
 
-func teamKey(t *testing.T) *ecdh.PrivateKey {
+func teamKey(t *testing.T) hybridkemtest.Key {
 	t.Helper()
-	key, err := ecdh.X25519().GenerateKey(rand.Reader)
+	key, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +29,7 @@ func TestSegmentRoundTripAndTamper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sealed, err := SealDataKey(team.PublicKey().Bytes(), "rec_1", 3, dataKey)
+	sealed, err := SealDataKey(team.Public, "rec_1", 3, dataKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,14 +47,14 @@ func TestSegmentRoundTripAndTamper(t *testing.T) {
 	if err != nil || header.Index != 2 || !header.Final {
 		t.Fatalf("header %+v %v", header, err)
 	}
-	opened, err := OpenDataKey(team.Bytes(), "rec_1", 3, header.SealedKey)
+	opened, err := OpenDataKey(team.Private, "rec_1", 3, header.SealedKey)
 	if err != nil || !bytes.Equal(opened, dataKey) {
 		t.Fatal("data key did not open")
 	}
-	if _, err := OpenDataKey(team.Bytes(), "rec_2", 3, header.SealedKey); err == nil {
+	if _, err := OpenDataKey(team.Private, "rec_2", 3, header.SealedKey); err == nil {
 		t.Fatal("a sealed key opened for another recording")
 	}
-	if _, err := OpenDataKey(teamKey(t).Bytes(), "rec_1", 3, header.SealedKey); err == nil {
+	if _, err := OpenDataKey(teamKey(t).Private, "rec_1", 3, header.SealedKey); err == nil {
 		t.Fatal("a sealed key opened with another team key")
 	}
 	_, got, err := OpenSegment(file, dataKey)
@@ -75,6 +75,9 @@ func TestSegmentRoundTripAndTamper(t *testing.T) {
 			t.Fatal("tampered segment opened")
 		}
 	}
+	if _, err := NewReader(team.Private, "rec_1", 3).Open(append([]byte("PBREC1\n"), file[len(Magic):]...)); !errors.Is(err, ErrOldFormat) {
+		t.Fatalf("a segment of the format before = %v", err)
+	}
 }
 
 func TestHeaderLineIsAsciicastV2(t *testing.T) {
@@ -91,7 +94,7 @@ func newBundle(t *testing.T) (Bundle, []byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Bundle{Private: private.Bytes(), Signing: signing}, private.PublicKey().Bytes()
+	return Bundle{Private: private.Private, Signing: signing}, private.Public
 }
 
 // A viewer holds generation 3's bundle; the chain opens generation 1, whose key sealed an old
@@ -102,24 +105,24 @@ func TestRecordingKeyOpensThroughTheChain(t *testing.T) {
 	second, secondPublic := newBundle(t)
 	third, thirdPublic := newBundle(t)
 	_ = firstPublic
-	copy3, err := SealBundle(viewer.PublicKey().Bytes(), "team_1", 3, third)
+	copy3, err := SealBundle(viewer.Public, "team_1", 3, third)
 	if err != nil {
 		t.Fatal(err)
 	}
 	link3, _ := SealBundle(thirdPublic, "team_1", 2, second)
 	link2, _ := SealBundle(secondPublic, "team_1", 1, first)
 	chain := []ChainLink{{Generation: 3, SealedPrevious: link3}, {Generation: 2, SealedPrevious: link2}}
-	got, err := OpenRecordingKey(viewer.Bytes(), "team_1", 3, copy3, chain, 1)
+	got, err := OpenRecordingKey(viewer.Private, "team_1", 3, copy3, chain, 1)
 	if err != nil || !bytes.Equal(got, first.Private) {
 		t.Fatalf("generation 1 key %v", err)
 	}
-	if got, err := OpenRecordingKey(viewer.Bytes(), "team_1", 3, copy3, nil, 3); err != nil || !bytes.Equal(got, third.Private) {
+	if got, err := OpenRecordingKey(viewer.Private, "team_1", 3, copy3, nil, 3); err != nil || !bytes.Equal(got, third.Private) {
 		t.Fatalf("current key %v", err)
 	}
-	if _, err := OpenRecordingKey(viewer.Bytes(), "team_2", 3, copy3, chain, 3); err == nil {
+	if _, err := OpenRecordingKey(viewer.Private, "team_2", 3, copy3, chain, 3); err == nil {
 		t.Fatal("a copy opened for another team")
 	}
-	if _, err := OpenRecordingKey(viewer.Bytes(), "team_1", 3, copy3, chain[:1], 1); err == nil {
+	if _, err := OpenRecordingKey(viewer.Private, "team_1", 3, copy3, chain[:1], 1); err == nil {
 		t.Fatal("a missing chain link was skipped")
 	}
 }
@@ -129,7 +132,7 @@ func TestRecordingKeyOpensThroughTheChain(t *testing.T) {
 func TestReaderFollowsTheSegmentChain(t *testing.T) {
 	team := teamKey(t)
 	dataKey, _ := NewDataKey()
-	sealed, _ := SealDataKey(team.PublicKey().Bytes(), "rec_1", 2, dataKey)
+	sealed, _ := SealDataKey(team.Public, "rec_1", 2, dataKey)
 	var files [][]byte
 	previous := ""
 	for i := range 3 {
@@ -141,7 +144,7 @@ func TestReaderFollowsTheSegmentChain(t *testing.T) {
 		previous = hex.EncodeToString(digest[:])
 		files = append(files, file)
 	}
-	reader := NewReader(team.Bytes(), "rec_1", 2)
+	reader := NewReader(team.Private, "rec_1", 2)
 	for i, file := range files {
 		if _, err := reader.Open(file); err != nil {
 			t.Fatalf("segment %d: %v", i, err)
@@ -154,7 +157,7 @@ func TestReaderFollowsTheSegmentChain(t *testing.T) {
 		t.Fatal("a segment after the final one opened")
 	}
 	for name, order := range map[string][]int{"dropped": {0, 2}, "repeated": {0, 0}, "reordered": {1}} {
-		reader := NewReader(team.Bytes(), "rec_1", 2)
+		reader := NewReader(team.Private, "rec_1", 2)
 		var err error
 		for _, i := range order {
 			if _, err = reader.Open(files[i]); err != nil {
@@ -165,7 +168,7 @@ func TestReaderFollowsTheSegmentChain(t *testing.T) {
 			t.Fatalf("%s segments opened", name)
 		}
 	}
-	if _, err := NewReader(team.Bytes(), "rec_2", 2).Open(files[0]); err == nil {
+	if _, err := NewReader(team.Private, "rec_2", 2).Open(files[0]); err == nil {
 		t.Fatal("another recording's segment opened")
 	}
 }
@@ -194,15 +197,15 @@ func TestRotateMakesASignedSuccessorThatKeepsOldRecordingsReadable(t *testing.T)
 	if wire.VerifyRotation("team_1", gen1, forged) {
 		t.Fatal("a signature by the new key itself verified: only generation 1's signing key may replace it")
 	}
-	copy2, err := SealBundle(member.PublicKey().Bytes(), "team_1", 2, rotation.Bundle)
+	copy2, err := SealBundle(member.Public, "team_1", 2, rotation.Bundle)
 	if err != nil {
 		t.Fatal(err)
 	}
 	chain := []ChainLink{{Generation: 2, SealedPrevious: rotation.SealedPrevious}}
-	if got, err := OpenRecordingKey(member.Bytes(), "team_1", 2, copy2, chain, 1); err != nil || !bytes.Equal(got, first.Private) {
+	if got, err := OpenRecordingKey(member.Private, "team_1", 2, copy2, chain, 1); err != nil || !bytes.Equal(got, first.Private) {
 		t.Fatalf("a recording made under generation 1 must stay readable through the chain: %v", err)
 	}
-	if got, err := OpenRecordingKey(member.Bytes(), "team_1", 2, copy2, nil, 2); err != nil || !bytes.Equal(got, rotation.Bundle.Private) {
+	if got, err := OpenRecordingKey(member.Private, "team_1", 2, copy2, nil, 2); err != nil || !bytes.Equal(got, rotation.Bundle.Private) {
 		t.Fatalf("the new generation opens with the member's copy: %v", err)
 	}
 	if _, err := Rotate("", 1, first, nil); err == nil {
@@ -220,7 +223,7 @@ func TestReplaceKeyForACallerWhoHoldsTheCurrentKey(t *testing.T) {
 	caller, other := teamKey(t), teamKey(t)
 	first, firstPublic := newBundle(t)
 	gen1 := wire.Key{Generation: 1, PublicKey: firstPublic, SigningPublicKey: ed25519.PrivateKey(first.Signing).Public().(ed25519.PublicKey)}
-	copy1, err := SealBundle(caller.PublicKey().Bytes(), "team_1", 1, first)
+	copy1, err := SealBundle(caller.Public, "team_1", 1, first)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,12 +231,12 @@ func TestReplaceKeyForACallerWhoHoldsTheCurrentKey(t *testing.T) {
 		Key:   &gen1,
 		MyKey: &wire.SealedKey{Generation: 1, Sealed: copy1},
 		Viewers: []wire.Viewer{
-			{AccountID: "caller", SharingPublicKey: caller.PublicKey().Bytes(), HasGrant: true},
-			{AccountID: "other", SharingPublicKey: other.PublicKey().Bytes()},
+			{AccountID: "caller", SharingPublicKey: caller.Public, HasGrant: true},
+			{AccountID: "other", SharingPublicKey: other.Public},
 			{AccountID: "novault"},
 		},
 	}
-	request, err := ReplaceKey(caller.Bytes(), "team_1", state)
+	request, err := ReplaceKey(caller.Private, "team_1", state)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +247,7 @@ func TestReplaceKeyForACallerWhoHoldsTheCurrentKey(t *testing.T) {
 		t.Fatalf("grants %+v", request.Grants)
 	}
 	chain := []ChainLink{{Generation: 2, SealedPrevious: request.SealedPrevious}}
-	if got, err := OpenRecordingKey(other.Bytes(), "team_1", 2, request.Grants[1].Sealed, chain, 1); err != nil || !bytes.Equal(got, first.Private) {
+	if got, err := OpenRecordingKey(other.Private, "team_1", 2, request.Grants[1].Sealed, chain, 1); err != nil || !bytes.Equal(got, first.Private) {
 		t.Fatalf("another member opens an old recording through the chain: %v", err)
 	}
 	// No copy, a copy of an older generation, or a copy sealed to another vault: nobody can sign the next key.
@@ -253,11 +256,11 @@ func TestReplaceKeyForACallerWhoHoldsTheCurrentKey(t *testing.T) {
 		"older copy": {Key: &wire.Key{Generation: 2, PublicKey: firstPublic, SigningPublicKey: gen1.SigningPublicKey, RotationSignature: make([]byte, 64)}, MyKey: state.MyKey, Viewers: state.Viewers},
 		"no viewers": {Key: &gen1, MyKey: state.MyKey},
 	} {
-		if _, err := ReplaceKey(caller.Bytes(), "team_1", bad); err == nil {
+		if _, err := ReplaceKey(caller.Private, "team_1", bad); err == nil {
 			t.Fatalf("%s: a key was made", name)
 		}
 	}
-	if _, err := ReplaceKey(other.Bytes(), "team_1", state); err == nil {
+	if _, err := ReplaceKey(other.Private, "team_1", state); err == nil {
 		t.Fatal("a copy sealed to another vault was opened")
 	}
 }
@@ -274,7 +277,7 @@ func TestResetKeyIsSignedByTheOwnersWriterKeyAndSealsOnlyTheNewKey(t *testing.T)
 	viewer, noVault := teamKey(t), "novault"
 	first, firstPublic := newBundle(t)
 	gen1 := wire.Key{Generation: 1, PublicKey: firstPublic, SigningPublicKey: ed25519.PrivateKey(first.Signing).Public().(ed25519.PublicKey), ResetPublicKey: ownerPub}
-	state := wire.KeyState{Key: &gen1, Viewers: []wire.Viewer{{AccountID: "v", SharingPublicKey: viewer.PublicKey().Bytes()}, {AccountID: noVault}}}
+	state := wire.KeyState{Key: &gen1, Viewers: []wire.Viewer{{AccountID: "v", SharingPublicKey: viewer.Public}, {AccountID: noVault}}}
 	request, err := ResetKey(seed, "team_1", state)
 	if err != nil {
 		t.Fatal(err)
@@ -285,10 +288,10 @@ func TestResetKeyIsSignedByTheOwnersWriterKeyAndSealsOnlyTheNewKey(t *testing.T)
 	if len(request.SealedPrevious) != 0 || len(request.Grants) != 1 || request.Grants[0].AccountID != "v" {
 		t.Fatalf("a reset seals only the new key for viewers with a vault: %+v", request)
 	}
-	if got, err := OpenRecordingKey(viewer.Bytes(), "team_1", 2, request.Grants[0].Sealed, nil, 2); err != nil || len(got) != 32 {
+	if got, err := OpenRecordingKey(viewer.Private, "team_1", 2, request.Grants[0].Sealed, nil, 2); err != nil || len(got) != 32 {
 		t.Fatalf("a viewer opens the new generation: %v", err)
 	}
-	if _, err := OpenRecordingKey(viewer.Bytes(), "team_1", 2, request.Grants[0].Sealed, nil, 1); err == nil {
+	if _, err := OpenRecordingKey(viewer.Private, "team_1", 2, request.Grants[0].Sealed, nil, 1); err == nil {
 		t.Fatal("generation 1 opened after a reset: there must be no link to it")
 	}
 	otherSeed := make([]byte, ed25519.SeedSize)
@@ -305,7 +308,7 @@ func TestResetKeyIsSignedByTheOwnersWriterKeyAndSealsOnlyTheNewKey(t *testing.T)
 	if _, err := ResetKey(seed, "team_1", wire.KeyState{Viewers: state.Viewers}); !errors.Is(err, ErrNoKey) {
 		t.Fatalf("reset with no key: %v", err)
 	}
-	if _, err := ReplaceKey(viewer.Bytes(), "team_1", wire.KeyState{Viewers: state.Viewers}); !errors.Is(err, ErrNoKey) {
+	if _, err := ReplaceKey(viewer.Private, "team_1", wire.KeyState{Viewers: state.Viewers}); !errors.Is(err, ErrNoKey) {
 		t.Fatalf("replace with no key: %v", err)
 	}
 }

@@ -231,10 +231,19 @@ func (c *Client) ReplaceAliases(ctx context.Context, aliases map[string]string) 
 	return err
 }
 
-// SetPreviewPAC registers the PAC the guard serves this OS user's browser; empty withdraws it. The guard also drops
+// ReplacePrivateDomains sends every private domain of the daemon's workspace. The guard proves each one; Status says how it went.
+func (c *Client) ReplacePrivateDomains(ctx context.Context, domains []string) error {
+	_, file, err := c.exchange(ctx, request{Operation: "private_domains", Domains: domains})
+	if file != nil {
+		file.Close()
+	}
+	return err
+}
+
+// SetLeasePAC registers the PAC the guard serves this OS user's browser; empty withdraws it. The guard also drops
 // it when this connection closes.
-func (c *Client) SetPreviewPAC(ctx context.Context, body string) error {
-	_, file, err := c.exchange(ctx, request{Operation: "preview_pac", PAC: body})
+func (c *Client) SetLeasePAC(ctx context.Context, body string) error {
+	_, file, err := c.exchange(ctx, request{Operation: "tunnel_pac", PAC: body})
 	if file != nil {
 		file.Close()
 	}

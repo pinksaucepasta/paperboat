@@ -73,17 +73,20 @@ func (m *Manager) recoverSessions(ctx context.Context) error {
 			return err
 		}
 		inputJournal := NewBoundedInputJournal(record.Generation, m.config.MaxInputDecisions)
-		session := &managedSession{id: record.ID, name: record.Name, command: pty.Command{Path: record.CommandPath, Args: record.CommandArgs, Env: record.CommandEnv, CWD: record.CWD, Dimensions: pty.Dimensions{Columns: record.Columns, Rows: record.Rows}}, lifecycle: lifecycle, persistedState: recovered, history: retained, fanout: NewFanout(), inputs: inputJournal, participants: make(map[string]Participant), sizes: newWindowSizes()}
+		session := &managedSession{id: record.ID, name: record.Name, command: pty.Command{Path: record.CommandPath, Args: record.CommandArgs, Env: record.CommandEnv, CWD: record.CWD, Dimensions: pty.Dimensions{Columns: record.Columns, Rows: record.Rows}}, lifecycle: lifecycle, persistedState: recovered, history: retained, archive: &terminalArchive{budget: m.archives}, fanout: NewFanout(), inputs: inputJournal, participants: make(map[string]Participant), sizes: newWindowSizes()}
 		if record.ExitCode != nil {
 			session.exit = &pty.ExitResult{Code: *record.ExitCode, Signal: record.ExitSignal}
 			if record.ExitedAt != nil {
 				session.exit.ExitedAt = *record.ExitedAt
 			}
 		}
-		if _, duplicate := m.sessions[record.ID]; duplicate || m.names[record.Name] != "" {
+		if _, duplicate := m.sessions[record.ID]; duplicate {
 			return ErrInvalidSession
 		}
-		m.sessions[record.ID], m.names[record.Name] = session, record.ID
+		m.sessions[record.ID] = session
+		if !m.nameTakenLocked(record.Name, record.ID) {
+			m.names[record.Name] = record.ID
+		}
 	}
 	return nil
 }

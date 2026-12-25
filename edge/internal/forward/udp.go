@@ -24,7 +24,7 @@ import (
 // UDPInjector serves the clients a peer has for a public UDP tunnel this node holds. It refuses with an error before it
 // calls accept; once it returns nil it owns stream. trusted are clients whose address the peer has seen proven.
 type UDPInjector interface {
-	InjectUDP(stream io.ReadWriteCloser, mux *udpflow.Mux, id udpflow.ID, port uint16, trusted []netip.AddrPort, accept func() error) error
+	InjectUDP(stream io.ReadWriteCloser, mux *udpflow.Mux, id udpflow.ID, port nodemesh.EntryPort, trusted []netip.AddrPort, accept func() error) error
 }
 
 const (
@@ -54,11 +54,11 @@ type companionHello struct {
 var errOtherProcess = errors.New("another process of the peer answers its UDP port")
 
 // UDPPorts lists the public UDP ports some peer holds a tunnel for.
-func (m *Mesh) UDPPorts() []uint16 { return m.dir.ports(nodemesh.ParseUDPKey) }
+func (m *Mesh) UDPPorts() []nodemesh.EntryPort { return m.dir.ports(nodemesh.ParseUDPKey) }
 
 // ForwardUDP opens a channel to a node that holds the UDP tunnel of port. handler takes the replies. ctx bounds only the
 // opening. trusted are the clients this node has seen proven, which a holder that just took over could not know.
-func (m *Mesh) ForwardUDP(ctx context.Context, port uint16, trusted []netip.AddrPort, handler udpflow.Handler) (*udpflow.Channel, error) {
+func (m *Mesh) ForwardUDP(ctx context.Context, port nodemesh.EntryPort, trusted []netip.AddrPort, handler udpflow.Handler) (*udpflow.Channel, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*(m.cfg.DialTimeout+m.cfg.OpenTimeout))
 	defer cancel()
 	key := nodemesh.UDPKey(port)
@@ -98,7 +98,7 @@ func (m *Mesh) ForwardUDP(ctx context.Context, port uint16, trusted []netip.Addr
 	return nil, last
 }
 
-func (m *Mesh) openUDP(ctx context.Context, l *link, mux *udpflow.Mux, h Holder, port uint16, trusted []netip.AddrPort, handler udpflow.Handler) (*udpflow.Channel, error) {
+func (m *Mesh) openUDP(ctx context.Context, l *link, mux *udpflow.Mux, h Holder, port nodemesh.EntryPort, trusted []netip.AddrPort, handler udpflow.Handler) (*udpflow.Channel, error) {
 	ctx, cancel := context.WithTimeout(ctx, m.cfg.OpenTimeout)
 	defer cancel()
 	st, err := l.sess.OpenStream(ctx)
@@ -114,7 +114,7 @@ func (m *Mesh) openUDP(ctx context.Context, l *link, mux *udpflow.Mux, h Holder,
 	err = writeStreamKind(st, streamUDP)
 	if err == nil {
 		_ = st.SetWriteDeadline(time.Now().Add(m.cfg.OpenTimeout))
-		err = nodemesh.WriteMessage(st, nodemesh.OpenUDP{V: 1, Port: port, From: m.cfg.NodeID, Hop: nodemesh.ForwardHop, Channel: id, Datagrams: mux != nil, Trusted: trusted})
+		err = nodemesh.WriteMessage(st, nodemesh.OpenUDP{V: 1, Entry: port.Entry, Port: port.Port, From: m.cfg.NodeID, Hop: nodemesh.ForwardHop, Channel: id, Datagrams: mux != nil, Trusted: trusted})
 	}
 	if err == nil {
 		err = nodemesh.ReadMessage(st, &ack)
@@ -148,11 +148,12 @@ func (m *Mesh) serveUDP(l *link, st *yamux.Stream) {
 		_ = nodemesh.WriteMessage(st, nodemesh.OpenAck{Refusal: reason})
 		_ = st.Close()
 	}
+	port := nodemesh.EntryPort{Entry: open.Entry, Port: open.Port}
 	switch {
 	case err != nil || open.Validate() != nil || open.From != l.peer.NodeID:
 		refuse(nodemesh.RefusalBadRequest)
 		return
-	case !m.PeerCurrent(l.peer) || m.cfg.UDPInjector == nil || !m.holds(nodemesh.UDPKey(open.Port)):
+	case !m.PeerCurrent(l.peer) || m.cfg.UDPInjector == nil || !m.holds(nodemesh.UDPKey(port)):
 		refuse(nodemesh.RefusalNotHolder)
 		return
 	}
@@ -167,7 +168,7 @@ func (m *Mesh) serveUDP(l *link, st *yamux.Stream) {
 	}
 	stream := &releasedStream{Stream: st, release: release}
 	accepted := false
-	err = m.cfg.UDPInjector.InjectUDP(stream, mux, udpflow.IDOf(open.Channel), open.Port, open.Trusted, func() error {
+	err = m.cfg.UDPInjector.InjectUDP(stream, mux, udpflow.IDOf(open.Channel), port, open.Trusted, func() error {
 		accepted = true
 		_ = st.SetWriteDeadline(time.Now().Add(writeDeadline))
 		defer st.SetWriteDeadline(time.Time{})

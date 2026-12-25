@@ -226,3 +226,23 @@ func TestCovEnrollPairLoginEnrollmentFailureNotesTheUnfinishedRecord(t *testing.
 		t.Fatalf("bootstrap failure not shown on stderr: %q", errOut.String())
 	}
 }
+
+// pb login --name and --ssh-port reach the pairing that adds this computer.
+func TestPairLoginEnrollmentPassesNameAndSSHPort(t *testing.T) {
+	covEnrollPairState(t)
+	var captured []string
+	covEnrollPairExecute(t, func(_ context.Context, args []string, _ io.Reader, _, _ io.Writer) int {
+		captured = append([]string(nil), args...)
+		return 1 // only the arguments matter here
+	})
+	set := flag.NewFlagSet("login", flag.ContinueOnError)
+	set.Bool("json", false, "")
+	set.String("name", "studio", "")
+	set.Uint("ssh-port", 2222, "")
+	c := command.NewContext(set, strings.NewReader(""))
+	c.Context, c.Writer, c.ErrWriter = t.Context(), &bytes.Buffer{}, &bytes.Buffer{}
+	_ = pairLoginEnrollment(c, "https://api.example.test", &config.LoginEnrollment{BootstrapToken: "one-shot-token", ExpiresAt: time.Now().Add(10 * time.Minute)})
+	if got := strings.Join(captured, " "); !strings.HasSuffix(got, " --name studio --ssh-port 2222") {
+		t.Fatalf("bootstrap args=%q", got)
+	}
+}

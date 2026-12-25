@@ -159,8 +159,10 @@
     // Every token of one state, across the server's pages.
     const all = async (state) => {
       const found = []
-      for (let cursor = ""; ; ) {
-        const page = (await call(`${base}/api-tokens?limit=50&state=${state}${cursor && `&cursor=${encodeURIComponent(cursor)}`}`)).data
+      for (let cursor = ""; ;) {
+        const page = (
+          await call(`${base}/api-tokens?limit=50&state=${state}${cursor && `&cursor=${encodeURIComponent(cursor)}`}`)
+        ).data
         found.push(...page.api_tokens)
         if (!(cursor = page.next_cursor)) return found
       }
@@ -169,17 +171,28 @@
     document.querySelector('main a[href$="/access/tokens/new"]').click()
     type(await until(() => document.querySelector("#token-name")), name)
     ;(await until(() => button(document, (t) => t === "Create token"))).click()
-    pass("an unfinished form says what is missing", Boolean(await until(() => /Choose what the token can do/.test(document.querySelector("main").innerText))))
-    ;[...document.querySelectorAll('[role=radiogroup][aria-label="Access"] label')].find((l) => l.textContent.startsWith("Custom")).click()
+    pass(
+      "an unfinished form says what is missing",
+      Boolean(await until(() => /Choose what the token can do/.test(document.querySelector("main").innerText))),
+    )
+    ;[...document.querySelectorAll('[role=radiogroup][aria-label="Access"] label')]
+      .find((l) => l.textContent.startsWith("Custom"))
+      .click()
     const allow = await until(() => document.querySelector('[role=checkbox][aria-label="Run commands"]'))
-    pass("the scope picker lists machines and actions", Boolean(allow) && Boolean(document.querySelector('[role=radiogroup][aria-label="Machines"]')))
+    pass(
+      "the scope picker lists machines and actions",
+      Boolean(allow) && Boolean(document.querySelector('[role=radiogroup][aria-label="Machines"]')),
+    )
     allow.click()
     await until(() => allow.getAttribute("aria-checked") === "true")
     ;(await until(() => button(document, (t) => t === "Create token"))).click()
-    const secret = await until(() => document.querySelector("[data-token-secret] [data-secret]")?.textContent)
+    const secret = await until(() => document.querySelector("main [data-secret]")?.textContent)
     pass("the secret is shown once", /^pbat_/.test((secret ?? "").trim()))
     pass("it says it is not shown again", /won’t see it again/.test(document.querySelector("main").innerText))
-    ;[...document.querySelectorAll("main a")].find((a) => a.textContent.trim() === "Done").click()
+    const done = () => button(document.querySelector("main"), (t) => t === "Done")
+    pass("Done waits for “I saved it”", done().disabled)
+    ;[...document.querySelectorAll("main label")].find((l) => l.textContent.trim() === "I saved it").click()
+    ;(await until(() => done() && !done().disabled && done())).click()
     const row = await until(() => document.querySelector(`[data-token="${name}"]`))
     pass("the new token is listed", Boolean(row))
     const created = (await all("active")).find((t) => t.name === name)
@@ -193,7 +206,13 @@
     // A revoked token leaves the list; the "Revoked and expired" filter has it.
     const gone = await until(() => !document.querySelector(`[data-token="${name}"]`))
     button(document, (t) => t === "Filter").click()
-    ;(await until(() => [...document.querySelectorAll("[role=menuitemradio]")].find((item) => item.textContent.trim() === "Revoked and expired"))).click()
+    ;(
+      await until(() =>
+        [...document.querySelectorAll("[role=menuitemradio]")].find(
+          (item) => item.textContent.trim() === "Revoked and expired",
+        ),
+      )
+    ).click()
     const revoked = await until(() => {
       button(document, (t) => t === "Load more")?.click()
       return /Revoked/.test(document.querySelector(`[data-token="${name}"]`)?.innerText ?? "")

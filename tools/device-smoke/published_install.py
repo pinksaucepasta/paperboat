@@ -36,7 +36,7 @@ def main():
     try:
         p.confirmed_command(staged, '--workspace', 'personal', 'machine', 'revoke', before['machine_id'])
         removed = True
-        p.invoke(staged, 'uninstall', '--confirmation', 'UNINSTALL PAPERBOAT', '--hostname', p.hostname(binary), '--json', raw=True, terminal=True, password=password)
+        p.invoke(staged, 'uninstall', '--yes', '--json', raw=True, terminal=True, password=password)
         if winhost.device():  # the removal finishes after the command returns
             p.inventory(None, inbox, installed=False, password=None)
         p.run_published(binary, command, directory, password)

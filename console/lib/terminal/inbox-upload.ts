@@ -1,7 +1,14 @@
 import { api, apiAction, ApiError } from "@/lib/api"
+import { filesFor } from "@/lib/folder-upload"
+import { keepPage } from "@/lib/keep-page"
 import { connectConfig, identityMatchesPin, verifyTicketKey, type RootPin } from "@/lib/terminal/browser-root-key"
 import { validTicketSubprotocols } from "@/lib/terminal/browser-ticket"
-import { loadBrowserTerminal, type BrowserTerminalAPI, type BrowserTerminalEvent } from "@/lib/terminal/browser-terminal-wasm"
+import {
+  loadBrowserTerminal,
+  type BrowserTerminalAPI,
+  type BrowserTerminalEvent,
+  type UploadSource,
+} from "@/lib/terminal/browser-terminal-wasm"
 import { terminalCloseCodes, ticketCloseCode, workerCloseCode } from "@/lib/terminal/close-codes"
 import {
   FILE_TRANSFER_MAX_BATCH_FILES,
@@ -35,7 +42,8 @@ export type Ticket<Role extends string = TerminalRole> = {
   root_fingerprint: string
 }
 
-export type ConnectionSession = { id: string; machineId: string }
+/** name: what the person calls the terminal; the machine seals it into a recording made of it. */
+export type ConnectionSession = { id: string; machineId: string; name?: string }
 
 /**
  * Checks a ticket against what it was asked for and the machine's pinned key; builds the worker's connect config. A
@@ -78,6 +86,7 @@ async function ticketConnectConfig(
       session.id
         ? {
             terminal_session_id: session.id,
+            terminal_name: session.name,
             role: ticket.role,
             from_sequence: fromSequence,
             // A first attach joins at the live boundary; a reattach from the page's sequence asks the host to resume.
@@ -142,7 +151,8 @@ export const fetchBrowserTicket = <Role extends string = TerminalRole>(path: str
 export function describeUploadFailure(reason: unknown): string {
   if (reason instanceof FilePasteError) return filePasteMessage(reason.code)
   const closed = ticketCloseCode(reason)
-  if (closed && reason instanceof ApiError) return terminalCloseCodes[closed].message || "The machine could not be reached."
+  if (closed && reason instanceof ApiError)
+    return terminalCloseCodes[closed].message || "The machine could not be reached."
   return reason instanceof Error && reason.message ? reason.message : "The machine could not be reached."
 }
 
@@ -169,7 +179,11 @@ export async function retryTransient<T>(
   attempt: () => Promise<T>,
   options: { delays?: number[]; canceled?: () => boolean; wait?: (ms: number) => Promise<unknown> } = {},
 ): Promise<T> {
-  const { delays = retryDelays, canceled = () => false, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = options
+  const {
+    delays = retryDelays,
+    canceled = () => false,
+    wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  } = options
   for (let tried = 0; ; tried++) {
     try {
       return await attempt()
@@ -215,7 +229,12 @@ export function connectWhenReady<Role extends string = TerminalRole>(
             else if (options.ready(event)) settle.resolve()
             else if (event.type === "state" && endStates.includes(event.state ?? "")) {
               const outcome = terminalCloseCodes[workerCloseCode(event) ?? "edge_unavailable"]
-              settle.reject(new ConnectionClosed(outcome.message || "The connection to the machine was interrupted.", outcome.phase === "reconnect"))
+              settle.reject(
+                new ConnectionClosed(
+                  outcome.message || "The connection to the machine was interrupted.",
+                  outcome.phase === "reconnect",
+                ),
+              )
               if (isReady) options.onClosed?.(connectionID)
             }
           },
@@ -236,6 +255,39 @@ export function connectWhenReady<Role extends string = TerminalRole>(
   )
 }
 
+/** `current` is the connection's id, "" while it is being opened again. */
+export type LastingConnection = { current: () => string; stop: () => void }
+
+/**
+ * connectWhenReady for work that outlasts one connection: whenever it ends it is opened again, until `stop`. The first
+ * one fails as connectWhenReady does; how long to wait for a later one is the caller's to say.
+ */
+export async function lastingConnection<Role extends string = TerminalRole>(
+  browser: BrowserTerminalAPI,
+  options: Omit<Parameters<typeof connectWhenReady<Role>>[1], "onClosed">,
+  wait = (ms: number): Promise<unknown> => new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<LastingConnection | null> {
+  let id = ""
+  let stopped = false
+  const canceled = () => stopped || Boolean(options.canceled?.())
+  const connect = async () => {
+    id = (await connectWhenReady(browser, { ...options, canceled, onClosed: () => ((id = ""), void again()) })) ?? ""
+    if (stopped && id) browser.leave(id)
+  }
+  const again = async () => {
+    while (!id && !canceled()) await connect().catch(() => wait(2000))
+  }
+  await connect()
+  if (!id) return null
+  return {
+    current: () => id,
+    stop: () => {
+      stopped = true
+      if (id) browser.leave(id)
+    },
+  }
+}
+
 /** Bytes and files counted over the whole upload, however many batches it takes. */
 export type InboxUploadProgress = FilePasteProgress & { filesDone: number }
 
@@ -253,16 +305,19 @@ export class InboxUploadFailed extends Error {
  * Tells the server that the files about to go up the terminal session's connection are for this app: the server
  * checks the app, the session and its machine, and holds the delivery the app collects, whenever it is next opened.
  */
-export const holdAppDelivery = (appId: string, sessionId: string, workspace: string, files: File[]) =>
-  api<{ delivery_id: string; machine_id: string }>(`apps/${encodeURIComponent(appId)}/deliveries?workspace=${encodeURIComponent(workspace)}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      terminal_session_id: sessionId,
-      file_count: files.length,
-      declared_bytes: files.reduce((sum, file) => sum + file.size, 0),
-    }),
-  })
+export const holdAppDelivery = (appId: string, sessionId: string, workspace: string, files: { size: number }[]) =>
+  api<{ delivery_id: string; machine_id: string }>(
+    `apps/${encodeURIComponent(appId)}/deliveries?workspace=${encodeURIComponent(workspace)}`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        terminal_session_id: sessionId,
+        file_count: files.length,
+        declared_bytes: files.reduce((sum, file) => sum + file.size, 0),
+      }),
+    },
+  )
 
 /** The machine has every file of the delivery: it waits for the app for as long as the machine keeps it, not for minutes. */
 const keepAppDelivery = (appId: string, deliveryId: string, workspace: string) =>
@@ -287,37 +342,39 @@ export const splitBatches = <T>(files: T[], size = FILE_TRANSFER_MAX_BATCH_FILES
  * With `app` the machine holds the files for that app of the account to collect instead (no paths come back).
  */
 export function uploadToInbox(
-  machine: { id: string },
+  machine: { id: string; platform?: string },
   workspace: string,
-  files: File[],
+  sources: UploadSource[],
   onProgress: (progress: InboxUploadProgress) => void,
   app?: { id: string },
 ): { done: Promise<string[]>; cancel: () => void } {
   let canceled = false
   let cancelUpload: () => unknown = () => undefined
   let filesDone = 0
+  const letGo = keepPage()
   const done = (async () => {
     let sessionID = ""
-    let connectionID = ""
-    let browser: BrowserTerminalAPI | undefined
+    let connection: LastingConnection | null = null
     try {
-      browser = await loadBrowserTerminal()
+      const browser = await loadBrowserTerminal()
+      // For a phone, a folder's names follow Linux's rules, not those of the machine that keeps the files.
+      const files = await filesFor(app ? "linux" : (machine.platform ?? ""), sources)
       sessionID = (await startShell(machine.id, workspace)).id
       if (app) await holdAppDelivery(app.id, sessionID, workspace, files)
-      connectionID =
-        (await connectWhenReady(browser, {
-          session: { id: sessionID, machineId: machine.id },
-          canceled: () => canceled,
-          fetchTicket: (key) => fetchBrowserTicket(`terminal-sessions/${encodeURIComponent(sessionID)}/browser-ticket`, key),
-          ready: (event) => event.type === "attached",
-        })) ?? ""
-      if (canceled || !connectionID) throw new FilePasteError("canceled")
-      const runtime = browser
+      connection = await lastingConnection(browser, {
+        session: { id: sessionID, machineId: machine.id },
+        canceled: () => canceled,
+        fetchTicket: (key) =>
+          fetchBrowserTicket(`terminal-sessions/${encodeURIComponent(sessionID)}/browser-ticket`, key),
+        ready: (event) => event.type === "attached",
+      })
+      if (!connection) throw new FilePasteError("canceled")
+      const { current } = connection
       let doneBytes = 0
       const receipts: string[] = []
       const totalBytes = files.reduce((sum, file) => sum + file.size, 0)
       const uploader = new FilePasteUploader(
-        () => ({ api: runtime, connectionID }),
+        () => ({ api: browser, connectionID: current() }),
         (progress) =>
           progress &&
           onProgress({
@@ -342,7 +399,8 @@ export function uploadToInbox(
     } catch (reason) {
       throw new InboxUploadFailed(canceled ? "Upload canceled." : describeUploadFailure(reason), filesDone)
     } finally {
-      if (connectionID) browser?.leave(connectionID)
+      letGo()
+      connection?.stop()
       if (sessionID) void closeTerminal(machine.id, sessionID).catch(() => undefined)
     }
   })()

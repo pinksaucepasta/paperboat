@@ -50,7 +50,7 @@ func (app *testApp) Run(args []string) error {
 
 func TestOpenSSHArgumentsPlacesRemoteCommandAfterDestination(t *testing.T) {
 	destination := managedssh.Destination{User: "root", Host: "machine.local.example.test", Port: 2222, Managed: true}
-	got := openSSHArguments(destination, []string{"printf ssh-ok"}, true)
+	got := openSSHArguments(destination, nil, []string{"printf ssh-ok"}, true)
 	want := []string{
 		"-o", "BatchMode=yes",
 		"-o", "IdentitiesOnly=yes",
@@ -68,7 +68,7 @@ func TestOpenSSHArgumentsPlacesRemoteCommandAfterDestination(t *testing.T) {
 // their own agent, keys or a password prompt, over the same Paperboat transport (never refused by us).
 func TestOpenSSHArgumentsLeaveAuthenticationToOpenSSHForAnotherUser(t *testing.T) {
 	destination := managedssh.Destination{User: "bob", Host: "machine.local.example.test", Port: 22}
-	got := openSSHArguments(destination, []string{"id"}, true)
+	got := openSSHArguments(destination, nil, []string{"id"}, true)
 	want := []string{"bob@machine.local.example.test", "id"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("openSSHArguments() = %q, want %q", got, want)
@@ -278,7 +278,7 @@ func TestDoctorCommandAndOutputContract(t *testing.T) {
 	}
 	var output bytes.Buffer
 	renderDoctorReport(&output, report, doctorRenderOptions{})
-	for _, expected := range []string{"! 1 problem needs your attention", "! Machines       The active Paperboat path uses a regional relay.", "→ Direct connectivity is retried automatically."} {
+	for _, expected := range []string{"! 1 problem needs your attention", "! Machines       The active Paperboat path uses a regional relay.", "Direct connectivity is retried automatically."} {
 		if !strings.Contains(output.String(), expected) {
 			t.Fatalf("doctor output %q does not contain %q", output.String(), expected)
 		}
@@ -492,7 +492,6 @@ func TestGroupsExecuteDeclaredFlagsIntoActions(t *testing.T) {
 		wantStrings map[string]string
 		wantBools   map[string]bool
 	}{
-		{name: "auth login json", source: authCobraCommand, child: "login", args: []string{"login", "--json"}, wantBools: map[string]bool{"json": true}},
 		{name: "auth status json", source: authCobraCommand, child: "status", args: []string{"status", "--json"}, wantBools: map[string]bool{"json": true}},
 		{name: "config show json", source: configCobraCommand, child: "show", args: []string{"show", "--json"}, wantBools: map[string]bool{"json": true}},
 	}

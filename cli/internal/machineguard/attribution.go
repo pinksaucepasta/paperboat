@@ -1,9 +1,12 @@
+//go:build linux || darwin || windows
+
 package machineguard
 
 import (
 	"errors"
 	"net"
 	"net/netip"
+	"syscall"
 	"time"
 )
 
@@ -83,6 +86,46 @@ func attributeLiveOwner(tuple socketTuple, lookup lookupOwners) (uint32, error) 
 	return attributeOwnerState(tuple, lookup, true)
 }
 
+// attributeAccepted is attributeOwnerState for an accepted connection.
+func attributeAccepted(accepted net.Conn, tuple socketTuple, lookup lookupOwners, live bool) (uint32, error) {
+	uid, err := attributeOwnerState(tuple, lookup, live)
+	return ownerOfOpen(accepted, uid, err)
+}
+
+// ownerOfOpen keeps the answer of a lookup only if accepted is still open after it. The kernel names a socket by its
+// ports, and a client that resets frees its port at once: another user's program that connects from it next would vouch for
+// the dead connection, whose bytes are still readable. While the accepted end is open nobody else can hold the tuple.
+func ownerOfOpen(accepted net.Conn, uid uint32, err error) (uint32, error) {
+	if err == nil {
+		err = stillOpen(accepted)
+	}
+	if err != nil {
+		return 0, err
+	}
+	return uid, nil
+}
+
+// stillOpen is nil while the kernel keeps accepted's connection; one it reset or dropped, or cannot be asked about, is refused.
+func stillOpen(accepted net.Conn) error {
+	conn, ok := accepted.(syscall.Conn)
+	if !ok {
+		return errAttributionUnsupported
+	}
+	raw, err := conn.SyscallConn()
+	if err != nil {
+		return errors.Join(errAttributionNotFound, err)
+	}
+	var open bool
+	var stateErr error
+	if err := errors.Join(raw.Control(func(fd uintptr) { open, stateErr = socketOpen(fd) }), stateErr); err != nil {
+		return errors.Join(errAttributionNotFound, err)
+	}
+	if !open {
+		return errAttributionNotFound
+	}
+	return nil
+}
+
 func attributeOwnerState(tuple socketTuple, lookup lookupOwners, live bool) (uint32, error) {
 	deadline := time.Now().Add(attributionBudget)
 	err := error(errAttributionNotFound)
@@ -130,7 +173,7 @@ func attributeConnection[D any](accepted net.Conn, port uint16, lookup lookupOwn
 	if port != 0 { // a redirected gateway port: the client socket still names the port it dialed
 		tuple.Destination = netip.AddrPortFrom(tuple.Destination.Addr(), port)
 	}
-	uid, err := attributeOwner(tuple, lookup)
+	uid, err := attributeAccepted(accepted, tuple, lookup, false)
 	if err != nil {
 		return 0, none, err
 	}

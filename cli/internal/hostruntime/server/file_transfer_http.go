@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -19,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/operation"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 )
 
 const (
@@ -75,6 +77,8 @@ type completeFileTransferResponse struct {
 	Result   struct {
 		Code string `json:"code"`
 		Path string `json:"path,omitempty"`
+		// FileID is the item's id in this machine's Inbox, for a share link to it.
+		FileID string `json:"file_id,omitempty"`
 	} `json:"result"`
 }
 
@@ -511,6 +515,10 @@ func (h *FileTransferHandler) serveComplete(writer http.ResponseWriter, request 
 			return
 		}
 		result.Result.Path = published
+		if result.Result.FileID, err = inbox.FileID(filepath.Dir(published), filepath.Base(published)); err != nil {
+			writeFileTransferError(request.Context(), "delivery", writer, requestID, err)
+			return
+		}
 	}
 	writeJSON(writer, http.StatusOK, result)
 }

@@ -4,18 +4,18 @@ import { ArrowsClockwiseIcon, PlusIcon, ProhibitIcon, ScrollIcon } from "@phosph
 import { useQuery } from "@tanstack/react-query"
 import Link from "next/link"
 import { useState } from "react"
-import { useWorkspace } from "@/lib/api"
+import { managesWorkspace, useWorkspace } from "@/lib/api"
 import { recipesQuery, templates, type Recipe } from "@/lib/recipes"
 import { sections } from "@/lib/sections"
 import { LoadError } from "@/components/load-error"
 import { RevokeRecipe, RotateRecipe } from "@/components/recipes/recipe-actions"
 import { RowMenus } from "@/components/row-menus"
 import { SectionHeading } from "@/components/section"
-import { TableRowsSkeleton } from "@/components/skeletons"
 import { Time } from "@/components/time"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { Table } from "@/components/data-table"
 import { useNow } from "@/lib/use-now"
 
 const base = sections.recipes.href
@@ -23,9 +23,10 @@ const base = sections.recipes.href
 /** Settings → Recipes: one file turns a computer into a configured machine. */
 export function Recipes() {
   const workspace = useWorkspace()
+  const now = useNow(60_000)
   const list = useQuery(recipesQuery(workspace?.id ?? ""))
-  const create = (
-    <Button size="lg" render={<Link href={`${base}/new`} />}>
+  const create = managesWorkspace(workspace) && (
+    <Button size="lg" nativeButton={false} render={<Link href={`${base}/new`} />}>
       <PlusIcon data-icon="inline-start" />
       New recipe
     </Button>
@@ -35,52 +36,81 @@ export function Recipes() {
   return (
     <section className="flex flex-col gap-3">
       <SectionHeading title="Recipes" action={create} />
-      <table className="w-full table-fixed text-sm">
-        <colgroup>
-          <col />
-          <col className="hidden w-[20%] md:table-column" />
-          <col className="w-[24%] sm:w-[18%]" />
-          <col className="hidden w-[16%] lg:table-column" />
-          <col className="hidden w-[16%] lg:table-column" />
-          <col className="w-12" />
-        </colgroup>
-        <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-          <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-            <th>Name</th>
-            <th className="hidden md:table-cell">Tags</th>
-            <th>Machines</th>
-            <th className="hidden lg:table-cell">Expires</th>
-            <th className="hidden lg:table-cell">Last used</th>
-            <th className="w-12" aria-label="Actions" />
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-divider">
-          {!list.data && (
-            <TableRowsSkeleton
-              rows={3}
-              columns={[
-                { bar: "w-28" },
-                { className: "hidden md:table-cell", bar: "w-20" },
-                { bar: "w-12" },
-                { className: "hidden lg:table-cell", bar: "w-24" },
-                { className: "hidden lg:table-cell", bar: "w-20" },
-                { empty: true },
-              ]}
-            />
-          )}
-          {workspace &&
-            list.data?.map((recipe) => <RecipeRow key={recipe.id} workspace={workspace.id} recipe={recipe} />)}
-        </tbody>
-      </table>
+      <Table
+        items={workspace && list.data}
+        rowKey={(recipe) => recipe.id}
+        rowProps={(recipe) => ({ "data-recipe": recipe.name })}
+        menu={(recipe, draw) =>
+          workspace && managesWorkspace(workspace) ? (
+            <RecipeMenu workspace={workspace.id} recipe={recipe} row={draw} />
+          ) : (
+            draw()
+          )
+        }
+        placeholders={3}
+        columns={[
+          {
+            header: "Name",
+            bar: "w-28",
+            cell: (recipe) => (
+              <div className="flex h-[1lh] min-w-0 items-center gap-2">
+                <Link
+                  href={`${base}/${encodeURIComponent(recipe.name)}`}
+                  className="min-w-0 font-medium after:absolute after:inset-0"
+                >
+                  <span className="block truncate-x trim-cap">{recipe.name}</span>
+                </Link>
+                {now > 0 && Date.parse(recipe.expires_at) < now && (
+                  <Badge variant="outline" className="font-normal text-muted-foreground trim-cap">
+                    Expired
+                  </Badge>
+                )}
+              </div>
+            ),
+          },
+          {
+            header: "Tags",
+            className: "hidden w-[20%] md:table-cell",
+            bar: "w-20",
+            cell: (recipe) => recipe.recipe.tags?.join(", ") || "-",
+          },
+          {
+            header: "Machines",
+            className: "w-[24%] sm:w-[18%]",
+            cellClassName: "whitespace-nowrap text-foreground tabular-nums",
+            bar: "w-12",
+            cell: (recipe) => `${recipe.machines}${recipe.max_machines ? ` / ${recipe.max_machines}` : ""}`,
+          },
+          {
+            header: "Expires",
+            className: "hidden w-[16%] lg:table-cell",
+            cellClassName: "whitespace-nowrap",
+            bar: "w-24",
+            cell: (recipe) => <Time iso={recipe.expires_at} relative />,
+          },
+          {
+            header: "Last used",
+            className: "hidden w-[16%] lg:table-cell",
+            cellClassName: "whitespace-nowrap",
+            bar: "w-20",
+            cell: (recipe) => (recipe.last_used_at ? <Time iso={recipe.last_used_at} relative /> : "Never"),
+          },
+        ]}
+      />
     </section>
   )
 }
 
-function RecipeRow({ workspace, recipe }: { workspace: string; recipe: Recipe }) {
-  const now = useNow(60_000)
+function RecipeMenu({
+  workspace,
+  recipe,
+  row,
+}: {
+  workspace: string
+  recipe: Recipe
+  row: (actions: React.ReactNode) => React.ReactElement
+}) {
   const [dialog, setDialog] = useState<"rotate" | "revoke">()
-  const expired = now > 0 && Date.parse(recipe.expires_at) < now
-  const tags = recipe.recipe.tags ?? []
   return (
     <RowMenus
       label={`${recipe.name} actions`}
@@ -103,40 +133,7 @@ function RecipeRow({ workspace, recipe }: { workspace: string; recipe: Recipe })
           )}
         </>
       }
-      row={(actions) => (
-        <tr
-          data-recipe={recipe.name}
-          className="group relative transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3"
-        >
-          <td>
-            <div className="flex h-[1lh] min-w-0 items-center gap-2">
-              <Link
-                href={`${base}/${encodeURIComponent(recipe.name)}`}
-                className="min-w-0 font-medium after:absolute after:inset-0"
-              >
-                <span className="block truncate-x trim-cap">{recipe.name}</span>
-              </Link>
-              {expired && (
-                <Badge variant="outline" className="font-normal text-muted-foreground trim-cap">
-                  Expired
-                </Badge>
-              )}
-            </div>
-          </td>
-          <td className="hidden truncate text-muted-foreground md:table-cell">{tags.length ? tags.join(", ") : "-"}</td>
-          <td className="whitespace-nowrap tabular-nums">
-            {recipe.machines}
-            {recipe.max_machines ? ` / ${recipe.max_machines}` : ""}
-          </td>
-          <td className="hidden whitespace-nowrap text-muted-foreground lg:table-cell">
-            <Time iso={recipe.expires_at} relative />
-          </td>
-          <td className="hidden whitespace-nowrap text-muted-foreground lg:table-cell">
-            {recipe.last_used_at ? <Time iso={recipe.last_used_at} relative /> : "Never"}
-          </td>
-          <td className="text-right">{actions}</td>
-        </tr>
-      )}
+      row={row}
     />
   )
 }
@@ -154,22 +151,24 @@ function NoRecipes({ action }: { action: React.ReactNode }) {
         </EmptyHeader>
         <EmptyContent>{action}</EmptyContent>
       </Empty>
-      <section className="flex flex-col gap-3">
-        <SectionHeading title="Start from" />
-        <ul className="grid gap-3 sm:grid-cols-3">
-          {templates.map((template) => (
-            <li key={template.id}>
-              <Link
-                href={`${base}/new?from=${template.id}`}
-                className="flex h-full flex-col gap-0.5 surface rounded-lg p-4 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30"
-              >
-                <span className="font-medium">{template.title}</span>
-                <span className="text-muted-foreground">{template.about}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </section>
+      {action && (
+        <section className="flex flex-col gap-3">
+          <SectionHeading title="Start from" />
+          <ul className="grid gap-3 sm:grid-cols-3">
+            {templates.map((template) => (
+              <li key={template.id}>
+                <Link
+                  href={`${base}/new?from=${template.id}`}
+                  className="flex h-full flex-col gap-0.5 surface rounded-lg p-4 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30"
+                >
+                  <span className="font-medium">{template.title}</span>
+                  <span className="text-muted-foreground">{template.about}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   )
 }

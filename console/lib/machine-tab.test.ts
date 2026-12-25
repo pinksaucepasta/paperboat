@@ -26,7 +26,12 @@ describe("machine page tabs", () => {
   })
 
   test("a search and page in the address belong to the machines, or on the Services tab to the services", () => {
-    expect(machineUrl("?q=tag%3Aprod&page=2")).toEqual({ q: "tag:prod", page: 2, tab: "direct", search: "q=tag%3Aprod&page=2" })
+    expect(machineUrl("?q=tag%3Aprod&page=2")).toEqual({
+      q: "tag:prod",
+      page: 2,
+      tab: "direct",
+      search: "q=tag%3Aprod&page=2",
+    })
     expect(machineUrl("?tab=services&q=nas&page=2")).toEqual({
       q: "",
       page: 1,

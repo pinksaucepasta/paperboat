@@ -31,7 +31,7 @@ func TestResourceSamplerRecordsAndStops(t *testing.T) {
 	if err := sampler.Shutdown(ctx); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]float64{"sessions": 2, "attachments": 3, "processes": 0, "uploads": 0, "previews": 0, "connectors": 1}
+	want := map[string]float64{"sessions": 2, "attachments": 3, "processes": 0, "uploads": 0, "tunnels": 0, "connectors": 1}
 	for _, series := range registry.Snapshot() {
 		if series.Name == "paperboat_runtime_active_resources" {
 			if series.Value != want[series.Labels["kind"]] {

@@ -39,9 +39,10 @@ container)
 inspect)
   n=$(last "$@")
   if [ -e "$st/$n.run" ]; then f="$st/$n.run"; r=true; elif [ -e "$st/$n.stopped" ]; then f="$st/$n.stopped"; r=false; else exit 1; fi
-  read o s < "$f"
-  printf '{"owner":"%s","running":%s,"image_id":"x","spec":"%s"}\n' "$o" "$r" "$s" ;;
+  read o s i < "$f"
+  printf '{"owner":"%s","running":%s,"image_id":"x","image":"%s","spec":"%s"}\n' "$o" "$r" "$i" "$s" ;;
 stop) n=$(last "$@"); [ -e "$st/$n.run" ] && mv "$st/$n.run" "$st/$n.stopped" ;;
+start) n=$(last "$@"); mv "$st/$n.stopped" "$st/$n.run" ;;
 rm) n=$(last "$@"); rm -f "$st/$n.run" "$st/$n.stopped" ;;
 esac
 exit 0
@@ -199,6 +200,45 @@ func TestServerUpgradeRollsOutBesideTheServingServerAndMigratesPostDeployLast(t 
 	}
 }
 
+// With the same image only the settings changed: the new server gets everybody as soon as it is ready, and whoever waits for that does
+// not wait for the connections that are still open to the old one. The service ends those.
+func TestASettingsChangeMakesNobodyWait(t *testing.T) {
+	log, state, dir, c := upgradeSetup(t, nil)
+	if err := WriteUpgradeRequest(dir, DefaultUpgrade); err != nil { // minutes, if they counted
+		t.Fatal(err)
+	}
+	owner := installationOwner(dir)
+	old := filepath.Join(state, slotContainer(owner, "a")+".run")
+	if err := os.WriteFile(old, []byte(owner+" old-spec "+c.Images.Server+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var open atomic.Int64
+	open.Store(1)
+	ServerDrainTimeout = time.Hour
+	openConnections = func(string) (int, error) { return int(open.Load()), nil }
+	var errors5xx atomic.Int64
+	fakeSlots(t, &errors5xx)
+	var waited bool
+	serveUntil(t, dir, func(s ServerStatus) bool {
+		if s.State != "ready" {
+			return false
+		}
+		if !waited {
+			waited = true
+			if ServingSlot(dir) != "b" || !fileExists(old) {
+				t.Errorf("ready with slot %s serving, the old server runs: %v", ServingSlot(dir), fileExists(old))
+			}
+			open.Store(0)
+		}
+		return !fileExists(old)
+	})
+	lines := calls(t, log)
+	lineIndex(t, lines, "worker handover", func(l string) bool { return l == "kill --signal=SIGUSR1 "+slotContainer(owner, "a") })
+	if file, _ := os.ReadFile(caddyfilePath(dir)); string(file) != caddyfile(c, serverRoute{Serving: serverSlots["b"]}) {
+		t.Fatalf("the proxy does not route every request to the new server:\n%s", file)
+	}
+}
+
 // A 5xx from the new server during a step's hold sends every request back to the old server and stops the new one;
 // no post-deployment migration has run, so the old server is safe on the schema.
 func TestServerUpgradeRollsBackOnAnyServerErrorDuringAHold(t *testing.T) {
@@ -305,6 +345,7 @@ func TestServerServiceRestartAdoptsTheServingServer(t *testing.T) {
 // The probe device's header reaches the new server while it is healthy, else the serving one; everyone else is
 // placed 95/5 and kept by a cookie. Without an upgrade there is one upstream and no rule.
 func TestServerRouteSendsNextHeaderToTheNewServerAndSharesTheRest(t *testing.T) {
+	publishTestReleases(t) // so there are two sites
 	c := testServerConfig()
 	file := caddyfile(c, serverRoute{Serving: serverSlots["a"], Candidate: serverSlots["b"], Share: 5, Key: "k1"})
 	for _, want := range []string{
@@ -353,5 +394,70 @@ func TestUpgradeRequestIsTakenOnceAndValidated(t *testing.T) {
 	}
 	if r := takeUpgradeRequest(dir); r.Force {
 		t.Fatal("a request was taken twice")
+	}
+}
+
+// Without room for two servers the old one stops first. It must be the one that serves after every way this can end badly, and the
+// post-deployment migrations, which it cannot run beside, must not have run.
+func TestShortStopEndsWithAServerThatRuns(t *testing.T) {
+	post := func(l string) bool {
+		return strings.HasPrefix(l, "run --rm") && strings.HasSuffix(l, "paperboat-server migrate")
+	}
+	for name, tc := range map[string]struct {
+		prepare func(t *testing.T, state, dir string)
+		failing int64
+		ready   bool
+	}{
+		"works":            {ready: true},
+		"the new one errs": {failing: 1},
+		"the switch cannot be written": {prepare: func(t *testing.T, _, dir string) {
+			if err := os.MkdirAll(filepath.Join(slotPath(dir), "in the way"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"pbh died while it was stopped": {prepare: func(t *testing.T, state, dir string) {
+			owner := installationOwner(dir)
+			old := filepath.Join(state, slotContainer(owner, "a"))
+			if err := os.Rename(old+".run", old+".stopped"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(state, slotContainer(owner, "b")+".run"), []byte(owner+" new-spec\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(stoppedPath(dir), []byte("a\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := RemoveUpgradeRequest(dir); err != nil { // the service that died had taken it
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			log, state, dir, _ := upgradeSetup(t, nil)
+			if err := WriteUpgradeRequest(dir, UpgradeRequest{Hold: time.Second, Stop: true}); err != nil {
+				t.Fatal(err)
+			}
+			if tc.prepare != nil {
+				tc.prepare(t, state, dir)
+			}
+			var errors5xx atomic.Int64
+			errors5xx.Store(tc.failing)
+			fakeSlots(t, &errors5xx)
+			status := serveUntil(t, dir, func(s ServerStatus) bool { return s.State == "ready" || s.State == "failed" })
+			owner, lines := installationOwner(dir), calls(t, log)
+			serving, other := "a", "b"
+			if tc.ready {
+				serving, other = "b", "a"
+			}
+			if tc.ready != (status.State == "ready") || tc.ready != (indexOf(lines, post) >= 0) {
+				t.Fatalf("status %+v, calls %q", status, lines)
+			}
+			if !fileExists(filepath.Join(state, slotContainer(owner, serving)+".run")) || fileExists(filepath.Join(state, slotContainer(owner, other)+".run")) {
+				t.Fatalf("server %s does not run alone: %q", serving, lines)
+			}
+			if tc.ready && fileExists(stoppedPath(dir)) {
+				t.Fatal("the mark of the stopped server is still there")
+			}
+		})
 	}
 }

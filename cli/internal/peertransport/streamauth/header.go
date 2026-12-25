@@ -108,7 +108,7 @@ func (h Header) Validate(now time.Time) error {
 	if h.Workspace != "" && (!h.Offline || !clientapi.ValidWorkspaceSelector(h.Workspace)) {
 		return ErrInvalid
 	}
-	private := h.Consumer == "private_http" || h.Consumer == "private_tcp" || h.Consumer == "private_udp" || h.Consumer == "inspector"
+	private := h.Consumer == "private_tcp" || h.Consumer == "private_udp" || h.Consumer == "inspector"
 	if private != (h.Target != "") || h.Target != "" && !json.Valid([]byte(h.Target)) {
 		return ErrInvalid
 	}

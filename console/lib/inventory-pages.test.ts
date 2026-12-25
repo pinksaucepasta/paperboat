@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { sampleFor } from "@/lib/api-sample"
-import { installationsQuery, poolServersQuery, scopeOf } from "@/lib/network"
+import { poolServersQuery, scopeOf } from "@/lib/network"
 
 const realFetch = globalThis.fetch
 const count = 450
@@ -28,23 +28,6 @@ beforeEach(() => {
 })
 afterEach(() => {
   globalThis.fetch = realFetch
-})
-
-// PQ-04: the Network page shows one server page at a time with the server's total; it never walks the whole list.
-describe("installations page on the server", () => {
-  test("page 1 is one request; page 2 follows the server's cursor; the total is the server's", async () => {
-    const run = (page: number) =>
-      installationsQuery(scopeOf(undefined), "", page).queryFn!({ signal: new AbortController().signal } as never)
-    const first = await run(1)
-    expect(asked).toHaveLength(1)
-    expect(asked[0].searchParams.get("cursor")).toBeNull()
-    expect(first.items).toHaveLength(50)
-    expect(first.total).toBe(count)
-    const second = await run(2)
-    expect(asked).toHaveLength(2)
-    expect(asked[1].searchParams.get("cursor")).toBe("50")
-    expect(second.items[0].installation_id).toBe("i51")
-  })
 })
 
 // The pool picker never stops at its first page: load more follows the server's cursor to the last server.

@@ -41,9 +41,9 @@ func TestConfigRepositoryReadAccessOwnerIsolationRevocationAndReadOnly(t *testin
 	now := time.Now().UTC()
 	calls := 0
 	revoke := false
-	issuer := ConfigRepositoryAccessIssuerFuncs{Issue: func(ctx context.Context, user, id, permission string) (ScopedRepositoryCredential, error) {
+	issuer := ConfigRepositoryAccessIssuerFuncs{Issue: func(ctx context.Context, user, account, id, permission string) (ScopedRepositoryCredential, error) {
 		calls++
-		if user != owner || id != github.ExternalRepositoryID.String || permission != "read" {
+		if user != owner || account != github.ProviderAccountID.String || id != github.ExternalRepositoryID.String || permission != "read" {
 			t.Fatal("provider grant is not exact owner/repository/read permission")
 		}
 		if revoke {
@@ -81,14 +81,14 @@ func TestConfigRepositoryReadAccessOwnerIsolationRevocationAndReadOnly(t *testin
 		t.Fatal("provider bootstrap read grant incorrect")
 	}
 	providerFailure := errors.New("provider access request failed")
-	failingProvider := NewConfigRepositoryAccessService(store, nil, ConfigRepositoryAccessIssuerFuncs{Issue: func(context.Context, string, string, string) (ScopedRepositoryCredential, error) {
+	failingProvider := NewConfigRepositoryAccessService(store, nil, ConfigRepositoryAccessIssuerFuncs{Issue: func(context.Context, string, string, string, string) (ScopedRepositoryCredential, error) {
 		return ScopedRepositoryCredential{}, providerFailure
 	}}, "")
 	if _, err := failingProvider.IssueReadAccess(ctx, owner, github.ID, ""); !errors.Is(err, ErrConfigRepositoryAccessUncertain) || !errors.Is(err, providerFailure) {
 		t.Fatalf("provider issuance cause = %v", err)
 	}
 	// P-09: a repository the provider says is gone is final, not an uncertain (retryable 503) outcome.
-	goneProvider := NewConfigRepositoryAccessService(store, nil, ConfigRepositoryAccessIssuerFuncs{Issue: func(context.Context, string, string, string) (ScopedRepositoryCredential, error) {
+	goneProvider := NewConfigRepositoryAccessService(store, nil, ConfigRepositoryAccessIssuerFuncs{Issue: func(context.Context, string, string, string, string) (ScopedRepositoryCredential, error) {
 		return ScopedRepositoryCredential{}, errors.Join(ErrConfigRepositoryUnreachable, providerFailure)
 	}}, "")
 	if _, err := goneProvider.IssueReadAccess(ctx, owner, github.ID, ""); !errors.Is(err, ErrConfigRepositoryUnreachable) || errors.Is(err, ErrConfigRepositoryAccessUncertain) || !errors.Is(err, providerFailure) {
@@ -108,7 +108,7 @@ func TestConfigRepositoryReadAccessOwnerIsolationRevocationAndReadOnly(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	closingProvider := NewConfigRepositoryAccessService(store, nil, ConfigRepositoryAccessIssuerFuncs{Issue: func(context.Context, string, string, string) (ScopedRepositoryCredential, error) {
+	closingProvider := NewConfigRepositoryAccessService(store, nil, ConfigRepositoryAccessIssuerFuncs{Issue: func(context.Context, string, string, string, string) (ScopedRepositoryCredential, error) {
 		if err := store.Close(); err != nil {
 			return ScopedRepositoryCredential{}, err
 		}

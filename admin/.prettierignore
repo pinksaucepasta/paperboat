@@ -1,0 +1,6 @@
+.next
+node_modules
+# Generated from paperboat-server's OpenAPI document by `bun run api:types`.
+lib/api-schema.d.ts
+# Notes and docs are wrapped by hand.
+*.md

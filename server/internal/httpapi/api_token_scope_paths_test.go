@@ -43,7 +43,7 @@ func unknownScopedIDs(method, path string) (unknown []string) {
 // A route added later cannot show a scoped token something outside its scope because its path names the id differently:
 // every id in the path of a call such a token may make is one that holdToCredential decides, or is listed as harmless.
 func TestScopedRoutesNameOnlyKnownIDs(t *testing.T) {
-	constants := map[string]string{"MachineListEventsPath": MachineListEventsPath, "recording.PolicyPath": recording.PolicyPath, "wire.MachinePath": storedfiles.MachinePath, "viewerPolicyPath": "/v1/browser-access/policies/{resource_kind}/{resource_id}/{route_id}"}
+	constants := map[string]string{"MachineListEventsPath": MachineListEventsPath, "recording.PolicyPath": recording.PolicyPath, "wire.MachinePath": storedfiles.MachinePath, "viewerPolicyPath": "/v1/browser-access/policies/{resource_kind}/{resource_id}"}
 	open := 0
 	check := func(file, method, path string) {
 		if openToScopedToken(method, path) {

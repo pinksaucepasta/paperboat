@@ -25,7 +25,7 @@ func (c *helperTerminalConn) initializeShared(ctx context.Context) error {
 	}
 	from := uint64(max(0, c.target.AfterSequence))
 	attach := func(cursor uint64) (helperFrame, error) {
-		payload, _ := json.Marshal(map[string]any{"action": "attach", "session_id": c.target.SessionID, "attachment_id": c.target.InputAttachmentID, "from_sequence": cursor, "at_live_boundary": agentReads(c.target)})
+		payload, _ := json.Marshal(map[string]any{"action": "attach", "session_id": c.target.SessionID, "name": c.target.SessionName, "attachment_id": c.target.InputAttachmentID, "from_sequence": cursor, "at_live_boundary": agentReads(c.target)})
 		return c.requestSync(ctx, "terminal.v1", payload)
 	}
 	frame, err := attach(from)

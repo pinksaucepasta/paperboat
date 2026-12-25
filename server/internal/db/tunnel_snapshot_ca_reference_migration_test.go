@@ -59,7 +59,7 @@ func TestTunnelSnapshotDropsRetiredCAReference(t *testing.T) {
 		if !ca {
 			body = strings.Replace(body, `"ca_reference":null,`, "", 1)
 		}
-		snapshot := `{"access_mode":"public","desired_state":"active","expires_at":null,"generation":1,"kind":"tunnel_config_snapshot","name":"` + id + `","routes":[` + body + `],"schema":"paperboat.preview-tunnel/v1","stable_endpoint":"https://` + host + `","stable_endpoint_id":"endpoint_` + endpoint + `","tunnel_id":"` + id + `"}`
+		snapshot := `{"access_mode":"public","desired_state":"active","expires_at":null,"generation":1,"kind":"tunnel_config_snapshot","name":"` + id + `","routes":[` + body + `],"schema":"paperboat.tunnel/v1","stable_endpoint":"https://` + host + `","stable_endpoint_id":"endpoint_` + endpoint + `","tunnel_id":"` + id + `"}`
 		sum := sha256.Sum256([]byte(snapshot))
 		deletedAt, desired := "NULL", "active"
 		if deleted {

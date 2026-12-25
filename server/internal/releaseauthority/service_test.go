@@ -89,7 +89,7 @@ func TestRequestUsesCurrentAdminRoleAndConcreteAuditWriter(t *testing.T) {
 		t.Fatalf("replay=%#v err=%v", replay, err)
 	}
 	var audits int
-	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='release_authority.requested' AND resource_id=$1 AND idempotency_key=$2`, created.ID, operationKey).Scan(&audits); err != nil || audits != 1 {
+	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='release.signature_requested' AND resource_id=$1 AND idempotency_key=$2`, created.ID, operationKey).Scan(&audits); err != nil || audits != 1 {
 		t.Fatalf("audit count=%d err=%v", audits, err)
 	}
 	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.operator_accounts SET role='support' WHERE id=$1`, actor); err != nil {

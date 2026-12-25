@@ -1,10 +1,14 @@
 package filetransfer
 
 import (
+	"context"
+	"crypto/sha256"
+	"errors"
 	"github.com/google/uuid"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -149,5 +153,173 @@ func TestNewBatchIDIsUniquePerAction(t *testing.T) {
 	parsed, parseErr := uuid.Parse(strings.TrimPrefix(first, "batch_"))
 	if first == second || parseErr != nil || parsed.Version() != 4 || parsed.Variant() != uuid.RFC4122 || "batch_"+parsed.String() != first {
 		t.Fatalf("batch IDs %q and %q", first, second)
+	}
+}
+
+// Copies of one batch are read side by side, and only a folder whose names change for the receiver is hashed again.
+func TestCopiesOfABatchAreReadApart(t *testing.T) {
+	root := makeTree(t)
+	same := func(name string) string { return name }
+	batch, err := Prepare([]string{filepath.Join(root, "top.txt"), root}, Limits{Rename: same})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer batch.Close()
+	first, err := batch.Copy(same)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	renamed, err := batch.Copy(func(name string) string { return strings.Replace(name, "CON", "_CON", 1) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer renamed.Close()
+	for i, source := range first.Sources {
+		half := make([]byte, 2)
+		if _, err := io.ReadFull(source.Reader, half); err != nil {
+			t.Fatal(err)
+		}
+		other := readAll(t, renamed.Sources[i]) // moves no other copy's position
+		rest, err := io.ReadAll(source.Reader)
+		if err != nil || sha256.Sum256(append(half, rest...)) != source.SHA256 || source.SHA256 != batch.Sources[i].SHA256 {
+			t.Fatalf("%s: the copy differs from the batch (%v)", source.Basename, err)
+		}
+		if sha256.Sum256(other) != renamed.Sources[i].SHA256 || int64(len(other)) != renamed.Sources[i].Size {
+			t.Fatalf("%s: the renamed copy does not match its digest", source.Basename)
+		}
+	}
+	folder := renamed.Sources[1]
+	if folder.SHA256 == batch.Sources[1].SHA256 || len(folder.Folder.Renamed) != 1 || !slices.Contains(tarNames(t, readAll(t, folder)), "_CON.txt") || len(batch.Sources[1].Folder.Renamed) != 0 {
+		t.Fatalf("renamed folder: %+v", folder.Folder)
+	}
+}
+
+// With Inside the item named is sent itself: a link on its way is refused, and one put there after the preparation, in
+// its place or inside a folder, is not followed.
+func TestPrepareInsideNeverSendsWhatALinkPointsTo(t *testing.T) {
+	write := func(path, content string) {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// tree is a folder holding mid/item/dir/a.txt and mid/file.
+	tree := func(content string) string {
+		top := t.TempDir()
+		write(filepath.Join(top, "mid", "item", "dir", "a.txt"), content)
+		write(filepath.Join(top, "mid", "file"), content)
+		return top
+	}
+	outside := tree("secret") // the same tree and sizes, so only the link itself can stop a send
+	link := func(inbox, at string) {
+		path := filepath.Join(inbox, filepath.FromSlash(at))
+		if err := os.Rename(path, path+".moved"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(outside, filepath.FromSlash(at)), path); err != nil {
+			t.Skip("no symbolic links here:", err)
+		}
+	}
+	prepare := func(inbox, item string) *PreparedBatch {
+		batch, err := PrepareInside(t.Context(), inbox, item, Limits{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = batch.Close() })
+		return batch
+	}
+	read := func(source Source) (string, error) {
+		if _, err := source.Reader.Seek(0, io.SeekStart); err != nil {
+			return "", err
+		}
+		data, err := io.ReadAll(source.Reader)
+		return string(data), err
+	}
+
+	for item, name := range map[string]string{"mid/file": "file", "mid/item": "item"} {
+		inbox := tree("shared")
+		if got := prepare(inbox, item).Sources[0].Basename; got != name {
+			t.Fatalf("%s is sent as %q", item, got)
+		}
+		// The item itself, then a folder in the middle of its path.
+		for _, at := range []string{item, "mid"} {
+			inbox := tree("shared")
+			link(inbox, at)
+			var refused *NotSharedError
+			if _, err := Prepare([]string{item}, Limits{Inside: inbox}); !errors.As(err, &refused) {
+				t.Fatalf("%s with a link at %s = %v", item, at, err)
+			}
+			followed, err := Prepare([]string{filepath.Join(inbox, filepath.FromSlash(item))}, Limits{})
+			if err != nil {
+				t.Fatalf("a link a person names (%s at %s) = %v", item, at, err)
+			}
+			followed.Close()
+		}
+	}
+
+	// A hidden file is a file like any other: named at any depth, and inside a folder.
+	hidden := tree("shared")
+	write(filepath.Join(hidden, ".env"), "top")
+	write(filepath.Join(hidden, "mid", ".env"), "nested")
+	write(filepath.Join(hidden, "mid", "item", ".env"), "within")
+	for item, want := range map[string]string{".env": "top", "mid/.env": "nested"} {
+		source := prepare(hidden, item).Sources[0]
+		if got, err := read(source); err != nil || got != want || source.Basename != ".env" {
+			t.Fatalf("%s: %q sent as %q, %v", item, got, source.Basename, err)
+		}
+	}
+	if got, err := read(prepare(hidden, "mid/item").Sources[0]); err != nil || !strings.Contains(got, "within") {
+		t.Fatalf("a hidden file inside a folder: %v", err)
+	}
+
+	inbox := tree("shared")
+	batch := prepare(inbox, "mid/file")
+	link(inbox, "mid/file")
+	if got, err := read(batch.Sources[0]); err != nil || got != "shared" {
+		t.Fatalf("a file swapped after the preparation: %q, %v", got, err)
+	}
+
+	for _, at := range []string{"mid", "mid/item", "mid/item/dir", "mid/item/dir/a.txt"} {
+		inbox := tree("shared")
+		batch := prepare(inbox, "mid/item")
+		if got, err := read(batch.Sources[0]); err != nil || !strings.Contains(got, "shared") {
+			t.Fatalf("an unchanged folder: %v", err)
+		}
+		link(inbox, at)
+		var changed *SourceChangedError
+		if got, err := read(batch.Sources[0]); !errors.As(err, &changed) || strings.Contains(got, "secret") {
+			t.Fatalf("a link put at %s after the preparation: %v", at, err)
+		}
+	}
+}
+
+// Whoever waits for the hash is gone: a large item is not read to its end. Reading a prepared one goes on.
+func TestPrepareInsideEndsWithItsContext(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "dir"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "dir", "a.txt"), []byte("a"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range []string{"dir", "dir/a.txt"} {
+		ctx, cancel := context.WithCancel(t.Context())
+		batch, err := PrepareInside(ctx, root, item, Limits{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cancel()
+		if _, err := io.ReadAll(batch.Sources[0].Reader); err != nil {
+			t.Fatalf("%s: reading after the hash = %v", item, err)
+		}
+		if err := batch.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := PrepareInside(ctx, root, item, Limits{}); !errors.Is(err, context.Canceled) {
+			t.Fatalf("%s: %v", item, err)
+		}
 	}
 }

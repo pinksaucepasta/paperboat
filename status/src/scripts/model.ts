@@ -1,19 +1,80 @@
 // The status page's logic, free of the DOM so it can be tested: what the banner says, how a day reads, how incidents group.
 import { uptimeBar, type DayKind } from "../../lib/uptime.ts"
 
+/** The title of a window the Worker opened itself while the server named no end: its `ends` only says how long it is kept without news, so the page shows none. */
+export const NO_END_TITLE = "Paperboat is under maintenance, end not known yet"
+
 export type State = "operational" | "degraded" | "major" | "delayed" | "maintenance" | "new"
-export interface Day { day: string; up: number; degraded: number; down: number; delayed: number }
-export interface Unit { id: string; name: string; state: State }
-export interface Component { id: string; name: string; note: string; state: State; since: number; units: Unit[]; days: Day[]; uptime: number | null }
-export interface Update { status: string; body: string; ts: number }
-export interface Incident { id: string; title: string; status: string; components: string[]; created: number; updated: number; resolved: number | null; impact: string; updates: Update[] }
-export interface Maintenance { id: string; title: string; body: string; components: string[]; starts: number; ends: number }
-export interface Payload { now: number; at: number | null; delayed: boolean; public: { components: Component[]; incidents: Incident[]; maintenance: Maintenance[] } | null }
+export interface Day {
+  day: string
+  up: number
+  degraded: number
+  down: number
+  delayed: number
+}
+export interface Unit {
+  id: string
+  name: string
+  state: State
+}
+export interface Component {
+  id: string
+  name: string
+  note: string
+  state: State
+  since: number
+  units: Unit[]
+  days: Day[]
+  uptime: number | null
+}
+export interface Update {
+  status: string
+  body: string
+  ts: number
+}
+export interface Incident {
+  id: string
+  title: string
+  status: string
+  components: string[]
+  created: number
+  updated: number
+  resolved: number | null
+  impact: string
+  updates: Update[]
+}
+export interface Maintenance {
+  id: string
+  title: string
+  body: string
+  components: string[]
+  starts: number
+  ends: number
+}
+export interface Payload {
+  now: number
+  at: number | null
+  delayed: boolean
+  public: { components: Component[]; incidents: Incident[]; maintenance: Maintenance[] } | null
+}
 
 export const STALE_MS = 180_000
 export const PHASES = ["investigating", "identified", "monitoring", "resolved"] as const
-export const PHASE_WORD: Record<string, string> = { investigating: "Investigating", identified: "Identified", monitoring: "Monitoring", resolved: "Resolved" }
-export const STATE_WORD: Record<State | "unknown", string> = { operational: "Operational", degraded: "Degraded", major: "Major outage", delayed: "Status data delayed", new: "Collecting data", maintenance: "Maintenance", unknown: "Unknown" }
+export const PHASE_WORD: Record<string, string> = {
+  investigating: "Investigating",
+  identified: "Identified",
+  monitoring: "Monitoring",
+  resolved: "Resolved",
+}
+export const STATE_WORD: Record<State | "unknown", string> = {
+  operational: "Operational",
+  degraded: "Degraded",
+  major: "Major outage",
+  delayed: "Status data delayed",
+  new: "Collecting data",
+  maintenance: "Maintenance",
+  unknown: "Unknown",
+}
 
 export type Overall = "operational" | "incident" | "degraded" | "major" | "maintenance" | "delayed" | "unavailable"
 
@@ -34,13 +95,17 @@ export const BANNER: Record<Overall, { title: string; detail?: string }> = {
   incident: { title: "We're aware of an issue", detail: "Details below." },
   degraded: { title: "Some systems are degraded", detail: "We are looking into it." },
   major: { title: "We're having a major outage", detail: "We are working on it." },
-  maintenance: { title: "Scheduled maintenance in progress" },
-  delayed: { title: "Status data delayed", detail: "No fresh checks for over 3 minutes. Services may be fine, but we can't confirm." },
+  maintenance: { title: "Maintenance in progress" },
+  delayed: {
+    title: "Status data delayed",
+    detail: "No fresh checks for over 3 minutes. Services may be fine, but we can't confirm.",
+  },
   unavailable: { title: "Status unavailable", detail: "Couldn't load the status. Retrying." },
 }
 
 /** What a component shows: its own state, or "unknown" when the whole page's data is not fresh. */
-export const shownState = (o: Overall, c: { state: State }): State | "unknown" => (o === "delayed" || o === "unavailable" ? "unknown" : c.state)
+export const shownState = (o: Overall, c: { state: State }): State | "unknown" =>
+  o === "delayed" || o === "unavailable" ? "unknown" : c.state
 
 const DAY = 86_400_000
 export const dayStart = (day: string) => Date.parse(`${day}T00:00:00Z`)
@@ -70,7 +135,8 @@ export function ago(ms: number): string {
 
 /** Incidents touching a component on a UTC day (from creation to resolution, or to now while open). */
 export function incidentsOn(day: string, component: string, incidents: Incident[], now: number): Incident[] {
-  const from = dayStart(day), to = from + DAY
+  const from = dayStart(day),
+    to = from + DAY
   return incidents.filter((i) => i.components.includes(component) && i.created < to && (i.resolved ?? now) >= from)
 }
 

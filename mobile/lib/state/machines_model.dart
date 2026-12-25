@@ -24,6 +24,7 @@ class MachinesModel extends ChangeNotifier {
   /// The computers among them: what can host a terminal, a port or an Inbox.
   List<Machine> machines = const [];
   String? localDomain;
+  String? refusedDomain;
   String? error;
   Future<void>? _inFlight;
 
@@ -37,8 +38,13 @@ class MachinesModel extends ChangeNotifier {
         if (m.phone == null) m,
     ];
     localDomain = list.localDomain;
+    refusedDomain = list.refusedDomain;
     state = LoadState.ready;
   }
+
+  /// One of the person's own machines is online and takes files: it can take what is for a phone or an offline computer.
+  bool get canHold =>
+      machines.any((m) => m.filesReady && !m.shared && !m.teamOwned);
 
   Machine? byId(String id) {
     for (final m in all) {
@@ -86,6 +92,8 @@ class MachinesModel extends ChangeNotifier {
       if (epoch != _epoch || errorCode(e) == 'conflict') return;
       // Offline at start: the machines the device kept stay (the offline banner says why they may be old).
       if (_fromKept && state == LoadState.ready) return;
+      // Maintenance is said across the top; the list stays, also after a pull to refresh.
+      if (errorCode(e) == 'maintenance' && state == LoadState.ready) return;
       if (!silent || state != LoadState.ready) {
         state = LoadState.failed;
         error = errorText(e);
@@ -114,7 +122,7 @@ class MachinesModel extends ChangeNotifier {
     _inFlight = null; // a load still on its way is the old workspace's: the next one starts fresh
     _fromKept = false;
     all = machines = const [];
-    localDomain = null;
+    localDomain = refusedDomain = null;
     error = null;
     state = LoadState.loading;
     notifyListeners();
