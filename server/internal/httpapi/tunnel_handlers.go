@@ -590,7 +590,7 @@ func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrLastingOwnerOnly):
 		writeTunnelAPIError(w, r, http.StatusForbidden, "tunnel_owner_required", "Only the person who shared this tunnel can make it permanent.", "unchanged", false, "ask_tunnel_owner", err)
 	case errors.Is(err, tunnelv1.ErrCannotLast):
-		writeTunnelAPIError(w, r, http.StatusBadRequest, "tunnel_not_permanent", "This one cannot be made permanent: a shared file always ends, and a TCP tunnel has no list of people.", "unchanged", false, "create_new_tunnel", err)
+		writeTunnelAPIError(w, r, http.StatusBadRequest, "tunnel_not_permanent", "This one cannot be made permanent: a shared file or folder always ends, and a TCP tunnel has no list of people.", "unchanged", false, "create_new_tunnel", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrNameConflict):
 		writeTunnelAPIError(w, r, http.StatusConflict, "tunnel_name_conflict", "A tunnel with this name already exists in the account.", "unchanged", false, "choose_another_name", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrTerminalState):

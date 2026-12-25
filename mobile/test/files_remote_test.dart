@@ -261,6 +261,112 @@ void main() {
     expect(core.calls, contains('machines.inboxDelete m1 f1,f2'));
   });
 
+  const project = RemoteFile(id: 'd1', name: 'project', folder: true, items: 2);
+
+  testWidgets('a folder opens level by level, and a file in it downloads', (
+    tester,
+  ) async {
+    final core = FakeCore()
+      ..remoteFiles = [project, ...files]
+      ..remoteFolders = {
+        '': const [
+          RemoteFile(id: 'd2', name: 'src', folder: true),
+          RemoteFile(id: 'f3', name: 'readme.md', size: 7),
+        ],
+        'src': const [RemoteFile(id: 'f4', name: 'main.go', size: 12)],
+      };
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await openNasInbox(tester);
+    expect(find.text('2 items'), findsOneWidget);
+    // The app downloads files, not whole folders.
+    await tester.tap(find.byTooltip('Actions for project'));
+    await settle(tester);
+    expect(find.text('Download'), findsNothing);
+    await tester.tapAt(const Offset(4, 4));
+    await settle(tester);
+
+    await tester.tap(find.text('project'));
+    await settle(tester);
+    expect(find.text('readme.md'), findsOneWidget);
+    expect(core.calls, isNot(contains('machines.inboxFolder m1 d1 src')));
+    await tester.tap(find.text('src'));
+    await settle(tester);
+    await tester.tap(find.text('main.go'));
+    await settle(tester);
+    expect(core.calls, contains('machines.inboxDownload m1 d1 src/main.go'));
+  });
+
+  testWidgets('a folder that is gone says so', (tester) async {
+    final core = FakeCore()..remoteFiles = const [project];
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await openNasInbox(tester);
+    await tester.tap(find.text('project'));
+    await settle(tester);
+    expect(find.text('It was removed.'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+  });
+
+  testWidgets('selected files and folders are shared as one link', (
+    tester,
+  ) async {
+    final core = FakeCore()..remoteFiles = [project, ...files];
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await openNasInbox(tester);
+    await tester.longPress(find.text('project'));
+    await settle(tester);
+    await tester.tap(find.text('notes.txt'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Share selected files'));
+    await settle(tester);
+    expect(find.text('Share 2 files and folders'), findsOneWidget);
+    await tester.tap(find.text('Create link'));
+    await settle(tester);
+    expect(core.calls, contains('machines.inboxShare m1 d1,f2 public 24'));
+  });
+
+  testWidgets('the machine sends selected files to another one', (
+    tester,
+  ) async {
+    final core = FakeCore()
+      ..onMachines = (() async => MachineList([nas, studio]))
+      ..remoteFiles = [project, ...files]
+      ..sendStates = ['sent', 'sending', 'failed'];
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await openNasInbox(tester);
+    await tester.longPress(find.text('project'));
+    await settle(tester);
+    await tester.tap(find.text('notes.txt'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Send selected files'));
+    await settle(tester);
+    expect(find.text('Send 2 files and folders to'), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('studio-workstation'),
+      ),
+    );
+    await settle(tester);
+    await tester.tap(find.text('Send to studio-workstation'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(core.calls, contains('machines.inboxSend m1 d1,f2 ${studio.id}'));
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+    // Only the one still on its way is asked about again.
+    expect(core.calls, contains('machines.inboxSend m1 f2 ${studio.id} s1'));
+    expect(
+      find.text(
+        '1 of 2 not sent. nas couldn’t send it. Run pb send there to see why.',
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('an offline machine says so and offers Try again', (
     tester,
   ) async {

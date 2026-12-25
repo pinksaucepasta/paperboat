@@ -749,10 +749,28 @@ class FakeCore implements Core {
   Future<String> machineInboxDownload(
     String machineId,
     String fileId,
-    String name,
-  ) async {
-    calls.add('machines.inboxDownload $machineId $fileId');
+    String name, {
+    String path = '',
+  }) async {
+    calls.add(
+      'machines.inboxDownload $machineId $fileId${path.isEmpty ? '' : ' $path'}',
+    );
     return 'd1';
+  }
+
+  /// What `machines.inboxFolder` answers, by the path inside the folder.
+  var remoteFolders = <String, List<RemoteFile>>{};
+
+  @override
+  Future<RemoteInbox> machineInboxFolder(
+    String machineId,
+    String fileId,
+    String path,
+  ) async {
+    calls.add('machines.inboxFolder $machineId $fileId $path');
+    final items = remoteFolders[path];
+    if (items == null) throw failure('not_found', 'It was removed.');
+    return RemoteInbox(items, total: items.length);
   }
 
   @override
@@ -765,17 +783,37 @@ class FakeCore implements Core {
   }
 
   @override
+  Future<InboxSends> machineInboxSend(
+    String machineId,
+    List<String> fileIds,
+    String destinationId, {
+    String sendId = '',
+  }) async {
+    calls.add(
+      'machines.inboxSend $machineId ${fileIds.join(',')} $destinationId $sendId'
+          .trim(),
+    );
+    return InboxSends('s1', [
+      for (final id in fileIds)
+        (id: id, state: sendStates.removeAt(0), error: ''),
+    ]);
+  }
+
+  /// The states the next asks of `machines.inboxSend` answer, one per file.
+  var sendStates = <String>[];
+
+  @override
   Future<ShareLink> machineInboxShare(
     String machineId,
-    String fileId, {
+    List<String> fileIds, {
     required String accessMode,
     required int lifetimeHours,
   }) async {
     calls.add(
-      'machines.inboxShare $machineId $fileId $accessMode $lifetimeHours',
+      'machines.inboxShare $machineId ${fileIds.join(',')} $accessMode $lifetimeHours',
     );
     return ShareLink(
-      url: 'https://share.example.test/f/$fileId',
+      url: 'https://share.example.test/f/${fileIds.first}',
       expiresAt: DateTime.utc(2030),
       accessMode: accessMode,
     );

@@ -7,10 +7,13 @@ import (
 	"io"
 	"log"
 	"os"
+	"sync"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/operation"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+	"github.com/pinksaucepasta/paperboat/cli/internal/sharedfolder"
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
 	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
@@ -35,7 +38,9 @@ func (d *Dispatcher) machineChannel(ctx context.Context, authorization Authoriza
 		machinechannel.ActionInboxDelete: inboxDeleteCapability,
 		machinechannel.ActionInboxSend:   inboxReadCapability,
 	}[request.Action]
-	if !ok || request.Action != machinechannel.ActionInboxList && !inbox.ValidFileID(request.FileID) {
+	listsInbox := request.Action == machinechannel.ActionInboxList && request.FileID == ""
+	takesPath := request.FileID != "" && (request.Action == machinechannel.ActionInboxList || request.Action == machinechannel.ActionInboxRead)
+	if !ok || !listsInbox && !inbox.ValidFileID(request.FileID) || request.Path != "" && !takesPath {
 		return failure("invalid_request")
 	}
 	if !authorization.BrowserInbox {
@@ -51,6 +56,9 @@ func (d *Dispatcher) machineChannel(ctx context.Context, authorization Authoriza
 	switch request.Action {
 	case machinechannel.ActionInboxList:
 		listing, err := listInbox(root)
+		if !listsInbox {
+			listing, err = listInboxFolder(root, request.FileID, request.Path)
+		}
 		if err != nil {
 			return inboxFailure("list", err)
 		}
@@ -66,7 +74,7 @@ func (d *Dispatcher) machineChannel(ctx context.Context, authorization Authoriza
 		}
 		return d.sendInboxFile(authorization, root, request)
 	}
-	handle, declared, err := openInboxRange(root, request)
+	handle, declared, err := d.openInboxRange(root, request)
 	if err != nil {
 		return inboxFailure("read", err)
 	}
@@ -83,7 +91,7 @@ func inboxFailure(stage string, err error) operation.Outcome {
 	switch {
 	case errors.Is(err, inbox.ErrFileNotFound):
 		return failure(machinechannel.ErrorInboxFileNotFound)
-	case errors.Is(err, errInboxFileChanged):
+	case errors.Is(err, errInboxFileChanged), errors.Is(err, sharedfolder.ErrChanged):
 		return failure(machinechannel.ErrorInboxFileChanged)
 	case errors.Is(err, errInboxRange):
 		return failure("invalid_request")
@@ -92,26 +100,118 @@ func inboxFailure(stage string, err error) operation.Outcome {
 	return failure(machinechannel.ErrorInboxUnavailable)
 }
 
-// openInboxRange opens the requested file and says which of its bytes the range holds. A range past the file's end is
-// shorter (or empty), never padded.
-func openInboxRange(root string, request machinechannel.Request) (*os.File, machinechannel.InboxRange, error) {
-	if request.Offset < 0 || request.Length < 1 || request.Length > machinechannel.MaxInboxRange {
-		return nil, machinechannel.InboxRange{}, errInboxRange
+// inboxContent is what a read reads: a file, or a folder's tar.
+type inboxContent interface {
+	io.ReaderAt
+	io.Closer
+}
+
+// maxInboxArchives bounds the remembered folder layouts; inboxArchiveLife is how long one is remembered. A forgotten one is
+// made again and is the same one while the folder is unchanged.
+const (
+	maxInboxArchives = 4
+	inboxArchiveLife = 10 * time.Minute
+)
+
+// inboxArchives are the layouts of the folders being downloaded, by Etag, so each range of one does not read the whole
+// folder's list of files again.
+type inboxArchives struct {
+	mu       sync.Mutex
+	archives map[string]inboxArchive
+}
+
+type inboxArchive struct {
+	id, root string
+	made     time.Time
+	*sharedfolder.Archive
+}
+
+// archive is the layout etag names of the folder id, or the folder's present one.
+func (a *inboxArchives) archive(folder *os.Root, root, id, etag string) (*sharedfolder.Archive, error) {
+	a.mu.Lock()
+	known := a.archives[etag]
+	a.mu.Unlock()
+	if known.Archive != nil && known.id == id && known.root == root {
+		return known.Archive, nil
 	}
-	handle, file, err := inbox.Open(root, request.FileID)
+	archive, err := sharedfolder.ScanArchive(folder)
+	if err != nil {
+		return nil, err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.archives == nil {
+		a.archives = map[string]inboxArchive{}
+	}
+	key, made := inboxArchiveEtag(archive), time.Now()
+	a.archives[key] = inboxArchive{id: id, root: root, made: made, Archive: archive}
+	if len(a.archives) > maxInboxArchives {
+		oldest := key
+		for other, entry := range a.archives {
+			if entry.made.Before(a.archives[oldest].made) {
+				oldest = other
+			}
+		}
+		delete(a.archives, oldest)
+	}
+	time.AfterFunc(inboxArchiveLife, func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.archives[key].made.Equal(made) {
+			delete(a.archives, key)
+		}
+	})
+	return archive, nil
+}
+
+func inboxArchiveEtag(archive *sharedfolder.Archive) string { return `"` + archive.Tag + `"` }
+
+// openInboxContent opens what request names, a file, a file inside a folder or a whole folder, and describes all of it.
+func (d *Dispatcher) openInboxContent(root string, request machinechannel.Request) (inboxContent, machinechannel.InboxRange, error) {
+	describe := func(handle *os.File, file inbox.File, err error) (inboxContent, machinechannel.InboxRange, error) {
+		if err != nil {
+			return nil, machinechannel.InboxRange{}, err
+		}
+		return handle, machinechannel.InboxRange{Name: transfername.Portable(file.Name), Size: file.Size, Etag: inboxEtag(file)}, nil
+	}
+	folder, entry, err := inbox.OpenFolder(root, request.FileID)
+	if errors.Is(err, inbox.ErrFileNotFound) && request.Path == "" {
+		return describe(inbox.Open(root, request.FileID))
+	}
 	if err != nil {
 		return nil, machinechannel.InboxRange{}, err
 	}
-	declared := machinechannel.InboxRange{Name: transfername.Portable(file.Name), Size: file.Size, Etag: inboxEtag(file), Offset: request.Offset}
+	if request.Path != "" {
+		defer folder.Close()
+		return describe(inbox.OpenInFolder(folder, request.Path))
+	}
+	archive, err := d.inboxArchives.archive(folder, root, request.FileID, request.Etag)
+	if err != nil {
+		return nil, machinechannel.InboxRange{}, errors.Join(err, folder.Close())
+	}
+	return archive.Reader(folder), machinechannel.InboxRange{Name: transfername.Portable(entry.Name + ".tar"), Size: archive.Size, Etag: inboxArchiveEtag(archive)}, nil
+}
+
+// openInboxRange opens the requested content and says which of its bytes the range holds. A range past the file's end is
+// shorter (or empty), never padded.
+func (d *Dispatcher) openInboxRange(root string, request machinechannel.Request) (inboxContent, machinechannel.InboxRange, error) {
+	if request.Offset < 0 || request.Length < 1 || request.Length > machinechannel.MaxInboxRange {
+		return nil, machinechannel.InboxRange{}, errInboxRange
+	}
+	handle, declared, err := d.openInboxContent(root, request)
+	if err != nil {
+		return nil, machinechannel.InboxRange{}, err
+	}
+	declared.Offset = request.Offset
 	if request.Etag != "" && request.Etag != declared.Etag {
 		err = errInboxFileChanged
-	} else if request.Offset > file.Size {
+	} else if request.Offset > declared.Size {
 		err = errInboxRange
 	}
 	if err != nil {
 		return nil, machinechannel.InboxRange{}, errors.Join(err, handle.Close())
 	}
-	declared.Length = min(request.Length, file.Size-request.Offset)
+	declared.Length = min(request.Length, declared.Size-request.Offset)
 	return handle, declared, nil
 }
 
@@ -130,7 +230,7 @@ func (d *Dispatcher) openMachineStream(authorization Authorization, payload json
 		return nil, false, err
 	}
 	request.Etag, request.Length = declared.Etag, max(declared.Length, 1)
-	handle, _, err := openInboxRange(root, request)
+	handle, _, err := d.openInboxRange(root, request)
 	if err != nil {
 		return nil, false, err
 	}
@@ -140,7 +240,7 @@ func (d *Dispatcher) openMachineStream(authorization Authorization, payload json
 // inboxRangeStream sends one declared range in 64 KiB frames whose StartSequence is the byte offset in the file.
 type inboxRangeStream struct {
 	authorization Authorization
-	handle        *os.File
+	handle        inboxContent
 	offset, end   int64
 }
 
@@ -157,7 +257,7 @@ func (s *inboxRangeStream) Next(ctx context.Context) (protocol.BinaryFrame, erro
 	}
 	data := make([]byte, min(s.end-s.offset, 64<<10))
 	if _, err := s.handle.ReadAt(data, s.offset); err != nil {
-		if errors.Is(err, io.EOF) { // cut short since the range was declared
+		if errors.Is(err, io.EOF) || errors.Is(err, sharedfolder.ErrChanged) { // cut short since the range was declared
 			return protocol.BinaryFrame{}, &StreamError{Code: machinechannel.ErrorInboxFileChanged}
 		}
 		return protocol.BinaryFrame{}, &StreamError{Code: machinechannel.ErrorInboxUnavailable, Cause: err}

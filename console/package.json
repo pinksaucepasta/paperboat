@@ -26,6 +26,7 @@
     "@paperboat/ui": "workspace:*",
     "@phosphor-icons/react": "2.1.10",
     "@pierre/diffs": "1.7.3",
+    "@pierre/trees": "1.5.0",
     "@sentry/core": "11.28.0",
     "@sentry/bun": "11.28.0",
     "@sentry/nextjs": "11.28.0",

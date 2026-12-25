@@ -4,6 +4,7 @@ package mobile
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"net/url"
 	"strings"
@@ -195,6 +196,9 @@ func tunnelRow(t api.Tunnel, ended bool) map[string]any {
 	port := false
 	if t.Target != nil {
 		target, port = t.Target.Address, t.Target.Scheme == "tcp" || t.Target.Scheme == "udp"
+		if shared := strings.Count(target, ",") + 1; t.Target.Scheme == "file" && shared > 1 {
+			target = fmt.Sprintf("%d shared from the Inbox", shared) // as the console says it: their ids say nothing
+		}
 	}
 	if t.Lease != nil {
 		name, status, port = "", leaseStatus(t.Lease.State), false

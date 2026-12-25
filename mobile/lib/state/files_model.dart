@@ -344,13 +344,20 @@ class FilesModel extends ChangeNotifier {
   bool isDownload(String transferId) => _downloads.contains(transferId);
 
   /// Copies a machine's Inbox file to this device; it shows under Transfers, then in This device's Inbox. [whenSaved]
-  /// gets the name it was saved under once it is there.
+  /// gets the name it was saved under once it is there. A file inside the folder [folderId] is named by its [path] there.
   Future<void> download(
     String machineId,
     RemoteFile file, {
     void Function(String inboxId)? whenSaved,
+    String? folderId,
+    String path = '',
   }) async {
-    final id = await _core.machineInboxDownload(machineId, file.id, file.name);
+    final id = await _core.machineInboxDownload(
+      machineId,
+      folderId ?? file.id,
+      file.name,
+      path: path,
+    );
     _downloads.add(id);
     if (whenSaved != null) _whenSaved[id] = whenSaved;
     if (transfers.any((t) => t.id == id)) return;
@@ -365,14 +372,65 @@ class FilesModel extends ChangeNotifier {
     );
   }
 
+  Future<RemoteInbox> openFolder(
+    String machineId,
+    String folderId,
+    String path,
+  ) => _core.machineInboxFolder(machineId, folderId, path);
+
+  /// Has [machineId] send its files and folders to [destinationId], and waits for the end of it (the machine goes on
+  /// when the app does not). Answers why some did not arrive, by file id: pb send's error code, `not_signed_in`, or
+  /// `lost` when the machine stopped answering.
+  Future<Map<String, String>> sendOn(
+    String machineId,
+    List<RemoteFile> files,
+    String destinationId,
+  ) async {
+    final open = {for (final f in files) f.id};
+    final failed = <String, String>{};
+    var answer = await _core.machineInboxSend(
+      machineId,
+      open.toList(),
+      destinationId,
+    );
+    final sendId = answer.sendId;
+    for (var silent = 0, wait = 1; ;) {
+      for (final s in answer.sends) {
+        switch (s.state) {
+          case 'sent':
+            open.remove(s.id);
+          case 'failed' || 'not_signed_in':
+            open.remove(s.id);
+            failed[s.id] = s.state == 'failed' ? s.error : s.state;
+        }
+      }
+      if (open.isEmpty) return failed;
+      silent = answer.sends.every((s) => s.state == 'unknown') ? silent + 1 : 0;
+      if (silent > 10)
+        return failed..addAll({for (final id in open) id: 'lost'});
+      await Future<void>.delayed(Duration(seconds: wait));
+      if (wait < 5) wait++;
+      try {
+        answer = await _core.machineInboxSend(
+          machineId,
+          open.toList(),
+          destinationId,
+          sendId: sendId,
+        );
+      } catch (_) {
+        answer = InboxSends(sendId, const []); // no answer: asked again
+      }
+    }
+  }
+
   Future<ShareLink> shareLink(
     String machineId,
-    RemoteFile file, {
+    List<RemoteFile> files, {
     required String accessMode,
     required int lifetimeHours,
   }) => _core.machineInboxShare(
     machineId,
-    file.id,
+    [for (final f in files) f.id],
     accessMode: accessMode,
     lifetimeHours: lifetimeHours,
   );

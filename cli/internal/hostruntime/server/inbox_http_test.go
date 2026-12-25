@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 )
 
 type capabilitiesOff struct{}
@@ -54,7 +56,7 @@ func newInboxFixture(t *testing.T, file string, config InboxHandlerConfig, claim
 			return nil, errors.New("unknown token")
 		}
 		return authorizerFunc(func(_ context.Context, frame protocol.Frame) (Authorization, error) {
-			class := map[string]string{inboxReadCapability: "inbox_read", inboxDeleteCapability: "inbox_delete", inboxListCapability: "inbox_list", inboxHoldCapability: "inbox_hold", inboxSizeCapability: "inbox_size"}[frame.Capability]
+			class := map[string]string{inboxReadCapability: "inbox_read", inboxDeleteCapability: "inbox_delete", inboxListCapability: "inbox_list", inboxHoldCapability: "inbox_hold", inboxSizeCapability: "inbox_size", inboxSendCapability: "inbox_send"}[frame.Capability]
 			if class == "" || frame.OperationID == "" {
 				t.Fatalf("frame = %+v", frame)
 			}
@@ -502,5 +504,87 @@ func TestInboxHandlerGivesTheControlPlaneOnlyASize(t *testing.T) {
 	}
 	if !storedAs(root, "report final.pdf") {
 		t.Fatal("the file left the Inbox")
+	}
+}
+
+func TestInboxHandlerListsAndReadsInsideAFolder(t *testing.T) {
+	handler, root := inboxFixture(t, func(_, class string) auth.Claims { return goodInboxClaims(inbox.FileID("project"), class) })
+	if err := os.MkdirAll(filepath.Join(root, "project", "src"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "project", "src", "a b.txt"), []byte("inside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ask := func(method, query string) *httptest.ResponseRecorder {
+		request := inboxRequest(method, inbox.FileID("project"))
+		request.URL.RawQuery = query
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		return recorder
+	}
+	if got := ask(http.MethodGet, "folder="); got.Code != http.StatusOK || !strings.Contains(got.Body.String(), `"name":"src"`) || !strings.Contains(got.Body.String(), `"folder":true`) {
+		t.Fatalf("top: %d %s", got.Code, got.Body)
+	}
+	if got := ask(http.MethodGet, "folder=src"); got.Code != http.StatusOK || !strings.Contains(got.Body.String(), `"name":"a b.txt"`) {
+		t.Fatalf("src: %d %s", got.Code, got.Body)
+	}
+	if got := ask(http.MethodGet, "path=src%2Fa+b.txt"); got.Code != http.StatusOK || got.Body.String() != "inside" {
+		t.Fatalf("file: %d %s", got.Code, got.Body)
+	}
+	for _, query := range []string{"path=..%2Freport+final.pdf", "path=src", "folder=..", "folder=%2F", ""} {
+		if got := ask(http.MethodGet, query); got.Code != http.StatusNotFound {
+			t.Errorf("%q: %d %s", query, got.Code, got.Body)
+		}
+	}
+	if got := ask(http.MethodDelete, ""); got.Code != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", got.Code, got.Body)
+	}
+	if _, err := os.Stat(filepath.Join(root, "project")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("still there: %v", err)
+	}
+}
+
+func TestInboxHandlerSendsOnForThePersonTheCredentialNames(t *testing.T) {
+	file := "report final.pdf"
+	var got []machinechannel.Request
+	refusal := ""
+	send := func(user, _ string, request machinechannel.Request) (machinechannel.InboxSend, string) {
+		if user != "actor_1" {
+			t.Errorf("user = %q", user)
+		}
+		got = append(got, request)
+		return machinechannel.InboxSend{State: machinechannel.InboxSendSending, Sent: 1, Size: 11}, refusal
+	}
+	ask := func(handler http.Handler, body string) *httptest.ResponseRecorder {
+		request := inboxRequest(http.MethodPost, inbox.FileID(file))
+		request.Body = io.NopCloser(strings.NewReader(body))
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		return recorder
+	}
+	body := `{"send_id":"send-0123456789abcdef","machine_id":"machine_2","poll":true}`
+	native, _ := newInboxFixture(t, file, InboxHandlerConfig{Native: true, Send: send}, goodInboxClaims)
+	if answer := ask(native, body); answer.Code != http.StatusOK || !strings.Contains(answer.Body.String(), `"state":"sending"`) {
+		t.Fatalf("send: %d %s", answer.Code, answer.Body)
+	}
+	if want := (machinechannel.Request{FileID: inbox.FileID(file), SendID: "send-0123456789abcdef", MachineID: "machine_2", Poll: true}); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
+		t.Fatalf("asked %+v", got)
+	}
+	if answer := ask(native, "not json"); answer.Code != http.StatusBadRequest || len(got) != 1 {
+		t.Errorf("no body: %d", answer.Code)
+	}
+	refusal = "not_found_or_forbidden"
+	if answer := ask(native, body); answer.Code != http.StatusNotFound || !strings.Contains(answer.Body.String(), refusal) {
+		t.Errorf("a forgotten send: %d %s", answer.Code, answer.Body)
+	}
+	// A credential to read sends nothing, and the control plane's route through an edge has no send.
+	reads, _ := newInboxFixture(t, file, InboxHandlerConfig{Native: true, Send: send}, func(id, _ string) auth.Claims { return goodInboxClaims(id, "inbox_read") })
+	edge, _ := newInboxFixture(t, file, InboxHandlerConfig{Send: send}, goodInboxClaims)
+	got = nil
+	if answer := ask(reads, body); answer.Code != http.StatusForbidden {
+		t.Errorf("a read credential: %d", answer.Code)
+	}
+	if answer := ask(edge, body); answer.Code != http.StatusMethodNotAllowed || len(got) != 0 {
+		t.Errorf("through an edge: %d, %d sends", answer.Code, len(got))
 	}
 }

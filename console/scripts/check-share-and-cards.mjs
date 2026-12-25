@@ -114,7 +114,7 @@ await Promise.all([
   }),
   flow("a file's link", async () => {
     const page = await open("rows", "/files?machine=m1")
-    await page.getByRole("button", { name: "Share a file" }).filter({ visible: true }).first().click()
+    await page.getByRole("button", { name: "Share a file or folder" }).filter({ visible: true }).first().click()
     const dialog = page.getByRole("dialog")
     const who = dialog.getByRole("button", { name: /^Who can open it/ })
     await who.waitFor()

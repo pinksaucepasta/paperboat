@@ -136,3 +136,38 @@ func TestInboxSendRunsOnceAndOutlivesItsAsker(t *testing.T) {
 		t.Fatalf("kept on %v", holders)
 	}
 }
+
+func TestInboxSendOfAFolderIsLeftToPbSend(t *testing.T) {
+	d, root, call := machineChannelFixture(t)
+	if err := os.MkdirAll(filepath.Join(root, "project", "src"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "project", "src", "a.txt"), []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	paths, answer := make(chan string, 1), error(nil)
+	d.config.SendInboxFile = func(_ context.Context, _, _, _, path string, _ func(int64)) error {
+		paths <- path
+		return answer
+	}
+	asker := machineInbox
+	asker.UserID = "usr_1"
+	ask := machinechannel.Request{Action: machinechannel.ActionInboxSend, FileID: inbox.FileID("project"), SendID: "folder-0123456789", MachineID: "machine_2"}
+	ends := func(want machinechannel.InboxSend) {
+		t.Helper()
+		var got machinechannel.InboxSend
+		for deadline := time.Now().Add(10 * time.Second); got != want; time.Sleep(time.Millisecond) {
+			state, _, code := call(asker, ask)
+			if code != "" || json.Unmarshal(state, &got) != nil || time.Now().After(deadline) {
+				t.Fatalf("%s %q, want %+v", state, code, want)
+			}
+		}
+	}
+	ends(machinechannel.InboxSend{State: machinechannel.InboxSendSent, Sent: 5, Size: 5})
+	if path := <-paths; path != filepath.Join(root, "project") {
+		t.Fatalf("sent %q", path)
+	}
+	// No browser carries a folder: it names no content to read.
+	answer, ask.SendID = ErrInboxSendNotSignedIn, "folder-signed-out-0123"
+	ends(machinechannel.InboxSend{State: machinechannel.InboxSendNotSignedIn, Size: 5})
+}

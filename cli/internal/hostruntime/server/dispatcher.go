@@ -78,6 +78,7 @@ type Dispatcher struct {
 	config                DispatcherConfig
 	browserTransferCreate chan struct{}
 	inboxSends            inboxSends
+	inboxArchives         inboxArchives
 	browserUploads        atomic.Int64 // uploads streaming in from browsers
 	ssh                   sshStreamRegistry
 	snapshots             singleflight.Group // terminal details being read, by session

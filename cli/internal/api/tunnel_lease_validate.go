@@ -156,7 +156,7 @@ func ValidateTunnelTarget(target TunnelTarget) error {
 	if scheme != "http" && scheme != "https" && scheme != "h2c" && scheme != "unix" && scheme != "tcp" && scheme != "file" {
 		return fmt.Errorf("%w: target scheme is unsupported", ErrTunnelLeaseInvalid)
 	}
-	if strings.TrimSpace(target.Address) == "" || len(target.Address) > 512 || strings.ContainsAny(target.Address, "\r\n") {
+	if strings.TrimSpace(target.Address) == "" || !connectorprotocol.ValidOriginAddressSize(scheme, target.Address) || strings.ContainsAny(target.Address, "\r\n") {
 		return fmt.Errorf("%w: target address is invalid", ErrTunnelLeaseInvalid)
 	}
 	if target.HostHeader != "" && (scheme != "http" && scheme != "https" && scheme != "h2c" || !connectorprotocol.ValidOriginHostName(target.HostHeader)) {

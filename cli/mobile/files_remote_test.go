@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -186,7 +187,7 @@ func machineCore(t *testing.T, machine http.HandlerFunc) (*Core, *apiPlatform, *
 	checked := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id, _ := strings.CutPrefix(r.URL.Path, "/v1/inbox-files")
 		id = strings.TrimPrefix(id, "/")
-		operation := map[string]string{http.MethodGet: "read", http.MethodDelete: "delete"}[r.Method]
+		operation := map[string]string{http.MethodGet: "read", http.MethodDelete: "delete", http.MethodPost: "send"}[r.Method]
 		if id == "" {
 			operation = "list"
 		}
@@ -772,7 +773,7 @@ func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 	deadline := now.Add(8 * time.Hour)
 	lease := api.TunnelLease{
 		ID: "prv_01", AccountID: "acct_me", ActorID: "acct_me",
-		OwnerMachineID: "mch_1", OwnerSessionID: "console_01", OwnerSessionKind: "foreground", Target: api.TunnelTarget{Scheme: "file", Address: "0123456789abcdef"},
+		OwnerMachineID: "mch_1", OwnerSessionID: "console_01", OwnerSessionKind: "foreground", Target: api.TunnelTarget{Scheme: "file", Address: "0123456789abcdef,fedcba9876543210"},
 		AccessMode: "private", Endpoint: "https://quiet-river-7.tunnel.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), UserDeadline: &deadline,
 		State: "connecting", CreatedAt: now, LastRenewedAt: now, Generation: 1, ETag: `"ptv1:tunnel:cHJ2XzAx:1"`,
 	}
@@ -781,17 +782,18 @@ func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 	var gets atomic.Int32
 	c, _ := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.Method == http.MethodPost && r.URL.Path == "/v1/machines/mch_1/inbox/0123456789abcdef/share":
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/machines/mch_1/inbox/share":
 			if code := refusal.Load().(string); code != "" {
 				status := map[string]int{"file_too_large": 413, "machine_offline": 409, "insufficient_scope": 403, "inbox_file_not_found": 404, "not_on_this_server": 404}[code]
 				refuse(w, status, code)
 				return
 			}
 			var body struct {
+				FileIDs    []string  `json:"file_ids"`
 				AccessMode string    `json:"access_mode"`
 				ExpiresAt  time.Time `json:"expires_at"`
 			}
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.AccessMode != "private" || r.Header.Get("Idempotency-Key") == "" ||
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.AccessMode != "private" || !slices.Equal(body.FileIDs, []string{"0123456789abcdef", "fedcba9876543210"}) || r.Header.Get("Idempotency-Key") == "" ||
 				body.ExpiresAt.Sub(time.Now().Add(8*time.Hour)).Abs() > time.Minute {
 				t.Errorf("share body = %+v key %q (%v)", body, r.Header.Get("Idempotency-Key"), err)
 			}
@@ -809,19 +811,19 @@ func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
 		}
 	})
-	out := call(t, c, "machines.inboxShare", `{"machineId":"mch_1","fileId":"0123456789abcdef","accessMode":"private","lifetimeHours":8}`)
+	out := call(t, c, "machines.inboxShare", `{"machineId":"mch_1","fileIds":["0123456789abcdef","fedcba9876543210"],"accessMode":"private","lifetimeHours":8}`)
 	if out["url"] != "https://quiet-river-7.tunnel.example.test" || out["accessMode"] != "private" || out["expiresAt"] != deadline.Format(time.RFC3339) || gets.Load() != 2 {
 		t.Fatalf("machines.inboxShare = %v after %d reads", out, gets.Load())
 	}
 	for code, want := range map[string][2]string{
-		"file_too_large":       {"file_too_large", "only small files"}, // the shared-file cap, not the 2 GiB download cap
+		"file_too_large":       {"file_too_large", "too large to share as a link"}, // the shared-file cap, not the 2 GiB download cap
 		"machine_offline":      {"machine_offline", "offline"},
 		"insufficient_scope":   {"forbidden", "sign in again"}, // an app signed in before inbox:share
 		"inbox_file_not_found": {"not_found", "removed"},
 		"not_on_this_server":   {"not_on_this_server", "does not have this"},
 	} {
 		refusal.Store(code)
-		_, err := c.Call("machines.inboxShare", `{"machineId":"mch_1","fileId":"0123456789abcdef","accessMode":"public","lifetimeHours":1}`)
+		_, err := c.Call("machines.inboxShare", `{"machineId":"mch_1","fileIds":["0123456789abcdef","fedcba9876543210"],"accessMode":"public","lifetimeHours":1}`)
 		var shown struct{ Code, Message string }
 		if err != nil {
 			_ = json.Unmarshal([]byte(err.Error()), &shown)
@@ -831,9 +833,10 @@ func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{
-		`{"machineId":"mch_1","fileId":"0123456789abcdef","accessMode":"public","lifetimeHours":2}`,
-		`{"machineId":"mch_1","fileId":"0123456789abcdef","accessMode":"team","lifetimeHours":1}`,
-		`{"machineId":"mch_1","fileId":"../x","accessMode":"public","lifetimeHours":1}`,
+		`{"machineId":"mch_1","fileIds":["0123456789abcdef","fedcba9876543210"],"accessMode":"public","lifetimeHours":2}`,
+		`{"machineId":"mch_1","fileIds":["0123456789abcdef","fedcba9876543210"],"accessMode":"team","lifetimeHours":1}`,
+		`{"machineId":"mch_1","fileIds":["0123456789abcdef","../x"],"accessMode":"public","lifetimeHours":1}`,
+		`{"machineId":"mch_1","fileIds":[],"accessMode":"public","lifetimeHours":1}`,
 	} {
 		if code := callCode(c, "machines.inboxShare", bad); code != "invalid_request" {
 			t.Errorf("machines.inboxShare %s = %q", bad, code)
@@ -964,5 +967,79 @@ func TestResumePointIgnoresACompleteKeptFile(t *testing.T) {
 	tr.size = 20
 	if n, etag := tr.resumePoint(); n != 10 || etag != `"v1"` {
 		t.Fatalf("a partial file resumes at %d %q", n, etag)
+	}
+}
+
+// The machine sends the files on itself: the app starts them, asks how far they are, and a send the machine lost says so.
+func TestInboxSendStartsAndAsksHowFar(t *testing.T) {
+	var asked []string
+	var mu sync.Mutex
+	c, _, m := machineCore(t, func(w http.ResponseWriter, r *http.Request) {
+		var ask struct {
+			SendID    string `json:"send_id"`
+			MachineID string `json:"machine_id"`
+			Poll      bool   `json:"poll"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&ask); err != nil || ask.MachineID != "mch_2" || len(ask.SendID) < 16 || len(ask.SendID) > 64 {
+			t.Errorf("ask %+v, %v", ask, err)
+		}
+		mu.Lock()
+		asked = append(asked, ask.SendID+strconv.FormatBool(ask.Poll))
+		mu.Unlock()
+		if ask.Poll && strings.HasSuffix(ask.SendID, "fedcba9876543210") {
+			refuse(w, http.StatusNotFound, "not_found_or_forbidden")
+			return
+		}
+		_, _ = io.WriteString(w, `{"state":"sending","sent":3,"size":5}`)
+	})
+	started := call(t, c, "machines.inboxSend", `{"machineId":"mch_1","destinationId":"mch_2","fileIds":["0123456789abcdef","fedcba9876543210"]}`)
+	sendID, _ := started["sendId"].(string)
+	if rows := started["sends"].([]any); sendID == "" || len(rows) != 2 || rows[0].(map[string]any)["state"] != "sending" || rows[0].(map[string]any)["sent"] != float64(3) {
+		t.Fatalf("started %v", started)
+	}
+	polled := call(t, c, "machines.inboxSend", `{"machineId":"mch_1","destinationId":"mch_2","sendId":"`+sendID+`","fileIds":["fedcba9876543210"]}`)
+	if row := polled["sends"].([]any)[0].(map[string]any); polled["sendId"] != sendID || row["state"] != "failed" || row["error"] != "not_found_or_forbidden" {
+		t.Fatalf("polled %v", polled)
+	}
+	if want := []string{sendID + "-0123456789abcdeffalse", sendID + "-fedcba9876543210false", sendID + "-fedcba9876543210true"}; !slices.Equal(asked, want) {
+		t.Fatalf("asked %q", asked)
+	}
+	m.refusal.Store("409 machine_offline")
+	if code := callCode(c, "machines.inboxSend", `{"machineId":"mch_1","destinationId":"mch_2","fileIds":["0123456789abcdef"]}`); code != "machine_offline" {
+		t.Errorf("offline = %q", code)
+	}
+	for _, bad := range []string{`{"machineId":"mch_1","destinationId":"mch_1","fileIds":["0123456789abcdef"]}`, `{"machineId":"mch_1","destinationId":"mch_2","fileIds":[]}`, `{"machineId":"mch_1","destinationId":"mch_2","fileIds":["../x"]}`} {
+		if code := callCode(c, "machines.inboxSend", bad); code != "invalid_request" {
+			t.Errorf("%s = %q", bad, code)
+		}
+	}
+}
+
+// A folder is listed one level at a time and a file in it downloaded by its path there, under the credential to read the folder.
+func TestMachineInboxFolderAndAFileInIt(t *testing.T) {
+	c, p, _ := machineCore(t, func(w http.ResponseWriter, r *http.Request) {
+		switch query := r.URL.Query(); {
+		case r.URL.Path == "/v1/inbox-files":
+			inboxList(w, 1, `{"id":"0123456789abcdef","name":"project","size":0,"received_at":"2026-12-01T10:00:00Z","folder":true,"items":2}`)
+		case query.Has("folder") && query.Get("folder") == "src/a b":
+			inboxList(w, 1, `{"id":"fedcba9876543210","name":"main.go","size":5,"received_at":"2026-12-01T10:00:00Z"}`)
+		case query.Get("path") == "src/a b/main.go":
+			w.Header().Set("Content-Length", "5")
+			_, _ = io.WriteString(w, "hello")
+		default:
+			t.Errorf("asked %s?%s", r.URL.Path, r.URL.RawQuery)
+			refuse(w, http.StatusNotFound, "inbox_file_not_found")
+		}
+	})
+	if row := call(t, c, "machines.inbox", `{"machineId":"mch_1"}`)["items"].([]any)[0].(map[string]any); row["folder"] != true || row["items"] != float64(2) {
+		t.Fatalf("the folder's row = %v", row)
+	}
+	if out := call(t, c, "machines.inboxFolder", `{"machineId":"mch_1","fileId":"0123456789abcdef","path":"src/a b"}`); out["items"].([]any)[0].(map[string]any)["name"] != "main.go" {
+		t.Fatalf("the folder = %v", out)
+	}
+	call(t, c, "machines.inboxDownload", `{"machineId":"mch_1","fileId":"0123456789abcdef","name":"main.go","path":"src/a b/main.go"}`)
+	waitTransfer(t, &p.eventPlatform, "done")
+	if data, err := os.ReadFile(filepath.Join(c.inboxDir(), "main.go")); err != nil || string(data) != "hello" {
+		t.Fatalf("downloaded %q, %v", data, err)
 	}
 }

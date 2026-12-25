@@ -1,6 +1,6 @@
 "use client"
 
-import { CheckCircleIcon, FileIcon, UploadSimpleIcon, WarningCircleIcon } from "@phosphor-icons/react"
+import { CheckCircleIcon, FileIcon, FolderIcon, UploadSimpleIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import { useQueries, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import { useWorkspace, type Machine } from "@/lib/api"
@@ -9,6 +9,8 @@ import { InboxUploadFailed, uploadToInbox } from "@/lib/terminal/inbox-upload"
 import {
   fileKeys,
   holdersQuery,
+  inboxNames,
+  inboxSize,
   sendForLater,
   sendInboxFile,
   sendInboxFileToPhone,
@@ -16,6 +18,7 @@ import {
   type InboxSendUpdate,
 } from "@/lib/files"
 import { sendToEach } from "@/lib/send-many"
+import { droppedFiles, isFolder } from "@/lib/folder-upload"
 import { formatBytes } from "@/lib/format"
 import { formatDuration } from "@/lib/recordings"
 import { cn } from "@/lib/utils"
@@ -28,12 +31,14 @@ import {
   type Destination,
 } from "@/components/files/destinations"
 import { Button } from "@/components/button"
+import { ChooseFolder } from "@/components/files/choose-folder"
+import { errorToast } from "@/components/error-reference"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { useShellState } from "@/lib/use-shell-state"
 
 /** What a row shows of a file: one from this browser, or one already in a machine's Inbox. */
-type Item = { name: string; size: number }
+type Item = Pick<InboxFile, "name" | "size" | "folder" | "items">
 type Upload = { file: Item; progress: number; state: "waiting" | "sending" | "sent" | "failed"; error?: string }
 type Run = {
   destination: Destination
@@ -76,10 +81,11 @@ export function SendFilesButton({
 }
 
 function UploadRow({ entry }: { entry: Upload }) {
+  const Icon = entry.file.folder || isFolder(entry.file) ? FolderIcon : FileIcon
   return (
     <li className="flex min-w-0 flex-col gap-1.5 rounded-lg bg-surface p-3 text-sm">
       <div className="flex min-w-0 items-center gap-3">
-        <FileIcon className="size-4 shrink-0 text-muted-foreground" />
+        <Icon className="size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1 truncate">{entry.file.name}</span>
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
           {entry.state === "sent" ? (
@@ -87,7 +93,7 @@ function UploadRow({ entry }: { entry: Upload }) {
           ) : entry.state === "failed" ? (
             <WarningCircleIcon weight="fill" className="size-4 text-destructive" aria-label="Failed" />
           ) : (
-            formatBytes(entry.file.size)
+            inboxSize(entry.file)
           )}
         </span>
       </div>
@@ -110,7 +116,7 @@ const files = (count: number) => `${count} ${count === 1 ? "file" : "files"}`
 function statusLine(runs: Run[], busy: boolean, from?: string) {
   if (busy && runs.some((run) => run.by === "page")) return `Keep this page open until it is done.${pace(runs)}`
   if (busy && from && runs.some((run) => run.by === "machine"))
-    return `${from} is sending it. You can close this.${pace(runs)}`
+    return `${from} is sending ${runs[0].uploads.length === 1 ? "it" : "them"}. You can close this.${pace(runs)}`
   if (runs.length > 1) {
     if (busy) return `Sending to ${runs.length} machines…${pace(runs)}`
     const failed = runs.filter((run) => run.uploads.some((entry) => entry.state === "failed")).length
@@ -140,6 +146,7 @@ function pace(runs: Run[]) {
   const total = runs.reduce((sum, run) => sum + run.uploads.reduce((size, { file }) => size + file.size, 0), 0)
   const sent = runs.reduce((sum, run) => sum + (run.sent ?? 0), 0)
   const seconds = (performance.now() - Math.min(...runs.map((run) => run.started ?? Infinity))) / 1000
+  if (!total) return "" // a folder: its size is not known here
   if (!sent) return ` ${formatBytes(total)}`
   const speed = sent / seconds
   return ` ${formatBytes(sent)} of ${formatBytes(total)}${seconds > 1 && sent < total ? `, ${formatBytes(speed)}/s, about ${formatDuration(Math.ceil((total - sent) / speed))} left` : ""}`
@@ -163,7 +170,7 @@ function FileDropZone({
   onFiles,
 }: {
   disabled: boolean
-  /** Replaces "Drop files here" (files already waiting for a destination). */
+  /** Replaces "Drop files or folders here" (files already waiting for a destination). */
   title?: string
   hint?: string
   onFiles: (files: File[]) => void
@@ -186,7 +193,9 @@ function FileDropZone({
         onDrop={(event) => {
           event.preventDefault()
           setOver(false)
-          onFiles(Array.from(event.dataTransfer.files))
+          droppedFiles(event.dataTransfer).then(onFiles, (error: Error) =>
+            errorToast("Couldn’t take the folder", error),
+          )
         }}
         className={cn(
           "flex h-44 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-input bg-surface text-sm transition-colors outline-none hover:border-ring/60 focus-visible:ring-2 focus-visible:ring-ring/30 disabled:pointer-events-none disabled:opacity-50",
@@ -194,8 +203,8 @@ function FileDropZone({
         )}
       >
         <UploadSimpleIcon className="size-5 text-muted-foreground" />
-        <span className="font-medium">{title ?? (over ? "Drop to send" : "Drop files here")}</span>
-        <span className="text-xs text-muted-foreground">{hint ?? "or click to choose"}</span>
+        <span className="font-medium">{title ?? (over ? "Drop to send" : "Drop files or folders here")}</span>
+        <span className="text-xs text-muted-foreground">{hint ?? "or click to choose files"}</span>
       </button>
       <input
         ref={inputRef}
@@ -219,9 +228,9 @@ function FileDropZone({
  * until Paperboat is open on it. Files for a computer that is offline wait in storage, or on such a machine without it;
  * one of the person's own machines sends them there (sendForLater).
  *
- * With `inbox` the file is already in a machine's Inbox ("Send to…" on its row): that machine sends it to another machine
- * itself, or holds its own copy for a phone, and the page may close meanwhile. Only a machine that isn't signed in as this
- * person can't: then the page carries the file to the other machine.
+ * With `inbox` the files are already in a machine's Inbox ("Send to…"): that machine sends them to another machine
+ * itself, or holds its own copies for a phone, and the page may close meanwhile. Only a machine that isn't signed in as this
+ * person can't: then the page carries the files to the other machine.
  */
 export function SendFilesDialog({
   machine,
@@ -233,7 +242,7 @@ export function SendFilesDialog({
 }: {
   machine?: Machine
   phone?: PhoneMachine
-  inbox?: { machine: Pick<Machine, "id" | "alias">; file: InboxFile }
+  inbox?: { machine: Pick<Machine, "id" | "alias">; files: InboxFile[] }
   choose?: boolean
   files?: File[]
   onClose: () => void
@@ -245,7 +254,10 @@ export function SendFilesDialog({
   const canHold = Boolean(inbox || holders.length)
   // The machine that sends to an offline computer.
   const carrier = inbox?.machine ?? carriers.find((entry) => entry.id === machine?.id) ?? carriers[0]
-  const options = all.filter((entry) => entry.id !== inbox?.machine.id)
+  // The app collects files, not folders.
+  const options = all.filter(
+    (entry) => entry.id !== inbox?.machine.id && !(entry.kind === "phone" && inbox?.files.some((file) => file.folder)),
+  )
   // A phone opened from its own row or page is a destination before the list of phones has loaded.
   if (phone && !options.some((entry) => entry.id === phone.id)) options.push(phoneDestination(phone))
   const usable = options.filter((entry) =>
@@ -310,6 +322,47 @@ export function SendFilesDialog({
   const takenBy = (target: Destination) =>
     target.kind === "phone" ? holder!.id : isOfflineComputer(target) ? carrierFor(target).id : target.id
 
+  /** One Inbox file's send to one destination. It fails alone, as in its row. */
+  const sendOne = async (
+    run: number,
+    index: number,
+    file: InboxFile,
+    target: Destination,
+    place: Parameters<typeof sendInboxFile>[3],
+  ) => {
+    const { machine: from } = inbox!
+    const id = workspace?.id ?? "personal"
+    const one = (change: Partial<Upload>) => {
+      const changes: Partial<Upload>[] = []
+      changes[index] = change
+      update(run, changes)
+    }
+    try {
+      if (target.kind === "phone") await sendInboxFileToPhone(from.id, file.id, target.id, id)
+      else {
+        const send = sendInboxFile(from, id, file, place, ({ by, fraction }) => {
+          one({ progress: fraction })
+          setRuns((current) =>
+            current.map((entry, at) =>
+              at === run
+                ? {
+                    ...entry,
+                    by,
+                    sent: entry.uploads.reduce((sum, upload) => sum + upload.progress * upload.file.size, 0),
+                  }
+                : entry,
+            ),
+          )
+        })
+        cancels.current.push(send.cancel)
+        await send.done
+      }
+      one({ state: "sent", progress: 1 })
+    } catch (error) {
+      one({ state: "failed", error: (error as Error).message })
+    }
+  }
+
   /** One destination's send; it never rejects, so one failing destination never stops the others. */
   const sendTo = async (run: number, target: Destination, chosen: File[], count: number, laterSends: LaterSends) => {
     const each = (change: Partial<Upload>) => Array.from({ length: count }, () => change)
@@ -320,25 +373,15 @@ export function SendFilesDialog({
       setRuns((current) => current.map((entry, at) => (at === run ? { ...entry, sent: transferredBytes } : entry)))
     }
     update(run, each({ state: "sending" }))
+    if (inbox) {
+      const place = waits ? { id: target.id, label: target.label, holderId } : target
+      await Promise.all(inbox.files.map((file, index) => sendOne(run, index, file, target, place)))
+      return
+    }
     try {
-      if (inbox && target.kind === "phone") {
-        await sendInboxFileToPhone(inbox.machine.id, inbox.file.id, target.id, workspace?.id ?? "personal")
-      } else if (inbox) {
-        const send = sendInboxFile(
-          inbox.machine,
-          workspace?.id ?? "personal",
-          inbox.file,
-          waits ? { id: target.id, label: target.label, holderId } : target,
-          ({ by, fraction }) => {
-            update(run, [{ progress: fraction }])
-            setRuns((current) =>
-              current.map((entry, at) => (at === run ? { ...entry, by, sent: fraction * inbox.file.size } : entry)),
-            )
-          },
-        )
-        cancels.current.push(send.cancel)
-        await send.done
-      } else if (waits) {
+      if (target.kind === "phone" && chosen.some(isFolder))
+        throw new Error("The phone app receives files, not folders. Send a zip of it.")
+      if (waits) {
         const { id, label } = target
         const send = laterSends.get(carrierFor(target).id)!({ id, label, holderId: holderId ?? "" }, progress)
         cancels.current.push(send.cancel)
@@ -404,7 +447,7 @@ export function SendFilesDialog({
     ])
   }
   const startFiles = (chosen: File[]) => start(chosen, chosen)
-  const startInbox = () => void (inbox && start([inbox.file], []))
+  const startInbox = () => void (inbox && start(inbox.files, []))
 
   // Files dropped on the page start as soon as there's a machine to take them.
   const started = useRef(false)
@@ -429,7 +472,7 @@ export function SendFilesDialog({
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
           <DialogTitle className={cn(inbox && "truncate pr-8")}>
-            {inbox ? `Send ${inbox.file.name}` : "Send files"}
+            {inbox ? `Send ${inboxNames(inbox.files)}` : "Send files"}
           </DialogTitle>
         </DialogHeader>
         {runs.length ? (
@@ -483,6 +526,7 @@ export function SendFilesDialog({
                 onFiles={(chosen) => void startFiles(chosen)}
               />
             )}
+            {!inbox && !waiting && <ChooseFolder disabled={!ready} onFolder={(folder) => void startFiles([folder])} />}
             {needsHolder && known && holder && (
               <Field className="gap-1.5">
                 <FieldLabel>Machine that keeps the files until then</FieldLabel>

@@ -457,16 +457,31 @@ class ChannelCore implements Core {
   Future<String> machineInboxDownload(
     String machineId,
     String fileId,
-    String name,
-  ) async =>
+    String name, {
+    String path = '',
+  }) async =>
       asText(
         (await _call('machines.inboxDownload', {
           'machineId': machineId,
           'fileId': fileId,
           'name': name,
+          if (path.isNotEmpty) 'path': path,
         }))['transferId'],
       ) ??
       '';
+
+  @override
+  Future<RemoteInbox> machineInboxFolder(
+    String machineId,
+    String fileId,
+    String path,
+  ) async => RemoteInbox.fromJson(
+    await _call('machines.inboxFolder', {
+      'machineId': machineId,
+      'fileId': fileId,
+      'path': path,
+    }),
+  );
 
   @override
   Future<DeleteResult> machineInboxDelete(
@@ -480,15 +495,30 @@ class ChannelCore implements Core {
   );
 
   @override
+  Future<InboxSends> machineInboxSend(
+    String machineId,
+    List<String> fileIds,
+    String destinationId, {
+    String sendId = '',
+  }) async => InboxSends.fromJson(
+    await _call('machines.inboxSend', {
+      'machineId': machineId,
+      'fileIds': fileIds,
+      'destinationId': destinationId,
+      if (sendId.isNotEmpty) 'sendId': sendId,
+    }),
+  );
+
+  @override
   Future<ShareLink> machineInboxShare(
     String machineId,
-    String fileId, {
+    List<String> fileIds, {
     required String accessMode,
     required int lifetimeHours,
   }) async => ShareLink.fromJson(
     await _call('machines.inboxShare', {
       'machineId': machineId,
-      'fileId': fileId,
+      'fileIds': fileIds,
       'accessMode': accessMode,
       'lifetimeHours': lifetimeHours,
     }),

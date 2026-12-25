@@ -4,7 +4,7 @@ import type { PipedFile } from "@/lib/terminal/browser-terminal-wasm"
 import { ChannelClosed, machines, type MachineChannels } from "@/lib/terminal/machine-channel"
 
 /**
- * Downloads an Inbox file from the machine over the page's encrypted channel, in ranges: several in flight, written in
+ * Downloads an Inbox file, a file inside a folder there or a whole folder (as a tar) from the machine over the page's encrypted channel, in ranges: several in flight, written in
  * order as they arrive, so a large file is never held in memory. A lost connection continues where it stopped as long
  * as the file on the machine is still the same one.
  */
@@ -87,7 +87,9 @@ export function inboxDownload(
   source: {
     machineId: string
     workspace: string
-    file: Pick<InboxFile, "id" | "name" | "size">
+    /** Of a folder, `path` names a file inside it; without it the whole folder is read, whose size its first range tells. */
+    file: Pick<InboxFile, "id" | "name" | "size" | "folder">
+    path?: string
     from?: number
     etag?: string
   },
@@ -106,7 +108,7 @@ export function inboxDownload(
   let stopped = false
   let written = source.from ?? 0
   let inFlight = 4
-  let size = source.file.size
+  let size = source.file.folder && !source.path ? Infinity : source.file.size
   let etag = source.etag
   let name = source.file.name
 
@@ -114,6 +116,7 @@ export function inboxDownload(
     const [asked, before] = [performance.now(), written]
     const answer = await steps.read(source.machineId, source.workspace, {
       file_id: source.file.id,
+      ...(source.path && { path: source.path }),
       offset,
       length: rangeBytes,
       etag,

@@ -65,7 +65,7 @@ func tunnelLeaseCreate(service TunnelLeaseAPI, identities machineRequestVerifier
 		}
 		// A file tunnel is made only by sharing an Inbox file, which checks the file and its size.
 		if target.Scheme == "file" {
-			writeTunnelError(w, r, fmt.Errorf("%w: share an Inbox file with POST /v1/machines/{id}/inbox/{file_id}/share", tunnellease.ErrInvalidInput))
+			writeTunnelError(w, r, fmt.Errorf("%w: share an Inbox file or folder with POST /v1/machines/{id}/inbox/share", tunnellease.ErrInvalidInput))
 			return
 		}
 		requestContext, ok := tunnelMutationRequest(w, r, raw, key, identities)

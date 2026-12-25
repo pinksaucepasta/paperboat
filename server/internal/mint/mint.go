@@ -444,6 +444,7 @@ var credentialPolicies = map[string]struct {
 	"tunnel_create":                 {audience: "paperboat-machine", scopes: []string{"tunnel:create"}, maxTTL: 2 * time.Minute},
 	"inbox_read":                    {audience: "paperboat-machine", scopes: []string{"inbox:read"}, maxTTL: 2 * time.Minute},
 	"inbox_delete":                  {audience: "paperboat-machine", scopes: []string{"inbox:delete"}, maxTTL: 2 * time.Minute},
+	"inbox_send":                    {audience: "paperboat-machine", scopes: []string{"inbox:send"}, maxTTL: 2 * time.Minute},
 	"inbox_list":                    {audience: "paperboat-machine", scopes: []string{"inbox:list"}, maxTTL: 2 * time.Minute},
 	"inbox_size":                    {audience: "paperboat-machine", scopes: []string{"inbox:size"}, maxTTL: 2 * time.Minute},
 	"inbox_hold":                    {audience: "paperboat-machine", scopes: []string{"inbox:hold"}, maxTTL: 2 * time.Minute},
@@ -783,7 +784,7 @@ func (p *Provider) SignCredential(input CredentialInput) (string, error) {
 		if input.AssignmentID != "" {
 			claims["assignment_id"] = input.AssignmentID
 		}
-	case "inbox_read", "inbox_delete", "inbox_list", "inbox_size", "inbox_hold":
+	case "inbox_read", "inbox_delete", "inbox_send", "inbox_list", "inbox_size", "inbox_hold":
 		if err := validateInboxInput(input.CredentialClass, input.AccountID, input.MachineID, input.UserID, input.ActorID, input.Subject, input.OperationID, input.ResourceKind, input.ResourceID, input.IdempotencyKey, input.RequestID, input.CorrelationID); err != nil {
 			return "", errors.New("inbox bindings are required")
 		}
@@ -1017,7 +1018,7 @@ func (p *Provider) verifyCredential(token, expectedIssuer, expectedClass string,
 		if claims.MachineID == "" || claims.SourceMachineID == "" || claims.UserID == "" || claims.CLIClientSessionID == "" || !ValidOperationID(claims.OperationID) {
 			return CredentialClaims{}, CredentialVerificationError{Code: CredentialClaimsInvalid}
 		}
-	case "inbox_read", "inbox_delete", "inbox_list", "inbox_size", "inbox_hold":
+	case "inbox_read", "inbox_delete", "inbox_send", "inbox_list", "inbox_size", "inbox_hold":
 		if err := validateInboxInput(claims.CredentialClass, claims.AccountID, claims.MachineID, claims.UserID, claims.ActorID, claims.Subject, claims.OperationID, claims.ResourceKind, claims.ResourceID, claims.IdempotencyKey, claims.RequestID, claims.CorrelationID); err != nil || claims.CredentialClass == "inbox_hold" && !validInboxHold(claims.SessionID, claims.DeliveryClientID, claims.TransferMode, claims.MaxBytes) {
 			return CredentialClaims{}, CredentialVerificationError{Code: CredentialClaimsInvalid}
 		}
@@ -1100,7 +1101,7 @@ func validInboxHold(deliveryID, appID, mode string, maxBytes int64) bool {
 	return validCredentialBindingID(deliveryID) && validCredentialBindingID(appID) && mode == TransferModeAutomatic && validTransferMode(mode, maxBytes)
 }
 
-// validateInboxInput checks the bindings every inbox credential shares (inbox_read, inbox_delete, inbox_list, inbox_size, inbox_hold): one
+// validateInboxInput checks the bindings every inbox credential shares (inbox_read, inbox_delete, inbox_send, inbox_list, inbox_size, inbox_hold): one
 // machine, one actor on one account, one operation, one file (the machine itself for a listing);
 // deletes also carry the caller's idempotency key.
 func validateInboxInput(class, accountID, machineID, userID, actorID, subject, operationID, resourceKind, resourceID, idempotencyKey, requestID, correlationID string) error {
