@@ -156,7 +156,7 @@ func TestShareFailureKeepsItsOwnWords(t *testing.T) {
 	server := &api.APIError{Code: "viewer_policy_conflict", ServerMessage: "Conflict."}
 	run := sendRun{ctx: &command.Context{Context: t.Context()}}
 	failure := run.shareFailure(usageError{err: server, refusal: true, publicMessage: "The list of people was not saved."})
-	if failure.Message != "The list of people was not saved." || !failure.StateChanged || failure.Code == "invalid_invocation" {
+	if failure.Message != "The list of people was not saved." || failure.StateChanged != true || failure.Code == "invalid_invocation" {
 		t.Fatalf("%+v", failure)
 	}
 }
