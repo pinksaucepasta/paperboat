@@ -415,6 +415,11 @@ func (s *NetworkService) configuration(ctx context.Context, in NetworkConfigRequ
 		trace.build = time.Since(step)
 	}
 	trace.peers = len(doc.peers)
+	if len(doc.relayTeams) > 0 {
+		if _, err = s.store.SQL().ExecContext(ctx, recordRelayTeams, in.UserID, in.EndpointID, doc.relayTeams); err != nil {
+			return NetworkConfigResult{}, err
+		}
+	}
 	if maybeUnchanged {
 		nodes, err := s.relayNodes(ctx, s.store.SQL(), in.UserID, now)
 		if err != nil {
@@ -424,7 +429,7 @@ func (s *NetworkService) configuration(ctx context.Context, in NetworkConfigRequ
 		if s.sent.unchanged(in.EndpointID, in.BaseGeneration, uint64(generation), digest, now) {
 			return NetworkConfigResult{Unchanged: true}, nil
 		}
-		if err = s.store.SQL().QueryRowContext(ctx, generationBump, in.UserID, in.EndpointID).Scan(&generation); err != nil {
+		if err = s.store.SQL().QueryRowContext(ctx, generationBump, in.UserID, in.EndpointID, doc.relayTeams).Scan(&generation); err != nil {
 			return NetworkConfigResult{}, err
 		}
 	}
@@ -641,6 +646,7 @@ func (s *NetworkService) buildPolicy(ctx context.Context, conn dbConn, in Networ
 		scopes++
 	}
 	var memberSSOEnd sql.NullTime
+	var relayTeams []string
 	if untilRevoked && self.Role == peernetwork.RoleMachine {
 		offline, err := offlineAccessPeers(ctx, tx, self, now, meshEntries, basis.mesh.validUntil)
 		if err != nil {
@@ -691,8 +697,9 @@ func (s *NetworkService) buildPolicy(ctx context.Context, conn dbConn, in Networ
 		return nil, err
 	}
 	// A host names no token session (offlineAccessPeers), so its scopes would be answered by none; a scoped token's
-	// session does not learn of the hosts at all.
-	if untilRevoked && self.Role == peernetwork.RoleCLI && !scoped {
+	// session does not learn of the hosts at all. An open session may pair either with one all the same, so its grant
+	// depends on their teams whatever the document names.
+	if self.Role == peernetwork.RoleCLI {
 		hosts, err := s.teamHosts(ctx, conn, self.AccountID, basis.entitlement, now)
 		if err != nil {
 			return nil, err
@@ -703,8 +710,17 @@ func (s *NetworkService) buildPolicy(ctx context.Context, conn dbConn, in Networ
 				teams = append(teams, key)
 			}
 		}
-	teamHosts:
 		for _, h := range hosts.hosts {
+			relayTeams = append(relayTeams, h.teams...)
+		}
+		slices.Sort(relayTeams)
+		relayTeams = slices.Compact(relayTeams)
+		named := hosts.hosts
+		if !untilRevoked || scoped {
+			named = nil
+		}
+	teamHosts:
+		for _, h := range named {
 			p := byPeer[h.binding.EndpointID]
 			if p == nil {
 				if len(byPeer) >= maximumAccountEndpoints {
@@ -760,7 +776,7 @@ func (s *NetworkService) buildPolicy(ctx context.Context, conn dbConn, in Networ
 	}
 	keys := append(policyKeys(self, byPeer), teams...)
 	slices.Sort(keys)
-	return &policyDoc{self: self, peers: peers, expiry: expiry, validUntil: validUntil, keys: slices.Compact(keys), signals: signals}, nil
+	return &policyDoc{self: self, peers: peers, expiry: expiry, validUntil: validUntil, keys: slices.Compact(keys), signals: signals, relayTeams: relayTeams}, nil
 }
 
 // signConfiguration signs one request's answer from a policy document: the configuration under this request's

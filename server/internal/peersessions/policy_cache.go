@@ -52,6 +52,7 @@ type policyDoc struct {
 	validUntil time.Time
 	keys       []string // sorted (policyKeys): put binary-searches it
 	signals    []accountSignal
+	relayTeams []string // the teams a login's peers depend on
 	// An account-wide entry (account_basis.go) has validUntil, keys and one of these.
 	basis *accountBasis
 	hosts []offlinePeer
