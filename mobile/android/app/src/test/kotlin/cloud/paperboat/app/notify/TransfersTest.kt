@@ -2,11 +2,16 @@ package cloud.paperboat.app.notify
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Looper
+import cloud.paperboat.app.core.CoreHolder
 import cloud.paperboat.app.core.SavedFile
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -79,6 +84,47 @@ class TransfersTest {
         val n = progress()
         assertEquals("Receiving big.iso", title(n))
         assertTrue(n.extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE))
+    }
+
+    /**
+     * Swiped out of the recent apps: the screen and its Flutter engine are gone, and only the process is left, which the
+     * foreground service holds. Nothing here has an activity, so what arrives from the core still ends in a notification.
+     */
+    @Test
+    fun aShareGoesOnWithoutTheScreenAndItsLinkOpensFromTheNotification() {
+        Notices.listen(context)
+        val service = Robolectric.buildService(TransferService::class.java, Intent(context, TransferService::class.java))
+        moving(1, sent = 40, name = "photos")
+        service.create().startCommand(0, 1)
+        service.get().onTaskRemoved(Intent())
+        assertFalse("the service ends with the task", shadowOf(service.get()).isStoppedBySelf)
+        val flags = context.packageManager.getServiceInfo(ComponentName(context, TransferService::class.java), 0).flags
+        assertEquals("stopWithTask", 0, flags and ServiceInfo.FLAG_STOP_WITH_TASK)
+
+        val url = "https://quiet-river-7.tunnel.example.test"
+        val done = JSONObject().put("type", "transfer").put("transferId", "t1").put("name", "photos").put("state", "done")
+            .put("share", true).put("link", JSONObject().put("id", "prv_01").put("url", url))
+        CoreHolder.emit(done.toString())
+        CoreHolder.emit(JSONObject().put("type", "transfers").put("active", 0).toString())
+        shadowOf(Looper.getMainLooper()).idle()
+        val n = result("t1")
+        assertEquals("The link to photos is ready", title(n))
+        assertEquals(url, text(n))
+        val tap = shadowOf(n.contentIntent).savedIntent
+        assertEquals(Intent.ACTION_VIEW, tap.action)
+        assertEquals(url, tap.dataString)
+        assertTrue("the service outlives the share", shadowOf(service.get()).isStoppedBySelf)
+    }
+
+    @Test
+    fun aShareWithoutItsLinkSaysWhy() {
+        Transfers.onEvent(
+            context,
+            JSONObject().put("transferId", "t1").put("name", "photos").put("state", "failed").put("share", true)
+                .put("message", "The files arrived, but there is no link yet."),
+        )
+        assertEquals("Could not share photos", title(result("t1")))
+        assertEquals("The files arrived, but there is no link yet.", text(result("t1")))
     }
 
     @Test

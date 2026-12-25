@@ -36,12 +36,19 @@ Future<void> sendFromFiles(BuildContext context) async {
     return;
   }
   try {
-    final files = await pickToSend(context);
+    final files = await pickFiles(context);
     if (files.isEmpty || !context.mounted) return;
     await chooseMachineAndSend(context, files);
   } catch (e) {
     if (context.mounted) showMessage(context, errorText(e));
   }
+}
+
+/// Share a file or folder: held by the machine whose Inbox shows, else by the one the person chooses.
+Future<void> shareFromFiles(BuildContext context) {
+  final models = AppScope.of(context);
+  final shown = models.machines.byId(models.files.scope ?? '');
+  return shareNew(context, machine: shown?.canShare == true ? shown : null);
 }
 
 /// True once the machines are known and none can take files: Send files is off and the page says why.
@@ -244,6 +251,7 @@ class _FilesScreenState extends State<FilesScreen> with Shown {
       shareIcon: Icons.share_outlined,
       tooMany: 'At most $maxTogether are shared at once',
       onShare: () => shareReceived(context, listed),
+      onShareLink: () => shareReceivedLink(context, listed),
       onSend: () => sendReceived(context, listed),
       onDelete: () => _deleteReceived(context, picked),
     );
@@ -599,6 +607,7 @@ class _InboxRow extends StatelessWidget {
           actions: [
             ('Open', open),
             ('Share', () => shareReceived(context, [listed])),
+            ('Share link…', () => shareReceivedLink(context, [listed])),
             ('Send to…', () => sendReceived(context, [listed])),
             ('Delete', () => _deleteReceived(context, [file])),
           ],

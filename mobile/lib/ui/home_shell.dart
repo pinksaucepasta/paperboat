@@ -368,6 +368,12 @@ class _HomeShellState extends State<HomeShell> {
             leading: _menu(pinned),
             title: Text(_page.label),
             actions: [
+              if (_page == Destination.files)
+                IconButton(
+                  tooltip: 'Share a file or folder',
+                  onPressed: () => shareFromFiles(context),
+                  icon: const Icon(Icons.add_link),
+                ),
               _avatar(),
               const SizedBox(width: Space.x2),
             ],

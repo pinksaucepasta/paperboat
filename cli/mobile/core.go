@@ -274,6 +274,7 @@ func (c *Core) methods() map[string]handler {
 		"machines.inboxSend":     c.machineInboxSend,
 		"files.keepers":          c.filesKeepers,
 		"machines.inboxShare":    c.machineInboxShare,
+		"files.shareRules":       c.shareRules,
 		"teamInbox.requests":     c.teamInboxRequests,
 		"teamInbox.decide":       c.teamInboxDecide,
 		"teamInbox.transfers":    c.teamInboxTransfers,
@@ -289,7 +290,8 @@ func (c *Core) methods() map[string]handler {
 	}
 }
 
-func (c *Core) state(arguments) (any, error) {
+// state is what the app shows first. start: its screen has just opened, so it also hears what went on without it.
+func (c *Core) state(a arguments) (any, error) {
 	c.mu.Lock()
 	updateRequired := c.updateRequired
 	c.mu.Unlock()
@@ -301,6 +303,12 @@ func (c *Core) state(arguments) (any, error) {
 		out["account"] = s.account()
 		w, _ := s.selected()
 		out["workspace"] = map[string]any{"id": w.ID, "name": w.Name, "kind": w.Kind}
+	}
+	if start, _ := a["start"].(bool); start {
+		if notice := c.takeUnfinished(); notice != "" {
+			out["notice"] = notice
+		}
+		c.tellFailed()
 	}
 	return out, nil
 }

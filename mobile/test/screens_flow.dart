@@ -995,6 +995,76 @@ Future<List<String>> screensFlow(
     await shot('33b-share-link-dialog');
   });
 
+  // Something new under a link: the choices, the upload, a link that failed after it, and the finished one.
+  await step(() async {
+    core = home();
+    await boot(core);
+    await goTo('Files');
+    await tap(find.byTooltip('Share a file or folder'));
+    await tap(find.text('Choose files'));
+    if (find.byType(AlertDialog).evaluate().isEmpty) {
+      await tap(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('nas'),
+        ),
+      );
+    }
+    await shot('33c-share-new');
+    Future<void> now(Transfer t) async {
+      core.emit(TransferEvent(t));
+      await settle();
+    }
+
+    await tap(find.text('Create link'));
+    await now(
+      const Transfer(
+        id: 't1',
+        machineId: 'm1',
+        name: 'photo.jpg',
+        sent: 1024,
+        size: 2048,
+        phase: TransferPhase.sending,
+        share: true,
+      ),
+    );
+    await shot('33d-share-new-sending');
+    await now(
+      const Transfer(
+        id: 't1',
+        machineId: 'm1',
+        name: 'photo.jpg',
+        sent: 2048,
+        size: 2048,
+        phase: TransferPhase.failed,
+        share: true,
+        message: 'The files arrived, but there is no link yet. Paperboat could not make a share link: nas is offline. Try again when it is back.',
+      ),
+    );
+    await shot('33e-share-new-no-link');
+    await now(
+      Transfer(
+        id: 't1',
+        machineId: 'm1',
+        name: 'photo.jpg',
+        sent: 2048,
+        size: 2048,
+        phase: TransferPhase.done,
+        share: true,
+        link: ShareLink(
+          id: 'prv_01',
+          url: 'https://quiet-river-7.tunnel.example.test',
+          expiresAt: DateTime.now().add(const Duration(hours: 24)),
+          access: 'anyone',
+        ),
+      ),
+    );
+    await shot('33f-share-new-link');
+    await tester.tapAt(const Offset(4, 4));
+    await settle();
+    await shot('33g-share-new-under-files');
+  });
+
   // A machine's Inbox with folders, an opened one, a selection, and where it can be sent.
   await step(() async {
     core = home()

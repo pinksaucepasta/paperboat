@@ -50,6 +50,8 @@
         <item quantity="other">%1$s (%2$d files)</item>
     </plurals>
     <string name="transfer_send_failed">Could not send %1$s</string>
+    <string name="transfer_link_ready">The link to %1$s is ready</string>
+    <string name="transfer_share_failed">Could not share %1$s</string>
     <string name="transfer_receive_failed">Could not receive %1$s</string>
     <string name="transfer_saved">Saved to %1$s</string>
     <string name="transfer_unsaved">Received files are only in Paperboat</string>

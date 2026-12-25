@@ -96,6 +96,7 @@ export function FileDropZone({
   const [over, setOver] = useState(false)
   const [reading, setReading] = useState(false)
   const [chosen, setChosen] = useState<File[]>([])
+  const [picked, setPicked] = useState<File[]>([])
   const closed = useRef(false)
   useEffect(() => {
     closed.current = false
@@ -108,6 +109,7 @@ export function FileDropZone({
     try {
       const taken = await files
       if (closed.current || !taken.length) return
+      if (folder) setPicked((before) => [...before, ...taken])
       if (folder || chosen.length) setChosen((before) => [...before, ...taken])
       else onFiles(taken)
     } catch (error) {
@@ -169,6 +171,12 @@ export function FileDropZone({
             )
           })}
         </ul>
+      )}
+      {/* The browser names a chosen folder's files only, so nobody can tell whether it had empty ones. */}
+      {chosen.some((file) => picked.includes(file)) && (
+        <p className="truncate text-xs text-muted-foreground">
+          Empty folders are left out. Drop the folder to keep them.
+        </p>
       )}
       {!title && (
         <div className="flex items-center justify-between gap-2">

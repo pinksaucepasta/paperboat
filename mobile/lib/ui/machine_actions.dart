@@ -165,7 +165,7 @@ Future<bool> sendFilesTo(BuildContext context, Machine machine) async {
     return false;
   }
   try {
-    final files = await pickToSend(context);
+    final files = await pickFiles(context);
     if (files.isEmpty || !context.mounted) return false;
     if (!toPhone && !machine.filesReady) {
       // The sheet says what keeps them until the machine is back.
@@ -259,6 +259,8 @@ Future<void> runMachineAction(
       await showBrowserSheet(context, machine);
     case MachineAction.files:
       await sendFilesTo(context, machine);
+    case MachineAction.share:
+      await shareNew(context, machine: machine);
     case MachineAction.details:
       await showMachineDetails(context, machine);
     case MachineAction.rename:

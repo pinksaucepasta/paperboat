@@ -421,6 +421,8 @@ func machineRow(m api.UserMachine, domain string, routes map[string]splitdns.Bro
 		"canTerminal": m.Online && m.State == "online" && m.Capabilities.TerminalHost.Configured &&
 			m.Capabilities.TerminalHost.Observed && !m.PolicyOff("terminal"),
 		"canReceiveFiles": receivesNow(m) && !m.PolicyOff("files"),
+		// A link's files are sent there and served by a tunnel of the person who makes it (console share-dialog.tsx destinationsOf).
+		"canShare": receivesNow(m) && !m.PolicyOff("files") && !m.Shared && m.Capabilities.TunnelHost.Configured && m.Capabilities.TunnelHost.Observed,
 		// Offline or starting, but files can wait for it, as the console decides (components/files/file-dialogs.tsx usable).
 		"canReceiveLater": !receivesNow(m) && m.State != "revoked" && m.State != "disconnected" && m.Capabilities.FileReceive.Configured && !m.PolicyOff("files"),
 		"terminalBlocked": blocked(m, m.Capabilities.TerminalHost, "terminal"),

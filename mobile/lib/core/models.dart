@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import 'files_models.dart';
+
 /// The types of CONTRACT.md §1. Values arrive from the platform channel as loosely typed maps.
 typedef Json = Map<String, Object?>;
 
@@ -210,6 +212,7 @@ class Machine {
     this.canTerminal = false,
     this.canReceiveFiles = false,
     this.canReceiveLater = false,
+    this.canShare = false,
     this.terminalBlocked = Blocked.none,
     this.filesBlocked = Blocked.none,
     this.shared = false,
@@ -243,6 +246,7 @@ class Machine {
     canTerminal: j['canTerminal'] == true,
     canReceiveFiles: j['canReceiveFiles'] == true,
     canReceiveLater: j['canReceiveLater'] == true,
+    canShare: j['canShare'] == true,
     terminalBlocked: Blocked.parse(j['terminalBlocked']),
     filesBlocked: Blocked.parse(j['filesBlocked']),
     shared: j['shared'] == true,
@@ -302,6 +306,9 @@ class Machine {
   final DateTime? lastSeenAt;
   final bool canTerminal;
   final bool canReceiveFiles;
+
+  /// It takes files now and can serve them under a link.
+  final bool canShare;
 
   /// It is offline, and files can wait for it.
   final bool canReceiveLater;
@@ -979,6 +986,7 @@ class CoreState {
     this.workspace,
     this.updateRequired = false,
     this.reportsAllowed = false,
+    this.notice,
   });
 
   factory CoreState.fromJson(Json j) => CoreState(
@@ -994,6 +1002,7 @@ class CoreState {
         : Workspace.fromJson(asJson(j['workspace'])),
     updateRequired: j['updateRequired'] == true,
     reportsAllowed: j['reportsAllowed'] == true,
+    notice: asText(j['notice']),
   );
 
   final bool signedIn;
@@ -1012,6 +1021,9 @@ class CoreState {
 
   /// The core's decision: every account signed in on this device is on the build's own server, and at least one is.
   final bool reportsAllowed;
+
+  /// What did not finish because Android stopped the app; said once.
+  final String? notice;
 }
 
 /// An account signed in on this device (`accounts.list`); [current] is the one in use. Switching to another needs
@@ -1104,6 +1116,9 @@ class Transfer {
     this.path,
     this.inboxId,
     this.paths = const [],
+    this.share = false,
+    this.link,
+    this.linkMade = false,
   });
 
   factory Transfer.fromJson(Json j) => Transfer(
@@ -1123,6 +1138,9 @@ class Transfer {
         for (final p in paths)
           if (p is String) p,
     ],
+    share: j['share'] == true,
+    link: j['link'] == null ? null : ShareLink.fromJson(asJson(j['link'])),
+    linkMade: j['linkMade'] == true,
   );
 
   final String id;
@@ -1147,6 +1165,13 @@ class Transfer {
 
   /// On a finished send to a machine: where it put the files, in the order sent.
   final List<String> paths;
+
+  /// It ends in a link to the files: [link], once it is done.
+  final bool share;
+  final ShareLink? link;
+
+  /// The link exists, but nobody can open it yet: Retry waits for it, and who can open it stays as it was chosen.
+  final bool linkMade;
 
   /// 0..1 when the size is known, otherwise null (indeterminate).
   double? get progress =>
