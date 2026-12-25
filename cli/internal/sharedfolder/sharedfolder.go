@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"unicode"
@@ -55,9 +56,11 @@ func Visible(info fs.FileInfo) bool {
 	return (info.IsDir() || info.Mode().IsRegular()) && !hiddenName(info.Name()) && !hiddenAttribute(info)
 }
 
+// shortName is a Windows 8.3 name: .git also opens as GIT~1.
+var shortName = regexp.MustCompile(`^[^.~]{1,6}~[0-9]+(\.[^.]{0,3})?$`)
+
 func hiddenName(name string) bool {
 	// HFS+ ignores invisible characters in names: an invisible one before ".git" still opens .git.
 	name = strings.TrimLeftFunc(name, func(r rune) bool { return unicode.Is(unicode.Cf, r) })
-	// Windows opens .git as GIT~1 too.
-	return strings.HasPrefix(name, ".") || runtime.GOOS == "windows" && strings.Contains(name, "~")
+	return strings.HasPrefix(name, ".") || runtime.GOOS == "windows" && shortName.MatchString(name)
 }

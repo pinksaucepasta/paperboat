@@ -31,9 +31,10 @@ func TestOpenGivesFilesAndFoldersInside(t *testing.T) {
 	if body, _ := io.ReadAll(file); string(body) != "content of site.css" || !info.Mode().IsRegular() {
 		t.Fatalf("body = %q, info = %v", body, info)
 	}
-	for _, name := range []string{".", "css"} {
+	write(t, filepath.Join(folder, "vendors~main.js")) // not a Windows short name
+	for _, name := range []string{".", "css", "vendors~main.js"} {
 		file, info, err := Open(folder, name)
-		if err != nil || !info.IsDir() {
+		if err != nil || info.IsDir() == (name == "vendors~main.js") {
 			t.Fatalf("Open(%q) = %v, %v", name, info, err)
 		}
 		file.Close()
