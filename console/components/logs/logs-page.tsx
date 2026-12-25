@@ -4,6 +4,7 @@ import { DownloadSimpleIcon } from "@phosphor-icons/react"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import { useMemo, useState } from "react"
 import { useFeature } from "@/lib/features"
+import { replaceParams } from "@/lib/replace-params"
 import { ApiError, meQuery, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { useBilling } from "@/lib/billing"
 import { memberNames as memberNamesOf, teamQuery } from "@/lib/teams"
@@ -111,9 +112,7 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
     personal: workspace?.kind === "personal",
     go: (next, machine) => {
       if (machine && !tabMachine) {
-        const url = new URL(location.href)
-        url.searchParams.set("machine", machine)
-        history.replaceState(null, "", url)
+        replaceParams((params) => params.set("machine", machine))
         setCrossed({ id: machine })
       }
       setFilters(next)

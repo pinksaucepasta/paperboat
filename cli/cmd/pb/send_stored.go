@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -31,10 +30,10 @@ type sendModeAnswer struct {
 }
 
 // askSendMode starts the send-mode call, so it overlaps hashing the sources instead of adding a round trip.
-func askSendMode(ctx context.Context, client *api.Client, source, destination string) <-chan sendModeAnswer {
+func askSendMode(ctx context.Context, client *api.Client, source, destination, holder string) <-chan sendModeAnswer {
 	answer := make(chan sendModeAnswer, 1)
 	go func() {
-		mode, err := client.TeamInboxSendMode(ctx, source, destination)
+		mode, err := client.TeamInboxSendMode(ctx, source, destination, holder)
 		answer <- sendModeAnswer{mode, err}
 	}()
 	return answer
@@ -94,7 +93,7 @@ func prepareSend(ctx context.Context, client *api.Client, in api.SendPrepareRequ
 		var refusal *api.APIError
 		if attempt == 0 && errors.As(err, &refusal) && refusal.Code == "send_mode_changed" {
 			clear(list.key)
-			mode, in.OperationID = askSendMode(ctx, client, in.SourceMachineID, in.DestinationMachineID), newIdempotencyKey()
+			mode, in.OperationID = askSendMode(ctx, client, in.SourceMachineID, in.DestinationMachineID, in.HolderMachineID), newIdempotencyKey()
 			continue
 		}
 		if err == nil && response.Request.ManifestDigest != digest {
@@ -110,8 +109,20 @@ func prepareSend(ctx context.Context, client *api.Client, in api.SendPrepareRequ
 
 // sendStoredFiles uploads client-side ciphertext before returning. The recipient
 // can accept and receive it later without retaining a connection to this sender.
-// key is the K that sealed the request's file list in prepareSend; it also seals the parts.
-func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Client, request api.TeamInboxRequest, sources []filetransfer.Source, key []byte, destination string, jsonOutput bool) (resultErr error) {
+// key is the K that sealed the request's file list in prepareSend; it also seals the parts. hold, set when a machine
+// keeps the files instead of storage, puts them there.
+func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Client, request api.TeamInboxRequest, sources []filetransfer.Source, key []byte, destination string, jsonOutput bool, hold func(context.Context, filetransfer.Source, *sendTransferOutput) error) (resultErr error) {
+	kept := false
+	if hold != nil {
+		// A send that fails ends on the server too: nothing waits for days, and sending again delivers once.
+		defer func() {
+			if !kept {
+				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+				defer cancel()
+				_, _ = client.CancelTeamInboxRequest(cleanup, request.RequestID)
+			}
+		}()
+	}
 	if len(key) != 32 {
 		return errors.New("the files started to be kept in storage during this send; retry the transfer")
 	}
@@ -165,6 +176,9 @@ func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Cl
 		waiting = func(message string) { fmt.Fprintln(command.ErrOrStderr(), message) }
 	}
 	uploadErr := func() error {
+		if hold != nil {
+			return hold(ctx, prepared.Sealed(), output)
+		}
 		for first := 0; first < len(prepared.Parts); first += teambucket.MaxSegmentsPerBatch {
 			count := min(teambucket.MaxSegmentsPerBatch, len(prepared.Parts)-first)
 			uploads, err := afterSSOSignIn(ctx, waiting, func() (wire.URLs, error) { return client.StoredFileUploads(ctx, request.RequestID, first, count) })
@@ -198,28 +212,37 @@ func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Cl
 	}()
 	stopOutput(uploadErr == nil)
 	if uploadErr != nil {
+		if hold != nil {
+			return transferCut(friendlyCommandError(uploadErr))
+		}
 		return uploadErr
 	}
 	if _, err := afterSSOSignIn(ctx, waiting, func() (struct{}, error) { return struct{}{}, client.StoredFileUploaded(ctx, request.RequestID) }); err != nil {
 		return friendlyCommandError(err)
 	}
-	if jsonOutput {
-		return json.NewEncoder(command.OutOrStdout()).Encode(map[string]any{"schema_version": "1.0", "ok": true, "data": map[string]any{"request_id": request.RequestID, "team_id": request.TeamID, "destination_machine_id": request.DestinationMachineID, "status": "pending", "stored": true, "uploaded": true, "expires_at": request.ExpiresAt}})
+	kept = true
+	data := map[string]any{"request_id": request.RequestID, "team_id": request.TeamID, "destination_machine_id": request.DestinationMachineID, "status": request.Status, "held_machine_id": request.HeldMachineID, "stored": true, "uploaded": true, "expires_at": request.ExpiresAt}
+	if hold != nil {
+		return printSend(command, jsonOutput, sendWaiting, data, heldSendText(request, destination)+"\n")
 	}
 	// To one's own offline machine there is nothing to accept.
 	done := "Files are waiting for %s to accept (%s). You can disconnect now.\n"
 	if request.RecipientAccount != "" && request.RecipientAccount == request.SenderAccount {
 		done = "Files are waiting for %s and arrive when it is back online (%s). You can disconnect now.\n"
 	}
-	_, err = fmt.Fprintf(command.OutOrStdout(), done, destination, request.RequestID)
-	return err
+	return printSend(command, jsonOutput, sendWaiting, data, fmt.Sprintf(done, destination, request.RequestID))
 }
 
 // afterSSOSignIn runs call again while the team's SSO sign-in is due, so an upload it ran out in goes on after the sender
-// signed in, here in another terminal or in the console. It says so once and gives up after sendQueueWait.
+// signed in, here in another terminal or in the console. It says so once and gives up after sendQueueWait. A lost answer
+// is asked for again too.
 func afterSSOSignIn[T any](ctx context.Context, waiting func(string), call func() (T, error)) (T, error) {
 	timings, said := timingsOf(ctx), false
 	return retryWhile(withTimings(ctx, func(t *commandTimings) { t.machineBlipInterval = timings.sendQueuePoll }), timings.sendQueueWait, func(err error) bool {
+		var lost *api.ResponseLostError
+		if errors.As(err, &lost) {
+			return true // the calls made here can be repeated
+		}
 		var refused *api.APIError
 		due := errors.As(err, &refused) && refused.Code == api.TeamSSORequiredCode
 		if due && !said {

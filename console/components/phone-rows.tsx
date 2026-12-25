@@ -1,16 +1,13 @@
 "use client"
 
-import { cn } from "@/lib/utils"
 import { PencilSimpleIcon, TrashIcon, UploadSimpleIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import Link from "next/link"
 import { useState } from "react"
 import { toast } from "sonner"
 import { machineQuery, removeMachine, updateMachine } from "@/lib/api"
-import { phoneSystem, waitingFiles, type PhoneMachine } from "@/lib/phones"
+import { type PhoneMachine } from "@/lib/phones"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { useShellState } from "@/lib/use-shell-state"
-import { DeviceIcon } from "@/components/device-icon"
 import { ErrorMessage } from "@/components/error-reference"
 import { SendFilesDialog } from "@/components/files/file-dialogs"
 import { ConfirmAction } from "@/components/list-toolbar"
@@ -21,7 +18,6 @@ import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
-import { ListRow } from "@/components/list-table"
 
 /**
  * A phone's actions: "Send files" where a computer offers a terminal, then what a machine's menu has that applies to
@@ -49,8 +45,14 @@ function usePhoneMenu(phone: PhoneMachine) {
   return { send, entries, dialogs }
 }
 
-/** A phone's row of the machines table, under the same columns. */
-export function PhoneRow({ phone, showRecipe }: { phone: PhoneMachine; showRecipe?: boolean }) {
+/** A phone's row menu in the machines table, around its row. */
+export function PhoneRowMenus({
+  phone,
+  row,
+}: {
+  phone: PhoneMachine
+  row: (actions: React.ReactNode) => React.ReactElement
+}) {
   const { send, entries, dialogs } = usePhoneMenu(phone)
   return (
     <RowMenus
@@ -58,37 +60,7 @@ export function PhoneRow({ phone, showRecipe }: { phone: PhoneMachine; showRecip
       action={{ ...send, label: `Send files to ${phone.alias}` }}
       entries={entries}
       dialogs={dialogs}
-      row={(actions) => (
-        <ListRow>
-          <td>
-            <div className="flex h-[1lh] min-w-0 items-center gap-2">
-              <DeviceIcon type={phone.device_type} />
-              <Link href={`/machines/${phone.id}`} className="min-w-0 font-medium after:absolute after:inset-0">
-                <span className="block truncate-x trim-cap">{phone.alias}</span>
-              </Link>
-              <PhoneDot phone={phone} letters="mixed" className="relative z-10" />
-            </div>
-          </td>
-          {/* A phone has no recipe, address or IP. */}
-          {showRecipe && <td className="hidden md:table-cell" />}
-          <td className="hidden md:table-cell" />
-          {!showRecipe && <td className="hidden min-[1400px]:table-cell" />}
-          <td className="hidden text-muted-foreground xl:table-cell">
-            {phone.phone.waiting_files > 0 && `${waitingFiles(phone)} waiting`}
-          </td>
-          <td className={cn("hidden whitespace-nowrap", showRecipe ? "xl:table-cell" : "lg:table-cell")}>
-            {phone.phone.app_version && (
-              <span className="block truncate font-mono text-code text-muted-foreground">
-                {phone.phone.app_version}
-              </span>
-            )}
-          </td>
-          {!showRecipe && (
-            <td className="hidden truncate text-muted-foreground min-[1400px]:table-cell">{phoneSystem(phone)}</td>
-          )}
-          <td className="text-right">{actions}</td>
-        </ListRow>
-      )}
+      row={row}
     />
   )
 }

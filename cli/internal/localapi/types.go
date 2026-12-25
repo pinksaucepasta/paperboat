@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
@@ -721,7 +722,8 @@ const recipeEnrollAnswerSlack = 30 * time.Second
 // RecipeEnrollRequest is POST /v1/local/recipe/enroll (contract A7 as amended for P8): paperboatd, as root, hands
 // the host child the recipe session it started from the token and root's recipe key, which the host child stores as
 // is. One JSON, recipeenv's: {session:{access_token, refresh_token, token_type, expires_in, cli_client_session_id,
-// scope}, recipe_key:{token_id, private_key, machine_key}}. It carries a session and private keys: never log it.
+// scope}, recipe_key:{token_id, recipe_private_key, machine_private_key}}. It carries a session and private keys:
+// never log it.
 type RecipeEnrollRequest = recipeenv.EnrollRequest
 
 // RecipeEnrollResult is the host child's answer {machine_id, identity_public_key, token_id, machine_public_key};
@@ -733,11 +735,11 @@ type RecipeEnrollResult = recipeenv.Enrollment
 func validRecipeEnrollRequest(r RecipeEnrollRequest) bool {
 	s, k := r.Session, r.RecipeKey
 	return s.AccessToken != "" && s.RefreshToken != "" && s.CLIClientSessionID != "" && s.TokenType == "Bearer" && s.ExpiresIn > 0 && s.ExpiresIn <= 86400 &&
-		recipe.ValidID(k.TokenID) && len(k.PrivateKey) == 32 && len(k.Machine) == 32 && (r.Name == "" || recipeenv.ValidName(r.Name))
+		recipe.ValidID(k.TokenID) && len(k.PrivateKey) == hybridkem.PrivateKeySize && len(k.Machine) == hybridkem.PrivateKeySize && (r.Name == "" || recipeenv.ValidName(r.Name))
 }
 
 // validRecipeEnrollResult reports a complete answer.
 func validRecipeEnrollResult(r RecipeEnrollResult) bool {
 	public, err := base64.StdEncoding.DecodeString(r.MachinePublicKey)
-	return safeValue(r.MachineID) && r.IdentityPublicKey != "" && len(r.IdentityPublicKey) <= 4096 && safeValue(r.TokenID) && err == nil && len(public) == 32
+	return safeValue(r.MachineID) && r.IdentityPublicKey != "" && len(r.IdentityPublicKey) <= 4096 && safeValue(r.TokenID) && err == nil && len(public) == hybridkem.PublicKeySize
 }

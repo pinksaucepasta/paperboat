@@ -77,6 +77,7 @@ its creator may do at that moment. No reach: it reaches nothing.
 | Field | Meaning |
 |---|---|
 | `allow_private_access` | Team only. When false (the default), no rule gives `private_access`. |
+| `hold_files` | Team only. Which machines may hold files while the machine they go to is offline and the team has no storage connected: `off` (none: a send to an offline machine is refused), `own` (machines of the sender), `team` (the default: also machines the team owns) or `any` (also a machine of another member). Files wait up to 7 days, sealed for the machine they go to, so no other machine can read them. It is checked when the send is made and while the files wait: what it no longer allows is deleted. Files for a phone always wait on a machine until the app is open: `off` and `own` keep them off machines of the team, `team` and `any` allow every machine of the team the sender can use. |
 | `approve_new_machines` | Team only. When true (the default), a machine that a member adds waits until an owner or admin accepts it. |
 | `default_access` | `tunnels`: `public`, `private` or `team`: who can open a new tunnel when the person creating it does not choose. Unset means `public`. An explicit choice wins, unless a rule forbids it. TCP serves no team, so a TCP port that would get `team` is `private`. Changing it changes nothing that exists already. |
 | `recording_sharing` | Who a session recording may be shared with by link: `anyone` (the default), `emails` (chosen people, signed in with a verified address) or `off`. It is checked when a recording is shared and every time a share is opened, so a stricter value ends the shares it forbids. |
@@ -153,7 +154,7 @@ are sorted by path, so the same file always gives the same list.
 | `allow_only` | `exit_node` in a deny rule |
 | `unknown_env_scope` | the ENV target is `env:team` |
 | `not_allowed_in_tag` | a tag lists something other than `machine:<alias>` |
-| `team_only` | `allow_private_access`, `approve_new_machines`, `recording_start`, `env:team`, `record` or `recording_view` in a personal workspace |
+| `team_only` | `allow_private_access`, `hold_files`, `approve_new_machines`, `recording_start`, `env:team`, `record` or `recording_view` in a personal workspace |
 | `mixed_targets` | one rule mixes machines, tunnels, services and `env:team` |
 | `unknown_access` | a `default_access` value is not `public`, `private` or `team`, `recording_sharing` is not `anyone`, `emails` or `off`, or `recording_start` is not `anyone` or `admins` |
 | `unknown_action` | not an action |
@@ -191,7 +192,8 @@ Policy      {workspace, version, policy (file text, comments kept), digest ("sha
 Validation  {valid, errors: [Error], tests: {passed, failed},
              access_changes: [Change] (against the saved version), confirm ("sha256:<hex>")}
 Explanation {decision?: {allowed, reason, rules: ["/rules/N"], guardrail?,    // src+dst+action
-                         key_delivered?},  // false: env:team allowed, team key not delivered yet
+                         key_delivered?,   // false: env:team allowed, team key not delivered yet
+                         hold_files?},     // files on a team machine: who may hold them while it is offline
              who_can?: [Access],                                              // dst+action
              what_can?: [Access]}                                             // src only
 Access      {subject, target, action, ports?, reason ("owner" | "rule"), rules?}

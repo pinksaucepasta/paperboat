@@ -507,7 +507,7 @@ type sealedSend struct {
 // sealSend prepares request for files: an own machine gets their number and size, a teammate's also the list, sealed. An
 // app has no machine identity, so it signs the seal with a key it makes for this send.
 func sealSend(ctx context.Context, client *api.Client, request api.SendPrepareRequest, files []api.TeamInboxFile) (*sealedSend, error) {
-	mode, err := client.TeamInboxSendMode(ctx, request.SourceMachineID, request.DestinationMachineID)
+	mode, err := client.TeamInboxSendMode(ctx, request.SourceMachineID, request.DestinationMachineID, "")
 	if err != nil {
 		return nil, err
 	}

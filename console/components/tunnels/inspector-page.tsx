@@ -30,6 +30,7 @@ import { routeHost } from "@/components/tunnels/tunnel-hostnames"
 import { useNow } from "@/lib/use-now"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { Label } from "@/components/label"
+import { ListTable } from "@/components/list-table"
 import { useShellState } from "@/lib/use-shell-state"
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
@@ -392,7 +393,7 @@ function Panes({
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,11fr)_minmax(0,9fr)]">
       <div className={`max-h-[calc(100dvh-11rem)] overflow-auto lg:sticky lg:top-4 ${picked ? "max-lg:hidden" : ""}`}>
-        <table className="w-full table-fixed text-sm tabular-nums" data-inspector-list>
+        <ListTable className="tabular-nums" data-inspector-list>
           <colgroup>
             <col className="w-20" />
             <col />
@@ -424,7 +425,7 @@ function Panes({
               />
             ))}
           </tbody>
-        </table>
+        </ListTable>
         {shown.length === 0 && open.length === 0 && (
           <p className="py-12 text-center text-sm text-muted-foreground">No requests match</p>
         )}

@@ -22,12 +22,6 @@ var (
 	ErrLeaseReadinessTimeout = errors.New("tunnel readiness timed out")
 )
 
-type LifecycleEvent struct {
-	Operation string
-	Result    string
-	Duration  time.Duration
-}
-
 type ForegroundConfig struct {
 	Name             string
 	Duration         time.Duration
@@ -43,7 +37,6 @@ type ForegroundConfig struct {
 	UserDeadline *time.Time
 	ReadyTimeout time.Duration
 	DrainTimeout time.Duration
-	Observe      func(LifecycleEvent)
 	// Stderr receives the session create retry notices; nil means os.Stderr.
 	Stderr io.Writer
 }
@@ -67,14 +60,7 @@ func validForegroundTarget(target tunnellease.LeaseTarget) bool {
 }
 
 func StartForeground(ctx context.Context, config ForegroundConfig) (*Foreground, error) {
-	startedAt := time.Now()
-	emit := func(operation, result string, since time.Time) {
-		if config.Observe != nil {
-			config.Observe(LifecycleEvent{Operation: operation, Result: result, Duration: time.Since(since)})
-		}
-	}
 	if ctx == nil || config.LeaseClient == nil || config.Carrier == nil || config.Name == "" || config.Duration < 0 || config.Target == nil || !validForegroundTarget(*config.Target) {
-		emit("validation", "failed", startedAt)
 		return nil, ErrInvalidSource
 	}
 	if config.ReadyTimeout <= 0 {
@@ -83,7 +69,6 @@ func StartForeground(ctx context.Context, config ForegroundConfig) (*Foreground,
 	if config.DrainTimeout <= 0 {
 		config.DrainTimeout = DefaultDrainTimeout
 	}
-	emit("validation", "ok", startedAt)
 	leaseCtx, cancelLease := context.WithCancel(context.WithoutCancel(ctx))
 	type readinessResult struct {
 		lease tunnellease.Lease
@@ -102,7 +87,6 @@ func StartForeground(ctx context.Context, config ForegroundConfig) (*Foreground,
 	})
 	if err != nil {
 		cancelLease()
-		emit("cleanup", eventResult(err), time.Now())
 		return nil, err
 	}
 	go func() {
@@ -117,14 +101,11 @@ func StartForeground(ctx context.Context, config ForegroundConfig) (*Foreground,
 	}()
 
 	cleanup := func(primary error) error {
-		cleanupStartedAt := time.Now()
 		cancelLease()
 		releaseCtx, cancelRelease := context.WithTimeout(context.Background(), config.DrainTimeout)
 		leaseErr := session.Stop(releaseCtx)
 		cancelRelease()
-		result := errors.Join(primary, leaseErr)
-		emit("cleanup", eventResult(result), cleanupStartedAt)
-		return result
+		return errors.Join(primary, leaseErr)
 	}
 
 	timer := time.NewTimer(config.ReadyTimeout)
@@ -139,14 +120,12 @@ func StartForeground(ctx context.Context, config ForegroundConfig) (*Foreground,
 		if lease.EndpointState != "ready" || lease.Endpoint == "" || lease.State != "ready" && lease.State != "origin_unavailable" {
 			return nil, cleanup(errors.New("temporary tunnel became ready without a public URL"))
 		}
-		emit("readiness", "ok", startedAt)
 	case err = <-leaseDone:
 		if err == nil {
 			err = errors.New("temporary tunnel stopped before readiness")
 		}
 		return nil, cleanup(fmt.Errorf("create temporary tunnel: %w", err))
 	case <-timer.C:
-		emit("readiness", "timeout", startedAt)
 		return nil, cleanup(ErrLeaseReadinessTimeout)
 	case <-ctx.Done():
 		return nil, cleanup(context.Cause(ctx))
@@ -173,7 +152,7 @@ func StartForeground(ctx context.Context, config ForegroundConfig) (*Foreground,
 		case <-ctx.Done():
 			primary = context.Cause(ctx)
 		}
-		foreground.stop(config.DrainTimeout, primary, config.Observe)
+		foreground.stop(config.DrainTimeout, primary)
 		close(foreground.done)
 	}()
 	return foreground, nil
@@ -184,9 +163,8 @@ func (f *Foreground) Wait() error {
 	return f.result
 }
 
-func (f *Foreground) stop(timeout time.Duration, primary error, observe func(LifecycleEvent)) error {
+func (f *Foreground) stop(timeout time.Duration, primary error) error {
 	f.once.Do(func() {
-		startedAt := time.Now()
 		if f.cancel != nil {
 			f.cancel()
 		}
@@ -197,24 +175,8 @@ func (f *Foreground) stop(timeout time.Duration, primary error, observe func(Lif
 			primary = nil
 		}
 		f.result = errors.Join(primary, leaseErr)
-		if observe != nil {
-			observe(LifecycleEvent{Operation: "drain", Result: eventResult(f.result), Duration: time.Since(startedAt)})
-		}
 	})
 	return f.result
-}
-
-func eventResult(err error) string {
-	if err == nil {
-		return "ok"
-	}
-	if onlyContextCause(err, context.Canceled) {
-		return "canceled"
-	}
-	if onlyContextCause(err, context.DeadlineExceeded) {
-		return "timeout"
-	}
-	return "failed"
 }
 
 func onlyContextCause(err, cause error) (matches bool) {

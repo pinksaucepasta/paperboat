@@ -7,6 +7,8 @@ import (
 	"reflect"
 
 	"github.com/fxamacker/cbor/v2"
+
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 var (
@@ -114,3 +116,13 @@ func requireDomain(items []any, domain string, version uint64) error {
 }
 
 var ErrInvalid = errors.New("invalid environment E2EE document")
+
+// ErrOldFormat is an ErrInvalid that says why: the document was sealed before the post-quantum keys.
+var ErrOldFormat = fmt.Errorf("%w: an older version of Paperboat encrypted this and it can no longer be opened; set it up again", ErrInvalid)
+
+// oldFormat reports whether claims, an array of a domain, a version and more, are of a version before FormatVersion.
+func oldFormat(claims []byte) bool {
+	var fields []cbor.RawMessage
+	var version uint64
+	return strictDec.Unmarshal(claims, &fields) == nil && len(fields) > 1 && strictDec.Unmarshal(fields[1], &version) == nil && version < vaultprotocol.FormatVersion
+}

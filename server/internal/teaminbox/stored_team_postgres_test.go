@@ -1,7 +1,6 @@
 package teaminbox
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"testing"
@@ -11,6 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 )
 
@@ -18,7 +18,7 @@ import (
 // in through its SSO. A sign-in that runs out ends nothing: the send goes on after it.
 func TestPostgresStoredSendIsForTheTeamsMembersOfNow(t *testing.T) {
 	f := newStoredFixture(t)
-	key := bytes.Repeat([]byte{3}, 32)
+	key := hybridkemtest.Public(3)
 	f.s.sharingKeys = func(context.Context, *db.Tx, []string) (map[string][]byte, error) {
 		return map[string][]byte{f.sender: key}, nil
 	}
@@ -163,7 +163,7 @@ func TestPostgresTeamStorageHoldsFilesOnlyWhenTheyHaveToWait(t *testing.T) {
 		}
 		in := f.input()
 		in.SourceMachineID = source
-		if got, err := f.s.SendMode(f.ctx, f.sender, source, f.destination); err != nil || got.Own || got.Stored != stored {
+		if got, err := f.s.SendMode(f.ctx, f.sender, source, f.destination, ""); err != nil || got.Own || got.Stored != stored {
 			t.Errorf("%s: send mode %+v, %v, want stored %v", what, got, err, stored)
 		}
 		if r, err := f.s.Create(f.ctx, in); err != nil || r.Stored != stored || r.Status != status {

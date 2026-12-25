@@ -61,6 +61,9 @@ func (d *Dispatcher) machineChannel(ctx context.Context, authorization Authoriza
 		}
 		return result(struct{}{})
 	case machinechannel.ActionInboxSend:
+		if request.Remove && !d.capabilityEnabled(inboxDeleteCapability) {
+			return failure("capability_disabled")
+		}
 		return d.sendInboxFile(authorization, root, request)
 	}
 	handle, declared, err := openInboxRange(root, request)

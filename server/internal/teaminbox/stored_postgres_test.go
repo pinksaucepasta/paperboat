@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
 	"database/sql"
@@ -22,6 +21,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	bucket "github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
@@ -109,11 +110,11 @@ func newStoredFixture(t *testing.T) *storedFixture {
 		f.exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,configured_capabilities,observed_capabilities)
  VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',true,ARRAY['file_receive'],ARRAY['file_receive'])`, m.id, m.account, "env_"+m.id)
 		if m.account == f.recipient {
-			host, err := ecdh.X25519().GenerateKey(rand.Reader)
+			host, err := hybridkemtest.NewKey()
 			if err != nil {
 				t.Fatal(err)
 			}
-			f.exec(`INSERT INTO paperboat.environment_vault_hosts(machine_id,account_id,installation_generation,host_key_generation,host_public) VALUES($1,$2,1,1,$3)`, m.id, m.account, host.PublicKey().Bytes())
+			f.exec(`INSERT INTO paperboat.environment_vault_hosts(machine_id,account_id,installation_generation,host_key_generation,host_public) VALUES($1,$2,1,1,$3)`, m.id, m.account, host.Public)
 		}
 	}
 	f.exec(`UPDATE paperboat.user_machines SET public_identity_key=$2 WHERE id=$1`, f.source, base64.RawURLEncoding.EncodeToString(public))
@@ -172,7 +173,7 @@ func (f *storedFixture) create() (Request, error) { return f.s.Create(f.ctx, f.i
 func (f *storedFixture) metadata() wire.Metadata {
 	return wire.Metadata{WriterPublic: bytes.Clone(f.writer),
 		Parts:      []wire.Part{{Index: 0, File: 0, Offset: 0, Bytes: 33, SHA256: strings.Repeat("cd", 32)}},
-		SealedKeys: map[string][]byte{f.destination: bytes.Repeat([]byte{1}, 64), f.alternate: bytes.Repeat([]byte{2}, 64)}}
+		SealedKeys: map[string][]byte{f.destination: bytes.Repeat([]byte{1}, hybridkem.Overhead+32), f.alternate: bytes.Repeat([]byte{2}, hybridkem.Overhead+32)}}
 }
 func (f *storedFixture) uploaded() Request {
 	f.t.Helper()
@@ -197,6 +198,7 @@ func (f *storedFixture) uploaded() Request {
 func TestPostgresStoredCreateOfflineAndFrozenManifest(t *testing.T) {
 	f := newStoredFixture(t)
 	live := f.input()
+	f.exec(`UPDATE paperboat.user_machines SET observed_capabilities='{}' WHERE id=$1`, f.source) // so it keeps no files itself
 	f.s.SetBuckets(nil)
 	if _, err := f.s.Create(f.ctx, live); !errors.Is(err, ErrOffline) {
 		t.Fatalf("offline without a bucket: %v", err)
@@ -215,7 +217,7 @@ func TestPostgresStoredCreateOfflineAndFrozenManifest(t *testing.T) {
 		t.Fatalf("stored request must remain accept-first for 30 days: stored=%v status=%s expiry=%s err=%v", r.Stored, r.Status, r.ExpiresAt, err)
 	}
 	recipients, err := f.s.StoredRecipients(f.ctx, f.sender, r.RequestID)
-	if err != nil || len(recipients) != 2 || recipients[0].MachineID == recipients[1].MachineID || len(recipients[0].HostPublic) != 32 {
+	if err != nil || len(recipients) != 2 || recipients[0].MachineID == recipients[1].MachineID || len(recipients[0].HostPublic) != hybridkem.PublicKeySize {
 		t.Fatal("recipient's enrolled ENV hosts were not returned", err)
 	}
 	missing := f.metadata()

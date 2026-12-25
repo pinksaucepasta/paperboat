@@ -79,12 +79,25 @@ the receiving OS cannot store is sent under a safe form (CON.txt becomes _CON.tx
 each. The destination must be enrolled, not revoked, and the policy must allow you
 files on it (pb policy explain). Sending to this computer copies into its own Inbox.
 
+Repeat --to to send to several machines. tag:<name> stands for every machine of the workspace with
+that tag, tag:<name>+<name> for the machines that have all of these tags, and all for every machine
+of the workspace; machines that take no files from you, phones and this computer are left out of
+them. Each machine gets the files once, however often it is named, as an ordinary send of its own:
+one that fails does not stop the others, each gets one line, and the command exits with an error
+when any failed. --json then lists every machine. In a terminal, more than 10 machines are only sent
+to after you confirm, or with --yes. A machine that is itself named "all" is reached by its ID.
+
 Your phones receive files too, by name or ID, from any machine of yours. A phone whose app is
 closed gets them when Paperboat is opened on it; the sending machine must be online then.
 
-In a team that connected storage (pb team bucket), files for a teammate wait there encrypted, for up to
-30 days, when their machine is offline or they have to approve them first; the command ends once the
-files are stored. Files that need no approval go straight to a machine that is online.
+Files for a computer that is offline wait on this machine for up to 7 days, encrypted so that
+only that computer can open them, and arrive when it is back; this machine must be online and
+signed in to pb then. --hold-on names another machine to keep them. A team's policy file says
+which machines may (hold_files). pb send list shows what waits; pb send cancel takes it back.
+
+In a team that connected storage (pb team bucket), files for a teammate wait there encrypted instead,
+for up to 30 days, when their machine is offline or they have to approve them first; the command ends
+once the files are stored. Files that need no approval go straight to a machine that is online.
 
 Sends between your own machines need no approval. On a team that approves incoming files, the
 command waits for the recipient's decision (--no-wait asks and exits) and exits with an error
@@ -96,7 +109,11 @@ account's transfer mode applies. A self-hosted server has no size limit.`,
   pb send
   pb send report.pdf --to db
   pb send ./dist --to laptop
+  pb send app.tar --to tag:ci --to tag:web --to laptop
+  pb send app.tar --to tag:ci+web
+  pb send notes.txt --to all
   pb send notes.txt
+  pb send report.pdf --to laptop --hold-on homelab
   pb send big.iso --to db --unlimited`},
 	"pb send destination": {
 		Long: `Show the saved default machine for pb send, or with --session the destination saved for one
@@ -117,25 +134,28 @@ already made and files already received are unaffected; later sends need --to ag
 		Example: `
   pb send destination clear`},
 	"pb send list": {
-		Long: `List outgoing transfers to one machine. --on is required: name the machine the
-files were sent to. Filter with --q (file name or transfer ID), --state and --session; page
+		Long: `List your sends that wait for an offline machine or an approval, where they are kept and what
+they wait for. With --on, list the outgoing transfers to that machine instead. Filter those with --q (file name or transfer ID), --state and --session; page
 with --limit (default 50) and --offset. Use a listed transfer ID with status or cancel. For
 sends to this computer the history is read from the local Inbox.`,
 		Example: `
+  pb send list
   pb send list --on laptop
   pb send list --on laptop --state failed --json`},
 	"pb send status": {
-		Long: `Show one outgoing transfer: its delivery progress and receipt. --on is required: name the
-machine the files were sent to. Delivered to the receiver is not the same as verified by it;
+		Long: `Show what a waiting send, named by its request ID, waits for. With --on, the machine the files
+were sent to, show one outgoing transfer: its delivery progress and receipt. Delivered to the receiver is not the same as verified by it;
 only the receiver's verified receipt means done.`,
 		Example: `
+  pb send status request_abc
   pb send status transfer_abc --on laptop
   pb send status transfer_abc --on laptop --json`},
 	"pb send cancel": {
-		Long: `Cancel one outgoing transfer batch by its transfer ID. --on is required: name the machine
-the files were sent to. The command prints the batch's resulting state; files that were already
+		Long: `Take back a waiting send by its request ID: the kept copy is deleted. With --on, the machine the
+files were sent to, cancel one outgoing transfer batch by its transfer ID. The command prints the batch's resulting state; files that were already
 delivered are not deleted.`,
 		Example: `
+  pb send cancel request_abc
   pb send cancel transfer_abc --on laptop`},
 	"pb recordings": {
 		Long: `List, replay and export terminal recordings, and start or stop recording a session you are

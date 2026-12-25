@@ -64,13 +64,19 @@ const eslintConfig = defineConfig([
               name: `@/components/ui/${name}`,
               message: `Import from @/components/${name}.`,
             })),
+            { name: "@/components/ui/table", message: "A list is Table from @/components/data-table." },
           ],
         },
       ],
     },
   },
   {
-    files: ["components/ui/**", "components/sidebar.tsx", ...wrapped.map((name) => `components/${name}.tsx`)],
+    files: [
+      "components/ui/**",
+      "components/sidebar.tsx",
+      "components/list-table.tsx",
+      ...wrapped.map((name) => `components/${name}.tsx`),
+    ],
     rules: { "no-restricted-imports": "off" },
   },
   // Override default ignores of eslint-config-next.

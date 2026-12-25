@@ -19,6 +19,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 )
 
@@ -188,17 +190,17 @@ func TestPostgresStoredCreateRefusesBadSealedInput(t *testing.T) {
 
 func TestPostgresStoredSendModeMatchesCreate(t *testing.T) {
 	f := newStoredFixture(t)
-	if mode, err := f.s.SendMode(f.ctx, f.sender, f.source, f.source); err != nil || !mode.Own || len(mode.HostKeys) != 0 {
+	if mode, err := f.s.SendMode(f.ctx, f.sender, f.source, f.source, ""); err != nil || !mode.Own || len(mode.HostKeys) != 0 {
 		t.Fatalf("own machine: %+v %v", mode, err)
 	}
-	if _, err := f.s.SendMode(f.ctx, f.recipient, f.source, f.destination); !errors.Is(err, ErrForbidden) {
+	if _, err := f.s.SendMode(f.ctx, f.recipient, f.source, f.destination, ""); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("another account's source: %v, want ErrForbidden", err)
 	}
-	f.exec(`INSERT INTO paperboat.environment_vault_hosts(machine_id,account_id,installation_generation,host_key_generation,host_public) VALUES($1,$2,1,1,$3)`, f.source, f.sender, bytes.Repeat([]byte{3}, 32))
+	f.exec(`INSERT INTO paperboat.environment_vault_hosts(machine_id,account_id,installation_generation,host_key_generation,host_public) VALUES($1,$2,1,1,$3)`, f.source, f.sender, hybridkemtest.Public(3))
 	for _, files := range []bool{true, false} { // stored or live, a teammate needs the same seals
 		f.b.missing = !files
-		mode, err := f.s.SendMode(f.ctx, f.sender, f.source, f.destination)
-		if err != nil || mode.Own || len(mode.HostKeys) != 2 || len(mode.HostKeys[f.source]) != 32 || len(mode.HostKeys[f.destination]) != 32 {
+		mode, err := f.s.SendMode(f.ctx, f.sender, f.source, f.destination, "")
+		if err != nil || mode.Own || len(mode.HostKeys) != 2 || len(mode.HostKeys[f.source]) != hybridkem.PublicKeySize || len(mode.HostKeys[f.destination]) != hybridkem.PublicKeySize {
 			t.Fatalf("teammate, storage %v: %+v %v", files, mode, err)
 		}
 	}
@@ -215,7 +217,7 @@ func TestPostgresLiveTeammateRequestHoldsOnlyTheSealedList(t *testing.T) {
 	input := func() RequestInput {
 		in := f.input()
 		in.SealedManifest, in.WriterPublic = sealed, f.writer
-		in.SealedKeys = map[string][]byte{f.source: bytes.Repeat([]byte{1}, 64), f.destination: bytes.Repeat([]byte{2}, 64)}
+		in.SealedKeys = map[string][]byte{f.source: bytes.Repeat([]byte{1}, wire.MaxSealedKeyBytes), f.destination: bytes.Repeat([]byte{2}, wire.MaxSealedKeyBytes)}
 		return in
 	}
 	for what, tc := range map[string]struct {
@@ -268,7 +270,7 @@ func TestPostgresScopedTokenSendsOnlyWithinItsScope(t *testing.T) {
 	files := token("files", "", inside, "files")
 	exec := token("exec", "", inside, "exec")
 	team := token("team", f.team, f.destination, "files")
-	if mode, err := f.s.SendMode(files, f.sender, f.source, inside); err != nil || !mode.Own {
+	if mode, err := f.s.SendMode(files, f.sender, f.source, inside, ""); err != nil || !mode.Own {
 		t.Fatalf("inside the scope: %+v %v", mode, err)
 	}
 	for _, refused := range []struct {
@@ -282,7 +284,7 @@ func TestPostgresScopedTokenSendsOnlyWithinItsScope(t *testing.T) {
 		{"without files", exec, f.source, inside},
 		{"a teammate's machine", team, f.source, f.destination},
 	} {
-		if _, err := f.s.SendMode(refused.ctx, f.sender, refused.source, refused.destination); !errors.Is(err, auth.ErrOutsideTokenScope) {
+		if _, err := f.s.SendMode(refused.ctx, f.sender, refused.source, refused.destination, ""); !errors.Is(err, auth.ErrOutsideTokenScope) {
 			t.Errorf("%s: %v, want ErrOutsideTokenScope", refused.what, err)
 		}
 	}
@@ -305,7 +307,7 @@ func TestPostgresScopedTokenSendsOnlyWithinItsScope(t *testing.T) {
 		{"a team token to a personal machine shared with the team", f.team, shared, true},
 		{"a team token to a team machine", f.team, ofTeam, true},
 	} {
-		_, err := f.s.SendMode(token(fmt.Sprintf("workspace%d", i), c.team, c.machine, "files"), f.sender, f.source, c.machine)
+		_, err := f.s.SendMode(token(fmt.Sprintf("workspace%d", i), c.team, c.machine, "files"), f.sender, f.source, c.machine, "")
 		if (err == nil) != c.allowed || err != nil && !errors.Is(err, auth.ErrOutsideTokenScope) {
 			t.Errorf("%s: %v, want allowed %v", c.what, err, c.allowed)
 		}

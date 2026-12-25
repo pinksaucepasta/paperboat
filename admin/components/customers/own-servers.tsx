@@ -2,7 +2,8 @@
 
 import { MegaphoneIcon } from "@phosphor-icons/react"
 import { AnnouncementDialog } from "@/components/announcements/announcement-dialog"
-import { DataTable, Name } from "@/components/data-table"
+import { CursorTable } from "@/components/cursor-table"
+import { Name } from "@/components/data-table"
 import { copyAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
 import { useCan, type Data, type Schemas } from "@/lib/api"
@@ -20,7 +21,7 @@ export function OwnServers({ scope, id }: { scope: Scope; id: string }) {
     { cursor: "cursor" },
   )
   return (
-    <DataTable
+    <CursorTable
       what="their nodes"
       list={list}
       rows={(d) =>

@@ -295,6 +295,19 @@ const settledState = (operation: FilePasteOperation) => (operation.appId ? "pend
 const isSettled = (operation: FilePasteOperation, transfer: TransferManifest) =>
   transfer.state === settledState(operation) && (Boolean(operation.appId) || Boolean(transfer.receipt_path))
 
+const hashes = new WeakMap<File, ReturnType<BrowserTerminalAPI["hashFile"]>>()
+
+/** A file that goes to several machines is hashed for the first and that hash is used for all. A failure is not kept. */
+export function hashOnce(api: Pick<BrowserTerminalAPI, "hashFile">, file: File) {
+  const known = hashes.get(file)
+  if (known) return known
+  const hashed = api.hashFile(file)
+  hashes.set(file, hashed)
+  const forget = () => hashes.delete(file)
+  hashed.then((answer) => "error" in answer && forget(), forget)
+  return hashed
+}
+
 export class FilePasteUploader {
   /** Where the machine published the files of the last finished upload, in order (the Inbox paths). */
   receipts: string[] = []
@@ -361,7 +374,7 @@ export class FilePasteUploader {
         const activeConnection = await this.waitForConnection(operation)
         let hashed: Awaited<ReturnType<BrowserTerminalAPI["hashFile"]>>
         try {
-          hashed = await activeConnection.api.hashFile(file)
+          hashed = await hashOnce(activeConnection.api, file)
         } catch {
           throw new FilePasteError("hash_failed")
         }

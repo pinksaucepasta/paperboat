@@ -228,8 +228,10 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	if err != nil {
 		return nil, err
 	}
-	// A rule that ends a held file or terminal moves the machine's config topic (teams policy_store.go).
-	revocationRefresh.events = machineEvents.Subscribe(machineevents.TopicMachineAccess, machineevents.TopicConfig)
+	revocationRefresh.signIn, revocationRefresh.push = machineSignIn, pushHeldFiles
+	// A rule that ends a held file or terminal moves the machine's config topic (teams policy_store.go). stored_files moves
+	// when files this machine keeps for an offline computer can go there, or are not wanted any more.
+	revocationRefresh.events = machineEvents.Subscribe(machineevents.TopicMachineAccess, machineevents.TopicConfig, machineevents.TopicStoredFiles)
 	reachable := machineEvents.Recovered()
 	authorizationRefresh := serviceGroup{machineEvents, newDaemonEventForwarder(machineEvents, machineID, pushDaemonEvents), &jwksRefreshService{cache: cache}, revocationRefresh}
 	authorizationRefresh = append(authorizationRefresh, newLANRequestService(controlURL, transport, managedSSHIdentity, operationID, machineEvents))

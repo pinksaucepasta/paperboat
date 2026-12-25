@@ -3,7 +3,7 @@
 //    its platform, and no "Paperboat app" placeholder;
 // 2. a machine's Network section shows only the two edges it uses, fastest first and neither called primary or backup (it stays connected to both);
 // 2b. Send files: the phone's row, its page, the Files page and an Inbox file's "Send to…" share one dialog with every machine
-//    and phone in one list; a closed phone can be chosen and says what will happen; an offline machine is listed, not choosable;
+//    and phone in one list, narrowed by its tags and a search, with "Add all" for what is left; a closed phone can be chosen and says what will happen; an offline machine is listed, not choosable;
 // 3. the machine page header is the name with a status dot (no meta line, tags once), and Details has Front desk, no Workspace,
 //    and an Address that is plain text with a copy button when there is one address; Share and New terminal stay on one line;
 // 3b. a phone, and a machine open only by a rule, never show a computer's buttons and tabs, also while they load;
@@ -79,6 +79,7 @@ const machines = [
     platform: "linux",
     architecture: "amd64",
     capabilities: hosting,
+    tags: ["tag:ci", "tag:prod"],
   }),
   make("Machine", {
     id: "mach_2",
@@ -312,17 +313,59 @@ try {
         const option = (name) => page.getByRole("option", { name: new RegExp(name) })
         await option("victus").waitFor()
         check(
-          `${tag}: every machine is in the same list, an offline one with when it was seen and not choosable`,
+          `${tag}: every machine is in the same list, one that takes no files with the reason and not choosable`,
           (await option("old-laptop").getAttribute("aria-disabled")) === "true" &&
-            /Last seen/.test(await option("old-laptop").innerText()) &&
+            /Can’t receive files/.test(await option("old-laptop").innerText()) &&
             (await option("victus").getAttribute("aria-disabled")) !== "true",
         )
         if (shots) await page.screenshot({ caret: "initial", path: `${shots}/send-destinations-${tag}.png` })
-        await option("victus").click()
+        // Tags narrow the list, two of them to the machines with both; "Add all" adds what is left and the picker stays.
+        if (size === "phone") await page.setViewportSize({ width: 360, height: 800 })
+        const tagButton = (name) => page.getByRole("group", { name: "Tags" }).getByRole("button", { name, exact: true })
+        const listed = async () => (await page.getByRole("option").allInnerTexts()).join(" | ").replace(/\s+/g, " ")
+        const chips = () =>
+          send.locator("[data-destination]").evaluateAll((all) => all.map((one) => one.dataset.destination).join(" "))
         check(
-          `${tag}: a machine and a phone are sent to together`,
-          (await send.locator("[data-destination]").count()) === 2,
+          `${tag}: without a tag every machine that can take files is in "Add all"`,
+          /Add all 2/.test(await listed()),
         )
+        await tagButton("prod").click()
+        const prod = await listed()
+        await tagButton("ci").focus()
+        await page.keyboard.press("Enter")
+        const both = await listed()
+        check(
+          `${tag}: one tag lists its machines, a second (by keyboard) only those with both`,
+          /Add all 2/.test(prod) &&
+            /apple/.test(prod) &&
+            !/old-laptop/.test(prod) &&
+            /victus/.test(both) &&
+            !/apple/.test(both),
+          `${prod} / ${both}`,
+        )
+        await tagButton("ci").click()
+        const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+        check(`${tag}: the picker fits the page`, wide <= 0, String(wide))
+        if (shots) await page.screenshot({ caret: "initial", path: `${shots}/send-tags-${tag}.png` })
+        await option("Add all 2").click()
+        check(
+          `${tag}: "Add all" adds the tag's machines as chips and the picker stays open`,
+          (await chips()) === "mach_0 mach_1 mach_9" && (await tagButton("prod").isVisible()),
+          await chips(),
+        )
+        await page.keyboard.press("Escape")
+        await send.getByRole("button", { name: "Remove apple" }).click()
+        check(`${tag}: one machine of a tag can be taken out again`, (await chips()) === "mach_1 mach_9", await chips())
+        await send.getByRole("button", { name: "Add machine" }).click()
+        await page.locator("[data-slot=popover-content]").getByPlaceholder("Search machines").fill("app")
+        await page.keyboard.press("Enter")
+        check(
+          `${tag}: a machine is found and added by keyboard`,
+          (await chips()) === "mach_0 mach_1 mach_9",
+          await chips(),
+        )
+        await page.keyboard.press("Escape")
+        if (size === "phone") await page.setViewportSize(viewport)
         if (shots) await page.screenshot({ caret: "initial", path: `${shots}/send-files-${tag}.png` })
         await page.keyboard.press("Escape")
         await send.waitFor({ state: "detached" })
@@ -421,6 +464,7 @@ try {
         )
         await page.getByRole("option", { name: /Pixel 6a/ }).click()
         if (shots) await page.screenshot({ caret: "initial", path: `${shots}/send-inbox-file-${tag}.png` })
+        await page.keyboard.press("Escape") // the picker stays open; on a phone it lies over Send
         await sendTo.getByRole("button", { name: "Send", exact: true }).click()
         await sendTo
           .getByText("apple has 1 file for Pixel 6a. Open Paperboat there to get it. apple must be on at that time.")

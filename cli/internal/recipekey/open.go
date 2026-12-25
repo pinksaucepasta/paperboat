@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
 
@@ -46,8 +47,8 @@ func Open(f File, vaults []Vault, keep func(name, value string) bool) (map[strin
 // Parse validates key file bytes.
 func Parse(data []byte) (File, error) {
 	var f File
-	if err := json.Unmarshal(data, &f); err != nil || !recipe.ValidID(f.TokenID) || len(f.PrivateKey) != 32 || len(f.Machine) != 32 {
-		return File{}, errors.New("the recipe key file is damaged; run the recipe install again")
+	if err := json.Unmarshal(data, &f); err != nil || !recipe.ValidID(f.TokenID) || len(f.PrivateKey) != hybridkem.PrivateKeySize || len(f.Machine) != hybridkem.PrivateKeySize {
+		return File{}, errors.New("the recipe key file is damaged or from an older version; run the recipe install again")
 	}
 	return f, nil
 }

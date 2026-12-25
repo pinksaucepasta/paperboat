@@ -74,6 +74,7 @@ var DefaultPrivatePorts = []PortRange{{From: 80, To: 80}, {From: 443, To: 443}, 
 type Document struct {
 	Schema             string              `json:"$schema,omitempty" doc:"The address of this file's JSON Schema, so editors check and complete it; Paperboat ignores it." examples:"[\"https://example.test/policy.schema.json\"]"`
 	AllowPrivateAccess *bool               `json:"allow_private_access,omitempty" doc:"Whether rules may give private_access in a team workspace; a personal workspace always has it on and refuses this key." default:"false" examples:"[true]"`
+	HoldFiles          string              `json:"hold_files,omitempty" pattern:"^(off|own|team|any)$" doc:"Which machines may hold files for this team while the machine they go to is offline and no storage is connected: own (machines of the sender), team (also machines the team owns), any (also a machine of another member) or off (none, so the send is refused); a personal workspace refuses this key." default:"\"team\"" examples:"[\"own\"]"`
 	DefaultAccess      *DefaultAccess      `json:"default_access,omitempty" doc:"Who can open a new tunnel when the person creating it does not choose; an explicit choice wins, and it changes nothing that exists already." examples:"[{\"tunnels\": \"team\"}]"`
 	ApproveNewMachines *bool               `json:"approve_new_machines,omitempty" doc:"Whether machines that members add to the team wait until an owner or admin accepts them; a personal workspace refuses this key." default:"true" examples:"[false]"`
 	RecordingSharing   string              `json:"recording_sharing,omitempty" pattern:"^(anyone|emails|off)$" doc:"Who a recording may be shared with by link: anyone, only chosen people by email, or off; it applies to the shares that exist too." default:"\"anyone\"" examples:"[\"emails\"]"`
@@ -120,6 +121,26 @@ func (d Document) Defaults() DefaultAccess {
 
 // RecordingShares is who a recording may be shared with; anyone when the file does not say.
 func (d Document) RecordingShares() string { return cmp.Or(d.RecordingSharing, RecordingSharingAnyone) }
+
+// Which machines may hold files for an offline one (hold_files).
+const (
+	HoldFilesOff  = "off"
+	HoldFilesOwn  = "own"  // machines of the sender
+	HoldFilesTeam = "team" // and machines the team owns
+	HoldFilesAny  = "any"  // and machines of other members
+)
+
+// holdFiles are hold_files' values, each allowing what the one before it does.
+var holdFiles = []string{HoldFilesOff, HoldFilesOwn, HoldFilesTeam, HoldFilesAny}
+
+// HoldsFiles is which machines may hold files; the sender's and the team's when the file does not say.
+func (d Document) HoldsFiles() string { return cmp.Or(d.HoldFiles, HoldFilesTeam) }
+
+// MayHoldFiles is whether a machine of kind (HoldFilesOwn, HoldFilesTeam or HoldFilesAny) may hold files.
+func (d Document) MayHoldFiles(kind string) bool {
+	i := slices.Index(holdFiles, kind)
+	return i > 0 && i <= slices.Index(holdFiles, d.HoldsFiles())
+}
 
 // ConfigSyncFor returns the first config_sync rule whose targets include machine:* or one of
 // the machine's tags, and the target that matched.

@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -30,6 +31,13 @@ func Parse(src []byte) (Document, Errors) {
 		case "allow_private_access":
 			if b, ok := boolean(&c, p, m.value); ok {
 				d.AllowPrivateAccess = &b
+			}
+		case "hold_files":
+			who, ok := str(&c, p, m.value)
+			if ok && !slices.Contains(holdFiles, who) {
+				c.add(p, "unknown_access", "%q cannot hold files; use off, own, team or any", who)
+			} else {
+				d.HoldFiles = who
 			}
 		case "approve_new_machines":
 			if b, ok := boolean(&c, p, m.value); ok {
@@ -62,7 +70,7 @@ func Parse(src []byte) (Document, Errors) {
 		case "config_sync":
 			d.ConfigSync = parseConfigSync(&c, p, m.value)
 		default:
-			c.add(p, "unknown_field", "unknown field %q; allowed: $schema, allow_private_access, approve_new_machines, default_access, recording_sharing, recording_start, groups, tags, rules, tests, config_sync", m.name)
+			c.add(p, "unknown_field", "unknown field %q; allowed: $schema, allow_private_access, hold_files, approve_new_machines, default_access, recording_sharing, recording_start, groups, tags, rules, tests, config_sync", m.name)
 		}
 	}
 	return d, c.errs.sorted()

@@ -1,25 +1,25 @@
-// Package recipekey is a recipe machine's key file (PLAN F26): the recipe's token id and X25519
-// private key (never the token's secret) and the machine's own X25519 key, owner-only next to the
+// Package recipekey is a recipe machine's key file (PLAN F26): the recipe's token id and
+// private key (never the token's secret) and the machine's own private key, owner-only next to the
 // pb config. pb pair writes it; pb env run and the daemon read it; a rotate replaces the recipe key.
 package recipekey
 
 import (
-	"crypto/ecdh"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
 
 // File is the key file. Machine is the machine's own private key; rotate seals the recipe's new key
-// to its public half.
+// to its public half. Both are hybridkem private keys; a file from before them has other names and is refused.
 type File struct {
 	TokenID    string `json:"token_id"`
-	PrivateKey []byte `json:"private_key"`
-	Machine    []byte `json:"machine_key"`
+	PrivateKey []byte `json:"recipe_private_key"`
+	Machine    []byte `json:"machine_private_key"`
 }
 
 // Path is the key file of the pb config at configPath.
@@ -29,7 +29,7 @@ func Path(configPath string) string {
 
 // New is the key file for a token, with a fresh machine key.
 func New(token recipe.Token) (File, error) {
-	machine, err := recipe.NewVaultKey() // any 32 random bytes are an X25519 private key
+	machine, err := hybridkem.NewPrivateKey()
 	if err != nil {
 		return File{}, err
 	}
@@ -37,13 +37,7 @@ func New(token recipe.Token) (File, error) {
 }
 
 // MachinePublic is the public half of the machine key.
-func (f File) MachinePublic() ([]byte, error) {
-	key, err := ecdh.X25519().NewPrivateKey(f.Machine)
-	if err != nil {
-		return nil, err
-	}
-	return key.PublicKey().Bytes(), nil
-}
+func (f File) MachinePublic() ([]byte, error) { return hybridkem.PublicKey(f.Machine) }
 
 // Save writes the file atomically, owner-only.
 func Save(configPath string, f File) error {

@@ -42,10 +42,10 @@ import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { CommandBlock } from "@/components/command-block"
-import { EmptySkeleton, TableRowsSkeleton } from "@/components/skeletons"
+import { EmptySkeleton } from "@/components/skeletons"
 import { LoadError } from "@/components/load-error"
+import { Table } from "@/components/data-table"
 import { useShellState } from "@/lib/use-shell-state"
-import { ListHead, ListTable } from "@/components/list-table"
 
 /** The machine page's Config sync tab. */
 export function MachineConfigSync() {
@@ -259,103 +259,102 @@ function MachineTable(props: {
   const { loading, environments, total, page, go } = props
   return (
     <>
-      <ListTable>
-        <colgroup>
-          <col className="md:w-[16%]" />
-          <col className="hidden md:table-column" />
-          <col className="hidden w-[17%] xl:table-column" />
-          <col className="hidden w-[12%] xl:table-column" />
-          <col className="hidden w-[8%] sm:table-column" />
-          <col className="w-[45%] sm:w-[20%]" />
-          <col className="hidden w-36 sm:table-column" />
-        </colgroup>
-        <ListHead>
-          <th>Machine</th>
-          <th className="hidden md:table-cell">Repository</th>
-          <th className="hidden xl:table-cell">Direction</th>
-          <th className="hidden xl:table-cell">Chosen by</th>
-          <th className="hidden text-right sm:table-cell">Files</th>
-          <th>Status</th>
-          <th className="hidden sm:table-cell">Last synced</th>
-        </ListHead>
-        <tbody className="divide-y divide-divider border-b border-divider">
-          {loading && (
-            <TableRowsSkeleton
-              rows={props.lastRows ?? 4}
-              columns={[
-                { bar: "w-28", second: "w-20 md:hidden" },
-                { className: "hidden md:table-cell", bar: "w-40" },
-                { className: "hidden xl:table-cell", bar: "w-20" },
-                { className: "hidden xl:table-cell", bar: "w-16" },
-                { className: "hidden text-right sm:table-cell", bar: "w-6" },
-                { bar: "w-14" },
-                { className: "hidden sm:table-cell", bar: "w-20" },
-              ]}
-            />
-          )}
-          {environments.map((environment) => {
-            const state = syncState(environment)
-            return (
-              <tr
-                key={environment.environment_id}
-                className="group relative transition-colors hover:bg-surface [&>td]:h-14 [&>td]:px-3"
-              >
-                <td>
-                  <span className="flex min-w-0 items-center gap-2">
-                    <Link
-                      href={`/machines/${encodeURIComponent(environment.machine_id)}/config`}
-                      className="truncate-x min-w-0 font-medium trim-cap after:absolute after:inset-0"
-                    >
-                      {environment.alias}
-                    </Link>
-                    <HoverTip
-                      label={state.label}
-                      content={
-                        <StatusDot online={state.ok} warn={state.attention} bad={state.danger} letters="small" />
-                      }
-                    />
+      <Table
+        lastLine
+        items={loading ? undefined : environments}
+        rowKey={(environment) => environment.environment_id}
+        placeholders={props.lastRows ?? 4}
+        columns={[
+          {
+            header: "Machine",
+            className: "md:w-[16%]",
+            bar: "w-28",
+            second: "w-20 md:hidden",
+            cell: (environment) => {
+              const state = syncState(environment)
+              return (
+                <span className="flex min-w-0 items-center gap-2">
+                  <Link
+                    href={`/machines/${encodeURIComponent(environment.machine_id)}/config`}
+                    className="truncate-x min-w-0 font-medium trim-cap after:absolute after:inset-0"
+                  >
+                    {environment.alias}
+                  </Link>
+                  <HoverTip
+                    label={state.label}
+                    content={<StatusDot online={state.ok} warn={state.attention} bad={state.danger} letters="small" />}
+                  />
+                </span>
+              )
+            },
+          },
+          {
+            header: "Repository",
+            className: "hidden md:table-cell",
+            bar: "w-40",
+            cell: ({ repository_name: name }) => (
+              <span className="block truncate" title={name}>
+                {name}
+              </span>
+            ),
+          },
+          {
+            header: "Direction",
+            className: "hidden w-[17%] xl:table-cell",
+            bar: "w-20",
+            cell: ({ mode = "" }) => (
+              <span className="block truncate" title={directionLabels[mode]}>
+                {directionLabels[mode]}
+              </span>
+            ),
+          },
+          {
+            header: "Chosen by",
+            className: "hidden w-[12%] xl:table-cell",
+            bar: "w-16",
+            cell: ({ source = "" }) => sourceLabels[source],
+          },
+          {
+            header: "Files",
+            className: "hidden w-[8%] text-right sm:table-cell",
+            cellClassName: "tabular-nums",
+            bar: "w-6",
+            cell: (environment) => environment.repository_name && environment.managed_path_count,
+          },
+          {
+            header: "Status",
+            className: "w-[45%] sm:w-[20%]",
+            bar: "w-14",
+            cell: (environment) => {
+              const state = syncState(environment)
+              return (
+                !["In sync", "Syncing", "Offline", "Off"].includes(state.label) && (
+                  <span
+                    className={`block truncate ${state.danger ? "text-destructive" : "text-muted-foreground"}`}
+                    title={state.label}
+                  >
+                    {state.label}
                   </span>
-                </td>
-                <td className="hidden truncate text-muted-foreground md:table-cell" title={environment.repository_name}>
-                  {environment.repository_name}
-                </td>
-                <td
-                  className="hidden truncate text-muted-foreground xl:table-cell"
-                  title={directionLabels[environment.mode ?? ""]}
-                >
-                  {directionLabels[environment.mode ?? ""]}
-                </td>
-                <td className="hidden truncate text-muted-foreground xl:table-cell">
-                  {sourceLabels[environment.source ?? ""]}
-                </td>
-                <td className="hidden text-right text-muted-foreground tabular-nums sm:table-cell">
-                  {environment.repository_name && environment.managed_path_count}
-                </td>
-                <td>
-                  {!["In sync", "Syncing", "Offline", "Off"].includes(state.label) && (
-                    <span
-                      className={`block truncate ${state.danger ? "text-destructive" : "text-muted-foreground"}`}
-                      title={state.label}
-                    >
-                      {state.label}
-                    </span>
-                  )}
-                </td>
-                <td className="hidden whitespace-nowrap text-muted-foreground sm:table-cell">
-                  {environment.last_successful_sync_at ? (
-                    <span className="relative z-10">
-                      <Time iso={environment.last_successful_sync_at} relative />
-                    </span>
-                  ) : (
-                    // Only a machine that syncs can say it never has.
-                    environment.repository_name && "Never"
-                  )}
-                </td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </ListTable>
+                )
+              )
+            },
+          },
+          {
+            header: "Last synced",
+            className: "hidden w-36 sm:table-cell",
+            bar: "w-20",
+            cell: (environment) =>
+              environment.last_successful_sync_at ? (
+                <span className="relative z-10">
+                  <Time iso={environment.last_successful_sync_at} relative />
+                </span>
+              ) : (
+                // Only a machine that syncs can say it never has.
+                environment.repository_name && "Never"
+              ),
+          },
+        ]}
+      />
       <ListPager page={page} size={cursorPageSize} total={total} go={go} />
     </>
   )

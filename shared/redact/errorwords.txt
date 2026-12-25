@@ -562,13 +562,8 @@ authoritative
 authorities
 authority
 authority_binding
-authority_conflict
-authority_documents
 authority_expired
 authority_failure
-authority_fork
-authority_has_more
-authority_head
 authority_id
 authority_lookup
 authority_refresh
@@ -578,7 +573,6 @@ authority_scope
 authority_unavailable
 authority_unusable
 authorization
-authorization_bootstrap
 authorization_code
 authorization_denied
 authorization_endpoint
@@ -1145,7 +1139,6 @@ change-account
 change_type
 changed
 changed_cursor
-changed_names
 changed_route_ids
 changes
 changing
@@ -2374,7 +2367,6 @@ environment_held
 environment_id
 environment_injection
 environment_load
-environment_manifest
 environment_name
 environment_observation
 environment_observation_failed
@@ -2382,7 +2374,6 @@ environment_offline
 environment_pending
 environment_projection_invalid
 environment_readiness
-environment_recovery
 environment_state
 environment_sync_failed
 environment_unavailable
@@ -2742,7 +2733,6 @@ foreign-owned
 forget
 forgets
 fork
-forked
 form
 format
 forward
@@ -2875,7 +2865,6 @@ gives
 giving
 glitchtip
 global
-global_manifest
 gnome
 go
 go-w
@@ -2994,6 +2983,7 @@ heartbeats
 held
 held_back
 held_deliveries
+held_machine_id
 held_since
 hello
 help
@@ -3026,9 +3016,15 @@ history_retention
 history_unavailable
 hmac
 hold
+hold_files
+hold_not_allowed
 hold_seconds
 holder
+holder_machine_id
 holder_miss
+holder_offline
+holder_signed_out
+holder_unavailable
 holders
 holding
 holds
@@ -3059,6 +3055,7 @@ host_id
 host_identity
 host_key_conflict
 host_key_generation
+host_key_id
 host_key_set
 host_keys
 host_keys_observe
@@ -3072,7 +3069,6 @@ host_output_received
 host_override
 host_path_binding
 host_public
-host_public_key
 host_read
 host_ready
 host_recipient_key_id
@@ -3159,6 +3155,7 @@ httptransport
 hub
 hub_ended
 hung
+hybridkem
 hyphen
 hyphens
 i
@@ -3750,17 +3747,13 @@ leads
 leaf
 leak
 lease
-lease_acquire
 lease_busy
 lease_deadline
 lease_expired
 lease_id
 lease_invalid
-lease_loss
 lease_lost
 lease_recovery
-lease_release
-lease_renew
 leased_writes
 leases
 least
@@ -3830,8 +3823,6 @@ listener_id
 listener_packet_close
 listener_refused
 listener_restart
-listener_start
-listener_stop
 listener_tls_443
 listeners
 listening
@@ -4039,7 +4030,6 @@ machine_installation_failed
 machine_installation_invalid
 machine_installation_unavailable
 machine_is_a_phone
-machine_key
 machine_key_changed
 machine_key_invalid
 machine_keys
@@ -4051,7 +4041,6 @@ machine_limit_reached
 machine_list
 machine_list_busy
 machine_list_unavailable
-machine_manifest
 machine_name
 machine_name_conflict
 machine_name_shared
@@ -4072,6 +4061,7 @@ machine_peer_network_config_burst
 machine_peer_network_config_per_minute
 machine_plan_inactive
 machine_port_names_address_check
+machine_private_key
 machine_provisioning_unavailable
 machine_public_key
 machine_publication_active
@@ -4206,14 +4196,11 @@ managed_tree
 managedssh
 management
 manager
-manager_browser
-manager_cli
 manages
 manifest
 manifest_contract
 manifest_digest
 manifest_health
-manifest_id
 manifest_invalid
 manifest_key
 manifest_max_bytes
@@ -4430,6 +4417,7 @@ missing_scopes
 mixed_targets
 mkdir
 mkwinres
+mlkem
 mm
 mobile
 mod_time
@@ -4964,7 +4952,6 @@ original_owned
 original_owned_set
 originhealth
 origins
-orphan_cleanup
 orphaned
 os
 os_boot_id
@@ -5065,7 +5052,6 @@ ownerpath
 owners
 ownership
 ownership_mode
-ownership_transfer
 owns
 ownstorage
 p50_ms
@@ -5221,8 +5207,6 @@ paperboat_runtime_operations_total
 paperboat_runtime_readiness
 paperboat_runtime_renewal_failures_total
 paperboat_runtime_restart_total
-paperboat_runtime_serve_events_total
-paperboat_runtime_serve_latency_seconds
 paperboat_runtime_service_restarts_total
 paperboat_runtime_service_uptime_seconds
 paperboat_runtime_state_evidence
@@ -5818,8 +5802,6 @@ proof_request_mismatch
 proof_signature_invalid
 proofs
 propagation_timeout
-proposed_authority_id
-proposed_generation
 proration_behavior
 proration_date
 protect
@@ -6068,6 +6050,7 @@ reads
 ready
 ready_by_direct
 ready_by_relay
+ready_deliveries
 ready_routes
 real
 reason
@@ -6102,6 +6085,7 @@ recipe_key
 recipe_list
 recipe_machine_exists
 recipe_name_taken
+recipe_private_key
 recipe_public_key
 recipe_reach
 recipe_replaced
@@ -6543,7 +6527,6 @@ require_origin
 require_route
 required
 required_protocol
-required_scopes
 requires
 requires_approval
 requiring
@@ -6708,7 +6691,6 @@ revocation
 revocation_endpoint
 revocation_endpoint_auth_methods_supported
 revocation_list_der
-revocation_only
 revocation_reason
 revocation_refresh
 revocations
@@ -6961,7 +6943,6 @@ scope_id
 scope_kind
 scope_rejected
 scope_set
-scope_state
 scope_team
 scope_type
 scoped
@@ -7085,6 +7066,7 @@ selfhost_unavailable
 selfhost_update_notice_failed
 selfupdate
 send
+send_incomplete
 send_invoice
 send_mode_changed
 send_origin_acknowledge_abuse_risk
@@ -7330,6 +7312,7 @@ sign_in_per_minute
 sign_in_provider
 sign_in_providers
 sign_in_ranges
+sign_in_saved
 sign_in_unavailable
 sign_ms
 signal
@@ -7340,6 +7323,7 @@ signed
 signed-in
 signed_in
 signed_in_at
+signed_in_session
 signed_in_with
 signed_out
 signed_up
@@ -7425,7 +7409,6 @@ source_file
 source_function
 source_id
 source_identity_unavailable
-source_invalidation
 source_line
 source_machine_id
 source_machine_name
@@ -7514,7 +7497,6 @@ stage
 stage_accepted
 stage_rejected
 staged
-staged_scopes
 staging
 stale
 stale_after
@@ -8194,8 +8176,6 @@ transfer_too_large
 transfername
 transferring
 transition
-transition_id
-transition_in_progress
 translation
 transport
 transport_cause
@@ -8320,7 +8300,6 @@ tunnel_public_ports_owner
 tunnel_readiness
 tunnel_reconnecting
 tunnel_recovery
-tunnel_registration
 tunnel_routes
 tunnel_routes_changed
 tunnel_routes_id_tunnel_unique

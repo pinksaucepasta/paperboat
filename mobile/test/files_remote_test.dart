@@ -128,9 +128,7 @@ void main() {
     expect(find.text('3 files'), findsOneWidget);
   });
 
-  testWidgets('a sealed request can be declined here, not approved', (
-    tester,
-  ) async {
+  testWidgets('a sealed request can be approved here', (tester) async {
     final core = FakeCore()
       ..requests = [
         const FileRequest(
@@ -144,7 +142,7 @@ void main() {
     await pumpApp(tester, core);
     await openFiles(tester);
     expect(find.text('3 files'), findsOneWidget);
-    expect(find.text('Approve'), findsNothing);
+    expect(find.text('Approve'), findsOneWidget);
     expect(find.text('Decline'), findsOneWidget);
   });
 
@@ -170,10 +168,25 @@ void main() {
           destinationName: 'nas',
           state: ServerTransferState.failed,
         ),
+        const ServerTransfer(
+          id: 's3',
+          files: [(name: 'plan.pdf', size: 1)],
+          totalBytes: 1,
+          destinationName: 'laptop',
+          holderName: 'pi',
+          state: ServerTransferState.paused,
+          pauseReason: 'waiting_destination_offline',
+        ),
       ];
     await pumpApp(tester, core);
     await openFiles(tester);
     expect(find.text('Transfers'), findsOneWidget);
+    expect(
+      find.text(
+        'Waiting on pi for laptop. pi must be on when laptop comes back.',
+      ),
+      findsOneWidget,
+    );
     expect(
       find.text('nas is offline. It continues when it is back.'),
       findsOneWidget,

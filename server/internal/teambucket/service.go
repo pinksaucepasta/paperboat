@@ -356,7 +356,7 @@ func (s *Service) ServerStore(ctx context.Context, scope string) (ObjectStore, e
 
 func noPendingFiles(ctx context.Context, tx *db.Tx, scope string) error {
 	var pending bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_inbox_requests WHERE team_id=$1 AND stored_prefix IS NOT NULL AND stored_deleted_at IS NULL)`, scope).Scan(&pending); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_inbox_requests WHERE team_id=$1 AND stored_prefix<>'' AND stored_deleted_at IS NULL)`, scope).Scan(&pending); err != nil {
 		return err
 	}
 	if pending {

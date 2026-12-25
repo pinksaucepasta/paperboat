@@ -1,12 +1,11 @@
 package teaminbox
 
 import (
-	"crypto/ecdh"
-	"crypto/rand"
 	"errors"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 )
@@ -17,19 +16,22 @@ func TestPostgresStoredForOneselfWhileOffline(t *testing.T) {
 	mine := "own_" + f.destination
 	f.exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,configured_capabilities,observed_capabilities)
  VALUES($1,$2,$3,'linux','amd64','/workspace','offline','occupied',false,ARRAY['file_receive'],ARRAY['file_receive'])`, mine, f.sender, "env_"+mine)
-	host, err := ecdh.X25519().GenerateKey(rand.Reader)
+	host, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.exec(`INSERT INTO paperboat.environment_vault_hosts(machine_id,account_id,installation_generation,host_key_generation,host_public) VALUES($1,$2,1,1,$3)`, mine, f.sender, host.PublicKey().Bytes())
+	f.exec(`INSERT INTO paperboat.environment_vault_hosts(machine_id,account_id,installation_generation,host_key_generation,host_public) VALUES($1,$2,1,1,$3)`, mine, f.sender, host.Public)
 	in := f.input()
 	in.DestinationMachineID = mine
 
-	// No storage for the personal workspace (a server with plans): the send stays live and the machine is offline.
+	// No storage for the personal workspace (a server with plans): the files wait on the machine they are sent from.
 	f.s.SetBuckets(teambucket.New(f.db, "test-bucket-custody-key"))
 	live := in
 	live.SealedManifest = nil
-	if _, err := f.s.Create(f.ctx, live); !errors.Is(err, ErrOffline) {
+	if list, err := f.s.Holders(f.ctx, f.sender, f.source, mine); err != nil || list.Stored {
+		t.Fatalf("who keeps it without storage = %+v, %v", list, err)
+	}
+	if _, err := f.s.Create(f.ctx, live); !errors.Is(err, ErrSendModeChanged) {
 		t.Fatalf("own offline send without storage = %v", err)
 	}
 
@@ -38,9 +40,12 @@ func TestPostgresStoredForOneselfWhileOffline(t *testing.T) {
 	if err := f.db.SQL().QueryRowContext(f.ctx, `SELECT rtrim(paperboat.workspace_folder($1), '/')`, recording.PersonalScope(f.sender)).Scan(&f.b.prefix); err != nil {
 		t.Fatal(err)
 	}
-	mode, err := f.s.SendMode(f.ctx, f.sender, f.source, mine)
+	mode, err := f.s.SendMode(f.ctx, f.sender, f.source, mine, "")
 	if err != nil || mode.Own || !mode.Stored || mode.HostKeys[mine] == nil {
 		t.Fatalf("send mode = %+v, %v", mode, err)
+	}
+	if list, err := f.s.Holders(f.ctx, f.sender, f.source, mine); err != nil || !list.Stored || len(list.Holders) != 0 {
+		t.Fatalf("who keeps it with storage = %+v, %v", list, err)
 	}
 	if _, err := f.s.Create(f.ctx, live); !errors.Is(err, ErrSendModeChanged) {
 		t.Fatalf("a live send to an offline machine with storage = %v", err)

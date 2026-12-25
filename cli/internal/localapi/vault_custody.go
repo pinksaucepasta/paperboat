@@ -20,7 +20,7 @@ const vaultCustodyLeaseLifetime = 2 * time.Minute
 const vaultCustodyMaximumEntries = 4
 const vaultCustodyMaximumBytes = 64 << 20
 const vaultCustodyMaximumValueBytes = config.PasswordVaultRecordMaximumBytes
-const vaultCustodyReferencePrefix = "environment-password-vault-v1-"
+const vaultCustodyReferencePrefix = "environment-password-vault-v2-"
 
 var ErrVaultCustodyStale = errors.New("ENV vault memory custody changed; unlock again")
 var ErrVaultCustodyInvalid = errors.New("invalid ENV vault memory custody request")

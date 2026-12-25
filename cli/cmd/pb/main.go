@@ -569,6 +569,7 @@ Shortcuts and command defaults come from your settings (pb config); flags you ty
 	sshKnownHostsCommand.Flags().String("key", "", "")
 	root.AddCommand(sshKnownHostsCommand)
 	root.AddCommand(trayFeedCommand())
+	root.AddCommand(pushHeldFilesCommand())
 	root.AddCommand(joinVersionCommand())
 
 	root.AddCommand(workspaceSwitchCommand())
@@ -737,7 +738,10 @@ func addSendManagementCommands(root *cobra.Command) {
 	clear.Flags().Bool("json", false, "print JSON")
 	destination.AddCommand(set, clear)
 	destination.PersistentFlags().String("session", "", "terminal session ID for a session-specific destination")
-	status := &cobra.Command{Use: "status <transfer-id>", Short: "Inspect a file transfer", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
+	status := &cobra.Command{Use: "status <id>", Short: "Inspect a waiting send, or with --on a file transfer", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
+		if isWaitingSend(command) {
+			return showWaitingSend(command, args)
+		}
 		client, _, lease, err := transferClientForCommand(command, args)
 		if err != nil {
 			return err
@@ -754,7 +758,10 @@ func addSendManagementCommands(root *cobra.Command) {
 		fmt.Fprintf(command.OutOrStdout(), "%s  %s  %s -> %s\n", manifest.TransferID, manifest.State, manifest.SourceMachineID, manifest.DestinationMachineID)
 		return nil
 	}}
-	cancelTransfer := &cobra.Command{Use: "cancel <transfer-id>", Short: "Cancel a file transfer batch", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
+	cancelTransfer := &cobra.Command{Use: "cancel <id>", Short: "Take back a waiting send, or with --on cancel a file transfer batch", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
+		if isWaitingSend(command) {
+			return cancelWaitingSend(command, args)
+		}
 		client, destination, lease, err := transferClientForCommand(command, args)
 		if err != nil {
 			return err
@@ -770,7 +777,15 @@ func addSendManagementCommands(root *cobra.Command) {
 		fmt.Fprintf(command.OutOrStdout(), "%s: canceled\n", args[0])
 		return nil
 	}}
-	list := &cobra.Command{Use: "list", Short: "List file transfers", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, args []string) error {
+	list := &cobra.Command{Use: "list", Short: "List sends that wait for a machine, or with --on the file transfers to one", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, args []string) error {
+		if isWaitingSend(command) {
+			for _, flag := range []string{"session", "limit", "offset", "q", "state"} {
+				if command.Flags().Changed(flag) {
+					return localArgumentError("--" + flag + " needs --on: name the machine the files were sent to, for example `pb send list --on <machine>`")
+				}
+			}
+			return listWaitingSends(command, args)
+		}
 		client, _, lease, err := transferClientForCommand(command, args)
 		if err != nil {
 			return err
@@ -819,7 +834,7 @@ func addSendManagementCommands(root *cobra.Command) {
 	list.Flags().String("q", "", "filter by file basename or transfer ID")
 	list.Flags().String("state", "", "filter by transfer state")
 	for _, command := range []*cobra.Command{list, status, cancelTransfer} {
-		command.Flags().String("on", "", "machine the files were sent to, by name or ID (required)")
+		command.Flags().String("on", "", "machine the files were sent to, by name or ID; without it, sends that wait for an offline machine or an approval")
 		command.Flags().String("session", "", "terminal session ID for destination context")
 		command.Flags().Bool("json", false, "print JSON")
 	}

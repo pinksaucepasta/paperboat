@@ -26,6 +26,7 @@ const (
 	commandRejectTemporaryExpired
 	commandRejectTemporaryTimeout
 	commandRejectTemporaryDomainTimeout
+	commandRejectTemporaryStopped
 	commandRejectConfigRepositoryEmpty
 	commandRejectConfigRepositoryBranch
 	commandRejectConfigRepositoryInvalid
@@ -69,6 +70,8 @@ func (e commandRejection) Error() string {
 		return "The temporary tunnel's time limit ended before it was ready. Retry with a longer --ttl; publishing can take up to a minute."
 	case commandRejectTemporaryTimeout:
 		return "The tunnel did not become ready in time and was stopped. Retry; run pb doctor if this continues."
+	case commandRejectTemporaryStopped:
+		return "The tunnel was stopped from somewhere else or lost its connection for too long, so its link no longer works. Run the command again for a new link."
 	case commandRejectTemporaryAllowList:
 		reason := ""
 		if e.detail != "" {

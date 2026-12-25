@@ -14,7 +14,9 @@ import {
   type SignInSession,
 } from "@/lib/accounts"
 import { useApiQuery } from "@/lib/api"
-import { Failed, NewPassword, TextInput } from "@/components/accounts/parts"
+import { Failed } from "@/components/error-reference"
+import { TextField } from "@/components/fields"
+import { NewPassword } from "@/components/new-password"
 import { SecondFactorSetup } from "@/components/accounts/second-factor"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
@@ -229,7 +231,7 @@ function PasswordDialog({ has, factor, close }: { has: boolean; factor: boolean;
       {(error) => (
         <>
           {has && (
-            <TextInput
+            <TextField
               label="Current password"
               type="password"
               autoComplete="current-password"

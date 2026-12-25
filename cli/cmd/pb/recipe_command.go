@@ -12,6 +12,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 	"github.com/spf13/cobra"
 )
@@ -298,7 +299,7 @@ are created, changed or removed on each machine).`, Example: "  pb recipe update
 			if err != nil {
 				return friendlyCommandError(err)
 			}
-			if len(current.PublicKey) != 32 {
+			if len(current.PublicKey) != hybridkem.PublicKeySize {
 				return fmt.Errorf("recipe %s has no public key to wrap vault keys to; rotate it (pb recipe rotate %s) and update again", name, name)
 			}
 			if wraps, err = recipeVaultWraps(command, name, vaults, current.PublicKey, recipeTokenID(current.Token)); err != nil {
@@ -381,7 +382,7 @@ replace PB_RECIPE everywhere the old one is stored.`, Example: "  pb recipe rota
 					return api.Recipe{}, err
 				}
 				for _, m := range machines {
-					if len(m.PublicKey) != 32 {
+					if len(m.PublicKey) != hybridkem.PublicKeySize {
 						unsealed++
 						continue
 					}

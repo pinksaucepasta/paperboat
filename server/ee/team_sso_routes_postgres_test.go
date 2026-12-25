@@ -28,6 +28,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+	"github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
 const (
@@ -65,6 +67,7 @@ var ssoOpenRoutes = map[string]string{
 	"GET /v1/team-inbox/manifest-grants":                  "leaves the team's requests out",
 	"GET /v1/team-inbox/requests":                         "leaves the team's requests out",
 	"POST /v1/teams":                                      "a new team of one's own",
+	"POST /v1/team-inbox/requests/{request_id}/cancel":    "taking a send of one's own back",
 }
 
 const (
@@ -130,6 +133,7 @@ func ssoQueries() map[string]string {
 		"GET /v1/search":                                           "q=box",
 		"GET /v1/billing/workspaces/teams/{team_id}/seats/preview": "quantity=2",
 		"GET /v1/team-inbox/send-mode":                             "source_machine_id=ssowalk_own&destination_machine_id=" + ssoMachine,
+		"GET /v1/team-inbox/holders":                               "source_machine_id=ssowalk_own&destination_machine_id=" + ssoMachine,
 		"GET /v1/team-inbox/manifest-grants":                       "request_id=ssowalk_request",
 		"GET /v1/tunnels/subdomain-availability":                   "subdomain=walk&protocol=http",
 		"GET /v1/tunnels/{tunnel_id}/subdomain-availability":       "subdomain=walk",
@@ -148,7 +152,7 @@ func ssoBodies() map[string]string {
 	const from = rolesOrigin + "/billing"
 	pay := `{"product_code":"team-pro","product_version":1,"quantity":1,"success_url":"` + from + `","cancel_url":"` + from + `","terms_version":"` + legalconsent.Version + `"}`
 	const source = `"source":"{\"tags\":[\"ci\"]}"`
-	grants := `"grants":[{"account_id":"` + ssoAdmin + `","sharing_public_key":"` + raw(32) + `","sealed":"` + raw(144) + `"}]`
+	grants := `"grants":[{"account_id":"` + ssoAdmin + `","sharing_public_key":"` + raw(hybridkem.PublicKeySize) + `","sealed":"` + raw(recording.SealedBytes) + `"}]`
 	return map[string]string{
 		"POST /v1/billing/workspaces/teams/{team_id}/checkout":                     `{` + strings.Replace(pay[1:], `"quantity":1,`, "", 1),
 		"POST /v1/billing/workspaces/teams/{team_id}/topups":                       pay,
@@ -171,7 +175,7 @@ func ssoBodies() map[string]string {
 		"POST /v1/teams/{team_id}/invitations/{invitation_id}/resend":              `{` + op + `}`,
 		"POST /v1/teams/{team_id}/machine-grants":                                  `{` + change + `,"machine_id":"` + ssoMachine + `","audience":"all_members","capabilities":["exec"],"active":true}`,
 		"POST /v1/teams/{team_id}/machines":                                        `{` + change + `,"machine_id":"` + ssoMachine + `","action":"share"}`,
-		"POST /v1/teams/{team_id}/recording-key":                                   `{"key":{"generation":1,"public_key":"` + raw(32) + `","signing_public_key":"` + raw(32) + `"},` + grants + `}`,
+		"POST /v1/teams/{team_id}/recording-key":                                   `{"key":{"generation":1,"public_key":"` + raw(hybridkem.PublicKeySize) + `","signing_public_key":"` + raw(32) + `"},` + grants + `}`,
 		"PUT /v1/teams/{team_id}/recording-key/grants":                             `{"generation":1,` + grants + `}`,
 		"POST /v1/teams/{team_id}/resources":                                       `{` + change + `,"resource_kind":"tunnel","resource_id":"` + ssoTunnel + `","active":true}`,
 		"POST /v1/selfhost/regions":                                                `{"name":"Asia"}`,
@@ -190,9 +194,9 @@ func ssoBodies() map[string]string {
 		"PUT /v1/workspaces/{ws}/policy":                                           `{"policy":"{}","expected_version":1}`,
 		"POST /v1/workspaces/{ws}/policy/restore":                                  `{"version":1,"expected_version":1}`,
 		"POST /v1/workspaces/{ws}/policy/validate":                                 `{"policy":"{}"}`,
-		"POST /v1/workspaces/{ws}/recipes":                                         `{"name":"ci",` + source + `,"token_id":"abcdefghij","auth":"` + raw(32) + `","public_key":"` + raw(32) + `"}`,
+		"POST /v1/workspaces/{ws}/recipes":                                         `{"name":"ci",` + source + `,"token_id":"abcdefghij","auth":"` + raw(32) + `","public_key":"` + raw(hybridkem.PublicKeySize) + `"}`,
 		"PUT /v1/workspaces/{ws}/recipes/{name}":                                   `{` + source + `}`,
-		"POST /v1/workspaces/{ws}/recipes/{name}/rotate":                           `{"auth":"` + raw(32) + `","public_key":"` + raw(32) + `"}`,
+		"POST /v1/workspaces/{ws}/recipes/{name}/rotate":                           `{"auth":"` + raw(32) + `","public_key":"` + raw(hybridkem.PublicKeySize) + `"}`,
 		"POST /v1/machines/{machine_id}/terminal-sessions":                         `{"name":"walk"}`,
 		"POST /v1/machines/{machine_id}/terminal-sessions/{session_id}/adopt":      `{}`,
 		"PATCH /v1/machines/{machine_id}/terminal-sessions/{session_id}":           `{"name":"renamed"}`,
@@ -248,7 +252,7 @@ func ssoBodies() map[string]string {
 		"POST /v1/machines/{machine_id}/tunnels":                                   `{"workspace":"` + ssoTeam + `","name":"new","access_mode":"team","origin":{"scheme":"http","address":"127.0.0.1:3000"}}`,
 		"PUT /v1/recordings/{recording_id}/name":                                   `{"name_sealed":"` + raw(64) + `"}`,
 		"POST /v1/recordings/{recording_id}/replay":                                `{"cli_client_session_id":"ssowalk_cli"}`,
-		"POST /v1/recordings/{recording_id}/share":                                 `{"audience":"public","ttl_seconds":3600,"secret_sealed":"` + raw(80) + `","key_sealed":"` + raw(60) + `","name_sealed":null}`,
+		"POST /v1/recordings/{recording_id}/share":                                 `{"audience":"public","ttl_seconds":3600,"secret_sealed":"` + raw(recording.KeySealedBytes) + `","key_sealed":"` + raw(60) + `","name_sealed":null}`,
 		"PATCH /v1/recordings/{recording_id}/share":                                `{"ttl_seconds":3600}`,
 		"POST /v1/sends/prepare":                                                   `{"destination_machine_id":"` + ssoMachine + `","source_machine_id":"ssowalk_own","request_id":"ssowalk_new",` + op + `,"batch_id":"ssowalk_batch","sealed_manifest":"` + raw(80) + `","file_count":1,"total_bytes":1,"declared_bytes":1,"expires_at":"` + soon + `"}`,
 		"POST /v1/team-inbox/files":                                                `{"request_ids":["ssowalk_request"]}`,
@@ -465,6 +469,12 @@ func newSSOWalk(t *testing.T) *ssoWalk {
 	return w
 }
 
+// turnRequest makes the received request a held one the admin sent, and back.
+func (w *ssoWalk) turnRequest() {
+	w.exec(`UPDATE paperboat.team_inbox_requests SET sender_account=recipient_account,recipient_account=sender_account,
+ held_machine_id=CASE WHEN held_machine_id IS NULL THEN 'ssowalk_own' END,stored_prefix=CASE WHEN held_machine_id IS NULL THEN '' END WHERE request_id='ssowalk_request'`)
+}
+
 func (w *ssoWalk) exec(query string, args ...any) {
 	w.t.Helper()
 	if _, err := w.server.Store().SQL().ExecContext(w.t.Context(), query, args...); err != nil {
@@ -604,6 +614,10 @@ func TestEveryRouteOfATeamAsksForItsSSOSignInPostgres(t *testing.T) {
 		extra := w.queries[r.name]
 		ask := func(query string) {
 			walked++
+			if strings.HasSuffix(r.path, "/held/descriptor") { // of a send of one's own that waits on a machine
+				w.turnRequest()
+				defer w.turnRequest()
+			}
 			if answer := w.refused(r, "?"+strings.Trim(query+"&"+extra, "&")); answer != "" {
 				t.Errorf("%s (%s): %s", r.name, query, answer)
 			}

@@ -1,7 +1,7 @@
 "use client"
 
 import { LoadError } from "@/components/load-error"
-import { ApiError } from "@/lib/api"
+import { ApiError, isFinalRefusal } from "@/lib/api-error"
 import { integrationState } from "@/lib/integrations"
 
 /**
@@ -10,15 +10,14 @@ import { integrationState } from "@/lib/integrations"
  * of this panel.
  */
 export function ErrorBlock({ what, error, retry }: { what: string; error: Error; retry: () => unknown }) {
-  const api = error instanceof ApiError ? error : undefined
-  const state = integrationState(api?.code ?? "")
+  const state = integrationState(error instanceof ApiError ? error.code : "")
   return (
     <div role="alert" data-error-block>
       <LoadError
         what={what}
         error={error}
         retry={retry}
-        final={api?.status === 403 || state.kind === "not_configured"}
+        final={isFinalRefusal(error) || state.kind === "not_configured"}
         sentence={state.kind === "down" ? `${state.provider} isn’t answering.` : undefined}
       />
     </div>

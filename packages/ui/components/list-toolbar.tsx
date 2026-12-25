@@ -20,6 +20,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/input
 import { ErrorMessage } from "@/components/error-reference"
 import { FilterChip, FilterMenu, type ListFilter } from "@/components/filters"
 import { TextButton } from "@/components/text-button"
+import { replaceParams } from "@/lib/replace-params"
 import { cn } from "@/lib/utils"
 
 /*
@@ -101,9 +102,7 @@ export function useUrlRequest(key: string): [string, () => void] {
     asked,
     () => {
       setAsked("")
-      const url = new URL(window.location.href)
-      url.searchParams.delete(key)
-      window.history.replaceState(null, "", url)
+      replaceParams((params) => params.delete(key))
     },
   ]
 }
@@ -123,10 +122,7 @@ export function useUrlState<T>(
     value,
     (next) => {
       setValue(next)
-      if (!params) return
-      const url = new URL(window.location.href)
-      write(next, url.searchParams)
-      window.history.replaceState(null, "", url)
+      if (params) replaceParams((now) => write(next, now))
     },
   ]
 }

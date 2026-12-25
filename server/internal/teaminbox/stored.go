@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	bucket "github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
@@ -94,7 +95,7 @@ func (s *Service) StoredRecipients(ctx context.Context, sender, id string) ([]wi
 		if err := partyTx(ctx, tx, r, sender, ssoCheckTx); err != nil {
 			return err
 		}
-		if r.RecipientAccount == sender {
+		if r.RecipientAccount == sender && r.SenderAccount != sender {
 			m, _, err := readStoredTx(ctx, tx, id)
 			if err != nil {
 				return err
@@ -177,6 +178,14 @@ func (s *Service) PutStored(ctx context.Context, sender, id string, in wire.Meta
 	})
 }
 
+// partOverhead is the nonce and tag of a sealed part.
+const partOverhead = 12 + 16
+
+// sealedBytes is the most that total bytes in count files take sealed: each file has at most one part that is not full.
+func sealedBytes(count int, total int64) int64 {
+	return total + partOverhead*(int64(count)+total/(bucket.MaxObjectBytes-partOverhead))
+}
+
 // validateStored checks the parts against the row's file count and total: files 0..count-1 in order, each file's
 // parts contiguous from offset 0, and the plaintext bytes summing to the total. File sizes are sealed.
 func validateStored(count int, total int64, in wire.Metadata, recipients []wire.Recipient) error {
@@ -184,7 +193,7 @@ func validateStored(count int, total int64, in wire.Metadata, recipients []wire.
 		return ErrInvalid
 	}
 	for _, r := range recipients {
-		if len(in.SealedKeys[r.MachineID]) < 32 || len(in.SealedKeys[r.MachineID]) > 2048 {
+		if len(in.SealedKeys[r.MachineID]) < hybridkem.Overhead || len(in.SealedKeys[r.MachineID]) > wire.MaxSealedKeyBytes {
 			return ErrInvalid
 		}
 	}
@@ -192,14 +201,14 @@ func validateStored(count int, total int64, in wire.Metadata, recipients []wire.
 	var sum int64
 	last := -1
 	for i, p := range in.Parts {
-		if p.Index != i || p.File < 0 || p.File != last && p.File != last+1 || p.File >= count || p.Offset != offsets[p.File] || p.Bytes < 28 || p.Bytes > bucket.MaxObjectBytes {
+		if p.Index != i || p.File < 0 || p.File != last && p.File != last+1 || p.File >= count || p.Offset != offsets[p.File] || p.Bytes < partOverhead || p.Bytes > bucket.MaxObjectBytes {
 			return ErrInvalid
 		}
 		if (bucket.Segment{Index: i, Bytes: p.Bytes, SHA256: p.SHA256}).Validate() != nil {
 			return ErrInvalid
 		}
-		offsets[p.File] += p.Bytes - 28
-		sum += p.Bytes - 28
+		offsets[p.File] += p.Bytes - partOverhead
+		sum += p.Bytes - partOverhead
 		last = p.File
 	}
 	if last != count-1 || sum != total {
@@ -241,7 +250,7 @@ func (s *Service) StoredUploadURLs(ctx context.Context, sender, id string, in wi
 		if err := uploaderTx(ctx, tx, r); err != nil {
 			return err
 		}
-		if !r.ExpiresAt.After(s.now()) || (r.Status != "pending" && r.Status != "approved") {
+		if r.HeldMachineID != "" || !r.ExpiresAt.After(s.now()) || (r.Status != "pending" && r.Status != "approved") {
 			return ErrConflict
 		}
 		m, prefix, err := readStoredTx(ctx, tx, id)
@@ -328,7 +337,7 @@ func (s *Service) StoredDeliverable(ctx context.Context, machine string) (wire.P
 	out := wire.Page{Transfers: []wire.Delivery{}}
 	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
 		out.Transfers = out.Transfers[:0] // a replay starts over (InReadOnlySnapshot)
-		rows, err := tx.Query(ctx, `SELECT r.request_id,r.manifest_digest,r.sealed_manifest,coalesce(r.file_count,0),coalesce(r.total_bytes,0),r.stored_metadata,r.source_machine_id,r.sender_account FROM team_inbox_requests r
+		rows, err := tx.Query(ctx, `SELECT r.request_id,r.manifest_digest,r.sealed_manifest,coalesce(r.file_count,0),coalesce(r.total_bytes,0),r.stored_metadata,r.source_machine_id,r.sender_account,r.held_machine_id IS NOT NULL FROM team_inbox_requests r
  WHERE r.stored_uploaded AND r.stored_deleted_at IS NULL AND r.expires_at>$2
  AND (r.status='approved' AND r.stored_machine_id=$1 OR r.status='consumed' AND r.stored_machine_id=$1)
  AND `+storedMachineAllowed+` AND `+storedAuthorized+` ORDER BY r.created_at LIMIT 8`, machine, s.now())
@@ -339,7 +348,7 @@ func (s *Service) StoredDeliverable(ctx context.Context, machine string) (wire.P
 		for rows.Next() {
 			var d wire.Delivery
 			var meta []byte
-			if err := rows.Scan(&d.RequestID, &d.ManifestDigest, &d.SealedManifest, &d.FileCount, &d.TotalBytes, &meta, &d.SourceMachineID, &d.SenderAccount); err != nil {
+			if err := rows.Scan(&d.RequestID, &d.ManifestDigest, &d.SealedManifest, &d.FileCount, &d.TotalBytes, &meta, &d.SourceMachineID, &d.SenderAccount, &d.Held); err != nil {
 				return err
 			}
 			if err := json.Unmarshal(meta, &d.Metadata); err != nil {
@@ -359,10 +368,11 @@ func (s *Service) StoredDownloadURLs(ctx context.Context, machine, id string, in
 		// Accepting named one machine; every retry is fenced to it, so two online hosts
 		// cannot both publish the transfer.
 		var team string
+		var held bool
 		err := tx.QueryRow(ctx, `UPDATE team_inbox_requests r SET stored_machine_id=$1,status='consumed',consumed_at=coalesce(consumed_at,$3),updated_at=$3
  WHERE r.request_id=$2 AND r.stored_uploaded AND r.stored_deleted_at IS NULL AND r.expires_at>$3
  AND (r.status='approved' AND r.stored_machine_id=$1 OR r.status='consumed' AND r.stored_machine_id=$1)
- AND `+storedMachineAllowed+` AND `+storedAuthorized+` RETURNING r.team_id`, machine, id, s.now()).Scan(&team)
+ AND `+storedMachineAllowed+` AND `+storedAuthorized+` RETURNING r.team_id,r.held_machine_id IS NOT NULL`, machine, id, s.now()).Scan(&team, &held)
 		if noRows(err) {
 			return ErrNotFound
 		}
@@ -375,6 +385,9 @@ func (s *Service) StoredDownloadURLs(ctx context.Context, machine, id string, in
 		}
 		if in.First < 0 || in.Count < 1 || in.Count > bucket.MaxSegmentsPerBatch || in.First > len(m.Parts)-in.Count {
 			return ErrInvalid
+		}
+		if held { // the parts are on the machine already: the call only fences the request to it
+			return nil
 		}
 		store, err := s.storedBucket(ctx, tx, team)
 		if err != nil {
@@ -433,6 +446,11 @@ func (s *Service) DeleteStored(ctx context.Context, id string) error {
 	var prefix, team string
 	var until *time.Time
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// What a machine holds it deletes itself, once its next check says that the send ended (HeldRequests).
+		if _, err := tx.Exec(ctx, `UPDATE team_inbox_requests SET stored_deleted_at=$2 WHERE request_id=$1 AND held_machine_id IS NOT NULL
+ AND stored_deleted_at IS NULL AND status IN('declined','expired','revoked','completed')`, id, s.now()); err != nil {
+			return err
+		}
 		var raw []byte
 		err := tx.QueryRow(ctx, `SELECT stored_metadata,stored_prefix,team_id,stored_upload_until FROM team_inbox_requests
  WHERE request_id=$1 AND stored_prefix IS NOT NULL AND stored_deleted_at IS NULL AND status IN('declined','expired','revoked','completed')`, id).Scan(&raw, &prefix, &team, &until)
@@ -484,7 +502,7 @@ func (s *Service) PruneStored(ctx context.Context) error {
 		ids = nil
 		if _, err := tx.Exec(ctx, `UPDATE team_inbox_requests r SET status=CASE WHEN expires_at<=$1 THEN 'expired' ELSE 'revoked' END,updated_at=$1
  WHERE r.request_id IN (SELECT r.request_id FROM team_inbox_requests r WHERE r.stored_prefix IS NOT NULL
- AND r.status IN('pending','approved','consumed') AND (r.expires_at<=$1 OR NOT (`+storedKept+`)) LIMIT 32)`, s.now()); err != nil {
+ AND r.status IN('pending','approved','consumed') AND (r.expires_at<=$1 OR `+holderGone+` OR NOT (`+storedKept+`)) LIMIT 32)`, s.now()); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT request_id FROM team_inbox_requests WHERE stored_prefix IS NOT NULL AND stored_deleted_at IS NULL
@@ -510,4 +528,39 @@ func (s *Service) PruneStored(ctx context.Context) error {
 		failures = append(failures, s.DeleteStored(ctx, id))
 	}
 	return errors.Join(failures...)
+}
+
+// CancelStored takes the sender's waiting files back: the bucket's or the holding machine's copy is deleted. What has
+// arrived stays.
+func (s *Service) CancelStored(ctx context.Context, sender, id string) (Request, error) {
+	var out Request
+	err := s.inStoredTeamTx(ctx, id, func(ctx context.Context, tx *db.Tx) error {
+		r, err := readTx(ctx, tx, id, sender)
+		if err != nil {
+			return err
+		}
+		if r.SenderAccount != sender || !r.Stored {
+			return ErrNotFound
+		}
+		if r.Status == "revoked" { // canceled already: the first answer was lost
+			out = r
+			return nil
+		}
+		tag, err := tx.Exec(ctx, `UPDATE team_inbox_requests SET status='revoked',decision_generation=decision_generation+1,updated_at=$2 WHERE request_id=$1 AND status IN('pending','approved','consumed')`, id, s.now())
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrConflict
+		}
+		if out, err = readTx(ctx, tx, id, sender); err != nil {
+			return err
+		}
+		return auditLifecycleTx(ctx, tx, sender, out, "canceled", id+":cancel", "revoked")
+	})
+	if err != nil {
+		return Request{}, err
+	}
+	_ = s.DeleteStored(ctx, id) // committed; PruneStored retries a failed delete and reports it
+	return out, nil
 }

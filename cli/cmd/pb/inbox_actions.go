@@ -130,7 +130,11 @@ func inboxDecisionCommand(c *command.Context, action string) error {
 	}
 	message := "Declined. Nothing is received."
 	if action == "approve" {
-		message = "Accepted. The files arrive in the Inbox of " + firstNonEmpty(request.DestinationMachineName, "this computer") + "."
+		destination := firstNonEmpty(request.DestinationMachineName, "this computer")
+		if request.Stored && request.HeldMachineID == "" && machineID != "" { // storage delivers to the computer that accepts
+			destination = "this computer"
+		}
+		message = "Accepted. The files arrive in the Inbox of " + destination + "."
 	}
 	_, err = fmt.Fprintln(c.Writer, message)
 	return err

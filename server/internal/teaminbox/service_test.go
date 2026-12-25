@@ -49,7 +49,7 @@ func TestListDigestRejectsUnboundedOrForeignMetadata(t *testing.T) {
 		"short writer":        func(in *RequestInput) { in.WriterPublic = make([]byte, 31) },
 		"third machine":       func(in *RequestInput) { in.SealedKeys["machine_3"] = []byte{1} },
 		"empty key":           func(in *RequestInput) { in.SealedKeys["machine_2"] = nil },
-		"oversized key":       func(in *RequestInput) { in.SealedKeys["machine_2"] = make([]byte, maximumSealedKeyBytes+1) },
+		"oversized key":       func(in *RequestInput) { in.SealedKeys["machine_2"] = make([]byte, storedfiles.MaxSealedKeyBytes+1) },
 	} {
 		in := valid()
 		edit(&in)

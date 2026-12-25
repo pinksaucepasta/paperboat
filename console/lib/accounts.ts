@@ -1,8 +1,9 @@
 "use client"
 
 import { queryOptions } from "@tanstack/react-query"
-import { ApiError, api, checked, send, type Data } from "@/lib/api"
-import { traceFrom } from "@/lib/error-reference"
+import { api, checked, send, unavailable, type Data } from "@/lib/api"
+import { providerPage } from "@/lib/provider-page"
+import { readAnswer, refusal } from "@/lib/request"
 import { safeReturnPath } from "@/lib/return-path"
 
 // Accounts of a server that has its own (features: own_accounts): passwords, one-time links, a second factor,
@@ -55,22 +56,9 @@ export async function accountCall<T>(method: "POST" | "PUT" | "DELETE", path: st
     body: body && JSON.stringify(body),
   })
   if (response.status === 204) return undefined as T
-  const parsed = (await response.json().catch(() => null)) as {
-    data?: T
-    error?: { code?: string; message?: string; support_reference?: string }
-  } | null
-  if (!response.ok || !parsed) {
-    const code = parsed?.error?.code ?? "unavailable"
-    throw new ApiError(
-      response.status,
-      code,
-      refusals[code] ?? parsed?.error?.message ?? "Paperboat is temporarily unavailable.",
-      undefined,
-      undefined,
-      traceFrom(response, parsed?.error),
-    )
-  }
-  return checked(method, `auth/${path}`, parsed.data as T, response)
+  const answer = await readAnswer<T>(response)
+  if (!response.ok || !answer) throw refusal(response, answer?.error, unavailable, refusals)
+  return checked(method, `auth/${path}`, answer.data as T, response)
 }
 
 export const signInOptionsQuery = queryOptions({
@@ -91,18 +79,15 @@ export const signInSessionsQuery = queryOptions({
 const afterKey = "pb-after-sign-in"
 
 /**
- * Leaves for the provider's own page. `after` is where the console goes once it is back; only an address a browser
- * can safely follow is taken.
+ * Leaves for the provider's own page. `after` is where the console goes once it is back.
  */
 export async function startProvider(providerId: string, purpose: "sign_in" | "connect", after: string) {
   const { url } = await accountCall<{ url: string }>("POST", `providers/${encodeURIComponent(providerId)}/start`, {
     purpose,
   })
-  const target = new URL(url)
-  if (target.protocol !== "https:" && target.protocol !== "http:")
-    throw new ApiError(502, "invalid_response", "The provider's address is not a web address.")
+  const page = providerPage(url)
   sessionStorage.setItem(afterKey, after)
-  window.location.assign(target.toString())
+  window.location.assign(page)
 }
 
 /** Where a provider sign-in was headed when it left. */

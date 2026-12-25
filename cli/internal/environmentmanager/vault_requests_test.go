@@ -2,8 +2,6 @@ package environmentmanager
 
 import (
 	"context"
-	"crypto/ecdh"
-	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -16,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	env "github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 )
 
 // countedControl answers each request after a delay and records it, so requests made one after the other are told from
@@ -122,13 +121,13 @@ func newCountedVault(t *testing.T, machines int) (PasswordVault, *countedControl
 	if err := v.SetScopeVariable(t.Context(), "personal", v.AccountID, "", "FIRST", []byte("one")); err != nil {
 		t.Fatal(err)
 	}
-	host, err := ecdh.X25519().GenerateKey(rand.Reader)
+	host, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
 	c := &countedControl{layerControl: &layerControl{vaultScopesControl: control, deliveries: map[string]api.VaultLayerDelivery{}, operations: map[string]api.VaultLayerDelivery{}}, refuse: map[string]func(func()) error{}}
 	for i := range machines {
-		c.recipients = append(c.recipients, api.VaultLayerRecipient{RecipientAccount: v.AccountID, MachineID: fmt.Sprintf("machine_%d", i), InstallationGeneration: 1, HostKeyGeneration: 1, HostPublic: base64.RawURLEncoding.EncodeToString(host.PublicKey().Bytes()), FenceGeneration: 1})
+		c.recipients = append(c.recipients, api.VaultLayerRecipient{RecipientAccount: v.AccountID, MachineID: fmt.Sprintf("machine_%d", i), InstallationGeneration: 1, HostKeyGeneration: 1, HostPublic: base64.RawURLEncoding.EncodeToString(host.Public), FenceGeneration: 1})
 	}
 	v.Client = c
 	return v, c

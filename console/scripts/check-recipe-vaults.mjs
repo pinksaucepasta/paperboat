@@ -75,7 +75,7 @@ try {
   )
   const first = (await api(`${recipes}/${name}`)).data.recipe
   log(
-    first.revision === 1 && Buffer.from(first.public_key ?? "", "base64").length === 32,
+    first.revision === 1 && Buffer.from(first.public_key ?? "", "base64").length === 1216,
     "the recipe stores its token's public key",
     `revision ${first.revision}`,
   )

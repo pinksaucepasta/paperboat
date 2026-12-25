@@ -48,6 +48,10 @@ export type MachineRequest = {
   etag?: string
   send_id?: string
   machine_id?: string
+  /** The machine that keeps the file while `machine_id` is offline; absent: the one asked. */
+  holder_id?: string
+  /** Delete the file from the Inbox once it was sent. */
+  remove?: boolean
   poll?: boolean
   session_ids?: string[]
   lists?: {

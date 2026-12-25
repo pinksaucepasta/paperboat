@@ -101,8 +101,8 @@ The brand guidelines live in the Paper file "Intuitive zephyr", page "Brand guid
   text is its line height: a `Skeleton` of the text's cap height with `my-*` making up the rest
   (`my-0.5 h-4` for `text-sm`). Text that depends on data ("No tags" against a list of tags) is a
   value.
-- Reuse `packages/ui/components/skeletons.tsx` (`SectionSkeleton`, `ListSkeleton`, `EmptySkeleton`,
-  `TableRowsSkeleton`: one cell per column with the header cell's responsive classes) or render
+- Reuse `packages/ui/components/skeletons.tsx` (`SectionSkeleton`, `ListSkeleton`, `EmptySkeleton`),
+  a `Table` without `items` (one placeholder per column with the header cell's responsive classes) or render
   the real component with an empty body; never a generic grey box.
 - What every page needs (user, workspaces, billing) is read on the server in the layout
   (`WithSession`); a page may add its own first reads (`<WithSession reads={…}>`) so its first HTML is
@@ -180,6 +180,11 @@ object's name.
 
 ## Lists and menus
 
+- Every list, here and in the admin panel, is one component: `Table` (`packages/ui/components/data-table.tsx`). A page gives
+  it columns (header, cell, width, on which screens it hides, placeholder) and the row's menu; the header, rows, loading
+  rows and the "…" and right-click menus are its own. A list in groups puts its `Head` and several `Rows` in a `ListTable`.
+  It is built on shadcn's table (`components/ui/table.tsx`) through `list-table.tsx`; what is a table but not a list (ports,
+  headers, live requests) uses `ListTable`. No `<table>` in a page.
 - Tables: no outer box, faint row dividers, status as a dot after the name with a tooltip.
 - A row's "…" menu holds only actions the row cannot do itself. Anything reachable by clicking
   the row, a tab or an inline control does not belong in it. Exception: copying the row's
@@ -218,7 +223,7 @@ One tab bar, one toolbar, one filter control, in one order on every page: **obje
     >
       <NewTerminalButton />
     </ListToolbar>
-    <table>…</table>
+    <Table items={terminals} columns={…} rowKey={…} />
   </div>
 </section>
 ```

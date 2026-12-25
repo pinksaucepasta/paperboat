@@ -45,6 +45,16 @@ export function ErrorMessage({ error, message }: { error: unknown; message?: str
   )
 }
 
+/** What went wrong with a form, above its button; nothing without an error. */
+export function Failed({ error }: { error: Error | null }) {
+  if (!error) return null
+  return (
+    <p role="alert" className="text-sm text-destructive">
+      <ErrorMessage error={error} />
+    </p>
+  )
+}
+
 /** A failure toast: `title`, and under it the error's sentence and reference. */
 export function errorToast(title: string, error: unknown) {
   toast.error(title, { description: <ErrorMessage error={error} />, duration: 12_000 })

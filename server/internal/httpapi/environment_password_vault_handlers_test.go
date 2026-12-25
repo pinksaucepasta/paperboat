@@ -87,12 +87,8 @@ func TestWriteEnvironmentErrorMapsOnlyPureExpectedFailures(t *testing.T) {
 		{name: "version conflict", err: &environment.VersionConflictError{CurrentVersion: 7}},
 		{name: "vault conflict", err: environment.ErrPasswordVaultConflict},
 		{name: "unconfigured", err: &environment.EnvironmentUnconfiguredError{MachineID: "coordinate-marker", HostPublic: "public-key-marker"}},
-		{name: "authority conflict", err: environment.ErrAuthorityConflict},
-		{name: "typed authority conflict", err: &environment.AuthorityConflictError{CurrentID: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},
-		{name: "transition in progress", err: environment.ErrTransitionInProgress},
 		{name: "operation conflict", err: environment.ErrOperationConflict},
 		{name: "key authorization", err: environment.ErrKeyAuthorizationRequired},
-		{name: "authority fork", err: environment.ErrAuthorityFork},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -112,7 +108,6 @@ func TestWriteEnvironmentErrorKeepsPureTypedConflictStatus(t *testing.T) {
 		code string
 	}{
 		{name: "version", err: &environment.VersionConflictError{CurrentVersion: 7}, code: "version_conflict"},
-		{name: "authority", err: &environment.AuthorityConflictError{CurrentID: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, code: "authority_conflict"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

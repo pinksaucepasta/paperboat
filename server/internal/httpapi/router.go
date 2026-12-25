@@ -478,7 +478,7 @@ func NewRouter(opts Options) http.Handler {
 			mux.HandleFunc("POST /v1/helper-enrollments", helperEnrollmentExchange(opts.Enrollment))
 			mux.HandleFunc("POST /v1/helper-identity-renewals", helperIdentityRenew(opts.Enrollment))
 			if opts.EdgeControlAdmin != nil {
-				mux.HandleFunc("POST /v1/helper-trust/revocations", helperRevocations(opts.EdgeControlAdmin, opts.Enrollment))
+				mux.HandleFunc("POST /v1/helper-trust/revocations", helperRevocations(opts.EdgeControlAdmin, opts.Enrollment, opts.TeamInbox))
 			}
 			if opts.Machines != nil {
 				mux.Handle("POST /v1/machine-installation-failures", helperInstallationFailure(opts.Enrollment, opts.Machines))
@@ -807,7 +807,7 @@ func NewRouter(opts Options) http.Handler {
 			mux.HandleFunc("POST /v1/machine-peer-network/config", machinePeerNetworkConfig(peerNet, opts.RuntimeIdentity, ratelimit.New(opts.Config.RateLimits.MachinePeerNetworkConfigPerMinute, opts.Config.RateLimits.MachinePeerNetworkConfigBurst, opts.Config.RateLimits.MaxClients)))
 		}
 		if opts.MeteringRepo != nil {
-			mux.HandleFunc("POST /v1/runtime-observations", runtimeObservation(opts.MeteringRepo, opts.RuntimeIdentity, opts.Config.ConfigSync.SummaryLimit, opts.Machines, opts.EnvironmentVariables, opts.LazyActivation, opts.MachineServices))
+			mux.HandleFunc("POST /v1/runtime-observations", runtimeObservation(opts.MeteringRepo, opts.RuntimeIdentity, opts.Config.ConfigSync.SummaryLimit, opts.Machines, opts.LazyActivation, opts.MachineServices))
 		}
 		if opts.AbuseReports != nil {
 			mux.HandleFunc("POST /v1/abuse-reports", abuseReportSubmit(opts.AbuseReports, ratelimit.New(opts.Config.RateLimits.AbuseReportsPerMinute, opts.Config.RateLimits.AbuseReportsBurst, opts.Config.RateLimits.MaxClients)))

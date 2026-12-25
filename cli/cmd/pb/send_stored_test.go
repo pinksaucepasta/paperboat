@@ -3,8 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -27,6 +25,7 @@ import (
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/storedmanifest"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
@@ -41,15 +40,15 @@ func TestSendOfflineStoresCiphertextForEveryRecipientMachine(t *testing.T) {
 	if err := os.WriteFile(file, plaintext, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	firstKey, err := ecdh.X25519().GenerateKey(rand.Reader)
+	firstKey, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	secondKey, err := ecdh.X25519().GenerateKey(rand.Reader)
+	secondKey, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	viewerVault, err := ecdh.X25519().GenerateKey(rand.Reader)
+	viewerVault, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +95,7 @@ func TestSendOfflineStoresCiphertextForEveryRecipientMachine(t *testing.T) {
 		case r.URL.Path == "/v1/team-inbox/send-mode":
 			// The first answer is stale: the machine changed hands before the prepare call.
 			modeCalls++
-			writeAPIData(t, w, api.TeamInboxSendMode{Own: modeCalls == 1, HostKeys: map[string][]byte{"machine_destination": firstKey.PublicKey().Bytes()}})
+			writeAPIData(t, w, api.TeamInboxSendMode{Own: modeCalls == 1, HostKeys: map[string][]byte{"machine_destination": firstKey.Public}})
 		case r.URL.Path == "/v1/sends/prepare":
 			body, err := io.ReadAll(r.Body)
 			request = api.TeamInboxRequest{}
@@ -116,7 +115,7 @@ func TestSendOfflineStoresCiphertextForEveryRecipientMachine(t *testing.T) {
 			request.Status, request.TeamID, request.Stored = "pending", "team_1", true
 			writeAPIData(t, w, api.SendPrepareResponse{Request: request})
 		case strings.HasSuffix(r.URL.Path, "/stored/recipients"):
-			writeAPIData(t, w, map[string]any{"recipients": []wire.Recipient{{MachineID: "machine_destination", HostPublic: firstKey.PublicKey().Bytes()}, {MachineID: "machine_other", HostPublic: secondKey.PublicKey().Bytes()}}})
+			writeAPIData(t, w, map[string]any{"recipients": []wire.Recipient{{MachineID: "machine_destination", HostPublic: firstKey.Public}, {MachineID: "machine_other", HostPublic: secondKey.Public}}})
 		case strings.HasSuffix(r.URL.Path, "/stored/metadata"):
 			if err := json.NewDecoder(r.Body).Decode(&metadata); err != nil {
 				t.Error(err)
@@ -125,7 +124,7 @@ func TestSendOfflineStoresCiphertextForEveryRecipientMachine(t *testing.T) {
 			}
 			writeAPIData(t, w, map[string]bool{"stored": true})
 		case strings.HasSuffix(r.URL.Path, "/stored/viewers"):
-			writeAPIData(t, w, map[string]any{"viewers": []api.StoredManifestViewer{{AccountID: "account_recipient", SharingPublicKey: viewerVault.PublicKey().Bytes()}}})
+			writeAPIData(t, w, map[string]any{"viewers": []api.StoredManifestViewer{{AccountID: "account_recipient", SharingPublicKey: viewerVault.Public}}})
 		case strings.HasSuffix(r.URL.Path, "/stored/manifest-grants"):
 			if len(metadata.Parts) == 0 || json.NewDecoder(r.Body).Decode(&grants) != nil {
 				t.Error("manifest grant came before the stored metadata or was malformed")
@@ -202,14 +201,14 @@ func TestSendOfflineStoresCiphertextForEveryRecipientMachine(t *testing.T) {
 	if err := json.Unmarshal([]byte(prepareBodies[1]), &sealed); err != nil || len(sealed.Keys) != 1 || !bytes.Equal(sealed.Writer, state.Current().Public()) {
 		t.Fatalf("the list's key was not sealed by this machine for the receiving one: %s (%v)", prepareBodies[1], err)
 	}
-	listKey, err := environmente2ee.OpenStoredFileKey(t.Context(), sealed.Keys["machine_destination"], sealed.Writer, firstKey.Bytes(), request.RequestID, request.ManifestDigest, "machine_destination")
+	listKey, err := environmente2ee.OpenStoredFileKey(t.Context(), sealed.Keys["machine_destination"], sealed.Writer, firstKey.Private, request.RequestID, request.ManifestDigest, "machine_destination")
 	if err != nil {
 		t.Fatalf("receiving machine cannot open the list's key: %v", err)
 	}
 	defer clear(listKey)
 	var firstOpened []byte
-	for machine, key := range map[string]*ecdh.PrivateKey{"machine_destination": firstKey, "machine_other": secondKey} {
-		opened, err := environmente2ee.OpenStoredFileKey(t.Context(), metadata.SealedKeys[machine], state.Current().Public(), key.Bytes(), request.RequestID, request.ManifestDigest, machine)
+	for machine, key := range map[string]hybridkemtest.Key{"machine_destination": firstKey, "machine_other": secondKey} {
+		opened, err := environmente2ee.OpenStoredFileKey(t.Context(), metadata.SealedKeys[machine], state.Current().Public(), key.Private, request.RequestID, request.ManifestDigest, machine)
 		if err != nil {
 			t.Fatalf("open %s file key: %v", machine, err)
 		}
@@ -234,7 +233,7 @@ func TestSendOfflineStoresCiphertextForEveryRecipientMachine(t *testing.T) {
 	if len(grants.Grants) != 1 || grants.Grants[0].AccountID != "account_recipient" {
 		t.Fatalf("manifest grant missing for the vault viewer: %+v", grants.Grants)
 	}
-	km, err := environmente2ee.OpenStoredManifestGrant(t.Context(), grants.Grants[0].Sealed, state.Current().Public(), viewerVault.Bytes(), request.RequestID, request.ManifestDigest, "account_recipient")
+	km, err := environmente2ee.OpenStoredManifestGrant(t.Context(), grants.Grants[0].Sealed, state.Current().Public(), viewerVault.Private, request.RequestID, request.ManifestDigest, "account_recipient")
 	if err != nil || bytes.Equal(km, firstOpened) {
 		t.Fatalf("vault viewer grant: %v (content key leaked: %t)", err, bytes.Equal(km, firstOpened))
 	}
@@ -259,7 +258,7 @@ func TestSendOfflineStoresCiphertextForEveryRecipientMachine(t *testing.T) {
 
 func TestStoredSendUploadErrorKeepsSignedAddressPrivate(t *testing.T) {
 	_, _ = localDaemonReadinessTestConfig(t, true)
-	host, err := ecdh.X25519().GenerateKey(rand.Reader)
+	host, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +270,7 @@ func TestStoredSendUploadErrorKeepsSignedAddressPrivate(t *testing.T) {
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/recipients"):
-			writeAPIData(t, w, map[string]any{"recipients": []wire.Recipient{{MachineID: "machine_destination", HostPublic: host.PublicKey().Bytes()}}})
+			writeAPIData(t, w, map[string]any{"recipients": []wire.Recipient{{MachineID: "machine_destination", HostPublic: host.Public}}})
 		case strings.HasSuffix(r.URL.Path, "/metadata"):
 			writeAPIData(t, w, map[string]bool{"stored": true})
 		case strings.HasSuffix(r.URL.Path, "/viewers"):
@@ -288,7 +287,7 @@ func TestStoredSendUploadErrorKeepsSignedAddressPrivate(t *testing.T) {
 	hash := sha256.Sum256(content)
 	request := api.TeamInboxRequest{RequestID: "request_1", ManifestDigest: strings.Repeat("ab", 32), Stored: true}
 	client := api.New(backend.URL, config.Credential{AccessToken: "test-access", ExpiresAt: time.Now().Add(time.Hour)}, backend.Client())
-	err = sendStoredFiles(t.Context(), &cobra.Command{}, client, request, []filetransfer.Source{{Basename: "file.bin", Size: int64(len(content)), SHA256: hash, Reader: bytes.NewReader(content)}}, bytes.Repeat([]byte{3}, 32), "recipient", true)
+	err = sendStoredFiles(t.Context(), &cobra.Command{}, client, request, []filetransfer.Source{{Basename: "file.bin", Size: int64(len(content)), SHA256: hash, Reader: bytes.NewReader(content)}}, bytes.Repeat([]byte{3}, 32), "recipient", true, nil)
 	if err == nil || !strings.Contains(err.Error(), "upload stored file part 1") || strings.Contains(err.Error(), "upload-secret") || strings.Contains(err.Error(), bucket.URL) {
 		t.Fatalf("upload error lost the step or exposed the signed address: %v", err)
 	}
@@ -297,7 +296,7 @@ func TestStoredSendUploadErrorKeepsSignedAddressPrivate(t *testing.T) {
 // An upload whose team's SSO sign-in runs out waits, says what to do, and goes on after the sign-in.
 func TestStoredSendGoesOnAfterTheSSOSignIn(t *testing.T) {
 	_, _ = localDaemonReadinessTestConfig(t, true)
-	host, err := ecdh.X25519().GenerateKey(rand.Reader)
+	host, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,7 +315,7 @@ func TestStoredSendGoesOnAfterTheSSOSignIn(t *testing.T) {
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch action := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]; action {
 		case "recipients":
-			writeAPIData(t, w, map[string]any{"recipients": []wire.Recipient{{MachineID: "machine_destination", HostPublic: host.PublicKey().Bytes()}}})
+			writeAPIData(t, w, map[string]any{"recipients": []wire.Recipient{{MachineID: "machine_destination", HostPublic: host.Public}}})
 		case "metadata":
 			writeAPIData(t, w, map[string]bool{"stored": true})
 		case "viewers":
@@ -327,6 +326,9 @@ func TestStoredSendGoesOnAfterTheSSOSignIn(t *testing.T) {
 			}
 		case "uploaded":
 			if !due(w, action) {
+				if refused[action] == 3 { // its answer is lost on the way
+					panic(http.ErrAbortHandler)
+				}
 				writeAPIData(t, w, map[string]bool{"uploaded": true})
 			}
 		}
@@ -340,7 +342,7 @@ func TestStoredSendGoesOnAfterTheSSOSignIn(t *testing.T) {
 	command.SetErr(&stderr)
 	ctx := withTimings(t.Context(), func(timings *commandTimings) { timings.sendQueuePoll = time.Millisecond })
 	err = sendStoredFiles(ctx, command, client, api.TeamInboxRequest{RequestID: "request_1", ManifestDigest: strings.Repeat("ab", 32), Stored: true},
-		[]filetransfer.Source{{Basename: "file.bin", Size: int64(len(content)), SHA256: sha256.Sum256(content), Reader: bytes.NewReader(content)}}, bytes.Repeat([]byte{3}, 32), "recipient", false)
+		[]filetransfer.Source{{Basename: "file.bin", Size: int64(len(content)), SHA256: sha256.Sum256(content), Reader: bytes.NewReader(content)}}, bytes.Repeat([]byte{3}, 32), "recipient", false, nil)
 	if err != nil || puts != 1 || !strings.Contains(out.String(), "waiting for recipient to accept") || !strings.Contains(stderr.String(), "pb login") {
 		t.Fatalf("%v after %d uploads\n%s%s", err, puts, out.String(), stderr.String())
 	}
@@ -349,7 +351,7 @@ func TestStoredSendGoesOnAfterTheSSOSignIn(t *testing.T) {
 // A send to a teammate names no file to the server; one to an own machine says only how many and how large.
 func TestPrepareSendSendsNoFileNames(t *testing.T) {
 	_, _ = localDaemonReadinessTestConfig(t, true)
-	host, err := ecdh.X25519().GenerateKey(rand.Reader)
+	host, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +377,7 @@ func TestPrepareSendSendsNoFileNames(t *testing.T) {
 	in := api.SendPrepareRequest{DestinationMachineID: "machine_destination", SourceMachineID: "machine_source", RequestID: "request_1", OperationID: "operation_1", BatchID: "batch_1", ExpiresAt: time.Now().Add(time.Minute)}
 	for _, own := range []bool{false, true} {
 		mode := make(chan sendModeAnswer, 1)
-		mode <- sendModeAnswer{TeamInboxSendMode: api.TeamInboxSendMode{Own: own, HostKeys: map[string][]byte{"machine_destination": host.PublicKey().Bytes()}}}
+		mode <- sendModeAnswer{TeamInboxSendMode: api.TeamInboxSendMode{Own: own, HostKeys: map[string][]byte{"machine_destination": host.Public}}}
 		_, list, err := prepareSend(t.Context(), client, in, files, mode)
 		if err != nil {
 			t.Fatal(err)

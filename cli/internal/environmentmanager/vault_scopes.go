@@ -3,7 +3,6 @@ package environmentmanager
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -17,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recording"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 var ErrVaultTeamGrantRequired = errors.New("ENV team key grant is required")
@@ -355,11 +355,11 @@ func (v PasswordVault) CreateTeamAt(ctx context.Context, teamID string, expected
 		if err != nil {
 			return err
 		}
-		sharing, err := ecdh.X25519().NewPrivateKey(keys.SharingPrivate)
+		sharing, err := keys.SharingPublic()
 		if err != nil {
 			return err
 		}
-		grant, err := environmente2ee.SealTeamGrant(ctx, environmente2ee.TeamGrantClaims{Issuer: v.Issuer, TeamID: teamID, TeamEpoch: 1, MembershipGeneration: membershipGeneration, SenderAccount: v.AccountID, RecipientAccount: v.AccountID, RecipientVaultGeneration: local.Head.Generation + 1, RecipientSharingPublic: sharing.PublicKey().Bytes(), OperationID: op}, key, keys.WriterSeed)
+		grant, err := environmente2ee.SealTeamGrant(ctx, environmente2ee.TeamGrantClaims{Issuer: v.Issuer, TeamID: teamID, TeamEpoch: 1, MembershipGeneration: membershipGeneration, SenderAccount: v.AccountID, RecipientAccount: v.AccountID, RecipientVaultGeneration: local.Head.Generation + 1, RecipientSharingPublic: sharing, OperationID: op}, key, keys.WriterSeed)
 		if err != nil {
 			return err
 		}
@@ -447,7 +447,7 @@ func (v PasswordVault) syncTeamGrants(ctx context.Context, grants []api.VaultGra
 	}
 	for _, item := range grants {
 		err := v.withVaultKeys(ctx, func(local *config.PasswordVaultRecord, keys *environmente2ee.VaultKeys, c VaultDataClient) error {
-			if len(item.Envelope) > base64.RawURLEncoding.EncodedLen(4096) {
+			if len(item.Envelope) > base64.RawURLEncoding.EncodedLen(vaultprotocol.MaximumKeyDeliveryBytes) {
 				return ErrIntegrity
 			}
 			raw, err := base64.RawURLEncoding.Strict().DecodeString(item.Envelope)

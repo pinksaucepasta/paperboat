@@ -56,7 +56,7 @@ func TestPostgresVaultTeamTenThousandMembers(t *testing.T) {
 		}
 	}
 	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) SELECT id,id,id||'@invalid.test','active' FROM unnest($1::text[]) id`, append([]string{owner}, members...))
-	service := NewService(store, nil, nil, issuer)
+	service := NewService(store, issuer)
 	first := passwordVaultFixture(t, issuer, owner, 1, make([]byte, 32))
 	if _, err := service.PutPasswordVault(ctx, owner, first); err != nil {
 		t.Fatal(err)

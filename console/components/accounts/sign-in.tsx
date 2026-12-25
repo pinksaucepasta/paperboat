@@ -6,7 +6,11 @@ import { useState } from "react"
 import { accountCall, signInOptionsQuery, startProvider, type SignInOptions, type SignInResult } from "@/lib/accounts"
 import { safeReturnPath } from "@/lib/return-path"
 import { AfterSignIn, useSignInResult } from "@/components/accounts/after-sign-in"
-import { AccountCard, Failed, NewPassword, TextInput } from "@/components/accounts/parts"
+import { AccountCard } from "@/components/accounts/parts"
+import { Failed } from "@/components/error-reference"
+import { TextField } from "@/components/fields"
+import { NewPassword } from "@/components/new-password"
+import { ProviderButtons } from "@/components/provider-buttons"
 import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -75,7 +79,6 @@ function SignInForm({
     mutationFn: () => accountCall<SignInResult>("POST", "password/sign-in", { email, password }),
     onSuccess: accept,
   })
-  const provider = useMutation({ mutationFn: (id: string) => startProvider(id, "sign_in", returnTo) })
   return (
     <div className="flex flex-col gap-4">
       {options.password && (
@@ -86,8 +89,8 @@ function SignInForm({
             signIn.mutate()
           }}
         >
-          <TextInput label="Email" type="email" autoComplete="username" required value={email} onChange={setEmail} />
-          <TextInput
+          <TextField label="Email" type="email" autoComplete="username" required value={email} onChange={setEmail} />
+          <TextField
             label="Password"
             type="password"
             autoComplete="current-password"
@@ -101,22 +104,7 @@ function SignInForm({
           </Button>
         </form>
       )}
-      {options.providers.length > 0 && (
-        <div className="flex flex-col gap-2 border-divider not-first:border-t not-first:pt-4">
-          {options.providers.map((each) => (
-            <Button
-              key={each.provider_id}
-              variant="outline"
-              size="lg"
-              disabled={provider.isPending}
-              onClick={() => provider.mutate(each.provider_id)}
-            >
-              Continue with {each.name}
-            </Button>
-          ))}
-          <Failed error={provider.error} />
-        </div>
-      )}
+      <ProviderButtons providers={options.providers} start={(id) => startProvider(id, "sign_in", returnTo)} />
       {(options.password || options.registrations !== "off") && (
         <div className="flex flex-wrap justify-between gap-2 text-sm">
           {options.password && (
@@ -159,8 +147,8 @@ function SignUpForm({ email, setEmail, accept, go }: FormProps & { accept: (resu
         signUp.mutate()
       }}
     >
-      <TextInput label="Name" autoComplete="name" required maxLength={64} autoFocus value={name} onChange={setName} />
-      <TextInput label="Email" type="email" autoComplete="username" required value={email} onChange={setEmail} />
+      <TextField label="Name" autoComplete="name" required maxLength={64} autoFocus value={name} onChange={setName} />
+      <TextField label="Email" type="email" autoComplete="username" required value={email} onChange={setEmail} />
       <NewPassword value={password} onChange={setPassword} />
       <Failed error={signUp.error} />
       <Button type="submit" size="lg" disabled={signUp.isPending}>
@@ -192,7 +180,7 @@ function Forgot({ mail, email, setEmail, go }: FormProps & { mail: boolean }) {
         send.mutate()
       }}
     >
-      <TextInput
+      <TextField
         label="Email"
         type="email"
         autoComplete="username"

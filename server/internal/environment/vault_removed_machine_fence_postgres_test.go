@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 )
 
 // Removing a device never moves a delivery fence and never rotates a key: every other
@@ -50,7 +51,7 @@ func TestRemovingAMachineLeavesEveryDeliveryAndKeyUntouchedPostgres(t *testing.T
 	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$2,$3,'active')`, account, "workos_"+account, account+"@example.test")
 	for _, id := range []string{source, recipient, junk} {
 		exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$3,'linux','amd64','/w','online','occupied',true,1)`, id, account, "env_"+id)
-		exec(`INSERT INTO paperboat.environment_vault_hosts(machine_id,account_id,installation_generation,host_key_generation,host_public) VALUES($1,$2,1,1,$3)`, id, account, make([]byte, 32))
+		exec(`INSERT INTO paperboat.environment_vault_hosts(machine_id,account_id,installation_generation,host_key_generation,host_public) VALUES($1,$2,1,1,$3)`, id, account, hybridkemtest.Public(1))
 	}
 	document := "sha256:" + strings.Repeat("a", 64)
 	exec(`INSERT INTO paperboat.environment_vault_scopes(owner_kind,owner_id,machine_id,key_epoch,revision,document_id,envelope,writer_public,workspace_id) VALUES('personal',$1,$2,1,1,$3,'\x01',$4,'workspace')`, account, source, document, make([]byte, 32))
@@ -73,7 +74,7 @@ func TestRemovingAMachineLeavesEveryDeliveryAndKeyUntouchedPostgres(t *testing.T
 	}
 	// Retained per-machine scopes must not be returned after the machine is removed.
 	exec(`UPDATE paperboat.user_machines SET deleted_at=now(),state='deleted' WHERE id=$1`, source)
-	service := NewService(store, nil, nil)
+	service := NewService(store)
 	inventory, err := service.GetVaultPersonalScopes(ctx, account)
 	if err != nil || len(inventory.Scopes) != 0 {
 		t.Fatalf("removed machine ENV scopes = %+v, %v", inventory.Scopes, err)

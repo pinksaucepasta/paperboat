@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
@@ -112,7 +113,7 @@ type Recipe struct {
 	RevokedAt     *time.Time
 	Machines      int
 	MaxMachines   int
-	// PublicKey is the token's X25519 public key, to wrap vault keys to without the token.
+	// PublicKey is the token's public key, to wrap vault keys to without the token.
 	PublicKey []byte
 }
 
@@ -156,7 +157,7 @@ func parse(in Input) (recipe.Recipe, error) {
 }
 
 func checkToken(in Input) error {
-	if !recipe.ValidID(in.TokenID) || len(in.Auth) != 32 || len(in.PublicKey) != 32 {
+	if !recipe.ValidID(in.TokenID) || len(in.Auth) != 32 || len(in.PublicKey) != hybridkem.PublicKeySize {
 		return ErrInvalidInput
 	}
 	return nil

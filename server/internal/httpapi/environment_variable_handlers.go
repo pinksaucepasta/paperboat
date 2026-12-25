@@ -130,7 +130,7 @@ func writeEnvironmentError(w http.ResponseWriter, r *http.Request, err error) {
 	status, code, message := 500, "internal_error", "Environment management operation failed."
 	details := map[string]any{}
 	switch {
-	case expectedHTTPErrorOnly(err, environment.ErrProtocolInvalid, environment.ErrProtocolSignature, environment.ErrInvalidScope, environment.ErrInvalidName, environment.ErrLimitExceeded, environment.ErrObservationInvalid):
+	case expectedHTTPErrorOnly(err, environment.ErrProtocolInvalid, environment.ErrProtocolSignature, environment.ErrInvalidScope, environment.ErrLimitExceeded, environment.ErrObservationInvalid):
 		status, code, message = 400, "validation_failed", "Environment management request is invalid."
 	case expectedHTTPErrorOnly(err, environment.ErrPrecondition):
 		status, code, message = 412, "precondition_failed", "Environment management precondition failed."
@@ -156,16 +156,10 @@ func writeEnvironmentError(w http.ResponseWriter, r *http.Request, err error) {
 			details["host_public"] = unconfigured.HostPublic
 			details["account_config_generation"] = uint64(0)
 		}
-	case expectedHTTPErrorOnly(err, environment.ErrAuthorityConflict):
-		status, code, message = 409, "authority_conflict", "ENV authority changed; fetch it and retry."
-	case expectedHTTPErrorOnly(err, environment.ErrTransitionInProgress):
-		status, code, message = 409, "transition_in_progress", "An ENV authority transition is already in progress."
 	case expectedHTTPErrorOnly(err, environment.ErrOperationConflict):
 		status, code, message = 409, "operation_conflict", "The ENV operation ID is already bound to different bytes."
 	case expectedHTTPErrorOnly(err, environment.ErrKeyAuthorizationRequired):
 		status, code, message = 409, "key_authorization_required", "A trusted ENV manager must authorize this key."
-	case expectedHTTPErrorOnly(err, environment.ErrAuthorityFork, environment.ErrRootSetChanged):
-		status, code, message = 409, "authority_fork", "ENV authority continuity could not be verified."
 	}
 	writeErrorDetails(w, r, status, code, message, details, err)
 }

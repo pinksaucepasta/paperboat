@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 // ENV vault transactions run at READ COMMITTED and lock exactly what they touch, as their first statements and
@@ -600,7 +601,7 @@ func (s *Service) RotateVaultTeam(ctx context.Context, account, teamID string, r
 			}
 			var env vaultTeamGrantEnvelope
 			var c vaultTeamGrantClaims
-			if !decodeVaultCanonical(raw, MaximumTeamGrantBytes, &env) || !decodeVaultCanonical(env.Claims, 2048, &c) {
+			if !decodeVaultCanonical(raw, MaximumTeamGrantBytes, &env) || !decodeVaultCanonical(env.Claims, vaultprotocol.MaximumDeliveryClaimsBytes, &c) {
 				return ErrProtocolInvalid
 			}
 			m, ok := remaining[c.RecipientAccount]

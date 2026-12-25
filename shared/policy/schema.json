@@ -535,6 +535,15 @@
       },
       "type": "object"
     },
+    "hold_files": {
+      "default": "team",
+      "description": "Which machines may hold files for this team while the machine they go to is offline and no storage is connected: own (machines of the sender), team (also machines the team owns), any (also a machine of another member) or off (none, so the send is refused); a personal workspace refuses this key.",
+      "examples": [
+        "own"
+      ],
+      "pattern": "^(off|own|team|any)$",
+      "type": "string"
+    },
     "recording_sharing": {
       "default": "anyone",
       "description": "Who a recording may be shared with by link: anyone, only chosen people by email, or off; it applies to the shares that exist too.",

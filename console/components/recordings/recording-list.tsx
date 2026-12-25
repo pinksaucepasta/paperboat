@@ -47,11 +47,10 @@ import {
 } from "@/components/recordings/recording-names"
 import { ShareRecordingDialog } from "@/components/recordings/share-recording"
 import { RowMenus, type Entry } from "@/components/row-menus"
-import { TableRowsSkeleton } from "@/components/skeletons"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { ListHead, ListTable } from "@/components/list-table"
+import { Table } from "@/components/data-table"
 
 /** The machine page's Recordings tab. */
 export function MachineRecordings() {
@@ -74,6 +73,9 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
   const query = useApiQuery(recordingsQuery(teamId, scope ?? undefined, pages.page, kind))
   const team = useApiQuery({ ...teamQuery(teamId), enabled: Boolean(teamId) && !personal })
   const members = team.data ? memberNames(team.data) : new Map<string, string>()
+
+  const me = useApiQuery(meQuery).data
+  const { now } = useTimeFormat(60_000)
 
   const unlocked = useVaultUnlocked()
   const [asked, setAsked] = useState(false)
@@ -164,57 +166,81 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
       </ListToolbar>
       {locked && asked && <EnvUnlock title="Names are encrypted. Enter your environment password to see them." />}
       {!(query.isError && !query.data) && (
-        <ListTable data-recordings>
-          <colgroup>
-            <col />
-            {!scope && <col className="hidden w-[20%] md:table-column xl:w-[15%]" />}
-            <col className="hidden w-[14%] xl:table-column" />
-            <col className="hidden w-32 xl:table-column" />
-            <col className="hidden w-36 sm:table-column" />
-            <col className="hidden w-24 md:table-column" />
-            <col className="hidden w-24 xl:table-column" />
-            <col className="w-12" />
-          </colgroup>
-          <ListHead>
-            <th>Recording</th>
-            {!scope && <th className="hidden md:table-cell">Machine</th>}
-            {!personal && <th className="hidden xl:table-cell">Person</th>}
-            <th className="hidden xl:table-cell">Result</th>
-            <th className="hidden sm:table-cell">Started</th>
-            <th className="hidden md:table-cell">Duration</th>
-            <th className="hidden text-right xl:table-cell">Size</th>
-            <th className="w-12" aria-label="Actions" />
-          </ListHead>
-          {query.isPending ? (
-            <tbody>
-              <TableRowsSkeleton
-                rows={8}
-                columns={[
-                  { bar: "w-40" },
-                  !scope && { className: "hidden md:table-cell", bar: "w-24" },
-                  !personal && { className: "hidden xl:table-cell", bar: "w-32" },
-                  { className: "hidden xl:table-cell", bar: "w-20" },
-                  { className: "hidden sm:table-cell", bar: "w-28" },
-                  { className: "hidden md:table-cell", bar: "w-14" },
-                  { className: "hidden xl:table-cell", bar: "w-12" },
-                  { empty: true },
-                ]}
-              />
-            </tbody>
-          ) : (
-            <tbody className="divide-y divide-divider border-b border-divider">
-              {rows.map((recording) => (
-                <Row
-                  key={recording.id}
-                  recording={recording}
-                  keys={query.data}
-                  showMachine={!scope}
-                  members={personal ? undefined : members}
-                />
-              ))}
-            </tbody>
-          )}
-        </ListTable>
+        <Table
+          data-recordings
+          lastLine
+          items={query.data?.recordings}
+          rowKey={(recording) => recording.id}
+          rowProps={(recording) => ({ "data-recording-id": recording.id, still: recording.state === "deleted" })}
+          menu={(recording, draw) =>
+            recording.state === "deleted" ? (
+              draw()
+            ) : (
+              <RecordingMenu recording={recording} keys={query.data} row={draw} />
+            )
+          }
+          placeholders={8}
+          columns={[
+            {
+              header: "Recording",
+              bar: "w-40",
+              cell: (recording) => <RecordingTitle recording={recording} keys={query.data} />,
+            },
+            !scope && {
+              header: "Machine",
+              className: "hidden w-[20%] md:table-cell xl:w-[15%]",
+              cellClassName: "text-foreground",
+              bar: "w-24",
+              cell: (recording) => recording.machine_name,
+            },
+            // In the personal workspace every recording is yours and nobody is named.
+            !personal && {
+              header: "Person",
+              className: "hidden w-[14%] xl:table-cell",
+              bar: "w-32",
+              cell: (recording) => {
+                // The person recorded: the one who started it by hand, else everyone attached while it ran.
+                const people = recording.started_by ? [recording.started_by] : recording.accounts
+                const who = people.map((account) => (account === me?.id ? "You" : (members.get(account) ?? account)))
+                return who.join(", ") || "Unknown"
+              },
+            },
+            {
+              header: "Result",
+              className: "hidden w-32 xl:table-cell",
+              bar: "w-20",
+              cell: (recording) =>
+                [
+                  recording.run_as && `as ${recording.run_as}`,
+                  recording.exit_code != null && `exit ${recording.exit_code}`,
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
+            },
+            {
+              header: "Started",
+              className: "hidden w-36 sm:table-cell",
+              bar: "w-28",
+              cell: (recording) => <Time iso={recording.started_at} relative />,
+            },
+            {
+              header: "Duration",
+              className: "hidden w-24 md:table-cell",
+              bar: "w-14",
+              cell: (recording) => {
+                const ended = recording.ended_at ? Date.parse(recording.ended_at) : now
+                return ended ? formatDuration((ended - Date.parse(recording.started_at)) / 1000) : null
+              },
+            },
+            {
+              header: "Size",
+              className: "hidden w-24 text-right xl:table-cell",
+              cellClassName: "tabular-nums",
+              bar: "w-12",
+              cell: (recording) => formatBytes(recording.bytes),
+            },
+          ]}
+        />
       )}
       {query.isSuccess && query.data.total === 0 && (
         <p className="py-6 text-center text-sm text-muted-foreground" data-recordings-none>
@@ -229,40 +255,60 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
   )
 }
 
-/** members is undefined in the personal workspace, where every recording is yours and nobody is named. */
-function Row({
-  recording,
-  keys,
-  showMachine,
-  members,
-}: {
-  recording: Recording
-  keys?: RecordingKeys
-  showMachine: boolean
-  members?: Map<string, string>
-}) {
-  const { relative, now } = useTimeFormat(60_000)
-  const me = useApiQuery(meQuery).data
-  const live = recording.state === "recording"
+type NamedRecording = { recording: Recording; keys?: RecordingKeys }
+
+/** What it is called, which opens it, whether it still runs and who else sees it. */
+function RecordingTitle({ recording, keys }: NamedRecording) {
+  const { relative } = useTimeFormat(60_000)
   const deleted = recording.state === "deleted"
-  const ended = recording.ended_at ? Date.parse(recording.ended_at) : now
-  // The person recorded: the one who started it by hand, else everyone attached while it ran.
-  const people = recording.started_by ? [recording.started_by] : recording.accounts
-  const who = people.map((account) => (account === me?.id ? "You" : (members?.get(account) ?? account)))
-  const href = `/recordings/${encodeURIComponent(recording.id)}`
-  const person = members && (who.join(", ") || "Unknown")
-  const exec = recording.kind === "exec"
-  const KindIcon = exec ? TerminalIcon : TerminalWindowIcon
+  const KindIcon = recording.kind === "exec" ? TerminalIcon : TerminalWindowIcon
   const names = useRecordingNames(recording, keys)
   const { title, ran, code } = useRecordingTitle(recording.kind, recording.started_at, names)
+  return (
+    <div className="flex min-w-0 items-center gap-3" data-recording-kind={recording.kind}>
+      <KindIcon className="size-4 shrink-0 text-muted-foreground" />
+      <span
+        className={cn(
+          "min-w-0 truncate font-medium",
+          code && "font-mono text-code",
+          deleted && "text-muted-foreground",
+        )}
+        title={ran ?? title}
+        data-recording-title={names ? "open" : "sealed"}
+      >
+        {deleted ? (
+          title
+        ) : (
+          <Link href={`/recordings/${encodeURIComponent(recording.id)}`} className="after:absolute after:inset-0">
+            {title}
+          </Link>
+        )}
+      </span>
+      {recording.state === "recording" && <HoverTip label="Recording" content={<StatusDot online={false} bad />} />}
+      {recording.share && (
+        <span className="flex shrink-0 text-muted-foreground" data-recording-shared={recording.share.audience}>
+          <HoverTip
+            label={`Shared: ${recording.share.audience === "public" ? "anyone with the link" : "people you chose"}${recording.share.expires_at ? `, ends ${relative(recording.share.expires_at)}` : ""}`}
+            content={<ShareNetworkIcon className="size-3.5" />}
+          />
+        </span>
+      )}
+      {deleted && <span className="ml-auto shrink-0 text-xs text-muted-foreground">Deleted</span>}
+    </div>
+  )
+}
+
+function RecordingMenu({
+  recording,
+  keys,
+  row,
+}: NamedRecording & { row: (actions: React.ReactNode) => React.ReactElement }) {
+  const names = useRecordingNames(recording, keys)
+  const { title } = useRecordingTitle(recording.kind, recording.started_at, names)
   const [renaming, setRenaming] = useState(false)
   const [sharing, setSharing] = useState(false)
-  const detail = [
-    recording.run_as && `as ${recording.run_as}`,
-    recording.exit_code != null && `exit ${recording.exit_code}`,
-  ].filter(Boolean)
   const entries: Entry[] = [
-    { kind: "item", label: "Play", icon: PlayIcon, href },
+    { kind: "item", label: "Play", icon: PlayIcon, href: `/recordings/${encodeURIComponent(recording.id)}` },
     {
       kind: "item",
       label: "Share…",
@@ -278,62 +324,6 @@ function Row({
       onSelect: () => setRenaming(true),
     },
   ]
-  const row = (actions: React.ReactNode) => (
-    <tr
-      className={cn(
-        "relative data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3",
-        !deleted && "transition-colors hover:bg-surface",
-      )}
-      data-recording-id={recording.id}
-    >
-      <td data-recording-kind={recording.kind}>
-        <div className="flex min-w-0 items-center gap-3">
-          <KindIcon className="size-4 shrink-0 text-muted-foreground" />
-          <span
-            className={cn(
-              "min-w-0 truncate font-medium",
-              code && "font-mono text-code",
-              deleted && "text-muted-foreground",
-            )}
-            title={ran ?? title}
-            data-recording-title={names ? "open" : "sealed"}
-          >
-            {deleted ? (
-              title
-            ) : (
-              <Link href={href} className="after:absolute after:inset-0">
-                {title}
-              </Link>
-            )}
-          </span>
-          {live && <HoverTip label="Recording" content={<StatusDot online={false} bad />} />}
-          {recording.share && (
-            <span className="flex shrink-0 text-muted-foreground" data-recording-shared={recording.share.audience}>
-              <HoverTip
-                label={`Shared: ${recording.share.audience === "public" ? "anyone with the link" : "people you chose"}${recording.share.expires_at ? `, ends ${relative(recording.share.expires_at)}` : ""}`}
-                content={<ShareNetworkIcon className="size-3.5" />}
-              />
-            </span>
-          )}
-          {deleted && <span className="ml-auto shrink-0 text-xs text-muted-foreground">Deleted</span>}
-        </div>
-      </td>
-      {showMachine && <td className="hidden truncate md:table-cell">{recording.machine_name}</td>}
-      {person && <td className="hidden truncate text-muted-foreground xl:table-cell">{person}</td>}
-      <td className="hidden truncate text-muted-foreground xl:table-cell">{detail.join(" · ")}</td>
-      <td className="hidden text-muted-foreground sm:table-cell">
-        <Time iso={recording.started_at} relative />
-      </td>
-      <td className="hidden text-muted-foreground md:table-cell">
-        {ended ? formatDuration((ended - Date.parse(recording.started_at)) / 1000) : null}
-      </td>
-      <td className="hidden text-right text-muted-foreground tabular-nums xl:table-cell">
-        {formatBytes(recording.bytes)}
-      </td>
-      <td className="text-right">{actions}</td>
-    </tr>
-  )
-  if (deleted) return row(null)
   return (
     <RowMenus
       label={`Actions for ${title}`}
