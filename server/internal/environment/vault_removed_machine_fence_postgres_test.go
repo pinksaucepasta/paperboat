@@ -74,7 +74,7 @@ func TestRemovingAMachineLeavesEveryDeliveryAndKeyUntouchedPostgres(t *testing.T
 	}
 	// Retained per-machine scopes must not be returned after the machine is removed.
 	exec(`UPDATE paperboat.user_machines SET deleted_at=now(),state='deleted' WHERE id=$1`, source)
-	service := NewService(store, nil, nil)
+	service := NewService(store)
 	inventory, err := service.GetVaultPersonalScopes(ctx, account)
 	if err != nil || len(inventory.Scopes) != 0 {
 		t.Fatalf("removed machine ENV scopes = %+v, %v", inventory.Scopes, err)

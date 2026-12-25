@@ -122,7 +122,7 @@ func TestPostgresVaultLayersFanoutSignedPublicationAndWorkspaceIsolation(t *test
 	for machine, account := range hosts {
 		exec(`INSERT INTO user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,configured_capabilities) VALUES($1,$2,$3,'linux','amd64','/vault-layer-test','online','released',ARRAY['environment_injection'])`, machine, account, "env_"+machine)
 	}
-	service := NewService(store, nil, nil, "https://control.example")
+	service := NewService(store, "https://control.example")
 	vaults := map[string]PasswordVaultMetadata{}
 	rawVaults := map[string][]byte{}
 	for _, account := range []string{owner, member} {
