@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
@@ -20,6 +21,7 @@ type fakeInboxAuthority struct{ err error }
 func (f fakeInboxAuthority) CanManageInbox(context.Context, string, string) error { return f.err }
 
 type fakeInboxAPI struct {
+	mu      sync.Mutex
 	size    int64
 	sizeErr error
 	sized   []inboxdispatch.Request
@@ -33,6 +35,8 @@ func (f *fakeInboxAPI) Hold(_ context.Context, request inboxdispatch.Request) (i
 }
 
 func (f *fakeInboxAPI) Size(_ context.Context, request inboxdispatch.Request) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.sized = append(f.sized, request)
 	return f.size, f.sizeErr
 }

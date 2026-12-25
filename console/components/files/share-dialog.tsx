@@ -4,7 +4,7 @@ import { FileIcon, FolderIcon, UploadSimpleIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import { useMachines, useWorkspace, type Machine } from "@/lib/api"
-import { shareInboxFile, pickHost, shareNewFile, type InboxFile } from "@/lib/files"
+import { shareInboxFiles, pickHost, shareNewFile, type InboxFile } from "@/lib/files"
 import { formatBytes } from "@/lib/format"
 import { opensInBrowser } from "@/lib/tunnels"
 import { cn } from "@/lib/utils"
@@ -218,7 +218,7 @@ function InboxBody({
   const opens = Boolean(source.file.folder) || opensInBrowser({ name: source.file.name, type: "" })
   const share = useMutation({
     mutationFn: () =>
-      shareInboxFile(source.machine.id, source.file.id, {
+      shareInboxFiles(source.machine.id, [source.file.id], {
         access: settings.access,
         hours: settings.hours,
         workspace: workspace?.id ?? "personal",

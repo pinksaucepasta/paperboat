@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
@@ -506,26 +507,33 @@ func (c *Core) transferProgress(t *transfer, n int64) {
 	c.transferEvent(t, "sending", n, "")
 }
 
+// inboxFileIDs is the argument fileIds without repeats; false when one of them is no Inbox file id.
+func (a arguments) inboxFileIDs() ([]string, bool) {
+	raw, _ := a["fileIds"].([]any)
+	ids := make([]string, 0, len(raw))
+	for _, v := range raw {
+		id, _ := v.(string)
+		if !api.ValidMachineInboxFileID(id) {
+			return nil, false
+		}
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids, true
+}
+
 // machineInboxDelete deletes up to 200 files over one native stream, each with its own single-use credential. A file
 // already gone or refused is a failed row; the call fails only when nothing was deleted. Once the machine itself fails
 // (unreachable, signed out), the remaining files get that failure without more calls.
 func (c *Core) machineInboxDelete(a arguments) (any, error) {
 	machineID := a.str("machineId")
-	raw, _ := a["fileIds"].([]any)
-	if machineID == "" || len(raw) == 0 || len(raw) > maxInboxDeletes {
+	ids, known := a.inboxFileIDs()
+	if machineID == "" || len(ids) == 0 && known || len(ids) > maxInboxDeletes {
 		return nil, failure("invalid_request", fmt.Sprintf("Choose a machine and 1 to %d files.", maxInboxDeletes), nil)
 	}
-	ids := make([]string, 0, len(raw))
-	seen := map[string]bool{}
-	for _, v := range raw {
-		id, _ := v.(string)
-		if !api.ValidMachineInboxFileID(id) {
-			return nil, failure("invalid_request", "One of these files cannot be deleted. Refresh the machine's Inbox.", nil)
-		}
-		if !seen[id] {
-			seen[id] = true
-			ids = append(ids, id)
-		}
+	if !known {
+		return nil, failure("invalid_request", "One of these files cannot be deleted. Refresh the machine's Inbox.", nil)
 	}
 	s, err := c.currentSession()
 	if err != nil {
@@ -811,12 +819,13 @@ const (
 	shareReadyPoll = time.Second
 )
 
-// machineInboxShare makes a share link for one file of a machine's Inbox, as the console's Share dialog does
+// machineInboxShare makes one share link for files and folders of a machine's Inbox, as the console's Share dialog does
 // (console/lib/files.ts share, new-tunnel.tsx Starting): a file temporary tunnel until now+lifetime, then a bounded wait for
 // the edge to route it.
 func (c *Core) machineInboxShare(a arguments) (any, error) {
-	machineID, fileID, access, hours := a.str("machineId"), a.str("fileId"), a.str("accessMode"), a.integer("lifetimeHours")
-	if machineID == "" || !api.ValidMachineInboxFileID(fileID) || access != "public" && access != "private" || hours != 1 && hours != 8 && hours != 24 {
+	machineID, access, hours := a.str("machineId"), a.str("accessMode"), a.integer("lifetimeHours")
+	fileIDs, _ := a.inboxFileIDs()
+	if machineID == "" || len(fileIDs) == 0 || len(fileIDs) > connectorprotocol.MaxSharedFiles || access != "public" && access != "private" || hours != 1 && hours != 8 && hours != 24 {
 		return nil, failure("invalid_request", "This share link cannot be made. Update the app.", nil)
 	}
 	s, err := c.currentSession()
@@ -831,7 +840,7 @@ func (c *Core) machineInboxShare(a arguments) (any, error) {
 	defer cancel()
 	step := "Paperboat could not make a share link"
 	expires := serverclock.Now().Add(time.Duration(hours) * time.Hour).UTC()
-	id, err := client.ShareMachineInboxFile(ctx, machineID, fileID, access, expires)
+	id, err := client.ShareMachineInboxFiles(ctx, machineID, fileIDs, access, expires)
 	if err != nil {
 		return nil, shareFailure(step, err)
 	}

@@ -7207,23 +7207,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/machines/{machine_id}/inbox/{file_id}/share": {
+    "/v1/machines/{machine_id}/inbox/share": {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 machine_id: string;
-                file_id: string;
             };
             cookie?: never;
         };
         get?: never;
         put?: never;
         /**
-         * Share one Paperboat Inbox file or folder as a link
-         * @description Creates a temporary tunnel whose origin is that Inbox file or folder on that machine (target scheme file, address the file id): the machine serves it itself; the server asks it only for the size, never a name or bytes. A folder opens as a page that lists it, with its folders, its files and a zip of everything; hidden files and links are left out. HTML, Markdown, PDF, images and text open in the browser (HTML and SVG under a sandboxing Content-Security-Policy); anything else downloads. The file or folder stays in the Inbox when the link ends. Needs the Inbox authority and the tunnel authority of POST /v1/tunnels, counts toward the plan's running tunnels, and answers like it. Errors: 404 inbox_file_not_found or user_machine_not_found, 409 machine_offline or a plan limit, 413 file_too_large (over tunnel.shared_file_max_bytes).
+         * Share files and folders of a Paperboat Inbox as one link
+         * @description Creates one temporary tunnel whose origin is those files and folders of that machine's Inbox (target scheme file, address their ids joined by commas): the machine serves them itself; the server asks it only for sizes, never a name or bytes. One file opens or downloads at the link. A folder, or several items, open as a page that lists them, with their folders, their files and a zip of everything; hidden files and links are left out. HTML, Markdown, PDF, images and text open in the browser (HTML and SVG under a sandboxing Content-Security-Policy); anything else downloads. An item deleted from the Inbox leaves the page, and the link answers 404 when none is left. The files stay in the Inbox when the link ends. Needs the Inbox authority and the tunnel authority of POST /v1/tunnels, counts toward the plan's running tunnels, and answers like it. Errors: 404 inbox_file_not_found or user_machine_not_found, 409 machine_offline or a plan limit, 413 file_too_large (all together over tunnel.shared_file_max_bytes).
          */
-        post: operations["post_v1_user_machines_machine_id_inbox_file_id_share"];
+        post: operations["post_v1_user_machines_machine_id_inbox_share"];
         delete?: never;
         options?: never;
         head?: never;
@@ -12490,6 +12489,7 @@ export interface components {
             /** @description Where the tunnel's first route leads on its machine. On read and list responses; absent without routes. */
             target?: {
                 scheme: string;
+                /** @description For scheme file, the Inbox file ids joined by commas. */
                 address: string;
                 /** @description The Host header the origin receives instead of the public host; a bare host name, for http, https and h2c targets only. */
                 host_header?: string;
@@ -35480,7 +35480,7 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    post_v1_user_machines_machine_id_inbox_file_id_share: {
+    post_v1_user_machines_machine_id_inbox_share: {
         parameters: {
             query?: {
                 /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
@@ -35491,13 +35491,13 @@ export interface operations {
             };
             path: {
                 machine_id: string;
-                file_id: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
                 "application/json": {
+                    file_ids: string[];
                     /** @enum {string} */
                     access_mode?: "public" | "private" | "team";
                     /** Format: date-time */

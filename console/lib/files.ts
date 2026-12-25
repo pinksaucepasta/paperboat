@@ -430,16 +430,17 @@ export function sendForLater(
   return { done, cancel: upload.cancel }
 }
 
-/** Serves an Inbox file or folder at a temporary tunnel, as Share a file or folder does, without uploading it again. */
-export const shareInboxFile = async (
+/** One link (a temporary tunnel) to 1 to 100 files and folders already in a machine's Inbox. */
+export const shareInboxFiles = async (
   machineId: string,
-  fileId: string,
+  fileIds: string[],
   input: { access: Tunnel["access_mode"]; hours: number; workspace: string },
 ) =>
   resourceId(
     await post<OperationOrResource>(
-      `${filePath(machineId, fileId)}/share?${new URLSearchParams({ workspace: input.workspace })}`,
+      `machines/${encodeURIComponent(machineId)}/inbox/share?${new URLSearchParams({ workspace: input.workspace })}`,
       {
+        file_ids: fileIds,
         access_mode: input.access,
         expires_at: new Date(Date.now() + input.hours * 3_600_000).toISOString(),
       },
@@ -459,7 +460,7 @@ export const decideRequest = (request: InboxRequest, decision: "approve" | "decl
 export function shareNewFile(
   input: { machine: { id: string }; workspace: string; file: File; access: Tunnel["access_mode"]; hours: number },
   onProgress: (fraction: number) => void,
-  steps = { upload: uploadToInbox, list: listInbox, share: shareInboxFile },
+  steps = { upload: uploadToInbox, list: listInbox, share: shareInboxFiles },
 ): { done: Promise<string>; cancel: () => void } {
   const upload = steps.upload(input.machine, input.workspace, [input.file], ({ transferredBytes, totalBytes }) =>
     onProgress(totalBytes ? transferredBytes / totalBytes : 0),
@@ -472,7 +473,7 @@ export function shareNewFile(
       throw new Error(
         `${input.file.name} reached the machine but isn't in its Inbox yet. Share it from its row in a moment.`,
       )
-    return steps.share(input.machine.id, item.id, {
+    return steps.share(input.machine.id, [item.id], {
       access: input.access,
       hours: input.hours,
       workspace: input.workspace,
