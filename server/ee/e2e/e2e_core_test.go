@@ -58,6 +58,9 @@ func TestE2ECore(t *testing.T) {
 	if e.previous == "" { // the previous release has no pb recordings share
 		e.shareRecording(e.machines[0], e.machines[1])
 	}
+	if e.previous == "" {
+		e.holdFilesForOfflineMachines()
+	}
 	e.assertAll("first run")
 	if e.previous == "" {
 		e.assertAccessKey()

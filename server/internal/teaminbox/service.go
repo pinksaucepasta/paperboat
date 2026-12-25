@@ -761,7 +761,8 @@ func (s *Service) Decide(ctx context.Context, recipient, requestID, decision str
 			if len(machines) != 1 || machines[0] != "" && !safeID.MatchString(machines[0]) {
 				return ErrInvalid
 			}
-			if machines[0] == "" { // not chosen: the machine the files were sent to
+			// Not chosen, or kept by a machine, which can hand them to that one only: the machine the files were sent to.
+			if machines[0] == "" || current.HeldMachineID != "" {
 				machines = []string{current.DestinationMachineID}
 			}
 			var eligible bool

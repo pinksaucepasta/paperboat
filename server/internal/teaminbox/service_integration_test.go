@@ -105,6 +105,10 @@ func TestPostgresExactApprovalRevocationAndReceiptDelivery(t *testing.T) {
 	}
 
 	service, _ := New(store, config.Default().Access.FileTransfer)
+	// The source takes no files itself, so it keeps none for the offline destination.
+	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machines SET observed_capabilities='{}' WHERE id=$1`, source); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machines SET state='offline',online=false WHERE id=$1`, destination); err != nil {
 		t.Fatal(err)
 	}
