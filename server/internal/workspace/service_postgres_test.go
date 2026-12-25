@@ -25,11 +25,11 @@ func TestWorkspaceNamesUseCurrentTeamNamePostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
 	if err := db.Migrate(context.Background(), store); err != nil {
 		t.Fatal(err)
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
 	suffix := strings.ReplaceAll(uuid.NewString(), "-", "")
 	owner, other := "ws_owner_"+suffix, "ws_other_"+suffix
 	named, fallback, foreign := "ws-named-"+suffix, "ws-fallback-"+suffix, "ws-foreign-"+suffix

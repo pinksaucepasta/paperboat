@@ -113,11 +113,11 @@ func TestSeveralGitHubAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	t.Cleanup(cancel)
 	if err := db.Migrate(context.Background(), store); err != nil {
 		t.Fatal(err)
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	t.Cleanup(cancel)
 	exec := func(query string, args ...any) {
 		t.Helper()
 		if _, err := store.SQL().ExecContext(ctx, query, args...); err != nil {
