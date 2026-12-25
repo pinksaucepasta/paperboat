@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/udpflow"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/bandwidth"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/appidentity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
 )
@@ -34,6 +35,9 @@ func ServeNativePrivateUDP(ctx context.Context, header streamauth.Header, client
 		return ErrNativePrivateBinding
 	}
 	return serveNativePrivate(ctx, header, client, "udp", current, func(ctx context.Context, _ *admission.Lease, binding nativeprivate.Binding) (func() error, error) {
+		if binding.ResourceKind == "machine_service" {
+			ctx = appidentity.WithVisitor(ctx, appidentity.FromClaims(header.Credential)) // verified when the stream was admitted
+		}
 		return open(ctx, binding, client, mux, udpflow.IDOf(header.StreamID), count)
 	})
 }

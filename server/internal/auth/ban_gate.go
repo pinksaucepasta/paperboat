@@ -27,10 +27,10 @@ func mapIPBlocked(err error) error {
 // checkNotBanned refuses a sign-in whose account, canonical e-mail or WorkOS subject is under a running ban, before any
 // account or session exists for it. It runs after the identity is resolved, so a brand-new sign-up with a banned
 // subject or e-mail (any case, any +suffix) is refused as well.
-func checkNotBanned(ctx context.Context, tx *db.Tx, accountID, canonicalEmail, workOSSubject string) error {
+func checkNotBanned(ctx context.Context, tx *db.Tx, accountID, canonicalEmail, providerSubject string) error {
 	var banned bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM bans WHERE lifted_at IS NULL AND
- ((subject_kind='user' AND subject_id=$1) OR canonical_email=$2 OR workos_subject=$3))`, accountID, canonicalEmail, workOSSubject).Scan(&banned); err != nil {
+ ((subject_kind='user' AND subject_id=$1) OR canonical_email=$2 OR workos_subject=$3))`, accountID, canonicalEmail, providerSubject).Scan(&banned); err != nil {
 		return err
 	}
 	if banned {

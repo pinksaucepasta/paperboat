@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 )
 
 // Attach latency of a fleet that renews its carriers (PAPERBOAT_ATTACH_LATENCY=1; staging and the capacity runs, never
@@ -33,7 +33,7 @@ func TestAttachLatencyOfRenewingFleetOnPostgres(t *testing.T) {
 	machines, period, window := number("PAPERBOAT_ATTACH_MACHINES", 120), time.Duration(number("PAPERBOAT_ATTACH_PERIOD_SECONDS", 10))*time.Second, time.Duration(number("PAPERBOAT_ATTACH_SECONDS", 60))*time.Second
 	f := newAgentFixture(t, "latency")
 	f.exec(t, `UPDATE control_tunnel_nodes SET public_ingress_verified_at=now() WHERE id IN ($1,$2)`, f.node, f.backupNode)
-	proofs := []previewattachment.MachineProof{f.proof}
+	proofs := []carrierauth.MachineProof{f.proof}
 	for i := range machines - 1 {
 		machine, env, route := fmt.Sprintf("%s_m%03d", f.prefix, i), fmt.Sprintf("%s_e%03d", f.prefix, i), fmt.Sprintf("%s_r%03d", f.prefix, i)
 		public, _, err := ed25519.GenerateKey(rand.Reader)
@@ -44,7 +44,7 @@ func TestAttachLatencyOfRenewingFleetOnPostgres(t *testing.T) {
 		f.exec(t, `INSERT INTO user_machines (id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,public_identity_key,installation_generation,worker_generation,configured_capabilities) VALUES ($1,$2,$3,$4,'linux','amd64','/workspace','online','occupied',$5,1,1,ARRAY['terminal_host']::text[])`, machine, f.account, env, fmt.Sprintf("latency-%03d", i), base64.RawURLEncoding.EncodeToString(public))
 		f.exec(t, `INSERT INTO control_routes(id,environment_id,kind,public_host,target_host,target_port) VALUES($1,$2,'runtime_https_wss',$3,'127.0.0.1',38080)`, route, env, machine+".runtime.example.test")
 		f.exec(t, `INSERT INTO control_connector_generations(environment_id,machine_id,connector_id,generation,edge_pool,state) VALUES($1,$2,'runtime',1,'default','pending')`, env, machine)
-		proofs = append(proofs, previewattachment.MachineProof{UserID: f.account, MachineID: machine, OperationID: fmt.Sprintf("operation_latency_%03d", i), InstallationGeneration: 1})
+		proofs = append(proofs, carrierauth.MachineProof{UserID: f.account, MachineID: machine, OperationID: fmt.Sprintf("operation_latency_%03d", i), InstallationGeneration: 1})
 	}
 	t.Cleanup(func() {
 		for _, q := range []string{`DELETE FROM runtime_carrier_attachments WHERE machine_id LIKE $1||'_m%'`, `DELETE FROM user_machines WHERE id LIKE $1||'_m%'`} {

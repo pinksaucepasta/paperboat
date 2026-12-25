@@ -158,7 +158,11 @@ const (
 // tick; further consecutive failures back off with jitter (see pollFailureDelay),
 // so a fleet does not retry an unavailable control plane every second. An error
 // wrapping ErrRevocationPending is an answer, not an outage: it resets the backoff.
-func (l *Lease) Poll(check func(context.Context) error) func() {
+func (l *Lease) Poll(check func(context.Context) error) func() { return l.PollNotified(nil, check) }
+
+// PollNotified is Poll that also looks when told that access changed: at once, and at most once between two ticks, so
+// that a stream of notices does not become a stream of lookups. A notice ends a backoff.
+func (l *Lease) PollNotified(notices <-chan struct{}, check func(context.Context) error) func() {
 	ctx, cancel := context.WithCancel(l.ctx)
 	done := make(chan struct{})
 	if !l.start(func() {
@@ -166,6 +170,7 @@ func (l *Lease) Poll(check func(context.Context) error) func() {
 		ticker := time.NewTicker(RevocationInterval)
 		defer ticker.Stop()
 		failures := 0
+		notified := notices
 		for {
 			if ctx.Err() != nil {
 				return
@@ -190,6 +195,9 @@ func (l *Lease) Poll(check func(context.Context) error) func() {
 			select {
 			case <-ctx.Done():
 			case <-wake:
+				notified = notices
+			case <-notified:
+				notified = nil
 			}
 			if timer != nil {
 				timer.Stop()

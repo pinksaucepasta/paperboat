@@ -67,7 +67,7 @@ func (s *Service) List(ctx context.Context, account, workspace string, f Filter)
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM session_recordings WHERE `+where, args...).Scan(&out.Total); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT id, machine_id, machine_name, session_id, kind, command_sealed, run_as, exit_code, key_generation, trigger, coalesce(started_by, ''), accounts, started_at, ended_at, bytes, segments, archived_segments, state
+		rows, err := tx.Query(ctx, `SELECT id, machine_id, machine_name, session_id, kind, name_sealed, command_sealed, run_as, exit_code, key_generation, trigger, coalesce(started_by, ''), accounts, started_at, ended_at, bytes, segments, archived_segments, state, key_sealed IS NOT NULL
  FROM session_recordings WHERE `+where+` ORDER BY started_at DESC, id LIMIT $8 OFFSET $9`, append(args, f.Limit, f.Offset)...)
 		if err != nil {
 			return err
@@ -75,13 +75,15 @@ func (s *Service) List(ctx context.Context, account, workspace string, f Filter)
 		defer rows.Close()
 		for rows.Next() {
 			var r recording.Recording
-			if err := rows.Scan(&r.ID, &r.MachineID, &r.MachineName, &r.SessionID, &r.Kind, &r.CommandSealed, &r.RunAs, &r.ExitCode, &r.KeyGeneration, &r.Trigger, &r.StartedBy, &r.Accounts, &r.StartedAt, &r.EndedAt, &r.Bytes, &r.Segments, &r.ArchivedSegments, &r.State); err != nil {
+			if err := rows.Scan(&r.ID, &r.MachineID, &r.MachineName, &r.SessionID, &r.Kind, &r.NameSealed, &r.CommandSealed, &r.RunAs, &r.ExitCode, &r.KeyGeneration, &r.Trigger, &r.StartedBy, &r.Accounts, &r.StartedAt, &r.EndedAt, &r.Bytes, &r.Segments, &r.ArchivedSegments, &r.State, &r.Shareable); err != nil {
 				return err
 			}
-			// Owners and admins list every recording but open a command only where they may replay (authorizeTx).
-			// A deleted recording is replayable only from its archive (authorizeTx), so is its command.
-			if f.WithoutCommands || !isPersonalScope(team) && !slices.Contains(viewable, r.MachineID) || r.State == recording.StateDeleted && r.ArchivedSegments == 0 {
-				r.CommandSealed = nil
+			// Owners and admins list every recording but open its name and command only where they may replay
+			// (authorizeTx). A deleted recording is replayable only from its archive, so are they.
+			mayReplay := isPersonalScope(team) || slices.Contains(viewable, r.MachineID)
+			r.Shareable = r.Shareable && mayReplay && r.State == stateEnded
+			if f.WithoutCommands || !mayReplay || r.State == recording.StateDeleted && r.ArchivedSegments == 0 {
+				r.NameSealed, r.CommandSealed = nil, nil
 			}
 			out.Recordings = append(out.Recordings, r)
 		}
@@ -89,28 +91,25 @@ func (s *Service) List(ctx context.Context, account, workspace string, f Filter)
 			return err
 		}
 		rows.Close()
+		if err := s.shareStatusTx(ctx, tx, team, out.Recordings); err != nil {
+			return err
+		}
 		return s.commandKeysTx(ctx, tx, account, team, &out)
 	})
 	return out, err
 }
 
 // commandKeysTx adds the caller's key copy and the chain down to the oldest key generation of the page's sealed
-// commands, when there is one and the caller holds a copy sealed to their current vault.
+// names and commands, when there is one and the caller holds a copy sealed to their current vault.
 func (s *Service) commandKeysTx(ctx context.Context, tx *db.Tx, account, team string, out *recording.List) error {
-	oldest, ids := int64(0), []string{}
+	s.auditCommandsTx(ctx, tx, account, team, out)
+	oldest := int64(0)
 	for _, r := range out.Recordings {
-		if r.CommandSealed != nil && (oldest == 0 || r.KeyGeneration < oldest) {
+		if (r.NameSealed != nil || r.CommandSealed != nil) && (oldest == 0 || r.KeyGeneration < oldest) {
 			oldest = r.KeyGeneration
-		}
-		// Team activity metadata holds at most 1 KiB per value: 20 recording ids fit.
-		if r.CommandSealed != nil && len(ids) < 20 {
-			ids = append(ids, r.ID)
 		}
 	}
 	if oldest == 0 {
-		return nil
-	}
-	if !s.auditCommandsTx(ctx, tx, account, team, ids, out) {
 		return nil
 	}
 	key, err := s.viewerKeyTx(ctx, tx, account, team, 0)
@@ -127,52 +126,93 @@ func (s *Service) commandKeysTx(ctx context.Context, tx *db.Tx, account, team st
 	return err
 }
 
-// auditCommandsTx writes, before a page hands out sealed command lines, one recording_commands_listed event (one per
+// auditCommandsTx writes, before a page hands out execs' sealed command lines, one recording_commands_listed event (one per
 // viewer, workspace and minute: a reload adds none). When the write fails the page is served without the commands.
-func (s *Service) auditCommandsTx(ctx context.Context, tx *db.Tx, account, team string, ids []string, out *recording.List) bool {
-	count := 0
+func (s *Service) auditCommandsTx(ctx context.Context, tx *db.Tx, account, team string, out *recording.List) {
+	count, ids := 0, []string{}
 	for _, r := range out.Recordings {
-		if r.CommandSealed != nil {
-			count++
+		if r.Kind != recording.KindExec || r.CommandSealed == nil {
+			continue
 		}
+		count++
+		// Team activity metadata holds at most 1 KiB per value: 20 recording ids fit.
+		if len(ids) < 20 {
+			ids = append(ids, r.ID)
+		}
+	}
+	if count == 0 {
+		return
 	}
 	operation := "recording-commands:" + s.now().UTC().Truncate(time.Minute).Format(time.RFC3339)
 	_, err := tx.Exec(ctx, `SAVEPOINT recording_commands_audit`)
 	if err == nil {
-		if err = auditTx(ctx, tx, account, team, "recording_commands_listed", operation, map[string]any{"count": count, "recording_ids": ids}); err != nil {
+		if err = auditTx(ctx, tx, account, team, "recording.commands_listed", operation, map[string]any{"count": count, "recording_ids": ids}); err != nil {
 			_, _ = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT recording_commands_audit`)
 		}
 	}
 	if err == nil {
-		return true
+		return
 	}
 	for i := range out.Recordings {
-		out.Recordings[i].CommandSealed = nil
+		if out.Recordings[i].Kind == recording.KindExec {
+			out.Recordings[i].CommandSealed = nil
+		}
 	}
-	return false
 }
 
 // target is a recording a viewer may replay now.
 type target struct {
-	team, machine, session, environment string
-	owner                               string // the machine's account: its transport root signs the machine's certificate
-	keyGeneration                       int64
-	kind                                string
-	commandSealed                       []byte
-	runAs                               *string
-	exitCode                            *int32
+	team, machine, session, environment  string
+	owner                                string // the machine's account: its transport root signs the machine's certificate
+	keyGeneration                        int64
+	kind                                 string
+	nameSealed, commandSealed, keySealed []byte
+	runAs                                *string
+	exitCode                             *int32
+	state                                string
+	started                              time.Time
+	ended                                *time.Time
+	archived                             int64
 }
 
 // authorizeTx checks, in order: the recording exists, the account is the owner of its personal scope or a member of its team on
 // the Teams plan with a recording_view rule covering its machine, it is not deleted and its machine still exists.
 func authorizeTx(ctx context.Context, tx *db.Tx, account, id string, archive bool) (target, error) {
+	t, err := replayableTx(ctx, tx, account, id, archive)
+	if signInMatters(t, err) {
+		if sso := teams.SSOGuardTx(ctx, tx, t.team, account); sso != nil {
+			return t, sso
+		}
+	}
+	return t, err
+}
+
+// signInMatters is whether a team member's request goes on to the SSO sign-in: also where the policy refuses it, which it
+// does to everybody whose sign-in is due.
+func signInMatters(t target, err error) bool {
+	return (err == nil || errors.Is(err, ErrForbidden)) && !isPersonalScope(t.team)
+}
+
+// authorizeReadTx is authorizeTx in a read-only transaction: it records nothing.
+func authorizeReadTx(ctx context.Context, tx *db.Tx, account, id string) (target, error) {
+	t, err := replayableTx(ctx, tx, account, id, false)
+	if signInMatters(t, err) {
+		if _, sso := teams.SSOCheckTx(ctx, tx, t.team, account); sso != nil {
+			return t, sso
+		}
+	}
+	return t, err
+}
+
+// replayableTx is authorizeTx without the team's SSO session, which only the account's own request needs: a share
+// outlives its creator's sign-in.
+func replayableTx(ctx context.Context, tx *db.Tx, account, id string, archive bool) (target, error) {
 	var t target
-	var state string
 	if !recording.ValidRecordingID(id) {
 		return t, ErrNotFound
 	}
-	err := tx.QueryRow(ctx, `SELECT team_id, machine_id, session_id, key_generation, state, kind, command_sealed, run_as, exit_code FROM session_recordings WHERE id = $1`, id).
-		Scan(&t.team, &t.machine, &t.session, &t.keyGeneration, &state, &t.kind, &t.commandSealed, &t.runAs, &t.exitCode)
+	err := tx.QueryRow(ctx, `SELECT team_id, machine_id, session_id, key_generation, state, kind, name_sealed, command_sealed, key_sealed, run_as, exit_code, started_at, ended_at, archived_segments FROM session_recordings WHERE id = $1`, id).
+		Scan(&t.team, &t.machine, &t.session, &t.keyGeneration, &t.state, &t.kind, &t.nameSealed, &t.commandSealed, &t.keySealed, &t.runAs, &t.exitCode, &t.started, &t.ended, &t.archived)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return t, ErrNotFound
 	}
@@ -184,7 +224,7 @@ func authorizeTx(ctx context.Context, tx *db.Tx, account, id string, archive boo
 			return t, ErrNotFound
 		}
 	} else {
-		if _, err := memberTx(ctx, tx, account, t.team, teams.PermissionTeamRead); err != nil {
+		if _, err := membershipTx(ctx, tx, account, t.team, teams.PermissionTeamRead); err != nil {
 			if errors.Is(err, ErrForbidden) {
 				return t, ErrNotFound
 			}
@@ -198,7 +238,7 @@ func authorizeTx(ctx context.Context, tx *db.Tx, account, id string, archive boo
 			return t, ErrForbidden
 		}
 	}
-	if state == recording.StateDeleted && !archive {
+	if t.state == recording.StateDeleted && !archive {
 		return t, ErrDeleted
 	}
 	err = tx.QueryRow(ctx, `SELECT environment_id, user_id FROM user_machines WHERE id = $1 AND deleted_at IS NULL AND revoked_at IS NULL`, t.machine).Scan(&t.environment, &t.owner)
@@ -215,7 +255,7 @@ func authorizeTx(ctx context.Context, tx *db.Tx, account, id string, archive boo
 func (s *Service) ResolveReplay(ctx context.Context, account, id string) (team, machine, owner string, err error) {
 	var t target
 	err = s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
-		t, err = authorizeTx(ctx, tx, account, id, false)
+		t, err = authorizeReadTx(ctx, tx, account, id)
 		return err
 	})
 	return recording.WorkspaceOf(t.team), t.machine, t.owner, err
@@ -228,7 +268,7 @@ func (s *Service) ResolveReplay(ctx context.Context, account, id string) (team, 
 // already committed), and the host credential is minted at edge admission.
 func (s *Service) Replay(ctx context.Context, account, id string, in recording.ReplayRequest) (recording.Replay, error) {
 	archive := in.Source == recording.SourceBucket
-	if archive && (in.CLIClientSessionID != "" || in.BrowserPublicKeySHA256 != "") || in.Source != "" && !archive ||
+	if archive && (in.CLIClientSessionID != "" || in.BrowserPublicKeySHA256 != "") || (in.Source != "" || in.Complete) && !archive ||
 		!archive && ((in.CLIClientSessionID == "") == (in.BrowserPublicKeySHA256 == "") || len(in.CLIClientSessionID) > 128) {
 		return recording.Replay{}, ErrInvalid
 	}
@@ -239,7 +279,7 @@ func (s *Service) Replay(ctx context.Context, account, id string, in recording.R
 			return err
 		}
 		out.MachineID, out.TeamID, out.KeyGeneration = t.machine, t.team, t.keyGeneration
-		out.Kind, out.CommandSealed, out.RunAs, out.ExitCode = t.kind, t.commandSealed, t.runAs, t.exitCode
+		out.Kind, out.NameSealed, out.CommandSealed, out.RunAs, out.ExitCode = t.kind, t.nameSealed, t.commandSealed, t.runAs, t.exitCode
 		if out.ViewerKey, err = s.viewerKeyTx(ctx, tx, account, t.team, t.keyGeneration); err != nil {
 			return err
 		}
@@ -247,11 +287,11 @@ func (s *Service) Replay(ctx context.Context, account, id string, in recording.R
 			return err
 		}
 		jti := "token_" + uuid.NewString()
-		if err := auditTx(ctx, tx, account, t.team, "recording_replayed", jti, map[string]any{"recording_id": id, "machine_id": t.machine, "session_id": t.session, "generation": t.keyGeneration, "source": sourceName(archive)}); err != nil {
+		if err := auditTx(ctx, tx, account, t.team, "recording.replayed", jti, map[string]any{"recording_id": id, "machine_id": t.machine, "session_id": t.session, "generation": t.keyGeneration, "source": sourceName(archive)}); err != nil {
 			return err
 		}
 		if archive {
-			return s.archiveReplayTx(ctx, tx, t, id, &out)
+			return s.archiveReplayTx(ctx, tx, t, id, in.Complete, &out)
 		}
 		if in.CLIClientSessionID == "" {
 			return nil
@@ -278,6 +318,28 @@ func (s *Service) Replay(ctx context.Context, account, id string, in recording.R
 		return recording.Replay{}, err
 	}
 	return out, nil
+}
+
+// Rename is PUT /v1/recordings/{id}/name: whoever may replay a recording, and so holds its key, may name it.
+func (s *Service) Rename(ctx context.Context, account, id string, in recording.Name) error {
+	if !recording.ValidNameSealed(in.NameSealed) || in.ShareNameSealed != nil && !recording.ValidNameSealed(in.ShareNameSealed) {
+		return ErrInvalid
+	}
+	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		t, err := authorizeTx(ctx, tx, account, id, true)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE session_recordings SET name_sealed = $2 WHERE id = $1`, id, in.NameSealed); err != nil {
+			return err
+		}
+		if in.ShareNameSealed != nil {
+			if _, err := tx.Exec(ctx, `UPDATE recording_shares SET name_sealed = $2, updated_at = now() WHERE recording_id = $1`, id, in.ShareNameSealed); err != nil {
+				return err
+			}
+		}
+		return auditTx(ctx, tx, account, t.team, "recording.renamed", "recording-name:"+uuid.NewString(), map[string]any{"recording_id": id, "machine_id": t.machine})
+	})
 }
 
 func sourceName(archive bool) string {

@@ -37,3 +37,7 @@ var DefaultServerURL = ""
 // DefaultReleaseURL is the independent official release host, set by release
 // builds. Source builds have no update origin.
 var DefaultReleaseURL = ""
+
+// DefaultLocalAccessDomain is the local access domain a server of somebody's own has by default (server
+// config.DefaultLocalAccessBaseDomain). Release builds of the phone app set it; a source build has none.
+var DefaultLocalAccessDomain = ""

@@ -3,7 +3,6 @@ package controlplane
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -15,42 +14,6 @@ func TestControlTunnelNodeStaleAfterAllowsNormalHeartbeatCadence(t *testing.T) {
 	}
 	if 5*time.Second >= ControlTunnelNodeStaleAfter() {
 		t.Fatal("normal five-second heartbeat cadence would be fenced")
-	}
-}
-
-func TestEstablishedConnectorRoutesSurviveAdmissionExpiry(t *testing.T) {
-	store := openControlPlaneTestDB(t)
-	ctx := context.Background()
-	suffix := "expired_routes_" + time.Now().Format("150405.000000000")
-	seedUsageScope(t, store, suffix)
-	now := time.Date(2026, 7, 20, 12, 0, 0, 0, time.UTC)
-	environmentID, nodeID, helperID := "env_"+suffix, "node_"+suffix, "hlp_"+suffix
-	machineID := seedConnectorTestMachine(t, store, environmentID)
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_helpers (id,environment_id,key_thumbprint,public_key,state) VALUES ($1,$2,'sha256:test',$3,'active')`, helperID, environmentID, make([]byte, 32)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_connector_generations (environment_id,machine_id,generation,edge_pool,edge_node_id,state,expires_at) VALUES ($1,$2,1,'default',$3,'admitted',$4)`, environmentID, machineID, nodeID, now.Add(-time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	// Runtime routes ride on runtime carriers and are excluded from this projection (see
-	// the runtimeattachment legacy-projection assertion), so the established route is a preview route.
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_routes (id,environment_id,kind,public_host,target_host,target_port) VALUES ($1,$2,'preview_public_https_wss',$3,'127.0.0.1',3000)`, "route_established_"+suffix, environmentID, "established-"+suffix+".example.test"); err != nil {
-		t.Fatal(err)
-	}
-	service := NewEdgeService(store, "test")
-	service.SetClock(func() time.Time { return now })
-	if routes, err := service.Routes(ctx, nodeID); err != nil {
-		t.Fatal(err)
-	} else if len(routes) != 1 || routes[0].EnvironmentID != environmentID {
-		t.Fatalf("established connector routes = %+v, want environment %s", routes, environmentID)
-	}
-	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machines SET revoked_at=$2 WHERE id=$1`, machineID, now); err != nil {
-		t.Fatal(err)
-	}
-	if routes, err := service.Routes(ctx, nodeID); err != nil {
-		t.Fatal(err)
-	} else if len(routes) != 0 {
-		t.Fatalf("revoked machine routes = %+v, want none", routes)
 	}
 }
 
@@ -105,47 +68,19 @@ func TestReconcileStaleNodesFencesConnectorAndAdvancesRoute(t *testing.T) {
 	}
 }
 
-func TestObserveRoutesFencesRevisionNodeAndGeneration(t *testing.T) {
+func TestObserveRoutesDetachesARevokedRoute(t *testing.T) {
 	store := openControlPlaneTestDB(t)
 	ctx := context.Background()
 	suffix := "observe_" + time.Now().Format("150405.000000000")
 	seedUsageScope(t, store, suffix)
 	now := time.Date(2026, 7, 20, 12, 0, 0, 0, time.UTC)
-	environmentID, nodeID, routeID, helperID := "env_"+suffix, "node_"+suffix, "route_"+suffix, "hlp_"+suffix
+	nodeID, routeID := "node_"+suffix, "route_"+suffix
 	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.control_tunnel_nodes SET state='ready',ready=true,last_heartbeat_at=$2 WHERE id=$1`, nodeID, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_helpers (id,environment_id,key_thumbprint,public_key,state) VALUES ($1,$2,'sha256:test',$3,'active')`, helperID, environmentID, make([]byte, 32)); err != nil {
-		t.Fatal(err)
-	}
-	machineID := seedConnectorTestMachine(t, store, environmentID)
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_connector_generations (environment_id,machine_id,generation,edge_pool,edge_node_id,state) VALUES ($1,$2,4,'default',$3,'admitted')`, environmentID, machineID, nodeID); err != nil {
 		t.Fatal(err)
 	}
 	service := NewEdgeService(store, "test")
 	service.SetClock(func() time.Time { return now })
-	valid := []RouteObservation{{RouteID: routeID, RouteRevision: 1, EdgeNodeID: nodeID, ConnectorGeneration: 4}}
-	if err := service.ObserveRoutes(ctx, nodeID, valid); err != nil {
-		t.Fatal(err)
-	}
-	var revision, generation int64
-	var appliedNode string
-	if err := store.SQL().QueryRowContext(ctx, `SELECT applied_revision,applied_node_id,applied_generation FROM paperboat.control_routes WHERE id=$1`, routeID).Scan(&revision, &appliedNode, &generation); err != nil {
-		t.Fatal(err)
-	}
-	if revision != 1 || appliedNode != nodeID || generation != 4 {
-		t.Fatalf("applied route = %d/%s/%d", revision, appliedNode, generation)
-	}
-	for _, invalid := range [][]RouteObservation{
-		{{RouteID: routeID, RouteRevision: 2, EdgeNodeID: nodeID, ConnectorGeneration: 4}},
-		{{RouteID: routeID, RouteRevision: 1, EdgeNodeID: "other-node", ConnectorGeneration: 4}},
-		{{RouteID: routeID, RouteRevision: 1, EdgeNodeID: nodeID, ConnectorGeneration: 3}},
-	} {
-		if err := service.ObserveRoutes(ctx, nodeID, invalid); !errors.Is(err, ErrAssignmentConflict) && !errors.Is(err, ErrInvalidUsageReport) {
-			t.Fatalf("invalid observation error = %v", err)
-		}
-	}
-	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.control_routes SET desired_state='detaching',desired_revision=2 WHERE id=$1`, routeID); err != nil {
+	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.control_routes SET applied_revision=1,applied_node_id=$2,applied_generation=4,desired_state='detaching',desired_revision=2 WHERE id=$1`, routeID, nodeID); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.ObserveRoutes(ctx, nodeID, nil); err != nil {

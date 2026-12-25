@@ -131,11 +131,6 @@ func (r staticPolicyResolver) Policy(frame protocol.Frame) (auth.Policy, error) 
 		base.CredentialClass = "ssh_operation"
 		base.Scopes = []string{"ssh:operate"}
 		base.OperationID = frame.OperationID
-	case "preview.launch.v1":
-		base.CredentialClass = "preview_launch"
-		base.Scopes = []string{"preview:launch"}
-		base.OperationID = frame.OperationID
-		base.SingleUse = true
 	case server.TunnelCreateCapability:
 		base.CredentialClass = "tunnel_create"
 		base.Scopes = []string{"tunnel:create"}
@@ -159,6 +154,11 @@ func (r staticPolicyResolver) Policy(frame protocol.Frame) (auth.Policy, error) 
 	case "inbox.delete.v1":
 		base.CredentialClass = "inbox_delete"
 		base.Scopes = []string{"inbox:delete"}
+		base.OperationID = frame.OperationID
+		base.SingleUse = true
+	case "inbox.send.v1":
+		base.CredentialClass = "inbox_send"
+		base.Scopes = []string{"inbox:send"}
 		base.OperationID = frame.OperationID
 		base.SingleUse = true
 	case "inbox.hold.v1":

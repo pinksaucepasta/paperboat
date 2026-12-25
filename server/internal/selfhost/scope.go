@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
@@ -62,12 +64,57 @@ type PoolMember struct {
 
 var ErrIncompatibleTopology = errors.New("self-hosted-only HTTP publications require a verified custom domain")
 
+// authorizeScope is scopeRight for actor asking now: in a team that requires SSO they need its sign-in (teams.ErrSSORequired), and a
+// suspended team changes nothing (teams.ErrSuspended). The scope is complete in both cases.
 func (s *Service) authorizeScope(ctx context.Context, actor string, scope Scope, write, operator bool) (Scope, error) {
+	scope, err := s.scopeRight(ctx, actor, scope, write, operator)
+	if err != nil || scope.Kind != "team" || operator && !write {
+		return scope, err
+	}
+	return scope, s.askTeam(ctx, actor, scope.ID, write)
+}
+
+// authorizeRemoval takes authorizeScope's answer for taking a server out: that a suspended team still may.
+func authorizeRemoval(scope Scope, err error) (Scope, error) {
+	if errors.Is(err, teams.ErrSuspended) {
+		err = nil
+	}
+	return scope, err
+}
+
+// askTeam is what a team asks of a member who reads or changes what is the team's.
+func (s *Service) askTeam(ctx context.Context, actor, team string, write bool) error {
+	if err := s.database.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		return teams.SSOGuardTx(ctx, tx, team, actor)
+	}); err != nil || !write {
+		return err
+	}
+	return s.refuseSuspended(ctx, Scope{Kind: "team", ID: team})
+}
+
+func (s *Service) refuseSuspended(ctx context.Context, scope Scope) error {
+	if scope.Kind != "team" {
+		return nil
+	}
+	var suspended bool
+	err := s.database.SQL().QueryRowContext(ctx, `SELECT suspended FROM paperboat.teams WHERE team_id=$1`, scope.ID).Scan(&suspended)
+	if err == nil && suspended {
+		err = teams.ErrSuspended
+	}
+	return err
+}
+
+// scopeRight is what actor's place in the scope allows, whoever asks: a machine that joins with their install line, or a person with
+// their share code, needs them to have the right and no sign-in of theirs.
+func (s *Service) scopeRight(ctx context.Context, actor string, scope Scope, write, operator bool) (Scope, error) {
 	if scope.Kind == "" {
 		scope.Kind = "account"
 	}
 	if scope.Kind == "account" && scope.ID == "" {
 		scope.ID = actor
+	}
+	if operator && !write && (scope.Kind == "account" || scope.Kind == "team") {
+		return scope, nil // staff may look at a customer's own servers
 	}
 	switch scope.Kind {
 	case "account":
@@ -97,15 +144,20 @@ func (s *Service) List(ctx context.Context, actor string) ([]Installation, error
 	return s.ListScoped(ctx, actor, Scope{}, false)
 }
 func (s *Service) ListScoped(ctx context.Context, actor string, scope Scope, operator bool) (out []Installation, returnErr error) {
-	filtered := scope.Kind != ""
-	if filtered {
+	if scope.Kind != "" {
 		var err error
 		scope, err = s.authorizeScope(ctx, actor, scope, false, operator)
 		if err != nil {
 			return nil, err
 		}
 	}
-	rows, err := s.database.SQL().QueryContext(ctx, `SELECT i.id,i.node_id,n.endpoint_host,coalesce(n.region,''),i.name,i.capability,i.scope_kind,i.scope_id,i.claim_complete,`+installationReadySQL+`,n.last_heartbeat_at,`+installationDrainSQL+` FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.state='active' AND ($1 OR (i.scope_kind<>'global' AND paperboat.selfhost_scope_visible(i.scope_kind,i.scope_id,$2))) AND(NOT $3 OR(i.scope_kind=$4 AND i.scope_id=$5)) ORDER BY i.name,i.capability,i.id LIMIT 257`, operator, actor, filtered, scope.Kind, scope.ID)
+	return s.list(ctx, actor, scope, operator)
+}
+
+// list is ListScoped for an authorized scope.
+func (s *Service) list(ctx context.Context, actor string, scope Scope, operator bool) (out []Installation, returnErr error) {
+	filtered := scope.Kind != ""
+	rows, err := s.database.SQL().QueryContext(ctx, `SELECT i.id,i.node_id,n.endpoint_host,coalesce(n.region,''),i.name,i.capability,`+installationWorkspaceSQL+`,i.claim_complete,`+installationReadySQL+`,n.last_heartbeat_at,`+installationDrainSQL+` FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id`+installationMineSQL+` WHERE `+installationListedSQL+` ORDER BY i.name,i.capability,i.id LIMIT 257`, operator, actor, filtered, scope.Kind, scope.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +174,7 @@ func (s *Service) ListScoped(ctx context.Context, actor string, scope Scope, ope
 		}
 		i.TrustNotice = "Native private traffic remains end-to-end encrypted."
 		if i.Capability == "tunnel" {
-			i.TrustNotice = "Browser HTTP TLS terminates on this server; origin TLS pass-through remains origin-terminated."
+			i.TrustNotice = "Browser HTTP TLS terminates on this node; origin TLS pass-through remains origin-terminated."
 		}
 		out = append(out, i)
 	}
@@ -234,7 +286,7 @@ func (s *Service) SetPoolScoped(ctx context.Context, actor, capability string, p
 		return err
 	})
 	if err != nil {
-		return p, err
+		return p, portTaken(err) // refused at the commit
 	}
 	// The pool is stored; a failed wake-up leaves machines to see the new edges when their attachment next refreshes.
 	if flipped {
@@ -269,7 +321,7 @@ func (s *Service) storePool(ctx context.Context, tx *db.Tx, actor, capability st
 		}
 	}
 	var count int
-	err = tx.QueryRow(ctx, `SELECT count(*) FROM paperboat.selfhost_installations WHERE id=ANY($1::text[]) AND state='active' AND claim_complete AND scope_kind<>'global' AND capability=$2 AND ((scope_kind=$3 AND scope_id=$4) OR($3='account' AND paperboat.selfhost_scope_visible(scope_kind,scope_id,$4)))`, p.InstallationIDs, capability, scope.Kind, scope.ID).Scan(&count)
+	err = tx.QueryRow(ctx, `SELECT count(*) FROM paperboat.selfhost_installations WHERE id=ANY($1::text[]) AND state='active' AND claim_complete AND scope_kind<>'global' AND capability=$2 AND paperboat.selfhost_node_usable_v1(id,$3,$4)`, p.InstallationIDs, capability, scope.Kind, scope.ID).Scan(&count)
 	if err != nil {
 		return false, err
 	}
@@ -338,19 +390,31 @@ func (s *Service) RemoveScoped(ctx context.Context, actor, id string, operator b
 	if err != nil {
 		return err
 	}
-	if _, err = s.authorizeScope(ctx, actor, scope, true, operator); err != nil {
+	if _, err = authorizeRemoval(s.authorizeScope(ctx, actor, scope, true, operator)); err != nil {
 		return err
 	}
 	return s.remove(ctx, id, actor, scope)
 }
 
-const installationRemovedEvent = "selfhost.installation_removed"
+const installationRemovedEvent = "server.removed"
 
-func removalActorType(scope Scope) string {
-	if scope.Kind == "global" {
-		return "admin"
+// auditServer writes what actor did in scope to installation id, with the names and the addresses it has now: the
+// rows are hard-deleted later (retention requires the removal's event).
+func auditServer(ctx context.Context, tx *sql.Tx, event, id, actor string, scope Scope, changes ...audit.Change) error {
+	var node, name, capability, host, addresses string
+	if err := tx.QueryRowContext(ctx, `SELECT i.node_id,i.name,i.capability,n.endpoint_host,coalesce(to_jsonb(i.endpoint_addresses),'[]'::jsonb)::text
+FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.id=$1`, id).Scan(&node, &name, &capability, &host, &addresses); err != nil {
+		return err
 	}
-	return "user"
+	actorType := audit.ActorUser
+	if scope.Kind == "global" {
+		actorType = audit.ActorAdmin
+	}
+	if actor == "" { // a main machine sets up its own node
+		actorType = audit.ActorSystem
+	}
+	return audit.WriteSQLTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: actorType, EventType: event, ResourceType: "selfhost_installation", ResourceID: id, TargetName: name, Changes: changes,
+		Metadata: map[string]any{"node_id": node, "name": name, "capability": capability, "scope_kind": scope.Kind, "scope_id": scope.ID, "endpoint_host": host, "dns_addresses": json.RawMessage(addresses)}})
 }
 
 func (s *Service) remove(ctx context.Context, id, actor string, authorizedScope Scope) (returnErr error) {
@@ -359,13 +423,13 @@ func (s *Service) remove(ctx context.Context, id, actor string, authorizedScope 
 		return err
 	}
 	defer func() { returnErr = withTransactionRollbackFailure("remove_installation", returnErr, tx.Rollback()) }()
-	if err = lockTeamWrite(ctx, tx, actor, authorizedScope); err != nil {
+	if err = lockTeamWrite(findSQL(ctx, tx), actor, authorizedScope); err != nil {
 		return err
 	}
 	if err = removeTx(ctx, tx, id, actor, authorizedScope); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return portTaken(tx.Commit())
 }
 
 // removeTx removes installation id inside tx: the caller has authorized authorizedScope and holds its write lock.
@@ -378,12 +442,7 @@ func removeTx(ctx context.Context, tx *sql.Tx, id, actor string, authorizedScope
 	}
 	// The removal is audited by id with the names it had, before anything can hard-delete the rows (retention requires
 	// this event), so history keeps who removed which node, its DNS name and the addresses withdrawn.
-	if _, err = tx.ExecContext(ctx, `INSERT INTO paperboat.audit_events(id,actor_user_id,actor_type,event_type,resource_type,resource_id,metadata,created_at,result)
-SELECT 'event_'||gen_random_uuid(),nullif($2,''),$3,$4,'selfhost_installation',i.id,jsonb_build_object('node_id',i.node_id,'name',i.name,
- 'capability',i.capability,'scope_kind',i.scope_kind,'scope_id',i.scope_id,'endpoint_host',n.endpoint_host,
- 'dns_addresses',coalesce(to_jsonb(i.endpoint_addresses),'[]'::jsonb)),now(),'success'
-FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.id=$1`,
-		id, actor, removalActorType(authorizedScope), installationRemovedEvent); err != nil {
+	if err = auditServer(ctx, tx, installationRemovedEvent, id, actor, scope); err != nil {
 		return err
 	}
 	// Removing a pairing withdraws only its scope. Retire the physical node
@@ -410,13 +469,27 @@ FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON
 	return revokeIneligible(ctx, tx, scope)
 }
 
-func lockTeamWrite(ctx context.Context, tx *sql.Tx, actor string, scope Scope) error {
+// lockMaker keeps whoever made the install line active until the node is stored, and an admin when the node is for everyone.
+func lockMaker(find finder, j *joining) error {
+	query := `SELECT 1 FROM paperboat.users WHERE id=$1 AND status='active' FOR SHARE`
+	if j.global() {
+		query = `SELECT 1 FROM paperboat.operator_accounts WHERE id=$1 AND status='active' AND role='admin' FOR SHARE`
+	}
+	err := find(query, j.maker)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrUnauthorized
+	}
+	return err
+}
+
+// lockTeamWrite keeps actor a manager of the team until the transaction ends.
+func lockTeamWrite(find finder, actor string, scope Scope) error {
 	if scope.Kind != "team" {
 		return nil
 	}
-	var role, owner string
-	err := tx.QueryRowContext(ctx, `SELECT m.role,t.owner_account FROM paperboat.teams t JOIN paperboat.team_members m USING(team_id) WHERE t.team_id=$1 AND m.account_id=$2 AND m.active AND t.deleted_at IS NULL FOR SHARE OF t,m`, scope.ID, actor).Scan(&role, &owner)
-	if err == sql.ErrNoRows || err == nil && role != "admin" && owner != actor {
+	err := find(`SELECT 1 FROM paperboat.teams t JOIN paperboat.team_members m USING(team_id) WHERE t.team_id=$1 AND m.account_id=$2 AND m.active AND t.deleted_at IS NULL
+ AND (m.role='admin' OR t.owner_account=$2) FOR SHARE OF t,m`, scope.ID, actor)
+	if errors.Is(err, sql.ErrNoRows) {
 		return ErrUnauthorized
 	}
 	return err

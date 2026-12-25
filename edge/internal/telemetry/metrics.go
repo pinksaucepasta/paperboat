@@ -38,8 +38,6 @@ const (
 	MetricServiceRestarts           = "paperboat_edge_service_restarts_total"
 	MetricWatchdogFailures          = "paperboat_edge_watchdog_failures_total"
 	MetricCrashLoop                 = "paperboat_edge_crash_loop"
-	MetricPreviewAllocations        = "paperboat_edge_preview_allocations_total"
-	MetricPreviewLeaseCleanup       = "paperboat_edge_preview_lease_cleanup_total"
 	MetricOperationIdempotencyReuse = "paperboat_edge_operation_idempotency_reuse_total"
 	MetricOperationConflicts        = "paperboat_edge_operation_conflicts_total"
 	// MetricForward counts visitors this edge forwarded to another managed node, by outcome (edge/internal/forward).
@@ -65,30 +63,28 @@ var localMetricDescriptors = []sharedmetrics.Descriptor{
 	{Name: MetricQueueDepth, Kind: sharedmetrics.Gauge, Labels: []sharedmetrics.LabelDescriptor{{Name: "queue", AllowedValues: []string{"control", "route", "stream", "usage", "telemetry"}}}},
 	{Name: MetricFlowControlStalls, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "direction", AllowedValues: []string{"ingress", "egress"}}}},
 	{Name: MetricTrafficBytes, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "direction", AllowedValues: []string{"ingress", "egress"}}}},
-	{Name: MetricStreamDuration, Kind: sharedmetrics.Histogram, Labels: []sharedmetrics.LabelDescriptor{{Name: "route_kind", AllowedValues: []string{"preview_public_https_wss", "tunnel_https_wss", "tunnel_tcp", "tunnel_udp", "tunnel_private_tcp"}}}, Histogram: &sharedmetrics.HistogramDescriptor{Buckets: []float64{0.1, 0.5, 1, 2, 5, 10, 30, 60, 300, 900}}},
+	{Name: MetricStreamDuration, Kind: sharedmetrics.Histogram, Labels: []sharedmetrics.LabelDescriptor{{Name: "route_kind", AllowedValues: []string{"tunnel_https_wss", "tunnel_tcp", "tunnel_udp", "tunnel_private_tcp"}}}, Histogram: &sharedmetrics.HistogramDescriptor{Buckets: []float64{0.1, 0.5, 1, 2, 5, 10, 30, 60, 300, 900}}},
 	{Name: MetricStreamCancellations, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "reason", AllowedValues: []string{"client", "origin", "edge", "timeout", "shutdown", "unknown"}}}},
 
 	// Route, origin and probe outcomes use only fixed protocol/reason buckets.
-	{Name: MetricRouteErrors, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "route_kind", AllowedValues: []string{"preview_public_https_wss", "tunnel_https_wss", "tunnel_tcp", "tunnel_udp", "tunnel_private_tcp"}}, {Name: "reason", AllowedValues: []string{"not_found", "rejected", "origin", "timeout", "protocol", "internal"}}}},
+	{Name: MetricRouteErrors, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "route_kind", AllowedValues: []string{"tunnel_https_wss", "tunnel_tcp", "tunnel_udp", "tunnel_private_tcp"}}, {Name: "reason", AllowedValues: []string{"not_found", "rejected", "origin", "timeout", "protocol", "internal"}}}},
 	// Visitor-facing refusals and failures by the X-Paperboat-Error code the edge answered with
 	// ("other" for a code not listed here, "none" for a 5xx without one).
 	{Name: MetricVisitorErrors, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "status", AllowedValues: []string{"404", "4xx", "5xx"}}, {Name: "code", AllowedValues: VisitorErrorCodes()}}},
-	{Name: MetricRouteLatency, Kind: sharedmetrics.Histogram, Labels: []sharedmetrics.LabelDescriptor{{Name: "route_kind", AllowedValues: []string{"preview_public_https_wss", "tunnel_https_wss", "tunnel_tcp", "tunnel_udp", "tunnel_private_tcp"}}}, Histogram: &sharedmetrics.HistogramDescriptor{Buckets: []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10}}},
+	{Name: MetricRouteLatency, Kind: sharedmetrics.Histogram, Labels: []sharedmetrics.LabelDescriptor{{Name: "route_kind", AllowedValues: []string{"tunnel_https_wss", "tunnel_tcp", "tunnel_udp", "tunnel_private_tcp"}}}, Histogram: &sharedmetrics.HistogramDescriptor{Buckets: []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10}}},
 	{Name: MetricOriginFailures, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "protocol", AllowedValues: []string{"http1", "http2", "h2c", "tcp", "websocket"}}, {Name: "reason", AllowedValues: []string{"refused", "timeout", "tls", "reset", "unavailable", "unknown"}}}},
 	{Name: MetricProtocolUpgrades, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "from", AllowedValues: []string{"http1", "http2", "h2c", "tcp"}}, {Name: "to", AllowedValues: []string{"http2", "h2c", "websocket", "tcp"}}}},
 	{Name: MetricHealthProbes, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "dimension", AllowedValues: []string{"service", "edge", "config", "route", "origin", "dns", "certificate", "access", "update"}}, {Name: "outcome", AllowedValues: []string{"success", "failed", "timeout", "canceled"}}}},
 	{Name: MetricDomainVerification, Kind: sharedmetrics.Histogram, Labels: []sharedmetrics.LabelDescriptor{{Name: "outcome", AllowedValues: []string{"success", "failed", "timeout"}}}, Histogram: &sharedmetrics.HistogramDescriptor{Buckets: []float64{0.1, 0.5, 1, 2, 5, 10, 30, 60, 300, 900}}},
 	{Name: MetricDomainVerificationFails, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "reason", AllowedValues: []string{"dns", "conflict", "timeout", "provider", "unknown"}}}},
 
-	// Certificate, process, preview and operation lifecycle.
+	// Certificate, process, tunnel and operation lifecycle.
 	{Name: MetricCertificateExpiryHorizon, Kind: sharedmetrics.Gauge},
 	{Name: MetricCertificateFailures, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "operation", AllowedValues: []string{"issue", "renew", "replace", "revoke"}}, {Name: "reason", AllowedValues: []string{"dns", "acme", "expired", "revoked", "distribution", "unknown"}}}},
 	{Name: MetricServiceUptime, Kind: sharedmetrics.Gauge},
 	{Name: MetricServiceRestarts, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "reason", AllowedValues: []string{"crash", "upgrade", "shutdown", "unknown"}}}},
 	{Name: MetricWatchdogFailures, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "reason", AllowedValues: []string{"timeout", "crash", "unhealthy", "unknown"}}}},
 	{Name: MetricCrashLoop, Kind: sharedmetrics.Gauge},
-	{Name: MetricPreviewAllocations, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "outcome", AllowedValues: sharedmetrics.PreviewAllocationOutcomes()}}},
-	{Name: MetricPreviewLeaseCleanup, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "reason", AllowedValues: []string{"stop", "expiry", "owner_lost", "edge_lost", "shutdown", "unknown"}}}},
 	{Name: MetricOperationIdempotencyReuse, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "operation", AllowedValues: []string{"create", "update", "delete", "reconcile", "certificate", "access"}}}},
 	{Name: MetricForward, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "outcome", AllowedValues: []string{"forwarded", "holder_miss", "unreachable", "loop_refused", "refused"}}}},
 	{Name: MetricCarrierTunnel, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "target", AllowedValues: []string{"edge", "relay", "none"}}, {Name: "outcome", AllowedValues: []string{"opened", "refused", "unavailable", "not_tunnel", "plaintext", "not_upgrade", "origin", "target", "remote_address", "total", "address", "upgrade", "subprotocol"}}}},
@@ -105,7 +101,7 @@ func MetricDescriptors() []sharedmetrics.Descriptor {
 // NewMetrics returns the metric store for this binary's descriptors.
 func NewMetrics() *sharedmetrics.Metrics { return sharedmetrics.New(fixedMetricDescriptors, 0) }
 
-var visitorErrorCodes = []string{"acme_behind_tunnel", "activation_cooldown", "bandwidth_quota_exhausted", "browser_access_busy", "carrier_stream_limit", "edge_rate_limited", "free_plan_rate_limited", "host_offline", "ip_restricted", "none", "origin_certificate_changed", "origin_redirect_loop", "origin_refused", "origin_timeout", "origin_tls", "origin_unreachable", "other", "preview_owner_offline", "preview_reconnecting", "preview_starting", "publication_blocked", "request_body_timeout", "request_body_too_large", "request_headers_too_large", "route_unavailable", "upstream_unavailable"}
+var visitorErrorCodes = []string{"acme_behind_tunnel", "activation_cooldown", "bandwidth_quota_exhausted", "browser_access_busy", "carrier_stream_limit", "edge_rate_limited", "free_plan_rate_limited", "host_offline", "ip_restricted", "none", "origin_certificate_changed", "origin_redirect_loop", "origin_refused", "origin_timeout", "origin_tls", "origin_unreachable", "other", "tunnel_owner_offline", "tunnel_reconnecting", "tunnel_starting", "publication_blocked", "request_body_timeout", "request_body_too_large", "request_headers_too_large", "route_unavailable", "upstream_unavailable"}
 
 // VisitorErrorCodes returns the bounded X-Paperboat-Error label values of MetricVisitorErrors.
 func VisitorErrorCodes() []string { return append([]string(nil), visitorErrorCodes...) }

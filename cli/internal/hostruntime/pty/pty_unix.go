@@ -419,15 +419,12 @@ func validDimensions(dimensions Dimensions) bool {
 	return dimensions.Columns >= 1 && dimensions.Columns <= 1000 && dimensions.Rows >= 1 && dimensions.Rows <= 1000
 }
 func validEnvironment(environment []string) bool {
-	if len(environment) > maximumProcessEnvironmentEntries {
-		return false
-	}
 	seen := make(map[string]bool, len(environment))
 	total := 0
 	for _, entry := range environment {
 		total += len(entry)
 		key, value, ok := strings.Cut(entry, "=")
-		if !ok || key == "" || len(entry) > maximumProcessEnvironmentEntryBytes || total > maximumProcessEnvironmentBytes || strings.ContainsAny(key, "\x00\r\n") || strings.ContainsRune(value, '\x00') || seen[key] {
+		if !ok || key == "" || len(entry) > MaximumProcessEnvironmentEntryBytes || total > MaximumProcessEnvironmentBytes || strings.ContainsAny(key, "\x00\r\n") || strings.ContainsRune(value, '\x00') || seen[key] {
 			return false
 		}
 		seen[key] = true

@@ -4,24 +4,22 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { useApiQuery, workspacesQuery, type Workspace } from "@/lib/api"
 import { attachResource } from "@/lib/teams"
-import { Choice } from "@/components/choice"
+import { WorkspacePicker } from "@/components/workspace-picker"
 import { Section, SettingRow } from "@/components/section"
 import { ResourceAccess } from "@/components/tunnels/resource-access"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
 /**
- * The teams you run that this preview or tunnel is shared with, with the members who may use it, and one row to
+ * The teams you run that this tunnel is shared with, with the members who may use it, and one row to
  * share it with another. Sharing alone lets nobody use it. A team-owned resource shows only its team's list.
  */
 export function ShareWithTeam({
-  kind,
   id,
   ownerTeam,
   attached = [],
 }: {
-  kind: "preview" | "tunnel"
   id: string
   ownerTeam?: string
   /** `attached_team_ids` of the resource. */
@@ -37,9 +35,9 @@ export function ShareWithTeam({
   const chosen = others.find((entry) => entry.id === team) ?? others[0]
   const change = useMutation({
     mutationFn: ({ team, active }: { team: Workspace; active: boolean }) =>
-      attachResource({ team_id: team.id }, kind, id, active),
+      attachResource({ team_id: team.id }, id, active),
     onSuccess: async (_, { team, active }) => {
-      await queryClient.invalidateQueries({ queryKey: [kind, id] })
+      await queryClient.invalidateQueries({ queryKey: ["tunnel", id] })
       toast.success(active ? `Shared with ${team.name}` : `No longer shared with ${team.name}`)
     },
   })
@@ -52,7 +50,6 @@ export function ShareWithTeam({
             <SettingRow label={entry.name} description="Members you give access to can use it.">
               <Button
                 variant="outline"
-                size="sm"
                 disabled={change.isPending}
                 onClick={() => change.mutate({ team: entry, active: false })}
               >
@@ -60,37 +57,36 @@ export function ShareWithTeam({
               </Button>
             </SettingRow>
           )}
-          <ResourceAccess kind={kind} id={id} team={entry.id} />
+          <ResourceAccess id={id} team={entry.id} />
         </div>
       ))}
       {chosen && (
         <SettingRow
-          label={
-            others.length > 1 ? (
-              <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
-                Share with
-                <Choice
-                  name="share-with-team"
-                  label={chosen.name}
-                  value={chosen.id}
-                  options={others.map((entry) => ({ value: entry.id, label: entry.name }))}
-                  onChange={setTeam}
-                />
-              </span>
-            ) : (
-              `Share with ${chosen.name}`
-            )
-          }
+          label={others.length > 1 ? "Share with a team" : `Share with ${chosen.name}`}
+          stack={others.length > 1}
           description="After sharing, choose what its members can do."
         >
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={change.isPending}
-            onClick={() => change.mutate({ team: chosen, active: true })}
-          >
-            Share
-          </Button>
+          <div className="flex items-center gap-2">
+            {others.length > 1 && (
+              <div className="min-w-0 flex-1 sm:w-56">
+                <WorkspacePicker
+                  id="share-with-team"
+                  label="Share with a team"
+                  workspaces={others}
+                  value={chosen.id}
+                  note={() => undefined}
+                  onChange={setTeam}
+                />
+              </div>
+            )}
+            <Button
+              variant="outline"
+              disabled={change.isPending}
+              onClick={() => change.mutate({ team: chosen, active: true })}
+            >
+              Share
+            </Button>
+          </div>
         </SettingRow>
       )}
       {change.isError && (

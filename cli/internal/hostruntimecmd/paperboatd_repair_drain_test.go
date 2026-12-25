@@ -13,9 +13,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
 )
 
-// pb doctor --repair restarts the host child of the running build: its file transfers finish first, as before an
-// update (DrainForSwap), and a drain that does not finish stops the repair before anything restarts.
-func TestPaperboatdRepairDrainsFileTransfersBeforeTheRestart(t *testing.T) {
+// pb doctor --repair restarts the host child of the running build: it is asked first, as before an update (DrainForSwap),
+// and a refusal stops the repair before anything restarts.
+func TestPaperboatdRepairAsksTheHostChildBeforeTheRestart(t *testing.T) {
 	platform := &fakePlatform{root: true}
 	d := testPaperboatd(t, platform)
 	d.backoffMin = time.Hour
@@ -54,6 +54,6 @@ func TestPaperboatdRepairDrainsFileTransfersBeforeTheRestart(t *testing.T) {
 		t.Fatalf("the repair restarted over a refused drain: %q", calls)
 	}
 	if !slices.Contains(ops, hostdproto.UpdateGateRollback) {
-		t.Fatalf("a refused drain did not reopen admission: %q", ops)
+		t.Fatalf("a refused drain was not withdrawn: %q", ops)
 	}
 }

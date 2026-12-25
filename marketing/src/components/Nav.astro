@@ -25,26 +25,37 @@ const menuColumns = [work, setup, online]
   <div class="wrap nav-inner">
     <Lockup />
     <nav class="nav-links" aria-label="Main">
-      <button type="button" class="nav-link nav-menu-button" aria-expanded="false" aria-controls="nav-menu" data-menu-button>
+      <button
+        type="button"
+        class="nav-link nav-menu-button"
+        aria-expanded="false"
+        aria-controls="nav-menu"
+        data-menu-button
+      >
         Features
         <Icon name="caret-down" size={12} class="caret" />
       </button>
-      {
-        topLinks.map((link) => (
-          <a class="nav-link wide-only" href={link.href} aria-current={current(link.href)}>
-            {link.label}
-          </a>
-        ))
-      }
+      {topLinks.map((link) => <a class="nav-link wide-only" href={link.href} aria-current={current(link.href)}>
+        {link.label}
+      </a>)}
     </nav>
     <div class="nav-actions">
       <a class="gh" href={sourceUrl} target="_blank" rel="noopener" aria-label="Paperboat on GitHub (open source)">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d={githubPath} /></svg>
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+          <path d={githubPath} />
+        </svg>
         <span>GitHub</span>
       </a>
       <a class="button button-primary nav-cta signed-out" href={consoleUrl}>Get started</a>
       <a class="button button-primary nav-cta signed-in" href={consoleUrl}>Console</a>
-      <button type="button" class="nav-burger" aria-expanded="false" aria-controls="nav-menu" aria-label="Menu" data-menu-button>
+      <button
+        type="button"
+        class="nav-burger"
+        aria-expanded="false"
+        aria-controls="nav-menu"
+        aria-label="Menu"
+        data-menu-button
+      >
         <Icon name="list" size={22} class="when-closed" />
         <Icon name="x" size={22} class="when-open" />
       </button>
@@ -53,45 +64,33 @@ const menuColumns = [work, setup, online]
 
   <div class="menu" id="nav-menu" hidden>
     <div class="menu-inner">
-      {
-        menuColumns.map((group, index) => (
-          <div class="menu-group">
-            <p class="menu-title d-mono">{group.title}</p>
-            <ul>
-              {group.items.map((item) => (
-                <li>
-                  <a class="menu-item" href={item.href}>
-                    <span class="menu-name">{item.name}</span>
-                    <span class="menu-line">{item.line}</span>
-                  </a>
-                </li>
-              ))}
-            </ul>
-            {index === menuColumns.length - 1 && (
-              <a class="spot" href={`/blog/${latest.id}/`}>
-                <span class="spot-art" aria-hidden="true">
-                  <svg viewBox="0 0 600 360"><path fill-rule="evenodd" fill="currentColor" d={boatPath} /></svg>
-                </span>
-                <span class="spot-text">
-                  <span class="spot-tag d-mono">From the blog</span>
-                  <span class="menu-name">{latest.data.title}</span>
-                  <span class="menu-line">{latest.data.description}</span>
-                </span>
-              </a>
-            )}
-          </div>
-        ))
-      }
+      {menuColumns.map((group, index) => <div class="menu-group">
+        <p class="menu-title d-mono">{group.title}</p>
+        <ul>
+          {group.items.map((item) => <li>
+            <a class="menu-item" href={item.href}>
+              <span class="menu-name">{item.name}</span>
+              <span class="menu-line">{item.line}</span>
+            </a>
+          </li>)}
+        </ul>
+        {index === menuColumns.length - 1 && <a class="spot" href={`/blog/${latest.id}/`}>
+          <span class="spot-art" aria-hidden="true">
+            <svg viewBox="0 0 600 360"><path fill-rule="evenodd" fill="currentColor" d={boatPath} /></svg>
+          </span>
+          <span class="spot-text">
+            <span class="spot-tag d-mono">From the blog</span>
+            <span class="menu-name">{latest.data.title}</span>
+            <span class="menu-line">{latest.data.description}</span>
+          </span>
+        </a>}
+      </div>)}
       <ul class="menu-top">
-        {
-          topLinks.map((link) => (
-            <li>
-              <a class="menu-item" href={link.href}>
-                <span class="menu-name">{link.label}</span>
-              </a>
-            </li>
-          ))
-        }
+        {topLinks.map((link) => <li>
+          <a class="menu-item" href={link.href}>
+            <span class="menu-name">{link.label}</span>
+          </a>
+        </li>)}
         <li>
           <a class="menu-item signed-out" href={consoleUrl}><span class="menu-name">Get started</span></a>
           <a class="menu-item signed-in" href={consoleUrl}><span class="menu-name">Console</span></a>
@@ -103,16 +102,12 @@ const menuColumns = [work, setup, online]
           <a class="all" href="/features/">All features <Icon name="arrow-right" size={14} /></a>
         </div>
         <ul class="cases">
-          {
-            cases.map((item) => (
-              <li>
-                <a class="menu-item" href={item.href}>
-                  <span class="menu-name">{item.name}</span>
-                  <span class="menu-line">{item.line}</span>
-                </a>
-              </li>
-            ))
-          }
+          {cases.map((item) => <li>
+            <a class="menu-item" href={item.href}>
+              <span class="menu-name">{item.name}</span>
+              <span class="menu-line">{item.line}</span>
+            </a>
+          </li>)}
         </ul>
       </div>
     </div>
@@ -223,7 +218,9 @@ const menuColumns = [work, setup, online]
     min-height: 36px;
     padding-inline: 12px;
     border-radius: 999px;
-    box-shadow: inset 0 0 0 0.5px var(--rule), 0 1px 2px rgb(20 20 20 / 0.04);
+    box-shadow:
+      inset 0 0 0 0.5px var(--rule),
+      0 1px 2px rgb(20 20 20 / 0.04);
     background: rgb(255 255 255 / 0.7);
     font-size: var(--text-ui);
     font-weight: 500;
@@ -232,7 +229,9 @@ const menuColumns = [work, setup, online]
 
   .gh:hover {
     background: var(--paper);
-    box-shadow: inset 0 0 0 0.5px #cfd2d8, 0 1px 2px rgb(20 20 20 / 0.06);
+    box-shadow:
+      inset 0 0 0 0.5px #cfd2d8,
+      0 1px 2px rgb(20 20 20 / 0.06);
   }
 
   @media (max-width: 420px), (min-width: 960px) and (max-width: 1039px) {

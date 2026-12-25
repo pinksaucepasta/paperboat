@@ -4,7 +4,9 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -12,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/folderunpack"
 )
 
 type tarItem struct {
@@ -190,9 +194,9 @@ func TestFolderThatTheReceiverCannotStoreIsRefusedWholeAndLeavesNothing(t *testi
 }
 
 func TestFolderWithTooManyEntriesIsRefused(t *testing.T) {
-	old := folderEntryLimit
-	folderEntryLimit = 2
-	defer func() { folderEntryLimit = old }()
+	old := folderunpack.EntryLimit
+	folderunpack.EntryLimit = 2
+	defer func() { folderunpack.EntryLimit = old }()
 	service, _, spool := newService(t)
 	service.config.PublishRoot = func() (string, error) { return t.TempDir(), nil }
 	_, err := sendFolder(t, service, buildTar(t, tarItem{name: "a", body: "1"}, tarItem{name: "b", body: "2"}, tarItem{name: "c", body: "3"}))
@@ -207,18 +211,14 @@ func TestFolderCopyOnAFullDiskLeavesNoPartialFolderAndPublishesOnRetry(t *testin
 	service, durable, spool := newService(t)
 	inbox := t.TempDir()
 	service.config.PublishRoot = func() (string, error) { return inbox, nil }
-	created := 0
-	createUnpacked = func(path string) (*os.File, error) {
+	created, create := 0, folderunpack.Create
+	folderunpack.Create = func(path string) (*os.File, error) {
 		if created++; created == 2 {
 			return nil, syscall.ENOSPC
 		}
-		return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		return create(path)
 	}
-	defer func() {
-		createUnpacked = func(path string) (*os.File, error) {
-			return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-		}
-	}()
+	defer func() { folderunpack.Create = create }()
 	id, err := sendFolder(t, service, goodTar(t))
 	if err != nil {
 		t.Fatal(err)
@@ -287,14 +287,150 @@ func TestUnfinishedFolderUploadIsCanceledWithNothingLeft(t *testing.T) {
 	spoolIsEmpty(t, spool)
 }
 
-func TestFolderIsNotAcceptedForARelayedDestination(t *testing.T) {
-	service, _, _ := newService(t)
-	request := relayRequest(goodTar(t))
-	request.Files[0].Directory = true
-	var failure *Error
-	if _, err := service.Create(context.Background(), request); !errors.As(err, &failure) || failure.Code != InvalidPath {
-		t.Fatalf("Create = %v", err)
+// A folder for a phone is held as its tar, the manifest its collector reads says so, and the receipt clears the spool.
+// A process killed while it unpacks leaves a hidden folder. The cleanup removes it once it is old, never a fresh one,
+// and an expired transfer takes it along.
+func TestAnUnpackingCutShortByACrashIsRemoved(t *testing.T) {
+	service, durable, spool := newService(t)
+	inbox := t.TempDir()
+	service.config.PublishRoot = func() (string, error) { return inbox, nil }
+	id, err := sendFolder(t, service, goodTar(t))
+	if err != nil {
+		t.Fatal(err)
 	}
+	// As publishToRoot leaves it when the process dies in Unpack.
+	receipt := filepath.Join(inbox, "proj")
+	if err := durable.SetFileTransferPublicationPath(t.Context(), id, "machine_local", "", receipt); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(spool, id+".published"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	half := unpackingPath(inbox, id)
+	left := func(age time.Duration) bool {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(half, "sub"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().Add(-age)
+		if err := os.Chtimes(half, at, at); err != nil {
+			t.Fatal(err)
+		}
+		if err := service.CleanupExpired(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		_, err := os.Lstat(half)
+		return err == nil
+	}
+	if !left(0) {
+		t.Fatal("a folder being unpacked was removed")
+	}
+	if left(unfinishedAge) {
+		t.Fatal("the half unpacked folder stayed")
+	}
+	if path, err := service.PublishedPath(t.Context(), id); err != nil || path != receipt {
+		t.Fatalf("the folder is unpacked again = %q, %v", path, err)
+	}
+	left(0)
+	transfer, err := durable.FileTransfer(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.removeSpoolFiles(transfer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(half); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("an expired transfer left its half unpacked folder: %v", err)
+	}
+	if _, err := os.Lstat(receipt); err != nil {
+		t.Fatalf("the received folder went with it: %v", err)
+	}
+}
+
+// A sender that goes away while its folder is checked keeps the upload: the next complete publishes it.
+func TestCheckingAFolderEndsWithItsCaller(t *testing.T) {
+	service, durable, _ := newService(t)
+	inbox := t.TempDir()
+	service.config.PublishRoot = func() (string, error) { return inbox, nil }
+	data := goodTar(t)
+	request := requestFor(data)
+	request.Files[0].Basename, request.Files[0].Directory = "proj", true
+	created, err := service.Create(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := created[0].ID
+	if _, err := service.Append(t.Context(), id, 0, bytes.NewReader(data)); err != nil {
+		t.Fatal(err)
+	}
+	transfer, err := durable.FileTransfer(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := service.checkFolder(gone, service.partialPath(id), transfer); !errors.Is(err, context.Canceled) {
+		t.Fatalf("checkFolder = %v", err)
+	}
+	if _, err := service.Complete(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFolderIsHeldForAnotherDeviceAsItsTar(t *testing.T) {
+	service, _, spool := newService(t)
+	service.config.Platform = "windows" // the holder's rules do not apply: a phone stores what Linux stores
+	data := buildTar(t, tarItem{name: "A.txt", body: "one"}, tarItem{name: "a.txt", body: "two"}, tarItem{name: ".env", body: "hidden"})
+	id, request := holdFolder(t, service, data)
+	if _, err := service.Complete(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	waiting, err := service.Pending(context.Background(), request.DeliveryClientID, request.SessionID, 10)
+	if err != nil || len(waiting) != 1 || !waiting[0].Directory || waiting[0].Size != int64(len(data)) {
+		t.Fatalf("Pending = %+v, %v", waiting, err)
+	}
+	wire, err := json.Marshal(waiting[0])
+	if err != nil || !strings.Contains(string(wire), `"directory":true`) || !strings.Contains(string(wire), `"transfer_id":"`+id+`"`) {
+		t.Fatalf("manifest = %s, %v", wire, err)
+	}
+	content, _, err := service.OpenContent(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held, err := io.ReadAll(content)
+	if err := errors.Join(err, content.Close()); err != nil || !bytes.Equal(held, data) {
+		t.Fatalf("held bytes differ: %v", err)
+	}
+	if err := service.Receipt(context.Background(), id, request.DeliveryClientID, "stored", "Paperboat Inbox/proj"); err != nil {
+		t.Fatal(err)
+	}
+	spoolIsEmpty(t, spool)
+}
+
+func TestHeldFolderAPhoneCannotStoreIsRefusedWhole(t *testing.T) {
+	service, _, spool := newService(t)
+	id, _ := holdFolder(t, service, buildTar(t, tarItem{name: "l", typ: tar.TypeSymlink, link: "/etc/passwd"}))
+	var failure *Error
+	if _, err := service.Complete(context.Background(), id); !errors.As(err, &failure) || failure.Code != InvalidPath {
+		t.Fatalf("Complete = %v", err)
+	}
+	spoolIsEmpty(t, spool)
+}
+
+// holdFolder uploads a folder tar for another device, up to but not including Complete.
+func holdFolder(t *testing.T, service *Service, data []byte) (string, CreateRequest) {
+	t.Helper()
+	request := relayRequest(data)
+	request.Files[0].Basename = "proj"
+	request.Files[0].Directory = true
+	created, err := service.Create(context.Background(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Append(context.Background(), created[0].ID, 0, bytes.NewReader(data)); err != nil {
+		t.Fatal(err)
+	}
+	return created[0].ID, request
 }
 
 func TestFileKeepsItsPathWhenFoldersExist(t *testing.T) {

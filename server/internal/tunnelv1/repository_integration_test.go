@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/google/uuid"
 	"os"
 	"strings"
 	"sync"
@@ -17,6 +16,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -63,7 +64,7 @@ VALUES ($1, $2, $3, 'active')`, accountID, "workos_"+suffix, "trk06-"+suffix+"@e
 	hostID := "mch_trk06_" + suffix
 	if _, err := database.SQL().ExecContext(ctx, `
 INSERT INTO paperboat.user_machines (id, user_id, environment_id, platform, architecture, workspace_root,
-   state, seat_state, public_identity_key, configured_capabilities) VALUES ($1, $2, $3, 'linux', 'amd64', '/workspace', 'online', 'occupied', $4, ARRAY['preview_launch']::text[])`, hostID, accountID, "env_"+suffix, strings.Repeat("A", 43)); err != nil {
+   state, seat_state, public_identity_key, configured_capabilities) VALUES ($1, $2, $3, 'linux', 'amd64', '/workspace', 'online', 'occupied', $4, ARRAY['tunnel_host']::text[])`, hostID, accountID, "env_"+suffix, strings.Repeat("A", 43)); err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _, _ = database.SQL().ExecContext(ctx, `DELETE FROM paperboat.users WHERE id=$1`, accountID) }()
@@ -280,7 +281,7 @@ func TestSQLTranslationKeepsMixedDatabaseFailuresOperational(t *testing.T) {
 		t.Fatalf("sole wrapped no-row error = %v, want ErrNotFound", translatedNoRows)
 	}
 
-	constraint := &pgconn.PgError{Code: "23505", ConstraintName: "tunnels_stable_endpoint_key"}
+	constraint := &pgconn.PgError{Code: "23505", ConstraintName: "tunnels_live_stable_endpoint"}
 	translatedConstraint := translate(fmt.Errorf("insert: %w", constraint))
 	if !errors.Is(translatedConstraint, ErrEndpointConflict) {
 		t.Fatalf("sole wrapped constraint error = %v, want ErrEndpointConflict", translatedConstraint)
@@ -488,6 +489,7 @@ func newTRK07PostgresFixture(t *testing.T) *trk07PostgresFixture {
 		ctx := context.Background()
 		for index := len(fixture.accounts) - 1; index >= 0; index-- {
 			_, _ = database.SQL().ExecContext(ctx, `DELETE FROM paperboat.users WHERE id=$1`, fixture.accounts[index])
+			_, _ = database.SQL().ExecContext(ctx, `DELETE FROM paperboat.tunnel_public_ports WHERE owner='account:'||$1`, fixture.accounts[index])
 		}
 		_ = database.Close()
 	})
@@ -508,7 +510,7 @@ VALUES ($1, $2, $3, 'active')`, accountID, "workos_"+accountID, accountID+"@exam
 	publicIdentityKey := base64.RawURLEncoding.EncodeToString(identityDigest[:])
 	if _, err := f.database.SQL().ExecContext(ctx, `
 INSERT INTO paperboat.user_machines (id, user_id, environment_id, platform, architecture, workspace_root,
-   state, seat_state, public_identity_key, configured_capabilities) VALUES ($1, $2, $3, 'linux', 'amd64', '/workspace', 'online', 'occupied', $4, ARRAY['preview_launch']::text[])`, hostID, accountID, "env_"+hostID, publicIdentityKey); err != nil {
+   state, seat_state, public_identity_key, configured_capabilities) VALUES ($1, $2, $3, 'linux', 'amd64', '/workspace', 'online', 'occupied', $4, ARRAY['tunnel_host']::text[])`, hostID, accountID, "env_"+hostID, publicIdentityKey); err != nil {
 		t.Fatal(err)
 	}
 	f.accounts = append(f.accounts, accountID)
@@ -609,6 +611,7 @@ func TestSQLRepositoryTRK07ConfigChainScopeAndConflictsOnPostgres(t *testing.T) 
 	}
 
 	routeID := "rte_trk07_chain_" + fixture.suffix
+	testutil.VerifiedWorkspaceDomain(t, fixture.database.SQL(), accountID, "", strings.ReplaceAll("api-"+fixture.suffix+".example.test", "_", "-"))
 	route := trk07RouteInput(fixture, accountID, hostID, tunnelID, routeID, "api", "api-"+fixture.suffix+".example.test")
 	pathPrefix := "/v1"
 	serverName, caReference, mtlsReference := "backend.example.test", testOriginCA, "keychain://paperboat/mtls/"+fixture.suffix
@@ -764,6 +767,7 @@ ORDER BY generation`, tunnelID)
 	// managed/exact as one hostname class. Exactly one of these concurrent
 	// creates may commit; the loser must receive the typed conflict error.
 	raceHostname := "race-" + fixture.suffix + ".example.test"
+	testutil.VerifiedWorkspaceDomain(t, fixture.database.SQL(), accountID, "", strings.ReplaceAll(raceHostname, "_", "-"))
 	inputs := []RouteRecord{
 		trk07RouteInput(fixture, accountID, hostID, tunnelID, "rte_trk07_race_a_"+fixture.suffix, "race-a", raceHostname),
 		trk07RouteInput(fixture, accountID, hostID, tunnelID, "rte_trk07_race_b_"+fixture.suffix, "race-b", raceHostname),
@@ -1043,13 +1047,14 @@ func TestDomainMutationOperationTimestampsOnPostgres(t *testing.T) {
 	tunnel := "tun_domain_clock_" + fixture.suffix
 	fixture.createTunnel(t, account, host, tunnel, "domain-clock")
 	route := "rte_domain_clock_" + fixture.suffix
-	if _, err := fixture.repository.CreateResourceRoute(ctx, trk07RouteInput(fixture, account, host, tunnel, route, "web", "app.example.test")); err != nil {
+	clock := "clock-" + strings.ReplaceAll(fixture.suffix, "_", "-") + ".example.test"
+	testutil.VerifiedWorkspaceDomain(t, fixture.database.SQL(), account, "", clock)
+	if _, err := fixture.repository.CreateResourceRoute(ctx, trk07RouteInput(fixture, account, host, tunnel, route, "web", "app."+clock)); err != nil {
 		t.Fatal(err)
 	}
-	testutil.VerifiedWorkspaceDomain(t, fixture.database.SQL(), account, "", "clock-"+fixture.suffix+".example.test")
 	input := DomainRecord{OperationID: "op_domain_clock_" + fixture.suffix, AuditEventID: "aud_domain_clock_" + fixture.suffix,
 		AccountID: account, TunnelID: tunnel, DomainID: "dom_clock_" + fixture.suffix, RouteID: route,
-		Hostname: "app.clock-" + fixture.suffix + ".example.test", MatchType: "exact", ChallengeReference: "dns-challenge://clock", DNSTarget: "target.example.test",
+		Hostname: "app." + clock, MatchType: "exact", ChallengeReference: "dns-challenge://clock", DNSTarget: "target.example.test",
 		IdempotencyKey: "domain-clock:" + fixture.suffix, RequestHash: sha256.Sum256([]byte("domain-clock:" + fixture.suffix)), ActorID: account,
 		AuditActorID: host, ActorType: "host", RequestID: "req_clock_" + fixture.suffix, CorrelationID: "corr_clock_" + fixture.suffix,
 		SourceMachineID: host, Now: fixture.now.Add(-time.Minute)}
@@ -1154,7 +1159,7 @@ func TestSelfhostTunnelCreateBootstrapsCustomDomainOnPostgres(t *testing.T) {
 	if issuing.StableEndpoint != "" {
 		t.Fatalf("selfhost endpoint shown before its certificate is ready: %q", issuing.StableEndpoint)
 	}
-	if _, err := f.database.SQL().ExecContext(ctx, `UPDATE paperboat.tunnel_domains SET certificate_state='ready',certificate_reference='tcert_bootstrap' WHERE id=$1`, "dom_bootstrap_"+f.suffix); err != nil {
+	if _, err := f.database.SQL().ExecContext(ctx, `UPDATE paperboat.tunnel_domains SET certificate_state='ready',certificate_reference='tcert_bootstrap',certificate_expires_at=now()+interval '60 days' WHERE id=$1`, "dom_bootstrap_"+f.suffix); err != nil {
 		t.Fatal(err)
 	}
 	configured, err := f.repository.Get(ctx, account, created.Tunnel.ID)

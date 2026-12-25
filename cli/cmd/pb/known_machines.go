@@ -5,6 +5,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 )
 
 // knownMachines is the selected workspace's computers as the running service last read them. Names and access reach it
@@ -27,7 +28,7 @@ func knownMachines(ctx context.Context) (machines []api.UserMachine, reachable, 
 	reachable = true
 	for _, item := range snapshot.Health {
 		switch item.Code {
-		case "control_plane_unavailable", "network_down", "machine_list_unavailable":
+		case "control_plane_unavailable", maintenance.Code, "network_down", "machine_list_unavailable":
 			reachable = false
 		}
 	}
@@ -46,7 +47,7 @@ func knownMachine(status localapi.MachineStatus) api.UserMachine {
 	machine.Availability.DesiredMode = status.AvailabilityMode
 	machine.Capabilities.TerminalHost = knownCapability(status.TerminalReadiness)
 	machine.Capabilities.FileReceive = knownCapability(status.TransferReadiness)
-	machine.Capabilities.PreviewLaunch = knownCapability(status.PreviewReadiness)
+	machine.Capabilities.TunnelHost = knownCapability(status.LeaseReadiness)
 	machine.Capabilities.EnvironmentInjection.Configured = status.EnvironmentInjection
 	return machine
 }

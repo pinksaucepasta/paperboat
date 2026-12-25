@@ -35,7 +35,7 @@ func TestEngineTunnelRouteRidesOnTheAgentRuntimeCarrier(t *testing.T) {
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "engine-ok") }))
 	defer origin.Close()
 	const tunnelID, routeID = "tunnel_engine", "route_engine"
-	payload := fmt.Sprintf(`{"schema":"paperboat.preview-tunnel/v1","kind":"tunnel_config_snapshot","tunnel_id":%q,"generation":1,"name":"engine","desired_state":"active","access_mode":"public","stable_endpoint":"https://brave-blue-beacon-0421.tunnel.example.test","stable_endpoint_id":"endpoint_123e4567-e89b-42d3-a456-426614174000","expires_at":null,"routes":[{"id":%q,"name":"default","protocol":"http","match_type":"catch_all","path_prefix":null,"origin_scheme":"http","origin_address":%q,"preserve_host":true,"host_override":null,"tls_verification":"not_applicable","tls_server_name":null,"mtls_credential_reference":null,"connect_timeout_ms":10000,"idle_timeout_ms":90000,"max_concurrent_streams":16,"desired_state":"active"}]}`, tunnelID, routeID, strings.TrimPrefix(origin.URL, "http://"))
+	payload := fmt.Sprintf(`{"schema":"paperboat.tunnel/v1","kind":"tunnel_config_snapshot","tunnel_id":%q,"generation":1,"name":"engine","desired_state":"active","access_mode":"public","stable_endpoint":"https://brave-blue-beacon-0421.tunnel.example.test","stable_endpoint_id":"endpoint_123e4567-e89b-42d3-a456-426614174000","expires_at":null,"routes":[{"id":%q,"name":"default","protocol":"http","match_type":"catch_all","path_prefix":null,"origin_scheme":"http","origin_address":%q,"preserve_host":true,"host_override":null,"tls_verification":"not_applicable","tls_server_name":null,"mtls_credential_reference":null,"connect_timeout_ms":10000,"idle_timeout_ms":90000,"max_concurrent_streams":16,"desired_state":"active"}]}`, tunnelID, routeID, strings.TrimPrefix(origin.URL, "http://"))
 	snapshot, err := hoststate.NewConfigSnapshot(tunnelID, 1, []byte(payload))
 	if err != nil {
 		t.Fatal(err)
@@ -56,8 +56,8 @@ func TestEngineTunnelRouteRidesOnTheAgentRuntimeCarrier(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(body)), Request: request}, nil
 	})
 	service, edge := startConnectedRuntimeCarrierWith(t, ctx, time.Now().Add(time.Hour), func() int { return http.StatusOK },
-		func(a *admission) { a.EndpointsServed, a.TunnelEndpointsServed = true, true }, tunnels)
-	engine := &EngineTunnels{Service: service, Forwarder: tunnelmanager.OriginStreamForwarder{Transport: &tunnelmanager.OriginHTTPTransport{}}, Prober: tunnelmanager.NetworkOriginProber{}}
+		func(a *admission) { a.TunnelEndpointsServed = true }, tunnels)
+	engine := &EngineTunnels{Service: service, Forwarder: tunnelmanager.OriginStreamForwarder{Transport: &tunnelmanager.OriginHTTPTransport{}}, Prober: tunnelmanager.NetworkOriginProber{}, Keeper: testKeeper(t, nil)}
 	if err := engine.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -125,6 +125,7 @@ func TestEngineTunnelRouteRidesOnTheAgentRuntimeCarrier(t *testing.T) {
 	listed.Store(false)
 	before := fetchCount.Load()
 	engine.refresh(ctx, true)
+	engine.hold(ctx)
 	engine.reconcile(ctx, hubs)
 	if fetchCount.Load() == before || engine.Served(tunnelID) {
 		t.Fatal("tunnel still served after leaving the engine list")
@@ -176,7 +177,7 @@ func TestEngineTunnelServesPublicTCPAndRefusesPlainStreamsOnPrivateTunnels(t *te
 		return fmt.Sprintf(`{"id":%q,"name":%q,"protocol":%q,`+match+`,"path_prefix":null,"origin_scheme":%q,"origin_address":%q,"preserve_host":true,"host_override":null,"tls_verification":"not_applicable","tls_server_name":null,"mtls_credential_reference":null,"connect_timeout_ms":10000,"idle_timeout_ms":90000,"max_concurrent_streams":16,"desired_state":"active"}`, id, id, protocol, scheme, address)
 	}
 	tunnel := func(id, access, routes string) runtimewire.EngineTunnel {
-		payload := fmt.Sprintf(`{"schema":"paperboat.preview-tunnel/v1","kind":"tunnel_config_snapshot","tunnel_id":%q,"generation":1,"name":%q,"desired_state":"active","access_mode":%q,"stable_endpoint":"https://brave-blue-beacon-0421.tunnel.example.test","stable_endpoint_id":"endpoint_123e4567-e89b-42d3-a456-426614174000","expires_at":null,"routes":[%s]}`, id, id, access, routes)
+		payload := fmt.Sprintf(`{"schema":"paperboat.tunnel/v1","kind":"tunnel_config_snapshot","tunnel_id":%q,"generation":1,"name":%q,"desired_state":"active","access_mode":%q,"stable_endpoint":"https://brave-blue-beacon-0421.tunnel.example.test","stable_endpoint_id":"endpoint_123e4567-e89b-42d3-a456-426614174000","expires_at":null,"routes":[%s]}`, id, id, access, routes)
 		snapshot, err := hoststate.NewConfigSnapshot(id, 1, []byte(payload))
 		if err != nil {
 			t.Fatal(err)
@@ -192,8 +193,8 @@ func TestEngineTunnelServesPublicTCPAndRefusesPlainStreamsOnPrivateTunnels(t *te
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(body)), Request: request}, nil
 	})
 	service, edge := startConnectedRuntimeCarrierWith(t, ctx, time.Now().Add(time.Hour), func() int { return http.StatusOK },
-		func(a *admission) { a.EndpointsServed, a.TunnelEndpointsServed = true, true }, tunnels)
-	engine := &EngineTunnels{Service: service, Forwarder: tunnelmanager.OriginStreamForwarder{Transport: &tunnelmanager.OriginHTTPTransport{}}, Prober: tunnelmanager.NetworkOriginProber{}}
+		func(a *admission) { a.TunnelEndpointsServed = true }, tunnels)
+	engine := &EngineTunnels{Service: service, Forwarder: tunnelmanager.OriginStreamForwarder{Transport: &tunnelmanager.OriginHTTPTransport{}}, Prober: tunnelmanager.NetworkOriginProber{}, Keeper: testKeeper(t, nil)}
 	if err := engine.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +257,7 @@ func TestEngineTunnelReportsAStoppedOriginAsUnreachable(t *testing.T) {
 	address := stopped.Addr().String()
 	_ = stopped.Close() // nothing listens: every probe is refused
 	const tunnelID, routeID = "tunnel_down", "route_down"
-	payload := fmt.Sprintf(`{"schema":"paperboat.preview-tunnel/v1","kind":"tunnel_config_snapshot","tunnel_id":%q,"generation":1,"name":"down","desired_state":"active","access_mode":"public","stable_endpoint":"https://brave-blue-beacon-0421.tunnel.example.test","stable_endpoint_id":"endpoint_123e4567-e89b-42d3-a456-426614174000","expires_at":null,"routes":[{"id":%q,"name":"default","protocol":"http","match_type":"catch_all","path_prefix":null,"origin_scheme":"http","origin_address":%q,"preserve_host":true,"host_override":null,"tls_verification":"not_applicable","tls_server_name":null,"mtls_credential_reference":null,"connect_timeout_ms":1000,"idle_timeout_ms":90000,"max_concurrent_streams":16,"desired_state":"active"}]}`, tunnelID, routeID, address)
+	payload := fmt.Sprintf(`{"schema":"paperboat.tunnel/v1","kind":"tunnel_config_snapshot","tunnel_id":%q,"generation":1,"name":"down","desired_state":"active","access_mode":"public","stable_endpoint":"https://brave-blue-beacon-0421.tunnel.example.test","stable_endpoint_id":"endpoint_123e4567-e89b-42d3-a456-426614174000","expires_at":null,"routes":[{"id":%q,"name":"default","protocol":"http","match_type":"catch_all","path_prefix":null,"origin_scheme":"http","origin_address":%q,"preserve_host":true,"host_override":null,"tls_verification":"not_applicable","tls_server_name":null,"mtls_credential_reference":null,"connect_timeout_ms":1000,"idle_timeout_ms":90000,"max_concurrent_streams":16,"desired_state":"active"}]}`, tunnelID, routeID, address)
 	snapshot, err := hoststate.NewConfigSnapshot(tunnelID, 1, []byte(payload))
 	if err != nil {
 		t.Fatal(err)
@@ -277,8 +278,8 @@ func TestEngineTunnelReportsAStoppedOriginAsUnreachable(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("{}")), Request: request}, nil
 	})
 	service, _ := startConnectedRuntimeCarrierWith(t, ctx, time.Now().Add(time.Hour), func() int { return http.StatusOK },
-		func(a *admission) { a.EndpointsServed, a.TunnelEndpointsServed = true, true }, server)
-	engine := &EngineTunnels{Service: service, Forwarder: tunnelmanager.OriginStreamForwarder{Transport: &tunnelmanager.OriginHTTPTransport{}}, Prober: tunnelmanager.NetworkOriginProber{}, originInterval: 20 * time.Millisecond}
+		func(a *admission) { a.TunnelEndpointsServed = true }, server)
+	engine := &EngineTunnels{Service: service, Forwarder: tunnelmanager.OriginStreamForwarder{Transport: &tunnelmanager.OriginHTTPTransport{}}, Prober: tunnelmanager.NetworkOriginProber{}, Keeper: testKeeper(t, nil), originInterval: 20 * time.Millisecond}
 	if err := engine.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +305,7 @@ func TestEngineTunnelReportsAnOriginRedirectLoop(t *testing.T) {
 	}))
 	defer origin.Close()
 	const tunnelID, routeID = "tunnel_loop", "route_loop"
-	payload := fmt.Sprintf(`{"schema":"paperboat.preview-tunnel/v1","kind":"tunnel_config_snapshot","tunnel_id":%q,"generation":1,"name":"loop","desired_state":"active","access_mode":"public","stable_endpoint":"https://%s","stable_endpoint_id":"endpoint_123e4567-e89b-42d3-a456-426614174000","expires_at":null,"routes":[{"id":%q,"name":"default","protocol":"http","match_type":"catch_all","path_prefix":null,"origin_scheme":"http","origin_address":%q,"preserve_host":true,"host_override":null,"tls_verification":"not_applicable","tls_server_name":null,"mtls_credential_reference":null,"connect_timeout_ms":1000,"idle_timeout_ms":90000,"max_concurrent_streams":16,"desired_state":"active"}]}`, tunnelID, host, routeID, origin.Listener.Addr().String())
+	payload := fmt.Sprintf(`{"schema":"paperboat.tunnel/v1","kind":"tunnel_config_snapshot","tunnel_id":%q,"generation":1,"name":"loop","desired_state":"active","access_mode":"public","stable_endpoint":"https://%s","stable_endpoint_id":"endpoint_123e4567-e89b-42d3-a456-426614174000","expires_at":null,"routes":[{"id":%q,"name":"default","protocol":"http","match_type":"catch_all","path_prefix":null,"origin_scheme":"http","origin_address":%q,"preserve_host":true,"host_override":null,"tls_verification":"not_applicable","tls_server_name":null,"mtls_credential_reference":null,"connect_timeout_ms":1000,"idle_timeout_ms":90000,"max_concurrent_streams":16,"desired_state":"active"}]}`, tunnelID, host, routeID, origin.Listener.Addr().String())
 	snapshot, err := hoststate.NewConfigSnapshot(tunnelID, 1, []byte(payload))
 	if err != nil {
 		t.Fatal(err)
@@ -325,9 +326,9 @@ func TestEngineTunnelReportsAnOriginRedirectLoop(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("{}")), Request: request}, nil
 	})
 	service, _ := startConnectedRuntimeCarrierWith(t, ctx, time.Now().Add(time.Hour), func() int { return http.StatusOK },
-		func(a *admission) { a.EndpointsServed, a.TunnelEndpointsServed = true, true }, server)
+		func(a *admission) { a.TunnelEndpointsServed = true }, server)
 	transport := &tunnelmanager.OriginHTTPTransport{}
-	engine := &EngineTunnels{Service: service, Forwarder: tunnelmanager.OriginStreamForwarder{Transport: transport}, Prober: tunnelmanager.NetworkOriginProber{}}
+	engine := &EngineTunnels{Service: service, Forwarder: tunnelmanager.OriginStreamForwarder{Transport: transport}, Prober: tunnelmanager.NetworkOriginProber{}, Keeper: testKeeper(t, nil)}
 	if err := engine.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -381,7 +382,7 @@ func TestEngineTunnelsRefuseToStartWithoutAnOriginTransport(t *testing.T) {
 // captures had no replay identity. Each route now carries the route generation the
 // server's inspector credential binds.
 func TestEngineTunnelRoutesCarryTheirInspectorIdentity(t *testing.T) {
-	payload := `{"schema":"paperboat.preview-tunnel/v1","kind":"tunnel_config_snapshot","tunnel_id":"tunnel_cap","generation":2,"name":"cap","desired_state":"active","access_mode":"public","stable_endpoint":"https://brave-blue-beacon-0421.tunnel.example.test","stable_endpoint_id":"endpoint_123e4567-e89b-42d3-a456-426614174000","expires_at":null,"routes":[{"id":"route_cap","name":"default","protocol":"http","match_type":"catch_all","path_prefix":null,"origin_scheme":"http","origin_address":"127.0.0.1:3000","preserve_host":true,"host_override":null,"tls_verification":"not_applicable","tls_server_name":null,"mtls_credential_reference":null,"connect_timeout_ms":1000,"idle_timeout_ms":90000,"max_concurrent_streams":16,"desired_state":"active"}]}`
+	payload := `{"schema":"paperboat.tunnel/v1","kind":"tunnel_config_snapshot","tunnel_id":"tunnel_cap","generation":2,"name":"cap","desired_state":"active","access_mode":"public","stable_endpoint":"https://brave-blue-beacon-0421.tunnel.example.test","stable_endpoint_id":"endpoint_123e4567-e89b-42d3-a456-426614174000","expires_at":null,"routes":[{"id":"route_cap","name":"default","protocol":"http","match_type":"catch_all","path_prefix":null,"origin_scheme":"http","origin_address":"127.0.0.1:3000","preserve_host":true,"host_override":null,"tls_verification":"not_applicable","tls_server_name":null,"mtls_credential_reference":null,"connect_timeout_ms":1000,"idle_timeout_ms":90000,"max_concurrent_streams":16,"desired_state":"active"}]}`
 	snapshot, err := hoststate.NewConfigSnapshot("tunnel_cap", 2, []byte(payload))
 	if err != nil {
 		t.Fatal(err)

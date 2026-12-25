@@ -3,10 +3,10 @@ package environmente2ee
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
-	"crypto/rand"
 	"crypto/sha256"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 )
 
 func TestVaultLayerExactScopeKeyGrantBindingAndWorkspaceIsolation(t *testing.T) {
@@ -16,11 +16,11 @@ func TestVaultLayerExactScopeKeyGrantBindingAndWorkspaceIsolation(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer keys.Clear()
-	host, err := ecdh.X25519().GenerateKey(rand.Reader)
+	host, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	wrongHost, err := ecdh.X25519().GenerateKey(rand.Reader)
+	wrongHost, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestVaultLayerExactScopeKeyGrantBindingAndWorkspaceIsolation(t *testing.T) 
 		MachineID:              "machine_1",
 		InstallationGeneration: 1,
 		HostKeyGeneration:      1,
-		HostPublic:             host.PublicKey().Bytes(),
+		HostPublic:             host.Public,
 		DeliveryGeneration:     1,
 		Previous:               make([]byte, 32),
 		FenceGeneration:        1,
@@ -93,7 +93,7 @@ func TestVaultLayerExactScopeKeyGrantBindingAndWorkspaceIsolation(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	opened, err := OpenVaultScopeKey(ctx, parsed, parsed.Claims, host.Bytes())
+	opened, err := OpenVaultScopeKey(ctx, parsed, parsed.Claims, host.Private)
 	if err != nil || !bytes.Equal(opened, scopeKey) {
 		clear(opened)
 		t.Fatal("exact scope-key grant failed")
@@ -110,12 +110,12 @@ func TestVaultLayerExactScopeKeyGrantBindingAndWorkspaceIsolation(t *testing.T) 
 	} {
 		expected := grant.Claims
 		mutate(&expected)
-		if key, err := OpenVaultScopeKey(ctx, parsed, expected, host.Bytes()); err == nil {
+		if key, err := OpenVaultScopeKey(ctx, parsed, expected, host.Private); err == nil {
 			clear(key)
 			t.Fatal("changed grant binding accepted")
 		}
 	}
-	if _, err := OpenVaultScopeKey(ctx, parsed, parsed.Claims, wrongHost.Bytes()); err == nil {
+	if _, err := OpenVaultScopeKey(ctx, parsed, parsed.Claims, wrongHost.Private); err == nil {
 		t.Fatal("grant opened for a different host key")
 	}
 	claims.RecipientAccount = "account_2"
@@ -131,7 +131,7 @@ func TestVaultLayerExactScopeKeyGrantBindingAndWorkspaceIsolation(t *testing.T) 
 	}
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := OpenVaultScopeKey(cancelled, parsed, parsed.Claims, host.Bytes()); err == nil {
+	if _, err := OpenVaultScopeKey(cancelled, parsed, parsed.Claims, host.Private); err == nil {
 		t.Fatal("cancelled grant open accepted")
 	}
 }

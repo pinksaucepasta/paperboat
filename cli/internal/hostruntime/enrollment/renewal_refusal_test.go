@@ -215,6 +215,9 @@ func TestHelperProofsCarryAFreshNonce(t *testing.T) {
 	if err := writeIdentity(root, current); err != nil {
 		t.Fatal(err)
 	}
+	if identityCache.root != "" { // Windows: a second write in one clock tick, the same size, looks unchanged
+		t.Fatal("the identity from before the write is still remembered")
+	}
 	source := ProofSource{StateRoot: root, Clock: func() time.Time { return now }}
 	nonces := map[string]bool{}
 	for name, sign := range map[string]func() ([]byte, error){

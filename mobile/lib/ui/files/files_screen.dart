@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/files_models.dart';
 import '../../core/models.dart';
 import '../../state/app_models.dart';
 import '../../state/errors.dart';
@@ -17,11 +18,11 @@ import '../../widgets/search_field.dart';
 import '../../widgets/section_header.dart';
 import '../../widgets/shown.dart';
 import '../../widgets/states.dart';
-import '../../widgets/tap_row.dart';
 import '../format.dart';
 import '../machine_actions.dart';
 import 'choose_machine_sheet.dart';
-import 'file_icon.dart';
+import 'inbox_rows.dart';
+import 'pick_sheet.dart';
 import 'remote_inbox.dart';
 import 'team_rows.dart';
 import 'transfer_row.dart';
@@ -35,12 +36,19 @@ Future<void> sendFromFiles(BuildContext context) async {
     return;
   }
   try {
-    final files = await models.files.pick();
+    final files = await pickFiles(context);
     if (files.isEmpty || !context.mounted) return;
     await chooseMachineAndSend(context, files);
   } catch (e) {
     if (context.mounted) showMessage(context, errorText(e));
   }
+}
+
+/// Share a file or folder: held by the machine whose Inbox shows, else by the one the person chooses.
+Future<void> shareFromFiles(BuildContext context) {
+  final models = AppScope.of(context);
+  final shown = models.machines.byId(models.files.scope ?? '');
+  return shareNew(context, machine: shown?.canShare == true ? shown : null);
 }
 
 /// True once the machines are known and none can take files: Send files is off and the page says why.
@@ -108,58 +116,72 @@ class _FilesScreenState extends State<FilesScreen> with Shown {
           final files = models.files;
           String machineName(String id) =>
               models.machines.byId(id)?.alias ?? 'a machine';
-          return RefreshIndicator(
-            onRefresh: () => _refresh(files),
-            child: CustomScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              slivers: [
-                SliverList.list(
-                  children: [
-                    if (noMachineTakesFiles(models.machines))
-                      _NoMachineCard(machines: models.machines.machines),
-                    if (files.requests.isNotEmpty) ...[
-                      const SectionHeader('Waiting for you'),
-                      for (final r in files.requests)
-                        RequestRow(key: ValueKey(r.id), request: r),
-                    ],
-                    if (files.transfers.isNotEmpty ||
-                        files.serverTransfers.isNotEmpty) ...[
-                      TransfersHeader(files: files),
-                      for (final tr in files.transfers)
-                        TransferRow(
-                          transfer: tr,
-                          deviceName: tr.phoneId == null
-                              ? machineName(tr.machineId)
-                              : files.phoneName(tr.phoneId!),
-                          download: files.isDownload(tr.id),
+          // Back ends a selection before it leaves the page.
+          return PopScope(
+            canPop:
+                files.scope != null ||
+                files.picked.isEmpty ||
+                !Visibility.of(context),
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop) files.clearPicked();
+            },
+            child: RefreshIndicator(
+              onRefresh: () => _refresh(files),
+              child: CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  SliverList.list(
+                    children: [
+                      if (noMachineTakesFiles(models.machines))
+                        _NoMachineCard(machines: models.machines.machines),
+                      if (files.requests.isNotEmpty) ...[
+                        const SectionHeader('Waiting for you'),
+                        for (final r in files.requests)
+                          RequestRow(key: ValueKey(r.id), request: r),
+                      ],
+                      if (files.transfers.isNotEmpty ||
+                          files.serverTransfers.isNotEmpty) ...[
+                        TransfersHeader(files: files),
+                        for (final tr in files.transfers)
+                          TransferRow(
+                            transfer: tr,
+                            deviceName: tr.phoneId == null
+                                ? machineName(tr.machineId)
+                                : files.phoneName(tr.phoneId!),
+                            download: files.isDownload(tr.id),
+                          ),
+                        for (final t in files.serverTransfers)
+                          ServerTransferRow(key: ValueKey(t.id), transfer: t),
+                      ],
+                      SectionHeader(
+                        'Inbox',
+                        trailing: _Scope(
+                          name: files.scope == null
+                              ? 'This phone'
+                              : machineName(files.scope!),
                         ),
-                      for (final t in files.serverTransfers)
-                        ServerTransferRow(key: ValueKey(t.id), transfer: t),
-                    ],
-                    SectionHeader(
-                      'Inbox',
-                      trailing: _Scope(
-                        name: files.scope == null
-                            ? 'This phone'
-                            : machineName(files.scope!),
                       ),
-                    ),
-                    if (files.receiving && files.scope == null)
-                      const _Receiving(),
-                    if (files.scope == null) ...[
-                      if (files.receiveError != null)
-                        _ReceiveError(message: files.receiveError!),
-                      ..._inbox(context, files),
+                      if (files.receiving && files.scope == null)
+                        const _Receiving(),
+                      if (files.scope == null) ...[
+                        if (files.receiveError != null)
+                          _ReceiveError(message: files.receiveError!),
+                        if (files.unsaved case final unsaved?)
+                          _Unsaved(files: files, unsaved: unsaved),
+                        ..._inbox(context, files),
+                      ],
                     ],
-                  ],
-                ),
-                if (files.scope != null)
-                  RemoteInboxSection(
-                    key: ValueKey(files.scope),
-                    machineId: files.scope!,
                   ),
-                SliverPadding(padding: Space.list(context, bottom: Space.fab)),
-              ],
+                  if (files.scope != null)
+                    ListingSection(
+                      key: ValueKey(files.scope),
+                      machineId: files.scope!,
+                    ),
+                  SliverPadding(
+                    padding: Space.list(context, bottom: Space.fab),
+                  ),
+                ],
+              ),
             ),
           );
         },
@@ -187,21 +209,52 @@ class _FilesScreenState extends State<FilesScreen> with Shown {
           return [const _EmptyInbox()];
         }
         final shown = files.inboxMatches;
+        final picked = [
+          for (final f in files.inbox)
+            if (files.picked.contains(f.id)) f,
+        ];
         return [
+          if (picked.isNotEmpty)
+            _pickedBar(context, files, picked)
           // Search and the count appear once the list is long enough to need them (and stay while a search is typed).
-          if (files.inbox.length > _searchAbove || files.inboxQuery.isNotEmpty)
+          else if (files.inbox.length > _searchAbove ||
+              files.inboxQuery.isNotEmpty)
             _InboxSearch(files: files, shown: shown.length),
           if (shown.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(Space.x6),
+            Padding(
+              padding: const EdgeInsets.all(Space.x6),
               child: Text(
-                'No files match this search',
+                'No files match “${files.inboxQuery}”',
                 textAlign: TextAlign.center,
               ),
             ),
-          for (final f in shown) _InboxRow(key: ValueKey(f.id), file: f),
+          for (final f in shown)
+            _InboxRow(
+              key: ValueKey(f.id),
+              file: f,
+              selecting: picked.isNotEmpty,
+              selected: files.picked.contains(f.id),
+            ),
         ];
     }
+  }
+
+  Widget _pickedBar(
+    BuildContext context,
+    FilesModel files,
+    List<InboxFile> picked,
+  ) {
+    final listed = [for (final f in picked) RemoteFile.received(f)];
+    return SelectionBar(
+      count: picked.length,
+      onClear: files.clearPicked,
+      shareIcon: Icons.share_outlined,
+      tooMany: 'At most $maxTogether are shared at once',
+      onShare: () => shareReceived(context, listed),
+      onShareLink: () => shareReceivedLink(context, listed),
+      onSend: () => sendReceived(context, listed),
+      onDelete: () => _deleteReceived(context, picked),
+    );
   }
 }
 
@@ -218,7 +271,11 @@ class _InboxSearch extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      SearchField(hint: 'Search received files', onChanged: files.searchInbox),
+      SearchField(
+        hint: 'Search files',
+        initial: files.inboxQuery,
+        onChanged: files.searchInbox,
+      ),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: Space.x4),
         child: Text(
@@ -280,6 +337,51 @@ class _ReceiveError extends StatelessWidget {
             onPressed: () => copyText(context, message, 'error details'),
             icon: const Icon(Icons.content_copy),
             label: const Text('Copy details'),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Received files that could not be saved to the phone's folder: they are kept in the app, and one tap fixes it.
+class _Unsaved extends StatelessWidget {
+  const _Unsaved({required this.files, required this.unsaved});
+
+  final FilesModel files;
+  final Unsaved unsaved;
+
+  Future<void> _fix(BuildContext context) async {
+    try {
+      await files.saveWaiting(unsaved);
+    } catch (e) {
+      if (context.mounted) showMessage(context, errorText(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: Space.x4,
+        vertical: Space.x2,
+      ),
+      child: Semantics(
+        liveRegion: true,
+        child: ReasonCard(
+          icon: Icons.folder_off_outlined,
+          title: unsaved.count == 1
+              ? '1 file is only in Paperboat'
+              : '${unsaved.count} files are only in Paperboat',
+          fix: unsaved.message,
+          tone: ReasonTone.error,
+          action: TextButton(
+            onPressed: () => _fix(context),
+            child: Text(switch (unsaved.fix) {
+              'folder' => 'Choose folder',
+              'storage' => 'Allow',
+              _ => 'Try again',
+            }),
           ),
         ),
       ),
@@ -412,76 +514,78 @@ class _NoMachineCard extends StatelessWidget {
   }
 }
 
-enum _InboxAction { open, save, share, delete }
-
-class _InboxRow extends StatelessWidget {
-  const _InboxRow({super.key, required this.file});
-
-  final InboxFile file;
-
-  Future<void> _call(BuildContext context, Future<void> Function() call) async {
-    try {
-      await call();
-    } catch (e) {
-      if (context.mounted) showMessage(context, errorText(e));
-    }
+/// Hides the files now and deletes them for good when the Undo message goes away.
+void _deleteReceived(BuildContext context, List<InboxFile> gone) {
+  final files = AppScope.read(context).files;
+  final messenger = ScaffoldMessenger.of(context)..removeCurrentSnackBar();
+  for (final f in gone) {
+    files.hide(f.id);
   }
-
-  /// Copies the file to the folder chosen in Settings, where other apps find it, and says what it was saved as.
-  Future<void> _save(BuildContext context) async {
-    final files = AppScope.of(context).files;
-    try {
-      final saved = await files.saveToDevice(file.id);
-      if (context.mounted) {
-        showMessage(context, 'Saved to ${saved.folder} as ${saved.name}');
-      }
-    } catch (e) {
-      if (context.mounted) showMessage(context, errorText(e));
-    }
-  }
-
-  /// Hides the file now and deletes it for good when the Undo message goes away.
-  void _delete(BuildContext context) {
-    final files = AppScope.of(context).files;
-    final messenger = ScaffoldMessenger.of(context)..removeCurrentSnackBar();
-    files.hide(file.id);
-    messenger
-        .showSnackBar(
-          SnackBar(
-            content: Text('Deleted ${file.name}'),
-            persist: false,
-            action: SnackBarAction(
-              label: 'Undo',
-              onPressed: () => files.unhide(file.id),
-            ),
+  final first = gone.first;
+  final what = gone.length > 1
+      ? namesOf([for (final f in gone) RemoteFile.received(f)])
+      : first.folder == null
+      ? first.name
+      : '${first.name} from ${first.folder}';
+  messenger
+      .showSnackBar(
+        SnackBar(
+          content: Text('Deleted $what'),
+          persist: false,
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () {
+              for (final f in gone) {
+                files.unhide(f.id);
+              }
+            },
           ),
-        )
-        .closed
-        .then((reason) async {
-          if (reason == SnackBarClosedReason.action) return;
+        ),
+      )
+      .closed
+      .then((reason) async {
+        if (reason == SnackBarClosedReason.action) return;
+        for (final f in gone) {
           try {
-            await files.commitDelete(file.id);
+            await files.commitDelete(f.id);
           } catch (e) {
             messenger.showSnackBar(SnackBar(content: Text(errorText(e))));
           }
-        });
-  }
+        }
+      });
+}
+
+class _InboxRow extends StatelessWidget {
+  const _InboxRow({
+    super.key,
+    required this.file,
+    required this.selecting,
+    required this.selected,
+  });
+
+  final InboxFile file;
+  final bool selecting;
+  final bool selected;
 
   @override
   Widget build(BuildContext context) {
-    final models = AppScope.of(context);
+    final files = AppScope.of(context).files;
     final cs = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    final received = file.receivedAt;
-    final details = [
-      if (formatBytes(file.size).isNotEmpty) formatBytes(file.size),
-      if (received != null) relativeTime(received, DateTime.now()),
-      if (file.fromMachine != null) 'from ${file.fromMachine}',
-    ].join(' · ');
+    final listed = RemoteFile.received(file);
+    Future<void> open() async {
+      if (!file.isFolder) {
+        return runReceived(context, () => files.open(file.id));
+      }
+      await openFolder(context, null, listed);
+      await files.loadInbox();
+    }
+
     return Dismissible(
       key: ValueKey(file.id),
-      direction: DismissDirection.endToStart,
-      onDismissed: (_) => _delete(context),
+      direction: selecting
+          ? DismissDirection.none
+          : DismissDirection.endToStart,
+      onDismissed: (_) => _deleteReceived(context, [file]),
       background: Container(
         color: cs.error,
         alignment: Alignment.centerRight,
@@ -490,59 +594,23 @@ class _InboxRow extends StatelessWidget {
       ),
       // Dismissible takes every sideways swipe on the row; a swipe to the right is still the drawer's.
       child: DrawerSwipe(
-        child: TapRow(
-          onTap: () => _call(context, () => models.files.open(file.id)),
-          trailing: PopupMenuButton<_InboxAction>(
-            tooltip: 'Actions for ${file.name}',
-            icon: const Icon(Icons.more_vert),
-            onSelected: (a) {
-              switch (a) {
-                case _InboxAction.open:
-                  _call(context, () => models.files.open(file.id));
-                case _InboxAction.save:
-                  _save(context);
-                case _InboxAction.share:
-                  _call(context, () => models.files.share(file.id));
-                case _InboxAction.delete:
-                  _delete(context);
-              }
-            },
-            itemBuilder: (context) => const [
-              PopupMenuItem(value: _InboxAction.open, child: Text('Open')),
-              PopupMenuItem(
-                value: _InboxAction.save,
-                child: Text('Save to phone'),
-              ),
-              PopupMenuItem(value: _InboxAction.share, child: Text('Share')),
-              PopupMenuItem(value: _InboxAction.delete, child: Text('Delete')),
-            ],
-          ),
-          child: Row(
-            children: [
-              FileTile(name: file.name),
-              const SizedBox(width: Space.x3),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      file.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.titleMedium,
-                    ),
-                    if (details.isNotEmpty)
-                      Text(
-                        details,
-                        style: text.bodySmall?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+        child: FileRow(
+          file: listed,
+          details: rowDetails(listed, [
+            if (file.fromMachine != null) 'from ${file.fromMachine}',
+            file.folder ?? 'only in Paperboat',
+          ]),
+          selecting: selecting,
+          selected: selected,
+          onToggle: () => files.togglePicked(file.id),
+          onOpen: open,
+          actions: [
+            ('Open', open),
+            ('Share', () => shareReceived(context, [listed])),
+            ('Share link…', () => shareReceivedLink(context, [listed])),
+            ('Send to…', () => sendReceived(context, [listed])),
+            ('Delete', () => _deleteReceived(context, [file])),
+          ],
         ),
       ),
     );

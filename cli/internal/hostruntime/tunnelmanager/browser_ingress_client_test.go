@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,7 +29,7 @@ func (a *browserTestAuth) Proof(_ context.Context, operation, method, path strin
 }
 
 func browserDecisionFixture(now time.Time) (connectorprotocol.IngressDecision, connectorprotocol.StreamOpen) {
-	d := connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "env-1", AccountID: "account-1", TunnelID: "tunnel-1", Lifecycle: "durable", ResourceGeneration: 1, RouteID: "route-1", RouteGeneration: 1, TargetID: "route-1", TargetGeneration: 1, HostID: "host-1", InstallationGeneration: 1, Audience: "team", ConnectionMethod: "edge", Protocol: "http", Hostname: "app.example.test", PathPrefix: "/", OriginScheme: "http", OriginAddress: "127.0.0.1:3000", TLSVerification: "not_applicable", PublicationID: "route-1", PublicationGeneration: 1}, DecisionID: "decision-1", PolicyGeneration: 1, EdgeNodeID: "edge-1", EdgeProcessEpoch: "epoch-1234567890123456789012345678", ConnectorID: "connector-1", SessionID: "session-1", ProcessGeneration: 1, ConfigGeneration: 1, AssignmentGeneration: 1, PrincipalID: "viewer-1", GrantID: "grant-1", GrantGeneration: 1, MembershipGeneration: 1, Action: "view", IssuedAt: now, ExpiresAt: now.Add(10 * time.Second)}
+	d := connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "env-1", AccountID: "account-1", TunnelID: "tunnel-1", ResourceGeneration: 1, RouteID: "route-1", RouteGeneration: 1, TargetID: "route-1", TargetGeneration: 1, HostID: "host-1", InstallationGeneration: 1, Audience: "team", ConnectionMethod: "edge", Protocol: "http", Hostname: "app.example.test", PathPrefix: "/", OriginScheme: "http", OriginAddress: "127.0.0.1:3000", TLSVerification: "not_applicable", PublicationID: "route-1", PublicationGeneration: 1}, DecisionID: "decision-1", PolicyGeneration: 1, EdgeNodeID: "edge-1", EdgeProcessEpoch: "epoch-1234567890123456789012345678", ConnectorID: "connector-1", SessionID: "session-1", ProcessGeneration: 1, ConfigGeneration: 1, AssignmentGeneration: 1, PrincipalID: "viewer-1", GrantID: "grant-1", GrantGeneration: 1, MembershipGeneration: 1, Action: "view", IssuedAt: now, ExpiresAt: now.Add(10 * time.Second)}
 	o := connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: d.Binding.AccountID, TunnelID: d.Binding.TunnelID, ConnectorID: d.ConnectorID, SessionID: d.SessionID, ProcessGeneration: 1, Generation: 1, RouteID: d.Binding.RouteID, RequestID: "request-1", Kind: "http_browser"}
 	return d, o
 }
@@ -127,5 +128,40 @@ func testBrowserIngressMachineProofRefreshAndExactBinding(t *testing.T, native b
 				t.Fatal("accepted invalid authority")
 			}
 		})
+	}
+}
+
+// The server's answer to one access key serves that key's streams for its own life; a person's grant is asked about each time.
+func TestBrowserIngressKeepsTheAnswerToAnAccessKey(t *testing.T) {
+	for grant, asks := range map[string]int32{"accesskey_1": 1, "grant-1": 3} {
+		original, open := browserDecisionFixture(time.Now())
+		original.GrantID = grant
+		var asked atomic.Int32
+		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			asked.Add(1)
+			current := original
+			current.IssuedAt = time.Now()
+			current.ExpiresAt = current.IssuedAt.Add(10 * time.Second)
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": current})
+		}))
+		lookup, err := NewBrowserIngressAuthority(server.URL, &browserTestAuth{}, server.Client().Transport)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range 3 {
+			if _, err := lookup(context.Background(), open, original); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if asked.Load() != asks {
+			t.Errorf("%s: the server was asked %d times, want %d", grant, asked.Load(), asks)
+		}
+		moved := original
+		moved.PolicyGeneration++ // who can open the link changed: the kept answer is not for this decision
+		if _, err := lookup(context.Background(), open, moved); err == nil || asked.Load() != asks+1 {
+			t.Errorf("%s: a changed decision was answered %v after %d asks", grant, err, asked.Load())
+		}
+		server.Close()
 	}
 }

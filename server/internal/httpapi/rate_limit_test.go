@@ -68,7 +68,7 @@ func TestFailedSecretExchangesAreLimitedPerNetwork(t *testing.T) {
 	if code := send("/v1/terminal-sessions/ts_b/guest-browser-ticket", true); code != http.StatusNotFound {
 		t.Fatalf("second guess on another session: %d", code)
 	}
-	for _, path := range []string{"/v1/terminal-sessions/ts_c/code-join", "/v1/machines/pairings", "/v1/helper-identity-renewals", "/v1/machines/pairings/reset", "/v1/machines/pairings/installation"} {
+	for _, path := range []string{"/v1/terminal-sessions/ts_c/code-join", "/v1/machines/pairings", "/v1/helper-identity-renewals", "/v1/machines/pairings/installation"} {
 		if code := send(path, false); code != http.StatusTooManyRequests {
 			t.Fatalf("%s after the failures: %d, want 429", path, code)
 		}
@@ -123,5 +123,26 @@ func TestSecretProvenRefusalsDoNotDrainPairingBudget(t *testing.T) {
 	}
 	if code := send("/v1/machines/pairings", "invalid"); code != http.StatusTooManyRequests {
 		t.Fatalf("guessing after the burst: %d, want 429", code)
+	}
+}
+
+// Opening a shared recording is limited per network, apart from sign-in.
+func TestSharedRecordingOpensAreLimitedPerNetwork(t *testing.T) {
+	handler := signInLimit(ratelimit.New(60, 2, 1000), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	send := func(path string) int {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest("POST", path, nil))
+		return rec.Code
+	}
+	for _, share := range []string{"a", "b"} {
+		if code := send("/v1/recording-shares/" + share + "/open"); code != http.StatusNoContent {
+			t.Fatalf("open %s = %d", share, code)
+		}
+	}
+	if code := send("/v1/recording-shares/c/open"); code != http.StatusTooManyRequests {
+		t.Fatalf("a third open = %d, want 429", code)
+	}
+	if code := send("/v1/operator/login"); code != http.StatusNoContent {
+		t.Fatalf("opening shares used up sign-in: %d", code)
 	}
 }

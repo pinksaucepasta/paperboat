@@ -9,7 +9,6 @@ import (
 	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -160,29 +159,6 @@ func TestHostDiagnosticsEventLimitIsBounded(t *testing.T) {
 	if len(diagnostics.Events) != hostDiagnosticsMaximumEvents {
 		t.Fatalf("events=%d, want %d", len(diagnostics.Events), hostDiagnosticsMaximumEvents)
 	}
-}
-
-func TestHostDiagnosticsSourceSnapshotDoesNotExposeLegacyHealth(t *testing.T) {
-	tracker, err := health.NewHealthTracker(func() time.Time { return time.Unix(1, 0).UTC() })
-	if err != nil {
-		t.Fatal(err)
-	}
-	source := hostDiagnosticsSource{healthTracker: tracker}
-	if got := source.healthTracker.Snapshot(); got.Schema != typedhealth.HealthSchemaV1 {
-		t.Fatalf("typed health schema=%q", got.Schema)
-	}
-	if strings.Contains(string(mustJSON(t, source.healthTracker.Snapshot())), "workloads") {
-		t.Fatal("typed health unexpectedly contains legacy workload data")
-	}
-}
-
-func mustJSON(t *testing.T, value any) []byte {
-	t.Helper()
-	body, err := json.Marshal(value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return body
 }
 
 func TestHostDiagnosticsWorkloadsWithoutTelemetry(t *testing.T) {

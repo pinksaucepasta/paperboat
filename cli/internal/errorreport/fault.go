@@ -328,7 +328,7 @@ func (r *Reporter) faultEvent(ctx context.Context, f Fault, suppressed uint32, s
 // recoveredOutcome tags the event that ends a reported failure streak (Streak.Succeed).
 const recoveredOutcome = "recovered"
 
-// ObservedOnlyPeerReset reports whether f is a peer ending a private-access, peer-stream or preview stream with a
+// ObservedOnlyPeerReset reports whether f is a peer ending a private-access, peer-stream or tunnel stream with a
 // reset or broken pipe. That is the network's doing, not a defect of ours, so it is logged and counted but never an exception (cloudflared
 // ignoredErrors, Teleport utils/errors.go). Scoped to the peer-stream codes: a reset on a control-plane or local
 // request has another code/operation and stays an exception, as does the intentional private_access_peer_* refusal.

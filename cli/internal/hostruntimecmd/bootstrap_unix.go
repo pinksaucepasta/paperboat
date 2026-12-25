@@ -22,6 +22,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
@@ -29,12 +30,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machinecontrol"
 	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
-	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/machinename"
 )
 
@@ -49,10 +48,14 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	// The host child enrolls with the credential paperboatd gave it on stdin (contract A4) and installs nothing:
 	// paperboatd is the one service.
 	enrollOnly := flags.Bool("enroll-only", false, "enroll this machine and stop (pb daemon __host)")
+	sshPortFlag := flags.Uint("ssh-port", 0, "loopback port of the SSH server already running here")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
 		return errors.New("bootstrap accepts flags only")
 	}
 
+	if *sshPortFlag > 65535 {
+		return errors.New("--ssh-port must be between 1 and 65535")
+	}
 	if *legacyToken != "" && *tokenFile != "" {
 		return errors.New("use only one enrollment token source")
 	}
@@ -121,6 +124,9 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	}
 	publicIdentityKey := base64.RawURLEncoding.EncodeToString(identityStore.Current().Public())
 	pairingSSHUser, pairingSSHPort := unixBootstrapSSHFields(account.Username)
+	if *sshPortFlag != 0 && pairingSSHUser != "" {
+		pairingSSHPort = uint16(*sshPortFlag)
+	}
 	resume, resumeErr := bootstrap.LoadResume(*stateRoot, *serverURL, publicIdentityKey, token, *name, serverclock.Now().UTC())
 	if err := rejectFreshBootstrapOverEnrollment(identityStore, resumeErr); err != nil {
 		return err
@@ -187,7 +193,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	settingUp := newPairStep(stderr, "Setting up the machine service...")
 	settingUp.spin()
 	defer settingUp.end(false) // every early return stops this step's output
-	client, err := enrollment.NewClient(nil, 15*time.Second)
+	client, err := enrollment.NewClient(api.SharedTransport(), 15*time.Second)
 	if err != nil {
 		return failBootstrapBeforeRuntime(ctx, err, material, *stateRoot, "artifact_verification")
 	}
@@ -214,14 +220,18 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		}
 		return failBootstrapInstallation(ctx, err, material, *stateRoot, "artifact_verification")
 	}
-	{
-		controlSource, err := machinecontrol.NewSource(machinecontrol.Config{ControlURL: material.ControlURL, StateRoot: *stateRoot, Timeout: 15 * time.Second})
-		if err != nil {
-			return fmt.Errorf("initialize machine control credential source: %w", err)
-		}
-		if _, err := controlSource.EnsureInitial(ctx); err != nil {
-			return fmt.Errorf("persist machine control credential: %w", err)
-		}
+	// ENV is set up beside the next steps; its result is shown once the machine is online
+	// (finishPairEnvironment).
+	environmentReady := make(chan error, 1)
+	environmentCtx, stopEnvironment := context.WithCancel(ctx)
+	defer stopEnvironment()
+	if !*enrollOnly && !NoSystemd() {
+		go func() {
+			environmentReady <- hostruntime.PreparePairEnvironment(environmentCtx, *stateRoot, material.ControlURL, api.SharedTransport())
+		}()
+	}
+	if err := ensurePairCredentials(ctx, *stateRoot, material.ControlURL); err != nil {
+		return fmt.Errorf("persist machine control credential: %w", err)
 	}
 	settingUp.end(true)
 
@@ -248,7 +258,9 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	paired := namedReadyMessage(pairedMessage(ctx, localdaemon.ProbeCurrentUserForUpdate), material.Alias)
 	environment := newPairStep(stderr, "Setting up encrypted environment...")
 	environment.spin()
-	environmentErr := hostruntime.PreparePairEnvironment(ctx, *stateRoot, material.ControlURL, httptransport.Default())
+	environmentErr := finishPairEnvironment(environmentReady, func() error {
+		return hostruntime.PreparePairEnvironment(ctx, *stateRoot, material.ControlURL, api.SharedTransport())
+	})
 	environment.endPending(environmentErr != nil) // pending ENV is not a pairing failure
 	if err := bootstrap.ClearResume(*stateRoot); err != nil {
 		return fmt.Errorf("clear completed machine enrollment resume state: %w", err)
@@ -275,11 +287,17 @@ func installForPairing(ctx context.Context, serverURL string) error {
 // serves) and the server accepted the new host's first runtime observation, which marks the machine
 // online there: a pair that says done shows the machine online in the console at once. A new enrollment ends the
 // owner's `pb daemon stop`: a stopped machine that was revoked comes back through `pb login`, and its host child
-// must run to serve the new enrollment.
+// must run to serve the new enrollment. Each step the host gets to (stopped, a new hostd started, ready) gives the next one
+// a new hostProgressWindow: on a slow disk (1.2 s a flush, an SD card) a host that was getting there took over 60 s in all,
+// and the pair failed a second before it was online.
 func restartEnrolledHost(ctx context.Context, stateRoot string) error {
-	ctx, cancel := context.WithTimeout(ctx, daemonBindWindow)
-	defer cancel()
-	if _, err := adminCall(ctx, adminapi.Request{Op: adminapi.OpRestartHost}); err != nil {
+	order := func(op adminapi.Op) error {
+		ctx, cancel := context.WithTimeout(ctx, hostProgressWindow)
+		defer cancel()
+		_, err := adminCall(ctx, adminapi.Request{Op: op})
+		return err
+	}
+	if err := order(adminapi.OpRestartHost); err != nil {
 		return runtimeFailure("restarting the Paperboat host on the new enrollment failed; run `pb doctor`", err)
 	}
 	// The old host child has ended: only a receipt from a newer hostd shows the new host online.
@@ -289,19 +307,30 @@ func restartEnrolledHost(ctx context.Context, stateRoot string) error {
 	if err != nil {
 		return runtimeFailure("reading this machine's host generation failed; run `pb doctor`", err)
 	}
-	if _, err := adminCall(ctx, adminapi.Request{Op: adminapi.OpOnline}); err != nil {
+	if err := order(adminapi.OpOnline); err != nil {
 		return runtimeFailure("bringing this machine online on the new enrollment failed; run `pb daemon start`", err)
 	}
-	hostReady := false // kept across polls: a status call cut by the deadline must not forget a ready host
-	var first error    // with the last one, what a timeout reports (readinessFailures)
+	hostStarted, hostReady := false, false // kept across polls: a status call cut by the deadline must not forget a ready host
+	var first error                        // with the last one, what a timeout reports (readinessFailures)
 	failed := 0
+	deadline := time.Now().Add(hostProgressWindow)
+	reached := func(step *bool, now bool) {
+		if now && !*step {
+			*step, deadline = true, time.Now().Add(hostProgressWindow)
+		}
+	}
 	for {
-		response, err := adminCall(ctx, adminapi.Request{Op: adminapi.OpStatus})
+		poll, stop := context.WithDeadline(ctx, deadline)
+		response, err := adminCall(poll, adminapi.Request{Op: adminapi.OpStatus})
+		stop()
 		var status adminapi.Status
 		if err == nil {
 			err = json.Unmarshal(response.Result, &status)
 		}
-		hostReady = hostReady || err == nil && status.HostReady
+		reached(&hostReady, err == nil && status.HostReady)
+		if current, bootErr := hostruntime.WorkerGeneration(stateRoot); bootErr == nil {
+			reached(&hostStarted, current > generation)
+		}
 		if hostReady {
 			var online bool
 			if online, err = hostruntime.ServerHeartbeatAfter(stateRoot, generation); err == nil && online {
@@ -312,21 +341,27 @@ func restartEnrolledHost(ctx context.Context, stateRoot string) error {
 			first = cmp.Or(first, err)
 			failed++
 		}
+		wait, stop := context.WithDeadline(ctx, deadline)
 		select {
-		case <-ctx.Done():
+		case <-wait.Done():
+			stop()
 			// The pending probe is named (old checkBootstrapWorkerReadyNamed) and tags the error report.
 			seen := readinessFailures(first, cmp.Or(err, first), failed) // a clean last poll keeps the first failure
 			if hostReady {
-				return &readinessProbeError{Probe: probeServerHeartbeat, Err: runtimeFailure("the Paperboat server has not seen this machine online after enrollment; check its network and run `pb doctor`", seen, ctx.Err())}
+				return &readinessProbeError{Probe: probeServerHeartbeat, Err: runtimeFailure("the Paperboat server has not seen this machine online after enrollment; check its network and run `pb doctor`", seen, wait.Err())}
 			}
-			return &readinessProbeError{Probe: probeHelperHealth, Err: runtimeFailure("the Paperboat host did not become ready after enrollment; run `pb doctor`", seen, ctx.Err())}
+			return &readinessProbeError{Probe: probeHelperHealth, Err: runtimeFailure("the Paperboat host did not become ready after enrollment; run `pb doctor`", seen, wait.Err())}
 		case <-time.After(250 * time.Millisecond):
+			stop()
 		}
 	}
 }
 
 // Seams: tests never install or call a real service.
 var pairingInstalled = statedir.Installed
+
+// hostProgressWindow is how long pairing waits for each step of the restarted host; a variable only so a test can shorten it.
+var hostProgressWindow = daemonBindWindow
 
 // bootstrapUpdaterReady verifies that the newly installed managed updater is
 // actually serving its authenticated control socket before enrollment is
@@ -411,7 +446,7 @@ func canonicalUserHome() (string, error) {
 }
 
 func reportInstallationFailure(ctx context.Context, material bootstrap.Material, stateRoot, stage string) error {
-	return reportInstallationFailureWithClient(ctx, material, stateRoot, stage, &http.Client{Transport: httptransport.Default(), Timeout: 5 * time.Second})
+	return reportInstallationFailureWithClient(ctx, material, stateRoot, stage, &http.Client{Transport: api.SharedTransport(), Timeout: 5 * time.Second})
 }
 
 func reportInstallationFailureWithClient(ctx context.Context, material bootstrap.Material, stateRoot, stage string, client *http.Client) (resultErr error) {
@@ -462,7 +497,7 @@ func reportInstallationFailureWithClient(ctx context.Context, material bootstrap
 }
 
 func reportInstallationFailureWithEnrollmentCredential(ctx context.Context, material bootstrap.Material, stage string) error {
-	return reportInstallationFailureWithEnrollmentCredentialClient(ctx, material, stage, &http.Client{Transport: httptransport.Default(), Timeout: 5 * time.Second})
+	return reportInstallationFailureWithEnrollmentCredentialClient(ctx, material, stage, &http.Client{Transport: api.SharedTransport(), Timeout: 5 * time.Second})
 }
 
 func reportInstallationFailureWithEnrollmentCredentialClient(ctx context.Context, material bootstrap.Material, stage string, client *http.Client) (resultErr error) {

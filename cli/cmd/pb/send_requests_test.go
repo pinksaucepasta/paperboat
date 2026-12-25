@@ -28,20 +28,26 @@ type serverRequest struct {
 // other are told from those made together.
 type countedServer struct {
 	*httptest.Server
+	rounds   []int
 	mu       sync.Mutex
 	requests []serverRequest
 }
 
-const countedAnswerDelay = 30 * time.Millisecond
+const (
+	countedAnswerDelay = 30 * time.Millisecond
+	countedRoundWait   = 3 * time.Second
+)
 
-func newCountedServer(t *testing.T, answer map[string]http.HandlerFunc) *countedServer {
+// newCountedServer takes the sizes of the rounds the command should ask in, where a round is more than one request.
+func newCountedServer(t *testing.T, rounds []int, answer map[string]http.HandlerFunc) *countedServer {
 	t.Helper()
-	s := &countedServer{}
+	s := &countedServer{rounds: rounds}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		index := len(s.requests)
 		s.requests = append(s.requests, serverRequest{name: r.Method + " " + r.URL.Path, start: time.Now()})
 		s.mu.Unlock()
+		s.awaitRound(index)
 		time.Sleep(countedAnswerDelay)
 		// Taken before the answer is written: the command's next request starts after it.
 		s.mu.Lock()
@@ -55,6 +61,25 @@ func newCountedServer(t *testing.T, answer map[string]http.HandlerFunc) *counted
 	}))
 	t.Cleanup(s.Close)
 	return s
+}
+
+// awaitRound holds a request until its whole round has arrived, so requests made together count as together however late
+// a busy machine starts one (#171). One that comes only after an answer never arrives in time: it counts as in a row.
+func (s *countedServer) awaitRound(index int) {
+	arrived := 0
+	for _, size := range s.rounds {
+		if arrived += size; index < arrived {
+			break
+		}
+	}
+	for until := time.Now().Add(countedRoundWait); time.Now().Before(until); time.Sleep(time.Millisecond) {
+		s.mu.Lock()
+		complete := len(s.requests) >= arrived
+		s.mu.Unlock()
+		if complete {
+			return
+		}
+	}
 }
 
 // before is the names, in order, of the requests answered before at, and how many of them were made in a row: each
@@ -101,18 +126,36 @@ func (s *countedServer) settled() (all []string) {
 // command's requests to a test server.
 func runCounted(t *testing.T, machines []localapi.MachineStatus, answer map[string]http.HandlerFunc, args ...string) (names []string, inRow int, err error) {
 	t.Helper()
-	names, inRow, _, err = runCountedToTheEnd(t, machines, answer, args...)
+	names, inRow, _, err = runCountedToTheEnd(t, machines, nil, answer, args...)
 	return names, inRow, err
 }
 
-// runCountedToTheEnd is runCounted that also names every request made because of the command, those after it too.
-func runCountedToTheEnd(t *testing.T, machines []localapi.MachineStatus, answer map[string]http.HandlerFunc, args ...string) (names []string, inRow int, all []string, err error) {
+// runCountedToTheEnd is runCounted that also names every request made because of the command, those after it too, and
+// takes the rounds it should ask in (newCountedServer).
+func runCountedToTheEnd(t *testing.T, machines []localapi.MachineStatus, rounds []int, answer map[string]http.HandlerFunc, args ...string) (names []string, inRow int, all []string, err error) {
 	t.Helper()
-	backend := newCountedServer(t, answer)
-	_, configPath := localDaemonReadinessTestConfig(t, true)
+	backend := newCountedServer(t, rounds, answer)
+	configPath, hostCtx, stop := serveKnownMachines(t, machines, backend.URL, nil)
+	defer stop()
+	command := newRootCommand()
+	command.SetOut(io.Discard)
+	command.SetErr(io.Discard)
+	command.SetArgs(append([]string{"--config", configPath, "--no-customization"}, args...))
+	commandCtx, finish := context.WithTimeout(withMachineBlip(hostCtx, 400*time.Millisecond, 50*time.Millisecond), 10*time.Second)
+	defer finish()
+	commandErr := command.ExecuteContext(commandCtx)
+	names, inRow = backend.before(time.Now())
+	return names, inRow, backend.settled(), commandErr
+}
+
+// serveKnownMachines is the running daemon of a signed-in person (account_me): it holds machines, relays requests to
+// backendURL and hands files to transfers. hostCtx is the context a command finds it with.
+func serveKnownMachines(t *testing.T, machines []localapi.MachineStatus, backendURL string, transfers localapi.FileTransferBroker) (configPath string, hostCtx context.Context, stop func()) {
+	t.Helper()
+	_, configPath = localDaemonReadinessTestConfig(t, true)
 	t.Setenv("PAPERBOAT_TERMINAL_SESSION_ID", "")
-	writeTestProfileOf(t, filepath.Dir(configPath), configPath, backend.URL, config.Account{ID: "account_me"})
-	prepareTestRegistration(t, backend.URL)
+	writeTestProfileOf(t, filepath.Dir(configPath), configPath, backendURL, config.Account{ID: "account_me"})
+	prepareTestRegistration(t, backendURL)
 	paths, err := hostDependenciesOf(t.Context()).daemonPaths()
 	if err != nil {
 		t.Fatal(err)
@@ -125,9 +168,10 @@ func runCountedToTheEnd(t *testing.T, machines []localapi.MachineStatus, answer 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if serverConfig.ServerRelay, err = localapi.NewServerRelay(backend.URL, http.DefaultTransport); err != nil {
+	if serverConfig.ServerRelay, err = localapi.NewServerRelay(backendURL, http.DefaultTransport); err != nil {
 		t.Fatal(err)
 	}
+	serverConfig.FileTransfers = transfers
 	server, err := localapi.NewServer(serverConfig)
 	if err != nil {
 		t.Fatal(err)
@@ -135,25 +179,16 @@ func runCountedToTheEnd(t *testing.T, machines []localapi.MachineStatus, answer 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- server.Run(ctx) }()
-	defer stopLocalDaemonReadinessServer(t, cancel, done)
 	waitForCommandSocket(t, paths.SocketPath)
-	command := newRootCommand()
-	command.SetOut(io.Discard)
-	command.SetErr(io.Discard)
-	command.SetArgs(append([]string{"--config", configPath, "--no-customization"}, args...))
 	paths.StateRoot = t.TempDir() // a running service has its state folder; on Windows the tests' own does not exist
-	hostCtx := withHostDependencies(context.Background(), func(d *hostDependencies) {
+	hostCtx = withHostDependencies(context.Background(), func(d *hostDependencies) {
 		d.daemonPaths = func() (localapi.Paths, error) { return paths, nil }
 	})
-	commandCtx, finish := context.WithTimeout(withMachineBlip(hostCtx, 400*time.Millisecond, 50*time.Millisecond), 10*time.Second)
-	defer finish()
-	commandErr := command.ExecuteContext(commandCtx)
-	names, inRow = backend.before(time.Now())
-	return names, inRow, backend.settled(), commandErr
+	return configPath, hostCtx, func() { stopLocalDaemonReadinessServer(t, cancel, done) }
 }
 
 func countedMachine(owner string) localapi.MachineStatus {
-	return localapi.MachineStatus{ID: "machine_destination", EnvironmentID: "environment_destination", Alias: "destination", Ownership: "personal", OwnerAccount: owner, Platform: "linux", Eligible: true, RuntimeState: "ready", Generation: 1, SelectedPath: "none", StandbyPath: "none", TransferReadiness: "ready", PreviewReadiness: "ready", SSHReadiness: "ready",
+	return localapi.MachineStatus{ID: "machine_destination", EnvironmentID: "environment_destination", Alias: "destination", Ownership: "personal", OwnerAccount: owner, Platform: "linux", Eligible: true, RuntimeState: "ready", Generation: 1, SelectedPath: "none", StandbyPath: "none", TransferReadiness: "ready", LeaseReadiness: "ready", SSHReadiness: "ready",
 		NATMappingIPv4: "unknown", NATMappingIPv6: "unknown", CaptivePortal: "unknown", PMTU: "unknown", RouterProtocol: "unknown", RouterMapping: "unknown", MappingLifetime: "unknown", UpdateHealth: "unknown"}
 }
 
@@ -267,7 +302,7 @@ func TestATeammatesMachineIsFoundInTwoRoundTrips(t *testing.T) {
 	}
 	laptop := countedMachine("account_me")
 	laptop.ID, laptop.EnvironmentID, laptop.Alias = "machine_laptop", "environment_laptop", "laptop"
-	names, inRow, err := runCounted(t, []localapi.MachineStatus{laptop}, map[string]http.HandlerFunc{
+	names, inRow, _, err := runCountedToTheEnd(t, []localapi.MachineStatus{laptop}, []int{2, 3}, map[string]http.HandlerFunc{
 		"GET /v1/workspaces": func(w http.ResponseWriter, _ *http.Request) {
 			writeTestWorkspaces(t, w, "personal", "team-a", "team-b", "team-c")
 		},

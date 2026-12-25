@@ -9,7 +9,14 @@ import (
 )
 
 func TestKeyedLocksSerializeOneKeyAndForgetIt(t *testing.T) {
-	var locks Locks
+	testLocks(t, &Locks{}, 1)
+}
+
+func TestKeyedLocksWithSlotsBoundOneKey(t *testing.T) {
+	testLocks(t, &Locks{Slots: 3}, 3)
+}
+
+func testLocks(t *testing.T, locks *Locks, want int32) {
 	var inside, maximum int32
 	var wg sync.WaitGroup
 	for range 8 {
@@ -30,8 +37,8 @@ func TestKeyedLocksSerializeOneKeyAndForgetIt(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	if maximum != 1 {
-		t.Fatalf("%d builds of one endpoint ran at once", maximum)
+	if maximum != want {
+		t.Fatalf("%d holders of one key at once, want %d", maximum, want)
 	}
 	if len(locks.locks) != 0 {
 		t.Fatal("lock entries outlived their holders")

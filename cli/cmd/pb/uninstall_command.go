@@ -76,7 +76,7 @@ func uninstallCommand() *cobra.Command {
 			rootFixedPathsOnly := runtime.GOOS != "windows" && os.Geteuid() == 0
 			rootInboxes, inboxErr := uninstallInboxPaths(command)
 			if rootFixedPathsOnly {
-				rootInboxes, inboxErr = loginUserInboxes(), nil
+				rootInboxes, inboxErr = loginUserInboxes(command.Context()), nil
 			}
 			preservedInboxes := append([]string(nil), rootInboxes...)
 			foreign := foreignPathsOf(command, preservedInboxes)
@@ -257,7 +257,7 @@ func uninstallCommand() *cobra.Command {
 		SilenceUsage: true, SilenceErrors: true,
 	}
 	command.Flags().String("state-root", "", "additional Paperboat runtime state directory to remove")
-	addYesFlags(command, "remove without asking")
+	command.Flags().BoolP("yes", "y", false, "remove without asking")
 	command.Flags().Bool("json", false, "print JSON")
 	command.AddCommand(&cobra.Command{
 		// Root's pb uninstall runs this as the login user (serverRecordLoginUser): it prints the kept-record notice, or
@@ -480,20 +480,32 @@ func userPaperboatRemovalPaths(command *cobra.Command) ([]string, error) {
 }
 
 // loginUserInboxes is the Inbox of the login user the install record names (root's uninstall must name it, never
-// resolve it from root's own home). Without a record there is none.
-func loginUserInboxes() []string {
-	record, err := statedir.ReadInstall()
+// resolve it from root's own home). That user's own pb says where it is; the default stands in when it cannot. Without
+// a record there is none.
+func loginUserInboxes(ctx context.Context) []string {
+	record, err := readInstall()
 	if err != nil {
 		return nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if executable, err := os.Executable(); err == nil {
+		output, err := loginUserOutput(ctx, executable, "inbox", "path")
+		if path := strings.TrimSpace(string(output)); err == nil && filepath.IsAbs(path) && filepath.Clean(path) == path && !filesystemRoot(path) {
+			return []string{path}
+		}
+	}
 	return inboxesOf(record)
 }
+
+// loginUserOutput is hostinstall.LoginUserOutput; a variable for tests.
+var loginUserOutput = hostinstall.LoginUserOutput
 
 func inboxesOf(record statedir.Install) []string {
 	if !filepath.IsAbs(record.Home) || filesystemRoot(record.Home) {
 		return nil
 	}
-	return []string{filepath.Join(filepath.Clean(record.Home), "Paperboat", "Inbox")}
+	return []string{inbox.DefaultBelow(filepath.Clean(record.Home))}
 }
 
 func uninstallInboxPaths(command *cobra.Command) ([]string, error) {
@@ -731,27 +743,13 @@ func uninstallJSONResult(hostname string) map[string]any {
 	return map[string]any{"uninstalled": true, "hostname": hostname, "inbox_preserved": true}
 }
 
-// addYesFlags registers --yes and keeps the old typed-confirmation flags as hidden aliases of it (both given, non-empty).
-func addYesFlags(command *cobra.Command, usage string) {
-	command.Flags().BoolP("yes", "y", false, usage)
-	for _, name := range []string{"confirmation", "hostname"} {
-		command.Flags().String(name, "", "same as --yes (deprecated)")
-		_ = command.Flags().MarkHidden(name)
-	}
-}
-
-// removalInputIsTerminal is the terminal check of confirmRemoval; tests replace it.
-var removalInputIsTerminal = updateInputIsTerminal
-
-// confirmRemoval asks question [y/N] in a terminal. --yes (or an old confirmation flag) skips it; without a terminal,
+// confirmRemoval asks question [y/N] in a terminal. --yes skips it; without a terminal,
 // or with --json, it refuses with one line naming --yes.
 func confirmRemoval(command *cobra.Command, question, name string) error {
-	oldPhrase, _ := command.Flags().GetString("confirmation")
-	oldHost, _ := command.Flags().GetString("hostname")
-	if yes, _ := command.Flags().GetBool("yes"); yes || strings.TrimSpace(oldPhrase) != "" && strings.TrimSpace(oldHost) != "" {
+	if yes, _ := command.Flags().GetBool("yes"); yes {
 		return nil
 	}
-	if jsonOutput, _ := command.Flags().GetBool("json"); jsonOutput || !removalInputIsTerminal(command) {
+	if jsonOutput, _ := command.Flags().GetBool("json"); jsonOutput || !confirmInputIsTerminal(command) {
 		return usageError{err: errors.New("confirmation needed"), publicMessage: name + " needs --yes when it is not run in a terminal.", refusal: true}
 	}
 	fmt.Fprint(command.ErrOrStderr(), question+" [y/N] ")
@@ -767,5 +765,5 @@ func confirmRemoval(command *cobra.Command, question, name string) error {
 
 // keptOpenSSHMessage is the one line pb uninstall prints when Paperboat had installed Microsoft OpenSSH: it stays.
 func keptOpenSSHMessage(root string) string {
-	return "Kept OpenSSH (" + root + "): other programs may use it. Remove it from Settings → Apps if you don't need it."
+	return "Kept OpenSSH (" + root + "): other programs may use it. Remove it from Settings > Apps if you don't need it."
 }

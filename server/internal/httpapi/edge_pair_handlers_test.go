@@ -28,6 +28,12 @@ func (s *edgePairStub) EdgePair(_ context.Context, actor string, scope selfhost.
 	return s.pair(), s.err
 }
 
+func (s *edgePairStub) OwnTunnelRegions(_ context.Context, actor string, scope selfhost.Scope, base string) (selfhost.TunnelRegions, error) {
+	s.actor, s.scope = actor, scope
+	host := "own-eu-1a2b3c4d." + base
+	return selfhost.TunnelRegions{Regions: []selfhost.TunnelRegion{{ID: "eu", Name: "Europe", Online: true, Primary: true, Hostname: host}}, DefaultHostname: host}, s.err
+}
+
 func (s *edgePairStub) SetEdgePair(_ context.Context, actor string, scope selfhost.Scope, kind, primary, fallback string) (selfhost.EdgePair, error) {
 	s.actor, s.scope, s.kind, s.primary, s.fallback = actor, scope, kind, primary, fallback
 	return s.pair(), s.err
@@ -52,6 +58,15 @@ func TestEdgePairRoutesBindAccountAndWorkspace(t *testing.T) {
 	}
 }
 
+func TestOwnTunnelRegionsOfTheWorkspace(t *testing.T) {
+	stub := &edgePairStub{}
+	response := httptest.NewRecorder()
+	ownTunnelRegionsGet(stub, "tunnels.example.test").ServeHTTP(response, edgePairRequest(http.MethodGet, "/v1/regions/own?workspace=acme", ""))
+	if want := `"data":{"regions":[{"id":"eu","name":"Europe","online":true,"primary":true,"hostname":"own-eu-1a2b3c4d.tunnels.example.test"}],"default_hostname":"own-eu-1a2b3c4d.tunnels.example.test"}`; response.Code != http.StatusOK || stub.scope != (selfhost.Scope{Kind: "team", ID: "acme"}) || !strings.Contains(response.Body.String(), want) {
+		t.Fatalf("code=%d scope=%+v body=%s", response.Code, stub.scope, response.Body.String())
+	}
+}
+
 func TestEdgePairErrorsAreTheDocumentedStatuses(t *testing.T) {
 	for _, item := range []struct {
 		name   string
@@ -60,8 +75,8 @@ func TestEdgePairErrorsAreTheDocumentedStatuses(t *testing.T) {
 		code   string
 		count  string
 	}{
-		{"running", fmt.Errorf("switch: %w", &selfhost.LivePublicationsError{Count: 3}), http.StatusConflict, "previews_running", `"count":3`},
-		{"running names", &selfhost.LivePublicationsError{Count: 1, Items: []selfhost.LiveItem{{Kind: "tunnel", ID: "t1", Name: "api tunnel"}}}, http.StatusConflict, "previews_running", `"items":[{"kind":"tunnel","id":"t1","name":"api tunnel"}]`},
+		{"running", fmt.Errorf("switch: %w", &selfhost.LivePublicationsError{Count: 3}), http.StatusConflict, "tunnels_running", `"count":3`},
+		{"running names", &selfhost.LivePublicationsError{Count: 1, Items: []selfhost.LiveItem{{ID: "t1", Name: "api tunnel"}, {ID: "t2", Name: "quiet-river", Temporary: true}}}, http.StatusConflict, "tunnels_running", `"items":[{"id":"t1","name":"api tunnel"},{"id":"t2","name":"quiet-river","temporary":true}]`},
 		{"forbidden", selfhost.ErrUnauthorized, http.StatusForbidden, "forbidden", ""},
 		{"invalid", fmt.Errorf("%w: same edge", selfhost.ErrInvalid), http.StatusBadRequest, "invalid_request", ""},
 		{"region named", fmt.Errorf("switch: %w", &selfhost.InvalidPairError{Message: "Mumbai is not available to this workspace right now; choose a region that is ready."}), http.StatusBadRequest, "invalid_request", `"message":"Mumbai is not available to this workspace right now; choose a region that is ready."`},

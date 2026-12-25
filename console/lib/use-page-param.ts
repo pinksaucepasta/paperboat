@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { replaceParams } from "@/lib/replace-params"
 
 /**
  * A list's page, kept here and written to the URL (?page=) so it can be shared and survives a
@@ -17,10 +18,7 @@ export function usePageParam(resetKey: string) {
   const page = state.key === resetKey ? state.page : 1
   const go = (next: number) => {
     setState({ page: next, key: resetKey })
-    const url = new URL(window.location.href)
-    if (next > 1) url.searchParams.set("page", String(next))
-    else url.searchParams.delete("page")
-    window.history.replaceState(null, "", url)
+    replaceParams((params) => (next > 1 ? params.set("page", String(next)) : params.delete("page")))
   }
   return { page, go }
 }

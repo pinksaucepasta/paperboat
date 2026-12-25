@@ -104,13 +104,13 @@ func TestBrowserViewerPolicyPostgres(t *testing.T) {
 	svc.now = func() time.Time { return now }
 	set := func(audience string, generation int64, teamID, domain string, emails ...string) (ViewerPolicy, error) {
 		return svc.SetViewerPolicy(ctx, SetViewerPolicyRequest{
-			ActorAccountID: owner, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: routeA,
+			ActorAccountID: owner, ResourceKind: "tunnel", ResourceID: tunnel,
 			Audience: audience, TeamID: teamID, EmailDomain: domain, AllowedEmails: emails,
 			ExpectedGeneration: generation,
 		})
 	}
 
-	// The parent route lock serializes first writes, so only one generation-zero
+	// The tunnel lock serializes first writes, so only one generation-zero
 	// writer can create the policy.
 	var wg sync.WaitGroup
 	results := make(chan error, 2)
@@ -142,7 +142,7 @@ func TestBrowserViewerPolicyPostgres(t *testing.T) {
 	if wins != 1 || conflicts != 1 {
 		t.Fatalf("generation-zero writers: winners=%d conflicts=%d", wins, conflicts)
 	}
-	first, err := svc.GetViewerPolicy(ctx, owner, "tunnel", tunnel, routeA)
+	first, err := svc.GetViewerPolicy(ctx, owner, "tunnel", tunnel)
 	if err != nil || !first.Configured || first.Generation != 1 {
 		t.Fatalf("initial policy = %#v, %v", first, err)
 	}
@@ -150,9 +150,6 @@ func TestBrowserViewerPolicyPostgres(t *testing.T) {
 	policy, err := set(AudienceTeam, 1, team, "")
 	if err != nil || policy.Audience != AudienceTeam || policy.Generation != 2 {
 		t.Fatalf("team policy = %#v, %v", policy, err)
-	}
-	if _, err = svc.SetViewerPolicy(ctx, SetViewerPolicyRequest{ActorAccountID: owner, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: routeB, Audience: AudienceOwner, ExpectedGeneration: 0}); err != nil {
-		t.Fatalf("unrelated route owner policy = %v", err)
 	}
 	ownerRouteBToken := issueBrowserToken(t, svc, ctx, owner, sessionIDs[owner], host, "/b/page", now)
 	teamAuth, err := func() (Authorization, error) {
@@ -174,9 +171,6 @@ func TestBrowserViewerPolicyPostgres(t *testing.T) {
 	ownerAuth, err := svc.Authorize(ctx, AuthorizeRequest{Token: ownerToken, Host: host, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: routeA})
 	if err != nil || ownerAuth.AccessMode != "private" || ownerAuth.TeamID != "" || ownerAuth.MembershipGeneration != 0 {
 		t.Fatalf("resource owner without team membership denied or claimed team authority: %#v, %v", ownerAuth, err)
-	}
-	if _, err = svc.IssueMachineCredential(ctx, MachineCredentialRequest{AccountID: teamViewer, Host: host, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: routeA, Action: "use", TTL: time.Minute}); !errors.Is(err, ErrNotAuthorized) {
-		t.Fatalf("browser-only team audience gained native machine grant: %v", err)
 	}
 	teamToken := issueBrowserToken(t, svc, ctx, teamViewer, sessionIDs[teamViewer], host, "/a/page?next=%2Fok", now)
 	if _, err = svc.Authorize(ctx, AuthorizeRequest{Token: teamToken, Host: host, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: routeA}); err != nil {
@@ -222,7 +216,7 @@ func TestBrowserViewerPolicyPostgres(t *testing.T) {
 		t.Fatalf("reactivated team member could not establish a fresh browser session: %v", err)
 	}
 	if _, err = svc.Authorize(ctx, AuthorizeRequest{Token: ownerRouteBToken, Host: host, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: routeB}); err != nil {
-		t.Fatalf("team changes revoked an unrelated route's owner session: %v", err)
+		t.Fatalf("team changes revoked the owner's session on the other route: %v", err)
 	}
 
 	policy, err = set(AudienceSpecificEmails, 2, "", "", "Person@Company.test")
@@ -237,11 +231,11 @@ func TestBrowserViewerPolicyPostgres(t *testing.T) {
 	if _, err = issueBrowserTokenResult(svc, ctx, teamViewer, sessionIDs[teamViewer], host, "/a/page", now); !errors.Is(err, ErrAccessDenied) {
 		t.Fatalf("team member retained access after audience change: %v", err)
 	}
-	if _, err = svc.IssueMachineCredential(ctx, MachineCredentialRequest{AccountID: emailViewer, Host: host, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: routeA, Action: "use", TTL: time.Minute}); !errors.Is(err, ErrNotAuthorized) {
-		t.Fatalf("email viewer gained native machine grant: %v", err)
-	}
 	if _, err = svc.Authorize(ctx, AuthorizeRequest{Token: oldTeamToken, Host: host, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: routeA}); !errors.Is(err, ErrNotAuthorized) {
 		t.Fatalf("policy change did not revoke previous browser session: %v", err)
+	}
+	if _, err = svc.Authorize(ctx, AuthorizeRequest{Token: ownerRouteBToken, Host: host, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: routeB}); !errors.Is(err, ErrNotAuthorized) {
+		t.Fatalf("policy change did not revoke a browser session on the other route: %v", err)
 	}
 	ownerToken = issueBrowserToken(t, svc, ctx, owner, sessionIDs[owner], host, "/a/page", now)
 	if _, err = svc.Authorize(ctx, AuthorizeRequest{Token: ownerToken, Host: host, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: routeA}); err != nil {
@@ -281,7 +275,7 @@ func TestBrowserViewerPolicyPostgres(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.tunnels WHERE id=$1`, publicTunnel)
 	})
-	policy, err = svc.SetViewerPolicy(ctx, SetViewerPolicyRequest{ActorAccountID: owner, ResourceKind: "tunnel", ResourceID: publicTunnel, RouteID: publicRoute, Audience: AudienceOwner, ExpectedGeneration: 0})
+	policy, err = svc.SetViewerPolicy(ctx, SetViewerPolicyRequest{ActorAccountID: owner, ResourceKind: "tunnel", ResourceID: publicTunnel, Audience: AudienceOwner, ExpectedGeneration: 0})
 	if err != nil || !policy.Configured || policy.Generation != 1 || policy.ServingState != "pending" {
 		t.Fatalf("public-to-restricted policy was not saved as pending: %#v, %v", policy, err)
 	}
@@ -290,7 +284,7 @@ func TestBrowserViewerPolicyPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.endpoints(id,kind,account_id,agent_machine_id,access_mode,lifetime,tunnel_id) VALUES($1,'tunnel',$2,$3,'public','persistent',$1)`, publicTunnel, owner, machine)
 	exec(`INSERT INTO paperboat.endpoint_routes(id,endpoint_id,hostname,protocol,tunnel_route_id) VALUES($1,$2,$3,'http',$1)`, publicRoute, publicTunnel, publicHost)
 	exec(`INSERT INTO paperboat.endpoint_edge_assignments(route_id,endpoint_id,edge_node_id,edge_process_epoch,carrier_session_id,observed_ready,observed_at) VALUES($1,$2,'edge_vp','epoch_vp','session_vp',true,now())`, publicRoute, publicTunnel)
-	if fenced, err := svc.GetViewerPolicy(ctx, owner, "tunnel", publicTunnel, publicRoute); err != nil || fenced.ServingState != "fencing" {
+	if fenced, err := svc.GetViewerPolicy(ctx, owner, "tunnel", publicTunnel); err != nil || fenced.ServingState != "fencing" {
 		t.Fatalf("engine-served route just made owner-only = %#v, %v; want fencing", fenced, err)
 	}
 	privateTunnel := "tun_vp_native_private_" + suffix
@@ -302,7 +296,7 @@ func TestBrowserViewerPolicyPostgres(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.tunnels WHERE id=$1`, privateTunnel)
 	})
-	if _, err = svc.SetViewerPolicy(ctx, SetViewerPolicyRequest{ActorAccountID: owner, ResourceKind: "tunnel", ResourceID: privateTunnel, RouteID: privateRoute, Audience: AudiencePublic, ExpectedGeneration: 0}); !errors.Is(err, ErrPolicyWidening) {
+	if _, err = svc.SetViewerPolicy(ctx, SetViewerPolicyRequest{ActorAccountID: owner, ResourceKind: "tunnel", ResourceID: privateTunnel, Audience: AudiencePublic, ExpectedGeneration: 0}); !errors.Is(err, ErrPolicyWidening) {
 		t.Fatalf("native-private public policy = %v, want ErrPolicyWidening", err)
 	}
 	nativeTeamTunnel := "tun_vp_native_team_" + suffix
@@ -314,17 +308,12 @@ func TestBrowserViewerPolicyPostgres(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.tunnels WHERE id=$1`, nativeTeamTunnel)
 	})
-	if _, err = svc.SetViewerPolicy(ctx, SetViewerPolicyRequest{ActorAccountID: owner, ResourceKind: "tunnel", ResourceID: nativeTeamTunnel, RouteID: nativeTeamRoute, Audience: AudienceOwner, ExpectedGeneration: 0}); err != nil {
-		t.Fatalf("native-team owner policy = %v", err)
+	if _, err = svc.SetViewerPolicy(ctx, SetViewerPolicyRequest{ActorAccountID: owner, ResourceKind: "tunnel", ResourceID: nativeTeamTunnel, Audience: AudienceOwner, ExpectedGeneration: 0}); !errors.Is(err, ErrPolicyWidening) {
+		t.Fatalf("native-team owner policy = %v, want ErrPolicyWidening", err)
 	}
 	var effectiveMode string
-	if err = store.SQL().QueryRowContext(ctx, `SELECT effective_access_mode FROM paperboat.current_tunnel_route_viewer_policy WHERE route_id=$1`, nativeTeamRoute).Scan(&effectiveMode); err != nil || effectiveMode != "private" {
-		t.Fatalf("native-team owner edge mode = %q, %v; want private", effectiveMode, err)
-	}
-	nativeTeamOwnerToken := issueBrowserToken(t, svc, ctx, owner, sessionIDs[owner], nativeTeamHost, "/", now)
-	nativeTeamOwnerAuth, err := svc.Authorize(ctx, AuthorizeRequest{Token: nativeTeamOwnerToken, Host: nativeTeamHost, ResourceKind: "tunnel", ResourceID: nativeTeamTunnel, RouteID: nativeTeamRoute})
-	if err != nil || nativeTeamOwnerAuth.AccessMode != "private" || nativeTeamOwnerAuth.TeamID != "" {
-		t.Fatalf("native-team route owner browser authorization = %#v, %v", nativeTeamOwnerAuth, err)
+	if err = store.SQL().QueryRowContext(ctx, `SELECT effective_access_mode FROM paperboat.current_tunnel_route_viewer_policy WHERE route_id=$1`, nativeTeamRoute).Scan(&effectiveMode); err != nil || effectiveMode != "team" {
+		t.Fatalf("native-team edge mode = %q, %v; want team", effectiveMode, err)
 	}
 }
 

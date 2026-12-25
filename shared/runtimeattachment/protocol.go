@@ -9,22 +9,16 @@ import (
 const Schema = "paperboat.runtime-carrier/v1"
 const RouteKind = "runtime_https_wss"
 
-// Endpoint route kinds and capabilities (PLAN 3a). An agent advertises CapabilityEndpoints in
-// Request.Capabilities and an edge in EdgeRequest.Capabilities; the server sends endpoint routes
-// to an edge only when both did.
+// Capabilities (PLAN 3a). An agent advertises them in Request.Capabilities and an edge in EdgeRequest.Capabilities; the
+// server sends tunnel routes to an edge only when both did.
 const (
-	EndpointPublicRouteKind     = "preview_public_https_wss"
-	EndpointRestrictedRouteKind = "preview_private_https_wss"
-	CapabilityEndpoints         = "endpoints"
+	// CapabilityEndpoints: the agent serves its tunnels' routes on its runtime carriers.
+	CapabilityEndpoints = "endpoints"
 	// CapabilityTunnelEndpoints (with CapabilityEndpoints): an agent serves its tunnels' routes on
 	// its runtime carriers, and an edge serves tunnel routes whose replica is an agent's runtime
 	// carrier. A tunnel moves onto the engine only when its agent and every edge it holds carriers
 	// to advertise it; until then it keeps its own connector.
 	CapabilityTunnelEndpoints = "tunnel_endpoints"
-	// CapabilityEndpointDeltas (edges only, with CapabilityEndpoints): the edge takes its endpoint
-	// routes only from the endpoint pull, as a full snapshot or as the changes since a cursor, and
-	// the full runtime pull leaves them out (scale matrix: no full re-send per poll).
-	CapabilityEndpointDeltas = "endpoint_deltas"
 )
 
 // DrainLimit bounds how long a retiring generation (pb update) keeps serving what it already holds, as
@@ -49,10 +43,9 @@ const HostPath = "/v1/runtime/carrier-attachment"
 const EdgePullPath = "/v1/edge/runtime/carrier-admissions"
 const EdgeObservePath = "/v1/edge/runtime/carrier-observations"
 
-// EdgeEndpointPullPath returns only the endpoint routes of an edge's runtime snapshot (PLAN 3a). It
-// is small, so an edge pulls it at its preview interval and a new preview or tunnel route is
-// admitted within a second instead of waiting for the next full runtime pull.
-const EdgeEndpointPullPath = "/v1/edge/runtime/endpoint-admissions"
+// EdgeTunnelChangesPath is held until a tunnel route assigned to the asking edge changes (TunnelChanges), so a new tunnel is
+// served everywhere at once instead of at each edge's next pull of its routes.
+const EdgeTunnelChangesPath = "/v1/edge/runtime/tunnel-changes"
 
 // HostTunnelsPath returns, to an agent that serves tunnel endpoints, its tunnels on the engine with
 // their active config snapshots (the routes and their origins), so it can forward their streams.
@@ -92,9 +85,31 @@ type EngineTunnel struct {
 	// RouteGenerations are the current generations an inspector credential binds a capture to; the agent stamps
 	// them on each route's captures so replay authorizes.
 	RouteGenerations map[string]uint64 `json:"route_generations"`
-	// Snapshot is the tunnel's active config snapshot (paperboat.preview-tunnel/v1), as a
+	// Snapshot is the tunnel's active config snapshot (paperboat.tunnel/v1), as a
 	// connector would receive it.
 	Snapshot json.RawMessage `json:"snapshot"`
+	// Lease is set while the tunnel is temporary: the machine serves it only as long as its owner runs here.
+	Lease *TunnelLease `json:"lease,omitempty"`
+}
+
+// TunnelLease says who on the machine holds a temporary tunnel open and until when.
+type TunnelLease struct {
+	// AccountID owns the tunnel; Generation is the tunnel's, for the request that ends it.
+	AccountID        string       `json:"account_id"`
+	Generation       int64        `json:"generation"`
+	OwnerSessionID   string       `json:"owner_session_id"`
+	OwnerSessionKind string       `json:"owner_session_kind"`
+	LeaseDeadline    time.Time    `json:"lease_deadline"`
+	UserDeadline     *time.Time   `json:"user_deadline,omitempty"`
+	Lazy             *LazyBinding `json:"lazy,omitempty"`
+}
+
+// LazyBinding pins an on-demand tunnel to the policy, installation and daemon start it was opened for.
+type LazyBinding struct {
+	PolicyID               string `json:"policy_id"`
+	PolicyGeneration       int64  `json:"policy_generation"`
+	InstallationGeneration int64  `json:"installation_generation"`
+	BootID                 string `json:"boot_id"`
 }
 
 type EdgeCandidate struct {
@@ -154,19 +169,22 @@ type Binding struct {
 	MachineIdentityThumbprint            string `json:"machine_identity_thumbprint"`
 }
 type Admission struct {
-	Schema               string    `json:"schema"`
-	Binding              Binding   `json:"binding"`
-	AttachmentGeneration uint64    `json:"attachment_generation"`
-	ConfigContentHash    string    `json:"config_content_hash"`
-	EdgeEndpoints        []string  `json:"edge_endpoints"`
-	Hostname             string    `json:"hostname"`
-	RouteKind            string    `json:"route_kind"`
-	RouteRevision        uint64    `json:"route_revision"`
-	ExpiresAt            time.Time `json:"expires_at"`
-	// Endpoint routes (PLAN 3a) ride on the agent's runtime carrier: same Binding identity, their
-	// own route id, hostname and kind (EndpointPublicRouteKind or EndpointRestrictedRouteKind).
-	EndpointID string `json:"endpoint_id,omitempty"`
-	AccessMode string `json:"access_mode,omitempty"`
+	Schema               string   `json:"schema"`
+	Binding              Binding  `json:"binding"`
+	AttachmentGeneration uint64   `json:"attachment_generation"`
+	ConfigContentHash    string   `json:"config_content_hash"`
+	EdgeEndpoints        []string `json:"edge_endpoints"`
+	// EdgeAddress is where the server verified a workspace's own edge answers: dialed before the host of EdgeEndpoints, which TLS
+	// still verifies (as peernetwork.RegionalNode does for relays). Empty for Paperboat's edges.
+	EdgeAddress   string    `json:"edge_address,omitempty"`
+	Hostname      string    `json:"hostname"`
+	RouteKind     string    `json:"route_kind"`
+	RouteRevision uint64    `json:"route_revision"`
+	ExpiresAt     time.Time `json:"expires_at"`
+	// Draining: the machine moved to other edges and this carrier is kept only for what it already serves, for at most
+	// DrainLimit. The edge sends new visitors to the others. The server says it explicitly and only for a move: a
+	// carrier it stops listing (revoked, removed, deleted, ended) is cut at once.
+	Draining bool `json:"draining,omitempty"`
 }
 type HostAdmission struct {
 	Admission
@@ -181,9 +199,6 @@ type HostAdmission struct {
 	TerminalEdgeNodeIDs    []string `json:"terminal_edge_node_ids"`
 	ActiveEdgeNodeID       string   `json:"active_edge_node_id,omitempty"`
 	ActiveEdgeProcessEpoch string   `json:"active_edge_process_epoch,omitempty"`
-	// EndpointsServed: every edge of this attachment admits endpoint routes, so the agent serves
-	// its previews as endpoint routes on these carriers (PLAN 3a).
-	EndpointsServed bool `json:"endpoints_served,omitempty"`
 	// TunnelEndpointsServed: every edge of this attachment also serves tunnel routes on these
 	// carriers, so the agent serves its tunnels here instead of running their connectors.
 	TunnelEndpointsServed bool `json:"tunnel_endpoints_served,omitempty"`
@@ -207,23 +222,40 @@ type Observation struct {
 	SessionID            string `json:"session_id"`
 	Ready                bool   `json:"ready"`
 }
+
+// ObservationAnswer names the reported routes whose observation the server did not store: their carrier or assignment was
+// replaced, or is not valid yet. The edge reports them again; every other one is reported again only when it changes.
+type ObservationAnswer struct {
+	StaleRouteIDs []string `json:"stale_route_ids"`
+}
+
 type EdgeRequest struct {
 	NodeID       string        `json:"edge_node_id"`
 	ProcessEpoch string        `json:"process_epoch"`
 	Observations []Observation `json:"observations,omitempty"`
 	Capabilities []string      `json:"capabilities,omitempty"`
-	// Since, on an endpoint pull with CapabilityEndpointDeltas, is the cursor of the edge's last
-	// endpoint answer: the server answers only what changed since it. Empty asks for a full set.
+	// Since is the cursor of the edge's last answer of the same pull: the server answers only what changed since it. Empty
+	// asks for a full set.
 	Since string `json:"since,omitempty"`
-	// Page continues a paged endpoint answer (the Next of its previous page).
-	Page string `json:"page,omitempty"`
-	// WaitMilliseconds, on a delta endpoint pull, asks the server to hold an answer that has nothing to report for
-	// up to this long, until a write to the edge's assignments (0..MaximumEndpointWaitMilliseconds).
+	// WaitMilliseconds, on a tunnel change pull, asks the server to hold an answer that has nothing to report for
+	// up to this long, until a write to the edge's assignments (0..MaximumChangeWaitMilliseconds).
 	WaitMilliseconds int64 `json:"wait_ms,omitempty"`
 }
 
-// MaximumEndpointWaitMilliseconds bounds EdgeRequest.WaitMilliseconds.
-const MaximumEndpointWaitMilliseconds = 25000
+// MaximumChangeWaitMilliseconds bounds EdgeRequest.WaitMilliseconds.
+const MaximumChangeWaitMilliseconds = 25000
+
+// TunnelChanges answers a tunnel change pull: which tunnel routes assigned to this edge changed since the cursor, so the
+// edge reads those routes at once. Everything (a new or old cursor, or too many changes to name) means all of them.
+type TunnelChanges struct {
+	Schema     string   `json:"schema"`
+	Cursor     string   `json:"cursor"`
+	Everything bool     `json:"everything"`
+	RouteIDs   []string `json:"route_ids"`
+}
+
+// MaximumChangedRoutes is how many routes a TunnelChanges names.
+const MaximumChangedRoutes = 256
 
 // Snapshot requires an explicit admissions array, including when empty.
 // A nil pointer identifies an absent/null incomplete snapshot on decode.
@@ -231,40 +263,14 @@ type Snapshot struct {
 	Schema     string       `json:"schema"`
 	Complete   bool         `json:"complete"`
 	Admissions *[]Admission `json:"admissions"`
-	// Only for an edge with CapabilityEndpointDeltas (edges decode strictly): endpoint routes come
-	// as Carriers (each carrier's admission once, its routes compact) instead of Admissions, in pages
-	// of bounded size: Next, when set, is sent back as Page for the rest of this answer. Cursor is
-	// sent back as Since next time. An answer with Complete false is a delta: carriers' routes are
-	// added or replaced, RemovedRouteIDs dropped, and every kept endpoint admission now expires at
-	// ExpiresAt.
-	Carriers        *[]EndpointCarrier `json:"carriers,omitempty"`
-	Next            string             `json:"next,omitempty"`
-	Cursor          string             `json:"cursor,omitempty"`
-	RemovedRouteIDs []string           `json:"removed_route_ids,omitempty"`
-	ExpiresAt       *time.Time         `json:"expires_at,omitempty"`
-	// TunnelsChangedAt (first page of a delta answer) is when this edge's newest tunnel assignment
-	// changed within the delta window; tunnel routes are not in Carriers, so the edge pulls its
-	// route snapshot when the value is new to it.
-	TunnelsChangedAt string `json:"tunnels_changed_at,omitempty"`
+	// Cursor is sent back as Since next time. An answer with Complete false is a delta: Admissions are added or replaced,
+	// RemovedRouteIDs dropped, and every kept admission now expires at ExpiresAt.
+	Cursor          string     `json:"cursor,omitempty"`
+	RemovedRouteIDs []string   `json:"removed_route_ids,omitempty"`
+	ExpiresAt       *time.Time `json:"expires_at,omitempty"`
 }
 
-// ValidEdgeCapabilities accepts what an edge may advertise: nothing, or CapabilityEndpoints with
-// any of CapabilityTunnelEndpoints and CapabilityEndpointDeltas, each at most once.
-func ValidEdgeCapabilities(values []string) bool {
-	if len(values) == 0 {
-		return true
-	}
-	seen := map[string]bool{}
-	for _, value := range values {
-		if seen[value] || value != CapabilityEndpoints && value != CapabilityTunnelEndpoints && value != CapabilityEndpointDeltas {
-			return false
-		}
-		seen[value] = true
-	}
-	return seen[CapabilityEndpoints]
-}
-
-// ValidCapabilities accepts what an agent may advertise: no capabilities, CapabilityEndpoints, or
+// ValidCapabilities accepts what an agent or an edge may advertise: no capabilities, CapabilityEndpoints, or
 // CapabilityEndpoints with CapabilityTunnelEndpoints, each at most once.
 func ValidCapabilities(values []string) bool {
 	switch len(values) {
@@ -287,60 +293,4 @@ func HasCapability(values []string, capability string) bool {
 		}
 	}
 	return false
-}
-
-// EndpointCarrier is one agent runtime carrier's endpoint routes in a grouped endpoint answer: the
-// carrier's admission once (its route fields empty) and each route's own fields.
-type EndpointCarrier struct {
-	Carrier Admission       `json:"carrier"`
-	Routes  []EndpointRoute `json:"routes"`
-}
-
-// EndpointRoute is what differs between the endpoint routes of one carrier.
-type EndpointRoute struct {
-	RouteID              string `json:"route_id"`
-	Revision             uint64 `json:"revision"`
-	AttachmentGeneration uint64 `json:"attachment_generation"`
-	Hostname             string `json:"hostname"`
-	EndpointID           string `json:"endpoint_id"`
-	AccessMode           string `json:"access_mode"`
-}
-
-// Admissions expands the carrier's routes into full endpoint admissions.
-func (c EndpointCarrier) Admissions() []Admission {
-	out := make([]Admission, 0, len(c.Routes))
-	for _, r := range c.Routes {
-		a := c.Carrier
-		a.EdgeEndpoints = append([]string(nil), c.Carrier.EdgeEndpoints...)
-		a.Binding.RouteID, a.Binding.RouteGeneration = r.RouteID, r.Revision
-		a.RouteRevision, a.AttachmentGeneration = r.Revision, r.AttachmentGeneration
-		a.Hostname, a.EndpointID, a.AccessMode = r.Hostname, r.EndpointID, r.AccessMode
-		a.RouteKind = EndpointPublicRouteKind
-		if r.AccessMode != "public" {
-			a.RouteKind = EndpointRestrictedRouteKind
-		}
-		out = append(out, a)
-	}
-	return out
-}
-
-// GroupEndpointAdmissions groups endpoint admissions by carrier session, keeping their order.
-func GroupEndpointAdmissions(admissions []Admission) []EndpointCarrier {
-	var out []EndpointCarrier
-	index := map[string]int{}
-	for _, a := range admissions {
-		key := a.Binding.SessionID + "\x00" + a.Binding.EdgeProcessEpoch
-		i, ok := index[key]
-		if !ok {
-			carrier := a
-			carrier.Binding.RouteID, carrier.Binding.RouteGeneration = "", 0
-			carrier.RouteRevision, carrier.AttachmentGeneration = 0, 0
-			carrier.Hostname, carrier.EndpointID, carrier.AccessMode, carrier.RouteKind = "", "", "", ""
-			out = append(out, EndpointCarrier{Carrier: carrier})
-			i = len(out) - 1
-			index[key] = i
-		}
-		out[i].Routes = append(out[i].Routes, EndpointRoute{RouteID: a.Binding.RouteID, Revision: a.RouteRevision, AttachmentGeneration: a.AttachmentGeneration, Hostname: a.Hostname, EndpointID: a.EndpointID, AccessMode: a.AccessMode})
-	}
-	return out
 }

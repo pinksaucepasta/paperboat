@@ -14,7 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
-// F21-02: a private preview/tunnel binding carries the server's expiry. With the host's clock 10 min ahead,
+// F21-02: a private tunnel binding carries the server's expiry. With the host's clock 10 min ahead,
 // a binding with a minute left was refused before the target dial; 10 min behind, an expired one was let in.
 func TestNativePrivateBindingIsJudgedOnTheServerClock(t *testing.T) {
 	t.Cleanup(func() { serverclock.Observe(time.Now().UTC().Format(http.TimeFormat), time.Now(), time.Now()) })
@@ -22,7 +22,7 @@ func TestNativePrivateBindingIsJudgedOnTheServerClock(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			serverclock.Observe(time.Now().Add(-hostAhead).UTC().Format(http.TimeFormat), time.Now(), time.Now())
 			for state, expires := range map[string]time.Time{"fresh": serverclock.Now().Add(time.Minute), "expired": serverclock.Now().Add(-time.Minute)} {
-				binding := nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "tunnel", ResourceID: "tun_1", ResourceGeneration: 1, RouteID: "route_1", RouteGeneration: 1, TargetGeneration: 1, OwnerEndpointID: "machine_1", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:5432", ExpiresAt: expires.UTC()}
+				binding := fencedBinding(nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "machine_service", ResourceID: "tun_1", ResourceGeneration: 1, RouteID: "route_1", RouteGeneration: 1, TargetGeneration: 1, OwnerEndpointID: "machine_1", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:5432", ExpiresAt: expires.UTC()})
 				target, _ := json.Marshal(binding)
 				if _, err := nativeprivate.Decode(target, serverclock.Now()); state == "expired" && !errors.Is(err, nativeprivate.ErrExpired) {
 					t.Fatalf("expired binding error = %v, want nativeprivate.ErrExpired", err)

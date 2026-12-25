@@ -75,7 +75,11 @@ func (c *usageObservedCarrier) lostPath() {
 	c.authority.mu.Lock()
 	r := c.authority.recovery
 	c.authority.mu.Unlock()
-	if r != nil && r.repair.CompareAndSwap(false, true) {
+	if r == nil {
+		return
+	}
+	news := r.lostRelay(c.node.NodeID)
+	if r.repair.CompareAndSwap(false, true) || news {
 		r.poke()
 	}
 }

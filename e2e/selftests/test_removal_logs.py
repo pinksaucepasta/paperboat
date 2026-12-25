@@ -298,7 +298,7 @@ class EveryRemoval(unittest.TestCase):
         device.keep_logs = lambda box, what, force=False: removal_logs.save(t, box, what, force)
         device.installed()
         self.assertEqual(device.uninstall().code, 0)
-        self.assertIn('uninstall --confirmation', sent[-1])
+        self.assertIn('uninstall --yes', sent[-1])
         self.assertIn('ssh is slow', ' '.join(t.notes.values()))
 
 

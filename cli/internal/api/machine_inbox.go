@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,18 +13,23 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
+	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 // A machine's Inbox as the app reads it: the server signs a native stream to the machine and one single-use credential
 // per operation; the app sends each request to the machine itself, directly or relayed, never through an edge (the
 // console reads it through the server). Everything the server and the machine send is checked, ids and names included.
 const (
-	MaxMachineInboxItems    = 200     // the machine's newest-first page
-	MaxMachineInboxDownload = 2 << 30 // the most the app downloads from an Inbox
-	MaxMachineInboxBatch    = 20      // credentials one call signs: few enough to use before they expire (90 s)
-	machineInboxListBytes   = 1 << 20
-	machineInboxNameBytes   = 1024
+	MaxMachineInboxItems       = 200     // the machine's newest-first page
+	MaxMachineInboxDownload    = 2 << 30 // the most the app downloads from an Inbox
+	MaxMachineInboxBatch       = 20      // credentials one call signs: few enough to use before they expire (90 s)
+	machineInboxListBytes      = 1 << 20
+	maxMachineInboxFolderItems = 1000 // one level of a folder in it
+	machineInboxNameBytes      = 1024
 )
 
 var machineInboxFileID = lazyre.New(`^[0-9a-f]{16}$`)
@@ -44,18 +50,21 @@ var ErrMachineInboxTooLarge = fmt.Errorf("%w: the file is over the download limi
 // ValidMachineInboxFileID reports whether id has the form the server gives Inbox files.
 func ValidMachineInboxFileID(id string) bool { return machineInboxFileID.MatchString(id) }
 
+// MachineInboxFile is a file or folder in a machine's Inbox; Items is what a folder holds itself, counted up to 1000.
 type MachineInboxFile struct {
 	ID         string    `json:"id"`
 	Name       string    `json:"name"`
 	Size       int64     `json:"size"`
 	ReceivedAt time.Time `json:"received_at"`
+	Folder     bool      `json:"folder"`
+	Items      int       `json:"items"`
 }
 
 func machineInboxPath(machineID string) string {
 	return "/v1/machines/" + url.PathEscape(machineID) + "/inbox"
 }
 
-// MachineInboxCredential is one single-use Inbox operation on one machine (and one file, except a listing).
+// MachineInboxCredential is one single-use Inbox operation on one machine (and one file or folder, except a listing).
 type MachineInboxCredential struct {
 	FileID      string    `json:"file_id"`
 	OperationID string    `json:"operation_id"`
@@ -69,15 +78,15 @@ type MachineInboxAccess struct {
 	Credentials []MachineInboxCredential `json:"credentials"`
 }
 
-// MachineInboxNative is POST /v1/machines/{id}/inbox/native: operation "list" with no files, or "read" or "delete"
-// with up to MaxMachineInboxBatch files. Credentials come back in the order of fileIDs.
+// MachineInboxNative is POST /v1/machines/{id}/inbox/native: operation "list" with no files, or "read", "delete" or
+// "send" with up to MaxMachineInboxBatch files. Credentials come back in the order of fileIDs.
 func (c *Client) MachineInboxNative(ctx context.Context, machineID, operation string, fileIDs []string) (MachineInboxAccess, error) {
 	want := fileIDs
 	if operation == "list" {
 		want = []string{""}
 	}
-	if operation != "list" && operation != "read" && operation != "delete" || operation == "list" && len(fileIDs) != 0 || len(want) == 0 || len(want) > MaxMachineInboxBatch {
-		return MachineInboxAccess{}, fmt.Errorf("name list, or read or delete with 1 to %d files", MaxMachineInboxBatch)
+	if operation != "list" && operation != "read" && operation != "delete" && operation != "send" || operation == "list" && len(fileIDs) != 0 || len(want) == 0 || len(want) > MaxMachineInboxBatch {
+		return MachineInboxAccess{}, fmt.Errorf("name list, or read, delete or send with 1 to %d files", MaxMachineInboxBatch)
 	}
 	if !machineInboxMachineID.MatchString(machineID) {
 		return MachineInboxAccess{}, fmt.Errorf("%w: machine id", ErrMachineInboxInvalid)
@@ -109,7 +118,7 @@ func (c *Client) MachineInboxNative(ctx context.Context, machineID, operation st
 
 // machineInboxCall sends one Inbox operation to the machine's own Inbox routes over h, the native stream to it. A
 // refusal comes back as an *APIError with the machine's code.
-func machineInboxCall(ctx context.Context, h *http.Client, method, machineID string, credential MachineInboxCredential, extra http.Header) (*http.Response, error) {
+func machineInboxCall(ctx context.Context, h *http.Client, method, machineID string, credential MachineInboxCredential, query url.Values, extra http.Header, body io.Reader) (*http.Response, error) {
 	if !machineInboxMachineID.MatchString(machineID) {
 		return nil, fmt.Errorf("%w: machine id", ErrMachineInboxInvalid)
 	}
@@ -117,7 +126,11 @@ func machineInboxCall(ctx context.Context, h *http.Client, method, machineID str
 	if credential.FileID != "" {
 		path += "/" + credential.FileID
 	}
-	req, err := http.NewRequestWithContext(ctx, method, "https://"+machineID+path, nil)
+	target := "https://" + machineID + path
+	if len(query) > 0 {
+		target += "?" + query.Encode()
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, body)
 	if err != nil {
 		return nil, err
 	}
@@ -148,30 +161,45 @@ func machineInboxCall(ctx context.Context, h *http.Client, method, machineID str
 
 // MachineInbox lists the newest files in a machine's Inbox and its total.
 func MachineInbox(ctx context.Context, h *http.Client, machineID string, credential MachineInboxCredential) ([]MachineInboxFile, int, error) {
-	resp, err := machineInboxCall(ctx, h, http.MethodGet, machineID, credential, nil)
+	files, total, _, err := machineInboxListing(ctx, h, machineID, credential, nil, MaxMachineInboxItems)
+	return files, total, err
+}
+
+// MachineInboxFolder lists one level of the folder credential names, at any depth of the Inbox. leftOut says the folder
+// holds links, which are not listed.
+func MachineInboxFolder(ctx context.Context, h *http.Client, machineID string, credential MachineInboxCredential) (files []MachineInboxFile, total int, leftOut bool, err error) {
+	if !ValidMachineInboxFileID(credential.FileID) {
+		return nil, 0, false, fmt.Errorf("%w: file id", ErrMachineInboxInvalid)
+	}
+	return machineInboxListing(ctx, h, machineID, credential, url.Values{"folder": {""}}, maxMachineInboxFolderItems)
+}
+
+func machineInboxListing(ctx context.Context, h *http.Client, machineID string, credential MachineInboxCredential, query url.Values, most int) ([]MachineInboxFile, int, bool, error) {
+	resp, err := machineInboxCall(ctx, h, http.MethodGet, machineID, credential, query, nil, nil)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, false, err
 	}
 	defer resp.Body.Close()
 	var out struct {
-		Total *int                `json:"total"`
-		Items *[]MachineInboxFile `json:"items"`
+		Total   *int                `json:"total"`
+		Items   *[]MachineInboxFile `json:"items"`
+		LeftOut bool                `json:"left_out"`
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, machineInboxListBytes+1))
 	if err != nil {
-		return nil, 0, fmt.Errorf("read the machine's Inbox list: %w", err)
+		return nil, 0, false, fmt.Errorf("read the machine's Inbox list: %w", err)
 	}
-	if len(body) > machineInboxListBytes || json.Unmarshal(body, &out) != nil || out.Total == nil || out.Items == nil || len(*out.Items) > MaxMachineInboxItems || *out.Total < len(*out.Items) {
-		return nil, 0, fmt.Errorf("%w: missing or inconsistent total and items", ErrMachineInboxInvalid)
+	if len(body) > machineInboxListBytes || json.Unmarshal(body, &out) != nil || out.Total == nil || out.Items == nil || len(*out.Items) > most || *out.Total < len(*out.Items) {
+		return nil, 0, false, fmt.Errorf("%w: missing or inconsistent total and items", ErrMachineInboxInvalid)
 	}
 	seen := map[string]bool{}
 	for _, f := range *out.Items {
-		if !ValidMachineInboxFileID(f.ID) || seen[f.ID] || f.Name == "" || len(f.Name) > machineInboxNameBytes || !utf8.ValidString(f.Name) || f.Size < 0 || f.ReceivedAt.IsZero() {
-			return nil, 0, fmt.Errorf("%w: a file has an invalid id, name, size or time", ErrMachineInboxInvalid)
+		if !ValidMachineInboxFileID(f.ID) || seen[f.ID] || f.Name == "" || len(f.Name) > machineInboxNameBytes || !utf8.ValidString(f.Name) || f.Size < 0 || f.Items < 0 || f.ReceivedAt.IsZero() {
+			return nil, 0, false, fmt.Errorf("%w: a file has an invalid id, name, size or time", ErrMachineInboxInvalid)
 		}
 		seen[f.ID] = true
 	}
-	return *out.Items, *out.Total, nil
+	return *out.Items, *out.Total, out.LeftOut, nil
 }
 
 // MachineInboxDownload is an open Inbox file. Body starts at Offset of the file's Size bytes (0 unless a resume was
@@ -194,7 +222,7 @@ func MachineInboxContent(ctx context.Context, h *http.Client, machineID string, 
 	if resume > 0 && etag != "" {
 		extra = http.Header{"Range": {fmt.Sprintf("bytes=%d-", resume)}, "If-Range": {etag}}
 	}
-	resp, err := machineInboxCall(ctx, h, http.MethodGet, machineID, credential, extra)
+	resp, err := machineInboxCall(ctx, h, http.MethodGet, machineID, credential, nil, extra, nil)
 	if err != nil {
 		return MachineInboxDownload{}, err
 	}
@@ -224,7 +252,7 @@ func DeleteMachineInboxFile(ctx context.Context, h *http.Client, machineID strin
 	if !ValidMachineInboxFileID(credential.FileID) {
 		return fmt.Errorf("%w: file id", ErrMachineInboxInvalid)
 	}
-	resp, err := machineInboxCall(ctx, h, http.MethodDelete, machineID, credential, nil)
+	resp, err := machineInboxCall(ctx, h, http.MethodDelete, machineID, credential, nil, nil, nil)
 	if err != nil {
 		return err
 	}
@@ -232,31 +260,82 @@ func DeleteMachineInboxFile(ctx context.Context, h *http.Client, machineID strin
 	return resp.Body.Close()
 }
 
-// ShareMachineInboxFile makes a share link (a file preview) for one Inbox file until expiresAt and returns the preview
-// id; the link appears on the preview once the edge routes it (GetPreviewLease).
-func (c *Client) ShareMachineInboxFile(ctx context.Context, machineID, fileID, accessMode string, expiresAt time.Time) (string, error) {
-	if !ValidMachineInboxFileID(fileID) {
-		return "", fmt.Errorf("%w: file id", ErrMachineInboxInvalid)
+// SendMachineInboxFile has the machine send the file or folder credential names itself, as pb send there; it goes on when the
+// app is gone. ask is machinechannel.ActionInboxSend's.
+func SendMachineInboxFile(ctx context.Context, h *http.Client, machineID string, credential MachineInboxCredential, ask machinechannel.Request) (machinechannel.InboxSend, error) {
+	body, err := json.Marshal(ask)
+	if err != nil || !ValidMachineInboxFileID(credential.FileID) {
+		return machinechannel.InboxSend{}, errors.Join(fmt.Errorf("%w: file id", ErrMachineInboxInvalid), err)
 	}
-	key, err := NewPreviewLeaseIdempotencyKey()
+	resp, err := machineInboxCall(ctx, h, http.MethodPost, machineID, credential, nil, nil, bytes.NewReader(body))
 	if err != nil {
+		return machinechannel.InboxSend{}, err
+	}
+	defer resp.Body.Close()
+	var out machinechannel.InboxSend
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<10)).Decode(&out); err != nil || out.State == "" || out.Sent < 0 || out.Size < 0 {
+		return machinechannel.InboxSend{}, errors.Join(fmt.Errorf("%w: the send has no state", ErrMachineInboxInvalid), err)
+	}
+	return out, nil
+}
+
+// ShareMachineInboxFiles makes one share link (a file temporary tunnel) for 1 to 100 files and folders of a machine's Inbox until
+// expiresAt, for these people besides its owner when it is private (allowed), and returns the temporary tunnel id; the link appears on the temporary tunnel once the edge routes it (GetTunnelLease).
+func (c *Client) ShareMachineInboxFiles(ctx context.Context, machineID string, fileIDs []string, accessMode string, allowed []string, expiresAt time.Time) (string, error) {
+	if connectorprotocol.SharedFileIDs(strings.Join(fileIDs, ",")) == nil {
+		return "", fmt.Errorf("%w: file ids", ErrMachineInboxInvalid)
+	}
+	var response TunnelMutation
+	body := map[string]any{"file_ids": fileIDs, "access_mode": strings.ToLower(accessMode), "expires_at": expiresAt.UTC()}
+	if len(allowed) > 0 {
+		body["allowed_emails"] = allowed
+	}
+	if err := c.doRequestMeta(ctx, http.MethodPost, machineInboxPath(machineID)+"/share", body, &response, http.Header{"Idempotency-Key": {"operation_" + uuid.NewString()}}, true, nil); err != nil {
 		return "", err
 	}
-	var response previewLeaseCreateResponse
-	body := map[string]any{"access_mode": strings.ToLower(accessMode), "expires_at": expiresAt.UTC()}
-	if err := c.doRequestMeta(ctx, http.MethodPost, machineInboxPath(machineID)+"/"+fileID+"/share", body, &response, http.Header{"Idempotency-Key": {key}}, true, nil); err != nil {
+	if response.Tunnel.Schema != "" {
+		return response.Tunnel.ID, validateTunnel(response.Tunnel)
+	}
+	if err := validateOperation(&response.Operation, tunnelv1.Kind, response.Operation.ResourceID); err != nil {
 		return "", err
-	}
-	if response.Lease != nil {
-		if err := validatePreviewLease(*response.Lease); err != nil {
-			return "", err
-		}
-		return response.Lease.ID, nil
-	}
-	if response.Operation == nil || validatePreviewLeaseOperation(*response.Operation) != nil {
-		return "", fmt.Errorf("%w: share response has neither lease nor operation", ErrPreviewLeaseInvalid)
 	}
 	return response.Operation.ResourceID, nil
+}
+
+var (
+	// ErrInboxShareNotReady: the link exists, but no edge serves it yet.
+	ErrInboxShareNotReady = errors.New("the share link is not ready yet")
+	// ErrInboxShareEnded: the link ended before it was ready, as when its machine went offline.
+	ErrInboxShareEnded = errors.New("the share link ended before it was ready")
+)
+
+const (
+	inboxShareReadyWait = 30 * time.Second // the console's Share dialog shows the link once the edge routes it
+	inboxShareReadyPoll = time.Second
+)
+
+// WaitInboxShare returns the link ShareMachineInboxFiles made once an edge serves it, after a bounded wait.
+func (c *Client) WaitInboxShare(ctx context.Context, tunnelID string) (TunnelLease, error) {
+	for deadline := time.Now().Add(inboxShareReadyWait); ; {
+		lease, err := c.GetTunnelLease(ctx, tunnelID)
+		if err != nil {
+			return TunnelLease{}, err
+		}
+		if lease.Endpoint != "" && (lease.State == "ready" || lease.State == "origin_unavailable") {
+			return lease, nil
+		}
+		if lease.EndpointState == "ended" {
+			return TunnelLease{}, ErrInboxShareEnded
+		}
+		if time.Now().After(deadline) {
+			return TunnelLease{}, ErrInboxShareNotReady
+		}
+		select {
+		case <-ctx.Done():
+			return TunnelLease{}, errors.Join(ErrInboxShareNotReady, ctx.Err())
+		case <-time.After(inboxShareReadyPoll):
+		}
+	}
 }
 
 // SetFileTransferMode changes only the account's default transfer mode, "automatic" or "unlimited"

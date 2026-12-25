@@ -27,7 +27,7 @@ pb session close <machine> [<session>] [flags]
 ### Options
 
 ```
-      --all    close all sessions in the environment
+      --all    close all sessions on the machine
   -h, --help   help for close
       --json   print JSON
       --yes    do not ask for confirmation

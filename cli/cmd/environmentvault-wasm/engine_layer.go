@@ -93,7 +93,7 @@ func (e *engine) hostLayer(ctx context.Context, r request) (any, error) {
 // authorizeLayerRecipient refuses recipients the control plane may list but this
 // writer must not seal to: Personal scope keys go only to the writer's own
 // account and machine, and Team scope keys only to active members who may read.
-// The host public key itself is validated by SealVaultScopeKey (X25519, not
+// The host public key itself is validated by SealVaultScopeKey (a hybrid key, not
 // low-order); no key is trusted for any other account.
 func authorizeLayerRecipient(account string, c env.VaultScopeClaims, team *teamState, recipient layerRecipient) error {
 	if recipient.MachineID == "" || recipient.RecipientAccount == "" || recipient.HostKeyGeneration == 0 || recipient.InstallationGeneration == 0 {

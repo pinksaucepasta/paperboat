@@ -55,7 +55,7 @@ func TestEnvironmentPasswordVaultGetReturnsConfiguredIssuerBeforeGenesis(t *test
 	ctx := context.WithValue(context.Background(), authContextKey{}, principal{User: auth.User{ID: "account_1"}})
 	result := httptest.NewRecorder()
 	environmentPasswordVaultGet(stub).ServeHTTP(result, httptest.NewRequest(http.MethodGet, "/v1/environment-vault", nil).WithContext(ctx))
-	if result.Code != http.StatusNotFound || !bytes.Contains(result.Body.Bytes(), []byte(`"code":"not_found"`)) ||
+	if result.Code != http.StatusOK || !bytes.Contains(result.Body.Bytes(), []byte(`"vault":null`)) ||
 		!bytes.Contains(result.Body.Bytes(), []byte(`"issuer":"https://control.example"`)) {
 		t.Fatalf("genesis response status=%d body=%s", result.Code, result.Body.String())
 	}
@@ -86,19 +86,14 @@ func TestWriteEnvironmentErrorMapsOnlyPureExpectedFailures(t *testing.T) {
 		{name: "machine capability", err: environment.ErrMachineEnvironmentUnavailable},
 		{name: "version conflict", err: &environment.VersionConflictError{CurrentVersion: 7}},
 		{name: "vault conflict", err: environment.ErrPasswordVaultConflict},
-		{name: "unconfigured", err: &environment.EnvironmentUnconfiguredError{MachineID: "coordinate-marker", HostPublic: "public-key-marker"}},
-		{name: "authority conflict", err: environment.ErrAuthorityConflict},
-		{name: "typed authority conflict", err: &environment.AuthorityConflictError{CurrentID: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},
-		{name: "transition in progress", err: environment.ErrTransitionInProgress},
 		{name: "operation conflict", err: environment.ErrOperationConflict},
 		{name: "key authorization", err: environment.ErrKeyAuthorizationRequired},
-		{name: "authority fork", err: environment.ErrAuthorityFork},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			result := httptest.NewRecorder()
 			writeEnvironmentError(result, httptest.NewRequest(http.MethodPost, "/v1/environment", nil), errors.Join(test.err, operational))
-			if result.Code != http.StatusInternalServerError || bytes.Contains(result.Body.Bytes(), []byte(privateCause)) || bytes.Contains(result.Body.Bytes(), []byte("coordinate-marker")) || bytes.Contains(result.Body.Bytes(), []byte("public-key-marker")) {
+			if result.Code != http.StatusInternalServerError || bytes.Contains(result.Body.Bytes(), []byte(privateCause)) {
 				t.Fatalf("mixed failure status=%d body=%s", result.Code, result.Body.String())
 			}
 		})
@@ -112,7 +107,6 @@ func TestWriteEnvironmentErrorKeepsPureTypedConflictStatus(t *testing.T) {
 		code string
 	}{
 		{name: "version", err: &environment.VersionConflictError{CurrentVersion: 7}, code: "version_conflict"},
-		{name: "authority", err: &environment.AuthorityConflictError{CurrentID: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, code: "authority_conflict"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

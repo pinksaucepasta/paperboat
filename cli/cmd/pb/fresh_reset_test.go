@@ -73,10 +73,6 @@ func isolatedReplacementNote(t *testing.T) string {
 // F1-09: reset is make-before-break. It never removes the old machine record (the new pairing replaces it
 // once it works); it notes the record before anything local is removed.
 func TestFreshEnrollmentResetKeepsTheOldRecordAndNotesItBeforeCleanup(t *testing.T) {
-	hostname, err := os.Hostname()
-	if err != nil {
-		t.Fatal(err)
-	}
 	var order []string
 	ctx := withInstallDependencies(noServer(t, t.Context()), func(d *installDependencies) {
 		d.rememberReplaced = func() (string, error) { order = append(order, "remember"); return "machine_old", nil }
@@ -86,7 +82,7 @@ func TestFreshEnrollmentResetKeepsTheOldRecordAndNotesItBeforeCleanup(t *testing
 	command := freshEnrollmentResetCommand()
 	command.SetContext(ctx)
 	command.SetOut(&output)
-	command.SetArgs([]string{"--confirmation", "RESET PAPERBOAT", "--hostname", hostname, "--enrollment-token-file", freshResetTokenFile(t), "--json"})
+	command.SetArgs([]string{"--yes", "--enrollment-token-file", freshResetTokenFile(t), "--json"})
 	if err := command.Execute(); err != nil {
 		t.Fatal(err)
 	}
@@ -98,10 +94,6 @@ func TestFreshEnrollmentResetKeepsTheOldRecordAndNotesItBeforeCleanup(t *testing
 // F1-09 (soft-a-11051534): a reset that fails at any step names that step, never "could not finish the
 // command", and leaves the old record (no server call) and the note for the next attempt.
 func TestFreshEnrollmentResetFailureNamesTheStepAndKeepsTheOldRecord(t *testing.T) {
-	hostname, err := os.Hostname()
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, test := range []struct {
 		name            string
 		rememberErr     error
@@ -118,7 +110,7 @@ func TestFreshEnrollmentResetFailureNamesTheStepAndKeepsTheOldRecord(t *testing.
 			d.rememberReplaced = func() (string, error) { return "machine_old", test.rememberErr }
 			d.freshCleanup = func(*cobra.Command) error { cleaned = true; return test.cleanupErr }
 		}))
-		command.SetArgs([]string{"--confirmation", "RESET PAPERBOAT", "--hostname", hostname, "--enrollment-token-file", freshResetTokenFile(t), "--json"})
+		command.SetArgs([]string{"--yes", "--enrollment-token-file", freshResetTokenFile(t), "--json"})
 		err := command.Execute()
 		value := classifyCLIJSONError(err)
 		if err == nil || !strings.Contains(value.Message, test.want) || strings.Contains(value.Message, "could not finish the command") {
@@ -289,10 +281,6 @@ func TestPairPassesItsNameToTheEnrollment(t *testing.T) {
 }
 
 func TestFreshEnrollmentResetRequiresCleanupBeforeSuccess(t *testing.T) {
-	hostname, err := os.Hostname()
-	if err != nil {
-		t.Fatal(err)
-	}
 	cleanupCalls := 0
 	command := freshEnrollmentResetCommand()
 	command.SetContext(withInstallDependencies(noRemember(t.Context()), func(d *installDependencies) {
@@ -301,7 +289,7 @@ func TestFreshEnrollmentResetRequiresCleanupBeforeSuccess(t *testing.T) {
 			return errors.New("retained service")
 		}
 	}))
-	command.SetArgs([]string{"--confirmation", "RESET PAPERBOAT", "--hostname", hostname, "--enrollment-token-file", freshResetTokenFile(t), "--json"})
+	command.SetArgs([]string{"--yes", "--enrollment-token-file", freshResetTokenFile(t), "--json"})
 	if err := command.Execute(); err == nil || !strings.Contains(err.Error(), "retained service") {
 		t.Fatalf("reset error = %v", err)
 	}
@@ -311,17 +299,13 @@ func TestFreshEnrollmentResetRequiresCleanupBeforeSuccess(t *testing.T) {
 }
 
 func TestFreshEnrollmentResetReportsOnlyAfterCleanup(t *testing.T) {
-	hostname, err := os.Hostname()
-	if err != nil {
-		t.Fatal(err)
-	}
 	var output bytes.Buffer
 	command := freshEnrollmentResetCommand()
 	command.SetContext(withInstallDependencies(noRemember(t.Context()), func(d *installDependencies) {
 		d.freshCleanup = func(*cobra.Command) error { return nil }
 	}))
 	command.SetOut(&output)
-	command.SetArgs([]string{"--confirmation", "RESET PAPERBOAT", "--hostname", hostname, "--enrollment-token-file", freshResetTokenFile(t), "--json"})
+	command.SetArgs([]string{"--yes", "--enrollment-token-file", freshResetTokenFile(t), "--json"})
 	if err := command.Execute(); err != nil {
 		t.Fatal(err)
 	}
@@ -398,7 +382,7 @@ func TestFreshEnrollmentCleanupIsOneAdminReset(t *testing.T) {
 	// State left without a service (an interrupted uninstall) still refuses, so it is never reused.
 	oldNever := neverInstalled
 	t.Cleanup(func() { neverInstalled = oldNever })
-	failure = &adminclient.Refusal{Message: "Paperboat is not installed on this computer. Run `sudo pb install`.", Cause: hostinstall.ErrNotInstalled}
+	failure = &adminclient.Refusal{Message: "Paperboat is not installed on this computer. Run `pb install`.", Cause: hostinstall.ErrNotInstalled}
 	neverInstalled = func() bool { return true }
 	if err := runFreshEnrollmentCleanup(command); err != nil {
 		t.Fatalf("fresh computer: got %v, want nothing to clear", err)
@@ -451,10 +435,6 @@ func TestFreshEnrollmentCleanupStartsTheContainerService(t *testing.T) {
 }
 
 func TestFreshEnrollmentResetPreservesMatchingResume(t *testing.T) {
-	hostname, err := os.Hostname()
-	if err != nil {
-		t.Fatal(err)
-	}
 	root := t.TempDir()
 	token := "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 	record := bootstrap.NewResumeRecord("https://api.example.test", "public-key", token, "machine", "verifier-012345678901234567890123456789", time.Now().Add(time.Hour))
@@ -469,7 +449,7 @@ func TestFreshEnrollmentResetPreservesMatchingResume(t *testing.T) {
 		d.freshExecutable = func() (string, error) { return "/owned/pb", nil }
 	}))
 	command.SetOut(&output)
-	command.SetArgs([]string{"--confirmation", "RESET PAPERBOAT", "--hostname", hostname, "--enrollment-token-file", tokenFile, "--state-root", root, "--json"})
+	command.SetArgs([]string{"--yes", "--enrollment-token-file", tokenFile, "--state-root", root, "--json"})
 	if err := command.Execute(); err != nil {
 		t.Fatal(err)
 	}

@@ -3,7 +3,7 @@ package runtimeattachment
 import (
 	"errors"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 )
 
 const (
@@ -68,7 +68,7 @@ func cleanupFailure(err error) error {
 }
 
 func carrierFailure(err error) error {
-	if errors.Is(err, preview.ErrMachineAttachmentTrustRequired) || errors.Is(err, preview.ErrMachineAttachmentSessionInvalid) {
+	if errors.Is(err, tunnellease.ErrMachineAttachmentTrustRequired) || errors.Is(err, tunnellease.ErrMachineAttachmentSessionInvalid) {
 		return peerAuthorityFailure(err)
 	}
 	return peerConnectFailure(err)

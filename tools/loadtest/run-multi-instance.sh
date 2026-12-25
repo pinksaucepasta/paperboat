@@ -9,8 +9,8 @@
 #   tools/loadtest/run-multi-instance.sh <paperboat-server binary> <app.load.test> <instances> [test regex]
 #
 # Build both from a clean tree:
-#   (cd server && CGO_ENABLED=0 go build -o paperboat-server ./cmd/paperboat-server \
-#      && CGO_ENABLED=0 go test -c -tags load -o app.load.test ./internal/app/)
+#   (cd server && CGO_ENABLED=0 go build -o paperboat-server ./ee/cmd/paperboat-server \
+#      && CGO_ENABLED=0 go test -c -tags load -o app.load.test ./ee/e2e)
 set -euo pipefail
 # DOCKER="sudo docker" where the user is not in the docker group.
 DOCKER=${DOCKER:-docker}
@@ -47,7 +47,7 @@ upstreams=""
 for i in $(seq 1 "$N"); do
   port=$((18080 + i))
   # Throwaway values: no WorkOS call is on the load paths; the session is seeded directly.
-  PAPERBOAT_ENV=development PAPERBOAT_HTTP_ADDRESS=127.0.0.1:$port PAPERBOAT_DATABASE_DSN=$DSN \
+  PAPERBOAT_ENV=development PAPERBOAT_LOG_LEVEL=debug PAPERBOAT_HTTP_ADDRESS=127.0.0.1:$port PAPERBOAT_DATABASE_DSN=$DSN \
   PAPERBOAT_DOMAIN=example.test PAPERBOAT_PUBLIC_BASE_URL=http://api.example.test PAPERBOAT_BROWSER_LOGIN_ORIGIN=http://console.example.test \
   PAPERBOAT_WORKOS_CLIENT_ID=load-test PAPERBOAT_WORKOS_API_KEY=load-test \
     "$SERVER" serve >"$WORK/server-$i.log" 2>&1 &

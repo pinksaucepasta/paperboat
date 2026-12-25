@@ -26,6 +26,30 @@ func TestDomainLifecycleReportsIssuingTLSAfterDNSVerification(t *testing.T) {
 	}
 }
 
+func TestDomainWithACertificateThatStillServesIsReady(t *testing.T) {
+	later, earlier := sql.NullTime{Time: time.Now().Add(time.Hour), Valid: true}, sql.NullTime{Time: time.Now().Add(-time.Hour), Valid: true}
+	reference, failed := sql.NullString{String: "tcert_1", Valid: true}, sql.NullString{String: "issuer_unavailable", Valid: true}
+	for _, c := range []struct {
+		state     string
+		expires   sql.NullTime
+		reference sql.NullString
+		failure   sql.NullString
+		want      string
+	}{
+		{"renewing", later, reference, failed, "ready"},
+		{"failed", later, reference, failed, "ready"},
+		{"renewing", earlier, reference, failed, "tls_error"},
+		{"failed", earlier, reference, failed, "tls_error"},
+		{"failed", sql.NullTime{}, sql.NullString{}, failed, "tls_error"},
+		{"renewing", sql.NullTime{}, sql.NullString{}, sql.NullString{}, "issuing_tls"},
+	} {
+		row := dbsqlc.TunnelDomain{ConflictState: "clear", CertificateState: c.state, CertificateExpiresAt: c.expires, CertificateReference: c.reference, CertificateFailureCode: c.failure}
+		if got := wireDomainLifecycleState(row, true); got != c.want {
+			t.Errorf("%s until %v: %q, want %q", c.state, c.expires.Time, got, c.want)
+		}
+	}
+}
+
 func TestDNSProviderValidationFailsClosed(t *testing.T) {
 	for _, provider := range []string{"", "generic", "cloudflare", "route53", "google_cloud_dns", "digitalocean", "namecheap"} {
 		if _, err := validateDNSProvider(provider); err != nil {

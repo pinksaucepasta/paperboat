@@ -100,6 +100,7 @@ func TestNoBuildOutsideTestsSetsE2ETestTag(t *testing.T) {
 		"shared/releaseindex/download_host.go": true, "shared/releaseindex/download_host_e2etest.go": true,
 		"cli/tools/tuf-repository/e2e_none.go": true, "cli/tools/tuf-repository/e2e_root.go": true,
 		"tools/device-smoke/update_channel.sh": true, // the throwaway channel for real update rounds builds with the tag on purpose
+		"helper/deploy/test-one-machine.sh":    true, // the same for pbh: its feed and its builds live in the test's temporary folder
 		"tools/ci_reuse.py":                    true, // builds nothing: its package keys pass the tags to go list to name the e2e build's dependencies
 	}
 	if len(found) == 0 {

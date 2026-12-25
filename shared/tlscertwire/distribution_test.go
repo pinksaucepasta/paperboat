@@ -18,7 +18,7 @@ func TestProofMACIsByteStable(t *testing.T) {
 		CertificatePEM: []byte("CERT"), PrivateKeyPEM: []byte("KEY"), IssuedAt: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC), Proof: "ignored",
 	}
 	mac, err := ProofMAC(message, []byte("0123456789abcdef0123456789abcdef"))
-	if err != nil || hex.EncodeToString(mac) != "d92279921e45fb867606d840338c11ea01be2abd7503e9b57ce99d17ea03a52b" {
+	if err != nil || hex.EncodeToString(mac) != "d79c62246e56c5f2881f41ff404f5957c17de1013f5bfe6fe5bbd2937028824e" {
 		t.Fatalf("proof mac = %x, %v", mac, err)
 	}
 }

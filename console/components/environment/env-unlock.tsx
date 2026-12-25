@@ -3,10 +3,10 @@
 import { LockSimpleIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { unlockVault } from "@/lib/envvault/vault"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { EnvRecover } from "@/components/environment/env-recover"
 import { FieldError } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 

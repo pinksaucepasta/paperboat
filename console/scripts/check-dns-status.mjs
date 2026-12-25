@@ -14,36 +14,80 @@ import * as live from "./dns-live.mjs"
 
 const playwright = await import(process.env.PW_MODULE ?? "playwright-core")
 const chromium = playwright.chromium ?? playwright.default.chromium
-const freePort = () => new Promise((resolve) => { const s = net().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => resolve(port)) }) })
+const freePort = () =>
+  new Promise((resolve) => {
+    const s = net().listen(0, "127.0.0.1", () => {
+      const { port } = s.address()
+      s.close(() => resolve(port))
+    })
+  })
 
 if (live.liveMode()) {
   const cfg = live.liveConfig()
   let bad = 0
-  const verdict = (step, ok, detail = "") => { if (!ok) bad++; console.log(`${ok ? "PASS" : "FAIL"}  ${step}${detail ? `  (${detail})` : ""}`) }
+  const verdict = (step, ok, detail = "") => {
+    if (!ok) bad++
+    console.log(`${ok ? "PASS" : "FAIL"}  ${step}${detail ? `  (${detail})` : ""}`)
+  }
   const lbrowser = await live.launch(playwright)
   try {
-    for (const [name, width] of [["desktop", 1440], ["phone", 390]]) {
+    for (const [name, width] of [
+      ["desktop", 1440],
+      ["phone", 390],
+    ]) {
       const context = await live.signedInContext(lbrowser, cfg, { width, height: 900 })
       const { page, panel, why } = await live.openDomainPanel(context, cfg)
       verdict(`live/${name}: the panel of ${cfg.domain} opens`, Boolean(panel), why)
-      if (!panel) { await context.close(); continue }
+      if (!panel) {
+        await context.close()
+        continue
+      }
       const r = await live.readPanel(panel)
-      verdict(`live/${name}: the header pill is a known DNS health`, live.HEALTHS.includes(r.health) && r.healthText === live.LABELS[r.health], `${r.health} ${r.healthText}`)
-      if (cfg.expect) verdict(`live/${name}: the header pill is ${cfg.expect}`, r.health === cfg.expect, String(r.health))
-      verdict(`live/${name}: every record pill is a known status`, r.pills.length > 0 && live.knownPills(r.pills), r.pills.join())
-      verdict(`live/${name}: the header pill agrees with the record pills`, live.healthAgreesWithPills(r.health, r.pills), `${r.health} vs ${r.pills.join()}`)
+      verdict(
+        `live/${name}: the header pill is a known DNS health`,
+        live.HEALTHS.includes(r.health) && r.healthText === live.LABELS[r.health],
+        `${r.health} ${r.healthText}`,
+      )
+      if (cfg.expect)
+        verdict(`live/${name}: the header pill is ${cfg.expect}`, r.health === cfg.expect, String(r.health))
+      verdict(
+        `live/${name}: every record pill is a known status`,
+        r.pills.length > 0 && live.knownPills(r.pills),
+        r.pills.join(),
+      )
+      verdict(
+        `live/${name}: the header pill agrees with the record pills`,
+        live.healthAgreesWithPills(r.health, r.pills),
+        `${r.health} vs ${r.pills.join()}`,
+      )
       // The root-domain record only shows when the domain serves its root (then it is required and has a real status), never as not_checked.
-      verdict(`live/${name}: a root-domain record never shows as not checked`, r.records.filter((x) => x.purpose === "apex_routing").every((x) => x.status && x.status !== "not_checked"), r.records.map((x) => `${x.purpose}:${x.status}`).join())
-      if (r.health === "healthy") verdict(`live/${name}: a healthy domain has no problem notes`, r.notes.length === 0, r.notes.join(" | "))
+      verdict(
+        `live/${name}: a root-domain record never shows as not checked`,
+        r.records.filter((x) => x.purpose === "apex_routing").every((x) => x.status && x.status !== "not_checked"),
+        r.records.map((x) => `${x.purpose}:${x.status}`).join(),
+      )
+      if (r.health === "healthy")
+        verdict(`live/${name}: a healthy domain has no problem notes`, r.notes.length === 0, r.notes.join(" | "))
       // A bad verification record is explained by the domain's own failure message, not a per-record note: only routing records carry notes.
-      if (r.records.some((x) => x.purpose !== "verification" && (x.status === "wrong_address" || x.status === "missing"))) verdict(`live/${name}: a bad routing record is explained by a note`, r.notes.length > 0, r.notes.join(" | "))
-      verdict(`live/${name}: every name and value has a copy button`, r.copies === 2 * r.pills.length, `${r.copies} buttons, ${r.pills.length} records`)
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+      if (
+        r.records.some((x) => x.purpose !== "verification" && (x.status === "wrong_address" || x.status === "missing"))
+      )
+        verdict(`live/${name}: a bad routing record is explained by a note`, r.notes.length > 0, r.notes.join(" | "))
+      verdict(
+        `live/${name}: every name and value has a copy button`,
+        r.copies === 2 * r.pills.length,
+        `${r.copies} buttons, ${r.pills.length} records`,
+      )
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      )
       verdict(`live/${name}: no horizontal overflow`, overflow <= 0, `${overflow}px`)
       if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/dns-live-${name}.png` })
       await context.close()
     }
-  } finally { await lbrowser.close() }
+  } finally {
+    await lbrowser.close()
+  }
   console.log(bad ? `${bad} failed` : "all passed")
   process.exit(bad ? 1 : 0)
 }
@@ -52,27 +96,99 @@ const HOST = "shop.example.test"
 const A = "203.0.113.10"
 const B = "203.0.113.11"
 const STRAY = "198.51.100.7"
-const rec = (name, type, value, purpose, record_status, observed_values, required = purpose !== "apex_routing") =>
-  ({ name, type, value, purpose, required, record_status, observed_values })
-const verification = (status) => rec(`_acme-challenge.${HOST}`, "CNAME", "token.challenge.example.test", "verification", status, status === "pending" ? [] : ["token.challenge.example.test"])
-const apex = [rec(HOST, "A", A, "apex_routing", "not_checked", []), rec(HOST, "A", B, "apex_routing", "not_checked", [])]
+const rec = (name, type, value, purpose, record_status, observed_values, required = purpose !== "apex_routing") => ({
+  name,
+  type,
+  value,
+  purpose,
+  required,
+  record_status,
+  observed_values,
+})
+const verification = (status) =>
+  rec(
+    `_acme-challenge.${HOST}`,
+    "CNAME",
+    "token.challenge.example.test",
+    "verification",
+    status,
+    status === "pending" ? [] : ["token.challenge.example.test"],
+  )
+const apex = [
+  rec(HOST, "A", A, "apex_routing", "not_checked", []),
+  rec(HOST, "A", B, "apex_routing", "not_checked", []),
+]
 const scenarios = {
-  healthy: { health: "healthy", records: [verification("verified"), rec(`*.${HOST}`, "A", A, "routing", "verified", [A, B]), rec(`*.${HOST}`, "A", B, "routing", "verified", [A, B]), ...apex] },
-  wrong: { health: "wrong_address", records: [verification("verified"), rec(`*.${HOST}`, "A", A, "routing", "wrong_address", [A, STRAY]), rec(`*.${HOST}`, "A", B, "routing", "wrong_address", [A, STRAY]), ...apex] }, // the server marks every record of a name wrong_address
-  missing: { health: "missing", records: [verification("verified"), rec(`*.${HOST}`, "A", A, "routing", "verified", [A]), rec(`*.${HOST}`, "A", B, "routing", "missing", [A]), ...apex] },
-  checking: { health: "checking", records: [verification("pending"), rec(`*.${HOST}`, "A", A, "routing", "pending", []), rec(`*.${HOST}`, "A", B, "routing", "pending", []), ...apex] },
+  healthy: {
+    health: "healthy",
+    records: [
+      verification("verified"),
+      rec(`*.${HOST}`, "A", A, "routing", "verified", [A, B]),
+      rec(`*.${HOST}`, "A", B, "routing", "verified", [A, B]),
+      ...apex,
+    ],
+  },
+  wrong: {
+    health: "wrong_address",
+    records: [
+      verification("verified"),
+      rec(`*.${HOST}`, "A", A, "routing", "wrong_address", [A, STRAY]),
+      rec(`*.${HOST}`, "A", B, "routing", "wrong_address", [A, STRAY]),
+      ...apex,
+    ],
+  }, // the server marks every record of a name wrong_address
+  missing: {
+    health: "missing",
+    records: [
+      verification("verified"),
+      rec(`*.${HOST}`, "A", A, "routing", "verified", [A]),
+      rec(`*.${HOST}`, "A", B, "routing", "missing", [A]),
+      ...apex,
+    ],
+  },
+  checking: {
+    health: "checking",
+    records: [
+      verification("pending"),
+      rec(`*.${HOST}`, "A", A, "routing", "pending", []),
+      rec(`*.${HOST}`, "A", B, "routing", "pending", []),
+      ...apex,
+    ],
+  },
 }
 let state = "healthy"
 const domain = () => ({
-  id: "wsd_000000000001", hostname: HOST, workspace: "personal", state: "verified", observed_records: [], next_check_at: new Date(Date.now() + 60_000).toISOString(),
-  last_checked_at: new Date().toISOString(), certificate: { state: "ready", expires_at: new Date(Date.now() + 60 * 86400_000).toISOString() }, used_by: [], used_by_others: 0, created_at: new Date().toISOString(),
-  records: scenarios[state].records, dns_health: scenarios[state].health,
+  id: "wsd_000000000001",
+  hostname: HOST,
+  workspace: "personal",
+  purpose: "tunnels",
+  state: "verified",
+  observed_records: [],
+  next_check_at: new Date(Date.now() + 60_000).toISOString(),
+  last_checked_at: new Date().toISOString(),
+  certificate: { state: "ready", expires_at: new Date(Date.now() + 60 * 86400_000).toISOString() },
+  used_by: [],
+  used_by_others: 0,
+  created_at: new Date().toISOString(),
+  records: scenarios[state].records,
+  dns_health: scenarios[state].health,
 })
 const api = createServer((request, response) => {
   const path = new URL(request.url, "http://x").pathname.replace(/^\/v1\//, "")
   const answers = {
-    me: { id: "usr_1", email: "ana@example.test", display_name: "Ana", status: "active", role: "user", workos_subject: "sub_1" },
-    workspaces: { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } }] },
+    me: {
+      id: "usr_1",
+      email: "ana@example.test",
+      display_name: "Ana",
+      status: "active",
+      role: "user",
+      workos_subject: "sub_1",
+    },
+    workspaces: {
+      items: [
+        { id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" } },
+      ],
+    },
     domains: { items: [domain()] },
     announcements: { banner: null, notices: [], unread: 0 },
   }
@@ -84,7 +200,12 @@ await new Promise((resolve) => api.listen(0, "127.0.0.1", resolve))
 const apiPort = api.address().port
 const port = await freePort()
 const next = spawn("bunx", ["next", "dev", "-p", String(port)], {
-  env: { ...process.env, PAPERBOAT_SERVER_URL: `http://127.0.0.1:${apiPort}`, WORKOS_REDIRECT_URI: `http://127.0.0.1:${port}/auth/callback`, NEXT_TELEMETRY_DISABLED: "1" },
+  env: {
+    ...process.env,
+    PAPERBOAT_SERVER_URL: `http://127.0.0.1:${apiPort}`,
+    WORKOS_REDIRECT_URI: `http://127.0.0.1:${port}/auth/callback`,
+    NEXT_TELEMETRY_DISABLED: "1",
+  },
   stdio: "ignore",
 })
 let failed = 0
@@ -96,9 +217,21 @@ const squash = (text) => text.replace(/\s+/g, " ")
 let browser
 try {
   const origin = `http://127.0.0.1:${port}`
-  for (let i = 0; i < 120; i++) { if (await fetch(origin + "/auth/sign-in").then(() => true, () => false)) break; await new Promise((r) => setTimeout(r, 1000)) }
+  for (let i = 0; i < 120; i++) {
+    if (
+      await fetch(origin + "/auth/sign-in").then(
+        () => true,
+        () => false,
+      )
+    )
+      break
+    await new Promise((r) => setTimeout(r, 1000))
+  }
   browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {})
-  for (const [name, width] of [["desktop", 1440], ["phone", 390]]) {
+  for (const [name, width] of [
+    ["desktop", 1440],
+    ["phone", 390],
+  ]) {
     for (const s of Object.keys(scenarios)) {
       state = s
       const context = await browser.newContext({ viewport: { width, height: 900 } })
@@ -107,31 +240,92 @@ try {
       const page = await context.newPage()
       const seen = []
       page.on("pageerror", (error) => seen.push(`pageerror ${error.message.slice(0, 200)}`))
-      page.on("response", (response) => response.status() >= 400 && seen.push(`${response.status()} ${new URL(response.url()).pathname}`))
+      page.on(
+        "response",
+        (response) => response.status() >= 400 && seen.push(`${response.status()} ${new URL(response.url()).pathname}`),
+      )
       await page.goto(`${origin}/network/domains`, { timeout: 120_000 })
       // The row comes with the page, before React listens: a click counts only once it does.
-      await page.waitForFunction((name) => [...document.querySelectorAll("button")].some((b) => b.textContent.trim() === name && Object.keys(b).some((k) => k.startsWith("__reactProps"))), HOST, { timeout: 60_000 })
-      const clicked = await page.getByRole("button", { name: HOST, exact: true }).click({ timeout: 60_000 }).then(() => "", (error) => error.message.split("\n")[0])
-      const panel = await page.waitForSelector('[data-slot="sheet-content"]', { timeout: clicked ? 1_000 : 60_000 }).catch(() => null)
-      const why = panel ? "" : `${clicked || "clicked, no panel"} at ${page.url()}: ${squash((await page.locator("body").innerText().catch(() => "")).slice(0, 300))} | ${[...new Set(seen)].join(", ")}`
+      await page.waitForFunction(
+        (name) =>
+          [...document.querySelectorAll("button")].some(
+            (b) => b.textContent.trim() === name && Object.keys(b).some((k) => k.startsWith("__reactProps")),
+          ),
+        HOST,
+        { timeout: 60_000 },
+      )
+      const clicked = await page
+        .getByRole("button", { name: HOST, exact: true })
+        .click({ timeout: 60_000 })
+        .then(
+          () => "",
+          (error) => error.message.split("\n")[0],
+        )
+      const panel = await page
+        .waitForSelector('[data-slot="sheet-content"]', { timeout: clicked ? 1_000 : 60_000 })
+        .catch(() => null)
+      const why = panel
+        ? ""
+        : `${clicked || "clicked, no panel"} at ${page.url()}: ${squash(
+            (
+              await page
+                .locator("body")
+                .innerText()
+                .catch(() => "")
+            ).slice(0, 300),
+          )} | ${[...new Set(seen)].join(", ")}`
       check(`${name}/${s}: the domain's panel opens`, Boolean(panel), why)
-      if (!panel) { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/dns-${name}-${s}-fail.png` }); await context.close(); continue }
+      if (!panel) {
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/dns-${name}-${s}-fail.png` })
+        await context.close()
+        continue
+      }
       const text = squash(await panel.innerText())
       const health = await panel.$eval("[data-dns-health]", (e) => e.getAttribute("data-dns-health"))
       const healthText = squash(await panel.$eval("[data-dns-health]", (e) => e.innerText))
-      const pills = await panel.$$eval("[data-dns-record] [data-dns-status]", (e) => e.map((p) => p.getAttribute("data-dns-status")))
+      const pills = await panel.$$eval("[data-dns-record] [data-dns-status]", (e) =>
+        e.map((p) => p.getAttribute("data-dns-status")),
+      )
       const notes = await panel.$$eval("[data-dns-note]", (e) => e.map((n) => n.innerText.replace(/\s+/g, " ")))
-      const expectHealth = { healthy: ["healthy", "Healthy"], wrong: ["wrong_address", "Wrong address"], missing: ["missing", "Missing"], checking: ["checking", "Checking"] }[s]
-      check(`${name}/${s}: the header pill says ${expectHealth[1]}`, health === expectHealth[0] && healthText === expectHealth[1], `${health} ${healthText}`)
-      check(`${name}/${s}: the root-domain record is neither shown nor counted`, (await panel.$$("[data-dns-record=apex_routing]")).length === 0 && !/Serves the domain itself/.test(text))
-      const expectPills = { healthy: "verified,verified,verified", wrong: "verified,wrong_address,wrong_address", missing: "verified,verified,missing", checking: "pending,pending,pending" }[s]
+      const expectHealth = {
+        healthy: ["healthy", "Healthy"],
+        wrong: ["wrong_address", "Wrong address"],
+        missing: ["missing", "Missing"],
+        checking: ["checking", "Checking"],
+      }[s]
+      check(
+        `${name}/${s}: the header pill says ${expectHealth[1]}`,
+        health === expectHealth[0] && healthText === expectHealth[1],
+        `${health} ${healthText}`,
+      )
+      check(
+        `${name}/${s}: the root-domain record is neither shown nor counted`,
+        (await panel.$$("[data-dns-record=apex_routing]")).length === 0 && !/Serves the domain itself/.test(text),
+      )
+      const expectPills = {
+        healthy: "verified,verified,verified",
+        wrong: "verified,wrong_address,wrong_address",
+        missing: "verified,verified,missing",
+        checking: "pending,pending,pending",
+      }[s]
       check(`${name}/${s}: each record has its own pill`, pills.join() === expectPills, pills.join())
       const labels = { healthy: "Verified", wrong: "Wrong address", missing: "Missing", checking: "Checking" }[s]
       check(`${name}/${s}: the pill says ${labels}`, new RegExp(labels).test(text))
       if (s === "wrong") {
-        check(`${name}/${s}: it names the stray IP and says to remove it`, notes.some((n) => n.includes(STRAY) && /not one of your region machines/.test(n) && /remove it/.test(n) && !n.includes(A)), notes.join(" | "))
+        check(
+          `${name}/${s}: it names the stray IP and says to remove it`,
+          notes.some(
+            (n) =>
+              n.includes(STRAY) && /not one of your region machines/.test(n) && /remove it/.test(n) && !n.includes(A),
+          ),
+          notes.join(" | "),
+        )
       } else if (s === "missing") {
-        check(`${name}/${s}: it says names still work, with one fewer address`, notes.length === 1 && /still work/.test(notes[0]) && /one fewer address/.test(notes[0]), notes.join(" | "))
+        check(
+          `${name}/${s}: it says names still work, with one fewer address`,
+          notes.length === 1 && /still work/.test(notes[0]) && /one fewer address/.test(notes[0]),
+          notes.join(" | "),
+        )
       } else {
         check(`${name}/${s}: no problem notes`, notes.length === 0, notes.join(" | "))
       }
@@ -142,7 +336,9 @@ try {
         const copied = await page.evaluate(() => navigator.clipboard.readText()).catch(() => "")
         check(`${name}/${s}: the copy button copies the value`, copied === A, copied)
       }
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      )
       check(`${name}/${s}: no horizontal overflow`, overflow <= 0, `${overflow}px`)
       if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/dns-${name}-${s}.png` })
       await context.close()

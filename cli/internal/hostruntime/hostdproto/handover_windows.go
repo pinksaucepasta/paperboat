@@ -91,7 +91,7 @@ func serveHandoverOne(ctx context.Context, connection net.Conn, config HandoverC
 	if err := writeAll(connection, []byte{handoverStart}); err != nil {
 		return false, err
 	}
-	if err := expectHandoverByte(connection, handoverCommit, handoverCommitTimeout); err != nil {
+	if err := expectHandoverByte(connection, handoverCommit, HandoverCommitTimeout); err != nil {
 		return false, err
 	}
 	if err := config.StopAccepting(ctx); err != nil {

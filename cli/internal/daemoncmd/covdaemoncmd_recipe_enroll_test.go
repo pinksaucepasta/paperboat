@@ -16,6 +16,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+	"github.com/zalando/go-keyring"
 )
 
 // The production loadConfig keeps the loaded config's server URL unless PAPERBOAT_CONTROL_URL overrides it: a valid
@@ -79,7 +81,7 @@ func TestCovDaemonCmdProductionRecipeEnrollStepsSaveKeyWritesRootKeyAsIs(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(public) != 32 || !bytes.Equal(public, wantPublic) {
+	if len(public) != hybridkem.PublicKeySize || !bytes.Equal(public, wantPublic) {
 		t.Fatalf("public half = %x, want the machine key's %x", public, wantPublic)
 	}
 	saved, ok, err := recipekey.Load(cfg.Path())
@@ -130,9 +132,18 @@ func TestCovDaemonCmdProductionRecipeEnrollStepsIdentityReadsTheRegistration(t *
 	}
 }
 
+// noCredentialStore gives the test the session of a service, without a key store: never the keychain of whoever runs it.
+func noCredentialStore(t *testing.T) {
+	t.Helper()
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
+	keyring.MockInitWithError(errors.New("no key store in this test"))
+	t.Cleanup(keyring.MockInit)
+}
+
 // The production sign-in refuses a config whose credential profile directory is not absolute, before it touches any
 // store or the server, and returns no undo for a sign-in that never happened.
 func TestCovDaemonCmdProductionRecipeEnrollStepsSignInRefusesAnUnusableStoreConfig(t *testing.T) {
+	noCredentialStore(t)
 	unusedLoader := func() (*config.Config, error) { return nil, errors.New("loadConfig is not used here") }
 	steps := productionRecipeEnrollSteps(unusedLoader, "unused", t.TempDir(), io.Discard)
 	cfg := recipeEnrollConfig(t)

@@ -148,7 +148,7 @@ func exitNodeItem(s State) Item {
 	}
 	switch {
 	case len(nodes) > MaxMachines:
-		item.Children = append(item.Children, Item{Title: strconv.Itoa(len(nodes)-MaxMachines) + " more: pb exit use <machine>", Disabled: true})
+		item.Children = append(item.Children, Item{Title: strconv.Itoa(len(nodes)-MaxMachines) + " more machines are not shown", Disabled: true})
 	case s.Snapshot.Account == nil && chosenShown:
 		item.Children = append(item.Children, Item{Title: "Loading…", Disabled: true})
 	case len(nodes) == 0 && chosenShown:

@@ -23,16 +23,17 @@ import (
 // validateMachineService revalidates the exact signed actor/session/target at the
 // authoritative server before probing the origin and throughout the live flow.
 func (s *runtimeObservationSender) validateMachineService(ctx context.Context, binding nativeprivate.Binding) error {
-	if binding.ResourceKind != "machine_service" || binding.OwnerEndpointID != s.machineID || binding.InstallationGeneration != int64(s.installationGeneration) || binding.BootID != s.lazyBootID {
+	if binding.ResourceKind != "machine_service" || binding.OwnerEndpointID != s.machineID || binding.InstallationGeneration != int64(s.installationGeneration) || binding.BootID != s.machineServicesBootID() {
 		return admission.ErrRevoked
 	}
 	if err := binding.ValidateShape(); err != nil {
 		return errors.Join(admission.ErrRevoked, err)
 	}
 	// An unrelated service starting or stopping advances the announcement generation (for access to
-	// this very machine, `pb access`'s own listener does), so the binding's generation only has to be
-	// no newer than the current one; what must hold is that its exact target is still announced.
-	announced := s.machineServiceAnnounced(binding)
+	// this very machine, `pb access`'s own listener does), and during an update the next worker announces while
+	// this one still serves, so the binding's generation may differ either way: the server compares it with the
+	// latest one below. What must hold here is that its exact target is still announced.
+	announced := s.retired.Load() || s.machineServiceAnnounced(binding)
 	if !announced {
 		// The service may have started after the last scan: a port reused right after its previous
 		// listener stopped is still listed at the server while this host has withdrawn it. Look once
@@ -144,7 +145,7 @@ func (s *runtimeObservationSender) machineServiceAnnounced(binding nativeprivate
 	if binding.Protocol == wire.UDP {
 		ports = s.machineServicesUDPPorts
 	}
-	return binding.AnnouncementGeneration <= int64(s.machineServicesGeneration) && machineServiceAnnounced(ports, binding.TargetAddress)
+	return machineServiceAnnounced(ports, binding.TargetAddress)
 }
 
 func machineServiceAnnounced(ports []api.MachineServicePort, address string) bool {

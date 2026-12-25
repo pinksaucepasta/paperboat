@@ -35,10 +35,7 @@ export const waitingFilesQuery = (workspace: string, page: number) =>
         limit: String(requestsPageSize),
         offset: offsetOf(page),
       })
-      const data = await api<Data<"/v1/team-inbox/requests">>(
-        `team-inbox/requests?${query}`,
-        { signal },
-      )
+      const data = await api<Data<"/v1/team-inbox/requests">>(`team-inbox/requests?${query}`, { signal })
       return { rows: data.requests, total: data.pagination.total }
     },
     refetchInterval: 60_000,
@@ -55,10 +52,7 @@ export const waitingInvitationsQuery = (page: number) =>
         limit: String(requestsPageSize),
         offset: offsetOf(page),
       })
-      const data = await api<Data<"/v1/team-invitations">>(
-        `team-invitations?${query}`,
-        { signal },
-      )
+      const data = await api<Data<"/v1/team-invitations">>(`team-invitations?${query}`, { signal })
       return { rows: data.items, total: data.pagination.total }
     },
     refetchInterval: 60_000,
@@ -79,5 +73,9 @@ export const answersMachines = (workspace: Workspace) =>
 /** The pending machine requests of the teams that returned a summary. */
 export const machineRequestsOf = (summaries: (TeamSummary | undefined)[]): MachineRequest[] =>
   summaries.flatMap((team) =>
-    team ? (team.machine_requests ?? []).filter((request) => request.state === "pending").map((request) => ({ team, request })) : [],
+    team
+      ? (team.machine_requests ?? [])
+          .filter((request) => request.state === "pending")
+          .map((request) => ({ team, request }))
+      : [],
   )

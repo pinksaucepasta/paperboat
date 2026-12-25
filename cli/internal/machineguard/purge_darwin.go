@@ -34,7 +34,7 @@ func Purge(ctx context.Context) error {
 			Anchor:    darwinAnchor,
 		},
 		Run:          runDarwinTrustRemoval,
-		RestoreProxy: func(ctx context.Context) error { return removePreviewProxy(ctx, DefaultStateDir) },
+		RestoreProxy: func(ctx context.Context) error { return removeLeaseProxy(ctx, DefaultStateDir) },
 	})
 }
 
@@ -138,7 +138,7 @@ func purgeStep(step string, err error) error {
 // reference that retirePlatform could not release. retirePlatform does not return
 // errors, so its leftovers are the only evidence of failure.
 func darwinRetiredPlatformState(stateDir string) error {
-	if err := previewProxyLeftover(stateDir); err != nil {
+	if err := leaseProxyLeftover(stateDir); err != nil {
 		return err
 	}
 	if _, err := os.Stat(filepath.Join(stateDir, "pf-enable-token")); err == nil {

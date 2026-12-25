@@ -13,7 +13,7 @@ import (
 func browserInspectorFixture(t *testing.T, principal string) (*Dispatcher, Authorization) {
 	t.Helper()
 	authorize := func(_ context.Context, grant, kind, resource, route, action string) (inspectorapi.Decision, error) {
-		if grant != "grant_ok" || kind != "preview" || resource != "prv_1" || route != "prv_1" {
+		if grant != "grant_ok" || kind != "tunnel" || resource != "tun_1" || route != "rte_1" {
 			return inspectorapi.Decision{}, inspectorapi.ErrDenied
 		}
 		now := time.Now().UTC()
@@ -43,11 +43,11 @@ func browserInspectorCall(d *Dispatcher, a Authorization, payload string) (int, 
 	return body.Status, body.Body, ""
 }
 
-const browserInspectorList = `{"grant":"grant_ok","method":"GET","path":"/v1/inspector/records","query":{"kind":"preview","resource":"prv_1","route":"prv_1"}}`
+const browserInspectorList = `{"grant":"grant_ok","method":"GET","path":"/v1/inspector/records","query":{"kind":"tunnel","resource":"tun_1","route":"rte_1"}}`
 
 func TestBrowserInspectorListsRecordsForTheGrantPrincipal(t *testing.T) {
 	d, a := browserInspectorFixture(t, "usr_owner")
-	status, _, code := browserInspectorCall(d, a, `{"grant":"grant_ok","method":"PUT","path":"/v1/inspector/policy","body":{"resource_kind":"preview","resource_id":"prv_1","route_id":"prv_1","enabled":true}}`)
+	status, _, code := browserInspectorCall(d, a, `{"grant":"grant_ok","method":"PUT","path":"/v1/inspector/policy","body":{"resource_kind":"tunnel","resource_id":"tun_1","route_id":"rte_1","enabled":true}}`)
 	if code != "" || status != 200 {
 		t.Fatalf("enable status=%d code=%q", status, code)
 	}

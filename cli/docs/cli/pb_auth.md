@@ -1,12 +1,12 @@
 ## pb auth
 
-Sign in, sign out and switch accounts
+Show and manage the signed-in account
 
 ### Synopsis
 
-Sign in, sign out and switch accounts
+Show and manage the signed-in account
 
-Use login for browser approval on any device, switch for Personal/team workspace selection, status to inspect the active profile, and logout to revoke it. Installation tokens remain part of machine setup, not interactive login.
+Use status to inspect the active profile. Sign in with pb login, sign out with pb logout and choose Personal or a team with pb switch. Installation tokens remain part of machine setup, not interactive login.
 
 With --json, this command group lists its available commands.
 
@@ -33,8 +33,5 @@ pb auth [flags]
 ### SEE ALSO
 
 * [pb](pb.md)	 - Your machines, terminals, links and files
-* [pb auth login](pb_auth_login.md)	 - Add this computer to your account, or sign in again, through browser approval
-* [pb auth logout](pb_auth_logout.md)	 - Sign out on this computer
 * [pb auth status](pb_auth_status.md)	 - Show the active Paperboat account
-* [pb auth switch](pb_auth_switch.md)	 - Switch the active Personal or team workspace
 

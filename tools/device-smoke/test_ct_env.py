@@ -88,7 +88,7 @@ PENDING = {
     'origin_tunnel_matrix.py',
     'policy_team.py',
     'policy_token.py',
-    'preview_host_header.py',
+    'temporary_host_header.py',
     'route_rules_rows.py',
     'ssh_mac_rows.py',
     'team_two_account.py',

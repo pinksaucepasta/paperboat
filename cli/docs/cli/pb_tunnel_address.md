@@ -1,10 +1,10 @@
 ## pb tunnel address
 
-Change a durable tunnel's public address
+Change a tunnel's public address
 
 ### Synopsis
 
-Change the public address of a durable tunnel, selected by ID or name. The subdomain becomes
+Change the public address of a tunnel, selected by ID or name. The subdomain becomes
 the first label of the address under the same base domain: helloworld makes helloworld.<base domain>.
 It is 3 to 63 lowercase letters, digits or hyphens, not starting or ending with a hyphen and not only
 digits. Some names are reserved, and a name another tunnel uses is refused with the reason.
@@ -54,5 +54,5 @@ pb tunnel address <tunnel> <subdomain> [flags]
 
 ### SEE ALSO
 
-* [pb tunnel](pb_tunnel.md)	 - Share a port on an address that stays the same
+* [pb tunnel](pb_tunnel.md)	 - Share a local app, and manage every link you made
 

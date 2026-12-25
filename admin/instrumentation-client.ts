@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/nextjs"
-import { sentryOptions } from "@/lib/sentry-options"
+import { whenConfigured } from "@/lib/runtime-config"
+import { adminSentryOptions } from "@/lib/sentry"
 
-Sentry.init(sentryOptions)
+whenConfigured(() => Sentry.init(adminSentryOptions()))

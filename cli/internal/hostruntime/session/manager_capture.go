@@ -32,10 +32,12 @@ func (m *Manager) capture(session *managedSession, process PTYProcess) {
 			operationLockAt := time.Now()
 			state, _ := session.lifecycle.Snapshot()
 			if session.process == process && (state == Running || state == Closing) {
+				modes := session.modes.Modes() // as they are where this output starts
 				session.modes.Consume(buffer[:n])
 				session.identification.Consume(buffer[:n])
 				event, appendErr := session.history.AppendBuffer(1, buffer[:n])
 				if appendErr == nil {
+					session.archive.append(event.StartSequence, event.Data, session.command.Dimensions, modes)
 					diagnostics.TerminalHop("pty_read", session.id, event.StartSequence, event.EndSequence, readAt)
 					diagnostics.TerminalHop("pty_room_ready", session.id, event.StartSequence, event.EndSequence, roomAt)
 					diagnostics.TerminalHop("pty_output_locked", session.id, event.StartSequence, event.EndSequence, outputLockAt)
@@ -44,9 +46,11 @@ func (m *Manager) capture(session *managedSession, process PTYProcess) {
 					if session.screen != nil {
 						_, _ = session.screen.Write(event.Data)
 						session.continuation.feed(event.Data)
+						session.answerInTime(process)
 					}
 					if session.recordings != nil {
 						session.recordings.Output(session.id, readAt, event.Data) // copies; never blocks
+						session.recordings.Title(session.id, session.identification.title)
 					}
 					_, deliveryErr = session.fanout.PublishOwned(event)
 					m.queueOutputPersistence(session, event)
@@ -83,9 +87,6 @@ func (m *Manager) capture(session *managedSession, process PTYProcess) {
 	observeSessionFailure(session, "delivery", classifySessionFailure("delivery", readErr))
 	observeSessionFailure(session, "command", classifySessionFailure("command", waitErr))
 	m.finishCapture(session, process, result, errors.Join(terminateErr, closeErr), deliveryErr, terminateErr)
-	if session.recordings != nil {
-		_, _ = session.recordings.Stop(session.id, "", recordings.ReasonSessionEnded)
-	}
 }
 
 func (m *Manager) finishCapture(
@@ -96,6 +97,12 @@ func (m *Manager) finishCapture(
 	defer session.operationMu.Unlock()
 	session.opMu.Lock()
 	defer session.opMu.Unlock()
+	defer func() {
+		// A shell started since then ended this one's recording itself; the active one is the new shell's.
+		if session.recordings != nil && (session.process == nil || session.process == process) {
+			_, _ = session.recordings.Stop(session.id, "", recordings.ReasonSessionEnded)
+		}
+	}()
 	if session.process != process {
 		observeSessionFailure(session, "lifecycle", lifecycleErr)
 		return

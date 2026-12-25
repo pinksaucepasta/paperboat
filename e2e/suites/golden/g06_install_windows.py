@@ -201,8 +201,7 @@ def jobrun_uninstall(t, device, mode):
     script = device.path(device.workdir, f'jobrun-{mode}.ps1')
     device.write(script, JOBRUN_PS.encode())
     out = device.path(device.workdir, f'uninstall-{mode}.out')
-    hostname = device.sh('[System.Net.Dns]::GetHostName()', timeout=60).ok().stdout.strip()
-    arguments = f'uninstall --confirmation "UNINSTALL PAPERBOAT" --hostname {hostname} --json'
+    arguments = 'uninstall --yes --json'
     done = device.sh(f"& '{script}' -Mode {mode} -Exe '{device.pb_path}' -ArgLine '{arguments}' "
                      f"-Cwd '{device.workdir}' -Out '{out}' -Err '{out}.err'", timeout=900)
     found = JOBRUN_EXIT.search(done.stdout)

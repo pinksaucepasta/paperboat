@@ -619,18 +619,40 @@ func (a *Authority) regionalCarrierFactory(config *tls.Config, namespace [32]byt
 		if nodeTLS.ServerName == "" {
 			nodeTLS.ServerName = node.EndpointHost // dialed at its verified address, still verified as its name
 		}
-		client := derpquic.NewClient(derpquic.ClientConfig{Address: net.JoinHostPort(node.DialHost(), strconv.Itoa(int(node.EndpointQUICPort))), TLS: nodeTLS.Clone(), Credential: credential, RenewCredential: renew, Namespace: namespace, GenerationDisco: disco})
+		connected := func() {
+			if r != nil {
+				a.claimSessions(r.RegionID)
+			}
+		}
+		outdated := func(generation uint64) { a.grantOutdated(node.NodeID, generation, time.Now()) }
+		client := derpquic.NewClient(derpquic.ClientConfig{Address: net.JoinHostPort(node.DialHost(), strconv.Itoa(int(node.EndpointQUICPort))), TLS: nodeTLS.Clone(), Credential: credential, RenewCredential: renew, Namespace: namespace, GenerationDisco: disco, Connected: connected, Outdated: outdated})
 		var carrier magicsock.DERPCarrier = client
 		if node.EndpointTCPPort != 0 && contains(node.Transports, "derp_wss") {
 			u := (&url.URL{Scheme: "wss", Host: net.JoinHostPort(node.EndpointHost, strconv.Itoa(int(node.EndpointTCPPort))), Path: "/derp"}).String()
-			wss := derpquic.WSSClientConfig{URL: u, DialAddress: net.JoinHostPort(node.DialHost(), strconv.Itoa(int(node.EndpointTCPPort))), TLS: nodeTLS.Clone(), Proxy: relayWSSProxy, Credential: credential, RenewCredential: renew, Namespace: namespace, GenerationDisco: disco}
+			wss := derpquic.WSSClientConfig{URL: u, DialAddress: net.JoinHostPort(node.DialHost(), strconv.Itoa(int(node.EndpointTCPPort))), TLS: nodeTLS.Clone(), Proxy: relayWSSProxy, Credential: credential, RenewCredential: renew, Namespace: namespace, GenerationDisco: disco, Connected: connected, Outdated: outdated}
 			wss.Tunnel = relayTunnel(node)
+			if node.TLSSPKISHA256 != "" && node.EndpointTCPPort != 443 {
+				wss.PublicPort = 443 // a workspace's own relay has no tunnel URL, but answers on its public port too
+			}
 			carrier = derpquic.NewFallbackCarrier(client, derpquic.NewWSSClient(wss), 5*time.Second)
 		}
 		if a.options.TestOnlyDERPCarrier != nil {
 			carrier = a.options.TestOnlyDERPCarrier(carrier)
 		}
 		return &usageObservedCarrier{DERPCarrier: carrier, authority: &a.relay, node: node, refresh: func() { a.relayRefused(node.NodeID) }, admitted: func() { a.relayAdmitted(node.NodeID) }}
+	}
+}
+
+// claimSessions tells a relay just connected which peers' sessions are this process's (mesh ClaimSessions).
+func (a *Authority) claimSessions(region tailcfg.DERPRegionID) {
+	a.mu.Lock()
+	engine := a.clientEngine
+	if a.server != nil {
+		engine = a.server.server
+	}
+	a.mu.Unlock()
+	if engine != nil {
+		engine.ClaimSessions(region)
 	}
 }
 

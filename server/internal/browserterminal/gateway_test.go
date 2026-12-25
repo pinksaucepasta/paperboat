@@ -6,7 +6,7 @@ import (
 )
 
 func TestGatewayAttachmentBoundAndRelease(t *testing.T) {
-	gateway := Gateway{MaxPerSession: 8}
+	gateway := Gateway{MaxPerSession: func() int { return 8 }}
 	for i := 0; i < 8; i++ {
 		if !gateway.acquire("browser_session_1") {
 			t.Fatalf("attachment %d rejected before limit", i)
@@ -27,7 +27,7 @@ func TestGatewayAttachmentBoundAndRelease(t *testing.T) {
 // F21-164: a Pro account holds 100 browser terminals through one console login, and logins of other accounts do not
 // share a server-wide ceiling (it was 8 per login and 256 in all, far under the plan limits).
 func TestGatewayAdmitsAPlanFullOfAttachmentsAcrossManyLogins(t *testing.T) {
-	gateway := Gateway{MaxPerSession: 1000}
+	gateway := Gateway{MaxPerSession: func() int { return 1000 }}
 	for login := 0; login < 5; login++ {
 		for i := 0; i < 100; i++ {
 			if !gateway.acquire(fmt.Sprintf("browser_session_%d", login)) {

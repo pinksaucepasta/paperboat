@@ -9,13 +9,14 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
 )
 
-// Error reporting is off until the owner gives a DSN of their own GlitchTip (any Sentry-protocol server takes the same DSN).
+// The relay and the edge report nothing until the owner gives a DSN of their own GlitchTip (any Sentry-protocol server takes the same DSN).
 // Install stores it in the protected state directory, where the containers read it by path; a rerun replaces or
 // removes it. The DSN is a project key for sending events, not a credential that reads anything.
 func addSentryFlags(fs *flag.FlagSet) {
-	fs.String("sentry-dsn", "", "DSN URL of your GlitchTip project to report errors to (a rerun replaces it; without one nothing is reported)")
+	fs.String("sentry-dsn", "", "DSN URL of your GlitchTip project to report errors to (a rerun replaces it; without one the relay and the edge report nothing)")
 	fs.Bool("remove-sentry-dsn", false, "stop reporting errors: delete the stored DSN")
 }
 
@@ -36,6 +37,29 @@ func sentryFromFlags(fs *flag.FlagSet) (sentryChange, error) {
 	u, err := url.Parse(dsn)
 	if err != nil || len(dsn) > 4096 || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || strings.ContainsAny(dsn, "\r\n\x00 ") {
 		return sentryChange{}, usage("--sentry-dsn must be one DSN URL such as https://key@host/1")
+	}
+	return sentryChange{dsn: dsn}, nil
+}
+
+// fromSettings puts the error tracker the settings file names in the place of s, whatever PAPERBOAT_TELEMETRY says, which is about
+// pbh's reports to Paperboat. A file without one leaves the stored DSN alone: the install command or a deploy gave it.
+func (s sentryChange) fromSettings() (sentryChange, error) {
+	file, err := settings.Load(settingsPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return s, nil
+	}
+	if err != nil {
+		return s, commandError(err.Error())
+	}
+	dsn, err := file.Value(sentryDSN)
+	if err != nil {
+		return s, commandError(settingsPath + ": " + err.Error())
+	}
+	if dsn = strings.TrimSpace(dsn); dsn == "" {
+		return s, nil
+	}
+	if s != (sentryChange{}) {
+		return s, commandError(settingsPath + " names " + sentryDSN + ": change it there")
 	}
 	return sentryChange{dsn: dsn}, nil
 }

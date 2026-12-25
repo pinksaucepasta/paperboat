@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/privatepreviewproxy"
+	"github.com/pinksaucepasta/paperboat/cli/internal/privatetunnelproxy"
 	"io"
 	"net"
 	"net/http"
@@ -151,7 +151,7 @@ func literalListenAddress(value string) (string, error) {
 	if err != nil {
 		return "", ErrAccessTunnelInvalid
 	}
-	if _, ok := privatepreviewproxy.ListenNetwork(host); !ok {
+	if _, ok := privatetunnelproxy.ListenNetwork(host); !ok {
 		return "", ErrAccessTunnelInvalid
 	}
 	parsed, err := strconv.Atoi(port)
@@ -394,7 +394,7 @@ func rejectAccessTunnelDuplicateJSON(data []byte) error {
 
 // listenWarning prints one line when --listen is not loopback: anyone who can reach that address can use the access.
 func listenWarning(command *cobra.Command, address string) {
-	if !privatepreviewproxy.IsLoopbackListen(address) {
+	if !privatetunnelproxy.IsLoopbackListen(address) {
 		fmt.Fprintf(command.ErrOrStderr(), "Warning: listening on %s: anyone who can reach this computer there can use this access.\n", address)
 	}
 }

@@ -47,9 +47,9 @@ class Case(unittest.TestCase):
 
     def run_script(self, build=None, dist="d", **env):
         build = build or self.build
-        clean = {k: v for k, v in os.environ.items() if not k.startswith(("SENTRY_", "NEXT_PUBLIC_", "PB_GLITCHTIP_", "PB_SOURCEMAP_"))}
+        clean = {k: v for k, v in os.environ.items() if not k.startswith(("SENTRY_", "PAPERBOAT_SENTRY_", "PB_GLITCHTIP_", "PB_SOURCEMAP_"))}
         clean.update({"SENTRY_CLI": str(self.cli), "PB_GLITCHTIP_TOKEN_FILE": str(self.token),
-                      "NEXT_PUBLIC_SENTRY_DSN": DSN, "PB_STATIC": str(build / dist / "static"), **env})
+                      "PAPERBOAT_SENTRY_DSN": DSN, "PB_STATIC": str(build / dist / "static"), **env})
         return subprocess.run(["sh", str(SCRIPT), str(build), dist, RELEASE], env=clean, capture_output=True, text=True)
 
     def calls(self):
@@ -116,7 +116,7 @@ class SourceMaps(Case):
         self.assertEqual(self.calls(), [])
 
     def test_without_a_dsn_nothing_is_uploaded(self):
-        self.assert_warned(self.run_script(NEXT_PUBLIC_SENTRY_DSN=""), "no GlitchTip address")
+        self.assert_warned(self.run_script(PAPERBOAT_SENTRY_DSN=""), "no GlitchTip address")
         self.assertEqual(self.calls(), [])
 
     def test_a_build_without_maps_warns(self):
@@ -129,6 +129,23 @@ class SourceMaps(Case):
         self.cli.write_text(self.cli.read_text().replace('[ "$2" != upload ] || exit "${UPLOAD_EXIT:-0}"',
                                                          '[ "$2" != upload ] || [ "$5" = --url-prefix ] || exit 1'))
         self.assert_warned(self.run_script(), "server source map upload failed")
+
+    def test_an_image_build_keeps_the_maps_beside_it_and_uploads_them_later(self):
+        kept = self.tmp / "kept"
+        done = self.run_script(PB_SOURCEMAP_KEEP=str(kept), PB_GLITCHTIP_TOKEN_FILE=str(self.tmp / "none"))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertFalse(any("upload" in c for c in self.calls()))
+        self.assertEqual(self.served_maps(), [])
+        for name in ("static/chunks/a.js", "server/page.js"):
+            self.assertEqual((kept / name).read_text(), (self.build / "d" / name).read_text())
+            self.assertTrue((kept / (name + ".map")).exists())
+        self.log.unlink()
+        done = self.run_script(kept, ".")
+        self.assertIn("uploaded the source maps", done.stdout, done.stderr)
+        self.assertEqual(len([c for c in self.calls() if "sourcemaps upload" in c]), 2)
+
+    def test_an_image_build_fails_without_debug_ids(self):
+        self.assertNotEqual(self.run_script(PB_SOURCEMAP_KEEP=str(self.tmp / "kept"), INJECT_EXIT="1").returncode, 0)
 
     def test_a_missing_build_fails(self):
         self.assertNotEqual(self.run_script(dist="other").returncode, 0)

@@ -18,8 +18,8 @@ import (
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/canonicaljson"
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
@@ -27,8 +27,8 @@ import (
 
 type Handler struct {
 	Service      *Service
-	Machine      previewattachment.MachineProofVerifier
-	Edge         previewattachment.PreviewEdgeRequestVerifier
+	Machine      carrierauth.MachineProofVerifier
+	Edge         carrierauth.LeaseEdgeRequestVerifier
 	OriginHealth OriginHealthRecorder
 	// Attachments bounds how often one machine may ask for its carriers; Loops bounds the warnings about one that
 	// keeps asking too often. Nil means no bound (tests).
@@ -57,7 +57,7 @@ func (h *Handler) tooOften(w http.ResponseWriter, r *http.Request, machineID str
 
 // OriginHealthRecorder stores a machine's report of which tunnel origins are reachable.
 type OriginHealthRecorder interface {
-	RecordOriginHealth(ctx context.Context, accountID, machineID, correlationID string, routes []tunnelv1.OriginRouteReport, now time.Time) error
+	RecordOriginHealth(ctx context.Context, machineID, correlationID string, routes []tunnelv1.OriginRouteReport, now time.Time) error
 }
 
 func originHealthReports(request runtimewire.OriginHealthRequest, now time.Time) ([]tunnelv1.OriginRouteReport, bool) {
@@ -124,7 +124,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		diagnostics.Stage(r.Context(), "attach_read") // the access log's steps: where the request's time went
 		proof, err := h.Machine.VerifyMachineRequest(r.Context(), r, raw)
 		if err != nil {
-			if err == previewattachment.ErrUnauthorized {
+			if err == carrierauth.ErrUnauthorized {
 				writeError(w, r, 401, "device_identity_invalid")
 			} else {
 				serviceError(w, r, err)
@@ -152,7 +152,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		proof, err := h.Machine.VerifyMachineRequest(r.Context(), r, raw)
 		if err != nil {
-			if err == previewattachment.ErrUnauthorized {
+			if err == carrierauth.ErrUnauthorized {
 				writeError(w, r, 401, "device_identity_invalid")
 			} else {
 				serviceError(w, r, err)
@@ -165,7 +165,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, 400, "invalid_request")
 			return
 		}
-		if err := h.OriginHealth.RecordOriginHealth(r.Context(), proof.UserID, proof.MachineID, proof.OperationID, reports, now); err != nil {
+		if err := h.OriginHealth.RecordOriginHealth(r.Context(), proof.MachineID, proof.OperationID, reports, now); err != nil {
 			serviceError(w, r, err)
 			return
 		}
@@ -180,7 +180,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		proof, err := h.Machine.VerifyMachineRequest(r.Context(), r, raw)
 		if err != nil {
-			if err == previewattachment.ErrUnauthorized {
+			if err == carrierauth.ErrUnauthorized {
 				writeError(w, r, 401, "device_identity_invalid")
 			} else {
 				serviceError(w, r, err)
@@ -204,7 +204,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveHolders(w, r, raw)
 		return
 	}
-	if r.URL.Path != runtimewire.EdgePullPath && r.URL.Path != runtimewire.EdgeObservePath && r.URL.Path != runtimewire.EdgeEndpointPullPath {
+	if r.URL.Path != runtimewire.EdgePullPath && r.URL.Path != runtimewire.EdgeObservePath && r.URL.Path != runtimewire.EdgeTunnelChangesPath {
 		writeError(w, r, 404, "not_found")
 		return
 	}
@@ -220,9 +220,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if len(verifiedRequest.Header.Values("X-Paperboat-Edge-Process-Epoch")) == 0 {
 		verifiedRequest.Header.Set("X-Paperboat-Edge-Process-Epoch", request.ProcessEpoch)
 	}
-	edge, err := h.Edge.VerifyPreviewEdgeRequest(r.Context(), verifiedRequest, raw)
+	edge, err := h.Edge.VerifyLeaseEdgeRequest(r.Context(), verifiedRequest, raw)
 	if err != nil {
-		if err == previewattachment.ErrUnauthorized {
+		if err == carrierauth.ErrUnauthorized {
 			writeError(w, r, 401, "edge_identity_invalid")
 		} else {
 			serviceError(w, r, err)
@@ -233,17 +233,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, 401, "edge_identity_invalid")
 		return
 	}
-	if r.URL.Path == runtimewire.EdgeEndpointPullPath {
-		if len(request.Observations) != 0 || !runtimewire.HasCapability(request.Capabilities, runtimewire.CapabilityEndpoints) || !runtimewire.ValidEdgeCapabilities(request.Capabilities) || request.WaitMilliseconds < 0 || request.WaitMilliseconds > runtimewire.MaximumEndpointWaitMilliseconds {
+	if r.URL.Path == runtimewire.EdgeTunnelChangesPath {
+		if len(request.Observations) != 0 || !runtimewire.HasCapability(request.Capabilities, runtimewire.CapabilityEndpoints) || !runtimewire.ValidCapabilities(request.Capabilities) || request.WaitMilliseconds < 0 || request.WaitMilliseconds > runtimewire.MaximumChangeWaitMilliseconds {
 			writeError(w, r, 400, "invalid_request")
 			return
 		}
-		snapshot, err := h.Service.PullEndpoints(r.Context(), edge, request.Capabilities, request.Since, request.Page, time.Duration(request.WaitMilliseconds)*time.Millisecond)
+		changes, err := h.Service.TunnelChanges(r.Context(), edge, request.Capabilities, request.Since, time.Duration(request.WaitMilliseconds)*time.Millisecond)
 		if err != nil {
 			serviceError(w, r, err)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(snapshot)
+		_ = json.NewEncoder(w).Encode(changes)
 		return
 	}
 	if r.URL.Path == runtimewire.EdgePullPath {
@@ -273,7 +273,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, 400, "invalid_request")
 		return
 	}
-	if err := h.Service.Observe(r.Context(), edge, request.Observations); err != nil {
+	err = h.Service.Observe(r.Context(), edge, request.Observations)
+	var stale StaleObservations
+	if errors.As(err, &stale) {
+		_ = json.NewEncoder(w).Encode(runtimewire.ObservationAnswer{StaleRouteIDs: stale.Routes})
+		return
+	}
+	if err != nil {
 		serviceError(w, r, err)
 		return
 	}
@@ -292,7 +298,7 @@ func serviceError(w http.ResponseWriter, r *http.Request, err error) {
 			statusErr = supportreport.WithExpectedRetryableStatus(http.StatusServiceUnavailable, err)
 		}
 		operation := "http_other"
-		if r.URL.Path == runtimewire.EdgePullPath || r.URL.Path == runtimewire.EdgeObservePath || r.URL.Path == runtimewire.EdgeEndpointPullPath {
+		if r.URL.Path == runtimewire.EdgePullPath || r.URL.Path == runtimewire.EdgeObservePath || r.URL.Path == runtimewire.EdgeTunnelChangesPath {
 			operation = "http_edge"
 		}
 		// A caller that hung up (a replaced edge cancels its in-flight calls as it exits) met no outage.

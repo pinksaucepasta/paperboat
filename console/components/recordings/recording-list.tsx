@@ -1,8 +1,20 @@
 "use client"
 
-import { RecordIcon, TerminalIcon, TerminalWindowIcon, UsersThreeIcon } from "@phosphor-icons/react"
+import { StatusDot } from "@/components/status-dot"
+import { HoverTip } from "@/components/hover-tip"
+import {
+  LockSimpleIcon,
+  PencilSimpleIcon,
+  PlayIcon,
+  RecordIcon,
+  ShareNetworkIcon,
+  TerminalIcon,
+  TerminalWindowIcon,
+  UsersThreeIcon,
+} from "@phosphor-icons/react"
 import Link from "next/link"
-import { ApiError, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
+import { useState } from "react"
+import { ApiError, meQuery, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { formatBytes } from "@/lib/format"
 import {
   formatDuration,
@@ -12,23 +24,34 @@ import {
   recordingsQuery,
   recordingLoadError,
   type Recording,
-  type RecordingCommandKeys,
+  type RecordingKeys,
 } from "@/lib/recordings"
-import { teamQuery } from "@/lib/teams"
+import { allowRuleHref } from "@/lib/policy-rule"
+import { memberNames, teamQuery } from "@/lib/teams"
 import { usePageParam } from "@/lib/use-page-param"
+import { sharedWith } from "@/lib/recording-share"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { cn } from "@/lib/utils"
+import { CommandBlock } from "@/components/command-block"
 import { ListPager } from "@/components/list-pager"
-import { ListToolbar, useListScope, useUrlFilter } from "@/components/list-toolbar"
+import { useListScope } from "@/components/list-scope"
+import { ListToolbar, useUrlFilter } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { useCurrentMachine } from "@/components/machine-shell"
-import { StatusDot } from "@/components/machine-status"
-import { RecordingAccess } from "@/components/recordings/recording-access"
-import { RecordingCommand } from "@/components/recordings/recording-command"
-import { TableRowsSkeleton } from "@/components/skeletons"
+import { EnvUnlock } from "@/components/environment/env-unlock"
+import { useRecordingKeyActions } from "@/components/recordings/recording-access"
+import {
+  RenameRecordingDialog,
+  useRecordingNames,
+  useRecordingTitle,
+  useVaultUnlocked,
+} from "@/components/recordings/recording-names"
+import { ShareRecordingDialog } from "@/components/recordings/share-recording"
+import { RowMenus, type Entry } from "@/components/row-menus"
 import { Time } from "@/components/time"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { Table } from "@/components/data-table"
 
 /** The machine page's Recordings tab. */
 export function MachineRecordings() {
@@ -50,14 +73,24 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
   const pages = usePageParam(`${teamId}|${scope ?? ""}|${kind ?? ""}`)
   const query = useApiQuery(recordingsQuery(teamId, scope ?? undefined, pages.page, kind))
   const team = useApiQuery({ ...teamQuery(teamId), enabled: Boolean(teamId) && !personal })
-  const emails = new Map(team.data?.members.map((member) => [member.account_id, member.email ?? member.account_id]))
+  const members = team.data ? memberNames(team.data) : new Map<string, string>()
+
+  const me = useApiQuery(meQuery).data
+  const { now } = useTimeFormat(60_000)
+
+  const unlocked = useVaultUnlocked()
+  const [asked, setAsked] = useState(false)
+  const key = useRecordingKeyActions(teamId)
 
   if (query.error instanceof ApiError && query.error.code === "team_plan_required") return <TeamsOnly />
   const rows = query.data?.recordings ?? []
+  // One unlock names every row; without a copy of the key it would open nothing.
+  const locked =
+    !unlocked && Boolean(query.data?.viewer_key) && rows.some((row) => row.name_sealed || row.command_sealed)
   if (query.isSuccess && query.data.total === 0 && !kind)
     return (
       <div className="flex flex-col gap-4">
-        <RecordingAccess teamId={teamId} />
+        {key.notices}
         <Empty className="py-16" data-recordings-empty>
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -66,30 +99,53 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
             <EmptyTitle>No recordings yet</EmptyTitle>
             <EmptyDescription>
               {personal ? (
-                <>
-                  Press Start recording in a terminal, or run a command with{" "}
-                  <code className="font-mono text-code whitespace-nowrap">pb exec --record</code>, to replay it here.
-                </>
+                "Press Start recording in a terminal, or record one command, to replay it here."
               ) : (
-                "Terminals and commands recorded by a team rule or by their owner show up here."
+                <>
+                  Add a <code className="font-mono text-code">record</code> rule in the policy file, or press Start
+                  recording in a terminal.
+                </>
               )}
             </EmptyDescription>
           </EmptyHeader>
-          {/* Settings belong to the selected team; a shared machine's team may not be the one selected. */}
-          {!personal && !recordingTeam && ["owner", "admin", "auditor"].includes(workspace?.role ?? "") && (
-            <EmptyContent>
-              <Button variant="outline" size="lg" nativeButton={false} render={<Link href="/team?tab=recordings" />}>
-                Recording settings
+          <EmptyContent className="w-full max-w-sm">
+            {/* Settings belong to the selected team; a shared machine's team may not be the one selected. */}
+            {!personal && !recordingTeam && ["owner", "admin", "auditor"].includes(workspace?.role ?? "") && (
+              <Button
+                variant="outline"
+                size="lg"
+                nativeButton={false}
+                // An auditor reads the policy file; only owners and admins get a rule written into it.
+                render={
+                  <Link
+                    href={
+                      workspace?.role === "auditor"
+                        ? "/access"
+                        : allowRuleHref(teamId, "record", machine ? `machine:${machine.alias}` : "machine:*")
+                    }
+                  />
+                }
+              >
+                {workspace?.role === "auditor" ? "Open policy file" : "Add a recording rule"}
               </Button>
-            </EmptyContent>
-          )}
+            )}
+            <Button
+              variant="outline"
+              size="lg"
+              nativeButton={false}
+              render={<Link href={machine ? `/machines/${encodeURIComponent(machine.id)}/terminals` : "/terminals"} />}
+            >
+              Open Terminals
+            </Button>
+            {personal && <CommandBlock command={`pb exec ${machine?.alias ?? "<machine>"} --record -- <command>`} />}
+          </EmptyContent>
         </Empty>
       </div>
     )
 
   return (
     <section className="flex flex-col gap-3">
-      <RecordingAccess teamId={teamId} />
+      {key.notices}
       <ListToolbar
         filters={[
           {
@@ -100,49 +156,92 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
             onChange: (next) => setKind(next ?? "all"),
           },
         ]}
-      />
+      >
+        {locked && !asked && (
+          <Button variant="outline" size="lg" onClick={() => setAsked(true)} data-recordings-show-names>
+            <LockSimpleIcon />
+            Show names
+          </Button>
+        )}
+        {key.menu}
+      </ListToolbar>
+      {locked && asked && <EnvUnlock title="Names are encrypted. Enter your environment password to see them." />}
       {!(query.isError && !query.data) && (
-        <table className="w-full table-fixed text-sm" data-recordings>
-          <colgroup>
-            <col />
-            {!scope && <col className="hidden w-[20%] md:table-column xl:w-[15%]" />}
-            <col className="hidden w-[18%] xl:table-column" />
-            <col className="hidden w-36 sm:table-column" />
-            <col className="hidden w-24 md:table-column" />
-            <col className="hidden w-24 xl:table-column" />
-          </colgroup>
-          <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-            <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-              <th>Recording</th>
-              {!scope && <th className="hidden md:table-cell">Machine</th>}
-              <th className="hidden xl:table-cell">Person</th>
-              <th className="hidden sm:table-cell">Started</th>
-              <th className="hidden md:table-cell">Duration</th>
-              <th className="hidden text-right xl:table-cell">Size</th>
-            </tr>
-          </thead>
-          {query.isPending ? (
-            <tbody>
-              <TableRowsSkeleton
-                rows={8}
-                columns={[
-                  { bar: "w-40", second: "w-24" },
-                  !scope && { className: "hidden md:table-cell", bar: "w-24" },
-                  { className: "hidden xl:table-cell", bar: "w-32" },
-                  { className: "hidden sm:table-cell", bar: "w-28" },
-                  { className: "hidden md:table-cell", bar: "w-14" },
-                  { className: "hidden xl:table-cell", bar: "w-12" },
-                ]}
-              />
-            </tbody>
-          ) : (
-            <tbody className="divide-y divide-divider border-b border-divider">
-              {rows.map((recording) => (
-                <Row key={recording.id} recording={recording} keys={query.data} showMachine={!scope} emails={personal ? undefined : emails} />
-              ))}
-            </tbody>
-          )}
-        </table>
+        <Table
+          data-recordings
+          lastLine
+          items={query.data?.recordings}
+          rowKey={(recording) => recording.id}
+          rowProps={(recording) => ({ "data-recording-id": recording.id, still: recording.state === "deleted" })}
+          menu={(recording, draw) =>
+            recording.state === "deleted" ? (
+              draw()
+            ) : (
+              <RecordingMenu recording={recording} keys={query.data} row={draw} />
+            )
+          }
+          placeholders={8}
+          columns={[
+            {
+              header: "Recording",
+              bar: "w-40",
+              cell: (recording) => <RecordingTitle recording={recording} keys={query.data} />,
+            },
+            !scope && {
+              header: "Machine",
+              className: "hidden w-[20%] md:table-cell xl:w-[15%]",
+              cellClassName: "text-foreground",
+              bar: "w-24",
+              cell: (recording) => recording.machine_name,
+            },
+            // In the personal workspace every recording is yours and nobody is named.
+            !personal && {
+              header: "Person",
+              className: "hidden w-[14%] xl:table-cell",
+              bar: "w-32",
+              cell: (recording) => {
+                // The person recorded: the one who started it by hand, else everyone attached while it ran.
+                const people = recording.started_by ? [recording.started_by] : recording.accounts
+                const who = people.map((account) => (account === me?.id ? "You" : (members.get(account) ?? account)))
+                return who.join(", ") || "Unknown"
+              },
+            },
+            {
+              header: "Result",
+              className: "hidden w-32 xl:table-cell",
+              bar: "w-20",
+              cell: (recording) =>
+                [
+                  recording.run_as && `as ${recording.run_as}`,
+                  recording.exit_code != null && `exit ${recording.exit_code}`,
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
+            },
+            {
+              header: "Started",
+              className: "hidden w-36 sm:table-cell",
+              bar: "w-28",
+              cell: (recording) => <Time iso={recording.started_at} relative />,
+            },
+            {
+              header: "Duration",
+              className: "hidden w-24 md:table-cell",
+              bar: "w-14",
+              cell: (recording) => {
+                const ended = recording.ended_at ? Date.parse(recording.ended_at) : now
+                return ended ? formatDuration((ended - Date.parse(recording.started_at)) / 1000) : null
+              },
+            },
+            {
+              header: "Size",
+              className: "hidden w-24 text-right xl:table-cell",
+              cellClassName: "tabular-nums",
+              bar: "w-12",
+              cell: (recording) => formatBytes(recording.bytes),
+            },
+          ]}
+        />
       )}
       {query.isSuccess && query.data.total === 0 && (
         <p className="py-6 text-center text-sm text-muted-foreground" data-recordings-none>
@@ -151,98 +250,97 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
       )}
       <ListPager page={pages.page} size={recordingPageSize} total={query.data?.total ?? 0} go={pages.go} />
       {query.isError && (
-        <LoadError
-          what="recordings"
-          error={recordingLoadError(query.error)}
-          retry={() => query.refetch()}
-        />
+        <LoadError what="recordings" error={recordingLoadError(query.error)} retry={() => query.refetch()} />
       )}
     </section>
   )
 }
 
-/** emails is undefined in the personal workspace, where every recording is yours. */
-function Row({
+type NamedRecording = { recording: Recording; keys?: RecordingKeys }
+
+/** What it is called, which opens it, whether it still runs and who else sees it. */
+function RecordingTitle({ recording, keys }: NamedRecording) {
+  const { relative } = useTimeFormat(60_000)
+  const deleted = recording.state === "deleted"
+  const KindIcon = recording.kind === "exec" ? TerminalIcon : TerminalWindowIcon
+  const names = useRecordingNames(recording, keys)
+  const { title, ran, code } = useRecordingTitle(recording.kind, recording.started_at, names)
+  return (
+    <div className="flex min-w-0 items-center gap-3" data-recording-kind={recording.kind}>
+      <KindIcon className="size-4 shrink-0 text-muted-foreground" />
+      <span
+        className={cn(
+          "min-w-0 truncate font-medium",
+          code && "font-mono text-code",
+          deleted && "text-muted-foreground",
+        )}
+        title={ran ?? title}
+        data-recording-title={names ? "open" : "sealed"}
+      >
+        {deleted ? (
+          title
+        ) : (
+          <Link href={`/recordings/${encodeURIComponent(recording.id)}`} className="after:absolute after:inset-0">
+            {title}
+          </Link>
+        )}
+      </span>
+      {recording.state === "recording" && <HoverTip label="Recording" content={<StatusDot online={false} bad />} />}
+      {recording.share && (
+        <span className="flex shrink-0 text-muted-foreground" data-recording-shared={recording.share.audience}>
+          <HoverTip
+            label={`Shared: ${sharedWith[recording.share.audience]}${recording.share.expires_at ? `, ends ${relative(recording.share.expires_at)}` : ""}`}
+            content={<ShareNetworkIcon className="size-3.5" />}
+          />
+        </span>
+      )}
+      {deleted && <span className="ml-auto shrink-0 text-xs text-muted-foreground">Deleted</span>}
+    </div>
+  )
+}
+
+function RecordingMenu({
   recording,
   keys,
-  showMachine,
-  emails,
-}: {
-  recording: Recording
-  keys?: RecordingCommandKeys
-  showMachine: boolean
-  emails?: Map<string, string>
-}) {
-  const { relative, now } = useTimeFormat(60_000)
-  const live = recording.state === "recording"
-  const deleted = recording.state === "deleted"
-  const ended = recording.ended_at ? Date.parse(recording.ended_at) : now
-  // The person recorded: the one who started it by hand, else everyone attached while it ran.
-  const people = recording.started_by ? [recording.started_by] : recording.accounts
-  const who = emails ? people.map((account) => emails.get(account) ?? account) : ["You"]
-  const href = `/recordings/${encodeURIComponent(recording.id)}`
-  const person = who.join(", ") || "Unknown"
-  const exec = recording.kind === "exec"
-  const KindIcon = exec ? TerminalIcon : TerminalWindowIcon
-  const title = exec ? "Command" : "Terminal session"
-  const detail = [
-    exec && recording.command_sealed && "Command",
-    recording.run_as && `as ${recording.run_as}`,
-    recording.exit_code != null && `exit ${recording.exit_code}`,
-  ].filter(Boolean)
+  row,
+}: NamedRecording & { row: (actions: React.ReactNode) => React.ReactElement }) {
+  const names = useRecordingNames(recording, keys)
+  const { title } = useRecordingTitle(recording.kind, recording.started_at, names)
+  const [renaming, setRenaming] = useState(false)
+  const [sharing, setSharing] = useState(false)
+  const entries: Entry[] = [
+    { kind: "item", label: "Play", icon: PlayIcon, href: `/recordings/${encodeURIComponent(recording.id)}` },
+    {
+      kind: "item",
+      label: "Share…",
+      icon: ShareNetworkIcon,
+      disabled: !recording.shareable,
+      onSelect: () => setSharing(true),
+    },
+    {
+      kind: "item",
+      label: "Rename…",
+      icon: PencilSimpleIcon,
+      disabled: !keys?.viewer_key,
+      onSelect: () => setRenaming(true),
+    },
+  ]
   return (
-    <tr
-      className={cn("relative [&>td]:h-14 [&>td]:px-3", !deleted && "transition-colors hover:bg-surface")}
-      data-recording-id={recording.id}
-    >
-      <td data-recording-kind={recording.kind}>
-        <div className="flex min-w-0 items-center gap-3">
-          <KindIcon className="size-4 shrink-0 text-muted-foreground" />
-          <div className="flex min-w-0 flex-col">
-            <span className={cn("truncate font-medium", deleted && "text-muted-foreground")}>
-              {deleted ? (
-                title
-              ) : (
-                <Link href={href} className="after:absolute after:inset-0">
-                  {/* The command is the recording's name once the vault is open. */}
-                  {exec && recording.command_sealed ? <RecordingCommand recording={recording} keys={keys} className="relative z-10" /> : title}
-                </Link>
-              )}
-            </span>
-            <span className="truncate text-xs text-muted-foreground">
-              {/* What the hidden columns would say, on a phone. */}
-              {showMachine && <span className="md:hidden">{recording.machine_name} · </span>}
-              <span className="xl:hidden">{person}</span>
-              <span className="sm:hidden"> · {relative(recording.started_at)}</span>
-              {detail.length > 0 && (
-                <>
-                  <span className="xl:hidden"> · </span>
-                  {detail.join(" · ")}
-                </>
-              )}
-            </span>
-          </div>
-          {live && (
-            <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-              <StatusDot online />
-              Recording
-            </span>
-          )}
-          {deleted && <span className="ml-auto shrink-0 text-xs text-muted-foreground">Deleted</span>}
-        </div>
-      </td>
-      {showMachine && <td className="hidden truncate md:table-cell">{recording.machine_name}</td>}
-      <td className="hidden truncate text-muted-foreground xl:table-cell">{person}</td>
-      <td className="hidden text-muted-foreground sm:table-cell">
-        <Time iso={recording.started_at} relative />
-      </td>
-      <td className="hidden text-muted-foreground md:table-cell">
-        {ended ? formatDuration((ended - Date.parse(recording.started_at)) / 1000) : null}
-      </td>
-      <td className="hidden text-right text-muted-foreground tabular-nums xl:table-cell">
-        {formatBytes(recording.bytes)}
-      </td>
-    </tr>
+    <RowMenus
+      label={`Actions for ${title}`}
+      entries={entries}
+      row={row}
+      dialogs={
+        sharing ? (
+          <ShareRecordingDialog id={recording.id} title={title} onClose={() => setSharing(false)} />
+        ) : (
+          renaming &&
+          keys && (
+            <RenameRecordingDialog recording={recording} keys={keys} names={names} onClose={() => setRenaming(false)} />
+          )
+        )
+      }
+    />
   )
 }
 

@@ -7,10 +7,11 @@
 #   tools/circle-test.sh cli --shard 2 --shards 5           # the same shard computed on the CI machine (long lists stay out of the API call)
 #   tools/circle-test.sh cli --lint                         # gofmt, vet, policy checks and extras only (the shards run the tests)
 #   tools/circle-test.sh console               # bun run check
+#   tools/circle-test.sh visual -run <before>..<after> [-p <page>]  # what looks different in console and admin (artifact ci-output/visual)
 #   tools/circle-test.sh                       # every Linux job (the full suite is tools/ci-test.sh with no argument)
 # Modules: shared cli relay edge helper server console admin smoke policy e2e e2e-multi, and release (tools/release-rehearsal.sh: the whole
 # release deploy on a throwaway machine; only when named: run it for every change to deploy/ or tools/probe/ and before each release).
-# prepush is the job tools/hooks/pre-push starts (go build and vet of a push). CIRCLE_TEST_COMMIT is the pushed commit and CIRCLE_TEST_PLAN a
+# prepush is the job tools/hooks/pre-push starts (build, vet and lint of a push, and its generated files). CIRCLE_TEST_COMMIT is the pushed commit and CIRCLE_TEST_PLAN a
 # file with its plan: it travels in the ci/ branch as .pb-prepush-plan.json, since a pipeline parameter takes only short values (HTTP 400).
 # Only committed work is tested (HEAD, or CIRCLE_TEST_COMMIT). One CircleCI pipeline per module, all started at once (up to 30 jobs run together).
 # HEAD is pushed to a throwaway branch ci/<worktree>-<sha>-<time> (no build here, "[skip ci]") that is deleted at the end; the
@@ -20,7 +21,7 @@
 # The CircleCI token (~/.config/circleci/token) is handed to curl on stdin and never printed.
 set -euo pipefail
 
-usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 modules=() run="" count=1 packages="" lint="" shard="" shards=""
 while [ $# -gt 0 ]; do
@@ -32,7 +33,7 @@ while [ $# -gt 0 ]; do
     --shard) [ $# -ge 2 ] || usage; shard=$2; shift 2 ;;
     --shards) [ $# -ge 2 ] || usage; shards=$2; shift 2 ;;
     -h | --help) usage ;;
-    shared | cli | relay | edge | helper | server | console | admin | smoke | policy | e2e | e2e-multi | release | skew | prepush) modules+=("$1"); shift ;;
+    shared | cli | relay | edge | helper | server | console | admin | smoke | policy | e2e | e2e-multi | core-web | release | skew | visual | prepush) modules+=("$1"); shift ;;
     *) echo "circle-test: unknown argument '$1'" >&2; usage ;;
   esac
 done

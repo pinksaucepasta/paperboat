@@ -1,0 +1,46 @@
+.nh
+.TH "PB-ACCOUNT-BUCKET" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-account-bucket - Your own S3-compatible bucket (servers without plans)
+
+
+.SH SYNOPSIS
+\fBpb account bucket [flags]\fP
+
+
+.SH DESCRIPTION
+On a self-hosted server without plans, recordings and files waiting for your offline machines are kept on the server's own storage. Connect your own S3-compatible bucket to keep your personal workspace's there instead. Paperboat stores the access key encrypted and only signs short-lived links; everything in the bucket is encrypted before it leaves the machine, and the bucket's own security is yours. To play a recording in the browser, the bucket's CORS settings must allow GET from the console's address.
+
+.PP
+With --json, this command group lists its available commands.
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP[=false]
+	help for bucket
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--config\fP=""
+	path to the CLI config file
+
+.PP
+\fB--json\fP[=false]
+	print machine-readable JSON
+
+.PP
+\fB--no-customization\fP[=false]
+	ignore local shortcuts, command defaults, and TUI preferences
+
+.PP
+\fB--server\fP=""
+	paperboat-server base URL override
+
+.PP
+\fB--workspace\fP=""
+	resource workspace selector: personal or a team slug
+
+
+.SH SEE ALSO
+\fBpb-account(1)\fP, \fBpb-account-bucket-get(1)\fP, \fBpb-account-bucket-remove(1)\fP, \fBpb-account-bucket-set(1)\fP

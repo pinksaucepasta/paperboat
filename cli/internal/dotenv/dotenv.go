@@ -9,7 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/envname"
 )
 
-// MaxBytes is the most text Parse reads: 128 variables, the most one place holds, fit well inside it.
+// MaxBytes is the most text Parse reads: the 256 KiB one place holds fit well inside it, quotes and comments too.
 const MaxBytes = 1 << 20
 
 type Variable struct {

@@ -46,7 +46,7 @@ func tunnelPolicyCommand() *cobra.Command {
 
 func tunnelPolicyAllowCommand() *cobra.Command {
 	command := &cobra.Command{Use: "allow <machine> <port|url>", Short: "Allow on-demand access to an exact machine port", Args: commandArgs(cobra.ExactArgs(2)), RunE: func(command *cobra.Command, args []string) error {
-		target, err := parsePreviewTarget(args[1])
+		target, err := parseTemporaryTarget(args[1])
 		if err != nil || target.Scheme != "http" && target.Scheme != "https" && target.Scheme != "h2c" || target.Path != "" || !lazyLoopbackAddress(target.Address) {
 			return localArgumentError("target must be an exact loopback HTTP, HTTPS, or h2c port")
 		}

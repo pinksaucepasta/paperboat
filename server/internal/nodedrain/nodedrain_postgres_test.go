@@ -72,7 +72,7 @@ func (f *fixture) machine(name, node string, expiresIn time.Duration) string {
 	})
 	if node != "" {
 		f.exec(`INSERT INTO paperboat.control_routes(id,environment_id,kind,public_host,target_host,target_port) VALUES($1,$2,'runtime_https_wss',$1||'.runtime.example.test','127.0.0.1',38080)`, route, env)
-		f.exec(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,preview_session_id,admission,expires_at,active) SELECT $1,m.id,m.user_id,1,1,'process',1,$2,'epoch',coalesce(m.public_identity_key, 'fixture-key'),1,'session_00000000-0000-4000-8000-000000000001','session_00000000-0000-4000-8000-000000000001','{}',now()+make_interval(secs=>$4::float8),true FROM paperboat.user_machines m WHERE m.id=$3`, route, node, machine, expiresIn.Seconds())
+		f.exec(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,lease_session_id,admission,expires_at,active) SELECT $1,m.id,m.user_id,1,1,'process',1,$2,'epoch',coalesce(m.public_identity_key, 'fixture-key'),1,'session_00000000-0000-4000-8000-000000000001','session_00000000-0000-4000-8000-000000000001','{}',now()+make_interval(secs=>$4::float8),true FROM paperboat.user_machines m WHERE m.id=$3`, route, node, machine, expiresIn.Seconds())
 	}
 	return machine
 }
@@ -227,9 +227,9 @@ func TestWakePublishesToAttachedMachinesOnly(t *testing.T) {
 	if err := Wake(t.Context(), f.store.Pool(), node); err != nil {
 		t.Fatal(err)
 	}
-	for machine, want := range map[string]int{attached: 2, expired: 0, elsewhere: 0, idle: 0} {
+	for machine, want := range map[string]int{attached: 1, expired: 0, elsewhere: 0, idle: 0} {
 		var got int
-		if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT count(*) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic IN ('tunnels','previews')`, machine).Scan(&got); err != nil || got != want {
+		if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT count(*) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='tunnels'`, machine).Scan(&got); err != nil || got != want {
 			t.Fatalf("machine %s woke on %d topics, want %d (err %v)", machine, got, want, err)
 		}
 	}
