@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"slices"
 	"strings"
@@ -17,6 +18,9 @@ func TestGitIsPointedAtWindowsOpenSSH(t *testing.T) {
 	for name, c := range map[string]struct {
 		goos, noFile, noGit string
 		env                 string
+		value               string // of env; plink.exe when empty
+		git                 string // the program found
+		rules               bool   // the configuration has an includeIf
 		get, set            error
 		sets                bool
 		says                string
@@ -28,6 +32,12 @@ func TestGitIsPointedAtWindowsOpenSSH(t *testing.T) {
 		"git did not answer":            {goos: "windows", get: errors.New("timeout")},
 		"PuTTY chosen in the installer": {goos: "windows", get: unset, env: "GIT_SSH"},
 		"a command in the environment":  {goos: "windows", get: unset, env: "GIT_SSH_COMMAND"},
+		"rules for some folders":        {goos: "windows", get: unset, rules: true},
+		"another home folder":           {goos: "windows", get: unset, env: "HOME", value: `D:\home`},
+		"Git Bash's home folder":        {goos: "windows", get: unset, env: "HOME", value: "/c/Users/Me", sets: true, says: "Git now uses"},
+		"Git Bash's agent":              {goos: "windows", get: unset, env: "SSH_AUTH_SOCK", value: "/tmp/ssh-x/agent.1"},
+		"Windows' own agent":            {goos: "windows", get: unset, env: "SSH_AUTH_SOCK", value: `\\.\pipe\openssh-ssh-agent`, sets: true, says: "Git now uses"},
+		"a 32-bit Git":                  {goos: "windows", get: unset, git: `C:\Program Files (x86)\Git\cmd\git.exe`},
 		"no built-in OpenSSH":           {goos: "windows", get: unset, noFile: "yes"},
 		"no Git":                        {goos: "windows", get: unset, noGit: "yes"},
 		"Linux":                         {goos: "linux", get: unset},
@@ -40,18 +50,26 @@ func TestGitIsPointedAtWindowsOpenSSH(t *testing.T) {
 					if c.noGit != "" {
 						return "", errors.New("not found")
 					}
-					return "git", nil
+					return cmp.Or(c.git, `C:\Program Files\Git\cmd\git.exe`), nil
 				},
 				getenv: func(name string) string {
-					if name == c.env {
-						return "plink.exe"
+					switch name {
+					case c.env:
+						return cmp.Or(c.value, "plink.exe")
+					case "USERPROFILE":
+						return `C:\Users\me`
 					}
 					return ""
 				},
 				exists: func(path string) bool { return path == windowsSSHProgram && c.noFile == "" },
 				git: func(args ...string) (string, error) {
-					if slices.Contains(args, "--get") {
+					switch {
+					case slices.Contains(args, "--get"):
 						return "", c.get
+					case slices.Contains(args, "--get-regexp") && c.rules:
+						return "includeif.gitdir:C:/work/.path C:/work/.gitconfig", nil
+					case slices.Contains(args, "--get-regexp"):
+						return "", unset
 					}
 					written = args
 					return "", c.set

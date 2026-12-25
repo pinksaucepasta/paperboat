@@ -40,17 +40,40 @@ func thisComputersGit(ctx context.Context) gitOnThisComputer {
 }
 
 // usesItsOwnSSH reports whether this is Windows with Git and OpenSSH, and nobody chose an ssh program for Git: not in
-// any Git configuration, and not in the environment (the Git installer sets GIT_SSH for PuTTY's plink).
+// any Git configuration, and not in the environment (the Git installer sets GIT_SSH for PuTTY's plink). It is also left
+// alone where the built-in OpenSSH would find other keys than Git's own: a home folder that is not the Windows one, a
+// running agent of Git Bash (its socket is no named pipe), a 32-bit Git (Windows gives it another System32).
 func (g gitOnThisComputer) usesItsOwnSSH() bool {
 	if g.goos != "windows" || g.getenv("GIT_SSH") != "" || g.getenv("GIT_SSH_COMMAND") != "" || !g.exists(windowsSSHProgram) {
 		return false
 	}
-	if _, err := g.lookPath("git"); err != nil {
+	if home := g.getenv("HOME"); home != "" && !strings.EqualFold(windowsPath(home), windowsPath(g.getenv("USERPROFILE"))) {
 		return false
 	}
-	_, err := g.git("config", "--get", "core.sshCommand")
+	if agent := g.getenv("SSH_AUTH_SOCK"); agent != "" && !strings.HasPrefix(windowsPath(agent), `\\.\pipe\`) {
+		return false
+	}
+	program, err := g.lookPath("git")
+	if err != nil || strings.Contains(strings.ToLower(program), "(x86)") {
+		return false
+	}
+	// A rule for some folders (includeIf) may choose an ssh program, and what is written after it would win.
+	return g.notSet("--get", "core.sshCommand") && g.notSet("--get-regexp", `^includeif\.`)
+}
+
+// notSet is false also for a configuration that cannot be read.
+func (g gitOnThisComputer) notSet(query ...string) bool {
+	_, err := g.git(append([]string{"config"}, query...)...)
 	var exit interface{ ExitCode() int }
-	return errors.As(err, &exit) && exit.ExitCode() == 1 // 1: not set. Anything else could not be read
+	return errors.As(err, &exit) && exit.ExitCode() == 1 // 1: nothing found
+}
+
+// windowsPath writes a path with backslashes and no last one; Git Bash's /c/Users/me is C:\Users\me.
+func windowsPath(path string) string {
+	if len(path) >= 3 && path[0] == '/' && path[2] == '/' {
+		path = path[1:2] + ":" + path[2:]
+	}
+	return strings.TrimRight(strings.ReplaceAll(path, "/", `\`), `\`)
 }
 
 // advice is the command that points Git at the built-in OpenSSH, or "" when there is nothing to do.
