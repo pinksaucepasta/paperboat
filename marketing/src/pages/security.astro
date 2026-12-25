@@ -73,7 +73,7 @@ const crypto = [
   ],
   [
     "Web console terminal",
-    "Output is encrypted with ChaCha20-Poly1305 and signed by the machine with Ed25519.",
+    "TLS 1.3 from your browser to the machine, through our edge. Output is also encrypted with ChaCha20-Poly1305 and signed by the machine.",
     "In your browser and on the machine.",
   ],
   [
@@ -202,7 +202,7 @@ const faq = [
   },
   {
     q: "Does it work behind a company proxy or firewall?",
-    a: "Yes. It uses the system's proxy settings and needs outbound HTTPS on port 443 to *.pprbt.dev. A firewall that inspects HTTPS sees the connection, but cannot read what is inside.",
+    a: "Yes. It uses the system's proxy settings and needs outbound HTTPS on port 443 to *.pprbt.dev. A firewall that inspects HTTPS can see what your machine asks our server, but cannot read terminals, files or ENV values.",
   },
   {
     q: "Can a teammate I removed still get in?",
@@ -370,9 +370,10 @@ const faq = [
             them.
           </p>
           <p>
-            They wait in the S3 bucket your team connected, for up to 30 days. We have no storage of our own for them.
-            Without a bucket, another machine can hold them for up to 7 days. It cannot open them either. Your team's
-            policy says which machines may do that. The files are deleted once they arrive.
+            They wait in the S3 bucket your team connected, for up to 30 days. Our service has no storage of its own for
+            them, a self-hosted server can have one. Without a bucket, another machine can hold them for up to 7 days.
+            It cannot open them either. Your team's policy says which machines may do that. The files are deleted once
+            they arrive.
           </p>
         </div>
       </section>
@@ -416,14 +417,15 @@ const faq = [
           </p>
           <p>
             When you take access away, machines that are online hear of it within seconds. One that missed the message
-            asks again within 25 minutes, and what was granted before runs out after 12 hours at most.
+            asks again within 25 minutes.
           </p>
           <p>
             When a machine cannot reach our servers, it keeps the access it last verified, so an outage on our side does
             not lock you out of your own machines.
           </p>
           <p>
-            Terminals, commands, SSH and file transfers run as the user who installed <code>pb</code>, never as root.
+            Terminals, commands, SSH and file transfers run as the user who installed <code>pb</code>, not with the
+            rights of the background service.
           </p>
         </div>
       </section>
