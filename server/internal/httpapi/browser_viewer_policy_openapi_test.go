@@ -19,7 +19,7 @@ func TestOpenAPIFreezesBrowserViewerPolicy(t *testing.T) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatalf("openapi json is invalid: %v", err)
 	}
-	const path = "/v1/browser-access/policies/{resource_kind}/{resource_id}/{route_id}"
+	const path = "/v1/browser-access/policies/{resource_kind}/{resource_id}"
 	item := doc.Paths[path]
 	if item == nil {
 		t.Fatalf("missing %s", path)
@@ -33,8 +33,8 @@ func TestOpenAPIFreezesBrowserViewerPolicy(t *testing.T) {
 	assertRequestSchema(t, put, "#/components/schemas/BrowserViewerPolicyMutation")
 	assertResponseSchema(t, put, "200", "#/components/schemas/BrowserViewerPolicyResponse")
 	assertResponseSchema(t, put, "202", "#/components/schemas/BrowserViewerPolicyResponse")
-	assertExactResponseStatuses(t, get, "browser viewer policy GET", "200", "400", "401", "404", "503")
-	assertExactResponseStatuses(t, put, "browser viewer policy PUT", "200", "202", "400", "401", "404", "409", "503")
+	assertExactResponseStatuses(t, get, "browser viewer policy GET", "200", "400", "401", "403", "404", "503")
+	assertExactResponseStatuses(t, put, "browser viewer policy PUT", "200", "202", "400", "401", "403", "404", "409", "503")
 	if !hasSecurityPair(get, "cookieSession", "") || !hasSecurityPair(put, "cookieSession", "csrfHeader") {
 		t.Fatal("viewer policy operations must take a browser session (PUT with CSRF) or a pb sign-in")
 	}

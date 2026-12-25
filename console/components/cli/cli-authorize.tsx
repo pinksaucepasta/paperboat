@@ -6,9 +6,9 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { useState } from "react"
 import { api, ApiError, useApiQuery, workspacesQuery, type Data, type Workspace } from "@/lib/api"
 import { BrandScreen, Heading, Outcome, brandPrimary, brandSecondary } from "@/components/brand-screen"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { NewMachineAccess } from "@/components/team/new-machine-access"
 import { WorkspacePicker } from "@/components/workspace-picker"
 import { useTrack } from "@/lib/analytics"
@@ -185,7 +185,7 @@ function Pending({
       {machine && (
         <Field>
           <FieldLabel className="text-white/85">Already added</FieldLabel>
-          <p className="text-base">
+          <p className="line-clamp-3 text-base" title={machine.workspaces.map(workspaceName).join(", ")}>
             {machine.alias} · {machine.workspaces.map(workspaceName).join(", ")}
           </p>
         </Field>

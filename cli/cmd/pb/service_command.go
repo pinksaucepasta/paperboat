@@ -90,14 +90,14 @@ func runServicePublish(command *cobra.Command, args []string) error {
 		checked(!published.PortsChecking)
 	}
 	if published.Kind == wire.KindHost {
-		published = servicesHere([]api.Service{published}, movedAddresses(command.Context()))[0]
+		published = servicesHere([]api.Service{published}, movedAddresses(command.Context()), namesHere(command.Context()))[0]
 	}
 	if wantsJSON(command) {
 		return writeJSON(command.OutOrStdout(), published)
 	}
 	var names sshnames.Endings
 	if published.Kind == wire.KindSubnet || wire.HasPort(published.Ports, 22) { // these print a name for ssh
-		names, _ = managedSSHNames(command.Context(), client)
+		names = namesHereOr(command.Context(), client)
 	}
 	return printPublished(command.OutOrStdout(), published, machine.Alias, names)
 }
@@ -242,7 +242,7 @@ services; pb service hosts lists a subnet's hosts.`, Example: "  pb service ls\n
 			if err != nil {
 				return friendlyCommandError(err)
 			}
-			services = servicesHere(services, movedAddresses(command.Context()))
+			services = servicesHere(services, movedAddresses(command.Context()), namesHere(command.Context()))
 			if wantsJSON(command) {
 				return writeJSON(command.OutOrStdout(), services)
 			}
@@ -299,9 +299,11 @@ func movedAddresses(ctx context.Context) map[string]string {
 	return routes.Moved
 }
 
-func servicesHere(services []api.Service, moved map[string]string) []api.Service {
+// servicesHere is services as this computer reaches them: their addresses, and their names under the workspace's own domain.
+func servicesHere(services []api.Service, moved map[string]string, names sshnames.Endings) []api.Service {
 	for i := range services {
 		services[i].Address = cmp.Or(moved[services[i].ID], services[i].Address)
+		services[i].FQDN = names.OwnHost(services[i].FQDN)
 	}
 	return services
 }
@@ -383,7 +385,7 @@ func resolveService(ctx context.Context, client *api.Client, ref string) (api.Se
 	}
 	switch len(matches) {
 	case 1:
-		return matches[0], nil
+		return servicesHere(matches, nil, namesHere(ctx))[0], nil
 	case 0:
 		return api.Service{}, refusalError("no service with that name or id here; pb service ls shows the services, as <name>.<machine>")
 	}
@@ -410,7 +412,7 @@ service does not change.`, Example: "  pb service rename nas.homelab files",
 			if wantsJSON(command) {
 				return writeJSON(command.OutOrStdout(), renamed)
 			}
-			_, err = fmt.Fprintf(command.OutOrStdout(), "Renamed %s to %s.\n", found.FQDN, renamed.FQDN)
+			_, err = fmt.Fprintf(command.OutOrStdout(), "Renamed %s to %s.\n", found.FQDN, namesHere(command.Context()).OwnHost(renamed.FQDN))
 			return err
 		}}
 	command.Flags().Bool("json", false, "print JSON")

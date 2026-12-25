@@ -143,31 +143,31 @@
   },
   {
    "actor": "user_perf_0001",
-   "path": "/v1/previews",
+   "path": "/v1/tunnels?lifetime=temporary",
    "max_queries": 4
   },
   {
    "actor": "user_perf_0002",
-   "path": "/v1/previews",
+   "path": "/v1/tunnels?lifetime=temporary",
    "max_queries": 10,
    "p50_ms": 600,
-   "reason": "routes and domains read once per page, not per preview: measured 6"
+   "reason": "routes and domains read once per page, not per tunnel: measured 6"
   },
   {
    "actor": "user_perf_0003",
-   "path": "/v1/previews",
+   "path": "/v1/tunnels?lifetime=temporary",
    "max_queries": 10,
    "p50_ms": 100,
-   "reason": "routes and domains read once per page, not per preview: measured 6"
+   "reason": "routes and domains read once per page, not per tunnel: measured 6"
   },
   {
    "actor": "user_perf_0003",
-   "path": "/v1/previews?workspace=perf-team-001",
+   "path": "/v1/tunnels?lifetime=temporary&workspace=perf-team-001",
    "max_queries": 10
   },
   {
    "actor": "user_perf_0002",
-   "path": "/v1/previews/{solo_preview}",
+   "path": "/v1/tunnels/{solo_temporary}",
    "max_queries": 8
   },
   {
@@ -241,13 +241,13 @@
   {
    "actor": "user_perf_0002",
    "path": "/v1/billing/workspaces/personal",
-   "max_queries": 18
+   "max_queries": 14
   },
   {
    "actor": "user_perf_0003",
    "path": "/v1/billing/workspaces/teams/perf-team-001",
-   "max_queries": 24,
-   "reason": "measured 24 (was 29 before OverridesTx): the team overview returns scalar fields added since the budget was set (seat override, add-on row, add-on entitlement, SSO/SCIM overrides, per-seat allowance, throttle); each is one lookup per request, none per row"
+   "max_queries": 15,
+   "reason": "measured 15: billing, plan overview, usage, top-ups and add-ons are one statement each, none per row"
   },
   {
    "actor": "user_perf_0002",

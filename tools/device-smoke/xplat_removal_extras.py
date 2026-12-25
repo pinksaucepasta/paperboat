@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""X-41 (F1-09, F1-10, F2-05): what a revoke of the target does to its tunnel, preview, open exec, a joined terminal and its ssh alias.
+"""X-41 (F1-09, F1-10, F2-05): what a revoke of the target does to its tunnel, temporary tunnel, open exec, a joined terminal and its ssh alias.
 
   xplat_removal_extras.py L,M,W      targets, one revoke each (env of xplat_removal.py: XPLAT_*, ORIGIN, STATE, PW_CHROMIUM)
 
-The target makes a tunnel and a preview (a live origin on 18041); one observer starts a terminal on it and the other joins it, and each
+The target makes a tunnel and a temporary tunnel (a live origin on 18041); one observer starts a terminal on it and the other joins it, and each
 observer runs a long exec. The observer revokes the target: both terminals and both execs end with a clean error within 2 minutes, the
-tunnel and the preview leave both observers' lists, and the target is enrolled again so the next target starts from a whole account.
+tunnel and the temporary tunnel leave both observers' lists, and the target is enrolled again so the next target starts from a whole account.
 """
 import json, sys, threading, time, uuid
 from pathlib import Path
@@ -28,9 +28,9 @@ def jl(dev, *args):
 
 
 def mine(dev, kind, machine_id):
-    items = jl(dev, kind, 'list')
-    field = 'created_by_host_id' if kind == 'tunnel' else 'owner_machine_id'
-    return [i for i in items if i.get(field) == machine_id]
+    """The machine's tunnels of a kind: a temporary one has a lease."""
+    return [i for i in jl(dev, 'tunnel', 'list')
+            if i.get('created_by_host_id') == machine_id and bool(i.get('lease')) == (kind == 'temporary')]
 
 
 def flow(key):
@@ -43,12 +43,12 @@ def flow(key):
     time.sleep(3)
     t = target.pb('tunnel', 'create', 'rx41b-t-' + tag, '--port', '18041', '--json')
     assert t.rc == 0, 'tunnel create: ' + (t.text + t.errtext)[-200:]
-    p = target.pb('preview', '18041', '--background', '--json')
-    assert p.rc == 0, 'preview: ' + (p.text + p.errtext)[-200:]
+    p = target.pb('tunnel', '18041', '--background', '--json')
+    assert p.rc == 0, 'temporary tunnel: ' + (p.text + p.errtext)[-200:]
     for o in obs:
-        tun, pre = mine(o, 'tunnel', old_id), mine(o, 'preview', old_id)
-        assert tun and pre, '%s does not list the tunnel/preview of %s before the removal (%d/%d)' % (o.name, target.name, len(tun), len(pre))
-    out.append('before: both observers list the tunnel (%s) and the preview (%s) of %s' % (mine(obs[0], 'tunnel', old_id)[0]['summary_code'], mine(obs[0], 'preview', old_id)[0]['state'], target.name))
+        tun, pre = mine(o, 'tunnel', old_id), mine(o, 'temporary', old_id)
+        assert tun and pre, '%s does not list both tunnels of %s before the removal (%d/%d)' % (o.name, target.name, len(tun), len(pre))
+    out.append('before: both observers list the tunnel (%s) and the temporary tunnel (%s) of %s' % (mine(obs[0], 'tunnel', old_id)[0]['summary_code'], mine(obs[0], 'temporary', old_id)[0]['lease']['state'], target.name))
     for o in obs:
         rem.works(o, target); rem.ssh_works(o, target)
     # open flows: a shared terminal started from obs[0] and joined from obs[1], plus a long exec from each observer
@@ -92,8 +92,8 @@ def flow(key):
     rem.seen_gone(obs[0], target, old_id)
     time.sleep(20)
     for o in obs:
-        tun, pre = mine(o, 'tunnel', old_id), mine(o, 'preview', old_id)
-        out.append('after: %s lists tunnel %s, preview %s of the revoked %s' % (o.name, [(i['desired_state'], i['summary_code']) for i in tun], [i['state'] for i in pre], target.name))
+        tun, pre = mine(o, 'tunnel', old_id), mine(o, 'temporary', old_id)
+        out.append('after: %s lists tunnel %s, temporary tunnel %s of the revoked %s' % (o.name, [(i['desired_state'], i['summary_code']) for i in tun], [i['lease']['state'] for i in pre], target.name))
         for i in tun:
             o.pb('tunnel', 'delete', i['id'], '--json', timeout=60)
     try:

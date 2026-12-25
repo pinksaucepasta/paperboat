@@ -26,6 +26,7 @@ type AppDelivery struct {
 // spool (send with session id DeliveryID) or the app's collection from it.
 type AppDeliveryGrant struct {
 	DeliveryID        string       `json:"delivery_id"`
+	MachineID         string       `json:"machine_id,omitempty"` // of a held send: the machine the upload goes to
 	EnvironmentID     string       `json:"environment_id"`
 	MachineGeneration int64        `json:"machine_generation"`
 	Descriptor        FileTransfer `json:"descriptor"`

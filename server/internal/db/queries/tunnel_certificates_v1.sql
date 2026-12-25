@@ -59,7 +59,7 @@ FROM tunnel_certificate_records
 WHERE id = sqlc.arg(id);
 
 -- name: GetTunnelCertificateActivationContextV1 :one
-SELECT domain_id, account_id, certificate_generation, hostname, COALESCE(leaf_hostname, ''), target_kind, preview_id, preview_generation
+SELECT domain_id, account_id, certificate_generation, hostname, COALESCE(leaf_hostname, ''), target_kind
 FROM tunnel_certificate_records
 WHERE id = sqlc.arg(id)
 FOR UPDATE;
@@ -94,9 +94,6 @@ WHERE state IN ('staged','ready','active','failed')
     SELECT id
     FROM tunnel_certificate_records
     WHERE state IN ('superseded','revoked','failed')
-      -- A preview made permanent serves its certificate until its lease ends.
-      AND NOT (state = 'superseded' AND EXISTS (SELECT 1 FROM preview_handovers h JOIN preview_leases p ON p.id = h.preview_id
-        WHERE h.preview_id = tunnel_certificate_records.preview_id AND p.terminal_state = 'active'))
   )
 ORDER BY certificate_id
 LIMIT sqlc.arg(row_limit);
@@ -113,14 +110,12 @@ WHERE id = sqlc.arg(id) AND target_kind = 'platform_wildcard' AND state = 'activ
 
 -- name: CreateTunnelCertificateRecordV1 :one
 INSERT INTO tunnel_certificate_records (
-  id, domain_id, account_id, tunnel_id, target_kind, route_id, preview_id,
-  preview_generation, preview_state, preview_expires_at, hostname, leaf_hostname, domain_generation,
+  id, domain_id, account_id, tunnel_id, target_kind, route_id, hostname, leaf_hostname, domain_generation,
   certificate_generation, strategy, state, certificate_reference,
   master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer,
   not_before, expires_at, renewal_at, created_at, updated_at
 ) SELECT
-  sqlc.arg(id), sqlc.arg(domain_id), sqlc.arg(account_id), sqlc.arg(tunnel_id), 'durable_route', sqlc.narg(route_id), NULL,
-  NULL, NULL, NULL, sqlc.arg(hostname), sqlc.narg(leaf_hostname), sqlc.arg(domain_generation), sqlc.arg(certificate_generation),
+  sqlc.arg(id), sqlc.arg(domain_id), sqlc.arg(account_id), sqlc.arg(tunnel_id), 'durable_route', sqlc.narg(route_id), sqlc.arg(hostname), sqlc.narg(leaf_hostname), sqlc.arg(domain_generation), sqlc.arg(certificate_generation),
   sqlc.arg(strategy), 'staged', sqlc.arg(certificate_reference), sqlc.arg(master_key_reference),
   sqlc.arg(certificate_ciphertext), sqlc.arg(private_key_ciphertext),
   sqlc.arg(fingerprint), sqlc.arg(issuer), sqlc.arg(not_before),
@@ -151,257 +146,23 @@ WHERE tunnel_certificate_records.state IN ('staged','failed')
   AND tunnel_certificate_records.fingerprint = EXCLUDED.fingerprint
 RETURNING *;
 
--- Preview certificates share the encrypted record/distribution ledger but
--- carry a lease generation and active-lease expiry in their target tuple.
--- The preview-domain and lease predicates are the issuance fence; a terminal
--- lease can never create or activate a new edge certificate.
--- name: CreatePreviewTunnelCertificateRecordV1 :one
-INSERT INTO tunnel_certificate_records (
-  id, domain_id, account_id, tunnel_id, target_kind, route_id, preview_id,
-  preview_generation, preview_state, preview_expires_at, hostname, leaf_hostname, domain_generation,
-  certificate_generation, strategy, state, certificate_reference,
-  master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer,
-  not_before, expires_at, renewal_at, created_at, updated_at
-) SELECT
-  sqlc.arg(id), sqlc.arg(domain_id), sqlc.arg(account_id), NULL, 'preview_lease', NULL, sqlc.arg(preview_id),
-  sqlc.arg(preview_generation), 'active', sqlc.arg(preview_expires_at), sqlc.arg(hostname), sqlc.narg(leaf_hostname), sqlc.arg(domain_generation),
-  sqlc.arg(certificate_generation), sqlc.arg(strategy), 'staged', sqlc.arg(certificate_reference),
-  sqlc.arg(master_key_reference), sqlc.arg(certificate_ciphertext), sqlc.arg(private_key_ciphertext),
-  sqlc.arg(fingerprint), sqlc.arg(issuer), sqlc.arg(not_before), sqlc.arg(expires_at), sqlc.arg(renewal_at), sqlc.arg(now), sqlc.arg(now)
-WHERE EXISTS (
-  SELECT 1
-  FROM preview_domains AS domain
-  JOIN preview_leases AS lease
-    ON lease.id = domain.preview_id AND lease.account_id = domain.account_id
-  WHERE domain.id = sqlc.arg(domain_id)
-    AND domain.account_id = sqlc.arg(account_id)
-    AND domain.preview_id = sqlc.arg(preview_id)
-    AND domain.preview_generation = sqlc.arg(preview_generation)
-    AND domain.generation = sqlc.arg(domain_generation)
-    AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=domain.workspace_domain_id AND wd.ownership_state='verified')
-    AND domain.conflict_state = 'clear'
-    AND domain.deleted_at IS NULL
-    AND lease.generation = sqlc.arg(preview_generation)
-    AND lease.terminal_state = 'active'
-    AND lease.lease_deadline > sqlc.arg(now)
-    AND (lease.user_deadline IS NULL OR lease.user_deadline > sqlc.arg(now))
-)
-ON CONFLICT (id) DO UPDATE
-SET state = 'staged', failure_code = NULL, updated_at = EXCLUDED.updated_at
-WHERE tunnel_certificate_records.state IN ('staged','failed')
-  AND tunnel_certificate_records.domain_id = EXCLUDED.domain_id
-  AND tunnel_certificate_records.account_id = EXCLUDED.account_id
-  AND tunnel_certificate_records.target_kind = EXCLUDED.target_kind
-  AND tunnel_certificate_records.preview_id = EXCLUDED.preview_id
-  AND tunnel_certificate_records.preview_generation = EXCLUDED.preview_generation
-  AND tunnel_certificate_records.hostname = EXCLUDED.hostname
-  AND COALESCE(tunnel_certificate_records.leaf_hostname, '') = COALESCE(EXCLUDED.leaf_hostname, '')
-  AND tunnel_certificate_records.domain_generation = EXCLUDED.domain_generation
-  AND tunnel_certificate_records.certificate_generation = EXCLUDED.certificate_generation
-  AND tunnel_certificate_records.fingerprint = EXCLUDED.fingerprint
-RETURNING *;
-
--- name: GetActivePreviewTunnelCertificateV1 :one
-SELECT cert.*
-FROM tunnel_certificate_records AS cert
-JOIN preview_domains AS domain
-  ON domain.id = cert.domain_id
- AND domain.account_id = cert.account_id
- AND domain.preview_id = cert.preview_id
-JOIN preview_leases AS lease
-  ON lease.id = domain.preview_id AND lease.account_id = domain.account_id
-WHERE cert.domain_id = sqlc.arg(domain_id)
-  AND cert.account_id = sqlc.arg(account_id)
-  AND cert.target_kind = 'preview_lease'
-  AND cert.preview_id = sqlc.arg(preview_id)
-  AND cert.preview_generation = domain.preview_generation
-  AND cert.leaf_hostname IS NULL
-  AND cert.state = 'active'
-  AND domain.deleted_at IS NULL
-  AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=domain.workspace_domain_id AND wd.ownership_state='verified')
-  AND domain.conflict_state = 'clear'
-  AND lease.generation = domain.preview_generation
-  AND lease.terminal_state = 'active'
-  AND lease.lease_deadline > sqlc.arg(now)
-  AND (lease.user_deadline IS NULL OR lease.user_deadline > sqlc.arg(now))
-ORDER BY cert.certificate_generation DESC
-LIMIT 1;
-
--- name: GetActivePreviewTunnelCertificateByDomainV1 :one
-SELECT cert.*
-FROM tunnel_certificate_records AS cert
-JOIN preview_domains AS domain
-  ON domain.id = cert.domain_id
- AND domain.account_id = cert.account_id
- AND domain.preview_id = cert.preview_id
-JOIN preview_leases AS lease
-  ON lease.id = domain.preview_id AND lease.account_id = domain.account_id
-WHERE cert.domain_id = sqlc.arg(domain_id)
-  AND cert.target_kind = 'preview_lease'
-  AND cert.preview_generation = domain.preview_generation
-  AND cert.leaf_hostname IS NULL
-  AND cert.state = 'active'
-  AND domain.deleted_at IS NULL
-  AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=domain.workspace_domain_id AND wd.ownership_state='verified')
-  AND domain.conflict_state = 'clear'
-  AND lease.generation = domain.preview_generation
-  AND lease.terminal_state = 'active'
-  AND lease.lease_deadline > sqlc.arg(now)
-  AND (lease.user_deadline IS NULL OR lease.user_deadline > sqlc.arg(now))
-ORDER BY cert.certificate_generation DESC
-LIMIT 1;
-
--- Rebind lookup is used in the small gap between a lease renewal and the
--- certificate worker's distribution pass. It finds the newest active
--- certificate for the same preview domain even when its target still carries
--- the previous lease generation. The caller must immediately fence it through
--- RebindPreviewCertificateTargetV1 before publishing an alias.
--- name: GetActivePreviewTunnelCertificateForRebindV1 :one
-SELECT cert.*
-FROM tunnel_certificate_records AS cert
-JOIN preview_domains AS domain
-  ON domain.id = cert.domain_id
- AND domain.account_id = cert.account_id
- AND domain.preview_id = cert.preview_id
-JOIN preview_leases AS lease
-  ON lease.id = domain.preview_id AND lease.account_id = domain.account_id
-WHERE cert.domain_id = sqlc.arg(domain_id)
-  AND cert.account_id = sqlc.arg(account_id)
-  AND cert.target_kind = 'preview_lease'
-  AND cert.preview_id = sqlc.arg(preview_id)
-  AND cert.leaf_hostname IS NULL
-  AND cert.state = 'active'
-  AND cert.expires_at > sqlc.arg(now)
-  AND domain.deleted_at IS NULL
-  AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=domain.workspace_domain_id AND wd.ownership_state='verified')
-  AND domain.conflict_state = 'clear'
-  AND lease.generation = domain.preview_generation
-  AND lease.terminal_state = 'active'
-  AND lease.lease_deadline > sqlc.arg(now)
-  AND (lease.user_deadline IS NULL OR lease.user_deadline > sqlc.arg(now))
-ORDER BY cert.preview_generation DESC, cert.certificate_generation DESC
-LIMIT 1;
-
--- name: GetActivePreviewTunnelCertificateByDomainHostnameV1 :one
-SELECT cert.*
-FROM tunnel_certificate_records AS cert
-JOIN preview_domains AS domain
-  ON domain.id = cert.domain_id
- AND domain.account_id = cert.account_id
- AND domain.preview_id = cert.preview_id
-JOIN preview_leases AS lease
-  ON lease.id = domain.preview_id AND lease.account_id = domain.account_id
-WHERE cert.domain_id = sqlc.arg(domain_id)
-  AND cert.target_kind = 'preview_lease'
-  AND cert.preview_generation = domain.preview_generation
-  AND cert.hostname = sqlc.arg(hostname)
-  AND cert.leaf_hostname = sqlc.arg(hostname)
-  AND cert.state = 'active'
-  AND domain.deleted_at IS NULL
-  AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=domain.workspace_domain_id AND wd.ownership_state='verified')
-  AND domain.conflict_state = 'clear'
-  AND lease.generation = domain.preview_generation
-  AND lease.terminal_state = 'active'
-  AND lease.lease_deadline > sqlc.arg(now)
-  AND (lease.user_deadline IS NULL OR lease.user_deadline > sqlc.arg(now))
-ORDER BY cert.certificate_generation DESC
-LIMIT 1;
-
--- name: GetActivePreviewTunnelCertificateByDomainHostnameForRebindV1 :one
-SELECT cert.*
-FROM tunnel_certificate_records AS cert
-JOIN preview_domains AS domain
-  ON domain.id = cert.domain_id
- AND domain.account_id = cert.account_id
- AND domain.preview_id = cert.preview_id
-JOIN preview_leases AS lease
-  ON lease.id = domain.preview_id AND lease.account_id = domain.account_id
-WHERE cert.domain_id = sqlc.arg(domain_id)
-  AND cert.account_id = sqlc.arg(account_id)
-  AND cert.target_kind = 'preview_lease'
-  AND cert.preview_id = sqlc.arg(preview_id)
-  AND cert.hostname = sqlc.arg(hostname)
-  AND cert.leaf_hostname = sqlc.arg(hostname)
-  AND cert.state = 'active'
-  AND cert.expires_at > sqlc.arg(now)
-  AND domain.deleted_at IS NULL
-  AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=domain.workspace_domain_id AND wd.ownership_state='verified')
-  AND domain.conflict_state = 'clear'
-  AND lease.generation = domain.preview_generation
-  AND lease.terminal_state = 'active'
-  AND lease.lease_deadline > sqlc.arg(now)
-  AND (lease.user_deadline IS NULL OR lease.user_deadline > sqlc.arg(now))
-ORDER BY cert.preview_generation DESC, cert.certificate_generation DESC
-LIMIT 1;
-
--- name: GetActivePreviewTunnelCertificateByHostnameV1 :one
-SELECT cert.*
-FROM tunnel_certificate_records AS cert
-JOIN preview_domains AS domain
-  ON domain.id = cert.domain_id
- AND domain.account_id = cert.account_id
- AND domain.preview_id = cert.preview_id
-JOIN preview_leases AS lease
-  ON lease.id = domain.preview_id AND lease.account_id = domain.account_id
-WHERE cert.domain_id = sqlc.arg(domain_id)
-  AND cert.account_id = sqlc.arg(account_id)
-  AND cert.target_kind = 'preview_lease'
-  AND cert.preview_id = sqlc.arg(preview_id)
-  AND cert.preview_generation = domain.preview_generation
-  AND cert.hostname = sqlc.arg(hostname)
-  AND cert.leaf_hostname = sqlc.arg(hostname)
-  AND cert.state = 'active'
-  AND domain.deleted_at IS NULL
-  AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=domain.workspace_domain_id AND wd.ownership_state='verified')
-  AND domain.conflict_state = 'clear'
-  AND lease.generation = domain.preview_generation
-  AND lease.terminal_state = 'active'
-  AND lease.lease_deadline > sqlc.arg(now)
-  AND (lease.user_deadline IS NULL OR lease.user_deadline > sqlc.arg(now))
-ORDER BY cert.certificate_generation DESC
-LIMIT 1;
-
 -- name: ActivateTunnelCertificateV1 :one
 UPDATE tunnel_certificate_records
 SET state = 'active', failure_code = NULL, updated_at = sqlc.arg(now)
 WHERE tunnel_certificate_records.id = sqlc.arg(id)
   AND tunnel_certificate_records.domain_generation = sqlc.arg(domain_generation)
   AND tunnel_certificate_records.state = 'staged'
-  AND (
-    (
-      tunnel_certificate_records.target_kind = 'durable_route'
-      AND EXISTS (
-        SELECT 1
-        FROM tunnel_domains AS domain
-        WHERE domain.id = tunnel_certificate_records.domain_id
-          AND domain.account_id = tunnel_certificate_records.account_id
-          AND domain.tunnel_id = tunnel_certificate_records.tunnel_id
-          AND domain.generation = sqlc.arg(domain_generation)
-          AND domain.deleted_at IS NULL
-          AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=domain.workspace_domain_id AND wd.ownership_state='verified')
-          AND domain.conflict_state = 'clear'
-      )
-    ) OR (
-      tunnel_certificate_records.target_kind = 'preview_lease'
-      AND EXISTS (
-      SELECT 1
-      FROM preview_domains AS domain
-      JOIN preview_leases AS lease
-        ON lease.id = domain.preview_id AND lease.account_id = domain.account_id
-      WHERE domain.id = tunnel_certificate_records.domain_id
-        AND domain.account_id = tunnel_certificate_records.account_id
-        AND domain.preview_id = tunnel_certificate_records.preview_id
-        AND domain.generation = sqlc.arg(domain_generation)
-        AND domain.preview_generation = tunnel_certificate_records.preview_generation
-        AND domain.deleted_at IS NULL
-        AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=domain.workspace_domain_id AND wd.ownership_state='verified')
-        AND domain.conflict_state = 'clear'
-        AND lease.generation = domain.preview_generation
-        AND lease.terminal_state = 'active'
-        AND lease.lease_deadline > sqlc.arg(now)
-        AND (lease.user_deadline IS NULL OR lease.user_deadline > sqlc.arg(now))
-      )
-    )
+  AND tunnel_certificate_records.target_kind = 'durable_route'
+  AND EXISTS (
+    SELECT 1
+    FROM tunnel_domains AS domain
+    WHERE domain.id = tunnel_certificate_records.domain_id
+      AND domain.account_id = tunnel_certificate_records.account_id
+      AND domain.tunnel_id = tunnel_certificate_records.tunnel_id
+      AND domain.generation = sqlc.arg(domain_generation)
+      AND domain.deleted_at IS NULL
+      AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=domain.workspace_domain_id AND wd.ownership_state='verified')
+      AND domain.conflict_state = 'clear'
   )
 RETURNING *;
 
@@ -428,19 +189,6 @@ WHERE id = sqlc.arg(id)
   AND state <> 'revoked'
 RETURNING *;
 
--- Terminal preview leases withdraw every currently live certificate target in
--- the same transaction as the lease/domain transition. This makes the edge
--- cleanup ledger eligible immediately while retaining encrypted material for
--- the documented same-account reuse window.
--- name: RevokePreviewCertificatesForLeaseV1 :execrows
-UPDATE tunnel_certificate_records
-SET state = 'revoked', revoked_at = sqlc.arg(now),
-    updated_at = sqlc.arg(now), failure_code = sqlc.arg(failure_code)
-WHERE account_id = sqlc.arg(account_id)
-  AND target_kind = 'preview_lease'
-  AND preview_id = sqlc.arg(preview_id)
-  AND state IN ('staged','active');
-
 -- name: SupersedeOlderTunnelCertificatesByHostnameV1 :execrows
 UPDATE tunnel_certificate_records
 SET state = CASE WHEN state = 'revoked' THEN state ELSE 'superseded' END,
@@ -450,93 +198,6 @@ WHERE domain_id = sqlc.arg(domain_id)
   AND leaf_hostname = sqlc.arg(hostname)
   AND certificate_generation < sqlc.arg(certificate_generation)
   AND state IN ('active','staged');
-
--- name: SupersedeOlderPreviewTunnelCertificatesV1 :execrows
-UPDATE tunnel_certificate_records
-SET state = CASE WHEN state = 'revoked' THEN state ELSE 'superseded' END,
-    updated_at = sqlc.arg(now)
-WHERE domain_id = sqlc.arg(domain_id)
-  AND target_kind = 'preview_lease'
-  AND preview_id = sqlc.arg(preview_id)
-  AND preview_generation = sqlc.arg(preview_generation)
-  AND hostname = sqlc.arg(hostname)
-  AND leaf_hostname IS NULL
-  AND certificate_generation < sqlc.arg(certificate_generation)
-  AND state IN ('active','staged');
-
--- name: SupersedeOlderPreviewTunnelCertificatesByHostnameV1 :execrows
-UPDATE tunnel_certificate_records
-SET state = CASE WHEN state = 'revoked' THEN state ELSE 'superseded' END,
-    updated_at = sqlc.arg(now)
-WHERE domain_id = sqlc.arg(domain_id)
-  AND target_kind = 'preview_lease'
-  AND preview_id = sqlc.arg(preview_id)
-  AND preview_generation = sqlc.arg(preview_generation)
-  AND hostname = sqlc.arg(hostname)
-  AND leaf_hostname = sqlc.arg(hostname)
-  AND certificate_generation < sqlc.arg(certificate_generation)
-  AND state IN ('active','staged');
-
--- Rebinding changes only the lease target fence. Certificate generation,
--- encrypted material, hostname, and domain generation remain unchanged, so a
--- preview lease renewal never causes needless CA issuance or a new cert ID.
--- name: RebindPreviewCertificateTargetV1 :one
-UPDATE tunnel_certificate_records AS cert
-SET preview_generation = sqlc.arg(preview_generation),
-    preview_state = 'active',
-    preview_expires_at = sqlc.arg(preview_expires_at),
-    updated_at = sqlc.arg(now)
-FROM preview_domains AS domain
-JOIN preview_leases AS lease
-  ON lease.id = domain.preview_id AND lease.account_id = domain.account_id
-WHERE cert.id = sqlc.arg(certificate_id)
-  AND cert.domain_id = domain.id
-  AND cert.account_id = domain.account_id
-  AND cert.target_kind = 'preview_lease'
-  AND cert.preview_id = domain.preview_id
-  AND cert.preview_generation = sqlc.arg(previous_preview_generation)
-  AND cert.state IN ('active','staged')
-  AND domain.id = sqlc.arg(domain_id)
-  AND domain.account_id = sqlc.arg(account_id)
-  AND domain.preview_id = sqlc.arg(preview_id)
-  AND domain.preview_generation = sqlc.arg(preview_generation)
-  AND domain.deleted_at IS NULL
-  AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=domain.workspace_domain_id AND wd.ownership_state='verified')
-  AND domain.conflict_state = 'clear'
-  AND lease.generation = domain.preview_generation
-  AND lease.terminal_state = 'active'
-  AND lease.lease_deadline > sqlc.arg(now)
-  AND (lease.user_deadline IS NULL OR lease.user_deadline > sqlc.arg(now))
-RETURNING cert.*;
-
--- The lease renewal transaction uses this bulk form so every active/staged
--- preview certificate target moves with the lease before the new alias
--- snapshot can be admitted. It does not touch certificate generations.
--- name: RebindPreviewCertificatesForLeaseV1 :execrows
-UPDATE tunnel_certificate_records AS cert
-SET preview_generation = sqlc.arg(preview_generation),
-    preview_state = 'active',
-    preview_expires_at = sqlc.arg(preview_expires_at),
-    updated_at = sqlc.arg(now)
-FROM preview_domains AS domain
-JOIN preview_leases AS lease
-  ON lease.id = domain.preview_id AND lease.account_id = domain.account_id
-WHERE cert.domain_id = domain.id
-  AND cert.account_id = domain.account_id
-  AND cert.target_kind = 'preview_lease'
-  AND cert.preview_id = domain.preview_id
-  AND cert.preview_generation = sqlc.arg(previous_preview_generation)
-  AND cert.state IN ('active','staged')
-  AND domain.account_id = sqlc.arg(account_id)
-  AND domain.preview_id = sqlc.arg(preview_id)
-  AND domain.preview_generation = sqlc.arg(preview_generation)
-  AND domain.deleted_at IS NULL
-  AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=domain.workspace_domain_id AND wd.ownership_state='verified')
-  AND domain.conflict_state = 'clear'
-  AND lease.generation = domain.preview_generation
-  AND lease.terminal_state = 'active'
-  AND lease.lease_deadline > sqlc.arg(now)
-  AND (lease.user_deadline IS NULL OR lease.user_deadline > sqlc.arg(now));
 
 -- name: ClearTunnelDomainCertificateOnRevokeV1 :execrows
 UPDATE tunnel_domains
@@ -683,7 +344,7 @@ WHERE account_id = sqlc.arg(account_id)
   AND operation_type = 'domain.create'
   AND state IN ('pending','running');
 
--- name: HasPendingTunnelDomainCreateOperationV1 :one
+-- name: HasTunnelDomainCreateOperationV1 :one
 SELECT EXISTS (
   SELECT 1
   FROM operations
@@ -691,11 +352,10 @@ SELECT EXISTS (
     AND resource_kind = 'domain_binding'
     AND resource_id = sqlc.arg(domain_id)
     AND operation_type = 'domain.create'
-    AND state IN ('pending','running')
 );
 
 -- Platform wildcard targets are server-owned rows, so they intentionally do
--- not use the tunnel_domains/preview_domains existence predicates above. They
+-- not use the tunnel_domains existence predicates above. They
 -- still use the same encrypted certificate and edge-distribution ledger.
 -- name: UpsertTunnelPlatformCertificateTargetV1 :one
 INSERT INTO tunnel_platform_certificate_targets (
@@ -877,89 +537,6 @@ WHERE state = 'ready'
   AND last_heartbeat_at > sqlc.arg(cutoff)
   AND version > 0
 ORDER BY id, process_epoch;
-
--- name: CommitPreviewDomainCertificateReadyV1 :execrows
-UPDATE preview_domains AS d
-SET certificate_state = 'ready',
-    certificate_reference = sqlc.arg(certificate_reference),
-    certificate_expires_at = sqlc.arg(certificate_expires_at),
-    certificate_renewal_attempted_at = sqlc.arg(now),
-    certificate_failure_code = NULL,
-    caa_state = 'ready',
-    generation = d.generation + 1,
-    updated_at = sqlc.arg(now)
-FROM preview_leases AS lease
-WHERE d.id = sqlc.arg(domain_id)
-  AND d.account_id = sqlc.arg(account_id)
-  AND d.preview_id = sqlc.arg(preview_id)
-  AND d.preview_generation = sqlc.arg(preview_generation)
-  AND d.generation = sqlc.arg(expected_domain_generation)
-  AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified')
-  AND d.conflict_state = 'clear'
-  AND d.deleted_at IS NULL
-  AND lease.id = d.preview_id
-  AND lease.account_id = d.account_id
-  AND lease.generation = d.preview_generation
-  AND lease.terminal_state = 'active'
-  AND lease.lease_deadline > sqlc.arg(now)
-  AND (lease.user_deadline IS NULL OR lease.user_deadline > sqlc.arg(now))
-  AND EXISTS (
-    SELECT 1
-    FROM tunnel_certificate_records AS cert
-    WHERE cert.id = sqlc.arg(certificate_id)
-      AND cert.domain_id = d.id
-      AND cert.account_id = d.account_id
-      AND cert.target_kind = 'preview_lease'
-      AND cert.preview_id = d.preview_id
-      AND cert.preview_generation = d.preview_generation
-      AND cert.domain_generation = d.generation
-      AND cert.certificate_generation = sqlc.arg(certificate_generation)
-      AND cert.certificate_reference = sqlc.arg(certificate_reference)
-      AND cert.state = 'active'
-  );
-
--- name: GetPreviewCertificateReadinessV1 :one
-SELECT EXISTS (
-  SELECT 1
-  FROM preview_domains AS d
-  JOIN preview_leases AS lease
-    ON lease.id = d.preview_id AND lease.account_id = d.account_id
-  JOIN tunnel_certificate_records AS cert
-    ON cert.domain_id = d.id
-   AND cert.account_id = d.account_id
-   AND cert.target_kind = 'preview_lease'
-   AND cert.preview_id = d.preview_id
-   AND cert.preview_generation = d.preview_generation
-   AND cert.certificate_reference = d.certificate_reference
-  WHERE d.id = sqlc.arg(domain_id)
-    AND d.account_id = sqlc.arg(account_id)
-    AND d.preview_id = sqlc.arg(preview_id)
-    AND d.preview_generation = sqlc.arg(preview_generation)
-    AND d.generation = sqlc.arg(domain_generation)
-    AND d.hostname = sqlc.arg(hostname)
-    AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified')
-    AND d.conflict_state = 'clear'
-    AND d.certificate_state = 'ready'
-    AND d.certificate_reference IS NOT NULL
-    AND lease.generation = d.preview_generation
-    AND lease.terminal_state = 'active'
-    AND lease.lease_deadline > sqlc.arg(now)
-    AND (lease.user_deadline IS NULL OR lease.user_deadline > sqlc.arg(now))
-    AND cert.certificate_generation = sqlc.arg(certificate_generation)
-    AND cert.state = 'active'
-    AND cert.expires_at > sqlc.arg(now)
-    AND EXISTS (
-      SELECT 1
-      FROM tunnel_certificate_edge_distributions AS edge_cert
-      WHERE edge_cert.certificate_id = cert.id
-        AND edge_cert.edge_node_id = sqlc.arg(edge_node_id)
-        AND edge_cert.edge_process_epoch = sqlc.arg(edge_process_epoch)
-        AND edge_cert.edge_assignment_generation = sqlc.arg(edge_assignment_generation)
-        AND edge_cert.observed_certificate_generation = cert.certificate_generation
-        AND edge_cert.state = 'active'
-        AND edge_cert.updated_at >= cert.updated_at
-    )
-);
 
 -- name: NextTunnelCertificateGenerationV1 :one
 SELECT CAST(COALESCE(MAX(certificate_generation), 0::bigint) + 1 AS BIGINT) AS next_generation

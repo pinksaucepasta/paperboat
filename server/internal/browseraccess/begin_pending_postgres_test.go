@@ -35,8 +35,8 @@ func TestBeginPendingMachineServiceHostPostgres(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	svc.MachineServiceDomain = "preview.example.test"
-	out, e := svc.Begin(ctx, BeginRequest{Host: "no-route-yet.preview.example.test", ReturnPath: "/"})
+	svc.MachineServiceDomain = "tunnel.example.test"
+	out, e := svc.Begin(ctx, BeginRequest{Host: "no-route-yet.tunnel.example.test", ReturnPath: "/"})
 	if e != nil || out.TransactionID == "" {
 		t.Fatalf("begin: %+v %v", out, e)
 	}
@@ -65,8 +65,8 @@ func TestBeginCapacityIsPerResourcePostgres(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	svc.MachineServiceDomain = "preview.example.test"
-	busy, quiet := "busy.preview.example.test", "quiet.preview.example.test"
+	svc.MachineServiceDomain = "tunnel.example.test"
+	busy, quiet := "busy.tunnel.example.test", "quiet.tunnel.example.test"
 	defer store.SQL().ExecContext(ctx, `DELETE FROM paperboat.browser_access_transactions WHERE hostname IN ($1,$2)`, busy, quiet)
 	if _, e := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.browser_access_transactions(transaction_id,state_hash,hostname,return_path,resource_kind,resource_id,route_id,created_at,expires_at)
 SELECT 'transaction_capfill_'||g, sha256(('capfill'||g)::bytea), $1, '/', 'machine_service_pending', $1, $1, now(), now()+interval '10 minutes'
@@ -125,8 +125,8 @@ func TestBeginUnknownNameIsADeniedSignInPostgres(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	svc.MachineServiceDomain = "preview.example.test"
-	for _, host := range []string{"nothing-" + suffix + ".custom.example.test", "a.b-" + suffix + ".preview.example.test", reserved} {
+	svc.MachineServiceDomain = "tunnel.example.test"
+	for _, host := range []string{"nothing-" + suffix + ".custom.example.test", "a.b-" + suffix + ".tunnel.example.test", reserved} {
 		begin, e := svc.Begin(ctx, BeginRequest{Host: host, ReturnPath: "/"})
 		if e != nil || begin.TransactionID == "" {
 			t.Fatalf("%s: begin %+v %v, want a sign-in", host, begin, e)
@@ -142,7 +142,7 @@ func TestBeginUnknownNameIsADeniedSignInPostgres(t *testing.T) {
 	}
 	// Another account's machine service before its first sign-in has a name but no policy yet: it exists, so "no access".
 	other, otherMachine := "usr_decoy_owner_"+suffix, "host_decoy_owner_"+suffix
-	service := "svc-" + suffix + ".preview.example.test"
+	service := "svc-" + suffix + ".tunnel.example.test"
 	t.Cleanup(func() {
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.managed_hostnames WHERE hostname=$1`, service)
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.user_machines WHERE id=$1`, otherMachine)
@@ -150,7 +150,7 @@ func TestBeginUnknownNameIsADeniedSignInPostgres(t *testing.T) {
 	})
 	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@test.invalid','active')`, other)
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state) VALUES($1,$2,$3,'service-host','linux','amd64','/workspace','offline','released')`, otherMachine, other, "env_decoy_owner_"+suffix)
-	exec(`INSERT INTO paperboat.managed_hostnames(hostname,resource_kind,resource_id,port,domain,machine_id) VALUES($1,'machine',$2,3000,'preview.example.test',$2)`, service, otherMachine)
+	exec(`INSERT INTO paperboat.managed_hostnames(hostname,resource_kind,resource_id,port,domain,machine_id) VALUES($1,'machine',$2,3000,'tunnel.example.test',$2)`, service, otherMachine)
 	begin, e := svc.Begin(ctx, BeginRequest{Host: service, ReturnPath: "/"})
 	if e != nil {
 		t.Fatal(e)

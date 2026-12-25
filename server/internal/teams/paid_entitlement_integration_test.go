@@ -125,4 +125,21 @@ func TestPostgresTeamPaidEntitlementAdmissionExpiryAndRecovery(t *testing.T) {
 	if err = store.SQL().QueryRowContext(ctx, `SELECT paperboat.machine_capability_allowed($1,$2,'terminal')`, owner, machine).Scan(&allowed); err != nil || !allowed {
 		t.Fatalf("personal owner affected by team billing: allowed=%v err=%v", allowed, err)
 	}
+
+	// The share of a terminal ends with its owner's own right to it: the machine becomes the team's, whose policy gives the
+	// owner no terminal, while the member's grant stays.
+	resolves := func(want error) {
+		t.Helper()
+		for _, in := range []string{team, ""} {
+			decision, err := service.ResolveTerminalSessionInTeam(ctx, member, terminal, in)
+			if !errors.Is(err, want) || want == nil && (decision.Role != "viewer" || decision.TeamID != team || decision.MachineID != machine || decision.OwnerAccount != owner) {
+				t.Fatalf("shared terminal in team %q: %+v %v, want %v", in, decision, err, want)
+			}
+		}
+	}
+	resolves(nil)
+	exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, machine, team)
+	resolves(ErrNotFound)
+	exec(`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$1`, machine)
+	resolves(nil)
 }

@@ -471,6 +471,40 @@ func TestReorderedNetworkAuthorityKeepsCurrentButConflictingGenerationFailsClose
 	}
 }
 
+// During an update both workers store here. An answer older than what the other one stored must not count as this one's
+// newest: it would miss the revocation in between until its next regular renewal.
+func TestAnOlderAnswerDoesNotLeaveAWorkerBehindTheOther(t *testing.T) {
+	a, cfg, signer, _ := networkTestAuthority(t)
+	if err := a.Apply(t.Context(), networkToken(t, signer, cfg)); err != nil {
+		t.Fatal(err)
+	}
+	other, err := NewAuthority(a.options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = other.Close() })
+	between, revoked := cfg, cfg
+	between.Generation, revoked.Generation, revoked.Peers = 2, 3, nil
+	if err := other.Apply(t.Context(), networkToken(t, signer, revoked)); err != nil {
+		t.Fatal(err)
+	}
+	answers := []NetworkConfiguration{between, between, between, revoked}
+	client := networkAPIFunc{configuration: func(context.Context, string) (string, error) {
+		next := answers[0]
+		answers = answers[1:]
+		return networkToken(t, signer, next), nil
+	}}
+	if err := a.Refresh(t.Context(), client); !errors.Is(err, ErrStaleAuthority) {
+		t.Fatalf("two answers older than the stored configuration: %v, want an error that is retried", err)
+	}
+	if err := a.Refresh(t.Context(), client); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Peer("machine_test"); !errors.Is(err, ErrAdmission) {
+		t.Fatal("the revocation the other worker applied did not reach this one:", err)
+	}
+}
+
 func TestNetworkAuthorityRotationReplayRestartAndFailedWrite(t *testing.T) {
 	a, c, priv, secrets := networkTestAuthority(t)
 	ctx := context.Background()

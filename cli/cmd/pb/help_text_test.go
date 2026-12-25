@@ -43,10 +43,10 @@ func TestHelpTextOwnership(t *testing.T) {
 // flags present, and an argument count the command takes.
 func TestHelpTextExamplesParse(t *testing.T) {
 	root := newRootCommand()
-	// Examples are typed in a terminal, where commands such as pb preview may leave out what a screen then asks.
-	deps := defaultPreviewDependencies()
+	// Examples are typed in a terminal, where commands such as pb tunnel may leave out what a screen then asks.
+	deps := defaultTunnelDependencies()
 	deps.isTerminal = func(*cobra.Command) bool { return true }
-	ctx := withHostDependencies(context.WithValue(t.Context(), previewDependenciesKey{}, deps), func(d *hostDependencies) { d.isTerminal = func() bool { return true } })
+	ctx := withHostDependencies(context.WithValue(t.Context(), tunnelDependenciesKey{}, deps), func(d *hostDependencies) { d.isTerminal = func() bool { return true } })
 	for _, group := range helpTextGroups {
 		for path, text := range group {
 			for _, line := range strings.Split(text.Example, "\n") {

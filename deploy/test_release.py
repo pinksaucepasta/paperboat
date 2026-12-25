@@ -1,24 +1,18 @@
-import hashlib, json, os, tempfile, threading, unittest
+import json, os, tempfile, threading, unittest
+from unittest.mock import patch
 from types import SimpleNamespace
 
 import release
 
 COMMIT = "c" * 40
 SERVING = "b" * 40
-PB_DIR = tempfile.mkdtemp()
-PB_SHA = {}
-for arch in ("amd64", "arm64"):
-    with open(os.path.join(PB_DIR, f"pb-linux-{arch}"), "wb") as f:
-        f.write(arch.encode())
-    PB_SHA[arch] = hashlib.sha256(arch.encode()).hexdigest()
-
 
 class Fake:
     """Hosts that answer each command; `red` names the first command fragment that fails."""
 
     def __init__(self, red="", code=1):
         self.calls, self.red, self.code, self.now = [], red, code, 1_000_000
-        self.server_env, self.stdins, self.backup_age = "", [], 3600
+        self.server_env, self.stdins, self.reports, self.backup_age = "", [], [], 3600
         self.serving = "paperboat-server:old"
         # pbh's upgrade waits for one round of checks (so they run beside it); held: it also waits for --abort
         self.checked, self.aborted, self.held = threading.Event(), threading.Event(), False
@@ -33,23 +27,17 @@ class Fake:
             self.checked.set()
         if "update --abort" in script:
             self.aborted.set()
-        if "update --server-image" in script:
+        if "apply --server-image" in script:
             self.checked.wait(5)
             if self.held:
                 self.aborted.wait(5)
                 return 1, "Upgrade failed, the previous server serves on: stopped by pbh update --abort"
         if self.red and self.red in script:
             return self.code, "boom"
-        if "update --server-image" in script:
+        if "apply --server-image" in script:
             return 0, "Restore point (UTC, before the first migration): 2026-12-15T10:00:00Z\nUpgrade done: the new server serves every request.\n"
         if "server/slot" in script:
             return 0, self.serving + "\n"
-        if "uname -m" in script:
-            return 0, ("x86_64" if host == "local" else "aarch64") + "\n"
-        if "sha256sum /home/pbt/pb" in script:
-            return 0, f"{PB_SHA['amd64' if script.endswith('amd64') else 'arm64']}  /home/pbt/pb\n"
-        if "pb version --json" in script:
-            return 0, json.dumps({"ok": True, "data": {"version": "2026.12.05.3", "commit": COMMIT}}) + "\n"
         if "support_report_groups" in script:
             return 0, "0\n"
         if "pgbr" in script and "info --output=json" in script:
@@ -74,18 +62,18 @@ class Fake:
 CFG = {"server_host": "srv", "directory": "/opt/paperboat", "database_host": "db", "pgbackrest": "pgbr", "api_host": "api.example.test",
        "sql": "psql-ro", "console": "PB_CONSOLE_COMMIT={commit} console-prod.sh",
        "upgrade_hold_seconds": 120, "upgrade_steps": "5,50", "region_seconds": 60, "interval": 0.01,
-       "vantages": [{"name": n, "host": f"v-{n}", "check": f"check-{n}"} for n in ("india", "eu", "us")],
-       "canary_machines": [{"host": "local", "container": "pb-canary-a"}, {"host": "c-host", "container": "pb-canary-b"}],
-       "regions": [{"name": n, "host": f"edge-{n}", "vantage": n} for n in ("india", "eu", "us")]}
+       "checks": "direct-checks",
+       "regions": [{"name": n, "host": f"edge-{n}"} for n in ("india", "eu", "us")]}
 
 
 def run(fake, **cfg):
     out = []
     with tempfile.TemporaryDirectory() as d:
         r = release.Release({**CFG, "state_dir": d, **cfg},
-                            SimpleNamespace(commit=COMMIT, server_image="srv:new", relay_image="relay:new", edge_image="edge:new", pb_dir=PB_DIR),
+                            SimpleNamespace(commit=COMMIT, server_image="srv:new", relay_image="relay:new", edge_image="edge:new"),
                             fake.sh, fake.local, wall=fake.wall, sleep=fake.sleep, say=out.append, require_main=lambda c: None)
-        code = r.run()
+        with patch.object(release.host_report, "report_deploy", lambda cfg, *outcome: fake.reports.append(outcome)):
+            code = r.run()
         return code, r.state, "\n".join(out)
 
 
@@ -98,34 +86,23 @@ class ReleaseTest(unittest.TestCase):
         fake = Fake()
         code, state, _ = run(fake)
         self.assertEqual(code, 0)
+        self.assertEqual(fake.reports, [("kept", f"release {COMMIT[:12]}")])
         self.assertEqual(list(state["steps"]), list(release.STEPS))
-        order = [index(fake, f) for f in ("pgbr check", "pgbr --log-level-console=error info --output=json", "migration_check.py", "./pb install",
-                                          "docker pull -q srv:new", "update --server-image srv:new", "install --relay-image relay:new",
+        order = [index(fake, f) for f in ("pgbr check", "pgbr --log-level-console=error info --output=json", "migration_check.py", "direct-checks",
+                                          "docker pull -q srv:new", "apply --server-image srv:new", "install --relay-image relay:new",
                                           "console-prod.sh")]
         self.assertEqual(order, sorted(order))
-        upgrade = fake.calls[index(fake, "update --server-image")]
-        self.assertEqual(upgrade, ("srv", "sudo -n /usr/local/lib/paperboat-selfhost/pbh update --server-image srv:new --hold 120s --steps 5,50"))
+        upgrade = fake.calls[index(fake, "apply --server-image")]
+        self.assertEqual(upgrade, ("srv", "sudo -n /usr/local/lib/paperboat-selfhost/pbh apply --server-image srv:new --hold 120s --steps 5,50"))
         self.assertEqual(state["restore_point"], "2026-12-15T10:00:00Z")
         self.assertIn(f"migration_check.py {SERVING} {COMMIT}", fake.calls[index(fake, "migration_check.py")][1])
         self.assertTrue(any("support_report_groups" in s for _, s in fake.calls))
         hosts = [h for h, s in fake.calls if "install --relay-image relay:new" in s]
         self.assertEqual(hosts, ["edge-india", "edge-eu", "edge-us"])
-        # after India's install only the EU and US vantages judge it
-        first = index(fake, "install --relay-image relay:new")
-        self.assertEqual({h for h, s in fake.calls[first:index(fake, "install --relay-image relay:new", first + 1)] if h.startswith("v-")},
-                         {"v-eu", "v-us"})
+        for i in [i for i, (_, s) in enumerate(fake.calls) if "install --relay-image relay:new" in s]:
+            self.assertEqual(fake.calls[i + 1], ("local", "direct-checks"))
         self.assertNotIn("update --abort", " ".join(s for _, s in fake.calls))
         self.assertIn("rm -f /opt/paperboat/deploy.lock", fake.calls[-1][1])
-
-    def test_one_probe_device_outside_every_region_judges_each_region_after_its_install(self):
-        fake = Fake()
-        code, _, _ = run(fake, vantages=[{"name": "device", "host": "v-device", "check": "check-device"}],
-                         regions=[{"name": n, "host": f"edge-{n}"} for n in ("india", "eu", "us")])
-        self.assertEqual(code, 0)
-        installs = [i for i, (_, s) in enumerate(fake.calls) if "install --relay-image relay:new" in s]
-        self.assertEqual(len(installs), 3)
-        for first, nxt in zip(installs, installs[1:] + [len(fake.calls)]):
-            self.assertEqual({h for h, s in fake.calls[first:nxt] if h.startswith("v-")}, {"v-device"})
 
     def rerun(self, fake, steps, regions=None, **extra):
         """A second run on the state an earlier one left: steps are {step: result}, regions {name: {"done": True}}."""
@@ -136,7 +113,7 @@ class ReleaseTest(unittest.TestCase):
             (release.Path(d) / f"{COMMIT}.json").write_text(json.dumps(state))
             out = []
             r = release.Release({**CFG, "state_dir": d}, SimpleNamespace(commit=COMMIT, server_image="srv:new", relay_image="relay:new",
-                                                                         edge_image="edge:new", pb_dir=PB_DIR),
+                                                                         edge_image="edge:new"),
                                 fake.sh, fake.local, wall=fake.wall, sleep=fake.sleep, say=out.append, require_main=lambda c: None)
             return r.run(), "\n".join(out)
 
@@ -165,7 +142,7 @@ class ReleaseTest(unittest.TestCase):
         code, out = self.rerun(fake, {**ok, "regions": "red: eu"}, {"india": {"done": True}})
         self.assertEqual(code, 0)
         text = "\n".join(s for _, s in fake.calls)
-        for skipped in ("pgbr check", "update --server-image", "./pb install"):
+        for skipped in ("pgbr check", "apply --server-image"):
             self.assertNotIn(skipped, text)
         self.assertEqual([h for h, s in fake.calls if "install --relay-image relay:new" in s], ["edge-eu", "edge-us"])
         self.assertIn("console-prod.sh", text)
@@ -173,10 +150,10 @@ class ReleaseTest(unittest.TestCase):
 
     def test_a_rerun_after_a_red_before_the_promote_runs_every_step_again(self):
         fake = Fake()
-        code, _ = self.rerun(fake, {"backup": "ok", "migrations": "ok", "clients": "ok", "server": "red: x; rolled back"})
+        code, _ = self.rerun(fake, {"backup": "ok", "migrations": "ok", "server": "red: x; rolled back"})
         self.assertEqual(code, 0)
         self.assertTrue(any("pgbr check" in s for _, s in fake.calls))
-        self.assertTrue(any("update --server-image" in s for _, s in fake.calls))
+        self.assertTrue(any("apply --server-image" in s for _, s in fake.calls))
 
     def test_a_rerun_after_a_failed_post_deploy_migration_is_refused(self):
         fake = Fake()
@@ -190,14 +167,14 @@ class ReleaseTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             (release.Path(d) / f"{COMMIT}.json").write_text(json.dumps({"commit": "f" * 40, "steps": {"server": "ok"}}))
             r = release.Release({**CFG, "state_dir": d}, SimpleNamespace(commit=COMMIT, server_image="srv:new", relay_image="relay:new",
-                                                                         edge_image="edge:new", pb_dir=PB_DIR),
+                                                                         edge_image="edge:new"),
                                 fake.sh, fake.local, wall=fake.wall, sleep=fake.sleep, say=lambda *_: None, require_main=lambda c: None)
             self.assertEqual(r.state["steps"], {})
 
     def test_each_red_step_rolls_back_that_step_and_stops(self):
         cases = {
-            "pgbr check": ("backup", False), "migration_check.py": ("migrations", False), "./pb install": ("clients", False),
-            "update --server-image": ("server", True), "install --relay-image relay:new": ("regions", False),
+            "pgbr check": ("backup", False), "migration_check.py": ("migrations", False),
+            "apply --server-image": ("server", True), "install --relay-image relay:new": ("regions", False),
             "console-prod.sh": ("console", False),
         }
         for fragment, (step, upgraded) in cases.items():
@@ -207,6 +184,8 @@ class ReleaseTest(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertEqual(list(state["steps"])[-1], step)
                 self.assertTrue(state["steps"][step].endswith("rolled back"), state["steps"][step])
+                self.assertEqual([r[:2] for r in fake.reports], [("rolled_back", f"release {COMMIT[:12]}")])
+                self.assertRegex(fake.reports[0][2], rf"^the step {step} failed \(exit 1\); the output is in the terminal it ran in$")
                 self.assertEqual(any("update --abort" in s for _, s in fake.calls), upgraded)
                 later = release.STEPS[release.STEPS.index(step) + 1:]
                 self.assertFalse(set(later) & set(state["steps"]))
@@ -218,8 +197,8 @@ class ReleaseTest(unittest.TestCase):
 
         def sh(host, script, stdin=None, timeout=None):
             r_calls.append((host, script))
-            if host == "v-us" and any("install --relay-image relay:new" in s and h == "edge-india" for h, s in r_calls):
-                return 1, "us down"
+            if script == "direct-checks" and any("install --relay-image relay:new" in s and h == "edge-india" for h, s in r_calls):
+                return 1, "relay:india: connection refused"
             return original(host, script, stdin, timeout)
         original, fake.sh = fake.sh, sh
         code, state, said = run(fake)
@@ -229,112 +208,58 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual([h for h, _ in installs], ["edge-india", "edge-india"])
         self.assertIn("--relay-image relay:old --edge-image edge:old", installs[1][1])
         self.assertNotIn("eu", state["regions"])
+        self.assertIn("relay:india: connection refused", said)
 
-    def test_a_new_node_that_reaches_the_probes_late_settles_before_the_hold(self):
-        fake = Fake()
-        r_calls, late = [], {"left": 2}
-
-        def sh(host, script, stdin=None, timeout=None):
-            r_calls.append((host, script))
-            if host == "v-us" and late["left"] and any("install --relay-image relay:new" in s and h == "edge-india" for h, s in r_calls):
-                late["left"] -= 1  # the first two rounds after India's install: its relay is not in the set yet
-                return 1, "relay set names no key"
-            return original(host, script, stdin, timeout)
-        original, fake.sh = fake.sh, sh
+    def test_production_red_before_the_upgrade_stops_the_release_untouched(self):
+        fake = Fake(red="direct-checks")
         code, state, said = run(fake)
-        self.assertEqual(code, 0, said)
-        self.assertEqual(late["left"], 0)
-        self.assertFalse(any("relay:old" in s for _, s in r_calls))
+        self.assertEqual((code, list(state["steps"])[-1]), (1, "server"))
+        self.assertIn("before the upgrade: boom", said)
+        self.assertFalse(any("docker pull" in s or "apply --server-image" in s for _, s in fake.calls))
 
-    def test_canary_clients_get_the_release_pb_before_the_switch(self):
+    def test_a_server_5xx_during_the_upgrade_stops_pbh(self):
         fake = Fake()
+        fake.held = True
+        original = fake.sh
+        fake.sh = lambda h, s, stdin=None, timeout=None: (original(h, s, stdin, timeout)[0], "3\n") if "support_report_groups" in s else original(h, s, stdin, timeout)
         code, state, _ = run(fake)
-        self.assertEqual(code, 0)
-        installs = [(h, s) for h, s in fake.calls if "./pb install" in s]
-        self.assertEqual([h for h, _ in installs], ["local", "c-host"])
-        self.assertTrue(all("-u pbt" in s and "pb-canary" in s for _, s in installs))
-        copy = [s for h, s in fake.calls if "cat >/home/pbt/pb.new" in s]
-        self.assertTrue(copy[0].endswith("pb-linux-amd64") and not copy[0].startswith("ssh"))
-        self.assertTrue(copy[1].startswith("ssh -o BatchMode=yes c-host ") and copy[1].endswith("pb-linux-arm64"))
-        self.assertLess(index(fake, "pb version --json"), index(fake, "update --server-image srv:new"))
-        self.assertEqual(state["clients"]["sha256"], PB_SHA)
-        self.assertEqual(set(state["clients"]["machines"].values()), {"2026.12.05.3"})
-
-    def test_a_canary_left_on_another_build_is_red_and_every_machine_is_tried(self):
-        fake = Fake()
-        original = fake.sh
-
-        def sh(host, script, stdin=None):
-            if "pb version --json" in script and host == "local":
-                return 0, json.dumps({"data": {"version": "2026.12.02.1", "commit": SERVING}})
-            if "./pb install" in script and host == "c-host":
-                return 1, "tuf: invalid metadata"
-            return original(host, script, stdin)
-        fake.sh = sh
-        code, state, said = run(fake)
         self.assertEqual(code, 1)
-        self.assertTrue(state["steps"]["clients"].endswith("rolled back"))
-        self.assertIn("2026.12.02.1", said)
-        self.assertIn("tuf: invalid metadata", said)
-        self.assertFalse(any("update --server-image srv:new" in s for _, s in fake.calls))
-
-    def test_an_unknown_canary_arch_is_red_before_any_copy(self):
-        fake = Fake()
-        original = fake.sh
-        fake.sh = lambda h, s, stdin=None: (0, "riscv64\n") if "uname -m" in s and h == "c-host" else original(h, s, stdin)
-        code, state, said = run(fake)
-        self.assertEqual(code, 1)
-        self.assertIn("no release pb for arch riscv64", said)
-        self.assertEqual([h for h, s in fake.calls if "./pb install" in s], ["local"])
-        self.assertFalse(any("update --server-image srv:new" in s for _, s in fake.calls))
-
-    def test_a_wrong_digest_after_the_copy_is_red_and_names_upgraded_machines(self):
-        fake = Fake()
-        original = fake.sh
-        fake.sh = lambda h, s, stdin=None: (0, "0" * 64) if "sha256sum" in s and h == "local" and "c-host" in s else original(h, s, stdin)
-        code, state, said = run(fake)
-        self.assertEqual(code, 1)
-        self.assertIn("c-host pb-canary-b: copying pb", said)
-        self.assertIn("already on the new pb (reinstall the old one by hand): local pb-canary-a", said)
-
-    def test_a_missing_pb_or_canary_list_refuses_before_any_change(self):
-        for cfg, pb_dir in (({"canary_machines": None}, PB_DIR), ({}, tempfile.mkdtemp())):
-            fake = Fake()
-            out = []
-            with tempfile.TemporaryDirectory() as d:
-                c = {**CFG, "state_dir": d, **cfg}
-                if c.get("canary_machines") is None:
-                    c.pop("canary_machines")
-                r = release.Release(c, SimpleNamespace(commit=COMMIT, server_image="srv:new", relay_image="relay:new",
-                                    edge_image="edge:new", pb_dir=pb_dir), fake.sh, fake.local, wall=fake.wall,
-                                    sleep=fake.sleep, say=out.append, require_main=lambda c: None)
-                self.assertEqual(r.run(), 3)
-            self.assertIn("refused", out[-1])
-            self.assertFalse(any("noclobber" in s for _, s in fake.calls))
+        self.assertRegex(state["steps"]["server"], r"server 5xx since \S+: 3;.*rolled back")
+        self.assertTrue(any("update --abort" in s for _, s in fake.calls))
 
     def test_a_red_check_during_the_upgrade_stops_pbh_and_is_rolled_back(self):
-        fake = Fake(red="check-eu")
+        fake = Fake()
         fake.held = True
+        original, rounds = fake.sh, []
+
+        def sh(host, script, stdin=None, timeout=None):
+            if script == "direct-checks" and (rounds.append(1) or len(rounds) > 1):  # green before the upgrade
+                original(host, script, stdin, timeout)
+                return 1, "relay:eu: boom"
+            return original(host, script, stdin, timeout)
+        fake.sh = sh
         code, state, said = run(fake)
         self.assertEqual((code, list(state["steps"])[-1]), (1, "server"))
         self.assertTrue(state["steps"]["server"].endswith("rolled back"), state["steps"]["server"])
-        self.assertLess(index(fake, "update --server-image"), index(fake, "update --abort"))
-        self.assertIn("eu: boom", state["steps"]["server"])
+        self.assertLess(index(fake, "apply --server-image"), index(fake, "update --abort"))
+        self.assertIn("relay:eu: boom", state["steps"]["server"])
         self.assertIn("paperboat-backup restore", said)
 
     def test_an_upgrade_that_fails_after_the_switch_stops_without_rollback(self):
-        fake = Fake(red="update --server-image")
+        fake = Fake(red="apply --server-image")
         fake.serving = "srv:new"  # pbh's promote moved the serving image before it failed
         code, state, said = run(fake)
         self.assertEqual(code, 2)
+        self.assertEqual([r[0] for r in fake.reports], ["not_rolled_back"])
         self.assertTrue(state["steps"]["server"].startswith("stopped"))
         self.assertFalse(any("update --abort" in s for _, s in fake.calls))
         self.assertNotIn("point-in-time restore", said)
 
     def test_pbh_exit_4_means_the_new_server_serves_and_stops_without_rollback(self):
-        fake = Fake(red="update --server-image", code=4)  # the serving container may still show the old image
+        fake = Fake(red="apply --server-image", code=4)  # the serving container may still show the old image
         code, state, said = run(fake)
         self.assertEqual(code, 2)
+        self.assertEqual([r[0] for r in fake.reports], ["not_rolled_back"])
         self.assertTrue(state["steps"]["server"].startswith("stopped"))
         self.assertFalse(any("update --abort" in s for _, s in fake.calls))
 
@@ -358,7 +283,7 @@ class ReleaseTest(unittest.TestCase):
         out = []
         with tempfile.TemporaryDirectory() as d:
             r = release.Release({**CFG, "state_dir": d}, SimpleNamespace(commit=COMMIT, server_image="srv:new",
-                                relay_image="relay:stale", edge_image="edge:new", pb_dir=PB_DIR), fake.sh, fake.local, wall=fake.wall,
+                                relay_image="relay:stale", edge_image="edge:new"), fake.sh, fake.local, wall=fake.wall,
                                 sleep=fake.sleep, say=out.append, require_main=lambda c: None)
             self.assertEqual(r.run(), 1)
         self.assertEqual(list(r.state["steps"])[-1], "regions")
@@ -372,12 +297,12 @@ class ReleaseTest(unittest.TestCase):
         run(fake)
         i = index(fake, "docker pull -q srv:new")
         self.assertEqual(fake.calls[i], ("srv", "sudo -n docker image inspect srv:new >/dev/null 2>&1 || sudo -n docker pull -q srv:new"))
-        self.assertLess(i, index(fake, "update --server-image"))
+        self.assertLess(i, index(fake, "apply --server-image"))
         for red in ("docker pull -q srv:new", "revision\"}}' srv:new"):
             fake = Fake(red=red)
             code, state, said = run(fake)
             self.assertEqual((code, list(state["steps"])[-1]), (1, "server"), red)
-            self.assertFalse(any("update --server-image" in s for _, s in fake.calls))
+            self.assertFalse(any("apply --server-image" in s for _, s in fake.calls))
             self.assertNotIn("restore", said)  # red before anything was migrated
 
     def test_a_held_lock_changes_nothing(self):

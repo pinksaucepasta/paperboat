@@ -62,7 +62,7 @@ func TestStaticAuthorizerBindsReplayTicketsToOneRecording(t *testing.T) {
 		t.Fatalf("native replay authorization=%#v err=%v", got, err)
 	}
 	for name, mutate := range map[string]func(*auth.Claims){
-		"other_kind":       func(c *auth.Claims) { c.ResourceKind = "preview" },
+		"other_kind":       func(c *auth.Claims) { c.ResourceKind = "other" },
 		"bad_recording":    func(c *auth.Claims) { c.ResourceID = "../x" },
 		"no_cli_session":   func(c *auth.Claims) { c.CLIClientSessionID = "" },
 		"half_browser":     func(c *auth.Claims) { c.BrowserAttachmentID = "att_x" },

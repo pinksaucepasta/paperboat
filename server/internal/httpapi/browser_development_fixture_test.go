@@ -48,7 +48,7 @@ func TestBrowserDevelopmentFixture(t *testing.T) {
 	if origin == "" {
 		t.Fatal("fixture browser login origin is required")
 	}
-	authService := auth.NewService(store, audit.NewWriter(store), testauth.FakeWorkOSVerifier{}, []string{"task26-browser-development-fixture-key"}, false, origin)
+	authService := auth.NewService(store, audit.NewWriter(store), testauth.FakeSignInVerifier{}, []string{"task26-browser-development-fixture-key"}, false, origin)
 	user, session, err := authService.VerifyCallback(ctx, auth.CallbackInput{Code: "task26_browser_fixture:task26-browser@test.invalid:Task 26 Browser Fixture"})
 	if err != nil {
 		t.Fatal(err)
@@ -78,8 +78,8 @@ func TestBrowserDevelopmentFixture(t *testing.T) {
 	}
 	h := &BrowserAccessHandlers{Access: accessService}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /v1/auth/workos/state", workOSState(authService))
-	mux.HandleFunc("POST /v1/auth/workos/callback", workOSCallback(authService))
+	mux.HandleFunc("GET /v1/auth/workos/state", SignInState(authService))
+	mux.HandleFunc("POST /v1/auth/workos/callback", SignInCallback(authService))
 	mux.Handle("POST /v1/browser-access/issue", requireAuth(authService, requireCSRF(authService, http.HandlerFunc(h.Issue))))
 	listenAddress := strings.TrimSpace(os.Getenv("PAPERBOAT_BROWSER_FIXTURE_LISTEN"))
 	if listenAddress == "" {

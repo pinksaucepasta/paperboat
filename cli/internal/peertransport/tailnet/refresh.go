@@ -367,6 +367,12 @@ func (a *Authority) refresh(ctx context.Context, client NetworkAPI, since time.T
 			return err
 		}
 		if err := a.Apply(ctx, token); err != nil {
+			if errors.Is(err, errBehindAuthority) { // it may lack a revocation
+				if !full {
+					continue
+				}
+				return err
+			}
 			if errors.Is(err, ErrStaleAuthority) {
 				a.refreshedSince(started)
 				return nil
@@ -486,8 +492,8 @@ func (a *Authority) Run(ctx context.Context, client NetworkAPI) error {
 			}
 			earlier(max(0, onDemandRefreshSpacing-time.Since(lastRefresh)))
 		case <-a.refreshUrgent:
-			// A server-announced change (revocation, peer change) is renewed at once while the budget can lend
-			// a burst (takeAnnounced), and spaced: a request inside the spacing is deferred to its end, and
+			// A server-announced change (revocation, peer change) is renewed at once while the budget has tokens
+			// for those (takeAnnounced), and spaced: a request inside the spacing is deferred to its end, and
 			// requests while one is pending coalesce into it. A storm then waits for tokens like any renewal.
 			// A failing server keeps its backoff until it announces a change.
 			if (failures == 0 || a.announced.Load() != nil) && !urgent {

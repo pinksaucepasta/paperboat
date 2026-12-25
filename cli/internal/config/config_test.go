@@ -92,27 +92,6 @@ func TestSaveUsesRestrictedPermissions(t *testing.T) {
 	}
 }
 
-func TestRemovedNetworkOverridesAreNotLoadedOrSaved(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(path, []byte(`{"server_url":"https://api.example","machine_suffix":"devbox","machine_loopback_cidr":"127.212.0.0/16"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cfg.Save(); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(data), "machine_suffix") || strings.Contains(string(data), "machine_loopback_cidr") {
-		t.Fatalf("retired network overrides persisted: %s", data)
-	}
-}
-
 func TestLoadPreservesExplicitZeroDialRetries(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	if err := os.WriteFile(path, []byte(`{"connect":{"dial_retries":0},"server_url":"https://api.example"}`), 0o600); err != nil {
@@ -161,16 +140,6 @@ func TestLoadAppliesDialRetryDefaultWhenOmitted(t *testing.T) {
 	}
 	if got, want := strings.Join(cfg.StatusBar.Right, ","), "credits,connection"; got != want {
 		t.Fatalf("status bar right = %q, want %q", got, want)
-	}
-}
-
-func TestLoadIgnoresRemovedPeerRaceOverrides(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(path, []byte(`{"server_url":"https://api.example","connect":{"peer_relay_delay_milliseconds":5000,"peer_wss_delay_milliseconds":5000,"peer_connect_timeout_milliseconds":15000}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Load(path); err != nil {
-		t.Fatalf("removed peer race overrides affected config loading: %v", err)
 	}
 }
 

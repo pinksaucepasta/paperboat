@@ -6,7 +6,6 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/miekg/dns"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
@@ -18,8 +17,15 @@ const (
 	RecordWrongAddress = "wrong_address"
 	RecordMissing      = "missing"
 	RecordPending      = "pending"     // not checked yet, or the resolver failed (proves nothing)
-	RecordNotChecked   = "not_checked" // optional record nothing uses (the apex without a root-domain tunnel/preview)
+	RecordNotChecked   = "not_checked" // optional record nothing uses (the apex without a root-domain tunnel)
 )
+
+// regionRouting is the purpose of the record of one region of the workspace's own edges. It is looked up like a required one, but the
+// domain is healthy without it.
+const regionRouting = "region_routing"
+
+// checked reports whether r's status comes from looking it up.
+func (r Record) checked() bool { return r.Required || r.Purpose == regionRouting }
 
 // DNS health of a whole domain over its required records: wrong_address outranks missing outranks checking.
 const (
@@ -31,7 +37,6 @@ const (
 
 const (
 	maxObservedValues = 16
-	lookupTimeout     = 10 * time.Second
 	// Stored observation lines are "<record name> <TYPE> <value>"; these values mark a lookup without answers.
 	observedNone        = "(none)"
 	observedUnavailable = "(unavailable)"
@@ -48,7 +53,7 @@ func queryType(t string) string {
 // observeRouting looks up the required routing records' names once per type, the wildcard through a fresh
 // random label (so no explicit record can stand in for it), and an ANAME's target too, whose addresses
 // are what the alias must answer. That target is looked up even while nothing uses the apex: the user is shown its
-// addresses. It never touches ownership.
+// addresses. ctx bounds all of it. It never touches ownership.
 func observeRouting(ctx context.Context, lookup DNSLookup, records []Record) []string {
 	seen := map[string]bool{}
 	out := []string{}
@@ -59,9 +64,7 @@ func observeRouting(ctx context.Context, lookup DNSLookup, records []Record) []s
 			return
 		}
 		seen[key] = true
-		lctx, cancel := context.WithTimeout(ctx, lookupTimeout)
-		values, err := lookup(lctx, query, qtype)
-		cancel()
+		values, err := lookup(ctx, query, qtype)
 		switch {
 		case err != nil:
 			out = append(out, key+" "+observedUnavailable)
@@ -78,7 +81,7 @@ func observeRouting(ctx context.Context, lookup DNSLookup, records []Record) []s
 			observe(r.Value, "A", r.Value)
 			observe(r.Value, "AAAA", r.Value)
 		}
-		if r.Purpose == "verification" || !r.Required {
+		if r.Purpose == "verification" || !r.checked() {
 			continue
 		}
 		query := r.Name
@@ -86,11 +89,25 @@ func observeRouting(ctx context.Context, lookup DNSLookup, records []Record) []s
 			query = "_pb-probe-" + strings.ToLower(rand.Text()[:12]) + r.Name[1:]
 		}
 		observe(r.Name, queryType(r.Type), query)
-		if r.Type == "ANAME" {
+		if r.Type == "ANAME" || r.Purpose == privateRouting {
 			observe(r.Name, "AAAA", query)
+		}
+		if r.Purpose == privateRouting {
+			observe(r.Name, "CNAME", query)
 		}
 	}
 	return out
+}
+
+// keepRegions gives a region's record its last answer back when its lookup failed: tunnel addresses follow it.
+func keepRegions(lines, before []string, records []Record) []string {
+	for _, r := range records {
+		key := r.Name + " CNAME "
+		if i := slices.Index(lines, key+observedUnavailable); i >= 0 && r.Purpose == regionRouting && slices.Contains(before, key+r.Value) {
+			lines[i] = key + r.Value
+		}
+	}
+	return lines
 }
 
 type observation struct {
@@ -146,7 +163,7 @@ func applyStatus(row dbsqlc.WorkspaceDomain, records []Record, observedLines []s
 				}
 			}
 		}
-		if r.Purpose == "verification" || !r.Required {
+		if r.Purpose == "verification" || !r.checked() {
 			continue
 		}
 		wants[i] = []string{normalizeValue(r.Value)}
@@ -171,12 +188,19 @@ func applyStatus(row dbsqlc.WorkspaceDomain, records []Record, observedLines []s
 		switch {
 		case r.Purpose == "verification":
 			r.Status = verificationStatus(row)
-		case !r.Required:
+		case !r.checked():
 			r.Status = RecordNotChecked
 		case o == nil || o.unavailable || pending[i]:
 			r.Status = RecordPending
 		default:
 			r.Status = routingStatus(o.values, expected[r.Name], wants[i])
+			if r.Purpose == privateRouting { // as each computer checks it: that one address, by itself
+				for _, other := range []*observation{observed[r.Name+" AAAA"], observed[r.Name+" CNAME"]} {
+					if other != nil && len(other.values) > 0 {
+						r.ObservedValues, r.Status = append(r.ObservedValues, other.values...), RecordWrongAddress
+					}
+				}
+			}
 			// An AAAA record left from an earlier host sends IPv6 visitors there, however right the A record is. A missing
 			// one is fine: those visitors come over IPv4.
 			o6, target6 := observed[r.Name+" AAAA"], observed[r.Value+" AAAA"]

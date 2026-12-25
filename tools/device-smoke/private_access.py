@@ -30,7 +30,7 @@ import uuid
 
 from install_lifecycle import registration
 from pairing_lifecycle import command_diagnostic, command_result, invoke
-from preview_lifecycle import exposed
+from temporary_lifecycle import exposed
 import winhost
 
 BLOCK = 'private TCP λ船\n'.encode() + bytes(range(256))

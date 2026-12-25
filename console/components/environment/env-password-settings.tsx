@@ -17,11 +17,11 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+} from "@/components/alert-dialog"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -129,7 +129,10 @@ function Unlocked({ onChange }: { onChange: (change: Change) => void }) {
           )}
         </span>
       </SettingRow>
-      <SettingRow label="Encryption key" description="Encrypts your variables again with a new key. Your password stays.">
+      <SettingRow
+        label="Encryption key"
+        description="Encrypts your variables again with a new key. Your password stays."
+      >
         <Button variant="outline" onClick={() => onChange("key")}>
           Replace…
         </Button>
@@ -178,8 +181,9 @@ function CodeDialog({
   const make = useMutation({ mutationFn: newRecoveryCode, onSuccess: setCode })
   useEffect(() => make.mutate(), []) // eslint-disable-line react-hooks/exhaustive-deps -- one new code per opening
   return (
-    <Dialog open onOpenChange={(open) => !open && !save.isPending && onClose()}>
-      <DialogContent className="gap-4 sm:max-w-md">
+    // Once the code is shown, only its own buttons close it.
+    <Dialog open onOpenChange={(open) => !open && !code && onClose()}>
+      <DialogContent className="gap-4 sm:max-w-md" showCloseButton={!code}>
         <DialogTitle>{replacing ? "Replace recovery code" : "Create recovery code"}</DialogTitle>
         {code ? (
           <RecoveryCodeStep

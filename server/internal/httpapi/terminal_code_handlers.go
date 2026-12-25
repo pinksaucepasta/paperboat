@@ -10,7 +10,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/browserterminal"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 var terminalGuestResourceID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
@@ -107,18 +109,21 @@ func terminalBrowserSession(service *usermachines.Service, authentication *auth.
 		w.Header().Set("Cache-Control", "no-store")
 		sessionID := r.PathValue("session_id")
 		// Account access wins when currently authorized. No guest cookie is ever an account login.
+		signInDue := false
 		user, _, authErr := authentication.AuthenticateRequest(r.Context(), r)
 		if authErr == nil {
+			r = withSSONamed(r, user.ID, usermachines.SSOSubject{Session: sessionID})
 			value, err := service.TerminalBrowserSession(r.Context(), user.ID, "", sessionID)
 			if err == nil {
 				writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"session": value, "access_method": "account"}})
 				return
 			}
-			if !errors.Is(err, usermachines.ErrTerminalSessionNotFound) {
+			signInDue = errors.Is(err, teams.ErrSSORequired)
+			if !signInDue && !errors.Is(err, usermachines.ErrTerminalSessionNotFound) {
 				writeTerminalCodeError(w, r, err)
 				return
 			}
-		} else if !errors.Is(authErr, auth.ErrUnauthenticated) && !errors.Is(authErr, auth.ErrWorkOSTemporarilyUnavailable) {
+		} else if !errors.Is(authErr, auth.ErrUnauthenticated) && !errors.Is(authErr, auth.ErrSignInUnavailable) {
 			writeTerminalCodeError(w, r, authErr)
 			return
 		}
@@ -138,6 +143,10 @@ func terminalBrowserSession(service *usermachines.Service, authentication *auth.
 				writeTerminalCodeError(w, r, err)
 				return
 			}
+		}
+		if signInDue { // a member of the team it is shared with
+			writeWorkspaceError(w, r, workspace.ErrSSORequired)
+			return
 		}
 		// Denial discloses neither whether the terminal exists nor its policy/metadata.
 		writeError(w, r, http.StatusNotFound, "terminal_access_required", "Sign in with an allowed account or enter a valid join code.")

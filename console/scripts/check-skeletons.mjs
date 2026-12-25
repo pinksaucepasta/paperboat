@@ -28,19 +28,41 @@ const [width, height] = (process.env.VIEWPORT ?? "1440x900").split("x").map(Numb
 const scheme = process.env.SCHEME ?? "light"
 const machine = process.env.MACHINE
 const region = process.env.REGION
-const tabs = ["", "/terminals", "/previews", "/tunnels", "/files", "/environment", "/config", "/usage", "/logs"]
+const tabs = ["", "/terminals", "/tunnels", "/files", "/environment", "/config", "/usage", "/logs"]
 const routes = process.argv.slice(2).length
   ? process.argv.slice(2)
   : [
-      "/", "/?tab=services", "/terminals", "/previews", "/tunnels", "/files", "/environment", "/environment/vaults", "/environment/settings", "/config", "/network/domains", "/network/regions",
-      "/usage", "/logs", "/team", "/access", "/access?tab=tokens", "/recipes", "/billing", "/account",
+      "/",
+      "/?tab=services",
+      "/terminals",
+      "/tunnels",
+      "/files",
+      "/environment",
+      "/environment/vaults",
+      "/environment/settings",
+      "/config",
+      "/network/domains",
+      "/network/regions",
+      "/usage",
+      "/logs",
+      "/team",
+      "/access",
+      "/access?tab=tokens",
+      "/recipes",
+      "/billing",
+      "/account",
       ...(region ? [`/network/regions/${region}`] : []),
       ...(machine ? tabs.map((tab) => `/machines/${machine}${tab}`) : []),
     ]
 if (out) mkdirSync(out, { recursive: true })
 
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM })
-const options = { viewport: { width, height }, colorScheme: scheme, reducedMotion: "reduce", storageState: process.env.STATE }
+const options = {
+  viewport: { width, height },
+  colorScheme: scheme,
+  reducedMotion: "reduce",
+  storageState: process.env.STATE,
+}
 const context = await browser.newContext(options)
 await context.addInitScript(() => {
   window.__shifts = []
@@ -59,7 +81,7 @@ await context.addInitScript(() => {
 // can be data in one place even where it is a label in another.
 const fixed = new Set()
 const values = new Set()
-for (const dir of ["components", "app", "lib"]) {
+for (const dir of ["components", "app", "lib", "../packages/ui/components", "../packages/ui/lib"]) {
   const root = new URL(`../${dir}/`, import.meta.url)
   for (const file of readdirSync(root, { recursive: true }).filter((f) => /\.tsx?$/.test(f))) {
     const src = readFileSync(new URL(file, root), "utf8")
@@ -86,14 +108,28 @@ const leaves = () =>
       const style = getComputedStyle(el)
       if (style.visibility === "hidden" || style.opacity === "0") return false
       const text = [...el.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim())
-      return text || el.dataset.slot === "skeleton" || ["svg", "img", "input", "canvas"].includes(el.tagName.toLowerCase())
+      return (
+        text || el.dataset.slot === "skeleton" || ["svg", "img", "input", "canvas"].includes(el.tagName.toLowerCase())
+      )
     })
     .map((el) => {
       const r = el.getBoundingClientRect()
-      const text = [...el.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent).join("").trim()
+      const text = [...el.childNodes]
+        .filter((node) => node.nodeType === 3)
+        .map((node) => node.textContent)
+        .join("")
+        .trim()
       // A control's own small icon (a row's "…") comes with its control; it needs no placeholder.
       const controlIcon = el.tagName.toLowerCase() === "svg" && r.width <= 16 && Boolean(el.closest("button"))
-      return { x: r.x, y: r.y, w: r.width, h: r.height, text: text.slice(0, 60), skeleton: el.dataset.slot === "skeleton", controlIcon }
+      return {
+        x: r.x,
+        y: r.y,
+        w: r.width,
+        h: r.height,
+        text: text.slice(0, 60),
+        skeleton: el.dataset.slot === "skeleton",
+        controlIcon,
+      }
     })
 
 // Controls a person reads or clicks, keyed by role and text, with their boxes.
@@ -102,7 +138,13 @@ const controls = () =>
     .map((el) => {
       const r = el.getBoundingClientRect()
       const text = (el.getAttribute("aria-label") || el.getAttribute("placeholder") || el.textContent || "").trim()
-      return { key: `${el.tagName.toLowerCase()}:${text.replace(/\s+/g, " ").replace(/\d+/g, "#").slice(0, 40)}`, x: r.x, y: r.y, w: r.width, h: r.height }
+      return {
+        key: `${el.tagName.toLowerCase()}:${text.replace(/\s+/g, " ").replace(/\d+/g, "#").slice(0, 40)}`,
+        x: r.x,
+        y: r.y,
+        w: r.width,
+        h: r.height,
+      }
     })
     .filter((c) => c.w > 0 && c.h > 0 && c.y < innerHeight)
 
@@ -111,7 +153,8 @@ const overlap = (a, b) => {
   const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)
   return w > 0 && h > 0 ? (w * h) / Math.min(a.w * a.h, b.w * b.h) : 0
 }
-const date = /\b\d{4}-\d{2}-\d{2}\b|\bUTC\b|\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}\b|\b\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/
+const date =
+  /\b\d{4}-\d{2}-\d{2}\b|\bUTC\b|\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}\b|\b\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/
 
 /** How an early state (shell or loading) differs from the loaded page, element by element. */
 function compare(early, loaded) {
@@ -123,8 +166,10 @@ function compare(early, loaded) {
   const texts = []
   for (const e of early.filter((e) => e.text)) {
     const there = loaded.find((l) => l.text && overlap(e, l) > 0.5)
-    if (/…|\.\.\./.test(e.text) && there && there.text !== e.text) texts.push(`"${e.text}" stands in for "${there.text}"`)
-    if (date.test(e.text) && there && date.test(there.text) && there.text !== e.text) texts.push(`date "${e.text}" becomes "${there.text}"`)
+    if (/…|\.\.\./.test(e.text) && there && there.text !== e.text)
+      texts.push(`"${e.text}" stands in for "${there.text}"`)
+    if (date.test(e.text) && there && date.test(there.text) && there.text !== e.text)
+      texts.push(`date "${e.text}" becomes "${there.text}"`)
   }
   // Fixed text drawn as a placeholder (and not as itself) in the early state.
   const placeholdered = loaded
@@ -134,8 +179,15 @@ function compare(early, loaded) {
   return { coverage, missing, stray, texts, placeholdered }
 }
 
-const name = (route) => (route === "/" ? "machines" : route.slice(1).replace(/[/?=&]/g, "_").replace(/machine_[0-9a-f-]+/, "machine"))
-const shot = (page, route, state) => out && page.screenshot({ path: `${out}/${name(route)}-${scheme}-${width}-${state}.png` })
+const name = (route) =>
+  route === "/"
+    ? "machines"
+    : route
+        .slice(1)
+        .replace(/[/?=&]/g, "_")
+        .replace(/machine_[0-9a-f-]+/, "machine")
+const shot = (page, route, state) =>
+  out && page.screenshot({ path: `${out}/${name(route)}-${scheme}-${width}-${state}.png` })
 const rows = []
 for (const route of routes) {
   if (process.env.WARM) {
@@ -162,7 +214,9 @@ for (const route of routes) {
   await page.route("**/api/v1/**", async (r) => {
     await released
     if (process.env.FAILED && r.request().method() === "GET")
-      return r.fulfill({ status: 503, json: { error: { code: "internal_error", message: "Try again in a moment." } } }).catch(() => {})
+      return r
+        .fulfill({ status: 503, json: { error: { code: "internal_error", message: "Try again in a moment." } } })
+        .catch(() => {})
     await r.continue().catch(() => {})
   })
   await page.goto(origin + route, { waitUntil: "domcontentloaded" })
@@ -181,13 +235,19 @@ for (const route of routes) {
   const shifts = (await page.evaluate(() => window.__shifts)).filter((s) => s.t >= releasedAt)
   const cls = shifts.reduce((sum, s) => sum + s.value, 0)
   // Only controls whose text is unique in both states can be matched (many rows share "Copy").
-  const unique = (list) => new Map([...Map.groupBy(list, (c) => c.key)].filter(([, cs]) => cs.length === 1).map(([k, [c]]) => [k, c]))
+  const unique = (list) =>
+    new Map([...Map.groupBy(list, (c) => c.key)].filter(([, cs]) => cs.length === 1).map(([k, [c]]) => [k, c]))
   const loadingOnce = unique(loadingControls)
   const moved = [...unique(loadedControls).values()]
     .filter((c) => loadingOnce.has(c.key))
     .map((c) => ({ c, s: loadingOnce.get(c.key) }))
-    .filter(({ c, s }) => Math.max(Math.abs(c.x - s.x), Math.abs(c.y - s.y), Math.abs(c.w - s.w), Math.abs(c.h - s.h)) > 2)
-    .map(({ c, s }) => `${c.key} (${Math.round(s.x)},${Math.round(s.y)} ${Math.round(s.w)}x${Math.round(s.h)} → ${Math.round(c.x)},${Math.round(c.y)} ${Math.round(c.w)}x${Math.round(c.h)})`)
+    .filter(
+      ({ c, s }) => Math.max(Math.abs(c.x - s.x), Math.abs(c.y - s.y), Math.abs(c.w - s.w), Math.abs(c.h - s.h)) > 2,
+    )
+    .map(
+      ({ c, s }) =>
+        `${c.key} (${Math.round(s.x)},${Math.round(s.y)} ${Math.round(s.w)}x${Math.round(s.h)} → ${Math.round(c.x)},${Math.round(c.y)} ${Math.round(c.w)}x${Math.round(c.h)})`,
+    )
   rows.push({ route, cls, moved, shifts, shell: compare(shell, loaded), loading: compare(loading, loaded) })
   await page.close()
 }
@@ -197,8 +257,15 @@ let failed = 0
 const describe = (label, c) => {
   const lines = []
   if (c.coverage < 0.9) {
-    const sample = c.missing.slice(0, 4).map((m) => (m.text ? `"${m.text}"` : `${Math.round(m.w)}x${Math.round(m.h)}`) + `@${Math.round(m.x)},${Math.round(m.y)}`)
-    lines.push(`${label}: ${Math.round(c.coverage * 100)}% of the loaded page has something in place; missing ${sample.join(", ")}`)
+    const sample = c.missing
+      .slice(0, 4)
+      .map(
+        (m) =>
+          (m.text ? `"${m.text}"` : `${Math.round(m.w)}x${Math.round(m.h)}`) + `@${Math.round(m.x)},${Math.round(m.y)}`,
+      )
+    lines.push(
+      `${label}: ${Math.round(c.coverage * 100)}% of the loaded page has something in place; missing ${sample.join(", ")}`,
+    )
   }
   if (c.stray.length > 2) lines.push(`${label}: ${c.stray.length} placeholders where nothing loads`)
   for (const t of c.texts.slice(0, 3)) lines.push(`${label}: ${t}`)
@@ -217,7 +284,8 @@ for (const r of rows) {
   )
   for (const p of problems) console.log(`        ${p}`)
   for (const m of r.moved) console.log(`        moved: ${m}`)
-  if (r.cls >= 0.001) for (const s of r.shifts.slice(0, 3)) console.log(`        shift ${s.value.toFixed(4)}: ${s.nodes[0]}`)
+  if (r.cls >= 0.001)
+    for (const s of r.shifts.slice(0, 3)) console.log(`        shift ${s.value.toFixed(4)}: ${s.nodes[0]}`)
 }
 console.log(`${rows.length - failed}/${rows.length} passed (${width}x${height}, ${scheme})`)
 process.exit(failed ? 1 : 0)

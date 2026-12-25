@@ -57,41 +57,16 @@ func runSendToApp(ctx context.Context, command *cobra.Command, client *api.Clien
 	if err := filetransfer.ValidateSources(prepared.Sources, declaredTransferLimits(fileTransferLimits(&resolver.FileTransferTarget{Policy: descriptor.Policy}), declared)); err != nil {
 		return err
 	}
-	accessSessions := []string{descriptor.Auth.AccessSessionID}
-	defer func() { releaseTransferAccess(ctx, client, accessSessions) }()
-	grantFor := func(ctx context.Context, current api.AppDeliveryGrant) (filetransfer.NativeGrant, error) {
-		d := current.Descriptor
-		if current.DeliveryID != grant.DeliveryID || d.Endpoint != descriptor.Endpoint || d.SourceMachineID != sourceMachineID || d.DestinationMachineID != app.ID || d.Policy != descriptor.Policy || d.Auth.Method != "bearer" || d.Auth.Token == "" {
-			return filetransfer.NativeGrant{}, errors.New("renewed transfer authorization changed the approved resource or policy")
-		}
-		lease, err := peer.PrepareFileTransfer(ctx, fileTransferLeaseRequest(sourceMachineID, current.EnvironmentID, uint64(max(current.MachineGeneration, 0)), batchID, d.Auth.Token, d.Auth.AccessSessionID, d.Auth.ExpiresAt, d.Policy, declared))
-		if err != nil {
-			return filetransfer.NativeGrant{}, err
-		}
-		return filetransfer.NativeGrant{Endpoint: d.Endpoint, Auth: filetransfer.Auth{Token: d.Auth.Token, ExpiresAt: d.Auth.ExpiresAt}, Binding: filetransfer.Binding{SourceMachineID: d.SourceMachineID, DestinationMachineID: d.DestinationMachineID, InitiatingUserID: d.InitiatingUserID}, Policy: descriptorFileTransferPolicy(&resolver.FileTransferTarget{Policy: d.Policy}), Lease: lease}, nil
+	if grant.Descriptor.SourceMachineID != sourceMachineID || grant.Descriptor.DestinationMachineID != app.ID {
+		return errors.New("the server's descriptor does not match this send; retry the transfer")
 	}
-	initial, err := grantFor(ctx, grant)
+	native, done, err := openHeldUpload(ctx, client, peer, sourceMachineID, batchID, declared, grant, describe)
 	if err != nil {
 		return err
 	}
-	native, err := filetransfer.NewRenewableNativeClient(initial, func(ctx context.Context) (filetransfer.NativeGrant, error) {
-		fresh, err := describe(ctx)
-		if err != nil {
-			return filetransfer.NativeGrant{}, err
-		}
-		accessSessions = append(accessSessions, fresh.Descriptor.Auth.AccessSessionID)
-		return grantFor(ctx, fresh)
-	})
-	if err != nil {
-		return errors.Join(err, initial.Lease.Close())
-	}
+	defer done()
 	defer native.Close()
-	native.DeliveryTimeout = 10 * time.Minute
-	if seconds := descriptor.Policy.DeliveryTimeoutSeconds; seconds > 0 {
-		native.DeliveryTimeout = time.Duration(seconds) * time.Second
-	}
 	native.DestinationName = app.Alias
-	native.Held = true
 	output := newSendTransferOutput(command.ErrOrStderr(), jsonOutput, declared.Bytes)
 	native.Committed = output.committed
 	native.Waiting = output.waiting

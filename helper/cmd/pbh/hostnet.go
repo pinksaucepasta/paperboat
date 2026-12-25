@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 )
@@ -40,10 +41,14 @@ const (
 var udpBufferKeys = []string{"net.core.rmem_max", "net.core.wmem_max"}
 
 // hostPaths are the files pbh reads and writes; tests point them at a temp directory.
-type hostPaths struct{ sysctl, udp, proc, record, guard string }
+type hostPaths struct {
+	sysctl, udp, proc, record, guard string
+	// office is true beside the server: people behind one address then also have the console and their computers' pb open here.
+	office bool
+}
 
 func defaultHostPaths(stateDir string) hostPaths {
-	return hostPaths{sysctl: sysctlPath, udp: udpSysctlPath, proc: outgoingProcPath, record: filepath.Join(stateDir, hostnetRecordFile), guard: filepath.Join(stateDir, edgeGuardFile)}
+	return hostPaths{sysctl: sysctlPath, udp: udpSysctlPath, proc: outgoingProcPath, record: filepath.Join(stateDir, hostnetRecordFile), guard: filepath.Join(stateDir, edgeGuardFile), office: containers.ServerInstalled(stateDir)}
 }
 
 // commander runs one host command and returns its combined output.
@@ -133,6 +138,7 @@ func rulesText(rules []firewallRule) string {
 				ports = append(ports, strings.Replace(r.Ports, ":", "-", 1))
 			}
 		}
+		slices.SortFunc(ports, func(a, b string) int { return firstPort(a) - firstPort(b) })
 		if len(ports) > 0 {
 			parts = append(parts, strings.ToUpper(proto)+" "+strings.Join(ports, ", "))
 		}
@@ -140,9 +146,61 @@ func rulesText(rules []firewallRule) string {
 	return strings.Join(parts, " and ")
 }
 
+func firstPort(ports string) int {
+	first, _, _ := strings.Cut(ports, "-")
+	n, _ := strconv.Atoi(first)
+	return n
+}
+
 // cloudRule is the rule an operator adds to the cloud firewall, security group or security list.
 func cloudRule(rules []firewallRule) string {
 	return "allow inbound " + rulesText(rules) + " from 0.0.0.0/0 (and ::/0 for IPv6)"
+}
+
+// cloudFirewall is what to open in the cloud provider's own firewall. Paperboat checks it by connecting from the server: on the server's
+// own machine that never passes the provider's firewall.
+func cloudFirewall(c selfhost.Config) string {
+	return "Your provider's own firewall can't be checked from this machine. If it has one (security group, security list, VPC firewall), " + cloudRule(hostFirewallRules(c)) + "."
+}
+
+// openPorts ends an installation: what the provider's firewall has to let in, for people to read on out.
+func openPorts(c selfhost.Config, out io.Writer) string {
+	ports, tunnels := map[string][]int{}, ""
+	for _, r := range hostFirewallRules(c) {
+		if port, err := strconv.Atoi(r.Ports); err == nil {
+			ports[r.Proto] = append(ports[r.Proto], port)
+		} else { // the public tunnel ports, the same for TCP and UDP
+			tunnels = strings.Replace(r.Ports, ":", "-", 1)
+		}
+	}
+	var text strings.Builder
+	screenLine(&text, "Ports to open", dim(out, "Open these in your provider's firewall."))
+	screenLine(&text, "", "TCP      "+portList(ports["tcp"]))
+	screenLine(&text, "", "UDP      "+portList(ports["udp"]))
+	if tunnels != "" {
+		screenLine(&text, "", "Both     "+tunnels+"   "+dim(out, "For public TCP and UDP tunnels"))
+	}
+	screenLine(&text, "", "ICMP     all   "+dim(out, "Recommended: for ping, and IPv6 needs it"))
+	screenLine(&text, "", "               "+dim(out, "for large packets"))
+	return text.String()
+}
+
+// portList is in ascending order, neighbours joined: "443, 7273-7275".
+func portList(ports []int) string {
+	slices.Sort(ports)
+	var parts []string
+	for i := 0; i < len(ports); i++ {
+		first := i
+		for i+1 < len(ports) && ports[i+1] == ports[i]+1 {
+			i++
+		}
+		part := strconv.Itoa(ports[first])
+		if i > first {
+			part += "-" + strconv.Itoa(ports[i])
+		}
+		parts = append(parts, part)
+	}
+	return strings.Join(parts, ", ")
 }
 
 // claimPortOf is the TCP port of the claim listener address (edgeports.Claim by default).
@@ -187,10 +245,10 @@ func setupHostNetwork(ctx context.Context, run commander, paths hostPaths, out i
 				_ = writeHostnetRecord(paths.record, record)
 				return fmt.Errorf("%w: %w", commandError(fmt.Sprintf("opening the %s host firewall for %s failed; add the rule by hand or rerun as root", kind, rulesText(record.Rules))), err)
 			}
-			fmt.Fprintf(out, "Host firewall (%s): %s allowed.\n", kind, rulesText(record.Rules))
+			fmt.Fprintf(out, "Host firewall (%s): %s open\n", kind, rulesText(record.Rules))
 		}
 	} else {
-		fmt.Fprintln(out, "No active host firewall found; nothing to open on this host.")
+		fmt.Fprintln(out, "Host firewall: none")
 	}
 	if tunnel {
 		if err := setupEdgeGuard(ctx, run, paths, &record, out); err != nil {
@@ -198,7 +256,6 @@ func setupHostNetwork(ctx context.Context, run commander, paths hostPaths, out i
 			return err
 		}
 	}
-	fmt.Fprintf(out, "If this host sits behind a cloud firewall (security group, security list, VPC firewall), %s. pbh cannot change it from the host; run pbh doctor to check.\n", cloudRule(hostFirewallRules(c)))
 	return writeHostnetRecord(paths.record, record)
 }
 
@@ -240,7 +297,7 @@ func setOutgoingRange(ctx context.Context, run commander, paths hostPaths, recor
 	if after, err := currentOutgoing(paths.proc); err != nil || after != outgoingRange {
 		return commandError(fmt.Sprintf("the outgoing port range is %q after pbh set %q; another sysctl setting overrides it (check /etc/sysctl.conf and /etc/sysctl.d), and public tunnel ports %d-%d would collide with outgoing connections", after, outgoingRange, edgeports.PublicTCPMin, edgeports.PublicTCPMax))
 	}
-	fmt.Fprintf(out, "Outgoing port range moved from %s to %s so it stays clear of public tunnel ports.\n", current, outgoingRange)
+	fmt.Fprintf(out, "Outgoing ports moved to %s\n", outgoingRange)
 	return nil
 }
 
@@ -255,7 +312,7 @@ func setUDPBuffers(ctx context.Context, run commander, paths hostPaths, record *
 		if err != nil && strings.Contains(raw, "No such file or directory") {
 			// A container's network namespace has no such file: nothing to tune, and nothing depends on it (QUIC works
 			// with the kernel's default buffers, only slower on long paths). Every other failure stays fatal.
-			fmt.Fprintf(out, "UDP buffer tuning is unavailable: %s does not exist on this host; QUIC keeps the kernel's default socket buffers.\n", key)
+			fmt.Fprintf(out, "%s is not available here; the default stays\n", key)
 			continue
 		}
 		have, convErr := strconv.Atoi(strings.TrimSpace(raw))
@@ -279,7 +336,7 @@ func setUDPBuffers(ctx context.Context, run commander, paths hostPaths, record *
 		if _, err := run(ctx, "sysctl", "-w", fmt.Sprintf("%s=%d", key, udpBufferBytes)); err != nil {
 			return fmt.Errorf("%w: %w", commandError("could not raise "+key+" with sysctl; QUIC tunnels would be slow at long distances"), err)
 		}
-		fmt.Fprintf(out, "%s raised from %d to %d for QUIC.\n", key, have, udpBufferBytes)
+		fmt.Fprintf(out, "%s raised to %d\n", key, udpBufferBytes)
 	}
 	if file == "" {
 		return nil
@@ -843,7 +900,7 @@ func reapplyHostFirewall(ctx context.Context, run commander, paths hostPaths, ou
 		}
 	}
 	if record.Guard {
-		if skipped, err := applyEdgeGuard(ctx, run, paths.guard); err != nil || skipped != "" {
+		if skipped, err := applyEdgeGuard(ctx, run, paths); err != nil || skipped != "" {
 			fmt.Fprintf(out, "pbh: could not re-apply the per-address connection limits (nftables table %s): %v%s\n", edgeGuardTable, err, skipped)
 		}
 	}

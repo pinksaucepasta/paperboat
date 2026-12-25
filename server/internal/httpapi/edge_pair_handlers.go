@@ -6,11 +6,13 @@ import (
 	"net/http"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
 // edgePairService is what the edge pair routes need of the self-host service.
 type edgePairService interface {
 	EdgePair(ctx context.Context, actor string, scope selfhost.Scope) (selfhost.EdgePair, error)
+	OwnTunnelRegions(ctx context.Context, actor string, scope selfhost.Scope, base string) (selfhost.TunnelRegions, error)
 	SetEdgePair(ctx context.Context, actor string, scope selfhost.Scope, kind, primaryRegion, fallbackRegion string) (selfhost.EdgePair, error)
 }
 
@@ -36,6 +38,25 @@ func edgePairGet(service edgePairService) http.HandlerFunc {
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: pair})
+	}
+}
+
+// ownTunnelRegionsGet lists the regions of the workspace's own edges a TCP or UDP tunnel can name in its create request, and the host one gets
+// without a choice.
+func ownTunnelRegionsGet(service edgePairService, base string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		principal, ok := principalFromContext(r.Context())
+		if !ok || principal.User.ID == "" {
+			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
+			return
+		}
+		regions, err := service.OwnTunnelRegions(r.Context(), principal.User.ID, edgePairScope(r, principal.User.ID), base)
+		if err != nil {
+			writeEdgePairError(w, r, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: regions})
 	}
 }
 
@@ -73,6 +94,8 @@ func writeEdgePairError(w http.ResponseWriter, r *http.Request, err error) {
 		writeLiveEdgeChange(w, r, live)
 	case expectedHTTPErrorOnly(err, selfhost.ErrUnauthorized):
 		writeError(w, r, http.StatusForbidden, "forbidden", "Only the owner or an admin of this workspace can change its edge pair.")
+	case expectedHTTPErrorOnly(err, teams.ErrSuspended):
+		writeError(w, r, http.StatusConflict, "team_suspended", teamSuspendedMessage)
 	case errors.As(err, &invalid):
 		writeError(w, r, http.StatusBadRequest, "invalid_request", invalid.Message)
 	case expectedHTTPErrorOnly(err, selfhost.ErrInvalid):
@@ -84,12 +107,12 @@ func writeEdgePairError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
-// writeLiveEdgeChange answers a refused edge ownership change: 409 with how many previews, tunnels and browser
-// terminals are running and the first few by name, so the console can list them and offer to stop them.
+// writeLiveEdgeChange answers a refused edge ownership change: 409 with how many tunnels are running
+// and the first few by name, so the console can list them and offer to stop them.
 func writeLiveEdgeChange(w http.ResponseWriter, r *http.Request, live *selfhost.LivePublicationsError) {
 	items := live.Items
 	if items == nil {
 		items = []selfhost.LiveItem{}
 	}
-	writeErrorDetails(w, r, http.StatusConflict, "previews_running", "Stop this workspace's running previews and tunnels before switching between Paperboat's edges and your own servers.", map[string]any{"count": live.Count, "items": items})
+	writeErrorDetails(w, r, http.StatusConflict, "tunnels_running", "Stop this workspace's running tunnels before switching between Paperboat's edges and your own servers.", map[string]any{"count": live.Count, "items": items})
 }

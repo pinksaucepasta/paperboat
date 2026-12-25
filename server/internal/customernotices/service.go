@@ -46,10 +46,10 @@ const (
     WHERE m.team_id=$2 AND m.active AND (t.owner_account=m.account_id OR m.role='admin')))
  OR ($3='plan' AND $2='free' AND NOT EXISTS(SELECT 1 FROM paperboat.billing_workspaces b WHERE b.user_id=u.id AND b.product_code IS NOT NULL AND ` + paidStates + `))
  OR (($3='paid' OR ($3='plan' AND $2<>'free')) AND u.id IN (
-    SELECT b.user_id FROM paperboat.billing_workspaces b WHERE b.user_id IS NOT NULL AND b.product_code IS NOT NULL AND ` + paidStates + ` AND ($3='paid' OR b.product_code=$2)
+    SELECT b.user_id FROM paperboat.billing_workspaces b WHERE b.user_id IS NOT NULL AND b.product_code IS NOT NULL AND ` + paidStates + ` AND ($3='paid' OR b.product_code LIKE $2||'-%')
     UNION SELECT m.account_id FROM paperboat.billing_workspaces b JOIN paperboat.teams t ON t.team_id=b.team_id AND t.deleted_at IS NULL
       JOIN paperboat.team_members m ON m.team_id=t.team_id AND m.active AND (t.owner_account=m.account_id OR m.role='admin')
-      WHERE b.product_code IS NOT NULL AND ` + paidStates + ` AND ($3='paid' OR b.product_code=$2))))`
+      WHERE b.product_code IS NOT NULL AND ` + paidStates + ` AND ($3='paid' OR b.product_code LIKE $2||'-%'))))`
 )
 
 type Service struct {
@@ -103,6 +103,9 @@ func (s *Service) Send(ctx context.Context, actor, key string, in Input) (Notice
 	default:
 		return Notice{}, fmt.Errorf("%w: audience is all, paid, plan, team or user", ErrInvalid)
 	}
+	if !s.mailEnabled {
+		return Notice{}, ErrMailOff // the preview says so too, before anything is typed for nothing
+	}
 	now := time.Now()
 	subject, content, late, deadline, err := render(in, now)
 	if err != nil {
@@ -122,9 +125,6 @@ func (s *Service) Send(ctx context.Context, actor, key string, in Input) (Notice
 	})
 	if err != nil || in.DryRun {
 		return out, err
-	}
-	if !s.mailEnabled {
-		return Notice{}, ErrMailOff
 	}
 	if out.Recipients > MaxRecipients {
 		return Notice{}, fmt.Errorf("%w: %d recipients; send to a plan or a team instead (at most %d)", ErrTooManyMail, out.Recipients, MaxRecipients)
@@ -150,7 +150,7 @@ func (s *Service) Send(ctx context.Context, actor, key string, in Input) (Notice
 			}
 			return nil
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: "operator.customer_notice_send", ResourceType: "customer_notice", ResourceID: id, IdempotencyKey: key,
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: "notice.sent", ResourceType: "customer_notice", ResourceID: id, IdempotencyKey: key,
 			Metadata: map[string]any{"kind": in.Kind, "audience_kind": in.AudienceKind, "audience_value": in.AudienceValue, "recipients": out.Recipients, "late": late}})
 	})
 	if err != nil {

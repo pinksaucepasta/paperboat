@@ -80,15 +80,15 @@ func TestEdgeHTTPHasNoPlainTextErrors(t *testing.T) {
 }
 
 func TestUnavailableRouteHostServesBrandedBadGateway(t *testing.T) {
-	routes := route.NewRegistry("preview.example.test", "runtime.example.test")
+	routes := route.NewRegistry()
 	unavailable := &route.UnavailableHosts{}
-	unavailable.Replace([]string{"down.preview.example.test"})
-	policy, err := New(Config{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
+	unavailable.Replace([]string{"down.tunnels.example.test"})
+	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
 		MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes, RouteUnavailable: unavailable.Has}, http.NotFoundHandler())
 	if err != nil {
 		t.Fatal(err)
 	}
-	for host, status := range map[string]int{"down.preview.example.test": 502, "unknown.preview.example.test": 404} {
+	for host, status := range map[string]int{"down.tunnels.example.test": 502, "unknown.tunnels.example.test": 404} {
 		r := httptest.NewRequest("GET", "https://"+host+"/", nil)
 		r.Host = host
 		w := httptest.NewRecorder()

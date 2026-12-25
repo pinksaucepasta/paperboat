@@ -49,18 +49,27 @@ async function step(name, run) {
   asked = []
   try {
     const detail = await run()
-    console.log(`PASS  ${name}  (${Math.round((Date.now() - started) / 1000)} s, ${asked.length} requests${detail ? `, ${detail}` : ""})`)
+    console.log(
+      `PASS  ${name}  (${Math.round((Date.now() - started) / 1000)} s, ${asked.length} requests${detail ? `, ${detail}` : ""})`,
+    )
   } catch (error) {
     failed++
-    if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/fail-places-${failed}.png` }).catch(() => {})
-    console.log(`FAIL  ${name}  (${String(error.message ?? error).split("\n")[0].slice(0, 200)})`)
+    if (process.env.SHOT_DIR)
+      await page.screenshot({ path: `${process.env.SHOT_DIR}/fail-places-${failed}.png` }).catch(() => {})
+    console.log(
+      `FAIL  ${name}  (${String(error.message ?? error)
+        .split("\n")[0]
+        .slice(0, 200)})`,
+    )
     throw error
   }
 }
 
 try {
   const me = (await (await context.request.get(`${origin}/api/v1/me`)).json()).data
-  const machines = (await (await context.request.get(`${origin}/api/v1/machines?workspace=${WORKSPACE}&limit=50`)).json()).data.items
+  const machines = (
+    await (await context.request.get(`${origin}/api/v1/machines?workspace=${WORKSPACE}&limit=50`)).json()
+  ).data.items
   const machine = machines.find((entry) => entry.owner_account === me.id)
   if (!machine) throw new Error("the account owns no machine in this workspace")
 
@@ -83,31 +92,36 @@ try {
     await button("Add variable").first().waitFor(long)
   })
 
-  await step("a .env file pasted into the name field opens the import, which names what it sets and what it skips", async () => {
-    await button("Add variable").first().click()
-    const [a, b] = [secret(), secret()]
-    secrets.push(a, b)
-    await page.locator("#env-name").focus()
-    await page.evaluate((text) => {
-      const data = new DataTransfer()
-      data.setData("text/plain", text)
-      document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }))
-    }, `# app\n${prefix}_A=${a}\nexport ${prefix}_B="${b}\nsecond line"\nPAPERBOAT_TOKEN=${a}\nnot a line\n`)
-    await dialog().getByRole("heading", { name: "Import .env" }).waitFor(long)
-    const preview = page.locator("[data-import-preview]")
-    await preview.getByText(`${prefix}_B`).waitFor(long)
-    await preview.getByText(/^Line 5 skipped \(PAPERBOAT_TOKEN\)/).waitFor()
-    await preview.getByText(/^Line 6 skipped/).waitFor()
-    check(!(await preview.innerText()).includes(a), "the preview shows a value")
-    asked = []
-    await button("Import 2 variables").click()
-    await closed()
-    await row(`${prefix}_A`).waitFor(long)
-    await row(`${prefix}_B`).waitFor(long)
-    const writes = asked.filter((request) => request.startsWith("PUT") && request.endsWith("/records"))
-    check(writes.length === 1, `the import made ${writes.length} writes`)
-    check(asked.length <= 10, `the import made ${asked.length} requests: ${asked.join(", ")}`)
-  })
+  await step(
+    "a .env file pasted into the name field opens the import, which names what it sets and what it skips",
+    async () => {
+      await button("Add variable").first().click()
+      const [a, b] = [secret(), secret()]
+      secrets.push(a, b)
+      await page.locator("#env-name").focus()
+      await page.evaluate((text) => {
+        const data = new DataTransfer()
+        data.setData("text/plain", text)
+        document.activeElement.dispatchEvent(
+          new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+        )
+      }, `# app\n${prefix}_A=${a}\nexport ${prefix}_B="${b}\nsecond line"\nPAPERBOAT_TOKEN=${a}\nnot a line\n`)
+      await dialog().getByRole("heading", { name: "Import .env" }).waitFor(long)
+      const preview = page.locator("[data-import-preview]")
+      await preview.getByText(`${prefix}_B`).waitFor(long)
+      await preview.getByText(/^Line 5 skipped \(PAPERBOAT_TOKEN\)/).waitFor()
+      await preview.getByText(/^Line 6 skipped/).waitFor()
+      check(!(await preview.innerText()).includes(a), "the preview shows a value")
+      asked = []
+      await button("Import 2 variables").click()
+      await closed()
+      await row(`${prefix}_A`).waitFor(long)
+      await row(`${prefix}_B`).waitFor(long)
+      const writes = asked.filter((request) => request.startsWith("PUT") && request.endsWith("/records"))
+      check(writes.length === 1, `the import made ${writes.length} writes`)
+      check(asked.length <= 10, `the import made ${asked.length} requests: ${asked.join(", ")}`)
+    },
+  )
 
   await step("a value set for one machine is listed next to the one for all your machines", async () => {
     await action(row(`${prefix}_A`), "Set differently on a machine…")
@@ -115,30 +129,48 @@ try {
     const value = secret()
     secrets.push(value)
     await page.locator("#env-value").fill(value)
-    check((await page.locator("#env-value").evaluate((field) => getComputedStyle(field).webkitTextSecurity)) === "disc", "the typed value is readable at once")
+    check(
+      (await page.locator("#env-value").evaluate((field) => getComputedStyle(field).webkitTextSecurity)) === "disc",
+      "the typed value is readable at once",
+    )
     await button("Show value").click()
-    check((await page.locator("#env-value").evaluate((field) => getComputedStyle(field).webkitTextSecurity)) === "none", "the eye does not show it")
+    check(
+      (await page.locator("#env-value").evaluate((field) => getComputedStyle(field).webkitTextSecurity)) === "none",
+      "the eye does not show it",
+    )
     check(await button("Save").isDisabled(), "Save is enabled before a machine is chosen")
     await dialog().getByText("Choose machine").click()
-    await page.getByPlaceholder(/^Search/).last().fill(machine.alias)
+    await page
+      .getByPlaceholder(/^Search/)
+      .last()
+      .fill(machine.alias)
     await page.getByRole("option", { name: machine.alias }).first().click()
     await button("Save").click()
     await closed()
     await row(`${prefix}_A`).nth(1).waitFor(long)
-    check((await row(`${prefix}_A`).first().innerText()).includes(`${machine.alias} only`), "the closest value is not first")
+    check(
+      (await row(`${prefix}_A`).first().innerText()).includes(`${machine.alias} only`),
+      "the closest value is not first",
+    )
     check((await row(`${prefix}_A`).nth(1).innerText()).includes("All your machines"), "the other value lost its place")
   })
 
   await step("one machine shows each name once, with the value it uses and what that replaces", async () => {
     await page.locator("header").getByText("All machines").click()
-    await page.getByPlaceholder(/^Search/).last().fill(machine.alias)
+    await page
+      .getByPlaceholder(/^Search/)
+      .last()
+      .fill(machine.alias)
     await page.getByRole("option", { name: machine.alias }).first().click()
     await page.waitForURL(/machine=/, long)
     // The list of all machines (one row per place) stays up until the machine's own is there.
     await row(`${prefix}_A`).filter({ hasText: "instead of all your machines" }).waitFor(long)
     check((await row(`${prefix}_A`).count()) === 1, "the name is listed twice")
     const text = await row(`${prefix}_A`).innerText()
-    check(text.includes(`${machine.alias} only`) && text.includes("instead of all your machines"), `the row says: ${text}`)
+    check(
+      text.includes(`${machine.alias} only`) && text.includes("instead of all your machines"),
+      `the row says: ${text}`,
+    )
     check((await row(`${prefix}_B`).innerText()).includes("All your machines"), "a value for all machines is missing")
     await page.locator("header").getByText(machine.alias).click()
     await page.getByRole("option", { name: "All machines" }).click()
@@ -175,7 +207,10 @@ try {
   await step("a variable moves to one machine without being typed again", async () => {
     await action(row(`${prefix}_B`), "Copy or move…")
     await dialog().getByText("Choose machine").click()
-    await page.getByPlaceholder(/^Search/).last().fill(machine.alias)
+    await page
+      .getByPlaceholder(/^Search/)
+      .last()
+      .fill(machine.alias)
     await page.getByRole("option", { name: machine.alias }).first().click()
     await button("Move").click()
     await closed()
@@ -213,7 +248,11 @@ try {
       await action(page.locator(`[data-variable^="${prefix}"]`).first(), "Remove…")
       await dialog().getByRole("button", { name: "Remove", exact: true }).click()
       await closed()
-      await page.waitForFunction(([start, most]) => document.querySelectorAll(`[data-variable^="${start}"]`).length < most, [prefix, left], long)
+      await page.waitForFunction(
+        ([start, most]) => document.querySelectorAll(`[data-variable^="${start}"]`).length < most,
+        [prefix, left],
+        long,
+      )
     }
   })
 

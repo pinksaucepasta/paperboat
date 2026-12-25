@@ -3,7 +3,7 @@
 import { UploadSimpleIcon } from "@phosphor-icons/react"
 import { useRef, useState } from "react"
 import { cn } from "@/lib/utils"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/dialog"
 
 /**
  * Upload files to the terminal's machine: drop them or choose them. They land in the machine's
@@ -33,9 +33,6 @@ export function UploadDialog({
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Upload to {machineName}</DialogTitle>
-          <DialogDescription>
-            Files go to the Paperboat Inbox on {machineName}. Their paths are typed into the terminal.
-          </DialogDescription>
         </DialogHeader>
         <button
           type="button"
@@ -60,7 +57,10 @@ export function UploadDialog({
           <span className="font-medium">{over ? "Drop to upload" : "Drop files here"}</span>
           <span className="text-xs text-muted-foreground">or click to choose</span>
         </button>
-        <p className="text-xs text-muted-foreground">You can also drop or paste files straight into the terminal.</p>
+        <p className="text-xs text-muted-foreground">
+          Files land in the Paperboat Inbox and their paths are typed into the terminal. You can also drop or paste them
+          there.
+        </p>
         <input
           ref={inputRef}
           type="file"

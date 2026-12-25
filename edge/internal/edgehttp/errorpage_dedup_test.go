@@ -58,7 +58,7 @@ func TestFailedForwardIsOneEventUnderThePagesReference(t *testing.T) {
 	defer registry.Close()
 	var mu sync.Mutex
 	var observed []string
-	shared := newSharedTLSListener(raw, &takedownAuthority{}, registry, func(string) bool { return false }, "", nil, nil, func(_ context.Context, phase string, _ error) {
+	shared := newSharedTLSListener(raw, &takedownAuthority{}, registry, func(string) bool { return false }, "", nil, func(_ context.Context, phase string, _ error) {
 		mu.Lock()
 		observed = append(observed, phase)
 		mu.Unlock()
@@ -100,7 +100,7 @@ func TestLazyActivationFailureIsOneEvent(t *testing.T) {
 	reported := 0
 	access := &BrowserAccess{OnFailure: func(context.Context, error) { reported++ }}
 	request := httptest.NewRequest(http.MethodGet, "https://name.example.test/", nil)
-	err := access.activateLazy(context.Background(), "name.example.test", "token", false)
+	err := access.activateLazy(context.Background(), "name.example.test", "token")
 	if reported != 1 || !errors.Is(err, control.ErrControlUnavailable) {
 		t.Fatalf("activateLazy: reported %d, err %v", reported, err)
 	}

@@ -355,7 +355,7 @@ func (s *Service) GetVaultRecord(ctx context.Context, account string, c VaultLay
 // callers cannot name another member's private coordinate.
 func (s *Service) ListVaultHostRecords(ctx context.Context, machineOwner, machine, actor, workspace string, c VaultLayerCoordinate, q VaultRecordsQuery) (VaultRecordsPage, error) {
 	var out VaultRecordsPage
-	launch, err := s.VaultLayerContext(ctx, machineOwner, machine, actor, workspace)
+	launch, err := s.layerContext(ctx, machineOwner, machine, actor, workspace)
 	if err != nil {
 		return out, err
 	}

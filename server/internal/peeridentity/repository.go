@@ -76,7 +76,7 @@ func (r *SQLRepository) Bootstrap(ctx context.Context, operationID, userID strin
 		}
 		if created {
 			rootOperation := sha256.Sum256([]byte("account-e2ee-root\x00" + operationID))
-			return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "account_e2ee.root_created", ResourceType: "account_e2ee_root", ResourceID: hex.EncodeToString(rootFingerprint[:]), IdempotencyKey: "root_" + hex.EncodeToString(rootOperation[:]), Metadata: map[string]any{"generation": 1}})
+			return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user.encryption_keys_created", ResourceType: "account_e2ee_root", ResourceID: hex.EncodeToString(rootFingerprint[:]), IdempotencyKey: "root_" + hex.EncodeToString(rootOperation[:]), Metadata: map[string]any{"generation": 1}})
 		}
 		return nil
 	})
@@ -236,7 +236,7 @@ func (r *SQLRepository) RequestMachineEndpoint(ctx context.Context, request Mach
 				if renewErr != nil {
 					return renewErr
 				}
-				return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: request.UserID, ActorType: audit.ActorSystem, EventType: "peer_endpoint.enrollment_renewed", ResourceType: "peer_endpoint_enrollment", ResourceID: renewed.ID, IdempotencyKey: request.OperationID + ":renew:" + request.Now.UTC().Format(time.RFC3339Nano), Metadata: map[string]any{"endpoint_id": request.EndpointID, "generation": request.Generation}})
+				return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: request.UserID, ActorType: audit.ActorSystem, EventType: "network_identity.renewed", ResourceType: "peer_endpoint_enrollment", ResourceID: renewed.ID, IdempotencyKey: request.OperationID + ":renew:" + request.Now.UTC().Format(time.RFC3339Nano), Metadata: map[string]any{"endpoint_id": request.EndpointID, "generation": request.Generation}})
 			}
 			if matches && existing.State == "fulfilled" {
 				// The certificate is already durably registered. Return only the
@@ -266,157 +266,9 @@ func (r *SQLRepository) RequestMachineEndpoint(ctx context.Context, request Mach
 		if err != nil {
 			return err
 		}
-		return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: request.UserID, ActorType: audit.ActorSystem, EventType: "peer_endpoint.enrollment_requested", ResourceType: "peer_endpoint_enrollment", ResourceID: row.ID, IdempotencyKey: request.OperationID, Metadata: map[string]any{"endpoint_id": request.EndpointID, "generation": request.Generation}})
+		return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: request.UserID, ActorType: audit.ActorSystem, EventType: "network_identity.requested", ResourceType: "peer_endpoint_enrollment", ResourceID: row.ID, IdempotencyKey: request.OperationID, Metadata: map[string]any{"endpoint_id": request.EndpointID, "generation": request.Generation}})
 	})
 	return result, err
-}
-
-func (r *SQLRepository) RequestCLIEndpoint(ctx context.Context, request CLIEndpointRequest, id string, hash [sha256.Size]byte, expiresAt time.Time) (EndpointEnrollmentRequest, error) {
-	if r == nil || ctx == nil || !wire.ValidIdentifier(id) || !expiresAt.After(request.Now) {
-		return EndpointEnrollmentRequest{}, wire.ErrInvalid
-	}
-	var result EndpointEnrollmentRequest
-	err := r.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		q := tx.Queries()
-		if _, err := q.ExpirePeerEndpointEnrollmentRequests(ctx, request.Now.UTC()); err != nil {
-			return err
-		}
-		existing, err := q.GetPeerEndpointEnrollmentRequestByOperation(ctx, request.OperationID)
-		if err == nil {
-			matches := bytes.Equal(existing.RequestHash, hash[:]) && existing.UserID == request.UserID && existing.EndpointID == request.EndpointID && existing.Generation == int64(request.Generation) && existing.Role == "cli"
-			if !matches {
-				return ErrConflict
-			}
-			if err := requireActiveAccountRoot(ctx, q, request.UserID); err != nil {
-				return err
-			}
-			if matches && existing.State == "expired" {
-				renewed, renewErr := q.RenewExpiredCLIPeerEndpointEnrollmentRequest(ctx, dbsqlc.RenewExpiredCLIPeerEndpointEnrollmentRequestParams{CreatedAt: request.Now.UTC(), ExpiresAt: expiresAt.UTC(), OperationKey: request.OperationID, RequestHash: hash[:], UserID: request.UserID, EndpointID: request.EndpointID, Generation: int64(request.Generation), QuicPublicKey: request.QUICPublicKey[:]})
-				if errors.Is(renewErr, sql.ErrNoRows) {
-					return classifyCLIRenewalNoRows(ctx, q, request)
-				}
-				if renewErr != nil {
-					return renewErr
-				}
-				result, renewErr = endpointRequestFromRow(renewed)
-				if renewErr != nil {
-					return renewErr
-				}
-				return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: request.UserID, ActorType: audit.ActorSystem, EventType: "peer_endpoint.cli_enrollment_renewed", ResourceType: "peer_endpoint_enrollment", ResourceID: renewed.ID, IdempotencyKey: request.OperationID + ":renew", Metadata: map[string]any{"endpoint_id": request.EndpointID, "generation": request.Generation, "role": "cli"}})
-			}
-			if existing.State == "fulfilled" {
-				// The certificate is already durably registered. Return the same
-				// enrollment record so a client can recover after losing the first
-				// response without creating another request or certificate.
-				result, err = endpointRequestFromRow(existing)
-				return err
-			}
-			if existing.State != "pending" || !existing.ExpiresAt.After(request.Now) {
-				return ErrConflict
-			}
-			result, err = endpointRequestFromRow(existing)
-			return err
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		if err := requireActiveAccountRoot(ctx, q, request.UserID); err != nil {
-			return err
-		}
-		row, err := q.CreateCLIPeerEndpointEnrollmentRequest(ctx, dbsqlc.CreateCLIPeerEndpointEnrollmentRequestParams{ID: id, OperationKey: request.OperationID, RequestHash: hash[:], UserID: request.UserID, EndpointID: request.EndpointID, Generation: int64(request.Generation), QuicPublicKey: request.QUICPublicKey[:], CreatedAt: request.Now.UTC(), ExpiresAt: expiresAt.UTC()})
-		if errors.Is(err, sql.ErrNoRows) {
-			// ON CONFLICT can lose either to the same operation racing in another
-			// transaction or to a different operation already pending for this
-			// endpoint identity. Re-read after PostgreSQL has resolved the conflict
-			// so the former is an idempotent replay and the latter is a stable 409.
-			winner, winnerErr := q.GetPeerEndpointEnrollmentRequestByOperation(ctx, request.OperationID)
-			if winnerErr == nil {
-				matches := bytes.Equal(winner.RequestHash, hash[:]) && winner.UserID == request.UserID && winner.EndpointID == request.EndpointID && winner.Generation == int64(request.Generation) && winner.Role == "cli"
-				if !matches {
-					return ErrConflict
-				}
-				switch {
-				case winner.State == "fulfilled":
-					result, winnerErr = endpointRequestFromRow(winner)
-					return winnerErr
-				case winner.State == "pending" && winner.ExpiresAt.After(request.Now):
-					result, winnerErr = endpointRequestFromRow(winner)
-					return winnerErr
-				case winner.State == "expired":
-					renewed, renewErr := q.RenewExpiredCLIPeerEndpointEnrollmentRequest(ctx, dbsqlc.RenewExpiredCLIPeerEndpointEnrollmentRequestParams{CreatedAt: request.Now.UTC(), ExpiresAt: expiresAt.UTC(), OperationKey: request.OperationID, RequestHash: hash[:], UserID: request.UserID, EndpointID: request.EndpointID, Generation: int64(request.Generation), QuicPublicKey: request.QUICPublicKey[:]})
-					if errors.Is(renewErr, sql.ErrNoRows) {
-						return classifyCLIRenewalNoRows(ctx, q, request)
-					}
-					if renewErr != nil {
-						return renewErr
-					}
-					result, renewErr = endpointRequestFromRow(renewed)
-					if renewErr != nil {
-						return renewErr
-					}
-					return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: request.UserID, ActorType: audit.ActorSystem, EventType: "peer_endpoint.cli_enrollment_renewed", ResourceType: "peer_endpoint_enrollment", ResourceID: renewed.ID, IdempotencyKey: request.OperationID + ":renew", Metadata: map[string]any{"endpoint_id": request.EndpointID, "generation": request.Generation, "role": "cli"}})
-				default:
-					return ErrConflict
-				}
-			}
-			if !errors.Is(winnerErr, sql.ErrNoRows) {
-				return winnerErr
-			}
-			_, pendingErr := q.GetMatchingPeerEndpointEnrollmentRequestForUpdate(ctx, dbsqlc.GetMatchingPeerEndpointEnrollmentRequestForUpdateParams{
-				UserID: request.UserID, EndpointID: request.EndpointID, Generation: int64(request.Generation), Now: request.Now.UTC(),
-			})
-			if pendingErr == nil {
-				return ErrConflict
-			}
-			if !errors.Is(pendingErr, sql.ErrNoRows) {
-				return pendingErr
-			}
-			return ErrUnavailable
-		}
-		if err != nil {
-			return err
-		}
-		result, err = endpointRequestFromRow(row)
-		if err != nil {
-			return err
-		}
-		return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: request.UserID, ActorType: audit.ActorSystem, EventType: "peer_endpoint.cli_enrollment_requested", ResourceType: "peer_endpoint_enrollment", ResourceID: row.ID, IdempotencyKey: request.OperationID, Metadata: map[string]any{"endpoint_id": request.EndpointID, "generation": request.Generation, "role": "cli"}})
-	})
-	return result, err
-}
-
-func requireActiveAccountRoot(ctx context.Context, q *dbsqlc.Queries, userID string) error {
-	root, err := q.GetAccountE2EERootForUpdate(ctx, userID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrUnavailable
-	}
-	if err != nil {
-		return err
-	}
-	if root.RevokedAt.Valid || root.Generation != 1 {
-		return ErrUnavailable
-	}
-	keys, err := q.ListActiveAccountE2EEKeys(ctx, userID)
-	if err != nil {
-		return err
-	}
-	if len(keys) == 0 {
-		return ErrUnavailable
-	}
-	return nil
-}
-
-func classifyCLIRenewalNoRows(ctx context.Context, q *dbsqlc.Queries, request CLIEndpointRequest) error {
-	_, err := q.GetMatchingPeerEndpointEnrollmentRequestForUpdate(ctx, dbsqlc.GetMatchingPeerEndpointEnrollmentRequestForUpdateParams{
-		UserID: request.UserID, EndpointID: request.EndpointID, Generation: int64(request.Generation), Now: request.Now.UTC(),
-	})
-	if err == nil {
-		return ErrConflict
-	}
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrUnavailable
-	}
-	return err
 }
 
 func (r *SQLRepository) ListPendingEndpoints(ctx context.Context, userID string, now time.Time, limit int32) ([]EndpointEnrollmentRequest, error) {
@@ -561,7 +413,7 @@ func (r *SQLRepository) registerTx(ctx context.Context, tx *db.Tx, operationID, 
 		return wire.Certificate{}, err
 	}
 	if err := r.audit.WriteTx(ctx, tx, audit.Event{
-		ActorUserID: userID, ActorType: audit.ActorUser, EventType: "peer_endpoint.certificate_registered",
+		ActorUserID: userID, ActorType: audit.ActorUser, EventType: "network_certificate.registered",
 		ResourceType: "peer_endpoint_certificate", ResourceID: hex.EncodeToString(proposed.Fingerprint[:]),
 		IdempotencyKey: operationID, Metadata: map[string]any{"endpoint_id": proposed.EndpointID, "role": proposed.Role.String(), "generation": proposed.Generation, "serial": proposed.Serial},
 	}); err != nil {
@@ -650,7 +502,7 @@ func (r *SQLRepository) Revoke(ctx context.Context, operationID, userID, endpoin
 		if err != nil {
 			return err
 		}
-		return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "peer_endpoint.certificate_revoked", ResourceType: "peer_endpoint_certificate", ResourceID: hex.EncodeToString(row.Fingerprint), IdempotencyKey: operationID, Metadata: map[string]any{"endpoint_id": endpointID, "generation": generation, "serial": serial, "reason": reason}})
+		return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "network_certificate.revoked", ResourceType: "peer_endpoint_certificate", ResourceID: hex.EncodeToString(row.Fingerprint), IdempotencyKey: operationID, Metadata: map[string]any{"endpoint_id": endpointID, "generation": generation, "serial": serial, "reason": reason}})
 	})
 	return result, err
 }

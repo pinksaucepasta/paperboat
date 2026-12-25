@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/cli/internal/filelock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
 	runtimeidentity "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
@@ -30,6 +31,59 @@ type managedSSHCASets struct {
 	keys       auth.KeySource
 	recordPath string
 	now        func() time.Time
+	// policyOn is whether the machine's newest policy has SSH on (nil: yes).
+	policyOn func() bool
+}
+
+var errManagedSSHTurnedOff = errors.New("managed SSH was turned off")
+
+func (s *managedSSHCASets) on() bool { return s.policyOn == nil || s.policyOn() }
+
+// lock is held by a worker while it changes the record or the key file: all workers of a machine share both.
+func (s *managedSSHCASets) lock(ctx context.Context) (func() error, error) {
+	if err := os.MkdirAll(filepath.Dir(s.recordPath), 0o700); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return filelock.Lock(ctx, s.recordPath+".lock")
+}
+
+// removeWhileOff runs remove, which deletes the managed keys after SSH was turned off. A late one deletes nothing: with SSH
+// on again the file holds the keys the newest worker wrote.
+func (s *managedSSHCASets) removeWhileOff(ctx context.Context, remove func() error) error {
+	return s.replace(ctx, nil, func() error {
+		if s.on() {
+			return nil
+		}
+		return remove()
+	})
+}
+
+// replace runs write, which makes set the managed keys (nil: removes them), unless another worker recorded a newer set or
+// SSH is off by now. A removal goes on without the lock: a stuck worker must not keep keys that were taken away.
+func (s *managedSSHCASets) replace(ctx context.Context, set *managedSSHCASet, write func() error) error {
+	release, err := s.lock(ctx)
+	if err == nil {
+		defer func() { _ = release() }()
+	}
+	if set == nil {
+		return write()
+	}
+	if err != nil {
+		return fmt.Errorf("lock the managed SSH keys: %w", err)
+	}
+	if !s.on() {
+		return errManagedSSHTurnedOff
+	}
+	record, err := s.record()
+	if err != nil {
+		return err
+	}
+	if record.MachineID == set.MachineID && set.Version < record.Version {
+		return auth.ErrCASetStale
+	}
+	return write()
 }
 
 func newManagedSSHCASets(keys auth.KeySource, stateRoot string) *managedSSHCASets {
@@ -55,11 +109,19 @@ func (s *managedSSHCASets) accept(ctx context.Context, signed string, registrati
 	if err != nil {
 		return nil, err
 	}
+	release, err := s.lock(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("lock the managed SSH keys: %w", err)
+	}
+	defer func() { _ = release() }()
+	if record, err = s.record(); err != nil {
+		return nil, err
+	}
+	if record.MachineID == claims.MachineID && claims.Version < record.Version {
+		return nil, auth.ErrCASetStale // another worker recorded a newer set since
+	}
 	if next, changed := record.Next(claims); changed {
 		data, err := json.Marshal(next)
-		if err == nil {
-			err = os.MkdirAll(filepath.Dir(s.recordPath), 0o700)
-		}
 		if err == nil {
 			err = atomicfile.Write(s.recordPath, data, atomicfile.CurrentOwnerOptions(0o600))
 		}

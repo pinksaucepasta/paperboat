@@ -44,6 +44,9 @@ Windows. Run the printed command on the new machine soon after: the enrollment t
 single-use and expires (--json shows expires_at). With --workspace the token
 is for that workspace. --name suggests the machine's hostname.
 
+In a terminal pb then waits and says when the machine joined; Ctrl+C stops waiting and the
+printed command stays valid. In a script (or with --json) it prints the commands and ends.
+
 If the printed commands cannot be shown, the unused enrollment is cancelled again.`,
 		Example: `
   pb machine add
@@ -61,7 +64,8 @@ stay as they are. Afterwards the local machine list refreshes, so the new name r
 		Long: `Disconnect a machine and revoke its enrollment: its credentials lose authority and it
 leaves your list. Revoking is not undone; the machine has to be enrolled again.
 
-` + confirmNote + `
+In a terminal pb asks you to type the machine's name. Pass --yes in scripts; without a terminal
+the command needs --yes.
 
 Revoking a phone signs its Paperboat app out and drops the files waiting for it.
 
@@ -86,8 +90,8 @@ while the machine is offline).`,
 		Long: `Open private access to something that is never published: a service on one of your
 enrolled machines (machine) or an existing private tunnel route (tunnel). Each command opens a
 listener on a loopback address of this computer and runs in the foreground; Ctrl-C closes it
-and the access ends with it. Nothing here makes a public URL; public access is pb tunnel and
-pb preview. Access is authorized for the exact machine, port or route, and team machines also
+and the access ends with it. Nothing here makes a public URL; public access is pb tunnel.
+Access is authorized for the exact machine, port or route, and team machines also
 need the matching grant.`,
 		Example: `
   pb access machine db --port 5432
@@ -144,7 +148,7 @@ the pool mode and the relays, each with latency_ms once measured.`,
   pb relay list
   pb relay list --json`},
 	"pb edge": {
-		Long: `Inspect the regions that serve the active workspace's tunnels and previews: Paperboat's
+		Long: `Inspect the regions that serve the active workspace's tunnels: Paperboat's
 regions, or the regions of the self-hosted servers you selected. Listing a region never grants
 a route admission.`,
 		Example: `

@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/accountdeletion"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
@@ -21,7 +22,7 @@ func lockSignInTx(ctx context.Context, tx *db.Tx, account string) error {
 // sessions, tokens and access ended): the ban record with the identity that may not sign in or sign up again, the account's
 // peer certificates revoked so its machines lose their network access, the teams it owns suspended with it, its paid
 // subscriptions scheduled to end (when the operator chose), and the networks the operator chose to block. Its data stays; a
-// machine's previews and tunnels stop being served because the edge answers the taken-down page for the owner's hostnames.
+// machine's tunnels stop being served because the edge answers the taken-down page for the owner's hostnames.
 func (s *Service) banAccount(ctx context.Context, tx *db.Tx, actor, target, reason string, in Input, out *Result) error {
 	banID, err := activeBanTx(ctx, tx, "user", target)
 	if err != nil {
@@ -62,7 +63,13 @@ func (s *Service) banAccount(ctx context.Context, tx *db.Tx, actor, target, reas
 		if err != nil {
 			return err
 		}
+		// The reason was sent to the person alone, so for the team it is only our note.
+		if err = s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: "team.banned", ResourceType: "team", ResourceID: team.id,
+			Targets: []audit.Target{{Type: "account", ID: target}}, Note: reason}); err != nil {
+			return err
+		}
 		out.Teams += caused.RowsAffected()
+		out.targets = append(out.targets, audit.Target{Type: "team", ID: team.id, Name: team.name})
 	}
 	ids := make([]string, 0, len(owned))
 	for _, team := range owned {
@@ -71,7 +78,7 @@ func (s *Service) banAccount(ctx context.Context, tx *db.Tx, actor, target, reas
 	if err = scheduleSubscriptionsTx(ctx, tx, target, ids, in.Subscriptions); err != nil {
 		return err
 	}
-	return blockBanNetworks(ctx, tx, actor, reason, in.BlockIPs)
+	return blockBanNetworks(ctx, tx, actor, reason, in.BlockIPs, out)
 }
 
 // unbanAccount lifts the ban record (the identity may sign in again) and the team bans its owner's ban caused. Machines
@@ -86,20 +93,20 @@ func (s *Service) unbanAccount(ctx context.Context, tx *db.Tx, actor, target str
 		return err
 	}
 	// Every team ban this ban caused is lifted, also one whose team was deleted since; a team still suspended is restored.
-	rows, err := tx.Query(ctx, `SELECT b.id,b.subject_id,coalesce(t.generation,0),coalesce(t.suspended AND t.deleted_at IS NULL,false) FROM bans b
+	rows, err := tx.Query(ctx, `SELECT b.id,b.subject_id,coalesce(t.display_name,''),coalesce(t.generation,0),coalesce(t.suspended AND t.deleted_at IS NULL,false) FROM bans b
  LEFT JOIN teams t ON t.team_id=b.subject_id WHERE b.cause_ban_id=$1 AND b.subject_kind='team' AND b.lifted_at IS NULL ORDER BY b.subject_id FOR UPDATE OF b`, banID)
 	if err != nil {
 		return err
 	}
 	type caused struct {
-		ban, team  string
-		generation int64
-		restore    bool
+		ban, team, name string
+		generation      int64
+		restore         bool
 	}
 	var list []caused
 	for rows.Next() {
 		var c caused
-		if err = rows.Scan(&c.ban, &c.team, &c.generation, &c.restore); err != nil {
+		if err = rows.Scan(&c.ban, &c.team, &c.name, &c.generation, &c.restore); err != nil {
 			rows.Close()
 			return err
 		}
@@ -114,7 +121,12 @@ func (s *Service) unbanAccount(ctx context.Context, tx *db.Tx, actor, target str
 			if _, err = teams.SetOperatorSuspensionTx(ctx, tx, actor, c.team, false, c.generation); err != nil {
 				return mapTeamError(err)
 			}
+			if err = s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: "team.unbanned", ResourceType: "team", ResourceID: c.team,
+				Targets: []audit.Target{{Type: "account", ID: target}}}); err != nil {
+				return err
+			}
 			out.Teams++
+			out.targets = append(out.targets, audit.Target{Type: "team", ID: c.team, Name: c.name})
 		}
 		if _, err = tx.Exec(ctx, `UPDATE bans SET lifted_at=now(),lifted_by=$2 WHERE id=$1`, c.ban, actor); err != nil {
 			return err
@@ -174,14 +186,14 @@ func activeBanTx(ctx context.Context, tx *db.Tx, kind, id string) (string, error
 }
 
 type ownedTeam struct {
-	id         string
+	id, name   string
 	generation int64
 	suspended  bool
 }
 
 // ownedTeamsTx locks the live teams the account owns.
 func ownedTeamsTx(ctx context.Context, tx *db.Tx, account string) ([]ownedTeam, error) {
-	rows, err := tx.Query(ctx, `SELECT team_id,generation,suspended FROM teams WHERE owner_account=$1 AND deleted_at IS NULL ORDER BY team_id FOR UPDATE`, account)
+	rows, err := tx.Query(ctx, `SELECT team_id,coalesce(display_name,''),generation,suspended FROM teams WHERE owner_account=$1 AND deleted_at IS NULL ORDER BY team_id FOR UPDATE`, account)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +201,7 @@ func ownedTeamsTx(ctx context.Context, tx *db.Tx, account string) ([]ownedTeam, 
 	var out []ownedTeam
 	for rows.Next() {
 		var t ownedTeam
-		if err = rows.Scan(&t.id, &t.generation, &t.suspended); err != nil {
+		if err = rows.Scan(&t.id, &t.name, &t.generation, &t.suspended); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -204,9 +216,9 @@ func scheduleSubscriptionsTx(ctx context.Context, tx *db.Tx, account string, tea
 	kind := ""
 	switch mode {
 	case "period_end":
-		kind = accountdeletion.JobStripeCancelAtPeriodEnd
+		kind = accountdeletion.JobCancelAtPeriodEnd
 	case "immediate":
-		kind = accountdeletion.JobStripeCancelNow
+		kind = accountdeletion.JobCancelNow
 	default:
 		return nil
 	}

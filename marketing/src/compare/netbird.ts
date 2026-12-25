@@ -24,6 +24,9 @@ const sources = {
   update: "https://docs.netbird.io/manage/peers/auto-update",
   plans: "https://docs.netbird.io/manage/settings/plans-and-billing",
   selfhosted: "https://docs.netbird.io/selfhosted/selfhosted-quickstart",
+  networks: "https://docs.netbird.io/manage/networks",
+  exit: "https://docs.netbird.io/use-cases/remote-access/exit-nodes",
+  mcp: "https://docs.netbird.io/manage/mcp-server",
   repo: "https://github.com/netbirdio/netbird",
   pricing: "https://netbird.io/pricing",
 }
@@ -32,22 +35,27 @@ export const netbird: Product = {
   slug: "netbird",
   label: "NetBird",
   tagline: "Files, encrypted secrets and terminals that survive a dropped connection.",
-  description: "Paperboat vs NetBird: a WireGuard network you can self-host, or the terminals, files and previews on top.",
+  description:
+    "Paperboat vs NetBird: a WireGuard network you can self-host, or the terminals, files and tunnels on top.",
   verdict:
-    "NetBird is an open-source WireGuard network with built-in SSH, a browser client and a reverse proxy, and you can run all of it yourself; Paperboat adds terminals that keep running, files, secrets, previews and tunnels on top of private access. The two run side by side on the same machines.",
+    "NetBird is an open-source WireGuard network with built-in SSH, a browser client and a reverse proxy, and you can run all of it yourself; Paperboat adds terminals that keep running, files, secrets and tunnels on top of private access. The two run side by side on the same machines.",
   pickThem: [
-    "You need a full network for every app: UDP, DNS zones, and mobile and router clients.",
+    "You need a full network for every app: DNS zones, exit nodes, and iOS and router clients.",
     "You want zero-trust controls: posture checks, device approvals, and MDM or EDR integrations.",
     "You want SSH tied to your identity provider, with each group mapped to local users.",
   ],
   pickUs: [
     "You want terminals that keep running when you disconnect, with the output you missed.",
-    "You send files, share secrets and open previews from the same tool you log in with.",
+    "You send files, share secrets and open tunnels from the same tool you log in with.",
     "You want public links with a request inspector and replay, on every plan.",
     "You want one command to bring a new machine in, set up and ready.",
   ],
   glance: [
-    { label: "Private network", them: { text: "Yes, a WireGuard mesh", source: sources.how }, us: "Yes, encrypted end to end" },
+    {
+      label: "Private network",
+      them: { text: "Yes, a WireGuard mesh", source: sources.how },
+      us: "Yes, encrypted end to end",
+    },
     {
       label: "SSH",
       them: { text: "Built-in server, OpenSSH clients only", source: sources.ssh },
@@ -66,14 +74,18 @@ export const netbird: Product = {
     {
       label: "Public links",
       them: { text: "Reverse proxy and netbird expose, in beta", source: sources.proxy },
-      us: "pb preview 3000, public, just you, or your team",
+      us: "pb 3000, public, just you, or your team",
     },
-    { label: "Send files", them: { text: "SFTP and SCP only", source: sources.ssh }, us: "pb send, resumes, an Inbox on each machine" },
+    {
+      label: "Send files",
+      them: { text: "SFTP and SCP only", source: sources.ssh },
+      us: "pb send, resumes, an Inbox on each machine",
+    },
     { label: "Encrypted env variables", them: { text: "No", source: sources.docs }, us: "Yes, end-to-end encrypted" },
     {
       label: "Run it yourself",
       them: { text: "Yes, the whole control plane", source: sources.selfhosted },
-      us: "Relays and tunnel servers; server and console in progress",
+      us: "Your own region: tunnels and relay",
     },
     {
       label: "Platforms",
@@ -96,12 +108,12 @@ export const netbird: Product = {
       body: "pb send moves files and folders, resumes, and lands them in an Inbox on each machine. ENV delivers end-to-end encrypted variables to terminals, scripts and VS Code.",
     },
     {
-      title: "Previews you can inspect",
+      title: "Tunnels you can inspect",
       body: "One command gives a public link to a port. The inspector shows requests and replays them, in pb and in the console.",
     },
     {
       title: "Tunnels and your own domains",
-      body: "Permanent names, your domains on every plan, and HTTP/1–3, gRPC, TLS passthrough and raw TCP and UDP.",
+      body: "Permanent names, your domains on every plan, and HTTP/1–3, gRPC, TLS passthrough, TCP and UDP.",
     },
     {
       title: "New machines in one command",
@@ -111,7 +123,7 @@ export const netbird: Product = {
   theyWin: [
     {
       title: "A complete network",
-      body: "NetBird routes traffic to external networks, runs DNS zones, and has clients for iOS, Android, routers and NAS devices. Paperboat reaches LAN hosts over TCP and UDP. Its Android app is early, and it has no iOS app yet.",
+      body: "NetBird routes traffic to external networks, runs DNS zones, and has clients for iOS, Android, routers and NAS devices. Paperboat reaches a machine's whole network over TCP and UDP. Its Android app is early, and it has no iOS app yet.",
       source: sources.repo,
     },
     {
@@ -144,15 +156,17 @@ export const netbird: Product = {
     env_secrets: ["No", "docs"],
     env_where: ["n/a"],
     config_sync: ["No", "docs"],
-    preview_url: ["Yes, netbird expose, in beta", "expose"],
-    preview_inspect: ["Access logs, no request replay", "proxyLogs"],
-    preview_private: ["Yes, NetBird-only, SSO, password or PIN", "proxy"],
+    tunnel_quick: ["Yes, netbird expose, in beta", "expose"],
+    tunnel_inspect: ["Access logs, no request replay", "proxyLogs"],
+    tunnel_private: ["Yes, NetBird-only, SSO, password or PIN", "proxy"],
     tunnel_permanent: ["Yes, dashboard services keep their domain", "proxy"],
     tunnel_domains: ["Yes, your domain with a wildcard CNAME", "customDomains"],
     tunnel_protocols: ["HTTP/2, WebSocket, gRPC, TCP, UDP, TLS", "proxy"],
     tunnel_dns: ["Yes, one wildcard CNAME, certificates issued", "customDomains"],
     private_network: ["Yes, a WireGuard mesh", "how"],
     private_names: ["A DNS name per peer", "dns"],
+    network_subnet: ["Yes, through routing peers", "networks"],
+    network_exit: ["Yes, for every app", "exit"],
     no_client: ["No, each machine runs the NetBird client", "install"],
     // 752646a: client/Dockerfile-rootless (NB_DISABLE_DNS), client/internal/dns/server.go:459 (no DNS in netstack mode)
     containers: ["Needs NET_ADMIN; the rootless image reaches peers only through a SOCKS proxy, without DNS", "docker"],
@@ -169,8 +183,9 @@ export const netbird: Product = {
     api_tokens: ["Yes, access tokens and service users", "api"],
     selfhost: ["Yes, the whole control plane, open source", "selfhosted"],
     outage: ["Not documented", "how"],
-    updates: ["Prompts you to install client updates", "update"],
+    updates: ["Optional; asks first, or installs by itself if forced", "update"],
     automation: ["REST API, setup keys, Terraform provider", "repo"],
+    mcp: ["Yes, to manage the network", "mcp"],
     platforms: ["Linux, macOS, Windows, iOS, Android and more", "install"],
     pricing_model: ["Per active user, €6 or €12 a month", "pricing"],
     free_tier: ["5 users and 100 machines, SSH included", "pricing"],
@@ -186,20 +201,27 @@ export const netbird: Product = {
     source: sources.pricing,
   },
   switching: [
-    { text: "Install Paperboat on one machine and sign in. NetBird keeps running, so nothing stops while you try it.", code: installCommand },
-    { text: "Pair the machines you reach over NetBird today. Use pb ssh or the generated SSH host names instead of NetBird addresses." },
+    {
+      text: "Install Paperboat on one machine and sign in. NetBird keeps running, so nothing stops while you try it.",
+      code: installCommand,
+    },
+    {
+      text: "Pair the machines you reach over NetBird today. Use pb ssh or the generated SSH host names instead of NetBird addresses.",
+    },
     { text: "Move shared secrets into ENV and keep your settings in a Git repository for config sync." },
-    { text: "Replace reverse proxy services and netbird expose with previews and tunnels, and point your domain at them with two CNAMEs." },
+    {
+      text: "Replace reverse proxy services and netbird expose with tunnels, and point your domain at them with two CNAMEs.",
+    },
     { text: "Remove the NetBird client from machines that no longer need the network." },
   ],
   faq: [
     {
       q: "Can I self-host Paperboat like NetBird?",
-      a: "You can run relays and tunnel servers on your own servers today, on every plan. The server and console are open source under AGPL-3.0, and pbh will install them too; that is in progress.",
+      a: "In part. You can run your own region, which carries your tunnels and relayed traffic, on every plan. There is no installer for the server and console yet. Their code is public under AGPL-3.0, except the server/ee folder (single sign-on, directory sync, our billing, audit log sending), which has a commercial licence.",
     },
     {
       q: "Does Paperboat replace my NetBird network?",
-      a: "It can for TCP. Your machines reach each other's ports, a machine can publish a host or a whole subnet on its LAN, and it can be the exit node for browsers and apps that use a proxy. Keep NetBird if you need UDP, DNS zones, or an exit node for every app.",
+      a: "For many uses. Your machines reach each other's ports over TCP and UDP, a machine can publish its whole network, and it can be the exit node for browsers and apps that use a proxy. Keep NetBird if you need DNS zones, or an exit node for every app on a computer.",
     },
     {
       q: "Can I reach my machines from a phone?",
@@ -211,7 +233,7 @@ export const netbird: Product = {
     },
     {
       q: "Is NetBird's reverse proxy ready for production?",
-      a: "NetBird labels it beta in its documentation. Paperboat previews and tunnels, with inspector and replay, are on every plan.",
+      a: "NetBird labels it beta in its documentation. Paperboat tunnels, with inspector and replay, are on every plan.",
     },
   ],
 }

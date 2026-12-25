@@ -18,7 +18,7 @@ import uuid
 
 from install_lifecycle import registration
 from pairing_lifecycle import command_result
-from preview_lifecycle import QuietHandler, exposed
+from temporary_lifecycle import QuietHandler, exposed
 import winhost
 
 PB = winhost.pb_path()

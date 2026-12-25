@@ -83,7 +83,7 @@ func ParseConfigSnapshot(payload []byte, tunnelID string, generation uint64) (Co
 	if err := decoder.Decode(&trailing); err != io.EOF {
 		return ConfigSnapshot{}, ErrSnapshotRejected
 	}
-	if snapshot.Schema != "paperboat.preview-tunnel/v1" || snapshot.Kind != "tunnel_config_snapshot" || snapshot.TunnelID != tunnelID || snapshot.Generation != generation || strings.TrimSpace(snapshot.Name) != snapshot.Name || len(snapshot.Name) == 0 || len(snapshot.Name) > 80 || snapshot.DesiredState != "active" && snapshot.DesiredState != "paused" && snapshot.DesiredState != "deleted" || snapshot.AccessMode != "public" && snapshot.AccessMode != "private" && snapshot.AccessMode != "team" || snapshot.Routes == nil || !stableEndpointIDPattern.MatchString(snapshot.StableEndpointID) || !validWireStableEndpoint(snapshot.StableEndpoint) {
+	if snapshot.Schema != "paperboat.tunnel/v1" || snapshot.Kind != "tunnel_config_snapshot" || snapshot.TunnelID != tunnelID || snapshot.Generation != generation || strings.TrimSpace(snapshot.Name) != snapshot.Name || len(snapshot.Name) == 0 || len(snapshot.Name) > 80 || snapshot.DesiredState != "active" && snapshot.DesiredState != "paused" && snapshot.DesiredState != "deleted" || snapshot.AccessMode != "public" && snapshot.AccessMode != "private" && snapshot.AccessMode != "team" || snapshot.Routes == nil || !stableEndpointIDPattern.MatchString(snapshot.StableEndpointID) || !validWireStableEndpoint(snapshot.StableEndpoint) {
 		return ConfigSnapshot{}, ErrSnapshotRejected
 	}
 	var rawRoutes []json.RawMessage
@@ -177,7 +177,7 @@ func validateWireConfigRoute(route ConfigRoute) error {
 		return ErrInvalidInput
 	}
 	switch route.OriginScheme {
-	case "http", "https", "h2c", "unix", "tcp", "udp":
+	case "http", "https", "h2c", "unix", "file", "tcp", "udp":
 	default:
 		return ErrInvalidInput
 	}

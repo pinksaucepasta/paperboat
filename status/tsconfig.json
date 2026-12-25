@@ -8,14 +8,7 @@
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "skipLibCheck": true,
-    "types": [
-      "@cloudflare/workers-types",
-      "node"
-    ]
+    "types": ["@cloudflare/workers-types", "node"]
   },
-  "include": [
-    "lib",
-    "worker.ts",
-    "test"
-  ]
+  "include": ["lib", "worker.ts", "test"]
 }

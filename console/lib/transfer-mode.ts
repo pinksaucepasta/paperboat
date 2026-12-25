@@ -2,6 +2,7 @@
 
 import { queryOptions } from "@tanstack/react-query"
 import { api, type Schemas } from "@/lib/api"
+import { queryKeys } from "@/lib/query-keys"
 
 /**
  * File transfer modes (PLAN 3b), turned on as the parts deploy: the account preference
@@ -23,24 +24,29 @@ export const transferModes: Record<TransferMode, { label: string; detail: string
   },
 }
 
-/** Why a transfer is paused (pause_reason), in plain words. */
-export const pauseReasons: Record<string, string> = {
-  no_eligible_path: "These machines can’t connect directly and you have no relay of your own.",
-  destination_offline: "The receiving machine is offline.",
+/** Why a transfer is paused (pause_reason), in the app's words too (mobile/lib/ui/files/team_rows.dart). */
+export function pauseText(reason: string | undefined, to: string): string {
+  if (reason === "destination_offline") return `${to} is offline. It continues when it is back.`
+  if (reason === "no_eligible_path")
+    return "Waiting for a direct connection or your relay. These machines can’t connect directly and you have no relay of your own."
+  return "Paused"
 }
 
-type Preferences = Schemas["AccountPreferences"]
+export type Preferences = Schemas["AccountPreferences"]
 
 /** The account's preferences (GET /v1/me/preferences); the CLI's transfers.mode is the same field. */
 export const preferencesQuery = queryOptions({
-  queryKey: ["me", "preferences"],
+  queryKey: queryKeys.preferences,
   queryFn: ({ signal }) => api<Preferences>("me/preferences", { signal }),
   enabled: transferModesLive.preference,
 })
 
-export const setTransferMode = (mode: TransferMode) =>
+/** Changes only the given preferences; the answer is all of them. */
+export const setPreferences = (change: Partial<Preferences>) =>
   api<Preferences>("me/preferences", {
     method: "PATCH",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ file_transfer_mode: mode }),
+    body: JSON.stringify(change),
   })
+
+export const setTransferMode = (mode: TransferMode) => setPreferences({ file_transfer_mode: mode })

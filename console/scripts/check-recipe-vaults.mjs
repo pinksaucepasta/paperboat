@@ -22,18 +22,22 @@ const log = (ok, step, detail = "") => {
 }
 const api = async (path, init) => {
   // The console's relay refuses a write without its own origin (isSameOrigin).
-  const response = await ctx.request.fetch(`${origin}/api/v1/${path}`, { ...init, headers: { origin, ...init?.headers } })
+  const response = await ctx.request.fetch(`${origin}/api/v1/${path}`, {
+    ...init,
+    headers: { origin, ...init?.headers },
+  })
   const json = await response.json().catch(() => ({}))
   return { status: response.status(), data: json.data, error: json.error }
 }
 const name = `check-${Math.random().toString(36).slice(2, 8)}`
 const vault = `v-${name}`
 const recipes = "workspaces/personal/recipes"
-const body = (extra = "") => `{\n  "tags": ["check"],\n  "max_machines": 2,\n  "env": { "vaults": ["${vault}"] }\n}\n${extra}`
+const body = (extra = "") =>
+  `{\n  "tags": ["check"],\n  "max_machines": 2,\n  "env": { "vaults": ["${vault}"] }\n}\n${extra}`
 
 try {
   await page.goto(`${origin}/recipes`, { waitUntil: "networkidle", timeout: 120000 })
-  await page.getByRole("link", { name: "New recipe" }).first().click()
+  await page.getByRole("button", { name: "New recipe" }).first().click()
   await page.locator("#recipe-name").fill(name)
   await page.locator("#recipe-file:visible").fill(body())
   await page.getByRole("button", { name: "Create recipe" }).click()
@@ -54,20 +58,40 @@ try {
   await offer.click()
   const token = page.locator("[data-secret]")
   await token.waitFor({ timeout: 60000 })
-  log(/^pbr_[a-z2-7]{10}_[a-z2-7]{52}$/.test((await token.textContent()).trim()), "the vault is made, the recipe is created and its token shown once")
+  log(
+    /^pbr_[a-z2-7]{10}_[a-z2-7]{52}$/.test((await token.textContent()).trim()),
+    "the vault is made, the recipe is created and its token shown once",
+  )
   const made = await api(`workspaces/personal/env-vaults/${vault}`)
-  log(made.status === 200 && made.data.vault.name === vault && made.data.vault.wraps.some((w) => w.recipient_kind === "account"), "the server has the vault, wrapped for the account")
-  log(made.data?.vault.recipes.includes(name), "the vault lists the recipe as a reader (its key was wrapped to the recipe)")
+  log(
+    made.status === 200 &&
+      made.data.vault.name === vault &&
+      made.data.vault.wraps.some((w) => w.recipient_kind === "account"),
+    "the server has the vault, wrapped for the account",
+  )
+  log(
+    made.data?.vault.recipes.includes(name),
+    "the vault lists the recipe as a reader (its key was wrapped to the recipe)",
+  )
   const first = (await api(`${recipes}/${name}`)).data.recipe
-  log(first.revision === 1 && Buffer.from(first.public_key ?? "", "base64").length === 32, "the recipe stores its token's public key", `revision ${first.revision}`)
+  log(
+    first.revision === 1 && Buffer.from(first.public_key ?? "", "base64").length === 32,
+    "the recipe stores its token's public key",
+    `revision ${first.revision}`,
+  )
 
-  await page.getByRole("button", { name: "I saved it" }).click()
-  await page.getByRole("link", { name: "Edit", exact: true }).first().click()
+  await page.getByRole("checkbox", { name: "I saved it" }).check()
+  await page.getByRole("button", { name: "Done" }).click()
+  await page.getByRole("button", { name: "Edit", exact: true }).first().click()
   await page.locator("#recipe-file:visible").fill(body("// edited in the console\n"))
   await page.getByRole("button", { name: "Save changes" }).click()
   await page.waitForURL((url) => url.pathname === `/recipes/${name}`, { timeout: 60000 })
   const edited = (await api(`${recipes}/${name}`)).data.recipe
-  log(edited.revision === 2 && edited.source.includes("edited in the console"), "an edit that keeps the vault saves at revision 2", `revision ${edited.revision}`)
+  log(
+    edited.revision === 2 && edited.source.includes("edited in the console"),
+    "an edit that keeps the vault saves at revision 2",
+    `revision ${edited.revision}`,
+  )
 
   await page.getByRole("button", { name: "Rotate token" }).first().click()
   const dialog = page.locator("[role=dialog], [role=alertdialog]")
@@ -76,19 +100,37 @@ try {
   await dialog.getByRole("button", { name: "Rotate token" }).click()
   await dialog.locator("[data-secret]").waitFor({ timeout: 60000 })
   const text = await dialog.innerText()
-  log(!/vault keys were not wrapped/.test(text), "rotating wraps the vault to the new token's key", /not wrapped/.test(text) ? text.slice(0, 200) : "")
+  log(
+    !/vault keys were not wrapped/.test(text),
+    "rotating wraps the vault to the new token's key",
+    /not wrapped/.test(text) ? text.slice(0, 200) : "",
+  )
   const rotated = (await api(`${recipes}/${name}`)).data.recipe
   log(rotated.public_key && rotated.public_key !== first.public_key, "the recipe's public key changed with its token")
-  await dialog.getByRole("button", { name: "I saved it" }).click()
+  await dialog.getByRole("checkbox", { name: "I saved it" }).check()
+  await dialog.getByRole("button", { name: "Done" }).click()
 } finally {
   await api(`${recipes}/${name}`).then(async ({ data }) => {
     if (!data) return
-    const asked = await api(`${recipes}/${name}/revoke`, { method: "POST", data: {}, headers: { "content-type": "application/json" } })
+    const asked = await api(`${recipes}/${name}/revoke`, {
+      method: "POST",
+      data: {},
+      headers: { "content-type": "application/json" },
+    })
     const confirm = asked.error?.details?.confirm
-    if (confirm) await api(`${recipes}/${name}/revoke`, { method: "POST", data: { confirm }, headers: { "content-type": "application/json" } })
+    if (confirm)
+      await api(`${recipes}/${name}/revoke`, {
+        method: "POST",
+        data: { confirm },
+        headers: { "content-type": "application/json" },
+      })
   })
   const gone = await api(`workspaces/personal/env-vaults/${vault}`, { method: "DELETE" })
-  log([200, 204, 404].includes(gone.status), "the check's recipe and vault are removed", `vault delete HTTP ${gone.status}`)
+  log(
+    [200, 204, 404].includes(gone.status),
+    "the check's recipe and vault are removed",
+    `vault delete HTTP ${gone.status}`,
+  )
 }
 await browser.close()
 console.log(failed ? `${failed} failed` : "all passed")

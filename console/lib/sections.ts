@@ -2,7 +2,6 @@ import {
   ChartBarIcon,
   ClockCounterClockwiseIcon,
   CreditCardIcon,
-  EyeIcon,
   FolderIcon,
   KeyIcon,
   LaptopIcon,
@@ -24,6 +23,8 @@ export type Section = {
   icon: Icon
   /** Sections whose content belongs to individual machines get a machine picker. */
   machineScoped: boolean
+  /** Listed only where the server has it (lib/features.ts). */
+  feature?: string
   /** Shown one machine at a time: the picker offers no "All machines". */
   oneMachine?: boolean
 }
@@ -33,7 +34,6 @@ export const machinesSection: Section = { href: "/", title: "Machines", icon: La
 export const sections = {
   terminals: { href: "/terminals", title: "Terminals", icon: TerminalWindowIcon, machineScoped: true },
   files: { href: "/files", title: "Files", icon: FolderIcon, machineScoped: true, oneMachine: true },
-  previews: { href: "/previews", title: "Previews", icon: EyeIcon, machineScoped: true },
   tunnels: { href: "/tunnels", title: "Tunnels", icon: PlugsIcon, machineScoped: true },
   environment: { href: "/environment", title: "Environment", icon: KeyIcon, machineScoped: true },
   config: { href: "/config", title: "Config sync", icon: SwapIcon, machineScoped: true },
@@ -44,7 +44,7 @@ export const sections = {
   recipes: { href: "/recipes", title: "Recipes", icon: ScrollIcon, machineScoped: false },
   agents: { href: "/settings/agents", title: "AI agents", icon: RobotIcon, machineScoped: false },
   team: { href: "/team", title: "Team", icon: UsersThreeIcon, machineScoped: false },
-  billing: { href: "/billing", title: "Billing", icon: CreditCardIcon, machineScoped: false },
+  billing: { href: "/billing", title: "Billing", icon: CreditCardIcon, machineScoped: false, feature: "billing" },
 } satisfies Record<string, Section>
 
 /**
@@ -58,6 +58,11 @@ export const navigationGroups: { label?: string; items: Section[] }[] = [
   { label: "Monitor", items: [sections.usage, sections.logs] },
   { label: "Workspace", items: [sections.team, sections.access, sections.agents, sections.billing] },
 ]
+
+/** Whether this server's list has what an entry needs. */
+export const served = (entry: { title: string; feature?: string; without?: string }, features: string[] | undefined) =>
+  (!entry.feature || (features?.includes(entry.feature) ?? false)) &&
+  !(entry.without && features?.includes(entry.without))
 
 /** API tokens are a tab of Access; ⌘K opens it by name like a page. */
 export const apiTokensPage = { href: "/access?tab=tokens", title: "API tokens", icon: LockKeyIcon } as const
@@ -77,13 +82,11 @@ export const environmentTabs: { slug: string; title: string }[] = [
 
 /**
  * Machine tabs, in the sidebar's order. Each is a route under /machines/<id>, so the list can grow without crowding the page.
- * One with `within` is a tab inside that tab, as Previews is in Tunnels (components/tunnels/tunnel-tabs.tsx).
  */
-export const machineTabs: { slug: string; title: string; within?: string }[] = [
+export const machineTabs: { slug: string; title: string }[] = [
   { slug: "", title: "Overview" },
   { slug: "terminals", title: "Terminals" },
   { slug: "tunnels", title: "Tunnels" },
-  { slug: "previews", title: "Previews", within: "tunnels" },
   { slug: "services", title: "Services" },
   { slug: "files", title: "Files" },
   { slug: "environment", title: "Environment" },

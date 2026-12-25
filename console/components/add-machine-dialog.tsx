@@ -1,11 +1,12 @@
 "use client"
 
-import { CaretDownIcon, CheckCircleIcon, CircleNotchIcon, PlusIcon } from "@phosphor-icons/react"
+import { CheckCircleIcon, CircleNotchIcon, PlusIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useEffect, useRef } from "react"
 import {
   ApiError,
+  clientConfigQuery,
   machineOverviewQuery,
   machinesQuery,
   useApiQuery,
@@ -18,44 +19,39 @@ import {
   enrollmentQuery,
   finishedStates,
   installCommand,
-  installUrlFrom,
+  installerFrom,
   nameProblem,
   nameTakenProblem,
   normalizeName,
   startEnrollment,
+  type Installer,
   type Shell,
 } from "@/lib/enrollment"
 import { awaitPresence } from "@/lib/presence"
-import { CopyIcons, useCopy } from "@/components/copy-button"
-import { cn } from "@/lib/utils"
+import { useFeature } from "@/lib/features"
+import { FieldName } from "@/components/fields"
+import { CommandBlock } from "@/components/command-block"
 import { PickMachine } from "@/components/share-machine-dialog"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/dialog"
 import { isLimitReached, LimitReached } from "@/components/limit-reached"
 import { useTrack } from "@/lib/analytics"
+import { WorkspacePicker } from "@/components/workspace-picker"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { NewMachineAccess } from "@/components/team/new-machine-access"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import { roleLabels } from "@/lib/teams"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
 /** The Machines page's Add machine button and its window. */
 export function AddMachineDialog() {
   const { data } = useApiQuery(machineOverviewQuery)
-  const installUrl = installUrlFrom(data?.bootstrap_command)
+  const installer = installerFrom(data?.bootstrap_command)
   const [open, setOpen] = useShellState("add-machine-dialog.tsx:open", false)
   // Loaded without an install command: this workspace can't add machines here.
-  if (data && !installUrl) return null
+  if (data && !installer) return null
 
   // While the install command loads the button looks and works the same; the dialog waits for it.
   return (
@@ -73,7 +69,7 @@ export function AddMachineDialog() {
 export function AddMachineWindow({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const workspace = useWorkspace()
   const { data } = useApiQuery({ ...machineOverviewQuery, enabled: open })
-  const installUrl = installUrlFrom(data?.bootstrap_command)
+  const installer = installerFrom(data?.bootstrap_command)
   const [sharing, setSharing] = useShellState("add-machine-dialog.tsx:sharing", false)
   const team = sharing && workspace?.kind === "team" ? workspace : undefined
   return (
@@ -81,13 +77,15 @@ export function AddMachineWindow({ open, onOpenChange }: { open: boolean; onOpen
     <Dialog open={open} onOpenChange={onOpenChange} onOpenChangeComplete={(next) => !next && setSharing(false)}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="pr-8 wrap-anywhere">{team ? `Share a machine with ${team.name}` : "Add a machine"}</DialogTitle>
+          <DialogTitle className="pr-8 wrap-anywhere">
+            {team ? `Share a machine with ${team.name}` : "Add a machine"}
+          </DialogTitle>
         </DialogHeader>
         {team ? (
           <PickMachine team={team} onDone={() => onOpenChange(false)} />
-        ) : installUrl && workspace ? (
+        ) : installer && workspace ? (
           <AddMachineChoices
-            installUrl={installUrl}
+            installer={installer}
             workspace={workspace}
             onShare={() => setSharing(true)}
             onDone={() => onOpenChange(false)}
@@ -102,19 +100,22 @@ export function AddMachineWindow({ open, onOpenChange }: { open: boolean; onOpen
   )
 }
 
+const quietLink = "self-start text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+
 /** Where the machine goes, then its command. Changing the workspace starts a new enrollment. */
 function AddMachineChoices({
-  installUrl,
+  installer,
   workspace,
   onShare,
   onDone,
 }: {
-  installUrl: string
+  installer: Installer
   workspace: Workspace
   onShare: () => void
   onDone: () => void
 }) {
   const { data: workspaces } = useApiQuery(workspacesQuery)
+  const { data: server } = useApiQuery(clientConfigQuery)
   const [target, setTarget] = useShellState("add-machine-dialog.tsx:target", workspace.id)
   const [plain, setPlain] = useShellState("add-machine-dialog.tsx:plain", false)
   const destination =
@@ -124,12 +125,12 @@ function AddMachineChoices({
       {!plain && workspaces && workspaces.length > 1 && (
         <Field className="gap-1.5">
           <FieldLabel>Workspace</FieldLabel>
-          <WorkspaceSelect workspaces={workspaces} value={target} onChange={setTarget} />
+          <WorkspacePicker workspaces={workspaces} value={target} onChange={setTarget} />
         </Field>
       )}
       <AddMachine
         key={target}
-        installUrl={installUrl}
+        installer={installer}
         workspace={target}
         workspaceLabel={destination?.name ?? (target === "personal" ? "Personal" : "this workspace")}
         plain={plain}
@@ -139,12 +140,13 @@ function AddMachineChoices({
       {destination?.kind === "team" && (
         <NewMachineAccess team={destination} current={destination.id === workspace.id} />
       )}
+      {server?.features?.includes("own_accounts") && (
+        <Link href="/auth/phone" prefetch={false} className={quietLink}>
+          Add your phone
+        </Link>
+      )}
       {workspace.kind === "team" && (
-        <button
-          type="button"
-          onClick={onShare}
-          className="self-start text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-        >
+        <button type="button" onClick={onShare} className={quietLink}>
           Share a machine you already have
         </button>
       )}
@@ -152,56 +154,15 @@ function AddMachineChoices({
   )
 }
 
-/** One line for the destination: the current workspace, with the others a click away. */
-function WorkspaceSelect({
-  workspaces,
-  value,
-  onChange,
-}: {
-  workspaces: Workspace[]
-  value: string
-  onChange: (id: string) => void
-}) {
-  const note = (workspace: Workspace) =>
-    workspace.kind !== "team"
-      ? undefined
-      : workspace.approve_new_machines && workspace.role === "member"
-        ? "Needs an owner or admin to accept"
-        : (roleLabels[workspace.role] ?? workspace.role)
-  const selected = workspaces.find((workspace) => workspace.id === value)
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        aria-label="Workspace"
-        className="flex h-7 w-full items-center gap-2 rounded-md border border-input bg-input/20 px-2 text-left text-xs/relaxed outline-none hover:bg-accent focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 dark:bg-input/30"
-      >
-        <span className="min-w-0 flex-1 truncate">{selected?.name}</span>
-        {selected && note(selected) && <span className="shrink-0 text-xs text-muted-foreground">{note(selected)}</span>}
-        <CaretDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="max-h-72">
-        <DropdownMenuRadioGroup value={value} onValueChange={(next) => onChange(String(next))}>
-          {workspaces.map((workspace) => (
-            <DropdownMenuRadioItem key={workspace.id} value={workspace.id}>
-              <span className="min-w-0 flex-1 truncate">{workspace.name}</span>
-              {note(workspace) && <span className="shrink-0 text-xs text-muted-foreground">{note(workspace)}</span>}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
-}
-
 function AddMachine({
-  installUrl,
+  installer,
   workspace,
   workspaceLabel,
   plain,
   onTogglePlain,
   onDone,
 }: {
-  installUrl: string
+  installer: Installer
   workspace: string
   workspaceLabel: string
   plain: boolean
@@ -274,15 +235,20 @@ function AddMachine({
   const { data: machines } = useApiQuery({ ...machinesQuery(workspace) })
   const problem = nameProblem(name) ?? nameTakenProblem(name, machines?.items, workspaceLabel)
   const command = plain
-    ? installCommand(installUrl, shell)
-    : enrollment && !problem && installCommand(installUrl, shell, enrollment.bootstrap_token, finalName || undefined)
+    ? installCommand(installer, shell)
+    : enrollment && !problem && installCommand(installer, shell, enrollment.bootstrap_token, finalName || undefined)
 
   if (state === "ready" && machineId) {
     return (
       <div className="flex flex-col items-center gap-3 py-6 text-center">
         <CheckCircleIcon weight="fill" className="size-10 text-success" />
         <p className="font-medium">Machine connected</p>
-        <Button size="lg" className="mt-1" render={<Link href={`/machines/${machineId}`} onClick={onDone} />}>
+        <Button
+          size="lg"
+          className="mt-1"
+          nativeButton={false}
+          render={<Link href={`/machines/${machineId}`} onClick={onDone} />}
+        >
           Open machine
         </Button>
       </div>
@@ -316,7 +282,7 @@ function AddMachine({
           ) : isLimitReached(start.error) ? (
             <LimitReached error={start.error} removeMachines />
           ) : start.isError ? (
-            <span className="text-destructive">
+            <span className="min-w-0 text-destructive">
               <ErrorMessage error={start.error} />
             </span>
           ) : (
@@ -339,7 +305,9 @@ function AddMachine({
       {!plain && (
         <div className="flex flex-col gap-3 border-t border-divider pt-4">
           <Field data-invalid={Boolean(problem)} className="gap-1.5">
-            <OptionalLabel htmlFor="machine-name">Name</OptionalLabel>
+            <FieldName htmlFor="machine-name" optional>
+              Name
+            </FieldName>
             <Input
               id="machine-name"
               placeholder="Uses the computer’s name"
@@ -357,20 +325,21 @@ function AddMachine({
   )
 }
 
-function OptionalLabel({ htmlFor, children }: { htmlFor: string; children: React.ReactNode }) {
-  return (
-    <FieldLabel htmlFor={htmlFor} className="flex items-baseline justify-between">
-      {children}
-      <span className="text-xs font-normal text-muted-foreground">Optional</span>
-    </FieldLabel>
-  )
-}
-
 /** Pairing refused because the workspace reached its plan’s machine limit (no billing_url here). The enrollment answer carries no support reference, so none is shown. */
 const machineLimit = new ApiError(
   409,
   "machine_limit_reached",
   "This workspace has reached its plan’s machine limit. Remove machines you no longer use, or upgrade your plan.",
+)
+
+/** The same on a server without plans, where only its safety limit refuses. */
+const safetyLimit = new ApiError(
+  409,
+  "machine_limit_reached",
+  "This server has no room for another machine. Remove machines you no longer use.",
+  {
+    plan: "none",
+  },
 )
 
 function EnrollmentStatus({
@@ -382,8 +351,9 @@ function EnrollmentStatus({
   failure?: string
   onRetry: () => void
 }) {
+  const sells = useFeature("billing")
   if (state === "failed_retryable" && failure === "machine_limit_reached")
-    return <LimitReached error={machineLimit} removeMachines />
+    return <LimitReached error={sells ? machineLimit : safetyLimit} removeMachines />
   if (state === "expired" || state === "cancelled" || state === "denied" || state === "failed_retryable") {
     return (
       <span className="flex items-center gap-2">
@@ -401,66 +371,5 @@ function EnrollmentStatus({
       <CircleNotchIcon className="size-3.5 animate-spin" />
       {label}
     </span>
-  )
-}
-
-/**
- * The command is the click target: clicking anywhere on it copies it. A command never wraps: it
- * stays one line (one per command when there are several) and scrolls sideways under the copy
- * icon, which fades the text out beneath it.
- */
-export function CommandBlock({
-  command,
-  label = "Copy command",
-  wrap,
-}: {
-  command: string
-  label?: string
-  /** Wrap a long value (a code shown once) or a text in `words` instead of scrolling it sideways. */
-  wrap?: boolean | "words"
-}) {
-  const { copied, copy } = useCopy(command)
-  // The text stays readable (screen readers read the command); only the copy icon is the labelled
-  // button. A click anywhere on the block copies too, for the mouse.
-  return (
-    <div
-      onClick={copy}
-      className="group/copy relative flex w-full cursor-pointer rounded-lg bg-muted text-left hover:bg-accent has-focus-visible:ring-2 has-focus-visible:ring-ring/30"
-    >
-      <code
-        className={cn(
-          "no-scrollbar min-w-0 flex-1 py-3 pr-12 pl-3.5 font-mono text-xs leading-relaxed",
-          wrap === "words"
-            ? "break-words whitespace-pre-wrap"
-            : wrap
-              ? "break-all whitespace-normal"
-              : "overflow-x-auto whitespace-pre",
-        )}
-      >
-        {command}
-      </code>
-      <span
-        className={cn(
-          "pointer-events-none absolute inset-y-0 right-0 flex items-start py-3 pr-3",
-          // A line that scrolls sideways fades out under the button; wrapped text ends before it.
-          !wrap && "rounded-r-lg bg-linear-to-l from-muted from-60% to-transparent pl-8 group-hover/copy:from-accent",
-        )}
-      >
-        <button
-          type="button"
-          aria-label={copied ? "Copied" : label}
-          onClick={(event) => {
-            event.stopPropagation()
-            copy()
-          }}
-          className="pointer-events-auto rounded-sm outline-none"
-        >
-          <CopyIcons
-            copied={copied}
-            className={copied ? undefined : "text-muted-foreground group-hover/copy:text-foreground"}
-          />
-        </button>
-      </span>
-    </div>
   )
 }

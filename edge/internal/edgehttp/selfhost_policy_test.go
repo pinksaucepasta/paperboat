@@ -12,7 +12,7 @@ func TestSelfHostedWithoutManagedDomainsFailsClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, host := range []string{"preview.example.test", "runtime.example.test", "node.example.test"} {
+	for _, host := range []string{"tunnels.example.test", "runtime.example.test", "node.example.test"} {
 		r := httptest.NewRequest(http.MethodGet, "https://"+host+"/", nil)
 		w := httptest.NewRecorder()
 		policy.ServeHTTP(w, r)

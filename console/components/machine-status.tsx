@@ -1,9 +1,10 @@
 "use client"
 
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { cn } from "@/lib/utils"
+import { HoverTip } from "@/components/hover-tip"
+import { StatusDot, type Letters } from "@/components/status-dot"
 import type { Machine } from "@/lib/api"
 import { useTimeFormat } from "@/lib/use-time-format"
+import { computerTitle } from "@/lib/machine-addresses"
 
 /** A machine in a picker or the palette: name and dot on the left (a long name truncates), its address on the right. */
 export function MachineOptionLabel({ machine }: { machine: Machine }) {
@@ -14,38 +15,11 @@ export function MachineOptionLabel({ machine }: { machine: Machine }) {
         <StatusDot online={machine.online} letters="small" />
       </span>
       {machine.assigned_ip && (
-        <span className="shrink-0 font-mono text-xs font-normal text-muted-foreground">{machine.assigned_ip}</span>
+        <span title={computerTitle} className="shrink-0 font-mono text-xs font-normal text-muted-foreground">
+          {machine.assigned_ip}
+        </span>
       )}
     </>
-  )
-}
-
-/** What a dot sits beside: a name in lowercase (every machine's), a list with names of both kinds, or, left out, a capital. */
-export type Letters = "small" | "mixed"
-
-/** Green when online, amber when `warn` (partly working), grey otherwise. */
-export function StatusDot({
-  online,
-  warn,
-  letters,
-  className,
-}: {
-  online: boolean
-  warn?: boolean
-  letters?: Letters
-  className?: string
-}) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "inline-block size-2 shrink-0 rounded-full",
-        letters === "small" && "dot-small-letters",
-        letters === "mixed" && "dot-mixed-letters",
-        online ? "bg-success" : warn ? "bg-warning" : "bg-muted-foreground/35",
-        className,
-      )}
-    />
   )
 }
 
@@ -79,19 +53,16 @@ export function MachineDot({
   const label = useMachineStatusLabel(machine)
   const time = useTimeFormat()
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={<span className={cn("relative z-10 -m-1.5 inline-flex p-1.5", className)} />}
-        aria-label={label}
-      >
-        <StatusDot online={machine.online} letters={letters} />
-      </TooltipTrigger>
-      <TooltipContent side="top" className="flex-col items-start gap-0.5">
-        <span>{label}</span>
-        {!machine.online && machine.last_seen_at && (
-          <span className="opacity-70">{time.dateTime(machine.last_seen_at)}</span>
-        )}
-      </TooltipContent>
-    </Tooltip>
+    <HoverTip
+      label={label}
+      trigger={<span />}
+      className={className}
+      content={<StatusDot online={machine.online} letters={letters} />}
+    >
+      <span>{label}</span>
+      {!machine.online && machine.last_seen_at && (
+        <span className="opacity-70">{time.dateTime(machine.last_seen_at)}</span>
+      )}
+    </HoverTip>
   )
 }

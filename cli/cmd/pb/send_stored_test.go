@@ -288,9 +288,61 @@ func TestStoredSendUploadErrorKeepsSignedAddressPrivate(t *testing.T) {
 	hash := sha256.Sum256(content)
 	request := api.TeamInboxRequest{RequestID: "request_1", ManifestDigest: strings.Repeat("ab", 32), Stored: true}
 	client := api.New(backend.URL, config.Credential{AccessToken: "test-access", ExpiresAt: time.Now().Add(time.Hour)}, backend.Client())
-	err = sendStoredFiles(t.Context(), &cobra.Command{}, client, request, []filetransfer.Source{{Basename: "file.bin", Size: int64(len(content)), SHA256: hash, Reader: bytes.NewReader(content)}}, bytes.Repeat([]byte{3}, 32), "recipient", true)
+	err = sendStoredFiles(t.Context(), &cobra.Command{}, client, request, []filetransfer.Source{{Basename: "file.bin", Size: int64(len(content)), SHA256: hash, Reader: bytes.NewReader(content)}}, bytes.Repeat([]byte{3}, 32), "recipient", true, nil)
 	if err == nil || !strings.Contains(err.Error(), "upload stored file part 1") || strings.Contains(err.Error(), "upload-secret") || strings.Contains(err.Error(), bucket.URL) {
 		t.Fatalf("upload error lost the step or exposed the signed address: %v", err)
+	}
+}
+
+// An upload whose team's SSO sign-in runs out waits, says what to do, and goes on after the sign-in.
+func TestStoredSendGoesOnAfterTheSSOSignIn(t *testing.T) {
+	_, _ = localDaemonReadinessTestConfig(t, true)
+	host, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	puts, refused := 0, map[string]int{}
+	bucket := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { puts++ }))
+	defer bucket.Close()
+	due := func(w http.ResponseWriter, path string) bool {
+		if refused[path]++; refused[path] > 2 {
+			return false
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"error":{"code":"team_sso_required","message":"sign in"}}`)
+		return true
+	}
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch action := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]; action {
+		case "recipients":
+			writeAPIData(t, w, map[string]any{"recipients": []wire.Recipient{{MachineID: "machine_destination", HostPublic: host.PublicKey().Bytes()}}})
+		case "metadata":
+			writeAPIData(t, w, map[string]bool{"stored": true})
+		case "viewers":
+			writeAPIData(t, w, map[string]any{"viewers": []api.StoredManifestViewer{}})
+		case "upload-urls":
+			if !due(w, action) {
+				writeAPIData(t, w, wire.URLs{URLs: []teambucket.Authority{{URL: bucket.URL + "/ciphertext"}}})
+			}
+		case "uploaded":
+			if !due(w, action) {
+				writeAPIData(t, w, map[string]bool{"uploaded": true})
+			}
+		}
+	}))
+	defer backend.Close()
+	content := []byte("file bytes")
+	client := api.New(backend.URL, config.Credential{AccessToken: "test-access", ExpiresAt: time.Now().Add(time.Hour)}, backend.Client())
+	var out, stderr bytes.Buffer
+	command := &cobra.Command{}
+	command.SetOut(&out)
+	command.SetErr(&stderr)
+	ctx := withTimings(t.Context(), func(timings *commandTimings) { timings.sendQueuePoll = time.Millisecond })
+	err = sendStoredFiles(ctx, command, client, api.TeamInboxRequest{RequestID: "request_1", ManifestDigest: strings.Repeat("ab", 32), Stored: true},
+		[]filetransfer.Source{{Basename: "file.bin", Size: int64(len(content)), SHA256: sha256.Sum256(content), Reader: bytes.NewReader(content)}}, bytes.Repeat([]byte{3}, 32), "recipient", false, nil)
+	if err != nil || puts != 1 || !strings.Contains(out.String(), "waiting for recipient to accept") || !strings.Contains(stderr.String(), "pb login") {
+		t.Fatalf("%v after %d uploads\n%s%s", err, puts, out.String(), stderr.String())
 	}
 }
 

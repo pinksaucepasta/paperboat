@@ -10,7 +10,7 @@ import (
 const snapshotRoutePrefix = `{"id":"route_1","name":"main","protocol":"http","match_type":"managed_exact","match_hostname":"demo.example.test","path_prefix":null,"origin_scheme":"http","origin_address":"127.0.0.1:3000","preserve_host":true,"host_override":null,"tls_verification":"not_applicable","tls_server_name":null,"mtls_credential_reference":null,`
 
 func snapshotWith(route string) []byte {
-	return []byte(`{"access_mode":"public","desired_state":"active","expires_at":null,"generation":1,"kind":"tunnel_config_snapshot","name":"demo","routes":[` + route + `],"schema":"paperboat.preview-tunnel/v1","stable_endpoint":"https://demo.example.test","stable_endpoint_id":"endpoint_11111111-2222-4333-8444-555555555555","tunnel_id":"tunnel_1"}`)
+	return []byte(`{"access_mode":"public","desired_state":"active","expires_at":null,"generation":1,"kind":"tunnel_config_snapshot","name":"demo","routes":[` + route + `],"schema":"paperboat.tunnel/v1","stable_endpoint":"https://demo.example.test","stable_endpoint_id":"endpoint_11111111-2222-4333-8444-555555555555","tunnel_id":"tunnel_1"}`)
 }
 
 const snapshotRouteTail = `"connect_timeout_ms":10000,"idle_timeout_ms":300000,"max_concurrent_streams":1024,"desired_state":"active"}`
@@ -31,7 +31,7 @@ func TestParseConfigSnapshotRefusals(t *testing.T) {
 	cases := map[string][]byte{
 		"match hostname with trailing dot": snapshotWith(strings.Replace(snapshotRoutePrefix, `"demo.example.test"`, `"demo.example.test."`, 1) + tail),
 		"upper-case match hostname":        snapshotWith(strings.Replace(snapshotRoutePrefix, `"demo.example.test"`, `"Demo.example.test"`, 1) + tail),
-		"preview lease":                    []byte(strings.Replace(string(snapshotWith(snapshotRoutePrefix+tail)), `"kind":"tunnel_config_snapshot"`, `"kind":"preview_lease"`, 1)),
+		"another kind":                     []byte(strings.Replace(string(snapshotWith(snapshotRoutePrefix+tail)), `"kind":"tunnel_config_snapshot"`, `"kind":"tunnel"`, 1)),
 		"secret member":                    []byte(strings.Replace(string(snapshotWith(snapshotRoutePrefix+tail)), `"name":"demo"`, `"name":"demo","api_token":"x"`, 1)),
 		"unclean credential reference":     snapshotWith(strings.Replace(snapshotRoutePrefix, `"mtls_credential_reference":null`, `"mtls_credential_reference":"keychain://paperboat/a/../b"`, 1) + tail),
 	}

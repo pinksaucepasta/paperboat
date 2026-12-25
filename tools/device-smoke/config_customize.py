@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""C229-C231: pb config customize (editor), explain and import, against an isolated temporary --config.
+"""C229-C231: pb config (editor) and pb config customize explain and import, against an isolated temporary --config.
 
 Runs on the machine under test: `python3 config_customize.py`. Nothing outside a temporary directory changes.
   C231 import: a shortcut + exec default document is validated and saved; show returns it; a bad file is refused
@@ -78,7 +78,7 @@ def main():
 
 def editor(root):
     """Drive the real editor: type to filter, Enter to pick, at each screen."""
-    argv = winhost.terminal_argv(PB, [*root, 'config', 'customize'])  # on the device: its console through ssh -tt
+    argv = winhost.terminal_argv(PB, [*root, 'config'])  # on the device: its console through ssh -tt
     pid, fd = pty.fork()
     if pid == 0:
         os.execvpe(argv[0], argv, dict(os.environ, **winhost.terminal_env(PB)))

@@ -21,6 +21,12 @@ func NodeName(dir string) string {
 	if !ServerInstalled(dir) {
 		return ""
 	}
+	return hostLabel()
+}
+
+// hostLabel is the name of a machine with a server. The server itself always has this one: a node that joins later must not make it
+// look changed (serverRuntime.spec).
+func hostLabel() string {
 	host, err := hostname()
 	if err != nil {
 		return ""

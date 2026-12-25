@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/inspectaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/testauth"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
 func TestInspectorBrowserCredentialRouteAuthAndCSRFPostgres(t *testing.T) {
@@ -42,7 +43,7 @@ func TestInspectorBrowserCredentialRouteAuthAndCSRFPostgres(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	suffix := fmt.Sprint(now.UnixNano())
 	owner, _, lease, _, _, _ := inspectorHTTPFixture(t, context.Background(), database, now, suffix)
-	authService := auth.NewService(database, audit.NewWriter(database), testauth.FakeWorkOSVerifier{}, []string{"inspector-browser-session-key"}, true, "https://login.example.test")
+	authService := auth.NewService(database, audit.NewWriter(database), testauth.FakeSignInVerifier{}, []string{"inspector-browser-session-key"}, true, "https://login.example.test")
 	router := NewRouter(Options{
 		Config: config.Default(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: authService,
 		Inspector: &InspectorHandlers{Access: inspectaccess.NewService(database)},
@@ -56,7 +57,7 @@ func TestInspectorBrowserCredentialRouteAuthAndCSRFPostgres(t *testing.T) {
 		_, _ = database.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.users WHERE primary_email=$1`, "viewer-"+suffix+"@test.invalid")
 	})
 	ownerCSRF := csrfCookie(t, ownerCookies)
-	body := fmt.Sprintf(`{"resource_kind":"preview","resource_id":%q,"route_id":%q,"action":"inspect","ttl_seconds":60}`, lease, lease)
+	body := fmt.Sprintf(`{"resource_kind":"tunnel","resource_id":%q,"route_id":%q,"action":"inspect","ttl_seconds":60}`, lease, testutil.LeasedTunnel{ID: lease}.Route())
 
 	issue := func(cookies []*http.Cookie, origin, csrf string) *httptest.ResponseRecorder {
 		t.Helper()
@@ -176,7 +177,7 @@ func TestInspectorBrowserLiveFixture(t *testing.T) {
 	defer listener.Close()
 	tlsListener := tls.NewListener(listener, linked.TLSConfig)
 	accessService := inspectaccess.NewService(database)
-	authService := auth.NewService(database, audit.NewWriter(database), testauth.FakeWorkOSVerifier{}, []string{"inspector-live-session-key"}, false, origin)
+	authService := auth.NewService(database, audit.NewWriter(database), testauth.FakeSignInVerifier{}, []string{"inspector-live-session-key"}, false, origin)
 	opts := Options{Config: config.Default(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: authService, EdgeControl: linked.EdgeService.Handler(), Inspector: &InspectorHandlers{Access: accessService, Machine: linked.MachineVerifier}}
 	if os.Getenv("PAPERBOAT_INSPECTOR_FIXTURE_NATIVE") == "1" {
 		issuer := strings.TrimSpace(os.Getenv("PAPERBOAT_INSPECTOR_FIXTURE_NATIVE_ISSUER"))
@@ -216,7 +217,7 @@ func TestInspectorBrowserLiveFixture(t *testing.T) {
 	descriptor["session_cookie_value"] = sessionValue
 	descriptor["csrf_header"] = auth.CSRFHeaderName
 	descriptor["csrf_token"] = csrfValue
-	descriptor["preview_id"] = lease
+	descriptor["tunnel_id"] = lease
 	descriptor["tunnel_id"] = tunnel
 	descriptor["route_id"] = routeID
 	file, err := os.OpenFile(readyPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)

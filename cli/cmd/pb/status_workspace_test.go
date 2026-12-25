@@ -57,7 +57,7 @@ func TestStatusProjectsSelectedWorkspaceBeforeRendering(t *testing.T) {
 		snapshot.Machines = append(snapshot.Machines, localapi.MachineStatus{ID: "machine-" + id, Alias: machine.alias,
 			Ownership: machine.ownership, OwnerAccount: "account-1",
 			RuntimeState: "ready", Generation: 3, SelectedPath: "direct", ActiveConsumers: 1,
-			TransferReadiness: "ready", PreviewReadiness: "ready", SSHReadiness: "ready",
+			TransferReadiness: "ready", LeaseReadiness: "ready", SSHReadiness: "ready",
 			NATMappingIPv4: "unknown", NATMappingIPv6: "unknown", CaptivePortal: "unknown",
 			PMTU: "unknown", RouterProtocol: "unknown", RouterMapping: "unknown",
 			MappingLifetime: "unknown", UpdateHealth: "healthy"})

@@ -128,9 +128,7 @@ void main() {
     expect(find.text('3 files'), findsOneWidget);
   });
 
-  testWidgets('a sealed request can be declined here, not approved', (
-    tester,
-  ) async {
+  testWidgets('a sealed request can be approved here', (tester) async {
     final core = FakeCore()
       ..requests = [
         const FileRequest(
@@ -144,7 +142,7 @@ void main() {
     await pumpApp(tester, core);
     await openFiles(tester);
     expect(find.text('3 files'), findsOneWidget);
-    expect(find.text('Approve'), findsNothing);
+    expect(find.text('Approve'), findsOneWidget);
     expect(find.text('Decline'), findsOneWidget);
   });
 
@@ -170,10 +168,25 @@ void main() {
           destinationName: 'nas',
           state: ServerTransferState.failed,
         ),
+        const ServerTransfer(
+          id: 's3',
+          files: [(name: 'plan.pdf', size: 1)],
+          totalBytes: 1,
+          destinationName: 'laptop',
+          holderName: 'pi',
+          state: ServerTransferState.paused,
+          pauseReason: 'waiting_destination_offline',
+        ),
       ];
     await pumpApp(tester, core);
     await openFiles(tester);
     expect(find.text('Transfers'), findsOneWidget);
+    expect(
+      find.text(
+        'Waiting on pi for laptop. pi must be on when laptop comes back.',
+      ),
+      findsOneWidget,
+    );
     expect(
       find.text('nas is offline. It continues when it is back.'),
       findsOneWidget,
@@ -341,8 +354,8 @@ void main() {
     await openNasInbox(tester);
 
     await pickAction(tester, 'backup.tar', 'Share link…');
-    await tester.tap(find.text('Only you'));
-    await tester.tap(find.text('8 hours'));
+    await tester.tap(find.text('Only me'));
+    await tester.tap(find.text('In 8 hours'));
     await tester.tap(find.text('Create link'));
     await settle(tester);
     expect(core.calls, contains('machines.inboxShare m1 f1 private 8'));
@@ -360,7 +373,7 @@ void main() {
     );
     await tester.tap(find.byTooltip('Copy link'));
     await settle(tester);
-    expect(find.text('Copied link'), findsOneWidget);
+    expect(find.text('Link copied'), findsOneWidget);
     // Open and Share are one row at the dialog's right edge.
     final open = tester.getRect(
       find.descendant(of: dialog, matching: find.text('Open')),
@@ -386,7 +399,7 @@ void main() {
       final now = DateTime.utc(2026, 12, 21, 12);
       expect(
         expiryText(now.add(const Duration(hours: 3)), now),
-        'expires in 3 h',
+        'expires in 3 hours',
       );
       expect(
         expiryText(now.add(const Duration(hours: 30)), now),

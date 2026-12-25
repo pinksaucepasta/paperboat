@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"os"
 	"path/filepath"
@@ -32,13 +33,19 @@ var ErrInvalid = storedmanifest.ErrInvalid
 // Prepared holds only ciphertext, in a private temporary directory. Close removes
 // it on every sender exit, including an interrupted upload.
 type Prepared struct {
-	Parts []wire.Part
-	root  string
+	Parts  []wire.Part
+	root   string
+	sealed *os.File // every part, one after another
+	hash   hash.Hash
+	size   int64
 }
 
 func (p *Prepared) Close() error {
 	if p == nil || p.root == "" {
 		return nil
+	}
+	if p.sealed != nil {
+		_ = p.sealed.Close() // Windows removes no open file
 	}
 	err := os.RemoveAll(p.root)
 	if err == nil {
@@ -47,16 +54,29 @@ func (p *Prepared) Close() error {
 	return err
 }
 
+// Sealed is every part as one file, as a machine keeps them (Pull reads it back through PullConfig.Sealed).
+func (p *Prepared) Sealed() filetransfer.Source {
+	return filetransfer.Source{Basename: "sealed", Size: p.size, SHA256: [sha256.Size]byte(p.hash.Sum(nil)), Reader: io.NewSectionReader(p.sealed, 0, p.size)}
+}
+
 func (p *Prepared) ReadPart(index int) ([]byte, error) {
 	if p == nil || p.root == "" || index < 0 || index >= len(p.Parts) {
 		return nil, ErrInvalid
 	}
-	data, err := os.ReadFile(filepath.Join(p.root, fmt.Sprintf("%06d.part", index)))
-	if err != nil {
+	return readPart(p.sealed, p.Parts, index)
+}
+
+// readPart reads one part from all of them, one after another.
+func readPart(sealed io.ReaderAt, parts []wire.Part, index int) ([]byte, error) {
+	var offset int64
+	for _, part := range parts[:index] {
+		offset += part.Bytes
+	}
+	data := make([]byte, parts[index].Bytes)
+	if _, err := io.ReadFull(io.NewSectionReader(sealed, offset, int64(len(data))), data); err != nil {
 		return nil, err
 	}
-	part := p.Parts[index]
-	if int64(len(data)) != part.Bytes || digest(data) != part.SHA256 {
+	if digest(data) != parts[index].SHA256 {
 		return nil, ErrInvalid
 	}
 	return data, nil
@@ -117,12 +137,15 @@ func Prepare(ctx context.Context, id, manifest string, sources []filetransfer.So
 	if err != nil {
 		return nil, err
 	}
-	p := &Prepared{root: root}
+	p := &Prepared{root: root, hash: sha256.New()}
 	defer func() {
 		if resultErr != nil {
 			resultErr = errors.Join(resultErr, p.Close())
 		}
 	}()
+	if p.sealed, err = os.OpenFile(filepath.Join(root, "sealed"), os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600); err != nil {
+		return nil, err
+	}
 	for index, source := range sources {
 		if err := p.prepareFile(ctx, aead, id, manifest, index, source); err != nil {
 			return nil, err
@@ -156,9 +179,10 @@ func (p *Prepared) prepareFile(ctx context.Context, aead cipher.AEAD, id, manife
 		data := aead.Seal(nonce, nonce, plain, partAD(id, manifest, part))
 		clear(plain)
 		part.Bytes, part.SHA256 = int64(len(data)), digest(data)
-		if err := os.WriteFile(filepath.Join(p.root, fmt.Sprintf("%06d.part", part.Index)), data, 0o600); err != nil {
+		if _, err := io.MultiWriter(p.sealed, p.hash).Write(data); err != nil {
 			return err
 		}
+		p.size += part.Bytes
 		p.Parts = append(p.Parts, part)
 		offset += size
 		if source.Size == 0 {

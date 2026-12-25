@@ -26,9 +26,8 @@ type policyFile struct {
 }
 
 // RestorePolicies makes capture the owner enabled survive a restart: it loads the owner-only policy file at path,
-// keeps the entries keep accepts (a preview that cannot resume has no use for its policy), and from then on writes
-// every policy change back. Captures themselves stay in memory. An unreadable file holds nothing to restore.
-func (s *Store) RestorePolicies(path string, keep func(resourceID string) bool) error {
+// and from then on writes every policy change back. Captures themselves stay in memory. An unreadable file holds nothing to restore.
+func (s *Store) RestorePolicies(path string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.policyPath = path
@@ -44,7 +43,7 @@ func (s *Store) RestorePolicies(path string, keep func(resourceID string) bool) 
 		return nil
 	}
 	for id, p := range file.Policies {
-		if !validResourceID(id) || !keep(id) || len(s.policies) >= DaemonMaxRecords {
+		if !validResourceID(id) || len(s.policies) >= DaemonMaxRecords {
 			continue
 		}
 		s.policyEpochs[id]++
@@ -58,7 +57,7 @@ func (s *Store) Forget(resourceID string) error {
 	return s.Revoke(resourceID)
 }
 
-// SaveWhile stops writing the policy file once running reports false. Stopping the runtime ends every preview's
+// SaveWhile stops writing the policy file once running reports false. Stopping the runtime ends every temporary tunnel's
 // carrier like an owner ending it does, and that revoke must not take the setting the next start restores.
 func (s *Store) SaveWhile(running func() bool) {
 	s.mu.Lock()

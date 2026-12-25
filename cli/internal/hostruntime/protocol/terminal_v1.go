@@ -60,7 +60,7 @@ const (
 	TerminalACKOpcode    byte = 3
 	TerminalResizeOpcode byte = 4
 	TerminalEOFOpcode    byte = 5
-	// TerminalActivityOpcode says the sending window is in use (it gained focus); the PTY size follows the window that
+	// TerminalActivityOpcode says the sending window is in use (it was clicked); the PTY size follows the window that
 	// was last active. Typing says the same without a frame.
 	TerminalActivityOpcode byte = 6
 	// TerminalInputZstdOpcode is input whose data is one zstd frame: the input header, then the uncompressed length

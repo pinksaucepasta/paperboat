@@ -11,9 +11,9 @@
 #   smoke                                 the device harness's and quick-update's Python unit tests
 #   policy                                the repository's own checks (tools, deploy, probe, status, migration numbers, domains, doc links)
 #   e2e | e2e-multi                       the end-to-end core / three server instances
-#   prepush                               go build and vet of a push (tools/hooks/pre-push --check-tree; its plan is .pb-prepush-plan.json, added to the ci/ branch by circle-test.sh); only when named
+#   prepush                               build, vet and lint of a push's Go packages, and its generated files (tools/hooks/pre-push --check-tree; its plan is .pb-prepush-plan.json, added to the ci/ branch by circle-test.sh); only when named
 #   release                               tools/release-rehearsal.sh (the whole release deploy on one machine; only when named)
-#   skew                                  the previous release's pb/edge/relay/pbh and server against this commit, client and schema skew
+#   skew                                  the previous release's pb/edge/relay/pbh, console, admin panel and server against this commit, client and schema skew
 #                                         (tools/device-smoke/skew_run.sh on this machine); RUN names the release being tagged, so
 #                                         the previous release is the newest other release tag; only when named
 #   skip-audit                            tools/skip-audit.py over the events of every Go job (gotest-events/<job>/*.jsonl)
@@ -63,6 +63,34 @@ start_postgres() { # NAME PORT DB [postgres args...]: an empty PostgreSQL in a c
   for _ in $(seq 60); do docker exec "$name" pg_isready -U postgres -d "$db" -q 2>/dev/null && return 0; sleep 1; done
   docker logs "$name"; return 1
 }
+start_pocket_id() { # a real sign-in provider for TestPocketID, with a certificate of its own; needs start_postgres's docker
+  local dir=/tmp/pocket-id key; key=$(openssl rand -hex 16)
+  mkdir -p $dir/data && chmod 777 $dir/data
+  openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost -keyout $dir/key.pem -out $dir/cert.pem 2>/dev/null
+  chmod 644 $dir/key.pem
+  docker run -d --name pocket-id -p 127.0.0.1:1411:1411 -v $dir:/tls:ro -v $dir/data:/app/data -e APP_URL=https://localhost:1411 \
+    -e ENCRYPTION_KEY="$(openssl rand -hex 32)" -e STATIC_API_KEY="$key" -e DISABLE_RATE_LIMITING=true -e TLS_CERT_FILE=/tls/cert.pem -e TLS_KEY_FILE=/tls/key.pem \
+    -e ANALYTICS_DISABLED=true -e VERSION_CHECK_DISABLED=true \
+    pocketid/pocket-id:v3.3.0@sha256:61e663242502fd0db1207219b3837ac08e6cfa3b82c5391b22852a5fd758aa75 >/dev/null
+  export PAPERBOAT_TEST_POCKET_ID_URL=https://localhost:1411 PAPERBOAT_TEST_POCKET_ID_CA=$dir/cert.pem PAPERBOAT_TEST_POCKET_ID_KEY=$key
+  for _ in $(seq 60); do curl -fsS --cacert $dir/cert.pem https://localhost:1411/healthz >/dev/null 2>&1 && return 0; sleep 1; done
+  docker logs pocket-id; return 1
+}
+# start_garage: the S3 service a self-hosted server runs, one node with one bucket and key, on 127.0.0.1:3900
+start_garage() {
+  local dir; dir=$(mktemp -d)
+  export PAPERBOAT_TEST_GARAGE_ADDRESS=127.0.0.1:3900 PAPERBOAT_TEST_GARAGE_BUCKET=paperboat-test
+  PAPERBOAT_TEST_GARAGE_ACCESS_KEY=GK$(openssl rand -hex 16); PAPERBOAT_TEST_GARAGE_SECRET_KEY=$(openssl rand -hex 32)
+  export PAPERBOAT_TEST_GARAGE_ACCESS_KEY PAPERBOAT_TEST_GARAGE_SECRET_KEY
+  printf '%s\n' 'metadata_dir = "/var/lib/garage/meta"' 'data_dir = "/var/lib/garage/data"' 'db_engine = "sqlite"' 'replication_factor = 1' \
+    'rpc_bind_addr = "[::]:3901"' "rpc_secret = \"$(openssl rand -hex 32)\"" '[s3_api]' 's3_region = "garage"' 'api_bind_addr = "[::]:3900"' >"$dir/garage.toml"
+  docker run -d --name garage -p 127.0.0.1:3900:3900 -v "$dir/garage.toml:/etc/garage.toml:ro" \
+    -e GARAGE_DEFAULT_ACCESS_KEY="$PAPERBOAT_TEST_GARAGE_ACCESS_KEY" -e GARAGE_DEFAULT_SECRET_KEY="$PAPERBOAT_TEST_GARAGE_SECRET_KEY" \
+    -e GARAGE_DEFAULT_BUCKET="$PAPERBOAT_TEST_GARAGE_BUCKET" \
+    dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013 /garage server --single-node --default-bucket >/dev/null || return 1
+  for _ in $(seq 60); do docker exec garage /garage bucket info "$PAPERBOAT_TEST_GARAGE_BUCKET" >/dev/null 2>&1 && return 0; sleep 1; done
+  docker logs garage; return 1
+}
 # run_go FILE [--verbose] [go test args...]: go test through the flaky-test wrapper, its events saved for the skip audit. --verbose (and
 # any narrowed run) prints every test, so a run's log shows each test that ran (--- PASS).
 run_go() {
@@ -88,6 +116,9 @@ go_module() {
     install_pwsh
   fi
   cd "$root/$module" || exit 2
+  if [ "$module" = server ] && [ -z "${LINT_ONLY:-}" ] && { [ -z "$PACKAGES" ] || [[ $PACKAGES == *internal/signin* ]]; }; then
+    start_pocket_id || failed=1
+  fi
   if [ "$module" = server ]; then # the packaged-helper enrollment tests run a real pbh
     (cd ../helper && CGO_ENABLED=0 go build -o /tmp/pbh ./cmd/pbh) || failed=1; export PBH_TEST_BINARY=/tmp/pbh
   fi
@@ -120,6 +151,7 @@ lint_steps() {
       apt_install python3-yaml python3-cryptography ripgrep
       check /usr/bin/python3 -m unittest discover -s ../.github/tests -p 'test_*.py'
       check make -k policy-checks static-analysis reproducible-builds binary-size-check vulnerability-check license-check
+      step "server core without server/ee"; check /usr/bin/python3 ../tools/check_server_core.py
     else
       step "source policy and static analysis"
       apt_install ripgrep
@@ -176,13 +208,22 @@ server_extras() {
       check run_go pgbouncer --verbose -race -count=1 -run '^TestServerRunsBehindTransactionPoolingPgBouncerOnPostgres$' ./internal/db
     tail -20 /tmp/pgbouncer.log || true
   fi
+  if wants Garage; then
+    step "storage links against a real Garage"
+    start_garage || failed=1
+    check run_go garage --verbose -race -count=1 -timeout 10m -run '^TestGarage' ./internal/teambucket
+    # A skip exits 0: the tests must have passed here.
+    for t in TestGarageSignedUploads TestGarageClearsRemovedWorkspaces TestGarageKeepsForeignCORSRules; do
+      grep -q "\"Action\":\"pass\".*\"Test\":\"$t\"" "$events/garage.jsonl" || { echo "the Garage test $t skipped or did not run"; failed=1; }
+    done
+  fi
   if wants Performance || wants AHundredMachines; then
     # Latency budgets run serially: no -race and no other package on the PostgreSQL, so a median measures the code, not the neighbours.
     step "server performance budgets (seeded PostgreSQL) and the 100-machine inventory"
     if wants Performance; then
       check psql -h localhost -U postgres -qc "drop database if exists lane_perf_test with (force)" -c "create database lane_perf_test"
       PAPERBOAT_PERF_DATABASE_DSN="postgres://postgres:postgres@localhost:5432/lane_perf_test?sslmode=disable" \
-        check run_go perf --verbose -count=1 -timeout 30m -run '^TestPerformanceBudgetsOnSeededPostgres$' ./internal/app
+        check run_go perf --verbose -count=1 -timeout 30m -run '^TestPerformanceBudgetsOnSeededPostgres$' ./ee/e2e
     fi
     if wants AHundredMachines; then
       check psql -h localhost -U postgres -qc "drop database if exists lane_inventory_perf_test with (force)" -c "create database lane_inventory_perf_test"
@@ -201,13 +242,14 @@ server_extras() {
       [ -n "$RUN" ] || grep -q "\"Action\":\"pass\".*\"Test\":\"$t\"" "$events/predpool.jsonl" || { echo "the tiny-pool test $t skipped or did not run"; failed=1; }
     done
   fi
-  step "migration tests (each on its own empty database)"
+  step "migration tests (each on its own empty database, as an ordinary user: a migration that needs a superuser fails)"
+  psql -h localhost -U postgres -qc "create role ordinary login password 'ordinary_test'"
   tests=$(grep -l PAPERBOAT_MIGRATION_TEST_DATABASE_DSN internal/db/*_test.go | xargs grep -ho '^func Test[A-Za-z0-9_]*' | sed 's/^func //')
   [ -z "$RUN" ] || tests=$(grep -E -- "$RUN" <<<"$tests" || true)
   for t in $tests; do
     n=$((n + 1))
-    psql -h localhost -U postgres -qc "create database lane_migration_${n}_test"
-    PAPERBOAT_MIGRATION_TEST_DATABASE_DSN="postgres://postgres:postgres@localhost:5432/lane_migration_${n}_test?sslmode=disable&statement_timeout=600000" \
+    psql -h localhost -U postgres -qc "create database lane_migration_${n}_test owner ordinary"
+    PAPERBOAT_MIGRATION_TEST_DATABASE_DSN="postgres://ordinary:ordinary_test@localhost:5432/lane_migration_${n}_test?sslmode=disable&statement_timeout=600000" \
       check python3 "$wrapper" --save "$events/migrations.jsonl" go test -race -count=1 -run "^${t}\$" ./internal/db
   done
 }
@@ -224,6 +266,14 @@ cli_extras() {
     # A skipped test passes silently: both must show their PASS line.
     grep -q -- '--- PASS: TestGatewayRealDevServerVite' /tmp/devserver.log && grep -q -- '--- PASS: TestGatewayRealDevServerWebpack' /tmp/devserver.log ||
       { echo "a real dev server test did not pass"; failed=1; }
+    step "forged Paperboat-User-* headers against real Python and Node.js servers"
+    python3 -m venv /tmp/realservers || { apt_install python3-venv; check python3 -m venv /tmp/realservers; }
+    check /tmp/realservers/bin/pip install -q gunicorn==23.0.0 waitress==3.0.2
+    PATH=/tmp/realservers/bin:$PATH run_go realservers --verbose -count=1 -timeout 5m -run '^TestReal' ./internal/hostruntime/appidentity | tee /tmp/realservers.log
+    [ "${PIPESTATUS[0]}" = 0 ] || failed=1
+    for t in PythonServersGetNoForgedNames/gunicorn PythonServersGetNoForgedNames/waitress Python Node Go; do # a skip passes silently
+      grep -q -- "--- PASS: TestReal$t" /tmp/realservers.log || { echo "the real $t server test did not pass"; failed=1; }
+    done
   fi
   [ -z "$RUN" ] || return 0
   # Make room first: the container installs pull images and cross-compile cmd/pb twice, on a disk the -race builds, the root run's
@@ -249,6 +299,8 @@ edge_extras() {
 }
 
 helper_extras() {
+  if wants OneMachine; then step "one machine set up by pbh apply"; check "$root/helper/deploy/test-one-machine.sh"; fi
+  if wants TwoMachines; then step "the console alone on a second machine"; check "$root/helper/deploy/test-two-machines.sh"; fi
   wants DockerEdge || return 0
   step "docker edge handover (local fixture image)"
   docker pull alpine:3.21 >/dev/null
@@ -256,10 +308,37 @@ helper_extras() {
     -run '^(TestDockerEdgeInstallHandsOverWithoutStoppingTheServingContainer|TestDockerEdgeOnlyUpgradeAdoptsRelayAndHandsOverEdge)$' ./internal/containers
 }
 
+install_bun() { # DIR: the bun its package.json names, on CircleCI's bare machine
+  local v; v=$(sed -n 's/.*"packageManager": "bun@\(.*\)".*/\1/p' "$1/package.json")
+  [ -z "${CIRCLECI:-}" ] || curl -fsSL https://bun.sh/install | bash -s "bun-v$v" >/dev/null
+}
+
 bun_module() { # console and admin
-  local v; v=$(sed -n 's/.*"packageManager": "bun@\(.*\)".*/\1/p' "$job/package.json")
-  [ -n "${CIRCLECI:-}" ] && { curl -fsSL https://bun.sh/install | bash -s "bun-v$v" >/dev/null; install_go; } # the console's WASM builds need Go
-  cd "$job" && step "bun install" && check bun install --frozen-lockfile && step "bun run check" && check bun run check
+  install_bun "$job"; [ -z "${CIRCLECI:-}" ] || install_go # the console's WASM builds need Go
+  step "bun install" && check bun install --frozen-lockfile
+  step "check of $job and the shared parts (packages/ui)" && check bun run check --continue=always --filter="./$job"
+  step "formatted (prettier)"; in_dir "$job" bun run format:check; in_dir packages/ui bun run format:check
+  [ -n "${CIRCLECI:-}" ] || return 0 # the browser step: the machine image has none
+  step "$job in a browser" && install_chromium
+  if [ "$job" = admin ]; then in_dir admin node scripts/check-admin.mjs; else console_browser; fi
+}
+
+install_chromium() { # what the scripted browser checks read: PW_MODULE and PW_CHROMIUM
+  check npm install --prefix /tmp/pw playwright-core@1.65.1
+  node /tmp/pw/node_modules/playwright-core/cli.js install --with-deps chromium >/tmp/pw-install.log 2>&1 || tail -n 20 /tmp/pw-install.log
+  export PW_MODULE=/tmp/pw/node_modules/playwright-core/index.mjs
+  PW_CHROMIUM=$(node -e 'import(process.env.PW_MODULE).then((m) => console.log(m.chromium.executablePath()))') || failed=1; export PW_CHROMIUM
+}
+
+console_browser() { # against stub servers, no real one
+  in_dir console bun run terminal:wasm; in_dir console bun run vault:wasm
+  in_dir console node scripts/run-network-checks.mjs
+  in_dir console timeout 600 node scripts/check-regions.mjs # its own stub and console
+  (cd console && exec node scripts/pages-stub.mjs) >/tmp/ci-output/pages-stub.log 2>&1 &
+  (cd console && PAPERBOAT_POSTHOG_KEY=phc_check PAPERBOAT_POSTHOG_HOST=https://stats.example.test PAPERBOAT_SERVER_URL=http://127.0.0.1:4171 \
+    WORKOS_REDIRECT_URI=http://127.0.0.1:3171/auth/callback exec bunx next dev -p 3171) >/tmp/ci-output/console-dev.log 2>&1 &
+  for _ in $(seq 60); do curl -s -o /dev/null --max-time 60 http://127.0.0.1:3171 && break; sleep 1; done
+  ORIGIN=http://127.0.0.1:3171 in_dir console timeout 600 node scripts/check-selfhost-words.mjs
 }
 
 smoke_job() {
@@ -270,9 +349,27 @@ smoke_job() {
 }
 
 status_tests() { # the status Worker's own tests and type check (status/lib/decide.ts holds the rules); a workspace of the root bun.lock
-  local v; v=$(sed -n 's/.*"packageManager": "bun@\(.*\)".*/\1/p' status/package.json)
-  [ -n "${CIRCLECI:-}" ] && curl -fsSL https://bun.sh/install | bash -s "bun-v$v" >/dev/null
-  step "status: bun install, test, check"; check bun install --frozen-lockfile; in_dir status bun run test; in_dir status bun run check
+  install_bun status
+  step "status: bun install, test, check"; check bun install --frozen-lockfile; in_dir status bun run test; in_dir status bun run check; in_dir status bun run format:check
+  [ -n "${CIRCLECI:-}" ] || return 0 # the browser step: the machine image has none
+  step "status: the problems page in a browser"
+  install_chromium
+  in_dir status node dev/check-problems.mjs /tmp/ci-output/shots
+  step "status: build"; in_dir status bun run build
+}
+
+marketing_tests() { # after status_tests, whose bun and `bun install` it uses
+  step "marketing: formatted and type-checked"
+  in_dir marketing bun run format:check
+  PAPERBOAT_SITE_URL=https://www.example.test in_dir marketing bun run check # the config refuses to load without an address
+  [ -n "${CIRCLECI:-}" ] || return 0 # the build reads marketing/.env, which may be someone's own elsewhere
+  step "marketing: build, and check:site with this commit's pb"
+  node marketing/checks/stub-server.mjs & local stub=$!
+  printf '%s\n' PAPERBOAT_API_URL=http://127.0.0.1:18080 PAPERBOAT_SITE_URL=https://www.example.test \
+    PAPERBOAT_SOURCE_URL=http://127.0.0.1:18080/paperboat >marketing/.env
+  in_dir cli go build -o /tmp/site-pb ./cmd/pb
+  in_dir marketing bun run check:status; in_dir marketing bun run build; PB_BIN=/tmp/site-pb in_dir marketing bun run check:site
+  kill "$stub"
 }
 
 policy_job() {
@@ -288,6 +385,8 @@ policy_job() {
   check python3 -m unittest discover -s tools -p test_ci_reuse.py # the job groups' inputs against go.mod, the paths the modules read and continue.yml's jobs
   check python3 -m unittest discover -s tools -p test_ci_shards.py # the e2e cell weights against the Go test's matrix
   check python3 -m unittest discover -s tools -p test_flaky_issues.py
+  check python3 -m unittest discover -s tools -p test_status_alive.py
+  check python3 -m unittest discover -s tools -p test_api_compat.py
   check python3 -m unittest e2e.selftests.test_group e2e.selftests.test_plan e2e.selftests.test_packed e2e.selftests.test_lease e2e.selftests.test_on_demand e2e.selftests.test_poolwatch e2e.selftests.test_core e2e.selftests.test_g19_sweep # the golden harness's group-lease tests and the sweep's tables against the console (8 s; the whole e2e/selftests discover is 743 s)
   check python3 -m unittest discover -s tools -p test_testwrapper.py # builds a tiny fake module with the runner's Go
   check python3 tools/check_domains.py; in_dir tools python3 -m unittest test_check_domains
@@ -296,21 +395,27 @@ policy_job() {
   in_dir tools python3 -m unittest test_check_server_deployed test_check_fleet_deployed
   in_dir tools python3 -m unittest test_console_sourcemaps
   check python3 -m unittest discover -s deploy -p 'test_*.py'
-  apt_install shellcheck; check shellcheck deploy/pgbackrest/backup.sh deploy/test_pgbackrest.sh deploy/test_console_caddy.sh
+  apt_install shellcheck; check shellcheck deploy/pgbackrest/backup.sh deploy/test_pgbackrest.sh deploy/test_selfhost_database.sh deploy/test_selfhost_restore.sh deploy/test_console_caddy.sh deploy/test_console_swap.sh deploy/console-host/swap.sh
   check sh deploy/test_pgbackrest.sh # backup.sh round trip: backups, restore tests, a point-in-time restore (postgres:17 container)
+  check sh deploy/test_selfhost_database.sh # pbh's PostgreSQL, backup places and Garage on real software (Ubuntu and Debian containers)
+  check sh deploy/test_selfhost_restore.sh # a backup of one machine restored onto an empty one: same rows, keys and settings
   check sh deploy/test_console_caddy.sh # the console host's Caddyfile in release.yml's Caddy: adapts, both logs keep no credential
+  check sh deploy/test_console_swap.sh # a console deploy answers every request, and a broken new slot changes nothing
   d=$(ls server/internal/db/migrations | sed -n 's/^\([0-9][0-9]*\)_.*/\1/p' | sort | uniq -d)
   [ -z "$d" ] || { echo "duplicate migration numbers: $d"; failed=1; }
   check python3 -m unittest discover -s tools/probe -p 'test_*.py'; check bash tools/probe/test_probe.sh
   for t in tools/probe/device/test_*.sh; do check sh "$t"; done # the probe device's installer, network and scheduling scripts
   in_dir tools python3 -m unittest test_progress
   status_tests
+  marketing_tests
   check python3 -m unittest discover -s tools/hooks -p 'test_pre_push.py' # builds tiny fake modules with the runner's Go
 }
 
-prepush_job() { # the pre-push hook's build and vet of the changed packages, on a CI machine started for that push
+prepush_job() { # the pre-push hook's checks of the changed packages, on a CI machine started for that push
   install_go
-  step "go build and vet of the push"
+  export STATICCHECK_CACHE=$HOME/.cache/go-build/staticcheck # in the directory the job's cache keeps
+  if grep -q '"OpenAPI types"' .pb-prepush-plan.json; then install_bun console; fi
+  step "build, vet, static analysis and generated files of the push"
   check python3 tools/hooks/pre-push --check-tree @.pb-prepush-plan.json
 }
 
@@ -328,7 +433,8 @@ e2e_job() { # e2e (TestE2ECore, with the PR-06 throughput run when THROUGHPUT is
   cd server || exit 2
   # TestE2ECore takes 22-29 min and CircleCI's free plan ends a job at 60 min, so a retry cannot fit after a late failure and
   # would be killed before the summary and artifacts are saved: no retries, and a go test -timeout that ends the job in time.
-  PB_TESTWRAPPER_MAX_RETRIES=0 PAPERBOAT_E2E_CORE=1 PAPERBOAT_E2E_THROUGHPUT=${THROUGHPUT:+1} python3 "$wrapper" --save "$events/core.jsonl" go test -count=1 -timeout 50m -v -run "${RUN:-^TestE2ECore$}" ./internal/app | tee /tmp/core.log
+  local tags=(); [[ $RUN != *TestE2ECoreEdition* ]] || tags=(-tags coreedition) # the server without server/ee
+  PB_TESTWRAPPER_MAX_RETRIES=0 PAPERBOAT_E2E_CORE=1 PAPERBOAT_E2E_THROUGHPUT=${THROUGHPUT:+1} python3 "$wrapper" --save "$events/core.jsonl" go test -count=1 -timeout 50m -v "${tags[@]}" -run "${RUN:-^TestE2ECore$}" ./ee/e2e | tee /tmp/core.log
   [ "${PIPESTATUS[0]}" = 0 ] || failed=1
   if [ -z "$RUN" ]; then
     grep -q -- '^--- PASS: TestE2ECore ' /tmp/core.log || { echo "TestE2ECore did not pass (skipped or missing)"; failed=1; } # a skipped test exits 0
@@ -405,6 +511,7 @@ junit_results() {
 case $job in
   shared | cli | relay | edge | helper | server) go_module ;;
   console | admin) bun_module ;;
+  core-web) check tools/test-web-images.sh ;; # the core image with both web apps, every page opened against it
   smoke) smoke_job ;;
   policy) policy_job ;;
   prepush) prepush_job ;;

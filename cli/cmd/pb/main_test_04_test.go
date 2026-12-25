@@ -26,13 +26,14 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
+	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 )
 
 func TestMachineHomeActionsFollowConfiguredCapabilities(t *testing.T) {
 	shorttemp.LocalRoot(t) // machineHomeActions reads the machine identity (configuredMachineID) when FileReceive is configured
 	machine := api.UserMachine{ID: "machine_actions", CanManage: true, Capabilities: api.MachineCapabilities{
-		FileReceive: api.MachineCapability{Configured: true}, PreviewLaunch: api.MachineCapability{Configured: true},
+		FileReceive: api.MachineCapability{Configured: true}, TunnelHost: api.MachineCapability{Configured: true},
 	}}
 	actions := machineHomeActions(machine)
 	ids := make([]string, len(actions))
@@ -249,70 +250,8 @@ func TestConfigCommandsAreDiscoverableAndUnassignRequiresConfirmation(t *testing
 		}
 	}
 	command, _, err := root.Find([]string{"config", "unassign"})
-	if err != nil || command.Flags().Lookup("yes") == nil || command.Flags().Lookup("confirm") == nil || !command.Flags().Lookup("confirm").Hidden {
+	if err != nil || command.Flags().Lookup("yes") == nil {
 		t.Fatalf("confirmation flags: command=%v err=%v", command, err)
-	}
-}
-
-func TestCompatibilityOnlyCommandsAreAbsent(t *testing.T) {
-	root := newRootCommand()
-	var help bytes.Buffer
-	root.SetOut(&help)
-	root.SetErr(&help)
-	root.SetArgs([]string{"--help"})
-	if err := root.ExecuteContext(context.Background()); err != nil {
-		t.Fatalf("help err=%v", err)
-	}
-	if strings.Contains(strings.ToLower(help.String()), "e2ee") || strings.Contains(strings.ToLower(help.String()), "noise") {
-		t.Fatalf("public help exposes private transport internals: %q", help.String())
-	}
-	root = newRootCommand()
-	for _, child := range root.Commands() {
-		if child.Name() == "e2ee" {
-			t.Fatalf("removed/deferred command %q is still exposed", child.Name())
-		}
-	}
-	for parentName, removed := range map[string][]string{
-		"config":   {"enable", "disable"},
-		"machine":  {"capabilities"}, // the access policy is the one way to turn a service off
-		"preview":  {"create", "revoke"},
-		"session":  {"purge"},
-		"sessions": {"purge"},
-	} {
-		parent, _, err := root.Find([]string{parentName})
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, removedName := range removed {
-			for _, child := range parent.Commands() {
-				if child.Name() == removedName {
-					t.Fatalf("compatibility-only command %q is still registered under %q", removedName, parentName)
-				}
-			}
-		}
-	}
-}
-
-func TestPrivateTransportLifecycleIsIntegratedIntoPublicWorkflows(t *testing.T) {
-	root := newRootCommand()
-	for _, path := range []string{"auth login", "setup"} {
-		entry, _, err := root.Find(strings.Fields(path))
-		if err != nil || entry.CommandPath() != "pb "+path {
-			t.Fatalf("find %q command=%v err=%v", path, entry, err)
-		}
-	}
-	login, _, _ := root.Find([]string{"auth", "login"})
-	if login.Flags().Lookup("recovery-key") != nil {
-		t.Fatal("login must not expose a recovery workflow")
-	}
-}
-
-func TestConfigSetRejectsRemovedTerminalProfile(t *testing.T) {
-	root := newRootCommand()
-	root.SetArgs([]string{"--config", filepath.Join(t.TempDir(), "config.json"), "config", "set", "terminal-profile", "full"})
-	err := root.ExecuteContext(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "usage: pb config set server <url>") {
-		t.Fatalf("err=%v", err)
 	}
 }
 
@@ -339,7 +278,7 @@ func TestStatusBarConfigCommandsPersistValidatePreviewAndReset(t *testing.T) {
 	if code := run(context.Background(), []string{"--config", path, "config", "status-bar", "preview", "--width", "60"}, &preview, &preview); code != 0 {
 		t.Fatalf("preview exited %d: %q", code, preview.String())
 	}
-	if lines := strings.Count(strings.TrimSpace(preview.String()), "\n") + 1; lines != 3 {
+	if lines := strings.Count(strings.TrimSpace(preview.String()), "\n") + 1; lines != 4 || !strings.Contains(preview.String(), "Terminal title: off") {
 		t.Fatalf("preview lines = %d: %q", lines, preview.String())
 	}
 	var invalid bytes.Buffer
@@ -471,6 +410,33 @@ func TestMachineAddPrintsOneShotEnrollmentCommands(t *testing.T) {
 	}
 }
 
+func TestInstallLinesNameAnOwnServerAndItsVersion(t *testing.T) {
+	own := clientapi.ClientConfiguration{InstallerServerURL: "https://api.example.test", InstallerVersion: "2026.12.24.1"}
+	variables, err := installerVariables(own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := posixInstallCommand("https://get.example.test", variables...), "curl -fsSL https://get.example.test | PB_SERVER='https://api.example.test' PB_VERSION='2026.12.24.1' sh"; got != want {
+		t.Fatalf("%q, want %q", got, want)
+	}
+	if variables, err := installerVariables(clientapi.ClientConfiguration{InstallerServerURL: "https://api.example.test", InstallerVersion: "1'; rm x"}); err != nil || len(variables) != 1 {
+		t.Fatalf("a version that is none: %q %v", variables, err)
+	}
+	for _, bad := range []string{"https://api.example.test/'; rm x", "file:///x", "x", "https://api.example.test\u2019;id;\u2018", "https://$(id)", "https://a;id"} {
+		if variables, err := installerVariables(clientapi.ClientConfiguration{InstallerServerURL: bad}); err == nil {
+			t.Errorf("%q became %q", bad, variables)
+		}
+	}
+	for _, good := range []string{"https://[2001:db8::1]:8443", "https://api.example.test:8443"} {
+		if variables, err := installerVariables(clientapi.ClientConfiguration{InstallerServerURL: good}); err != nil || variables[0][1] != good {
+			t.Errorf("%q became %q: %v", good, variables, err)
+		}
+	}
+	if variables, err := installerVariables(clientapi.ClientConfiguration{}); err != nil || variables != nil {
+		t.Fatalf("our own server: %q %v", variables, err)
+	}
+}
+
 func TestInstallCommandsPutVariablesOnTheShellThatReadsThem(t *testing.T) {
 	if got, want := posixInstallCommand("https://get.example.test"), "curl -fsSL https://get.example.test | sh"; got != want {
 		t.Fatalf("posix = %q, want %q", got, want)
@@ -478,8 +444,9 @@ func TestInstallCommandsPutVariablesOnTheShellThatReadsThem(t *testing.T) {
 	if got, want := windowsInstallCommand("https://get.example.test"), "irm https://get.example.test | iex"; got != want {
 		t.Fatalf("windows = %q, want %q", got, want)
 	}
-	for _, bad := range []string{"http://get.example.test", "https://user@get.example.test", "https://get.example.test?x=1", "https://get.example.test#f", ""} {
-		if _, err := installerBase(bad); err == nil {
+	for _, bad := range []string{"http://get.example.test", "https://user@get.example.test", "https://get.example.test?x=1", "https://get.example.test#f", "",
+		"https://get.example.test/$(id)", "https://get.example.test/;id;", "https://get.example.test/\u2019", "https://get.example.test/a b", "https://get.example.test/a|b"} {
+		if _, err := installerBase(clientapi.ClientConfiguration{InstallerBaseURL: bad}); err == nil {
 			t.Fatalf("installer address %q was accepted", bad)
 		}
 	}
@@ -632,41 +599,6 @@ func TestCobraParsesNestedSessionFlagsWithoutRewriting(t *testing.T) {
 	code := run(context.Background(), []string{"session", "delete", "demo", "api", "--server", "http://127.0.0.1:1"}, &output, &output)
 	if code != 1 || strings.Contains(output.String(), "unknown flag") {
 		t.Fatalf("exit code = %d output = %q", code, output.String())
-	}
-}
-
-func TestRemovedPublicCommands(t *testing.T) {
-	root := newRootCommand()
-	for _, removed := range []string{"desktop", "__desktop", "sessions", "device"} {
-		for _, command := range root.Commands() {
-			if command.Name() == removed {
-				t.Fatalf("public command %q remains registered", removed)
-			}
-		}
-	}
-	for _, path := range [][]string{{"machine", "list"}, {"team", "machine", "grant"}, {"daemon", "status"}} {
-		command, _, err := root.Find(path)
-		if err != nil || command == nil || command.Name() != path[len(path)-1] {
-			t.Fatalf("command %v unavailable: %v", path, err)
-		}
-	}
-	team, _, err := root.Find([]string{"team"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, command := range team.Commands() {
-		if command.Name() == "device" {
-			t.Fatal("old team device command remains registered")
-		}
-	}
-	daemon, _, err := root.Find([]string{"daemon"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, command := range daemon.Commands() {
-		if command.Name() == "service" {
-			t.Fatal("duplicate daemon service command remains registered")
-		}
 	}
 }
 

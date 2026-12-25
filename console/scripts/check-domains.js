@@ -51,7 +51,14 @@
   button("Check now", panel())?.click()
   pass(
     "verification shows live",
-    Boolean(await until(() => /Getting a certificate|Ready/.test(panel()?.innerText ?? ""), 300000)),
+    Boolean(
+      await until(
+        () =>
+          /Getting a certificate/.test(panel()?.innerText ?? "") ||
+          panel()?.querySelector('[aria-label="Ready"]') != null,
+        300000,
+      ),
+    ),
   )
   pass(
     "the certificate covers the domain and every name under it",

@@ -97,6 +97,31 @@ func reciprocalMemberships(a, b Grant, match func(Scope, Scope)) {
 	}
 }
 
+// outdated reports whether b holds a right of a's, in the opposite direction, only at a later generation: whatever moved it
+// has reached b's grant and not a's yet. It says nothing about whether a still has the right.
+func outdated(a, b Grant) bool {
+	type right struct {
+		membershipKey
+		dials bool
+	}
+	of := func(s Scope, dials bool) right {
+		k := keyOf(s)
+		k.generation = 0
+		return right{k, dials}
+	}
+	held := make(map[right]uint64, len(a.Memberships))
+	for _, s := range a.Memberships {
+		r := of(s, s.Direction == "dial")
+		held[r] = max(held[r], s.ResourceGeneration)
+	}
+	for _, s := range b.Memberships {
+		if generation, ok := held[of(s, s.Direction != "dial")]; ok && generation < s.ResourceGeneration {
+			return true
+		}
+	}
+	return false
+}
+
 // networkMember reports whether g holds its own account's mesh membership, which admits relay-control
 // traffic between endpoints of that account.
 func (g Grant) networkMember() bool {

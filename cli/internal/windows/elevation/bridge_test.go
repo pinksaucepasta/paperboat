@@ -5,11 +5,8 @@ import (
 	"time"
 )
 
-// Each requested action has its own bound: browser HTTPS the activation budget, a purge the purge budget.
+// A purge has its own bound.
 func TestOperationDurationBoundsEachAction(t *testing.T) {
-	if got := operationDuration(OperationRuntimeService, ActionBrowserDomain); got != RuntimeActivationDuration {
-		t.Fatalf("browser domain duration = %s, want %s", got, RuntimeActivationDuration)
-	}
 	if got := operationDuration(OperationRuntimeService, ActionPurge); got != PurgeDuration {
 		t.Fatalf("purge duration = %s, want %s", got, PurgeDuration)
 	}

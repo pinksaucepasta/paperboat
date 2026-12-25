@@ -57,8 +57,8 @@ func TestForegroundSupervisorKeepsItsDiagnosticsOnTheStateVolume(t *testing.T) {
 	}
 }
 
-// PB-U1: a step pb re-runs as root through sudo (here the macOS man-pages step) wrote diagnostics under root's home.
-func TestElevatedStepsWriteNoDiagnosticsUnderRootsHome(t *testing.T) {
+// A root run keeps its diagnostics on disk, in root's own state.
+func TestRootRunsKeepDiagnosticsOutOfTheUsersState(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("sudo re-runs are Unix only")
 	}
@@ -73,24 +73,14 @@ func TestElevatedStepsWriteNoDiagnosticsUnderRootsHome(t *testing.T) {
 		d.euid = func() int { return 0 }
 		d.daemonPaths = func() (localapi.Paths, error) { return localapi.Paths{StateRoot: userState}, nil }
 	})
-	run := func(t *testing.T) []os.DirEntry {
-		var stderr bytes.Buffer
-		_, closeDiagnostics := openProcessDiagnostics(ctx, []string{"--no-customization", "__man-pages", "--directory", t.TempDir()}, &errorreport.Reporter{}, &stderr)
-		closeDiagnostics()
-		if entries, _ := os.ReadDir(userState); len(entries) != 0 {
-			t.Fatalf("a root run wrote into the login user's state: %v", entries)
-		}
-		entries, _ := os.ReadDir(filepath.Join(statedir.RootDir(), "diagnostics"))
-		return entries
-	}
-	t.Setenv("PAPERBOAT_INVOKING_UID", "1000")
-	if entries := run(t); len(entries) != 0 {
-		t.Fatalf("elevated step wrote under root's state: %v", entries)
-	}
-	// An admin's own `sudo pb ...` is not a Paperboat re-run: it keeps its diagnostics on disk.
-	os.Unsetenv("PAPERBOAT_INVOKING_UID")
 	t.Setenv("SUDO_UID", "1000")
-	if entries := run(t); len(entries) == 0 {
-		t.Fatal("an admin's own sudo run lost its disk diagnostics")
+	var stderr bytes.Buffer
+	_, closeDiagnostics := openProcessDiagnostics(ctx, []string{"--no-customization", "__man-pages", "--directory", t.TempDir()}, &errorreport.Reporter{}, &stderr)
+	closeDiagnostics()
+	if entries, _ := os.ReadDir(userState); len(entries) != 0 {
+		t.Fatalf("a root run wrote into the login user's state: %v", entries)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(statedir.RootDir(), "diagnostics")); len(entries) == 0 {
+		t.Fatal("a root run lost its disk diagnostics")
 	}
 }

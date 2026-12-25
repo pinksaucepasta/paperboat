@@ -18,9 +18,17 @@ const PILLS = ["verified", "pending", "wrong_address", "missing"]
 export const squash = (text) => text.replace(/\s+/g, " ")
 
 export const liveConfig = () => {
-  const { ORIGIN: origin, DOMAIN: domain, STATE: state, EMAIL: email, PASSWORD_FILE: passwordFile, EXPECT_HEALTH: expect } = process.env
+  const {
+    ORIGIN: origin,
+    DOMAIN: domain,
+    STATE: state,
+    EMAIL: email,
+    PASSWORD_FILE: passwordFile,
+    EXPECT_HEALTH: expect,
+  } = process.env
   if (!origin || !domain) throw new Error("live mode needs ORIGIN and DOMAIN; see the header of scripts/dns-live.mjs")
-  if (!state && !(email && passwordFile)) throw new Error("live mode needs STATE, or EMAIL and PASSWORD_FILE of the test account")
+  if (!state && !(email && passwordFile))
+    throw new Error("live mode needs STATE, or EMAIL and PASSWORD_FILE of the test account")
   if (expect && !HEALTHS.includes(expect)) throw new Error(`EXPECT_HEALTH must be one of ${HEALTHS.join(", ")}`)
   return { origin: origin.replace(/\/+$/, ""), domain: domain.toLowerCase(), state, email, passwordFile, expect }
 }
@@ -46,7 +54,9 @@ export const signedInContext = async (browser, cfg, viewport) => {
   await page.waitForSelector('input[type="password"]', { timeout: 30_000 })
   await page.fill('input[type="password"]', readFileSync(cfg.passwordFile, "utf8").trim())
   await page.keyboard.press("Enter")
-  await page.waitForURL((url) => url.origin === cfg.origin && !/\/(auth|sign-?in)/.test(url.pathname), { timeout: 60_000 })
+  await page.waitForURL((url) => url.origin === cfg.origin && !/\/(auth|sign-?in)/.test(url.pathname), {
+    timeout: 60_000,
+  })
   await page.close()
   return context
 }
@@ -57,9 +67,26 @@ export const openDomainPanel = async (context, cfg) => {
   const seen = []
   page.on("pageerror", (error) => seen.push(`pageerror ${error.message.slice(0, 200)}`))
   await page.goto(`${cfg.origin}/network/domains`, { timeout: 120_000 })
-  const clicked = await page.getByRole("button", { name: cfg.domain, exact: true }).click({ timeout: 60_000 }).then(() => "", (error) => error.message.split("\n")[0])
-  const panel = await page.waitForSelector('[data-slot="sheet-content"]', { timeout: clicked ? 1_000 : 60_000 }).catch(() => null)
-  const why = panel ? "" : `${clicked || "clicked, no panel"} at ${page.url()}: ${squash((await page.locator("body").innerText().catch(() => "")).slice(0, 200))} ${seen.join(", ")}`
+  const clicked = await page
+    .getByRole("button", { name: cfg.domain, exact: true })
+    .click({ timeout: 60_000 })
+    .then(
+      () => "",
+      (error) => error.message.split("\n")[0],
+    )
+  const panel = await page
+    .waitForSelector('[data-slot="sheet-content"]', { timeout: clicked ? 1_000 : 60_000 })
+    .catch(() => null)
+  const why = panel
+    ? ""
+    : `${clicked || "clicked, no panel"} at ${page.url()}: ${squash(
+        (
+          await page
+            .locator("body")
+            .innerText()
+            .catch(() => "")
+        ).slice(0, 200),
+      )} ${seen.join(", ")}`
   return { page, panel, why }
 }
 
@@ -68,19 +95,26 @@ export const readPanel = async (panel) => ({
   text: squash(await panel.innerText()),
   health: await panel.$eval("[data-dns-health]", (e) => e.getAttribute("data-dns-health")).catch(() => null),
   healthText: await panel.$eval("[data-dns-health]", (e) => e.innerText.replace(/\s+/g, " ")).catch(() => ""),
-  pills: await panel.$$eval("[data-dns-record] [data-dns-status]", (e) => e.map((p) => p.getAttribute("data-dns-status"))),
+  pills: await panel.$$eval("[data-dns-record] [data-dns-status]", (e) =>
+    e.map((p) => p.getAttribute("data-dns-status")),
+  ),
   notes: await panel.$$eval("[data-dns-note]", (e) => e.map((n) => n.innerText.replace(/\s+/g, " "))),
-  records: await panel.$$eval("[data-dns-record]", (e) => e.map((r) => ({ purpose: r.getAttribute("data-dns-record"), status: r.querySelector("[data-dns-status]")?.getAttribute("data-dns-status") ?? null }))),
+  records: await panel.$$eval("[data-dns-record]", (e) =>
+    e.map((r) => ({
+      purpose: r.getAttribute("data-dns-record"),
+      status: r.querySelector("[data-dns-status]")?.getAttribute("data-dns-status") ?? null,
+    })),
+  ),
   copies: await panel.$$eval("button[aria-label^='Copy']", (b) => b.length),
   tunnelLinks: await panel.$$eval('a[href^="/tunnels/"]', (a) => [...new Set(a.map((x) => x.getAttribute("href")))]),
-  usesPreview: (await panel.$$('a[href="/previews"]')).length > 0,
 })
 
 // The header badge must agree with the record pills: the real server decides both, the console must not contradict itself.
-export const healthAgreesWithPills = (health, pills) => ({
-  healthy: pills.length > 0 && pills.every((p) => p === "verified"),
-  wrong_address: pills.includes("wrong_address"),
-  missing: pills.includes("missing") && !pills.includes("wrong_address"),
-  checking: pills.includes("pending"),
-})[health] ?? false
+export const healthAgreesWithPills = (health, pills) =>
+  ({
+    healthy: pills.length > 0 && pills.every((p) => p === "verified"),
+    wrong_address: pills.includes("wrong_address"),
+    missing: pills.includes("missing") && !pills.includes("wrong_address"),
+    checking: pills.includes("pending"),
+  })[health] ?? false
 export const knownPills = (pills) => pills.every((p) => PILLS.includes(p))

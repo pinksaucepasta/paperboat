@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
+	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/operationrevocation"
@@ -585,5 +586,41 @@ func TestMachineHearsWhichHeldDeliveriesEndedPostgres(t *testing.T) {
 	}
 	if _, err := edge.UncollectableDeliveries(f.ctx, "env_"+f.suffix, make([]operationrevocation.HeldDelivery, operationrevocation.MaxHeldDeliveries+1)); err == nil {
 		t.Fatal("an unbounded list was accepted")
+	}
+}
+
+// hold_files counts for phones: a team that does not let its machines hold files refuses a new hold, and what already
+// waits is not handed over. The person's own machines hold whatever the team says.
+func TestHoldFilesPolicyCountsForPhonesPostgres(t *testing.T) {
+	f, _, _ := newWorkspaceDescriptorFixture(t)
+	mate := addTeammate(t, f)
+	teamstest.SetMachineAccess(t, f.store, f.teamOne, f.machine, "", "terminal", "files")
+	session := "app_policy_" + f.suffix
+	app := phoneID(session)
+	addCLISession(t, f, session, mate, "app")
+	if _, err := f.service.holdAppDelivery(f.ctx, mate, app, f.machine, "fb_policy", 1, 1, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if may, err := f.service.mayHoldForApp(f.ctx, mate, f.machine); err != nil || !may {
+		t.Fatalf("by default a machine of the team holds = %v, %v", may, err)
+	}
+	if _, err := f.store.SQL().ExecContext(f.ctx, `DELETE FROM paperboat.workspace_policies WHERE team_id=$1`, f.teamOne); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.SQL().ExecContext(f.ctx, `INSERT INTO paperboat.workspace_policies(team_id,version,source,digest) VALUES($1,1,$2,'test')`, f.teamOne, `{"hold_files":"own","rules":[]}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.service.PrepareInboxAppDelivery(f.ctx, mate, app, f.machine); !errors.Is(err, teaminbox.ErrHoldRefused) {
+		t.Errorf("hold on a team machine = %v, want ErrHoldRefused", err)
+	}
+	if list, err := f.service.AppDeliveries(f.ctx, mate, session); err != nil || len(list) != 0 {
+		t.Errorf("the app still lists %+v, %v", list, err)
+	}
+	var left int
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.phone_deliveries WHERE phone_id=$1`, app).Scan(&left); err != nil || left != 0 {
+		t.Errorf("%d deliveries are left, %v", left, err)
+	}
+	if may, err := f.service.mayHoldForApp(f.ctx, f.account, f.machine); err != nil || !may {
+		t.Errorf("the owner's own machine holds = %v, %v", may, err)
 	}
 }

@@ -24,7 +24,12 @@ export type CloseCode =
   | "stalled"
   | "protocol"
 
-export type CloseOutcome = { phase: TerminalPhase | "reconnect"; message: string; silent?: boolean; immediate?: boolean }
+export type CloseOutcome = {
+  phase: TerminalPhase | "reconnect"
+  message: string
+  silent?: boolean
+  immediate?: boolean
+}
 
 export const terminalCloseCodes: Readonly<Record<CloseCode, CloseOutcome>> = {
   no_access: { phase: "denied", message: "You do not have access to this terminal. Ask its owner." },
@@ -33,7 +38,7 @@ export const terminalCloseCodes: Readonly<Record<CloseCode, CloseOutcome>> = {
   revoked: { phase: "reconnect", message: "", silent: true },
   ended: { phase: "closed", message: "This terminal has ended." },
   expired: { phase: "reconnect", message: "", silent: true },
-  limit: { phase: "limit", message: "Your plan's browser terminal limit is reached. Close one or change plan." },
+  limit: { phase: "limit", message: "The browser terminal limit is reached. Close one." },
   too_many_pending: { phase: "reconnect", message: "Too many terminals are opening at once. Retrying shortly." },
   machine_unavailable: {
     phase: "reconnect",

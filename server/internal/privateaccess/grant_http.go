@@ -29,7 +29,7 @@ func bindGrantIssue(r GrantIssueRequest, identity Identity) Request {
 		AccountID: identity.AccountID, ResourceKind: r.ResourceKind, ResourceID: r.ResourceID,
 		RouteID: r.RouteID, Audience: r.Audience, MachineID: identity.MachineID,
 		SessionID: identity.SessionID, InstallationGeneration: identity.InstallationGeneration, ExpiresAt: r.ExpiresAt, Nonce: r.Nonce,
-		OperationID: r.OperationID, ConnectorID: r.ConnectorID, CarrierSessionID: r.CarrierSessionID,
+		ConnectorID: r.ConnectorID, CarrierSessionID: r.CarrierSessionID,
 		RouteGeneration: r.RouteGeneration, ProcessGeneration: r.ProcessGeneration,
 		ConfigGeneration: r.ConfigGeneration, SessionGeneration: r.SessionGeneration,
 		AssignmentGeneration: r.AssignmentGeneration, EdgeNodeID: r.EdgeNodeID, EdgeProcessEpoch: r.EdgeProcessEpoch,

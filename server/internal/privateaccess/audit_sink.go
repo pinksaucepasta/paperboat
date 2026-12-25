@@ -22,7 +22,7 @@ func (s AuditWriterSink) Record(ctx context.Context, record AuditRecord) error {
 	if eventType == "" {
 		eventType = "private_access.denied"
 		if record.Allowed {
-			eventType = "private_access.allowed"
+			eventType = "private_access.used"
 		}
 	}
 	resourceType := record.ResourceKind
@@ -34,7 +34,6 @@ func (s AuditWriterSink) Record(ctx context.Context, record AuditRecord) error {
 		"machine_id":      record.MachineID,
 		"session_id":      record.SessionID,
 		"route_id":        record.RouteID,
-		"operation_id":    record.OperationID,
 		"connector_id":    record.ConnectorID,
 		"carrier_session": record.CarrierSessionID,
 		"protocol":        record.Protocol,

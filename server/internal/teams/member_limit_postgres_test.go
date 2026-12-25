@@ -37,4 +37,12 @@ func TestPostgresTeamRefusesTheMemberOverTheLimit(t *testing.T) {
 	if err := capacityFor("someone-new"); !errors.Is(err, ErrLimit) {
 		t.Fatalf("with %d members the next one: %v, want ErrLimit", MaximumMembers(), err)
 	}
+	// A removed member counts neither towards the limit nor in the number people see.
+	f.exec(`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, f.team, prefix+"_last")
+	if err := capacityFor("someone-new"); err != nil {
+		t.Fatalf("the place of a removed member: %v", err)
+	}
+	if got, err := f.service.Get(f.ctx, f.owner, f.team); err != nil || got.MemberCount != MaximumMembers()-1 {
+		t.Fatalf("member count %d %v, want %d", got.MemberCount, err, MaximumMembers()-1)
+	}
 }

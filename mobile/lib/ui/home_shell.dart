@@ -6,6 +6,7 @@ import '../core/models.dart';
 import '../state/app_models.dart';
 import '../theme/motion.dart';
 import '../theme/space.dart';
+import '../widgets/search_field.dart';
 import '../widgets/copy.dart';
 import '../widgets/drawer_swipe.dart';
 import '../widgets/fade_on_change.dart';
@@ -50,6 +51,8 @@ class _HomeShellState extends State<HomeShell> {
     _models.files.addListener(_files);
     _models.workspace.addListener(_workspace);
     _models.filesWanted.addListener(_openFiles);
+    _models.serverLink.addListener(_refuseServerLink);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refuseServerLink());
     _generation = _models.workspace.generation;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // Said when the app started over in another account (after a sign-out the server did not hear of).
@@ -65,6 +68,7 @@ class _HomeShellState extends State<HomeShell> {
     _models.files.removeListener(_files);
     _models.workspace.removeListener(_workspace);
     _models.filesWanted.removeListener(_openFiles);
+    _models.serverLink.removeListener(_refuseServerLink);
     _search.dispose();
     super.dispose();
   }
@@ -91,6 +95,14 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   /// A file notification was tapped: Files, whatever was open.
+  /// A server link while signed in: the account stays on its own server, so say what to do.
+  void _refuseServerLink() {
+    final address = _models.serverLink.value;
+    if (address == null || !mounted) return;
+    _models.serverLink.value = null;
+    showMessage(context, 'Sign out before using $address.');
+  }
+
   void _openFiles() {
     if (!mounted || !_models.filesWanted.value) return;
     _models.filesWanted.value = false;
@@ -175,13 +187,21 @@ class _HomeShellState extends State<HomeShell> {
       ? null
       : ListenableBuilder(
           listenable: _models.files,
-          builder: (context, _) => IconButton(
-            tooltip: MaterialLocalizations.of(context).openAppDrawerTooltip,
-            onPressed: () => _scaffold.currentState?.openDrawer(),
-            icon: Badge(
-              isLabelVisible: _models.files.waiting > 0,
-              smallSize: 8,
-              child: const Icon(Icons.menu),
+          // Its icon and the text after it sit where a search box's do.
+          builder: (context, _) => Padding(
+            padding: const EdgeInsets.only(left: Space.x1),
+            child: IconButton(
+              tooltip: MaterialLocalizations.of(context).openAppDrawerTooltip,
+              onPressed: () => _scaffold.currentState?.openDrawer(),
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+              icon: Transform.translate(
+                offset: const Offset(2, 0),
+                child: Badge(
+                  isLabelVisible: _models.files.waiting > 0,
+                  smallSize: 8,
+                  child: const Icon(Icons.menu, size: 20),
+                ),
+              ),
             ),
           ),
         );
@@ -208,17 +228,20 @@ class _HomeShellState extends State<HomeShell> {
                 hintText: workspace?.kind == 'team'
                     ? 'Search machines in ${workspace!.name}'
                     : 'Search machines',
-                elevation: const WidgetStatePropertyAll(0),
                 textInputAction: TextInputAction.search,
-                leading: _menu(pinned) ?? const Icon(Icons.search),
+                leading: _menu(pinned) ?? const SearchIcon(),
                 trailing: [
                   if (_search.text.isNotEmpty)
                     IconButton(
                       tooltip: 'Clear search',
                       onPressed: _search.clear,
-                      icon: const Icon(Icons.close),
+                      icon: const Icon(Icons.close, size: 20),
                     ),
-                  _avatar(),
+                  // 20 from the edge, as the icon on the other side.
+                  Padding(
+                    padding: const EdgeInsets.only(right: 10),
+                    child: _avatar(),
+                  ),
                 ],
               );
             },
@@ -276,7 +299,6 @@ class _HomeShellState extends State<HomeShell> {
       onAllTerminals: () => _show(Destination.terminals),
     ),
     Destination.terminals => const TerminalsList(),
-    Destination.previews => const PreviewsList(),
     Destination.tunnels => const TunnelsList(),
     Destination.files => const FilesScreen(),
     Destination.usage => const UsageScreen(),
@@ -362,6 +384,8 @@ class _HomeShellState extends State<HomeShell> {
                 : const OfflineBanner(),
           ),
           if (_models.session.updateRequired) const UpdateBanner(),
+          if (_models.session.maintenance case final m?)
+            MaintenanceBanner(text: m.text, expectedEnd: m.expectedEnd),
           Expanded(
             child: DrawerSwipe(
               child: Center(
