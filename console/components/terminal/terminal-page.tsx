@@ -69,7 +69,7 @@ import {
   BreadcrumbList,
   BreadcrumbPage,
   BreadcrumbSeparator,
-} from "@/components/ui/breadcrumb"
+} from "@/components/breadcrumb"
 import { Button } from "@/components/button"
 import {
   DropdownMenu,
@@ -80,10 +80,11 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+} from "@/components/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ErrorMessage } from "@/components/error-reference"
+import { TextButton } from "@/components/text-button"
 import { setWorkspace } from "@/lib/workspace"
 
 /**
@@ -490,13 +491,14 @@ export function TerminalRoom({
               {!over && (
                 <>
                   <span className="mx-1.5 h-5 w-px bg-border" aria-hidden />
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
                     onClick={() => setPeopleOpen(!peopleOpen)}
                     aria-pressed={peopleOpen}
                     aria-label={`People (${people?.length ?? 0})`}
                     className={cn(
-                      "flex h-8 items-center gap-1.5 rounded-md px-1 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30 sm:pr-2.5",
+                      "gap-1.5 border-0 px-1 text-sm font-normal hover:bg-accent active:not-aria-[haspopup]:translate-y-0 sm:pr-2.5 dark:hover:bg-accent",
                       peopleOpen && "bg-accent",
                       !people?.length && "px-2.5",
                     )}
@@ -515,7 +517,7 @@ export function TerminalRoom({
                       <UsersIcon className="size-4" />
                     )}
                     <span className="text-muted-foreground tabular-nums">{people?.length ?? 0}</span>
-                  </button>
+                  </Button>
                 </>
               )}
             </div>
@@ -649,15 +651,14 @@ function PaneTitle({
     >
       <span className="min-w-0 flex-1 truncate">{name}</span>
       {watching && <span className="shrink-0">Watching only</span>}
-      <button
-        type="button"
+      <TextButton
         aria-label={`Close ${name} pane`}
         title="Close pane. The shell keeps running."
         onClick={onClose}
         className="shrink-0 rounded-sm p-1 outline-none hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring/30"
       >
         <XIcon className="size-3" />
-      </button>
+      </TextButton>
     </div>
   )
 }

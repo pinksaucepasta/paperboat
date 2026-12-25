@@ -1,20 +1,22 @@
-import { CaretUpDownIcon } from "@phosphor-icons/react/dist/ssr"
-import { cn } from "@/lib/utils"
+"use client"
 
-/** The browser's own select (its picker suits phones and screen readers), drawn like the other fields. */
-export function NativeSelect({ className, children, ...props }: React.ComponentProps<"select">) {
+import { CaretUpDownIcon } from "@phosphor-icons/react"
+import { cn } from "cn"
+
+import { NativeSelect as UiNativeSelect } from "@/components/ui/native-select"
+
+/** shadcn's native select (its picker suits phones and screen readers) at the controls' height, with our fields' caret. */
+export function NativeSelect({ className, ...props }: React.ComponentProps<typeof UiNativeSelect>) {
   return (
-    <span className={cn("relative flex", className)}>
-      <select
-        className="h-8 w-full min-w-0 appearance-none truncate rounded-md border border-input bg-input/20 pr-7 pl-2.5 text-xs/relaxed outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:opacity-50 dark:bg-input/30 [&>option]:bg-popover [&>option]:text-popover-foreground"
+    <div className={cn("relative flex", className)}>
+      <UiNativeSelect
+        className="w-full [&_option]:bg-popover [&_option]:text-popover-foreground [&>select]:h-8 [&>select]:truncate [&>select]:pr-7 [&>select]:pl-2.5 [&>select]:transition-none dark:[&>select]:hover:bg-input/30 [&>svg]:hidden"
         {...props}
-      >
-        {children}
-      </select>
+      />
       <CaretUpDownIcon
         aria-hidden
         className="pointer-events-none absolute top-1/2 right-2 size-3.5 -translate-y-1/2 text-muted-foreground"
       />
-    </span>
+    </div>
   )
 }

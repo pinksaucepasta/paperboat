@@ -36,6 +36,7 @@ import { Button } from "@/components/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { Label } from "@/components/label"
 
 /** Settings → AI agents: the agents connected to your account, what each may change, and how to connect another. */
 export function Agents() {
@@ -196,7 +197,7 @@ function Permissions({ client, onClose }: { client: McpClient; onClose: () => vo
             <fieldset className="flex flex-col gap-1" disabled={save.isPending}>
               <legend className="sr-only">What {name} may do</legend>
               {sets.map((set) => (
-                <label key={set.id} className="flex min-h-11 cursor-pointer items-start gap-3 py-1.5 text-sm">
+                <Label key={set.id} className="flex min-h-11 cursor-pointer items-start gap-3 py-1.5 text-sm">
                   <Checkbox
                     className="mt-0.5"
                     checked={held.includes(set.id)}
@@ -208,7 +209,7 @@ function Permissions({ client, onClose }: { client: McpClient; onClose: () => vo
                     <span className="block font-medium">{set.title}</span>
                     <span className="block text-muted-foreground">{set.allows}</span>
                   </span>
-                </label>
+                </Label>
               ))}
             </fieldset>
             <div className="flex flex-col gap-2 border-t border-divider pt-4 text-sm text-muted-foreground">

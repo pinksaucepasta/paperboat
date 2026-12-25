@@ -13,6 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Label } from "@/components/label"
 
 /**
  * Who in the team may open or manage this tunnel: one row per member with their permissions
@@ -131,7 +132,7 @@ function GiveAccess({
           <ul className="flex flex-col gap-2.5">
             {grantPermissions.tunnel.map((entry) => (
               <li key={entry.id}>
-                <label className="flex cursor-pointer items-center gap-2.5 text-sm">
+                <Label className="flex cursor-pointer items-center gap-2.5 text-sm">
                   <Checkbox
                     checked={chosen.includes(entry.id)}
                     onCheckedChange={(on) =>
@@ -139,7 +140,7 @@ function GiveAccess({
                     }
                   />
                   {entry.label}
-                </label>
+                </Label>
               </li>
             ))}
           </ul>

@@ -43,6 +43,7 @@ import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
 import { NewMachineAccess } from "@/components/team/new-machine-access"
 import { ErrorMessage } from "@/components/error-reference"
+import { TextButton } from "@/components/text-button"
 import { useShellState } from "@/lib/use-shell-state"
 
 /** The Machines page's Add machine button and its window. */
@@ -146,9 +147,9 @@ function AddMachineChoices({
         </Link>
       )}
       {workspace.kind === "team" && (
-        <button type="button" onClick={onShare} className={quietLink}>
+        <TextButton onClick={onShare} className={quietLink}>
           Share a machine you already have
-        </button>
+        </TextButton>
       )}
     </div>
   )
@@ -292,13 +293,12 @@ function AddMachine({
               onRetry={() => start.mutate({ workspace })}
             />
           )}
-          <button
-            type="button"
+          <TextButton
             onClick={onTogglePlain}
             className="shrink-0 underline-offset-4 hover:text-foreground hover:underline"
           >
             {plain ? "Use a pairing command" : "Approve in browser instead"}
-          </button>
+          </TextButton>
         </div>
       </div>
 
@@ -358,9 +358,9 @@ function EnrollmentStatus({
     return (
       <span className="flex items-center gap-2">
         {state === "expired" ? "This command expired." : "Pairing did not finish."}
-        <button type="button" onClick={onRetry} className="text-foreground underline-offset-4 hover:underline">
+        <TextButton onClick={onRetry} className="text-foreground underline-offset-4 hover:underline">
           New command
-        </button>
+        </TextButton>
       </span>
     )
   }

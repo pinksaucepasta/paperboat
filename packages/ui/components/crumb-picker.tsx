@@ -55,4 +55,4 @@ export function FieldPickerTrigger({ children }: { children: React.ReactNode }) 
 }
 
 /** Picker rows mark the current item by weight; cmdk's own check follows the highlight instead. */
-export const pickerOption = "[&_[data-slot=command-check]]:hidden"
+export const pickerOption = "[&>svg:last-child]:hidden"

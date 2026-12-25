@@ -7,13 +7,26 @@ import {
   AlertDialogCancel as UiAlertDialogCancel,
   AlertDialogContent as UiAlertDialogContent,
 } from "@/components/ui/alert-dialog"
+import { useReturnFocus } from "@/hooks/use-return-focus"
 
 export * from "@/components/ui/alert-dialog"
 
 /** shadcn's alert dialog, shaped like our dialog, its two buttons as our Button draws them. */
-export function AlertDialogContent({ className, ...props }: React.ComponentProps<typeof UiAlertDialogContent>) {
+export function AlertDialogContent({
+  className,
+  children,
+  ...props
+}: React.ComponentProps<typeof UiAlertDialogContent>) {
+  const { popup, mark } = useReturnFocus()
   return (
-    <UiAlertDialogContent className={cn("grid-cols-1 gap-4 rounded-lg", className as string | undefined)} {...props} />
+    <UiAlertDialogContent
+      className={cn("grid-cols-1 gap-4 rounded-lg", className as string | undefined)}
+      {...popup}
+      {...props}
+    >
+      {mark}
+      {children}
+    </UiAlertDialogContent>
   )
 }
 

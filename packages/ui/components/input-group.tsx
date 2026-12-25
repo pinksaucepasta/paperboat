@@ -19,7 +19,7 @@ export function InputGroupAddon({
   ...props
 }: React.ComponentProps<typeof UiInputGroupAddon>) {
   const edge = align === "inline-start" ? "pl-2.5" : align === "inline-end" ? "pr-2.5" : undefined
-  return <UiInputGroupAddon align={align} className={cn(edge, className)} {...props} />
+  return <UiInputGroupAddon align={align} className={cn("**:data-[slot=kbd]:rounded-sm", edge, className)} {...props} />
 }
 
 export function InputGroupInput({ className, ...props }: React.ComponentProps<typeof UiInputGroupInput>) {

@@ -12,7 +12,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+} from "@/components/dropdown-menu"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/input-group"
 
 /** A name under a domain; `domain` is "" for the one Paperboat gives. */

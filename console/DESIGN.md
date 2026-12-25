@@ -82,6 +82,9 @@ The brand guidelines live in the Paper file "Intuitive zephyr", page "Brand guid
   checks of both apps fail on another height or a label on two lines.
 - **shadcn's files are never edited** (`packages/ui/components/ui`). What we add is a thin wrapper of the same name in
   `packages/ui/components`, which everything imports; a size is chosen where it is used (`lg` by default, `icon-lg` for a square button).
+  A button inside a line of text, a chip or a field is `TextButton`; a checkbox's or setting's label is `Label`
+  (`packages/ui/components/label.tsx`). `packages/ui/components/sidebar.tsx` is our own, made from shadcn's: that one's Ctrl+B is tmux's.
+  The `core-web` CI job compares shadcn's files with `packages/ui/shadcn.sha256` and says how to refresh that list.
 - **Empty states.** A list that has never had items uses `Empty` (`className="py-16"`, icon, title,
   one line, the action). A search or filter with no matches is one muted centered line in the table.
 - **Load errors.** A list or page that couldn't load shows `LoadError` (`packages/ui/components/load-error.tsx`):

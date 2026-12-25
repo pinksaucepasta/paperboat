@@ -41,6 +41,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/button"
 import { Input } from "@/components/input"
 import { SheetHeader, SheetTitle } from "@/components/sheet"
+import { TextButton } from "@/components/text-button"
 
 /** Asks the publishing machine to wake a host (Wake-on-LAN). `told`: say so in a toast, where no panel shows what follows. */
 export function useWake(service: Service, told = false) {
@@ -79,14 +80,13 @@ export function ServicePanel({
     <>
       <SheetHeader className="gap-1 border-b border-divider p-6 pr-14">
         {host && (
-          <button
-            type="button"
+          <TextButton
             onClick={() => setHost(null)}
             className="-ml-1 flex w-fit items-center gap-1 rounded-sm text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
           >
             <CaretLeftIcon className="size-3.5" />
             {service.name}
-          </button>
+          </TextButton>
         )}
         <SheetTitle className="truncate text-base">{host ? host.name || host.ip : service.name}</SheetTitle>
         <p className="text-sm text-muted-foreground">
@@ -293,15 +293,14 @@ function Ports({ service }: { service: Service }) {
             <Badge key={entry} variant="outline" className="h-6 gap-1 font-mono text-code font-normal">
               {entry}
               {service.can_manage && (
-                <button
-                  type="button"
+                <TextButton
                   aria-label={`Remove port ${entry}`}
                   disabled={change.isPending}
                   onClick={() => change.mutate({ remove_ports: [entry] })}
                   className="-mr-1 rounded-sm p-0.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
                 >
                   <XIcon className="size-3" />
-                </button>
+                </TextButton>
               )}
             </Badge>
           ))}

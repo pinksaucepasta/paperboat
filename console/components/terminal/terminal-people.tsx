@@ -19,7 +19,7 @@ import {
   AlertDialogTitle,
 } from "@/components/alert-dialog"
 import { Button } from "@/components/button"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/dropdown-menu"
 import { ErrorMessage } from "@/components/error-reference"
 
 export const roleLabels = { owner: "Owner", interactive: "Can type", viewer: "Watching" } as const

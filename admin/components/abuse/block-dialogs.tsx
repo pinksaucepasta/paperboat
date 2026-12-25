@@ -5,6 +5,7 @@ import { ActionDialog } from "@/components/action-dialog"
 import { futureTime, TextField, UntilField } from "@/components/fields"
 import type { DialogControl } from "@/components/row-menu"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Label } from "@/components/label"
 import { operatorAction, useApiQuery, type Data } from "@/lib/api"
 import { mails } from "@/lib/customers"
 import { useNow } from "@/lib/use-now"
@@ -46,9 +47,9 @@ export function BlockAddressDialog({
         })
       }
     >
-      <label className="flex items-center gap-2 text-sm">
+      <Label className="flex items-center gap-2 text-sm">
         <Checkbox checked={legal} onCheckedChange={(v) => setLegal(v === true)} />A court or authority asked for it
-      </label>
+      </Label>
     </ActionDialog>
   )
 }

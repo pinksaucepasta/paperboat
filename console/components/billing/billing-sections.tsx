@@ -28,6 +28,7 @@ import { Input } from "@/components/input"
 import { PurchaseTerms, usePurchaseTerms } from "@/components/billing/purchase-terms"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { ErrorMessage } from "@/components/error-reference"
+import { Label } from "@/components/label"
 import { useShellState } from "@/lib/use-shell-state"
 
 const gigabyte = 1e9
@@ -238,7 +239,7 @@ export function TopUps({ workspace, billing }: { workspace: Workspace; billing: 
           >
             <MinusIcon />
           </Button>
-          <label className="flex items-center gap-1.5">
+          <Label className="flex items-center gap-1.5">
             <Input
               type="number"
               aria-label="Gigabytes"
@@ -253,7 +254,7 @@ export function TopUps({ workspace, billing }: { workspace: Workspace; billing: 
               }}
             />
             <span className="text-muted-foreground">GB</span>
-          </label>
+          </Label>
           <Button
             variant="outline"
             size="icon-lg"

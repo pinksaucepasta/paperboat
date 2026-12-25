@@ -44,7 +44,7 @@ export const pages = [
     "problems-watched",
     "/overview?tab=problems",
     async (p) => {
-      for (const s of await p.locator("[data-watched] summary").all()) await s.click()
+      for (const s of await p.locator("[data-watched] > button").all()) await s.click()
     },
   ],
   ["problems-status", "/overview?tab=status"],

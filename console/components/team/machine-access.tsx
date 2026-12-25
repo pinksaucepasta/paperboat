@@ -13,6 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { ErrorMessage } from "@/components/error-reference"
+import { Label } from "@/components/label"
 import { Table } from "@/components/data-table"
 
 type Grant = NonNullable<Team["machine_grants"]>[number]
@@ -208,7 +209,7 @@ export function AccessForm({
       <ul className="flex flex-col gap-3">
         {machineCapabilities.map((capability) => (
           <li key={capability.id}>
-            <label className="flex cursor-pointer items-start gap-2.5 text-sm">
+            <Label className="flex cursor-pointer items-start gap-2.5 text-sm">
               <Checkbox
                 className="mt-0.5"
                 checked={checked.includes(capability.id)}
@@ -228,7 +229,7 @@ export function AccessForm({
                   </span>
                 )}
               </span>
-            </label>
+            </Label>
           </li>
         ))}
       </ul>

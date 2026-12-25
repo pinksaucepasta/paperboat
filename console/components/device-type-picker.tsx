@@ -11,7 +11,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+} from "@/components/dropdown-menu"
 import { DeviceIcon } from "@/components/device-icon"
 import { automaticLabel, DEVICE_KINDS, DEVICE_LOGOS, deviceLabel } from "@/lib/device-type"
 

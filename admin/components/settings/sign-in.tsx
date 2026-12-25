@@ -14,6 +14,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, operatorAction, useApiQuery, type Data, type Schemas } from "@/lib/api"
 import { teamName } from "@/components/links"
+import { Label } from "@/components/label"
 import { entries } from "@/lib/sign-in-rules"
 
 type Settings = Data<"/v1/admin/settings/sign-in">
@@ -171,10 +172,10 @@ function JoinDialog({
       />
       <ChoiceField label="Who can create teams" value={creation} onChange={setCreation} options={optionsOf(creators)} />
       {asked && (
-        <label className="flex items-start gap-2 text-sm">
+        <Label className="flex items-start gap-2 text-sm">
           <Checkbox checked={confirmed} onCheckedChange={(on) => setConfirmed(on === true)} />
           <span>{asked}</span>
-        </label>
+        </Label>
       )}
     </ActionDialog>
   )

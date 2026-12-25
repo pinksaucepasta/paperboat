@@ -41,6 +41,8 @@ import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
 import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { ErrorMessage } from "@/components/error-reference"
+import { Label } from "@/components/label"
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { useShellState } from "@/lib/use-shell-state"
 
 type Mode = "full" | "limited"
@@ -261,26 +263,25 @@ const modes = [
 
 function ModeChoice({ value, onChange }: { value: Mode | null; onChange: (mode: Mode) => void }) {
   return (
-    <div role="radiogroup" aria-label="Access" className="grid gap-2 sm:grid-cols-2">
+    <RadioGroup
+      aria-label="Access"
+      className="gap-2 sm:grid-cols-2"
+      value={value}
+      onValueChange={(mode) => mode && onChange(mode)}
+    >
       {modes.map(({ mode, title, detail }) => (
-        <label
+        <Label
           key={mode}
           className="flex cursor-pointer items-start gap-3 surface rounded-lg p-4 text-sm transition-colors hover:bg-accent has-checked:bg-accent has-focus-visible:ring-2 has-focus-visible:ring-ring/30"
         >
-          <input
-            type="radio"
-            name="token-access"
-            className="mt-0.5 size-4 shrink-0 accent-primary outline-none"
-            checked={value === mode}
-            onChange={() => onChange(mode)}
-          />
+          <RadioGroupItem value={mode} className="mt-0.5" />
           <span className="flex flex-col gap-0.5">
             <span className="font-medium">{title}</span>
             <span className="text-muted-foreground">{detail}</span>
           </span>
-        </label>
+        </Label>
       ))}
-    </div>
+    </RadioGroup>
   )
 }
 
@@ -310,24 +311,22 @@ function MachinesBlock({
   ]
   return (
     <Block title="Machines" id={labelId} problem={problem}>
-      <div role="radiogroup" aria-label="Machines" className="flex flex-col gap-2 text-sm">
+      <RadioGroup
+        aria-label="Machines"
+        className="flex flex-col gap-2 text-sm"
+        value={form.machines}
+        onValueChange={(machines) => onChange({ machines })}
+      >
         {choices.map((choice) => (
-          <label
+          <Label
             key={choice.id}
             className={`flex items-center gap-3 ${choice.disabled ? "text-muted-foreground" : "cursor-pointer"}`}
           >
-            <input
-              type="radio"
-              name="token-machines"
-              className="size-4 accent-primary"
-              checked={form.machines === choice.id}
-              disabled={choice.disabled}
-              onChange={() => onChange({ machines: choice.id })}
-            />
+            <RadioGroupItem value={choice.id} disabled={choice.disabled} />
             {choice.label}
-          </label>
+          </Label>
         ))}
-      </div>
+      </RadioGroup>
       {form.machines === "selected" && (
         <div className="pl-7">
           <TokenMachines
@@ -395,16 +394,16 @@ function PermissionList({ actions, onChange }: { actions: string[]; onChange: (a
   const row = "flex min-h-12 cursor-pointer items-center gap-3 border-b border-divider py-2 text-sm hover:bg-surface"
   return (
     <div className="grid border-t border-divider lg:grid-cols-2 lg:gap-x-8">
-      <label className={`${row} lg:col-span-2`}>
+      <Label className={`${row} lg:col-span-2`}>
         <Checkbox
           checked={all}
           indeterminate={actions.length > 0 && !all}
           onCheckedChange={(on) => onChange(on ? [...machineActions] : [])}
         />
         <span className="font-medium">Select all</span>
-      </label>
+      </Label>
       {machineActions.map((action) => (
-        <label key={action} className={row}>
+        <Label key={action} className={row}>
           <Checkbox
             aria-label={actionLabels[action]}
             checked={actions.includes(action)}
@@ -414,7 +413,7 @@ function PermissionList({ actions, onChange }: { actions: string[]; onChange: (a
             <span className="font-medium">{actionLabels[action]}</span>
             <span className="text-muted-foreground">{permissionDetails[action]}</span>
           </span>
-        </label>
+        </Label>
       ))}
     </div>
   )

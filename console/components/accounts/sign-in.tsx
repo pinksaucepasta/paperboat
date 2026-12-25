@@ -14,6 +14,7 @@ import { ProviderButtons } from "@/components/provider-buttons"
 import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { TextButton } from "@/components/text-button"
 
 type View = "sign_in" | "sign_up" | "forgot"
 
@@ -107,18 +108,17 @@ function SignInForm({
       {(options.password || options.registrations !== "off") && (
         <div className="flex flex-wrap justify-between gap-2 text-sm">
           {options.password && (
-            <button
-              type="button"
+            <TextButton
               className="text-muted-foreground hover:text-foreground hover:underline"
               onClick={() => go("forgot")}
             >
               Forgot password?
-            </button>
+            </TextButton>
           )}
           {options.password && options.registrations !== "off" && (
-            <button type="button" className="font-medium hover:underline" onClick={() => go("sign_up")}>
+            <TextButton className="font-medium hover:underline" onClick={() => go("sign_up")}>
               Create account
-            </button>
+            </TextButton>
           )}
         </div>
       )}

@@ -8,6 +8,7 @@ import { BannerPreview, BellPreview } from "@/components/announcements/preview"
 import { ChoiceField, LongField, optionsOf, TextField } from "@/components/fields"
 import type { DialogControl } from "@/components/row-menu"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Label } from "@/components/label"
 import { operatorAction, type Schemas } from "@/lib/api"
 import { useNow } from "@/lib/use-now"
 
@@ -120,10 +121,10 @@ function ConsoleDialog({
             onChange={setSeverity}
             options={optionsOf({ info: "Information", warning: "Warning", critical: "Urgent" })}
           />
-          <label className="flex items-center gap-2 text-sm">
+          <Label className="flex items-center gap-2 text-sm">
             <Checkbox checked={dismissible} onCheckedChange={(v) => setDismissible(v === true)} />
             Users can close it
-          </label>
+          </Label>
         </>
       )}
       <div className="grid gap-4 sm:grid-cols-2">

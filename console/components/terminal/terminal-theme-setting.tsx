@@ -7,7 +7,8 @@ import { ErrorMessage } from "@/components/error-reference"
 import { Section, SettingRow } from "@/components/section"
 import { TerminalThemeItems, TerminalThemeSwatch } from "@/components/terminal/terminal-theme-menu"
 import { Button } from "@/components/button"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/dropdown-menu"
+import { TextButton } from "@/components/text-button"
 
 const nameOf = (id: string) => terminalThemes.find((theme) => theme.id === id)?.name ?? "Automatic"
 
@@ -27,13 +28,12 @@ export function TerminalThemeSection() {
           ) : (
             <>
               This browser uses {nameOf(choice)}.{" "}
-              <button
-                type="button"
-                className="underline underline-offset-2 hover:text-foreground"
+              <TextButton
+                className="underline underline-offset-2 hover:text-foreground hover:underline"
                 onClick={() => choose(null)}
               >
                 Use account default
-              </button>
+              </TextButton>
             </>
           )
         }

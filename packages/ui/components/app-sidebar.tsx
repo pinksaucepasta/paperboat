@@ -15,7 +15,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   useSidebar,
-} from "@/components/ui/sidebar"
+} from "@/components/sidebar"
 
 /** `navigation` and `userMenu` are passed in so the server layout owns their Suspense boundaries. */
 export function AppSidebar({ navigation, userMenu }: { navigation: React.ReactNode; userMenu: React.ReactNode }) {

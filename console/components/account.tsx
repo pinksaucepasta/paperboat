@@ -19,7 +19,7 @@ import { DangerRow, DangerZone, Section, SettingRow } from "@/components/section
 import { Button } from "@/components/button"
 import { Input } from "@/components/input"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Switch } from "@/components/ui/switch"
+import { Switch } from "@/components/switch"
 
 export function Account() {
   const router = useRouter()

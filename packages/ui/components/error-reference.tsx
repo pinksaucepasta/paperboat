@@ -5,6 +5,7 @@ import { toast } from "sonner"
 import { errorReference, errorText } from "@/lib/error-reference"
 import { mintsFindableReference, reportShownError } from "@/lib/sentry-report"
 import { CopyIcons, useCopy } from "@/components/copy-button"
+import { TextButton } from "@/components/text-button"
 
 /** "Reference: support_…" with a Copy button: the id to send to support, shown under every error but a typo (mintsFindableReference). */
 export function ErrorReference({ error }: { error: unknown }) {
@@ -19,8 +20,7 @@ export function ErrorReference({ error }: { error: unknown }) {
       <code className="truncate font-mono" title={shown} data-error-reference>
         {shown}
       </code>
-      <button
-        type="button"
+      <TextButton
         aria-label={copied ? "Copied" : "Copy reference"}
         className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
         onClick={(event) => {
@@ -30,7 +30,7 @@ export function ErrorReference({ error }: { error: unknown }) {
         }}
       >
         <CopyIcons copied={copied} className="size-3.5" />
-      </button>
+      </TextButton>
     </span>
   )
 }

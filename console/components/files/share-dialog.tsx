@@ -25,6 +25,7 @@ import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { ErrorMessage } from "@/components/error-reference"
+import { TextButton } from "@/components/text-button"
 import { useShellState } from "@/lib/use-shell-state"
 
 /*
@@ -357,13 +358,12 @@ function UploadBody({
               ? `Sending to ${destination?.label ?? "the machine"}… ${Math.round(progress * 100)}%`
               : "Going live…"}
           </span>
-          <button
-            type="button"
+          <TextButton
             onClick={() => cancel.current?.()}
             className="underline-offset-4 hover:text-foreground hover:underline"
           >
             Cancel
-          </button>
+          </TextButton>
         </div>
       </div>
     )

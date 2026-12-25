@@ -6,14 +6,18 @@ import nextTs from "eslint-config-next/typescript"
 // shadcn's files in components/ui are never edited; what we add is in the wrapper of the same name, and only it imports them.
 const wrapped = [
   "alert-dialog",
+  "breadcrumb",
   "button",
   "command",
   "context-menu",
   "dialog",
+  "dropdown-menu",
   "input",
   "input-group",
+  "native-select",
   "resizable",
   "sheet",
+  "switch",
   "toggle-group",
 ]
 
@@ -67,7 +71,12 @@ const eslintConfig = defineConfig([
     },
   },
   {
-    files: ["components/ui/**", "components/list-table.tsx", ...wrapped.map((name) => `components/${name}.tsx`)],
+    files: [
+      "components/ui/**",
+      "components/sidebar.tsx",
+      "components/list-table.tsx",
+      ...wrapped.map((name) => `components/${name}.tsx`),
+    ],
     rules: { "no-restricted-imports": "off" },
   },
   // Override default ignores of eslint-config-next.

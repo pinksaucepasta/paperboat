@@ -14,6 +14,7 @@ import { ActionMenu } from "@/components/row-menu"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { post, useFeature } from "@/lib/api"
 import { lasted, PROBLEMS_STALE, useProblems, type Problem, type Watched } from "@/lib/problems"
 import { useNow } from "@/lib/use-now"
@@ -158,16 +159,16 @@ function Open({ p, tell }: { p: Problem; tell: () => void }) {
 
 function Watch({ w, now }: { w: Watched; now: number }) {
   return (
-    <details className="group min-w-0 self-start border-b border-divider text-sm" data-watched={w.id}>
-      <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-sm py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/30 [&::-webkit-details-marker]:hidden">
+    <Collapsible className="group min-w-0 self-start border-b border-divider text-sm" data-watched={w.id}>
+      <CollapsibleTrigger className="flex min-h-14 w-full cursor-pointer items-center gap-3 rounded-sm py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/30">
         <LevelDot tone={w.open ? "now" : "ok"} />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="font-medium">{w.title}</span>
           <span className="text-xs text-muted-foreground">{w.note}</span>
         </span>
-        <CaretDownIcon className="size-4 shrink-0 text-muted-foreground group-open:rotate-180" aria-hidden />
-      </summary>
-      <ul className="pb-3 pl-5">
+        <CaretDownIcon className="size-4 shrink-0 text-muted-foreground group-data-open:rotate-180" aria-hidden />
+      </CollapsibleTrigger>
+      <CollapsibleContent render={<ul className="pb-3 pl-5" />}>
         {w.rows.map((r) => (
           <li key={r.name} className="flex gap-3 py-1">
             <LevelDot tone={r.ok ? "ok" : "now"} />
@@ -180,7 +181,7 @@ function Watch({ w, now }: { w: Watched; now: number }) {
             </span>
           </li>
         ))}
-      </ul>
-    </details>
+      </CollapsibleContent>
+    </Collapsible>
   )
 }

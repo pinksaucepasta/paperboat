@@ -14,6 +14,7 @@ import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Label } from "@/components/label"
 import { send, useApiQuery } from "@/lib/api"
 import type { Problem } from "@/lib/problems"
 
@@ -138,13 +139,13 @@ function Affected({
       <legend className="mb-2 text-xs font-medium">What is affected</legend>
       {!page && <Skeleton className="h-4 w-40" />}
       {page?.public.components.map((c) => (
-        <label key={c.id} className="flex items-center gap-2">
+        <Label key={c.id} className="flex items-center gap-2">
           <Checkbox
             checked={value.includes(c.id)}
             onCheckedChange={(on) => onChange(on === true ? [...value, c.id] : value.filter((x) => x !== c.id))}
           />
           {c.name}
-        </label>
+        </Label>
       ))}
     </fieldset>
   )

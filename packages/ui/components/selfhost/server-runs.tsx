@@ -7,7 +7,7 @@ import { ErrorMessage } from "@/components/error-reference"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { PanelSection } from "@/components/panel-section"
 import { SettingRow } from "@/components/section"
-import { Switch } from "@/components/ui/switch"
+import { Switch } from "@/components/switch"
 
 const roles: { role: Role; label: string; what: string }[] = [
   { role: "tunnels", label: "Tunnels", what: "Serves tunnels to the internet." },

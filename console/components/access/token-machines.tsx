@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/command"
 import { fieldBox, FieldValue } from "@/components/crumb-picker"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { TextButton } from "@/components/text-button"
 import { useShellState } from "@/lib/use-shell-state"
 
 const visibleChips = 3
@@ -105,24 +106,22 @@ export function TokenMachines({
           {shown.map((target) => (
             <Badge key={target} variant="outline" className="h-6 gap-1 pr-1 font-normal">
               <span className="max-w-40 truncate">{targetName(target)}</span>
-              <button
-                type="button"
+              <TextButton
                 aria-label={`Remove ${targetName(target)}`}
                 className="rounded-sm text-muted-foreground hover:text-foreground"
                 onClick={() => toggle(target)}
               >
                 <XIcon className="size-3" />
-              </button>
+              </TextButton>
             </Badge>
           ))}
           {value.length > visibleChips && (
-            <button
-              type="button"
+            <TextButton
               className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
               onClick={() => setAll(!all)}
             >
               {all ? "Show fewer" : `+${value.length - visibleChips} more`}
-            </button>
+            </TextButton>
           )}
         </div>
       )}
@@ -143,7 +142,7 @@ function Option({
   children: React.ReactNode
 }) {
   return (
-    <CommandItem value={target} className="[&_[data-slot=command-check]]:hidden" onSelect={() => onToggle(target)}>
+    <CommandItem value={target} className="[&>svg:last-child]:hidden" onSelect={() => onToggle(target)}>
       <span className="flex min-w-0 flex-1 items-center">{children}</span>
       <CheckIcon weight="bold" className={cn("size-3.5 text-primary", !picked && "invisible")} />
     </CommandItem>

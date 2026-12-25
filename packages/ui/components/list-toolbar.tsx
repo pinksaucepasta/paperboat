@@ -19,6 +19,7 @@ import { Input } from "@/components/input"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/input-group"
 import { ErrorMessage } from "@/components/error-reference"
 import { FilterChip, FilterMenu, type ListFilter } from "@/components/filters"
+import { TextButton } from "@/components/text-button"
 import { replaceParams } from "@/lib/replace-params"
 import { cn } from "@/lib/utils"
 
@@ -149,14 +150,13 @@ export function SearchField({
       />
       {value && (
         <InputGroupAddon align="inline-end">
-          <button
-            type="button"
+          <TextButton
             aria-label="Clear search"
             onClick={() => onChange("")}
             className="text-muted-foreground outline-none hover:text-foreground"
           >
             <XIcon className="size-3.5" />
-          </button>
+          </TextButton>
         </InputGroupAddon>
       )}
     </InputGroup>

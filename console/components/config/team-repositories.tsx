@@ -22,7 +22,7 @@ import { SectionHeading } from "@/components/section"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/dialog"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 
 /** The GitHub repositories a team's machines read through the team's own connection (owners and admins). */

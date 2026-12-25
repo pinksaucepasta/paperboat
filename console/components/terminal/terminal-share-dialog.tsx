@@ -42,15 +42,16 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+} from "@/components/dropdown-menu"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Switch } from "@/components/ui/switch"
+import { Switch } from "@/components/switch"
 import { CopyButton, useCopy } from "@/components/copy-button"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { Choice } from "@/components/choice"
 import { AccessList } from "@/components/access-list"
 import { LoadError } from "@/components/load-error"
+import { Label } from "@/components/label"
 
 type Expiry = 3600 | 28800 | 86400
 const expiryLabels: Record<Expiry, string> = { 3600: "1 hour", 28800: "8 hours", 86400: "24 hours" }
@@ -180,7 +181,7 @@ function Share({
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {team && (
-        <label className="flex items-center justify-between gap-4 text-sm">
+        <Label className="flex items-center justify-between gap-4 text-sm">
           <span>
             Everyone in {team} can join
             <span className="block text-xs text-muted-foreground">They can watch. Only you can type.</span>
@@ -190,7 +191,7 @@ function Share({
             disabled={save.isPending}
             onCheckedChange={(on) => save.mutate({ audience: on ? "team" : "owner", emails: [], typists: [] })}
           />
-        </label>
+        </Label>
       )}
 
       {shown.audience !== "team" && (

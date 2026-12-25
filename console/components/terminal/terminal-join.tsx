@@ -11,6 +11,7 @@ import { Button } from "@/components/button"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
 import { ErrorMessage } from "@/components/error-reference"
+import { TextButton } from "@/components/text-button"
 
 /**
  * `/terminal/{id}`, the link a terminal is shared by. People with access through their account
@@ -114,13 +115,9 @@ function NoAccess({
               </Button>
               <p className="text-center text-sm text-muted-foreground">
                 Have a join code?{" "}
-                <button
-                  type="button"
-                  className="font-medium text-foreground underline-offset-4 hover:underline"
-                  onClick={onCode}
-                >
+                <TextButton className="font-medium text-foreground underline-offset-4 hover:underline" onClick={onCode}>
                   Enter it
-                </button>
+                </TextButton>
               </p>
             </>
           )}
