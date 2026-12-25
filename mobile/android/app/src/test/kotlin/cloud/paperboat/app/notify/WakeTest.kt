@@ -1,7 +1,6 @@
 package cloud.paperboat.app.notify
 
 import android.app.NotificationManager
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Looper
 import org.junit.After
@@ -29,10 +28,14 @@ class WakeTest {
 
     @Test
     fun aPushHoldsTheForegroundUntilTheFilesAreHere() {
-        PushReceiver().onReceive(context, Intent("com.google.android.c2dm.intent.RECEIVE"))
+        Transfers.checking(context, true)
+        Transfers.checking(context, true) // a second push while the first still looks
         assertEquals(TransferService::class.java.name, shadowOf(context).nextStartedService.component?.className)
         val service = Robolectric.buildService(TransferService::class.java).create().startCommand(0, 1)
         assertFalse("ended before it looked for files", shadowOf(service.get()).isStoppedBySelf)
+
+        Transfers.checking(context, false)
+        assertFalse("ended while the second push looked", shadowOf(service.get()).isStoppedBySelf)
 
         Transfers.onProgress(context, JSONObject().put("active", 1).put("incoming", 1).put("size", 10))
         Transfers.checking(context, false)

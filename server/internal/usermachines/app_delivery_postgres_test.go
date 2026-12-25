@@ -111,7 +111,7 @@ func TestAppDeliveryHeldForTheAccountsOnlineAppPostgres(t *testing.T) {
 	if err := f.service.SetPhoneDevice(ctx, f.account, stale, phoneID(stale), PhoneDevice{Model: "a\nb"}); !errors.Is(err, ErrInvalidPhoneDevice) {
 		t.Fatalf("a line break in a model: %v", err)
 	}
-	for _, bad := range []string{"https://push.example.test/x", "https://fcm.googleapis.com/fcm/send/a?b", "https://fcm.googleapis.com/fcm/send/" + strings.Repeat("a", 1024)} {
+	for _, bad := range []string{"https://push.example.test/x", "https://fcm.googleapis.com/fcm/send/a?b", "https://fcm.googleapis.com/fcm/send/" + strings.Repeat("a", 901)} {
 		if err := f.service.SetPhoneDevice(ctx, f.account, stale, phoneID(stale), PhoneDevice{PushAddress: bad}); !errors.Is(err, ErrInvalidPhoneDevice) {
 			t.Fatalf("push address %.60s: %v", bad, err)
 		}
@@ -146,7 +146,10 @@ func TestAppDeliveryHeldForTheAccountsOnlineAppPostgres(t *testing.T) {
 	if err := f.service.KeepAppDelivery(ctx, f.account, phoneID(stale), waiting.DeliveryID); err != nil || lasts() < 167*time.Hour {
 		t.Fatalf("a finished upload: %v", err)
 	}
-	// The whole upload wakes the phone, another app's name did not, and an address that is gone is forgotten.
+	if err := f.service.KeepAppDelivery(ctx, f.account, phoneID(stale), waiting.DeliveryID); err != nil {
+		t.Fatal(err)
+	}
+	// The whole upload wakes the phone once, another app's name did not, and an address that is gone is forgotten.
 	if got := <-woken; got != phoneID(stale)+" "+address || len(woken) != 0 {
 		t.Fatalf("woke %q", got)
 	}

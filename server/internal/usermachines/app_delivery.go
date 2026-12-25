@@ -211,10 +211,10 @@ func (s *Service) RecordInboxAppDelivery(ctx context.Context, userID, appID, del
 
 // KeepAppDelivery makes a delivery last as long as its machine keeps the files, called once the machine has them all: an
 // upload that never finishes is forgotten soon instead. An app that already collected it leaves nothing to keep. The phone
-// is woken, so it collects the files also while its app is closed.
+// is woken, once for a delivery, so it collects the files also while its app is closed.
 func (s *Service) KeepAppDelivery(ctx context.Context, userID, appID, deliveryID string) error {
 	var address string
-	err := s.db.SQL().QueryRowContext(ctx, `UPDATE phone_deliveries SET expires_at=greatest(expires_at,created_at+$4*interval '1 second') WHERE id=$1 AND user_id=$2 AND phone_id=$3
+	err := s.db.SQL().QueryRowContext(ctx, `UPDATE phone_deliveries SET expires_at=created_at+$4*interval '1 second' WHERE id=$1 AND user_id=$2 AND phone_id=$3 AND expires_at<created_at+$4*interval '1 second'
  RETURNING coalesce((SELECT p.push_address FROM`+signedInPhone+`WHERE p.id=phone_id),'')`,
 		deliveryID, userID, appID, s.fileTransferPolicy.RetentionSeconds).Scan(&address)
 	if errors.Is(err, sql.ErrNoRows) {

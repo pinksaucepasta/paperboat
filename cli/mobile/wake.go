@@ -13,6 +13,9 @@ import (
 // wakeBudget is how long a woken phone tries to reach the server before the app may be stopped again.
 const wakeBudget = 45 * time.Second
 
+// pushReportBudget is within the time Android gives the broadcast that brings the address.
+const pushReportBudget = 8 * time.Second
+
 // pushKey is what the app registers with at Google Play services; empty when the server wakes no phones.
 func (c *Core) pushKey(arguments) (any, error) {
 	s, err := c.currentSession()
@@ -32,7 +35,8 @@ func (c *Core) pushKey(arguments) (any, error) {
 	return map[string]any{"key": configuration.PushPublicKey}, nil
 }
 
-// pushAddress tells the server the address Google Play services gave this app.
+// pushAddress tells the server the address Google Play services gave this app for that server's key. It answers once the
+// server has it, or after one failed try, which goes on in the background: Android may stop a closed app after the answer.
 func (c *Core) pushAddress(a arguments) (any, error) {
 	s, err := c.currentSession()
 	if err != nil {
@@ -44,7 +48,32 @@ func (c *Core) pushAddress(a arguments) (any, error) {
 	}
 	reported := *device
 	reported.PushAddress = a.str("address")
-	go c.untilDone(func(ctx context.Context) error { return c.reportDevice(ctx, s, reported) })
+	c.push.Store(&reported)
+	report := func(ctx context.Context) error {
+		c.mu.Lock()
+		over := c.session != s
+		c.mu.Unlock()
+		if over || c.push.Load() != &reported { // signed out, or a newer address
+			return nil
+		}
+		client, err := c.client(s)
+		if err != nil {
+			return err
+		}
+		configuration, err := client.ClientConfiguration(ctx)
+		if err != nil {
+			return err
+		}
+		if configuration.PushPublicKey != a.str("key") {
+			return nil // of the server the app used before
+		}
+		return c.reportDevice(ctx, s, reported)
+	}
+	ctx, cancel := context.WithTimeout(c.lifetime, pushReportBudget)
+	defer cancel()
+	if report(ctx) != nil {
+		go c.untilDone(report)
+	}
 	return nil, nil
 }
 

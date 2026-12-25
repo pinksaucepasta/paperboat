@@ -14,6 +14,8 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
+const phones = "https://fcm.googleapis.com/fcm/send/"
+
 type answers struct {
 	statuses []int
 	seen     []*http.Request
@@ -38,11 +40,11 @@ func waker(t *testing.T, a *answers) *Waker {
 func TestWakeSendsAnEmptySignedUrgentPush(t *testing.T) {
 	a := &answers{statuses: []int{http.StatusCreated}}
 	w := waker(t, a)
-	if gone, err := w.Wake(context.Background(), "machine_phone", Addresses+"token:1"); gone || err != nil {
+	if gone, err := w.Wake(context.Background(), "machine_phone", phones+"token:1"); gone || err != nil {
 		t.Fatalf("gone=%v err=%v", gone, err)
 	}
 	r := a.seen[0]
-	if r.URL.String() != Addresses+"token:1" || r.Method != http.MethodPost || r.ContentLength != 0 || r.Header.Get("Urgency") != "high" || r.Header.Get("TTL") != "86400" || len(r.Header.Get("Topic")) != 32 {
+	if r.URL.String() != phones+"token:1" || r.Method != http.MethodPost || r.ContentLength != 0 || r.Header.Get("Urgency") != "high" || r.Header.Get("TTL") != "86400" || len(r.Header.Get("Topic")) != 32 {
 		t.Fatalf("request %s %s %v", r.Method, r.URL, r.Header)
 	}
 	token, key, ok := strings.Cut(strings.TrimPrefix(r.Header.Get("Authorization"), "vapid t="), ", k=")
@@ -77,11 +79,12 @@ func TestWakeAnswers(t *testing.T) {
 		gone     bool
 		fails    bool
 	}{
-		"gone":                       {[]int{410}, Addresses + "x", 1, true, false},
-		"unknown":                    {[]int{404}, Addresses + "x", 1, true, false},
-		"refused":                    {[]int{403}, Addresses + "x", 1, false, true},
-		"busy, then taken":           {[]int{503, 429, 201}, Addresses + "x", 3, false, false},
-		"busy throughout":            {[]int{500}, Addresses + "x", 3, false, true},
+		"gone":                       {[]int{410}, phones + "x", 1, true, false},
+		"unknown":                    {[]int{404}, phones + "x", 1, true, false},
+		"refused":                    {[]int{403}, phones + "x", 1, false, true},
+		"busy, then taken":           {[]int{503, 429, 201}, phones + "x", 3, false, false},
+		"busy throughout":            {[]int{500}, phones + "x", 3, false, true},
+		"another path is never used": {[]int{201}, phones + "../../x", 0, true, false},
 		"another host is never used": {[]int{201}, "https://push.example.test/x", 0, true, false},
 	} {
 		t.Run(name, func(t *testing.T) {

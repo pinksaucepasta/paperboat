@@ -14,7 +14,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"strings"
+	"regexp"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -25,13 +25,16 @@ import (
 
 const (
 	audience = "https://fcm.googleapis.com"
-	// Addresses is what every push address starts with; the server calls no other.
-	Addresses = audience + "/fcm/send/"
-
 	attempts = 3
 	// keptFor is how long Google keeps a message for a phone that is off or without internet.
 	keptFor = 24 * time.Hour
 )
+
+// address is every address the server calls: the app's token at Google's push service.
+var address = regexp.MustCompile(`^https://fcm\.googleapis\.com/fcm/send/[A-Za-z0-9_:-]{1,900}$`)
+
+// ValidAddress reports whether a phone may be woken at value.
+func ValidAddress(value string) bool { return address.MatchString(value) }
 
 // Waker sends the wake-ups of one server.
 type Waker struct {
@@ -68,8 +71,8 @@ func New(encryptionKey, issuer string) (*Waker, error) {
 func (w *Waker) PublicKey() string { return w.public }
 
 // Wake asks for the app on phoneID to be started. gone says the address is no longer the app's and is to be forgotten.
-func (w *Waker) Wake(ctx context.Context, phoneID, address string) (gone bool, err error) {
-	if !strings.HasPrefix(address, Addresses) {
+func (w *Waker) Wake(ctx context.Context, phoneID, at string) (gone bool, err error) {
+	if !ValidAddress(at) {
 		return true, nil
 	}
 	token, err := jwt.NewWithClaims(jwt.SigningMethodES256, jwt.MapClaims{"aud": audience, "exp": time.Now().Add(time.Hour).Unix(), "sub": w.issuer}).SignedString(w.key)
@@ -79,7 +82,7 @@ func (w *Waker) Wake(ctx context.Context, phoneID, address string) (gone bool, e
 	topic := sha256.Sum256([]byte(phoneID)) // wake-ups that wait for the same phone become one; at most 32 characters
 	pause := w.pause
 	for attempt := 1; ; attempt++ {
-		status, err := w.send(ctx, address, token, base64.RawURLEncoding.EncodeToString(topic[:24]))
+		status, err := w.send(ctx, at, token, base64.RawURLEncoding.EncodeToString(topic[:24]))
 		switch {
 		case err == nil && status/100 == 2:
 			return false, nil
@@ -101,8 +104,8 @@ func (w *Waker) Wake(ctx context.Context, phoneID, address string) (gone bool, e
 	}
 }
 
-func (w *Waker) send(ctx context.Context, address, token, topic string) (int, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, address, nil)
+func (w *Waker) send(ctx context.Context, at, token, topic string) (int, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, at, nil)
 	if err != nil {
 		return 0, err
 	}

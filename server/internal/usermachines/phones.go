@@ -132,10 +132,7 @@ func (s *Service) Phone(ctx context.Context, userID, machineID string) (UserMach
 }
 
 // maxPhoneDeviceField bounds one reported field: a phone's model or version is a few words.
-const (
-	maxPhoneDeviceField = 120
-	maxPushAddress      = 1024
-)
+const maxPhoneDeviceField = 120
 
 var (
 	ErrInvalidPhoneDevice = errors.New("invalid phone details")
@@ -152,8 +149,7 @@ func (s *Service) SetPhoneDevice(ctx context.Context, userID, session, machineID
 			return ErrInvalidPhoneDevice
 		}
 	}
-	if address := device.PushAddress; address != "" && (!strings.HasPrefix(address, phonewake.Addresses) || len(address) > maxPushAddress ||
-		strings.ContainsFunc(address, func(r rune) bool { return r <= ' ' || r > '~' || r == '?' || r == '#' })) {
+	if address := device.PushAddress; address != "" && !phonewake.ValidAddress(address) {
 		return ErrInvalidPhoneDevice
 	}
 	return s.updatePhone(ctx, `UPDATE phones SET model=nullif($3,''),os_version=nullif($4,''),app_version=nullif($5,''),push_address=coalesce(nullif($7,''),push_address)

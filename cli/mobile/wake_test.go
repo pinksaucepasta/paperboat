@@ -70,7 +70,10 @@ func TestThePhoneReportsItsPushAddress(t *testing.T) {
 		t.Fatalf("key %v, %v", key, err)
 	}
 	c.SetDevice("Google Pixel 6a", "16", "1.4.0")
-	if _, err := c.pushAddress(arguments{"address": "https://fcm.googleapis.com/fcm/send/x"}); err != nil {
+	if _, err := c.pushAddress(arguments{"address": "https://fcm.googleapis.com/fcm/send/old", "key": "another server's"}); err != nil || len(reported) != 0 {
+		t.Fatalf("an address for another server was reported: %v", err)
+	}
+	if _, err := c.pushAddress(arguments{"address": "https://fcm.googleapis.com/fcm/send/x", "key": "BKey"}); err != nil {
 		t.Fatal(err)
 	}
 	select {

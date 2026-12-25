@@ -25,13 +25,13 @@ object Transfers {
     private var now = JSONObject()
     private var shownAt = 0L
 
-    /** A push started the app and what waits is not known yet: that too needs the foreground. */
-    private var checking = false
+    /** Pushes that started the app and whose files are not known yet: that too needs the foreground. */
+    private var checking = 0
 
     val busy get() = now.optInt("active") > 0
 
     /** Nothing moves or is about to, and what arrived is in the save folder. */
-    val ended get() = !checking && !busy && !SavedFiles.busy
+    val ended get() = checking == 0 && !busy && !SavedFiles.busy
 
     /** `transfers`: start, update or end the foreground and its progress notification. */
     fun onProgress(context: Context, event: JSONObject) {
@@ -46,7 +46,7 @@ object Transfers {
 
     /** [Wake] looks for files ([on]), or has: what it found is in [now] by then. */
     internal fun checking(context: Context, on: Boolean) {
-        checking = on
+        checking += if (on) 1 else -1
         if (on) TransferService.start(context) else if (ended) finish(context)
     }
 
@@ -92,7 +92,7 @@ object Transfers {
         val incoming = now.optInt("incoming")
         val name = now.optString("name")
         val title = when {
-            active <= 0 -> context.getString(if (checking) R.string.transfer_checking else R.string.transfers_channel)
+            active <= 0 -> context.getString(if (checking > 0) R.string.transfer_checking else R.string.transfers_channel)
             active == 1 && name.isNotEmpty() ->
                 context.getString(if (incoming == 1) R.string.transfer_receiving else R.string.transfer_sending, name)
             incoming == 0 -> context.getString(R.string.transfer_sending_many, active)
@@ -156,7 +156,7 @@ object Transfers {
     /** Tests: forget every transfer. */
     internal fun reset() {
         now = JSONObject()
-        checking = false
+        checking = 0
         shownAt = 0
         TransferService.reset()
     }

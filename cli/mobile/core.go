@@ -117,6 +117,7 @@ type Core struct {
 	updateRequired bool
 	// device is what the app runs on (SetDevice), reported to the server with each session opened.
 	device atomic.Pointer[api.AppDevice]
+	push   atomic.Pointer[api.AppDevice] // the last push address being reported (wake.go)
 	// background: the app is not on screen (app.foreground), so sessions hold no account long poll.
 	background atomic.Bool
 	// eventsAfter, when set, is the account events loop's clock for its delays; tests use it.
