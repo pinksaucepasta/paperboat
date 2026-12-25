@@ -93,7 +93,13 @@ func TestARealQUICClientProvesItself(t *testing.T) {
 
 	for range 20 { // the connection IDs are random: every one must do
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-		conn, err := quic.DialAddr(ctx, front.LocalAddr().String(), &tls.Config{InsecureSkipVerify: true, NextProtos: []string{"x"}}, nil)
+		// Held until the end: a closed socket's port may come again, and two clients on one port are one address.
+		socket, err := net.ListenUDP("udp", net.UDPAddrFromAddrPort(netip.MustParseAddrPort("127.0.0.1:0")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer socket.Close()
+		conn, err := quic.Dial(ctx, socket, front.LocalAddr(), &tls.Config{InsecureSkipVerify: true, NextProtos: []string{"x"}}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
