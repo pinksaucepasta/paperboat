@@ -91,9 +91,9 @@ func newMCPFixture(t *testing.T, tune func(*config.Config)) *mcpFixture {
 	f.tokens = apitokens.New(store, writer, f.cfg.APITokens, "test-encryption-key-0123456789abcdef")
 	const sessionKey = "test-mcp-session-key"
 	router := NewRouter(Options{Config: f.cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Auth:       auth.NewService(store, writer, testauth.FakeWorkOSVerifier{}, []string{"test-mcp-key"}, true, "https://login.example.test"),
+		Auth:       auth.NewService(store, writer, testauth.FakeSignInVerifier{}, []string{"test-mcp-key"}, true, "https://login.example.test"),
 		DeviceAuth: auth.NewDeviceService(store, writer, f.cfg.CLIAuth, []string{sessionKey}),
-		Workspaces: workspace.New(store), Machines: usermachines.New(store, writer, usermachines.Policy{}, nil), APITokens: f.tokens,
+		Workspaces: workspace.New(store, ""), Machines: usermachines.New(store, writer, usermachines.Policy{}, nil), APITokens: f.tokens,
 		MCPVerifier: mcpauth.NewVerifier(f.issuer.URL, f.resource, nil), MCPAuthorizer: f.authorizer, MCPAgents: f.authorizer})
 	f.handler = authTestOriginHandler{next: router} // the console
 	f.server = httptest.NewServer(router)           // an agent, which sends no Origin
@@ -308,12 +308,12 @@ func TestHostedMCPWritesFollowThePersonsGrants(t *testing.T) {
 	}
 
 	// The activity shows each grant change and each call, the refused ones too, and never the arguments.
-	changed := f.events("mcp.authorization.toolsets_changed")
+	changed := f.events("agent.permissions_changed")
 	if len(changed) != 2 || changed[1].Details["toolsets"] == nil || changed[1].Actor.ID != f.user {
 		t.Fatalf("grant changes = %+v", changed)
 	}
 	var outcomes []string
-	for _, e := range f.events("mcp.tool.called") {
+	for _, e := range f.events("agent.tool_called") {
 		outcomes = append(outcomes, fmt.Sprint(e.Details["tool"], ":", e.Details["outcome"], ":", e.Result, ":", e.Reason))
 		if e.Details["client_name"] != "Test Agent" || e.Details["source"] != "hosted" || e.Details["authorization_id"] != sid || e.Area != "agents" {
 			t.Errorf("tool call event = %+v", e)
@@ -448,7 +448,7 @@ func TestHostedMCPRiskyCallsNeedThePersonsApproval(t *testing.T) {
 	}
 
 	// Every step is in the activity, once, by name.
-	for action, count := range map[string]int{"mcp.approval.requested": 4, "mcp.approval.approved": 1, "mcp.approval.denied": 1, "mcp.approval.used": 1, "mcp.approval.expired": 1} {
+	for action, count := range map[string]int{"agent_approval.requested": 4, "agent_approval.approved": 1, "agent_approval.denied": 1, "agent_approval.used": 1, "agent_approval.expired": 1} {
 		if got := len(f.events(action)); got != count {
 			t.Errorf("%s events = %d, want %d", action, got, count)
 		}
@@ -522,7 +522,7 @@ func TestHostedMCPDisconnectEndsTheAuthorization(t *testing.T) {
 	if status, _ = f.api(http.MethodDelete, "/v1/mcp-clients/"+sid, "", true, ""); status != http.StatusNotFound {
 		t.Fatalf("disconnecting twice = %d, want 404", status)
 	}
-	if got := len(f.events("mcp.authorization.disconnected")); got != 2 {
+	if got := len(f.events("agent.disconnected")); got != 2 {
 		t.Fatalf("disconnect events = %d, want 2 (the one asked for and the other of its client)", got)
 	}
 }
@@ -552,7 +552,7 @@ func TestHostedMCPInFlightCap(t *testing.T) {
 	if isError, text := closed.call(s, "machine_list", map[string]any{}); !isError || !strings.Contains(text, "Too many tool calls") {
 		t.Fatalf("a call over the cap = %v %q", isError, text)
 	}
-	if events := closed.events("mcp.tool.called"); len(events) != 1 || events[0].Result != "denied" || events[0].Reason != "too_many_calls" {
+	if events := closed.events("agent.tool_called"); len(events) != 1 || events[0].Result != "denied" || events[0].Reason != "too_many_calls" {
 		t.Fatalf("the refused call is audited as %+v", events)
 	}
 }
@@ -572,7 +572,7 @@ func TestLocalMCPToolCallsAreReported(t *testing.T) {
 	if status := post(`{"tool":"session_type","outcome":"ok","duration_ms":1,"machine_id":"`+f.machine+`","terminal_session_id":"terminal_1"}`, scoped); status != http.StatusNoContent {
 		t.Fatalf("report with a scoped token = %d, want 204", status)
 	}
-	if typed := f.events("mcp.tool.called")[0]; typed.Details["machine_id"] != f.machine || typed.Details["terminal_session_id"] != "terminal_1" {
+	if typed := f.events("agent.tool_called")[0]; typed.Details["machine_id"] != f.machine || typed.Details["terminal_session_id"] != "terminal_1" {
 		t.Fatalf("the report lacks the terminal: %+v", typed)
 	}
 	if status := post(`{"tool":"machine_list","outcome":"ok","duration_ms":0}`, f.cliToken); status != http.StatusNoContent {
@@ -592,7 +592,7 @@ func TestLocalMCPToolCallsAreReported(t *testing.T) {
 	if status := post(`{"tool":"exec","outcome":"ok","duration_ms":1}`, ""); status != http.StatusUnauthorized {
 		t.Errorf("report without sign-in = %d, want 401", status)
 	}
-	events := f.events("mcp.tool.called")
+	events := f.events("agent.tool_called")
 	if len(events) != 3 {
 		t.Fatalf("events = %+v", events)
 	}
@@ -618,7 +618,7 @@ func TestAgentEventsAreFiledUnderTheAgentsArea(t *testing.T) {
 			t.Errorf("event %s is filed under %s in %s", e.Action, e.Area, e.Workspace)
 		}
 	}
-	if len(f.events("mcp.authorization.connected")) != 1 {
+	if len(f.events("agent.connected")) != 1 {
 		t.Fatal("the connect event is not in the agents area")
 	}
 	other := f.otherAccount()

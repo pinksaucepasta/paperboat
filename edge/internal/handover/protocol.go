@@ -236,8 +236,9 @@ func (i *Inheritance) Abort() { _ = i.conn.Close() }
 
 // Offer serves the handover socket in stateDir for this process's replacement. Once a replacement
 // is ready, this process stops accepting, answers "released" and calls onRelease, which starts
-// its drain. Offer returns a stop function that closes the socket.
-func Offer(stateDir, epoch string, certificates func() ([][]byte, error), onRelease func()) (func(), error) {
+// its drain. onAbort (nil: nothing) is called after an exchange that ended before that: this process goes on serving.
+// Offer returns a stop function that closes the socket.
+func Offer(stateDir, epoch string, certificates func() ([][]byte, error), onRelease, onAbort func()) (func(), error) {
 	path := filepath.Join(stateDir, FileName)
 	// A previous process's socket file is stale once this process serves: replace it.
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -266,6 +267,9 @@ func Offer(stateDir, epoch string, certificates func() ([][]byte, error), onRele
 				return
 			}
 			_ = conn.Close()
+			if onAbort != nil {
+				onAbort()
+			}
 		}
 	}()
 	return func() { _ = l.Close() }, nil

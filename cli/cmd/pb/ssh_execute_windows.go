@@ -100,10 +100,14 @@ func executeManagedSSH(cobraCommand *cobra.Command, ctx *command.Context, client
 	descriptor := pendingSSHDescriptor(machine, operationID)
 	connectInfo := sshConnectInfo(machine, descriptor, client.Workspace(), destination.User)
 	// The connection deadline bounds only the open: the stream outlives the dial's context, as the proxy's does.
-	connection, err := d.peerApplications.DialSSH(ctx.Context, connectInfo, operationID)
+	open := func(openCtx context.Context) (io.ReadWriteCloser, error) {
+		return d.peerApplications.DialSSH(openCtx, connectInfo, operationID)
+	}
+	connection, err := open(ctx.Context)
 	if err != nil {
 		return err
 	}
+	connection = awaitSSHAccess(ctx.Context, sshAccessWait, connection, open)
 	if inProcess {
 		input, err := windowsSSHCommandInput(ctx.Context, cobraCommand.InOrStdin())
 		if err != nil {

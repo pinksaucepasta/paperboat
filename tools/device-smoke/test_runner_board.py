@@ -107,7 +107,7 @@ class BoardTest(Base):
         self.assertEqual(done.returncode, 3, done.stdout)
         self.assertIn('without 65m of lease left', done.stderr)
         self.assertEqual(self.runner('take', 'linuxpool', '25', 'lane: short').stdout, 'linuxpool-1\n')
-        self.assertEqual(self.runner('take', '--min', '600', 'hermes', '45', 'lane').stdout, 'hermes\n')  # no GitHub lease
+        self.assertEqual(self.runner('take', '--min', '600', 'pbvm2', '45', 'lane').stdout, 'pbvm2\n')  # no GitHub lease
 
     def test_renew_and_keep_warn_when_the_host_is_about_to_end(self):
         self.up(1, 2)
@@ -134,7 +134,7 @@ class BoardTest(Base):
             self.assertEqual((self.locks / 'linuxpool-1').exists(), lock)  # a refusal leaves no lock behind
         self.assertEqual(self.runner('guard', 'linuxpool-1', 'p', '1', PB_RUN_MIN='45').stdout, 'mine\n')
         self.assertEqual(self.runner('guard', 'linuxpool-1', 'p', '1', PB_RUN_MIN='').stdout, 'mine\n')
-        self.assertEqual(self.runner('guard', 'hermes', 'p', '1', PB_RUN_MIN='600').returncode, 0)  # no GitHub lease
+        self.assertEqual(self.runner('guard', 'pbvm2', 'p', '1', PB_RUN_MIN='600').returncode, 0)  # no GitHub lease
 
     def test_a_test_helper_that_names_no_duration_gets_its_job_types_default(self):
         self.up(1)
@@ -147,7 +147,7 @@ class BoardTest(Base):
                 self.assertEqual(done.returncode, code, done.stderr)
 
     def test_board_says_that_a_static_host_has_no_lease_end(self):
-        self.assertTrue(self.line('hermes').endswith('FREE | no lease end'), self.line('hermes'))
+        self.assertTrue(self.line('pbvm2').endswith('FREE | no lease end'), self.line('pbvm2'))
 
     def test_expiring_lists_hosts_ending_soon_with_their_holder(self):
         self.up(1, 2, 3)
@@ -331,7 +331,7 @@ class StaticHostsTest(Base):
         for name in ('az-1', 'az-2', 'pbvm1'):
             self.assertEqual(board[name], f'{name} up FREE | no lease end')
         self.assertEqual(board['az-3'], 'az-3 down FREE')
-        self.assertEqual(board['hermes'], 'hermes up FREE | no lease end')
+        self.assertEqual(board['pbvm2'], 'pbvm2 up FREE | no lease end')
         self.assertEqual(self.runner('expiring', '600').stdout, '')
 
     def test_take_free_and_min_work_by_name_and_family(self):
@@ -364,7 +364,7 @@ class StaticHostsTest(Base):
         self.assertEqual(done.stderr.count('is skipped'), 6, done.stderr)
         self.assertEqual(pathlib.Path(str(self.log) + '.asked').read_text().split(), ['azure-one'])
         names = [line.split()[0] for line in done.stdout.splitlines() if not line.startswith('#')]
-        self.assertEqual(names, ['apple', 'az-1', 'hermes', 'pbvm2', 'pbvm3'])
+        self.assertEqual(names, ['apple', 'az-1', 'pbvm2', 'pbvm3'])
         self.assertEqual(self.runner('take', 'linuxpool', '30', 'lane').returncode, 3)
         self.assertEqual(self.runner('guard', '../escape', 'run', '1').stdout, 'none\n')
         self.assertFalse((self.root / 'escape').exists())

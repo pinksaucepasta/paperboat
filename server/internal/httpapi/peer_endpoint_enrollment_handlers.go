@@ -25,10 +25,6 @@ type machineEndpointRequester interface {
 	RegisterMachine(context.Context, peeridentity.MachineRegistrationRequest) (wire.Certificate, error)
 }
 
-type cliEndpointRequester interface {
-	RequestCLIEndpoint(context.Context, peeridentity.CLIEndpointRequest) (peeridentity.EndpointEnrollmentRequest, error)
-}
-
 type pendingEndpointReader interface {
 	PendingEndpoints(context.Context, string, time.Time) ([]peeridentity.EndpointEnrollmentRequest, error)
 }
@@ -101,59 +97,6 @@ func machineEndpointRequest(service machineEndpointRequester, verifier machineEn
 			return
 		}
 		writeJSON(w, http.StatusCreated, SuccessResponse{Data: certificateDocument(value)})
-	}
-}
-
-func cliEndpointRequest(service cliEndpointRequester) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		principal, ok := principalFromContext(r.Context())
-		if !ok || principal.Client == nil {
-			writeError(w, r, http.StatusUnauthorized, "authentication_required", "CLI authentication is required.")
-			return
-		}
-		var document wire.CLIEndpointRequestDocument
-		body, err := io.ReadAll(io.LimitReader(r.Body, maxMachineControlRequest+1))
-		if err != nil {
-			if expectedHTTPErrorOnly(err, context.Canceled) {
-				return
-			}
-			writeError(w, r, http.StatusServiceUnavailable, "temporarily_unavailable", "CLI endpoint enrollment request could not be read.", err)
-			return
-		}
-		if len(body) > maxMachineControlRequest {
-			writeError(w, r, http.StatusBadRequest, "invalid_request", "CLI endpoint enrollment request is invalid.")
-			return
-		}
-		decoder := json.NewDecoder(bytes.NewReader(body))
-		if decoder.Decode(&document) != nil {
-			writeError(w, r, http.StatusBadRequest, "validation_failed", "Request body must match the documented schema.")
-			return
-		}
-		if decoder.Decode(&struct{}{}) != io.EOF {
-			writeError(w, r, http.StatusBadRequest, "validation_failed", "Request body must contain one JSON object.")
-			return
-		}
-		quic, quicErr := decodeCanonicalBase64URL(document.QUICPublicKey)
-		if r.Header.Get("Idempotency-Key") != document.OperationID || len(document.OperationID) < 8 || len(document.OperationID) > 128 || document.EndpointID != principal.Client.SessionID || document.Generation != 1 || quicErr != nil || len(quic) != 32 {
-			writeError(w, r, http.StatusBadRequest, "invalid_request", "CLI endpoint enrollment request is invalid.")
-			return
-		}
-		var quicKey [32]byte
-		copy(quicKey[:], quic)
-		value, err := service.RequestCLIEndpoint(r.Context(), peeridentity.CLIEndpointRequest{OperationID: document.OperationID, UserID: principal.User.ID, EndpointID: document.EndpointID, Generation: document.Generation, QUICPublicKey: quicKey, Now: time.Now().UTC()})
-		if err != nil {
-			status, code := http.StatusServiceUnavailable, "temporarily_unavailable"
-			switch {
-			case expectedHTTPErrorOnly(err, wire.ErrInvalid):
-				status, code = http.StatusBadRequest, "invalid_request"
-			case expectedHTTPErrorOnly(err, peeridentity.ErrConflict):
-				status, code = http.StatusConflict, "operation_conflict"
-			}
-			logIdentityRejection(r, status, err)
-			writeError(w, r, status, code, "CLI endpoint enrollment request could not be created.", err)
-			return
-		}
-		writeJSON(w, http.StatusCreated, SuccessResponse{Data: endpointEnrollmentResponse(value)})
 	}
 }
 

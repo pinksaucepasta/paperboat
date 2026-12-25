@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -209,5 +210,52 @@ func TestStoredPullEmptyFile(t *testing.T) {
 	info, err := os.Stat(filepath.Join(root, "Inbox", "proof.bin"))
 	if err != nil || info.Size() != 0 || requests != 1 {
 		t.Fatalf("empty encrypted file: info=%v requests=%d err=%v", info, requests, err)
+	}
+}
+
+// A folder travels as its tar and is a folder again in the Inbox, from the one sealed file a machine kept.
+func TestPullOpensAFolderFromWhatAMachineKept(t *testing.T) {
+	folder := filepath.Join(t.TempDir(), "photos")
+	if err := os.MkdirAll(filepath.Join(folder, "2026"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "2026", "boat.txt"), []byte("sail"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	batch, err := filetransfer.Prepare([]string{folder}, filetransfer.Limits{MaxFileBytes: 1 << 20, MaxBatchFiles: 10, MaxBatchBytes: 1 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer batch.Close()
+	source, key := batch.Sources[0], bytes.Repeat([]byte{7}, 32)
+	sealed, manifest, err := storedmanifest.SealManifest("request_1", []wire.File{{Basename: source.Basename, Size: source.Size, SHA256: hex.EncodeToString(source.SHA256[:]), Directory: source.Folder != nil}}, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := Prepare(t.Context(), "request_1", manifest, batch.Sources, key, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer prepared.Close()
+	kept, err := io.ReadAll(prepared.Sealed().Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	service, durable := openReceiver(t, root)
+	defer durable.Close()
+	c := pullConfig(prepared, sealed, key, manifest, service, "https://bucket.example.test")
+	asked := 0
+	c.URLs = func(context.Context, int, int) ([]teambucket.Authority, error) { asked++; return nil, nil }
+	c.Sealed = bytes.NewReader(append(bytes.Clone(kept[:len(kept)-1]), kept[len(kept)-1]^1))
+	if err := Pull(t.Context(), c); err == nil {
+		t.Fatal("changed bytes were accepted")
+	}
+	c.Sealed = bytes.NewReader(kept)
+	if err := Pull(t.Context(), c); err != nil || asked == 0 {
+		t.Fatalf("pull = %v after %d requests to the server", err, asked)
+	}
+	if got, err := os.ReadFile(filepath.Join(root, "Inbox", "photos", "2026", "boat.txt")); err != nil || string(got) != "sail" {
+		t.Fatalf("the folder arrived as %q, %v", got, err)
 	}
 }

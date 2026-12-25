@@ -11,7 +11,7 @@ import (
 )
 
 // RecipeReachRowsTx checks a recipe's reach against the workspace's current policy (machine,
-// tag, preview and tunnel names) and returns its enforcement rows for recipe_reach_rules.
+// tag and tunnel names) and returns its enforcement rows for recipe_reach_rules.
 func RecipeReachRowsTx(ctx context.Context, tx *db.Tx, w Workspace, scope []policy.ScopeEntry) ([]policy.Row, policy.Errors, error) {
 	cur, err := policyTx(ctx, tx, w)
 	if err != nil {

@@ -33,7 +33,7 @@ FAKE_RELEASE = '2099.01.01.1'  # the shape the installer demands; no real releas
 QUIET = 10  # seconds a person may see nothing new while installing and pairing
 SILENCE = 12  # what the silent-gap sabotage adds
 INSTALL_BOUND = 900
-UNINSTALL = 'uninstall --confirmation "UNINSTALL PAPERBOAT" --hostname "$(hostname)" --json'
+UNINSTALL = 'uninstall --yes --json'
 # Windows `pb uninstall` run from a process inside the install root: the helper must wait for that parent (in
 # addition to the uninstall process itself) before it removes anything (installedWindowsParentPID,
 # cli/cmd/pb/uninstall_product_windows.go). The parent here is a copy of cmd.exe under the install root, named so
@@ -476,7 +476,7 @@ def uninstall_parent_batch(pb_exe, receipt, rc, release):
     """The parent's batch: run `pb uninstall` (its JSON receipt to `receipt`, its exit code to `rc`), then wait
     until `release` exists. The echo stays on its own line so %ERRORLEVEL% is the uninstall's, not the line's."""
     return ('@echo off\r\n'
-            f'"{pb_exe}" uninstall --confirmation "UNINSTALL PAPERBOAT" --hostname "%COMPUTERNAME%" --json '
+            f'"{pb_exe}" uninstall --yes --json '
             f'> "{receipt}" 2>&1\r\n'
             f'echo %ERRORLEVEL%>"{rc}"\r\n'
             ':pbe2e-wait\r\n'

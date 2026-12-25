@@ -350,7 +350,7 @@ func TestColdWPADRetryNeedsResolvableHostAndIsBounded(t *testing.T) {
 }
 
 // The daemon's control-plane requests follow the machine's company proxy (a TLS-inspecting firewall drops them when
-// sent direct); only the guard's own private-preview PAC is ignored, so it cannot cut hostd off from the control plane.
+// sent direct); only the guard's own private-tunnel PAC is ignored, so it cannot cut hostd off from the control plane.
 func TestControlPlaneFollowsCompanyProxyButNotOwnPAC(t *testing.T) {
 	var calls atomic.Int32
 	withPACEvaluator(t, func(context.Context, ProxySnapshot, *url.URL) (string, error) {

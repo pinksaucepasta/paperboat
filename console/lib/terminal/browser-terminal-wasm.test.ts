@@ -9,7 +9,8 @@ test("consumers share one runtime and none of them can terminate it", async () =
     onerror: unknown = null
     onmessageerror: unknown = null
     postMessage(message: { type: string; id: number }) {
-      if (message.type === "call") queueMicrotask(() => this.onmessage?.({ data: { type: "result", id: message.id, value: null } }))
+      if (message.type === "call")
+        queueMicrotask(() => this.onmessage?.({ data: { type: "result", id: message.id, value: null } }))
     }
     terminate() {
       terminated++
@@ -51,7 +52,9 @@ test("a stopped worker rejects with WorkerStopped and the next load starts a fre
   Object.assign(globalThis, { Worker: FakeWorker, window: globalThis })
   try {
     // A fresh module instance: the first test left its runtime in the module-level singleton.
-    const { loadBrowserTerminal, WorkerStopped } = (await import("./browser-terminal-wasm?stopped" as string)) as typeof import("./browser-terminal-wasm")
+    const { loadBrowserTerminal, WorkerStopped } = (await import(
+      "./browser-terminal-wasm?stopped" as string
+    )) as typeof import("./browser-terminal-wasm")
     const first = await loadBrowserTerminal()
     const before = workers.length
     const waiting = first.activity("connection_live")
@@ -59,7 +62,10 @@ test("a stopped worker rejects with WorkerStopped and the next load starts a fre
     await expect(waiting).rejects.toBeInstanceOf(WorkerStopped)
     await expect(waiting).rejects.toMatchObject({ trigger: "worker-error" })
     // The ready call was the last one the worker answered before it stopped.
-    await expect(waiting).rejects.toHaveProperty("record", expect.stringMatching(/^worker-error at \S+Z; last answered ready at \S+Z$/))
+    await expect(waiting).rejects.toHaveProperty(
+      "record",
+      expect.stringMatching(/^worker-error at \S+Z; last answered ready at \S+Z$/),
+    )
     const second = await loadBrowserTerminal()
     expect(second).not.toBe(first)
     expect(workers.length).toBe(before + 1)

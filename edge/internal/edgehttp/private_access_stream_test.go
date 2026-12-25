@@ -1,22 +1,19 @@
 package edgehttp
 
 import (
-	"bufio"
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
-	yamux "github.com/libp2p/go-yamux/v5"
 	"io"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
-	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
+
+	yamux "github.com/libp2p/go-yamux/v5"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
@@ -53,7 +50,7 @@ func TestPrivateTCPFullAuthenticatedEdgePath(t *testing.T) {
 	accessorIdentity.HostID = "accessor_1"
 	request := edgePrivateAccessRequest(now)
 	request.AccountID, request.MachineID = accessorIdentity.AccountID, accessorIdentity.HostID
-	request.ResourceKind, request.ResourceID = "tunnel", durableIdentity.TunnelID
+	request.ResourceID, request.RouteID = durableIdentity.TunnelID, "route_1"
 	request.Audience, request.Protocol = "paperboat-tunnel-tcp", "tcp"
 	request.Method, request.Host, request.Path = "", "", ""
 	request.ConnectorID, request.CarrierSessionID = durableIdentity.ConnectorID, durableIdentity.SessionID
@@ -61,8 +58,8 @@ func TestPrivateTCPFullAuthenticatedEdgePath(t *testing.T) {
 	rule := route.RouteRule{ID: request.RouteID, RouteID: request.RouteID, RouteGeneration: request.RouteGeneration, AssignmentID: "assignment_private_tcp", AssignmentGeneration: request.AssignmentGeneration, ResourceKind: "tunnel", SessionGeneration: request.SessionGeneration, AccountID: request.AccountID, HostID: durableIdentity.HostID, TunnelID: request.ResourceID, ConnectorID: request.ConnectorID, ConnectorSessionID: request.CarrierSessionID, ConnectorProcessGeneration: request.ProcessGeneration, ConfigGeneration: request.ConfigGeneration, ConfigContentHash: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", Node: request.EdgeNodeID, EdgeProcessEpoch: request.EdgeProcessEpoch, Kind: route.TunnelPrivateTCP, Protocol: "private_tcp", AccessMode: "private"}
 
 	t.Run("allow duplex beyond TTL until revocation", func(t *testing.T) {
-		accessorServer, accessorClient := testEdgePreviewCarrierPair(t, accessorIdentity)
-		durableServer, durableClient := testEdgePreviewCarrierPair(t, durableIdentity)
+		accessorServer, accessorClient := testEdgeLeaseCarrierPair(t, accessorIdentity)
+		durableServer, durableClient := testEdgeLeaseCarrierPair(t, durableIdentity)
 		registry, err := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 		if err != nil {
 			t.Fatal(err)
@@ -174,13 +171,13 @@ func TestPrivateTCPFullAuthenticatedEdgePath(t *testing.T) {
 		want        int
 	}{{"wrong account", func(r *connectorprotocol.PrivateAccessRequest) { r.AccountID = "account_other" }, false, true, http.StatusForbidden}, {"stale assignment", func(r *connectorprotocol.PrivateAccessRequest) { r.AssignmentGeneration++ }, true, true, http.StatusServiceUnavailable}, {"removed carrier", func(*connectorprotocol.PrivateAccessRequest) {}, true, false, http.StatusServiceUnavailable}} {
 		t.Run(tc.name, func(t *testing.T) {
-			accessorServer, accessorClient := testEdgePreviewCarrierPair(t, accessorIdentity)
+			accessorServer, accessorClient := testEdgeLeaseCarrierPair(t, accessorIdentity)
 			registry, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 			defer registry.Close()
 			var opened atomic.Int32
 			var negativeDurableServer *datacarrier.Server
 			if tc.withCarrier {
-				durableServer, durableClient := testEdgePreviewCarrierPair(t, durableIdentity)
+				durableServer, durableClient := testEdgeLeaseCarrierPair(t, durableIdentity)
 				negativeDurableServer = durableServer
 				state := replicaState(rule, durableIdentity.Generation, rule.AssignmentID, "zone_1", time.Millisecond, 2)
 				if err := registry.AttachReplica(durableServer, "owner-key", "owner-thumb", state); err != nil {
@@ -238,19 +235,19 @@ func TestPrivateTCPFullAuthenticatedEdgePath(t *testing.T) {
 
 func edgePrivateAccessRequest(now time.Time) connectorprotocol.PrivateAccessRequest {
 	return connectorprotocol.PrivateAccessRequest{
-		AccountID: "account_1", ResourceKind: "preview", ResourceID: "preview_1", RouteID: "route_1",
-		Audience: "paperboat-preview-http", MachineID: "machine_1", SessionID: "installation_1", InstallationGeneration: 1,
-		ExpiresAt: now.Add(time.Minute), Nonce: "nonce_1", OperationID: "operation_1", CarrierSessionID: "session_1",
+		AccountID: "account_1", ResourceKind: "tunnel", ResourceID: "tunnel_1", RouteID: "tunnel_1",
+		Audience: "paperboat-tunnel-http", MachineID: "machine_1", SessionID: "installation_1", InstallationGeneration: 1,
+		ExpiresAt: now.Add(time.Minute), Nonce: "nonce_1", CarrierSessionID: "session_1", ConnectorID: "connector_1",
 		RouteGeneration: 1, ProcessGeneration: 2, ConfigGeneration: 3, SessionGeneration: 4, AssignmentGeneration: 5,
 		EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_1", Protocol: "http", Method: http.MethodConnect,
-		Host: "private.preview.example.test", Path: "/", IdempotencyKey: "access_1", RequestID: "request_1", CorrelationID: "correlation_1",
+		Host: "private.tunnels.example.test", Path: "/", IdempotencyKey: "access_1", RequestID: "request_1", CorrelationID: "correlation_1",
 	}
 }
 
 func TestPrivateAccessStreamBridgeAuthorizesBeforeOpaqueDuplex(t *testing.T) {
 	now := time.Now().UTC()
-	identity := testEdgePreviewIdentity(2, 3)
-	server, client := testEdgePreviewCarrierPair(t, identity)
+	identity := testEdgeLeaseIdentity(2, 3)
+	server, client := testEdgeLeaseCarrierPair(t, identity)
 	request := edgePrivateAccessRequest(now)
 	request.AccountID = identity.AccountID
 	request.MachineID = identity.HostID
@@ -322,8 +319,7 @@ func TestPrivateAccessStreamBridgeMapsAuthorizationFailures(t *testing.T) {
 
 func TestPrivateTCPRuleMatchesTheEngineRouteRuleAndRequiresExactGenerations(t *testing.T) {
 	request := edgePrivateAccessRequest(time.Now().UTC())
-	request.ResourceKind = "tunnel"
-	request.ResourceID = "tunnel_1"
+	request.RouteID = "route_1"
 	request.Audience = "paperboat-tunnel-tcp"
 	request.Protocol = "tcp"
 	request.Method, request.Host, request.Path = "", "", ""
@@ -346,285 +342,10 @@ type privateTLSStreamConn struct{ *testCarrierStream }
 func (c privateTLSStreamConn) LocalAddr() net.Addr  { return &net.TCPAddr{} }
 func (c privateTLSStreamConn) RemoteAddr() net.Addr { return &net.TCPAddr{} }
 
-func TestPrivatePreviewGrantReachesTLSHTTPIngress(t *testing.T) {
-	now := time.Now().UTC()
-	identity := testEdgePreviewIdentity(2, 3)
-	id := func(noun string) string { return noun + "_11111111-1111-4111-8111-111111111111" }
-	identity.AccountID, identity.TunnelID, identity.ConnectorID, identity.HostID, identity.SessionID = id("user"), id("machine"), id("machine"), id("machine"), id("session")
-	server, client := testEdgePreviewCarrierPair(t, identity)
-	request := edgePrivateAccessRequest(now)
-	request.ExpiresAt = now.Add(5 * time.Second)
-	request.AccountID, request.MachineID, request.CarrierSessionID = identity.AccountID, identity.HostID, identity.SessionID
-	request.ResourceID, request.RouteID, request.OperationID = id("preview"), id("route"), id("operation")
-	request.SessionID, request.IdempotencyKey, request.RequestID, request.CorrelationID = id("session"), id("operation"), id("request"), id("correlation")
-	request.ProcessGeneration, request.ConfigGeneration = identity.ProcessGeneration, identity.Generation
-	request.SessionGeneration, request.AssignmentGeneration = 1, 1
-	request.EdgeProcessEpoch = "epoch_private_preview_12345678"
-	preview := DataCarrierPreviewRoute{Identity: identity, RouteID: request.RouteID, Revision: request.RouteGeneration, PreviewID: request.ResourceID, OperationID: request.OperationID, LeaseGeneration: 1, AttachmentGeneration: 1, EdgeNodeID: request.EdgeNodeID, EdgeProcessEpoch: request.EdgeProcessEpoch, Kind: dataCarrierPreviewPrivateRouteKind, AccessMode: "private", Hostname: request.Host, Endpoint: "https://" + request.Host}
-	preview.Server, preview.OwnerMachineID, preview.OwnerSessionID = server, identity.HostID, id("session")
-	preview.ConfigContentHash, preview.ExpiresAt = "sha256:"+strings.Repeat("a", 64), request.ExpiresAt
-	preview.MachineIdentityPublicKey, preview.MachineIdentityThumbprint = "test-public-key", "test-thumbprint"
-	published, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: request.EdgeProcessEpoch})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer published.Close()
-	if err = published.Attach(preview); err != nil {
-		t.Fatal(err)
-	}
-	_, decision := browserTestMatch()
-	decision.Binding.Lifecycle = connectorprotocol.TunnelEphemeral
-	decision.Binding.AccountID = request.AccountID
-	decision.Binding.TunnelID = identity.TunnelID
-	decision.Binding.HostID = identity.HostID
-	decision.Binding.Hostname = request.Host
-	decision.Binding.PublicationID = request.ResourceID
-	decision.Binding.RouteID = request.RouteID
-	decision.Binding.RouteGeneration = request.RouteGeneration
-	decision.Binding.TargetID = request.RouteID
-	decision.Binding.TargetGeneration = request.RouteGeneration
-	decision.ConnectorID = identity.ConnectorID
-	decision.SessionID = identity.SessionID
-	decision.ProcessGeneration = identity.ProcessGeneration
-	decision.ConfigGeneration = identity.Generation
-	decision.AssignmentGeneration = request.AssignmentGeneration
-	decision.EdgeNodeID = request.EdgeNodeID
-	decision.EdgeProcessEpoch = request.EdgeProcessEpoch
-	decision.PrincipalID = request.MachineID
-	decision.GrantID = request.Nonce
-	decision.GrantGeneration = request.InstallationGeneration
-	decision.MembershipGeneration = 0
-	decision.IssuedAt = now
-	decision.ExpiresAt = request.ExpiresAt
-	decision.NativeAuthorization = &connectorprotocol.PrivateAccessOpen{Schema: connectorprotocol.PrivateAccessSchema, Kind: connectorprotocol.PrivateAccessKind, Grant: "signed-grant", Request: request}
-	if err := decision.Validate(now); err != nil {
-		t.Fatal(err)
-	}
-	recorder := &ingressUsageRecorder{}
-	metering, err := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{IngressLimits: testIngressLimits(1 << 20), Usage: recorder})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer metering.Close()
-	transport, err := NewDataCarrierPreviewTransport(DataCarrierPreviewTransportConfig{Registry: published, IngressRegistry: metering})
-	if err != nil {
-		t.Fatal(err)
-	}
-	originDone := make(chan error, 2)
-	go func() {
-		for i := 0; i < 2; i++ {
-			stream, open, err := client.AcceptStream(context.Background())
-			if err != nil {
-				originDone <- err
-				return
-			}
-			defer stream.Close()
-			if open.Kind != "https" || open.RouteID != request.RouteID || open.SessionID != identity.SessionID {
-				originDone <- fmt.Errorf("incorrect private origin stream binding")
-				return
-			}
-			originDone <- serveTestHTTPStream(context.Background(), stream, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "private origin reached") }), 4096, time.Second)
-		}
-	}()
-	var revoked atomic.Bool
-	var reauthorizations atomic.Int32
-	transport.privateAuthority = func(_ context.Context, prior connectorprotocol.IngressDecision) (connectorprotocol.IngressDecision, error) {
-		evidence := prior.NativeAuthorization
-		reauthorizations.Add(1)
-		if evidence == nil || revoked.Load() || evidence.Request != request || evidence.Grant != "signed-grant" {
-			return connectorprotocol.IngressDecision{}, connectorprotocol.ErrIngressDenied
-		}
-		fresh := decision
-		fresh.IssuedAt = time.Now().UTC()
-		fresh.ExpiresAt = fresh.IssuedAt.Add(4 * time.Second)
-		return fresh, nil
-	}
-	registry := NewPrivateAccessConnectionRegistry()
-	// The connection's own refresh of an expired admission (production sets it in cmd/paperboat-edge); not counted
-	// in reauthorizations, which counts the transport's per-request checks.
-	registry.Revalidate = func(_ context.Context, prior connectorprotocol.IngressDecision) (connectorprotocol.IngressDecision, error) {
-		if revoked.Load() {
-			return connectorprotocol.IngressDecision{}, connectorprotocol.ErrIngressDenied
-		}
-		fresh := decision
-		fresh.IssuedAt = time.Now().UTC()
-		fresh.ExpiresAt = fresh.IssuedAt.Add(4 * time.Second)
-		return fresh, nil
-	}
-	policy, err := New(Config{SelfHosted: true, MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: NewPreviewCarrierRouteMatcher(published), PrivateAccessConnections: registry}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		response, err := transport.RoundTrip(r)
-		if err != nil {
-			if !revoked.Load() {
-				t.Errorf("private origin transport: %v", err)
-			}
-			http.Error(w, "origin failed", http.StatusBadGateway)
-			return
-		}
-		defer response.Body.Close()
-		w.WriteHeader(response.StatusCode)
-		io.Copy(w, response.Body)
-	}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	tlsServer := httptest.NewTLSServer(policy)
-	defer tlsServer.Close()
-	bridge, err := NewPrivateAccessStreamBridge(PrivateAccessStreamBridgeConfig{Authorizer: privateAccessGrantAuthorizerFunc(func(_ context.Context, _ string, got connectorprotocol.PrivateAccessRequest) (control.PrivateAccessGrantDecision, error) {
-		if got != request {
-			t.Error("grant binding changed")
-		}
-		return control.PrivateAccessGrantDecision{Allowed: true, ExpiresAt: request.ExpiresAt, Ingress: &decision}, nil
-	}), Target: PrivateAccessHTTPTarget{Address: tlsServer.Listener.Addr().String(), Connections: registry}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go bridge.Serve(ctx, server)
-	stream, err := client.OpenStream(ctx, connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: request.AccountID, TunnelID: identity.TunnelID, ConnectorID: identity.ConnectorID, SessionID: request.CarrierSessionID, ProcessGeneration: request.ProcessGeneration, Generation: request.ConfigGeneration, RouteID: request.RouteID, RequestID: request.RequestID, Kind: connectorprotocol.PrivateAccessHTTP})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer stream.Close()
-	if err = connectorprotocol.WritePrivateAccessOpen(stream, connectorprotocol.PrivateAccessOpen{Schema: connectorprotocol.PrivateAccessSchema, Kind: connectorprotocol.PrivateAccessKind, Grant: "signed-grant", Request: request}); err != nil {
-		t.Fatal(err)
-	}
-	result, err := connectorprotocol.ReadPrivateAccessResult(stream, now)
-	if err != nil || result.Status != 200 {
-		t.Fatalf("open=%+v err=%v", result, err)
-	}
-	config := tlsServer.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
-	config.ServerName = "example.com"
-	secured := tls.Client(privateTLSStreamConn{stream}, config)
-	defer secured.Close()
-	secured.SetDeadline(time.Now().Add(5 * time.Second))
-	if err = secured.Handshake(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = io.WriteString(secured, "GET / HTTP/1.1\r\nHost: "+request.Host+"\r\nConnection: keep-alive\r\n\r\n"); err != nil {
-		t.Fatal(err)
-	}
-	response, err := http.ReadResponse(bufio.NewReader(secured), &http.Request{Method: http.MethodGet})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer response.Body.Close()
-	body, err := io.ReadAll(response.Body)
-	if err != nil || response.StatusCode != 200 || string(body) != "private origin reached" {
-		t.Fatalf("HTTP status=%d body=%q err=%v", response.StatusCode, body, err)
-	}
-	response.Body.Close()
-	// The same admitted TLS connection retains proof after its short ingress
-	// snapshot expires; every new request must obtain current server authority.
-	registry.mu.Lock()
-	for address, entry := range registry.entries {
-		expired := *entry.ingress
-		expired.IssuedAt = time.Now().Add(-11 * time.Second)
-		expired.ExpiresAt = expired.IssuedAt.Add(10 * time.Second)
-		entry.ingress = &expired
-		registry.entries[address] = entry
-	}
-	registry.mu.Unlock()
-	if _, err = io.WriteString(secured, "GET / HTTP/1.1\r\nHost: "+request.Host+"\r\nConnection: keep-alive\r\n\r\n"); err != nil {
-		t.Fatal(err)
-	}
-	second, err := http.ReadResponse(bufio.NewReader(secured), &http.Request{Method: http.MethodGet})
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, err = io.ReadAll(second.Body)
-	second.Body.Close()
-	if err != nil || second.StatusCode != 200 || string(body) != "private origin reached" {
-		t.Fatalf("persistent native preview failed status=%d body=%q err=%v", second.StatusCode, body, err)
-	}
-	for i := 0; i < 2; i++ {
-		if err := <-originDone; err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	recorder.mu.Lock()
-	var upload, download uint64
-	for _, r := range recorder.records {
-		if r.route != request.RouteID || r.revision != request.RouteGeneration {
-			t.Fatal("wrong native preview accounting binding")
-		}
-		upload += r.ingress
-		download += r.egress
-	}
-	recorder.mu.Unlock()
-	if upload == 0 || download < uint64(len("private origin reached")) {
-		t.Fatalf("native preview unmetered upload=%d download=%d", upload, download)
-	}
-	freshDecision, err := transport.privateAuthority(context.Background(), decision)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lease, err := metering.AcquireAdmittedIngress(context.Background(), freshDecision)
-	if err != nil {
-		t.Fatalf("native response retained capacity: %v", err)
-	}
-	lease.Release()
-	missing := httptest.NewRequest("GET", "https://"+request.Host+"/", nil)
-	missing = missing.WithContext(context.WithValue(missing.Context(), privateAccessRequestContextKey{}, request))
-	if response, err := transport.RoundTrip(missing); err == nil {
-		response.Body.Close()
-		t.Fatal("native preview admitted without accounting authority")
-	}
-
-	revoked.Store(true)
-	if _, err = io.WriteString(secured, "GET / HTTP/1.1\r\nHost: "+request.Host+"\r\nConnection: close\r\n\r\n"); err != nil {
-		t.Fatal(err)
-	}
-	denied, err := http.ReadResponse(bufio.NewReader(secured), &http.Request{Method: http.MethodGet})
-	if err != nil {
-		t.Fatal(err)
-	}
-	io.Copy(io.Discard, denied.Body)
-	denied.Body.Close()
-	if denied.StatusCode != 502 || reauthorizations.Load() != 4 {
-		t.Fatalf("revoked request status=%d authorization calls=%d", denied.StatusCode, reauthorizations.Load())
-	}
-	recorder.mu.Lock()
-	var afterUpload, afterDownload uint64
-	for _, r := range recorder.records {
-		afterUpload += r.ingress
-		afterDownload += r.egress
-	}
-	recorder.mu.Unlock()
-	if afterUpload != upload || afterDownload != download {
-		t.Fatal("revoked request recorded application bytes")
-	}
-
-	for name, mutate := range map[string]func(*connectorprotocol.PrivateAccessRequest){
-		"operation": func(q *connectorprotocol.PrivateAccessRequest) { q.OperationID = id("other") },
-		"session":   func(q *connectorprotocol.PrivateAccessRequest) { q.CarrierSessionID = id("other") },
-		"expired":   func(q *connectorprotocol.PrivateAccessRequest) { q.ExpiresAt = now.Add(-time.Second) },
-		"account":   func(q *connectorprotocol.PrivateAccessRequest) { q.AccountID = id("other") },
-	} {
-		invalid := request
-		mutate(&invalid)
-		originRequest := httptest.NewRequest(http.MethodGet, "https://"+request.Host+"/", nil)
-		originRequest = originRequest.WithContext(context.WithValue(originRequest.Context(), privateAccessRequestContextKey{}, invalid))
-		if _, err := transport.RoundTrip(originRequest); !errors.Is(err, ErrDataCarrierPreviewTransport) {
-			t.Fatalf("%s invalid grant transport error=%v", name, err)
-		}
-	}
-	// An unregistered public connection cannot gain this grant using headers.
-	publicReq := httptest.NewRequest(http.MethodGet, "https://"+request.Host+"/", nil)
-	publicReq.Header.Set("X-Paperboat-Private-Carrier", "forged")
-	publicReq.Header.Set("X-Paperboat-Private-Connection", tlsServer.Listener.Addr().String())
-	publicResponse := httptest.NewRecorder()
-	policy.ServeHTTP(publicResponse, publicReq)
-	if publicResponse.Code != http.StatusUnauthorized {
-		t.Fatalf("unregistered public request status=%d", publicResponse.Code)
-	}
-}
-
 func TestPrivateAccessTargetFailureRecoveryAndJoinedShutdown(t *testing.T) {
 	now := time.Now().UTC()
-	identity := testEdgePreviewIdentity(2, 3)
-	server, client := testEdgePreviewCarrierPair(t, identity)
+	identity := testEdgeLeaseIdentity(2, 3)
+	server, client := testEdgeLeaseCarrierPair(t, identity)
 	request := edgePrivateAccessRequest(now)
 	request.AccountID, request.MachineID, request.CarrierSessionID = identity.AccountID, identity.HostID, identity.SessionID
 	request.ProcessGeneration, request.ConfigGeneration = identity.ProcessGeneration, identity.Generation
@@ -741,8 +462,8 @@ func TestPrivateAccessObserverPreservesMixedCausesAndSkipsOwnedAttempt(t *testin
 }
 
 func TestPrivateAccessShutdownJoinsBlockedOpenEnvelope(t *testing.T) {
-	identity := testEdgePreviewIdentity(2, 3)
-	server, client := testEdgePreviewCarrierPair(t, identity)
+	identity := testEdgeLeaseIdentity(2, 3)
+	server, client := testEdgeLeaseCarrierPair(t, identity)
 	bridge, err := NewPrivateAccessStreamBridge(PrivateAccessStreamBridgeConfig{
 		Authorizer: privateAccessGrantAuthorizerFunc(func(context.Context, string, connectorprotocol.PrivateAccessRequest) (control.PrivateAccessGrantDecision, error) {
 			t.Error("incomplete request reached authorization")
@@ -802,10 +523,10 @@ func TestPrivateTCPAdmissionRulesUseTheRoutesActiveAdmission(t *testing.T) {
 // limit and gives its slot back; data moving in either direction keeps it open.
 func TestPrivateTCPStreamClosesWhenIdle(t *testing.T) {
 	now := time.Now().UTC()
-	identity := testEdgePreviewIdentity(2, 3)
-	server, client := testEdgePreviewCarrierPair(t, identity)
+	identity := testEdgeLeaseIdentity(2, 3)
+	server, client := testEdgeLeaseCarrierPair(t, identity)
 	request := edgePrivateAccessRequest(now)
-	request.ResourceKind, request.ResourceID, request.Audience = "tunnel", "tunnel_1", "paperboat-tunnel-tcp"
+	request.RouteID, request.Audience = "route_1", "paperboat-tunnel-tcp"
 	request.Protocol, request.Method, request.Host, request.Path = "tcp", "", "", ""
 	request.AccountID, request.MachineID, request.CarrierSessionID, request.ConnectorID = identity.AccountID, identity.HostID, identity.SessionID, identity.ConnectorID
 	request.ProcessGeneration, request.ConfigGeneration = identity.ProcessGeneration, identity.Generation

@@ -9,7 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
-	previewruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	leaseruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/testcert"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -358,9 +359,9 @@ func TestCoordinatorHTTPAndTLSUseRealNativePrivateAuthority(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	issuer := &coordinatorNativeIssuer{now: now}
 	headers := make(chan streamauth.Header, 2)
-	access, err := previewruntime.NewNativePrivateTCPAccess(previewruntime.NativePrivateTCPAccessConfig{
+	access, err := leaseruntime.NewNativePrivateTCPAccess(leaseruntime.NativePrivateTCPAccessConfig{
 		Grants: issuer,
-		DialSession: func(context.Context, string, uint64) (previewruntime.NativePrivateSession, error) {
+		DialSession: func(context.Context, string, uint64) (leaseruntime.NativePrivateSession, error) {
 			return &coordinatorNativeSession{headers: headers}, nil
 		},
 		Now: func() time.Time { return now },
@@ -584,16 +585,30 @@ func (c *coordinatorNameClient) ReplaceAliases(context.Context, map[string]strin
 	return nil
 }
 func (c *generationNameClient) ReplaceAliases(context.Context, map[string]string) error { return nil }
+func (c *generationNameClient) ReplacePrivateDomains(context.Context, []string) error   { return nil }
+func (c *coordinatorNameClient) ReplacePrivateDomains(_ context.Context, domains []string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.private = map[string]string{}
+	for _, domain := range domains {
+		c.private[domain] = machineguard.PrivateDomainChecking
+	}
+	return nil
+}
 
 // The fake guards answer Status like the real one: every owner's domain is the test domain.
 func testGuardStatus(context.Context) (machineguard.RuntimeStatus, error) {
-	return machineguard.RuntimeStatus{BrowserDomain: testBrowserDomain, DefaultBrowserDomain: testBrowserDomain}, nil
+	return machineguard.RuntimeStatus{BrowserDomain: testBrowserDomain}, nil
 }
 func (c *coordinatorNameClient) Status(ctx context.Context) (machineguard.RuntimeStatus, error) {
+	status, err := testGuardStatus(ctx)
 	if c.domain != "" {
-		return machineguard.RuntimeStatus{BrowserDomain: c.domain, DefaultBrowserDomain: c.domain}, nil
+		status.BrowserDomain = c.domain
 	}
-	return testGuardStatus(ctx)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	status.PrivateDomains = maps.Clone(c.private)
+	return status, err
 }
 func (c *generationNameClient) Status(ctx context.Context) (machineguard.RuntimeStatus, error) {
 	return testGuardStatus(ctx)

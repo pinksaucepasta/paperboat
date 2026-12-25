@@ -170,7 +170,7 @@ func (q *Queries) RotateBrowserSession(ctx context.Context, arg RotateBrowserSes
 	return operator_authenticated_at, err
 }
 
-const upsertWorkOSUser = `-- name: UpsertWorkOSUser :one
+const upsertProviderUser = `-- name: UpsertProviderUser :one
 WITH upsert_user AS (
 	INSERT INTO users (id, workos_subject, primary_email, canonical_email, email_verified, display_name, status, created_at, updated_at)
 	VALUES ($1, $2, $3, $4, $5, $6, 'active', now(), now())
@@ -186,7 +186,7 @@ WITH upsert_user AS (
 SELECT id, workos_subject, primary_email, email_verified, display_name, status, role, created_at FROM upsert_user
 `
 
-type UpsertWorkOSUserParams struct {
+type UpsertProviderUserParams struct {
 	UserID         string
 	WorkosSubject  string
 	PrimaryEmail   string
@@ -195,7 +195,7 @@ type UpsertWorkOSUserParams struct {
 	DisplayName    string
 }
 
-type UpsertWorkOSUserRow struct {
+type UpsertProviderUserRow struct {
 	ID            string
 	WorkosSubject string
 	PrimaryEmail  string
@@ -206,8 +206,8 @@ type UpsertWorkOSUserRow struct {
 	CreatedAt     time.Time
 }
 
-func (q *Queries) UpsertWorkOSUser(ctx context.Context, arg UpsertWorkOSUserParams) (UpsertWorkOSUserRow, error) {
-	row := q.db.QueryRow(ctx, upsertWorkOSUser,
+func (q *Queries) UpsertProviderUser(ctx context.Context, arg UpsertProviderUserParams) (UpsertProviderUserRow, error) {
+	row := q.db.QueryRow(ctx, upsertProviderUser,
 		arg.UserID,
 		arg.WorkosSubject,
 		arg.PrimaryEmail,
@@ -215,7 +215,7 @@ func (q *Queries) UpsertWorkOSUser(ctx context.Context, arg UpsertWorkOSUserPara
 		arg.EmailVerified,
 		arg.DisplayName,
 	)
-	var i UpsertWorkOSUserRow
+	var i UpsertProviderUserRow
 	err := row.Scan(
 		&i.ID,
 		&i.WorkosSubject,

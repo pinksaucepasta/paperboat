@@ -4,6 +4,7 @@ import '../../core/files_models.dart';
 import '../../state/app_models.dart';
 import '../../state/errors.dart';
 import '../../theme/space.dart';
+import '../../widgets/status_dot.dart';
 import '../../widgets/copy.dart';
 import '../format.dart';
 import 'file_icon.dart';
@@ -94,7 +95,7 @@ class _RequestRowState extends State<RequestRow> {
             Padding(
               padding: const EdgeInsets.only(top: Space.x1),
               child: Text(
-                'Encrypted until it arrives. Approve it in the web console.',
+                'Encrypted until it arrives.',
                 style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
               ),
             ),
@@ -107,11 +108,10 @@ class _RequestRowState extends State<RequestRow> {
                   onPressed: _busy ? null : () => _decide(false),
                   child: const Text('Decline'),
                 ),
-                if (!r.stored)
-                  FilledButton(
-                    onPressed: _busy ? null : () => _decide(true),
-                    child: const Text('Approve'),
-                  ),
+                FilledButton(
+                  onPressed: _busy ? null : () => _decide(true),
+                  child: const Text('Approve'),
+                ),
               ],
             ),
           ),
@@ -124,8 +124,19 @@ class _RequestRowState extends State<RequestRow> {
 String _pauseText(ServerTransfer t) => switch (t.pauseReason) {
   'destination_offline' =>
     '${t.destinationName} is offline. It continues when it is back.',
-  'no_eligible_path' =>
-    'No connection to ${t.destinationName} yet. It continues when one is available.',
+  'waiting_uploading' =>
+    'Not sent completely to ${t.holderName}. If it isn’t still sending, send it again.',
+  'waiting_approval' =>
+    'Waiting until the owner of ${t.destinationName} accepts.',
+  'waiting_holder_offline' =>
+    '${t.holderName} keeps the files and is offline. They arrive when both machines are on.',
+  'waiting_holder_signed_out' =>
+    'Nobody who may send files to ${t.destinationName} is signed in to pb on ${t.holderName}. Run pb login there.',
+  'waiting_destination_offline' =>
+    'Waiting on ${t.holderName} for ${t.destinationName}. ${t.holderName} must be on when ${t.destinationName} comes back.',
+  'waiting_delivering' => 'On its way from ${t.holderName}.',
+  'waiting_storage' => 'Waiting in storage for ${t.destinationName}.',
+  'no_eligible_path' => 'Waiting for a direct connection or your relay. These machines can’t connect directly and you have no relay of your own.',
   _ => 'Paused',
 };
 
@@ -149,6 +160,8 @@ class ServerTransferRow extends StatelessWidget {
       ServerTransferState.failed =>
         'Failed. Send the file again from ${t.sourceName}.',
     };
+    // The dot says these two in full; a longer state says why.
+    final plain = state == 'Sending' || state == 'Paused';
     return Container(
       constraints: const BoxConstraints(minHeight: 56),
       padding: const EdgeInsets.symmetric(
@@ -164,24 +177,29 @@ class ServerTransferRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  DotName(
                     t.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.titleMedium,
+                    state: state,
+                    on: t.state == ServerTransferState.sending,
+                    color: t.state == ServerTransferState.failed
+                        ? cs.error
+                        : !plain && t.state == ServerTransferState.paused
+                        ? cs.warning
+                        : null,
                   ),
                   Text(
                     'To ${t.destinationName} · $sizes',
                     style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                   ),
-                  Text(
-                    state,
-                    style: text.bodySmall?.copyWith(
-                      color: t.state == ServerTransferState.failed
-                          ? cs.error
-                          : cs.onSurfaceVariant,
+                  if (!plain)
+                    Text(
+                      state,
+                      style: text.bodySmall?.copyWith(
+                        color: t.state == ServerTransferState.failed
+                            ? cs.error
+                            : cs.onSurfaceVariant,
+                      ),
                     ),
-                  ),
                   if (t.state == ServerTransferState.sending) ...[
                     const SizedBox(height: Space.x2),
                     LinearProgressIndicator(value: t.progress),

@@ -8,7 +8,7 @@ await drive(async (h) => {
   const page = await h.page()
   const { recipes, id, name } = h.args
   const tabs = () =>
-    page.$$eval("[data-machine-tab]", (all) => all.map((e) => ({ tab: e.getAttribute("data-machine-tab"), count: e.getAttribute("data-count") })))
+    page.$$eval("#machines-table [data-tab]", (all) => all.map((e) => ({ tab: e.getAttribute("data-tab"), count: e.getAttribute("data-count") })))
   const rowOf = (machine) => page.locator("section#machines-table tr").filter({ has: page.locator(`a[href="/machines/${machine}"]`) })
   // the tabs depend on the recipe list's own answer: judge nothing before it arrived
   const recipeList = page.waitForResponse((r) => r.url().includes("/api/v1/machines") && r.url().includes("source=recipe"), { timeout: 60000 })
@@ -29,7 +29,7 @@ await drive(async (h) => {
     h.step(`the default Machines tab does not list ${name}`)
     check((await rowOf(id).count()) === 0, `${name} is listed under the default Machines tab`)
     h.step(`the From recipes tab lists ${name}`)
-    await page.locator('[data-machine-tab="recipes"]').click()
+    await page.locator('#machines-table [data-tab="recipes"]').click()
     await see(page, rowOf(id), `the row of ${name} under the From recipes tab`, 60000)
     check(new URL(page.url()).searchParams.get("tab") === "recipes", `the address is ${page.url()}, not ?tab=recipes`)
     await h.shot(page, "machine-tabs-recipes")

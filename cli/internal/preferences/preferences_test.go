@@ -13,7 +13,7 @@ import (
 func TestLoadSaveStrictAndPreservesExplicitEmptyPanels(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "prefs.json")
 	doc := Default()
-	doc.TUI.PreviewPanels = []string{}
+	doc.TUI.TunnelPanels = []string{}
 	revision, err := Revision(path)
 	if err != nil {
 		t.Fatal(err)
@@ -26,11 +26,11 @@ func TestLoadSaveStrictAndPreservesExplicitEmptyPanels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.TUI.PreviewPanels == nil {
+	if loaded.TUI.TunnelPanels == nil {
 		t.Fatal("explicit empty panels collapsed to nil")
 	}
 	clone := FromContext(WithContext(context.Background(), loaded))
-	if clone.TUI.PreviewPanels == nil {
+	if clone.TUI.TunnelPanels == nil {
 		t.Fatal("context clone collapsed explicit empty panels")
 	}
 	// A field another release wrote is ignored, so its preferences still load.
@@ -140,7 +140,7 @@ func TestCustomizationCatalogsAndDuplicates(t *testing.T) {
 	if err := Validate(doc); err == nil {
 		t.Fatal("invented home id accepted")
 	}
-	if len(ColumnIDs("machines")) == 0 || len(PreviewPanelIDs()) == 0 {
+	if len(ColumnIDs("machines")) == 0 || len(TunnelPanelIDs()) == 0 {
 		t.Fatal("catalog API returned empty values")
 	}
 	copyIDs := ColumnIDs("machines")
@@ -148,9 +148,9 @@ func TestCustomizationCatalogsAndDuplicates(t *testing.T) {
 	if ColumnIDs("machines")[0] == "changed" {
 		t.Fatal("catalog API exposed mutable storage")
 	}
-	copyPanels := PreviewPanelIDs()
+	copyPanels := TunnelPanelIDs()
 	copyPanels[0] = "changed"
-	if PreviewPanelIDs()[0] == "changed" {
+	if TunnelPanelIDs()[0] == "changed" {
 		t.Fatal("catalog API exposed mutable storage")
 	}
 }

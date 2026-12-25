@@ -37,7 +37,7 @@
     push_only: "To the repository",
     disabled: "Off",
   }
-  const chosenBy = { machine: "This machine", tag_rule: "Policy rule", recipe: "Recipe", team_default: "Team default" }
+  const chosenBy = { machine: "This machine", tag_rule: "Policy rule", recipe: "Recipe", team: "Team" }
   // The wording the console promises for a state; the server's raw state decides which one applies.
   const expectedStatus = (e) => {
     const conflicts = e.conflicts?.length ?? 0
@@ -60,30 +60,32 @@
     )
   }
 
-  // GitHub is only the account link; repositories (and "+ Connect") are their own section; a Personal
-  // workspace has no team default.
+  // GitHub is only the account link; repositories (and "+ Connect") are their own section; team repositories show
+  // to a team's owners and admins only.
   const workspaces = await get("workspaces")
   const team = document.cookie.match(/pb-workspace=([a-z0-9-]+)/)?.[1] ?? "personal"
   const current = (workspaces?.items ?? []).find((w) => w.id === team)
   const isPersonal = current?.kind !== "team"
-  // A team's owners and admins pick its default from their own repositories, so they see their GitHub account too.
+  // A team's owners and admins connect its repositories with their own GitHub accounts, so they see them too.
   const teamAdmin = !isPersonal && ["owner", "admin"].includes(current?.role)
   const pageText = main()?.innerText ?? ""
   if (isPersonal) {
-    pass("GitHub block names the account, not a repository", !/config in /.test(pageText))
+    pass("GitHub block names the accounts, not a repository", !/config in /.test(pageText))
     pass("Repositories section has a Connect button", /Repositories/.test(pageText) && /Connect/.test(pageText))
-    pass("a Personal workspace shows no team default", ![...main().querySelectorAll("h2")].some((heading) => /Team default/.test(heading.textContent)))
+    pass("a Personal workspace shows no team repositories", !/Team repositories/.test(pageText))
   } else {
-    pass("a team workspace shows its team default", /Team default/.test(pageText))
-    pass("the GitHub account shows to a team's owners and admins only", /GitHub account/.test(pageText) === teamAdmin)
+    pass("team repositories show to a team's owners and admins only", /Team repositories/.test(pageText) === teamAdmin)
+    pass("the GitHub accounts show to a team's owners and admins only", /GitHub accounts/.test(pageText) === teamAdmin)
   }
-  // Each repository says how many machines use it; the list is shown only in the Personal workspace (a team
-  // workspace has the Team default row, whose Choose dialog marks the current default).
+  // Each repository says how many machines use it; your own list is shown only in the Personal workspace.
   const repositories = isPersonal ? ((await get("config-repositories?workspace=personal&limit=20"))?.items ?? []) : []
   for (const repository of repositories) {
     const count = repository.machine_count ?? 0
     const used = count === 0 ? "Not used" : `Used by ${count} ${count === 1 ? "machine" : "machines"}`
-    pass(`repository ${repository.display_name} says "${used}"`, Boolean(await until(() => (main()?.innerText ?? "").includes(used))))
+    pass(
+      `repository ${repository.display_name} says "${used}"`,
+      Boolean(await until(() => (main()?.innerText ?? "").includes(used))),
+    )
   }
 
   // The table lists the machines that sync; the ones that don't are folded under "Not syncing".
@@ -116,18 +118,26 @@
       cells[2] === (direction[environment.mode ?? ""] ?? "") &&
       cells[3] === (chosenBy[environment.source ?? ""] ?? "") &&
       cells[4] === (environment.repository_name ? String(environment.managed_path_count) : "") &&
-      (wanted ? cells[5] === wanted : cells[5].length > 0) &&
+      (wanted ? cells[5] === wanted || row.querySelector(`[aria-label="${wanted}"]`) !== null : cells[5].length > 0) &&
       (environment.last_successful_sync_at
         ? cells[6].length > 0 && cells[6] !== "Never"
         : cells[6] === (environment.repository_name ? "Never" : ""))
-    pass(`row for ${environment.alias} matches the server`, ok, ok ? `${cells[3]} · ${cells[5]}` : JSON.stringify(cells))
+    pass(
+      `row for ${environment.alias} matches the server`,
+      ok,
+      ok ? `${cells[3]} · ${cells[5]}` : JSON.stringify(cells),
+    )
   }
 
   const conflicted = environments.find((e) => e.conflicts?.length)
   if (conflicted) {
     const row = rows.find((r) => r.querySelector("td a")?.textContent.trim() === conflicted.alias)
     const dot = row?.querySelector("td span[aria-hidden].rounded-full")
-    pass("a conflict's dot has the warning colour", Boolean(dot?.classList.contains("bg-warning")), dot?.className ?? "no dot")
+    pass(
+      "a conflict's dot has the warning colour",
+      Boolean(dot?.classList.contains("bg-warning")),
+      dot?.className ?? "no dot",
+    )
   }
 
   // Refresh re-reads the server without changing anything.

@@ -160,7 +160,7 @@ func doctorOneCauseEach(checks []doctorpkg.Check) {
 	} else if down || daemon.Summary == doctorNotAnsweringSummary {
 		skip("needs the background service", false, "local_state", "local_daemon_service_start", "peer_paths")
 	}
-	if credentials := find("machine_credentials"); credentials.Fix == "pb pair" && find("local_state").Fix == "pb pair" {
+	if credentials := find("machine_credentials"); credentials.Fix == "pb setup" && find("local_state").Fix == "pb setup" {
 		skip("the machine needs to sign in again", false, "local_state")
 	}
 	if find("machine_runtime").Status == doctorpkg.StatusFail {

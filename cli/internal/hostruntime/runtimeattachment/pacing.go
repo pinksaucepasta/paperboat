@@ -1,13 +1,20 @@
 package runtimeattachment
 
-import "time"
+import (
+	"math/rand/v2"
+	"time"
 
-// healthyRecheck bounds how long a healthy runtime carrier goes without asking the control plane
-// for its attachment. The admission poll ticks every second; checking that often while nothing is
-// wrong sent one POST per machine per second and kept the server's attachment rows hot. A preview or route change
-// wakes a round through Config.Wake; this is the safety re-fetch for what publishes no event (an edge node's heartbeat
-// going stale, server/internal/runtimeattachment/service.go:182), as the idle budget leaves 5 minutes (PR-03).
-const healthyRecheck = 5 * time.Minute
+	"github.com/pinksaucepasta/paperboat/shared/backoff"
+)
+
+// healthyRecheck bounds how long a healthy runtime carrier goes without asking the control plane for its attachment. A
+// temporary tunnel, tunnel or edge change wakes a round (Config.Wake, Config.EdgesChanged; server edgeset), and a lost carrier runs one
+// at once; the server keeps no deadline for a carrier that is up (runtimeattachment connectedDeadline). This is only the
+// net under those. Before the edge has reported the carrier the answer has a deadline, and half of it is the wait.
+const healthyRecheck = time.Hour
+
+// edgesChangedSpread is the time the rounds after a change of Paperboat's edges are spread over: every machine hears of it.
+const edgesChangedSpread = 2 * time.Minute
 
 // maxUnsettledRecheck caps the wait after rounds the server answered that still leave the machine without a publisher.
 const maxUnsettledRecheck = 32 * time.Second
@@ -32,7 +39,7 @@ func (p *roundPacer) due(now time.Time, lost bool) bool {
 // healthy records a round without error whose wanted carriers are all ready.
 func (p *roundPacer) healthy(now, expiresAt time.Time) {
 	p.unsettled = 0
-	p.next = now.Add(min(healthyRecheck, expiresAt.Sub(now)/2))
+	p.next = now.Add(backoff.Spread(min(healthyRecheck, expiresAt.Sub(now)/2)))
 }
 
 // unhealthy records any other round: the next one follows at retryAt, zero for the next tick.
@@ -42,6 +49,13 @@ func (p *roundPacer) unhealthy(retryAt time.Time) { p.next = retryAt }
 func (p *roundPacer) settling(now time.Time) {
 	p.next = now.Add(min(time.Second<<min(p.unsettled, 16), maxUnsettledRecheck))
 	p.unsettled++
+}
+
+// within makes a round run at a random moment in the next spread, if none is due sooner.
+func (p *roundPacer) within(now time.Time, spread time.Duration) {
+	if at := now.Add(time.Duration(rand.Int64N(int64(spread)))); at.Before(p.next) {
+		p.next = at
+	}
 }
 
 // wake makes the next tick run a round: a machine event said what the last round fetched has changed.

@@ -561,7 +561,7 @@ func TestRunResumesAfterARestartAndEveryStageIsAudited(t *testing.T) {
 		t.Fatalf("%d transactions were open while a stage called out", w.floor.openDuring)
 	}
 	var started, finished int
-	if err := w.store.SQL().QueryRowContext(context.Background(), `SELECT count(*) FILTER (WHERE event_type='breakglass.stage_started'), count(*) FILTER (WHERE event_type='breakglass.stage_finished') FROM paperboat.audit_events WHERE resource_type='breakglass_run' AND resource_id=$1`, run.ID).Scan(&started, &finished); err != nil {
+	if err := w.store.SQL().QueryRowContext(context.Background(), `SELECT count(*) FILTER (WHERE event_type='emergency.stage_started'), count(*) FILTER (WHERE event_type='emergency.stage_finished') FROM paperboat.audit_events WHERE resource_type='emergency_run' AND resource_id=$1`, run.ID).Scan(&started, &finished); err != nil {
 		t.Fatal(err)
 	}
 	if started != len(stageOrder)-0 || finished != len(stageOrder) {

@@ -1,6 +1,6 @@
 // Runs the Network browser checks against the stub control plane (network-stub.mjs) and the console from this checkout.
 //   PW_CHROMIUM=<chrome> [PW_MODULE=<playwright-core index.mjs>] node scripts/run-network-checks.mjs
-// check-regions.mjs starts its own stub and console, and check-flow-state.mjs needs flow-state-mock.mjs: run those by hand.
+// check-regions.mjs starts its own stub and console (ci-job.sh runs it after this); check-flow-state.mjs needs flow-state-mock.mjs: by hand.
 // Prints PASS/FAIL per step of every check and a summary; exits 1 when a check failed.
 import { spawn } from "node:child_process"
 import { mkdtempSync, writeFileSync } from "node:fs"
@@ -64,7 +64,15 @@ const checks = [
   ["check-network-latency", ["run-console-check.mjs", "check-network-latency.js", "/machines/m1"]],
   [
     "check-skeletons (Machines, Services, a machine, Network tabs and a region)",
-    ["check-skeletons.mjs", "/", "/?tab=services", "/machines/m1", "/network/domains", "/network/regions", "/network/regions/home-lab"],
+    [
+      "check-skeletons.mjs",
+      "/",
+      "/?tab=services",
+      "/machines/m1",
+      "/network/domains",
+      "/network/regions",
+      "/network/regions/home-lab",
+    ],
   ],
 ]
 // ONLY=<regex> runs just the checks whose name matches (VIEWPORT and SCHEME reach check-skeletons).

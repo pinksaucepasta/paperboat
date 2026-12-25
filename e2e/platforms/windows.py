@@ -465,7 +465,7 @@ Get-ChildItem -LiteralPath 'Cert:\LocalMachine\Root' -ErrorAction SilentlyContin
     def uninstall_script(self):
         return (f'$e = (Get-ChildItem -ErrorAction SilentlyContinue {ps_quote(EXE)} | Select-Object -First 1).FullName; '
                 'if (-not $e) { exit 0 }; '
-                "$o = & $e uninstall --confirmation 'UNINSTALL PAPERBOAT' --hostname ([System.Net.Dns]::GetHostName()) --json | Out-String; $o; "
+                "$o = & $e uninstall --yes --json | Out-String; $o; "
                 'if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; '
                 '$w = [Diagnostics.Stopwatch]::StartNew(); '
                 'function Say($state, $running, $told) { [Console]::Error.WriteLine("pbe2e-uninstall-helper state=$state '

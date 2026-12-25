@@ -13,11 +13,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/ospeer"
 )
 
 // Listen takes a process lock that fences both stale-socket cleanup and the entire listener
-// lifetime. Callers are authenticated by uid (checkPeer); the parent directories are the user's.
+// lifetime; one already held is localapi.ErrAlreadyRunning. Callers are authenticated by uid (checkPeer); the parent directories are the user's.
 func Listen(addr string) (net.Listener, error) {
 	path := strings.TrimPrefix(addr, "unix://")
 	if !filepath.IsAbs(path) {
@@ -36,7 +37,10 @@ func Listen(addr string) (net.Listener, error) {
 	lock := os.NewFile(uintptr(fd), lockPath)
 	if err = syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		lock.Close()
-		return nil, errors.New("another daemon owns this socket")
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, localapi.ErrAlreadyRunning
+		}
+		return nil, err
 	}
 	success := false
 	defer func() {
@@ -52,7 +56,7 @@ func Listen(addr string) (net.Listener, error) {
 		conn, dialErr := net.DialTimeout("unix", path, 200*time.Millisecond)
 		if dialErr == nil {
 			conn.Close()
-			return nil, errors.New("daemon socket is already active")
+			return nil, localapi.ErrAlreadyRunning
 		}
 		if !errors.Is(dialErr, syscall.ECONNREFUSED) {
 			return nil, fmt.Errorf("cannot establish stale daemon socket: %w", dialErr)

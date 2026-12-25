@@ -50,14 +50,14 @@ var hostRuntime = Tree{
 	"state.db": nil, "state.db-wal": nil, "state.db-shm": nil, "state.db-journal": nil, "state.db.reset-*": nil,
 	"hostd-startup-error.log": nil, "carrier-startup-error.log": nil, "availability-policy.json": nil,
 	"authorization": {"jwks.json": nil, "*-jwks.json": nil},
-	"runtime":       nil, "recordings": nil, "file-transfers": nil, "preview": nil, "private-access": nil,
+	"runtime":       nil, "recordings": nil, "file-transfers": nil, "tunnel": nil, "private-access": nil,
 	"origin-credentials": nil, "config-sync": nil, "environment": nil, "peer-network": nil, "agent": nil,
 	"updates": nil, "session-owners": nil, "workflows": {"tunnel-create": nil}, "hostd": {"fence.json": nil, "owner-stopped": nil, "goodbye": nil},
 }
 
 // app is <config|state|cache|data|logs|run>/paperboat. Several of these are one directory on macOS and Windows.
 var app = Tree{
-	"config.json": nil, "config.json.local-access.lock.d": nil, "*.json.workspaces": nil,
+	"config.json": nil, "*.json.workspaces": nil,
 	"*.json.confirmation.json.*": nil, "*.preferences.json": nil,
 	"credentials-location.json": nil, "telemetry.jsonl": nil, "telemetry.jsonl.[0-9]*": nil,
 	"config-sync.jsonc": nil, "env-hook.json": nil, "recipe-env.json": nil, "env-hook.json.pending": nil, "recipe-env.json.pending": nil, "recipe-key.json": nil, "recipe-apply.json": nil,

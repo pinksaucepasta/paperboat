@@ -63,10 +63,10 @@ CONSOLE_INPUTS = (
     'shared/addrlimit', 'shared/base64url', 'shared/capver', 'shared/carriertunnel', 'shared/clientcaps',
     'shared/clockleeway',
     'shared/connectorprotocol', 'shared/diagnosticlog', 'shared/dnscap', 'shared/envname', 'shared/httptransport',
-    'shared/lanaddr', 'shared/lazyre', 'shared/machineservices',
+    'shared/lanaddr', 'shared/lazyre', 'shared/machinechannel', 'shared/machineservices', 'shared/nodemesh',
     'shared/peernetwork', 'shared/peertransport/endpointidentity', 'shared/policy', 'shared/recipe', 'shared/recording',
     'shared/relaylimits', 'shared/schemagen', 'shared/serverclock', 'shared/storedfiles', 'shared/supportref',
-    'shared/teambucket',
+    'shared/strictjson', 'shared/teambucket', 'shared/terminaldetails',
     'shared/terminalend', 'shared/terminalprotocol', 'shared/vaultprotocol')
 
 

@@ -67,5 +67,5 @@ WireGuard and gVisor come from the fork's `go.mod`; Paperboat's QUIC transport
 uses WireGuard's UDP path, so Tailcat's gVisor TCP benchmark is not evidence of a
 Paperboat performance gain. Tailcat 0.7 peer path status informed the authorized,
 address-free `mesh.Server.PeerPath` diagnostic; its Windows localhost fix informed
-Paperboat's private-preview IPv6 loopback fallback. Tailcat's standalone
+Paperboat's private-tunnel IPv6 loopback fallback. Tailcat's standalone
 Listen/exit-node/SSH/SCP/browser/Android/packaging modes are not consumed.

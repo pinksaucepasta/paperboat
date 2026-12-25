@@ -18,17 +18,17 @@ import (
 func testClock() time.Time { return time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC) }
 
 func testRequest(now time.Time) Request {
-	return Request{AccountID: "acct_1", ResourceKind: ResourcePreview, ResourceID: "preview_1", RouteID: "route_1", Audience: "paperboat-preview-http",
-		MachineID: "machine_1", SessionID: "installation_3", InstallationGeneration: 3, ExpiresAt: now.Add(30 * time.Second), Nonce: "nonce_1", OperationID: "operation_1",
+	return Request{AccountID: "acct_1", ResourceKind: ResourceTunnel, ResourceID: "tunnel_1", RouteID: "tunnel_1", Audience: "paperboat-tunnel-http",
+		MachineID: "machine_1", SessionID: "installation_3", InstallationGeneration: 3, ExpiresAt: now.Add(30 * time.Second), Nonce: "nonce_1", ConnectorID: "connector_1",
 		CarrierSessionID: "carrier_session_1", RouteGeneration: 4, SessionGeneration: 5, ProcessGeneration: 6, ConfigGeneration: 7, AssignmentGeneration: 8,
-		EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_001", Protocol: ProtocolHTTP, Method: "GET", Host: "preview.example.test", Path: "/api/v1",
+		EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_001", Protocol: ProtocolHTTP, Method: "GET", Host: "tunnel.example.test", Path: "/api/v1",
 		IdempotencyKey: "operation_issue_1", RequestID: "req_001", CorrelationID: "corr_001"}
 }
 
 func testBinding(now time.Time) Binding {
-	return Binding{AccountID: "acct_1", ResourceKind: ResourcePreview, ResourceID: "preview_1", RouteID: "route_1", OperationID: "operation_1", CarrierSessionID: "carrier_session_1",
-		OwnerMachineID: "machine_1", OwnerSessionID: "owner_session_1", RouteGeneration: 4, SessionGeneration: 5, ProcessGeneration: 6, ConfigGeneration: 7, AssignmentGeneration: 8,
-		Protocol: ProtocolHTTP, AccessMode: "private", State: "ready", ExpiresAt: now.Add(time.Minute), Hostname: "preview.example.test", PathPrefix: "/api", EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_001"}
+	return Binding{AccountID: "acct_1", ResourceKind: ResourceTunnel, ResourceID: "tunnel_1", RouteID: "tunnel_1", ConnectorID: "connector_1", CarrierSessionID: "carrier_session_1",
+		RouteGeneration: 4, SessionGeneration: 5, ProcessGeneration: 6, ConfigGeneration: 7, AssignmentGeneration: 8,
+		Protocol: ProtocolHTTP, AccessMode: "private", State: "ready", ExpiresAt: now.Add(time.Minute), Hostname: "tunnel.example.test", PathPrefix: "/api", EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_001"}
 }
 
 type fakeResolver struct {
@@ -114,14 +114,14 @@ func TestMachineGrantThenEdgeAuthorize(t *testing.T) {
 	ingress := &nativeRouteSource{decision: connectorprotocol.IngressDecision{
 		Binding: connectorprotocol.IngressBinding{
 			EnvironmentID: "environment_1", AccountID: request.AccountID, TunnelID: request.ResourceID,
-			Lifecycle: connectorprotocol.TunnelEphemeral, ResourceGeneration: 1,
-			RouteID: request.RouteID, RouteGeneration: request.RouteGeneration, TargetID: request.RouteID, TargetGeneration: request.RouteGeneration,
+			ResourceGeneration: 1,
+			RouteID:            request.RouteID, RouteGeneration: request.RouteGeneration, TargetID: request.RouteID, TargetGeneration: request.RouteGeneration,
 			HostID: "publisher_1", InstallationGeneration: 9, Audience: "private", ConnectionMethod: "edge",
 			Protocol: "http", Hostname: request.Host, PathPrefix: "/api", OriginScheme: "http", OriginAddress: "127.0.0.1:3000",
 			TLSVerification: "not_applicable", PublicationID: request.ResourceID, PublicationGeneration: request.RouteGeneration,
 		},
 		DecisionID: "decision_1", PolicyGeneration: 1, EdgeNodeID: request.EdgeNodeID, EdgeProcessEpoch: request.EdgeProcessEpoch,
-		ConnectorID: "publisher_connector", SessionID: request.CarrierSessionID, ProcessGeneration: request.ProcessGeneration,
+		ConnectorID: request.ConnectorID, SessionID: request.CarrierSessionID, ProcessGeneration: request.ProcessGeneration,
 		ConfigGeneration: request.ConfigGeneration, AssignmentGeneration: request.AssignmentGeneration,
 		Action: "view", IssuedAt: now, ExpiresAt: now.Add(10 * time.Second),
 	}}
@@ -137,7 +137,7 @@ func TestMachineGrantThenEdgeAuthorize(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := testRequest(now)
-	issue := GrantIssueRequest{ResourceKind: r.ResourceKind, ResourceID: r.ResourceID, RouteID: r.RouteID, Audience: r.Audience, ExpiresAt: r.ExpiresAt, Nonce: r.Nonce, OperationID: r.OperationID, CarrierSessionID: r.CarrierSessionID, RouteGeneration: r.RouteGeneration, SessionGeneration: r.SessionGeneration, ProcessGeneration: r.ProcessGeneration, ConfigGeneration: r.ConfigGeneration, AssignmentGeneration: r.AssignmentGeneration, EdgeNodeID: r.EdgeNodeID, EdgeProcessEpoch: r.EdgeProcessEpoch, Protocol: r.Protocol, Method: r.Method, Host: r.Host, Path: r.Path, IdempotencyKey: r.IdempotencyKey, RequestID: r.RequestID, CorrelationID: r.CorrelationID}
+	issue := GrantIssueRequest{ResourceKind: r.ResourceKind, ResourceID: r.ResourceID, RouteID: r.RouteID, Audience: r.Audience, ExpiresAt: r.ExpiresAt, Nonce: r.Nonce, ConnectorID: r.ConnectorID, CarrierSessionID: r.CarrierSessionID, RouteGeneration: r.RouteGeneration, SessionGeneration: r.SessionGeneration, ProcessGeneration: r.ProcessGeneration, ConfigGeneration: r.ConfigGeneration, AssignmentGeneration: r.AssignmentGeneration, EdgeNodeID: r.EdgeNodeID, EdgeProcessEpoch: r.EdgeProcessEpoch, Protocol: r.Protocol, Method: r.Method, Host: r.Host, Path: r.Path, IdempotencyKey: r.IdempotencyKey, RequestID: r.RequestID, CorrelationID: r.CorrelationID}
 	body, _ := json.Marshal(issue)
 	req := httptest.NewRequest(http.MethodPost, GrantPath, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")

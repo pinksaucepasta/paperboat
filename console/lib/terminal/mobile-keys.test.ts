@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test"
 import { optionKeySequence } from "@/lib/terminal/mobile-keys"
 
-const key = (k: string, code: string, mods: Partial<Record<"altKey" | "ctrlKey" | "metaKey" | "shiftKey", boolean>> = {}) => ({
+const key = (
+  k: string,
+  code: string,
+  mods: Partial<Record<"altKey" | "ctrlKey" | "metaKey" | "shiftKey", boolean>> = {},
+) => ({
   key: k,
   code,
   altKey: false,

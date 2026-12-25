@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"io"
@@ -10,6 +11,22 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/nativeproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 )
+
+// tellsWhatTheSessionShows: a terminal stream says who is attached, the title, the folder and the program between its
+// output whenever one of them changed, so tests of anything else read past it.
+func tellsWhatTheSessionShows(frame []byte) bool {
+	return bytes.Contains(frame, []byte(`"event":"participants"`))
+}
+
+// testReadFrame reads the next structured frame that is not that event.
+func testReadFrame(r io.Reader) (protocol.Frame, error) {
+	for {
+		frame, err := protocol.ReadFrame(r)
+		if err != nil || !tellsWhatTheSessionShows(frame.Payload) {
+			return frame, err
+		}
+	}
+}
 
 // testReadBinaryFrame is a test-only copy of the deleted
 // protocol.ReadBinaryFrame: server tests read the binary frames the live
@@ -30,6 +47,15 @@ func testReadBinaryFrame(r io.Reader) (protocol.BinaryFrame, error) {
 	var header [binaryHeaderLen]byte
 	if _, err := io.ReadFull(r, header[:]); err != nil {
 		return protocol.BinaryFrame{}, &protocol.Error{Code: protocol.InvalidFrame, Cause: err}
+	}
+	if header[0] == '{' {
+		event := make([]byte, int(n)-binaryHeaderLen)
+		if _, err := io.ReadFull(r, event); err != nil {
+			return protocol.BinaryFrame{}, &protocol.Error{Code: protocol.InvalidFrame, Cause: err}
+		}
+		if tellsWhatTheSessionShows(event) {
+			return testReadBinaryFrame(r)
+		}
 	}
 	if header[0] != protocol.Stdout && header[0] != protocol.Stderr && header[0] != protocol.TerminalInput {
 		return protocol.BinaryFrame{}, &protocol.Error{Code: protocol.UnsupportedChannel}

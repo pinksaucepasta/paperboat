@@ -42,6 +42,7 @@ func TestRetentionBoundsTeamInboxOnPostgres(t *testing.T) {
 	t.Cleanup(func() {
 		bg := context.Background()
 		_, _ = store.SQL().ExecContext(bg, `DELETE FROM paperboat.team_inbox_requests WHERE team_id=$1`, team)
+		_, _ = store.SQL().ExecContext(bg, `DELETE FROM paperboat.mcp_authorizations WHERE user_id=$1`, sender)
 		_, _ = store.SQL().ExecContext(bg, `DELETE FROM paperboat.user_machines WHERE id IN ($1,$2)`, src, dst)
 		_, _ = store.SQL().ExecContext(bg, `DELETE FROM paperboat.team_members WHERE team_id=$1`, team)
 		_, _ = store.SQL().ExecContext(bg, `DELETE FROM paperboat.teams WHERE team_id=$1`, team)
@@ -76,8 +77,17 @@ func TestRetentionBoundsTeamInboxOnPostgres(t *testing.T) {
 	}
 	// A LAN scan is shown for 24 hours, so no longer kept: neither its neighbours nor a scan nobody answered.
 	exec(`INSERT INTO paperboat.machine_lan_discoveries(machine_id,requested_at,requested_by,state,finished_at,items) VALUES($1,now()-interval '25 hours',$3,'done',now()-interval '25 hours','[{"ip":"192.0.2.7"}]'),($2,now(),$3,'done',now(),'[{"ip":"192.0.2.8"}]')`, src, dst, sender)
+	// So are the arguments of an AI agent's call that asked for approval, also when the account never asks again.
+	exec(`INSERT INTO paperboat.mcp_authorizations(consent_id,user_id,subject,client_id) VALUES($1,$1,$1,'agent')`, sender)
+	exec(`INSERT INTO paperboat.mcp_approvals(id,consent_id,user_id,tool,arguments,arguments_hash,created_at,expires_at) VALUES
+ ($1||'-old',$1,$1,'share','{"to":"a@example.test"}',repeat('a',64),now()-interval '25 hours',now()-interval '24 hours'),
+ ($1||'-new',$1,$1,'share','{"to":"b@example.test"}',repeat('b',64),now(),now()+interval '10 minutes')`, sender)
 	if _, err := Run(ctx, store, config.Default().Retention); err != nil {
 		t.Fatal(err)
+	}
+	var approvals string
+	if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(string_agg(id,','),'') FROM paperboat.mcp_approvals WHERE user_id=$1`, sender).Scan(&approvals); err != nil || approvals != sender+"-new" {
+		t.Fatalf("approvals kept: %q (%v), want the recent one", approvals, err)
 	}
 	for _, c := range cases {
 		var n int

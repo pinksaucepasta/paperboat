@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Main/error paths for C127, C132–C134, C138, C169/C172/C177/C179–C181 on an enrolled Linux or macOS fixture.
+"""Main/error paths for C127, C138, C169/C172/C177/C179–C181 on an enrolled Linux or macOS fixture.
 
 Requires a signed-in pb account (also used by config_sync_lifecycle.py to delete the exact test repository),
 an unassigned machine without config-sync.jsonc, Git, and sudo access (password on stdin if needed).
@@ -24,9 +24,8 @@ from pairing_lifecycle import command_result, confirmed_command, runtime_root
 from tunnel_command_rows import redacted
 import winhost
 
-ROWS = ['C127', 'C132', 'C133', 'C134', 'C138'] + ['C169', 'C172', 'C177', 'C179', 'C180', 'C181']
-GROUPS = {'C127': [], 'C132': ['domain']}
-SETTINGS = {'C133', 'C134', 'C138'}
+ROWS = ['C127', 'C138'] + ['C169', 'C172', 'C177', 'C179', 'C180', 'C181']
+GROUPS = {'C127': []}
 REPOSITORIES = {'C169', 'C172', 'C177', 'C179', 'C180', 'C181'}
 
 
@@ -81,8 +80,7 @@ class Suite:
 
     def error_paths(self):
         commands = {
-            'C127': ['local-access'], 'C132': ['local-access', 'domain'],
-            'C133': ['local-access', 'domain', 'reset'], 'C134': ['local-access', 'domain', 'set'],
+            'C127': ['local-access'],
             'C138': ['local-access', 'show'],
             'C169': ['approve'], 'C172': ['conflict', 'list'],
             'C177': ['repository', 'connect'], 'C179': ['repository', 'credentials', 'remove'],
@@ -102,23 +100,8 @@ class Suite:
                         'bare group did not describe its subcommands')
             self.check(row, 'main', help_path)
 
-    def settings(self, password):
-        self.last = {'argv': ['python3', 'local_access_settings.py']}
-        result = subprocess.run([sys.executable, str(Path(__file__).with_name('local_access_settings.py'))],
-                                input=password + '\n', capture_output=True, text=True, timeout=1200)
-        require(len(result.stdout) + len(result.stderr) <= 2 << 20, 'settings check output exceeded bound')
-        stdout, stderr = result.stdout, result.stderr
-        if password:
-            stdout, stderr = stdout.replace(password, '<redacted>'), stderr.replace(password, '<redacted>')
-        self.last.update(exit=result.returncode, stdout=stdout, stderr=stderr)
-        lines = [line for line in result.stdout.splitlines() if line.startswith('{')]
-        receipt = json.loads(lines[-1]) if lines else {}
-        require(result.returncode == 0 and receipt.get('status') == 'PASS'
-                and receipt.get('domain_set_reset') and receipt.get('enrollment_preserved'),
-                'local-access lifecycle failed; inspect its private command diagnostic')
-        # The existing lifecycle asserts domain reset/set against the shown domain and restores the original.
-        for row in SETTINGS:
-            self.rows[row]['main'] = True
+    def show(self):
+        require(self.call('local-access', 'show').get('domain'), 'show names no local access domain')
 
     def state(self):
         states = self.call('status', self.machine)['environments']
@@ -255,12 +238,7 @@ class Suite:
     def run(self, password):
         self.error_paths()
         self.groups()
-        if set(self.selected) & SETTINGS:
-            try:
-                self.settings(password)
-            except Exception as error:
-                for row in SETTINGS:
-                    self.rows[row]['failures'].append({'phase': 'main', 'reason': str(error), 'command': self.last})
+        self.check('C138', 'main', self.show)
         if set(self.selected) & REPOSITORIES:
             # Retain fixture files if cleanup fails, rather than leave an active assignment pointing at deleted data.
             cache = None

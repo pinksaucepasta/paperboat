@@ -58,7 +58,7 @@ func TestScopedTokenConfigurationNamesOnlyItsPeersOnPostgres(t *testing.T) {
 			t.Fatalf("%s: %v", cli, err)
 		}
 		now := time.Now().UTC()
-		doc, err := network.buildPolicy(ctx, in, nil, now)
+		doc, err := network.buildPolicy(ctx, network.store.SQL(), in, nil, now)
 		if err != nil {
 			t.Fatal(err)
 		}

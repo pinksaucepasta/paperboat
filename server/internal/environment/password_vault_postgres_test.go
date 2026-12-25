@@ -52,7 +52,7 @@ func TestPostgresPasswordVaultCASAndIdempotentRetry(t *testing.T) {
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$2,$3,'active'),($4,$5,$6,'active')`, accountID, "workos_"+suffix, suffix+"@vault.invalid", otherAccountID, "workos_other_"+suffix, suffix+"@vault-other.invalid"); err != nil {
 		t.Fatal(err)
 	}
-	service := NewService(store, nil, nil, "https://control.example")
+	service := NewService(store, "https://control.example")
 	first := passwordVaultFixture(t, "https://control.example", accountID, 1, make([]byte, 32))
 	firstHead, err := service.PutPasswordVault(ctx, accountID, first)
 	if err != nil {

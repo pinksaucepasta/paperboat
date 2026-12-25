@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 )
 
@@ -14,7 +15,7 @@ func TestValidateStoredPartsMatchCountAndTotal(t *testing.T) {
 		return wire.Part{Index: index, File: file, Offset: offset, Bytes: plain + 28, SHA256: strings.Repeat("cd", 32)}
 	}
 	meta := func(parts ...wire.Part) wire.Metadata {
-		return wire.Metadata{WriterPublic: make([]byte, 32), Parts: parts, SealedKeys: map[string][]byte{"m1": make([]byte, 64)}}
+		return wire.Metadata{WriterPublic: make([]byte, 32), Parts: parts, SealedKeys: map[string][]byte{"m1": make([]byte, hybridkem.Overhead+32)}}
 	}
 	for name, tc := range map[string]struct {
 		count int

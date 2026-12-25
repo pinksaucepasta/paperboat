@@ -24,24 +24,16 @@ var errStandaloneUpdateGate = errors.New("standalone update gate unavailable")
 const standaloneUpdateGateSchema = "paperboat.standalone-update-gate/v1"
 
 type standaloneUpdateGateConfig struct {
-	MachineID   string
-	StatePath   string
-	Health      http.Handler
-	BeginUpdate func(context.Context, string) error
-	EndUpdate   func(string) error
-	Now         func() time.Time
-	// FenceLease bounds how long this process keeps the transfer admission
-	// fence for a drained update that is never committed or rolled back.
-	// Zero means hostdproto.MaximumUpdateGateDuration.
-	FenceLease time.Duration
+	MachineID string
+	StatePath string
+	Health    http.Handler
+	Now       func() time.Time
 }
 
 type standaloneUpdateGate struct {
-	config          standaloneUpdateGateConfig
-	mu              sync.Mutex
-	transactions    map[string]standaloneUpdateTransaction
-	heldTransaction string
-	fenceTimer      *time.Timer
+	config       standaloneUpdateGateConfig
+	mu           sync.Mutex
+	transactions map[string]standaloneUpdateTransaction
 }
 
 type standaloneUpdateTransaction struct {
@@ -67,14 +59,8 @@ func newStandaloneUpdateGate(config standaloneUpdateGateConfig) (*standaloneUpda
 	if config.MachineID == "" || !filepath.IsAbs(config.StatePath) || config.Health == nil {
 		return nil, errStandaloneUpdateGate
 	}
-	if (config.BeginUpdate == nil) != (config.EndUpdate == nil) {
-		return nil, errStandaloneUpdateGate
-	}
 	if config.Now == nil {
 		config.Now = time.Now
-	}
-	if config.FenceLease <= 0 {
-		config.FenceLease = hostdproto.MaximumUpdateGateDuration
 	}
 	if err := os.MkdirAll(filepath.Dir(config.StatePath), 0o700); err != nil {
 		return nil, err
@@ -82,17 +68,6 @@ func newStandaloneUpdateGate(config standaloneUpdateGateConfig) (*standaloneUpda
 	gate := &standaloneUpdateGate{config: config, transactions: make(map[string]standaloneUpdateTransaction)}
 	if err := gate.load(); err != nil {
 		return nil, err
-	}
-	for id, transaction := range gate.transactions {
-		if transaction.Drained && !transaction.Committed && config.BeginUpdate != nil {
-			if gate.heldTransaction != "" {
-				return nil, errStandaloneUpdateGate
-			}
-			// This process started after the drain: it is the candidate (or the restored previous build) and
-			// must serve transfers through the stability window. The drain only had to empty the stopped
-			// process, so own the transaction for commit/rollback without closing admission again.
-			gate.holdAdmission(id)
-		}
 	}
 	return gate, nil
 }
@@ -158,32 +133,12 @@ func (g *standaloneUpdateGate) HandleUpdateGate(ctx context.Context, request hos
 		if !exists || (transaction.Committed || transaction.RolledBack) || !transaction.PolicyBound || transaction.Version != request.Version || transaction.Manifest != request.ManifestSHA256 || transaction.Target != target {
 			return hostdproto.UpdateGateResponse{}, errStandaloneUpdateGate
 		}
-		if g.config.BeginUpdate != nil {
-			// Updates are serialized by the updater's journal, so a drain for a new
-			// transaction means the one still holding the fence was abandoned
-			// (its helper died or its rollback never reached this gate).
-			if g.heldTransaction != "" && g.heldTransaction != request.TransactionID {
-				if err := g.abandonHeld(); err != nil {
-					return hostdproto.UpdateGateResponse{}, err
-				}
-			}
-			drainCtx, cancel := context.WithTimeout(ctx, time.Duration(request.TimeoutMillis)*time.Millisecond)
-			err := g.config.BeginUpdate(drainCtx, request.TransactionID)
-			cancel()
-			if err != nil {
-				return hostdproto.UpdateGateResponse{}, err
-			}
-			g.holdAdmission(request.TransactionID)
-		}
-		// Executable activation restarts hostd. Terminal owners have independent
-		// lifetimes; worker transfer mutations were fenced and drained above.
+		// Nothing is closed for the restart: the terminals have their own process, and the running generation finishes
+		// its transfers and connections next to the new one (Host.DrainLocal).
 		transaction.Drained = true
 		g.transactions[request.TransactionID] = transaction
 	case hostdproto.UpdateGateStability:
 		if !exists || transaction.RolledBack || !transaction.PolicyBound || (!transaction.Committed && !transaction.Drained) || transaction.Version != request.Version || transaction.Manifest != request.ManifestSHA256 || transaction.Path != request.Path || transaction.Status != request.ExpectedStatus || transaction.Samples != request.Samples || transaction.Target != target {
-			return hostdproto.UpdateGateResponse{}, errStandaloneUpdateGate
-		}
-		if !transaction.Committed && g.config.BeginUpdate != nil && g.heldTransaction != request.TransactionID {
 			return hostdproto.UpdateGateResponse{}, errStandaloneUpdateGate
 		}
 		deadline := g.config.Now().Add(time.Duration(request.WindowMillis) * time.Millisecond)
@@ -224,14 +179,11 @@ func (g *standaloneUpdateGate) HandleUpdateGate(ctx context.Context, request hos
 	case hostdproto.UpdateGateCommit:
 		if exists && transaction.Committed {
 			if transaction.Version == request.Version && transaction.Manifest == request.ManifestSHA256 && transaction.Target == target {
-				return hostdproto.UpdateGateResponse{Target: target}, g.releaseAdmission(request.TransactionID)
+				return hostdproto.UpdateGateResponse{Target: target}, nil
 			}
 			return hostdproto.UpdateGateResponse{}, errStandaloneUpdateGate
 		}
 		if !exists || !transaction.PolicyBound || !transaction.Drained || transaction.Version != request.Version || transaction.Manifest != request.ManifestSHA256 || transaction.Target != target {
-			return hostdproto.UpdateGateResponse{}, errStandaloneUpdateGate
-		}
-		if g.config.BeginUpdate != nil && g.heldTransaction != request.TransactionID {
 			return hostdproto.UpdateGateResponse{}, errStandaloneUpdateGate
 		}
 		transaction.Drained, transaction.Committed = false, true
@@ -240,74 +192,13 @@ func (g *standaloneUpdateGate) HandleUpdateGate(ctx context.Context, request hos
 		return hostdproto.UpdateGateResponse{}, errStandaloneUpdateGate
 	}
 	if err := g.persist(); err != nil {
-		if request.Operation == hostdproto.UpdateGateDrain {
-			// The drain is not durable, so the helper will not trust it: do not keep
-			// refusing transfers for it.
+		if request.Operation == hostdproto.UpdateGateDrain { // not durable, so the helper will not trust it
 			transaction.Drained = false
 			g.transactions[request.TransactionID] = transaction
-			err = errors.Join(err, g.releaseAdmission(request.TransactionID))
 		}
 		return hostdproto.UpdateGateResponse{}, err
 	}
-	if request.Operation == hostdproto.UpdateGateCommit || request.Operation == hostdproto.UpdateGateRollback {
-		if err := g.releaseAdmission(request.TransactionID); err != nil {
-			return hostdproto.UpdateGateResponse{}, err
-		}
-	}
 	return hostdproto.UpdateGateResponse{Target: target}, nil
-}
-
-// holdAdmission records that this hostd owns the pending transaction id (commit, rollback, abandonment) and arms
-// the lease that gives it up if the update never finishes. After a drain it holds the transfer fence too; a hostd
-// started after the drain owns the transaction without a fence (EndUpdate on an open fence is a no-op).
-func (g *standaloneUpdateGate) holdAdmission(id string) {
-	if g.fenceTimer != nil {
-		g.fenceTimer.Stop()
-	}
-	g.heldTransaction = id
-	g.fenceTimer = time.AfterFunc(g.config.FenceLease, func() { g.expireAdmission(id) })
-}
-
-func (g *standaloneUpdateGate) releaseAdmission(id string) error {
-	if g.heldTransaction != id {
-		return nil
-	}
-	if err := g.config.EndUpdate(id); err != nil {
-		return err
-	}
-	if g.fenceTimer != nil {
-		g.fenceTimer.Stop()
-		g.fenceTimer = nil
-	}
-	g.heldTransaction = ""
-	return nil
-}
-
-// abandonHeld gives up the fence of a drained update that was neither
-// committed nor rolled back and records it as rolled back. A later rollback
-// receipt for that transaction is still accepted.
-func (g *standaloneUpdateGate) abandonHeld() error {
-	id := g.heldTransaction
-	if err := g.releaseAdmission(id); err != nil {
-		return err
-	}
-	if transaction, ok := g.transactions[id]; ok && !transaction.Committed {
-		transaction.Drained, transaction.RolledBack = false, true
-		g.transactions[id] = transaction
-	}
-	return nil
-}
-
-// expireAdmission runs when a drained update has held the fence for the whole
-// lease. Without it an update whose helper died after the drain would refuse
-// every file transfer on this machine until the next update attempt.
-func (g *standaloneUpdateGate) expireAdmission(id string) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.heldTransaction != id || g.abandonHeld() != nil {
-		return
-	}
-	_ = g.persist()
 }
 
 func (g *standaloneUpdateGate) probe(ctx context.Context, request hostdproto.UpdateGateRequest) error {
@@ -354,7 +245,7 @@ func (r *boundedResponseRecorder) Write(body []byte) (int, error) {
 func (g *standaloneUpdateGate) purge() {
 	now := g.config.Now()
 	for id, transaction := range g.transactions {
-		if !transaction.Drained && now.Sub(transaction.Created) > 2*time.Hour {
+		if now.Sub(transaction.Created) > 2*time.Hour { // an update's helper is long gone (MaximumUpdateGateDuration)
 			delete(g.transactions, id)
 		}
 	}

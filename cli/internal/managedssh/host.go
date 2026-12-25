@@ -64,7 +64,14 @@ type Host struct {
 	revoked map[revokedPeer]struct{}
 	// ownerUntrusted: no administrator trusted an account here yet, so sshd would refuse every certificate.
 	ownerUntrusted bool
+	// turnedOn counts how often the policy turned SSH on; refreshed is the count the applied revoked list and keys were
+	// asked under. While they differ nobody is admitted. refreshing is closed when the refresh TurnOn waits for has ended.
+	turnedOn, refreshed uint64
+	refreshing          chan struct{}
 }
+
+// refreshWait bounds how long a stream waits for the refresh after SSH was turned on.
+const refreshWait = 10 * time.Second
 
 type revokedPeer struct{ account, session string }
 
@@ -218,6 +225,7 @@ func (h *Host) Disable(ctx context.Context) error {
 	}
 	h.mu.Lock()
 	h.disabled = true
+	h.endRefreshLocked()
 	for flow := range h.flows {
 		flow.revoked.Store(true)
 		flow.cancel()
@@ -290,6 +298,87 @@ func (h *Host) Enable() error {
 	return nil
 }
 
+// TurnOn is Enable after the policy had SSH off: access may have changed meanwhile, so nobody is admitted until the
+// revoked list and the keys were asked for again (RefreshEnded). AwaitTarget waits for that.
+func (h *Host) TurnOn() error {
+	if h == nil {
+		return ErrSSHHostInvalid
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.disabled = false
+	h.turnedOn++
+	if h.refreshing == nil {
+		h.refreshing = make(chan struct{})
+	}
+	return nil
+}
+
+// RefreshEpoch is what a refresh starting now passes to RefreshEnded: one that began before SSH was turned on again
+// does not count.
+func (h *Host) RefreshEpoch() uint64 {
+	if h == nil {
+		return 0
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.turnedOn
+}
+
+// RefreshEnded ends the wait of AwaitTarget; applied: the current revoked list and keys are in place.
+func (h *Host) RefreshEnded(epoch uint64, applied bool) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if epoch != h.turnedOn {
+		return
+	}
+	if applied {
+		h.refreshed = epoch
+	}
+	h.endRefreshLocked()
+}
+
+func (h *Host) endRefreshLocked() {
+	if h.refreshing != nil {
+		close(h.refreshing)
+		h.refreshing = nil
+	}
+}
+
+// NeedsRefresh reports that SSH was turned on and no refresh has been applied since.
+func (h *Host) NeedsRefresh() bool {
+	if h == nil {
+		return false
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.refreshed != h.turnedOn
+}
+
+// AwaitTarget is Target for a stream to serve: right after SSH was turned on it waits, bounded, for the first refresh.
+func (h *Host) AwaitTarget(ctx context.Context) (HostTarget, bool) {
+	if h == nil {
+		return HostTarget{}, false
+	}
+	h.mu.RLock()
+	refreshing := h.refreshing
+	h.mu.RUnlock()
+	if refreshing != nil {
+		timer := time.NewTimer(refreshWait)
+		defer timer.Stop()
+		select {
+		case <-refreshing:
+		case <-timer.C:
+		case <-ctx.Done():
+		}
+	}
+	target, ok := h.Target()
+	return target, ok && !h.NeedsRefresh()
+}
+
 // CheckSourceRetirement proves an old installed source has no accepted SSH
 // bridges. A source cannot retire while it is still the current target, even
 // when admission is disabled or no streams are active. An unknown current
@@ -315,7 +404,7 @@ func (h *Host) Serve(ctx context.Context, generation uint64, stream io.ReadWrite
 	}
 	h.mu.Lock()
 	target := h.target
-	if h.retired || h.disabled || target.Generation == 0 || target.Generation != generation {
+	if h.retired || h.disabled || h.refreshed != h.turnedOn || target.Generation == 0 || target.Generation != generation {
 		h.mu.Unlock()
 		h.Refused(ctx, stream, generation, RefusedNotSetUp)
 		return BridgeResult{}, ErrSSHHostStale

@@ -63,24 +63,6 @@ func (q *Queries) AcceptControlConfigConsent(ctx context.Context, arg AcceptCont
 	return i, err
 }
 
-const acknowledgeControlUsageReceipt = `-- name: AcknowledgeControlUsageReceipt :execrows
-UPDATE control_usage_receipts SET acknowledged_at = coalesce(acknowledged_at, $1)
-WHERE operation_id = $2
-`
-
-type AcknowledgeControlUsageReceiptParams struct {
-	Now         sql.NullTime
-	OperationID string
-}
-
-func (q *Queries) AcknowledgeControlUsageReceipt(ctx context.Context, arg AcknowledgeControlUsageReceiptParams) (int64, error) {
-	result, err := q.db.Exec(ctx, acknowledgeControlUsageReceipt, arg.Now, arg.OperationID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const activateControlHelper = `-- name: ActivateControlHelper :one
 UPDATE control_helpers
 SET state = 'active', key_thumbprint = $1, public_key = $2, last_seen_at = $3, updated_at = $3
@@ -118,41 +100,6 @@ func (q *Queries) ActivateControlHelper(ctx context.Context, arg ActivateControl
 		&i.RevokedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const adoptTeamConfigDefault = `-- name: AdoptTeamConfigDefault :one
-INSERT INTO team_config_default_adoptions (team_id,account_id,default_version,repository_id)
-SELECT d.team_id, $1, d.version, r.id
-FROM team_config_defaults d
-JOIN teams t ON t.team_id=d.team_id AND t.deleted_at IS NULL
-LEFT JOIN team_members m ON m.team_id=d.team_id AND m.account_id=$1 AND m.active
-JOIN control_config_repositories r ON r.owner_user_id=$1
- AND r.provider=d.provider AND coalesce(r.external_repository_id, r.external_ref)=d.external_repository_id
- AND r.state='active' AND r.disconnected_at IS NULL
-WHERE d.team_id=$2 AND d.version=$3
- AND (t.owner_account=$1 OR m.account_id IS NOT NULL)
-ON CONFLICT (account_id) DO UPDATE SET team_id=EXCLUDED.team_id,
- default_version=EXCLUDED.default_version, repository_id=EXCLUDED.repository_id, adopted_at=now()
-RETURNING team_id, account_id, default_version, repository_id, adopted_at
-`
-
-type AdoptTeamConfigDefaultParams struct {
-	AccountID      string
-	TeamID         string
-	DefaultVersion int64
-}
-
-func (q *Queries) AdoptTeamConfigDefault(ctx context.Context, arg AdoptTeamConfigDefaultParams) (TeamConfigDefaultAdoption, error) {
-	row := q.db.QueryRow(ctx, adoptTeamConfigDefault, arg.AccountID, arg.TeamID, arg.DefaultVersion)
-	var i TeamConfigDefaultAdoption
-	err := row.Scan(
-		&i.TeamID,
-		&i.AccountID,
-		&i.DefaultVersion,
-		&i.RepositoryID,
-		&i.AdoptedAt,
 	)
 	return i, err
 }
@@ -313,62 +260,6 @@ func (q *Queries) ApplyControlEnvironmentState(ctx context.Context, arg ApplyCon
 		&i.RevokedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const applyControlRouteObservation = `-- name: ApplyControlRouteObservation :one
-UPDATE control_routes
-SET applied_revision = $1, applied_node_id = $2,
-    applied_generation = $3, version = version + 1, updated_at = $4
-WHERE id = $5 AND desired_revision = $1
-  AND desired_state IN ('attached','replacing') AND applied_revision <= $1
-  AND EXISTS (
-    SELECT 1 FROM control_connector_generations c
-    WHERE c.environment_id = control_routes.environment_id
-	  AND c.connector_id = control_routes.connector_id
-      AND c.edge_node_id = $2
-      AND c.generation = $3
-      AND c.state IN ('pending','admitted')
-  )
-RETURNING id, environment_id, kind, public_host, target_host, target_port, desired_revision, desired_state, applied_revision, applied_node_id, applied_generation, drain_deadline, version, created_at, updated_at, connector_id, managed_public_host
-`
-
-type ApplyControlRouteObservationParams struct {
-	RouteRevision       int64
-	EdgeNodeID          sql.NullString
-	ConnectorGeneration sql.NullInt64
-	Now                 time.Time
-	ID                  string
-}
-
-func (q *Queries) ApplyControlRouteObservation(ctx context.Context, arg ApplyControlRouteObservationParams) (ControlRoute, error) {
-	row := q.db.QueryRow(ctx, applyControlRouteObservation,
-		arg.RouteRevision,
-		arg.EdgeNodeID,
-		arg.ConnectorGeneration,
-		arg.Now,
-		arg.ID,
-	)
-	var i ControlRoute
-	err := row.Scan(
-		&i.ID,
-		&i.EnvironmentID,
-		&i.Kind,
-		&i.PublicHost,
-		&i.TargetHost,
-		&i.TargetPort,
-		&i.DesiredRevision,
-		&i.DesiredState,
-		&i.AppliedRevision,
-		&i.AppliedNodeID,
-		&i.AppliedGeneration,
-		&i.DrainDeadline,
-		&i.Version,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.ConnectorID,
-		&i.ManagedPublicHost,
 	)
 	return i, err
 }
@@ -1047,42 +938,6 @@ func (q *Queries) CreateControlRoute(ctx context.Context, arg CreateControlRoute
 	return i, err
 }
 
-const createControlUsageVerificationKey = `-- name: CreateControlUsageVerificationKey :one
-INSERT INTO control_usage_verification_keys (key_id, edge_node_id, public_key, not_before, expires_at)
-VALUES ($1, $2, $3, $4, $5)
-ON CONFLICT (key_id) DO NOTHING
-RETURNING key_id, edge_node_id, public_key, not_before, expires_at, revoked_at, created_at
-`
-
-type CreateControlUsageVerificationKeyParams struct {
-	KeyID      string
-	EdgeNodeID string
-	PublicKey  []byte
-	NotBefore  time.Time
-	ExpiresAt  time.Time
-}
-
-func (q *Queries) CreateControlUsageVerificationKey(ctx context.Context, arg CreateControlUsageVerificationKeyParams) (ControlUsageVerificationKey, error) {
-	row := q.db.QueryRow(ctx, createControlUsageVerificationKey,
-		arg.KeyID,
-		arg.EdgeNodeID,
-		arg.PublicKey,
-		arg.NotBefore,
-		arg.ExpiresAt,
-	)
-	var i ControlUsageVerificationKey
-	err := row.Scan(
-		&i.KeyID,
-		&i.EdgeNodeID,
-		&i.PublicKey,
-		&i.NotBefore,
-		&i.ExpiresAt,
-		&i.RevokedAt,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
 const createHelperIdentityRenewal = `-- name: CreateHelperIdentityRenewal :one
 INSERT INTO helper_identity_renewals (operation_key,helper_id,environment_id,request_hash,identity_ciphertext,expires_at)
 VALUES ($1,$2,$3,$4,$5,$6)
@@ -1117,51 +972,6 @@ func (q *Queries) CreateHelperIdentityRenewal(ctx context.Context, arg CreateHel
 		&i.IdentityCiphertext,
 		&i.ExpiresAt,
 		&i.CreatedAt,
-	)
-	return i, err
-}
-
-const deleteTeamConfigDefault = `-- name: DeleteTeamConfigDefault :one
-DELETE FROM team_config_defaults d USING teams t
-WHERE d.team_id=$1 AND t.team_id=d.team_id
-  AND d.version=$2
-RETURNING d.team_id, d.provider, d.external_repository_id, d.display_name, d.branch, d.version, d.updated_by, d.updated_at
-`
-
-type DeleteTeamConfigDefaultParams struct {
-	TeamID          string
-	ExpectedVersion int64
-}
-
-func (q *Queries) DeleteTeamConfigDefault(ctx context.Context, arg DeleteTeamConfigDefaultParams) (TeamConfigDefault, error) {
-	row := q.db.QueryRow(ctx, deleteTeamConfigDefault, arg.TeamID, arg.ExpectedVersion)
-	var i TeamConfigDefault
-	err := row.Scan(
-		&i.TeamID,
-		&i.Provider,
-		&i.ExternalRepositoryID,
-		&i.DisplayName,
-		&i.Branch,
-		&i.Version,
-		&i.UpdatedBy,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const deleteTeamConfigDefaultAdoption = `-- name: DeleteTeamConfigDefaultAdoption :one
-DELETE FROM team_config_default_adoptions WHERE account_id=$1 RETURNING team_id, account_id, default_version, repository_id, adopted_at
-`
-
-func (q *Queries) DeleteTeamConfigDefaultAdoption(ctx context.Context, accountID string) (TeamConfigDefaultAdoption, error) {
-	row := q.db.QueryRow(ctx, deleteTeamConfigDefaultAdoption, accountID)
-	var i TeamConfigDefaultAdoption
-	err := row.Scan(
-		&i.TeamID,
-		&i.AccountID,
-		&i.DefaultVersion,
-		&i.RepositoryID,
-		&i.AdoptedAt,
 	)
 	return i, err
 }
@@ -2157,54 +1967,6 @@ func (q *Queries) GetControlUsageCounterForUpdate(ctx context.Context, arg GetCo
 	return i, err
 }
 
-const getControlUsageReceipt = `-- name: GetControlUsageReceipt :one
-SELECT operation_id, edge_node_id, counter_epoch, environment_id, route_id, route_revision, direction, observed_bytes, delta_bytes, interval_start, interval_end, acknowledged_at, created_at, authority_id, workspace_id, disposition, actor_account_id FROM control_usage_receipts WHERE operation_id = $1
-`
-
-func (q *Queries) GetControlUsageReceipt(ctx context.Context, operationID string) (ControlUsageReceipt, error) {
-	row := q.db.QueryRow(ctx, getControlUsageReceipt, operationID)
-	var i ControlUsageReceipt
-	err := row.Scan(
-		&i.OperationID,
-		&i.EdgeNodeID,
-		&i.CounterEpoch,
-		&i.EnvironmentID,
-		&i.RouteID,
-		&i.RouteRevision,
-		&i.Direction,
-		&i.ObservedBytes,
-		&i.DeltaBytes,
-		&i.IntervalStart,
-		&i.IntervalEnd,
-		&i.AcknowledgedAt,
-		&i.CreatedAt,
-		&i.AuthorityID,
-		&i.WorkspaceID,
-		&i.Disposition,
-		&i.ActorAccountID,
-	)
-	return i, err
-}
-
-const getControlUsageVerificationKey = `-- name: GetControlUsageVerificationKey :one
-SELECT key_id, edge_node_id, public_key, not_before, expires_at, revoked_at, created_at FROM control_usage_verification_keys WHERE key_id = $1
-`
-
-func (q *Queries) GetControlUsageVerificationKey(ctx context.Context, keyID string) (ControlUsageVerificationKey, error) {
-	row := q.db.QueryRow(ctx, getControlUsageVerificationKey, keyID)
-	var i ControlUsageVerificationKey
-	err := row.Scan(
-		&i.KeyID,
-		&i.EdgeNodeID,
-		&i.PublicKey,
-		&i.NotBefore,
-		&i.ExpiresAt,
-		&i.RevokedAt,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
 const getEligibleControlConfigAssignment = `-- name: GetEligibleControlConfigAssignment :one
 SELECT a.id, a.environment_id, a.repository_id, a.mode, a.consent_state, a.warning_revision, a.accepted_at, a.revoked_at, a.version, a.created_at, a.updated_at, a.machine_id, a.push_repository_id, a.automatic_updates, a.adopted_team_id, a.adopted_default_version, a.approved_pull_revision, a.approved_at, a.path_rules, a.repository_bindings, a.configuration_revision, a.source FROM control_config_assignments a
 JOIN user_machines m ON m.id = a.machine_id
@@ -2218,14 +1980,9 @@ WHERE a.environment_id = $1 AND m.id = $2
   AND e.desired_state = 'active' AND e.revoked_at IS NULL
   AND u.status = 'active'
   AND r.state = 'active' AND r.disconnected_at IS NULL
-  AND (a.adopted_team_id IS NULL OR EXISTS (
-    SELECT 1 FROM team_config_default_adoptions adoption
-    JOIN teams team ON team.team_id=adoption.team_id AND team.deleted_at IS NULL
-    LEFT JOIN team_members member ON member.team_id=adoption.team_id AND member.account_id=e.owner_user_id AND member.active
-    WHERE adoption.account_id=e.owner_user_id AND adoption.team_id=a.adopted_team_id
-      AND adoption.default_version=a.adopted_default_version
-      AND (team.owner_account=e.owner_user_id OR member.account_id IS NOT NULL)
-  ))
+  AND (a.adopted_team_id IS NULL OR paperboat.team_machine_bound_for(e.owner_user_id, a.adopted_team_id, m.id) AND EXISTS (
+    SELECT 1 FROM team_config_repositories connected
+    WHERE connected.team_id=a.adopted_team_id AND connected.external_repository_id=r.external_repository_id))
 FOR UPDATE OF a, m, e, u, r
 `
 
@@ -2278,14 +2035,9 @@ WHERE a.machine_id = $1 AND a.environment_id = $2
   AND e.desired_state = 'active' AND e.revoked_at IS NULL
   AND u.status = 'active'
   AND r.state = 'active' AND r.disconnected_at IS NULL
-  AND (a.adopted_team_id IS NULL OR EXISTS (
-    SELECT 1 FROM team_config_default_adoptions adoption
-    JOIN teams team ON team.team_id=adoption.team_id AND team.deleted_at IS NULL
-    LEFT JOIN team_members member ON member.team_id=adoption.team_id AND member.account_id=e.owner_user_id AND member.active
-    WHERE adoption.account_id=e.owner_user_id AND adoption.team_id=a.adopted_team_id
-      AND adoption.default_version=a.adopted_default_version
-      AND (team.owner_account=e.owner_user_id OR member.account_id IS NOT NULL)
-  ))
+  AND (a.adopted_team_id IS NULL OR paperboat.team_machine_bound_for(e.owner_user_id, a.adopted_team_id, m.id) AND EXISTS (
+    SELECT 1 FROM team_config_repositories connected
+    WHERE connected.team_id=a.adopted_team_id AND connected.external_repository_id=r.external_repository_id))
 FOR UPDATE OF a, m, e, u, r
 `
 
@@ -2536,95 +2288,6 @@ func (q *Queries) GetPendingControlHelperForEnvironment(ctx context.Context, env
 	return i, err
 }
 
-const getTeamConfigDefault = `-- name: GetTeamConfigDefault :one
-SELECT team_id, provider, external_repository_id, display_name, branch, version, updated_by, updated_at FROM team_config_defaults WHERE team_id = $1
-`
-
-func (q *Queries) GetTeamConfigDefault(ctx context.Context, teamID string) (TeamConfigDefault, error) {
-	row := q.db.QueryRow(ctx, getTeamConfigDefault, teamID)
-	var i TeamConfigDefault
-	err := row.Scan(
-		&i.TeamID,
-		&i.Provider,
-		&i.ExternalRepositoryID,
-		&i.DisplayName,
-		&i.Branch,
-		&i.Version,
-		&i.UpdatedBy,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const getTeamConfigDefaultAdoption = `-- name: GetTeamConfigDefaultAdoption :one
-SELECT a.team_id, a.account_id, a.default_version, a.repository_id, a.adopted_at, d.provider, d.external_repository_id, d.display_name, d.branch, d.version AS current_default_version
-FROM team_config_default_adoptions a JOIN team_config_defaults d USING(team_id)
-JOIN teams t ON t.team_id=a.team_id AND t.deleted_at IS NULL
-LEFT JOIN team_members m ON m.team_id=a.team_id AND m.account_id=a.account_id AND m.active
-WHERE a.account_id=$1 AND (t.owner_account=a.account_id OR m.account_id IS NOT NULL)
-`
-
-type GetTeamConfigDefaultAdoptionRow struct {
-	TeamID                string
-	AccountID             string
-	DefaultVersion        int64
-	RepositoryID          string
-	AdoptedAt             time.Time
-	Provider              string
-	ExternalRepositoryID  string
-	DisplayName           string
-	Branch                string
-	CurrentDefaultVersion int64
-}
-
-func (q *Queries) GetTeamConfigDefaultAdoption(ctx context.Context, accountID string) (GetTeamConfigDefaultAdoptionRow, error) {
-	row := q.db.QueryRow(ctx, getTeamConfigDefaultAdoption, accountID)
-	var i GetTeamConfigDefaultAdoptionRow
-	err := row.Scan(
-		&i.TeamID,
-		&i.AccountID,
-		&i.DefaultVersion,
-		&i.RepositoryID,
-		&i.AdoptedAt,
-		&i.Provider,
-		&i.ExternalRepositoryID,
-		&i.DisplayName,
-		&i.Branch,
-		&i.CurrentDefaultVersion,
-	)
-	return i, err
-}
-
-const getTeamConfigDefaultAuthority = `-- name: GetTeamConfigDefaultAuthority :one
-SELECT t.owner_account, t.generation, m.role, m.active
-FROM teams t LEFT JOIN team_members m ON m.team_id=t.team_id AND m.account_id=$1
-WHERE t.team_id=$2 AND t.deleted_at IS NULL
-`
-
-type GetTeamConfigDefaultAuthorityParams struct {
-	AccountID string
-	TeamID    string
-}
-
-type GetTeamConfigDefaultAuthorityRow struct {
-	OwnerAccount string
-	Generation   int64
-	Role         sql.NullString
-	Active       sql.NullBool
-}
-
-func (q *Queries) GetTeamConfigDefaultAuthority(ctx context.Context, arg GetTeamConfigDefaultAuthorityParams) (GetTeamConfigDefaultAuthorityRow, error) {
-	row := q.db.QueryRow(ctx, getTeamConfigDefaultAuthority, arg.AccountID, arg.TeamID)
-	var i GetTeamConfigDefaultAuthorityRow
-	err := row.Scan(
-		&i.OwnerAccount,
-		&i.Generation,
-		&i.Role,
-		&i.Active,
-	)
-	return i, err
-}
-
 const grantControlConfigRepositoryLease = `-- name: GrantControlConfigRepositoryLease :one
 UPDATE control_config_repository_lease_authority
 SET last_fencing_token = last_fencing_token + 1,
@@ -2737,71 +2400,6 @@ func (q *Queries) HeartbeatControlTunnelNode(ctx context.Context, arg HeartbeatC
 		&i.Ready,
 		&i.DrainDeadline,
 		&i.Version,
-	)
-	return i, err
-}
-
-const insertControlUsageReceipt = `-- name: InsertControlUsageReceipt :one
-INSERT INTO control_usage_receipts
-  (authority_id, operation_id, edge_node_id, counter_epoch, environment_id, route_id, route_revision, direction,
-   observed_bytes, delta_bytes, interval_start, interval_end)
-VALUES
-  ($1, $2, $3, $4, $5, $6,
-   $7, $8, $9, $10,
-   $11, $12)
-ON CONFLICT (operation_id) DO NOTHING
-RETURNING operation_id, edge_node_id, counter_epoch, environment_id, route_id, route_revision, direction, observed_bytes, delta_bytes, interval_start, interval_end, acknowledged_at, created_at, authority_id, workspace_id, disposition, actor_account_id
-`
-
-type InsertControlUsageReceiptParams struct {
-	AuthorityID   string
-	OperationID   string
-	EdgeNodeID    string
-	CounterEpoch  string
-	EnvironmentID string
-	RouteID       string
-	RouteRevision int64
-	Direction     string
-	ObservedBytes int64
-	DeltaBytes    int64
-	IntervalStart time.Time
-	IntervalEnd   time.Time
-}
-
-func (q *Queries) InsertControlUsageReceipt(ctx context.Context, arg InsertControlUsageReceiptParams) (ControlUsageReceipt, error) {
-	row := q.db.QueryRow(ctx, insertControlUsageReceipt,
-		arg.AuthorityID,
-		arg.OperationID,
-		arg.EdgeNodeID,
-		arg.CounterEpoch,
-		arg.EnvironmentID,
-		arg.RouteID,
-		arg.RouteRevision,
-		arg.Direction,
-		arg.ObservedBytes,
-		arg.DeltaBytes,
-		arg.IntervalStart,
-		arg.IntervalEnd,
-	)
-	var i ControlUsageReceipt
-	err := row.Scan(
-		&i.OperationID,
-		&i.EdgeNodeID,
-		&i.CounterEpoch,
-		&i.EnvironmentID,
-		&i.RouteID,
-		&i.RouteRevision,
-		&i.Direction,
-		&i.ObservedBytes,
-		&i.DeltaBytes,
-		&i.IntervalStart,
-		&i.IntervalEnd,
-		&i.AcknowledgedAt,
-		&i.CreatedAt,
-		&i.AuthorityID,
-		&i.WorkspaceID,
-		&i.Disposition,
-		&i.ActorAccountID,
 	)
 	return i, err
 }
@@ -3008,83 +2606,6 @@ func (q *Queries) ListControlConfigRepositoryAccessPendingProviderRevoke(ctx con
 	return items, nil
 }
 
-const listControlRoutesForNode = `-- name: ListControlRoutesForNode :many
-SELECT r.id AS route_id, r.desired_revision AS route_revision, r.environment_id, c.connector_id,
-       c.generation AS connector_generation, c.edge_node_id, r.kind, r.public_host,
-       r.target_host, r.target_port,
-       CASE
-         WHEN r.applied_revision = r.desired_revision
-          AND r.applied_node_id = c.edge_node_id
-          AND r.applied_generation = c.generation
-         THEN 'ready'::text
-         ELSE 'pending'::text
-       END AS preview_state,
-       CASE
-         WHEN r.applied_revision = r.desired_revision
-          AND r.applied_node_id = c.edge_node_id
-          AND r.applied_generation = c.generation
-         THEN ''::text
-         ELSE 'route_not_applied'::text
-       END AS preview_reason
-FROM control_routes r
-JOIN control_connector_generations c ON c.environment_id = r.environment_id AND c.connector_id = r.connector_id
-JOIN user_machines m ON m.id = c.machine_id AND m.environment_id = c.environment_id
-WHERE c.edge_node_id = $1
-  AND r.kind <> 'runtime_https_wss'
-  AND r.desired_state IN ('attached','replacing')
-  AND c.state IN ('pending','admitted')
-  AND m.revoked_at IS NULL AND m.deleted_at IS NULL
-ORDER BY r.id
-`
-
-type ListControlRoutesForNodeRow struct {
-	RouteID             string
-	RouteRevision       int64
-	EnvironmentID       string
-	ConnectorID         string
-	ConnectorGeneration int64
-	EdgeNodeID          sql.NullString
-	Kind                string
-	PublicHost          string
-	TargetHost          string
-	TargetPort          int32
-	PreviewState        string
-	PreviewReason       string
-}
-
-func (q *Queries) ListControlRoutesForNode(ctx context.Context, edgeNodeID sql.NullString) ([]ListControlRoutesForNodeRow, error) {
-	rows, err := q.db.Query(ctx, listControlRoutesForNode, edgeNodeID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListControlRoutesForNodeRow
-	for rows.Next() {
-		var i ListControlRoutesForNodeRow
-		if err := rows.Scan(
-			&i.RouteID,
-			&i.RouteRevision,
-			&i.EnvironmentID,
-			&i.ConnectorID,
-			&i.ConnectorGeneration,
-			&i.EdgeNodeID,
-			&i.Kind,
-			&i.PublicHost,
-			&i.TargetHost,
-			&i.TargetPort,
-			&i.PreviewState,
-			&i.PreviewReason,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listDetachingControlRoutesForNode = `-- name: ListDetachingControlRoutesForNode :many
 SELECT id, desired_revision FROM control_routes
 WHERE desired_state = 'detaching' AND applied_node_id = $1
@@ -3163,10 +2684,10 @@ SELECT
   status.last_successful_at,
   status.machine_updated_at,
   status.observed_at,
-  -- Who chose the repository (team default adoption, then the stored source, then a recipe whose
+  -- Who chose the repository (the team, then the stored source, then a recipe whose
   -- [config] names it, as recipes.Service.ReadsRepository matches); empty without a live assignment.
   CASE WHEN assignment.id IS NULL OR assignment.revoked_at IS NOT NULL OR assignment.repository_id IS NULL THEN ''
-       WHEN assignment.adopted_team_id IS NOT NULL THEN 'team_default'
+       WHEN assignment.adopted_team_id IS NOT NULL THEN 'team'
        WHEN assignment.source = 'tag_rule' THEN 'tag_rule'
        WHEN EXISTS (SELECT 1 FROM recipe_machines recipe_machine
          JOIN recipes recipe ON recipe.id = recipe_machine.recipe_id AND recipe.revoked_at IS NULL
@@ -3511,8 +3032,12 @@ func (q *Queries) ListStaleControlTunnelNodesForUpdate(ctx context.Context, arg 
 
 const listTunnelEdgeRouteAssignmentsForNodeV1 = `-- name: ListTunnelEdgeRouteAssignmentsForNodeV1 :many
 WITH valid_carrier AS MATERIALIZED (
- -- The edge's valid carriers in one pass; the account's edge eligibility runs once per account, not once per route.
- SELECT paperboat.runtime_carriers_valid($1, $2, false)::text AS route_id
+ -- The valid carriers of the machines with a tunnel here, in one pass; the account's edge eligibility runs once per account,
+ -- not once per route.
+ SELECT paperboat.runtime_carriers_valid($1, $2, false,
+  ARRAY(SELECT DISTINCT e.agent_machine_id FROM endpoint_edge_assignments x JOIN endpoints e ON e.id = x.endpoint_id
+   WHERE x.edge_node_id = $1 AND x.edge_process_epoch = $2
+     AND x.desired = 'active'))::text AS route_id
 ), managed_account AS MATERIALIZED (
  SELECT DISTINCT t.account_id, t.owner_team_id FROM endpoint_edge_assignments x
  JOIN endpoints e ON e.id = x.endpoint_id JOIN tunnels t ON t.id = e.tunnel_id
@@ -3556,6 +3081,7 @@ SELECT ('epa_' || x.route_id)::text AS assignment_id,
        tr.protocol AS protocol,
        tr.public_tcp_listener_id AS public_tcp_listener_id,
        tr.public_tcp_port AS public_tcp_port,
+       (CASE WHEN tr.protocol IN ('tcp','udp') THEN COALESCE(t.entry_region, '') ELSE '' END)::text AS entry,
        tr.origin_scheme AS origin_scheme,
        tr.preserve_host AS preserve_host,
        tr.host_override AS host_override,
@@ -3570,7 +3096,7 @@ SELECT ('epa_' || x.route_id)::text AS assignment_id,
            FROM tunnel_domains AS d
            WHERE d.route_id = tr.id AND d.tunnel_id = tr.tunnel_id AND d.deleted_at IS NULL AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified')
              AND ((tr.protocol = 'tls' AND d.certificate_strategy = 'none' AND d.certificate_state = 'not_applicable' AND d.match_type = 'exact')
-               OR (tr.protocol <> 'tls' AND d.certificate_state = 'ready'))
+               OR (tr.protocol <> 'tls' AND paperboat.tunnel_domain_certificate_serves(d.certificate_state,d.certificate_reference,d.certificate_expires_at)))
              AND d.conflict_state = 'clear'
            UNION ALL
            -- The name an address change is moving to is served next to the old one until every edge confirms it
@@ -3580,11 +3106,12 @@ SELECT ('epa_' || x.route_id)::text AS assignment_id,
            WHERE h.tunnel_id = tr.tunnel_id AND h.kind = 'incoming' AND tr.protocol = 'http' AND tr.match_type = 'managed'
          ) AS b
        ), '[]'::jsonb)::text AS domain_bindings,
+       EXISTS(SELECT 1 FROM tunnel_leases l WHERE l.tunnel_id = t.id) AS temporary,
        'active' AS state,
        CASE WHEN x.observed_ready THEN 'ready' ELSE 'pending' END AS observed_state,
        tr.desired_state AS route_desired_state
 FROM endpoint_edge_assignments AS x
-JOIN endpoints AS e ON e.id = x.endpoint_id AND e.kind = 'tunnel' AND e.desired_state = 'active'
+JOIN endpoints AS e ON e.id = x.endpoint_id AND e.desired_state = 'active'
 JOIN tunnels AS t ON t.id = e.tunnel_id
 JOIN endpoint_routes AS er ON er.id = x.route_id
 JOIN tunnel_routes AS tr ON tr.id = er.tunnel_route_id AND tr.tunnel_id = t.id
@@ -3608,16 +3135,19 @@ LEFT JOIN LATERAL (
 WHERE x.edge_node_id = $1
   AND x.edge_process_epoch = $2
   AND x.desired = 'active'
+  AND ($3::text[] IS NULL OR x.route_id = ANY($3::text[]))
   AND node.tunnel_endpoints_epoch = x.edge_process_epoch
   AND t.desired_state = 'active' AND t.deleted_at IS NULL
-  AND (t.expires_at IS NULL OR t.expires_at > $3)
+  AND (t.expires_at IS NULL OR t.expires_at > $4)
   AND tr.desired_state = 'active' AND tr.deleted_at IS NULL AND tr.protocol IN ('http', 'tcp', 'udp', 'tls', 'private_tcp')
+  AND EXISTS (SELECT 1 FROM tunnel_has_name(t.id, COALESCE(tr.match_hostname, '*.' || tr.wildcard_suffix, substring(t.stable_endpoint from 9))))
+  AND tunnel_path_prefix_valid(tr.path_prefix)
   AND ra.route_id IN (SELECT route_id FROM valid_carrier)
   AND node.process_epoch = x.edge_process_epoch
-  AND ((node.ready AND node.state = 'ready') OR (node.state = 'draining' AND node.drain_deadline > $3))
-  AND node.registry_expires_at > $3
+  AND ((node.ready AND node.state = 'ready') OR (node.state = 'draining' AND node.drain_deadline > $4))
+  AND node.registry_expires_at > $4
   AND node.roles @> ARRAY['edge']::text[]
-  AND (node.drain_deadline IS NULL OR node.drain_deadline > $3)
+  AND (node.drain_deadline IS NULL OR node.drain_deadline > $4)
  -- A managed-only account eligible on this edge with a tunnel placed on no self-hosted node is node_route_eligible by
  -- its definition; anything else takes the full check.
  AND ((EXISTS(SELECT 1 FROM managed_account ma WHERE ma.account_id=t.account_id AND ma.owner_team_id IS NOT DISTINCT FROM t.owner_team_id)
@@ -3629,6 +3159,7 @@ ORDER BY x.route_id, x.generation
 type ListTunnelEdgeRouteAssignmentsForNodeV1Params struct {
 	EdgeNodeID       string
 	EdgeProcessEpoch string
+	RouteIds         []string
 	Now              sql.NullTime
 }
 
@@ -3665,6 +3196,7 @@ type ListTunnelEdgeRouteAssignmentsForNodeV1Row struct {
 	Protocol                   string
 	PublicTcpListenerID        sql.NullString
 	PublicTcpPort              sql.NullInt32
+	Entry                      string
 	OriginScheme               string
 	PreserveHost               bool
 	HostOverride               sql.NullString
@@ -3673,6 +3205,7 @@ type ListTunnelEdgeRouteAssignmentsForNodeV1Row struct {
 	ScopedDomainHostname       string
 	ScopedDomainMatchType      string
 	DomainBindings             string
+	Temporary                  bool
 	State                      string
 	ObservedState              string
 	RouteDesiredState          string
@@ -3686,7 +3219,12 @@ type ListTunnelEdgeRouteAssignmentsForNodeV1Row struct {
 // runtime carrier's, exactly as the edge admitted it; the route id names the tunnel route. Only an
 // edge process that serves tunnel endpoints is told.
 func (q *Queries) ListTunnelEdgeRouteAssignmentsForNodeV1(ctx context.Context, arg ListTunnelEdgeRouteAssignmentsForNodeV1Params) ([]ListTunnelEdgeRouteAssignmentsForNodeV1Row, error) {
-	rows, err := q.db.Query(ctx, listTunnelEdgeRouteAssignmentsForNodeV1, arg.EdgeNodeID, arg.EdgeProcessEpoch, arg.Now)
+	rows, err := q.db.Query(ctx, listTunnelEdgeRouteAssignmentsForNodeV1,
+		arg.EdgeNodeID,
+		arg.EdgeProcessEpoch,
+		arg.RouteIds,
+		arg.Now,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -3727,6 +3265,7 @@ func (q *Queries) ListTunnelEdgeRouteAssignmentsForNodeV1(ctx context.Context, a
 			&i.Protocol,
 			&i.PublicTcpListenerID,
 			&i.PublicTcpPort,
+			&i.Entry,
 			&i.OriginScheme,
 			&i.PreserveHost,
 			&i.HostOverride,
@@ -3735,6 +3274,7 @@ func (q *Queries) ListTunnelEdgeRouteAssignmentsForNodeV1(ctx context.Context, a
 			&i.ScopedDomainHostname,
 			&i.ScopedDomainMatchType,
 			&i.DomainBindings,
+			&i.Temporary,
 			&i.State,
 			&i.ObservedState,
 			&i.RouteDesiredState,
@@ -4607,28 +4147,6 @@ func (q *Queries) ReserveControlSigningKeyRevocation(ctx context.Context, arg Re
 	return i, err
 }
 
-const revokeAdoptedTeamConfigAssignments = `-- name: RevokeAdoptedTeamConfigAssignments :execrows
-UPDATE control_config_assignments a SET consent_state='revoked', revoked_at=$1,
- approved_pull_revision=NULL, approved_at=NULL, version=a.version+1, updated_at=$1
-FROM user_machines m
-WHERE a.machine_id=m.id AND m.user_id=$2
- AND a.adopted_team_id=$3 AND a.revoked_at IS NULL
-`
-
-type RevokeAdoptedTeamConfigAssignmentsParams struct {
-	Now       sql.NullTime
-	AccountID string
-	TeamID    sql.NullString
-}
-
-func (q *Queries) RevokeAdoptedTeamConfigAssignments(ctx context.Context, arg RevokeAdoptedTeamConfigAssignmentsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, revokeAdoptedTeamConfigAssignments, arg.Now, arg.AccountID, arg.TeamID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const revokeControlConfigCredentialsForEnvironment = `-- name: RevokeControlConfigCredentialsForEnvironment :execrows
 UPDATE control_config_credentials SET revoked_at = coalesce(revoked_at, $1)
 WHERE environment_id = $2 AND revoked_at IS NULL
@@ -4873,37 +4391,23 @@ func (q *Queries) RevokeControlSigningKey(ctx context.Context, arg RevokeControl
 	return i, err
 }
 
-const revokeControlUsageVerificationKey = `-- name: RevokeControlUsageVerificationKey :execrows
-UPDATE control_usage_verification_keys SET revoked_at = coalesce(revoked_at, $1)
-WHERE key_id = $2 AND revoked_at IS NULL
-`
-
-type RevokeControlUsageVerificationKeyParams struct {
-	RevokedAt sql.NullTime
-	KeyID     string
-}
-
-func (q *Queries) RevokeControlUsageVerificationKey(ctx context.Context, arg RevokeControlUsageVerificationKeyParams) (int64, error) {
-	result, err := q.db.Exec(ctx, revokeControlUsageVerificationKey, arg.RevokedAt, arg.KeyID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const revokeExpiredControlHelperEnrollments = `-- name: RevokeExpiredControlHelperEnrollments :execrows
 UPDATE control_helper_enrollments
-SET state='revoked', revoked_at=$1
-WHERE environment_id=$2 AND state='pending' AND expires_at<=$1 AND revoked_at IS NULL
+SET state='revoked', revoked_at=coalesce(revoked_at, $1), operation_key=operation_key||':expired:'||id
+WHERE environment_id=$2 AND expires_at<=$1
+  AND (state='pending' AND revoked_at IS NULL OR state<>'consumed' AND operation_key=$3)
 `
 
 type RevokeExpiredControlHelperEnrollmentsParams struct {
 	Now           sql.NullTime
 	EnvironmentID string
+	OperationKey  string
 }
 
+// An expired grant gives its operation key up: a caller that retries with the key (a machine setup or recovery left
+// unfinished keeps one) is issued a new grant instead of being handed the dead one every time.
 func (q *Queries) RevokeExpiredControlHelperEnrollments(ctx context.Context, arg RevokeExpiredControlHelperEnrollmentsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, revokeExpiredControlHelperEnrollments, arg.Now, arg.EnvironmentID)
+	result, err := q.db.Exec(ctx, revokeExpiredControlHelperEnrollments, arg.Now, arg.EnvironmentID, arg.OperationKey)
 	if err != nil {
 		return 0, err
 	}
@@ -5000,24 +4504,24 @@ func (q *Queries) RevokeUnboundAuthenticatedHostHelperEnrollment(ctx context.Con
 }
 
 const setControlConfigAssignment = `-- name: SetControlConfigAssignment :one
-INSERT INTO control_config_assignments (id, machine_id, environment_id, repository_id, push_repository_id, mode, consent_state, warning_revision, automatic_updates, path_rules, repository_bindings, configuration_revision, source)
+INSERT INTO control_config_assignments (id, machine_id, environment_id, repository_id, push_repository_id, mode, consent_state, warning_revision, automatic_updates, path_rules, repository_bindings, configuration_revision, source, adopted_team_id)
 SELECT $1, machine.id, $2, $3,
-       $4, $5, $6, $7, $8, $9, $10, $11, $12
+       $4, $5, $6, $7, $8, $9, $10, $11, $12, $13
 FROM user_machines machine
 WHERE machine.environment_id = $2 AND machine.deleted_at IS NULL
 ON CONFLICT (machine_id) DO UPDATE
 SET id = CASE WHEN control_config_assignments.revoked_at IS NULL
                   AND control_config_assignments.consent_state <> 'revoked'
-                  AND control_config_assignments.adopted_team_id IS NULL
+                  AND control_config_assignments.adopted_team_id IS NOT DISTINCT FROM EXCLUDED.adopted_team_id
              THEN control_config_assignments.id ELSE EXCLUDED.id END,
     repository_id = EXCLUDED.repository_id, push_repository_id = EXCLUDED.push_repository_id,
     mode = EXCLUDED.mode, consent_state = EXCLUDED.consent_state, automatic_updates = EXCLUDED.automatic_updates,
     path_rules = EXCLUDED.path_rules, repository_bindings = EXCLUDED.repository_bindings,
     configuration_revision = EXCLUDED.configuration_revision, source = EXCLUDED.source,
-    adopted_team_id = NULL, adopted_default_version = NULL, approved_pull_revision = NULL, approved_at = NULL,
+    adopted_team_id = EXCLUDED.adopted_team_id, approved_pull_revision = NULL, approved_at = NULL,
     warning_revision = EXCLUDED.warning_revision, accepted_at = NULL, revoked_at = NULL,
-    version = control_config_assignments.version + 1, updated_at = $13
-WHERE control_config_assignments.version = $14
+    version = control_config_assignments.version + 1, updated_at = $14
+WHERE control_config_assignments.version = $15
 RETURNING id, environment_id, repository_id, mode, consent_state, warning_revision, accepted_at, revoked_at, version, created_at, updated_at, machine_id, push_repository_id, automatic_updates, adopted_team_id, adopted_default_version, approved_pull_revision, approved_at, path_rules, repository_bindings, configuration_revision, source
 `
 
@@ -5034,13 +4538,14 @@ type SetControlConfigAssignmentParams struct {
 	RepositoryBindings    []byte
 	ConfigurationRevision string
 	Source                string
+	AdoptedTeamID         sql.NullString
 	Now                   time.Time
 	ExpectedVersion       int64
 }
 
 // A live assignment keeps its id when its configuration changes: the machine's sync state (last
-// synced baseline, conflicts, comparisons) is keyed by it. A revoked or adopted assignment starts a
-// new lifecycle with a new id.
+// synced baseline, conflicts, comparisons) is keyed by it. A revoked assignment, or one moved to or from a
+// team's repository, starts a new lifecycle with a new id.
 func (q *Queries) SetControlConfigAssignment(ctx context.Context, arg SetControlConfigAssignmentParams) (ControlConfigAssignment, error) {
 	row := q.db.QueryRow(ctx, setControlConfigAssignment,
 		arg.AssignmentID,
@@ -5055,6 +4560,7 @@ func (q *Queries) SetControlConfigAssignment(ctx context.Context, arg SetControl
 		arg.RepositoryBindings,
 		arg.ConfigurationRevision,
 		arg.Source,
+		arg.AdoptedTeamID,
 		arg.Now,
 		arg.ExpectedVersion,
 	)
@@ -5119,51 +4625,6 @@ func (q *Queries) SetControlHelperReplacementGeneration(ctx context.Context, arg
 		&i.LastSeenAt,
 		&i.RevokedAt,
 		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const setTeamConfigDefault = `-- name: SetTeamConfigDefault :one
-INSERT INTO team_config_defaults (team_id,provider,external_repository_id,display_name,branch,updated_by)
-VALUES ($1,$2,$3,$4,$5,$6)
-ON CONFLICT (team_id) DO UPDATE SET
- provider=EXCLUDED.provider, external_repository_id=EXCLUDED.external_repository_id,
- display_name=EXCLUDED.display_name, branch=EXCLUDED.branch, updated_by=EXCLUDED.updated_by,
- version=team_config_defaults.version+1, updated_at=now()
-WHERE team_config_defaults.version=$7
-RETURNING team_id, provider, external_repository_id, display_name, branch, version, updated_by, updated_at
-`
-
-type SetTeamConfigDefaultParams struct {
-	TeamID               string
-	Provider             string
-	ExternalRepositoryID string
-	DisplayName          string
-	Branch               string
-	UpdatedBy            string
-	ExpectedVersion      int64
-}
-
-func (q *Queries) SetTeamConfigDefault(ctx context.Context, arg SetTeamConfigDefaultParams) (TeamConfigDefault, error) {
-	row := q.db.QueryRow(ctx, setTeamConfigDefault,
-		arg.TeamID,
-		arg.Provider,
-		arg.ExternalRepositoryID,
-		arg.DisplayName,
-		arg.Branch,
-		arg.UpdatedBy,
-		arg.ExpectedVersion,
-	)
-	var i TeamConfigDefault
-	err := row.Scan(
-		&i.TeamID,
-		&i.Provider,
-		&i.ExternalRepositoryID,
-		&i.DisplayName,
-		&i.Branch,
-		&i.Version,
-		&i.UpdatedBy,
 		&i.UpdatedAt,
 	)
 	return i, err

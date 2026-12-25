@@ -96,11 +96,7 @@ func privateAccessRouteMatches(q connectorprotocol.PrivateAccessRequest, match r
 	// connector host serving the route. Same-account private access explicitly
 	// permits those to differ; the signed grant and accessor carrier identity
 	// bind q.MachineID before this connection reaches private ingress.
-	resourceBinding := q.ConnectorID == rule.ConnectorID
-	if q.ResourceKind == "preview" {
-		resourceBinding = q.OperationID == rule.AssignmentID
-	}
-	if !resourceBinding || q.Host != match.Host || q.ResourceKind != rule.ResourceKind || q.RouteID != routeID || q.RouteGeneration != routeGeneration || q.AccountID != rule.AccountID || q.ResourceID != rule.TunnelID && q.ResourceID != rule.Environment || q.CarrierSessionID != rule.ConnectorSessionID || q.ProcessGeneration != rule.ConnectorProcessGeneration || q.ConfigGeneration != rule.ConfigGeneration || q.SessionGeneration != rule.SessionGeneration || q.AssignmentGeneration != rule.AssignmentGeneration || q.EdgeNodeID != rule.Node || q.EdgeProcessEpoch != rule.EdgeProcessEpoch {
+	if q.ConnectorID != rule.ConnectorID || q.Host != match.Host || q.ResourceKind != rule.ResourceKind || q.RouteID != routeID || q.RouteGeneration != routeGeneration || q.AccountID != rule.AccountID || q.ResourceID != rule.TunnelID && q.ResourceID != rule.Environment || q.CarrierSessionID != rule.ConnectorSessionID || q.ProcessGeneration != rule.ConnectorProcessGeneration || q.ConfigGeneration != rule.ConfigGeneration || q.SessionGeneration != rule.SessionGeneration || q.AssignmentGeneration != rule.AssignmentGeneration || q.EdgeNodeID != rule.Node || q.EdgeProcessEpoch != rule.EdgeProcessEpoch {
 		return false
 	}
 	return true
@@ -202,7 +198,7 @@ func (r *PrivateAccessConnectionRegistry) ingress(ctx context.Context, address s
 }
 
 // revalidate asks the server for a current decision for the same grant and request, as it does for each
-// preview request. The answer serves this connection's next requests until it expires too, so revocation
+// tunnel request. The answer serves this connection's next requests until it expires too, so revocation
 // lands within one decision lifetime. One call is in flight per connection; a transport failure is
 // not retried for privateRevalidateBackoff and an explicit deny holds for the rest of the connection.
 func (r *PrivateAccessConnectionRegistry) revalidate(ctx context.Context, address string, entry privateConnectionEntry, current connectorprotocol.IngressDecision, flight *privateRevalidation) {

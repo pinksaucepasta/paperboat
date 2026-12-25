@@ -5,12 +5,60 @@ import (
 	"database/sql"
 	"encoding/json"
 	"github.com/google/uuid"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 )
+
+// checkFailedRenewalsKeepTheDomain: one failed renewal, then a second, took a domain off the edges weeks before its
+// certificate ended. It is served while the certificate is valid and stays due for renewal; a domain that never had a
+// certificate, or whose certificate ended or was revoked, is not served.
+func checkFailedRenewalsKeepTheDomain(t *testing.T, database *db.DB, domain string, served func() bool) {
+	t.Helper()
+	ctx := context.Background()
+	at := func(d time.Duration) sql.NullTime { return sql.NullTime{Time: time.Now().UTC().Add(d), Valid: true} }
+	due := func(in time.Duration) bool {
+		t.Helper()
+		rows, err := database.Queries().ListDueTunnelCertificateDomainsV1(ctx, dbsqlc.ListDueTunnelCertificateDomainsV1Params{Now: at(in).Time, RowLimit: 10000})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(rows, func(d dbsqlc.TunnelDomain) bool { return d.ID == domain })
+	}
+	for _, state := range []string{"renewing", "failed", "failed"} {
+		var generation int64
+		if err := database.SQL().QueryRowContext(ctx, `SELECT generation FROM paperboat.tunnel_domains WHERE id=$1`, domain).Scan(&generation); err != nil {
+			t.Fatal(err)
+		}
+		row, err := database.Queries().MarkTunnelDomainCertificateFailureV1(ctx, dbsqlc.MarkTunnelDomainCertificateFailureV1Params{DomainID: domain, ExpectedGeneration: generation, Now: at(0), RetryAt: at(time.Hour), FailureCode: sql.NullString{String: "acme_failed", Valid: true}})
+		if err != nil || row.CertificateState != state || row.CertificateFailureCode.String != "acme_failed" {
+			t.Fatalf("a failed renewal = %+v, %v, want state %s with its reason", row, err, state)
+		}
+		if !served() {
+			t.Errorf("a failed renewal (%s) took the domain off the edge although its certificate is valid", state)
+		}
+		if due(0) || !due(2*time.Hour) {
+			t.Errorf("%s: due now=%v, after its retry time=%v, want only the second", state, due(0), due(2*time.Hour))
+		}
+	}
+	for what, change := range map[string]string{"the certificate ended": `certificate_expires_at=now()-interval '1 minute'`, "never issued": `certificate_reference=NULL`, "revoked": `certificate_state='revoked'`} {
+		set := func(assignments string) {
+			t.Helper()
+			if _, err := database.SQL().ExecContext(ctx, `UPDATE paperboat.tunnel_domains SET `+assignments+` WHERE id=$1`, domain); err != nil {
+				t.Fatal(err)
+			}
+		}
+		set(change)
+		if served() {
+			t.Errorf("%s: the edge still serves the domain", what)
+		}
+		set(`certificate_state='ready',certificate_reference='cert_ref',certificate_expires_at=now()+interval '20 days',certificate_retry_at=NULL`)
+	}
+}
 
 func TestScopedTunnelDomainBootstrapOnPostgres(t *testing.T) {
 	database, f := newTRK35PostgresFixture(t)
@@ -21,7 +69,6 @@ func TestScopedTunnelDomainBootstrapOnPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec(`UPDATE paperboat.tunnel_routes SET match_type='managed' WHERE id=$1`, f.routeID)
 	f.insertEngine(t, database)
 	service := &EdgeService{store: database, clock: func() time.Time { return f.now }}
 	read := func() []dbsqlc.ListTunnelEdgeRouteAssignmentsForNodeV1Row {
@@ -68,16 +115,27 @@ func TestScopedTunnelDomainBootstrapOnPostgres(t *testing.T) {
 	if len(rows) != 1 || rows[0].ScopedDomainHostname != hostname || rows[0].ScopedDomainMatchType != "exact" || rows[0].DomainBindings != "[]" {
 		t.Fatalf("pre-TLS bootstrap = %+v", rows)
 	}
+	// Every path at the hostname is served by the workspace's own server, not only the route the hostname is bound to.
+	for name, eligible := range map[string]bool{hostname: true, "other-" + hostname: false} {
+		path := "rte_path_" + f.suffix
+		exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,path_prefix,origin_scheme,origin_address,created_by_actor_id,updated_by_actor_id) VALUES($1,$2,'path','http','exact',$3,'/api','http','127.0.0.1:3001',$4,$4)`, path, f.tunnelID, name, f.accountID)
+		var got bool
+		if err := database.SQL().QueryRowContext(ctx, `SELECT paperboat.node_route_eligible($1,$2,$3)`, f.nodeID, f.accountID, path).Scan(&got); err != nil || got != eligible {
+			t.Errorf("a path at %s on the workspace's own server = %v, %v, want %v", name, got, err, eligible)
+		}
+		exec(`DELETE FROM paperboat.tunnel_routes WHERE id=$1`, path)
+	}
 	view := tunnelEdgeRouteJSON(rows[0])
 	if view["match_hostname"] != hostname || view["match_type"] != "exact" || view["public_host"] != hostname || view["wildcard_suffix"] != nil {
 		t.Fatalf("custom bootstrap projection = %#v", view)
 	}
-	exec(`UPDATE paperboat.tunnel_domains SET certificate_state='ready' WHERE id=$1`, domain)
+	exec(`UPDATE paperboat.tunnel_domains SET certificate_state='ready',certificate_reference='cert_ref',certificate_expires_at=now()+interval '20 days' WHERE id=$1`, domain)
 	rows = read()
 	var aliases []map[string]any
 	if err := json.Unmarshal([]byte(rows[0].DomainBindings), &aliases); err != nil || len(aliases) != 1 || aliases[0]["hostname"] != hostname {
 		t.Fatalf("ready alias = %s, %v", rows[0].DomainBindings, err)
 	}
+	checkFailedRenewalsKeepTheDomain(t, database, domain, func() bool { return strings.Contains(read()[0].DomainBindings, hostname) })
 	// A global (Paperboat-hosted) edge serves only managed-only workspaces, so the
 	// pool switches to managed-only for this check and back afterwards.
 	exec(`UPDATE paperboat.selfhost_installations SET scope_kind='global' WHERE id=$1`, installation)
@@ -103,7 +161,7 @@ func TestScopedTunnelDomainBootstrapOnPostgres(t *testing.T) {
 	}
 	// A TLS route is never rewritten to the customer's name (the edge requires its managed name for passthrough):
 	// the verified domain reaches the edge only as a domain binding.
-	exec(`UPDATE paperboat.tunnel_routes SET protocol='tls',origin_scheme='tcp',public_tcp_listener_id='listener_tls_443',public_tcp_port=443,tls_verification='not_applicable',preserve_host=false,match_hostname=$2,wildcard_suffix=NULL,path_prefix=NULL,host_override=NULL WHERE id=$1`, f.routeID, "managed-"+f.suffix+".example.test")
+	exec(`UPDATE paperboat.tunnel_routes SET protocol='tls',origin_scheme='tcp',public_tcp_listener_id='listener_tls_443',public_tcp_port=443,tls_verification='not_applicable',preserve_host=false,match_type='managed',match_hostname=(SELECT substring(stable_endpoint from 9) FROM paperboat.tunnels WHERE id=tunnel_id),wildcard_suffix=NULL,path_prefix=NULL,host_override=NULL WHERE id=$1`, f.routeID)
 	exec(`UPDATE paperboat.tunnel_domains SET hostname=$2,match_type='exact',certificate_strategy='none',certificate_state='not_applicable' WHERE id=$1`, domain, hostname)
 	rows = read()
 	if len(rows) != 1 || rows[0].ScopedDomainHostname != "" || rows[0].MatchType != "managed" {

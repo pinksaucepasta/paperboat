@@ -2,16 +2,16 @@
 .TH "PB-SEND-STATUS" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-send-status - Inspect a file transfer
+pb-send-status - Inspect a waiting send, or with --on a file transfer
 
 
 .SH SYNOPSIS
-\fBpb send status <transfer-id> [flags]\fP
+\fBpb send status <id> [flags]\fP
 
 
 .SH DESCRIPTION
-Show one outgoing transfer: its delivery progress and receipt. --on is required: name the
-machine the files were sent to. Delivered to the receiver is not the same as verified by it;
+Show what a waiting send, named by its request ID, waits for. With --on, the machine the files
+were sent to, show one outgoing transfer: its delivery progress and receipt. Delivered to the receiver is not the same as verified by it;
 only the receiver's verified receipt means done.
 
 .PP
@@ -28,7 +28,7 @@ JSON output is supported with --json.
 
 .PP
 \fB--on\fP=""
-	machine the files were sent to, by name or ID (required)
+	machine the files were sent to, by name or ID; without it, sends that wait for an offline machine or an approval
 
 .PP
 \fB--session\fP=""
@@ -54,6 +54,7 @@ JSON output is supported with --json.
 
 .SH EXAMPLE
 .EX
+  pb send status request_abc
   pb send status transfer_abc --on laptop
   pb send status transfer_abc --on laptop --json
 .EE

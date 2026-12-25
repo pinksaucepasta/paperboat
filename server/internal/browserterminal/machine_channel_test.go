@@ -49,7 +49,12 @@ func TestEdgeAdmitsMachineChannelAndClosesItWhenAccessChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	ticket := Ticket{UserID: "usr_1", BrowserSessionID: "ses_1", MachineID: "mch_1", Origin: origin, Role: machinechannel.Role, PolicyGeneration: 1, BrowserPublicKeySHA256: testBrowserKeyDigest}
-	gateway := &Gateway{AdmissionLifetime: time.Minute, Tickets: &edgeTestTickets{active: true, ticket: ticket, value: "machine-ticket"}, Authorizer: authorizer, Signer: signer, HoldsCarrier: holdsOnly("edge_1"), Issuer: "https://api.example.test", AllowedOrigins: []string{origin}}
+	counted := make(chan string, 1)
+	gateway := &Gateway{AdmissionLifetime: time.Minute, Tickets: &edgeTestTickets{active: true, ticket: ticket, value: "machine-ticket"}, Authorizer: authorizer, Signer: signer, HoldsCarrier: holdsOnly("edge_1"), Issuer: "https://api.example.test", AllowedOrigins: []string{origin},
+		RecordChannelUsage: func(_ context.Context, _, machine, _, actor string, _ time.Time) error {
+			counted <- machine + " " + actor
+			return nil
+		}}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { gateway.ServeEdgeControl(w, r, "edge_1", "epoch_1") }))
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
@@ -68,11 +73,16 @@ func TestEdgeAdmitsMachineChannelAndClosesItWhenAccessChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	var admitted struct {
-		Credential   string `json:"credential"`
-		AttachmentID string `json:"attachment_id"`
+		Credential    string `json:"credential"`
+		AttachmentID  string `json:"attachment_id"`
+		Counted       bool   `json:"counted"`
+		EnvironmentID string `json:"environment_id"`
 	}
-	if err := json.Unmarshal(payload, &admitted); err != nil || admitted.AttachmentID == "" {
+	if err := json.Unmarshal(payload, &admitted); err != nil || admitted.AttachmentID == "" || !admitted.Counted || admitted.EnvironmentID != "env_1" {
 		t.Fatalf("admission %s: %v", payload, err)
+	}
+	if who := <-counted; who != "mch_1 usr_1" {
+		t.Fatalf("downloads count for %q", who)
 	}
 	claims, err := signer.VerifyCredential(admitted.Credential, gateway.Issuer, machinechannel.CredentialClass, time.Now())
 	if err != nil || claims.MachineID != "mch_1" || claims.AccountID != "usr_1" || claims.UserID != "usr_1" || claims.EnvironmentID != "env_1" || claims.SessionID != "" ||

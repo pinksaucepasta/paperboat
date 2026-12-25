@@ -19,8 +19,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/workspacepref"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/spf13/cobra"
 )
 
@@ -445,10 +445,10 @@ func workspaceLastEnvironment(cfg *config.Config, server, accountID, selected st
 	}
 	var stored workspaceEnvironmentFile
 	if err := json.Unmarshal(data, &stored); err != nil {
-		return "", fmt.Errorf("parse last environment preference: %w", err)
+		return "", fmt.Errorf("parse last machine preference: %w", err)
 	}
 	if stored.Version != workspacePreferenceVersion {
-		return "", errors.New("unsupported last environment preference")
+		return "", errors.New("unsupported last machine preference")
 	}
 	return strings.TrimSpace(stored.MachineID), nil
 }
@@ -463,7 +463,7 @@ func rememberWorkspaceEnvironment(commandContext *command.Context, cfg *config.C
 		return err
 	}
 	if accountID == "" {
-		return errors.New("cannot remember an environment without a stable account ID")
+		return errors.New("cannot remember a machine without a stable account ID")
 	}
 	previous, err := workspaceLastEnvironment(cfg, cfg.ServerURL, accountID, selected)
 	if err != nil {

@@ -2,7 +2,7 @@
 -- counter, so every run builds the same data. Runs once per database inside one transaction.
 -- Actors used by the checks:
 --   user_perf_0001  owner of team perf-team-001 (200 members, 1000 team machines)
---   user_perf_0002  solo user with 100 personal machines, many terminals, previews and tunnels
+--   user_perf_0002  solo user with 100 personal machines, many terminals and tunnels
 --   user_perf_0003  member of perf-team-001 with selected-member grants
 SET LOCAL search_path = paperboat;
 -- Bulk rows are consistent by construction; row triggers (machine event fan-out, alias guards) would make the
@@ -62,8 +62,8 @@ SELECT pg_temp.pid('machine', mi), owner, pg_temp.pid('env', mi),
        CASE WHEN mi % 10 = 0 THEN 'offline' WHEN mi % 97 = 0 THEN 'revoked' ELSE 'online' END,
        'occupied', mi % 10 <> 0, now() - interval '30 days', now() - ((mi % 60) || ' seconds')::interval,
        'm' || mi, team, 1, 1, 'ready',
-       ARRAY['file_receive','preview_launch','tunnel_host','terminal_host','session_host','ssh_host'],
-       ARRAY['file_receive','preview_launch','tunnel_host','terminal_host','session_host','ssh_host'],
+       ARRAY['file_receive','tunnel_host','terminal_host','session_host','ssh_host'],
+       ARRAY['file_receive','tunnel_host','terminal_host','session_host','ssh_host'],
        now() - ((mi % 400) || ' days')::interval, now() - ((mi % 60) || ' seconds')::interval, '2026.10.20.1',
        -- A revoked machine is a tombstone (migration 211 user_machines_revoked_tombstone).
        CASE WHEN mi % 10 <> 0 AND mi % 97 = 0 THEN now() - interval '1 day' END
@@ -73,7 +73,7 @@ UPDATE user_machines SET revoked_at = now() - interval '1 day' WHERE state = 're
 INSERT INTO team_resource_bindings(team_id, resource_kind, resource_id, owner_account, active, generation)
 SELECT team, 'machine', pg_temp.pid('machine', mi), owner, true, 1 FROM perf_machine_plan WHERE team IS NOT NULL;
 -- Machine access is each team's workspace policy (migration 128): half the machines for every member, the other half
--- for three picked members each, and the team member actor manages previews and tunnels on the odd machines.
+-- for three picked members each, and the team member actor manages tunnels on the odd machines.
 INSERT INTO workspace_policies(team_id, version, source, digest)
 SELECT DISTINCT team, 1, '{}', 'sha256:perf' FROM perf_machine_plan WHERE team IS NOT NULL;
 INSERT INTO workspace_policy_rules(policy_id, rule, deny, subject_kind, subject_id, target_kind, target_id, action, ports)
@@ -88,7 +88,7 @@ FROM perf_machine_plan p JOIN workspace_policies w ON w.team_id = p.team, genera
 WHERE p.mi % 2 = 1;
 INSERT INTO workspace_policy_rules(policy_id, rule, deny, subject_kind, subject_id, target_kind, target_id, action, ports)
 SELECT w.id, 2, false, 'account', 'user_perf_0003', 'machine', pg_temp.pid('machine', i), c, int4range(1, 65536)
-FROM workspace_policies w, generate_series(1, 1000, 2) i, unnest(ARRAY['terminal','exec','preview_manage','tunnel_manage']) c
+FROM workspace_policies w, generate_series(1, 1000, 2) i, unnest(ARRAY['terminal','exec','tunnel_manage']) c
 WHERE w.team_id = 'perf-team-001';
 
 -- Browser sessions: 50k, mostly expired or revoked; one live session per perf actor is minted by the check.
@@ -127,7 +127,7 @@ INSERT INTO audit_events(id, actor_user_id, actor_type, event_type, resource_typ
   account_id, actor_id, change_type, outcome, cursor_sequence, activity_workspace_id, activity_machine_id,
   activity_machine_name)
 SELECT pg_temp.pid('event', i), 'user_perf_' || lpad((1 + i % 1200)::text, 4, '0'), 'user',
-       (ARRAY['machine.terminal.open','machine.exec','machine.file.send','preview.create','tunnel.create','auth.login'])[1 + i % 6],
+       (ARRAY['machine.terminal.open','machine.exec','machine.file.send','tunnel.create','user.signed_in'])[1 + i % 5],
        CASE WHEN i % 5 = 0 THEN 'team' ELSE 'machine' END,
        CASE WHEN i % 5 = 0 THEN 'perf-team-' || lpad((1 + (i / 5) % 3)::text, 3, '0') ELSE pg_temp.pid('machine', 1 + i % 5000) END,
        jsonb_build_object('n', i), now() - ((200000 - i) || ' minutes')::interval,
@@ -160,19 +160,24 @@ SELECT pg_temp.pid('access', i), pg_temp.pid('machine', 1 + i % 5000), p.owner, 
        CASE WHEN i % 20 = 0 THEN NULL ELSE 'expired' END, CASE WHEN i % 20 = 0 THEN NULL ELSE now() END
 FROM generate_series(1, 50000) i JOIN perf_machine_plan p ON p.mi = 1 + (i % 5000);
 
--- Previews: 20k leases (95% stopped), tunnels: 5k with 2 routes each.
-INSERT INTO preview_leases(id, endpoint, account_id, actor_id, owner_machine_id, owner_session_id, target_scheme,
-  target_address, lease_deadline, allocation_state, edge_state, origin_state, terminal_state, created_at, stopped_at,
-  owner_session_kind, owner_team_id, last_renewed_at, owner_last_seen_at)
-SELECT pg_temp.pid('preview', i), 'https://p' || i || '.runtime.example.test', p.owner, p.owner, pg_temp.pid('machine', p.mi),
-       pg_temp.pid('clisession', 1 + i % 20000), 'http', '127.0.0.1:3000',
-       now() - ((i % 90) || ' days')::interval + interval '8 hours',
-       CASE WHEN i % 20 = 0 THEN 'ready' ELSE 'released' END, CASE WHEN i % 20 = 0 THEN 'ready' ELSE 'released' END, 'ready',
-       CASE WHEN i % 20 = 0 THEN 'active' ELSE 'stopped' END, now() - ((i % 90) || ' days')::interval,
-       CASE WHEN i % 20 = 0 THEN NULL ELSE now() - ((i % 90) || ' days')::interval + interval '1 hour' END,
-       'local_lease', p.team, now(), now()
+-- Temporary tunnels: 20k (95% ended), lasting tunnels: 5k with 2 routes each.
+INSERT INTO tunnel_leases(tunnel_id, owner_machine_id, owner_session_id, owner_session_kind, lease_deadline, last_renewed_at, end_reason)
+SELECT pg_temp.pid('leased', i), pg_temp.pid('machine', p.mi), pg_temp.pid('clisession', 1 + i % 20000), 'local_lease',
+       CASE WHEN i % 20 = 0 THEN now() + interval '8 hours' ELSE now() - ((i % 90) || ' days')::interval + interval '8 hours' END, now(),
+       CASE WHEN i % 20 = 0 THEN NULL ELSE 'stopped' END
 FROM generate_series(1, 20000) i JOIN perf_machine_plan p ON p.mi = 1 + (i * 13) % 1500;
-UPDATE preview_leases SET lease_deadline = now() + interval '8 hours' WHERE terminal_state = 'active' AND id LIKE 'preview_%';
+INSERT INTO tunnels(id, account_id, name, desired_state, access_mode, stable_endpoint_id, stable_endpoint, created_by_host_id,
+  created_by_actor_id, summary_code, created_at, updated_at, deleted_at, owner_team_id)
+SELECT pg_temp.pid('leased', i), p.owner, 'p' || i, CASE WHEN i % 20 = 0 THEN 'active' ELSE 'deleted' END, 'private',
+       'endpoint_' || pg_temp.uuid4('lep' || i), 'https://p' || i || '.runtime.example.test', pg_temp.pid('machine', p.mi), p.owner,
+       CASE WHEN i % 20 = 0 THEN 'ready' ELSE 'stopped' END, now() - ((i % 90) || ' days')::interval, now(),
+       CASE WHEN i % 20 = 0 THEN NULL ELSE now() - ((i % 90) || ' days')::interval + interval '1 hour' END, p.team
+FROM generate_series(1, 20000) i JOIN perf_machine_plan p ON p.mi = 1 + (i * 13) % 1500;
+INSERT INTO tunnel_routes(id, tunnel_id, name, protocol, match_type, match_hostname, origin_scheme, origin_address,
+  desired_state, created_by_actor_id, updated_by_actor_id, deleted_at)
+SELECT 'rte_' || t.id || '_default', t.id, 'default', 'http', 'managed', 'p' || i || '.runtime.example.test', 'http', '127.0.0.1:3000',
+       t.desired_state, t.account_id, t.account_id, t.deleted_at
+FROM generate_series(1, 20000) i JOIN tunnels t ON t.id = pg_temp.pid('leased', i);
 
 INSERT INTO tunnels(id, account_id, name, desired_state, access_mode, stable_endpoint_id, stable_endpoint, created_by_host_id,
   created_by_actor_id, summary_code, created_at, updated_at, deleted_at, owner_team_id)
@@ -181,21 +186,19 @@ SELECT pg_temp.pid('tunnel', i), p.owner, 't' || i, CASE WHEN i % 4 = 0 THEN 'de
        'ready', now() - ((i % 200) || ' days')::interval, now() - ((i % 200) || ' hours')::interval,
        CASE WHEN i % 4 = 0 THEN now() - ((i % 100) || ' days')::interval END, p.team
 FROM generate_series(1, 5000) i JOIN perf_machine_plan p ON p.mi = 1 + (i * 7) % 1500;
-INSERT INTO tunnel_routes(id, tunnel_id, name, match_type, match_hostname, origin_scheme, origin_address,
+INSERT INTO tunnel_routes(id, tunnel_id, name, match_type, match_hostname, path_prefix, origin_scheme, origin_address,
   created_by_actor_id, updated_by_actor_id)
-SELECT pg_temp.pid('route', i * 2 + k), t.id, 'r' || k, 'exact', 'r' || k || '-t' || i || '.example.test', 'http',
+SELECT pg_temp.pid('route', i * 2 + k), t.id, 'r' || k, 'managed', 't' || i || '.example.test', '/r' || k, 'http',
        '127.0.0.1:' || (8000 + k), t.account_id, t.account_id
 FROM generate_series(1, 5000) i JOIN tunnels t ON t.id = pg_temp.pid('tunnel', i), generate_series(0, 1) k;
 
--- Per-member resource grants for team 1 previews/tunnels, team inbox history, bandwidth events.
-INSERT INTO team_resource_bindings(team_id, resource_kind, resource_id, owner_account, active, generation)
-SELECT owner_team_id, 'preview', id, account_id, true, 1 FROM preview_leases WHERE owner_team_id IS NOT NULL;
+-- Per-member resource grants for team 1 tunnels, team inbox history, bandwidth events.
 INSERT INTO team_resource_bindings(team_id, resource_kind, resource_id, owner_account, active, generation)
 SELECT owner_team_id, 'tunnel', id, account_id, true, 1 FROM tunnels WHERE owner_team_id IS NOT NULL;
 INSERT INTO team_resource_grants(team_id, account_id, resource_kind, resource_id, permission, generation, active)
 SELECT b.team_id, 'user_perf_' || lpad((1 + (abs(hashtext(b.resource_id)) + k) % 200)::text, 4, '0'), b.resource_kind,
        b.resource_id, 'use', 1, true
-FROM team_resource_bindings b, generate_series(1, 2) k WHERE b.resource_kind IN ('preview', 'tunnel')
+FROM team_resource_bindings b, generate_series(1, 2) k WHERE b.resource_kind = 'tunnel'
 ON CONFLICT DO NOTHING;
 
 INSERT INTO team_inbox_requests(request_id, operation_id, team_id, sender_account, recipient_account, source_machine_id,
@@ -208,13 +211,11 @@ SELECT pg_temp.pid('request', i), pg_temp.pid('operation', i), 'perf-team-001',
        now() + interval '1 day', now() - ((i % 60) || ' days')::interval, now()
 FROM generate_series(1, 5000) i;
 
-INSERT INTO resource_bandwidth_events(operation_id, workspace_id, resource_kind, resource_id, resource_name, machine_id,
-  machine_name, mode, hosting, upload_bytes, download_bytes, interval_start, interval_end, actor_account_id)
-SELECT pg_temp.pid('bw', i), CASE WHEN i % 2 = 0 THEN 'perf-team-001' ELSE 'user_perf_' || lpad((1 + i % 1200)::text, 4, '0') END,
-       'machine', pg_temp.pid('machine', 1 + i % 5000), 'm' || (1 + i % 5000), pg_temp.pid('machine', 1 + i % 5000),
-       'm' || (1 + i % 5000), 'relay', 'managed', i % 100000, i % 300000,
+SELECT count(paperboat.record_bandwidth(pg_temp.pid('bw', i), CASE WHEN i % 2 = 0 THEN 'perf-team-001' ELSE 'user_perf_' || lpad((1 + i % 1200)::text, 4, '0') END,
+       'machine', pg_temp.pid('machine', 1 + i % 5000), 'm' || (1 + i % 5000), '', pg_temp.pid('machine', 1 + i % 5000),
+       'm' || (1 + i % 5000), 'relay', 'managed', '', '', i % 100000, i % 300000,
        now() - ((200000 - i) || ' minutes')::interval, now() - ((200000 - i) || ' minutes')::interval + interval '1 minute',
-       'user_perf_' || lpad((1 + i % 200)::text, 4, '0')
+       'user_perf_' || lpad((1 + i % 200)::text, 4, '0'))::text)
 FROM generate_series(1, 200000) i;
 
 -- E2EE: one root per account, keys for every CLI session.

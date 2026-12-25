@@ -1,13 +1,22 @@
 import { describe, expect, test } from "bun:test"
-import { ApiError, retryAfterMs } from "@/lib/api"
-import { endedMessage, nextReconnectDelay, reconnectWait, terminalCloseCodes, ticketCloseCode, workerCloseCode } from "@/lib/terminal/close-codes"
+import { ApiError } from "@/lib/api"
+import {
+  endedMessage,
+  nextReconnectDelay,
+  reconnectWait,
+  terminalCloseCodes,
+  ticketCloseCode,
+  workerCloseCode,
+} from "@/lib/terminal/close-codes"
 
 const refusal = (status: number, code: string) => new ApiError(status, code, "stub")
 
 describe("terminal close codes", () => {
   test("a socket close names its own outcome", () => {
     expect(workerCloseCode({ state: "transport-error", code: "machine_unavailable" })).toBe("machine_unavailable")
-    expect(workerCloseCode({ state: "transport-error", code: "terminal_service_unavailable" })).toBe("terminal_service_unavailable")
+    expect(workerCloseCode({ state: "transport-error", code: "terminal_service_unavailable" })).toBe(
+      "terminal_service_unavailable",
+    )
     expect(terminalCloseCodes.machine_unavailable.phase).toBe("reconnect")
     expect(terminalCloseCodes.machine_unavailable.message).toMatch(/machine is unavailable/)
   })
@@ -39,7 +48,9 @@ describe("terminal close codes", () => {
     expect(terminalCloseCodes.stalled.message).toMatch(/stopped answering/)
   })
   test("an ended terminal names its exit status when the machine sent one", () => {
-    expect(endedMessage(terminalCloseCodes.ended, "exited 143 (SIGTERM)")).toBe("This terminal has ended: exited 143 (SIGTERM).")
+    expect(endedMessage(terminalCloseCodes.ended, "exited 143 (SIGTERM)")).toBe(
+      "This terminal has ended: exited 143 (SIGTERM).",
+    )
     expect(endedMessage(terminalCloseCodes.ended)).toBe("This terminal has ended.")
     expect(endedMessage(terminalCloseCodes.no_access, "exited 0")).toBe(terminalCloseCodes.no_access.message)
   })
@@ -56,13 +67,6 @@ describe("terminal close codes", () => {
     expect(ticketCloseCode(refusal(409, "browser_terminal_limit_reached"))).toBe("limit")
     expect(ticketCloseCode(refusal(0, "network"))).toBe("edge_unavailable")
     expect(ticketCloseCode(new Error("x"))).toBeNull()
-  })
-  test("Retry-After is read as seconds or a date, and bounded", () => {
-    const at = (value: string) => new Response(null, { headers: { "retry-after": value } })
-    expect(retryAfterMs(at("3"))).toBe(3000)
-    expect(retryAfterMs(at("99999"))).toBe(600_000)
-    expect(retryAfterMs(new Response(null), 0)).toBeUndefined()
-    expect(retryAfterMs(at(new Date(5000).toUTCString()), 2000)).toBe(3000)
   })
 })
 

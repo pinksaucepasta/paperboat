@@ -118,6 +118,26 @@ func savedAccounts(dataDir string, platform Platform) []savedAccount {
 	return out
 }
 
+// onlyOwnServer: an account is signed in on this device, and every one is on own. A slot that cannot be read is not.
+func onlyOwnServer(dataDir string, platform Platform, own string) bool {
+	entries, err := os.ReadDir(filepath.Join(dataDir, accountsDir))
+	if err != nil {
+		return false
+	}
+	signedIn := false
+	for _, entry := range entries {
+		id := entry.Name()
+		if !entry.IsDir() || !validSlot(id) || slotEmpty(dataDir, platform, id) {
+			continue
+		}
+		if account, ok := loadSlot(dataDir, platform, id); !ok || account.issuer != own {
+			return false
+		}
+		signedIn = true
+	}
+	return signedIn
+}
+
 func slotStore(dataDir string, platform Platform, id string) config.ProfileStore {
 	return config.ProfileStore{Path: slotDir(dataDir, id), Secrets: newSlotSecrets(dataDir, platform, id)}
 }

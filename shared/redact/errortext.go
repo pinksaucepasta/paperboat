@@ -117,7 +117,7 @@ var (
 	// ownID is an identifier a program makes for one of its own records: a listed kind and a random UUID. Such an ID
 	// finds the record and opens nothing. Kinds whose value is or may act as a credential (token, session, grant,
 	// nonce, invitation and the like) and user IDs are not listed.
-	ownIDPattern = `(?:(?:attachment|carrier|correlation|domain|endpoint|event|installation|lease|machine|node|operation|preview|request|route|stream|support|terminal|transaction|transfer|tunnel)_` +
+	ownIDPattern = `(?:(?:attachment|carrier|correlation|domain|endpoint|event|installation|lease|machine|node|operation|tunnel|request|route|stream|support|terminal|transaction|transfer|tunnel)_` +
 		uuidPattern + `|operation_[0-9a-f]{32}|rte_tunnel_` + uuidPattern + `_default)`
 	ownID        = lazyre.New(`^` + ownIDPattern + `$`)
 	goIdentifier = lazyre.New(`^(?:[A-Za-z_][A-Za-z0-9_]*|\(\*?[A-Za-z_][A-Za-z0-9_]*\))$`)

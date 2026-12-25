@@ -169,7 +169,7 @@ func machineRevokeCommand() *cobra.Command {
 			return friendlyCommandError(err)
 		}
 		userMachineID, alias := target.ID, target.Alias
-		if err := confirmMutation(cobraCommand, "machine-revoke:"+userMachineID, fmt.Sprintf("Revoke machine %s (%s)? Its enrollment and credentials will lose authority.", alias, userMachineID)); err != nil {
+		if err := confirmPermanent(cobraCommand, fmt.Sprintf("Revoke machine %s (%s)? Its enrollment and credentials will lose authority.", alias, userMachineID), func() (string, error) { return firstNonEmpty(alias, userMachineID), nil }); err != nil {
 			return err
 		}
 		if target.Phone != nil {

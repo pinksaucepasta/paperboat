@@ -28,10 +28,27 @@ interface Props {
   /** The heading over the page's rows. */
   how?: string
 }
-const { slug, title, description, headline, faq, related = [], compare = [], uses, commands, how = "How it works." } = Astro.props
+const {
+  slug,
+  title,
+  description,
+  headline,
+  faq,
+  related = [],
+  compare = [],
+  uses,
+  commands,
+  how = "How it works.",
+} = Astro.props
 const item = feature(slug)
 const tints = { "Work on your machines": "#e3e9fb", "Put things online": "#fcebdc", "Set up and share": "#dff1e6" }
-const schema = [breadcrumbSchema(Astro.site, [["Features", "/features/"], [item.name, `/features/${slug}/`]]), faqSchema(faq)]
+const schema = [
+  breadcrumbSchema(Astro.site, [
+    ["Features", "/features/"],
+    [item.name, `/features/${slug}/`],
+  ]),
+  faqSchema(faq),
+]
 ---
 
 <Page title={title} description={description} schema={schema}>
@@ -46,14 +63,10 @@ const schema = [breadcrumbSchema(Astro.site, [["Features", "/features/"], [item.
         <h2 class="d-title" id="uses-title">What people use it for.</h2>
       </div>
       <ul class="uses">
-        {
-          uses.map((use) => (
-            <li>
-              <h3>{use.title}</h3>
-              <p set:html={use.text} />
-            </li>
-          ))
-        }
+        {uses.map((use) => <li>
+          <h3>{use.title}</h3>
+          <p set:html={use.text} />
+        </li>)}
       </ul>
     </section>
 
@@ -70,16 +83,12 @@ const schema = [breadcrumbSchema(Astro.site, [["Features", "/features/"], [item.
         <p>The commands you'll reach for most:</p>
       </div>
       <dl class="sheet d-float">
-        {
-          commands.map(([command, what]) => (
-            <div>
-              <dt>
-                <code class="d-mono">{command}</code>
-              </dt>
-              <dd>{what}</dd>
-            </div>
-          ))
-        }
+        {commands.map(([command, what]) => <div>
+          <dt>
+            <code class="d-mono">{command}</code>
+          </dt>
+          <dd>{what}</dd>
+        </div>)}
       </dl>
     </section>
 

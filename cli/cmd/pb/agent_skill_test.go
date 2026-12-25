@@ -27,7 +27,7 @@ func TestAgentSkillCommandsExist(t *testing.T) {
 	if checked < 40 {
 		t.Fatalf("found only %d commands", checked)
 	}
-	for _, wrong := range []string{"pb machines", "pb tunnel lst --help", "pb exec homelab --cwdd /x -- ls", "pb preview 3000 --ttl soon", "pb tunnel lst", "pb send a --too b", "pb ls extra"} {
+	for _, wrong := range []string{"pb machines", "pb tunnel lst --help", "pb exec homelab --cwdd /x -- ls", "pb tunnel <port> 3000 --ttl soon", "pb tunnel lst", "pb send a --too b", "pb ls extra"} {
 		if skillCommandProblem(wrong) == "" {
 			t.Errorf("%q passed", wrong)
 		}

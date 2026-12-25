@@ -21,19 +21,6 @@ func TestNewTerminalCommandRejectsSessionAndPositionalTarget(t *testing.T) {
 	}
 }
 
-func TestNewTerminalCommandHelp(t *testing.T) {
-	root := newRootCommand()
-	var output bytes.Buffer
-	root.SetOut(&output)
-	root.SetArgs([]string{"new", "--help"})
-	if err := root.Execute(); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(output.String(), "current directory") {
-		t.Fatalf("missing local directory help: %s", output.String())
-	}
-}
-
 func TestLocalTerminalTargetUsesEnrollmentAndCurrentDirectory(t *testing.T) {
 	root := t.TempDir()
 	testRuntimeRoot(t, root)

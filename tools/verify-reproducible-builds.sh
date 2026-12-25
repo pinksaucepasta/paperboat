@@ -16,7 +16,7 @@ cli)
 	ldflags="-s -w -X $buildinfo.Version=$version -X $buildinfo.Commit=$commit -X $buildinfo.ProtocolVersion=$protocol_version"
 	;;
 server)
-	package=./cmd/paperboat-server
+	package=./ee/cmd/paperboat-server
 	prefix=paperboat-server
 	targets='linux/amd64 linux/arm64'
 	ldflags='-s -w'

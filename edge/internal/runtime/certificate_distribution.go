@@ -3,6 +3,8 @@ package runtime
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"os"
 	"sync"
 	"time"
 
@@ -31,9 +33,12 @@ type CertificateDistributionWorker struct {
 	interval     time.Duration
 
 	mu      sync.Mutex
+	running context.Context // what Start was given; nil before Start and after Shutdown
+	paused  bool            // the other process of a hand-over has the certificate steps
 	cancel  context.CancelFunc
 	done    chan struct{}
 	lastErr error
+	refused refusals // only reconcile uses it, and one runs at a time
 }
 
 type CertificateDistributionWorkerConfig struct {
@@ -56,19 +61,34 @@ func (w *CertificateDistributionWorker) Start(ctx context.Context) error {
 	if w == nil || w.client == nil || w.receiver == nil || ctx == nil {
 		return ErrCertificateWorkerInvalid
 	}
-	if err := w.reconcile(ctx); err != nil && !errors.Is(err, control.ErrControlUnavailable) {
-		return err
-	}
-	workerCtx, cancel := context.WithCancel(ctx)
 	w.mu.Lock()
-	if w.cancel != nil || w.done != nil {
-		w.mu.Unlock()
-		cancel()
+	paused := w.paused
+	w.mu.Unlock()
+	if !paused {
+		// A refused step costs only its own certificate, as in the loop: the server knows from the answer.
+		err := w.reconcile(ctx)
+		if errors.Is(err, ErrCertificateWorkerAction) {
+			observeWorkerFailure(ctx, w.reporter, "certificate_distribution", err)
+		} else if err != nil && !errors.Is(err, control.ErrControlUnavailable) {
+			return err
+		}
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.running != nil {
 		return ErrCertificateWorkerInvalid
 	}
-	w.cancel, w.done = cancel, make(chan struct{})
-	done := w.done
-	w.mu.Unlock()
+	w.running = ctx
+	if !w.paused {
+		w.loopLocked()
+	}
+	return nil
+}
+
+func (w *CertificateDistributionWorker) loopLocked() {
+	workerCtx, cancel := context.WithCancel(w.running)
+	done := make(chan struct{})
+	w.cancel, w.done = cancel, done
 	go func() {
 		defer safego.Report()
 		defer close(done)
@@ -88,6 +108,47 @@ func (w *CertificateDistributionWorker) Start(ctx context.Context) error {
 			}
 		}
 	}()
+}
+
+// Pause ends the pulls, or keeps Start from pulling. During a hand-over both processes have the same epoch and the server
+// takes each step's answer once, so neither takes one from the export of the certificates until it is clear who serves: a
+// step answered by the process that goes would be lost, a revocation too. A step under way is cut; it stays with the
+// server until it has an answer.
+func (w *CertificateDistributionWorker) Pause() {
+	w.mu.Lock()
+	w.paused = true
+	w.mu.Unlock()
+	_ = w.stop(context.Background())
+}
+
+// Resume pulls again: the replacement when it has taken over, the serving process when it did not.
+func (w *CertificateDistributionWorker) Resume() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.paused = false
+	if w.running != nil && w.cancel == nil {
+		w.loopLocked()
+	}
+}
+
+func (w *CertificateDistributionWorker) stop(ctx context.Context) error {
+	w.mu.Lock()
+	cancel, done := w.cancel, w.done
+	w.mu.Unlock()
+	if cancel == nil {
+		return nil
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	w.mu.Lock()
+	if w.done == done {
+		w.cancel, w.done = nil, nil
+	}
+	w.mu.Unlock()
 	return nil
 }
 
@@ -99,16 +160,10 @@ func (w *CertificateDistributionWorker) Shutdown(ctx context.Context) error {
 		ctx = context.Background()
 	}
 	w.mu.Lock()
-	cancel, done := w.cancel, w.done
-	w.cancel, w.done = nil, nil
+	w.running = nil
 	w.mu.Unlock()
-	if cancel != nil {
-		cancel()
-		select {
-		case <-done:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
+	if err := w.stop(ctx); err != nil {
+		return err
 	}
 	// The client owns a verifier copy of the control credential in addition to
 	// the receiver's in-memory certificate registry. Wipe both on shutdown,
@@ -126,20 +181,27 @@ func (w *CertificateDistributionWorker) LastError() error {
 }
 
 func (w *CertificateDistributionWorker) reconcile(ctx context.Context) error {
-	messages, err := w.client.Pull(ctx, w.nodeID, w.processEpoch)
+	messages, leftOut, err := w.client.Pull(ctx, w.nodeID, w.processEpoch)
 	if err != nil {
 		return err
 	}
+	w.refused.report(ctx, w.reporter, "certificate_distribution", "certificate_messages_left_out", leftOut, control.ErrCertificateDistributionInvalid)
+	defer func() {
+		for index := range messages {
+			tlscert.WipeDistributionEnvelope(&messages[index])
+		}
+	}()
+	// A refused step costs only its own certificate. Without an answer from the server the others wait for the next pull.
+	var failures []error
 	for index := range messages {
 		if err := w.apply(ctx, messages[index]); err != nil {
-			for wipeIndex := range messages {
-				tlscert.WipeDistributionEnvelope(&messages[wipeIndex])
+			failures = append(failures, err)
+			if ctx.Err() != nil || errors.Is(err, control.ErrControlUnavailable) {
+				break
 			}
-			return err
 		}
-		tlscert.WipeDistributionEnvelope(&messages[index])
 	}
-	return nil
+	return errors.Join(failures...)
 }
 
 func (w *CertificateDistributionWorker) apply(ctx context.Context, envelope tlscert.DistributionEnvelope) error {
@@ -164,14 +226,17 @@ func (w *CertificateDistributionWorker) apply(ctx context.Context, envelope tlsc
 	}
 	if applyErr != nil {
 		code := boundedCertificateWorkerCode(applyErr)
+		// First, because a start failure's line shows the first text: which step, and why.
+		refused := errors.New("certificate step refused: " + envelope.Action + ": " + code)
 		if ackErr := w.client.Ack(ctx, envelope, "failed", code); ackErr != nil {
-			return errors.Join(ErrCertificateWorkerAction, applyErr, ackErr)
+			return errors.Join(refused, ErrCertificateWorkerAction, applyErr, ackErr)
 		}
-		return errors.Join(ErrCertificateWorkerAction, applyErr)
+		return errors.Join(refused, ErrCertificateWorkerAction, applyErr)
 	}
 	if err := w.client.Ack(ctx, envelope, status, ""); err != nil {
 		return err
 	}
+	slog.Info("certificate_step_accepted", "action", envelope.Action, "certificate_id", envelope.CertificateID, "process_epoch", w.processEpoch, "pid", os.Getpid())
 	return nil
 }
 

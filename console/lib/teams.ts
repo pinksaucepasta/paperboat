@@ -17,8 +17,7 @@ export type Team = TeamSummary & {
 }
 export type TeamInvitation = Schemas["TeamInvitationSummary"]
 export type MachineAdmission = Schemas["TeamMachineAdmission"]
-export type TeamAction =
-  "role" | "remove" | "leave" | "transfer" | "delete" | "rename" | "machine_approval" | "private_access" | "env_names"
+export type TeamAction = "role" | "remove" | "leave" | "transfer" | "delete" | "rename" | "env_names"
 export type TeamRole = "owner" | "admin" | "billing" | "auditor" | "member"
 
 /**
@@ -49,8 +48,11 @@ export const roleOrder: Record<string, number> = { owner: 0, admin: 1, billing: 
  * an admin manages only people without member management (not owners or admins) and never makes
  * an admin. Empty when the actor may not change the target's role.
  */
-export function assignableRoles(actor: string, target: string): string[] {
-  const all = teamLive.businessRoles ? ["admin", "billing", "auditor", "member"] : ["admin", "member"]
+export function assignableRoles(actor: string, target: string, sells = true): string[] {
+  // The billing role exists only where the server sells plans.
+  const all = !teamLive.businessRoles
+    ? ["admin", "member"]
+    : ["admin", ...(sells ? ["billing"] : []), "auditor", "member"]
   if (target === "owner") return []
   if (actor === "owner") return all
   if (actor === "admin" && teamLive.businessRoles && target !== "admin") return all.filter((role) => role !== "admin")
@@ -66,6 +68,21 @@ export function memberEmails(team: Team, invitations: TeamInvitation[] | undefin
   return emails
 }
 
+/** Account ID → the member's name to show: their e-mail when they have none, and beside it when two members share the name. */
+export function memberNames(team: Team) {
+  const shared = (name: string) => team.members.filter((member) => member.display_name === name).length > 1
+  return new Map(
+    team.members.map(({ account_id, display_name, email }) => [
+      account_id,
+      display_name
+        ? email && shared(display_name)
+          ? `${display_name} (${email})`
+          : display_name
+        : (email ?? account_id),
+    ]),
+  )
+}
+
 const minute = 60_000
 const json = { "content-type": "application/json" }
 const teamPath = (team: string) => `teams/${encodeURIComponent(team)}`
@@ -74,7 +91,8 @@ const teamPath = (team: string) => `teams/${encodeURIComponent(team)}`
  * Team changes are fenced by the team's generation. The page's copy can be a moment behind its own
  * previous change, so a change reads the generation just before it is sent.
  */
-const freshGeneration = async (team: Pick<TeamSummary, "team_id">) => (await api<TeamSummary>(teamPath(team.team_id))).generation
+const freshGeneration = async (team: Pick<TeamSummary, "team_id">) =>
+  (await api<TeamSummary>(teamPath(team.team_id))).generation
 
 /** Every row of a team list (`members`, `grants`, `machines`), 200 per page, bounded at 50 pages. */
 async function teamRows<T>(team: string, list: string, signal: AbortSignal): Promise<T[]> {
@@ -136,7 +154,13 @@ export function createTeam(teamId: string) {
  * Creating a team is paying first (NOTES.md "Teams"): the server returns Checkout for the seats,
  * and the team exists once payment succeeds. Used when `billingLive.paidTeamCreate` is on.
  */
-export async function createPaidTeam(teamId: string, seats: number, interval: "month" | "year", key: string, termsVersion: string) {
+export async function createPaidTeam(
+  teamId: string,
+  seats: number,
+  interval: "month" | "year",
+  key: string,
+  termsVersion: string,
+) {
   const back = `${window.location.origin}/team`
   // The server wants the operation ID and the Idempotency-Key to match; a retry of the same form
   // reuses them, so an unknown outcome cannot create two orders.
@@ -179,13 +203,16 @@ export async function cancelInvitation(team: TeamSummary, invitation: string) {
   })
 }
 
-/** Sends the email again and gives the invitation a fresh 30 days; the server allows one a minute. */
+/** Sends the email again, or makes a new link where mail is off, and gives the invitation a fresh 30 days; the server allows one mail a minute. */
 export function resendInvitation(team: TeamSummary, invitation: string) {
-  return api<TeamInvitation>(`${teamPath(team.team_id)}/invitations/${encodeURIComponent(invitation)}/resend`, {
-    method: "POST",
-    headers: json,
-    body: JSON.stringify({ operation_id: idempotencyKey() }),
-  })
+  return api<Data<"/v1/teams/{team_id}/invitations/{invitation_id}/resend", "post">>(
+    `${teamPath(team.team_id)}/invitations/${encodeURIComponent(invitation)}/resend`,
+    {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({ operation_id: idempotencyKey() }),
+    },
+  )
 }
 
 export function answerInvitation(invitation: string, answer: "accept" | "decline") {
@@ -205,8 +232,6 @@ export async function teamAction(
     role?: string
     confirmation?: string
     name?: string
-    approve_new_machines?: boolean
-    allow_private_access?: boolean
     env_names_listable?: boolean
   } = {},
 ) {
@@ -265,7 +290,6 @@ export const machineCapabilities = [
   { id: "exec", label: "Run commands", hint: "Run a command and read its output." },
   { id: "managed_ssh", label: "SSH, SCP and SFTP", hint: "Connect with ssh and copy files with scp, sftp and rsync." },
   { id: "files", label: "Files and transfers", hint: "Send files to and receive files from the machine." },
-  { id: "preview_manage", label: "Previews", hint: "Create and stop previews of its ports." },
   { id: "tunnel_manage", label: "Tunnels", hint: "Create, change and remove its tunnels." },
   {
     id: "private_access",
@@ -310,7 +334,11 @@ export const teamIdPattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
  * Moves a machine between Personal and the team: `transfer_to_team` makes the team its owner (its
  * enroller), `transfer_to_personal` gives it back. The server wants the machine's ID as confirmation.
  */
-export async function moveMachine(team: Pick<TeamSummary, "team_id">, machineId: string, action: "transfer_to_team" | "transfer_to_personal") {
+export async function moveMachine(
+  team: Pick<TeamSummary, "team_id">,
+  machineId: string,
+  action: "transfer_to_team" | "transfer_to_personal",
+) {
   const expected_generation = await freshGeneration(team)
   return api<TeamSummary>(`${teamPath(team.team_id)}/machines`, {
     method: "POST",
@@ -325,8 +353,8 @@ export async function moveMachine(team: Pick<TeamSummary, "team_id">, machineId:
   })
 }
 
-/** Attaches one of your previews or tunnels to a team you run, or detaches it; nobody can use it until granted. */
-export async function attachResource(team: Pick<TeamSummary, "team_id">, kind: "preview" | "tunnel", id: string, active: boolean) {
+/** Attaches one of your tunnels to a team you run, or detaches it; nobody can use it until granted. */
+export async function attachResource(team: Pick<TeamSummary, "team_id">, id: string, active: boolean) {
   const expected_generation = await freshGeneration(team)
   return api<TeamSummary>(`${teamPath(team.team_id)}/resources`, {
     method: "POST",
@@ -334,25 +362,19 @@ export async function attachResource(team: Pick<TeamSummary, "team_id">, kind: "
     body: JSON.stringify({
       operation_id: idempotencyKey(),
       expected_generation,
-      resource_kind: kind,
+      resource_kind: "tunnel",
       resource_id: id,
       active,
     }),
   })
 }
 
-export type GrantKind = "env" | "preview" | "tunnel"
+export type GrantKind = "env" | "tunnel"
 /** What a grant lets a member do, per kind, in plain words (the server's permission names). */
 export const grantPermissions: Record<GrantKind, { id: string; label: string }[]> = {
   env: [
     { id: "read", label: "Read names" },
     { id: "write", label: "Change variables" },
-  ],
-  preview: [
-    { id: "use", label: "Open" },
-    { id: "manage", label: "Manage" },
-    { id: "inspect", label: "Inspect requests" },
-    { id: "replay", label: "Replay requests" },
   ],
   tunnel: [
     { id: "use", label: "Open" },

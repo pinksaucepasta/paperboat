@@ -6,9 +6,8 @@ Find hosts on a machine's network to publish
 
 Ask a machine to look at its local network and list what it sees: the neighbour
 table and devices that announce names over mDNS. It never sweeps ports. Each device is
-shown with a ready pb service publish command. When that shows no one, the machine greets the
-addresses near it and looks again; --warm does so from the start, for quiet devices. pb waits up to 30 seconds; results
-are kept for 24 hours.
+shown with a ready pb service publish command. The machine greets the addresses near it first,
+so quiet devices show up too. pb waits up to 30 seconds; results are kept for 24 hours.
 
 JSON output is supported with --json.
 
@@ -20,7 +19,7 @@ pb discover <machine> [flags]
 
 ```
   pb discover homelab
-  pb discover homelab --warm --json
+  pb discover homelab --json
 ```
 
 ### Options
@@ -28,7 +27,6 @@ pb discover <machine> [flags]
 ```
   -h, --help   help for discover
       --json   print JSON
-      --warm   greet the addresses near the machine first so quiet hosts show up
 ```
 
 ### Options inherited from parent commands

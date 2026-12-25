@@ -13,10 +13,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 )
 
-// A reinstall over a running service lets its file transfers finish before the restart (old
-// prepareInstallMaintenance, 5de27f71b6 install_unix.go:341); a drain that does not finish stops the install
-// before the restart and puts everything back. A first install has nothing running to drain.
-func TestReinstallDrainsTheRunningServicesTransfersBeforeTheRestart(t *testing.T) {
+// A reinstall asks the running service before the restart; a refusal stops the install before the restart and puts
+// everything back. A first install has nothing running to ask.
+func TestReinstallAsksTheRunningServiceBeforeTheRestart(t *testing.T) {
 	h, commands := testHost(t, "linux")
 	var drains []string
 	refuse := false

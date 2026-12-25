@@ -1,9 +1,15 @@
 package recipe
 
 import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 )
 
 func TestParseExamples(t *testing.T) {
@@ -13,13 +19,13 @@ func TestParseExamples(t *testing.T) {
   "max_machines": 20,
   "remove_after_offline": "30m",
   "env": {"vaults": ["canary-env"]},
-  "preview": [{"port": 3000, "ttl": "2h"},], // trailing comma
+  "tunnel": [{"port": 3000, "ttl": "2h"},], // trailing comma
 }`
 	r, err := Parse("ci.jsonc", []byte(ci))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Expires != "90d" || r.MaxMachines != 20 || r.Env == nil || !r.Env.Shell || r.Preview[0].TTL != "2h" || r.OfflineAfter().Minutes() != 30 {
+	if r.Expires != "90d" || r.MaxMachines != 20 || r.Env == nil || !r.Env.Shell || r.Tunnel[0].TTL != "2h" || r.OfflineAfter().Minutes() != 30 {
 		t.Fatalf("recipe = %+v", r)
 	}
 	again, err := Parse("ci.jsonc", r.Canonical())
@@ -56,7 +62,7 @@ func TestParseErrors(t *testing.T) {
 		{"{\"tags\": [],\n\"max_machines\": \"20\"}", `ci.jsonc:2:17: max_machines must be a whole number, like "max_machines": 20.`},
 		{"{\"remove_after_offline\": \"1m\"}", `ci.jsonc:1:26: remove_after_offline must be a duration like "30m", "12h" or "7d" (5m to 30d).`},
 		{"{\"expires\": \"400d\"}", `ci.jsonc:1:2: expires must be at most 365d. Rotate the recipe to extend it.`},
-		{"{\"preview\": [{\"ttl\": \"2h\"}]}", `ci.jsonc:1:14: a preview needs "port", like "port": 3000.`},
+		{"{\"tunnel\": [{\"ttl\": \"2h\"}]}", `ci.jsonc:1:13: a tunnel needs "port" or "from", not both.`},
 		{"{\"tunnel\": [{\"port\": 1, \"from\": \"http://x\"}]}", `a tunnel needs "port" or "from", not both.`},
 		{"{\"reach\": [{\"dst\": [\"tag:ci\"],\n\"allow\": [\"ssh\"]}]}", `ci.jsonc:2:10: allow has unknown action "ssh". Did you mean "managed_ssh"? Actions: pb policy schema`},
 		{`{"env": {"shell": false}}`, `"env" needs "vaults"`},
@@ -96,7 +102,7 @@ func TestToken(t *testing.T) {
 	if err != nil || back.String() != s || string(back.Auth()) != string(tok.Auth()) {
 		t.Fatalf("parse: %v", err)
 	}
-	if string(tok.Auth()) == string(tok.PrivateKey()) || len(tok.PublicKey()) != 32 || len(AuthHash(tok.Auth())) != 32 {
+	if string(tok.Auth()) == string(tok.PrivateKey()) || len(tok.PublicKey()) != hybridkem.PublicKeySize || len(AuthHash(tok.Auth())) != 32 {
 		t.Fatal("derived values")
 	}
 	var shape *ShapeError
@@ -147,5 +153,30 @@ func TestParseServices(t *testing.T) {
 		if _, err := Parse("lab.jsonc", []byte(c.src)); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want %q", c.src, err, c.want)
 		}
+	}
+}
+
+// testdata/token.json is a token as the console's vault module answers it (console/lib/wasm-boundary.test.ts reads the
+// same file): the secret gives the same auth and public key in every build, or a recipe's machines lose their vaults.
+func TestATokensKeysAreFixed(t *testing.T) {
+	raw, err := os.ReadFile("testdata/token.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want struct {
+		ID        string `json:"id"`
+		Token     string `json:"token"`
+		Auth      []byte `json:"auth"`
+		PublicKey []byte `json:"public_key"`
+	}
+	if err := json.Unmarshal(raw, &want); err != nil {
+		t.Fatal(err)
+	}
+	tok, err := ParseToken(want.Token)
+	if err != nil || tok.ID != want.ID || !bytes.Equal(tok.Auth(), want.Auth) {
+		t.Fatalf("token = %q, %v", tok.ID, err)
+	}
+	if got := tok.PublicKey(); !bytes.Equal(got, want.PublicKey) {
+		t.Fatalf("public key = %s", base64.StdEncoding.EncodeToString(got))
 	}
 }

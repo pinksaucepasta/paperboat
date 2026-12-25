@@ -6,11 +6,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 )
 
-// Schema is the public preview/tunnel resource family identifier.
-const Schema = "paperboat.preview-tunnel/v1"
+// Schema is the public tunnel resource family identifier.
+const Schema = "paperboat.tunnel/v1"
 
 const (
 	DesiredActive  = "active"
@@ -45,7 +45,13 @@ type CreateTunnelRequest struct {
 	Name       string
 	AccessMode string
 	Origin     OriginRequest
-	ExpiresAt  *time.Time
+	// UDPOrigin makes a public TCP tunnel a UDP one as well: a second route at the same address and port number.
+	UDPOrigin *OriginRequest
+	// Subdomain is the label a web tunnel's address starts with; a random one when empty.
+	Subdomain string
+	ExpiresAt *time.Time
+	// Region is the region of the workspace's own edges a TCP or UDP tunnel is in (id or exact name); empty for the primary one.
+	Region string
 	MutationInput
 }
 
@@ -64,13 +70,15 @@ type PatchTunnelRequest struct {
 type TunnelView = tunnelv1.Tunnel
 
 type MutationResult struct {
-	Tunnel    TunnelView                 `json:"tunnel"`
-	Operation previewtunnelapi.Operation `json:"operation"`
-	Replayed  bool                       `json:"replayed"`
-	Changed   bool                       `json:"changed"`
+	Tunnel    TunnelView          `json:"tunnel"`
+	Operation tunnelapi.Operation `json:"operation"`
+	Replayed  bool                `json:"replayed"`
+	Changed   bool                `json:"changed"`
 }
 
 type TunnelPage = tunnelv1.TunnelPage
+
+type TunnelCounts = tunnelv1.TunnelCounts
 
 type HealthDimension = tunnelv1.HealthDimension
 

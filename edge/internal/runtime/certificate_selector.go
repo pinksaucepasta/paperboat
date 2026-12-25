@@ -40,7 +40,7 @@ type CertificateSelectorConfig struct {
 	OnDemandRequester OnDemandCertificateRequester
 	OnDemandMatcher   OnDemandCertificateMatcher
 	// Wildcard keeps TLS up for any name it covers that has no certificate of its own (a stopped,
-	// unavailable or unknown preview), so the edge can answer with its branded error page.
+	// unavailable or unknown temporary tunnel), so the edge can answer with its branded error page.
 	Wildcard interface {
 		WildcardCertificate(string) (*tls.Certificate, error)
 	}
@@ -111,7 +111,7 @@ func (s *CertificateSelector) lookup(ctx context.Context, hostname string) (*tls
 	if err == nil || s.wildcard == nil {
 		return certificate, err
 	}
-	// A stopped, expired or unknown preview under the platform wildcard still completes TLS, so the edge can
+	// A stopped, expired or unknown temporary tunnel under the platform wildcard still completes TLS, so the edge can
 	// show its branded "stopped or does not exist" page instead of dropping the handshake (ngrok and Cloudflare
 	// answer such names with an error page too). The wildcard already covers the name; nothing new is exposed.
 	if canonical, wildcard, normalizeErr := tlscert.NormalizeHostname(hostname); normalizeErr == nil && !wildcard {

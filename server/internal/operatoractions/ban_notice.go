@@ -3,6 +3,7 @@ package operatoractions
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -31,14 +32,14 @@ func (s *Service) noticeBannedTx(ctx context.Context, tx *db.Tx, account, banID,
 
 func bannedMessage(policy config.TransactionalMail, address, subject, reason, banID string) transactionalmail.Message {
 	appeal := "reply to this email"
-	if policy.AbuseMailbox != "" {
-		appeal = "write to " + policy.AbuseMailbox
+	if policy.SupportEmail != "" {
+		appeal = "write to " + policy.SupportEmail
 	}
 	return transactionalmail.Compose(policy, address, "Paperboat: "+subject+" was banned", transactionalmail.Content{
 		Heading: subject + " was banned",
 		Paragraphs: []string{
 			fmt.Sprintf("Paperboat banned %s because it broke the Terms of Service or the Acceptable Use Policy. Sign-in sessions and tokens ended, machines can no longer connect, and public links stopped. Your data is kept.", subject),
-			fmt.Sprintf("Reason: %s. Reference for an appeal: %s.", reason, banID),
+			fmt.Sprintf("Reason: %s. Reference for an appeal: %s.", strings.TrimSuffix(reason, "."), banID),
 			fmt.Sprintf("If you think we got it wrong, %s and quote that reference. A person reviews every appeal, and we restore what we blocked if it was a mistake.", appeal),
 		},
 		Why: "You got this because the ban applies to your account.",

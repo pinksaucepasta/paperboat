@@ -16,7 +16,7 @@ import (
 var ErrSnapshotCredentialMaterial = errors.New("tunnel configuration snapshot contains credential material")
 
 // CanonicalConfigSnapshot is the compact sorted-key JSON the snapshot's content hash covers: duplicate keys, deep
-// nesting, trailing data, preview leases and credential material are refused before any hashing.
+// nesting, trailing data and credential material are refused before any hashing.
 func CanonicalConfigSnapshot(payload []byte) ([]byte, error) {
 	if err := rejectSnapshotCredentialMaterial(payload); err != nil {
 		return nil, err
@@ -24,7 +24,7 @@ func CanonicalConfigSnapshot(payload []byte) ([]byte, error) {
 	return canonicalJSON(payload, MaxSnapshotBytes)
 }
 
-// rejectSnapshotCredentialMaterial refuses a preview lease and any member that names reusable credential material
+// rejectSnapshotCredentialMaterial refuses any member that names reusable credential material
 // (a credential reference must be a safe paperboat:// handle).
 func rejectSnapshotCredentialMaterial(payload []byte) error {
 	if len(payload) == 0 || len(payload) > MaxSnapshotBytes {
@@ -59,9 +59,6 @@ func visitSnapshotCredentialMaterial(value any) error {
 	case map[string]any:
 		for key, child := range typed {
 			normalized := strings.ToLower(strings.ReplaceAll(key, "-", "_"))
-			if normalized == "kind" && child == "preview_lease" {
-				return fmt.Errorf("%w: preview leases are not durable", ErrSnapshotRejected)
-			}
 			if snapshotSecretReferenceKey(normalized) {
 				if child == nil {
 					continue

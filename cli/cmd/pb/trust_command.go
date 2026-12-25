@@ -42,7 +42,7 @@ func trustCommand() *cobra.Command {
 			why := trustNotTrusted
 			if trustPromptsAtScreen {
 				if blocked := macPromptBlocked(command.Context()); blocked != "" {
-					_, err = fmt.Fprintln(command.ErrOrStderr(), browserTrustPendingMessage(runtime.GOOS, status.DefaultBrowserDomain, blocked))
+					_, err = fmt.Fprintln(command.ErrOrStderr(), browserTrustPendingMessage(runtime.GOOS, status.BrowserDomain, blocked))
 					return err
 				}
 				// The prompt comes from the service, whose output goes to its log: say here where to look. Not yet without
@@ -55,7 +55,7 @@ func trustCommand() *cobra.Command {
 			err = retryBrowserTrust(command.Context())
 			var apiErr *adminapi.Error
 			if errors.As(err, &apiErr) && apiErr.Code == adminapi.CodeTrustPending {
-				_, err = fmt.Fprintln(command.ErrOrStderr(), browserTrustPendingMessage(runtime.GOOS, status.DefaultBrowserDomain, why))
+				_, err = fmt.Fprintln(command.ErrOrStderr(), browserTrustPendingMessage(runtime.GOOS, status.BrowserDomain, why))
 				return err
 			}
 			if err != nil {

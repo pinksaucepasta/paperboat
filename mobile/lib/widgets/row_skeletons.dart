@@ -61,7 +61,7 @@ class MachineListSkeleton extends StatelessWidget {
   );
 }
 
-/// A two-line list row: a name and a detail (terminals, previews, tunnels, the Inbox).
+/// A two-line list row: a name and a detail (terminals, tunnels, the Inbox).
 class TwoLineRowSkeleton extends StatelessWidget {
   const TwoLineRowSkeleton({super.key});
 
@@ -112,7 +112,7 @@ class LinesSkeleton extends StatelessWidget {
   );
 }
 
-/// A row of the Terminals, Previews and Tunnels lists: a status dot and three lines (name, where, state).
+/// A row of the Terminals and Tunnels lists: a status dot and three lines (name, where, state).
 class ListRowSkeleton extends StatelessWidget {
   const ListRowSkeleton({super.key, required this.widthFactor});
 

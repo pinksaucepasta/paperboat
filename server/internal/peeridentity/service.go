@@ -97,15 +97,6 @@ type MachineEndpointRequest struct {
 	Now           time.Time
 }
 
-type CLIEndpointRequest struct {
-	OperationID   string
-	UserID        string
-	EndpointID    string
-	Generation    uint64
-	QUICPublicKey [32]byte
-	Now           time.Time
-}
-
 // MachineRegistrationRequest binds an endpoint certificate to the machine
 // identity already authenticated by the control-plane request proof.
 type MachineRegistrationRequest struct {
@@ -206,24 +197,6 @@ func (s *Service) RequestMachineEndpoint(ctx context.Context, request MachineEnd
 	}
 	hash := sha256.Sum256(append(append([]byte(request.UserID+"\x00"+request.EndpointID+"\x00"+request.OperationID+"\x00"), request.QUICPublicKey[:]...), byte(request.Generation>>56), byte(request.Generation>>48), byte(request.Generation>>40), byte(request.Generation>>32), byte(request.Generation>>24), byte(request.Generation>>16), byte(request.Generation>>8), byte(request.Generation)))
 	return s.repository.RequestMachineEndpoint(ctx, request, id, hash, request.Now.UTC().Add(5*time.Minute))
-}
-
-func (s *Service) RequestCLIEndpoint(ctx context.Context, request CLIEndpointRequest) (EndpointEnrollmentRequest, error) {
-	if s == nil || ctx == nil || len(request.OperationID) < 8 || len(request.OperationID) > 128 || !wire.ValidIdentifier(request.UserID) || !wire.ValidIdentifier(request.EndpointID) || request.Generation != 1 || request.Now.IsZero() || zeroKey(request.QUICPublicKey) {
-		return EndpointEnrollmentRequest{}, wire.ErrInvalid
-	}
-	id, err := randomEndpointRequestID()
-	if err != nil {
-		return EndpointEnrollmentRequest{}, err
-	}
-	hash := sha256.Sum256(append(append([]byte(request.UserID+"\x00"+request.EndpointID+"\x00"+request.OperationID+"\x00cli\x00"), request.QUICPublicKey[:]...), 0, 0, 0, 0, 0, 0, 0, 1))
-	repository, ok := s.repository.(interface {
-		RequestCLIEndpoint(context.Context, CLIEndpointRequest, string, [sha256.Size]byte, time.Time) (EndpointEnrollmentRequest, error)
-	})
-	if !ok {
-		return EndpointEnrollmentRequest{}, ErrUnavailable
-	}
-	return repository.RequestCLIEndpoint(ctx, request, id, hash, request.Now.UTC().Add(5*time.Minute))
 }
 
 func (s *Service) PendingEndpoints(ctx context.Context, userID string, now time.Time) ([]EndpointEnrollmentRequest, error) {

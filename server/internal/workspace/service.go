@@ -2,10 +2,13 @@ package workspace
 
 import (
 	"context"
+	"slices"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
 
 type Item struct {
@@ -19,14 +22,22 @@ type Item struct {
 	// theirs counts (the console labels the team "Needs SSO sign-in" while it does not).
 	SSORequired bool  `json:"sso_required,omitempty"`
 	SSOSignedIn *bool `json:"sso_signed_in,omitempty"`
-	// DefaultAccess is who can open a new preview or tunnel when its creator does not choose (the policy file's
+	// DefaultAccess is who can open a new tunnel when its creator does not choose (the policy file's
 	// default_access, resolved), so the create forms start from it.
 	DefaultAccess policy.DefaultAccess `json:"default_access"`
+	// MachineDomains are the domains its machines' names work under, all at the same time. The first is the one to show: clients
+	// take this order as it is (machineDomains).
+	MachineDomains []string `json:"machine_domains,omitempty"`
 }
 
-type Service struct{ db *db.DB }
+type Service struct {
+	db          *db.DB
+	localDomain string // the server's own local access domain
+}
 
-func New(database *db.DB) *Service { return &Service{db: database} }
+func New(database *db.DB, localDomain string) *Service {
+	return &Service{db: database, localDomain: localDomain}
+}
 
 func (s *Service) Validate(ctx context.Context, account string, scope Scope) error {
 	if s == nil || s.db == nil {
@@ -88,7 +99,54 @@ func (s *Service) List(ctx context.Context, account string) ([]Item, error) {
 		for i := range out[1:] {
 			out[i+1].DefaultAccess = defaults[out[i+1].ID]
 		}
-		return nil
+		return s.machineDomains(ctx, tx, account, out)
 	})
 	return out, err
+}
+
+// machineDomains fills in each workspace's domains. The one place that decides which is shown: the workspace's own, else the
+// default of the server's admin, else the server's. Only domains public DNS sends to a computer's own Paperboat are listed.
+// items[0] is the account's personal workspace.
+func (s *Service) machineDomains(ctx context.Context, tx *db.Tx, account string, items []Item) error {
+	if s.localDomain == "" {
+		return nil
+	}
+	references := []string{"installation"}
+	for i, item := range items {
+		reference := "team:" + item.ID
+		if i == 0 {
+			reference = "account:" + account
+		}
+		references = append(references, reference)
+	}
+	rows, err := tx.Query(ctx, `SELECT challenge_reference,hostname,is_default FROM workspace_domains
+ WHERE challenge_reference=ANY($1) AND purpose='private' AND verified_at IS NOT NULL AND private_ready ORDER BY hostname`, references)
+	if err != nil {
+		return err
+	}
+	own, chosen, others := map[string]string{}, []string(nil), []string(nil)
+	var reference, hostname string
+	var isDefault bool
+	_, err = pgx.ForEachRow(rows, []any{&reference, &hostname, &isDefault}, func() error {
+		switch {
+		case sshnames.Overlap(hostname, s.localDomain): // the server's settings changed to a name around it since
+		case reference != "installation":
+			own[reference] = hostname
+		case isDefault:
+			chosen = []string{hostname}
+		default:
+			others = append(others, hostname)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for i := range items {
+		if hostname, ok := own[references[i+1]]; ok {
+			items[i].MachineDomains = append(items[i].MachineDomains, hostname)
+		}
+		items[i].MachineDomains = slices.Concat(items[i].MachineDomains, chosen, []string{s.localDomain}, others)
+	}
+	return nil
 }

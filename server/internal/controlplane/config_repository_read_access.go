@@ -37,6 +37,9 @@ func (s *ConfigRepositoryAccessService) IssueReadAccess(ctx context.Context, use
 	if err != nil {
 		return ConfigRepositoryReadAccess{}, err
 	}
+	if err := askRepositoryTeam(ctx, s.store, userID, repository); err != nil {
+		return ConfigRepositoryReadAccess{}, err
+	}
 	if repository.State != "active" || !repository.CloneUrl.Valid || !repository.DefaultBranch.Valid || !validConfigBranch(repository.DefaultBranch.String) {
 		return ConfigRepositoryReadAccess{}, ErrConfigRepositoryAccessInvalid
 	}
@@ -55,10 +58,23 @@ func (s *ConfigRepositoryAccessService) IssueReadAccess(ctx context.Context, use
 	now := s.clock().UTC()
 	result := ConfigRepositoryReadAccess{RepositoryID: repository.ID, CloneURL: cloneURL, Branch: repository.DefaultBranch.String, Transport: transport, Capability: "repository_contents_read", ExpiresAt: now.Add(5 * time.Minute)}
 	if !custom {
-		if repository.Provider != "github" || !repository.ExternalRepositoryID.Valid || repository.ExternalRepositoryID.String == "" || !repository.AuthorizationRef.Valid || repository.AuthorizationRef.String == "" || repository.CredentialCapability.String != "provider_user_repository" || s.issuer == nil || !safeRepositoryCoordinate(cloneURL) || transport != "https" {
+		if repository.Provider != "github" || !repository.ExternalRepositoryID.Valid || repository.ExternalRepositoryID.String == "" || !repository.AuthorizationRef.Valid || repository.AuthorizationRef.String == "" || (repository.CredentialCapability.String != "provider_user_repository" && ConfigRepositoryTeam(repository) == "") || s.issuer == nil || !safeRepositoryCoordinate(cloneURL) || transport != "https" {
 			return ConfigRepositoryReadAccess{}, ErrConfigRepositoryAccessInvalid
 		}
-		issued, issueErr := s.issuer.IssueRepositoryAccess(ctx, userID, repository.ExternalRepositoryID.String, "read")
+		var issued ScopedRepositoryCredential
+		var issueErr error
+		if ConfigRepositoryTeam(repository) != "" {
+			allowed, err := ownerMayReadTeamRepository(ctx, s.store, userID, repository)
+			if err != nil {
+				return ConfigRepositoryReadAccess{}, err
+			}
+			if !allowed {
+				return ConfigRepositoryReadAccess{}, ErrAssignmentRepositoryRefused
+			}
+			issued, issueErr = s.issueTeam(ctx, repository)
+		} else {
+			issued, issueErr = s.issuer.IssueRepositoryAccess(ctx, userID, repository.ProviderAccountID.String, repository.ExternalRepositoryID.String, "read")
+		}
 		if issueErr != nil {
 			if errors.Is(issueErr, ErrConfigRepositoryUnreachable) {
 				return ConfigRepositoryReadAccess{}, issueErr

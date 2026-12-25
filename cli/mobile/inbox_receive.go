@@ -22,7 +22,7 @@ import (
 // Receiving files on the device. A device never listens: a send to it is held on the sender's machine, and while a
 // session is open the device asks the server what waits for it and collects each delivery from the holding machine
 // with the laptop Inbox's own downloader (inbox.Run: resumable, digest-checked, written to a temp file in the Inbox and
-// renamed into place, names cleaned as on the laptop). Listing every 20 s also keeps the device "online" for senders.
+// renamed into place, a folder unpacked and renamed into place whole, names cleaned as on the laptop). Listing every 20 s also keeps the device "online" for senders.
 
 const (
 	deliveryPoll          = 20 * time.Second
@@ -294,7 +294,7 @@ func (c *collection) Pending(ctx context.Context, sessionID string, waitSeconds 
 	p := c.progress
 	for _, m := range manifests {
 		if first, known := p.names[m.TransferID]; known {
-			if m.Size != first.Size || m.SHA256 != first.SHA256 {
+			if m.Size != first.Size || m.SHA256 != first.SHA256 || m.Directory != first.Directory {
 				continue // re-listed as a different file: the cap was checked against the first listing only
 			}
 		} else {
@@ -316,7 +316,11 @@ func (c *collection) Pending(ctx context.Context, sessionID string, waitSeconds 
 }
 
 func (c *collection) Content(ctx context.Context, m filetransfer.Manifest, offset int64) (*http.Response, error) {
-	if free, err := availableSpace(c.dir); err != nil || free < uint64(max(m.Size-offset, 0))+freeReserve {
+	need := uint64(max(m.Size-offset, 0))
+	if m.Directory {
+		need += uint64(m.Size) // the tar and the folder unpacked from it, never larger, exist together
+	}
+	if free, err := availableSpace(c.dir); err != nil || free < need+freeReserve {
 		// The receipt tells the sender (storage_unavailable); nothing is written.
 		return nil, &filetransfer.Error{Code: "storage_unavailable", Message: "not enough free space on the phone", StatusCode: http.StatusInsufficientStorage}
 	}

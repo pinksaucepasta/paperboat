@@ -109,7 +109,7 @@ void main() {
     await settle(tester);
     expect(find.text('You are offline.'), findsOneWidget);
     expect(
-      find.text('Couldn’t update. Numbers from 5 min ago.'),
+      find.text('Couldn’t update. Numbers from 5 minutes ago.'),
       findsOneWidget,
     );
     expect(find.text('2.8 GB'), findsOneWidget);

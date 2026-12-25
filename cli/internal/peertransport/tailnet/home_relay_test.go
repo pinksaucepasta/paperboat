@@ -73,17 +73,17 @@ func TestPairSelectionPrefersHomeRegionOnNearTie(t *testing.T) {
 	eu := regionalScore{node: RegionalNode{NodeID: "relay_eu", Region: "eu"}, rtt: 176 * time.Millisecond, order: 0}
 	us := regionalScore{node: RegionalNode{NodeID: "relay_us", Region: "us"}, rtt: 172 * time.Millisecond, order: 1}
 	var without regionalSelection
-	if got, _ := without.choose(time.Now(), []regionalScore{eu, us}, false); got.node.NodeID != "relay_us" {
+	if got, _ := without.choose(time.Now(), []regionalScore{eu, us}); got.node.NodeID != "relay_us" {
 		t.Fatalf("without a home region the lower pair score wins, got %q", got.node.NodeID)
 	}
 	with := regionalSelection{homeRegion: "eu"}
-	if got, _ := with.choose(time.Now(), []regionalScore{eu, us}, false); got.node.NodeID != "relay_eu" {
+	if got, _ := with.choose(time.Now(), []regionalScore{eu, us}); got.node.NodeID != "relay_eu" {
 		t.Fatalf("near tie chose %q, want the home region's relay_eu", got.node.NodeID)
 	}
 	// A clearly better pair path still wins over the home region.
 	far := regionalSelection{homeRegion: "eu"}
 	us.rtt = 90 * time.Millisecond
-	if got, _ := far.choose(time.Now(), []regionalScore{eu, us}, false); got.node.NodeID != "relay_us" {
+	if got, _ := far.choose(time.Now(), []regionalScore{eu, us}); got.node.NodeID != "relay_us" {
 		t.Fatalf("clearly better pair path lost: %q", got.node.NodeID)
 	}
 }

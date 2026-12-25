@@ -17,7 +17,7 @@ String transferWord(Transfer t, {bool download = false}) => switch (t.phase) {
   TransferPhase.waiting => 'Waiting',
   TransferPhase.done => download ? 'Downloaded' : 'Sent',
   TransferPhase.failed => 'Failed',
-  TransferPhase.cancelled => 'Cancelled',
+  TransferPhase.cancelled => 'Canceled',
 };
 
 /// "Transfers", with a way to take the finished ones off the list.

@@ -31,5 +31,6 @@ pb account [flags]
 ### SEE ALSO
 
 * [pb](pb.md)	 - Your machines, terminals, links and files
+* [pb account bucket](pb_account_bucket.md)	 - Your own S3-compatible bucket (servers without plans)
 * [pb account delete](pb_account_delete.md)	 - Show where to delete your Paperboat account
 

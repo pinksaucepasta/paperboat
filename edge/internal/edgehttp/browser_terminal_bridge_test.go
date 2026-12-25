@@ -22,7 +22,7 @@ func TestBrowserTerminalBridgeFailureAndRecovery(t *testing.T) {
 	defer cancel()
 	hub := NewBrowserTerminalHub()
 	defer hub.Close()
-	identity := testEdgePreviewIdentity(1, 1)
+	identity := testEdgeLeaseIdentity(1, 1)
 	fence := BrowserTerminalRouteFence{Identity: identity, Revision: 1, AttachmentGeneration: 1}
 	if err := hub.ActivateRoute("route_bridge", fence); err != nil {
 		t.Fatal(err)
@@ -114,7 +114,7 @@ func TestBrowserTerminalBridgeSendsMovedWhenTheRequestIsCanceled(t *testing.T) {
 	defer cancel()
 	hub := NewBrowserTerminalHub()
 	defer hub.Close()
-	identity := testEdgePreviewIdentity(1, 1)
+	identity := testEdgeLeaseIdentity(1, 1)
 	fence := BrowserTerminalRouteFence{Identity: identity, Revision: 1, AttachmentGeneration: 1}
 	if err := hub.ActivateRoute("route_moved", fence); err != nil {
 		t.Fatal(err)
@@ -247,7 +247,7 @@ func TestBrowserTerminalBridgeWaitsForAFrozenBrowser(t *testing.T) {
 	defer cancel()
 	hub := NewBrowserTerminalHub()
 	defer hub.Close()
-	identity := testEdgePreviewIdentity(1, 1)
+	identity := testEdgeLeaseIdentity(1, 1)
 	fence := BrowserTerminalRouteFence{Identity: identity, Revision: 1, AttachmentGeneration: 1}
 	if err := hub.ActivateRoute("route_frozen", fence); err != nil {
 		t.Fatal(err)
@@ -318,7 +318,7 @@ func TestBrowserTerminalBridgeTellsALaggingBrowserAndStaysUp(t *testing.T) {
 	defer cancel()
 	hub := NewBrowserTerminalHub()
 	defer hub.Close()
-	identity := testEdgePreviewIdentity(1, 1)
+	identity := testEdgeLeaseIdentity(1, 1)
 	fence := BrowserTerminalRouteFence{Identity: identity, Revision: 1, AttachmentGeneration: 1}
 	if err := hub.ActivateRoute("route_lag", fence); err != nil {
 		t.Fatal(err)
@@ -391,6 +391,12 @@ func TestBrowserTerminalBridgeTellsALaggingBrowserAndStaysUp(t *testing.T) {
 		if err != nil {
 			t.Fatalf("no live output after the lag: %v", err)
 		}
+		if len(message) == 1 && message[0] == browserTerminalLaggedDiscriminator { // the backlog overflowed again, and the live record with it
+			if err := publisher.Publish([]byte("live after lag")); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
 		if string(message[1:]) == "live after lag" {
 			break
 		}
@@ -433,7 +439,7 @@ func TestBrowserTerminalBridgeDeliversTheHostsLastFrameBeforeTheClose(t *testing
 	defer cancel()
 	hub := NewBrowserTerminalHub()
 	defer hub.Close()
-	identity := testEdgePreviewIdentity(1, 1)
+	identity := testEdgeLeaseIdentity(1, 1)
 	fence := BrowserTerminalRouteFence{Identity: identity, Revision: 1, AttachmentGeneration: 1}
 	if err := hub.ActivateRoute("route_end", fence); err != nil {
 		t.Fatal(err)

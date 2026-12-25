@@ -24,7 +24,6 @@ type PolicyError struct {
 type PolicyNames struct {
 	Users    []string `json:"users"`
 	Machines []string `json:"machines"`
-	Previews []string `json:"previews"`
 	Tunnels  []string `json:"tunnels"`
 	Tags     []string `json:"tags"`
 	Groups   []string `json:"groups"`
@@ -72,6 +71,8 @@ type PolicyDecision struct {
 	Guardrail string   `json:"guardrail,omitempty"`
 	// KeyDelivered is false when the team ENV is allowed but the member has no key yet.
 	KeyDelivered *bool `json:"key_delivered,omitempty"`
+	// HoldFiles: for files on a team machine, which machines may hold them while it is offline.
+	HoldFiles string `json:"hold_files,omitempty"`
 }
 
 type PolicyAccess struct {
@@ -135,12 +136,15 @@ type APIToken struct {
 	LastUsedAt *time.Time      `json:"last_used_at,omitempty"`
 	RevokedAt  *time.Time      `json:"revoked_at,omitempty"`
 	Scope      []APITokenScope `json:"scope,omitempty"`
+	// Permissions is "read" or "change" by area of the workspace.
+	Permissions map[string]string `json:"permissions,omitempty"`
 }
 
 type APITokenCreate struct {
-	Name          string          `json:"name"`
-	ExpiresInDays int             `json:"expires_in_days"`
-	Scope         json.RawMessage `json:"scope,omitempty"`
+	Name          string            `json:"name"`
+	ExpiresInDays int               `json:"expires_in_days"`
+	Scope         json.RawMessage   `json:"scope,omitempty"`
+	Permissions   map[string]string `json:"permissions,omitempty"`
 }
 
 type APITokenCreated struct {

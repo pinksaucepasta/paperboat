@@ -32,21 +32,6 @@ func TestGitHubAppAuthorizationDoesNotRequestClassicOAuthScopes(t *testing.T) {
 	}
 }
 
-// Switching accounts asks GitHub for its account picker; a plain connect does not (it would add a click for everyone).
-func TestSwitchAccountAuthorizationShowsGitHubsAccountPicker(t *testing.T) {
-	cfg := config.Default()
-	cfg.Secrets.GitHubClientID = "client-id"
-	service := NewService(nil, nil, nil, cfg)
-	plain, err := service.OAuthAuthorizeURL("state", "https://app.example.test/github/callback")
-	if err != nil || strings.Contains(plain, "prompt=") {
-		t.Fatalf("plain connect = %q err=%v", plain, err)
-	}
-	switched, err := service.ConnectURL(context.Background(), "user", "state", "https://app.example.test/github/callback", true)
-	if err != nil || !strings.Contains(switched, "prompt=select_account") || !strings.Contains(switched, "state=state") {
-		t.Fatalf("switch account = %q err=%v", switched, err)
-	}
-}
-
 // A suspended account or revoked grant (401/403 on the user's own token) needs a reconnect; rate limits and
 // other failures do not.
 func TestCredentialRefusedOnlyForUnauthorizedOrForbidden(t *testing.T) {

@@ -1,6 +1,6 @@
 // Package inboxdispatch is what the control plane may do with a machine's Paperboat Inbox: have a file held for one of
 // the actor's apps, and ask how large a file is before it is shared as a link. It uses the server-to-daemon HTTP
-// boundary (the machine's runtime ingress, as preview dispatch does) with a short single-use credential bound to the
+// boundary (the machine's runtime ingress, as tunnel dispatch does) with a short single-use credential bound to the
 // machine, the file and the operation. Listing, reading and deleting never pass here: a client does them on the machine
 // itself over an end-to-end encrypted channel (the console: shared/machinechannel; the app: Credentials).
 package inboxdispatch
@@ -309,12 +309,12 @@ type Credential struct {
 }
 
 // Credentials signs, for a client that reaches the machine directly or relayed (the app), single-use credentials: one
-// for the listing ("list"), or one per file ("read", "delete"). It needs no edge route, only an eligible machine.
+// for the listing ("list"), or one per file ("read", "delete", "send" to another machine). It needs no edge route, only an eligible machine.
 func (d *Dispatcher) Credentials(ctx context.Context, operation string, request Request, fileIDs []string) ([]Credential, error) {
 	if operation == "list" {
 		fileIDs = []string{""}
 	}
-	if d == nil || operation != "list" && operation != "read" && operation != "delete" || len(fileIDs) == 0 || len(fileIDs) > MaxCredentials ||
+	if d == nil || operation != "list" && operation != "read" && operation != "delete" && operation != "send" || len(fileIDs) == 0 || len(fileIDs) > MaxCredentials ||
 		strings.TrimSpace(request.ActorID) == "" || strings.TrimSpace(request.MachineID) == "" {
 		return nil, ErrInvalidConfiguration
 	}

@@ -32,10 +32,6 @@ var ErrTooManyApprovals = errors.New("too many approvals are waiting")
 // maxApprovalArguments bounds the stored arguments of one approval (the column's check).
 const maxApprovalArguments = 64 << 10
 
-// approvalRetention bounds how long decided and expired approvals stay: older rows are deleted when the account asks
-// for its next approval.
-const approvalRetention = 24 * time.Hour
-
 // Approval is one risky call waiting for, or carrying, the person's decision.
 type Approval struct {
 	ID, ConsentID, ClientID, Tool string
@@ -82,7 +78,7 @@ func (a *Authorizer) Gate(ctx context.Context, g Grant, tool, question string, a
  ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id`, g.ConsentID, tool, hash, now, now).Scan(&id)
 		if err == nil {
 			status = GateApproved
-			return a.approvalEvent(ctx, tx, g.User.ID, "mcp.approval.used", id, tool, g.ConsentID, audit.ActorUser)
+			return a.approvalEvent(ctx, tx, g.User.ID, "agent_approval.used", id, tool, g.ConsentID, audit.ActorUser)
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("claim the MCP approval: %w", err)
@@ -100,9 +96,6 @@ func (a *Authorizer) Gate(ctx context.Context, g Grant, tool, question string, a
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("read the MCP approval: %w", err)
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM paperboat.mcp_approvals WHERE user_id=$1 AND created_at < $2`, g.User.ID, now.Add(-approvalRetention)); err != nil {
-			return fmt.Errorf("delete old MCP approvals: %w", err)
-		}
 		var pending int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM paperboat.mcp_approvals WHERE user_id=$1 AND state='pending'`, g.User.ID).Scan(&pending); err != nil {
 			return fmt.Errorf("count the MCP approvals: %w", err)
@@ -116,7 +109,7 @@ func (a *Authorizer) Gate(ctx context.Context, g Grant, tool, question string, a
 			return fmt.Errorf("create the MCP approval: %w", err)
 		}
 		status = GatePending
-		return a.approvalEvent(ctx, tx, g.User.ID, "mcp.approval.requested", id, tool, g.ConsentID, audit.ActorUser)
+		return a.approvalEvent(ctx, tx, g.User.ID, "agent_approval.requested", id, tool, g.ConsentID, audit.ActorUser)
 	})
 	return status, id, err
 }
@@ -143,7 +136,7 @@ func (a *Authorizer) expireStale(ctx context.Context, tx *db.Tx, userID string, 
 		return err
 	}
 	for _, e := range all {
-		if err := a.approvalEvent(ctx, tx, userID, "mcp.approval.expired", e.id, e.tool, e.consent, audit.ActorSystem); err != nil {
+		if err := a.approvalEvent(ctx, tx, userID, "agent_approval.expired", e.id, e.tool, e.consent, audit.ActorSystem); err != nil {
 			return err
 		}
 	}
@@ -204,9 +197,9 @@ func (a *Authorizer) Decide(ctx context.Context, userID, id string, approve bool
 		if ap.State != "pending" || !live {
 			return ErrApprovalState
 		}
-		state, eventType := "denied", "mcp.approval.denied"
+		state, eventType := "denied", "agent_approval.denied"
 		if approve {
-			state, eventType = "approved", "mcp.approval.approved"
+			state, eventType = "approved", "agent_approval.approved"
 		}
 		now := a.now()
 		if _, err := tx.Exec(ctx, `UPDATE paperboat.mcp_approvals SET state=$2, decided_at=$3 WHERE id=$1`, id, state, now); err != nil {

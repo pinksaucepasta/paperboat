@@ -1,0 +1,60 @@
+.nh
+.TH "PB-TUNNEL-KEY" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-tunnel-key - Manage access keys, for scripts and webhooks that can't sign in
+
+
+.SH SYNOPSIS
+\fBpb tunnel key [flags]\fP
+
+
+.SH DESCRIPTION
+An access key lets a script, app or webhook sender use this tunnel without signing in, when it is
+not open to anyone. It lasts until you delete it, and a tunnel has at most 10.
+
+.PP
+Send it in the header Paperboat-Access-Token: that opens everything, pages too. A sender that cannot
+set headers takes the link with ?paperboat-access-token= and the key; that link never opens a page in
+a browser. Paperboat removes both before your app sees the request.
+
+.PP
+With --json, this command group lists its available commands.
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP[=false]
+	help for key
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--config\fP=""
+	path to the CLI config file
+
+.PP
+\fB--json\fP[=false]
+	print machine-readable JSON
+
+.PP
+\fB--no-customization\fP[=false]
+	ignore local shortcuts, command defaults, and TUI preferences
+
+.PP
+\fB--server\fP=""
+	paperboat-server base URL override
+
+.PP
+\fB--workspace\fP=""
+	resource workspace selector: personal or a team slug
+
+
+.SH EXAMPLE
+.EX
+  pb tunnel key create web "deploy hook"
+  pb tunnel key list web
+  pb tunnel key delete web "deploy hook"
+.EE
+
+
+.SH SEE ALSO
+\fBpb-tunnel(1)\fP, \fBpb-tunnel-key-create(1)\fP, \fBpb-tunnel-key-delete(1)\fP, \fBpb-tunnel-key-list(1)\fP

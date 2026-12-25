@@ -53,23 +53,8 @@ func (s *Service) ResolveAccess(ctx context.Context, in AccessRequest) (AccessRe
 		return s.resolveNativeAccess(ctx, in, out)
 	}
 	c := &out.Carrier
-	var endpoint string
-	now := s.now()
-	if in.ResourceKind == "preview" {
-		// Each holder edge asks for its own carrier, as the tunnel branch does: with two edges serving, the first row
-		// unfiltered was the other edge's about half the time and the inspector was refused there.
-		err = s.db.SQL().QueryRowContext(ctx, `SELECT x.host_id,m.installation_generation,p.endpoint,x.account_id,x.tunnel_id,x.connector_id,x.connector_session_id,x.process_generation,x.config_generation,x.route_id,x.edge_node_id,x.edge_process_epoch,x.operation_id,x.attachment_generation,x.config_content_hash,x.lease_generation,x.attachment_generation,x.owner_machine_id
- FROM paperboat.preview_leases p JOIN paperboat.preview_routes x ON x.preview_id=p.id AND x.account_id=p.account_id JOIN paperboat.user_machines m ON m.id=x.host_id AND m.user_id=p.account_id JOIN paperboat.control_tunnel_nodes n ON n.id=x.edge_node_id AND n.process_epoch=x.edge_process_epoch
- WHERE p.id=$1 AND x.expires_at>$2 AND x.route_generation=$3 AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND (((n.state='ready' AND n.ready) OR (n.state='draining' AND n.drain_deadline>$2)) AND (n.drain_deadline IS NULL OR n.drain_deadline>$2)) AND n.registry_expires_at>$2 AND ($4='' OR (x.edge_node_id=$4 AND x.edge_process_epoch=$5)) ORDER BY x.edge_node_id LIMIT 1`, in.ResourceID, now, d.RouteGeneration, in.EdgeNodeID, in.EdgeProcessEpoch).Scan(&out.MachineID, &out.MachineGeneration, &endpoint, &c.AccountID, &c.TunnelID, &c.ConnectorID, &c.SessionID, &c.ProcessGeneration, &c.Generation, &c.RouteID, &c.EdgeNodeID, &c.EdgeProcessEpoch, &c.AssignmentID, &c.AssignmentGeneration, &c.ConfigContentHash, &c.LeaseGeneration, &c.AttachmentGeneration, &c.OwnerMachineID)
-	} else {
-		// Tunnel routes ride the endpoint engine (PLAN 3a): the carrier is the agent's runtime carrier.
-		err = s.db.SQL().QueryRowContext(ctx, `SELECT e.agent_machine_id,m.installation_generation,t.stable_endpoint,t.account_id,ra.admission->'binding'->>'tunnel_id',ra.admission->'binding'->>'connector_id',ra.session_id,ra.worker_generation,(ra.admission->'binding'->>'config_generation')::bigint,r.id,x.edge_node_id,x.edge_process_epoch,'epa_'||x.route_id,x.generation,ra.admission->>'config_content_hash'
- FROM paperboat.endpoint_edge_assignments x JOIN paperboat.endpoints e ON e.id=x.endpoint_id AND e.kind='tunnel' AND e.desired_state='active' JOIN paperboat.tunnels t ON t.id=e.tunnel_id JOIN paperboat.endpoint_routes er ON er.id=x.route_id JOIN paperboat.tunnel_routes r ON r.id=er.tunnel_route_id AND r.tunnel_id=t.id
- JOIN paperboat.runtime_carrier_attachments ra ON ra.machine_id=e.agent_machine_id AND ra.edge_node_id=x.edge_node_id AND ra.edge_process_epoch=x.edge_process_epoch AND ra.session_id=x.carrier_session_id
- JOIN paperboat.user_machines m ON m.id=e.agent_machine_id AND m.user_id=t.account_id JOIN paperboat.control_tunnel_nodes n ON n.id=x.edge_node_id AND n.process_epoch=x.edge_process_epoch
- WHERE t.id=$1 AND r.id=$2 AND r.generation=$3 AND ($5='' OR (x.edge_node_id=$5 AND x.edge_process_epoch=$6)) AND x.desired='active' AND x.observed_ready AND ra.expires_at>$4 AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND (((n.state='ready' AND n.ready) OR (n.state='draining' AND n.drain_deadline>$4)) AND (n.drain_deadline IS NULL OR n.drain_deadline>$4)) AND n.registry_expires_at>$4
- ORDER BY x.edge_node_id LIMIT 1`, in.ResourceID, in.RouteID, d.RouteGeneration, now, in.EdgeNodeID, in.EdgeProcessEpoch).Scan(&out.MachineID, &out.MachineGeneration, &endpoint, &c.AccountID, &c.TunnelID, &c.ConnectorID, &c.SessionID, &c.ProcessGeneration, &c.Generation, &c.RouteID, &c.EdgeNodeID, &c.EdgeProcessEpoch, &c.AssignmentID, &c.AssignmentGeneration, &c.ConfigContentHash)
-	}
+	c.RouteGeneration = out.RouteGeneration
+	endpoint, err := s.routeCarrier(ctx, in, &out)
 	if isExactNoRows(err) {
 		return AccessResult{}, ErrNotAuthorized
 	}
@@ -77,7 +62,6 @@ func (s *Service) ResolveAccess(ctx context.Context, in AccessRequest) (AccessRe
 		return AccessResult{}, err
 	}
 	c.MachineID = out.MachineID
-	c.RouteGeneration = out.RouteGeneration
 	if in.EdgeNodeID != "" && (c.EdgeNodeID != in.EdgeNodeID || c.EdgeProcessEpoch != in.EdgeProcessEpoch) {
 		return AccessResult{}, ErrNotAuthorized
 	}
@@ -94,14 +78,22 @@ func (s *Service) ResolveAccess(ctx context.Context, in AccessRequest) (AccessRe
 	return out, nil
 }
 
+// routeCarrier finds the route in the edge's configuration: the endpoint engine's assignment and the agent's runtime carrier.
+func (s *Service) routeCarrier(ctx context.Context, in AccessRequest, out *AccessResult) (string, error) {
+	var endpoint string
+	c := &out.Carrier
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT e.agent_machine_id,m.installation_generation,t.stable_endpoint,t.account_id,ra.admission->'binding'->>'tunnel_id',ra.admission->'binding'->>'connector_id',ra.session_id,ra.worker_generation,(ra.admission->'binding'->>'config_generation')::bigint,r.id,x.edge_node_id,x.edge_process_epoch,'epa_'||x.route_id,x.generation,ra.admission->>'config_content_hash'
+ FROM paperboat.endpoint_edge_assignments x JOIN paperboat.endpoints e ON e.id=x.endpoint_id AND e.desired_state='active' JOIN paperboat.tunnels t ON t.id=e.tunnel_id JOIN paperboat.endpoint_routes er ON er.id=x.route_id JOIN paperboat.tunnel_routes r ON r.id=er.tunnel_route_id AND r.tunnel_id=t.id
+ JOIN paperboat.runtime_carrier_attachments ra ON ra.machine_id=e.agent_machine_id AND ra.edge_node_id=x.edge_node_id AND ra.edge_process_epoch=x.edge_process_epoch AND ra.session_id=x.carrier_session_id
+ JOIN paperboat.user_machines m ON m.id=e.agent_machine_id AND m.user_id=t.account_id JOIN paperboat.control_tunnel_nodes n ON n.id=x.edge_node_id AND n.process_epoch=x.edge_process_epoch
+ WHERE t.id=$1 AND r.id=$2 AND r.generation=$3 AND ($5='' OR (x.edge_node_id=$5 AND x.edge_process_epoch=$6)) AND x.desired='active' AND x.observed_ready AND ra.expires_at>$4 AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND (((n.state='ready' AND n.ready) OR (n.state='draining' AND n.drain_deadline>$4)) AND (n.drain_deadline IS NULL OR n.drain_deadline>$4)) AND n.registry_expires_at>$4
+ ORDER BY x.edge_node_id LIMIT 1`, in.ResourceID, in.RouteID, out.RouteGeneration, s.now(), in.EdgeNodeID, in.EdgeProcessEpoch).Scan(&out.MachineID, &out.MachineGeneration, &endpoint, &c.AccountID, &c.TunnelID, &c.ConnectorID, &c.SessionID, &c.ProcessGeneration, &c.Generation, &c.RouteID, &c.EdgeNodeID, &c.EdgeProcessEpoch, &c.AssignmentID, &c.AssignmentGeneration, &c.ConfigContentHash)
+	return endpoint, err
+}
+
 func (s *Service) resolveNativeAccess(ctx context.Context, in AccessRequest, out AccessResult) (AccessResult, error) {
 	now := s.now()
-	var err error
-	if in.ResourceKind == "preview" {
-		err = s.db.SQL().QueryRowContext(ctx, `SELECT m.id,m.installation_generation FROM paperboat.preview_leases p JOIN paperboat.user_machines m ON m.id=p.owner_machine_id AND m.user_id=p.account_id WHERE p.id=$1 AND p.account_id=$2 AND p.terminal_state='active' AND p.lease_deadline>$3 AND m.deleted_at IS NULL AND m.revoked_at IS NULL`, in.ResourceID, out.OwnerAccountID, now).Scan(&out.MachineID, &out.MachineGeneration)
-	} else {
-		err = s.db.SQL().QueryRowContext(ctx, `SELECT m.id,m.installation_generation FROM paperboat.tunnels t JOIN paperboat.user_machines m ON m.id=t.created_by_host_id AND m.user_id=t.account_id WHERE t.id=$1 AND t.account_id=$2 AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>$3) AND m.deleted_at IS NULL AND m.revoked_at IS NULL`, in.ResourceID, out.OwnerAccountID, now).Scan(&out.MachineID, &out.MachineGeneration)
-	}
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT m.id,m.installation_generation FROM paperboat.tunnels t JOIN paperboat.user_machines m ON m.id=t.created_by_host_id AND m.user_id=t.account_id WHERE t.id=$1 AND t.account_id=$2 AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>$3) AND m.deleted_at IS NULL AND m.revoked_at IS NULL`, in.ResourceID, out.OwnerAccountID, now).Scan(&out.MachineID, &out.MachineGeneration)
 	if isExactNoRows(err) {
 		return AccessResult{}, ErrNotAuthorized
 	}

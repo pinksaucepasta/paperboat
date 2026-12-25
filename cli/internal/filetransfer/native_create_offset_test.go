@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -207,5 +208,32 @@ func TestStaleCreateOffsetFallsBackToHead(t *testing.T) {
 	}
 	if !bytes.Equal(content, data) {
 		t.Fatal("receiver content differs")
+	}
+}
+
+// A machine that gave a held upload up deleted what it had: its sender hears that and starts a new batch.
+func TestHeldBatchThatEndedNeedsANewOne(t *testing.T) {
+	data := []byte("sealed")
+	item := source(data)
+	for _, state := range []string{"canceled", "failed"} {
+		manifest := Manifest{TransferID: "ft_ended", BatchID: "held:request_1", SourceMachineID: "machine_source", DestinationMachineID: "machine_destination", InitiatingUserID: "user_1", SessionID: "request_1", Basename: item.Basename, Size: item.Size, SHA256: sourceDigest(data), CommittedOffset: 2, State: state}
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPatch {
+				t.Error("bytes were sent to a batch that ended")
+			}
+			w.Header().Set(replayedHeader, "true")
+			_ = json.NewEncoder(w).Encode(Batch{BatchID: manifest.BatchID, Transfers: []Manifest{manifest}})
+		}))
+		defer server.Close()
+		lease := &nativeTestLease{address: server.Listener.Addr().String(), expires: time.Now().Add(time.Minute)}
+		client, err := NewNativeClient(server.URL+"/v1/file-transfers", Auth{Token: "t", ExpiresAt: lease.expires}, testBinding(), lease.OpenTransferStream)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer client.Close()
+		client.Held = true
+		if _, err := client.SendBatch(t.Context(), manifest.BatchID, manifest.SessionID, []Source{item}); !errors.Is(err, ErrHeldBatchEnded) {
+			t.Errorf("%s batch = %v, want ErrHeldBatchEnded", state, err)
+		}
 	}
 }

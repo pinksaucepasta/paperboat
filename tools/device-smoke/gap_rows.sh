@@ -4,16 +4,17 @@
 # official release under test installed by the published one-liner and paired as its alias (bash, git, passwordless sudo).
 #   pair    nothing on A or B changes for good. Rows run on B with A as the peer.
 #   update  updates A back and forth (SMOKE_GAP_OTHER is a different official release); B is the peer. The account
-#           needs one free preview and one free tunnel (plan limit on running ones).
+#           needs one free temporary tunnel and one free tunnel (plan limit on running ones).
 #   revoke  LAST: B revokes A's machine record (F3-20), then A shows what a revoked machine says (F2-05).
 # Every row runs even after a failure; exit 1 when any failed. SMOKE_GAP_ROWS="a b" runs only those rows. A row over its
-# time limit gets SIGINT, so the check still removes the tunnels, previews and tokens it made.
+# time limit gets SIGINT, so the check still removes the tunnels, temporary tunnels and tokens it made.
 set -uo pipefail
 [ $# = 5 ] || { sed -n 2,8p "$0"; exit 2; }
 GROUP=$1 A=$2 AN=$3 B=$4 BN=$5
 HERE=$(cd "$(dirname "$0")" && pwd)
 TEAM=${SMOKE_GAP_TEAM:-paperboat-smoke-paid}
 OTHER=${SMOKE_GAP_OTHER:-}
+MAIL_DOMAIN=${SMOKE_MAIL_URL:-}; MAIL_DOMAIN=${MAIL_DOMAIN#*://}; MAIL_DOMAIN=${MAIL_DOMAIN%%[:/]*}  # our test inbox
 RELEASES=${SMOKE_GAP_RELEASES:-https://github.com/pinksaucepasta/paperboat/releases/download}
 LOGS=${SMOKE_RESULTS_DIR:-$HERE/results}/gap; mkdir -p "$LOGS"; chmod 700 "$LOGS"
 for name in "$AN" "$BN"; do [[ $name =~ ^(test|smoke|test)-[A-Za-z0-9._-]+$ ]] || { echo "alias '$name' is not a throwaway machine name" >&2; exit 2; }; done
@@ -44,11 +45,11 @@ case $GROUP in
     row bugreport-secrets "$B" 200 '' "python3 bugreport_lifecycle.py $AN"
     row cli-paging "$B" 200 '' 'python3 cli_paging.py'
     row signin-extras "$B" 300 '' "python3 signin_extras.py --team $TEAM"
-    row team-commands "$B" 200 '' "python3 team_commands.py --team $TEAM"
+    row team-commands "$B" 200 '' "python3 team_commands.py --team $TEAM --mail-domain '$MAIL_DOMAIN'"
     row https-front-desk "$B" 320 '' "python3 https_front_desk.py $AN"
     row config-sync-lifecycle "$B" 1500 '' "python3 config_sync_lifecycle.py $BN"
     # F8-09..F8-12 (the other scenarios of the same script) are the billing-policy-tunnels lane's tunnel-origin row
-    row preview-origin "$B" 600 '' 'python3 tunnel_origin_rows.py --pb /usr/local/bin/pb --out /tmp/pbts/preview-origin.jsonl --only preview'
+    row temporary-origin "$B" 600 '' 'python3 tunnel_origin_rows.py --pb /usr/local/bin/pb --out /tmp/pbts/temporary-origin.jsonl --only temporary'
     ;;
   update)
     [[ $OTHER =~ ^20[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.(0|[1-9][0-9]*)$ ]] || { echo "update: set SMOKE_GAP_OTHER to a different official release" >&2; exit 2; }

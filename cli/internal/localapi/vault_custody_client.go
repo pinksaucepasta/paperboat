@@ -7,10 +7,16 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"time"
 )
 
 const vaultCustodyMaximumJSONBytes = vaultCustodyMaximumValueBytes*4/3 + 16384
-const vaultCustodyHandoffMaximumJSONBytes = vaultCustodyMaximumEntries * vaultCustodyMaximumJSONBytes
+const vaultCustodyHandoffMaximumJSONBytes = vaultCustodyMaximumBytes*4/3 + vaultCustodyMaximumEntries*16384
+
+// vaultCustodyTime is what a body of that size may take beyond the usual timeout: 4 MiB a second.
+func vaultCustodyTime(bytes int64) time.Duration {
+	return time.Duration(max(bytes, 0)) * time.Second / (4 << 20)
+}
 
 // VaultCustody sends secret custody only to the authenticated local daemon
 // transport. Request and response bodies are never included in errors.
@@ -51,8 +57,10 @@ func (c *Client) postVaultCustody(ctx context.Context, path string, value, out a
 		return ErrVaultCustodyInvalid
 	}
 	defer clear(body)
-	requestCtx, cancel := context.WithTimeout(ctx, c.timeout)
-	defer cancel()
+	requestCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	deadline := time.AfterFunc(c.timeout+vaultCustodyTime(int64(len(body))), func() { cancel(context.DeadlineExceeded) })
+	defer deadline.Stop()
 	request, err := http.NewRequestWithContext(requestCtx, http.MethodPost, "http://paperboat.local"+path, bytes.NewReader(body))
 	if err != nil {
 		return ErrVaultCustodyInvalid
@@ -66,6 +74,7 @@ func (c *Client) postVaultCustody(ctx context.Context, path string, value, out a
 		return err
 	}
 	defer response.Body.Close()
+	deadline.Reset(c.timeout + vaultCustodyTime(limit)) // the daemon answers: its record may be as large as the limit
 	if response.StatusCode != http.StatusOK {
 		remote := decodeRemoteErrorReader(response.StatusCode, io.LimitReader(response.Body, maxJSONBytes+1))
 		var typed *RemoteError

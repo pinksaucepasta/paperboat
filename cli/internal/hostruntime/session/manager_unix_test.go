@@ -8,7 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -838,7 +841,7 @@ func TestPTYSizeFollowsTheLatestActiveWindow(t *testing.T) {
 	if err := manager.ActivateParticipantAtGeneration(created.ID, "att_b", "acc_owner", "cli_att_b", created.Generation); err != nil {
 		t.Fatal(err)
 	}
-	wantSize(pty.Dimensions{Columns: 70, Rows: 20}, "window b gained focus")
+	wantSize(pty.Dimensions{Columns: 70, Rows: 20}, "window b was clicked")
 
 	// Window a reconnects (its connection drops and the same attachment id comes back with a new size): it does not
 	// take control, because attaching is not activity.
@@ -866,6 +869,153 @@ func TestPTYSizeFollowsTheLatestActiveWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantSize(pty.Dimensions{Columns: 90, Rows: 28}, "the controller left")
+}
+
+// Two open windows of different size, and a program that asks the terminal something after each size change (Claude Code
+// asks for the cell size and the device attributes): both windows answer, and neither answer may take the size. It flipped
+// 91 times in 4 s, a full redraw each time.
+func TestAnswersOfTwoWindowsDoNotFlipThePTYSize(t *testing.T) {
+	manager, root, shell := realManager(t)
+	program := `stty raw -echo; trap 'printf "\033[c"' WINCH; while :; do printf ready; sleep 0.02; done`
+	created, err := manager.Create(context.Background(), CreateRequest{Name: "answers", Command: shellCommand(shell, root, program)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close(context.Background(), created.ID)
+	ctx, cancel := context.WithCancel(context.Background())
+	var windows sync.WaitGroup
+	defer func() { cancel(); windows.Wait() }()
+	ready := make(chan struct{}, 2)
+	var sizes, questions atomic.Int32
+	var writing sync.Mutex
+	sequences := map[string]uint64{}
+	write := func(attachment, data string) {
+		writing.Lock()
+		defer writing.Unlock()
+		sequences[attachment]++
+		key := InputKey{ClientID: "cli_" + attachment, AttachmentID: attachment, Generation: created.Generation, InputSequence: sequences[attachment]}
+		if _, err := manager.Write(created.ID, key, []byte(data)); err != nil && ctx.Err() == nil {
+			t.Errorf("%s: %v", attachment, err)
+		}
+	}
+	for i, size := range []pty.Dimensions{{Columns: 130, Rows: 43}, {Columns: 54, Rows: 36}} {
+		attachment := fmt.Sprintf("att_%d", i)
+		participant := Participant{AttachmentID: attachment, AccountID: "acc_owner", ClientID: "cli_" + attachment, Role: "owner", ConnectedAt: time.Now(), Dimensions: size}
+		if _, err := manager.AttachParticipantAtGeneration(created.ID, participant, 0, created.Generation); err != nil {
+			t.Fatal(err)
+		}
+		windows.Go(func() {
+			var next uint64
+			var early []byte
+			waiting := true
+			for {
+				event, err := manager.WaitNext(ctx, created.ID, attachment, next)
+				if err != nil {
+					return
+				}
+				next = event.EndSequence
+				if waiting {
+					early = append(early, event.Data...)
+					// The first window is ready once it has seen the size its own attaching gave: read later, that would
+					// count as a change the key made.
+					_, after, sized := bytes.Cut(early, []byte("\x1b[8;43;130t"))
+					if i == 0 && sized && bytes.Contains(after, []byte("ready")) || i == 1 && bytes.Contains(early, []byte("ready")) {
+						waiting = false
+						ready <- struct{}{}
+					}
+				}
+				if i == 0 {
+					sizes.Add(int32(bytes.Count(event.Data, []byte("\x1b[8;"))))
+					questions.Add(int32(bytes.Count(event.Data, []byte("\x1b[c"))))
+				}
+				for range bytes.Count(event.Data, []byte("\x1b[c")) {
+					time.Sleep(time.Duration(1+i) * 40 * time.Millisecond) // the phone is further away
+					write(attachment, "\x1b[?1;2c")
+				}
+			}
+		})
+	}
+	for range 2 {
+		select {
+		case <-ready:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the program did not start in both windows")
+		}
+	}
+	sizes.Store(0) // attaching gave the PTY the first window's size
+	questions.Store(0)
+	write("att_1", "x") // the phone is used
+	time.Sleep(1500 * time.Millisecond)
+	if sizes.Load() != 1 || questions.Load() == 0 {
+		t.Fatalf("one key in the other window made %d size changes and %d questions, want 1 change and its question", sizes.Load(), questions.Load())
+	}
+}
+
+// Every window answers what a program asks its terminal; the program must read one answer to each question, and an answer
+// even when no window gives one. Before, two windows meant two answers, and no window none.
+func TestProgramGetsOneAnswerToEachQuestion(t *testing.T) {
+	const ask = `stty raw -echo min 0 time 25; sleep 0.5; printf '\033[c\033]11;?\007\033[6n'; cat > out; mv out answers`
+	for name, test := range map[string]struct {
+		windows int
+		answers string // what each window sends, with its number for %d
+		want    string
+	}{
+		"no window":           {want: "\x1b[?1;2c\x1b[1;1R"},
+		"a window that slept": {windows: 1, want: "\x1b[?1;2c\x1b[1;1R"},
+		"one window":          {windows: 1, answers: "\x1b[?62;22c\x1b]11;rgb:0%d/00/00\a\x1b[1;1R", want: "\x1b[?62;22c\x1b]11;rgb:00/00/00\a\x1b[1;1R"},
+		"two windows":         {windows: 2, answers: "\x1b[?62;22c\x1b]11;rgb:0%d/00/00\a\x1b[1;1R", want: "\x1b[?62;22c\x1b]11;rgb:00/00/00\a\x1b[1;1R"},
+		"keys and focus":      {windows: 1, answers: "\x1b[24;3R\x1b[24;3R\x1b[1;2R\x1b[O", want: "\x1b[24;3R\x1b[1;2R\x1b[O\x1b[?1;2c"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			manager, root, shell := realManager(t)
+			created, err := manager.Create(context.Background(), CreateRequest{Name: "questions", Command: shellCommand(shell, root, ask)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer manager.Close(context.Background(), created.ID)
+			for i := range test.windows {
+				id := fmt.Sprintf("att_%d", i)
+				participant := Participant{AttachmentID: id, AccountID: "acc_owner", ClientID: "cli_" + id, Role: "owner", ConnectedAt: time.Now(), Dimensions: pty.Dimensions{Columns: 80, Rows: 24}}
+				if _, err := manager.AttachParticipantAtGeneration(created.ID, participant, 0, created.Generation); err != nil {
+					t.Fatal(err)
+				}
+			}
+			session, err := manager.get(created.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for deadline := time.Now().Add(5 * time.Second); test.answers != "" && !session.questions.asked(3); time.Sleep(time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("the program's questions were not seen")
+				}
+			}
+			for i := 0; test.answers != "" && i < test.windows; i++ {
+				id := fmt.Sprintf("att_%d", i)
+				answers := []byte(strings.ReplaceAll(test.answers, "%d", fmt.Sprint(i)))
+				key := InputKey{ClientID: "cli_" + id, AttachmentID: id, Generation: created.Generation, InputSequence: 1}
+				if decision, err := manager.Write(created.ID, key, answers); err != nil || decision.BytesWritten != len(answers) {
+					t.Fatalf("window %d: %+v, %v", i, decision, err)
+				}
+			}
+			var got []byte
+			for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+				if got, err = os.ReadFile(filepath.Join(root, "answers")); err == nil {
+					break
+				} else if time.Now().After(deadline) {
+					t.Fatal(err)
+				}
+			}
+			if string(got) != test.want {
+				t.Fatalf("the program read %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+func (q *terminalQuestions) asked(count int) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return len(q.open) == count
 }
 
 // F3-11: a paste into a program that never reads stdin holds the input lock on a blocked PTY write, with more of it
@@ -1307,17 +1457,19 @@ func TestBrowserReplayAttachmentRefusesWhatItCannotReplayExactly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manager, err := NewManager(ManagerConfig{Launch: func(command pty.Command) (PTYProcess, error) { return adapter.Start(command) }, Random: bytes.NewReader(make([]byte, 128)), HistoryBytes: 8192, AttachmentBytes: 128, TerminationTimeout: 3 * time.Second, TerminationGrace: 100 * time.Millisecond})
+	// History drops whole PTY reads, each up to one read buffer: only a limit above that buffer always keeps a
+	// tail (here over 8192 bytes), however the kernel splits the output. seq writes more than the limit.
+	manager, err := NewManager(ManagerConfig{Launch: func(command pty.Command) (PTYProcess, error) { return adapter.Start(command) }, Random: bytes.NewReader(make([]byte, 128)), HistoryBytes: history.PooledBufferSize + 8192, AttachmentBytes: 128, TerminationTimeout: 3 * time.Second, TerminationGrace: 100 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
 	shutdownAtEnd(t, manager)
-	created, err := manager.Create(context.Background(), CreateRequest{Name: "replay", Command: shellCommand("/bin/sh", root, "seq 1 3000; read line")})
+	created, err := manager.Create(context.Background(), CreateRequest{Name: "replay", Command: shellCommand("/bin/sh", root, "seq 1 10000; read line")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer manager.Close(context.Background(), created.ID)
-	settled := waitLatest(t, manager, created.ID, 16893) // all of seq 1 3000
+	settled := waitLatest(t, manager, created.ID, 58894) // all of seq 1 10000
 	earliest, latest := settled.EarliestSequence, settled.LatestSequence
 	if latest-earliest <= 64 {
 		t.Fatalf("history kept only [%d,%d)", earliest, latest)

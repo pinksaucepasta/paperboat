@@ -43,13 +43,13 @@ func TestObservedCapabilitiesHaveOneRuleForBothWritersOnPostgres(t *testing.T) {
 		}
 	}
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,configured_capabilities,capabilities_desired_version,last_seen_at)
-VALUES($1,$2,$3,'oc-'||$4,'linux','amd64','/w','online','occupied',true,ARRAY['file_receive','preview_launch','terminal_host','session_host','ssh_host'],1,now())`, machine, user, env, s[len(s)-6:]); err != nil {
+VALUES($1,$2,$3,'oc-'||$4,'linux','amd64','/w','online','occupied',true,ARRAY['file_receive','tunnel_host','terminal_host','session_host','ssh_host'],1,now())`, machine, user, env, s[len(s)-6:]); err != nil {
 		t.Fatal(err)
 	}
 	q := store.Queries()
 	heartbeat := func() {
 		t.Helper()
-		if _, err := q.MarkUserMachineOnlineFromHelper(ctx, dbsqlc.MarkUserMachineOnlineFromHelperParams{ID: machine, EnvironmentID: env, ObservedCapabilities: []string{"terminal_host", "file_receive", "ssh_host", "preview_launch", "session_host", "keep_awake"}}); err != nil {
+		if _, err := q.MarkUserMachineOnlineFromHelper(ctx, dbsqlc.MarkUserMachineOnlineFromHelperParams{ID: machine, EnvironmentID: env, ObservedCapabilities: []string{"terminal_host", "file_receive", "ssh_host", "tunnel_host", "session_host", "keep_awake"}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -69,7 +69,7 @@ VALUES($1,$2,$3,'oc-'||$4,'linux','amd64','/w','online','occupied',true,ARRAY['f
 		return g
 	}
 	heartbeat()
-	want := "file_receive,keep_awake,preview_launch,session_host,ssh_host,terminal_host"
+	want := "file_receive,keep_awake,session_host,ssh_host,terminal_host,tunnel_host"
 	if got := observed(); got != want {
 		t.Fatalf("observed after heartbeat = %v, want %v", got, want)
 	}
