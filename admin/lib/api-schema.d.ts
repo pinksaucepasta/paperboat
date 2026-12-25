@@ -11352,10 +11352,10 @@ export interface components {
         };
         RecordingShareStatus: {
             /**
-             * @description public: anyone with the link; specific_emails: people signed in with a verified address on allowed_emails, and whoever may replay the recording.
+             * @description public: anyone with the link; specific_emails: people signed in with a verified address on allowed_emails, and whoever may replay the recording; team: the team's signed-in members (a team's recording only).
              * @enum {string}
              */
-            audience: "public" | "specific_emails";
+            audience: "public" | "specific_emails" | "team";
             /**
              * Format: date-time
              * @description When the link stops; null for no end.
@@ -11365,10 +11365,10 @@ export interface components {
         RecordingShare: {
             id: string;
             /**
-             * @description public: anyone with the link; specific_emails: people signed in with a verified address on allowed_emails, and whoever may replay the recording.
+             * @description public: anyone with the link; specific_emails: people signed in with a verified address on allowed_emails, and whoever may replay the recording; team: the team's signed-in members (a team's recording only).
              * @enum {string}
              */
-            audience: "public" | "specific_emails";
+            audience: "public" | "specific_emails" | "team";
             /** @description Addresses, or *@domain for everyone at a domain; specific_emails only. */
             allowed_emails: string[];
             /**
@@ -11415,10 +11415,10 @@ export interface components {
         };
         RecordingShareCreate: {
             /**
-             * @description public: anyone with the link; specific_emails: people signed in with a verified address on allowed_emails, and whoever may replay the recording.
+             * @description public: anyone with the link; specific_emails: people signed in with a verified address on allowed_emails, and whoever may replay the recording; team: the team's signed-in members (a team's recording only).
              * @enum {string}
              */
-            audience: "public" | "specific_emails";
+            audience: "public" | "specific_emails" | "team";
             /** @description Addresses, or *@domain for everyone at a domain; specific_emails only. */
             allowed_emails?: string[];
             /**
@@ -11435,10 +11435,10 @@ export interface components {
         };
         RecordingShareUpdate: {
             /**
-             * @description public: anyone with the link; specific_emails: people signed in with a verified address on allowed_emails, and whoever may replay the recording.
+             * @description public: anyone with the link; specific_emails: people signed in with a verified address on allowed_emails, and whoever may replay the recording; team: the team's signed-in members (a team's recording only).
              * @enum {string}
              */
-            audience?: "public" | "specific_emails";
+            audience?: "public" | "specific_emails" | "team";
             /** @description Addresses, or *@domain for everyone at a domain; specific_emails only. */
             allowed_emails?: string[];
             /**
@@ -19208,7 +19208,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description recording_share_sign_in: it is shared with chosen people and nobody is signed in. */
+            /** @description recording_share_sign_in: it is for chosen people or a team, and nobody is signed in. */
             401: {
                 headers: {
                     [name: string]: unknown;

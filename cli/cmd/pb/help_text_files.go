@@ -227,10 +227,11 @@ copy in the team bucket instead of asking the machine.`,
   pb recordings export rec_abc123 --archive > session.cast`},
 	"pb recordings share": {
 		Long: `Share one finished recording by link. --allow lets the people you name open it after they sign in
-with that email address; --public lets anyone who has the link open it, where the workspace's plan
-and policy (recording_sharing) allow that. The link works for 7 days unless --ttl says otherwise.
+with that email address; --team lets the members of the recording's team open it after they sign in;
+--public lets anyone who has the link open it. The workspace's plan and policy (recording_sharing)
+may refuse some of these. The link works for 7 days unless --ttl says otherwise.
 
-Without --public, --allow, --remove or --ttl the command prints the link a shared recording already
+Without --public, --team, --allow, --remove or --ttl the command prints the link a shared recording already
 has. With them it changes who can open that link and until when: --allow and --remove add to and
 take from the list, and the link stays the same.
 

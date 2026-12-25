@@ -17,10 +17,13 @@ export type RecordingShare = Schemas["RecordingShare"]
 export type SharedRecording = Schemas["SharedRecording"]
 type Audience = RecordingShare["audience"]
 
-const day = 86_400
+const hour = 3_600
+const day = 24 * hour
 /** How long a link works, in seconds; 0 until it is stopped. */
 export const shareTerms = [
-  { value: day, label: "In 1 day" },
+  { value: hour, label: "In 1 hour" },
+  { value: 8 * hour, label: "In 8 hours" },
+  { value: day, label: "In 24 hours" },
   { value: 7 * day, label: "In 7 days" },
   { value: 30 * day, label: "In 30 days" },
   { value: 0, label: "Never" },
@@ -96,6 +99,13 @@ export const updateShare = (id: string, change: Schemas["RecordingShareUpdate"])
   api<RecordingShare>(path(id), write("PATCH", change))
 
 export const stopShare = (id: string) => api<{ stopped: boolean }>(path(id), write("DELETE"))
+
+/** Who opens a shared recording, in words for its list and its dialog. */
+export const sharedWith: Record<Audience, string> = {
+  public: "anyone with the link",
+  specific_emails: "people you chose",
+  team: "its team",
+}
 
 /** Why sharing with this audience is refused, in words. */
 export const refusals = { policy: "Your policy doesn’t allow it.", plan: "On paid plans." }

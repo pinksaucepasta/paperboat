@@ -1,6 +1,5 @@
 "use client"
 
-import { CheckIcon, CopyIcon } from "@phosphor-icons/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useState } from "react"
@@ -21,7 +20,7 @@ import {
 import { useTimeFormat } from "@/lib/use-time-format"
 import { AccessList } from "@/components/access-list"
 import { Choice, ChoiceText } from "@/components/choice"
-import { useCopy } from "@/components/copy-button"
+import { CopyRow } from "@/components/copy-button"
 import { EnvUnlock } from "@/components/environment/env-unlock"
 import { ErrorMessage } from "@/components/error-reference"
 import { useVaultUnlocked } from "@/components/recordings/recording-names"
@@ -29,7 +28,7 @@ import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { DropdownMenuItem } from "@/components/dropdown-menu"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/input"
+import { audiences } from "@/components/tunnels/free-browser-gate"
 import { Skeleton } from "@/components/ui/skeleton"
 
 type Audience = RecordingShare["audience"]
@@ -100,17 +99,28 @@ function TermsFields({
             options={[
               {
                 value: "specific_emails",
-                label: "People I choose",
-                detail: state.emails_refused ? refusals.policy : "They sign in.",
+                label: audiences.people.label,
+                detail: state.emails_refused ? refusals.policy : audiences.people.detail,
                 disabled: Boolean(state.emails_refused),
               },
+              // Your own recordings belong to no team.
+              ...(state.team_id.startsWith("personal:")
+                ? []
+                : [
+                    {
+                      value: "team",
+                      label: audiences.team.label,
+                      detail: state.emails_refused ? refusals.policy : audiences.team.detail,
+                      disabled: Boolean(state.emails_refused),
+                    },
+                  ]),
               ...(plan
                 ? []
                 : [
                     {
                       value: "public",
-                      label: "Anyone with the link",
-                      detail: state.public_refused ? refusals.policy : "Nobody signs in.",
+                      label: audiences.anyone.label,
+                      detail: state.public_refused ? refusals.policy : audiences.anyone.detail,
                       disabled: Boolean(state.public_refused),
                     },
                   ]),
@@ -119,7 +129,7 @@ function TermsFields({
             last={
               plan && (
                 <DropdownMenuItem render={<Link href="/billing" />} className="gap-3 pr-2">
-                  <ChoiceText label="Anyone with the link" detail={refusals.plan} />
+                  <ChoiceText label={audiences.anyone.label} detail={refusals.plan} />
                   <span className="shrink-0 font-medium text-foreground">Upgrade</span>
                 </DropdownMenuItem>
               )
@@ -155,7 +165,7 @@ function TermsFields({
 function New({ id, state, onClose }: { id: string; state: ShareState; onClose: () => void }) {
   const queryClient = useQueryClient()
   const unlocked = useVaultUnlocked()
-  const [terms, setTerms] = useState<Terms>({ audience: "specific_emails", emails: [], seconds: shareTerms[1].value })
+  const [terms, setTerms] = useState<Terms>({ audience: "specific_emails", emails: [], seconds: shareTerms[3].value })
   const create = useMutation({
     mutationFn: () => createShare(id, state, terms.audience, terms.emails, terms.seconds!),
     onSuccess: ({ share, secret }) => {
@@ -255,15 +265,14 @@ function Live({
       onClose()
     },
   })
-  const { copied, copy } = useCopy(link.data ?? "")
   const terms: Terms = {
     audience: inviting ? "specific_emails" : share.audience,
     emails: inviting ? [] : share.allowed_emails,
   }
   const change = ({ audience, emails, seconds }: Partial<Terms>) => {
     if (seconds !== undefined) save.mutate({ ttl_seconds: seconds })
-    else if (audience === "public") save.mutate({ audience })
-    else if (audience) setInviting(share.audience === "public")
+    else if (audience === "specific_emails") setInviting(share.audience !== "specific_emails")
+    else if (audience) save.mutate({ audience })
     // Nobody left would be nobody at all, which is what Stop sharing does.
     else if (emails?.length) save.mutate({ audience: "specific_emails", allowed_emails: emails })
     else if (emails) stop.mutate()
@@ -275,20 +284,13 @@ function Live({
         <EnvUnlock title="The link is encrypted. Enter your environment password to copy it." />
       ) : link.isError ? (
         <Problem error={link.error} />
+      ) : !link.data ? (
+        <Skeleton className="h-8" />
       ) : (
-        <div className="flex gap-2">
-          <Input
-            readOnly
-            aria-label="Link"
-            value={link.data ?? ""}
-            onFocus={(event) => event.target.select()}
-            className="h-8 min-w-0 flex-1 font-mono"
-          />
-          <Button size="lg" onClick={copy} disabled={!link.data}>
-            {copied ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
-            Copy link
-          </Button>
-        </div>
+        <CopyRow value={link.data} className="font-mono text-code">
+          {/* All of it: its last part is the key. */}
+          <span className="block wrap-anywhere whitespace-normal">{link.data}</span>
+        </CopyRow>
       )}
       <TermsFields
         state={state}
@@ -298,7 +300,9 @@ function Live({
         onChange={change}
       />
       {inviting && (
-        <p className="-mt-2 text-xs text-muted-foreground">Anyone with the link can open it until you add someone.</p>
+        <p className="-mt-2 text-xs text-muted-foreground">
+          {share.audience === "team" ? "Your team" : "Anyone with the link"} can open it until you add someone.
+        </p>
       )}
       {(save.isError || stop.isError) && <Problem error={(save.error ?? stop.error)!} />}
       <DialogFooter>

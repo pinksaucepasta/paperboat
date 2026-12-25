@@ -133,17 +133,19 @@ async function sharing(device, colorScheme, at) {
     await page.waitForTimeout(300)
     await shot("share-new")
     await create.click()
-    const link = dialog.getByLabel("Link", { exact: true })
-    await page.waitForFunction(() => document.querySelector('[aria-label="Link"]')?.value.includes("#"))
+    const link = dialog.getByRole("button", { name: /^Copy http.*#/ })
+    await link.waitFor()
     pass(
       `${at}: the link carries its secret`,
-      (await link.inputValue()) === `${origin}/r/rsh_AAAAAAAAAAAAAAAAAAAAAA#${secret}`,
+      (await link.innerText()).trim() === `${origin}/r/rsh_AAAAAAAAAAAAAAAAAAAAAA#${secret}`,
     )
     await shot("share-live")
 
     await dialog.getByRole("button", { name: /^Who can open it/ }).click()
     await page.waitForTimeout(200)
     await shot("share-audience")
+    await page.getByRole("menuitemradio", { name: /My team/ }).click()
+    await dialog.getByRole("button", { name: "Who can open it: My team" }).click()
     await page.getByRole("menuitemradio", { name: /Anyone with the link/ }).click()
     await dialog.getByLabel("Add people by email or *@domain").waitFor({ state: "detached" })
     await dialog.getByRole("button", { name: /^Ends/ }).click()
@@ -154,7 +156,7 @@ async function sharing(device, colorScheme, at) {
       .map((request) => request.postDataJSON())
     pass(
       `${at}: changes save as they are made`,
-      JSON.stringify(changes) === '[{"audience":"public"},{"ttl_seconds":0}]',
+      JSON.stringify(changes) === '[{"audience":"team"},{"audience":"public"},{"ttl_seconds":0}]',
       JSON.stringify(changes),
     )
     await dialog.getByRole("button", { name: "Stop sharing" }).click()

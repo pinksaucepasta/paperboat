@@ -29,6 +29,7 @@ import {
 import { allowRuleHref } from "@/lib/policy-rule"
 import { memberNames, teamQuery } from "@/lib/teams"
 import { usePageParam } from "@/lib/use-page-param"
+import { sharedWith } from "@/lib/recording-share"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { cn } from "@/lib/utils"
 import { CommandBlock } from "@/components/command-block"
@@ -288,7 +289,7 @@ function RecordingTitle({ recording, keys }: NamedRecording) {
       {recording.share && (
         <span className="flex shrink-0 text-muted-foreground" data-recording-shared={recording.share.audience}>
           <HoverTip
-            label={`Shared: ${recording.share.audience === "public" ? "anyone with the link" : "people you chose"}${recording.share.expires_at ? `, ends ${relative(recording.share.expires_at)}` : ""}`}
+            label={`Shared: ${sharedWith[recording.share.audience]}${recording.share.expires_at ? `, ends ${relative(recording.share.expires_at)}` : ""}`}
             content={<ShareNetworkIcon className="size-3.5" />}
           />
         </span>

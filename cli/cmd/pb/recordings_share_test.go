@@ -113,6 +113,14 @@ func TestRecordingsShareMakesShowsChangesAndStopsALink(t *testing.T) {
 	if out, code := share(id, "--public"); code != 0 || state.Share.Audience != recording.SharePublic || !strings.Contains(out, "anyone with the link") {
 		t.Fatalf("opening it to anyone = %d %s", code, out)
 	}
+	if out, code := share(id, "--team"); code != 0 || !strings.HasPrefix(out, link+"\n") || state.Share.Audience != recording.ShareTeam || !strings.Contains(out, "members of its team") {
+		t.Fatalf("opening it to the team = %d %s", code, out)
+	}
+	state.TeamID = "personal:acc_1"
+	if out, code := share(id, "--team"); code == 0 || !strings.Contains(out, "not a team's") {
+		t.Fatalf("a personal recording for a team = %d %s", code, out)
+	}
+	state.TeamID = "acme"
 	if out, code := share("stop", id); code != 0 || state.Share != nil || !strings.Contains(out, "no longer opens") {
 		t.Fatalf("stop = %d %s", code, out)
 	}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
@@ -95,7 +96,8 @@ func TestPostgresRecordingShareForChosenPeople(t *testing.T) {
 		"no list":          func(c *recording.ShareCreate) { c.AllowedEmails = nil },
 		"not an address":   func(c *recording.ShareCreate) { c.AllowedEmails = []string{"nobody"} },
 		"public with list": func(c *recording.ShareCreate) { c.Audience = recording.SharePublic },
-		"other audience":   func(c *recording.ShareCreate) { c.Audience = "team" },
+		"other audience":   func(c *recording.ShareCreate) { c.Audience = "everyone" },
+		"team with list":   func(c *recording.ShareCreate) { c.Audience = recording.ShareTeam },
 		"short key":        func(c *recording.ShareCreate) { c.KeySealed = c.KeySealed[:59] },
 		"one minute":       func(c *recording.ShareCreate) { c.TTLSeconds = 60 },
 	} {
@@ -358,6 +360,9 @@ func TestPostgresPersonalRecordingShareFollowsThePlan(t *testing.T) {
 	if _, err := f.s.CreateShare(f.ctx, f.bo, id, public); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("another account shared it: %v", err)
 	}
+	if _, err := f.s.CreateShare(f.ctx, f.member, id, recording.ShareCreate{Audience: recording.ShareTeam, ShareKeys: testShareKeys()}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a share for the team of a personal recording = %v", err)
+	}
 	f.exec(`UPDATE paperboat.users SET email_verified=true WHERE id=$1`, f.bo)
 	share, err := f.s.CreateShare(f.ctx, f.member, id, recording.ShareCreate{Audience: recording.ShareEmails, AllowedEmails: []string{f.bo + "@example.test"}, ShareKeys: testShareKeys()})
 	if err != nil {
@@ -379,5 +384,44 @@ func TestPostgresPersonalRecordingShareFollowsThePlan(t *testing.T) {
 	f.exec(`DELETE FROM paperboat.billing_workspaces WHERE user_id=$1`, f.member)
 	if _, _, err := f.s.OpenShare(f.ctx, "", share.ID, opened); !errors.Is(err, ErrShareEnded) {
 		t.Fatalf("a public share after the plan ended = %v", err)
+	}
+}
+
+// A share for the team opens for every member, also one who may not replay the machine's recordings, and for nobody
+// else: a member who leaves, or whose team asks for a sign-in that is due, is out at once. The policy's "off" ends it.
+func TestPostgresRecordingShareForTheTeam(t *testing.T) {
+	f := sharingFixture(t)
+	f.exec(`DELETE FROM paperboat.team_members WHERE team_id=$1 AND account_id=$2`, f.team, f.bo) // bo is an outsider
+	id := f.ended(f.prod, bytes.Repeat([]byte{7}, recording.KeySealedBytes))
+	share, err := f.s.CreateShare(f.ctx, f.member, id, recording.ShareCreate{Audience: recording.ShareTeam, ShareKeys: testShareKeys()})
+	if err != nil || share.Audience != recording.ShareTeam || len(share.AllowedEmails) != 0 {
+		t.Fatalf("share = %+v, %v", share, err)
+	}
+	opens := func(what, visitor string, want error) {
+		t.Helper()
+		if _, _, err := f.s.OpenShare(f.ctx, visitor, share.ID, opened); !errors.Is(err, want) {
+			t.Fatalf("%s: open = %v, want %v", what, err, want)
+		}
+		if _, _, _, _, err := f.s.ResolveShare(f.ctx, visitor, share.ID); !errors.Is(err, want) {
+			t.Fatalf("%s: an open page = %v, want %v", what, err, want)
+		}
+	}
+	opens("a member who may not replay", f.admin, nil)
+	opens("signed out", "", ErrShareSignIn)
+	opens("an outsider", f.bo, ErrShareNotAllowed)
+
+	f.exec(`UPDATE paperboat.teams SET sso_required=true WHERE team_id=$1`, f.team)
+	opens("a member whose sign-in is due", f.admin, teams.ErrSSORequired)
+	f.exec(`UPDATE paperboat.teams SET sso_required=false WHERE team_id=$1`, f.team)
+
+	f.exec(`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, f.team, f.admin)
+	opens("a member who left", f.admin, ErrShareNotAllowed)
+	f.exec(`UPDATE paperboat.team_members SET active=true WHERE team_id=$1 AND account_id=$2`, f.team, f.admin)
+
+	for mode, want := range map[string]error{"emails": nil, "off": ErrShareEnded} {
+		if err := f.policy(`{"recording_sharing": "` + mode + `", ` + f.viewByMember() + `}`); err != nil {
+			t.Fatal(err)
+		}
+		opens("recording_sharing "+mode, f.admin, want)
 	}
 }

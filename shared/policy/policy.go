@@ -77,7 +77,7 @@ type Document struct {
 	HoldFiles          string              `json:"hold_files,omitempty" pattern:"^(off|own|team|any)$" doc:"Which machines may hold files for this team while the machine they go to is offline and no storage is connected: own (machines of the sender), team (also machines the team owns), any (also a machine of another member) or off (none, so the send is refused); a personal workspace refuses this key." default:"\"team\"" examples:"[\"own\"]"`
 	DefaultAccess      *DefaultAccess      `json:"default_access,omitempty" doc:"Who can open a new tunnel when the person creating it does not choose; an explicit choice wins, and it changes nothing that exists already." examples:"[{\"tunnels\": \"team\"}]"`
 	ApproveNewMachines *bool               `json:"approve_new_machines,omitempty" doc:"Whether machines that members add to the team wait until an owner or admin accepts them; a personal workspace refuses this key." default:"true" examples:"[false]"`
-	RecordingSharing   string              `json:"recording_sharing,omitempty" pattern:"^(anyone|emails|off)$" doc:"Who a recording may be shared with by link: anyone, only chosen people by email, or off; it applies to the shares that exist too." default:"\"anyone\"" examples:"[\"emails\"]"`
+	RecordingSharing   string              `json:"recording_sharing,omitempty" pattern:"^(anyone|emails|off)$" doc:"Who a recording may be shared with by link: anyone, only people who sign in (chosen by email, or the team), or off; it applies to the shares that exist too." default:"\"anyone\"" examples:"[\"emails\"]"`
 	RecordingStart     string              `json:"recording_start,omitempty" pattern:"^(anyone|admins)$" doc:"Who may start recording a team terminal by hand: anyone in it, or only owners and admins; rules with record do not need it, and a personal workspace refuses this key." default:"\"anyone\"" examples:"[\"admins\"]"`
 	Groups             map[string][]string `json:"groups,omitempty" ref:"user" keys:"^group:[a-z0-9][a-z0-9._-]{0,62}$" doc:"Named sets of workspace members, used as group:<name> in a rule's src, each listing members as user:<email>." examples:"[{\"group:platform\": [\"user:ana@example.test\", \"user:bo@example.test\"]}]"`
 	Tags               map[string][]string `json:"tags,omitempty" pattern:"^machine:[^*]+$" keys:"^tag:[a-z0-9][a-z0-9._-]{0,62}$" doc:"Machine tags, used as tag:<name> in a rule's dst, each listing machines as machine:<alias>." examples:"[{\"tag:ci\": [\"machine:ci-1\", \"machine:ci-2\"]}]"`
@@ -95,8 +95,8 @@ const (
 
 // Who a recording may be shared with by link (recording_sharing).
 const (
-	RecordingSharingAnyone = "anyone" // people with the link, or chosen people
-	RecordingSharingEmails = "emails" // chosen people only, by verified email
+	RecordingSharingAnyone = "anyone" // people with the link, chosen people, or the team
+	RecordingSharingEmails = "emails" // people who sign in only: chosen by verified email, or the team
 	RecordingSharingOff    = "off"
 )
 

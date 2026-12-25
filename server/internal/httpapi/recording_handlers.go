@@ -12,6 +12,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/browserterminal"
 	"github.com/pinksaucepasta/paperboat/server/internal/peeridentity"
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 )
@@ -148,6 +150,8 @@ func writeRecordingResult(w http.ResponseWriter, r *http.Request, out any, err e
 		writeError(w, r, 404, recording.ErrorNotFound, "The recording or team is unavailable.")
 	case errors.Is(err, recordings.ErrForbidden):
 		writeError(w, r, 403, recording.ErrorForbidden, "The team's policy does not let you do this. Ask a team admin for a recording_view rule on this machine.")
+	case errors.Is(err, teams.ErrSSORequired):
+		writeWorkspaceError(w, r, workspace.ErrSSORequired)
 	case errors.Is(err, recordings.ErrNeedsTeam):
 		writeError(w, r, 409, recording.ErrorTeamPlanRequired, "Recordings of a team's terminals need the Teams plan. Your personal recordings are free.")
 	case errors.Is(err, recordings.ErrKeyUnavailable):

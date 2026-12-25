@@ -12,6 +12,7 @@ import (
 const (
 	SharePublic = "public"          // anyone with the link
 	ShareEmails = "specific_emails" // people signed in with a verified address on the list
+	ShareTeam   = "team"            // the signed-in members of the team whose recording it is
 )
 
 // Why a workspace cannot share to an audience (ShareState).
@@ -22,7 +23,7 @@ const (
 
 // Answers of a share's page.
 const (
-	ErrorShareSignIn     = "recording_share_sign_in"     // 401: chosen people only, and nobody is signed in
+	ErrorShareSignIn     = "recording_share_sign_in"     // 401: chosen people or a team only, and nobody is signed in
 	ErrorShareNotAllowed = "recording_share_not_allowed" // 403: this account is not one of them
 	ErrorShareEnded      = "recording_share_ended"       // 404: no such share any more, whatever ended it
 	ErrorShareBusy       = "recording_share_busy"        // 429: too many people are watching

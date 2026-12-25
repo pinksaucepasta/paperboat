@@ -65,7 +65,7 @@ func writeRecordingShareResult(w http.ResponseWriter, r *http.Request, out any, 
 	case errors.Is(err, recordings.ErrShareEnded):
 		writeError(w, r, http.StatusNotFound, recording.ErrorShareEnded, "This recording isn't shared any more.")
 	case errors.Is(err, recordings.ErrShareSignIn):
-		writeError(w, r, http.StatusUnauthorized, recording.ErrorShareSignIn, "This recording is shared with chosen people. Sign in to see it.")
+		writeError(w, r, http.StatusUnauthorized, recording.ErrorShareSignIn, "This recording is only for people who sign in. Sign in to see it.")
 	case errors.Is(err, recordings.ErrShareNotAllowed):
 		writeError(w, r, http.StatusForbidden, recording.ErrorShareNotAllowed, "This recording isn't shared with the account you are signed in with.")
 	default:

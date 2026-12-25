@@ -18,17 +18,21 @@ import (
 // defaultShareTTL is how long a new link works when nobody says, as in the console.
 const defaultShareTTL = 7 * 24 * time.Hour
 
-// recordingsShareCommand declares `pb recordings share`: the link of one recording, for anyone or for chosen people.
+// recordingsShareCommand declares `pb recordings share`: the link of one recording, for anyone, for chosen people or for the team.
 func recordingsShareCommand() *cobra.Command {
 	share := &cobra.Command{Use: "share <recording-id>", Short: "Share a recording by link, or show and change its link", Args: commandArgs(cobra.ExactArgs(1)), RunE: actionRun(recordingsShare)}
 	share.Flags().SortFlags = false
 	share.Flags().Bool("public", false, "let anyone with the link open it")
+	share.Flags().Bool("team", false, "let the members of the recording's team open it, after signing in")
 	share.Flags().StringSlice(viewerAllowFlag, nil, "let these people open it, after signing in: email addresses or *@domain (comma-separated or repeatable)")
 	share.Flags().StringSlice("remove", nil, "take these people off the list (comma-separated or repeatable)")
 	share.Flags().Duration("ttl", defaultShareTTL, "how long the link works, such as 24h; 0 for until you stop it")
 	share.Flags().Bool("json", false, "print JSON")
 	share.MarkFlagsMutuallyExclusive("public", viewerAllowFlag)
 	share.MarkFlagsMutuallyExclusive("public", "remove")
+	share.MarkFlagsMutuallyExclusive("team", "public")
+	share.MarkFlagsMutuallyExclusive("team", viewerAllowFlag)
+	share.MarkFlagsMutuallyExclusive("team", "remove")
 	stop := &cobra.Command{Use: "stop <recording-id>", Short: "Stop sharing a recording", Args: commandArgs(cobra.ExactArgs(1)), RunE: actionRun(recordingsShareStop)}
 	stop.Flags().Bool("json", false, "print JSON")
 	share.AddCommand(stop)
@@ -45,8 +49,11 @@ type sharedLink struct {
 
 func (l sharedLink) text() string {
 	who, ends := "anyone with the link", "when you stop it: pb recordings share stop "+l.RecordingID
-	if l.Audience == wire.ShareEmails {
+	switch l.Audience {
+	case wire.ShareEmails:
 		who = strings.Join(l.AllowedEmails, ", ") + ", after signing in"
+	case wire.ShareTeam:
+		who = "members of its team, after signing in"
 	}
 	if l.ExpiresAt != nil {
 		ends = l.ExpiresAt.Local().Format("2006-01-02 15:04 MST")
@@ -74,6 +81,9 @@ func recordingsShare(c *command.Context) error {
 	state, err := client.RecordingShareState(c.Context, id)
 	if err != nil {
 		return shareFailure("its sharing could not be read", err)
+	}
+	if change.audience == wire.ShareTeam && wire.IsPersonalScope(state.TeamID) {
+		return localArgumentError("this recording is your own, not a team's; say who can open it with --allow EMAIL")
 	}
 	if err := change.apply(state.Share); err != nil {
 		return err
@@ -128,6 +138,8 @@ func shareChangeOf(command *cobra.Command) (shareChange, error) {
 	}
 	if public, _ := command.Flags().GetBool("public"); public {
 		out.audience = wire.SharePublic
+	} else if team, _ := command.Flags().GetBool("team"); team {
+		out.audience = wire.ShareTeam
 	} else if len(out.add)+len(out.remove) > 0 {
 		out.audience = wire.ShareEmails
 	}
@@ -149,7 +161,7 @@ func (s *shareChange) apply(live *wire.Share) error {
 			s.ttl = new(int64(defaultShareTTL / time.Second))
 		}
 		if s.audience == "" || len(s.remove) > 0 {
-			return localArgumentError("this recording is not shared; say who can open it: --allow EMAIL, or --public for anyone with the link")
+			return localArgumentError("this recording is not shared; say who can open it: --allow EMAIL, --team for its team, or --public for anyone with the link")
 		}
 	} else if s.audience == wire.ShareEmails {
 		s.emails = slices.Clone(live.AllowedEmails)

@@ -677,9 +677,10 @@
             "type": "string",
             "enum": [
               "public",
-              "specific_emails"
+              "specific_emails",
+              "team"
             ],
-            "description": "public: anyone with the link; specific_emails: people signed in with a verified address on allowed_emails, and whoever may replay the recording."
+            "description": "public: anyone with the link; specific_emails: people signed in with a verified address on allowed_emails, and whoever may replay the recording; team: the team's signed-in members (a team's recording only)."
           },
           "expires_at": {
             "type": [
@@ -712,9 +713,10 @@
             "type": "string",
             "enum": [
               "public",
-              "specific_emails"
+              "specific_emails",
+              "team"
             ],
-            "description": "public: anyone with the link; specific_emails: people signed in with a verified address on allowed_emails, and whoever may replay the recording."
+            "description": "public: anyone with the link; specific_emails: people signed in with a verified address on allowed_emails, and whoever may replay the recording; team: the team's signed-in members (a team's recording only)."
           },
           "allowed_emails": {
             "type": "array",
@@ -857,9 +859,10 @@
             "type": "string",
             "enum": [
               "public",
-              "specific_emails"
+              "specific_emails",
+              "team"
             ],
-            "description": "public: anyone with the link; specific_emails: people signed in with a verified address on allowed_emails, and whoever may replay the recording."
+            "description": "public: anyone with the link; specific_emails: people signed in with a verified address on allowed_emails, and whoever may replay the recording; team: the team's signed-in members (a team's recording only)."
           },
           "allowed_emails": {
             "type": "array",
@@ -909,9 +912,10 @@
             "type": "string",
             "enum": [
               "public",
-              "specific_emails"
+              "specific_emails",
+              "team"
             ],
-            "description": "public: anyone with the link; specific_emails: people signed in with a verified address on allowed_emails, and whoever may replay the recording."
+            "description": "public: anyone with the link; specific_emails: people signed in with a verified address on allowed_emails, and whoever may replay the recording; team: the team's signed-in members (a team's recording only)."
           },
           "allowed_emails": {
             "type": "array",
@@ -26941,7 +26945,7 @@
             }
           },
           "401": {
-            "description": "recording_share_sign_in: it is shared with chosen people and nobody is signed in.",
+            "description": "recording_share_sign_in: it is for chosen people or a team, and nobody is signed in.",
             "content": {
               "application/json": {
                 "schema": {

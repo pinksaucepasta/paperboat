@@ -546,7 +546,7 @@
     },
     "recording_sharing": {
       "default": "anyone",
-      "description": "Who a recording may be shared with by link: anyone, only chosen people by email, or off; it applies to the shares that exist too.",
+      "description": "Who a recording may be shared with by link: anyone, only people who sign in (chosen by email, or the team), or off; it applies to the shares that exist too.",
       "examples": [
         "emails"
       ],

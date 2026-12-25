@@ -25,7 +25,7 @@ import (
 
 var (
 	ErrShareEnded      = errors.New("this recording is not shared any more")
-	ErrShareSignIn     = errors.New("this recording is shared with chosen people: sign in")
+	ErrShareSignIn     = errors.New("this recording is shared with people who sign in: sign in")
 	ErrShareNotAllowed = errors.New("this recording is not shared with this account")
 	ErrShareExists     = errors.New("the recording is already shared")
 	ErrShareRunning    = errors.New("a recording can be shared once it has ended")
@@ -60,7 +60,7 @@ func (s *Service) shareRowTx(ctx context.Context, tx *db.Tx, column, id string) 
 	return r, err
 }
 
-// shareRefusalsTx is why scope cannot share with everybody and with chosen people ("" when it can).
+// shareRefusalsTx is why scope cannot share with everybody, and with chosen people or its team ("" when it can).
 func shareRefusalsTx(ctx context.Context, tx *db.Tx, scope string) (public, emails string, err error) {
 	workspace := teams.Workspace{TeamID: scope}
 	if isPersonalScope(scope) {
@@ -85,11 +85,14 @@ func shareRefusalsTx(ctx context.Context, tx *db.Tx, scope string) (public, emai
 }
 
 func shareRefusalTx(ctx context.Context, tx *db.Tx, scope, audience string) error {
+	if audience == recording.ShareTeam && isPersonalScope(scope) {
+		return ErrInvalid // nobody but its owner is in a personal workspace
+	}
 	public, emails, err := shareRefusalsTx(ctx, tx, scope)
 	if err != nil {
 		return err
 	}
-	if reason := map[string]string{recording.SharePublic: public, recording.ShareEmails: emails}[audience]; reason != "" {
+	if reason := map[string]string{recording.SharePublic: public, recording.ShareEmails: emails, recording.ShareTeam: emails}[audience]; reason != "" {
 		return &ShareRefusedError{Audience: audience, Reason: reason}
 	}
 	return nil
@@ -119,9 +122,10 @@ func (s *Service) liveShareTx(ctx context.Context, tx *db.Tx, column, id string)
 	return row, t, err
 }
 
-// visitorTx admits visitor (an account, "" for nobody signed in) to a live share. A share for chosen people admits the
-// verified addresses on its list and whoever may replay the recording anyway.
-func visitorTx(ctx context.Context, tx *db.Tx, row shareRow, visitor string) error {
+// visitorTx admits visitor (an account, "" for nobody signed in) to a live share of team's recording. A share for chosen
+// people admits the verified addresses on its list and whoever may replay the recording anyway; a share for the team
+// its members, whose team may ask for its own sign-in (ErrSSORequired).
+func visitorTx(ctx context.Context, tx *db.Tx, row shareRow, team, visitor string) error {
 	if row.Audience == recording.SharePublic {
 		return nil
 	}
@@ -135,6 +139,16 @@ func visitorTx(ctx context.Context, tx *db.Tx, row shareRow, visitor string) err
 		return ErrShareNotAllowed
 	}
 	if err != nil {
+		return err
+	}
+	if row.Audience == recording.ShareTeam {
+		_, err := membershipTx(ctx, tx, visitor, team, teams.PermissionTeamRead)
+		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrForbidden) || errors.Is(err, ErrNeedsTeam) {
+			return ErrShareNotAllowed
+		}
+		if err == nil {
+			_, err = teams.SSOCheckTx(ctx, tx, team, visitor)
+		}
 		return err
 	}
 	if verified && viewerallow.Allows(row.AllowedEmails, email) {
@@ -188,10 +202,10 @@ func shareable(t target, err error) error {
 	return nil
 }
 
-// shareAudience checks who a share is for: the canonical list of a share for chosen people, none for everybody.
+// shareAudience checks who a share is for: the canonical list of a share for chosen people, none for the others.
 func shareAudience(audience string, emails []string) ([]string, error) {
 	switch audience {
-	case recording.SharePublic:
+	case recording.SharePublic, recording.ShareTeam:
 		if len(emails) == 0 {
 			return []string{}, nil
 		}
@@ -340,7 +354,7 @@ func (s *Service) OpenShare(ctx context.Context, visitor, share string, in recor
 		if err != nil {
 			return err
 		}
-		if err := visitorTx(ctx, tx, row, visitor); err != nil {
+		if err := visitorTx(ctx, tx, row, t.team, visitor); err != nil {
 			return err
 		}
 		audience = row.Audience
@@ -389,7 +403,7 @@ func (s *Service) ResolveShare(ctx context.Context, visitor, share string) (id, 
 		if row, t, err = s.liveShareTx(ctx, tx, "id", share); err != nil {
 			return err
 		}
-		return visitorTx(ctx, tx, row, visitor)
+		return visitorTx(ctx, tx, row, t.team, visitor)
 	})
 	return row.recordingID, recording.WorkspaceOf(t.team), t.machine, t.owner, err
 }

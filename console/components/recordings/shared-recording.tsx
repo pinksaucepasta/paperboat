@@ -138,7 +138,18 @@ function Failed({
         action="Sign in"
         onAction={() => signIn("/auth/sign-in")}
       >
-        It was shared with people by email.
+        It was shared with people who sign in.
+      </Notice>
+    )
+  if (code === "team_sso_required")
+    return (
+      <Notice
+        code={code}
+        title="Sign in with your company’s SSO"
+        action="Sign in"
+        onAction={() => signIn("/auth/switch")}
+      >
+        The team this recording is shared with requires it. Use your work email.
       </Notice>
     )
   if (code === "recording_share_not_allowed")
@@ -149,7 +160,7 @@ function Failed({
         action="Use another account"
         onAction={() => signIn("/auth/switch")}
       >
-        Sign in with the email address it was shared with.
+        Sign in with the email address it was shared with, or the one in your team.
       </Notice>
     )
   if (code === "recording_share_ended")
