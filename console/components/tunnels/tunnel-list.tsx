@@ -29,15 +29,14 @@ import { LoadError } from "@/components/load-error"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { RememberedEmpty } from "@/components/remembered-empty"
 import { RowMenus } from "@/components/row-menus"
-import { TableRowsSkeleton } from "@/components/skeletons"
 import { linkAudience, whoOpens } from "@/components/tunnels/free-browser-gate"
 import { NewTunnelDialog } from "@/components/tunnels/new-tunnel"
 import { useTunnelActions } from "@/components/tunnels/tunnel-actions"
-import { endsLabel, TunnelDot, tunnelWords } from "@/components/tunnels/tunnel-status"
+import { endsLabel, isOver, TunnelDot, tunnelWords } from "@/components/tunnels/tunnel-status"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { ListHead, ListTable } from "@/components/list-table"
+import { Table } from "@/components/data-table"
 
 const states = { live: "Live", paused: "Paused", ended: "Ended" }
 type State = keyof typeof states
@@ -74,6 +73,8 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
   const { scope, machine } = useListScope(tabMachine)
   const aliasOf = useMachineAlias()
   const now = useNow(30_000)
+  const me = useApiQuery(meQuery).data
+  const who = (tunnel: Tunnel) => whoOpens(tunnel, me !== undefined && me.id !== tunnel.account_id).label
   const [search, setSearch] = useUrlFilter("q", "")
   const [wantedState, setState] = useUrlFilter("state", "")
   const state = wantedState in states ? (wantedState as State) : ""
@@ -166,48 +167,96 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
         {newButton}
       </ListToolbar>
       <div>
-        <ListTable>
-          <colgroup>
-            <col />
-            <col className="hidden w-[24%] lg:table-column" />
-            <col className="hidden w-24 xl:table-column" />
-            <col className="hidden w-28 xl:table-column" />
-            <col className="hidden w-52 min-[1400px]:table-column" />
-            <col className="hidden w-56 sm:table-column" />
-            <col className="w-14" />
-          </colgroup>
-          <ListHead>
-            <th>Tunnel</th>
-            <th className="hidden lg:table-cell">Address</th>
-            <th className="hidden xl:table-cell">Type</th>
-            <th className="hidden xl:table-cell">{scope ? "Forwards to" : "Machine"}</th>
-            <th className="hidden min-[1400px]:table-cell">Who can open it</th>
-            <th className="hidden sm:table-cell">Status</th>
-            <th aria-label="Actions" />
-          </ListHead>
-          <tbody className="divide-y divide-divider border-b border-divider">
-            {query.isPending || undecided ? (
-              <TableRowsSkeleton
-                rows={lastRows ?? 5}
-                list="tunnels:{workspace}:{machine}:"
-                columns={[
-                  { bar: "w-36" },
-                  { className: "hidden lg:table-cell", bar: "w-48" },
-                  { className: "hidden xl:table-cell", bar: "w-8" },
-                  { className: "hidden xl:table-cell", bar: "w-20" },
-                  { className: "hidden min-[1400px]:table-cell", bar: "w-32" },
-                  { className: "hidden sm:table-cell", bar: "w-16" },
-                  { empty: true },
-                ]}
-              />
-            ) : (
-              shown.map((tunnel) => {
-                const machineName = scope ? undefined : (aliasOf(tunnel.created_by_host_id) ?? "")
-                return <Row key={tunnel.id} link={tunnel} now={now} machineName={machineName} />
-              })
-            )}
-          </tbody>
-        </ListTable>
+        <Table
+          lastLine
+          items={query.isPending || undecided ? undefined : shown}
+          rowKey={(tunnel) => tunnel.id}
+          rowProps={(tunnel) => ({ "data-type": typeOf(tunnel) })}
+          menu={(tunnel, draw) => <TunnelMenu tunnel={tunnel} row={draw} />}
+          menuClassName="w-14"
+          placeholders={lastRows ?? 5}
+          countKey="tunnels:{workspace}:{machine}:"
+          columns={[
+            {
+              header: "Tunnel",
+              cellClassName: "py-2",
+              bar: "w-36",
+              cell: (tunnel) => <TunnelName tunnel={tunnel} who={who(tunnel)} />,
+            },
+            {
+              header: "Address",
+              className: "hidden w-[24%] lg:table-cell",
+              bar: "w-48",
+              cell: (tunnel) => {
+                const address = shownAddress(tunnel, now)
+                return (
+                  address && (
+                    <CopyText
+                      value={hostOf(address)}
+                      title={hostOf(address)}
+                      className="font-mono text-xs text-muted-foreground"
+                    />
+                  )
+                )
+              },
+            },
+            {
+              header: "Type",
+              className: "hidden w-24 xl:table-cell",
+              cellClassName: "text-foreground",
+              bar: "w-8",
+              cell: typeOf,
+            },
+            scope
+              ? {
+                  header: "Forwards to",
+                  className: "hidden w-28 xl:table-cell",
+                  bar: "w-20",
+                  cell: (tunnel) => (
+                    <span className="block truncate font-mono text-xs" title={forwardsTo(tunnel)}>
+                      {forwardsTo(tunnel)}
+                    </span>
+                  ),
+                }
+              : {
+                  header: "Machine",
+                  className: "hidden w-28 xl:table-cell",
+                  cellClassName: "text-foreground",
+                  bar: "w-20",
+                  cell: (tunnel) => aliasOf(tunnel.created_by_host_id),
+                },
+            {
+              header: "Who can open it",
+              className: "hidden w-52 min-[1400px]:table-cell",
+              cellClassName: "py-2",
+              bar: "w-32",
+              // Nobody can open what has ended.
+              cell: (tunnel) =>
+                (isOpen(tunnel, now) || shownAddress(tunnel, now)) && (
+                  <span
+                    className={cn("block", tunnel.open_to_access_rules ? "whitespace-normal" : "truncate")}
+                    title={who(tunnel)}
+                  >
+                    {who(tunnel)}
+                  </span>
+                ),
+            },
+            {
+              header: "Status",
+              className: "hidden w-56 sm:table-cell",
+              bar: "w-16",
+              cell: (tunnel) => {
+                const words = tunnelWords(tunnel, isOver(tunnel, now))
+                const ends = endsLabel(tunnel, now)
+                return (
+                  <span className="block truncate" title={words && ends ? `${words} · ${ends}` : (words ?? ends)}>
+                    {words ?? ends}
+                  </span>
+                )
+              },
+            },
+          ]}
+        />
         {query.data && (
           <ListPager page={query.data.page} size={cursorPageSize} total={query.data.total} go={pages.go} />
         )}
@@ -270,109 +319,55 @@ const typeOf = (tunnel: Tunnel) =>
     .map((each) => typeNames[each] ?? each)
     .join(" + ")
 
-type RowProps = { now: number; machineName?: React.ReactNode }
+/** Its address, unless it is over: the server sends none once a temporary one ended. */
+const shownAddress = (tunnel: Tunnel, now: number) =>
+  isTemporary(tunnel) && isOver(tunnel, now) ? "" : tunnelAddress(tunnel)
 
-/** A tunnel's name opens its page, its address copies itself, and Open sits beside the menu. */
-function Row({ link, now, machineName }: RowProps & { link: Tunnel }) {
-  const { entries, dialogs, over } = useTunnelActions(link)
-  const { name } = link
-  const me = useApiQuery(meQuery).data
-  const who = whoOpens(link, me !== undefined && me.id !== link.account_id).label
-  // The server sends none once a temporary one ended.
-  const address = over && isTemporary(link) ? "" : tunnelAddress(link)
-  // Whether its address is meant to answer now.
-  const open = link.desired_state === "active" && !over
+/** Whether its address is meant to answer now. */
+const isOpen = (tunnel: Tunnel, now: number) => tunnel.desired_state === "active" && !isOver(tunnel, now)
+
+function forwardsTo({ target, route_count = 0 }: Tunnel) {
   // The type is beside it: no tcp:// here.
-  const target = link.target ? originLabel(link.target).replace(/^(tcp|udp):\/\//, "") : "No routes"
-  const moreRoutes = (link.route_count ?? 0) - 1
-  const words = tunnelWords(link, over)
-  const ends = endsLabel(link, now)
-  const type = typeOf(link)
-  const forwards = moreRoutes > 0 ? `${target} +${moreRoutes}` : target
+  const first = target ? originLabel(target).replace(/^(tcp|udp):\/\//, "") : "No routes"
+  return route_count > 1 ? `${first} +${route_count - 1}` : first
+}
+
+/** A tunnel's name, which opens its page, and what the hidden columns say, as short as a narrow window needs. */
+function TunnelName({ tunnel, who }: { tunnel: Tunnel; who: string }) {
+  const now = useNow(30_000)
+  const open = isOpen(tunnel, now)
+  const type = typeOf(tunnel)
   return (
-    <RowMenus
-      label={`Actions for ${name}`}
-      entries={entries}
-      dialogs={dialogs}
-      row={(actions) => (
-        <tr
-          data-type={type}
-          className="group relative transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3 [&>td]:py-2"
-        >
-          <td>
-            {/* The long answer goes on a line of its own, whole. */}
-            <span
-              className={cn("flex min-w-0 items-center gap-2", link.open_to_access_rules && "max-[1399px]:flex-wrap")}
-            >
-              <Link
-                href={`/tunnels/${encodeURIComponent(link.id)}`}
-                className={`truncate-x rounded-sm font-medium outline-none trim-cap after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-ring/30 ${open ? "" : "text-muted-foreground"}`}
-              >
-                {name}
-              </Link>
-              <TunnelDot tunnel={link} over={over} />
-              {/* What the hidden columns say, as short as a narrow window needs. */}
-              {type !== "Web" && (
-                <Badge variant="outline" className="font-normal text-muted-foreground trim-cap xl:hidden">
-                  {type}
-                </Badge>
-              )}
-              {(open || address) && linkAudience(link) !== "anyone" && (
-                <Badge
-                  variant="outline"
-                  className={cn(
-                    "font-normal text-muted-foreground min-[1400px]:hidden",
-                    link.open_to_access_rules
-                      ? "h-auto max-w-full justify-start text-left whitespace-normal"
-                      : "trim-cap",
-                  )}
-                >
-                  {who}
-                </Badge>
-              )}
-            </span>
-          </td>
-          <td className="hidden lg:table-cell">
-            {address && (
-              <CopyText
-                value={hostOf(address)}
-                title={hostOf(address)}
-                className="font-mono text-xs text-muted-foreground"
-              />
-            )}
-          </td>
-          <td className="hidden whitespace-nowrap xl:table-cell">{type}</td>
-          <td className="hidden xl:table-cell">
-            {machineName !== undefined ? (
-              <span className="block truncate">{machineName}</span>
-            ) : (
-              <span className="block truncate font-mono text-xs text-muted-foreground" title={forwards}>
-                {forwards}
-              </span>
-            )}
-          </td>
-          {/* Nobody can open what has ended. */}
-          <td
-            className={cn(
-              "hidden text-muted-foreground min-[1400px]:table-cell",
-              !link.open_to_access_rules && "truncate",
-            )}
-            title={who}
-          >
-            {(open || address) && who}
-          </td>
-          <td className="hidden text-muted-foreground sm:table-cell">
-            <span className="flex min-w-0 items-center gap-1.5">
-              {(words ?? ends) && (
-                <span className="truncate" title={words && ends ? `${words} · ${ends}` : (words ?? ends)}>
-                  {words ?? ends}
-                </span>
-              )}
-            </span>
-          </td>
-          <td className="text-right">{actions}</td>
-        </tr>
+    // The long answer goes on a line of its own, whole.
+    <span className={cn("flex min-w-0 items-center gap-2", tunnel.open_to_access_rules && "max-[1399px]:flex-wrap")}>
+      <Link
+        href={`/tunnels/${encodeURIComponent(tunnel.id)}`}
+        className={`truncate-x rounded-sm font-medium outline-none trim-cap after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-ring/30 ${open ? "" : "text-muted-foreground"}`}
+      >
+        {tunnel.name}
+      </Link>
+      <TunnelDot tunnel={tunnel} over={isOver(tunnel, now)} />
+      {type !== "Web" && (
+        <Badge variant="outline" className="font-normal text-muted-foreground trim-cap xl:hidden">
+          {type}
+        </Badge>
       )}
-    />
+      {(open || shownAddress(tunnel, now)) && linkAudience(tunnel) !== "anyone" && (
+        <Badge
+          variant="outline"
+          className={cn(
+            "font-normal text-muted-foreground min-[1400px]:hidden",
+            tunnel.open_to_access_rules ? "h-auto max-w-full justify-start text-left whitespace-normal" : "trim-cap",
+          )}
+        >
+          {who}
+        </Badge>
+      )}
+    </span>
   )
+}
+
+function TunnelMenu({ tunnel, row }: { tunnel: Tunnel; row: (actions: React.ReactNode) => React.ReactElement }) {
+  const { entries, dialogs } = useTunnelActions(tunnel)
+  return <RowMenus label={`Actions for ${tunnel.name}`} entries={entries} dialogs={dialogs} row={row} />
 }

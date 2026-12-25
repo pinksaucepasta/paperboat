@@ -46,13 +46,12 @@ import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { TableRowsSkeleton } from "@/components/skeletons"
 import { LoadError } from "@/components/load-error"
 import { SectionHeading } from "@/components/section"
 import { errorToast } from "@/components/error-reference"
+import { Table } from "@/components/data-table"
 import { usePageParam } from "@/lib/use-page-param"
 import { useShellState } from "@/lib/use-shell-state"
-import { ListHead, ListTable } from "@/components/list-table"
 
 const filesOf = (id: string) => `/files?machine=${encodeURIComponent(id)}`
 
@@ -118,6 +117,7 @@ function MachineInbox({ machineId }: { machineId: string }) {
     "files/file-list.tsx:together",
     null,
   )
+  const [opened, setOpened] = useShellState<string | null>("files/file-list.tsx:opened", null)
   const drop = usePageFileDrop()
 
   const offline =
@@ -136,6 +136,7 @@ function MachineInbox({ machineId }: { machineId: string }) {
   const from = (page - 1) * cursorPageSize
   const shown = rows.slice(from, from + cursorPageSize)
   const truncated = inbox.data && inbox.data.total > inbox.data.items.length
+  const openedRow = opened === null ? undefined : rows.find((row) => row.file.id === opened)
   const selectedRows = rows.filter((row) => selected.has(rowKey(row)))
   const allSelected = shown.length > 0 && shown.every((row) => selected.has(rowKey(row)))
   const toggle = (keys: string[], on: boolean) =>
@@ -245,52 +246,94 @@ function MachineInbox({ machineId }: { machineId: string }) {
           </ListToolbar>
 
           {!(inbox.isError && !inbox.data) && (
-            <ListTable>
-              <colgroup>
-                <col className="w-10" />
-                <col />
-                <col className="hidden w-[10%] sm:table-column" />
-                <col className="hidden w-[16%] sm:table-column" />
-                <col className="w-12" />
-              </colgroup>
-              <ListHead>
-                <th>
-                  <Checkbox
-                    aria-label="Select all"
-                    checked={allSelected}
-                    disabled={!rows.length}
-                    onCheckedChange={(on) => toggle(shown.map(rowKey), on)}
-                  />
-                </th>
-                <th>Name</th>
-                <th className="hidden text-right sm:table-cell">Size</th>
-                <th className="hidden sm:table-cell">Received</th>
-                <th className="w-12" aria-label="Actions" />
-              </ListHead>
-              <tbody className="divide-y divide-divider border-b border-divider">
-                {loading && !rows.length ? (
-                  <TableRowsSkeleton
-                    rows={lastRows}
-                    columns={[
-                      { bar: "w-4" },
-                      { bar: "w-48" },
-                      { className: "hidden text-right sm:table-cell", bar: "w-12" },
-                      { className: "hidden sm:table-cell", bar: "w-24" },
-                      { empty: true },
-                    ]}
-                  />
-                ) : (
-                  shown.map((row) => (
-                    <FileRow
-                      key={rowKey(row)}
-                      row={row}
-                      selected={selected.has(rowKey(row))}
-                      onSelect={(on) => toggle([rowKey(row)], on)}
+            <Table
+              lastLine
+              items={loading && !rows.length ? undefined : shown}
+              rowKey={rowKey}
+              rowProps={(row) => ({
+                "data-selected": selected.has(rowKey(row)) || undefined,
+                className: "data-selected:bg-surface",
+              })}
+              menu={(row, draw) => <FileMenu row={row} draw={draw} onOpen={() => setOpened(row.file.id)} />}
+              placeholders={lastRows ?? 12}
+              columns={[
+                {
+                  header: "Select",
+                  head: (
+                    <Checkbox
+                      aria-label="Select all"
+                      checked={allSelected}
+                      disabled={!rows.length}
+                      onCheckedChange={(on) => toggle(shown.map(rowKey), on)}
                     />
-                  ))
-                )}
-              </tbody>
-            </ListTable>
+                  ),
+                  className: "w-10",
+                  // Above the row's download button, so ticking a box never starts a download.
+                  cellClassName: "relative z-10",
+                  bar: "w-4",
+                  cell: (row) => (
+                    <Checkbox
+                      aria-label={`Select ${row.file.name}`}
+                      checked={selected.has(rowKey(row))}
+                      onCheckedChange={(on) => toggle([rowKey(row)], on)}
+                    />
+                  ),
+                },
+                {
+                  header: "Name",
+                  cellClassName: "text-foreground",
+                  bar: "w-48",
+                  cell: ({ file, machine }) => (
+                    <>
+                      <div className="flex min-w-0 items-center gap-2">
+                        {file.folder ? (
+                          <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
+                        ) : (
+                          <FileIcon className="size-4 shrink-0 text-muted-foreground" />
+                        )}
+                        {/* Clicking a file downloads it from the machine, end-to-end encrypted; a folder opens. */}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            file.folder
+                              ? setOpened(file.id)
+                              : downloadInboxFile(machine, workspace?.id ?? "personal", file)
+                          }
+                          className="truncate-x text-left font-medium trim-cap after:absolute after:inset-0"
+                          title={`${file.folder ? "Open" : "Download"} ${file.name}`}
+                        >
+                          {file.name}
+                        </button>
+                        {!file.folder && (
+                          <DownloadSimpleIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100" />
+                        )}
+                      </div>
+                      {/* What the hidden columns say, on a phone. */}
+                      <div className="mt-1 text-xs text-muted-foreground sm:hidden">
+                        {inboxSize(file)} · <Time iso={file.received_at} relative />
+                      </div>
+                    </>
+                  ),
+                },
+                {
+                  header: "Size",
+                  className: "hidden w-[10%] text-right sm:table-cell",
+                  cellClassName: "tabular-nums",
+                  bar: "w-12",
+                  cell: ({ file }) => inboxSize(file),
+                },
+                {
+                  header: "Received",
+                  className: "hidden w-[16%] sm:table-cell",
+                  bar: "w-24",
+                  cell: ({ file }) => (
+                    <span className="relative z-10">
+                      <Time iso={file.received_at} relative />
+                    </span>
+                  ),
+                },
+              ]}
+            />
           )}
           <ListPager page={page} size={cursorPageSize} total={rows.length} go={pages.go} />
           {!loading && rows.length === 0 && q && (
@@ -307,6 +350,14 @@ function MachineInbox({ machineId }: { machineId: string }) {
         </div>
       )}
 
+      {openedRow && (
+        <FolderDialog
+          machine={openedRow.machine}
+          folder={openedRow.file}
+          onDownload={() => downloadInboxFile(openedRow.machine, workspace?.id ?? "personal", openedRow.file)}
+          onClose={() => setOpened(null)}
+        />
+      )}
       {together === "share" && selectedRows.length > 0 && (
         <ShareDialog
           source={{ kind: "inbox", machine: owner, files: selectedRows.map((row) => row.file) }}
@@ -342,22 +393,30 @@ function MachineInbox({ machineId }: { machineId: string }) {
   )
 }
 
-function FileRow({ row, selected, onSelect }: { row: Row; selected: boolean; onSelect: (on: boolean) => void }) {
+function FileMenu({
+  row,
+  draw,
+  onOpen,
+}: {
+  row: Row
+  draw: (menu: React.ReactNode) => React.ReactElement
+  /** Shows what a folder holds. */
+  onOpen: () => void
+}) {
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
   const { file, machine } = row
-  const [dialog, setDialog] = useShellState<"open" | "share" | "send" | "delete" | null>(
+  const [dialog, setDialog] = useShellState<"share" | "send" | "delete" | null>(
     `files/file-list.tsx:${machine.id}:${file.id}`,
     null,
   )
 
   const download = () => downloadInboxFile(machine, workspace?.id ?? "personal", file)
-  const RowIcon = file.folder ? FolderIcon : FileIcon
 
   const entries: Entry[] = [
     ...(file.folder
       ? ([
-          { kind: "item", label: "Open", icon: FolderOpenIcon, onSelect: () => setDialog("open") },
+          { kind: "item", label: "Open", icon: FolderOpenIcon, onSelect: onOpen },
           { kind: "item", label: "Download", icon: DownloadSimpleIcon, onSelect: download },
         ] satisfies Entry[])
       : []),
@@ -366,57 +425,13 @@ function FileRow({ row, selected, onSelect }: { row: Row; selected: boolean; onS
     { kind: "separator" },
     { kind: "item", label: "Delete", icon: TrashIcon, destructive: true, onSelect: () => setDialog("delete") },
   ]
-  const rowOf = (actions: React.ReactNode) => (
-    <tr
-      data-selected={selected || undefined}
-      className="group relative transition-colors hover:bg-surface data-popup-open:bg-surface data-selected:bg-surface [&>td]:h-14 [&>td]:px-3"
-    >
-      {/* Above the row's download button, so ticking a box never starts a download. */}
-      <td className="relative z-10">
-        <Checkbox aria-label={`Select ${file.name}`} checked={selected} onCheckedChange={onSelect} />
-      </td>
-      <td>
-        <div className="flex min-w-0 items-center gap-2">
-          <RowIcon className="size-4 shrink-0 text-muted-foreground" />
-          {/* Clicking a file downloads it from the machine, end-to-end encrypted; a folder opens. */}
-          <button
-            type="button"
-            onClick={file.folder ? () => setDialog("open") : download}
-            className="truncate-x text-left font-medium trim-cap after:absolute after:inset-0"
-            title={`${file.folder ? "Open" : "Download"} ${file.name}`}
-          >
-            {file.name}
-          </button>
-          {!file.folder && (
-            <DownloadSimpleIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100" />
-          )}
-        </div>
-        {/* What the hidden columns say, on a phone. */}
-        <div className="mt-1 text-xs text-muted-foreground sm:hidden">
-          {inboxSize(file)} · <Time iso={file.received_at} relative />
-        </div>
-      </td>
-      <td className="hidden text-right whitespace-nowrap text-muted-foreground tabular-nums sm:table-cell">
-        {inboxSize(file)}
-      </td>
-      <td className="hidden whitespace-nowrap text-muted-foreground sm:table-cell">
-        <span className="relative z-10">
-          <Time iso={file.received_at} relative />
-        </span>
-      </td>
-      <td className="text-right">{actions}</td>
-    </tr>
-  )
   return (
     <RowMenus
       label={`Actions for ${file.name}`}
       entries={entries}
-      row={rowOf}
+      row={draw}
       dialogs={
         <>
-          {dialog === "open" && (
-            <FolderDialog machine={machine} folder={file} onDownload={download} onClose={() => setDialog(null)} />
-          )}
           {dialog === "share" && (
             <ShareDialog source={{ kind: "inbox", machine, files: [file] }} onClose={() => setDialog(null)} />
           )}

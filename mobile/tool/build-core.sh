@@ -12,6 +12,13 @@ BUILDINFO="github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 STAMP="-X ${BUILDINFO}.Version=${PAPERBOAT_RELEASE:-dev-${COMMIT:0:10}} -X ${BUILDINFO}.Commit=${COMMIT} -X ${BUILDINFO}.ProtocolVersion=1"
 # Only a release is held to the server's minimum version (and told to update).
 [ -z "${PAPERBOAT_RELEASE:-}" ] || STAMP="${STAMP} -X ${BUILDINFO}.Distribution=official"
+# The local access domain servers of people's own have by default, like the server images' (server/deploy/Dockerfile).
+LOCAL_DOMAIN="${PAPERBOAT_DEFAULT_LOCAL_ACCESS_DOMAIN:-}"
+if [ -n "${PAPERBOAT_RELEASE:-}${LOCAL_DOMAIN}" ] && ! [[ "${LOCAL_DOMAIN}" =~ ^[a-z0-9-]+(\.[a-z0-9-]+)+$ ]]; then
+  echo "[build-core] PAPERBOAT_DEFAULT_LOCAL_ACCESS_DOMAIN is required for a release and must be a DNS name" >&2
+  exit 1
+fi
+STAMP="${STAMP} -X ${BUILDINFO}.DefaultLocalAccessDomain=${LOCAL_DOMAIN}"
 
 mkdir -p "$(dirname "${OUT}")"
 cd "${REPO_DIR}/cli"

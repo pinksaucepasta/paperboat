@@ -5,7 +5,8 @@ import { ArrowSquareOutIcon, CheckIcon, ProhibitIcon } from "@phosphor-icons/rea
 import { useState } from "react"
 import { BlockAddressDialog } from "@/components/abuse/block-dialogs"
 import { ActionDialog } from "@/components/action-dialog"
-import { DataTable, Name } from "@/components/data-table"
+import { CursorTable } from "@/components/cursor-table"
+import { Name } from "@/components/data-table"
 import { TextField } from "@/components/fields"
 import { Owner, personName } from "@/components/links"
 import { ListToolbar } from "@/components/list-toolbar"
@@ -131,7 +132,7 @@ export function Reports() {
           },
         ]}
       />
-      <DataTable
+      <CursorTable
         what="the reports"
         list={list}
         rows={(d) => d.reports}

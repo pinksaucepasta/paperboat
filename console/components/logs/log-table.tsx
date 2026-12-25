@@ -2,45 +2,38 @@
 
 import { ClockCounterClockwiseIcon } from "@phosphor-icons/react"
 import type { InfiniteData, UseInfiniteQueryResult } from "@tanstack/react-query"
-import { TableRowsSkeleton, type SkeletonColumn } from "@/components/skeletons"
 import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/sheet"
-import { ListHead, ListTable } from "@/components/list-table"
+import { Table, type Column } from "@/components/data-table"
 
 export type LogQuery<Page> = UseInfiniteQueryResult<InfiniteData<Page, unknown>>
-
-/** A column: its header text and the classes its header, cells and loading cell share. */
-export type LogColumn = { title: string; className?: string; bar?: string; info?: React.ReactNode } | false
 
 /**
  * The table both logs use: header, loading rows shaped like the loaded ones, the empty and error
  * states, and "Load more" for the next cursor page.
  */
-export function LogTable<Page>({
+export function LogTable<Page, Row extends { id: string }>({
   query,
   columns,
-  count,
+  items,
   what,
   empty,
   filtered,
-  children,
 }: {
   query: LogQuery<Page>
-  columns: LogColumn[]
+  columns: Column<Row>[]
   /** Rows loaded so far. */
-  count: number
+  items: Row[]
   /** "activity", "connections": for the error line. */
   what: string
   empty: { title: string; description: string; info?: React.ReactNode }
   /** A filter is on: no rows is a muted line, not the empty state. */
   filtered: boolean
-  children: React.ReactNode
 }) {
-  const shown = columns.filter((column) => column !== false)
   if (query.isError && !query.data) return <LoadError what={what} error={query.error} retry={() => query.refetch()} />
-  if (query.isSuccess && !count && !filtered)
+  if (query.isSuccess && !items.length && !filtered)
     return (
       <Empty className="py-16">
         <EmptyHeader>
@@ -57,42 +50,15 @@ export function LogTable<Page>({
     )
   return (
     <div className="flex flex-col">
-      <ListTable>
-        <ListHead>
-          {shown.map((column) => (
-            <th key={column.title} className={column.className}>
-              {column.info ? (
-                <span className="inline-flex items-center gap-1">
-                  <span className="trim-cap">{column.title}</span>
-                  {column.info}
-                </span>
-              ) : (
-                column.title
-              )}
-            </th>
-          ))}
-        </ListHead>
-        {query.isPending ? (
-          <tbody>
-            <TableRowsSkeleton
-              rows={15}
-              columns={shown.map((column): SkeletonColumn => ({ className: column.className, bar: column.bar }))}
-            />
-          </tbody>
-        ) : (
-          <tbody className="divide-y divide-divider border-b border-divider">
-            {count ? (
-              children
-            ) : (
-              <tr>
-                <td colSpan={shown.length} className="py-12 text-center text-muted-foreground">
-                  Nothing matches these filters
-                </td>
-              </tr>
-            )}
-          </tbody>
-        )}
-      </ListTable>
+      <Table
+        lastLine
+        items={query.isPending ? undefined : items}
+        columns={columns}
+        rowKey={(row) => row.id}
+        rowProps={(row) => ({ "data-log-row": row.id })}
+        empty="Nothing matches these filters"
+        placeholders={15}
+      />
       {query.hasNextPage && (
         <Button
           variant="secondary"

@@ -24,6 +24,7 @@ class MachinesModel extends ChangeNotifier {
   /// The computers among them: what can host a terminal, a port or an Inbox.
   List<Machine> machines = const [];
   String? localDomain;
+  String? refusedDomain;
   String? error;
   Future<void>? _inFlight;
 
@@ -37,6 +38,7 @@ class MachinesModel extends ChangeNotifier {
         if (m.phone == null) m,
     ];
     localDomain = list.localDomain;
+    refusedDomain = list.refusedDomain;
     state = LoadState.ready;
   }
 
@@ -116,7 +118,7 @@ class MachinesModel extends ChangeNotifier {
     _inFlight = null; // a load still on its way is the old workspace's: the next one starts fresh
     _fromKept = false;
     all = machines = const [];
-    localDomain = null;
+    localDomain = refusedDomain = null;
     error = null;
     state = LoadState.loading;
     notifyListeners();

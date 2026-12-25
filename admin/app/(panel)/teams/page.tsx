@@ -5,7 +5,8 @@ import { NewTeam } from "@/components/customers/accounts"
 import { Button } from "@/components/button"
 import { ProhibitIcon } from "@phosphor-icons/react"
 import { BanDialog, UnbanDialog } from "@/components/customers/ban"
-import { DataTable, Name } from "@/components/data-table"
+import { CursorTable } from "@/components/cursor-table"
+import { Name } from "@/components/data-table"
 import { personName, teamHref, teamName } from "@/components/links"
 import { ListToolbar } from "@/components/list-toolbar"
 import { Page } from "@/components/page"
@@ -71,7 +72,7 @@ export default function TeamsPage() {
           )}
         </ListToolbar>
         {creating && <NewTeam open onOpenChange={setCreating} />}
-        <DataTable
+        <CursorTable
           what="the teams"
           list={list}
           rows={(d) => d.teams}

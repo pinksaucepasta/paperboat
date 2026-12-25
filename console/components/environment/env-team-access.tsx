@@ -22,9 +22,8 @@ import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { Section, SectionHeading, SettingRow } from "@/components/section"
-import { TableRowsSkeleton } from "@/components/skeletons"
 import { Button } from "@/components/button"
-import { ListHead, ListTable } from "@/components/list-table"
+import { Table } from "@/components/data-table"
 
 type Confirm = "on" | "rotate" | "reset"
 
@@ -196,56 +195,67 @@ function Members({
           <ErrorMessage error={giveAll.error} />
         </p>
       )}
-      <ListTable>
-        <colgroup>
-          <col />
-          <col className="w-[38%] sm:w-[30%]" />
-          {admin && <col className="w-12" />}
-        </colgroup>
-        <ListHead>
-          <th>Member</th>
-          <th>Access</th>
-          {admin && <th aria-label="Actions" />}
-        </ListHead>
-        <tbody className="divide-y divide-divider border-b border-divider">
-          {!state || !members || !people ? (
-            <TableRowsSkeleton rows={2} columns={[{ bar: "w-36" }, { bar: "w-24" }, admin && { empty: true }]} />
-          ) : (
-            members.map((member) => (
-              <MemberRow
-                key={member.account_id}
+      <Table
+        lastLine
+        items={state && people && members}
+        rowKey={(member) => member.account_id}
+        rowProps={(member) => ({ "data-member": member.account_id })}
+        menu={
+          admin &&
+          ((member, draw) =>
+            state ? (
+              <MemberMenu
                 team={team}
                 state={state}
                 member={member}
                 name={name(member.account_id)}
-                admin={admin}
                 unlocked={unlocked}
                 onChanged={onChanged}
+                row={draw}
               />
+            ) : (
+              draw()
             ))
-          )}
-        </tbody>
-      </ListTable>
+        }
+        placeholders={2}
+        columns={[
+          { header: "Member", bar: "w-36", cell: (member) => name(member.account_id) },
+          {
+            header: "Access",
+            className: "w-[38%] sm:w-[30%]",
+            cellClassName: "text-foreground",
+            bar: "w-24",
+            cell: (member) => (
+              <div className="flex min-w-0 flex-col">
+                <span className="truncate">{accessOf(member)}</span>
+                {state && needsKey(member, state) && (
+                  <span className="truncate text-xs text-muted-foreground">Needs the key</span>
+                )}
+              </div>
+            ),
+          },
+        ]}
+      />
     </section>
   )
 }
 
-function MemberRow({
+function MemberMenu({
   team,
   state,
   member,
   name,
-  admin,
   unlocked,
   onChanged,
+  row,
 }: {
   team: Workspace
   state: VaultTeam
   member: TeamMember
   name: string
-  admin: boolean
   unlocked: boolean
   onChanged: () => Promise<unknown>
+  row: (actions?: React.ReactNode) => React.ReactElement
 }) {
   const [removing, setRemoving] = useState(false)
   const permission = member.env_permission
@@ -307,22 +317,7 @@ function MemberRow({
         onSelect: () => setRemoving(true),
       },
   ].filter((entry) => entry !== false)
-  const row = (actions?: React.ReactNode) => (
-    <tr
-      data-member={member.account_id}
-      className="transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3"
-    >
-      <td className="truncate">{name}</td>
-      <td>
-        <div className="flex min-w-0 flex-col">
-          <span className="truncate">{accessOf(member)}</span>
-          {waits && <span className="truncate text-xs text-muted-foreground">Needs the key</span>}
-        </div>
-      </td>
-      {admin && <td className="text-right">{actions}</td>}
-    </tr>
-  )
-  if (!admin || entries.length === 0) return row()
+  if (entries.length === 0) return row()
   return (
     <RowMenus
       label={`Actions for ${name}`}

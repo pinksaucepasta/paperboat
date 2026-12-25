@@ -2,13 +2,15 @@
 
 import { useState } from "react"
 import { CopyIcons, CopyText, copyShown, useCopy } from "@/components/copy-button"
-import { DataTable, Name } from "@/components/data-table"
+import { CursorTable } from "@/components/cursor-table"
+import { Name } from "@/components/data-table"
 import { machineHref, RecordLink, regionHref, teamHref, userHref } from "@/components/links"
 import { Facts } from "@/components/page"
 import { Time } from "@/components/time"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
+import { ListTable } from "@/components/list-table"
 import type { Data, Schemas } from "@/lib/api"
 import { useCursorList } from "@/lib/paging"
 
@@ -62,7 +64,7 @@ export function AuditList({ filters, empty = "Nothing yet." }: { filters: Record
   const [open, setOpen] = useState<AuditEvent>()
   return (
     <>
-      <DataTable
+      <CursorTable
         what="the audit log"
         list={list}
         rows={(d) => d.events}
@@ -139,7 +141,7 @@ function EventDialog({ event: e, close }: { event: AuditEvent; close: () => void
           ]}
         />
         {(e.changes ?? []).length > 0 && (
-          <table className="w-full table-fixed text-sm">
+          <ListTable>
             <thead className="border-b border-divider text-left text-xs text-muted-foreground [&_th]:h-9 [&_th]:font-normal">
               <tr>
                 <th>Changed</th>
@@ -156,7 +158,7 @@ function EventDialog({ event: e, close }: { event: AuditEvent; close: () => void
                 </tr>
               ))}
             </tbody>
-          </table>
+          </ListTable>
         )}
         <DialogFooter>
           <Button variant="outline" size="lg" onClick={json.copy}>

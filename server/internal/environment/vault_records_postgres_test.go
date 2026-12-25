@@ -77,7 +77,7 @@ func TestPostgresVaultRecordsCASAtomicSnapshotAndDeletion(t *testing.T) {
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@invalid.test','active')`, account); err != nil {
 		t.Fatal(err)
 	}
-	service := NewService(store, nil, nil, "https://control.example")
+	service := NewService(store, "https://control.example")
 	vault := passwordVaultFixture(t, "https://control.example", account, 1, make([]byte, 32))
 	if _, err := service.PutPasswordVault(ctx, account, vault); err != nil {
 		t.Fatal(err)
@@ -247,7 +247,7 @@ func TestPostgresVaultRecordsCurrentInventoryAndHistoryBudgets(t *testing.T) {
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@invalid.test','active')`, account); err != nil {
 		t.Fatal(err)
 	}
-	service := NewService(store, nil, nil, "https://control.example")
+	service := NewService(store, "https://control.example")
 	if _, err := service.PutPasswordVault(ctx, account, passwordVaultFixture(t, "https://control.example", account, 1, make([]byte, 32))); err != nil {
 		t.Fatal(err)
 	}
