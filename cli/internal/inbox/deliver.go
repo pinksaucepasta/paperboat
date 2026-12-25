@@ -74,7 +74,7 @@ func StageFile(root string) (*os.File, error) {
 
 // RemoveStaleStaging deletes the staging files in root that nothing has written for olderThan: a process killed
 // mid-delivery leaves them, while a live writer keeps its file's time fresh. It deletes the folders a killed unpacking
-// left too. No other file is touched.
+// left too, those of `pb send` to this computer by their age. No other file is touched.
 func RemoveStaleStaging(root string, olderThan time.Duration) error {
 	entries, err := os.ReadDir(root)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -88,6 +88,12 @@ func RemoveStaleStaging(root string, olderThan time.Duration) error {
 	for _, entry := range entries {
 		if entry.IsDir() && unpackFolderName(entry.Name()) {
 			unfinished = append(unfinished, entry.Name())
+			continue
+		}
+		if entry.IsDir() && fullMatch(entry.Name(), SelfFolderPrefix, "0123456789abcdef", 16) {
+			if info, err := entry.Info(); err == nil && time.Since(info.ModTime()) >= olderThan {
+				errs = append(errs, os.RemoveAll(filepath.Join(root, entry.Name())))
+			}
 			continue
 		}
 		if !entry.Type().IsRegular() || !fullMatch(entry.Name(), deliveryPrefix, "0123456789abcdef", 16) {

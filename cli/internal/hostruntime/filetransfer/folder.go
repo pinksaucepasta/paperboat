@@ -1,11 +1,15 @@
 package filetransfer
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/folderunpack"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
 )
 
 // A folder arrives as one transfer holding a tar stream (see internal/filetransfer/folder.go). The receiver stores it as
@@ -31,9 +35,9 @@ func folderFailure(err error) error {
 
 // checkFolder refuses a folder the destination cannot store, before it is published or held. Only a phone collects a
 // folder held for another device, and its file system takes the names Linux takes.
-func (s *Service) checkFolder(content, destination string) error {
+func (s *Service) checkFolder(ctx context.Context, content string, transfer store.FileTransfer) error {
 	platform := s.config.Platform
-	if destination != s.config.LocalMachineID {
+	if transfer.DestinationMachineID != s.config.LocalMachineID {
 		platform = "linux"
 	}
 	file, err := os.Open(content)
@@ -41,7 +45,7 @@ func (s *Service) checkFolder(content, destination string) error {
 		return storageFailure(err)
 	}
 	defer file.Close()
-	return folderFailure(folderunpack.Check(file, platform))
+	return folderFailure(folderunpack.Check(&contextReader{ctx: ctx, reader: file, canceled: s.cancelSignal(transfer.ID)}, platform))
 }
 
 // unpackFolder writes the folder tar into the new folder dest. The caller removes dest on failure.
@@ -58,7 +62,7 @@ func (s *Service) unpackFolder(content, dest string) error {
 // anything (ErrExist means a name taken, as for a file). The spool keeps the tar until the folder is in place, so a failed
 // attempt (full disk) removes its partial folder and a repeated complete starts again.
 func (s *Service) unpackToInbox(content, root, path, id string) error {
-	temporary := filepath.Join(root, "."+id+".publish")
+	temporary := unpackingPath(root, id)
 	if err := os.RemoveAll(temporary); err != nil {
 		return err
 	}
@@ -69,4 +73,51 @@ func (s *Service) unpackToInbox(content, root, path, id string) error {
 		return errors.Join(err, os.RemoveAll(temporary))
 	}
 	return removeIfExists(content)
+}
+
+func unpackingPath(root, id string) string { return filepath.Join(root, "."+id+".publish") }
+
+// unfinishedAge is how long an unpacking folder is left alone: right after an update the replaced process may still write it.
+const unfinishedAge = 10 * time.Minute
+
+// removeUnfinished removes the folders a process killed while unpacking left in the Inbox. The spool says where they are,
+// so the Inbox itself is not read. The tar stays: a repeated complete unpacks it again.
+func (s *Service) removeUnfinished(ctx context.Context) error {
+	spool, err := os.ReadDir(s.config.Root)
+	if err != nil {
+		return err
+	}
+	var result error
+	for _, entry := range spool {
+		id, folder := strings.CutSuffix(entry.Name(), ".dir")
+		if !folder || !s.publishedMarked(id) {
+			continue // never began to unpack
+		}
+		transfer, err := s.config.Store.FileTransfer(ctx, id)
+		if errors.Is(err, store.ErrNotFound) || err == nil && transfer.ReceiptPath == "" {
+			continue
+		}
+		if err != nil {
+			return errors.Join(result, err)
+		}
+		result = errors.Join(result, s.removeUnpacking(transfer))
+	}
+	return result
+}
+
+func (s *Service) removeUnpacking(transfer store.FileTransfer) error {
+	lock := s.lock("batch:" + transfer.BatchID)
+	if !lock.TryLock() {
+		return nil // being unpacked now
+	}
+	defer lock.Unlock()
+	path := unpackingPath(filepath.Dir(transfer.ReceiptPath), transfer.ID)
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) || err == nil && time.Since(info.ModTime()) < unfinishedAge {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return os.RemoveAll(path)
 }

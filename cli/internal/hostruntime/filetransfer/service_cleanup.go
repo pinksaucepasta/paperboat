@@ -12,7 +12,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
-// CleanupExpired removes transfer records and content after their independent retention deadline.
+// CleanupExpired removes transfer records and content after their independent retention deadline, and folders a killed
+// process left half unpacked.
 func (s *Service) CleanupExpired(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -22,7 +23,7 @@ func (s *Service) CleanupExpired(ctx context.Context) error {
 	if err != nil {
 		return classifyCleanupFailure(err)
 	}
-	var result error
+	result := s.removeUnfinished(ctx)
 	expired := make([]store.FileTransfer, 0, len(transfers))
 	// Held until the records are expired: a writer that got its file in between would renew the lease of a deleted one.
 	var held []*os.File

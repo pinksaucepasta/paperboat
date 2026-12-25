@@ -123,6 +123,23 @@ class SavedFolderTest {
     }
 
     @Test
+    fun aSaveThatWasKilledIsUndoneAndDoneAgain() {
+        val dir = photos()
+        save.saveFolder(dir) // killed before the list knows of it: sweep() never came back
+        File(downloads, "photos/2025/b.jpg").writeText("ha")
+        assertEquals("photos", saved.sweep().single().name)
+        assertEquals("three", File(downloads, "photos/2025/b.jpg").readText())
+        assertEquals("nothing of the first try is left", listOf("photos"), downloads.list()!!.toList())
+        saved.sweep()
+        assertTrue("a finished save stays", File(downloads, "photos/a.jpg").exists())
+
+        save.saveFolder(received("more", "a.txt" to "a", at = 1_700_000_100_000))
+        File(downloads, "more/mine.txt").writeText("mine")
+        assertEquals("more (2)", saved.sweep().single().name)
+        assertEquals("only what the killed save made goes", listOf("mine.txt"), File(downloads, "more").list()!!.toList())
+    }
+
+    @Test
     fun aFolderWithALinkStaysInTheApp() {
         val dir = received("photos", "a.jpg" to "one")
         val secret = File(context.filesDir, "secret").apply { writeText("s") }
@@ -152,7 +169,7 @@ class SavedFolderTest {
     @Config(sdk = [34]) // MediaStore: files only, folders are their paths
     fun laterAndroidsSaveAFolderThroughMediaStore() {
         val media = Robolectric.buildContentProvider(SavedFilesTest.Media::class.java).create("media").get()
-        photos()
+        save.saveFolder(photos()) // killed before the list knows of it: the sweep undoes it first
         val first = saved.sweep().single()
         assertEquals("photos" to 3, first.name to first.files)
         assertTrue(media.rows.values.any { it.getAsString("relative_path") == "Download/Paperboat/photos/2025" })

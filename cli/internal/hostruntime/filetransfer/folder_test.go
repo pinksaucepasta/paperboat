@@ -288,6 +288,95 @@ func TestUnfinishedFolderUploadIsCanceledWithNothingLeft(t *testing.T) {
 }
 
 // A folder for a phone is held as its tar, the manifest its collector reads says so, and the receipt clears the spool.
+// A process killed while it unpacks leaves a hidden folder. The cleanup removes it once it is old, never a fresh one,
+// and an expired transfer takes it along.
+func TestAnUnpackingCutShortByACrashIsRemoved(t *testing.T) {
+	service, durable, spool := newService(t)
+	inbox := t.TempDir()
+	service.config.PublishRoot = func() (string, error) { return inbox, nil }
+	id, err := sendFolder(t, service, goodTar(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// As publishToRoot leaves it when the process dies in Unpack.
+	receipt := filepath.Join(inbox, "proj")
+	if err := durable.SetFileTransferPublicationPath(t.Context(), id, "machine_local", "", receipt); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(spool, id+".published"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	half := unpackingPath(inbox, id)
+	left := func(age time.Duration) bool {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(half, "sub"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().Add(-age)
+		if err := os.Chtimes(half, at, at); err != nil {
+			t.Fatal(err)
+		}
+		if err := service.CleanupExpired(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		_, err := os.Lstat(half)
+		return err == nil
+	}
+	if !left(0) {
+		t.Fatal("a folder being unpacked was removed")
+	}
+	if left(unfinishedAge) {
+		t.Fatal("the half unpacked folder stayed")
+	}
+	if path, err := service.PublishedPath(t.Context(), id); err != nil || path != receipt {
+		t.Fatalf("the folder is unpacked again = %q, %v", path, err)
+	}
+	left(0)
+	transfer, err := durable.FileTransfer(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.removeSpoolFiles(transfer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(half); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("an expired transfer left its half unpacked folder: %v", err)
+	}
+	if _, err := os.Lstat(receipt); err != nil {
+		t.Fatalf("the received folder went with it: %v", err)
+	}
+}
+
+// A sender that goes away while its folder is checked keeps the upload: the next complete publishes it.
+func TestCheckingAFolderEndsWithItsCaller(t *testing.T) {
+	service, durable, _ := newService(t)
+	inbox := t.TempDir()
+	service.config.PublishRoot = func() (string, error) { return inbox, nil }
+	data := goodTar(t)
+	request := requestFor(data)
+	request.Files[0].Basename, request.Files[0].Directory = "proj", true
+	created, err := service.Create(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := created[0].ID
+	if _, err := service.Append(t.Context(), id, 0, bytes.NewReader(data)); err != nil {
+		t.Fatal(err)
+	}
+	transfer, err := durable.FileTransfer(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := service.checkFolder(gone, service.partialPath(id), transfer); !errors.Is(err, context.Canceled) {
+		t.Fatalf("checkFolder = %v", err)
+	}
+	if _, err := service.Complete(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestFolderIsHeldForAnotherDeviceAsItsTar(t *testing.T) {
 	service, _, spool := newService(t)
 	service.config.Platform = "windows" // the holder's rules do not apply: a phone stores what Linux stores

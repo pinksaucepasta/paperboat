@@ -336,7 +336,7 @@ func serveInboxHold(writer http.ResponseWriter, request *http.Request, config In
 // holdInboxFile holds an Inbox item in the spool and returns the bytes held: a file's, or those of the tar a folder
 // travels as. The item is opened below the Inbox without following a link.
 func holdInboxFile(ctx context.Context, config InboxHandlerConfig, root string, file inbox.File, claims auth.Claims) (int64, error) {
-	batch, err := clienttransfer.Prepare([]string{file.Path}, clienttransfer.Limits{Inside: root, MaxFileBytes: claims.MaxBytes, MaxBatchBytes: claims.MaxBytes})
+	batch, err := clienttransfer.PrepareInside(ctx, root, file.Path, clienttransfer.Limits{MaxFileBytes: claims.MaxBytes, MaxBatchBytes: claims.MaxBytes})
 	if err != nil {
 		return 0, err
 	}

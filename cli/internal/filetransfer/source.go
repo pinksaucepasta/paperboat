@@ -2,6 +2,7 @@ package filetransfer
 
 import (
 	"cmp"
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -26,7 +27,30 @@ type Limits struct {
 	// Inside, when set, is a folder nothing sent may leave: the one path is slash-separated inside it, and no element of
 	// it may be a link or a special file, also one put there meanwhile. A machine sends an item of its Inbox for somebody so.
 	Inside string
+	// ctx, when set, ends the hashing (PrepareInside).
+	ctx context.Context
 }
+
+// until is reader until the caller of Prepare is gone.
+func (l Limits) until(reader io.Reader) io.Reader {
+	if l.ctx == nil {
+		return reader
+	}
+	return &contextReader{ctx: l.ctx, reader: reader}
+}
+
+type contextReader struct {
+	ctx    context.Context
+	reader io.Reader
+}
+
+func (r *contextReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.reader.Read(p)
+}
+
 type PreparedBatch struct {
 	Sources []Source
 	files   []*os.File
@@ -275,7 +299,7 @@ func Prepare(paths []string, limits Limits) (*PreparedBatch, error) {
 			return nil, &LimitError{Scope: LimitBatchBytes, Value: total, Limit: limits.MaxBatchBytes}
 		}
 		hash := sha256.New()
-		read, err := io.CopyBuffer(hash, io.LimitReader(file, limits.MaxFileBytes+1), make([]byte, 32<<10))
+		read, err := io.CopyBuffer(hash, io.LimitReader(limits.until(file), limits.MaxFileBytes+1), make([]byte, 32<<10))
 		if err != nil {
 			return nil, fmt.Errorf("hash file: %w", err)
 		}
@@ -298,12 +322,13 @@ func Prepare(paths []string, limits Limits) (*PreparedBatch, error) {
 }
 
 // PrepareInside is Prepare of the one file or folder at path, slash-separated inside root, opened through no link (see
-// Limits.Inside): it is Sources[0], and reading it later never follows a link either. The caller closes the batch.
-func PrepareInside(root, path string, limits Limits) (*PreparedBatch, error) {
+// Limits.Inside): it is Sources[0], and reading it later never follows a link either. The end of ctx ends the hashing, not
+// the later reading. The caller closes the batch.
+func PrepareInside(ctx context.Context, root, path string, limits Limits) (*PreparedBatch, error) {
 	if root == "" {
 		return nil, errors.New("no folder to open the item inside")
 	}
-	limits.Inside = root
+	limits.Inside, limits.ctx = root, ctx
 	return Prepare([]string{path}, limits)
 }
 
