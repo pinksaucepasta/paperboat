@@ -300,6 +300,8 @@ var policies = []policy{
 		seconds(func(c config.Retention) time.Duration { return c.WebhookEvents })},
 	// Neighbours of a machine on its local network, by address, MAC and name: read for 24 hours (machineservices).
 	{"machine_lan_discoveries", batchOf("machine_lan_discoveries", `greatest(requested_at,finished_at) < now()-interval '24 hours'`), none},
+	// The exact arguments of an AI agent's call, kept for the person to approve: usable for minutes (mcp.approval_ttl).
+	{"mcp_approvals", batchOf("mcp_approvals", `created_at < now()-interval '24 hours'`), none},
 	// A node's day totals and the latest-sample row of a node that stopped reporting.
 	{"node_capacity_daily", batchOf("node_capacity_daily", `day < (now()-make_interval(secs=>$2))::date`),
 		seconds(func(c config.Retention) time.Duration { return c.NodeCapacityDaily })},

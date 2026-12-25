@@ -32,10 +32,6 @@ var ErrTooManyApprovals = errors.New("too many approvals are waiting")
 // maxApprovalArguments bounds the stored arguments of one approval (the column's check).
 const maxApprovalArguments = 64 << 10
 
-// approvalRetention bounds how long decided and expired approvals stay: older rows are deleted when the account asks
-// for its next approval.
-const approvalRetention = 24 * time.Hour
-
 // Approval is one risky call waiting for, or carrying, the person's decision.
 type Approval struct {
 	ID, ConsentID, ClientID, Tool string
@@ -99,9 +95,6 @@ func (a *Authorizer) Gate(ctx context.Context, g Grant, tool, question string, a
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("read the MCP approval: %w", err)
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM paperboat.mcp_approvals WHERE user_id=$1 AND created_at < $2`, g.User.ID, now.Add(-approvalRetention)); err != nil {
-			return fmt.Errorf("delete old MCP approvals: %w", err)
 		}
 		var pending int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM paperboat.mcp_approvals WHERE user_id=$1 AND state='pending'`, g.User.ID).Scan(&pending); err != nil {
