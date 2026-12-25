@@ -232,7 +232,7 @@ func TestRelaySubjectsDropTheGrantsOfARemovedMemberPostgres(t *testing.T) {
 }
 
 // A login whose relay grant depends on a team loses it with the team, although it asks for no new configuration: at once
-// when the team ends or changes its sign-on rules, half an hour after a sign-in that merely ran out. Nothing is written to
+// when the team ends or changes its sign-on rules, half an hour after a sign-in or the team's plan merely ran out. Nothing is written to
 // the login, so what comes back is accepted again. A login without the team, or in another one, keeps its grant.
 func TestRelaySubjectsDropTheGrantsOfALostTeamPostgres(t *testing.T) {
 	n := newRelaySubjectsNode(t, "relay_team")
@@ -245,6 +245,7 @@ func TestRelaySubjectsDropTheGrantsOfALostTeamPostgres(t *testing.T) {
 		exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, id, owner)
 		exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, id, owner, n.account)
 	}
+	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,period_start,period_end) SELECT 'bw_'||id,id,'active',now()-interval '2 hours',now()+interval '1 day' FROM unnest($1::text[]) id`, []string{team, other})
 	exec(`INSERT INTO paperboat.api_tokens(id,account_id,name,secret_hash,expires_at) VALUES($1,$2,'ci',sha256(convert_to($1,'UTF8')),now()+interval '1 day')`, token, n.account)
 	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at,api_token_id) VALUES($1,$2,'client','l','desktop','test',ARRAY['machines:connect'],'active',now(),now(),$3)`, "ep_token"+x, n.account, token)
 	t.Cleanup(func() {
@@ -275,6 +276,11 @@ func TestRelaySubjectsDropTheGrantsOfALostTeamPostgres(t *testing.T) {
 		return func() {
 			exec(`UPDATE paperboat.teams SET sso_required=true,sso_session_seconds=$2::int WHERE team_id=$1`, team, session)
 			exec(`UPDATE paperboat.team_members SET sso_verified_at=now()-$3::interval WHERE team_id=$1 AND account_id=$2`, team, member, age)
+		}
+	}
+	planEnds := func(in string) func() {
+		return func() {
+			exec(`UPDATE paperboat.billing_workspaces SET state='active',period_end=now()+$2::interval WHERE team_id=$1`, team, in)
 		}
 	}
 	suspend := func(on bool) func() {
@@ -310,6 +316,14 @@ func TestRelaySubjectsDropTheGrantsOfALostTeamPostgres(t *testing.T) {
 		{"signed in again", sso("3600", "0"), nil},
 		{"session shortened", sso("60", "40 minutes"), signedIn},
 		{"sign-on not required", set(`UPDATE paperboat.teams SET sso_required=false WHERE team_id=$1 AND $2::text IS NOT NULL`), nil},
+		{"no member any more", set(`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`), []string{"ep_both", "ep_team", "ep_token"}},
+		{"member again", set(`UPDATE paperboat.team_members SET active=true WHERE team_id=$1 AND account_id=$2`), nil},
+		{"plan ran out 29 minutes ago", planEnds("-29 minutes"), nil},
+		{"plan ran out 31 minutes ago", planEnds("-31 minutes"), everybody},
+		{"paid again", planEnds("1 day"), nil},
+		{"payment failed, in its grace period", set(`UPDATE paperboat.billing_workspaces SET state='past_due',period_end=now()-interval '1 hour',renewal_grace_until=now()+interval '1 day' WHERE team_id=$1 AND $2::text IS NOT NULL`), nil},
+		{"plan cancelled", set(`UPDATE paperboat.billing_workspaces SET state='canceled' WHERE team_id=$1 AND $2::text IS NOT NULL`), everybody},
+		{"subscribed again", planEnds("1 day"), nil},
 		{"deleted", func() {
 			if err := n.store.InTx(t.Context(), func(ctx context.Context, tx *db.Tx) error {
 				if err := teams.LockFor(ctx, tx, team); err != nil {

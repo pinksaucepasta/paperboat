@@ -61,9 +61,10 @@ const endpointPublishInterval = time.Minute
 // NULL and an empty set are the same set. The delivered set's change publishes peer_network (migration 186).
 //
 // Once a team its relay grants depend on is lost (relay_teams), the endpoint gets a new generation in any case, the first one
-// the relays accept, and starts without teams.
-const endpointsUpdate = `UPDATE paperboat.peer_network_identities SET config_generation=config_generation+CASE WHEN $7::bool OR ` + relayTeamLost + ` THEN 1 ELSE 0 END,updated_at=$1,
- relay_revocation_generation=CASE WHEN ` + relayTeamLost + ` THEN greatest(relay_revocation_generation,config_generation+1) ELSE relay_revocation_generation END,
+// the relays accept, and starts without teams. The moved relay generation also makes every server build its documents anew
+// (meshSignal).
+const endpointsUpdate = `UPDATE paperboat.peer_network_identities SET config_generation=CASE WHEN ` + relayTeamLost + ` THEN greatest(config_generation,relay_revocation_generation)+1 WHEN $7::bool THEN config_generation+1 ELSE config_generation END,updated_at=$1,
+ relay_revocation_generation=CASE WHEN ` + relayTeamLost + ` THEN greatest(config_generation,relay_revocation_generation)+1 ELSE relay_revocation_generation END,
  relay_teams=CASE WHEN ` + relayTeamLost + ` THEN '{}' ELSE relay_teams END,
  endpoints=coalesce($4::text[],endpoints),
  published_endpoints=CASE WHEN ` + endpointsDiffer + ` AND ` + endpointsOpen + ` AND NOT ` + endpointsVanish + ` THEN coalesce($4::text[],endpoints) ELSE published_endpoints END,

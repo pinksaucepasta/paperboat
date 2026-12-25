@@ -697,35 +697,35 @@ func (s *NetworkService) buildPolicy(ctx context.Context, conn dbConn, in Networ
 		return nil, err
 	}
 	// A host names no token session (offlineAccessPeers), so its scopes would be answered by none; a scoped token's
-	// session does not learn of the hosts at all. An open session may pair either with one all the same, so its grant
-	// depends on their teams whatever the document names.
-	if self.Role == peernetwork.RoleCLI {
+	// session does not learn of the hosts at all. An open session may pair either with one all the same: the grant depends
+	// on the teams of every host among the peers.
+	if named := untilRevoked && !scoped; self.Role == peernetwork.RoleCLI && (named || len(grants) > 0) {
 		hosts, err := s.teamHosts(ctx, conn, self.AccountID, basis.entitlement, now)
 		if err != nil {
 			return nil, err
 		}
-		signals = append(signals, hosts.signals...)
-		for _, key := range hosts.keys {
-			if strings.HasPrefix(key, "team:") {
-				teams = append(teams, key)
+		if named {
+			signals = append(signals, hosts.signals...)
+			for _, key := range hosts.keys {
+				if strings.HasPrefix(key, "team:") {
+					teams = append(teams, key)
+				}
 			}
 		}
-		for _, h := range hosts.hosts {
-			relayTeams = append(relayTeams, h.teams...)
-		}
-		slices.Sort(relayTeams)
-		relayTeams = slices.Compact(relayTeams)
-		named := hosts.hosts
-		if !untilRevoked || scoped {
-			named = nil
-		}
 	teamHosts:
-		for _, h := range named {
+		for _, h := range hosts.hosts {
 			p := byPeer[h.binding.EndpointID]
+			if p != nil {
+				relayTeams = append(relayTeams, h.teams...)
+			}
+			if !named {
+				continue
+			}
 			if p == nil {
 				if len(byPeer) >= maximumAccountEndpoints {
 					break
 				}
+				relayTeams = append(relayTeams, h.teams...)
 				p = &networkPeer{Identity: h.binding}
 				byPeer[h.binding.EndpointID] = p
 				if h.certExpiry.After(now) && h.certExpiry.Before(expiry) {
@@ -741,6 +741,8 @@ func (s *NetworkService) buildPolicy(ctx context.Context, conn dbConn, in Networ
 			}
 		}
 	}
+	slices.Sort(relayTeams)
+	relayTeams = slices.Compact(relayTeams)
 	peerIDs := make([]string, 0, len(byPeer))
 	for id := range byPeer {
 		peerIDs = append(peerIDs, id)
