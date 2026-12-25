@@ -20,8 +20,7 @@ Future<void> chooseMachineAndSend(
   List<LocalFile> files,
 ) => showMachinePicker(
   context,
-  title:
-      'Send ${files.length == 1 ? files.first.name : countOf(files.length, 'files')} to',
+  title: 'Send ${files.length == 1 ? files.first.name : countPicked(files)} to',
   files: true,
   onChosen: (machine) => startSending(context, machine, files),
   // Phones belong to the account: a team workspace has none, as in the console.

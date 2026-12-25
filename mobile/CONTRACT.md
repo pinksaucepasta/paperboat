@@ -69,7 +69,7 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 | `terminal.theme` | `{}` | `{id}`: the account's default terminal theme, a theme's id or `automatic`. A phone's own choice stays in the app and wins over it |
 | `terminal.setTheme` | `{id}` | `{id}`: changes the account's default, for every browser and phone without a choice of its own |
 | `terminal.input` | `{handle, data: Uint8List}` | `null` (extra-keys row; the native view sends typed keys itself) |
-| `files.pick` | `{source?: "files"\|"photos"\|"camera"}` | `{files: [LocalFile]}` (system picker, the photo picker, or one picture from the camera app written to the app's cache; no permission; empty list if cancelled) |
+| `files.pick` | `{source?: "files"\|"folder"\|"photos"\|"camera"}` | `{files: [LocalFile]}` (system picker, one folder of it, the photo picker, or one picture from the camera app written to the app's cache; no permission; empty list if cancelled) |
 | `files.thumbnail` | `{uri}` | a small JPEG (bytes) of a picked picture, or `null` |
 | `files.send` | `{machineId, files: [LocalFile]}` | `{transferId}`; progress via events |
 | `phones.list` | `{}` | `{phones: [{id, name, online: bool, lastSeenAt?: String}]}`: the account's other phones signed in with the app (the phones of `GET /v1/machines` in the personal workspace, without this one). `online`: Paperboat is open on it. Go core (`cli/mobile/files_phones.go`), default branch |
@@ -140,7 +140,7 @@ Sign-in, `machines.list` and `terminal.open` answer `server_too_old` when the se
 - `TerminalRow {id, name, named: bool, machineId, machine: String (alias), state ("running"\|"unavailable"\|"closing"\|"closed"), createdAt, lastActiveAt?, shared: bool (someone else's, shared with you)}` (`terminals.list`)
 - `IncludedTraffic {usedBytes: int, amountBytes?: int (absent: the plan names none, or own edges), ownEdges: bool, throttled?: bool, throttleMbit?: number, resetsAt?: String}`
 - `Traffic {period: "billing"|"month"|"30d", totalBytes, directBytes, relayBytes, edgeBytes, otherBytes, hostedRelayBytes, hostedEdgeBytes (what counts toward the included traffic), hourly: bool, series: [{start, directBytes, relayBytes, edgeBytes, otherBytes}] (days, or hours up to 48 h, empty ones between filled in), machines: [{id, name, bytes}] (top 5)}`
-- `LocalFile {uri, name, size: int}`
+- `LocalFile {uri, name, size: int, folder?: bool}` (a folder, picked or shared, is listed when it is sent and arrives as a folder, as with `pb send`; phones take none)
 - `InboxFile {id, name, size: int, receivedAt: String, fromMachine: String?, mime: String?, folder: String?}` (`folder`: where on the phone it was saved, null while it is only in the app)
 - `MachineInboxFile {id: String (16 hex), name, size: int, receivedAt: String}` (a file in a machine's Inbox; `name` is the server's, shown only)
 - `TeamInboxRequest {requestId, sourceMachineId, sourceMachineName, destinationMachineId, destinationMachineName ("a removed machine" when gone), files: [{name, size: int}] (empty when stored), fileCount: int, totalBytes: int, stored: bool, expiresAt: String, decisionGeneration: int}`
@@ -203,6 +203,7 @@ type Platform interface {          // implemented in Kotlin
     TerminalReset(handle string)            // before a full replay
     TerminalHistory(handle string, data []byte) // the terminal again, with older output; replaces it when not scrolled up
     Interfaces() (string, error)            // JSON list of java.net.NetworkInterface: Android denies Go its own
+    OpenFile(uri string) (int, error)       // a file of a picked folder, as a detached descriptor Go closes
 }
 func StartErrorReporting(dsn, release, dataDir string) // once, before New; sends nothing until New has decided (ReportsAllowed), which then reports the Go crash the last run left in dataDir or drops it
 func New(dataDir, serverURL, deviceName string, p Platform) (*Core, error)
@@ -211,7 +212,7 @@ func (c *Core) SetDevice(model, osVersion, appVersion string) // once, right aft
 func (c *Core) Call(method, argsJSON string) (string, error)   // the JSON methods of §1 handled in Go
 func (c *Core) TerminalWrite(handle string, data []byte) error
 func (c *Core) TerminalResize(handle string, cols, rows int) error
-func (c *Core) SendFiles(machineID string, filesJSON string) (string, error) // files carry detached fds: [{fd,name,size}]; returns {transferId}
+func (c *Core) SendFiles(machineID string, filesJSON string) (string, error) // files carry detached fds: [{fd,name,size}], a folder its list instead: {name, folder: [{path, uri ("" for a folder), size}]}; returns {transferId}
 func (c *Core) SendFilesToPhone(appID string, filesJSON string) (string, error) // the same, to another phone of the account
 func (c *Core) StartVPN(fd int) error   // TUN fd already established by Kotlin (routes 100.127.0.0/16, dns 100.127.0.1)
 func (c *Core) StopVPN()

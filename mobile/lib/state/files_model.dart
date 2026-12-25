@@ -120,7 +120,8 @@ class FilesModel extends ChangeNotifier {
     return files;
   }
 
-  Future<List<LocalFile>> pick() => _core.filesPick();
+  Future<List<LocalFile>> pick([String source = 'files']) =>
+      _core.filesPick(source);
 
   /// The id of the transfer it started.
   Future<String> send(Machine machine, List<LocalFile> files) async {
@@ -149,7 +150,7 @@ class FilesModel extends ChangeNotifier {
         id: id,
         machineId: machineId,
         phoneId: phoneId,
-        name: files.length == 1 ? files.first.name : '${files.length} files',
+        name: files.length == 1 ? files.first.name : countPicked(files),
         size: sizes.any((s) => s < 0) ? -1 : sizes.fold(0, (a, b) => a + b),
       ),
     );

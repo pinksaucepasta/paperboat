@@ -1,4 +1,5 @@
 import { api, apiAction, ApiError } from "@/lib/api"
+import { filesFor } from "@/lib/folder-upload"
 import { connectConfig, identityMatchesPin, verifyTicketKey, type RootPin } from "@/lib/terminal/browser-root-key"
 import { validTicketSubprotocols } from "@/lib/terminal/browser-ticket"
 import {
@@ -340,9 +341,9 @@ export const splitBatches = <T>(files: T[], size = FILE_TRANSFER_MAX_BATCH_FILES
  * With `app` the machine holds the files for that app of the account to collect instead (no paths come back).
  */
 export function uploadToInbox(
-  machine: { id: string },
+  machine: { id: string; platform?: string },
   workspace: string,
-  files: UploadSource[],
+  sources: UploadSource[],
   onProgress: (progress: InboxUploadProgress) => void,
   app?: { id: string },
 ): { done: Promise<string[]>; cancel: () => void } {
@@ -354,6 +355,7 @@ export function uploadToInbox(
     let connection: LastingConnection | null = null
     try {
       const browser = await loadBrowserTerminal()
+      const files = await filesFor(machine.platform ?? "", sources)
       sessionID = (await startShell(machine.id, workspace)).id
       if (app) await holdAppDelivery(app.id, sessionID, workspace, files)
       connection = await lastingConnection(browser, {

@@ -178,6 +178,8 @@ void main() {
       await openFiles(tester);
       await tester.tap(find.text('Send files'));
       await settle(tester);
+      await tester.tap(find.text('Choose files'));
+      await settle(tester);
       expect(find.text('nas'), findsOneWidget);
       expect(find.text('Pixel'), findsOneWidget);
       expect(find.text('Last seen 2 hours ago'), findsOneWidget);
@@ -233,12 +235,43 @@ void main() {
       await openFiles(tester);
       await tester.tap(find.text('Send files'));
       await settle(tester);
+      await tester.tap(find.text('Choose files'));
+      await settle(tester);
       expect(find.text('Needs one of your machines online'), findsOneWidget);
       await tester.tap(find.text('Pixel'));
       await settle(tester);
       expect(core.calls, isNot(contains('files.sendToPhone p1')));
     },
   );
+
+  testWidgets('a folder waits for more, then all of it goes to one machine', (
+    tester,
+  ) async {
+    var picks = 0;
+    final core = FakeCore();
+    core.onPick = () async => [
+      picks++ == 0
+          ? const LocalFile(uri: 'tree/1', name: 'photos', folder: true)
+          : const LocalFile(uri: 'doc/2', name: 'note.txt', size: 4),
+    ];
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await tester.tap(find.text('Send files'));
+    await settle(tester);
+    await tester.tap(find.text('Choose a folder'));
+    await settle(tester);
+    expect(core.calls, contains('files.pick folder'));
+    expect(find.text('Send 1 folder'), findsOneWidget);
+    await tester.tap(find.text('Add files'));
+    await settle(tester);
+    expect(find.text('photos'), findsOneWidget);
+    await tester.tap(find.text('Send 2 items'));
+    await settle(tester);
+    expect(find.text('Send 2 items to'), findsOneWidget);
+    await tester.tap(find.text('nas'));
+    await settle(tester);
+    expect(core.calls, contains('files.send m1'));
+  });
 
   testWidgets('send: pick, choose a machine, watch progress, cancel, retry', (
     tester,
@@ -248,6 +281,8 @@ void main() {
     await openFiles(tester);
 
     await tester.tap(find.text('Send files'));
+    await settle(tester);
+    await tester.tap(find.text('Choose files'));
     await settle(tester);
     expect(find.text('Send photo.jpg to'), findsOneWidget);
     expect(find.text('nas'), findsOneWidget);

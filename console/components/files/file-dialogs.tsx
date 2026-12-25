@@ -17,7 +17,7 @@ import {
   type InboxSendUpdate,
 } from "@/lib/files"
 import { sendToEach } from "@/lib/send-many"
-import { droppedFiles, isFolder } from "@/lib/folder-upload"
+import { countItems, isFolder } from "@/lib/folder-upload"
 import { formatBytes } from "@/lib/format"
 import { formatDuration } from "@/lib/recordings"
 import { cn } from "@/lib/utils"
@@ -30,8 +30,7 @@ import {
   type Destination,
 } from "@/components/files/destinations"
 import { Button } from "@/components/button"
-import { ChooseFolder } from "@/components/files/choose-folder"
-import { errorToast } from "@/components/error-reference"
+import { FileDropZone } from "@/components/file-drop"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { useShellState } from "@/lib/use-shell-state"
@@ -106,8 +105,6 @@ function UploadRow({ entry }: { entry: Upload }) {
   )
 }
 
-const files = (count: number) => `${count} ${count === 1 ? "file" : "files"}`
-
 /** Sent files and failures across the runs, in the status line's words. */
 function statusLine(runs: Run[], busy: boolean, from?: string) {
   if (busy && runs.some((run) => run.by === "page")) return `Keep this page open until it is done.${pace(runs)}`
@@ -118,22 +115,23 @@ function statusLine(runs: Run[], busy: boolean, from?: string) {
     const failed = runs.filter((run) => run.uploads.some((entry) => entry.state === "failed")).length
     return failed
       ? `Sent to ${runs.length - failed} of ${runs.length} machines. ${failed} failed.`
-      : `Sent ${files(runs[0].uploads.length)} to ${runs.length} machines.`
+      : `Sent ${countItems(runs[0].uploads.map((entry) => entry.file))} to ${runs.length} machines.`
   }
   const [{ destination, holder, uploads }] = runs
   if (busy) {
     const place = destination.online ? destination.label : holder || `storage for ${destination.label}`
     return `Sending to ${place}…${isOfflineComputer(destination) ? " Keep this page open until it is done." : ""}${pace(runs)}`
   }
-  const sent = uploads.filter((entry) => entry.state === "sent").length
+  const arrived = uploads.filter((entry) => entry.state === "sent").map((entry) => entry.file)
+  const sent = arrived.length
   if (!sent) return `Nothing was sent to ${destination.label}.`
   // A closed phone has nothing yet: the line says where the files are and what brings them over.
   if (destination.kind === "phone" && !destination.online)
-    return `${holder} has ${files(sent)} for ${destination.label}. Open Paperboat there to get ${sent === 1 ? "it" : "them"}. ${holder} must be on at that time.`
+    return `${holder} has ${countItems(arrived)} for ${destination.label}. Open Paperboat there to get ${sent === 1 ? "it" : "them"}. ${holder} must be on at that time.`
   if (isOfflineComputer(destination))
     return holder
-      ? `${holder} has ${files(sent)} for ${destination.label} and sends ${sent === 1 ? "it" : "them"} when ${destination.label} is back. ${holder} must be on at that time.`
-      : `${files(sent)} in storage for ${destination.label}. ${sent === 1 ? "It arrives" : "They arrive"} when it is back.`
+      ? `${holder} has ${countItems(arrived)} for ${destination.label} and sends ${sent === 1 ? "it" : "them"} when ${destination.label} is back. ${holder} must be on at that time.`
+      : `${countItems(arrived)} in storage for ${destination.label}. ${sent === 1 ? "It arrives" : "They arrive"} when it is back.`
   return `Sent ${sent} of ${uploads.length} to ${destination.label}’s Inbox.`
 }
 
@@ -156,65 +154,6 @@ function fileStates(files: Item[], transferredBytes: number, filesDone: number):
     before += file.size
     return index < filesDone ? { state: "sent", progress: 1 } : { state: "sending", progress }
   })
-}
-
-/** The drop target: drop files on it or click to choose them. */
-function FileDropZone({
-  disabled,
-  title,
-  hint,
-  onFiles,
-}: {
-  disabled: boolean
-  /** Replaces "Drop files or folders here" (files already waiting for a destination). */
-  title?: string
-  hint?: string
-  onFiles: (files: File[]) => void
-}) {
-  const inputRef = useRef<HTMLInputElement>(null)
-  const [over, setOver] = useState(false)
-  return (
-    <>
-      <button
-        type="button"
-        data-file-drop
-        disabled={disabled}
-        onClick={() => inputRef.current?.click()}
-        onDragOver={(event) => {
-          event.preventDefault()
-          event.dataTransfer.dropEffect = "copy"
-          setOver(true)
-        }}
-        onDragLeave={() => setOver(false)}
-        onDrop={(event) => {
-          event.preventDefault()
-          setOver(false)
-          droppedFiles(event.dataTransfer).then(onFiles, (error: Error) =>
-            errorToast("Couldn’t take the folder", error),
-          )
-        }}
-        className={cn(
-          "flex h-44 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-input bg-surface text-sm transition-colors outline-none hover:border-ring/60 focus-visible:ring-2 focus-visible:ring-ring/30 disabled:pointer-events-none disabled:opacity-50",
-          over && "border-ring bg-ring/5",
-        )}
-      >
-        <UploadSimpleIcon className="size-5 text-muted-foreground" />
-        <span className="font-medium">{title ?? (over ? "Drop to send" : "Drop files or folders here")}</span>
-        <span className="text-xs text-muted-foreground">{hint ?? "or click to choose files"}</span>
-      </button>
-      <input
-        ref={inputRef}
-        type="file"
-        multiple
-        hidden
-        onChange={(event) => {
-          const chosen = Array.from(event.currentTarget.files ?? [])
-          event.currentTarget.value = ""
-          onFiles(chosen)
-        }}
-      />
-    </>
-  )
 }
 
 /**
@@ -427,7 +366,7 @@ export function SendFilesDialog({
   const busy = runs.some((run) => run.uploads.some((entry) => entry.state === "waiting" || entry.state === "sending"))
   const several = runs.length > 1
   // Dropped files wait in the drop zone until a machine is chosen (then the effect above sends them).
-  const waiting = initialFiles?.length ?? 0
+  const waiting = initialFiles ?? []
   const close = () => {
     closed.current = true
     cancels.current.forEach((cancel) => cancel())
@@ -487,13 +426,13 @@ export function SendFilesDialog({
             />
             {!inbox && (
               <FileDropZone
+                action="send"
                 disabled={!ready}
-                title={waiting ? `${files(waiting)} waiting` : undefined}
-                hint={waiting ? "They send once you choose a machine" : undefined}
+                title={waiting.length ? `${countItems(waiting)} waiting` : undefined}
+                hint={waiting.length ? "They send once you choose a machine" : undefined}
                 onFiles={(chosen) => void startFiles(chosen)}
               />
             )}
-            {!inbox && !waiting && <ChooseFolder disabled={!ready} onFolder={(folder) => void startFiles([folder])} />}
             {needsHolder && known && holder && (
               <Field className="gap-1.5">
                 <FieldLabel>Machine that keeps the files until then</FieldLabel>

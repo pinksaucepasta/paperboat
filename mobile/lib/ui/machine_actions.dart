@@ -9,6 +9,7 @@ import '../widgets/copy.dart';
 import '../widgets/reason_card.dart';
 import '../widgets/sheets.dart';
 import 'browser_sheet.dart';
+import 'files/pick_sheet.dart';
 import 'format.dart';
 import 'machine_detail_screen.dart';
 import 'machine_icon_sheet.dart';
@@ -112,7 +113,7 @@ Future<bool> sendFilesTo(BuildContext context, Machine machine) async {
     return false;
   }
   try {
-    final files = await AppScope.of(context).files.pick();
+    final files = await pickToSend(context);
     if (files.isEmpty || !context.mounted) return false;
     if (toPhone) {
       await startSendingToPhone(

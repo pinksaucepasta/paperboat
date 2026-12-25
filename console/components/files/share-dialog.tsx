@@ -4,10 +4,9 @@ import { FileIcon, FolderIcon, UploadSimpleIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import { useMachines, useWorkspace, type Machine } from "@/lib/api"
-import { shareInboxFile, pickHost, shareNewFile, type InboxFile } from "@/lib/files"
+import { shareInboxFiles, pickHost, shareNewFiles, type InboxFile } from "@/lib/files"
 import { formatBytes } from "@/lib/format"
 import { opensInBrowser } from "@/lib/tunnels"
-import { cn } from "@/lib/utils"
 import { Choice } from "@/components/choice"
 import { canUpload } from "@/components/files/destinations"
 import {
@@ -20,8 +19,8 @@ import {
 } from "@/components/tunnels/free-browser-gate"
 import { canTunnel } from "@/components/tunnels/machine-choice"
 import { Starting } from "@/components/tunnels/starting"
-import { ChooseFolder } from "@/components/files/choose-folder"
-import { droppedFiles, isFolder } from "@/lib/folder-upload"
+import { FileDropZone } from "@/components/file-drop"
+import { countItems, isFolder } from "@/lib/folder-upload"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -45,24 +44,24 @@ const lifetimes = [
  * Where a new file is hosted. Machines today; "Team storage" will be one more kind in this list, with its own
  * entry in `host` below (the compiler asks for it) and nothing else changing in the dialog.
  */
-type Destination = { kind: "machine"; id: string; label: string }
+type Destination = { kind: "machine"; id: string; label: string; platform: string }
 const destinationValue = (destination: Destination) => `${destination.kind}:${destination.id}`
 // A machine hosts a share when it can run tunnels, receive files and carry the terminal connection the upload rides.
 const destinationsOf = (machines: Machine[]): Destination[] =>
   machines
     .filter((machine) => canTunnel(machine) && canUpload(machine))
-    .map((machine) => ({ kind: "machine", id: machine.id, label: machine.alias }))
+    .map((machine) => ({ kind: "machine", id: machine.id, label: machine.alias, platform: machine.platform }))
 
-type HostInput = { file: File; workspace: string; access: Mode; hours: number }
+type HostInput = { files: File[]; workspace: string; access: Mode; hours: number }
 const host: Record<
   Destination["kind"],
   (
     destination: Destination,
     input: HostInput,
     onProgress: (fraction: number) => void,
-  ) => ReturnType<typeof shareNewFile>
+  ) => ReturnType<typeof shareNewFiles>
 > = {
-  machine: (destination, input, onProgress) => shareNewFile({ ...input, machine: destination }, onProgress),
+  machine: (destination, input, onProgress) => shareNewFiles({ ...input, machine: destination }, onProgress),
 }
 
 const rememberedKey = "paperboat:share-file-destination"
@@ -82,8 +81,8 @@ function rememberDestination(value: string) {
 }
 
 export type ShareSource =
-  /** A new file: dropped or chosen in the dialog, or `file` already in hand. `machine` is the page's machine, if any. */
-  | { kind: "upload"; machine?: Machine; file?: File }
+  /** New files: dropped or chosen in the dialog, or `files` already in hand. `machine` is the page's machine, if any. */
+  | { kind: "upload"; machine?: Machine; files?: File[] }
   /** A file or folder already in this machine's Inbox. */
   | { kind: "inbox"; machine: Pick<Machine, "id" | "alias">; file: InboxFile }
 
@@ -99,6 +98,8 @@ export function ShareFileButton({ machine }: { machine?: Machine }) {
     </>
   )
 }
+
+const nameOf = (files: File[]) => (files.length === 1 ? files[0].name : countItems(files))
 
 type Shared = { id: string; hostName: string; name: string; opens: boolean }
 
@@ -218,7 +219,7 @@ function InboxBody({
   const opens = Boolean(source.file.folder) || opensInBrowser({ name: source.file.name, type: "" })
   const share = useMutation({
     mutationFn: () =>
-      shareInboxFile(source.machine.id, source.file.id, {
+      shareInboxFiles(source.machine.id, [source.file.id], {
         access: settings.access,
         hours: settings.hours,
         workspace: workspace?.id ?? "personal",
@@ -277,22 +278,20 @@ function UploadBody({
     source.machine ? `machine:${source.machine.id}` : rememberedDestination(),
   )
   const destination = pickHost(destinations, (entry) => destinationValue(entry) === chosen, Boolean(source.machine))
-  const [file, setFile] = useShellState<File>("files/share-dialog.tsx:file")
+  const [files, setFiles] = useShellState<File[]>("files/share-dialog.tsx:files")
   const [progress, setProgress] = useState(0)
   const [error, setError] = useState<Error>()
   const cancel = useRef<() => void>(undefined)
-  const inputRef = useRef<HTMLInputElement>(null)
-  const [over, setOver] = useState(false)
 
-  const start = (next: File) => {
+  const start = (next: File[]) => {
     if (!destination) return
-    setFile(next)
+    setFiles(next)
     setError(undefined)
     setProgress(0)
     rememberDestination(destinationValue(destination))
     const upload = host[destination.kind](
       destination,
-      { file: next, workspace: workspace?.id ?? "personal", access: settings.access, hours: settings.hours },
+      { files: next, workspace: workspace?.id ?? "personal", access: settings.access, hours: settings.hours },
       setProgress,
     )
     cancel.current = upload.cancel
@@ -300,32 +299,39 @@ function UploadBody({
     upload.done.then(
       (id) => {
         registerCancel(undefined)
-        onShared({ id, hostName: destination.label, name: next.name, opens: isFolder(next) || opensInBrowser(next) })
+        onShared({
+          id,
+          hostName: destination.label,
+          name: nameOf(next),
+          opens: next.length > 1 || isFolder(next[0]) || opensInBrowser(next[0]),
+        })
       },
       (failure: Error) => {
         registerCancel(undefined)
-        setFile(undefined)
+        setFiles(undefined)
         setError(failure)
       },
     )
   }
 
-  // A file in hand (dropped on a page) starts as soon as there's somewhere to host it.
+  // Files in hand (dropped on a page) start as soon as there's somewhere to host it.
   const started = useRef(false)
   useEffect(() => {
-    if (!source.file || started.current || !destination) return
+    if (!source.files?.length || started.current || !destination) return
     started.current = true
-    start(source.file)
+    start(source.files)
   })
 
-  const Icon = file && isFolder(file) ? FolderIcon : FileIcon
-  if (file)
+  if (files) {
+    const Icon = files.some(isFolder) ? FolderIcon : FileIcon
     return (
       <div className="flex flex-col gap-3 py-2">
         <div className="flex min-w-0 items-center gap-3 rounded-lg bg-surface p-3 text-sm">
           <Icon className="size-5 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 flex-1 truncate font-medium">{file.name}</span>
-          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{formatBytes(file.size)}</span>
+          <span className="min-w-0 flex-1 truncate font-medium">{nameOf(files)}</span>
+          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+            {formatBytes(files.reduce((sum, file) => sum + file.size, 0))}
+          </span>
         </div>
         <div className="h-1.5 overflow-hidden rounded-full bg-muted">
           <div className="h-full bg-primary transition-[width]" style={{ width: `${Math.round(progress * 100)}%` }} />
@@ -346,6 +352,7 @@ function UploadBody({
         </div>
       </div>
     )
+  }
 
   return (
     <>
@@ -367,32 +374,7 @@ function UploadBody({
         </Setting>
         <SettingsRows settings={settings} />
       </div>
-      <button
-        type="button"
-        data-file-drop
-        disabled={!destination}
-        onClick={() => inputRef.current?.click()}
-        onDragOver={(event) => {
-          event.preventDefault()
-          event.dataTransfer.dropEffect = "copy"
-          setOver(true)
-        }}
-        onDragLeave={() => setOver(false)}
-        onDrop={(event) => {
-          event.preventDefault()
-          setOver(false)
-          droppedFiles(event.dataTransfer).then(([dropped]) => dropped && start(dropped), setError)
-        }}
-        className={cn(
-          "flex h-44 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-input bg-surface text-sm transition-colors outline-none hover:border-ring/60 focus-visible:ring-2 focus-visible:ring-ring/30 disabled:pointer-events-none disabled:opacity-50",
-          over && "border-ring bg-ring/5",
-        )}
-      >
-        <UploadSimpleIcon className="size-5 text-muted-foreground" />
-        <span className="font-medium">{over ? "Drop to share" : "Drop a file or folder here"}</span>
-        <span className="text-xs text-muted-foreground">or click to choose a file</span>
-      </button>
-      <ChooseFolder disabled={!destination} onFolder={start} />
+      <FileDropZone action="share" disabled={!destination} onFiles={start} />
       {error ? (
         <p className="text-sm text-destructive">
           <ErrorMessage error={error} />
@@ -400,22 +382,12 @@ function UploadBody({
       ) : (
         <p className="text-xs text-muted-foreground">
           {destination
-            ? "A folder opens as a page that lists its files. Web pages, Markdown, PDFs and images open in the browser; other files download."
+            ? "A folder, or several files, open as a page that lists them. Web pages, Markdown, PDFs and images open in the browser; other files download."
             : source.machine
               ? `${source.machine.alias} cannot host files right now. Bring it online to share.`
               : "No machine can host files right now. Bring a machine online to share."}
         </p>
       )}
-      <input
-        ref={inputRef}
-        type="file"
-        hidden
-        onChange={(event) => {
-          const chosenFile = event.currentTarget.files?.[0]
-          event.currentTarget.value = ""
-          if (chosenFile) start(chosenFile)
-        }}
-      />
     </>
   )
 }

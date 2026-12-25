@@ -46,6 +46,8 @@ void main() {
     await openDrawerTo(tester, 'Files');
     await tester.tap(find.text('Send files'));
     await settle(tester);
+    await tester.tap(find.text('Choose files'));
+    await settle(tester);
     expect(find.text('nas'), findsOneWidget);
     expect(find.text('Pixel 9'), findsNothing);
   });

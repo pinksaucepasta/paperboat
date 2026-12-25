@@ -617,21 +617,44 @@ class TerminalOpen {
 
 @immutable
 class LocalFile {
-  const LocalFile({required this.uri, required this.name, this.size = -1});
+  const LocalFile({
+    required this.uri,
+    required this.name,
+    this.size = -1,
+    this.folder = false,
+  });
 
   factory LocalFile.fromJson(Json j) => LocalFile(
     uri: asText(j['uri']) ?? '',
     name: asText(j['name']) ?? '',
     size: asInt(j['size'], -1),
+    folder: j['folder'] == true,
   );
 
-  Json toJson() => {'uri': uri, 'name': name, 'size': size};
+  Json toJson() => {
+    'uri': uri,
+    'name': name,
+    'size': size,
+    if (folder) 'folder': true,
+  };
 
   final String uri;
   final String name;
 
-  /// Bytes, or -1 when Android does not say.
+  /// Bytes, or -1 when Android does not say, as for a folder.
   final int size;
+  final bool folder;
+}
+
+/// "3 files", "1 folder", or "3 items" when there are both.
+String countPicked(List<LocalFile> files) {
+  final folders = files.where((f) => f.folder).length;
+  final noun = folders == 0
+      ? 'file'
+      : folders == files.length
+      ? 'folder'
+      : 'item';
+  return '${files.length} $noun${files.length == 1 ? '' : 's'}';
 }
 
 @immutable

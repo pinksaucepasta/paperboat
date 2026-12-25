@@ -622,6 +622,8 @@ Future<List<String>> screensFlow(
     );
     await shot('18-files-sending');
     await tap(find.text('Send files'));
+    await shot('19-files-choose-what');
+    await tap(find.text('Choose files'));
     await shot('19-files-choose-machine');
     await tap(find.text('Galaxy Tab'));
     core.emit(

@@ -91,6 +91,21 @@ func apiHashFile(_ js.Value, args []js.Value) any {
 	})
 }
 
+// apiPackFolder(request) resolves with {layout, data} (folder.go), or a refusal the person can read.
+func apiPackFolder(_ js.Value, args []js.Value) any {
+	if len(args) != 1 || args[0].Type() != js.TypeString {
+		return errorObject("invalid_request", "The folder could not be read.")
+	}
+	request := []byte(args[0].String())
+	return browserPromise(func() any {
+		layout, headers, err := packFolder(request, func() { time.Sleep(time.Millisecond) })
+		if err != nil {
+			return errorObject("folder_refused", err.Error())
+		}
+		return jsObject(map[string]any{"layout": string(layout), "data": jsByteArray(headers)})
+	})
+}
+
 func apiFileRequest(_ js.Value, args []js.Value) any {
 	if len(args) != 2 {
 		return errorObject("invalid_request", "The file request is invalid.")

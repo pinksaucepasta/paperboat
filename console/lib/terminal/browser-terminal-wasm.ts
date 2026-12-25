@@ -100,6 +100,14 @@ export type BrowserTerminalAPI = {
   resize(id: string, columns: number, rows: number): Promise<void | { error: string; message: string }>
   ack(id: string, nextSequence: string): Promise<void | { error: string; message: string }>
   hashFile(file: File): Promise<{ sha256: string } | { error: string; message: string }>
+  /** The headers that make a folder's files the tar pb send makes (cli/cmd/browserterminal-wasm/folder.go). */
+  packFolder(request: {
+    platform: string
+    name: string
+    paths: string[]
+    /** -1 for a folder. */
+    sizes: number[]
+  }): Promise<{ layout: string; data: Uint8Array<ArrayBuffer> } | { error: string; message: string }>
   fileRequest(
     id: string,
     request: Record<string, unknown>,
@@ -372,6 +380,7 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
     ack: (id, next) => call("ack", [id, next]),
     // Reads the whole file: 2 GB take longer than the default bound, which would stop the worker under every terminal.
     hashFile: (file) => call("hashFile", [file], 0, undefined, 10 * 60_000),
+    packFolder: (request) => call("packFolder", [JSON.stringify(request)], 0, undefined, 2 * 60_000),
     fileRequest: (id, request) => {
       const bytes = new TextEncoder().encode(JSON.stringify(request)).byteLength
       if (bytes > 48 << 10)
