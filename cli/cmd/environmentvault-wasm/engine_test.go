@@ -3,10 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"encoding/json"
 	"github.com/pinksaucepasta/paperboat/cli/internal/dotenv"
 	env "github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 	"os"
 	"strconv"
 	"strings"
@@ -415,8 +415,8 @@ func TestBrowserTeamGrantAcceptAndRotation(t *testing.T) {
 	if out, err := bob.run(ctx, request{Action: "record-names", Vault: b, Records: []recordState{teamRecord}}); err != nil || out.(map[string]any)["names"].([]recordName)[0].Name != "" {
 		t.Fatal("team record opened before accepting its grant")
 	}
-	bobPublic, _ := ecdh.X25519().NewPrivateKey(bob.keys.SharingPrivate)
-	sharing := sharingState{Account: b.Account, Generation: b.Generation, Public: encoded(bobPublic.PublicKey().Bytes())}
+	bobPublic, _ := hybridkemtest.KeyOf(bob.keys.SharingPrivate)
+	sharing := sharingState{Account: b.Account, Generation: b.Generation, Public: encoded(bobPublic.Public)}
 	out, err = alice.run(ctx, request{Action: "team-grant", Vault: a, Team: &team, Owner: team.ID, Recipient: b.Account, Operation: "operation-grant", Sharing: []sharingState{sharing}})
 	if err != nil {
 		t.Fatal(err)
@@ -437,8 +437,8 @@ func TestBrowserTeamGrantAcceptAndRotation(t *testing.T) {
 	if name, value, deleted := readRecord(t, bob, b, teamRecord); name != "SHARED_TOKEN" || value != "shared value" || deleted {
 		t.Fatal("accepted grant cannot open team record")
 	}
-	alicePublic, _ := ecdh.X25519().NewPrivateKey(alice.keys.SharingPrivate)
-	out, err = alice.run(ctx, request{Action: "team-rotate", Vault: a, Team: &team, Owner: team.ID, Operation: "operation-rotate", Remove: []string{b.Account}, Sharing: []sharingState{{Account: a.Account, Generation: a.Generation, Public: encoded(alicePublic.PublicKey().Bytes())}}, RecordSequence: 1, Records: []recordState{teamRecord}})
+	alicePublic, _ := hybridkemtest.KeyOf(alice.keys.SharingPrivate)
+	out, err = alice.run(ctx, request{Action: "team-rotate", Vault: a, Team: &team, Owner: team.ID, Operation: "operation-rotate", Remove: []string{b.Account}, Sharing: []sharingState{{Account: a.Account, Generation: a.Generation, Public: encoded(alicePublic.Public)}}, RecordSequence: 1, Records: []recordState{teamRecord}})
 	if err != nil {
 		t.Fatal(err)
 	}

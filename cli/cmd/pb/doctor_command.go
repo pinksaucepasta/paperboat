@@ -895,7 +895,7 @@ func lookupLocalName(ctx context.Context, name string) ([]string, error) {
 	return net.DefaultResolver.LookupHost(ctx, name)
 }
 
-// doctorDomainsCheck checks the names under the local access domain and under the workspace's own.
+// doctorDomainsCheck checks the names under the server's local access domain and under every private one.
 func doctorDomainsCheck(ctx context.Context, status machineguard.RuntimeStatus, lookup func(context.Context, string) ([]string, error)) doctorpkg.Check {
 	check := doctorLocalNamesCheck(ctx, status.BrowserDomain, lookup)
 	for domain, state := range status.PrivateDomains {
@@ -908,8 +908,8 @@ func doctorDomainsCheck(ctx context.Context, status machineguard.RuntimeStatus, 
 		}
 		check.Summary = domain + ": " + privateDomainStates[state] + ". Names under " + status.BrowserDomain + " work."
 		if state != machineguard.PrivateDomainChecking {
-			check.Status, check.Fix = doctorpkg.StatusWarning, "pb domain show "+domain
-			check.Recovery = "Check the domain's DNS records with `pb domain show " + domain + "`; this computer tries again by itself."
+			check.Status, check.Fix = doctorpkg.StatusWarning, "pb config local-access show"
+			check.Recovery = "This computer tries again by itself. Whoever added the domain can check its DNS records."
 		}
 	}
 	return check

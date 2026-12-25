@@ -39,11 +39,11 @@ func TestPurgeDarwinRetiresOrphanCertificatesInIsolatedKeychain(t *testing.T) {
 	if err := exec.Command("/usr/bin/security", "unlock-keychain", "-p", "task-owned-fixture", keychain).Run(); err != nil {
 		t.Fatal(err)
 	}
-	owned, err := splitdns.LoadOrCreateConstrainedCA(filepath.Join(root, "historical"), "local.example.test")
+	owned, err := splitdns.LoadOrCreateRoot(filepath.Join(root, "historical"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := splitdns.LoadOrCreateConstrainedCA(filepath.Join(root, "second"), "private.example")
+	second, err := splitdns.LoadOrCreateRoot(filepath.Join(root, "second"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,20 +2,20 @@ package recording
 
 import (
 	"bytes"
-	"crypto/ecdh"
-	"crypto/rand"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 )
 
 // sharedRecording is a one-segment recording of a team key, its sealed data key as the index carries it, and its file.
-func sharedRecording(t *testing.T, team *ecdh.PrivateKey, id, text string) (keySealed, file []byte) {
+func sharedRecording(t *testing.T, team hybridkemtest.Key, id, text string) (keySealed, file []byte) {
 	t.Helper()
 	dataKey, err := NewDataKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	sealed, err := SealDataKey(team.PublicKey().Bytes(), id, 1, dataKey)
+	sealed, err := SealDataKey(team.Public, id, 1, dataKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,14 +29,14 @@ func sharedRecording(t *testing.T, team *ecdh.PrivateKey, id, text string) (keyS
 // A share's secret opens its own recording and nothing else: not another recording of the same team key, not under
 // another recording's id, and what the server stores holds neither the secret, the data key nor the name.
 func TestAShareOpensOnlyItsRecording(t *testing.T) {
-	team, err := ecdh.X25519().GenerateKey(rand.Reader)
+	team, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
 	const one, two = "rec_one", "rec_two"
 	oneKey, oneFile := sharedRecording(t, team, one, "first\n")
 	twoKey, twoFile := sharedRecording(t, team, two, "second\n")
-	secret, keys, err := NewShare(team.Bytes(), one, 1, oneKey, "deploy box")
+	secret, keys, err := NewShare(team.Private, one, 1, oneKey, "deploy box")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestAShareOpensOnlyItsRecording(t *testing.T) {
 	if _, err := NewShareReader(secret, one, 1, keys.NameSealed); err == nil {
 		t.Fatal("a sealed name opened as a key")
 	}
-	secondSecret, _, err := NewShare(team.Bytes(), two, 1, twoKey, "")
+	secondSecret, _, err := NewShare(team.Private, two, 1, twoKey, "")
 	if err != nil || bytes.Equal(secondSecret, secret) {
 		t.Fatalf("two shares have one secret (%v)", err)
 	}
@@ -73,7 +73,7 @@ func TestAShareOpensOnlyItsRecording(t *testing.T) {
 		t.Fatal("another share's secret opened this one")
 	}
 
-	again, err := OpenShareSecret(team.Bytes(), one, 1, keys.SecretSealed)
+	again, err := OpenShareSecret(team.Private, one, 1, keys.SecretSealed)
 	if err != nil || !bytes.Equal(again, secret) {
 		t.Fatalf("a key holder cannot read the secret again: %v", err)
 	}
@@ -81,7 +81,7 @@ func TestAShareOpensOnlyItsRecording(t *testing.T) {
 	if bytes.Contains(stored, secret) || bytes.Contains(stored, []byte("deploy box")) {
 		t.Fatal("the server would store the secret or the name in the clear")
 	}
-	if _, _, err := NewShare(team.Bytes(), two, 1, oneKey, ""); err == nil {
+	if _, _, err := NewShare(team.Private, two, 1, oneKey, ""); err == nil {
 		t.Fatal("a data key of one recording was shared as another's")
 	}
 }

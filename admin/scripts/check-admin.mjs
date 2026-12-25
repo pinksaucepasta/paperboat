@@ -1020,6 +1020,50 @@ try {
     },
   )
 
+  await step("private access domains: add one, see its records, make it the default, remove it", async () => {
+    const domain = "boats.example.net"
+    await open("/settings?tab=domains")
+    await row("boats.example.test").getByText("Default", { exact: true }).waitFor()
+    expect(
+      (await main()
+        .getByRole("button", { name: /^Actions for/ })
+        .count()) === 0,
+      "the server's own can go",
+    )
+    await button("Add domain")
+    await dialog().getByLabel("Domain", { exact: true }).fill(domain)
+    await dialog().getByText(`homelab.${domain}`).waitFor()
+    await dialog().getByRole("button", { name: "Add domain", exact: true }).click()
+    await dialog().getByText("Being checked").waitFor()
+    expect((await dialog().locator("[data-dns-record]").count()) === 2, "not two records")
+    await shot("private-domains-records")
+    const added = fixture.writes.at(-1)
+    expect(added.body.hostname === domain && added.body.purpose === "private", JSON.stringify(added))
+    await p.keyboard.press("Escape")
+    await gone()
+    const menu = async (hostname, entry) => {
+      await row(hostname)
+        .getByRole("button", { name: `Actions for ${hostname}` })
+        .click()
+      await p.getByRole("menuitem", { name: entry }).click()
+    }
+    await menu(domain, "Make default")
+    await row(domain).getByText("Default", { exact: true }).waitFor()
+    await row(domain).getByText("Being checked").waitFor()
+    await shot("private-domains-waiting")
+    await row(domain).getByRole("button", { name: domain, exact: true }).click()
+    await dialog().getByRole("button", { name: "Check now" }).click()
+    await dialog().getByRole("button", { name: "Works" }).waitFor()
+    await p.keyboard.press("Escape")
+    await gone()
+    await shot("private-domains")
+    await menu("boats.example.test", "Make default")
+    await row("boats.example.test").getByText("Default", { exact: true }).waitFor()
+    await menu(domain, "Remove")
+    await p.getByRole("alertdialog").getByRole("button", { name: "Remove domain" }).click()
+    await row(domain).waitFor({ state: "detached" })
+  })
+
   // ---- roles
   await step("text sits in the middle of its box on every page, desktop and phone", async () => {
     const paths = [
@@ -1044,6 +1088,7 @@ try {
       "analytics",
       "audit",
       "settings",
+      "settings?tab=domains",
       "settings?tab=plans",
       "settings?tab=me",
       "settings?tab=emergency",
@@ -1202,6 +1247,7 @@ try {
       "/audit",
       "/settings?tab=sign-in",
       "/settings?tab=file",
+      "/settings?tab=domains",
       "/settings?tab=me",
       "/settings?tab=emergency",
     ]
@@ -1228,6 +1274,7 @@ try {
       ["/teams", "Create team"],
       ["/servers", "Add machine"],
       ["/settings?tab=sign-in", "Add provider"],
+      ["/settings?tab=domains", "Add domain"],
       ["/announcements", "New announcement"],
     ]) {
       await open(path)

@@ -30,7 +30,7 @@ import {
   tunnelQuery,
   type Tunnel,
 } from "@/lib/tunnels"
-import { BindingDns } from "@/components/domains/dns-records"
+import { BindingDns } from "@/components/domains/binding-dns"
 import { Detail } from "@/components/detail"
 import { CrumbLink, Crumb, PageHeader } from "@/components/page-header"
 import { Time } from "@/components/time"

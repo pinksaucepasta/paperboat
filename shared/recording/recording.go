@@ -15,6 +15,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
@@ -63,9 +64,9 @@ const (
 // Bounds of what a recording is called and what ran in it, both sealed (only recording key holders open them), of its
 // sealed data key (cli/internal/recording SealedKey: the encapsulated key, then the ciphertext) and of an exec's OS user.
 const (
-	MaxNameSealedBytes    = 512
-	MaxCommandSealedBytes = 2048
-	KeySealedBytes        = 32 + 32 + 16
+	MaxNameSealedBytes    = hybridkem.Overhead + 256
+	MaxCommandSealedBytes = hybridkem.Overhead + 1024
+	KeySealedBytes        = hybridkem.Overhead + 32
 	MaxRunAsBytes         = 128
 )
 
@@ -87,22 +88,20 @@ const (
 // Bounds shared by producer and consumer.
 const (
 	MaxAccounts = 64
-	// SealedBytes is the size of a sealed key bundle (cli/internal/recording bundle.go): HPKE base mode, DHKEM
-	// X25519 + HKDF-SHA256 + AES-256-GCM, enc (32) || ciphertext of X25519 private (32) || Ed25519 private (64)
-	// plus the tag (16); info "paperboat recording key bundle v1", aad team_id "\x00" decimal generation of the
-	// sealed bundle.
-	SealedBytes = 32 + 32 + 64 + 16
+	// SealedBytes is the size of a sealed key bundle (cli/internal/recording bundle.go): the private key and the Ed25519
+	// signing key, sealed with hybridkem.
+	SealedBytes = hybridkem.Overhead + hybridkem.PrivateKeySize + ed25519.PrivateKeySize
 	// MaxReportAge is how old a Report may be when it reaches the server (the audit backlog bound).
 	MaxReportAge = 7 * 24 * time.Hour
 )
 
 // Key is the public half of one generation of the team recording key. Hosts seal each
-// recording's data key to PublicKey (X25519). They pin generation 1 on first use and accept
+// recording's data key to PublicKey. They pin generation 1 on first use and accept
 // generation N+1 only when RotationSignature verifies under the pinned generation N
 // SigningPublicKey (VerifyRotation).
 type Key struct {
 	Generation        int64  `json:"generation"`
-	PublicKey         []byte `json:"public_key"`                   // X25519, 32 bytes
+	PublicKey         []byte `json:"public_key"`                   // MLKEM768-X25519, 1,216 bytes
 	SigningPublicKey  []byte `json:"signing_public_key"`           // Ed25519, 32 bytes
 	RotationSignature []byte `json:"rotation_signature,omitempty"` // by the previous generation's signing key; absent at generation 1
 	// ResetPublicKey is the team owner's ENV vault writer public key (Ed25519) when this generation was made: the
@@ -282,7 +281,7 @@ type List struct {
 	Chain     []ChainLink `json:"chain,omitempty"`
 }
 
-// SealedKey is a viewer's copy of one generation's private bundle (X25519 private key and Ed25519
+// SealedKey is a viewer's copy of one generation's private bundle (hybrid private key and Ed25519
 // signing private key), HPKE-sealed by a client to the viewer's vault sharing key. Opaque to the
 // server.
 type SealedKey struct {
@@ -514,7 +513,7 @@ func (k Key) ValidKey() bool {
 			}
 		}
 	}
-	return k.Generation >= 1 && len(k.PublicKey) == 32 && len(k.SigningPublicKey) == ed25519.PublicKeySize &&
+	return k.Generation >= 1 && len(k.PublicKey) == hybridkem.PublicKeySize && len(k.SigningPublicKey) == ed25519.PublicKeySize &&
 		(len(k.ResetPublicKey) == 0 || len(k.ResetPublicKey) == ed25519.PublicKeySize) && signatures == min(int(k.Generation-1), 1)
 }
 

@@ -19,7 +19,7 @@ import (
 // resolverDNS answers the device's DNS at 100.127.0.1. Names under the deployment's local-access domain are answered
 // here — <alias>.<domain> is the machine's 100.127.x.y, any deeper name (<port>.<alias>) is the gateway — like the
 // laptop's names, which the public wildcard answers with 127.100.0.1 (cli/internal/splitdns/browser.go:10-47). So are the
-// machines' names under the workspace's own domain (own_domain.go). Every other name is forwarded to the underlying network's DNS servers, as tailscale-android forwards through its
+// machines' names under every domain the server lists (domains.go). Every other name is forwarded to the underlying network's DNS servers, as tailscale-android forwards through its
 // resolver (~/ref/tailscale-android/libtailscale/net.go:265-305).
 type resolverDNS struct {
 	core      *Core
@@ -112,8 +112,8 @@ func (d *resolverDNS) answer(ctx context.Context, query []byte, network string) 
 	domain := d.core.inventory.localDomain()
 	labels, ours := strings.TrimSuffix(strings.TrimSuffix(name, domain), "."), domain != "" && (name == domain || strings.HasSuffix(name, "."+domain))
 	names := d.core.inventory.endings()
-	if own, _ := names.Own(); !ours && own != "" && strings.HasSuffix(name, "."+own) {
-		domain = own
+	if other := names.DomainOf(name); !ours && other != "" {
+		domain = other
 		labels, ours = names.Cut(name) // a name there that is no machine's is the user's own: the network's DNS answers it
 	}
 	if !ours {

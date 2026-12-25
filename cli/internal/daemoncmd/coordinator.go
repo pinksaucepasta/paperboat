@@ -107,7 +107,7 @@ type Coordinator struct {
 	lastRevision uint64
 	haveSnapshot bool
 	domain       atomic.Pointer[string] // the local access domain, as the machine guard reports it
-	private      privateDomain
+	private      privateDomains
 }
 
 // connectTimeout bounds connecting to the protected machine-name service and stopping the coordinator.
@@ -546,7 +546,7 @@ func (c *Coordinator) checkGuard(ctx context.Context) {
 	if err == nil {
 		c.mu.Lock()
 		if c.nameClient == client {
-			c.followPrivateDomainLocked(ctx, client, status)
+			c.followPrivateDomainsLocked(ctx, client, status)
 		}
 		c.mu.Unlock()
 		return

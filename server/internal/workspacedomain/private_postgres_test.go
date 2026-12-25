@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -88,56 +89,56 @@ func TestPrivateDomainLifecycleOnPostgres(t *testing.T) {
 			return []string{answer}, nil
 		}})
 	must(err)
-	workspaces := workspace.New(database)
+	workspaces := workspace.New(database, cfg.LocalDomain)
 	bumps := func() (n int) {
 		t.Helper()
 		must(database.Pool().QueryRow(ctx, `SELECT coalesce(sum(generation),0) FROM paperboat.account_topic_generations WHERE account_id=$1 AND topic='machine_access'`, member).Scan(&n))
 		return n
 	}
-	// check runs the DNS check and returns what a member's computers are given.
-	check := func() (domain string, ready bool) {
+	// check runs the DNS check and returns whether a member's computers are given the domain, which is then shown.
+	check := func() bool {
 		t.Helper()
 		_, err := service.Check(teamCtx, owner, view.ID)
 		must(err)
 		must(runPass(ctx, worker))
 		items, err := workspaces.List(ctx, member)
 		must(err)
-		if len(items) != 2 || items[0].PrivateDomain != "" {
+		if len(items) != 2 || !slices.Equal(items[0].MachineDomains, []string{cfg.LocalDomain}) || !slices.Contains(items[1].MachineDomains, cfg.LocalDomain) {
 			t.Fatalf("workspaces = %+v", items)
 		}
-		return items[1].PrivateDomain, items[1].PrivateDomainReady
+		return items[1].MachineDomains[0] == host
 	}
-	if domain, _ := check(); domain != "" {
-		t.Fatalf("given out unproven: %q", domain)
+	if check() {
+		t.Fatal("given out unproven")
 	}
 	before := bumps()
 	cname = challenge
-	if domain, ready := check(); domain != host || ready {
-		t.Fatalf("proven, no wildcard = %q ready %v", domain, ready)
+	if check() {
+		t.Fatal("given out without the wildcard")
 	}
 	if bumps() <= before {
 		t.Fatal("the members' computers were not told")
 	}
 	a = "127.100.0.1"
-	if domain, ready := check(); domain != host || !ready {
-		t.Fatalf("proven with the wildcard = %q ready %v", domain, ready)
+	if !check() {
+		t.Fatal("not given out with both records")
 	}
 	before = bumps()
-	if _, ready := check(); !ready || bumps() != before {
+	if !check() || bumps() != before {
 		t.Fatal("an unchanged check told the computers something")
 	}
 	for name, set := range map[string]*string{"AAAA": &aaaa, "CNAME": &wildcardCNAME} { // each computer refuses these too
 		*set = "2001:db8::1"
-		if _, ready := check(); ready {
+		if check() {
 			t.Errorf("ready with a %s beside the address", name)
 		}
 		*set = ""
 	}
-	if _, ready := check(); !ready {
+	if !check() {
 		t.Fatal("not ready again")
 	}
 	broken = true
-	if _, ready := check(); !ready {
+	if !check() {
 		t.Fatal("a resolver failure took the names away")
 	}
 	broken = false
@@ -204,7 +205,7 @@ func TestPrivateDomainLifecycleOnPostgres(t *testing.T) {
 
 	// A lost ownership record: the names stay while it is checked again, and nobody takes the domain meanwhile.
 	cname = ""
-	if domain, _ := check(); domain != host {
+	if !check() {
 		t.Fatal("one missing answer took the names away")
 	}
 	if _, err := service.Add(personal, stranger, stranger, host, PurposePrivate); !errors.Is(err, ErrConflict) {
@@ -215,16 +216,151 @@ func TestPrivateDomainLifecycleOnPostgres(t *testing.T) {
 	if got, err := service.CheckPrivateName(ctx, "laptop."+host); err != nil || got {
 		t.Fatalf("a domain that failed for good = %v, %v", got, err)
 	}
-	if domain, _ := check(); domain != "" { // Check starts over: still unproven, so still not given out
-		t.Fatalf("still given out after the check failed for good: %q", domain)
+	if check() { // Check starts over: still unproven, so still not given out
+		t.Fatal("still given out after the check failed for good")
 	}
 	cname = challenge
-	if domain, _ := check(); domain != host {
+	if !check() {
 		t.Fatal("not given out again once proven")
 	}
 	before = bumps()
 	must(service.Remove(teamCtx, owner, view.ID))
-	if items, err := workspaces.List(ctx, member); err != nil || items[1].PrivateDomain != "" || bumps() <= before {
+	if items, err := workspaces.List(ctx, member); err != nil || slices.Contains(items[1].MachineDomains, host) || bumps() <= before {
 		t.Fatalf("after removal: %+v %v", items, err)
 	}
+}
+
+// The domains the server's admin adds for every workspace: which one is shown, that every account hears of them, and that they
+// and the workspaces' own keep out of each other's way.
+func TestPrivateDomainsOfTheInstallationOnPostgres(t *testing.T) {
+	database, ctx := openTestDB(t), context.Background()
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	const local = "boats.example.test"
+	operator, owner, other := "operator_pdi_"+suffix, "pdi_owner_"+suffix, "pdi_other_"+suffix
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := database.SQL().ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) SELECT u,u,u||'@example.test','active' FROM unnest($1::text[]) u`, []string{owner, other})
+	exec(`INSERT INTO paperboat.operator_accounts(id,email,password_hash,status,role) VALUES($1,$1||'@example.test','x','active','admin')`, operator)
+	t.Cleanup(func() { exec(`DELETE FROM paperboat.workspace_domains WHERE account_id IS NULL`) }) // every workspace of this database sees them
+
+	service := New(database, Config{ChallengeZone: "challenges.example.test", RoutingBase: "tunnels.example.test", LocalDomain: local, SSHEndings: []string{local}})
+	admin, personal := service.Installation(), workspace.WithContext(ctx, workspace.Scope{ID: "personal"})
+	answers := map[string]string{} // the records people have made
+	worker, err := NewWorker(database, service.cfg, WorkerConfig{Issuer: &fakeIssuer{}, Keys: tunnelcert.ReferenceKeySource{Keys: map[string][]byte{"master/test": make([]byte, 32)}},
+		MasterKeyReference: "master/test", OwnerID: "pdi-test", Lookup: func(_ context.Context, name string, qtype uint16) ([]string, error) {
+			if value := answers[name]; value != "" && qtype == dns.TypeCNAME {
+				return []string{value}, nil
+			}
+			if _, domain, _ := strings.Cut(name, "."); answers["_paperboat."+domain] != "" && qtype == dns.TypeA {
+				return []string{PrivateAddress}, nil
+			}
+			return nil, nil
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func(s *Service, account, hostname string) View {
+		t.Helper()
+		view, err := s.Add(personal, account, account, hostname, PurposePrivate)
+		if err != nil {
+			t.Fatalf("Add(%s) = %v", hostname, err)
+		}
+		return view
+	}
+	works := func(s *Service, account string, view View) {
+		t.Helper()
+		answers[view.Records[0].Name] = view.Records[0].Value
+		if _, err := s.Check(personal, account, view.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := runPass(ctx, worker); err != nil {
+			t.Fatal(err)
+		}
+	}
+	workspaces := workspace.New(database, local)
+	given := func(what, account string, want ...string) {
+		t.Helper()
+		items, err := workspaces.List(ctx, account)
+		if err != nil || !slices.Equal(items[0].MachineDomains, want) {
+			t.Fatalf("%s: %+v, %v; want %v", what, items, err, want)
+		}
+	}
+	refused := func(s *Service, account, hostname, purpose string, want error) {
+		t.Helper()
+		if _, err := s.Add(personal, account, account, hostname, purpose); !errors.Is(err, want) {
+			t.Fatalf("Add(%s, %s) = %v, want %v", hostname, purpose, err, want)
+		}
+	}
+	setDefault := func(id string) {
+		t.Helper()
+		if err := admin.SetDefault(ctx, operator, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bumps := func() (n int) {
+		t.Helper()
+		if err := database.Pool().QueryRow(ctx, `SELECT count(*) FROM paperboat.account_topic_generations WHERE account_id=ANY($1) AND topic='machine_access'`, []string{owner, other}).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	first, second, own := "a-"+suffix+".example.net", "b-"+suffix+".example.net", "own-"+suffix+".example.net"
+	refused(admin, operator, first, PurposeTunnels, ErrInvalidPurpose)
+	refused(admin, operator, "x."+local, PurposePrivate, ErrReserved)
+	a, b := add(admin, operator, first), add(admin, operator, second)
+	if again := add(admin, operator, first); again.ID != a.ID {
+		t.Fatalf("the same domain twice = %+v", again)
+	}
+	setDefault(b.ID)
+	given("nothing ready", owner, local)
+	if bumps() != 2 {
+		t.Fatal("a new default was not told to every account")
+	}
+	works(admin, operator, a)
+	given("the default not ready", owner, local, first)
+	works(admin, operator, b)
+	given("the default ready", owner, second, local, first)
+
+	refused(service, owner, first, PurposePrivate, ErrReserved)
+	refused(service, owner, "x."+first, PurposePrivate, ErrReserved)
+	refused(service, owner, first, PurposeTunnels, ErrReserved)
+	refused(service, owner, "x."+first, PurposeTunnels, ErrReserved)
+	if err := service.Remove(personal, owner, a.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a workspace removed the admin's domain: %v", err)
+	}
+	works(service, owner, add(service, owner, own))
+	given("a domain of its own", owner, own, second, local, first)
+	given("somebody else", other, second, local, first)
+	refused(admin, operator, own, PurposePrivate, ErrConflict)
+	refused(admin, operator, "x."+own, PurposePrivate, ErrConflict)
+
+	claimed := "c-" + suffix + ".example.net"
+	add(service, other, claimed) // never proven, so it does not stand in the admin's way
+	c := add(admin, operator, claimed)
+	if held, err := service.List(personal, other); err != nil || len(held) != 0 {
+		t.Fatalf("the unproven claim stayed: %+v %v", held, err)
+	}
+	if err := admin.Remove(ctx, operator, c.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	setDefault("")
+	given("the server's own is the default again", other, local, first, second)
+	if err := admin.SetDefault(ctx, operator, "wsd_none"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("an unknown default = %v", err)
+	}
+	setDefault(b.ID)
+	if err := admin.Remove(ctx, operator, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	given("the default removed", other, local, first)
+	for i := 1; i < maxInstallationDomains; i++ {
+		add(admin, operator, fmt.Sprintf("n%d-%s.example.net", i, suffix))
+	}
+	refused(admin, operator, "one-more-"+suffix+".example.net", PurposePrivate, ErrTooMany)
 }

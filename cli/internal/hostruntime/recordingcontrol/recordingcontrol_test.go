@@ -1,7 +1,6 @@
 package recordingcontrol
 
 import (
-	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
@@ -15,6 +14,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recording"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
@@ -25,7 +26,7 @@ type keyPair struct {
 
 func newKey(t *testing.T, team string, generation int64, previous *keyPair) keyPair {
 	t.Helper()
-	public := make([]byte, 32)
+	public := make([]byte, hybridkem.PublicKeySize)
 	_, _ = rand.Read(public)
 	signingPublic, signing, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -328,7 +329,7 @@ func TestMachineFollowsAReplacementMadeByAMemberAndRefusesOneMadeByTheServer(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	private, err := ecdh.X25519().GenerateKey(rand.Reader)
+	private, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,8 +337,8 @@ func TestMachineFollowsAReplacementMadeByAMemberAndRefusesOneMadeByTheServer(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	first := wire.Key{Generation: 1, PublicKey: private.PublicKey().Bytes(), SigningPublicKey: signingPublic}
-	bundle := recording.Bundle{Private: private.Bytes(), Signing: signing}
+	first := wire.Key{Generation: 1, PublicKey: private.Public, SigningPublicKey: signingPublic}
+	bundle := recording.Bundle{Private: private.Private, Signing: signing}
 	if got, err := store.Replace(policyWith(1, first)); err != nil || got.Key == nil || got.Key.Generation != 1 {
 		t.Fatalf("pin %+v %v", got.Key, err)
 	}
@@ -377,11 +378,11 @@ func TestMachineFollowsAResetSignedByThePinnedOwnerKeyOnly(t *testing.T) {
 	if got, err := store.Replace(policyWith(1, first.key)); err != nil || got.Key == nil || got.Key.Generation != 1 {
 		t.Fatalf("pin %+v %v", got.Key, err)
 	}
-	viewer, err := ecdh.X25519().GenerateKey(rand.Reader)
+	viewer, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := wire.KeyState{Key: &first.key, Viewers: []wire.Viewer{{AccountID: "owner", SharingPublicKey: viewer.PublicKey().Bytes()}}}
+	state := wire.KeyState{Key: &first.key, Viewers: []wire.Viewer{{AccountID: "owner", SharingPublicKey: viewer.Public}}}
 	request, err := recording.ResetKey(seed, "team_1", state)
 	if err != nil {
 		t.Fatal(err)

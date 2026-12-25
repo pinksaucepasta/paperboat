@@ -11043,6 +11043,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/private-domains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the private access domains the admin added
+         * @description Domains every workspace's machine names work under, beside the server's own local_access_base_domain, which is not listed. The one with default is shown to workspaces without a domain of their own; without one the server's own is.
+         */
+        get: operations["get_v1_admin_private_domains"];
+        put?: never;
+        /**
+         * Add a private access domain for every workspace
+         * @description purpose must be private. It works once its DNS records are in place; computers and phones pick it up by themselves. Error codes: domain_reserved, domain_conflict, too_many_private_domains.
+         */
+        post: operations["post_v1_admin_private_domains"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/private-domains/{domain_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a private access domain of every workspace
+         * @description Machine names under it stop working; those under the other domains stay.
+         */
+        delete: operations["delete_v1_admin_private_domains_domain_id"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/private-domains/{domain_id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check a private access domain's DNS now */
+        post: operations["post_v1_admin_private_domains_domain_id_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/private-domains/{domain_id}/default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pick the private access domain that is shown
+         * @description For workspaces without a ready domain of their own. One that is not ready is shown only once it is.
+         */
+        post: operations["post_v1_admin_private_domains_domain_id_default"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -11090,7 +11171,7 @@ export interface components {
         RecordingKey: {
             /** Format: int64 */
             generation: number;
-            /** @description X25519 public key, 32 bytes. */
+            /** @description Post-quantum hybrid (MLKEM768-X25519) public key, 1,216 bytes. */
             public_key: string;
             /** @description Ed25519 public key, 32 bytes. */
             signing_public_key: string;
@@ -11105,14 +11186,14 @@ export interface components {
         RecordingSealedKey: {
             /** Format: int64 */
             generation: number;
-            /** @description 144-byte HPKE-sealed key bundle (shared/recording SealedBytes), standard base64. */
+            /** @description 1,232-byte HPKE-sealed key bundle (shared/recording SealedBytes), standard base64. */
             sealed: string;
         };
         /** @description The generation-1 private bundle sealed to this generation's public key. */
         RecordingChainLink: {
             /** Format: int64 */
             generation: number;
-            /** @description 144-byte HPKE-sealed key bundle (shared/recording SealedBytes), standard base64. */
+            /** @description 1,232-byte HPKE-sealed key bundle (shared/recording SealedBytes), standard base64. */
             sealed_previous: string;
         };
         /** @description One sealed copy for one viewer. */
@@ -11120,7 +11201,7 @@ export interface components {
             account_id: string;
             /** @description The viewer's vault sharing public key the copy was sealed to. */
             sharing_public_key: string;
-            /** @description 144-byte HPKE-sealed key bundle (shared/recording SealedBytes), standard base64. */
+            /** @description 1,232-byte HPKE-sealed key bundle (shared/recording SealedBytes), standard base64. */
             sealed: string;
         };
         /** @description One account with replay permission somewhere in the team. */
@@ -13236,7 +13317,7 @@ export interface components {
             /** Format: int64 */
             generation: number;
             document_id: string;
-            /** @description Canonical unpadded base64url unified password/recovery vault envelope. Its signed header includes the user's X25519 sharing public key for individually addressed team grants. The service validates credential delegations, the vault-writer signature, and public generation/epoch transitions but never receives credential roots or decrypted keys. */
+            /** @description Canonical unpadded base64url unified password/recovery vault envelope. Its signed header includes the user's MLKEM768-X25519 sharing public key for individually addressed team grants. The service validates credential delegations, the vault-writer signature, and public generation/epoch transitions but never receives credential roots or decrypted keys. */
             envelope: string;
         };
         EnvironmentPasswordVaultPut: {
@@ -14914,10 +14995,8 @@ export interface components {
             sso_required?: boolean;
             /** @description With sso_required: whether the viewer's SSO sign-in currently satisfies the team. */
             sso_signed_in?: boolean;
-            /** @description The workspace's own domain for private access: its machines are also <machine>.<private_domain> on its computers and phones. */
-            private_domain?: string;
-            /** @description With private_domain: public DNS sends its names to a computer's own Paperboat, so they open there. */
-            private_domain_ready?: boolean;
+            /** @description The domains the workspace's machine names work under, all at the same time: <machine>.<domain>, on its own computers and phones. Show the first one. It is the workspace's own domain, else the default of the server's admin, else the server's local_access_base_domain, which is always listed. Only domains whose DNS records are in place are. */
+            machine_domains?: string[];
             /** @description Who can open a new tunnel that is created without an access_mode: the workspace policy file's default_access, public when it sets none. */
             default_access: {
                 /** @enum {string} */
@@ -15750,8 +15829,10 @@ export interface components {
         WorkspaceDomain: {
             id: string;
             hostname: string;
-            /** @description personal or the team slug */
+            /** @description personal or the team slug; empty for a domain the server's admin added for every workspace */
             workspace: string;
+            /** @description Present (true) for the admin's domain that is shown to workspaces without one of their own, once it is ready. */
+            default?: boolean;
             /**
              * @description tunnels: public names of tunnels. private: private names of the workspace's machines, answered only by its own computers and phones.
              * @enum {string}
@@ -16070,7 +16151,7 @@ export interface components {
             max_machines?: number;
             /**
              * Format: byte
-             * @description The token's X25519 public key (standard base64): vault keys are wrapped to it. Absent for a recipe made before vault keys.
+             * @description The token's MLKEM768-X25519 public key (standard base64): vault keys are wrapped to it. Absent for a recipe made before vault keys.
              */
             public_key?: string;
         };
@@ -26958,7 +27039,7 @@ export interface operations {
                     "application/json": {
                         data: {
                             own: boolean;
-                            /** @description X25519 host keys by machine id. A machine without one is absent; its owner then sees the number of files and their size. */
+                            /** @description MLKEM768-X25519 host keys by machine id. A machine without one is absent; its owner then sees the number of files and their size. */
                             host_keys: {
                                 [key: string]: string;
                             };
@@ -40397,7 +40478,7 @@ export interface operations {
                         data: {
                             grants: {
                                 request_id: string;
-                                /** @description Sealed grant, at most 2048 bytes. */
+                                /** @description Sealed grant, at most 3,024 bytes. */
                                 sealed: string;
                                 /** @description Source machine Ed25519 identity public key. */
                                 writer_public: string;
@@ -44799,6 +44880,160 @@ export interface operations {
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             410: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_private_domains: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Domains. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceDomainListResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_private_domains: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceDomainCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Added. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceDomainResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    delete_v1_admin_private_domains_domain_id: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason"?: string;
+            };
+            path: {
+                domain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_private_domains_domain_id_check: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason"?: string;
+            };
+            path: {
+                domain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Check scheduled. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceDomainResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_private_domains_domain_id_default: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason"?: string;
+            };
+            path: {
+                /** @description A domain's id, or server for the server's own domain. */
+                domain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             429: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };

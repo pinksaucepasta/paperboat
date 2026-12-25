@@ -9,15 +9,16 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+	"github.com/pinksaucepasta/paperboat/shared/storedfiles"
 )
 
 // Manifest grants: the sender seals a stored request's manifest key (Km, never the content key) to the sender's and
 // recipient's account vault sharing keys, so an unlocked console can show the file names. The server stores the sealed
 // bytes and hands each account only its own grant; it cannot open them.
 
-// MaxManifestGrantBytes bounds one sealed grant; MaxManifestGrantLookup the request ids of one lookup.
+// MaxManifestGrantLookup bounds the request ids of one lookup.
 const (
-	MaxManifestGrantBytes  = 2048
 	MaxManifestGrantLookup = 200
 )
 
@@ -115,7 +116,7 @@ func (s *Service) PutManifestGrants(ctx context.Context, sender, id string, in [
 		return 0, ErrInvalid
 	}
 	for _, g := range in {
-		if len(g.Sealed) < 1 || len(g.Sealed) > MaxManifestGrantBytes || len(g.SharingPublicKey) != 32 {
+		if len(g.Sealed) < 1 || len(g.Sealed) > storedfiles.MaxSealedKeyBytes || len(g.SharingPublicKey) != hybridkem.PublicKeySize {
 			return 0, ErrInvalid
 		}
 	}

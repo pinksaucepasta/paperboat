@@ -1,14 +1,10 @@
 "use client"
 
 import { CheckCircleIcon, CircleNotchIcon, WarningCircleIcon, WarningIcon } from "@phosphor-icons/react"
-import Link from "next/link"
 import { CommandBlock } from "@/components/command-block"
-import { useApiQuery, useWorkspace } from "@/lib/api"
-import { recordName, useZone } from "@/lib/dns-zone"
+import { recordName, type Domain, type DomainRecord, type Domains } from "@/lib/domains"
 import { cn } from "@/lib/utils"
-import { workspaceDomainsQuery, type WorkspaceDomain } from "@/lib/workspace-domains"
 
-type DomainRecord = WorkspaceDomain["records"][number]
 type RecordStatus = DomainRecord["record_status"]
 
 const purposes: Record<string, string> = {
@@ -59,7 +55,7 @@ function Pill({ status, label }: { status: keyof typeof pills; label?: string })
 }
 
 /** The header summary for a domain's DNS: Healthy only when every checked record is verified. */
-export function DnsHealth({ health }: { health: WorkspaceDomain["dns_health"] }) {
+export function DnsHealth({ health }: { health: Domain["dns_health"] }) {
   const status = {
     healthy: "verified",
     wrong_address: "wrong_address",
@@ -70,37 +66,6 @@ export function DnsHealth({ health }: { health: WorkspaceDomain["dns_health"] })
     <span data-dns-health={health}>
       <Pill status={status[health]} label={health === "healthy" ? "Healthy" : undefined} />
     </span>
-  )
-}
-
-/**
- * The DNS badge of a tunnel's own domain: its entry in the Domains list (the same name, or the entry it sits
- * under: the longest one), so the status is the list's. Without an entry it offers to add the domain there.
- * Healthy DNS says nothing: a badge on this name alone would make the others beside it look broken.
- */
-export function BindingDns({ hostname }: { hostname: string }) {
-  const workspace = useWorkspace()
-  const list = useApiQuery({ ...workspaceDomainsQuery(workspace?.id ?? ""), enabled: Boolean(workspace) })
-  if (!list.data) return null
-  const name = hostname.replace(/^\*\./, "")
-  const entry = list.data
-    .filter((domain) => name === domain.hostname || name.endsWith(`.${domain.hostname}`))
-    .sort((a, b) => b.hostname.length - a.hostname.length)[0]
-  if (entry?.dns_health === "healthy") return null
-  return (
-    <Link
-      href="/network/domains#domains"
-      aria-label={entry ? `DNS records of ${entry.hostname}` : `Add ${name} on the Network page`}
-      className="shrink-0 rounded-full text-xs whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
-    >
-      {entry ? (
-        <DnsHealth health={entry.dns_health} />
-      ) : (
-        <span data-dns-not-added className="text-muted-foreground underline-offset-2 hover:underline">
-          Add to domains
-        </span>
-      )}
-    </Link>
   )
 }
 
@@ -126,7 +91,7 @@ function problem(record: DomainRecord, all: DomainRecord[]): string | undefined 
 }
 
 /** What to copy into the DNS provider, inside a `dl` of two columns. */
-function NameAndValue({ record }: { record: DomainRecord }) {
+function NameAndValue({ record, useZone }: { record: DomainRecord } & Pick<Domains, "useZone">) {
   const zone = useZone(record.name.replace(/^[*_][^.]*\./, ""))
   return (
     <>
@@ -143,7 +108,7 @@ function NameAndValue({ record }: { record: DomainRecord }) {
 }
 
 /** One expected DNS record with its status. Name and value stay whole on one line and copy on click. */
-function Record({ record, all }: { record: DomainRecord; all: DomainRecord[] }) {
+function Record({ record, all, useZone }: { record: DomainRecord; all: DomainRecord[] } & Pick<Domains, "useZone">) {
   const note = problem(record, all)
   return (
     <div className="flex flex-col gap-1.5" data-dns-record={record.purpose}>
@@ -154,7 +119,7 @@ function Record({ record, all }: { record: DomainRecord; all: DomainRecord[] }) 
       <dl className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 text-sm">
         <dt className="text-muted-foreground">Type</dt>
         <dd className="font-mono text-code">{record.type === "ANAME" ? "ALIAS / ANAME" : record.type}</dd>
-        <NameAndValue record={record} />
+        <NameAndValue record={record} useZone={useZone} />
       </dl>
       {record.type === "ANAME" && (
         <p data-dns-apex-note className="text-sm text-muted-foreground">
@@ -184,10 +149,15 @@ function Record({ record, all }: { record: DomainRecord; all: DomainRecord[] }) 
 }
 
 /** The expected records. The root-domain record is optional: it shows only once something uses the root domain. */
-export function DnsRecords({ domain }: { domain: WorkspaceDomain }) {
+export function DnsRecords({ domain, useZone }: { domain: Domain } & Pick<Domains, "useZone">) {
   return domain.records
     .filter((record) => record.record_status !== "not_checked")
     .map((record) => (
-      <Record key={`${record.name}-${record.type}-${record.value}`} record={record} all={domain.records} />
+      <Record
+        key={`${record.name}-${record.type}-${record.value}`}
+        record={record}
+        all={domain.records}
+        useZone={useZone}
+      />
     ))
 }

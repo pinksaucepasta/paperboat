@@ -1,8 +1,6 @@
 package teaminbox
 
 import (
-	"crypto/ecdh"
-	"crypto/rand"
 	"errors"
 	"slices"
 	"strings"
@@ -11,6 +9,8 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 )
@@ -26,11 +26,11 @@ func (f *storedFixture) machine(id, account string, online bool) {
 	}
 	f.exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,configured_capabilities,observed_capabilities)
  VALUES($1,$2,$3,replace($1,'_','-'),'linux','amd64','/workspace',$4,'occupied',$5,ARRAY['file_receive'],ARRAY['file_receive'])`, id, account, "env_"+id, state, online)
-	host, err := ecdh.X25519().GenerateKey(rand.Reader)
+	host, err := hybridkemtest.NewKey()
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	f.exec(`INSERT INTO paperboat.environment_vault_hosts(machine_id,account_id,installation_generation,host_key_generation,host_public) VALUES($1,$2,1,1,$3)`, id, account, host.PublicKey().Bytes())
+	f.exec(`INSERT INTO paperboat.environment_vault_hosts(machine_id,account_id,installation_generation,host_key_generation,host_public) VALUES($1,$2,1,1,$3)`, id, account, host.Public)
 }
 
 // signIn is pb login by account on machine, as the machine reports it.
@@ -139,7 +139,9 @@ func TestPostgresHeldForOneselfOnTheSendingMachine(t *testing.T) {
 	if err != nil || r.Status != "approved" || !r.Stored || r.HeldMachineID != f.source || r.TeamID != recording.PersonalScope(f.sender) || !r.ExpiresAt.Equal(f.now.Add(7*24*time.Hour)) {
 		t.Fatalf("create = %+v, %v", r, err)
 	}
-	if to, err := f.s.StoredRecipients(f.ctx, f.sender, r.RequestID); err != nil || !slices.ContainsFunc(to, func(m wire.Recipient) bool { return m.MachineID == mine && len(m.HostPublic) == 32 }) {
+	if to, err := f.s.StoredRecipients(f.ctx, f.sender, r.RequestID); err != nil || !slices.ContainsFunc(to, func(m wire.Recipient) bool {
+		return m.MachineID == mine && len(m.HostPublic) == hybridkem.PublicKeySize
+	}) {
 		t.Fatalf("the machines to seal for = %+v, %v", to, err)
 	}
 	if got := f.waiting(r.RequestID); got != "uploading" {

@@ -2713,6 +2713,7 @@ type PeerNetworkIdentity struct {
 	EndpointsPublishedAt       sql.NullTime
 	EndpointsDueAt             sql.NullTime
 	HomeRelay                  sql.NullString
+	RelayTeams                 []string
 }
 
 type PeerNetworkRegistrationOperation struct {
@@ -4445,7 +4446,7 @@ type WorkosEventCursor struct {
 
 type WorkspaceDomain struct {
 	ID                        string
-	AccountID                 string
+	AccountID                 sql.NullString
 	OwnerTeamID               sql.NullString
 	Hostname                  string
 	ChallengeReference        string
@@ -4472,6 +4473,7 @@ type WorkspaceDomain struct {
 	CertificateRenewalCheckAt sql.NullTime
 	Purpose                   string
 	PrivateReady              bool
+	IsDefault                 bool
 }
 
 type WorkspaceEdgeSet struct {

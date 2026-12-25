@@ -1,7 +1,6 @@
 package recordings
 
 import (
-	"crypto/ecdh"
 	"crypto/rand"
 	"encoding/hex"
 	"os"
@@ -12,9 +11,10 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/recording"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 )
 
-func testService(t *testing.T, config Config) (*Service, *ecdh.PrivateKey) {
+func testService(t *testing.T, config Config) (*Service, hybridkemtest.Key) {
 	t.Helper()
 	if config.Root == "" {
 		config.Root = filepath.Join(t.TempDir(), "recordings")
@@ -24,16 +24,16 @@ func testService(t *testing.T, config Config) (*Service, *ecdh.PrivateKey) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Shutdown() })
-	team, err := ecdh.X25519().GenerateKey(rand.Reader)
+	team, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
 	return s, team
 }
 
-func start(t *testing.T, s *Service, team *ecdh.PrivateKey, sessionID string, quota int64, screen string) State {
+func start(t *testing.T, s *Service, team hybridkemtest.Key, sessionID string, quota int64, screen string) State {
 	t.Helper()
-	p, err := s.Prepare(sessionID, StartRequest{Trigger: TriggerManual, ActorAccountID: "acct_a", Accounts: []string{"acct_a"}, Key: Key{Generation: 1, Public: team.PublicKey().Bytes()}, QuotaBytes: quota})
+	p, err := s.Prepare(sessionID, StartRequest{Trigger: TriggerManual, ActorAccountID: "acct_a", Accounts: []string{"acct_a"}, Key: Key{Generation: 1, Public: team.Public}, QuotaBytes: quota})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func start(t *testing.T, s *Service, team *ecdh.PrivateKey, sessionID string, qu
 }
 
 // replay decrypts every segment of a recording with the team key, as a viewer does.
-func replay(t *testing.T, s *Service, team *ecdh.PrivateKey, meta Meta) (string, recording.SegmentHeader) {
+func replay(t *testing.T, s *Service, team hybridkemtest.Key, meta Meta) (string, recording.SegmentHeader) {
 	t.Helper()
 	var out strings.Builder
 	var last recording.SegmentHeader
@@ -58,7 +58,7 @@ func replay(t *testing.T, s *Service, team *ecdh.PrivateKey, meta Meta) (string,
 		if err != nil {
 			t.Fatal(err)
 		}
-		key, err := recording.OpenDataKey(team.Bytes(), meta.ID, header.KeyGeneration, header.SealedKey)
+		key, err := recording.OpenDataKey(team.Private, meta.ID, header.KeyGeneration, header.SealedKey)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -119,7 +119,7 @@ func TestRecordingCapturesScreenOutputAndResizeOnly(t *testing.T) {
 // does not fit, and the recording later marks the gap.
 func TestStuckRecorderNeverBlocksOutput(t *testing.T) {
 	s, team := testService(t, Config{QueueBytes: 4 << 10})
-	p, err := s.Prepare("sess_1", StartRequest{Trigger: TriggerRule, Key: Key{Generation: 1, Public: team.PublicKey().Bytes()}, QuotaBytes: 1 << 20})
+	p, err := s.Prepare("sess_1", StartRequest{Trigger: TriggerRule, Key: Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func TestStuckRecorderNeverBlocksOutput(t *testing.T) {
 // index entry is closed, so the caller never sees a stopped session's recording as still open.
 func TestConcurrentStopsBothWaitForTheRecordingToClose(t *testing.T) {
 	s, team := testService(t, Config{})
-	p, err := s.Prepare("sess_1", StartRequest{Trigger: TriggerRule, Key: Key{Generation: 1, Public: team.PublicKey().Bytes()}, QuotaBytes: 1 << 20})
+	p, err := s.Prepare("sess_1", StartRequest{Trigger: TriggerRule, Key: Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ func TestRetentionAndInterruptedRecordings(t *testing.T) {
 
 func TestPrepareRefusesBadRequests(t *testing.T) {
 	s, team := testService(t, Config{})
-	key := Key{Generation: 1, Public: team.PublicKey().Bytes()}
+	key := Key{Generation: 1, Public: team.Public}
 	for _, request := range []StartRequest{
 		{Trigger: "other", Key: key, QuotaBytes: 1},
 		{Trigger: TriggerManual, Key: key, QuotaBytes: 1}, // manual needs who started it
@@ -294,7 +294,7 @@ func metaOf(t *testing.T, s *Service, sessionID string) Meta {
 
 func TestTerminalRecordingIsNamedAndKeepsItsLastTitle(t *testing.T) {
 	s, team := testService(t, Config{})
-	request := StartRequest{Trigger: TriggerRule, Key: Key{Generation: 1, Public: team.PublicKey().Bytes()}, QuotaBytes: 1 << 20, Name: "api server", Title: "~/api"}
+	request := StartRequest{Trigger: TriggerRule, Key: Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20, Name: "api server", Title: "~/api"}
 	record := func(session string, request StartRequest, title string) Meta {
 		t.Helper()
 		p, err := s.Prepare(session, request)
@@ -312,8 +312,8 @@ func TestTerminalRecordingIsNamedAndKeepsItsLastTitle(t *testing.T) {
 		return meta
 	}
 	meta := record("sess_1", request, "vim main.go")
-	name, nameErr := recording.OpenName(team.Bytes(), meta.ID, 1, meta.NameSealed)
-	title, titleErr := recording.OpenCommand(team.Bytes(), meta.ID, 1, meta.CommandSealed)
+	name, nameErr := recording.OpenName(team.Private, meta.ID, 1, meta.NameSealed)
+	title, titleErr := recording.OpenCommand(team.Private, meta.ID, 1, meta.CommandSealed)
 	if nameErr != nil || titleErr != nil || name != "api server" || title != "vim main.go" {
 		t.Fatalf("name %q %v, title %q %v", name, nameErr, title, titleErr)
 	}
@@ -321,7 +321,7 @@ func TestTerminalRecordingIsNamedAndKeepsItsLastTitle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dataKey, err := recording.OpenDataKey(team.Bytes(), meta.ID, 1, key)
+	dataKey, err := recording.OpenDataKey(team.Private, meta.ID, 1, key)
 	if err != nil {
 		t.Fatal(err)
 	}

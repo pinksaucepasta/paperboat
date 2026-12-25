@@ -1,13 +1,14 @@
 package recipe
 
 import (
-	"crypto/ecdh"
 	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base32"
 	"fmt"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 )
 
 // Token shape: "pbr_" + 10-character id + "_" + 52-character secret (32 random bytes), lowercase
@@ -117,15 +118,15 @@ func AuthHash(auth []byte) []byte {
 	return sum[:]
 }
 
-// PrivateKey is the recipe's X25519 private key; it never leaves the machine. Vault keys are
+// PrivateKey is the recipe's hybridkem private key; it never leaves the machine. Vault keys are
 // wrapped to PublicKey, so the server can admit a machine but never decrypt a vault.
-func (t Token) PrivateKey() []byte { return derive(t.Secret, "paperboat recipe key") }
+func (t Token) PrivateKey() []byte { return derive(t.Secret, "paperboat recipe key v2") }
 
-// PublicKey is the X25519 public key of PrivateKey.
+// PublicKey is the public key of PrivateKey.
 func (t Token) PublicKey() []byte {
-	key, err := ecdh.X25519().NewPrivateKey(t.PrivateKey())
+	public, err := hybridkem.PublicKey(t.PrivateKey())
 	if err != nil {
-		panic(err) // any 32 bytes are an X25519 private key
+		panic(err) // any 32 bytes are a private key
 	}
-	return key.PublicKey().Bytes()
+	return public
 }

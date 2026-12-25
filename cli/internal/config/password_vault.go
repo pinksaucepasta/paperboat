@@ -2,7 +2,6 @@ package config
 
 import (
 	"bytes"
-	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
@@ -10,6 +9,7 @@ import (
 	"errors"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 )
 
 const passwordVaultCustodyVersion = 1
@@ -143,7 +143,7 @@ func clearPasswordVaultCustodyPayloads(record *passwordVaultCustodyRecord) {
 
 func passwordVaultSecretRef(issuer, accountID string) string {
 	digest := sha256.Sum256([]byte(issuer + "\x00" + accountID + "\x00password_vault"))
-	return "environment-password-vault-v1-" + hex.EncodeToString(digest[:16])
+	return "environment-password-vault-v2-" + hex.EncodeToString(digest[:16])
 }
 
 func normalizePasswordVaultCoordinates(s ProfileStore, issuer, accountID string) (string, string, error) {
@@ -179,8 +179,7 @@ func validatePasswordVaultPayload(payload, envelope []byte) error {
 	if !bytes.Equal(signer.Public().(ed25519.PublicKey), protection.WriterPublic) {
 		return ErrPasswordVaultInvalid
 	}
-	sharing, err := ecdh.X25519().NewPrivateKey(keys.SharingPrivate)
-	if err != nil || !bytes.Equal(sharing.PublicKey().Bytes(), protection.SharingPublic) {
+	if !hybridkem.IsPair(keys.SharingPrivate, protection.SharingPublic) {
 		return ErrPasswordVaultInvalid
 	}
 	return nil

@@ -373,7 +373,7 @@ func TestOperatorPoliciesNameTheirEvents(t *testing.T) {
 		switch {
 		case method == http.MethodGet && policy.event != "" && policy.event != customerRecordOpened, policy.event != "" && !audit.Known(policy.event):
 			t.Errorf("%s: event %q", route, policy.event)
-		case method != http.MethodGet && policy.event == "" && path != "/v1/admin/selfhost/servers/{serverID}/port-check" && path != "/v1/admin/updates/check": // these two only look
+		case method != http.MethodGet && policy.event == "" && path != "/v1/admin/selfhost/servers/{serverID}/port-check" && path != "/v1/admin/updates/check" && path != "/v1/admin/private-domains/{domain_id}/check": // these only look
 			t.Errorf("%s changes something and has no event", route)
 		case policy.event != "" && operatorTargetKind(route) == "operator_target":
 			t.Errorf("%s: its target has no kind", route)

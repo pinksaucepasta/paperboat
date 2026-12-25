@@ -21,7 +21,7 @@ const (
 	ShareSecretBytes = 32
 	shareNonce       = 12
 
-	shareSecretInfo = "paperboat recording share secret v1"
+	shareSecretInfo = "paperboat recording share secret v2"
 	shareKeyInfo    = "paperboat recording share key v1"
 	shareNameInfo   = "paperboat recording share name v1"
 )

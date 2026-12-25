@@ -305,7 +305,7 @@ export async function startNetworkStub() {
               kind: "personal",
               role: "owner",
               default_access: { tunnels: "public" },
-              ...(state.own && { private_domain: state.own.hostname, private_domain_ready: state.own.ready }),
+              machine_domains: [...(state.own?.ready ? [state.own.hostname] : []), "boats.example.test"],
             },
             { id: "acme", name: "Acme", kind: "team", role: "owner", default_access: { tunnels: "public" } },
           ],
@@ -356,7 +356,7 @@ export async function startNetworkStub() {
         })
       // victus stands for a name with a DNS record of its own, which leads elsewhere.
       if (path.startsWith("private-names/"))
-        return ok(response, { private_domain: true, points_to_computer: !path.startsWith("private-names/victus.") })
+        return ok(response, { points_to_computer: !path.startsWith("private-names/victus.") })
       if (path === "services") {
         const [q, only] = [url.searchParams.get("q")?.toLowerCase() ?? "", url.searchParams.get("machine_id")]
         const items = state.services

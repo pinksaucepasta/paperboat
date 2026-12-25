@@ -2,8 +2,6 @@ package execprocess
 
 import (
 	"context"
-	"crypto/ecdh"
-	"crypto/rand"
 	"errors"
 	"os"
 	"path/filepath"
@@ -14,11 +12,12 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recording"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
 // recordedManager is a command manager whose runs are recorded with a fresh team key, as in a session owner.
-func recordedManager(t *testing.T) (*Manager, *recordings.Service, *ecdh.PrivateKey, string) {
+func recordedManager(t *testing.T) (*Manager, *recordings.Service, hybridkemtest.Key, string) {
 	t.Helper()
 	root := t.TempDir()
 	service, err := recordings.Open(recordings.Config{Root: filepath.Join(t.TempDir(), "recordings")})
@@ -36,16 +35,16 @@ func recordedManager(t *testing.T) (*Manager, *recordings.Service, *ecdh.Private
 	if err != nil {
 		t.Fatal(err)
 	}
-	team, err := ecdh.X25519().GenerateKey(rand.Reader)
+	team, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
 	return manager, service, team, root
 }
 
-func recordRequest(team *ecdh.PrivateKey) *recordings.StartRequest {
+func recordRequest(team hybridkemtest.Key) *recordings.StartRequest {
 	return &recordings.StartRequest{Trigger: recordings.TriggerManual, ActorAccountID: "acct_a", Accounts: []string{"acct_a"},
-		Key: recordings.Key{Generation: 1, Public: team.PublicKey().Bytes()}, QuotaBytes: 1 << 20}
+		Key: recordings.Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20}
 }
 
 // stdinOutputExitArgv reads one stdin line, prints "out" and "err" on stdout and stderr, and exits 4.
@@ -59,7 +58,7 @@ func stdinOutputExitArgv() []string {
 }
 
 // replayExec decrypts a recording's segments with the team key, as a viewer does.
-func replayExec(t *testing.T, service *recordings.Service, team *ecdh.PrivateKey, meta recordings.Meta) string {
+func replayExec(t *testing.T, service *recordings.Service, team hybridkemtest.Key, meta recordings.Meta) string {
 	t.Helper()
 	var out strings.Builder
 	for index := uint32(0); index < meta.Segments; index++ {
@@ -71,7 +70,7 @@ func replayExec(t *testing.T, service *recordings.Service, team *ecdh.PrivateKey
 		if err != nil {
 			t.Fatal(err)
 		}
-		key, err := recording.OpenDataKey(team.Bytes(), meta.ID, header.KeyGeneration, header.SealedKey)
+		key, err := recording.OpenDataKey(team.Private, meta.ID, header.KeyGeneration, header.SealedKey)
 		if err != nil {
 			t.Fatal(err)
 		}

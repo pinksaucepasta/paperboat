@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"crypto/rand"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
@@ -156,11 +155,11 @@ func (e *engine) teamOperation(ctx context.Context, r request) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		sharing, err := ecdh.X25519().NewPrivateKey(keys.SharingPrivate)
+		sharing, err := keys.SharingPublic()
 		if err != nil {
 			return nil, err
 		}
-		grant, err := env.SealTeamGrant(ctx, env.TeamGrantClaims{Issuer: e.head.Issuer, TeamID: t.ID, TeamEpoch: 1, MembershipGeneration: r.Membership, SenderAccount: e.head.AccountID, RecipientAccount: e.head.AccountID, RecipientVaultGeneration: e.head.Generation + 1, RecipientSharingPublic: sharing.PublicKey().Bytes(), OperationID: r.Operation}, key, keys.WriterSeed)
+		grant, err := env.SealTeamGrant(ctx, env.TeamGrantClaims{Issuer: e.head.Issuer, TeamID: t.ID, TeamEpoch: 1, MembershipGeneration: r.Membership, SenderAccount: e.head.AccountID, RecipientAccount: e.head.AccountID, RecipientVaultGeneration: e.head.Generation + 1, RecipientSharingPublic: sharing, OperationID: r.Operation}, key, keys.WriterSeed)
 		if err != nil {
 			return nil, err
 		}

@@ -1,19 +1,22 @@
 package environment
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 )
 
 func layerObservationFixture() (VaultLayerObservation, VaultLayerDelivery) {
-	public := bytes.Repeat([]byte{19}, 32)
+	public := hybridkemtest.Public(19)
+	keyID, _ := hybridkem.KeyID(public)
 	coordinate := VaultLayerCoordinate{WorkspaceID: "personal", OwnerKind: "personal", OwnerID: "owner"}
 	document := "sha256:" + strings.Repeat("a", 64)
-	o := VaultLayerObservation{WorkspaceID: coordinate.WorkspaceID, OwnerKind: coordinate.OwnerKind, OwnerID: coordinate.OwnerID, DeliveryGeneration: 2, DocumentID: document, FenceGeneration: 3, HostRecipientKeyID: vaultHostKeyID(public), ObservationSeq: 4, State: "applied", ObservedAt: time.Now().UTC()}
+	o := VaultLayerObservation{WorkspaceID: coordinate.WorkspaceID, OwnerKind: coordinate.OwnerKind, OwnerID: coordinate.OwnerID, DeliveryGeneration: 2, DocumentID: document, FenceGeneration: 3, HostRecipientKeyID: keyID, ObservationSeq: 4, State: "applied", ObservedAt: time.Now().UTC()}
 	d := VaultLayerDelivery{Recipient: VaultLayerRecipient{HostPublic: b64VaultPublic(public), DeliveryGeneration: 2, DocumentID: document, FenceGeneration: 3}, Source: VaultLayerSource{VaultLayerCoordinate: coordinate}, State: "ready"}
 	return o, d
 }
@@ -39,7 +42,7 @@ func TestLayerObservationRequiresExactCurrentBinding(t *testing.T) {
 			case "fence":
 				changed.Recipient.FenceGeneration++
 			case "recipient":
-				changed.Recipient.HostPublic = b64VaultPublic(bytes.Repeat([]byte{20}, 32))
+				changed.Recipient.HostPublic = b64VaultPublic(hybridkemtest.Public(20))
 			case "pending":
 				changed.State = "pending"
 			}

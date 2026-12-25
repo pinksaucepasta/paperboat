@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
@@ -21,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmentmanager"
 	irecording "github.com/pinksaucepasta/paperboat/cli/internal/recording"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/spf13/cobra"
 )
@@ -129,7 +129,7 @@ func TestRecordingsListStopsOnAStallOrAFailedPage(t *testing.T) {
 
 // recordingKeyHolder is this computer with an unlocked vault that holds team "acme"'s recording key, that key, and the
 // copy of it the server keeps for this account.
-func recordingKeyHolder(t *testing.T) (context.Context, *ecdh.PrivateKey, []byte) {
+func recordingKeyHolder(t *testing.T) (context.Context, hybridkemtest.Key, []byte) {
 	t.Helper()
 	fixture := newCommandVaultFixture(t)
 	if err := fixture.manager.InitializeWithRecovery(context.Background(), []byte("list test password"), nil); err != nil {
@@ -137,20 +137,20 @@ func recordingKeyHolder(t *testing.T) (context.Context, *ecdh.PrivateKey, []byte
 	}
 	var sharing []byte
 	if err := fixture.manager.WithUnlockedKeys(context.Background(), func(keys *environmente2ee.VaultKeys) error {
-		private, err := ecdh.X25519().NewPrivateKey(keys.SharingPrivate)
+		private, err := hybridkemtest.KeyOf(keys.SharingPrivate)
 		if err == nil {
-			sharing = private.PublicKey().Bytes()
+			sharing = private.Public
 		}
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	team, err := ecdh.X25519().GenerateKey(rand.Reader)
+	team, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, signing, _ := ed25519.GenerateKey(rand.Reader)
-	viewerCopy, err := irecording.SealBundle(sharing, "acme", 1, irecording.Bundle{Private: team.Bytes(), Signing: signing})
+	viewerCopy, err := irecording.SealBundle(sharing, "acme", 1, irecording.Bundle{Private: team.Private, Signing: signing})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,15 +164,15 @@ func recordingKeyHolder(t *testing.T) (context.Context, *ecdh.PrivateKey, []byte
 func TestRecordingsListShowsKindsNamesAndCommands(t *testing.T) {
 	unlocked, team, viewerCopy := recordingKeyHolder(t)
 	execID, lockedID := listedRecordingID(2), listedRecordingID(3)
-	command, err := irecording.SealCommand(team.PublicKey().Bytes(), execID, 1, "ls -la '/tmp/a b'\n\x1b[2J")
+	command, err := irecording.SealCommand(team.Public, execID, 1, "ls -la '/tmp/a b'\n\x1b[2J")
 	if err != nil {
 		t.Fatal(err)
 	}
-	name, err := irecording.SealName(team.PublicKey().Bytes(), listedRecordingID(1), 1, "deploy box")
+	name, err := irecording.SealName(team.Public, listedRecordingID(1), 1, "deploy box")
 	if err != nil {
 		t.Fatal(err)
 	}
-	title, err := irecording.SealCommand(team.PublicKey().Bytes(), listedRecordingID(1), 1, "vim notes.md")
+	title, err := irecording.SealCommand(team.Public, listedRecordingID(1), 1, "vim notes.md")
 	if err != nil {
 		t.Fatal(err)
 	}

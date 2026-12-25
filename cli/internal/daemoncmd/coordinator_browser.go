@@ -73,18 +73,13 @@ func (c *Coordinator) prepareBrowserGatewayLocked(ctx context.Context, client gu
 	state := &browserGatewayState{}
 	state.set(routes, denied)
 	life := c.ctx // the handshake's certificate and trust steps also end when Stop cancels the coordinator
-	proxy, err := splitdns.NewProxy(splitdns.ProxyConfig{ConsoleURL: c.cfg.ConsoleURL, DeniedHosts: denied, Domain: c.localDomain(), OwnDomain: c.private.served, Routes: routes, IssueCertificate: func(certCtx context.Context, asked string) (tls.Certificate, error) {
+	proxy, err := splitdns.NewProxy(splitdns.ProxyConfig{ConsoleURL: c.cfg.ConsoleURL, DeniedHosts: denied, Domain: c.localDomain(), Domains: c.private.served, Routes: routes, IssueCertificate: func(certCtx context.Context, asked string) (tls.Certificate, error) {
 		certCtx, cancel := context.WithCancel(certCtx)
 		defer cancel()
 		if life != nil {
 			defer context.AfterFunc(life, cancel)()
 		}
-		hostname := asked // as the routes know it; the certificate is for the asked name
-		if own := c.private.served(); own != "" {
-			if name, ok := strings.CutSuffix(asked, "."+own); ok {
-				hostname = name + "." + c.localDomain()
-			}
-		}
+		hostname, _ := splitdns.RoutedName(asked, c.localDomain(), c.private.served()) // the certificate is for the asked name
 		current, deniedNow := state.get()
 		if deniedNow[hostname] {
 			return tls.Certificate{}, errors.New("configured browser alias destination is unavailable")

@@ -299,11 +299,11 @@ func movedAddresses(ctx context.Context) map[string]string {
 	return routes.Moved
 }
 
-// servicesHere is services as this computer reaches them: their addresses, and their names under the workspace's own domain.
+// servicesHere is services as this computer reaches them: their addresses, and their names under the shown domain.
 func servicesHere(services []api.Service, moved map[string]string, names sshnames.Endings) []api.Service {
 	for i := range services {
 		services[i].Address = cmp.Or(moved[services[i].ID], services[i].Address)
-		services[i].FQDN = names.OwnHost(services[i].FQDN)
+		services[i].FQDN = names.BrowserHost(services[i].FQDN)
 	}
 	return services
 }
@@ -412,7 +412,7 @@ service does not change.`, Example: "  pb service rename nas.homelab files",
 			if wantsJSON(command) {
 				return writeJSON(command.OutOrStdout(), renamed)
 			}
-			_, err = fmt.Fprintf(command.OutOrStdout(), "Renamed %s to %s.\n", found.FQDN, namesHere(command.Context()).OwnHost(renamed.FQDN))
+			_, err = fmt.Fprintf(command.OutOrStdout(), "Renamed %s to %s.\n", found.FQDN, namesHere(command.Context()).BrowserHost(renamed.FQDN))
 			return err
 		}}
 	command.Flags().Bool("json", false, "print JSON")

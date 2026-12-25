@@ -126,9 +126,9 @@ func TestUnpublishedServiceNameSaysSoInsteadOfATLSError(t *testing.T) {
 	}
 }
 
-// The workspace's own domain is a second ending of the routed names while it is served: the service, the certificate and the
+// Every other domain is one more ending of the routed names while it is served: the service, the certificate and the
 // page keep the name the browser asked for.
-func TestProxyAnswersUnderTheOwnDomainWhileItIsServed(t *testing.T) {
+func TestProxyAnswersUnderEveryDomainWhileItIsServed(t *testing.T) {
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, r.Host) }))
 	defer origin.Close()
 	ca, err := testcert.New()
@@ -136,9 +136,9 @@ func TestProxyAnswersUnderTheOwnDomainWhileItIsServed(t *testing.T) {
 		t.Fatal(err)
 	}
 	const own = "home.example.org"
-	served, issued := own, []string(nil)
+	served, issued := []string{"lab.example.org", testBrowserDomain, own}, []string(nil)
 	base := "homelab." + testBrowserDomain
-	p, err := NewProxy(ProxyConfig{Domain: testBrowserDomain, OwnDomain: func() string { return served },
+	p, err := NewProxy(ProxyConfig{Domain: testBrowserDomain, Domains: func() []string { return served },
 		Routes: map[string]BrowserRoute{"8080." + base: {Address: netip.MustParseAddr("127.0.0.1"), Port: 8080, MachineID: "m"}},
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "tcp", origin.Listener.Addr().String())
@@ -175,7 +175,7 @@ func TestProxyAnswersUnderTheOwnDomainWhileItIsServed(t *testing.T) {
 			t.Errorf("certificate for %s", name)
 		}
 	}
-	served = ""
+	served = nil
 	if _, err := p.GetCertificate(&tls.ClientHelloInfo{ServerName: app}); err == nil {
 		t.Error("certificate after the domain was removed")
 	}

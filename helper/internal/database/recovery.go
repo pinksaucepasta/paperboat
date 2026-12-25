@@ -5,10 +5,8 @@ package database
 import (
 	"bytes"
 	"compress/gzip"
-	"crypto/ecdh"
 	"crypto/hkdf"
 	"crypto/hmac"
-	"crypto/hpke"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base32"
@@ -23,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 )
 
 // RecoveryKey opens the backups and the keys and settings inside them. It is shown once and never stored: the machine keeps only
@@ -32,14 +31,14 @@ type RecoveryKey struct{ seed [32]byte }
 const (
 	recoveryKeyPrefix = "pbrk-"
 	recoveryKeyGroup  = 8
-	bundleInfo        = "paperboat installation keys and settings v1"
+	bundleInfo        = "paperboat installation keys and settings v2"
 	// MaxBundleBytes bounds the keys and settings of one installation, unpacked. The database has the same limit for the sealed form.
 	MaxBundleBytes = 4 << 20
 )
 
 var (
 	ErrRecoveryKey = errors.New("this is not a recovery key: it starts with pbrk- and has 64 letters and digits")
-	ErrWrongKey    = errors.New("this recovery key does not belong to this backup")
+	ErrWrongKey    = errors.New("this recovery key does not belong to this backup, or an older version of Paperboat made the backup")
 
 	base32Text = base32.StdEncoding.WithPadding(base32.NoPadding)
 )
@@ -104,13 +103,8 @@ func (k RecoveryKey) derive(purpose string) ([]byte, error) {
 	return hkdf.Key(sha256.New, k.seed[:], nil, "paperboat recovery "+purpose+" v1", 32)
 }
 
-func (k RecoveryKey) lock() (hpke.PrivateKey, error) {
-	raw, err := k.derive("lock")
-	if err != nil {
-		return nil, err
-	}
-	return hpke.DHKEM(ecdh.X25519()).NewPrivateKey(raw)
-}
+// lock is the private key that opens the locked keys and settings.
+func (k RecoveryKey) lock() ([]byte, error) { return k.derive("hybrid lock") }
 
 // MachineKeys computes what the machine keeps.
 func (k RecoveryKey) MachineKeys() (MachineKeys, error) {
@@ -122,11 +116,16 @@ func (k RecoveryKey) MachineKeys() (MachineKeys, error) {
 	if err != nil {
 		return MachineKeys{}, err
 	}
+	defer clear(private)
+	public, err := hybridkem.PublicKey(private)
+	if err != nil {
+		return MachineKeys{}, err
+	}
 	origin, err := k.derive("origin")
 	if err != nil {
 		return MachineKeys{}, err
 	}
-	return MachineKeys{BackupPassphrase: hex.EncodeToString(pass), LockPublic: private.PublicKey().Bytes(), Origin: origin}, nil
+	return MachineKeys{BackupPassphrase: hex.EncodeToString(pass), LockPublic: public, Origin: origin}, nil
 }
 
 func originTag(key, sealed []byte) []byte {
@@ -160,10 +159,6 @@ func (m MachineKeys) Lock(b Bundle) ([]byte, error) {
 	if err := b.validate(); err != nil {
 		return nil, err
 	}
-	public, err := hpke.DHKEM(ecdh.X25519()).NewPublicKey(m.LockPublic)
-	if err != nil {
-		return nil, fmt.Errorf("lock the keys and settings: %w", err)
-	}
 	plain, err := json.Marshal(b)
 	if err != nil {
 		return nil, err
@@ -182,7 +177,7 @@ func (m MachineKeys) Lock(b Bundle) ([]byte, error) {
 	if len(m.Origin) != sha256.Size {
 		return nil, errors.New("the machine's backup keys are damaged")
 	}
-	sealed, err := hpke.Seal(public, hpke.HKDFSHA256(), hpke.AES256GCM(), []byte(bundleInfo), packed.Bytes())
+	sealed, err := hybridkem.Seal(m.LockPublic, []byte(bundleInfo), nil, packed.Bytes())
 	if err != nil {
 		return nil, fmt.Errorf("lock the keys and settings: %w", err)
 	}
@@ -203,7 +198,8 @@ func (k RecoveryKey) Open(locked []byte) (Bundle, error) {
 	if err != nil {
 		return Bundle{}, err
 	}
-	packed, err := hpke.Open(private, hpke.HKDFSHA256(), hpke.AES256GCM(), []byte(bundleInfo), sealed)
+	defer clear(private)
+	packed, err := hybridkem.Open(private, []byte(bundleInfo), nil, sealed)
 	if err != nil {
 		return Bundle{}, ErrWrongKey
 	}

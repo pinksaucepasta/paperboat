@@ -4,8 +4,6 @@ package session
 
 import (
 	"context"
-	"crypto/ecdh"
-	"crypto/rand"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -16,9 +14,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recording"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 )
 
-func recordingManager(t *testing.T) (*Manager, string, string, *ecdh.PrivateKey) {
+func recordingManager(t *testing.T) (*Manager, string, string, hybridkemtest.Key) {
 	t.Helper()
 	manager, root, shell := realManager(t)
 	recorder, err := recordings.Open(recordings.Config{Root: filepath.Join(t.TempDir(), "recordings"), SegmentBytes: 128})
@@ -27,14 +26,14 @@ func recordingManager(t *testing.T) (*Manager, string, string, *ecdh.PrivateKey)
 	}
 	t.Cleanup(func() { recorder.Shutdown() })
 	manager.config.Recordings = recorder
-	team, err := ecdh.X25519().GenerateKey(rand.Reader)
+	team, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
 	return manager, root, shell, team
 }
 
-func decryptRecording(t *testing.T, manager *Manager, team *ecdh.PrivateKey, meta recordings.Meta) string {
+func decryptRecording(t *testing.T, manager *Manager, team hybridkemtest.Key, meta recordings.Meta) string {
 	t.Helper()
 	var text strings.Builder
 	for index := uint32(0); index < meta.Segments; index++ {
@@ -46,7 +45,7 @@ func decryptRecording(t *testing.T, manager *Manager, team *ecdh.PrivateKey, met
 		if err != nil {
 			t.Fatal(err)
 		}
-		key, err := recording.OpenDataKey(team.Bytes(), meta.ID, header.KeyGeneration, header.SealedKey)
+		key, err := recording.OpenDataKey(team.Private, meta.ID, header.KeyGeneration, header.SealedKey)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -71,7 +70,7 @@ func TestRecordingStartsFromTheScreenAndFollowsOutputAndSize(t *testing.T) {
 	if _, err := manager.AttachParticipant(created.ID, owner, 0); err != nil {
 		t.Fatal(err)
 	}
-	state, err := manager.StartRecording(created.ID, recordings.StartRequest{Trigger: recordings.TriggerManual, ActorAccountID: "acct_1", Key: recordings.Key{Generation: 1, Public: team.PublicKey().Bytes()}, QuotaBytes: 1 << 20})
+	state, err := manager.StartRecording(created.ID, recordings.StartRequest{Trigger: recordings.TriggerManual, ActorAccountID: "acct_1", Key: recordings.Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +98,7 @@ func TestRecordingStartsFromTheScreenAndFollowsOutputAndSize(t *testing.T) {
 			t.Fatalf("recording lacks %q:\n%s", want, text)
 		}
 	}
-	if title, err := recording.OpenCommand(team.Bytes(), meta.ID, 1, meta.CommandSealed); err != nil || title != "my title" {
+	if title, err := recording.OpenCommand(team.Private, meta.ID, 1, meta.CommandSealed); err != nil || title != "my title" {
 		t.Fatalf("title %q %v", title, err)
 	}
 	if !strings.Contains(strings.Join(meta.Accounts, ","), "acct_1") {
@@ -113,7 +112,7 @@ func TestRecordingEndsWithItsSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := manager.StartRecording(created.ID, recordings.StartRequest{Trigger: recordings.TriggerRule, Key: recordings.Key{Generation: 1, Public: team.PublicKey().Bytes()}, QuotaBytes: 1 << 20}); err != nil {
+	if _, err := manager.StartRecording(created.ID, recordings.StartRequest{Trigger: recordings.TriggerRule, Key: recordings.Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := manager.Close(context.Background(), created.ID); err != nil {
@@ -135,9 +134,9 @@ func TestRecordingEndsWithItsSession(t *testing.T) {
 	}
 }
 
-func startManualRecording(t *testing.T, manager *Manager, sessionID string, team *ecdh.PrivateKey) recordings.State {
+func startManualRecording(t *testing.T, manager *Manager, sessionID string, team hybridkemtest.Key) recordings.State {
 	t.Helper()
-	state, err := manager.StartRecording(sessionID, recordings.StartRequest{Trigger: recordings.TriggerManual, ActorAccountID: "acct_1", Key: recordings.Key{Generation: 1, Public: team.PublicKey().Bytes()}, QuotaBytes: 1 << 20})
+	state, err := manager.StartRecording(sessionID, recordings.StartRequest{Trigger: recordings.TriggerManual, ActorAccountID: "acct_1", Key: recordings.Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +206,7 @@ func TestCloseInterruptedRecordingEndsARecorderOfAGoneSession(t *testing.T) {
 // be recorded never starts.
 func TestShellStartsRecordedOrNotAtAll(t *testing.T) {
 	manager, root, shell, team := recordingManager(t)
-	request := &recordings.StartRequest{Trigger: recordings.TriggerManual, ActorAccountID: "acct_1", Key: recordings.Key{Generation: 1, Public: team.PublicKey().Bytes()}, QuotaBytes: 1 << 20}
+	request := &recordings.StartRequest{Trigger: recordings.TriggerManual, ActorAccountID: "acct_1", Key: recordings.Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20}
 	ctx := recordings.WithRequest(context.Background(), request)
 	ended := func(want int) []recordings.Meta {
 		t.Helper()
@@ -295,7 +294,7 @@ func TestRestartWaitsForTheEndingRecording(t *testing.T) {
 	}
 	t.Cleanup(func() { recorder.Shutdown() })
 	manager.config.Recordings = recorder
-	ctx := recordings.WithRequest(context.Background(), &recordings.StartRequest{Trigger: recordings.TriggerManual, ActorAccountID: "acct_1", Key: recordings.Key{Generation: 1, Public: team.PublicKey().Bytes()}, QuotaBytes: 1 << 20})
+	ctx := recordings.WithRequest(context.Background(), &recordings.StartRequest{Trigger: recordings.TriggerManual, ActorAccountID: "acct_1", Key: recordings.Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20})
 	created, err := manager.Create(ctx, CreateRequest{ID: "ses_rec", Name: "rec", Command: shellCommand(shell, root, "printf output-once; exit 3")})
 	if err != nil {
 		t.Fatal(err)
@@ -349,7 +348,7 @@ func TestLateEndOfAClosedShellKeepsTheNewRecording(t *testing.T) {
 		first = false
 		return heldCloseIO{process, release}, nil
 	}
-	ctx := recordings.WithRequest(context.Background(), &recordings.StartRequest{Trigger: recordings.TriggerManual, ActorAccountID: "acct_1", Key: recordings.Key{Generation: 1, Public: team.PublicKey().Bytes()}, QuotaBytes: 1 << 20})
+	ctx := recordings.WithRequest(context.Background(), &recordings.StartRequest{Trigger: recordings.TriggerManual, ActorAccountID: "acct_1", Key: recordings.Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20})
 	if _, err := manager.Create(ctx, CreateRequest{ID: "ses_rec", Name: "rec", Command: shellCommand(shell, root, "exec sleep 60")}); err != nil {
 		t.Fatal(err)
 	}

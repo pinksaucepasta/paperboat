@@ -3,8 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
-	"crypto/rand"
 	"errors"
 	"slices"
 	"strings"
@@ -15,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recording"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/spf13/cobra"
 )
@@ -66,9 +65,9 @@ func TestRecordingSetUpFromPbThenRecords(t *testing.T) {
 		viewer := wire.Viewer{AccountID: commandVaultAccount}
 		// No vault yet the first time: the viewer then has no sharing key.
 		_ = fixture.manager.WithUnlockedKeys(t.Context(), func(unlocked *environmente2ee.VaultKeys) error {
-			private, err := ecdh.X25519().NewPrivateKey(unlocked.SharingPrivate)
+			private, err := hybridkemtest.KeyOf(unlocked.SharingPrivate)
 			if err == nil {
-				viewer.SharingPublicKey = private.PublicKey().Bytes()
+				viewer.SharingPublicKey = private.Public
 			}
 			return err
 		})
@@ -106,11 +105,11 @@ func TestRecordingSetUpFromPbThenRecords(t *testing.T) {
 func TestRecordingKeyRefusalsNameTheOneReason(t *testing.T) {
 	other := wire.Viewer{AccountID: "someone"}
 	me := wire.Viewer{AccountID: commandVaultAccount}
-	private, err := ecdh.X25519().GenerateKey(rand.Reader)
+	private, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	sealable := wire.Viewer{AccountID: "someone", SharingPublicKey: private.PublicKey().Bytes()}
+	sealable := wire.Viewer{AccountID: "someone", SharingPublicKey: private.Public}
 	for name, c := range map[string]struct {
 		machine  api.UserMachine
 		state    wire.KeyState

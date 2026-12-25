@@ -3,13 +3,15 @@ package environmente2ee
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"crypto/ed25519"
 	"encoding/hex"
+
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+	"github.com/pinksaucepasta/paperboat/shared/storedfiles"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 const storedFileKeyDomain = "paperboat.files.stored-key"
-const maximumStoredFileKeyBytes = 2048
 
 // StoredFileClaims binds a file key to its immutable manifest and one of the
 // recipient's existing ENV machine keys. It does not require a vault unlock.
@@ -26,17 +28,17 @@ type StoredFileClaims struct {
 
 func validStoredFileClaims(c StoredFileClaims) bool {
 	digest, err := hex.DecodeString(c.ManifestDigest)
-	return c.Domain == storedFileKeyDomain && c.Version == 1 &&
+	return c.Domain == storedFileKeyDomain && c.Version == vaultprotocol.FormatVersion &&
 		validIdentifier(c.RequestID) && validIdentifier(c.MachineID) &&
 		err == nil && len(digest) == 32 && hex.EncodeToString(digest) == c.ManifestDigest &&
-		validVaultPublic(c.HostPublic) && len(c.WriterPublic) == ed25519.PublicKeySize
+		hybridkem.ValidPublicKey(c.HostPublic) && len(c.WriterPublic) == ed25519.PublicKeySize
 }
 
 // SealStoredFileKey seals a per-transfer key with the same HPKE suite as ENV
 // deliveries. sign is the source machine identity's signing method; its private
 // key stays with the identity owner. WriterPublic must be that identity's key.
 func SealStoredFileKey(ctx context.Context, c StoredFileClaims, key []byte, sign func([]byte) []byte) ([]byte, error) {
-	c.Domain, c.Version = storedFileKeyDomain, 1
+	c.Domain, c.Version = storedFileKeyDomain, vaultprotocol.FormatVersion
 	if len(key) != 32 || !validStoredFileClaims(c) {
 		return nil, ErrInvalid
 	}
@@ -50,7 +52,7 @@ func SealStoredFileKey(ctx context.Context, c StoredFileClaims, key []byte, sign
 	}
 	// A mismatched or broken signer must fail before the sender uploads a file
 	// whose key none of its recipients could authenticate.
-	if _, err := parseVaultDelivery(raw, c.WriterPublic, c.Domain, maximumStoredFileKeyBytes); err != nil {
+	if _, err := parseVaultDelivery(raw, c.WriterPublic, c.Domain, storedfiles.MaxSealedKeyBytes); err != nil {
 		return nil, err
 	}
 	return raw, nil
@@ -66,12 +68,15 @@ func OpenStoredFileKey(ctx context.Context, raw, authenticatedWriter, hostPrivat
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	e, err := parseVaultDelivery(raw, authenticatedWriter, storedFileKeyDomain, maximumStoredFileKeyBytes)
-	if err != nil || len(e.Ciphertext) != 48 {
+	e, err := parseVaultDelivery(raw, authenticatedWriter, storedFileKeyDomain, storedfiles.MaxSealedKeyBytes)
+	if err != nil {
+		return nil, err
+	}
+	if len(e.Ciphertext) != 48 {
 		return nil, ErrInvalid
 	}
 	var c StoredFileClaims
-	if decodeCanonical(e.Claims, maximumStoredFileKeyBytes, &c) != nil || !validStoredFileClaims(c) ||
+	if decodeCanonical(e.Claims, storedfiles.MaxSealedKeyBytes, &c) != nil || !validStoredFileClaims(c) ||
 		c.RequestID != requestID || c.ManifestDigest != digest || c.MachineID != machineID ||
 		!bytes.Equal(c.WriterPublic, authenticatedWriter) {
 		return nil, ErrInvalid
@@ -81,8 +86,7 @@ func OpenStoredFileKey(ctx context.Context, raw, authenticatedWriter, hostPrivat
 
 // openSealedKey opens a 32-byte key only with the private key the claims name.
 func openSealedKey(ctx context.Context, domain string, e vaultDeliveryEnvelope, privateBytes, public []byte) ([]byte, error) {
-	private, err := ecdh.X25519().NewPrivateKey(privateBytes)
-	if err != nil || !bytes.Equal(private.PublicKey().Bytes(), public) {
+	if !hybridkem.IsPair(privateBytes, public) {
 		return nil, ErrInvalid
 	}
 	key, err := openVaultDelivery(ctx, domain, e, privateBytes)

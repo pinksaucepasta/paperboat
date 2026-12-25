@@ -138,8 +138,8 @@ transaction serialization. Local inventory rejects absent or malformed aliases.
 
 Managed SSH uses the OpenSSH host `<machine>.ppr.bt` on the hosted service: the ending is the first your
 Paperboat server publishes, so a server of your own shows its own.
-A workspace's own private domain is a second name for the same machine: the configuration lists each machine under it by name and
-has no rule for the whole domain, so other hosts of the domain stay yours. SSH aliases are
+Every further private domain, the workspace's own or one the server's admin added, is another name for the same machine: the
+configuration lists each machine under it by name and has no rule for the whole domain, so its other hosts stay yours. SSH aliases are
 handled by the installed Paperboat `ProxyCommand`; they do not depend on local DNS or the
 browser gateway. `pb ssh <machine>` delegates to the system OpenSSH client as
 `<setup-user>@<machine>.ppr.bt`, where the setup user is the operating-system account that

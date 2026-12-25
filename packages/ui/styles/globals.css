@@ -264,7 +264,7 @@
     position: absolute;
     inset: 0;
     pointer-events: none;
-    background: url("/patterns/topography.svg") 0 0 / 180px 180px;
+    background: url("./topography.svg") 0 0 / 180px 180px;
     opacity: 0.1;
     mask-image: linear-gradient(to bottom, transparent 25%, #000 85%);
   }

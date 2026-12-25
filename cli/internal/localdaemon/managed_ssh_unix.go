@@ -30,8 +30,8 @@ type ManagedSSHConfig struct {
 	Executable           string
 	OwnerUID             uint32
 	InheritedAgentSocket string
-	// OwnNames is the workspace's own domain and the machine names that lead here under it (daemoncmd Coordinator.OwnNames).
-	OwnNames func(ctx context.Context, machines []api.UserMachine) (domain string, names []string)
+	// MachineDomains are the domains machine names work under here (daemoncmd Coordinator.MachineDomains).
+	MachineDomains func(ctx context.Context, machines []api.UserMachine) []sshnames.Domain
 }
 
 type ManagedSSHRuntime struct {

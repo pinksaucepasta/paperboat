@@ -169,6 +169,7 @@ Overrides, only where a deployment differs from the derived names:
   (`config.DefaultLocalAccessBaseDomain`, from the repository variable `PAPERBOAT_DEFAULT_LOCAL_ACCESS_DOMAIN`), which
   leads every name to the computer that asks. For a name under the server's own domain the server makes the DNS record;
   any other domain needs one: `*.<domain>` to `127.100.0.1`. A source build uses `local.<domain>`.
+  Admins add more of them in the panel, Settings > Domains; they all work at once.
 - `PAPERBOAT_RELEASE_BASE_URL` (default: the official release feed) and `PAPERBOAT_RELEASE_DIRECTORY` (only a server
   that publishes its own releases)
 - `PAPERBOAT_HTTP_ADDRESS` (default `127.0.0.1:8080`), `PAPERBOAT_TRUSTED_PROXY_CIDRS`

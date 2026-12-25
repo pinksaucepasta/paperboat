@@ -5,6 +5,10 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/hex"
+
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+	"github.com/pinksaucepasta/paperboat/shared/storedfiles"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 const storedManifestGrantDomain = "paperboat.files.stored-manifest-grant"
@@ -25,16 +29,16 @@ type StoredManifestGrantClaims struct {
 
 func validStoredManifestGrantClaims(c StoredManifestGrantClaims) bool {
 	digest, err := hex.DecodeString(c.ManifestDigest)
-	return c.Domain == storedManifestGrantDomain && c.Version == 1 &&
+	return c.Domain == storedManifestGrantDomain && c.Version == vaultprotocol.FormatVersion &&
 		validIdentifier(c.RequestID) && validIdentifier(c.AccountID) &&
 		err == nil && len(digest) == 32 && hex.EncodeToString(digest) == c.ManifestDigest &&
-		validVaultPublic(c.SharingPublic) && len(c.WriterPublic) == ed25519.PublicKeySize
+		hybridkem.ValidPublicKey(c.SharingPublic) && len(c.WriterPublic) == ed25519.PublicKeySize
 }
 
 // SealStoredManifestGrant seals manifestKey to an account's vault sharing key,
 // signed by the source machine identity (sign; WriterPublic is its key).
 func SealStoredManifestGrant(ctx context.Context, c StoredManifestGrantClaims, manifestKey []byte, sign func([]byte) []byte) ([]byte, error) {
-	c.Domain, c.Version = storedManifestGrantDomain, 1
+	c.Domain, c.Version = storedManifestGrantDomain, vaultprotocol.FormatVersion
 	if len(manifestKey) != 32 || !validStoredManifestGrantClaims(c) {
 		return nil, ErrInvalid
 	}
@@ -46,7 +50,7 @@ func SealStoredManifestGrant(ctx context.Context, c StoredManifestGrantClaims, m
 	if err != nil {
 		return nil, err
 	}
-	if _, err := parseVaultDelivery(raw, c.WriterPublic, c.Domain, maximumStoredFileKeyBytes); err != nil {
+	if _, err := parseVaultDelivery(raw, c.WriterPublic, c.Domain, storedfiles.MaxSealedKeyBytes); err != nil {
 		return nil, err
 	}
 	return raw, nil
@@ -63,12 +67,15 @@ func OpenStoredManifestGrant(ctx context.Context, raw, authenticatedWriter, shar
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	e, err := parseVaultDelivery(raw, authenticatedWriter, storedManifestGrantDomain, maximumStoredFileKeyBytes)
-	if err != nil || len(e.Ciphertext) != 48 {
+	e, err := parseVaultDelivery(raw, authenticatedWriter, storedManifestGrantDomain, storedfiles.MaxSealedKeyBytes)
+	if err != nil {
+		return nil, err
+	}
+	if len(e.Ciphertext) != 48 {
 		return nil, ErrInvalid
 	}
 	var c StoredManifestGrantClaims
-	if decodeCanonical(e.Claims, maximumStoredFileKeyBytes, &c) != nil || !validStoredManifestGrantClaims(c) ||
+	if decodeCanonical(e.Claims, storedfiles.MaxSealedKeyBytes, &c) != nil || !validStoredManifestGrantClaims(c) ||
 		c.RequestID != requestID || c.ManifestDigest != digest || c.AccountID != accountID ||
 		!bytes.Equal(c.WriterPublic, authenticatedWriter) {
 		return nil, ErrInvalid

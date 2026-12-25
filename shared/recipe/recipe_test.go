@@ -1,9 +1,15 @@
 package recipe
 
 import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 )
 
 func TestParseExamples(t *testing.T) {
@@ -96,7 +102,7 @@ func TestToken(t *testing.T) {
 	if err != nil || back.String() != s || string(back.Auth()) != string(tok.Auth()) {
 		t.Fatalf("parse: %v", err)
 	}
-	if string(tok.Auth()) == string(tok.PrivateKey()) || len(tok.PublicKey()) != 32 || len(AuthHash(tok.Auth())) != 32 {
+	if string(tok.Auth()) == string(tok.PrivateKey()) || len(tok.PublicKey()) != hybridkem.PublicKeySize || len(AuthHash(tok.Auth())) != 32 {
 		t.Fatal("derived values")
 	}
 	var shape *ShapeError
@@ -147,5 +153,30 @@ func TestParseServices(t *testing.T) {
 		if _, err := Parse("lab.jsonc", []byte(c.src)); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want %q", c.src, err, c.want)
 		}
+	}
+}
+
+// testdata/token.json is a token as the console's vault module answers it (console/lib/wasm-boundary.test.ts reads the
+// same file): the secret gives the same auth and public key in every build, or a recipe's machines lose their vaults.
+func TestATokensKeysAreFixed(t *testing.T) {
+	raw, err := os.ReadFile("testdata/token.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want struct {
+		ID        string `json:"id"`
+		Token     string `json:"token"`
+		Auth      []byte `json:"auth"`
+		PublicKey []byte `json:"public_key"`
+	}
+	if err := json.Unmarshal(raw, &want); err != nil {
+		t.Fatal(err)
+	}
+	tok, err := ParseToken(want.Token)
+	if err != nil || tok.ID != want.ID || !bytes.Equal(tok.Auth(), want.Auth) {
+		t.Fatalf("token = %q, %v", tok.ID, err)
+	}
+	if got := tok.PublicKey(); !bytes.Equal(got, want.PublicKey) {
+		t.Fatalf("public key = %s", base64.StdEncoding.EncodeToString(got))
 	}
 }

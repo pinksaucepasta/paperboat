@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 )
 
 // machineKeysPath holds MachineKeys. No container sees this folder: a server that could read the origin key could forge the files
@@ -33,6 +34,9 @@ func LoadMachineKeys() (MachineKeys, error) {
 	}
 	if err := json.Unmarshal(data, &m); err != nil || m.BackupPassphrase == "" || len(m.LockPublic) == 0 || len(m.Origin) == 0 {
 		return MachineKeys{}, errors.New(machineKeysPath + " is damaged; the backups need it")
+	}
+	if len(m.LockPublic) != hybridkem.PublicKeySize {
+		return MachineKeys{}, errors.New(machineKeysPath + " is from an older version of Paperboat, whose backups this version cannot use. Remove this installation and install it again")
 	}
 	return m, nil
 }

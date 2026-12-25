@@ -29,11 +29,10 @@ import (
 )
 
 const (
-	// MaximumRequestBytes bounds a create body: a base64 sealed manifest (storedfiles.MaxSealedManifestBytes) and the ids.
-	MaximumRequestBytes = 32 << 10
+	// MaximumRequestBytes bounds a create body: a base64 sealed manifest (storedfiles.MaxSealedManifestBytes), its key
+	// sealed to two machines (storedfiles.MaxSealedKeyBytes) and the ids.
+	MaximumRequestBytes = 40 << 10
 	MaximumLifetime     = 24 * time.Hour
-	// maximumSealedKeyBytes bounds a list's key sealed to one machine.
-	maximumSealedKeyBytes = 1 << 10
 )
 
 var safeID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,255}$`)
@@ -345,7 +344,7 @@ func listDigest(in RequestInput, transfer serverconfig.FileTransferPolicy) (stri
 		return "", ErrInvalid
 	}
 	for machine, key := range in.SealedKeys {
-		if machine != in.SourceMachineID && machine != in.DestinationMachineID || len(key) == 0 || len(key) > maximumSealedKeyBytes {
+		if machine != in.SourceMachineID && machine != in.DestinationMachineID || len(key) == 0 || len(key) > storedfiles.MaxSealedKeyBytes {
 			return "", ErrInvalid
 		}
 	}
