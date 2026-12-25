@@ -187,7 +187,7 @@ func machineCore(t *testing.T, machine http.HandlerFunc) (*Core, *apiPlatform, *
 	checked := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id, _ := strings.CutPrefix(r.URL.Path, "/v1/inbox-files")
 		id = strings.TrimPrefix(id, "/")
-		operation := map[string]string{http.MethodGet: "read", http.MethodDelete: "delete"}[r.Method]
+		operation := map[string]string{http.MethodGet: "read", http.MethodDelete: "delete", http.MethodPost: "send"}[r.Method]
 		if id == "" {
 			operation = "list"
 		}
@@ -967,5 +967,79 @@ func TestResumePointIgnoresACompleteKeptFile(t *testing.T) {
 	tr.size = 20
 	if n, etag := tr.resumePoint(); n != 10 || etag != `"v1"` {
 		t.Fatalf("a partial file resumes at %d %q", n, etag)
+	}
+}
+
+// The machine sends the files on itself: the app starts them, asks how far they are, and a send the machine lost says so.
+func TestInboxSendStartsAndAsksHowFar(t *testing.T) {
+	var asked []string
+	var mu sync.Mutex
+	c, _, m := machineCore(t, func(w http.ResponseWriter, r *http.Request) {
+		var ask struct {
+			SendID    string `json:"send_id"`
+			MachineID string `json:"machine_id"`
+			Poll      bool   `json:"poll"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&ask); err != nil || ask.MachineID != "mch_2" || len(ask.SendID) < 16 || len(ask.SendID) > 64 {
+			t.Errorf("ask %+v, %v", ask, err)
+		}
+		mu.Lock()
+		asked = append(asked, ask.SendID+strconv.FormatBool(ask.Poll))
+		mu.Unlock()
+		if ask.Poll && strings.HasSuffix(ask.SendID, "fedcba9876543210") {
+			refuse(w, http.StatusNotFound, "not_found_or_forbidden")
+			return
+		}
+		_, _ = io.WriteString(w, `{"state":"sending","sent":3,"size":5}`)
+	})
+	started := call(t, c, "machines.inboxSend", `{"machineId":"mch_1","destinationId":"mch_2","fileIds":["0123456789abcdef","fedcba9876543210"]}`)
+	sendID, _ := started["sendId"].(string)
+	if rows := started["sends"].([]any); sendID == "" || len(rows) != 2 || rows[0].(map[string]any)["state"] != "sending" || rows[0].(map[string]any)["sent"] != float64(3) {
+		t.Fatalf("started %v", started)
+	}
+	polled := call(t, c, "machines.inboxSend", `{"machineId":"mch_1","destinationId":"mch_2","sendId":"`+sendID+`","fileIds":["fedcba9876543210"]}`)
+	if row := polled["sends"].([]any)[0].(map[string]any); polled["sendId"] != sendID || row["state"] != "failed" || row["error"] != "not_found_or_forbidden" {
+		t.Fatalf("polled %v", polled)
+	}
+	if want := []string{sendID + "-0123456789abcdeffalse", sendID + "-fedcba9876543210false", sendID + "-fedcba9876543210true"}; !slices.Equal(asked, want) {
+		t.Fatalf("asked %q", asked)
+	}
+	m.refusal.Store("409 machine_offline")
+	if code := callCode(c, "machines.inboxSend", `{"machineId":"mch_1","destinationId":"mch_2","fileIds":["0123456789abcdef"]}`); code != "machine_offline" {
+		t.Errorf("offline = %q", code)
+	}
+	for _, bad := range []string{`{"machineId":"mch_1","destinationId":"mch_1","fileIds":["0123456789abcdef"]}`, `{"machineId":"mch_1","destinationId":"mch_2","fileIds":[]}`, `{"machineId":"mch_1","destinationId":"mch_2","fileIds":["../x"]}`} {
+		if code := callCode(c, "machines.inboxSend", bad); code != "invalid_request" {
+			t.Errorf("%s = %q", bad, code)
+		}
+	}
+}
+
+// A folder is listed one level at a time and a file in it downloaded by its path there, under the credential to read the folder.
+func TestMachineInboxFolderAndAFileInIt(t *testing.T) {
+	c, p, _ := machineCore(t, func(w http.ResponseWriter, r *http.Request) {
+		switch query := r.URL.Query(); {
+		case r.URL.Path == "/v1/inbox-files":
+			inboxList(w, 1, `{"id":"0123456789abcdef","name":"project","size":0,"received_at":"2026-12-01T10:00:00Z","folder":true,"items":2}`)
+		case query.Has("folder") && query.Get("folder") == "src/a b":
+			inboxList(w, 1, `{"id":"fedcba9876543210","name":"main.go","size":5,"received_at":"2026-12-01T10:00:00Z"}`)
+		case query.Get("path") == "src/a b/main.go":
+			w.Header().Set("Content-Length", "5")
+			_, _ = io.WriteString(w, "hello")
+		default:
+			t.Errorf("asked %s?%s", r.URL.Path, r.URL.RawQuery)
+			refuse(w, http.StatusNotFound, "inbox_file_not_found")
+		}
+	})
+	if row := call(t, c, "machines.inbox", `{"machineId":"mch_1"}`)["items"].([]any)[0].(map[string]any); row["folder"] != true || row["items"] != float64(2) {
+		t.Fatalf("the folder's row = %v", row)
+	}
+	if out := call(t, c, "machines.inboxFolder", `{"machineId":"mch_1","fileId":"0123456789abcdef","path":"src/a b"}`); out["items"].([]any)[0].(map[string]any)["name"] != "main.go" {
+		t.Fatalf("the folder = %v", out)
+	}
+	call(t, c, "machines.inboxDownload", `{"machineId":"mch_1","fileId":"0123456789abcdef","name":"main.go","path":"src/a b/main.go"}`)
+	waitTransfer(t, &p.eventPlatform, "done")
+	if data, err := os.ReadFile(filepath.Join(c.inboxDir(), "main.go")); err != nil || string(data) != "hello" {
+		t.Fatalf("downloaded %q, %v", data, err)
 	}
 }

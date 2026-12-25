@@ -24,6 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
@@ -607,6 +608,54 @@ func (c *Core) deleteOne(s *session, machine *machineInboxStream, machineID stri
 		return nativeFailure(s, machineID, step, err)
 	}
 	return nil
+}
+
+// machineInboxSend has a machine send files and folders of its Inbox to another machine itself, as the console's Send to does. The
+// first call starts them and answers sendId; asked again with it, it says how far those of fileIds are. A send the machine
+// did not answer for is "unknown": asking again tells whether it ever started.
+func (c *Core) machineInboxSend(a arguments) (any, error) {
+	machineID, destination, sendID := a.str("machineId"), a.str("destinationId"), a.str("sendId")
+	ids, _ := a.inboxFileIDs()
+	if machineID == "" || destination == "" || destination == machineID || len(ids) == 0 || len(ids) > connectorprotocol.MaxSharedFiles {
+		return nil, failure("invalid_request", fmt.Sprintf("Choose another machine and 1 to %d files.", connectorprotocol.MaxSharedFiles), nil)
+	}
+	s, err := c.currentSession()
+	if err != nil {
+		return nil, err
+	}
+	poll := sendID != ""
+	if !poll {
+		sendID = uuid.NewString()
+	}
+	const step = "Paperboat could not send this file"
+	sends := make([]map[string]any, 0, len(ids))
+	for chunk := range slices.Chunk(ids, api.MaxMachineInboxBatch) {
+		ctx, cancel := context.WithTimeout(c.lifetime, 30*time.Second)
+		machine, err := c.openMachineInbox(ctx, s, machineID, "send", chunk, step)
+		if err != nil && len(sends) == 0 {
+			cancel()
+			return nil, err
+		}
+		for i, id := range chunk {
+			row := map[string]any{"id": id, "state": "unknown"}
+			if machine != nil && err == nil {
+				state, err := api.SendMachineInboxFile(ctx, machine.http, machineID, machine.credentials[i], sendID+"-"+id, destination, poll)
+				var refused *api.APIError
+				switch {
+				case err == nil:
+					row["state"], row["sent"], row["size"], row["error"] = state.State, state.Sent, state.Size, state.Error
+				case errors.As(err, &refused):
+					row["state"], row["error"] = machinechannel.InboxSendFailed, refused.Code
+				}
+			}
+			sends = append(sends, row)
+		}
+		if machine != nil {
+			machine.close()
+		}
+		cancel()
+	}
+	return map[string]any{"sendId": sendID, "sends": sends}, nil
 }
 
 // teamInboxRequests is every pending request addressed to the user (the console's "Waiting for you"), up to

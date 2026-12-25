@@ -113,6 +113,17 @@ func Entries(root string, limit int) ([]File, int, error) {
 	return files, total, nil
 }
 
+// Those lists the delivered files and folders that have one of these ids, newest first; the others are gone.
+func Those(root string, ids []string) ([]File, error) {
+	inbox, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	defer inbox.Close()
+	files, err := delivered(inbox)
+	return slices.DeleteFunc(files, func(file File) bool { return !slices.Contains(ids, file.ID) }), err
+}
+
 func countItems(inbox *os.Root, name string) int {
 	folder, _, err := sharedfolder.OpenEntry(inbox, name)
 	if err != nil {

@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/sharedfolder"
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
+	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 )
 
 const (
@@ -31,6 +32,7 @@ const (
 	inboxOperationHeader  = "X-Paperboat-Operation-Id"
 	inboxReadCapability   = "inbox.read.v1"
 	inboxDeleteCapability = "inbox.delete.v1"
+	inboxSendCapability   = "inbox.send.v1"
 	inboxListCapability   = "inbox.list.v1"
 	inboxHoldCapability   = "inbox.hold.v1"
 	inboxSizeCapability   = "inbox.size.v1"
@@ -43,13 +45,15 @@ type InboxHandlerConfig struct {
 	// Native serves a client's own end-to-end encrypted stream: list, read, delete. Without it the handler serves the
 	// control plane's route through an edge, which may learn one file's size and have a file held, never a name or a byte.
 	Native bool
+	// Send has the machine send a file or folder on to another machine for a person (Dispatcher.SendInboxFile), Native only.
+	Send func(user, root string, request machinechannel.Request) (machinechannel.InboxSend, string)
 	// Transfers is the spool a file is held in for an app; without it the machine holds none.
 	Transfers    *filetransfer.Service
 	Capabilities CapabilityGate
 }
 
 // NewInboxHandler serves the Paperboat Inbox. On a native stream GET /v1/inbox-files lists it,
-// GET /v1/inbox-files/{id} streams one file and DELETE removes it. Of a folder, GET ?folder={path} lists one level and
+// GET /v1/inbox-files/{id} streams one file, DELETE removes it and POST has this machine send it on to another. Of a folder, GET ?folder={path} lists one level and
 // ?path={path} streams a file in it, under the same credential to read that id. For the control plane HEAD answers a file's size
 // and POST holds a copy in the file-transfer spool for the app the credential names. Each call carries a
 // single-use credential bound to this machine and one operation (and one file); the file is found
@@ -74,6 +78,8 @@ func NewInboxHandler(config InboxHandlerConfig) (http.Handler, error) {
 			capability, class = inboxReadCapability, "inbox_read"
 		case config.Native && request.Method == http.MethodDelete && !listing:
 			capability, class = inboxDeleteCapability, "inbox_delete"
+		case config.Native && request.Method == http.MethodPost && !listing && config.Send != nil:
+			capability, class = inboxSendCapability, "inbox_send"
 		case !config.Native && request.Method == http.MethodHead && !listing:
 			capability, class = inboxSizeCapability, "inbox_size"
 		case !config.Native && request.Method == http.MethodPost && !listing && config.Transfers != nil:
@@ -132,6 +138,10 @@ func NewInboxHandler(config InboxHandlerConfig) (http.Handler, error) {
 		}
 		if request.Method == http.MethodDelete {
 			serveInboxDelete(writer, root, id)
+			return
+		}
+		if class == "inbox_send" {
+			serveInboxSend(writer, request, config, root, id, claims.ActorID)
 			return
 		}
 		if request.Method == http.MethodPost {
@@ -253,6 +263,34 @@ func serveInboxDelete(writer http.ResponseWriter, root, id string) {
 		log.Printf("inbox delete failed: %v", err)
 		rejectInbox(writer, http.StatusInternalServerError, "inbox_unavailable", "delete")
 	}
+}
+
+// serveInboxSend starts sending the file id names to the machine the body names, or says how far that send is.
+func serveInboxSend(writer http.ResponseWriter, request *http.Request, config InboxHandlerConfig, root, id, user string) {
+	var ask struct {
+		SendID    string `json:"send_id"`
+		MachineID string `json:"machine_id"`
+		Poll      bool   `json:"poll"`
+	}
+	if err := json.NewDecoder(io.LimitReader(request.Body, 4<<10)).Decode(&ask); err != nil {
+		rejectInbox(writer, http.StatusBadRequest, "invalid_request", "send")
+		return
+	}
+	state, code := config.Send(user, root, machinechannel.Request{FileID: id, SendID: ask.SendID, MachineID: ask.MachineID, Poll: ask.Poll})
+	if code != "" {
+		status := http.StatusConflict
+		switch code {
+		case "invalid_request":
+			status = http.StatusBadRequest
+		case machinechannel.ErrorInboxFileNotFound, "not_found_or_forbidden":
+			status = http.StatusNotFound
+		}
+		rejectInbox(writer, status, code, "send")
+		return
+	}
+	writer.Header().Set("Content-Type", "application/json")
+	writer.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(writer).Encode(state)
 }
 
 // serveInboxHold copies one Inbox file into the file-transfer spool, held for one app, exactly as an upload for that app

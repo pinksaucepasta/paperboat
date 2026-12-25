@@ -18,8 +18,10 @@ import {
   decideRequest,
   deleteInboxFile,
   fileKeys,
+  inboxNames,
   inboxQuery,
   inboxSize,
+  maxSharedFiles,
   requestsQuery,
   type InboxFile,
   type InboxRequest,
@@ -112,7 +114,10 @@ function MachineInbox({ machineId }: { machineId: string }) {
   const q = useDeferredValue(search.trim().toLowerCase())
   const pages = usePageParam(`files|${q}|${machineId}`)
   const [selected, setSelected] = useShellState<Set<string>>("files/file-list.tsx:selected", new Set())
-  const [deletingSelected, setDeletingSelected] = useShellState("files/file-list.tsx:deletingSelected", false)
+  const [together, setTogether] = useShellState<"share" | "send" | "delete" | null>(
+    "files/file-list.tsx:together",
+    null,
+  )
   const drop = usePageFileDrop()
 
   const offline =
@@ -204,19 +209,39 @@ function MachineInbox({ machineId }: { machineId: string }) {
       ) : (
         <div className="flex flex-col gap-3">
           <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search files" }}>
-            {selectedRows.length > 0 && (
-              <Button
-                variant="secondary"
-                size="lg"
-                className="text-destructive"
-                onClick={() => setDeletingSelected(true)}
-              >
-                <TrashIcon data-icon="inline-start" />
-                Delete {selectedRows.length}
-              </Button>
+            {/* What is selected takes the place of what starts with a new file. */}
+            {selectedRows.length > 0 ? (
+              <>
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  disabled={selectedRows.length > maxSharedFiles}
+                  title={selectedRows.length > maxSharedFiles ? `One link holds at most ${maxSharedFiles}` : undefined}
+                  onClick={() => setTogether("share")}
+                >
+                  <LinkIcon data-icon="inline-start" />
+                  Share {selectedRows.length}
+                </Button>
+                <Button variant="secondary" size="lg" onClick={() => setTogether("send")}>
+                  <PaperPlaneTiltIcon data-icon="inline-start" />
+                  Send {selectedRows.length}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  className="text-destructive"
+                  onClick={() => setTogether("delete")}
+                >
+                  <TrashIcon data-icon="inline-start" />
+                  Delete {selectedRows.length}
+                </Button>
+              </>
+            ) : (
+              <>
+                <ShareFileButton machine={machine} />
+                <SendFilesButton machine={machine} />
+              </>
             )}
-            <ShareFileButton machine={machine} />
-            <SendFilesButton machine={machine} />
           </ListToolbar>
 
           {!(inbox.isError && !inbox.data) && (
@@ -282,11 +307,23 @@ function MachineInbox({ machineId }: { machineId: string }) {
         </div>
       )}
 
+      {together === "share" && selectedRows.length > 0 && (
+        <ShareDialog
+          source={{ kind: "inbox", machine: owner, files: selectedRows.map((row) => row.file) }}
+          onClose={() => setTogether(null)}
+        />
+      )}
+      {together === "send" && selectedRows.length > 0 && (
+        <SendFilesDialog
+          inbox={{ machine: owner, files: selectedRows.map((row) => row.file) }}
+          onClose={() => setTogether(null)}
+        />
+      )}
       <ConfirmAction
-        open={deletingSelected}
-        onOpenChange={setDeletingSelected}
-        title={`Delete ${selectedRows.length} ${selectedRows.some((row) => row.file.folder) ? (selectedRows.length === 1 ? "folder" : "files and folders") : selectedRows.length === 1 ? "file" : "files"}?`}
-        description={`They’re removed from ${owner.alias}’s Inbox. This can’t be undone.`}
+        open={together === "delete" && selectedRows.length > 0}
+        onOpenChange={(open) => setTogether(open ? "delete" : null)}
+        title={`Delete ${inboxNames(selectedRows.map((row) => row.file))}?`}
+        description={`${selectedRows.length === 1 ? "It’s" : "They’re"} removed from ${owner.alias}’s Inbox. This can’t be undone.`}
         action="Delete"
         pending="Deleting…"
         mutation={{
@@ -381,9 +418,9 @@ function FileRow({ row, selected, onSelect }: { row: Row; selected: boolean; onS
             <FolderDialog machine={machine} folder={file} onDownload={download} onClose={() => setDialog(null)} />
           )}
           {dialog === "share" && (
-            <ShareDialog source={{ kind: "inbox", machine, file }} onClose={() => setDialog(null)} />
+            <ShareDialog source={{ kind: "inbox", machine, files: [file] }} onClose={() => setDialog(null)} />
           )}
-          {dialog === "send" && <SendFilesDialog inbox={{ machine, file }} onClose={() => setDialog(null)} />}
+          {dialog === "send" && <SendFilesDialog inbox={{ machine, files: [file] }} onClose={() => setDialog(null)} />}
           <ConfirmAction
             open={dialog === "delete"}
             onOpenChange={(open) => setDialog(open ? "delete" : null)}

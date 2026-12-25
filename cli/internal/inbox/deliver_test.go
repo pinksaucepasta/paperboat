@@ -30,7 +30,7 @@ func TestDeliverCopiesWholeFilesWithoutReplacingExistingOnes(t *testing.T) {
 			t.Fatalf("%s holds %q", path, got)
 		}
 	}
-	listed, err := Files(root)
+	listed, _, err := Entries(root, 10)
 	if err != nil || len(listed) != 2 {
 		t.Fatalf("listing=%v err=%v", listed, err)
 	}

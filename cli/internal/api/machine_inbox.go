@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
+	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
@@ -78,15 +80,15 @@ type MachineInboxAccess struct {
 	Credentials []MachineInboxCredential `json:"credentials"`
 }
 
-// MachineInboxNative is POST /v1/machines/{id}/inbox/native: operation "list" with no files, or "read" or "delete"
-// with up to MaxMachineInboxBatch files. Credentials come back in the order of fileIDs.
+// MachineInboxNative is POST /v1/machines/{id}/inbox/native: operation "list" with no files, or "read", "delete" or
+// "send" with up to MaxMachineInboxBatch files. Credentials come back in the order of fileIDs.
 func (c *Client) MachineInboxNative(ctx context.Context, machineID, operation string, fileIDs []string) (MachineInboxAccess, error) {
 	want := fileIDs
 	if operation == "list" {
 		want = []string{""}
 	}
-	if operation != "list" && operation != "read" && operation != "delete" || operation == "list" && len(fileIDs) != 0 || len(want) == 0 || len(want) > MaxMachineInboxBatch {
-		return MachineInboxAccess{}, fmt.Errorf("name list, or read or delete with 1 to %d files", MaxMachineInboxBatch)
+	if operation != "list" && operation != "read" && operation != "delete" && operation != "send" || operation == "list" && len(fileIDs) != 0 || len(want) == 0 || len(want) > MaxMachineInboxBatch {
+		return MachineInboxAccess{}, fmt.Errorf("name list, or read, delete or send with 1 to %d files", MaxMachineInboxBatch)
 	}
 	if !machineInboxMachineID.MatchString(machineID) {
 		return MachineInboxAccess{}, fmt.Errorf("%w: machine id", ErrMachineInboxInvalid)
@@ -118,7 +120,7 @@ func (c *Client) MachineInboxNative(ctx context.Context, machineID, operation st
 
 // machineInboxCall sends one Inbox operation to the machine's own Inbox routes over h, the native stream to it. A
 // refusal comes back as an *APIError with the machine's code.
-func machineInboxCall(ctx context.Context, h *http.Client, method, machineID string, credential MachineInboxCredential, query url.Values, extra http.Header) (*http.Response, error) {
+func machineInboxCall(ctx context.Context, h *http.Client, method, machineID string, credential MachineInboxCredential, query url.Values, extra http.Header, body io.Reader) (*http.Response, error) {
 	if !machineInboxMachineID.MatchString(machineID) {
 		return nil, fmt.Errorf("%w: machine id", ErrMachineInboxInvalid)
 	}
@@ -130,7 +132,7 @@ func machineInboxCall(ctx context.Context, h *http.Client, method, machineID str
 	if len(query) > 0 {
 		target += "?" + query.Encode()
 	}
-	req, err := http.NewRequestWithContext(ctx, method, target, nil)
+	req, err := http.NewRequestWithContext(ctx, method, target, body)
 	if err != nil {
 		return nil, err
 	}
@@ -170,7 +172,7 @@ func MachineInboxFolder(ctx context.Context, h *http.Client, machineID string, c
 }
 
 func machineInboxListing(ctx context.Context, h *http.Client, machineID string, credential MachineInboxCredential, query url.Values, most int) ([]MachineInboxFile, int, error) {
-	resp, err := machineInboxCall(ctx, h, http.MethodGet, machineID, credential, query, nil)
+	resp, err := machineInboxCall(ctx, h, http.MethodGet, machineID, credential, query, nil, nil)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -220,7 +222,7 @@ func MachineInboxContent(ctx context.Context, h *http.Client, machineID string, 
 	if credential.Path != "" {
 		query = url.Values{"path": {credential.Path}}
 	}
-	resp, err := machineInboxCall(ctx, h, http.MethodGet, machineID, credential, query, extra)
+	resp, err := machineInboxCall(ctx, h, http.MethodGet, machineID, credential, query, extra, nil)
 	if err != nil {
 		return MachineInboxDownload{}, err
 	}
@@ -250,12 +252,31 @@ func DeleteMachineInboxFile(ctx context.Context, h *http.Client, machineID strin
 	if !ValidMachineInboxFileID(credential.FileID) {
 		return fmt.Errorf("%w: file id", ErrMachineInboxInvalid)
 	}
-	resp, err := machineInboxCall(ctx, h, http.MethodDelete, machineID, credential, nil, nil)
+	resp, err := machineInboxCall(ctx, h, http.MethodDelete, machineID, credential, nil, nil, nil)
 	if err != nil {
 		return err
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
 	return resp.Body.Close()
+}
+
+// SendMachineInboxFile has the machine send the file or folder credential names to the machine destination itself, as pb send
+// there; it goes on when the app is gone. sendID names the send: poll asks how far it is and never starts it.
+func SendMachineInboxFile(ctx context.Context, h *http.Client, machineID string, credential MachineInboxCredential, sendID, destination string, poll bool) (machinechannel.InboxSend, error) {
+	ask, err := json.Marshal(map[string]any{"send_id": sendID, "machine_id": destination, "poll": poll})
+	if err != nil || !ValidMachineInboxFileID(credential.FileID) {
+		return machinechannel.InboxSend{}, errors.Join(fmt.Errorf("%w: file id", ErrMachineInboxInvalid), err)
+	}
+	resp, err := machineInboxCall(ctx, h, http.MethodPost, machineID, credential, nil, nil, bytes.NewReader(ask))
+	if err != nil {
+		return machinechannel.InboxSend{}, err
+	}
+	defer resp.Body.Close()
+	var out machinechannel.InboxSend
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<10)).Decode(&out); err != nil || out.State == "" || out.Sent < 0 || out.Size < 0 {
+		return machinechannel.InboxSend{}, errors.Join(fmt.Errorf("%w: the send has no state", ErrMachineInboxInvalid), err)
+	}
+	return out, nil
 }
 
 // ShareMachineInboxFiles makes one share link (a file temporary tunnel) for 1 to 100 files and folders of a machine's Inbox until

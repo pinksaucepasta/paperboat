@@ -309,12 +309,12 @@ type Credential struct {
 }
 
 // Credentials signs, for a client that reaches the machine directly or relayed (the app), single-use credentials: one
-// for the listing ("list"), or one per file ("read", "delete"). It needs no edge route, only an eligible machine.
+// for the listing ("list"), or one per file ("read", "delete", "send" to another machine). It needs no edge route, only an eligible machine.
 func (d *Dispatcher) Credentials(ctx context.Context, operation string, request Request, fileIDs []string) ([]Credential, error) {
 	if operation == "list" {
 		fileIDs = []string{""}
 	}
-	if d == nil || operation != "list" && operation != "read" && operation != "delete" || len(fileIDs) == 0 || len(fileIDs) > MaxCredentials ||
+	if d == nil || operation != "list" && operation != "read" && operation != "delete" && operation != "send" || len(fileIDs) == 0 || len(fileIDs) > MaxCredentials ||
 		strings.TrimSpace(request.ActorID) == "" || strings.TrimSpace(request.MachineID) == "" {
 		return nil, ErrInvalidConfiguration
 	}

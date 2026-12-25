@@ -495,15 +495,30 @@ class ChannelCore implements Core {
   );
 
   @override
+  Future<InboxSends> machineInboxSend(
+    String machineId,
+    List<String> fileIds,
+    String destinationId, {
+    String sendId = '',
+  }) async => InboxSends.fromJson(
+    await _call('machines.inboxSend', {
+      'machineId': machineId,
+      'fileIds': fileIds,
+      'destinationId': destinationId,
+      if (sendId.isNotEmpty) 'sendId': sendId,
+    }),
+  );
+
+  @override
   Future<ShareLink> machineInboxShare(
     String machineId,
-    String fileId, {
+    List<String> fileIds, {
     required String accessMode,
     required int lifetimeHours,
   }) async => ShareLink.fromJson(
     await _call('machines.inboxShare', {
       'machineId': machineId,
-      'fileId': fileId,
+      'fileIds': fileIds,
       'accessMode': accessMode,
       'lifetimeHours': lifetimeHours,
     }),

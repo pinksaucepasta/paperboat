@@ -329,14 +329,17 @@ inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps
   listed as "Not yours".
 - **Tunnel address is not editable** once made. The server patches only `name`, `access_mode` and `expires_at`
   (`TunnelPatchRequest`), so the console renames the tunnel only.
+- **Folders in an Inbox** open in `components/files/folder-tree.tsx`: `@pierre/trees`, loaded with the first folder somebody
+  opens, one level per question to the machine. A folder downloads as a tar, packed on the machine as it is read.
 - **Share a file (drop.new-style) lives on the Files page.**
   Files has "Share a file" next to Send files and "Share link…" in each Inbox row's menu (`components/files/share-dialog.tsx`,
   one dialog for both); the links are temporary tunnels, so Tunnels keeps listing them. The server stays out of the file's
   path: a new file is uploaded into the chosen machine's Inbox over the terminal's encrypted connection
   (`uploadToInbox`, the same as Send files; the machine must host terminals, receive files and serve tunnels), the
-  Inbox file is found by the name the machine published, then `POST /v1/machines/{id}/inbox/{file_id}/share`
-  (`access_mode`, `expires_at`; answers a tunnel or an operation) shares it. "Share link…" on an existing Inbox
-  file calls the same endpoint. The machine serves the one file as a temporary tunnel (inline for HTML, Markdown, PDF, images
+  Inbox file is found by the name the machine published, then `POST /v1/machines/{id}/inbox/share`
+  (`file_ids`, `access_mode`, `expires_at`; answers a tunnel or an operation) shares it. "Share link…" on an existing Inbox
+  file or folder and Share for the selected rows call the same endpoint: one link for up to 100 of them. A folder, or several
+  items, open as a page the machine serves, with a zip of everything. One file is served as a temporary tunnel (inline for HTML, Markdown, PDF, images
   and text, `Content-Disposition: attachment` for the rest; the tunnel ends with the link). Where a new file is hosted is
   `Destination` in the share dialog: machines now, "Team storage" later as one more kind.
 - **Public hostnames** are the console's name for a route plus, for your own domain, its domain

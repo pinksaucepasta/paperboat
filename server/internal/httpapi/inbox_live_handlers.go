@@ -144,7 +144,7 @@ type inboxCredentials interface {
 	Credentials(context.Context, string, inboxdispatch.Request, []string) ([]inboxdispatch.Credential, error)
 }
 
-// userMachineInboxNative gives the app what it needs to list ("list"), read or delete ("read", "delete" with file_ids)
+// userMachineInboxNative gives the app what it needs to list ("list"), read, delete or send on ("read", "delete", "send" with file_ids)
 // a machine's Inbox over its own native stream, direct or relayed and never through an edge: a stream grant on that
 // machine and one single-use Inbox credential per operation, the same the edge route signs.
 func userMachineInboxNative(machines *usermachines.Service, inbox inboxCredentials) http.HandlerFunc {
@@ -159,7 +159,7 @@ func userMachineInboxNative(machines *usermachines.Service, inbox inboxCredentia
 			FileIDs   []string `json:"file_ids"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil || body.Operation == "list" && len(body.FileIDs) != 0 {
-			writeError(w, r, http.StatusBadRequest, "invalid_request", "Name list, or read or delete with file_ids.")
+			writeError(w, r, http.StatusBadRequest, "invalid_request", "Name list, or read, delete or send with file_ids.")
 			return
 		}
 		stream, err := machines.InboxStream(r.Context(), p.User.ID, p.Client.SessionID, r.PathValue("machine_id"))
