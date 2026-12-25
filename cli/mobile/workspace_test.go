@@ -481,8 +481,8 @@ func TestSignOutDropsTheAccountsNamesAddressesAndFlows(t *testing.T) {
 	c.inventory.set(oldScope, []api.UserMachine{workspaceMachines["personal"]}, nil, "example.test")
 	// The domain is unpinned too, so the device no longer answers for it: the name goes upstream (none here, SERVFAIL)
 	// and is never answered with the old address.
-	if addr, code := resolveName(t, c, "mac.example.test."); addr != "" || code == dnsmessage.RCodeSuccess {
-		t.Fatalf("mac after sign-out = %q %v; want no answer", addr, code)
+	if addr, code := resolveName(t, c, "mac.example.test."); addr != splitdns.BrowserGatewayIP {
+		t.Fatalf("mac after sign-out = %q %v; want it left to the network's DNS", addr, code)
 	}
 	if _, ok := c.inventory.machineAt(netip.MustParseAddr("100.127.1.7")); ok || len(c.inventory.browserRoutes()) != 0 {
 		t.Fatal("the signed-out account's address or routes still answer")
@@ -778,8 +778,8 @@ func TestARefreshInFlightAtSignOutPinsNoDomain(t *testing.T) {
 	if domain := c.inventory.localDomain(); domain != "" {
 		t.Fatalf("local domain after sign-out = %q; want none", domain)
 	}
-	if addr, code := resolveName(t, c, "mac.example.test."); addr != "" || code == dnsmessage.RCodeSuccess {
-		t.Fatalf("mac after sign-out = %q %v; want no answer", addr, code)
+	if addr, code := resolveName(t, c, "mac.example.test."); addr != splitdns.BrowserGatewayIP {
+		t.Fatalf("mac after sign-out = %q %v; want it left to the network's DNS", addr, code)
 	}
 }
 

@@ -212,10 +212,6 @@ func (c *Core) NetworkChanged(dnsServers, privateDNS, defaultInterface string, n
 		privateDNS = "private DNS" // never show the user a malformed name; the warning still stands
 	}
 	c.mu.Lock()
-	otherDNS := !slices.Equal(c.dns, servers)
-	if otherDNS { // another network can have a host of its own by a machine's name: every name is asked about again
-		c.dns, c.names = servers, new(sshnames.Checker)
-	}
 	vpn := c.vpn != nil
 	changed := c.privateDNS != privateDNS
 	c.privateDNS = privateDNS
@@ -224,6 +220,11 @@ func (c *Core) NetworkChanged(dnsServers, privateDNS, defaultInterface string, n
 	c.network, c.networkInterface = network, defaultInterface
 	if network != 0 {
 		c.lastNetwork = network
+	}
+	askAgain := replaced || !slices.Equal(c.dns, servers) // two networks can both have their DNS at 192.168.1.1
+	c.dns = servers
+	if askAgain { // another network can have a host of its own by a machine's name
+		c.names = new(sshnames.Checker)
 	}
 	s := c.session
 	c.mu.Unlock()
@@ -243,7 +244,7 @@ func (c *Core) NetworkChanged(dnsServers, privateDNS, defaultInterface string, n
 		if moved {
 			c.TerminalReconnectAll()
 		}
-		if otherDNS && vpn {
+		if askAgain && vpn {
 			_, _, _ = c.refreshInventory(c.lifetime) // the names the VPN answers
 		}
 	}()

@@ -42,12 +42,19 @@ func (c *Core) machineNames(ctx context.Context, s *session, workspace, domain s
 			c.mu.Lock()
 			checker := c.names
 			c.mu.Unlock()
-			return names.WithDomains(checker.Domains(ctx, domain, allowed, aliases(machines), func(ctx context.Context, host string) (bool, error) {
+			checked := checker.Domains(ctx, domain, allowed, aliases(machines), func(ctx context.Context, host string) (bool, error) {
 				if ours, err := client.CheckPrivateName(ctx, host); err != nil || !ours {
 					return false, err
 				}
 				return c.leadsHere(ctx, host)
-			})), refused
+			})
+			c.mu.Lock()
+			moved := c.names != checker
+			c.mu.Unlock()
+			if moved { // these are the last network's answers
+				return c.inventory.lastNames()
+			}
+			return names.WithDomains(checked), refused
 		}
 	}
 	return names, ""

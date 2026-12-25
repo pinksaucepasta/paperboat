@@ -101,6 +101,13 @@ func TestAnInternalNameStaysTheNetworks(t *testing.T) {
 		t.Fatalf("on a network without such a host = %q", addr)
 	}
 	c.NetworkChanged("192.0.2.1", "", "wlan0", 100)
+	first := c.names
+	if c.NetworkChanged("192.0.2.1", "", "wlan0", 100); c.names != first {
+		t.Error("the same network again forgot its answers")
+	}
+	if c.NetworkChanged("192.0.2.1", "", "wlan0", 200); c.names == first {
+		t.Error("another network with its DNS at the same address kept the last one's answers")
+	}
 	networkDNS(t, c, name) // that network's server
 	call(t, c, "machines.list", "{}")
 	if addr, _ := resolveName(t, c, name+"."); addr != "10.0.0.5" {
