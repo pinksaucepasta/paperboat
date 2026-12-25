@@ -23,7 +23,9 @@ import (
 	"github.com/getsentry/sentry-go"
 	"github.com/google/uuid"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/shared/storedfiles"
 )
 
 func recoverer(logger *slog.Logger, next http.Handler) http.Handler {
@@ -145,10 +147,17 @@ func acceptsEventStream(r *http.Request) bool {
 func bodyLimit(limit int64, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requestLimit := limit
-		if strings.HasPrefix(r.URL.Path, "/v1/environment-") || strings.Contains(r.URL.Path, "/environment-manifests/") {
+		if strings.HasPrefix(r.URL.Path, "/v1/environment/teams/") && strings.HasSuffix(r.URL.Path, "/rotate") {
+			requestLimit = int64(environment.MaximumVaultTeamRotateBodyBytes())
+		} else if strings.HasPrefix(r.URL.Path, "/v1/environment-") || strings.Contains(r.URL.Path, "/environment-manifests/") {
 			requestLimit = 3 << 20
 		} else if strings.HasPrefix(r.URL.Path, "/v1/environment/") {
 			requestLimit = 2 << 20
+		} else if strings.Contains(r.URL.Path, "/recording-key") || strings.Contains(r.URL.Path, "/recipes") || strings.Contains(r.URL.Path, "/env-vaults") {
+			requestLimit = 4 << 20 // a key sealed to 1,000 people or machines; each route has its own lower bound
+		}
+		if strings.HasPrefix(r.URL.Path, "/v1/team-inbox/") {
+			requestLimit = storedfiles.MaxMetadataBytes // the parts and 128 machines' keys of files that wait
 		}
 		if r.Body != nil && requestLimit > 0 {
 			r.Body = http.MaxBytesReader(w, r.Body, requestLimit)

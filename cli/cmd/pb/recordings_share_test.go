@@ -26,11 +26,11 @@ func TestRecordingsShareMakesShowsChangesAndStopsALink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sealedKey, err := irecording.SealDataKey(team.PublicKey().Bytes(), id, 1, dataKey)
+	sealedKey, err := irecording.SealDataKey(team.Public, id, 1, dataKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	name, err := irecording.SealName(team.PublicKey().Bytes(), id, 1, "deploy box")
+	name, err := irecording.SealName(team.Public, id, 1, "deploy box")
 	if err != nil {
 		t.Fatal(err)
 	}

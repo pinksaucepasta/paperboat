@@ -1,7 +1,6 @@
 package teaminbox
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"testing"
@@ -9,6 +8,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 )
 
@@ -16,7 +16,7 @@ import (
 // in through its SSO. A sign-in that runs out ends nothing: the send goes on after it.
 func TestPostgresStoredSendIsForTheTeamsMembersOfNow(t *testing.T) {
 	f := newStoredFixture(t)
-	key := bytes.Repeat([]byte{3}, 32)
+	key := hybridkemtest.Public(3)
 	f.s.sharingKeys = func(context.Context, *db.Tx, []string) (map[string][]byte, error) {
 		return map[string][]byte{f.sender: key}, nil
 	}

@@ -18,7 +18,7 @@ writes recipe files, or point a file at it with `"$schema"`. Change it with the 
 `pbr_<id>_<secret>`: `id` 10 and `secret` 52 lowercase base32 characters (32 random bytes), 67
 characters in all. The creator's computer makes it (`recipe.NewToken`); the server never sees the
 secret. `Token.Auth()` (HKDF-SHA256 "paperboat recipe auth") is sent to the server, which stores
-`sha256(auth)`; `Token.PrivateKey()` (HKDF "paperboat recipe key", X25519) never leaves the
+`sha256(auth)`; `Token.PrivateKey()` (HKDF "paperboat recipe key v2", a `shared/hybridkem` key) never leaves the
 device, and vault keys are wrapped to `Token.PublicKey()`. Rotate keeps the `id` and changes the
 secret.
 
@@ -43,7 +43,7 @@ or the team id. Errors use the server envelope `{"error": {"code", "message", "d
 | `DELETE /v1/workspaces/{ws}/env-vaults/{name}` | as create | — | 204 |
 | `POST /v1/auth/recipe-sessions` | anyone with the token | `{token_id, auth, client_label, device_type: "desktop"\|"server"\|"container", os}` | CLI token set + `account_id` (the recipe's account, owner of its machines) + `recipe: {id, name, revision, workspace, recipe}` |
 | `GET /v1/recipe-machine` | a recipe session (bearer) | — | `{id, name, revision, recipe, vaults: [{name, key_epoch, revision, envelope, wrapped}], machine_key?}` |
-| `PUT /v1/recipe-machine/apply` | a paired recipe session | `{revision, sections: {env\|config\|tunnel: any}, public_key?}` (the machine's own X25519 key; rotate seals the new recipe key to it) | 204 |
+| `PUT /v1/recipe-machine/apply` | a paired recipe session | `{revision, sections: {env\|config\|tunnel: any}, public_key?}` (the machine's own `shared/hybridkem` key; rotate seals the new recipe key to it) | 204 |
 
 ```text
 Recipe  {id, name, workspace, revision, token ("pbr_<id>_…"), source, recipe (canonical),
@@ -98,9 +98,9 @@ been offline that long (cancelled while it is online; the server checks every mi
 ## Vault crypto
 
 `wrapped`, `sealed` and `envelope` bytes have one format, implemented once in `vault.go` (CLI,
-daemon and the browser's `cli/cmd/environmentvault-wasm`): a vault key is wrapped to an X25519 key
-(recipe `public_key`, account ENV sharing key) with HPKE base mode DHKEM(X25519)/HKDF-SHA256/AES-256-GCM
-(`enc || ciphertext`, info `RecipientInfo(vault, "recipe:<token_id>" | "account:<id>")`), or to a
+daemon and the browser's `cli/cmd/environmentvault-wasm`): a vault key is wrapped to a public key
+(recipe `public_key`, account ENV sharing key) with `shared/hybridkem`: HPKE with the post-quantum hybrid
+MLKEM768-X25519 (`enc || ciphertext`, info `RecipientInfo(vault, "recipe:<token_id>" | "account:<id>")`), or to a
 team's ENV key with AES-256-GCM; values are one JSON object sealed with AES-256-GCM under the vault key.
 
 Removing access never re-keys (user rule 2026-11-16): revoking a recipe stops its token, revokes its

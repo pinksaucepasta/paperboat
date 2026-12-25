@@ -102,13 +102,30 @@ test("the terminal module starts a connection of every kind the console opens", 
   expect(await connect({ mode: "other" as never })).toMatchObject({ error: "invalid_request" })
 })
 
+// One token with its keys: shared/recipe/recipe_test.go derives the same keys from its secret.
+const recipeToken = JSON.parse(
+  readFileSync(join(import.meta.dir, "../../shared/recipe/testdata/token.json"), "utf8"),
+) as Record<"id" | "token" | "auth" | "public_key", string>
+
+test("the vault module makes a recipe token with the vault locked, and a rotate keeps its id", async () => {
+  const make = async (token_id?: string) =>
+    (JSON.parse(await vault(JSON.stringify({ action: "recipe-token", token_id }))) as { data: typeof recipeToken }).data
+  const first = await make()
+  expect(Object.keys(first).sort()).toEqual(Object.keys(recipeToken).sort())
+  expect(first.token).toMatch(/^pbr_[a-z2-7]{10}_[a-z2-7]{52}$/)
+  expect(first.token.length).toBe(recipeToken.token.length)
+  expect(atob(first.auth).length).toBe(atob(recipeToken.auth).length)
+  expect(atob(first.public_key).length).toBe(atob(recipeToken.public_key).length)
+  const next = await make(first.id)
+  expect(next.id).toBe(first.id)
+  expect(next.token).not.toBe(first.token)
+})
+
 test("the vault module makes a recording key from the console's request and answers in base64url", async () => {
-  const pair = (await crypto.subtle.generateKey({ name: "X25519" }, true, ["deriveBits"])) as CryptoKeyPair
-  const sharing = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey))
   const request = recordingVaultRequest({
     action: "recording-key-create",
     team_id: "team-check",
-    viewers: [{ account_id: "user_check", sharing_public_key: toBase64(sharing) }],
+    viewers: [{ account_id: "user_check", sharing_public_key: recipeToken.public_key }],
   })
   const reply = JSON.parse(await vault(JSON.stringify(request))) as {
     data?: { key: { generation: number; public_key: string }; grants: { account_id: string; sealed: string }[] }
@@ -117,7 +134,7 @@ test("the vault module makes a recording key from the console's request and answ
   expect(reply.error).toBeUndefined()
   expect(reply.data?.key.generation).toBe(1)
   expect(reply.data?.grants.map((grant) => grant.account_id)).toEqual(["user_check"])
-  expect(reply.data?.key.public_key).toMatch(/^[A-Za-z0-9_-]{43}$/)
+  expect(reply.data?.key.public_key).toMatch(/^[A-Za-z0-9_-]{1622}$/)
 })
 
 test("the vault module takes a segment file as base64url inside the one JSON request", async () => {

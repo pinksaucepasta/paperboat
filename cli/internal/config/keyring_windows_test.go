@@ -616,7 +616,7 @@ func TestWindowsPasswordVaultDPAPIBounds(t *testing.T) {
 	if err != nil || actual != value {
 		t.Fatalf("rejected write changed authoritative record: %v", err)
 	}
-	for _, other := range []string{"ordinary-auth", ref + "x", "environment-password-vault-v1-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"} {
+	for _, other := range []string{"ordinary-auth", ref + "x", "environment-password-vault-v2-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"} {
 		if windowsSecretMaxBytes(other) != windowsCredentialBlobMaxBytes {
 			t.Fatal("noncanonical reference received expanded allowance")
 		}

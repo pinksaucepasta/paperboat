@@ -48,8 +48,8 @@ materialized values encrypted to their own recipient identity, never personal/te
 
 ### ENV host-recipient custody
 
-Native hosts retain the approved OS/systemd secure-store paths for the dedicated X25519 ENV
-recipient. Portable OCI hosts (including Docker and Podman) and Firecracker guests use the
+Native hosts retain the approved OS/systemd secure-store paths for the dedicated ENV
+recipient key (HPKE with the post-quantum hybrid MLKEM768-X25519, `shared/hybridkem`). Portable OCI hosts (including Docker and Podman) and Firecracker guests use the
 runtime's default writable state instead: a domain-separated key derived from the local machine
 identity seals a separate recipient key in an authenticated AES-GCM envelope at
 `environment/host-key.sealed`. The recipient private key is never accepted from an environment

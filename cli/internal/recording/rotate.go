@@ -2,11 +2,11 @@ package recording
 
 import (
 	"bytes"
-	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
 
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
@@ -14,7 +14,7 @@ import (
 // halves, the signature and the sealed previous bundle go to the server; Bundle is the new private half, for
 // sealing the new generation to members, and the caller clears it.
 type Rotation struct {
-	PublicKey         []byte // X25519
+	PublicKey         []byte
 	SigningPublicKey  []byte // Ed25519
 	ResetPublicKey    []byte // carried over from generation N: the owner's ENV writer key, pinned by machines
 	RotationSignature []byte // by generation N's signing key: the only thing a machine accepts the new key for
@@ -25,10 +25,10 @@ type Rotation struct {
 // Rotate makes generation current+1. A machine follows it only because the signature verifies under the signing
 // key of the generation it pinned (wire.VerifyRotation), never because the server says so.
 func Rotate(teamID string, current int64, old Bundle, resetPublic []byte) (Rotation, error) {
-	if teamID == "" || current < 1 || len(old.Private) != 32 || len(old.Signing) != ed25519.PrivateKeySize {
+	if teamID == "" || current < 1 || len(old.Private) != hybridkem.PrivateKeySize || len(old.Signing) != ed25519.PrivateKeySize {
 		return Rotation{}, ErrInvalid
 	}
-	private, err := ecdh.X25519().GenerateKey(rand.Reader)
+	private, public, err := newKeyPair()
 	if err != nil {
 		return Rotation{}, err
 	}
@@ -36,20 +36,26 @@ func Rotate(teamID string, current int64, old Bundle, resetPublic []byte) (Rotat
 	if err != nil {
 		return Rotation{}, err
 	}
-	public := private.PublicKey().Bytes()
 	previous, err := SealBundle(public, teamID, current, old)
 	if err != nil {
 		clear(signing)
 		return Rotation{}, err
 	}
 	signature := ed25519.Sign(old.Signing, wire.RotationMessage(teamID, current+1, public, signingPublic, resetPublic))
-	return Rotation{PublicKey: public, SigningPublicKey: signingPublic, ResetPublicKey: resetPublic, RotationSignature: signature, SealedPrevious: previous, Bundle: Bundle{Private: private.Bytes(), Signing: signing}}, nil
+	return Rotation{PublicKey: public, SigningPublicKey: signingPublic, ResetPublicKey: resetPublic, RotationSignature: signature, SealedPrevious: previous, Bundle: Bundle{Private: private, Signing: signing}}, nil
+}
+
+func newKeyPair() (private, public []byte, err error) {
+	if private, err = hybridkem.NewPrivateKey(); err == nil {
+		public, err = hybridkem.PublicKey(private)
+	}
+	return private, public, err
 }
 
 // CreateKey makes generation 1 of a workspace's recording key and seals its bundle to every viewer with a vault, for the
 // CLI and the console's vault worker. It needs only their public sharing keys; the private halves are forgotten here.
 func CreateKey(scope string, viewers []wire.Viewer) (wire.KeyCreate, error) {
-	private, err := ecdh.X25519().GenerateKey(rand.Reader)
+	private, public, err := newKeyPair()
 	if err != nil {
 		return wire.KeyCreate{}, err
 	}
@@ -57,7 +63,7 @@ func CreateKey(scope string, viewers []wire.Viewer) (wire.KeyCreate, error) {
 	if err != nil {
 		return wire.KeyCreate{}, err
 	}
-	bundle := Bundle{Private: private.Bytes(), Signing: signing}
+	bundle := Bundle{Private: private, Signing: signing}
 	defer clear(bundle.Private)
 	defer clear(bundle.Signing)
 	var grants []wire.Grant
@@ -74,7 +80,7 @@ func CreateKey(scope string, viewers []wire.Viewer) (wire.KeyCreate, error) {
 	if scope == "" || len(grants) == 0 {
 		return wire.KeyCreate{}, ErrInvalid
 	}
-	return wire.KeyCreate{Key: wire.Key{Generation: 1, PublicKey: private.PublicKey().Bytes(), SigningPublicKey: signingPublic}, Grants: grants}, nil
+	return wire.KeyCreate{Key: wire.Key{Generation: 1, PublicKey: public, SigningPublicKey: signingPublic}, Grants: grants}, nil
 }
 
 // ErrNoKey says the team has no recording key yet: generation 1 is created when the first recording starts,
@@ -162,7 +168,7 @@ func ResetKey(writerSeed []byte, teamID string, state wire.KeyState) (wire.KeyCr
 	if len(viewers) == 0 {
 		return wire.KeyCreate{}, ErrInvalid
 	}
-	private, err := ecdh.X25519().GenerateKey(rand.Reader)
+	private, public, err := newKeyPair()
 	if err != nil {
 		return wire.KeyCreate{}, err
 	}
@@ -170,11 +176,11 @@ func ResetKey(writerSeed []byte, teamID string, state wire.KeyState) (wire.KeyCr
 	if err != nil {
 		return wire.KeyCreate{}, err
 	}
-	bundle := Bundle{Private: private.Bytes(), Signing: signing}
+	bundle := Bundle{Private: private, Signing: signing}
 	defer clear(bundle.Private)
 	defer clear(bundle.Signing)
 	generation := state.Key.Generation + 1
-	key := wire.Key{Generation: generation, PublicKey: private.PublicKey().Bytes(), SigningPublicKey: signingPublic, ResetPublicKey: state.Key.ResetPublicKey}
+	key := wire.Key{Generation: generation, PublicKey: public, SigningPublicKey: signingPublic, ResetPublicKey: state.Key.ResetPublicKey}
 	key.ResetSignature = ed25519.Sign(writer, wire.ResetMessage(teamID, generation, key.PublicKey, key.SigningPublicKey, key.ResetPublicKey))
 	grants := make([]wire.Grant, 0, len(viewers))
 	for _, viewer := range viewers {

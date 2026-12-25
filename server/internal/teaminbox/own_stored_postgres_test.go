@@ -1,12 +1,11 @@
 package teaminbox
 
 import (
-	"crypto/ecdh"
-	"crypto/rand"
 	"errors"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 )
@@ -17,11 +16,11 @@ func TestPostgresStoredForOneselfWhileOffline(t *testing.T) {
 	mine := "own_" + f.destination
 	f.exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,configured_capabilities,observed_capabilities)
  VALUES($1,$2,$3,'linux','amd64','/workspace','offline','occupied',false,ARRAY['file_receive'],ARRAY['file_receive'])`, mine, f.sender, "env_"+mine)
-	host, err := ecdh.X25519().GenerateKey(rand.Reader)
+	host, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.exec(`INSERT INTO paperboat.environment_vault_hosts(machine_id,account_id,installation_generation,host_key_generation,host_public) VALUES($1,$2,1,1,$3)`, mine, f.sender, host.PublicKey().Bytes())
+	f.exec(`INSERT INTO paperboat.environment_vault_hosts(machine_id,account_id,installation_generation,host_key_generation,host_public) VALUES($1,$2,1,1,$3)`, mine, f.sender, host.Public)
 	in := f.input()
 	in.DestinationMachineID = mine
 

@@ -2,22 +2,23 @@ package main
 
 import (
 	"context"
-	"crypto/ecdh"
 	"crypto/ed25519"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/recording"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
 func sharingPublic(t *testing.T, e *engine) string {
 	t.Helper()
-	private, err := ecdh.X25519().NewPrivateKey(e.keys.SharingPrivate)
+	private, err := hybridkemtest.KeyOf(e.keys.SharingPrivate)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return encoded(private.PublicKey().Bytes())
+	return encoded(private.Public)
 }
 
 func secondVault(t *testing.T, account string) (*engine, vaultState) {
@@ -320,7 +321,7 @@ func TestRecordingKeyResetIsSignedByTheOwnersWriterKey(t *testing.T) {
 	next.SigningPublicKey, _ = decode(key["signing_public_key"].(string))
 	next.ResetPublicKey, _ = decode(key["reset_public_key"].(string))
 	next.ResetSignature, _ = decode(key["reset_signature"].(string))
-	previous := wire.Key{Generation: 1, PublicKey: make([]byte, 32), SigningPublicKey: make([]byte, 32), ResetPublicKey: resetPublic}
+	previous := wire.Key{Generation: 1, PublicKey: make([]byte, hybridkem.PublicKeySize), SigningPublicKey: make([]byte, 32), ResetPublicKey: resetPublic}
 	if key["generation"] != int64(2) || !wire.VerifyReset("team-one", previous, next) || wire.VerifyRotation("team-one", previous, next) {
 		t.Fatalf("the reset is not a reset successor signed by the owner's writer key: %+v", key)
 	}

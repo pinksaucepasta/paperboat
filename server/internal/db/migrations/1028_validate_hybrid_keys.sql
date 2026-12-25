@@ -1,0 +1,19 @@
+-- +goose Up
+-- The checks of 1023 to 1026.
+SET LOCAL lock_timeout = '5s';
+ALTER TABLE paperboat.environment_password_vaults VALIDATE CONSTRAINT environment_password_vaults_envelope_check;
+ALTER TABLE paperboat.environment_vault_hosts VALIDATE CONSTRAINT environment_vault_hosts_host_public_check;
+ALTER TABLE paperboat.environment_vault_team_grants VALIDATE CONSTRAINT environment_vault_team_grants_recipient_sharing_public_check, VALIDATE CONSTRAINT environment_vault_team_grants_envelope_check;
+ALTER TABLE paperboat.recording_keys VALIDATE CONSTRAINT recording_keys_public_key_check;
+ALTER TABLE paperboat.recording_key_grants VALIDATE CONSTRAINT recording_key_grants_recipient_sharing_public_check;
+ALTER TABLE paperboat.session_recordings VALIDATE CONSTRAINT session_recordings_command_sealed_check, VALIDATE CONSTRAINT session_recordings_name_sealed_check, VALIDATE CONSTRAINT session_recordings_key_sealed_check;
+ALTER TABLE paperboat.recording_shares VALIDATE CONSTRAINT recording_shares_secret_sealed_check, VALIDATE CONSTRAINT recording_shares_name_sealed_check;
+ALTER TABLE paperboat.environment_named_vault_wraps VALIDATE CONSTRAINT environment_named_vault_wraps_wrapped_check;
+ALTER TABLE paperboat.recipe_vault_wraps VALIDATE CONSTRAINT recipe_vault_wraps_wrapped_check;
+ALTER TABLE paperboat.recipe_machine_keys VALIDATE CONSTRAINT recipe_machine_keys_sealed_check;
+ALTER TABLE paperboat.team_inbox_requests VALIDATE CONSTRAINT team_inbox_requests_sealed_keys_check;
+ALTER TABLE paperboat.team_inbox_manifest_grants VALIDATE CONSTRAINT team_inbox_manifest_grants_sharing_public_check, VALIDATE CONSTRAINT team_inbox_manifest_grants_sealed_check;
+
+-- +goose Down
+-- Forward only (zero users).
+SELECT 1;

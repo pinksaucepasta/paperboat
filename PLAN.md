@@ -1362,7 +1362,7 @@ later, one existing command each.
 - **Token:** `pbr_<id>_<secret>`, `id` 10 and `secret` 52 lowercase base32 characters (32 random
   bytes); fixed shape for secret scanning. The device derives two values with HKDF-SHA256:
   `auth = HKDF(secret, "paperboat recipe auth")`, sent to the server, which stores only
-  SHA-256(auth); and `key = HKDF(secret, "paperboat recipe key")`, an X25519 private key that
+  SHA-256(auth); and `key = HKDF(secret, "paperboat recipe key v2")`, a hybrid (MLKEM768-X25519) private key that
   never leaves the device. The server can admit a machine but can never decrypt a vault.
 - **Tags and reach:** pairing creates the machine under the creator's account in the recipe's
   workspace and adds it to the recipe's tags in the policy (one policy version, author "recipe

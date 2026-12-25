@@ -15,6 +15,7 @@ const sections = [
   ["servers", "What our servers see"],
   ["keys", "Keys and identity"],
   ["env", "ENV values"],
+  ["waiting", "Files for an offline machine"],
   ["signin", "Sign-in, sessions and tokens"],
   ["access", "Access and revocation"],
   ["threats", "Threat model"],
@@ -40,7 +41,7 @@ const readers = [
   [
     "Files sent to an offline machine",
     "Yes",
-    "The two machines. The encrypted parts wait in your team's storage bucket. Our server sees the exact total size and file count of a stored transfer and whether it was delivered, never file names or per-file data.",
+    "The two machines. The encrypted parts wait in your team's storage bucket. Our server sees the number of files, the exact size of each and whether they were delivered, never names or contents.",
   ],
   ["Private access to ports", "Yes", "The two machines, including the trusted HTTPS names."],
   [
@@ -104,13 +105,18 @@ const crypto = [
   ],
   [
     "ENV values",
-    "AES-256-GCM on your machine. Vault keys wrapped with HPKE (DHKEM X25519, HKDF-SHA256, AES-256-GCM). Password unlocking uses argon2id (t=3, 64 MiB, p=4).",
-    "Your vault keys live on your machines. Each machine gets values encrypted to its own X25519 key.",
+    "AES-256-GCM on your machine. Vault keys wrapped with HPKE and a post-quantum hybrid key (ML-KEM-768 with X25519, HKDF-SHA256, AES-256-GCM). Password unlocking uses argon2id (t=3, 64 MiB, p=4).",
+    "Your vault keys live on your machines. Each machine gets values encrypted to its own key.",
   ],
   [
     "Recordings (terminals and exec)",
-    "One data key per recording. Segments are compressed and encrypted with AES-256-GCM. The data key is sealed with HPKE (X25519) to your recording key or your team's.",
+    "One data key per recording. Segments are compressed and encrypted with AES-256-GCM. The data key is sealed with HPKE to your recording key or your team's, with the same post-quantum hybrid as ENV keys.",
     "The data key never reaches our server. The recording stays on the machine, and for a team also in its own S3-compatible bucket.",
+  ],
+  [
+    "Files waiting for an offline machine",
+    "One key per transfer for the contents, and one derived from it for the file names. The sender encrypts both with AES-256-GCM, then seals the contents key with HPKE to each machine of the person who gets them, with the same post-quantum hybrid as ENV keys.",
+    "Only the receiving person's machines can open the contents. The sender and the receiver can also see the file names in the web console, after unlocking their ENV vault there. The encrypted parts are in your team's own S3 bucket.",
   ],
   [
     "Public tunnels, custom domains",
@@ -131,7 +137,7 @@ const seen = [
   "Audit events: who did what, when, from which IP and program, with what result",
   "Names of ENV variables, and who may receive them",
   "Files sent to an online machine: their names, sizes and hashes. For a teammate's machine we keep them until 30 days after the request ends",
-  "Files waiting for an offline machine: the exact total size and file count, and delivery state",
+  "Files waiting for an offline machine: how many, the exact size of each, a hash of each encrypted part, and delivery state",
   "A machine's Inbox, when the console opens it: file names, sizes and times. When you download a file there, the file itself passes through our servers. We store neither",
   "Ports, hosts and subnets you publish, and their names. After a LAN scan: the addresses, MAC addresses, names and service types it found",
   "Config sync: which repository, and the paths of files that were skipped or are in conflict. Never their contents",
@@ -149,7 +155,7 @@ const unseen = [
   "ENV values, your vault password and your recovery code",
   "Any machine's private key",
   "Recording contents",
-  "Names, sizes and hashes of files sent to an offline machine",
+  "Names and contents of files sent to an offline machine",
   "Console inspector captures",
 ]
 
@@ -396,8 +402,10 @@ const faq = [
           </p>
           <p>
             That connection agrees its keys with a post-quantum method (ML-KEM-768) together with X25519. Someone who
-            records your terminals or files today should not be able to read them later with a quantum computer. ENV
-            values, recordings and other stored data do not use a post-quantum method yet.
+            records your terminals or files today should not be able to read them later with a quantum computer. The keys
+            to ENV values, recordings, recipes and files waiting for an offline machine are sealed with the same two
+            methods together. Signatures are Ed25519, which is not post-quantum: forging one needs a quantum computer at
+            that time, not a recording from today.
           </p>
         </div>
       </section>
@@ -407,8 +415,8 @@ const faq = [
         <div class="prose">
           <p>
             <a href="/features/env/">ENV</a> values are encrypted on your machine with AES-256-GCM before they are
-            uploaded. Vault keys are wrapped with HPKE (DHKEM X25519, HKDF-SHA256, AES-256-GCM). Password unlocking uses
-            argon2id with t=3, 64 MiB and p=4.
+            uploaded. Vault keys are wrapped with HPKE and a post-quantum hybrid key (ML-KEM-768 with X25519, HKDF-SHA256,
+            AES-256-GCM). Password unlocking uses argon2id with t=3, 64 MiB and p=4.
           </p>
           <p>
             Our server stores ciphertext and has no decrypt API. Neither your vault password nor your recovery code is
@@ -416,13 +424,38 @@ const faq = [
             machine access, your device seals the key to the public key our server lists for them.
           </p>
           <p>
-            A machine gets only the selected values, encrypted to its own X25519 key. It never receives your personal or
+            A machine gets only the selected values, encrypted to its own key. It never receives your personal or
             team keys. Unlocked keys are kept in the OS credential store. On a headless Linux server they stay in memory
             for 15 minutes and are never written to disk.
           </p>
           <p>
             Rotating keys after you remove a machine stops it from reading anything new. It cannot make that machine
             forget values it already had, so change those secrets at their source too.
+          </p>
+        </div>
+      </section>
+
+      <section id="waiting" aria-labelledby="waiting-title">
+        <h2 class="h2" id="waiting-title">Files for an offline machine</h2>
+        <div class="prose">
+          <p>
+            Files you send to a teammate's machine that is offline can wait for it in an S3 bucket your team connected
+            itself. Our service has no storage of its own for them. Without a bucket nothing is stored, and
+            <code>pb send</code> says that the machine is offline. A send to your own offline machine is not stored on
+            our service either.
+          </p>
+          <p>
+            Your machine encrypts the files before it uploads them. Each transfer has its own key, sealed to each machine
+            of the person who gets it. Neither the bucket's provider nor we can read the files. Our server knows the
+            number of files, the exact size of each and whether they were delivered, never names or contents.
+          </p>
+          <p>
+            The encrypted parts are deleted after delivery, when the files are declined, or when access ends. A
+            transfer that is not delivered within 30 days expires, and its parts are then deleted.
+          </p>
+          <p>
+            A self-hosted server can use the storage its admin set up, also for a personal workspace. Files for your own
+            phone wait on the computer that sent them, for up to 7 days, until the phone collects them.
           </p>
         </div>
       </section>

@@ -52,7 +52,7 @@ func TestPostgresSavingABucketTellsTheTeamsMachines(t *testing.T) {
 	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, team, owner)
 	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES('bw-'||$1,$1,'active','team-pro',4,now()-interval '1 hour',now()+interval '1 hour')`, team)
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,owner_team_id) VALUES($1,$2,$1,'prod','linux','amd64','/w','online','occupied',true,$3)`, machine, owner, team)
-	exec(`INSERT INTO paperboat.recording_keys(team_id,generation,public_key,signing_public_key,created_by) VALUES($1,1,decode(repeat('01',32),'hex'),decode(repeat('02',32),'hex'),$2)`, team, owner)
+	exec(`INSERT INTO paperboat.recording_keys(team_id,generation,public_key,signing_public_key,created_by) VALUES($1,1,decode(repeat('01',1216),'hex'),decode(repeat('02',32),'hex'),$2)`, team, owner)
 	topic := func() (generation int64) {
 		_ = store.SQL().QueryRowContext(ctx, `SELECT coalesce((SELECT generation FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='recording_policy'),0)`, machine).Scan(&generation)
 		return generation

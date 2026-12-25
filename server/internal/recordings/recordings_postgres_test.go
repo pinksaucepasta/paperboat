@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
@@ -73,7 +74,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	users := []string{f.owner, f.admin, f.member, f.bo}
 	for _, u := range users {
-		f.sharing[u] = random(t, 32)
+		f.sharing[u] = random(t, hybridkem.PublicKeySize)
 	}
 	f.exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) SELECT u,u,u||'@example.test','active' FROM unnest($1::text[]) u`, users)
 	f.exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, f.team, f.owner)
@@ -155,7 +156,7 @@ func newKey(t *testing.T, team string, gen int64, previous ed25519.PrivateKey) (
 	if err != nil {
 		t.Fatal(err)
 	}
-	k := recording.Key{Generation: gen, PublicKey: random(t, 32), SigningPublicKey: pub}
+	k := recording.Key{Generation: gen, PublicKey: random(t, hybridkem.PublicKeySize), SigningPublicKey: pub}
 	if previous != nil {
 		k.RotationSignature = ed25519.Sign(previous, recording.RotationMessage(team, gen, k.PublicKey, k.SigningPublicKey, k.ResetPublicKey))
 	}
@@ -319,7 +320,7 @@ func TestPostgresRecordingsEndToEnd(t *testing.T) {
 	if ks, err := f.s.KeyState(f.ctx, f.bo, f.team); err != nil || ks.MyKey != nil {
 		t.Fatalf("member without a grant KeyState.MyKey = %+v, %v", ks.MyKey, err)
 	}
-	f.sharing[f.member] = random(t, 32) // the member reset their vault: the old copy no longer opens
+	f.sharing[f.member] = random(t, hybridkem.PublicKeySize) // the member reset their vault: the old copy no longer opens
 	if _, err := f.s.Replay(f.ctx, f.member, recID, f.native()); !errors.Is(err, ErrKeyPending) {
 		t.Fatalf("stale copy = %v", err)
 	}
@@ -601,7 +602,7 @@ func TestPostgresRecordingKeyResetIsTheOwnersAndLeavesOldRecordingsUnreadable(t 
 	}
 	reset := func(signer ed25519.PrivateKey) recording.Key {
 		pub, _, _ := ed25519.GenerateKey(rand.Reader)
-		k := recording.Key{Generation: 2, PublicKey: random(t, 32), SigningPublicKey: pub, ResetPublicKey: ownerPub}
+		k := recording.Key{Generation: 2, PublicKey: random(t, hybridkem.PublicKeySize), SigningPublicKey: pub, ResetPublicKey: ownerPub}
 		k.ResetSignature = ed25519.Sign(signer, recording.ResetMessage(f.team, 2, k.PublicKey, k.SigningPublicKey, k.ResetPublicKey))
 		return k
 	}

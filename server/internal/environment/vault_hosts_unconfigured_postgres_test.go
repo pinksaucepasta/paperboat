@@ -1,7 +1,6 @@
 package environment
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 )
 
 func TestPostgresFreshHostBootstrapRequiresNeverConfiguredAccount(t *testing.T) {
@@ -57,7 +57,7 @@ func TestPostgresFreshHostBootstrapRequiresNeverConfiguredAccount(t *testing.T) 
 		OperationID:            "fresh_host_" + suffix,
 		InstallationGeneration: 1,
 		HostKeyGeneration:      1,
-		HostPublic:             b64Vault(bytes.Repeat([]byte{19}, 32)),
+		HostPublic:             b64Vault(hybridkemtest.Public(19)),
 	}
 	if binding, err := service.RegisterVaultHostKey(ctx, freshAccount, freshMachine, request); err != nil || binding.HostPublic != request.HostPublic {
 		t.Fatalf("fresh encrypted recipient registration failed: %v", err)
@@ -133,7 +133,7 @@ func TestPostgresFreshHostBootstrapRequiresNeverConfiguredAccount(t *testing.T) 
 		OperationID:            "marked_host_" + suffix,
 		InstallationGeneration: 1,
 		HostKeyGeneration:      1,
-		HostPublic:             b64Vault(bytes.Repeat([]byte{23}, 32)),
+		HostPublic:             b64Vault(hybridkemtest.Public(23)),
 	}
 	if _, err := service.RegisterVaultHostKey(ctx, markedAccount, markedMachine, markedRequest); err != nil {
 		t.Fatal(err)

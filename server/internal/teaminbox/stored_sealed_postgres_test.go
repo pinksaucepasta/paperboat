@@ -19,6 +19,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 )
 
@@ -194,11 +196,11 @@ func TestPostgresStoredSendModeMatchesCreate(t *testing.T) {
 	if _, err := f.s.SendMode(f.ctx, f.recipient, f.source, f.destination); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("another account's source: %v, want ErrForbidden", err)
 	}
-	f.exec(`INSERT INTO paperboat.environment_vault_hosts(machine_id,account_id,installation_generation,host_key_generation,host_public) VALUES($1,$2,1,1,$3)`, f.source, f.sender, bytes.Repeat([]byte{3}, 32))
+	f.exec(`INSERT INTO paperboat.environment_vault_hosts(machine_id,account_id,installation_generation,host_key_generation,host_public) VALUES($1,$2,1,1,$3)`, f.source, f.sender, hybridkemtest.Public(3))
 	for _, files := range []bool{true, false} { // stored or live, a teammate needs the same seals
 		f.b.enabled = files
 		mode, err := f.s.SendMode(f.ctx, f.sender, f.source, f.destination)
-		if err != nil || mode.Own || len(mode.HostKeys) != 2 || len(mode.HostKeys[f.source]) != 32 || len(mode.HostKeys[f.destination]) != 32 {
+		if err != nil || mode.Own || len(mode.HostKeys) != 2 || len(mode.HostKeys[f.source]) != hybridkem.PublicKeySize || len(mode.HostKeys[f.destination]) != hybridkem.PublicKeySize {
 			t.Fatalf("teammate, bucket files %v: %+v %v", files, mode, err)
 		}
 	}
@@ -215,7 +217,7 @@ func TestPostgresLiveTeammateRequestHoldsOnlyTheSealedList(t *testing.T) {
 	input := func() RequestInput {
 		in := f.input()
 		in.SealedManifest, in.WriterPublic = sealed, f.writer
-		in.SealedKeys = map[string][]byte{f.source: bytes.Repeat([]byte{1}, 64), f.destination: bytes.Repeat([]byte{2}, 64)}
+		in.SealedKeys = map[string][]byte{f.source: bytes.Repeat([]byte{1}, wire.MaxSealedKeyBytes), f.destination: bytes.Repeat([]byte{2}, wire.MaxSealedKeyBytes)}
 		return in
 	}
 	for what, tc := range map[string]struct {

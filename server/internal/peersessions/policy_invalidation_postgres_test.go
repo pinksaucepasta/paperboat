@@ -173,7 +173,7 @@ func TestPeerPolicyInvalidationCoversEveryMutationPathOnPostgres(t *testing.T) {
 		{"workspace policy version", `UPDATE paperboat.workspace_policies SET version=version+1 WHERE team_id=$1`, []any{team}, teamKeys, false},
 		{"workspace policy rule removed", `DELETE FROM paperboat.workspace_policy_rules WHERE policy_id=(SELECT id FROM paperboat.workspace_policies WHERE team_id=$1)`, []any{team}, teamKeys, false},
 		{"personal workspace policy", `INSERT INTO paperboat.workspace_policies(owner_account,version,source,digest) VALUES($1,1,'x','d')`, []any{owner}, []string{"account:" + owner}, false},
-		{"recording key", `INSERT INTO paperboat.recording_keys(team_id,generation,public_key,signing_public_key,created_by) VALUES($1,1,decode(repeat('00',32),'hex'),decode(repeat('00',32),'hex'),$2)`, []any{team, owner}, teamKeys, false},
+		{"recording key", `INSERT INTO paperboat.recording_keys(team_id,generation,public_key,signing_public_key,created_by) VALUES($1,1,decode(repeat('00',1216),'hex'),decode(repeat('00',32),'hex'),$2)`, []any{team, owner}, teamKeys, false},
 		{"team grant", `WITH b AS (INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'env',$1||'_env',$2)) SELECT 1`, []any{team, owner}, teamKeys, false},
 		{"team grant row", `INSERT INTO paperboat.team_resource_grants(team_id,account_id,resource_kind,resource_id,permission,generation,active) VALUES($1,$2,'env',$1||'_env','read',1,true)`, []any{team, member}, teamKeys, false},
 		{"team grant withdrawn", `UPDATE paperboat.team_resource_grants SET active=false,generation=2 WHERE team_id=$1 AND account_id=$2`, []any{team, member}, teamKeys, false},

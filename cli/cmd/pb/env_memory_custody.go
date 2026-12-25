@@ -40,7 +40,7 @@ func newDaemonVaultCustody(command *cobra.Command, profile config.Profile) (*dae
 	digest := sha256.Sum256([]byte(profile.Issuer + "\x00" + profile.Account.ID + "\x00password_vault"))
 	action := command.Name()
 	return &daemonVaultCustody{command: command, client: client, issuer: profile.Issuer, account: profile.Account.ID, session: profile.CLIClientSessionID,
-		reference: "environment-password-vault-v1-" + hex.EncodeToString(digest[:16]), unlock: vaultCustodyEstablishedBy(action)}, nil
+		reference: "environment-password-vault-v2-" + hex.EncodeToString(digest[:16]), unlock: vaultCustodyEstablishedBy(action)}, nil
 }
 
 // vaultCustodyEstablishedBy reports whether a vault command may put new keys into a locked memory custody: the

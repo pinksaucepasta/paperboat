@@ -41,7 +41,7 @@ The install never prompts, because nobody is there to answer. It needs root or p
 
 CI secrets leak. Build logs get pasted into issues, and pull requests from forks run code you didn't write. So most of the design work went into making a leaked token worth as little as possible.
 
-Your computer makes the token, and the server never sees its secret part. From that secret a machine derives two values with HKDF-SHA256. One is an auth value it sends to the server, which keeps only a SHA-256 hash of it. The other is an X25519 private key that stays on the machine. When you create the recipe, your computer (or your browser, in the console) wraps the key of each vault it lists to the matching public key (HPKE, AES-256-GCM). So the server holds hashes and wrapped keys, and can't read a single vault value.
+Your computer makes the token, and the server never sees its secret part. From that secret a machine derives two values with HKDF-SHA256. One is an auth value it sends to the server, which keeps only a SHA-256 hash of it. The other is a private key (a post-quantum hybrid of ML-KEM-768 and X25519) that stays on the machine. When you create the recipe, your computer (or your browser, in the console) wraps the key of each vault it lists to the matching public key (HPKE, AES-256-GCM). So the server holds hashes and wrapped keys, and can't read a single vault value.
 
 The flip side is simple. Whoever has the token can derive that private key and read the vaults the recipe lists. Only those: no other vaults, no other workspaces.
 

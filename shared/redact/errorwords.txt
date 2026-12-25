@@ -3060,6 +3060,7 @@ host_id
 host_identity
 host_key_conflict
 host_key_generation
+host_key_id
 host_key_set
 host_keys
 host_keys_observe
@@ -3073,7 +3074,6 @@ host_output_received
 host_override
 host_path_binding
 host_public
-host_public_key
 host_read
 host_ready
 host_recipient_key_id
@@ -3160,6 +3160,7 @@ httptransport
 hub
 hub_ended
 hung
+hybridkem
 hyphen
 hyphens
 i
@@ -4040,7 +4041,6 @@ machine_installation_failed
 machine_installation_invalid
 machine_installation_unavailable
 machine_is_a_phone
-machine_key
 machine_key_changed
 machine_key_invalid
 machine_keys
@@ -4073,6 +4073,7 @@ machine_peer_network_config_burst
 machine_peer_network_config_per_minute
 machine_plan_inactive
 machine_port_names_address_check
+machine_private_key
 machine_provisioning_unavailable
 machine_public_key
 machine_publication_active
@@ -4430,6 +4431,7 @@ missing_scopes
 mixed_targets
 mkdir
 mkwinres
+mlkem
 mm
 mobile
 mod_time
@@ -6101,6 +6103,7 @@ recipe_key
 recipe_list
 recipe_machine_exists
 recipe_name_taken
+recipe_private_key
 recipe_public_key
 recipe_reach
 recipe_replaced

@@ -141,7 +141,7 @@ func recipeCreate(service *recipes.Service) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		limitEnvironmentJSON(w, r, 256<<10)
+		limitEnvironmentJSON(w, r, 512<<10)
 		var in recipeFileBody
 		if !decodeStrictJSON(w, r, &in) {
 			return
@@ -161,7 +161,7 @@ func recipeUpdate(service *recipes.Service) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		limitEnvironmentJSON(w, r, 256<<10)
+		limitEnvironmentJSON(w, r, 512<<10)
 		var in struct {
 			Source string              `json:"source"`
 			Wraps  []recipes.VaultWrap `json:"vault_wraps"`
@@ -232,7 +232,7 @@ func recipeRotate(service *recipes.Service) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		limitEnvironmentJSON(w, r, 1<<20)
+		limitEnvironmentJSON(w, r, 3<<20) // the new key sealed to 1,000 machines and 256 vault keys, 1.7 KB each
 		var in struct {
 			Auth        []byte              `json:"auth"`
 			PublicKey   []byte              `json:"public_key"`
@@ -265,6 +265,7 @@ func recipeRevoke(service *recipes.Service) http.HandlerFunc {
 		if !ok {
 			return
 		}
+		limitEnvironmentJSON(w, r, 4096)
 		var in struct {
 			Confirm string `json:"confirm"`
 		}

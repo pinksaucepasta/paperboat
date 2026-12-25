@@ -11026,7 +11026,7 @@ export interface components {
         RecordingKey: {
             /** Format: int64 */
             generation: number;
-            /** @description X25519 public key, 32 bytes. */
+            /** @description Post-quantum hybrid (MLKEM768-X25519) public key, 1,216 bytes. */
             public_key: string;
             /** @description Ed25519 public key, 32 bytes. */
             signing_public_key: string;
@@ -11041,14 +11041,14 @@ export interface components {
         RecordingSealedKey: {
             /** Format: int64 */
             generation: number;
-            /** @description 144-byte HPKE-sealed key bundle (shared/recording SealedBytes), standard base64. */
+            /** @description 1,232-byte HPKE-sealed key bundle (shared/recording SealedBytes), standard base64. */
             sealed: string;
         };
         /** @description The generation-1 private bundle sealed to this generation's public key. */
         RecordingChainLink: {
             /** Format: int64 */
             generation: number;
-            /** @description 144-byte HPKE-sealed key bundle (shared/recording SealedBytes), standard base64. */
+            /** @description 1,232-byte HPKE-sealed key bundle (shared/recording SealedBytes), standard base64. */
             sealed_previous: string;
         };
         /** @description One sealed copy for one viewer. */
@@ -11056,7 +11056,7 @@ export interface components {
             account_id: string;
             /** @description The viewer's vault sharing public key the copy was sealed to. */
             sharing_public_key: string;
-            /** @description 144-byte HPKE-sealed key bundle (shared/recording SealedBytes), standard base64. */
+            /** @description 1,232-byte HPKE-sealed key bundle (shared/recording SealedBytes), standard base64. */
             sealed: string;
         };
         /** @description One account with replay permission somewhere in the team. */
@@ -13172,7 +13172,7 @@ export interface components {
             /** Format: int64 */
             generation: number;
             document_id: string;
-            /** @description Canonical unpadded base64url unified password/recovery vault envelope. Its signed header includes the user's X25519 sharing public key for individually addressed team grants. The service validates credential delegations, the vault-writer signature, and public generation/epoch transitions but never receives credential roots or decrypted keys. */
+            /** @description Canonical unpadded base64url unified password/recovery vault envelope. Its signed header includes the user's MLKEM768-X25519 sharing public key for individually addressed team grants. The service validates credential delegations, the vault-writer signature, and public generation/epoch transitions but never receives credential roots or decrypted keys. */
             envelope: string;
         };
         EnvironmentPasswordVaultPut: {
@@ -16004,7 +16004,7 @@ export interface components {
             max_machines?: number;
             /**
              * Format: byte
-             * @description The token's X25519 public key (standard base64): vault keys are wrapped to it. Absent for a recipe made before vault keys.
+             * @description The token's MLKEM768-X25519 public key (standard base64): vault keys are wrapped to it. Absent for a recipe made before vault keys.
              */
             public_key?: string;
         };
@@ -26880,7 +26880,7 @@ export interface operations {
                     "application/json": {
                         data: {
                             own: boolean;
-                            /** @description X25519 host keys by machine id. A machine without one is absent; its owner then sees the number of files and their size. */
+                            /** @description MLKEM768-X25519 host keys by machine id. A machine without one is absent; its owner then sees the number of files and their size. */
                             host_keys: {
                                 [key: string]: string;
                             };
@@ -40198,7 +40198,7 @@ export interface operations {
                         data: {
                             grants: {
                                 request_id: string;
-                                /** @description Sealed grant, at most 2048 bytes. */
+                                /** @description Sealed grant, at most 3,024 bytes. */
                                 sealed: string;
                                 /** @description Source machine Ed25519 identity public key. */
                                 writer_public: string;
