@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/helper/internal/steps"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 )
 
@@ -164,9 +165,9 @@ func ensureRuntimeImages(ctx context.Context, images containers.Images, capabili
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "Preparing %s image %s\n", capability, image)
+		steps.Say(out, "Preparing the "+map[string]string{"relay": "relay", "tunnel": "edge"}[capability])
 		pull, cancel := context.WithTimeout(ctx, 5*time.Minute)
-		err = containers.EnsureImage(pull, image)
+		err = containers.EnsureImage(pull, image, nil)
 		cancel()
 		if err != nil {
 			return fmt.Errorf("%w: %w", commandError("runtime image is not available; check network access to the image registry and rerun, nothing was changed"), err)

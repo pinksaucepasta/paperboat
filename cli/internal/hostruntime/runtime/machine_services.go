@@ -155,7 +155,7 @@ func (s *runtimeObservationSender) machineServicesObservationWithin(ctx context.
 		s.machineServicesGeneration++
 		s.machineServicesPorts, s.machineServicesUDPPorts = ports, udp
 	}
-	return &api.MachineServicesSnapshot{Schema: "paperboat.machine-services/v1", InstallationGeneration: s.installationGeneration, BootID: s.lazyBootID, StartedAt: s.startedOnServerClock(), Generation: s.machineServicesGeneration, Services: append([]api.MachineServicePort{}, ports...), UDPServices: append([]api.MachineServicePort{}, udp...)}
+	return &api.MachineServicesSnapshot{Schema: "paperboat.machine-services/v1", InstallationGeneration: s.installationGeneration, BootID: s.machineServicesBootID(), StartedAt: s.machineServicesStartedAt(), Generation: s.machineServicesGeneration, Services: append([]api.MachineServicePort{}, ports...), UDPServices: append([]api.MachineServicePort{}, udp...)}
 }
 
 // announcedUDP picks the UDP ports to announce by the TCP ports' rule. An explicit allow names a port, so it covers its
@@ -224,18 +224,18 @@ func (s *runtimeObservationSender) applyMachineServicesPolicy(body []byte) {
 		s.noteMachineServicesLimit(limitMessage)
 	}
 	policy := response.Data.Policy
-	if decodeErr != nil || policy.Generation < 1 || len(policy.ExplicitPorts) > machineservices.MaximumExplicitServices {
+	if decodeErr != nil || !validMachineServicesPolicy(policy) {
 		policy = api.MachineServicesPolicy{}
-	}
-	for _, port := range policy.ExplicitPorts {
-		if port.Port < 1 || port.Port > 65535 || (port.AddressFamily != "ipv4" && port.AddressFamily != "ipv6") {
-			policy = api.MachineServicesPolicy{}
-			break
-		}
 	}
 	s.machineServicesMu.Lock()
 	s.machineServicesPolicy = policy
 	s.machineServicesMu.Unlock()
+}
+
+func validMachineServicesPolicy(policy api.MachineServicesPolicy) bool {
+	return policy.Generation >= 1 && len(policy.ExplicitPorts) <= machineservices.MaximumExplicitServices && !slices.ContainsFunc(policy.ExplicitPorts, func(port api.MachineServicePort) bool {
+		return port.Port < 1 || port.Port > 65535 || (port.AddressFamily != "ipv4" && port.AddressFamily != "ipv6")
+	})
 }
 
 // MachineServicesNoticeFile (under the runtime state root) holds the server's last service-limit refusal

@@ -17,8 +17,6 @@ The registered client id is `paperboat`. Its exact allowed Paperboat scopes are:
 - `machines:connect`
 - `session:refresh`
 - `diagnostics:upload`
-- `previews:read`
-- `previews:write`
 - `tunnels:read`
 - `tunnels:write`
 - `operations:read`
@@ -30,10 +28,10 @@ list. Unknown clients return `invalid_client`; a non-exact or malformed scope se
 `invalid_scope`. Other malformed authorization requests return `validation_failed`.
 
 An `app` device (the Paperboat app) requests exactly `account:read`, `machines:read`,
-`machines:connect`, `session:refresh`, `previews:read`, `tunnels:read` and `inbox:share`.
-`inbox:share` narrows `previews:write`: it is requestable only where `previews:write` is
+`machines:connect`, `session:refresh`, `tunnels:read` and `inbox:share`.
+`inbox:share` narrows `tunnels:write`: it is requestable only where `tunnels:write` is
 allowed, is not part of the configured set above, and is accepted on one route only,
-`POST /v1/machines/{machine_id}/inbox/{file_id}/share`, with that route's Inbox authorization.
+`POST /v1/machines/{machine_id}/inbox/share`, with that route's Inbox authorization.
 
 Native send setup (`POST /v1/sends/prepare`) needs the file-transfer
 descriptor's `machines:connect` bearer scope; it introduces no new scope.

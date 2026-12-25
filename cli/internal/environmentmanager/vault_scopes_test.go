@@ -3,7 +3,6 @@ package environmentmanager
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
@@ -15,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 )
 
 const (
@@ -76,7 +76,7 @@ type vaultScopesControl struct {
 	sawScopeOperation       bool
 	canary                  []byte
 	records                 map[string]api.VaultRecordsResult
-	recordOperations        map[string]api.VaultRecordsResult
+	recordOperations        map[string]api.VaultRecordsWritten
 	recordOperationRequests map[string]api.VaultRecordsPut
 	recordPuts              []api.VaultRecordsPut
 	recordSnapshots         int
@@ -522,11 +522,11 @@ func configureIncomingGrant(t *testing.T, control *vaultScopesControl, store con
 	record, keys := loadVaultKeysForScopeTest(t, store)
 	defer record.Clear()
 	defer keys.Clear()
-	sharing, err := ecdh.X25519().NewPrivateKey(keys.SharingPrivate)
+	sharing, err := hybridkemtest.KeyOf(keys.SharingPrivate)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer clear(sharing.Bytes())
+	defer clear(sharing.Private)
 	teamKey := bytes.Repeat([]byte{0x5c}, 32)
 	grant, err := environmente2ee.SealTeamGrant(context.Background(), environmente2ee.TeamGrantClaims{
 		Issuer:                   vaultScopesTestIssuer,
@@ -536,7 +536,7 @@ func configureIncomingGrant(t *testing.T, control *vaultScopesControl, store con
 		SenderAccount:            "account_owner",
 		RecipientAccount:         vaultScopesTestAccount,
 		RecipientVaultGeneration: record.Head.Generation,
-		RecipientSharingPublic:   sharing.PublicKey().Bytes(),
+		RecipientSharingPublic:   sharing.Public,
 		OperationID:              "envop_sync_test",
 	}, teamKey, keys.WriterSeed)
 	if err != nil {

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/shared/clientcaps"
 	"math"
 	"slices"
 	"sort"
@@ -12,17 +11,18 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/clientcaps"
+
 	"github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
 var (
-	topKeys     = []string{"$schema", "tags", "reach", "expires", "max_machines", "remove_after_offline", "machine_lifetime", "env", "config", "preview", "tunnel", "services", "exit_node"}
+	topKeys     = []string{"$schema", "tags", "reach", "expires", "max_machines", "remove_after_offline", "machine_lifetime", "env", "config", "tunnel", "services", "exit_node"}
 	reachKeys   = []string{"dst", "allow", "ports"}
 	envKeys     = []string{"vaults", "shell"}
 	configKeys  = []string{"repository"}
-	previewKeys = []string{"port", "private", "team", "ttl", "domain", "host_header"}
-	tunnelKeys  = []string{"name", "port", "from", "private", "team", "ttl", "domain"}
+	tunnelKeys  = []string{"name", "port", "from", "private", "team", "ttl", "domain", "host_header"}
 	serviceKeys = []string{"target", "name", "ports"}
 )
 
@@ -101,9 +101,6 @@ func validate(file string, raw map[string]any, loc *locator) (Recipe, error) {
 		}
 		r.Config = &Config{Repository: repo}
 	}
-	for i, t := range c.objects(raw, "preview", clientcaps.Current().RecipePreviews) {
-		r.Preview = append(r.Preview, c.preview([]string{"preview", strconv.Itoa(i)}, t))
-	}
 	for i, t := range c.objects(raw, "tunnel", clientcaps.Current().RecipeTunnels) {
 		r.Tunnel = append(r.Tunnel, c.tunnel([]string{"tunnel", strconv.Itoa(i)}, t))
 	}
@@ -177,21 +174,6 @@ func validPorts(ports []policy.PortRange) bool {
 	return true
 }
 
-func (c *checker) preview(path []string, t map[string]any) Preview {
-	c.unknown(path, t, previewKeys)
-	p := Preview{TTL: "1h"}
-	p.Port = c.port(t, path, "port")
-	if _, ok := t["port"]; !ok {
-		c.at(path, false, "a preview needs \"port\", like \"port\": 3000.")
-	}
-	if v, ok := c.duration(t, path, "ttl", `"30m" or "2h" (1m to 24h)`, time.Minute, MaxTTL); ok {
-		p.TTL = v
-	}
-	p.Private, p.Team = c.boolean(t, path, "private"), c.boolean(t, path, "team")
-	p.HostHeader, p.Domain = c.str(t, path, "host_header"), c.str(t, path, "domain")
-	return p
-}
-
 func (c *checker) tunnel(path []string, t map[string]any) Tunnel {
 	c.unknown(path, t, tunnelKeys)
 	var x Tunnel
@@ -206,7 +188,7 @@ func (c *checker) tunnel(path []string, t map[string]any) Tunnel {
 	}
 	x.Port, x.From = c.port(t, path, "port"), c.str(t, path, "from")
 	x.Private, x.Team = c.boolean(t, path, "private"), c.boolean(t, path, "team")
-	x.Domain = c.str(t, path, "domain")
+	x.Domain, x.HostHeader = c.str(t, path, "domain"), c.str(t, path, "host_header")
 	x.TTL, _ = c.duration(t, path, "ttl", `"2h" or "7d" (1m to 365d)`, time.Minute, MaxLifetime)
 	return x
 }

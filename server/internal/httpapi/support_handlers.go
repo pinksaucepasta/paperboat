@@ -95,20 +95,10 @@ func captureSupportFailure(r *http.Request, status int, code string, stack *sent
 		return
 	}
 	httpaccess.MarkReported(r.Context())
-	captureSupportFault(r, status, code, stack, false, nil, causes...)
+	captureSupportFault(r, status, code, stack, causes...)
 }
 
-// captureSupportWarning records a non-5xx failure that still points at a
-// server-side fault (L41: a dispatch that reached no machine or edge), at
-// warn level, with extra non-secret log attributes.
-func captureSupportWarning(r *http.Request, status int, code string, stack *sentry.Stacktrace, attrs []any, causes ...error) {
-	if errors.Is(r.Context().Err(), context.Canceled) {
-		return
-	}
-	captureSupportFault(r, status, code, stack, true, attrs, causes...)
-}
-
-func captureSupportFault(r *http.Request, status int, code string, stack *sentry.Stacktrace, warn bool, attrs []any, causes ...error) {
+func captureSupportFault(r *http.Request, status int, code string, stack *sentry.Stacktrace, causes ...error) {
 	sc, _ := r.Context().Value(supportContextKey{}).(supportContext)
 	owner := ""
 	if sc.owner != nil {
@@ -138,12 +128,12 @@ func captureSupportFault(r *http.Request, status int, code string, stack *sentry
 	}
 	if sc.logger != nil {
 		level := slog.LevelError
-		if fault.Severity == "warning" || warn {
+		if fault.Severity == "warning" {
 			level = slog.LevelWarn
 		} else if fault.Severity == "info" {
 			level = slog.LevelInfo
 		}
-		requestLogger(r.Context(), sc.logger, fault.SupportReference).Log(fault.LogContext(r.Context()), level, "HTTP operation failed", append(fault.LogAttrs(), attrs...)...)
+		requestLogger(r.Context(), sc.logger, fault.SupportReference).Log(fault.LogContext(r.Context()), level, "HTTP operation failed", fault.LogAttrs()...)
 	}
 }
 
@@ -186,9 +176,9 @@ func logHTTPRejection(r *http.Request, status int, code string, err error) {
 	requestLogger(r.Context(), logger, fault.SupportReference).WarnContext(r.Context(), "HTTP request rejected", fault.LogAttrs()...)
 }
 
-// supportUploadLookup tells whether the caller uploaded a diagnostic bundle under a support reference.
+// supportUploadLookup names who uploaded a diagnostic bundle under a support reference: the user, or anyone without one.
 type supportUploadLookup interface {
-	Uploaded(ctx context.Context, userID, reference string) (bool, error)
+	Uploaded(ctx context.Context, userID, reference string) (string, error)
 }
 
 func supportLookup(service *supportreport.Service, uploads supportUploadLookup, operator bool, issueURL string) http.Handler {
@@ -232,7 +222,7 @@ func supportLookup(service *supportreport.Service, uploads supportUploadLookup, 
 					writeError(w, r, 503, "support_unavailable", "Support evidence is unavailable. Keep the reference and try again later.", uploadErr)
 					return
 				}
-				if uploaded {
+				if uploaded != "" {
 					state, reporting = "recorded", "diagnostic_bundle"
 				}
 			}
@@ -261,19 +251,22 @@ func supportLookup(service *supportreport.Service, uploads supportUploadLookup, 
 		}
 		// A failure that happened only on the client (an install, a command before any request) is on the
 		// server only when the user uploaded its bundle (`pb bugreport`): show that too.
-		bundle := false
-		if uploads != nil && owner != "" {
-			bundle, err = uploads.Uploaded(r.Context(), owner, ref)
+		uploader := ""
+		if uploads != nil {
+			uploader, err = uploads.Uploaded(r.Context(), owner, ref)
 			if err != nil {
 				writeError(w, r, 503, "support_unavailable", "Support evidence is unavailable. Keep the reference and try again later.", err)
 				return
 			}
 		}
+		if owner == "" {
+			owner = uploader
+		}
 		state := "available"
-		if len(records) == 0 && !bundle {
+		if len(records) == 0 && uploader == "" {
 			state = "unavailable"
 		}
-		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"support_reference": ref, "owner_id": owner, "status": state, "diagnostic_bundle_uploaded": bundle, "records_by_owner": groups, "truncated": truncated, "sentry_links": links, "sentry_search_url": searchURL, "dropped_records": service.Dropped(), "message": "Event IDs indicate an attempted capture, not confirmed receipt. Missing evidence may be expired, filtered, local, or dropped."}})
+		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"support_reference": ref, "owner_id": owner, "status": state, "diagnostic_bundle_uploaded": uploader != "", "records_by_owner": groups, "truncated": truncated, "sentry_links": links, "sentry_search_url": searchURL, "dropped_records": service.Dropped(), "message": "Event IDs indicate an attempted capture, not confirmed receipt. Missing evidence may be expired, filtered, local, or dropped."}})
 	})
 }
 
@@ -317,8 +310,6 @@ func supportOperation(path string) string {
 		return "http_files"
 	case "tunnels", "tunnel", "browser-access", "routes":
 		return "http_tunnels"
-	case "previews", "preview":
-		return "http_previews"
 	case "releases", "helper-releases":
 		return "http_releases"
 	case "edge", "nodes", "control":

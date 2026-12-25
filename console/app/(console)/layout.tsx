@@ -2,19 +2,16 @@ import { Suspense } from "react"
 import { AnalyticsPageviews } from "@/components/analytics-pageviews"
 import { PresenceWatch } from "@/components/presence-watch"
 import { AnnouncementBanner } from "@/components/announcement-banner"
-import { ActiveNavigation, AppSidebar, Navigation } from "@/components/app-sidebar"
-import { statusUrl } from "@/lib/status-url"
-import { HelpMenu, StatusUrl } from "@/components/help-links"
+import { AppSidebar } from "@/components/app-sidebar"
+import { ActiveNavigation, Navigation } from "@/components/navigation"
 import { QuotaBanner } from "@/components/quota-banner"
-import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
+import { SidebarInset, SidebarProvider } from "@/components/sidebar"
 import { UserMenu } from "@/components/user-menu"
-import { WithSession } from "@/components/with-session"
+import { ServerMaintenance, WithSession } from "@/components/with-session"
 import { WorkspacePage } from "@/components/workspace-page"
 
 export default function ConsoleLayout({ children }: LayoutProps<"/">) {
   return (
-    // null, not undefined: a server component's undefined props never reach the browser, and React then reports a provider without a value.
-    <StatusUrl value={statusUrl(process.env.PAPERBOAT_SITE_URL, process.env.PAPERBOAT_STATUS_URL) ?? null}>
     <SidebarProvider>
       <AppSidebar
         navigation={
@@ -28,9 +25,11 @@ export default function ConsoleLayout({ children }: LayoutProps<"/">) {
             <UserMenu />
           </WithSession>
         }
-        help={<HelpMenu />}
       />
       <SidebarInset className="min-w-0">
+        <Suspense>
+          <ServerMaintenance />
+        </Suspense>
         <Suspense>
           <AnalyticsPageviews />
           <PresenceWatch />
@@ -42,6 +41,5 @@ export default function ConsoleLayout({ children }: LayoutProps<"/">) {
         </WithSession>
       </SidebarInset>
     </SidebarProvider>
-    </StatusUrl>
   )
 }

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	mathrand "math/rand"
 	"os"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/accountingauthority"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -55,7 +57,7 @@ func TestReconcileUsageAbsoluteCounters(t *testing.T) {
 		t.Fatalf("first receipt = %#v, %v", first, err)
 	}
 	replay, err := ReconcileUsageWithBandwidth(ctx, store, report, now.Add(time.Second), nil)
-	if err != nil || replay.DeltaBytes != 100 || !replay.Duplicate {
+	if err != nil || replay.DeltaBytes != 0 || !replay.Duplicate {
 		t.Fatalf("replay receipt = %#v, %v", replay, err)
 	}
 
@@ -99,22 +101,6 @@ func TestReconcileUsageAcceptsEphemeralPeerRelaySubject(t *testing.T) {
 	}
 }
 
-func TestReconcileUsageRejectsConflictingOperationReplay(t *testing.T) {
-	store := openControlPlaneTestDB(t)
-	now := time.Date(2026, 7, 20, 12, 0, 0, 0, time.UTC)
-	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
-	seedUsageScope(t, store, suffix)
-	report := usageReport("op_conflict_"+suffix, "epoch_conflict_"+suffix, 10, now)
-	report.EdgeNodeID, report.EnvironmentID, report.RouteID = "node_"+suffix, "env_"+suffix, "route_"+suffix
-	if _, err := ReconcileUsageWithBandwidth(context.Background(), store, report, now, nil); err != nil {
-		t.Fatal(err)
-	}
-	report.Bytes = 11
-	if _, err := ReconcileUsageWithBandwidth(context.Background(), store, report, now, nil); !errors.Is(err, ErrUsageOperationConflict) {
-		t.Fatalf("error = %v, want ErrUsageOperationConflict", err)
-	}
-}
-
 func TestReconcileUsageAcceptsIntervalOnlyRetry(t *testing.T) {
 	store := openControlPlaneTestDB(t)
 	now := time.Date(2026, 7, 20, 12, 0, 0, 0, time.UTC)
@@ -128,7 +114,7 @@ func TestReconcileUsageAcceptsIntervalOnlyRetry(t *testing.T) {
 	report.IntervalStart = report.IntervalStart.Add(time.Hour)
 	report.IntervalEnd = report.IntervalEnd.Add(time.Hour)
 	retry, err := ReconcileUsageWithBandwidth(context.Background(), store, report, now.Add(time.Hour), nil)
-	if err != nil || !retry.Duplicate || retry.DeltaBytes != 10 {
+	if err != nil || !retry.Duplicate || retry.DeltaBytes != 0 {
 		t.Fatalf("retry = %#v, %v", retry, err)
 	}
 }
@@ -160,9 +146,28 @@ func TestEdgeUsageRequiresActiveNodeSignature(t *testing.T) {
 	request.Payload = envelope
 	service := NewEdgeService(store, "unused-test-credential")
 	service.SetClock(func() time.Time { return now })
+	// The key before this one ends once this one works, and not before: when the reports it signed can no longer arrive.
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_usage_verification_keys (key_id,edge_node_id,public_key,not_before,expires_at) VALUES ($1,$2,$3,$4,$5)`, keyID+"_before", "node_"+suffix, make([]byte, 32), now.Add(-240*24*time.Hour), now.Add(120*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	endOfOld := func() (end time.Time) {
+		t.Helper()
+		if err := store.SQL().QueryRowContext(ctx, `SELECT expires_at FROM paperboat.control_usage_verification_keys WHERE key_id=$1`, keyID+"_before").Scan(&end); err != nil {
+			t.Fatal(err)
+		}
+		return end
+	}
+	forged := request
+	forged.Bytes++
+	if _, err := service.Usage(ctx, forged); !errors.Is(err, ErrUsageSignature) || !endOfOld().Equal(now.Add(120*24*time.Hour)) {
+		t.Fatalf("a report that was refused ended the old key at %v (%v)", endOfOld(), err)
+	}
 	receipt, err := service.Usage(ctx, request)
 	if err != nil || receipt.DeltaBytes != 25 {
 		t.Fatalf("signed usage = %#v, %v", receipt, err)
+	}
+	if end := endOfOld(); !end.Equal(now.Add(accountingauthority.DeliveryWindow)) {
+		t.Fatalf("the old key ends at %v", end)
 	}
 	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.control_usage_verification_keys SET revoked_at=$2 WHERE key_id=$1`, keyID, now); err != nil {
 		t.Fatal(err)
@@ -197,7 +202,7 @@ func TestReconcileUsageDebitsMachineBandwidthAndKeepsTheEnvironmentAtExhaustion(
 		t.Fatalf("receipt = %#v, %v", receipt, err)
 	}
 	replay, err := ReconcileUsageWithBandwidth(ctx, store, report, now.Add(time.Second), debit)
-	if err != nil || !replay.Duplicate || replay.DeltaBytes != 120 {
+	if err != nil || !replay.Duplicate || replay.DeltaBytes != 0 {
 		t.Fatalf("replay = %#v, %v", replay, err)
 	}
 	var consumed int64
@@ -300,7 +305,6 @@ func seedUsageScope(t *testing.T, store *db.DB, suffix string) {
 	t.Helper()
 	ctx := context.Background()
 	t.Cleanup(func() {
-		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.control_usage_receipts WHERE environment_id=$1`, "env_"+suffix)
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.control_usage_counters WHERE environment_id=$1`, "env_"+suffix)
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.control_routes WHERE environment_id=$1`, "env_"+suffix)
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, "node_"+suffix)
@@ -324,9 +328,8 @@ func (d *countingDebiter) DebitEnvironmentBandwidthTx(_ context.Context, _ *db.T
 	return bytes, false, nil
 }
 
-// An edge that crashes mid-batch resends reports it already delivered, in any order. Every
-// resend answers from the stored receipt (usage.go: GetControlUsageReceipt by operation id), so
-// the counter, the receipts and the bandwidth debit each count the bytes once.
+// An edge that crashes mid-batch resends reports it already delivered, in any order. No resend is
+// above its counter, so the counter and the bandwidth debit each count the bytes once.
 func TestReconcileUsageResentBatchCountsOnce(t *testing.T) {
 	store := openControlPlaneTestDB(t)
 	ctx := context.Background()
@@ -353,14 +356,95 @@ func TestReconcileUsageResentBatchCountsOnce(t *testing.T) {
 			t.Fatalf("resend of %s = %#v, %v", report.OperationID, receipt, err)
 		}
 	}
-	var receipts, counted int64
-	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.control_usage_receipts WHERE environment_id=$1`, "env_"+suffix).Scan(&receipts); err != nil {
-		t.Fatal(err)
-	}
+	var counted int64
 	if err := store.SQL().QueryRowContext(ctx, `SELECT COALESCE(sum(bytes),0) FROM paperboat.control_usage_counters WHERE environment_id=$1`, "env_"+suffix).Scan(&counted); err != nil {
 		t.Fatal(err)
 	}
-	if receipts != 3 || counted != 210 || debiter.total != 210 {
-		t.Fatalf("receipts=%d counter bytes=%d debited=%d, want 3, 210, 210", receipts, counted, debiter.total)
+	if counted != 210 || debiter.total != 210 {
+		t.Fatalf("counter bytes=%d debited=%d, want 210, 210", counted, debiter.total)
+	}
+}
+
+// The same random edge reports (running totals of several counters, resent, late and out of order) are charged as the storage
+// with one receipt per report charged them, and the usage history adds up to the same bytes.
+func TestReconcileUsageChargesLikeReceiptsDid(t *testing.T) {
+	store := openControlPlaneTestDB(t)
+	ctx := context.Background()
+	seed := time.Now().UnixNano()
+	random := mathrand.New(mathrand.NewSource(seed))
+	suffix := fmt.Sprintf("like_%d", seed)
+	seedUsageScope(t, store, suffix)
+	now := time.Now().UTC().Truncate(time.Second)
+	user := "usage_like_" + suffix
+	workspace := "personal:" + user
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, user)
+	t.Cleanup(func() {
+		for _, query := range []string{`DELETE FROM usage_accounting_authorities WHERE workspace_id='personal:'||$1`, `DELETE FROM bandwidth_events WHERE workspace_hash=hashtextextended('personal:'||$1,0)`,
+			`DELETE FROM billing_workspace_usage_periods WHERE workspace_id='personal:'||$1`, `DELETE FROM billing_workspaces WHERE user_id=$1`, `DELETE FROM users WHERE id=$1`} {
+			if _, err := store.SQL().ExecContext(ctx, query, user); err != nil {
+				t.Errorf("cleanup: %v", err)
+			}
+		}
+	})
+	const old = accountingauthority.DeliveryWindow + time.Hour // delivered too late to be billed
+	binding := accountingauthority.Binding{ID: "grant:" + suffix, Node: "node_" + suffix, Environment: "env_" + suffix, Route: "route_" + suffix, Revision: 1, User: user, IssuedAt: now.Add(-old - time.Hour), ExpiresAt: now.Add(time.Minute)}
+	exec(`INSERT INTO billing_workspaces(id,user_id) VALUES($1,$2)`, workspace, user)
+	exec(`INSERT INTO billing_workspace_usage_periods(workspace_id,period_start,period_end,included_bytes) VALUES($1,$2,$3,NULL)`, workspace, now.Add(-old-2*time.Hour), now.Add(time.Hour))
+	if err := accountingauthority.Record(ctx, store, binding, scopedTestQuota{}); err != nil {
+		t.Fatal(err)
+	}
+	totals := map[string]int64{}
+	var sent []UsageReport
+	receipts, counters := map[string]bool{}, map[string]int64{}
+	var charged, history int64
+	for n := 0; n < 600; n++ {
+		var report UsageReport
+		if len(sent) > 0 && random.Intn(3) == 0 {
+			report = sent[random.Intn(len(sent))] // a resend, or one that arrives after later ones
+		} else {
+			key := fmt.Sprintf("%s/%s", []string{"ingress", "egress"}[random.Intn(2)], []string{"e1", "e2", "e3"}[random.Intn(3)])
+			totals[key] += int64(random.Intn(5000))
+			direction, epoch, _ := strings.Cut(key, "/")
+			end := now.Add(-time.Duration(random.Intn(3600)) * time.Second)
+			if random.Intn(6) == 0 {
+				end = end.Add(-old)
+			}
+			// The edge's operation id is a digest of the counter and its value (edge/internal/usage/meter.go).
+			report = UsageReport{AuthorityID: binding.ID, OperationID: fmt.Sprintf("usage_%s_%s_%d", suffix, key, totals[key]), EdgeNodeID: binding.Node, CounterEpoch: epoch, EnvironmentID: binding.Environment,
+				RouteID: binding.Route, RouteRevision: 1, Direction: direction, Bytes: totals[key], IntervalStart: end.Add(-time.Minute), IntervalEnd: end}
+			if random.Intn(5) == 0 {
+				sent = append(sent, report) // delivered later, if at all
+				continue
+			}
+			sent = append(sent, report)
+		}
+		// With receipts: a known operation is a duplicate, any other adds what is above its counter.
+		key, want := report.Direction+"/"+report.CounterEpoch, int64(0)
+		if !receipts[report.OperationID] {
+			receipts[report.OperationID] = true
+			want = max(report.Bytes-counters[key], 0)
+			counters[key] = max(counters[key], report.Bytes)
+		}
+		got, err := ReconcileScopedUsage(ctx, store, report, now, scopedTestDebiter{})
+		if err != nil || got.DeltaBytes != want {
+			t.Fatalf("seed %d, report %d: %+v %v, want %d new bytes", seed, n, got, err, want)
+		}
+		history += want
+		if now.Sub(report.IntervalEnd) <= accountingauthority.DeliveryWindow {
+			charged += want
+		}
+	}
+	var gotCharged, gotHistory int64
+	if err := store.SQL().QueryRowContext(ctx, `SELECT (SELECT consumed_bytes FROM billing_workspace_usage_periods WHERE workspace_id=$1),(SELECT sum(upload_bytes+download_bytes)::bigint FROM bandwidth_hourly WHERE workspace_hash=hashtextextended($1,0) AND is_day)`, workspace).Scan(&gotCharged, &gotHistory); err != nil {
+		t.Fatal(err)
+	}
+	if gotCharged != charged || gotHistory != history || charged == history {
+		t.Fatalf("seed %d: charged %d, history %d; with receipts %d and %d", seed, gotCharged, gotHistory, charged, history)
 	}
 }

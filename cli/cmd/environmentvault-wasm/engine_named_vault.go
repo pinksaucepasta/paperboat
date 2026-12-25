@@ -5,6 +5,7 @@ import (
 	"sort"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
 
@@ -40,7 +41,7 @@ func (e *engine) namedVault(ctx context.Context, r request) (any, error) {
 	if r.Action == "named-vault-values" {
 		return e.namedVaultValues(ctx, r)
 	}
-	if !recipe.ValidID(r.TokenID) || len(r.RecipePublicKey) != 32 {
+	if !recipe.ValidID(r.TokenID) || len(r.RecipePublicKey) != hybridkem.PublicKeySize {
 		return nil, environmente2ee.ErrInvalid
 	}
 	wrapped, err := environmente2ee.WrapNamedVaultForRecipe(&e.keys, account, r.Name, r.VaultWraps, r.RecipePublicKey, r.TokenID)
@@ -85,4 +86,17 @@ func (e *engine) namedVaultValues(ctx context.Context, r request) (any, error) {
 	sort.Strings(names)
 	out["names"] = names
 	return out, nil
+}
+
+// newRecipeToken is recipe-token {token_id?}: a token with a fresh secret, for a new recipe or, with token_id, for a rotate.
+// The page shows token once and sends auth and public_key, which open nothing, to the server. It needs no unlocked vault.
+func newRecipeToken(r request) (any, error) {
+	if r.TokenID != "" && !recipe.ValidID(r.TokenID) {
+		return nil, environmente2ee.ErrInvalid
+	}
+	token, err := recipe.NewToken(r.TokenID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"id": token.ID, "token": token.String(), "auth": token.Auth(), "public_key": token.PublicKey()}, nil
 }

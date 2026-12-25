@@ -184,7 +184,7 @@ func assertPebbleTLSHandshake(t *testing.T, bundle CertificateBundle, roots *x50
 		connection.Close()
 		result <- err
 	}()
-	client, err := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", listener.Addr().String(), &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots, ServerName: "preview.example.test"})
+	client, err := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", listener.Addr().String(), &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots, ServerName: "tunnel.example.test"})
 	if err != nil {
 		t.Fatal(err)
 	}

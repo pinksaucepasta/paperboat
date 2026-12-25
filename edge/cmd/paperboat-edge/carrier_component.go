@@ -210,7 +210,7 @@ func newCarrierComponentWithTelemetry(
 		// the endpoint engine (PLAN 3a step 4): it becomes their replica whenever the durable
 		// admissions name its identity, which can happen any time after it connected. A failure to
 		// attach it is reported and retried; it must not close a carrier that serves the agent's
-		// runtime route and previews.
+		// runtime route and temporary tunnels.
 		engineReplica := runtimeAttached && !durableLifecycle && durableExpected != nil && durableRoutes != nil
 		if !runtimeAttached && !durableAuthorized && !accessorAttached {
 			return datacarrier.ErrDurableAdmissionMissing

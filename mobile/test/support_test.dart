@@ -47,10 +47,10 @@ void main() {
       expect(copyRow('https://server.example.test'), findsOneWidget);
       await tester.tap(find.byTooltip('Copy version'));
       await settle(tester);
-      expect(find.text('Copied version'), findsOneWidget);
+      expect(find.text('Version copied'), findsOneWidget);
       await tester.tap(find.text('Copy app details'));
       await settle(tester);
-      expect(find.text('Copied app details'), findsOneWidget);
+      expect(find.text('App details copied'), findsOneWidget);
     });
 
     testWidgets('the privacy policy opens the address the server gave', (
@@ -178,7 +178,7 @@ void main() {
       );
       await tester.tap(find.byTooltip('Copy support reference'));
       await settle(tester);
-      expect(find.text('Copied support reference'), findsOneWidget);
+      expect(find.text('Support reference copied'), findsOneWidget);
     });
 
     testWidgets('a failed send says why and can be tried again', (

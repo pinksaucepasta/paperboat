@@ -20,7 +20,10 @@
   }
   const get = async (path) => (await (await fetch(`/api/v1/${path}`)).json()).data
   const dialog = () => document.querySelector("[role=dialog]")
-  const button = (root, label) => [...(root?.querySelectorAll("button") ?? [])].find((b) => (b.getAttribute("aria-label") ?? b.textContent.trim()) === label)
+  const button = (root, label) =>
+    [...(root?.querySelectorAll("button") ?? [])].find(
+      (b) => (b.getAttribute("aria-label") ?? b.textContent.trim()) === label,
+    )
   const machineTags = async (id) => (await get(`machines/${id}`))?.tags ?? []
 
   const tags = await get("workspaces/personal/tags")

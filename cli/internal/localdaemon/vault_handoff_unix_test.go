@@ -60,7 +60,7 @@ func unlockedVaultRecord(t *testing.T) (string, []byte) {
 		t.Fatal(err)
 	}
 	digest := sha256.Sum256([]byte(head.Issuer + "\x00" + head.AccountID + "\x00password_vault"))
-	return "environment-password-vault-v1-" + hex.EncodeToString(digest[:16]), raw
+	return "environment-password-vault-v2-" + hex.EncodeToString(digest[:16]), raw
 }
 
 // serveCustody runs one daemon's local API (custody only) on socket until the returned stop.

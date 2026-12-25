@@ -60,9 +60,9 @@ func TestCovR2MiscWriteWaitResult(t *testing.T) {
 		wantStderr string
 	}{
 		{"ready", "ready", "covr2misc-machine is ready for covr2misc-transport (covr2misc-running, generation 42).\n", ""},
-		{"timeout", "timeout", "", "pb: Timed out waiting for covr2misc-machine to become ready for covr2misc-transport.\n"},
+		{"timeout", "timeout", "", "pb: Timed out waiting for covr2misc-machine to become ready for covr2misc-transport. See why: pb doctor covr2misc-machine\n"},
 		{"canceled", "canceled", "", "pb: Operation canceled.\n"},
-		{"failed", "failed", "", "pb: covr2misc-machine cannot become ready for covr2misc-transport (covr2misc-code).\n"},
+		{"failed", "failed", "", "pb: covr2misc-machine cannot become ready for covr2misc-transport (covr2misc-code). See why: pb doctor covr2misc-machine\n"},
 		{"unknown outcome is silent", "covr2misc-unknown", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

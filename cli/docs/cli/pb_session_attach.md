@@ -6,14 +6,14 @@ Choose and attach to a durable terminal session
 
 Choose and attach to a durable terminal session
 
-Choose a durable session for an environment and attach the local terminal. If several sessions exist, select the exact one; status-bar options affect only this terminal presentation.
+Choose a durable session on a machine and attach the local terminal. If several sessions exist, select the exact one; status-bar options affect only this terminal presentation. --record records the terminal from here on; one that has ended starts again, recorded from its first output.
 
 Terminal sessions persist independently of a single connection and can be reattached after a disconnect. Sharing grants explicit access to a named session. Closing, deleting, and removing a participant have different effects; inspect the selected session before acting.
 
 This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
 
 ```
-pb session attach [environment] [session] [flags]
+pb session attach [machine] [session] [flags]
 ```
 
 ### Options
@@ -21,6 +21,7 @@ pb session attach [environment] [session] [flags]
 ```
       --debug                          show the pb versions used by this terminal session
   -h, --help                           help for attach
+      --record                         record this terminal, or do not open it
       --status-bar string              status bar for this attach: auto, on, or off
       --status-bar-fullscreen string   status bar in full-screen applications: hide or show
       --status-bar-theme string        status bar theme: terminal, dark, light, or mono

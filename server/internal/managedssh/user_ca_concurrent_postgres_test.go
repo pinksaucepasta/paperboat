@@ -98,7 +98,7 @@ func TestUserCAFetchWaitsForAMachineWritePostgres(t *testing.T) {
 	}
 }
 
-// The authority lock must not block the foreign-key checks of rows that name its owner: an audit or preview write
+// The authority lock must not block the foreign-key checks of rows that name its owner: an audit or temporary tunnel write
 // holds KEY SHARE on the account row and then updates the machine row the fetch holds (a deadlock in prod).
 func TestUserCAFetchDoesNotBlockOnAKeyShareOfTheOwnerPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")

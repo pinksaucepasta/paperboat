@@ -11,12 +11,12 @@ import (
 var ErrNoHandover = errors.New("no running hostd generation to take over from")
 
 const (
-	handoverStart  = 'S'
-	handoverCommit = 'C'
-	handoverAck    = 'A'
-	// The new generation starts its worker between start and commit.
-	handoverCommitTimeout = 5 * time.Minute
-	handoverStepTimeout   = 10 * time.Second
+	handoverStart       = 'S'
+	handoverCommit      = 'C'
+	handoverAck         = 'A'
+	handoverStepTimeout = 10 * time.Second
+	// HandoverCommitTimeout bounds a handover: the new generation starts its worker between start and commit.
+	HandoverCommitTimeout = 5 * time.Minute
 )
 
 // HandoverPath is the fixed handover socket next to the lifecycle socket.

@@ -2,8 +2,8 @@ package teaminbox
 
 import (
 	"bytes"
+	"cmp"
 	"context"
-	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
 	"database/sql"
@@ -21,6 +21,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	bucket "github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
@@ -35,12 +37,12 @@ type storedBucketCall struct {
 // authorization, lifecycle transitions, immutable metadata and object keys.
 type storedTestBucket struct {
 	mu         sync.Mutex
-	enabled    bool
 	missing    bool
 	deleteErr  error
 	puts, gets []storedBucketCall
 	objects    map[string]bool
 	deleted    []string
+	prefix     string // "stored-tests" unless a test sets it
 }
 
 func (b *storedTestBucket) StoreFor(context.Context, *db.Tx, string) (teambucket.ObjectStore, error) {
@@ -50,7 +52,7 @@ func (b *storedTestBucket) StoreFor(context.Context, *db.Tx, string) (teambucket
 	return b, nil
 }
 func (b *storedTestBucket) Config() bucket.Config {
-	return bucket.Config{Prefix: "stored-tests", UseFiles: b.enabled}
+	return bucket.Config{Prefix: cmp.Or(b.prefix, "stored-tests")}
 }
 func (b *storedTestBucket) PresignPut(_ context.Context, key string, size int64, digest string, ttl time.Duration) (bucket.Authority, error) {
 	b.mu.Lock()
@@ -95,7 +97,7 @@ func newStoredFixture(t *testing.T) *storedFixture {
 	f := &storedFixture{t: t, ctx: ctx, db: inboxTestStore(t), now: time.Now().UTC().Truncate(time.Second),
 		sender: "stored_sender_" + suffix, recipient: "stored_recipient_" + suffix, team: "stored-team-" + suffix,
 		source: "stored_source_" + suffix, destination: "stored_dest_" + suffix, alternate: "stored_alt_" + suffix,
-		b: &storedTestBucket{enabled: true, objects: map[string]bool{}}}
+		b: &storedTestBucket{objects: map[string]bool{}}}
 	for _, account := range []string{f.sender, f.recipient} {
 		f.exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, account)
 	}
@@ -108,11 +110,11 @@ func newStoredFixture(t *testing.T) *storedFixture {
 		f.exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,configured_capabilities,observed_capabilities)
  VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',true,ARRAY['file_receive'],ARRAY['file_receive'])`, m.id, m.account, "env_"+m.id)
 		if m.account == f.recipient {
-			host, err := ecdh.X25519().GenerateKey(rand.Reader)
+			host, err := hybridkemtest.NewKey()
 			if err != nil {
 				t.Fatal(err)
 			}
-			f.exec(`INSERT INTO paperboat.environment_vault_hosts(machine_id,account_id,installation_generation,host_key_generation,host_public) VALUES($1,$2,1,1,$3)`, m.id, m.account, host.PublicKey().Bytes())
+			f.exec(`INSERT INTO paperboat.environment_vault_hosts(machine_id,account_id,installation_generation,host_key_generation,host_public) VALUES($1,$2,1,1,$3)`, m.id, m.account, host.Public)
 		}
 	}
 	f.exec(`UPDATE paperboat.user_machines SET public_identity_key=$2 WHERE id=$1`, f.source, base64.RawURLEncoding.EncodeToString(public))
@@ -171,7 +173,7 @@ func (f *storedFixture) create() (Request, error) { return f.s.Create(f.ctx, f.i
 func (f *storedFixture) metadata() wire.Metadata {
 	return wire.Metadata{WriterPublic: bytes.Clone(f.writer),
 		Parts:      []wire.Part{{Index: 0, File: 0, Offset: 0, Bytes: 33, SHA256: strings.Repeat("cd", 32)}},
-		SealedKeys: map[string][]byte{f.destination: bytes.Repeat([]byte{1}, 64), f.alternate: bytes.Repeat([]byte{2}, 64)}}
+		SealedKeys: map[string][]byte{f.destination: bytes.Repeat([]byte{1}, hybridkem.Overhead+32), f.alternate: bytes.Repeat([]byte{2}, hybridkem.Overhead+32)}}
 }
 func (f *storedFixture) uploaded() Request {
 	f.t.Helper()
@@ -196,16 +198,17 @@ func (f *storedFixture) uploaded() Request {
 func TestPostgresStoredCreateOfflineAndFrozenManifest(t *testing.T) {
 	f := newStoredFixture(t)
 	live := f.input()
+	f.exec(`UPDATE paperboat.user_machines SET observed_capabilities='{}' WHERE id=$1`, f.source) // so it keeps no files itself
 	f.s.SetBuckets(nil)
 	if _, err := f.s.Create(f.ctx, live); !errors.Is(err, ErrOffline) {
 		t.Fatalf("offline without a bucket: %v", err)
 	}
 	f.s.SetBuckets(f.b)
-	f.b.enabled = false
-	if _, err := f.s.Create(f.ctx, live); !errors.Is(err, ErrOffline) {
-		t.Fatalf("offline with files disabled: %v", err)
+	f.b.missing = true
+	if _, err := f.s.Create(f.ctx, live); !errors.Is(err, ErrNoStorage) {
+		t.Fatalf("offline in a team without storage: %v", err)
 	}
-	f.b.enabled = true
+	f.b.missing = false
 	if _, err := f.s.SetPolicy(f.ctx, f.recipient, Policy{Acceptance: "automatic"}, 1); err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +217,7 @@ func TestPostgresStoredCreateOfflineAndFrozenManifest(t *testing.T) {
 		t.Fatalf("stored request must remain accept-first for 30 days: stored=%v status=%s expiry=%s err=%v", r.Stored, r.Status, r.ExpiresAt, err)
 	}
 	recipients, err := f.s.StoredRecipients(f.ctx, f.sender, r.RequestID)
-	if err != nil || len(recipients) != 2 || recipients[0].MachineID == recipients[1].MachineID || len(recipients[0].HostPublic) != 32 {
+	if err != nil || len(recipients) != 2 || recipients[0].MachineID == recipients[1].MachineID || len(recipients[0].HostPublic) != hybridkem.PublicKeySize {
 		t.Fatal("recipient's enrolled ENV hosts were not returned", err)
 	}
 	missing := f.metadata()
@@ -273,12 +276,10 @@ func TestPostgresStoredRemovedMachineVouchesForNoKey(t *testing.T) {
 	f.exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,'paperboat','Phone','app','android','{machines:connect}','active',now(),now())`, "app_"+f.sender, f.sender)
 	f.exec(`INSERT INTO paperboat.phones(id,user_id,installation_hash,session_id,name,os,created_at) VALUES($1,$2,$3,$3,'Phone','android',now())`, "machine_app_"+f.sender, f.sender, "app_"+f.sender)
 	fromPhone := f.input()
-	fromPhone.SourceMachineID = "machine_app_" + f.sender
-	phone, err := f.s.Create(f.ctx, fromPhone)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.s.PutStored(f.ctx, f.sender, phone.RequestID, foreign); err != nil {
+	fromPhone.SourceMachineID, fromPhone.WriterPublic = "machine_app_"+f.sender, foreign.WriterPublic
+	fromPhone.SealedKeys = map[string][]byte{f.destination: bytes.Repeat([]byte{1}, 64)}
+	f.exec(`UPDATE paperboat.user_machines SET state='online',online=true WHERE id=$1`, f.destination)
+	if _, err := f.s.Create(f.ctx, fromPhone); err != nil {
 		t.Fatalf("a phone's own key: %v", err)
 	}
 }
@@ -424,8 +425,8 @@ func TestPostgresStoredDeclineKeepsDecisionWhenDeleteFails(t *testing.T) {
 
 func TestPostgresStoredBucketCannotBeRemovedBeforeCleanup(t *testing.T) {
 	f := newStoredFixture(t)
-	f.exec(`INSERT INTO paperboat.team_buckets(team_id,endpoint,region,bucket,prefix,path_style,access_key_id,secret,checked_at,use_files)
- VALUES($1,'https://bucket.example.test','test-region','test-bucket','stored-tests',true,'test-access',decode('00','hex'),now(),true)`, f.team)
+	f.exec(`INSERT INTO paperboat.team_buckets(team_id,endpoint,region,bucket,prefix,path_style,access_key_id,secret,checked_at)
+ VALUES($1,'https://bucket.example.test','test-region','test-bucket','stored-tests',true,'test-access',decode('00','hex'),now())`, f.team)
 	r, err := f.create()
 	if err != nil {
 		t.Fatal(err)

@@ -7,5 +7,7 @@
 !cmd/paperboat-server/**
 !internal/
 !internal/**
+!ee/
+!ee/**
 **/*_test.go
 

@@ -40,7 +40,7 @@ func TestTeamClientRoutesAndIdempotency(t *testing.T) {
 	if err != nil || invite.Role != "member" {
 		t.Fatalf("invite=%+v err=%v", invite, err)
 	}
-	team, err := c.AttachTeamResource(context.Background(), "team_1", TeamAttachRequest{OperationID: "op_2", ExpectedGeneration: 7, ResourceKind: "preview", ResourceID: "prv_1", Active: true})
+	team, err := c.AttachTeamResource(context.Background(), "team_1", TeamAttachRequest{OperationID: "op_2", ExpectedGeneration: 7, ResourceKind: "tunnel", ResourceID: "tun_1", Active: true})
 	if err != nil || team.Generation != 8 {
 		t.Fatalf("team=%+v err=%v", team, err)
 	}

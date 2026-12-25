@@ -24,15 +24,13 @@ import (
 )
 
 const (
-	ALPN             = "paperboat-peer-v1"
-	PrivateHTTP3ALPN = "paperboat-private-http-v1"
+	ALPN = "paperboat-peer-v1"
 )
 
 type Class uint8
 
 const (
 	ClassInteractive Class = iota + 1
-	ClassPreview
 	ClassTransfer
 	// ClassDatagram carries private UDP. Its packets have an association, so a congestion window, of their own: a flood on
 	// one port never waits in front of a terminal.
@@ -42,7 +40,6 @@ const (
 type SessionConfig struct {
 	Class             Class
 	AcceptsDatagrams  bool
-	AcceptsHTTP3      bool
 	KeepAlivePeriod   time.Duration
 	MaxIdleTimeout    time.Duration
 	InitialPacketSize uint16
@@ -374,16 +371,7 @@ const maxInteractiveStreams = 512
 
 func quicConfig(sessionConfig SessionConfig) *quic.Config {
 	maximumStreams := int64(64)
-	maximumUniStreams := int64(-1)
-	if sessionConfig.AcceptsHTTP3 {
-		maximumUniStreams = 16
-	}
 	switch sessionConfig.Class {
-	case ClassPreview:
-		maximumStreams = 128
-		// HTTP/3 owns control and QPACK unidirectional streams after
-		// authenticated preview admission.
-		maximumUniStreams = 16
 	case ClassTransfer:
 		maximumStreams = 16
 	case ClassDatagram:
@@ -408,7 +396,7 @@ func quicConfig(sessionConfig SessionConfig) *quic.Config {
 		InitialPacketSize:              sessionConfig.InitialPacketSize,
 		DisablePathMTUDiscovery:        false,
 		MaxIncomingStreams:             maximumStreams,
-		MaxIncomingUniStreams:          maximumUniStreams,
+		MaxIncomingUniStreams:          -1,
 		Allow0RTT:                      false,
 		EnableDatagrams:                sessionConfig.AcceptsDatagrams || sessionConfig.Class == ClassDatagram,
 		InitialStreamReceiveWindow:     streamWindow,
@@ -427,7 +415,7 @@ func handshakeTimeout(c SessionConfig) time.Duration {
 }
 
 func validClass(class Class) bool {
-	return class == ClassInteractive || class == ClassPreview || class == ClassTransfer || class == ClassDatagram
+	return class == ClassInteractive || class == ClassTransfer || class == ClassDatagram
 }
 
 func validateClientTLS(config *tls.Config) error {
@@ -454,8 +442,7 @@ func validateCommonTLS(config *tls.Config) error {
 	if config == nil || config.MinVersion != tls.VersionTLS13 || config.MaxVersion != 0 && config.MaxVersion != tls.VersionTLS13 {
 		return errors.New("peer QUIC requires TLS 1.3")
 	}
-	validALPN := len(config.NextProtos) == 1 && (config.NextProtos[0] == ALPN || config.NextProtos[0] == PrivateHTTP3ALPN) || len(config.NextProtos) == 2 && config.NextProtos[0] == ALPN && config.NextProtos[1] == PrivateHTTP3ALPN
-	if !validALPN {
+	if len(config.NextProtos) != 1 || config.NextProtos[0] != ALPN {
 		return errors.New("peer QUIC requires the Paperboat v1 ALPN")
 	}
 	return nil

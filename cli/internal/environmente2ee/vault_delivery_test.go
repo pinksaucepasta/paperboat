@@ -3,10 +3,11 @@ package environmente2ee
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"crypto/ed25519"
 	"errors"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 )
 
 func TestVaultScopeAndAddressedTeamGrant(t *testing.T) {
@@ -45,8 +46,8 @@ func TestVaultScopeAndAddressedTeamGrant(t *testing.T) {
 	if _, err := OpenVaultScope(ctx, parsed, member.PersonalKey); err == nil {
 		t.Fatal("wrong scope key accepted")
 	}
-	memberSharing, _ := ecdh.X25519().NewPrivateKey(member.SharingPrivate)
-	grant, err := SealTeamGrant(ctx, TeamGrantClaims{Issuer: "https://control.example", TeamID: "team_1", TeamEpoch: 1, MembershipGeneration: 2, SenderAccount: "owner_1", RecipientAccount: "member_1", RecipientVaultGeneration: 3, RecipientSharingPublic: memberSharing.PublicKey().Bytes(), OperationID: "op_1"}, owner.PersonalKey, owner.WriterSeed)
+	memberSharing, _ := hybridkemtest.KeyOf(member.SharingPrivate)
+	grant, err := SealTeamGrant(ctx, TeamGrantClaims{Issuer: "https://control.example", TeamID: "team_1", TeamEpoch: 1, MembershipGeneration: 2, SenderAccount: "owner_1", RecipientAccount: "member_1", RecipientVaultGeneration: 3, RecipientSharingPublic: memberSharing.Public, OperationID: "op_1"}, owner.PersonalKey, owner.WriterSeed)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,8 +11,8 @@ import (
 const ServingNodesPerRegion = runtimewire.MaximumRegionCarriers / 2
 
 // ServingNodes is the one definition of which managed edges serve, shared by the wildcard DNS names (app
-// edge_wildcard_dns.go) and a machine's attach (runtimeattachment, edgeplacement). Edges do not forward, so a visitor
-// who resolves a published node must find a carrier there: both take the same first ServingNodesPerRegion live managed
+// edge_wildcard_dns.go) and a machine's attach (runtimeattachment, edgeplacement). A node that holds no
+// carrier for a visitor forwards them to one that does (edge/internal/forward), which costs a hop: both take the same first ServingNodesPerRegion live managed
 // edges of each region by node id, and the same nodes whichever workspace or machine asks. Columns: id, region, rank
 // (1-based within the region). Liveness (ready, not draining, heartbeat, registration, enabled region) is part of the
 // definition so a dead node does not hold a place, and so is verified public ingress, so an edge visitors cannot reach

@@ -36,7 +36,8 @@ func (c *scriptedCASetClient) ManagedSSHUserCAs(context.Context, string, string,
 }
 
 // The host child writes authorized_keys only from a set the server signed for it: a forged CA or a replayed older
-// set (a revoked key back, revocations gone) is refused and removes the managed CAs instead of installing them.
+// set (a revoked key back, revocations gone) is never installed. A forgery removes the managed CAs; an older set leaves
+// the newer ones, which another worker of this machine may have written.
 func TestManagedSSHReconcilerWritesOnlyVerifiedCASets(t *testing.T) {
 	ca, other := managedSSHTestPublicKey(t), managedSSHTestPublicKey(t)
 	_, forgedKey, _ := ed25519.GenerateKey(nil)
@@ -63,7 +64,7 @@ func TestManagedSSHReconcilerWritesOnlyVerifiedCASets(t *testing.T) {
 	if err := service.reconcile(t.Context()); err != nil || !trusts(ca) {
 		t.Fatalf("good set again: %v", err)
 	}
-	if err := service.reconcile(t.Context()); !errors.Is(err, auth.ErrCASetStale) || trusts(other) || trusts(ca) {
+	if err := service.reconcile(t.Context()); !errors.Is(err, auth.ErrCASetStale) || trusts(other) || !trusts(ca) {
 		t.Fatalf("replayed set: %v trusts other=%t ca=%t", err, trusts(other), trusts(ca))
 	}
 }
@@ -134,7 +135,7 @@ func TestManagedSSHTrustFollowsTheBridgesSources(t *testing.T) {
 		written = append(written, set.bridgeOnly)
 		return true, nil
 	}
-	service := &managedSSHKeyReconciler{host: host, applied: &managedSSHCASet{}}
+	service := &managedSSHKeyReconciler{host: host, caSets: testManagedSSHCASets(t), timeout: time.Second, applied: &managedSSHCASet{}}
 	service.followBridgeSources()
 	service.followBridgeSources() // nothing changed: no second write
 	if len(written) != 1 || !written[0] {

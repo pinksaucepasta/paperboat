@@ -46,7 +46,6 @@ type Deployment struct {
 	PublicHTTPSListenAddress  string `json:"public_https_listen_address"`
 	PrivateHTTPSListenAddress string `json:"private_https_listen_address"`
 	PublicHTTPListenAddress   string `json:"public_http_listen_address"`
-	PreviewBaseDomain         string `json:"preview_base_domain"`
 	TunnelBaseDomain          string `json:"tunnel_base_domain"`
 	// RuntimeBaseDomain is retained only for the host-runtime control route.
 	// Managed durable tunnel endpoints use TunnelBaseDomain and never this
@@ -57,10 +56,10 @@ type Deployment struct {
 	MaxBodyBytes      int64         `json:"max_body_bytes"`
 	MaxHeaderBytes    int64         `json:"max_header_bytes"`
 
-	// PreviewCarrierInterval is how often the edge pulls new preview carrier admissions. A new
-	// preview waits for the next pull, so it is much shorter than ControlInterval; zero means
-	// DefaultPreviewCarrierInterval.
-	PreviewCarrierInterval time.Duration `json:"preview_carrier_interval,omitempty"`
+	// TunnelCarrierInterval is how often the edge pulls new tunnel carrier admissions. A new
+	// temporary tunnel waits for the next pull, so it is much shorter than ControlInterval; zero means
+	// DefaultTunnelCarrierInterval.
+	TunnelCarrierInterval time.Duration `json:"tunnel_carrier_interval,omitempty"`
 
 	// PublicTCPIdleTimeout closes a public TCP or TLS tunnel stream after this long without
 	// traffic in either direction; zero means DefaultPublicTCPIdleTimeout.
@@ -134,11 +133,11 @@ func (d Deployment) validate() error {
 	if d.ControlCAFile != "" && (!filepath.IsAbs(d.ControlCAFile) || len(d.ControlCAFile) > 4096) {
 		return errors.New("control_ca_file must be a bounded absolute path")
 	}
-	// Canonical preview traffic always has both dedicated carrier transports.
+	// Canonical tunnel traffic always has both dedicated carrier transports.
 	// There is no safe legacy-only deployment: buildService cannot construct a
 	// server-admitted carrier or advertise a complete endpoint without them.
 	if d.CarrierTCPListenAddress == "" || d.CarrierQUICListenAddress == "" {
-		return errors.New("canonical preview carrier requires both TCP and QUIC addresses")
+		return errors.New("canonical tunnel carrier requires both TCP and QUIC addresses")
 	}
 	if err := carrierEndpoint(d.CarrierTCPListenAddress); err != nil {
 		return err
@@ -161,7 +160,7 @@ func (d Deployment) validate() error {
 	if _, _, err := net.SplitHostPort(d.PublicHTTPListenAddress); err != nil || d.PublicHTTPListenAddress == d.PublicHTTPSListenAddress {
 		return errors.New("public HTTP listener is invalid")
 	}
-	for _, domain := range []string{d.PreviewBaseDomain, d.TunnelBaseDomain, d.RuntimeBaseDomain} {
+	for _, domain := range []string{d.TunnelBaseDomain, d.RuntimeBaseDomain} {
 		if domain == "" && d.SelfHosted && !d.BrowserAccessEnabled {
 			continue
 		}
@@ -169,11 +168,11 @@ func (d Deployment) validate() error {
 			return errors.New("route base domain is invalid")
 		}
 	}
-	if err := edgeports.CheckRouteDomains(d.PreviewBaseDomain, d.TunnelBaseDomain, d.RuntimeBaseDomain); err != nil {
+	if err := edgeports.CheckRouteDomains(d.TunnelBaseDomain, d.RuntimeBaseDomain); err != nil {
 		return err
 	}
-	if d.PreviewCarrierInterval < 0 || d.PreviewCarrierInterval > d.ControlInterval && d.PreviewCarrierInterval != 0 || d.PreviewCarrierInterval != 0 && d.PreviewCarrierInterval < 50*time.Millisecond {
-		return errors.New("preview carrier interval is invalid")
+	if d.TunnelCarrierInterval < 0 || d.TunnelCarrierInterval > d.ControlInterval && d.TunnelCarrierInterval != 0 || d.TunnelCarrierInterval != 0 && d.TunnelCarrierInterval < 50*time.Millisecond {
+		return errors.New("tunnel carrier interval is invalid")
 	}
 	if d.PublicTCPIdleTimeout != 0 && (d.PublicTCPIdleTimeout < time.Minute || d.PublicTCPIdleTimeout > 24*time.Hour) {
 		return errors.New("public_tcp_idle_timeout must be between 1m and 24h")
@@ -217,8 +216,8 @@ func carrierEndpoint(address string) error {
 	return nil
 }
 
-// DefaultPreviewCarrierInterval keeps a new preview's wait for edge admission well under a second.
-const DefaultPreviewCarrierInterval = 500 * time.Millisecond
+// DefaultTunnelCarrierInterval keeps a new temporary tunnel's wait for edge admission well under a second.
+const DefaultTunnelCarrierInterval = 500 * time.Millisecond
 
 // DefaultPublicTCPIdleTimeout keeps long quiet sessions (SSH, databases) open and still reclaims
 // streams whose peers vanished (coordinator decision 2026-10-26; no lifetime cap).
@@ -244,10 +243,10 @@ func (d Deployment) RequestBodyIdle() time.Duration {
 	return d.RequestBodyIdleTimeout
 }
 
-// PreviewCarrierPollInterval is the effective preview admission pull interval.
-func (d Deployment) PreviewCarrierPollInterval() time.Duration {
-	if d.PreviewCarrierInterval == 0 {
-		return DefaultPreviewCarrierInterval
+// TunnelChangesInterval is the effective tunnel admission pull interval.
+func (d Deployment) TunnelChangesInterval() time.Duration {
+	if d.TunnelCarrierInterval == 0 {
+		return DefaultTunnelCarrierInterval
 	}
-	return d.PreviewCarrierInterval
+	return d.TunnelCarrierInterval
 }

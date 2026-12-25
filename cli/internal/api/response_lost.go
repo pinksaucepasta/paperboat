@@ -47,7 +47,7 @@ func (c *Client) send(req *http.Request) (*http.Response, error) {
 			var written atomic.Bool
 			trace := &httptrace.ClientTrace{WroteRequest: func(httptrace.WroteRequestInfo) { written.Store(true) }}
 			resp, err = c.sendReconnectRequest(req.WithContext(httptrace.WithClientTrace(req.Context(), trace)))
-			if err == nil || req.Context().Err() != nil || !written.Load() || isTimeout(err) {
+			if err == nil || err == ErrRedirected || req.Context().Err() != nil || !written.Load() || isTimeout(err) {
 				return resp, err
 			}
 		}
@@ -56,7 +56,7 @@ func (c *Client) send(req *http.Request) (*http.Response, error) {
 	var written atomic.Bool
 	trace := &httptrace.ClientTrace{WroteRequest: func(httptrace.WroteRequestInfo) { written.Store(true) }}
 	resp, err := c.sendReconnectRequest(req.WithContext(httptrace.WithClientTrace(req.Context(), trace)))
-	if err != nil && written.Load() && req.Context().Err() == nil {
+	if err != nil && err != ErrRedirected && written.Load() && req.Context().Err() == nil {
 		return nil, &ResponseLostError{Method: req.Method, Path: req.URL.Path, Err: err}
 	}
 	return resp, err
@@ -86,7 +86,13 @@ func sleepContext(ctx context.Context, delay time.Duration) bool {
 
 func (c *Client) sendReconnectRequest(req *http.Request) (*http.Response, error) {
 	end := diagnostics.ReconnectStep(req.Context(), "server_request."+req.Method)
-	response, err := c.http.Do(req)
+	// The credentials of this request are for this server: a redirect is refused, never followed with them.
+	client := *c.http
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return ErrRedirected }
+	response, err := client.Do(req)
+	if errors.Is(err, ErrRedirected) {
+		err = ErrRedirected
+	}
 	diagnosticErr := err
 	if diagnosticErr == nil && response != nil && response.StatusCode >= 400 {
 		diagnosticErr = errorreport.HTTPStatusFailure(response)

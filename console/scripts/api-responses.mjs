@@ -18,7 +18,8 @@ function slim(schema) {
   for (const key of keep) {
     const value = schema[key]
     if (value === undefined) continue
-    if (key === "properties") out[key] = Object.fromEntries(Object.entries(value).map(([name, child]) => [name, slim(child)]))
+    if (key === "properties")
+      out[key] = Object.fromEntries(Object.entries(value).map(([name, child]) => [name, slim(child)]))
     else if (key === "items") out[key] = slim(value)
     else if (key === "additionalProperties") out[key] = typeof value === "object" ? slim(value) : true
     else if (["oneOf", "anyOf", "allOf"].includes(key)) out[key] = value.map(slim)

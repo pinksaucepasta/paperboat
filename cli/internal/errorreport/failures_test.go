@@ -45,7 +45,7 @@ func TestFailureDeltasCountByReasonWithoutPersonalData(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		r.ObserveFailure(context.Background(), "paperboat-daemon", "peer_stream", "peer_connect", "native_private_failed", private)
 	}
-	r.CaptureFailure(context.Background(), "paperboat-daemon", "preview_attachment", "lifecycle", "service_failed", private)
+	r.CaptureFailure(context.Background(), "paperboat-daemon", "tunnel_attachment", "lifecycle", "service_failed", private)
 	r.failures.mu.Lock()
 	pending := len(r.failures.counts)
 	r.failures.mu.Unlock()

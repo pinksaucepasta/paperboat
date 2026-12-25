@@ -15,13 +15,20 @@ const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM 
 
 /** Marks the dots on screen and the text nearest to each; returns their names and what they are beside. */
 const findDots = () => {
-  const layer = (element) => element?.closest('[data-slot$="-content"], [data-slot$="-overlay"], [role="dialog"]') ?? null
+  const layer = (element) =>
+    element?.closest('[data-slot$="-content"], [data-slot$="-overlay"], [role="dialog"]') ?? null
   const inSight = (dot) => {
     const { left, top } = dot.getBoundingClientRect()
     return layer(document.elementFromPoint(left + 4, top + 4)) === layer(dot)
   }
   window.dots = [...document.querySelectorAll("span.size-2.rounded-full")]
-    .filter((dot) => dot.checkVisibility({ visibilityProperty: true }) && dot.getBoundingClientRect().width === 8 && !dot.closest("[inert]") && inSight(dot))
+    .filter(
+      (dot) =>
+        dot.checkVisibility({ visibilityProperty: true }) &&
+        dot.getBoundingClientRect().width === 8 &&
+        !dot.closest("[inert]") &&
+        inSight(dot),
+    )
     .flatMap((dot) => {
       const box = dot.getBoundingClientRect()
       let row = dot.parentElement
@@ -51,7 +58,9 @@ const place = ({ index, letter }) => {
   const range = document.createRange()
   range.selectNodeContents(node)
   const box = ({ left, top, right, bottom }) => ({ left, top, right, bottom })
-  return { dot: box(dot.getBoundingClientRect()), text: box(range.getClientRects()[0]) }
+  const rect = range.getClientRects()[0]
+  // The page redraws as it polls: a name it replaced has no place any more.
+  return rect ? { dot: box(dot.getBoundingClientRect()), text: box(rect) } : null
 }
 /** The middle of the ink of a picture, by weight, in its pixels. */
 const inkMiddle = async (png) => {
@@ -76,20 +85,41 @@ const inkMiddle = async (png) => {
 const places = [
   ["machines", "/"],
   ["machine", "/machines/m1"],
-  ["previews", "/previews"],
   ["tunnels", "/tunnels"],
   ["config", "/config"],
-  ["terminals", "/terminals", async (page) => page.getByRole("button", { name: "New terminal" }).filter({ visible: true }).first().click()],
-  ["palette", "/", async (page) => {
-    await page.keyboard.press("Control+k")
-    await page.getByRole("option", { name: "Open a terminal" }).click()
-    await page.getByRole("option", { name: /homelab/ }).waitFor()
-  }],
+  [
+    "terminals",
+    "/terminals",
+    async (page) => page.getByRole("button", { name: "New terminal" }).filter({ visible: true }).first().click(),
+  ],
+  [
+    "palette",
+    "/",
+    async (page) => {
+      // The shortcut does nothing until the header has hydrated: the key's name (Ctrl K) is rendered only then.
+      await page.waitForFunction(
+        () =>
+          /Mac|iPhone|iPad/.test(navigator.platform) ||
+          [...document.querySelectorAll('button[aria-label="Search"] kbd')].some((key) => key.textContent === "Ctrl K"),
+      )
+      await page.keyboard.press("Control+k")
+      await page.getByRole("option", { name: "Open a terminal" }).click()
+      await page.getByRole("option", { name: /homelab/ }).waitFor()
+    },
+  ],
 ]
 async function run(scale) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: scale, reducedMotion: "reduce" })
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 900 },
+    deviceScaleFactor: scale,
+    reducedMotion: "reduce",
+  })
   await context.addCookies(
-    Object.entries({ "pb-dev-session": "rows", "pb-workspace": "personal" }).map(([key, value]) => ({ name: key, value, url: origin })),
+    Object.entries({ "pb-dev-session": "rows", "pb-workspace": "personal" }).map(([key, value]) => ({
+      name: key,
+      value,
+      url: origin,
+    })),
   )
   const reader = await context.newPage()
   const page = await context.newPage()
@@ -107,8 +137,14 @@ async function run(scale) {
       if (seen.has(letters + text) || seen.size > 5) continue
       seen.add(letters + text)
       const off = {}
+      let gone = false
       for (const letter of letters === "mixed" ? ["x", "H"] : [letters === "small" ? "x" : "H"]) {
-        const at = await page.evaluate(place, { index, letter })
+        let at = await page.evaluate(place, { index, letter })
+        if (!at) {
+          await page.evaluate(findDots)
+          at = await page.evaluate(place, { index, letter })
+        }
+        if ((gone = !at)) break
         const top = Math.floor(Math.min(at.dot.top, at.text.top)) - 1
         const height = Math.ceil(Math.max(at.dot.bottom, at.text.bottom)) + 1 - top
         const middle = async ({ left, right }) => {
@@ -117,20 +153,36 @@ async function run(scale) {
         }
         off[letter] = (await middle(at.dot)) - (await middle(at.text))
       }
-      const at = await page.evaluate(place, { index })
+      const at = gone ? null : await page.evaluate(place, { index })
+      if (!at) {
+        bad++
+        lines.push(`${text.trim().slice(0, 24)} (${letters}) its name could not be measured`)
+        continue
+      }
       const by = letters === "mixed" ? (off.x + off.H) / 2 : (off.x ?? off.H)
       if (!(Math.abs(by) <= tolerance)) bad++
-      lines.push(`${text.trim().slice(0, 24)} (${letters}) ${Object.values(off).map((px) => px.toFixed(2)).join(" / ")}`)
+      lines.push(
+        `${text.trim().slice(0, 24)} (${letters}) ${Object.values(off)
+          .map((px) => px.toFixed(2))
+          .join(" / ")}`,
+      )
       if (out && seen.size <= 3) {
         const x = Math.max(0, Math.min(at.dot.left, at.text.left) - 6)
         await page.screenshot({
           path: `${out}/dot-${name}-${seen.size}-${scale}x.png`,
-          clip: { x, y: Math.min(at.dot.top, at.text.top) - 6, width: Math.min(260, Math.max(at.dot.right, at.text.right) - x + 6), height: 34 },
+          clip: {
+            x,
+            y: Math.min(at.dot.top, at.text.top) - 6,
+            width: Math.min(260, Math.max(at.dot.right, at.text.right) - x + 6),
+            height: 34,
+          },
         })
       }
     }
     if (bad || !lines.length) failed++
-    console.log(`${bad || !lines.length ? "FAIL" : "PASS"}  ${scale}x ${name}: dot below the letter's middle, CSS px: ${lines.join("; ") || "no dots found"}`)
+    console.log(
+      `${bad || !lines.length ? "FAIL" : "PASS"}  ${scale}x ${name}: dot below the letter's middle, CSS px: ${lines.join("; ") || "no dots found"}`,
+    )
   }
   await context.close()
 }

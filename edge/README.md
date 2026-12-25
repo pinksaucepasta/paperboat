@@ -44,11 +44,11 @@ relative paths, or a missing carrier listener stop startup with a typed error.
 - **Listeners:** `carrier_tcp_listen_address` and `carrier_quic_listen_address` (both
   required, distinct ports), `public_https_listen_address`, `public_http_listen_address`
   (redirects to HTTPS), and `private_https_listen_address` (loopback only).
-- **Names:** `connector_advertise_host`, `preview_base_domain`, `tunnel_base_domain`,
+- **Names:** `connector_advertise_host`, `tunnel_base_domain`,
   `runtime_base_domain`.
 - **Limits:** `max_body_bytes` (default 100 MiB), `max_header_bytes`
   (default 32 KiB, at most 128 KiB), `control_interval`, `control_timeout`, and the optional
-  `preview_carrier_interval`, `public_tcp_idle_timeout`, `request_body_idle_timeout`.
+  `tunnel_carrier_interval`, `public_tcp_idle_timeout`, `request_body_idle_timeout`.
 - **Node forwarding (managed edges):** a visitor who reaches a node that does not hold the carrier is passed on,
   as raw bytes, to the node that does (TLS is terminated on the holder only; raw TCP tunnel ports are bound on
   every node and forwarded the same way). Optional: `forward_enabled` (default true; self-hosted edges never

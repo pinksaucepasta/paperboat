@@ -229,6 +229,8 @@ func (h *BrowserTerminalWebSocketHandler) ServeHTTP(writer http.ResponseWriter, 
 		NextProtos:   []string{BrowserTerminalTLSALPN},
 		Certificates: []tls.Certificate{identity.TLSCertificate},
 		ClientAuth:   tls.RequireAnyClientCert,
+		// Go starts with 1.4 KB records, each a WebSocket message of its own here.
+		DynamicRecordSizingDisabled: true,
 		VerifyPeerCertificate: func(rawCertificates [][]byte, _ [][]*x509.Certificate) error {
 			return verifyBrowserTerminalClientCertificate(rawCertificates, pinnedDigest, serverclock.Now().UTC())
 		},

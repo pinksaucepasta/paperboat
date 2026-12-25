@@ -26,7 +26,7 @@ var seedSQL string
 var budgetsJSON []byte
 
 // Endpoint is one measured request. Path may contain {team_machine}, {solo_machine}, {solo_tunnel} and
-// {solo_preview}, resolved from the seeded data.
+// {solo_temporary}, resolved from the seeded data.
 type Endpoint struct {
 	Actor      string  `json:"actor"`
 	Path       string  `json:"path"`
@@ -90,7 +90,7 @@ CREATE TABLE IF NOT EXISTS perf.seed(version text NOT NULL, seeded_at timestampt
 		}
 		if _, err := tx.Exec(ctx, `DO $$ DECLARE tables text; BEGIN
 SELECT string_agg(format('%I.%I', schemaname, tablename), ', ') INTO tables FROM pg_tables
-WHERE schemaname = 'paperboat' AND tablename <> 'goose_db_version';
+WHERE schemaname = 'paperboat' AND tablename NOT IN ('goose_db_version','proof_nonces_since');
 EXECUTE 'TRUNCATE TABLE ' || tables || ' CASCADE'; END $$`); err != nil {
 			return fmt.Errorf("clear perf database: %w", err)
 		}

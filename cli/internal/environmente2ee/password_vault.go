@@ -5,18 +5,19 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/hkdf"
-	"crypto/hpke"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base32"
 	"errors"
 	"unicode/utf8"
+
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
-const MaximumVaultBytes = MaximumScopeBytes + 2048
+const MaximumVaultBytes = vaultprotocol.MaximumPasswordVaultBytes
 
 var ErrVaultUnlock = errors.New("ENV vault unlock failed")
 var vaultKDFSlot = make(chan struct{}, 1)
@@ -73,58 +74,46 @@ type vaultEnvelope struct {
 }
 
 func credentialContext(head VaultHead, d VaultCredential) []byte {
-	raw, _ := encode([]any{"paperboat.environment.vault-credential", uint64(1), head.Issuer, head.AccountID, d.Kind, d.Epoch, d.Profile, d.Salt})
+	raw, _ := encode([]any{"paperboat.environment.vault-credential", uint64(vaultprotocol.FormatVersion), head.Issuer, head.AccountID, d.Kind, d.Epoch, d.Profile, d.Salt})
 	return raw
 }
 func delegationMessage(head VaultHead, d VaultCredential, writer []byte) []byte {
-	raw, _ := encode([]any{"paperboat.environment.vault-delegation", uint64(1), credentialContext(head, d), d.RecipientPublic, d.SigningPublic, writer})
+	raw, _ := encode([]any{"paperboat.environment.vault-delegation", uint64(vaultprotocol.FormatVersion), credentialContext(head, d), d.RecipientPublic, d.SigningPublic, writer})
 	return raw
 }
 func vaultSignatureMessage(body []byte) []byte {
-	raw, _ := encode([]any{"paperboat.environment.vault-signature", uint64(1), body})
+	raw, _ := encode([]any{"paperboat.environment.vault-signature", uint64(vaultprotocol.FormatVersion), body})
 	return raw
-}
-func validVaultPublic(public []byte) bool {
-	if len(public) != 32 || allZero(public) {
-		return false
-	}
-	// Reject low-order X25519 recipients before any production wrap is attempted.
-	private, err := ecdh.X25519().NewPrivateKey(bytes.Repeat([]byte{0x42}, 32))
-	if err != nil {
-		return false
-	}
-	key, err := ecdh.X25519().NewPublicKey(public)
-	if err != nil {
-		return false
-	}
-	shared, err := private.ECDH(key)
-	clear(shared)
-	return err == nil
 }
 func (d VaultCredential) valid(head VaultHead, writer []byte, kind uint64) bool {
 	return d.Kind == kind && d.Epoch > 0 && d.Epoch <= MaximumContractInteger &&
 		((kind == 1 && d.Profile == 1 && len(d.Salt) == 16) || (kind == 2 && d.Profile == 0 && len(d.Salt) == 0)) &&
-		validVaultPublic(d.RecipientPublic) && len(d.SigningPublic) == 32 && len(d.Delegation) == 64 &&
+		hybridkem.ValidPublicKey(d.RecipientPublic) && len(d.SigningPublic) == 32 && len(d.Delegation) == 64 &&
 		ed25519.Verify(d.SigningPublic, delegationMessage(head, d, writer), d.Delegation)
 }
 func (h vaultHeader) head() VaultHead {
 	return VaultHead{Issuer: h.Issuer, AccountID: h.AccountID, Generation: h.Generation}
 }
 func (h vaultHeader) valid() bool {
-	return h.Domain == "paperboat.environment.password-vault" && h.Version == 1 &&
+	return h.Domain == "paperboat.environment.password-vault" && h.Version == vaultprotocol.FormatVersion &&
 		len(h.Issuer) > 0 && len(h.Issuer) <= 1024 && utf8.ValidString(h.Issuer) && validIdentifier(h.AccountID) &&
 		h.Generation > 0 && h.Generation <= MaximumContractInteger && len(h.Previous) == 32 && (h.Generation == 1) == allZero(h.Previous) &&
 		len(h.WriterPublic) == 32 && !allZero(h.WriterPublic) && h.Password.valid(h.head(), h.WriterPublic, 1) &&
 		h.RecoveryEpoch > 0 && h.RecoveryEpoch <= MaximumContractInteger &&
-		(h.Recovery == nil || h.Recovery.Epoch == h.RecoveryEpoch && h.Recovery.valid(h.head(), h.WriterPublic, 2)) && len(h.Nonce) == 12 && validVaultPublic(h.SharingPublic)
+		(h.Recovery == nil || h.Recovery.Epoch == h.RecoveryEpoch && h.Recovery.valid(h.head(), h.WriterPublic, 2)) && len(h.Nonce) == 12 && hybridkem.ValidPublicKey(h.SharingPublic)
 }
 func parseVault(raw []byte) (vaultEnvelope, vaultBody, vaultHeader, error) {
 	var e vaultEnvelope
 	var b vaultBody
 	var h vaultHeader
-	if decodeCanonical(raw, MaximumVaultBytes, &e) != nil || len(e.Signature) != 64 || decodeCanonical(e.Body, MaximumVaultBytes, &b) != nil ||
-		decodeCanonical(b.Header, 2048, &h) != nil || !h.valid() || len(b.PasswordWrap) != 80 ||
-		(h.Recovery == nil && len(b.RecoveryWrap) != 0) || (h.Recovery != nil && len(b.RecoveryWrap) != 80) ||
+	if decodeCanonical(raw, MaximumVaultBytes, &e) != nil || len(e.Signature) != 64 || decodeCanonical(e.Body, MaximumVaultBytes, &b) != nil {
+		return vaultEnvelope{}, vaultBody{}, vaultHeader{}, ErrInvalid
+	}
+	if oldFormat(b.Header) {
+		return vaultEnvelope{}, vaultBody{}, vaultHeader{}, ErrOldFormat
+	}
+	if decodeCanonical(b.Header, vaultprotocol.MaximumVaultHeaderBytes, &h) != nil || !h.valid() || len(b.PasswordWrap) != vaultprotocol.WrappedKeyBytes ||
+		(h.Recovery == nil && len(b.RecoveryWrap) != 0) || (h.Recovery != nil && len(b.RecoveryWrap) != vaultprotocol.WrappedKeyBytes) ||
 		len(b.Ciphertext) <= 16 || len(b.Ciphertext) > MaximumScopeBytes+16 || !ed25519.Verify(h.WriterPublic, vaultSignatureMessage(e.Body), e.Signature) {
 		return vaultEnvelope{}, vaultBody{}, vaultHeader{}, ErrInvalid
 	}
@@ -151,39 +140,40 @@ func PasswordVaultProtection(raw []byte) (VaultProtection, error) {
 	return VaultProtection{WriterPublic: h.WriterPublic, SharingPublic: h.SharingPublic, Password: h.Password, RecoveryEpoch: h.RecoveryEpoch, Recovery: h.Recovery}, nil
 }
 
-func deriveVaultCredential(ctx context.Context, head VaultHead, d VaultCredential, secret []byte) (hpke.PrivateKey, ed25519.PrivateKey, error) {
+// deriveVaultCredential derives a credential's key pairs from what the person knows: the hybrid key pair the vault key is
+// wrapped for (private, public) and the signing key.
+func deriveVaultCredential(ctx context.Context, head VaultHead, d VaultCredential, secret []byte) (private, public []byte, signer ed25519.PrivateKey, err error) {
 	var root []byte
-	var err error
 	if d.Kind == 1 {
 		root, err = passwordRoot(ctx, secret, d.Salt)
 	} else {
 		if ctx == nil {
-			return nil, nil, ErrInvalid
+			return nil, nil, nil, ErrInvalid
 		}
 		if err = ctx.Err(); err == nil {
 			root, err = parseVaultRecoveryCode(secret)
 		}
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	defer clear(root)
 	info := string(credentialContext(head, d))
 	ikm, err := hkdf.Key(sha256.New, root, nil, info+"/hpke", 32)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	defer clear(ikm)
-	recipient, err := hpke.DHKEM(ecdh.X25519()).DeriveKeyPair(ikm)
+	private, public, err = hybridkem.DeriveKeyPair(ikm)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	seed, err := hkdf.Key(sha256.New, root, nil, info+"/sign", 32)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	defer clear(seed)
-	return recipient, ed25519.NewKeyFromSeed(seed), nil
+	return private, public, ed25519.NewKeyFromSeed(seed), nil
 }
 func makeVaultCredential(ctx context.Context, head VaultHead, kind, epoch uint64, secret, writer []byte) (VaultCredential, error) {
 	d := VaultCredential{Kind: kind, Epoch: epoch, Salt: []byte{}}
@@ -194,12 +184,13 @@ func makeVaultCredential(ctx context.Context, head VaultHead, kind, epoch uint64
 			return VaultCredential{}, err
 		}
 	}
-	recipient, signer, err := deriveVaultCredential(ctx, head, d, secret)
+	private, public, signer, err := deriveVaultCredential(ctx, head, d, secret)
 	if err != nil {
 		return VaultCredential{}, err
 	}
+	clear(private)
 	defer clear(signer)
-	d.RecipientPublic = recipient.PublicKey().Bytes()
+	d.RecipientPublic = public
 	d.SigningPublic = bytes.Clone(signer.Public().(ed25519.PublicKey))
 	d.Delegation = ed25519.Sign(signer, delegationMessage(head, d, writer))
 	return d, nil
@@ -283,24 +274,9 @@ func parseVaultRecoveryCode(code []byte) ([]byte, error) {
 }
 func vaultWrapInfo(kind uint64) []byte {
 	if kind == 1 {
-		return []byte("paperboat.environment.vault-password-key/v1")
+		return []byte("paperboat.environment.vault-password-key/v2")
 	}
-	return []byte("paperboat.environment.vault-recovery-key/v1")
-}
-func wrapVaultKey(d VaultCredential, header, key []byte) ([]byte, error) {
-	public, err := hpke.DHKEM(ecdh.X25519()).NewPublicKey(d.RecipientPublic)
-	if err != nil {
-		return nil, ErrInvalid
-	}
-	enc, sender, err := hpke.NewSender(public, hpke.HKDFSHA256(), hpke.AES256GCM(), vaultWrapInfo(d.Kind))
-	if err != nil {
-		return nil, ErrInvalid
-	}
-	sealed, err := sender.Seal(header, key)
-	if err != nil {
-		return nil, err
-	}
-	return append(enc, sealed...), nil
+	return []byte("paperboat.environment.vault-recovery-key/v2")
 }
 func vaultAEAD(key []byte) (cipher.AEAD, error) {
 	block, err := aes.NewCipher(key)
@@ -326,11 +302,11 @@ func SealProtectedVault(ctx context.Context, head VaultHead, previous DocumentID
 	defer keys.Clear()
 	signer := ed25519.NewKeyFromSeed(keys.WriterSeed)
 	defer clear(signer)
-	sharing, err := ecdh.X25519().NewPrivateKey(keys.SharingPrivate)
+	sharing, err := keys.SharingPublic()
 	if err != nil {
 		return nil, VaultHead{}, ErrInvalid
 	}
-	h := vaultHeader{Domain: "paperboat.environment.password-vault", Version: 1, Issuer: head.Issuer, AccountID: head.AccountID, Generation: head.Generation, Previous: previous[:], WriterPublic: p.WriterPublic, Password: p.Password, RecoveryEpoch: p.RecoveryEpoch, Recovery: p.Recovery, Nonce: make([]byte, 12), SharingPublic: sharing.PublicKey().Bytes()}
+	h := vaultHeader{Domain: "paperboat.environment.password-vault", Version: vaultprotocol.FormatVersion, Issuer: head.Issuer, AccountID: head.AccountID, Generation: head.Generation, Previous: previous[:], WriterPublic: p.WriterPublic, Password: p.Password, RecoveryEpoch: p.RecoveryEpoch, Recovery: p.Recovery, Nonce: make([]byte, 12), SharingPublic: sharing}
 	if !h.valid() || head.ID != (DocumentID{}) || !bytes.Equal(signer.Public().(ed25519.PublicKey), p.WriterPublic) {
 		return nil, VaultHead{}, ErrInvalid
 	}
@@ -351,12 +327,12 @@ func SealProtectedVault(ctx context.Context, head VaultHead, previous DocumentID
 		return nil, VaultHead{}, err
 	}
 	b := vaultBody{Header: header, RecoveryWrap: []byte{}, Ciphertext: aead.Seal(nil, h.Nonce, payload, header)}
-	b.PasswordWrap, err = wrapVaultKey(p.Password, header, key)
+	b.PasswordWrap, err = hybridkem.Seal(p.Password.RecipientPublic, vaultWrapInfo(1), header, key)
 	if err != nil {
 		return nil, VaultHead{}, err
 	}
 	if p.Recovery != nil {
-		b.RecoveryWrap, err = wrapVaultKey(*p.Recovery, header, key)
+		b.RecoveryWrap, err = hybridkem.Seal(p.Recovery.RecipientPublic, vaultWrapInfo(2), header, key)
 		if err != nil {
 			return nil, VaultHead{}, err
 		}
@@ -384,6 +360,9 @@ func openCredentialVault(ctx context.Context, expected VaultHead, secret, raw []
 		return nil, ErrVaultUnlock
 	}
 	e, b, h, err := parseVault(raw)
+	if errors.Is(err, ErrOldFormat) {
+		return nil, err
+	}
 	if err != nil || h.Issuer != expected.Issuer || h.AccountID != expected.AccountID || h.Generation != expected.Generation {
 		return nil, ErrVaultUnlock
 	}
@@ -396,24 +375,21 @@ func openCredentialVault(ctx context.Context, expected VaultHead, secret, raw []
 		d = *h.Recovery
 		wrapped = b.RecoveryWrap
 	}
-	recipient, signer, err := deriveVaultCredential(ctx, expected, d, secret)
+	private, public, signer, err := deriveVaultCredential(ctx, expected, d, secret)
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return nil, err
 		}
 		return nil, ErrVaultUnlock
 	}
+	defer clear(private)
 	defer clear(signer)
-	if !bytes.Equal(recipient.PublicKey().Bytes(), d.RecipientPublic) || !bytes.Equal(signer.Public().(ed25519.PublicKey), d.SigningPublic) ||
+	if !bytes.Equal(public, d.RecipientPublic) || !bytes.Equal(signer.Public().(ed25519.PublicKey), d.SigningPublic) ||
 		!ed25519.Verify(signer.Public().(ed25519.PublicKey), delegationMessage(expected, d, h.WriterPublic), d.Delegation) ||
 		!ed25519.Verify(h.WriterPublic, vaultSignatureMessage(e.Body), e.Signature) {
 		return nil, ErrVaultUnlock
 	}
-	receiver, err := hpke.NewRecipient(wrapped[:32], recipient, hpke.HKDFSHA256(), hpke.AES256GCM(), vaultWrapInfo(kind))
-	if err != nil {
-		return nil, ErrVaultUnlock
-	}
-	key, err := receiver.Open(b.Header, wrapped[32:])
+	key, err := hybridkem.Open(private, vaultWrapInfo(kind), b.Header, wrapped)
 	if err != nil || len(key) != 32 {
 		clear(key)
 		return nil, ErrVaultUnlock
@@ -435,8 +411,7 @@ func openCredentialVault(ctx context.Context, expected VaultHead, secret, raw []
 	defer keys.Clear()
 	writer := ed25519.NewKeyFromSeed(keys.WriterSeed)
 	defer clear(writer)
-	sharing, sharingErr := ecdh.X25519().NewPrivateKey(keys.SharingPrivate)
-	if sharingErr != nil || !bytes.Equal(sharing.PublicKey().Bytes(), h.SharingPublic) || !bytes.Equal(writer.Public().(ed25519.PublicKey), h.WriterPublic) {
+	if !hybridkem.IsPair(keys.SharingPrivate, h.SharingPublic) || !bytes.Equal(writer.Public().(ed25519.PublicKey), h.WriterPublic) {
 		clear(payload)
 		return nil, ErrVaultUnlock
 	}

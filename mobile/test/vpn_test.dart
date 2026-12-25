@@ -15,7 +15,7 @@ final toggle = find.byKey(const ValueKey('vpn-card-toggle'));
 void main() {
   testWidgets('starts off', (tester) async {
     await pumpApp(tester, FakeCore());
-    expect(find.text('Off'), findsOneWidget);
+    expect(dotSaying('Off'), findsOneWidget);
   });
 
   testWidgets('the first start explains the permission, then goes on', (
@@ -43,7 +43,7 @@ void main() {
 
     core.emit(const VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1')));
     await settle(tester);
-    expect(find.text('On'), findsOneWidget);
+    expect(dotSaying('On'), findsOneWidget);
     expect(find.text('100.127.0.1'), findsNothing);
   });
 
@@ -93,6 +93,23 @@ void main() {
     expect(find.textContaining('Private DNS is set to'), findsNothing);
   });
 
+  testWidgets('a domain this phone does not take from the server is named', (
+    tester,
+  ) async {
+    final core = FakeCore();
+    final onMachines = core.onMachines;
+    core.onMachines = () async => MachineList(
+      (await onMachines()).machines,
+      refusedDomain: 'boats.example.net',
+    );
+    await pumpApp(tester, core);
+    expect(
+      find.text('Names under boats.example.net don’t open on this phone'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('The server’s admin can use'), findsOneWidget);
+  });
+
   testWidgets('tapping while on turns it off', (tester) async {
     final core = FakeCore();
     await pumpApp(tester, core, stored: const {'vpnExplained': 'yes'});
@@ -103,7 +120,7 @@ void main() {
     await tester.tap(toggle);
     await settle(tester);
     expect(core.calls, contains('vpn.stop'));
-    expect(find.text('Off'), findsOneWidget);
+    expect(dotSaying('Off'), findsOneWidget);
   });
 
   testWidgets('a tap while starting cancels the start', (tester) async {
@@ -117,7 +134,7 @@ void main() {
     await tester.tap(toggle);
     await settle(tester);
     expect(core.calls, contains('vpn.stop'));
-    expect(find.text('Off'), findsOneWidget);
+    expect(dotSaying('Off'), findsOneWidget);
   });
 
   testWidgets('a refused permission explains and offers Try again', (
@@ -137,7 +154,7 @@ void main() {
       find.text('Android did not allow the VPN. Turn it on again and tap OK.'),
       findsOneWidget,
     );
-    expect(find.text('Off'), findsOneWidget);
+    expect(dotSaying('Off'), findsOneWidget);
 
     await tester.tap(find.text('Try again'));
     await settle(tester);

@@ -14,24 +14,26 @@ const config = (await response.json()).data as {
   installer_base_url: string
   local_access_base_domain: string
   ssh_endings: string[]
-  preview_base_domain: string
   tunnel_base_domain: string
-  abuse_mailbox?: string
+  support_email?: string
 }
 
 export const apiBaseUrl = apiUrl
-/** Where abuse is reported by email; undefined when the server publishes none. */
-export const abuseMailbox = config.abuse_mailbox
+/** The one address people write to; undefined when the server publishes none. */
+export const supportEmail = config.support_email
 export const consoleUrl = config.console_url
 /** The status page's address (PAPERBOAT_STATUS_URL, else status.<site domain> for an https site), when this deployment has one. */
-export const statusUrl: string | undefined = resolveStatusUrl(import.meta.env.PAPERBOAT_SITE_URL, import.meta.env.PAPERBOAT_STATUS_URL)
+export const statusUrl: string | undefined = resolveStatusUrl(
+  import.meta.env.PAPERBOAT_SITE_URL,
+  import.meta.env.PAPERBOAT_STATUS_URL,
+)
 /** Where the installers are served, e.g. https://get.example.test. */
 export const installerBase = config.installer_base_url
-export const selfhostInstallUrl = `${config.installer_base_url}/selfhost`
+/** The same address with /selfhost serves the installer of a Paperboat of your own. */
+export const selfhostInstallUrl = `${installerBase}/selfhost`
 export const localDomain = config.local_access_base_domain
 /** The ending to show in a machine's SSH name: the first the server lists. Only for ssh; browser addresses use localDomain. */
 export const sshDomain = config.ssh_endings[0]
-export const previewDomain = config.preview_base_domain
 export const tunnelDomain = config.tunnel_base_domain
 
 /** The public source repository (PAPERBOAT_SOURCE_URL; LICENSE: MIT and AGPL-3.0): footer, nav, home page, security page, schemas. */
@@ -66,7 +68,11 @@ export const socials: { label: string; path: string; href?: string }[] = [
  * address serves that release's installer assets, so "View install script" shows the same file at that tag.
  * Rebuild the site after a release to move the links.
  */
-const latest = await fetch(`${sourceUrl}/releases/latest`, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(10_000) })
+const latest = await fetch(`${sourceUrl}/releases/latest`, {
+  method: "HEAD",
+  redirect: "manual",
+  signal: AbortSignal.timeout(10_000),
+})
 const releaseTag = latest.headers.get("location")?.match(/\/releases\/tag\/([^/?#]+)$/)?.[1]
 if (!releaseTag) throw new Error(`${sourceUrl}/releases/latest names no release (HTTP ${latest.status})`)
 
@@ -74,10 +80,11 @@ if (!releaseTag) throw new Error(`${sourceUrl}/releases/latest names no release 
 const apkUrl = `${sourceUrl}/releases/download/${releaseTag}/app-release.apk`
 const apk = await fetch(apkUrl, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(10_000) })
 if (apk.status !== 302 && apk.status !== 404) throw new Error(`${apkUrl} failed with HTTP ${apk.status}`)
-if (apk.status === 404) console.warn(`site: release ${releaseTag} has no app-release.apk; /apps/ shows no Android download`)
+if (apk.status === 404)
+  console.warn(`site: release ${releaseTag} has no app-release.apk; /apps/ shows no Android download`)
 export const androidUrl: string | undefined = apk.status === 302 ? apkUrl : undefined
 
-type InstallScript = "cli/tools/install.sh" | "cli/tools/install.ps1" | "helper/deploy/install.sh"
+type InstallScript = "cli/tools/install.sh" | "cli/tools/install.ps1"
 export const installScriptUrl = (path: InstallScript) => `${sourceUrl}/blob/${releaseTag}/${path}`
 
 /** A file's JSON Schema on the server, the same as `pb <name> schema` prints: public, so an agent can read it. */
@@ -102,7 +109,7 @@ export const plans = [
     machines: "100",
     publications: "10",
     browserTerminals: "10",
-    detail: "For personal use: terminals, SSH, files, secrets, previews and tunnels on your own machines.",
+    detail: "For personal use: terminals, SSH, files, secrets and tunnels on your own machines.",
   },
   {
     name: "Pro",
@@ -156,10 +163,8 @@ export const flowLogRetention = ["–", "30 days", "90 days"] as const
 export const addons = { sso: 100, scim: 100, both: 150, yearlyMonths: 10 }
 export const addonPrices = `SSO $${addons.sso}/mo, SCIM $${addons.scim}/mo, both $${addons.both}/mo`
 
-/** Public TCP tunnel addresses per plan, and as many UDP ones (server config billing.limits.public_tcp and public_udp). */
-export const publicTcp = ["–", "10", "10 per seat"] as const
-export const publicUdp = ["–", "10", "10 per seat"] as const
-
+/** Tunnels with public TCP or UDP per plan, one count for both (server config billing.limits.raw_tunnels). */
+export const rawTunnels = ["–", "10", "10 per seat"] as const
 
 /** The mark: a paper boat on a 10 × 6 cell grid, 60 units per cell (brand guidelines 02). */
 export const boatPath =

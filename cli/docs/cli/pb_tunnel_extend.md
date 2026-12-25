@@ -1,10 +1,10 @@
 ## pb tunnel extend
 
-Move a durable tunnel's time limit to now plus --ttl
+Move a tunnel's time limit to now plus --ttl
 
 ### Synopsis
 
-Move a durable tunnel's time limit to now plus --ttl, for example 24h. Use it when
+Move a tunnel's time limit to now plus --ttl, for example 24h. Use it when
 pb tunnel status says the tunnel expired; it serves again once the change applies.
 
 A change returns once the request is accepted, and the tunnel may still be connecting. Pass
@@ -45,5 +45,5 @@ pb tunnel extend <tunnel> --ttl <time> [flags]
 
 ### SEE ALSO
 
-* [pb tunnel](pb_tunnel.md)	 - Share a port on an address that stays the same
+* [pb tunnel](pb_tunnel.md)	 - Share a local app, and manage every link you made
 

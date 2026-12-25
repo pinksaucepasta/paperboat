@@ -180,6 +180,17 @@ func TestFolderLimitsApplyToTheTotal(t *testing.T) {
 	}
 }
 
+func TestContentSizeCountsOnlyTheBytesOfTheFiles(t *testing.T) {
+	root := makeTree(t) // 30 bytes, some in nested folders
+	other := filepath.Join(t.TempDir(), "one.bin")
+	if err := os.WriteFile(other, []byte("12345"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := ContentSize([]string{root, other, filepath.Join(root, "missing")}); got != 35 {
+		t.Fatalf("content size = %d, want 35", got)
+	}
+}
+
 func TestFolderWithTooManyEntriesIsRefusedBeforeAnythingIsSent(t *testing.T) {
 	old := folderEntryLimit
 	folderEntryLimit = 3

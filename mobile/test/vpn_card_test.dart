@@ -21,7 +21,7 @@ void main() {
       matching: find.text('VPN'),
     );
     expect(title, findsOneWidget);
-    expect(find.text('Off'), findsOneWidget);
+    expect(dotSaying('Off'), findsOneWidget);
     expect(find.byType(Switch), findsOneWidget);
     expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
     // Home is the machine list: the switch sits above it.
@@ -51,7 +51,7 @@ void main() {
 
     core.emit(const VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1')));
     await settle(tester);
-    expect(find.text('On'), findsOneWidget);
+    expect(dotSaying('On'), findsOneWidget);
     expect(find.text('100.127.0.1'), findsNothing);
     expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
   });
@@ -65,7 +65,7 @@ void main() {
     await tester.tap(toggle);
     await settle(tester);
     expect(core.calls, contains('vpn.stop'));
-    expect(find.text('Off'), findsOneWidget);
+    expect(dotSaying('Off'), findsOneWidget);
   });
 
   testWidgets('a tap while starting cancels the start', (tester) async {
@@ -78,7 +78,7 @@ void main() {
     await tester.tap(toggle);
     await settle(tester);
     expect(core.calls, contains('vpn.stop'));
-    expect(find.text('Off'), findsOneWidget);
+    expect(dotSaying('Off'), findsOneWidget);
   });
 
   testWidgets('a refused permission explains and offers Try again', (
@@ -97,7 +97,7 @@ void main() {
       find.text('Android did not allow the VPN. Turn it on again and tap OK.'),
       findsOneWidget,
     );
-    expect(find.text('Off'), findsOneWidget);
+    expect(dotSaying('Off'), findsOneWidget);
 
     await tester.tap(find.text('Try again'));
     await settle(tester);

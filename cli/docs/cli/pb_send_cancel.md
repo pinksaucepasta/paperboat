@@ -1,22 +1,23 @@
 ## pb send cancel
 
-Cancel a file transfer batch
+Take back a waiting send, or with --on cancel a file transfer batch
 
 ### Synopsis
 
-Cancel one outgoing transfer batch by its transfer ID. --on is required: name the machine
-the files were sent to. The command prints the batch's resulting state; files that were already
+Take back a waiting send by its ID in pb send list: the kept copy is deleted. With --on, the machine the
+files were sent to, cancel one outgoing transfer batch by its transfer ID. The command prints the batch's resulting state; files that were already
 delivered are not deleted.
 
 JSON output is supported with --json.
 
 ```
-pb send cancel <transfer-id> [flags]
+pb send cancel <id> [flags]
 ```
 
 ### Examples
 
 ```
+  pb send cancel request_abc
   pb send cancel transfer_abc --on laptop
 ```
 
@@ -25,7 +26,7 @@ pb send cancel <transfer-id> [flags]
 ```
   -h, --help             help for cancel
       --json             print JSON
-      --on string        machine the files were sent to, by name or ID (required)
+      --on string        machine the files were sent to, by name or ID; without it, sends that wait for an offline machine or an approval
       --session string   terminal session ID for destination context
 ```
 

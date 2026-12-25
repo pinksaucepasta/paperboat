@@ -15,11 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 )
 
@@ -60,16 +60,14 @@ func privateAccessDiagnosticContext(t *testing.T) (context.Context, *supportrepo
 func testPrivateTunnelTCP(now time.Time) (Request, Binding) {
 	request := testRequest(now)
 	request.ResourceKind = ResourceTunnel
-	request.ResourceID = "tunnel_1"
-	request.OperationID = ""
+	request.ResourceID, request.RouteID = "tunnel_1", "route_1"
 	request.ConnectorID = "connector_1"
 	request.Audience = "paperboat-tunnel-tcp"
 	request.Protocol = ProtocolTCP
 	request.Method, request.Host, request.Path = "", "", ""
 	binding := testBinding(now)
 	binding.ResourceKind = ResourceTunnel
-	binding.ResourceID = request.ResourceID
-	binding.OperationID = ""
+	binding.ResourceID, binding.RouteID = request.ResourceID, request.RouteID
 	binding.ConnectorID = request.ConnectorID
 	binding.Protocol = ProtocolTCP
 	binding.Hostname, binding.PathPrefix = "", ""
@@ -468,9 +466,9 @@ func TestPrivateAccessVerifierDistinguishesRejectionFromOutage(t *testing.T) {
 		err  error
 		want int
 	}{
-		{name: "invalid credential", err: previewattachment.ErrUnauthorized, want: http.StatusUnauthorized},
+		{name: "invalid credential", err: carrierauth.ErrUnauthorized, want: http.StatusUnauthorized},
 		{name: "database outage", err: errors.Join(syscall.ECONNREFUSED, secret), want: http.StatusServiceUnavailable},
-		{name: "credential rejection joined with I/O failure", err: errors.Join(previewattachment.ErrUnauthorized, syscall.EIO), want: http.StatusServiceUnavailable},
+		{name: "credential rejection joined with I/O failure", err: errors.Join(carrierauth.ErrUnauthorized, syscall.EIO), want: http.StatusServiceUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			handler, err := NewHTTPHandler(service, fakeEdge{err: tc.err})

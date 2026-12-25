@@ -77,20 +77,6 @@ func New(cfg Config) *Service {
 	return s
 }
 
-type Status struct {
-	Configured bool   `json:"configured"`
-	Host       string `json:"host,omitempty"`
-	// URL opens the project in PostHog (empty when the project is addressed as @current).
-	URL string `json:"url,omitempty"`
-}
-
-func (s *Service) Status() Status {
-	if s == nil || !s.configured() {
-		return Status{}
-	}
-	return Status{Configured: true, Host: s.cfg.Host, URL: s.projectURL("")}
-}
-
 // projectURL is the PostHog page for the operator to dig deeper (path is relative to the project).
 func (s *Service) projectURL(path string) string {
 	if !analyticsProject.MatchString(s.cfg.ProjectID) {

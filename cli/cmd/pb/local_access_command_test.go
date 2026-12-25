@@ -3,166 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
-	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
-	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
-
-func TestLocalAccessDomainSetNormalizesAndApplies(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.json")
-	var appliedDomains []string
-	applyLocal := func(_ context.Context, _ *config.Config, domain string) error {
-		appliedDomains = append(appliedDomains, domain)
-		return nil
-	}
-
-	var stdout, stderr bytes.Buffer
-	root := newRootCommand()
-	root.SetOut(&stdout)
-	root.SetErr(&stderr)
-	root.SetArgs([]string{"--config", path, "config", "local-access", "domain", "set", "DEV.Example.COM"})
-	ctx := withInstallDependencies(t.Context(), func(d *installDependencies) { d.applyLocalAccess = applyLocal })
-	if err := root.ExecuteContext(ctx); err != nil {
-		t.Fatalf("execute: %v; stderr=%q", err, stderr.String())
-	}
-	if strings.TrimSpace(stdout.String()) == "" {
-		t.Fatal("domain set reported success without output")
-	}
-	if len(appliedDomains) != 1 || appliedDomains[0] != "dev.example.com" {
-		t.Fatalf("applied domains = %q", appliedDomains)
-	}
-}
-
-func TestLocalAccessApplyFailureDoesNotClaimSuccessOrChangeConfig(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.json")
-	cfg, err := config.Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cfg.Save(); err != nil {
-		t.Fatal(err)
-	}
-	applyErr := errors.New("PRIVATE_TRUST_PROVISIONING_FAILURE")
-	applyLocal := func(context.Context, *config.Config, string) error { return applyErr }
-
-	var stdout, stderr bytes.Buffer
-	root := newRootCommand()
-	root.SetOut(&stdout)
-	root.SetErr(&stderr)
-	root.SetArgs([]string{"--config", path, "config", "local-access", "domain", "set", "other.example.com"})
-	ctx := withInstallDependencies(t.Context(), func(d *installDependencies) { d.applyLocalAccess = applyLocal })
-	err = root.ExecuteContext(ctx)
-	if !errors.Is(err, applyErr) {
-		t.Fatalf("apply error = %v", err)
-	}
-	if err.Error() != "local browser settings could not be applied. Inspect them with `pb config local-access show` before retrying." || strings.Contains(err.Error(), "PRIVATE_TRUST_PROVISIONING_FAILURE") {
-		t.Fatalf("apply error was not presented safely: %q", err.Error())
-	}
-	if strings.Contains(stdout.String(), "set to") || strings.Contains(stderr.String(), "set to") {
-		t.Fatalf("failed apply claimed success: stdout=%q stderr=%q", stdout.String(), stderr.String())
-	}
-}
-
-func TestLocalAccessReportedFailureRetainsMixedCausesWithoutPrivateText(t *testing.T) {
-	shorttemp.LocalRoot(t)
-	path := filepath.Join(t.TempDir(), "config.json")
-	cfg, err := config.Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cfg.Save(); err != nil {
-		t.Fatal(err)
-	}
-
-	secretPath := filepath.Join(t.TempDir(), "PRIVATE_LOCAL_ACCESS_PATH")
-	primary := errors.New("PRIVATE_LOCAL_ACCESS_PAYLOAD")
-	causes := errors.Join(primary, &os.PathError{Op: "open", Path: secretPath, Err: syscall.EIO})
-	applyLocal := func(context.Context, *config.Config, string) error { return causes }
-
-	reference := "support_01234567-89ab-4def-8123-456789abcdef"
-	var faults []errorreport.Fault
-	restoreObserver := errorreport.InstallFaultObserver(func(_ context.Context, fault errorreport.Fault) {
-		faults = append(faults, fault)
-	})
-	defer restoreObserver()
-	var stdout, stderr bytes.Buffer
-	ctx := withInstallDependencies(t.Context(), func(d *installDependencies) { d.applyLocalAccess = applyLocal })
-	code := runWithReporter(supportref.WithContext(ctx, reference), []string{"--no-customization", "--config", path, "config", "local-access", "domain", "set", "other.example.com"}, &stdout, &stderr, nil)
-	if code != 1 {
-		t.Fatalf("command exit code = %d, want 1; stdout=%q stderr=%q", code, stdout.String(), stderr.String())
-	}
-	if stdout.Len() != 0 || strings.Contains(stderr.String(), "PRIVATE_LOCAL_ACCESS") {
-		t.Fatalf("private cause reached command output: stdout=%q stderr=%q", stdout.String(), stderr.String())
-	}
-	if len(faults) != 1 {
-		t.Fatalf("final command fault count = %d, want one", len(faults))
-	}
-	fault := faults[0]
-	if fault.Errno != int(syscall.EIO) || fault.SupportReference != reference {
-		t.Fatalf("fault lost cause/reference: %+v", fault)
-	}
-	faultText := fault.Cause + fault.ErrorType + strings.Join(fault.ErrorChain, ",")
-	if strings.Contains(faultText, "PRIVATE_LOCAL_ACCESS") {
-		t.Fatalf("private cause reached fault projection: %+v", fault)
-	}
-}
-
-type localAccessFailingWriter struct {
-	err      error
-	attempts bytes.Buffer
-}
-
-func (w *localAccessFailingWriter) Write(value []byte) (int, error) {
-	_, _ = w.attempts.Write(value)
-	return 0, w.err
-}
-
-func TestLocalAccessConfirmationWriteFailureKeepsAppliedStateAndCause(t *testing.T) {
-	shorttemp.LocalRoot(t)
-	path := filepath.Join(t.TempDir(), "config.json")
-	if _, err := config.Load(path); err != nil {
-		t.Fatal(err)
-	}
-	applyLocal := func(context.Context, *config.Config, string) error { return nil }
-
-	secretPath := filepath.Join(t.TempDir(), "PRIVATE_LOCAL_ACCESS_OUTPUT_PATH")
-	writeErr := &os.PathError{Op: "write", Path: secretPath, Err: syscall.EIO}
-	stdout := &localAccessFailingWriter{err: writeErr}
-	var stderr bytes.Buffer
-	reference := "support_01234567-89ab-4def-8123-456789abcdef"
-	var faults []errorreport.Fault
-	restoreObserver := errorreport.InstallFaultObserver(func(_ context.Context, fault errorreport.Fault) {
-		faults = append(faults, fault)
-	})
-	defer restoreObserver()
-	ctx := withInstallDependencies(t.Context(), func(d *installDependencies) { d.applyLocalAccess = applyLocal })
-	code := runWithReporter(supportref.WithContext(ctx, reference), []string{"--no-customization", "--config", path, "config", "local-access", "domain", "set", "dev.example.com"}, stdout, &stderr, nil)
-	if code != 1 {
-		t.Fatalf("command exit code = %d, want 1", code)
-	}
-	if strings.Contains(stdout.attempts.String(), "PRIVATE_LOCAL_ACCESS_OUTPUT_PATH") || strings.Contains(stderr.String(), "PRIVATE_LOCAL_ACCESS_OUTPUT_PATH") {
-		t.Fatalf("writer cause reached command output: attempted=%q stderr=%q", stdout.attempts.String(), stderr.String())
-	}
-	if !strings.Contains(stdout.attempts.String(), "Local browser domain set to dev.example.com.") {
-		t.Fatalf("expected confirmation write was not attempted: %q", stdout.attempts.String())
-	}
-	if len(faults) != 1 || faults[0].Errno != int(syscall.EIO) || faults[0].SupportReference != reference {
-		t.Fatalf("final output fault lost the write cause/reference or was captured more than once: %+v", faults)
-	}
-	faultText := faults[0].Cause + faults[0].ErrorType + strings.Join(faults[0].ErrorChain, ",")
-	if strings.Contains(faultText, "PRIVATE_LOCAL_ACCESS_OUTPUT_PATH") {
-		t.Fatalf("writer path reached fault projection: %+v", faults[0])
-	}
-}
 
 // useGuardStatus makes the machine guard report status for the local access commands.
 func useGuardStatus(t *testing.T, status machineguard.RuntimeStatus, err error) context.Context {
@@ -172,31 +19,9 @@ func useGuardStatus(t *testing.T, status machineguard.RuntimeStatus, err error) 
 	})
 }
 
-func TestLocalAccessResetUsesTheGuardsDomain(t *testing.T) {
-	ctx := useGuardStatus(t, machineguard.RuntimeStatus{BrowserDomain: "custom.example.test", DefaultBrowserDomain: "reset.example.test"}, nil)
-	path := filepath.Join(t.TempDir(), "config.json")
-	var appliedDomains []string
-	applyLocal := func(_ context.Context, _ *config.Config, domain string) error {
-		appliedDomains = append(appliedDomains, domain)
-		return nil
-	}
-
-	root := newRootCommand()
-	root.SetOut(&bytes.Buffer{})
-	root.SetErr(&bytes.Buffer{})
-	root.SetArgs([]string{"--config", path, "config", "local-access", "domain", "reset"})
-	ctx = withInstallDependencies(ctx, func(d *installDependencies) { d.applyLocalAccess = applyLocal })
-	if err := root.ExecuteContext(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if len(appliedDomains) != 1 || appliedDomains[0] != "reset.example.test" {
-		t.Fatalf("applied domains = %q (reset must restore the guard's recorded server domain)", appliedDomains)
-	}
-}
-
 // A config file written before the guard owned the domain still carries one; it is ignored.
 func TestLocalAccessIgnoresAStaleDomainInTheConfigFile(t *testing.T) {
-	ctx := useGuardStatus(t, machineguard.RuntimeStatus{BrowserDomain: "ppr.example.test", DefaultBrowserDomain: "ppr.example.test"}, nil)
+	ctx := useGuardStatus(t, machineguard.RuntimeStatus{BrowserDomain: "ppr.example.test"}, nil)
 	path := filepath.Join(t.TempDir(), "config.json")
 	if err := os.WriteFile(path, []byte(`{"local_access":{"domain":"local.pprbt.example.test"}}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -214,97 +39,22 @@ func TestLocalAccessIgnoresAStaleDomainInTheConfigFile(t *testing.T) {
 	}
 }
 
-func TestLocalAccessInvalidValuesDoNotReachApply(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.json")
-	calls := 0
-	applyLocal := func(context.Context, *config.Config, string) error {
-		calls++
-		return nil
-	}
-
-	for _, args := range [][]string{
-		{"config", "local-access", "domain", "set", "com"},
+func TestLocalAccessShowNamesTheWorkspacesOwnDomain(t *testing.T) {
+	ctx := useGuardStatus(t, machineguard.RuntimeStatus{BrowserDomain: "boats.example.test", PrivateDomains: map[string]string{"home.example.com": machineguard.PrivateDomainReady, "lab.example.com": machineguard.PrivateDomainBlocked}}, nil)
+	for args, want := range map[string]string{
+		"":       "private domain: home.example.com (works on this computer)\nprivate domain: lab.example.com (not used yet",
+		"--json": `"home.example.com":"ready"`,
 	} {
+		var output bytes.Buffer
 		root := newRootCommand()
-		root.SetOut(&bytes.Buffer{})
+		root.SetOut(&output)
 		root.SetErr(&bytes.Buffer{})
-		root.SetArgs(append([]string{"--config", path}, args...))
-		ctx := withInstallDependencies(t.Context(), func(d *installDependencies) { d.applyLocalAccess = applyLocal })
-		if err := root.ExecuteContext(ctx); err == nil {
-			t.Fatalf("invalid arguments %v were accepted", args)
+		root.SetArgs(append([]string{"--config", filepath.Join(t.TempDir(), "config.json"), "config", "local-access", "show"}, strings.Fields(args)...))
+		if err := root.ExecuteContext(ctx); err != nil {
+			t.Fatal(err)
 		}
-	}
-	if calls != 0 {
-		t.Fatalf("apply called %d times for invalid values", calls)
-	}
-}
-
-func TestLocalAccessShowExposesDomain(t *testing.T) {
-	ctx := useGuardStatus(t, machineguard.RuntimeStatus{BrowserDomain: "dev.example.com"}, nil)
-	path := filepath.Join(t.TempDir(), "config.json")
-	var humanOutput bytes.Buffer
-	root := newRootCommand()
-	root.SetOut(&humanOutput)
-	root.SetErr(&bytes.Buffer{})
-	root.SetArgs([]string{"--config", path, "config", "local-access", "show"})
-	if err := root.ExecuteContext(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(humanOutput.String(), "domain: dev.example.com") {
-		t.Fatalf("human local-access view = %q", humanOutput.String())
-	}
-}
-
-func TestLocalAccessCLICommandsAreDiscoverable(t *testing.T) {
-	root := newRootCommand()
-	for _, path := range []string{
-		"config local-access domain set",
-		"config local-access domain reset",
-		"config local-access show",
-	} {
-		command, _, err := root.Find(strings.Fields(path))
-		if err != nil || command.CommandPath() != "pb "+path {
-			t.Fatalf("find %q command=%v err=%v", path, command, err)
+		if got := output.String(); !strings.Contains(strings.ReplaceAll(got, ": \"", ":\""), want) || !strings.Contains(got, "boats.example.test") {
+			t.Fatalf("show %s = %q", args, got)
 		}
-	}
-}
-
-func TestLocalAccessDomainResetNeedsTheGuardsRecordedDomain(t *testing.T) {
-	for name, tc := range map[string]struct {
-		status    machineguard.RuntimeStatus
-		err       error
-		wantApply bool
-	}{
-		"guard records the server domain": {status: machineguard.RuntimeStatus{DefaultBrowserDomain: "private.example.test"}, wantApply: true},
-		"guard records none":              {status: machineguard.RuntimeStatus{}},
-		"guard unreachable":               {err: errors.New("guard unreachable")},
-	} {
-		t.Run(name, func(t *testing.T) {
-			ctx := useGuardStatus(t, tc.status, tc.err)
-			path := filepath.Join(t.TempDir(), "config.json")
-			var appliedDomain string
-			applies := 0
-			applyLocal := func(_ context.Context, cfg *config.Config, domain string) error {
-				applies++
-				appliedDomain = domain
-				return nil
-			}
-			root := newRootCommand()
-			var output bytes.Buffer
-			root.SetOut(&output)
-			root.SetErr(&bytes.Buffer{})
-			root.SetArgs([]string{"--config", path, "config", "local-access", "domain", "reset", "--json"})
-			ctx = withInstallDependencies(ctx, func(d *installDependencies) { d.applyLocalAccess = applyLocal })
-			err := root.ExecuteContext(ctx)
-			if (err != nil) == tc.wantApply {
-				t.Fatalf("reset error = %v, want error=%v", err, !tc.wantApply)
-			}
-			if tc.wantApply && (applies != 1 || appliedDomain != "private.example.test") {
-				t.Fatalf("applies=%d domain=%q", applies, appliedDomain)
-			}
-			if !tc.wantApply && (applies != 0 || output.Len() != 0) {
-				t.Fatalf("failed reset applied=%d or claimed success: %q", applies, output.String())
-			}
-		})
 	}
 }

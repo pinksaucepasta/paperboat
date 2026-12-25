@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// Replay bounds from the preview-tunnel-v1 contract. Replay is a deliberate
+// Replay bounds from the tunnel-v1 contract. Replay is a deliberate
 // user action: one new origin request to the same target, never an automatic
 // transport retry and never a redirect to an arbitrary destination.
 const (

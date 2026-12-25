@@ -1,8 +1,8 @@
 "use client"
 
 import { queryOptions } from "@tanstack/react-query"
-import { traceFrom } from "@/lib/error-reference"
-import { api, apiAction, ApiError, checked, idempotencyKey, retryAfterMs, send, type Data } from "@/lib/api"
+import { readAnswer, refusal } from "@/lib/request"
+import { api, apiAction, checked, idempotencyKey, send, unavailable, type Data } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import type { TerminalSession } from "@/lib/terminal/use-terminal-connection"
 
@@ -37,7 +37,13 @@ function terminalsPath(params: Record<string, string>) {
  * One page from the server, which searches (`q`), splits open from closed and counts (`total`).
  * `machine` narrows it to one machine's terminals.
  */
-export const terminalsPageQuery = (options: { workspace: string; closed: boolean; q: string; page: number; machine?: string }) =>
+export const terminalsPageQuery = (options: {
+  workspace: string
+  closed: boolean
+  q: string
+  page: number
+  machine?: string
+}) =>
   queryOptions({
     queryKey: queryKeys.terminalPage(options),
     queryFn: async ({ signal }) => {
@@ -161,11 +167,14 @@ export type StartedShell = Data<"/v1/machines/{machine_id}/terminal-sessions", "
 
 /** Starts a shell on a machine in a workspace and returns its id. A repeated `key` is the same shell. */
 export const startShell = (machineId: string, workspace: string, key = idempotencyKey()) =>
-  api<StartedShell>(`machines/${encodeURIComponent(machineId)}/terminal-sessions?workspace=${encodeURIComponent(workspace)}`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "idempotency-key": key },
-    body: JSON.stringify({}),
-  })
+  api<StartedShell>(
+    `machines/${encodeURIComponent(machineId)}/terminal-sessions?workspace=${encodeURIComponent(workspace)}`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json", "idempotency-key": key },
+      body: JSON.stringify({}),
+    },
+  )
 
 /**
  * A shell of your own as the terminal page needs it before the server has described it: `shell` is missing while it is
@@ -174,6 +183,7 @@ export const startShell = (machineId: string, workspace: string, key = idempoten
 export const startingSession = (machine: { id: string; name: string }, shell?: StartedShell): TerminalSession => ({
   id: shell?.id ?? "",
   name: shell?.name ?? "New terminal",
+  named: shell?.named ?? false,
   machine: machine.id,
   state: "running",
   desired_state: "open",
@@ -182,7 +192,15 @@ export const startingSession = (machine: { id: string; name: string }, shell?: S
   can_manage: true,
   role: "owner",
   browser_only: false,
-  target: { kind: "machine", id: machine.id, name: machine.name, machine_id: machine.id, machine_generation: 1, status: "ready", reason: "" },
+  target: {
+    kind: "machine",
+    id: machine.id,
+    name: machine.name,
+    machine_id: machine.id,
+    machine_generation: 1,
+    status: "ready",
+    reason: "",
+  },
   sharing: { generation: 0, team_id: "", audience: "none", grants: [], recent_output_warning: "" },
 })
 
@@ -204,20 +222,8 @@ export async function guestApi<T>(path: string, init?: RequestInit): Promise<T> 
     cache: "no-store",
     headers: { accept: "application/json", ...init?.headers },
   })
-  const body = (await response.json().catch(() => null)) as {
-    data?: T
-    error?: { code?: string; message?: string; support_reference?: string; request_id?: string }
-  } | null
-  if (!response.ok || !body || body.data === undefined) {
-    throw new ApiError(
-      response.status,
-      body?.error?.code ?? "unavailable",
-      body?.error?.message ?? "Paperboat is temporarily unavailable.",
-      undefined,
-      retryAfterMs(response),
-      traceFrom(response, body?.error),
-    )
-  }
+  const body = await readAnswer<T>(response)
+  if (!response.ok || body?.data === undefined) throw refusal(response, body?.error, unavailable)
   return checked(init?.method, path, body.data, response)
 }
 

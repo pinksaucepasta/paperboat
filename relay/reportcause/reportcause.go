@@ -26,6 +26,7 @@ func init() {
 		Classify: classify,
 		Metrics: []reporting.Metric{
 			{Name: "paperboat_relay_sessions", Kind: gauge},
+			{Name: "paperboat_relay_shared_keys", Kind: gauge},
 			{Name: "paperboat_relay_refusals_total_snapshot", Kind: gauge, Labels: map[string][]string{"reason": derpquic.RefusalReasonNames[:]}},
 			{Name: "paperboat_relay_drops_total_snapshot", Kind: gauge, Labels: map[string][]string{"reason": derpquic.DropReasonNames[:]}},
 			{Name: "paperboat_relay_admissions_total_snapshot", Kind: gauge, Labels: outcomes},

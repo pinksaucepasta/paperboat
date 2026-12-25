@@ -2,7 +2,6 @@ package control
 
 import (
 	"context"
-	"encoding/json"
 	"net/url"
 	"strconv"
 	"time"
@@ -14,20 +13,13 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
-// endpointPagesMaximumBytes bounds the summed size of all pages of one endpoint answer; a var so tests can shrink it.
-var endpointPagesMaximumBytes = connectorprotocol.MaximumSnapshotBytes
-
-// ExpectedRuntimeAdmissionOnNode checks a runtime or endpoint admission for this node. Its edge endpoints are h2 and
+// ExpectedRuntimeAdmissionOnNode checks a runtime admission for this node. Its edge endpoints are h2 and
 // h3 (each host verified against the pinned carrier chain), optionally followed by this node's HTTPS carrier tunnel
 // (carriertunnel.URL(tunnelHost, TargetEdge)) as the last entry. tunnelHost is "" when this node serves no tunnel;
 // a tunnel entry is then refused, as is one naming any other host or the relay.
 func ExpectedRuntimeAdmissionOnNode(a runtimewire.Admission, nodeID, epoch, tunnelHost string, now time.Time) (datacarrier.ExpectedAdmission, error) {
 	b := a.Binding
-	endpoint := a.RouteKind == runtimewire.EndpointPublicRouteKind || a.RouteKind == runtimewire.EndpointRestrictedRouteKind
-	if endpoint != (a.EndpointID != "") || endpoint != (a.AccessMode != "") {
-		return datacarrier.ExpectedAdmission{}, ErrControlInvalid
-	}
-	if a.Schema != runtimewire.Schema || (a.RouteKind != runtimewire.RouteKind && !endpoint) || b.EdgeProcessEpoch != epoch || a.RouteRevision != b.RouteGeneration || len(a.EdgeEndpoints) < 2 || len(a.EdgeEndpoints) > 3 {
+	if a.Schema != runtimewire.Schema || a.RouteKind != runtimewire.RouteKind || b.EdgeProcessEpoch != epoch || a.RouteRevision != b.RouteGeneration || len(a.EdgeEndpoints) < 2 || len(a.EdgeEndpoints) > 3 {
 		return datacarrier.ExpectedAdmission{}, ErrControlInvalid
 	}
 	seen := map[string]bool{}
@@ -64,10 +56,7 @@ func ExpectedRuntimeAdmissionOnNode(a runtimewire.Admission, nodeID, epoch, tunn
 		RouteID: b.RouteID, RouteKind: a.RouteKind, Hostname: a.Hostname, RouteRevision: a.RouteRevision, AttachmentGeneration: a.AttachmentGeneration,
 		Endpoint: "https://" + a.Hostname, ExpiresAt: a.ExpiresAt,
 		EdgeCarrierServerSPKISHA256: b.EdgeCarrierServerSPKISHA256, EdgeCarrierServerCertificateChainPEM: b.EdgeCarrierServerCertificateChainPEM,
-		MachineIdentityPublicKey: b.MachineIdentityPublicKey, MachineIdentityThumbprint: b.MachineIdentityThumbprint, Admitted: true,
-	}
-	if endpoint {
-		value.PreviewID, value.OperationID, value.AccessMode = a.EndpointID, b.RouteID, a.AccessMode
+		MachineIdentityPublicKey: b.MachineIdentityPublicKey, MachineIdentityThumbprint: b.MachineIdentityThumbprint, Admitted: true, Draining: a.Draining,
 	}
 	if err := value.Validate(now, nodeID); err != nil {
 		return datacarrier.ExpectedAdmission{}, err
@@ -76,148 +65,104 @@ func ExpectedRuntimeAdmissionOnNode(a runtimewire.Admission, nodeID, epoch, tunn
 }
 
 type RuntimeCarrierSource interface {
-	// RuntimeCarrierAdmissions is the same for the runtime carriers.
-	RuntimeCarrierAdmissions(ctx context.Context, nodeID, epoch, since string) (EndpointUpdate, error)
-	// EndpointAdmissions returns the full endpoint set when since is empty, otherwise what changed
-	// since that cursor.
-	EndpointAdmissions(ctx context.Context, nodeID, epoch, since string, wait time.Duration) (EndpointUpdate, error)
-	ObserveRuntimeCarriers(context.Context, string, string, []runtimewire.Observation) error
+	// RuntimeCarrierAdmissions returns the full set of runtime carriers when since is empty, otherwise what changed since
+	// that cursor. The caller checks each admission (ExpectedRuntimeAdmissionOnNode).
+	RuntimeCarrierAdmissions(ctx context.Context, nodeID, epoch, since string) (AdmissionUpdate, error)
+	// TunnelChanges returns which tunnel routes of this edge changed since the cursor, held up to wait while none did.
+	TunnelChanges(ctx context.Context, nodeID, epoch, since string, wait time.Duration) (runtimewire.TunnelChanges, error)
+	// ObserveRuntimeCarriers reports carrier states and returns the routes whose state the server did not
+	// store, which must be reported again.
+	ObserveRuntimeCarriers(context.Context, string, string, []runtimewire.Observation) ([]string, error)
 }
 
-func (c *HTTPClient) RuntimeCarrierAdmissions(ctx context.Context, nodeID, epoch, since string) (EndpointUpdate, error) {
+func (c *HTTPClient) RuntimeCarrierAdmissions(ctx context.Context, nodeID, epoch, since string) (AdmissionUpdate, error) {
 	if connectorprotocol.ValidateIdentifier(nodeID) != nil || connectorprotocol.ValidateOpaqueEpoch(epoch) != nil || len(since) > 64 {
-		return EndpointUpdate{}, ErrControlInvalid
+		return AdmissionUpdate{}, ErrControlInvalid
 	}
 	var result runtimewire.Snapshot
 	if err := c.postNodeWithMaximumAndIdentity(ctx, runtimewire.EdgePullPath, nodeID, epoch, runtimewire.EdgeRequest{NodeID: nodeID, ProcessEpoch: epoch, Capabilities: edgeRuntimeCapabilities, Since: since}, &result, connectorprotocol.MaximumSnapshotBytes); err != nil {
-		return EndpointUpdate{}, err
+		return AdmissionUpdate{}, err
 	}
 	now := time.Now().UTC()
 	if result.Schema != runtimewire.Schema || result.Admissions == nil || len(result.Cursor) > 64 {
-		return EndpointUpdate{}, ErrControlUnavailable
+		return AdmissionUpdate{}, ErrControlUnavailable
 	}
-	update := EndpointUpdate{Complete: result.Complete, Admissions: *result.Admissions, Removed: result.RemovedRouteIDs, Cursor: result.Cursor}
+	update := AdmissionUpdate{Complete: result.Complete, Admissions: *result.Admissions, Removed: result.RemovedRouteIDs, Cursor: result.Cursor}
 	if result.Complete && len(result.RemovedRouteIDs) != 0 || !result.Complete && (since == "" || result.ExpiresAt == nil || !result.ExpiresAt.After(now)) {
-		return EndpointUpdate{}, ErrControlUnavailable
+		return AdmissionUpdate{}, ErrControlUnavailable
 	}
 	if !result.Complete {
 		update.ExpiresAt = result.ExpiresAt.UTC()
 	}
-	for _, a := range *result.Admissions {
-		if _, err := ExpectedRuntimeAdmissionOnNode(a, nodeID, epoch, c.tunnelHost, now); err != nil {
-			return EndpointUpdate{}, documentFailure{sentinel: ErrControlUnavailable, cause: err}
-		}
-	}
 	return update, nil
 }
 
-// EndpointUpdate is one endpoint or runtime carrier pull: the full set (Complete) or the changes since the cursor sent.
+// AdmissionUpdate is one runtime carrier pull: the full set (Complete) or the changes since the cursor sent.
 // Every admission kept after it expires at ExpiresAt; Cursor is sent as since next time.
-type EndpointUpdate struct {
+type AdmissionUpdate struct {
 	Complete   bool
 	Admissions []runtimewire.Admission
 	Removed    []string
 	Cursor     string
 	ExpiresAt  time.Time
-	// TunnelsChangedAt is the server's newest tunnel assignment change in a delta answer ("" when none).
-	TunnelsChangedAt string
 }
 
-// EndpointAdmissions pulls the endpoint routes of the edge's runtime snapshot (PLAN 3a), as deltas
-// after the first full set (scale matrix). The server sends them grouped by carrier in pages;
-// all pages of one answer are read here, and the first page's cursor is the answer's cursor.
-func (c *HTTPClient) EndpointAdmissions(ctx context.Context, nodeID, epoch, since string, wait time.Duration) (EndpointUpdate, error) {
+func (c *HTTPClient) TunnelChanges(ctx context.Context, nodeID, epoch, since string, wait time.Duration) (runtimewire.TunnelChanges, error) {
 	if connectorprotocol.ValidateIdentifier(nodeID) != nil || connectorprotocol.ValidateOpaqueEpoch(epoch) != nil || len(since) > 64 {
-		return EndpointUpdate{}, ErrControlInvalid
+		return runtimewire.TunnelChanges{}, ErrControlInvalid
 	}
-	var update EndpointUpdate
-	now := time.Now().UTC()
-	page := ""
-	total := 0
-	for pages := 0; ; pages++ {
-		var result runtimewire.Snapshot
-		request := runtimewire.EdgeRequest{NodeID: nodeID, ProcessEpoch: epoch, Capabilities: edgeRuntimeCapabilities, Since: since, Page: page, WaitMilliseconds: wait.Milliseconds()}
-		if err := c.postNodeWithMaximumAndIdentity(ctx, runtimewire.EdgeEndpointPullPath, nodeID, epoch, request, &result, connectorprotocol.MaximumSnapshotBytes); err != nil {
-			return EndpointUpdate{}, err
-		}
-		pageBytes, err := json.Marshal(result)
-		if err != nil {
-			return EndpointUpdate{}, ErrControlUnavailable
-		}
-		total += len(pageBytes)
-		if total > endpointPagesMaximumBytes {
-			return EndpointUpdate{}, ErrControlUnavailable
-		}
-		if result.Schema != runtimewire.Schema || result.Carriers == nil || result.Cursor == "" || len(result.Cursor) > 64 || len(result.Next) > 1024 {
-			return EndpointUpdate{}, ErrControlUnavailable
-		}
-		if pages == 0 {
-			update.Complete, update.Cursor = result.Complete, result.Cursor
-			if len(result.TunnelsChangedAt) > 64 {
-				return EndpointUpdate{}, ErrControlUnavailable
-			}
-			update.TunnelsChangedAt = result.TunnelsChangedAt
-		} else if result.Complete != update.Complete {
-			return EndpointUpdate{}, ErrControlUnavailable
-		}
-		if !result.Complete {
-			if result.ExpiresAt == nil || !result.ExpiresAt.After(now) {
-				return EndpointUpdate{}, ErrControlUnavailable
-			}
-			update.ExpiresAt = result.ExpiresAt.UTC()
-		} else if len(result.RemovedRouteIDs) != 0 {
-			return EndpointUpdate{}, ErrControlUnavailable
-		}
-		for _, id := range result.RemovedRouteIDs {
-			if connectorprotocol.ValidateIdentifier(id) != nil {
-				return EndpointUpdate{}, documentFailure{sentinel: ErrControlUnavailable, cause: ErrControlInvalid}
-			}
-		}
-		update.Removed = append(update.Removed, result.RemovedRouteIDs...)
-		for _, carrier := range *result.Carriers {
-			for _, a := range carrier.Admissions() {
-				if a.EndpointID == "" {
-					return EndpointUpdate{}, documentFailure{sentinel: ErrControlUnavailable, cause: ErrControlInvalid}
-				}
-				if _, err := ExpectedRuntimeAdmissionOnNode(a, nodeID, epoch, c.tunnelHost, now); err != nil {
-					return EndpointUpdate{}, documentFailure{sentinel: ErrControlUnavailable, cause: err}
-				}
-				update.Admissions = append(update.Admissions, a)
-			}
-		}
-		if page = result.Next; page == "" {
-			return update, nil
+	var changes runtimewire.TunnelChanges
+	request := runtimewire.EdgeRequest{NodeID: nodeID, ProcessEpoch: epoch, Capabilities: edgeRuntimeCapabilities, Since: since, WaitMilliseconds: wait.Milliseconds()}
+	if err := c.postNodeWithMaximumAndIdentity(ctx, runtimewire.EdgeTunnelChangesPath, nodeID, epoch, request, &changes, connectorprotocol.MaximumSnapshotBytes); err != nil {
+		return runtimewire.TunnelChanges{}, err
+	}
+	if changes.Schema != runtimewire.Schema || changes.Cursor == "" || len(changes.Cursor) > 64 || len(changes.RouteIDs) > runtimewire.MaximumChangedRoutes {
+		return runtimewire.TunnelChanges{}, ErrControlUnavailable
+	}
+	for _, id := range changes.RouteIDs {
+		if connectorprotocol.ValidateIdentifier(id) != nil {
+			return runtimewire.TunnelChanges{}, documentFailure{sentinel: ErrControlUnavailable, cause: ErrControlInvalid}
 		}
 	}
+	return changes, nil
 }
 
-// edgeRuntimeCapabilities is what this edge advertises on its runtime and endpoint pulls.
-var edgeRuntimeCapabilities = []string{runtimewire.CapabilityEndpoints, runtimewire.CapabilityTunnelEndpoints, runtimewire.CapabilityEndpointDeltas}
+// edgeRuntimeCapabilities is what this edge advertises on its runtime pulls.
+var edgeRuntimeCapabilities = []string{runtimewire.CapabilityEndpoints, runtimewire.CapabilityTunnelEndpoints}
 
-func (c *HTTPClient) ObserveRuntimeCarriers(ctx context.Context, nodeID, epoch string, observations []runtimewire.Observation) error {
+func (c *HTTPClient) ObserveRuntimeCarriers(ctx context.Context, nodeID, epoch string, observations []runtimewire.Observation) ([]string, error) {
+	unsaved := func(rest []runtimewire.Observation) []string {
+		ids := make([]string, 0, len(rest))
+		for _, o := range rest {
+			ids = append(ids, o.RouteID)
+		}
+		return ids
+	}
 	if connectorprotocol.ValidateIdentifier(nodeID) != nil || connectorprotocol.ValidateOpaqueEpoch(epoch) != nil {
-		return ErrControlInvalid
+		return unsaved(observations), ErrControlInvalid
 	}
 	for _, o := range observations {
 		if connectorprotocol.ValidateIdentifier(o.RouteID) != nil || connectorprotocol.ValidateIdentifier(o.SessionID) != nil || o.AttachmentGeneration == 0 {
-			return ErrControlInvalid
+			return unsaved(observations), ErrControlInvalid
 		}
 	}
 	if c.silent.Load() {
-		return nil
+		return unsaved(observations), nil
 	}
-	if len(observations) == 0 {
-		return nil
-	}
-	// Batches, so a node with any number of carriers reports within one request's size.
-	for len(observations) > 0 {
+	// Batches, so a node with any number of carriers reports within one request's size. An empty report is one too: it says
+	// that this edge still reports.
+	stale := []string{}
+	for {
 		batch := observations[:min(len(observations), observationBatch)]
-		observations = observations[len(batch):]
-		if err := c.postNodeWithMaximumAndIdentity(ctx, runtimewire.EdgeObservePath, nodeID, epoch, runtimewire.EdgeRequest{NodeID: nodeID, ProcessEpoch: epoch, Observations: batch}, nil, connectorprotocol.MaximumSnapshotBytes); err != nil {
-			return err
+		var answer runtimewire.ObservationAnswer
+		if err := c.postNodeWithMaximumAndIdentity(ctx, runtimewire.EdgeObservePath, nodeID, epoch, runtimewire.EdgeRequest{NodeID: nodeID, ProcessEpoch: epoch, Observations: batch}, &answer, connectorprotocol.MaximumSnapshotBytes); err != nil {
+			return append(stale, unsaved(observations)...), err
+		}
+		stale = append(stale, answer.StaleRouteIDs...)
+		if observations = observations[len(batch):]; len(observations) == 0 {
+			return stale, nil
 		}
 	}
-	return nil
 }
 
 // observationBatch is how many carrier observations one report request holds.

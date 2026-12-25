@@ -1,0 +1,131 @@
+-- name: CreateTunnelOperation :one
+INSERT INTO operations
+  (id, account_id, idempotency_key, request_hash, operation_type, resource_kind,
+   resource_id, phase, state, progress, retrying, outcome, correlation_id)
+VALUES
+  (sqlc.arg(id), sqlc.arg(account_id), sqlc.arg(idempotency_key), sqlc.arg(request_hash),
+   sqlc.arg(operation_type), sqlc.arg(resource_kind), sqlc.narg(resource_id),
+   sqlc.arg(phase), sqlc.arg(state), sqlc.arg(progress), false, sqlc.arg(outcome),
+   sqlc.arg(correlation_id))
+ON CONFLICT (account_id, idempotency_key) DO NOTHING
+RETURNING *;
+
+-- name: GetTunnelOperationByIdempotency :one
+SELECT * FROM operations
+WHERE account_id = sqlc.arg(account_id) AND idempotency_key = sqlc.arg(idempotency_key);
+
+-- name: GetTunnelOperation :one
+SELECT * FROM operations
+WHERE id = sqlc.arg(id) AND account_id = sqlc.arg(account_id);
+
+-- name: CancelPendingTunnelOperation :one
+UPDATE operations
+SET state = 'cancelled', retrying = false, next_retry_at = NULL,
+    error_code = 'cancelled_by_actor', updated_at = sqlc.arg(now), completed_at = sqlc.arg(now)
+WHERE id = sqlc.arg(id) AND account_id = sqlc.arg(account_id) AND state = 'pending'
+RETURNING *;
+
+-- name: CompleteTunnelOperation :one
+UPDATE operations
+SET resource_id = sqlc.arg(resource_id), phase = sqlc.arg(phase), state = sqlc.arg(state),
+    progress = sqlc.arg(progress), outcome = sqlc.arg(outcome), result_reference = sqlc.narg(result_reference),
+    updated_at = GREATEST(updated_at, created_at, sqlc.arg(updated_at)::timestamptz),
+    completed_at = CASE WHEN sqlc.narg(completed_at)::timestamptz IS NULL THEN NULL
+      ELSE GREATEST(updated_at, created_at, sqlc.arg(updated_at)::timestamptz, sqlc.narg(completed_at)::timestamptz) END
+WHERE id = sqlc.arg(id) AND state IN ('pending','running')
+RETURNING *;
+
+-- name: CreateTunnel :one
+INSERT INTO tunnels
+  (id, account_id, owner_team_id, name, desired_state, access_mode, stable_endpoint_id, stable_endpoint,
+   created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at,
+   created_at, updated_at)
+VALUES
+  (sqlc.arg(id), sqlc.arg(account_id), sqlc.narg(owner_team_id), sqlc.arg(name), sqlc.arg(desired_state),
+   sqlc.arg(access_mode), sqlc.arg(stable_endpoint_id), sqlc.arg(stable_endpoint),
+   sqlc.arg(created_by_host_id), sqlc.arg(created_by_actor_id), sqlc.narg(expires_at),
+   sqlc.arg(summary_code), sqlc.arg(now), sqlc.arg(now), sqlc.arg(now))
+RETURNING *;
+
+-- name: GetTunnelsByIDV1 :many
+SELECT * FROM tunnels WHERE id = ANY(sqlc.arg(ids)::text[]);
+
+-- name: GetTunnel :one
+SELECT * FROM tunnels WHERE id = sqlc.arg(id) AND account_id = sqlc.arg(account_id);
+
+-- name: UpdateTunnelDesiredState :one
+UPDATE tunnels
+SET desired_state = sqlc.arg(desired_state), generation = generation + 1,
+    updated_at = sqlc.arg(now)::timestamptz,
+    deleted_at = CASE WHEN sqlc.arg(desired_state)::text = 'deleted'
+      THEN sqlc.arg(now)::timestamptz ELSE NULL::timestamptz END
+WHERE id = sqlc.arg(id) AND account_id = sqlc.arg(account_id)
+  AND generation = sqlc.arg(expected_generation) AND desired_state <> 'deleted'
+RETURNING *;
+
+-- name: CreateTunnelRoute :one
+WITH allocator AS MATERIALIZED (
+  SELECT pg_advisory_xact_lock(1885686836)
+  WHERE sqlc.arg(protocol)::text IN ('tcp', 'udp')
+), public_port AS MATERIALIZED (
+  -- FROM allocator: the lock is held before a number is chosen.
+  SELECT paperboat.free_public_port_v1(sqlc.arg(tunnel_id)::text, sqlc.arg(public_tcp_port_min)::integer, sqlc.arg(public_tcp_port_max)::integer, sqlc.arg(origin_address)::text)::integer AS port
+  FROM allocator
+)
+INSERT INTO tunnel_routes
+  (id, tunnel_id, name, protocol, match_type, match_hostname, wildcard_suffix, path_prefix,
+   priority, origin_scheme, origin_address, preserve_host, host_override, tls_verification,
+   tls_server_name, ca_reference, mtls_credential_reference, connect_timeout_ms,
+   idle_timeout_ms, max_concurrent_streams, desired_state, created_by_actor_id,
+   public_tcp_listener_id, public_tcp_port,
+   updated_by_actor_id, created_at, updated_at)
+VALUES
+  (sqlc.arg(id), sqlc.arg(tunnel_id), sqlc.arg(name), sqlc.arg(protocol), sqlc.arg(match_type),
+   sqlc.narg(match_hostname), sqlc.narg(wildcard_suffix), sqlc.narg(path_prefix), sqlc.arg(priority),
+   sqlc.arg(origin_scheme), sqlc.arg(origin_address), sqlc.arg(preserve_host), sqlc.narg(host_override),
+   sqlc.arg(tls_verification), sqlc.narg(tls_server_name), sqlc.narg(ca_reference),
+   sqlc.narg(mtls_credential_reference), sqlc.arg(connect_timeout_ms), sqlc.arg(idle_timeout_ms),
+   sqlc.arg(max_concurrent_streams), sqlc.arg(desired_state), sqlc.arg(created_by_actor_id),
+   sqlc.narg(public_tcp_listener_id), (SELECT port FROM public_port),
+   sqlc.arg(updated_by_actor_id), sqlc.arg(now), sqlc.arg(now))
+RETURNING *;
+
+-- name: CreateTunnelConfigGeneration :one
+INSERT INTO tunnel_config_generations
+  (tunnel_id, generation, previous_generation, content_hash, snapshot, snapshot_reference,
+   activation_state, created_by_actor_id, created_at, activated_at, retained_until)
+VALUES
+  (sqlc.arg(tunnel_id), sqlc.arg(generation), sqlc.narg(previous_generation),
+   sqlc.arg(content_hash), sqlc.arg(snapshot), sqlc.narg(snapshot_reference),
+   sqlc.arg(activation_state), sqlc.arg(created_by_actor_id), sqlc.arg(now),
+   sqlc.narg(activated_at), sqlc.arg(retained_until))
+RETURNING *;
+
+-- name: SupersedeTunnelConfigGeneration :execrows
+UPDATE tunnel_config_generations
+SET activation_state = 'superseded', activated_at = NULL
+WHERE tunnel_id = sqlc.arg(tunnel_id) AND activation_state = 'active';
+
+-- name: ActivateTunnelConfigGeneration :one
+UPDATE tunnel_config_generations
+SET activation_state = 'active', activated_at = sqlc.arg(activated_at)
+WHERE tunnel_id = sqlc.arg(tunnel_id) AND generation = sqlc.arg(generation)
+  AND activation_state = 'pending'
+RETURNING *;
+
+-- name: InsertTunnelAuditEvent :one
+INSERT INTO audit_events
+  (id, account_id, actor_id, actor_user_id, actor_type, event_type, change_type, outcome,
+   resource_type, resource_id, idempotency_key, request_id, correlation_id,
+   source_machine_id, metadata, created_at, actor_token_id, client_ip, user_agent)
+VALUES
+  (sqlc.arg(id), sqlc.arg(account_id), sqlc.arg(actor_id), sqlc.narg(actor_user_id),
+   sqlc.arg(actor_type), sqlc.arg(event_type), sqlc.arg(change_type), sqlc.arg(outcome),
+   sqlc.arg(resource_type), sqlc.arg(resource_id), sqlc.narg(idempotency_key),
+   sqlc.narg(request_id), sqlc.arg(correlation_id), sqlc.narg(source_machine_id),
+   sqlc.arg(metadata)::jsonb, sqlc.arg(created_at),
+   nullif(sqlc.arg(actor_token_id)::text, ''), nullif(sqlc.arg(client_ip)::text, ''), nullif(sqlc.arg(user_agent)::text, ''))
+ON CONFLICT (event_type, resource_type, resource_id, idempotency_key)
+  WHERE idempotency_key IS NOT NULL
+DO NOTHING
+RETURNING *;

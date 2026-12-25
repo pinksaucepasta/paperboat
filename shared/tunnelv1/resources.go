@@ -33,16 +33,54 @@ type Tunnel struct {
 	// AddressChange is present while the tunnel is moving to a new address, and after a move that was undone, until
 	// the next change to the tunnel's operations.
 	AddressChange *AddressChange `json:"address_change,omitempty"`
-	// EffectiveAccess is who a browser page load reaches: public, signin_required_free (a public tunnel on the Free
-	// plan: browser visitors sign in first; APIs and webhooks still pass), private or team. UpgradeURL is the console
+	// EffectiveAccess is who can open it: public, signin_required_free (a public tunnel on the Free
+	// plan: its owner and the people they add, signed in, or an access key), private or team. UpgradeURL is the console
 	// Billing page that lifts the Free gate, set only with signin_required_free.
 	EffectiveAccess string `json:"effective_access,omitempty"`
 	UpgradeURL      string `json:"upgrade_url,omitempty"`
+	// AllowedViewers is how many people and email domains its lists let in besides its owner; absent while no list
+	// limits it.
+	AllowedViewers *int `json:"allowed_viewers,omitempty"`
+	// OpenToAccessRules is a private tunnel of a team, or on a team's machine, without a list: its owner opens it, and
+	// whoever an access rule of the team allows. Without it a private tunnel nobody is listed on is its owner's alone.
+	OpenToAccessRules bool `json:"open_to_access_rules,omitempty"`
+	// OwnerTeamID is the team it belongs to; absent for a personal one.
+	OwnerTeamID string `json:"owner_team_id,omitempty"`
+	// AccessChoices is what the reader may change who can open it to: an access mode, or people for its list of people and
+	// its access keys (server tunnelstore.AccessChoices); team only for a team's tunnel. On a read of one tunnel only, and
+	// absent when they may change nothing.
+	AccessChoices []string `json:"access_choices,omitempty"`
 	// AttachedTeamIDs are the teams its owner attached it to. Read responses only, and only to the owner.
 	AttachedTeamIDs []string `json:"attached_team_ids,omitempty"`
+	// Region is where visitors of its public TCP and UDP ports come in; absent for a tunnel without any.
+	Region *Region `json:"region,omitempty"`
+	// Target is where the tunnel's first route leads on its machine; RouteCount is how many routes it has. Read and list
+	// responses only, absent for a tunnel without routes.
+	Target     *Target `json:"target,omitempty"`
+	RouteCount int     `json:"route_count,omitempty"`
+	// Protocols are what all its routes serve, sorted: http, tcp, tls and udp. With Target.
+	Protocols []string `json:"protocols,omitempty"`
+	// Lease is set while the tunnel is temporary: it ends with its lease. Domains then lists its custom domains.
+	Lease   *Lease   `json:"lease,omitempty"`
+	Domains []Domain `json:"domains,omitempty"`
 }
 
-// EffectiveAccessSignInFree is a public preview or HTTP tunnel on the Free plan: browser page loads sign in first.
+// Region is a region of Paperboat's edges or of the workspace's own. Online: an edge of it serves now.
+type Region struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Online bool   `json:"online"`
+}
+
+// Target is a service on a machine: "http" and "127.0.0.1:3000".
+type Target struct {
+	Scheme  string `json:"scheme"`
+	Address string `json:"address"`
+	// HostHeader is the Host the service receives instead of the public one (a temporary tunnel's http, https and h2c targets).
+	HostHeader string `json:"host_header,omitempty"`
+}
+
+// EffectiveAccessSignInFree is a public temporary tunnel or HTTP tunnel on the Free plan: browser page loads sign in first.
 const EffectiveAccessSignInFree = "signin_required_free"
 
 // AddressChange is the state of a tunnel's last address change: State "moving" (the new address is published
@@ -60,6 +98,14 @@ type TunnelPage struct {
 	Items      []Tunnel `json:"items"`
 	NextCursor string   `json:"next_cursor,omitempty"`
 	Total      int      `json:"total"` // every tunnel the cursor pages through with these filters
+	// Counts is set on GET /v1/tunnels.
+	Counts *TunnelCounts `json:"counts,omitempty"`
+}
+
+// TunnelCounts is how many tunnels run, and how many are paused.
+type TunnelCounts struct {
+	Live   int `json:"live"`
+	Paused int `json:"paused"`
 }
 
 type HealthDimension struct {
@@ -201,7 +247,6 @@ type LogEntry struct {
 	Kind          string         `json:"kind"`
 	ID            string         `json:"id"`
 	TunnelID      string         `json:"tunnel_id,omitempty"`
-	PreviewID     string         `json:"preview_id,omitempty"`
 	RouteID       string         `json:"route_id,omitempty"`
 	ConnectorID   string         `json:"connector_id,omitempty"`
 	SessionID     string         `json:"session_id,omitempty"`

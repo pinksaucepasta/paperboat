@@ -38,9 +38,12 @@ func addEnvironmentRunCommands(root *cobra.Command) {
 		Args:    commandArgs(cobra.MinimumNArgs(1)),
 		RunE:    runEnvironmentCommand,
 	})
+	// load is the pb shell function of `pb env hook --install`, not a command of this binary: the binary cannot change
+	// the shell that runs it. Hidden, so help lists no command that only fails; without the hook it says what to do.
 	root.AddCommand(&cobra.Command{
-		Use:   "load",
-		Short: "Load your workspace ENV into the current shell",
+		Hidden: true,
+		Use:    "load",
+		Short:  "Load your workspace ENV into the current shell",
 		Long: "Load the ENV recorded by `pb env hook --install` into the current shell, like sourcing a file. " +
 			"This works only through the pb shell function the hook defines in new shells; without the hook " +
 			"this command only says how to set it up. Scripts and CI can use `pb env run -- <command>` instead.",

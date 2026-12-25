@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,12 +18,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/diskspace"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
@@ -67,7 +71,7 @@ type HostEnrollment struct {
 }
 
 // errUnavailableUserMode answers root-only operations when paperboatd is not root.
-var errUnavailableUserMode = errors.New("unavailable: the service does not run as root")
+var errUnavailableUserMode = adminapi.ErrNotRoot
 
 // errPaperboatdRefused marks a start the machine's owner has to fix (an install, a setting, a second start).
 var errPaperboatdRefused = errors.New("paperboatd refused to start")
@@ -307,7 +311,7 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 			delete(d.stopping, host)
 			if !requested {
 				d.paused = false // it ended by itself: a crash, which the update confirmation must see
-				d.hostFailure = fmt.Sprintf("the host child ended (exit %d)", host.ExitCode())
+				d.hostFailure = hostExit(d.now().Sub(started), host.ExitCode())
 			}
 			d.mu.Unlock()
 			if requested {
@@ -417,6 +421,21 @@ func (d *paperboatd) hold(ctx context.Context, fn func() error) error {
 	return err
 }
 
+// hostExit says how the host child ended by itself; a rolled-back update names it.
+func hostExit(ran time.Duration, code int) string {
+	how := "ended at once"
+	if ran >= 3*time.Second {
+		how = "exited after " + ran.Round(time.Second).String()
+	}
+	return fmt.Sprintf("the host child %s (exit status %d)", how, code)
+}
+
+func (d *paperboatd) lastHostFailure() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.hostFailure
+}
+
 // hostReady reports the running host child's "ready" line (it serves: daemoncmd hostChildReady).
 func (d *paperboatd) hostReady(ctx context.Context) bool {
 	d.mu.Lock()
@@ -519,9 +538,8 @@ func (d *paperboatd) Reset(ctx context.Context) error {
 }
 
 // Repair re-creates the directories (root side by fd, user side as the login user), restarts the host child and then
-// repairs the managed sshd (Windows), outside the hold so the host child is not kept down while it runs. The file
-// transfers in progress finish first, as before an update: the restart would cut them (a host child that does not
-// answer has none). The next host child serves transfers again.
+// repairs the managed sshd (Windows), outside the hold so the host child is not kept down while it runs. The running
+// version is asked first, as before an update. A send this cuts resumes at the next host child from what arrived.
 func (d *paperboatd) Repair(ctx context.Context) error {
 	abort, err := rootupdate.DrainForRestart(ctx, d.gate, func(note string) { slog.Info(note) })
 	if err != nil {
@@ -538,7 +556,7 @@ func (d *paperboatd) Repair(ctx context.Context) error {
 		return d.platform.StartSessions(ctx, record)
 	})
 	if err != nil {
-		abort() // a host child that did not stop still runs fenced; reopen its transfers
+		abort()
 		return err
 	}
 	return d.platform.RepairManagedSSH(ctx, d.current())
@@ -546,8 +564,13 @@ func (d *paperboatd) Repair(ctx context.Context) error {
 
 // updateAnswer makes a pb this service cannot replace a refusal the CLI prints as it is.
 func updateAnswer(result json.RawMessage, err error) (json.RawMessage, error) {
-	if errors.Is(err, rootupdate.ErrUnsupported) {
+	switch {
+	case errors.Is(err, rootupdate.ErrUnsupported):
 		return nil, paperboatdRefusal(err.Error())
+	case errors.Is(err, rootupdate.ErrInProgress), errors.Is(err, installlock.ErrBusy):
+		return nil, &adminapi.Error{Code: adminapi.CodeUpdateBusy, Message: err.Error()}
+	case diskspace.IsFull(err) && !errors.Is(err, rootupdate.ErrRestoreFailed):
+		return nil, &adminapi.Error{Code: adminapi.CodeDiskFull, Message: "there is not enough free disk space to install the update, so nothing was changed; free some space and run pb update again"}
 	}
 	return result, err
 }
@@ -562,6 +585,22 @@ func (d *paperboatd) UpdateNow(ctx context.Context) (json.RawMessage, error) {
 		return nil, errUnavailableUserMode
 	}
 	return updateAnswer(rootupdate.Now(ctx))
+}
+
+// ToServerVersion is OpToServerVersion: up or, once agreed, down to the version this computer's server names.
+func (d *paperboatd) ToServerVersion(ctx context.Context, args adminapi.ToServerVersionArgs) (json.RawMessage, error) {
+	if !d.ownsInstall() {
+		return nil, errUnavailableUserMode
+	}
+	return updateAnswer(rootupdate.ToServer(ctx, args.Agreed))
+}
+
+// JoinVersion is OpJoinVersion (administrator): the version of the server a computer that belongs nowhere joins next.
+func (d *paperboatd) JoinVersion(ctx context.Context, args adminapi.JoinVersionArgs) (json.RawMessage, error) {
+	if !d.ownsInstall() {
+		return nil, errUnavailableUserMode
+	}
+	return updateAnswer(rootupdate.Join(ctx, args.Version))
 }
 
 func (d *paperboatd) UpdateState(ctx context.Context) (json.RawMessage, error) {
@@ -970,6 +1009,19 @@ func (d *paperboatd) updateMachineID(ctx context.Context) (string, error) {
 	return identity.MachineID, nil
 }
 
+// updateBelongs is rootupdate's Belongs: signed out still belongs, and a host child that does not answer is an error.
+func (d *paperboatd) updateBelongs(ctx context.Context) (bool, error) {
+	identity, err := d.hostIdentity(ctx)
+	return identity.Registered, err
+}
+
+// askServerPolicy reads the public update policy of this computer's server (rootupdate AskServer): no sign-in goes with it,
+// and a redirect to another server is not followed.
+func askServerPolicy(ctx context.Context, server string) (api.UpdatePolicy, error) {
+	return api.FetchUpdatePolicy(ctx, server, &http.Client{Transport: api.SharedTransport(), Timeout: 15 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }})
+}
+
 // updateEligible is rootupdate's Eligible: the owner did not disable paperboatd's service (start at boot), the host
 // child is ready and the computer is signed in (user decision 2026-12-07; e2e update matrix S10/P3).
 func (d *paperboatd) updateEligible(ctx context.Context) bool {
@@ -1135,9 +1187,13 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 				BeforeRestart:    guardFailClosed,
 				RestartBlocked:   hostinstall.UpdateRestartBlocked,
 				MachineID:        d.updateMachineID,
+				Belongs:          d.updateBelongs,
+				Server:           func() string { return strings.TrimRight(d.current().ControlURL, "/") },
+				AskServer:        askServerPolicy,
 				Eligible:         d.updateEligible,
 				LoginUserSID:     record.SID,
 				Paused:           d.updatePaused,
+				HostFailure:      d.lastHostFailure,
 				Probe:            d.updateProbe,
 				AutomaticDefault: d.automaticDefault,
 			}))

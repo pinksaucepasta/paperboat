@@ -1,7 +1,7 @@
 """`python3 -m e2e.fixtures.pb_over_ssh ALIAS ARGS...` runs the pb of a pool host with ARGS, every argument intact.
 
 tools/device-smoke/env_team_scopes.py takes its two pb commands as command lines (--owner-cmd, --member-cmd) and appends
-the pb arguments. A plain `ssh host pb ...` would let the remote shell split them again (`--confirm "RESET ENV TEAM x"`),
+the pb arguments. A plain `ssh host pb ...` would let the remote shell split them again (`--name "My Machine"`),
 so this quotes each one. stdin, stdout, stderr and the exit code are ssh's own."""
 import os
 import shlex

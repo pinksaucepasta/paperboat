@@ -9,10 +9,11 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmentmanager"
-	"github.com/pinksaucepasta/paperboat/cli/internal/prompt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/pinksaucepasta/paperboat/shared/envname"
+	"github.com/pinksaucepasta/paperboat/shared/prompt"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/spf13/cobra"
 )
 
@@ -286,7 +287,7 @@ func changeEnvironmentVariable(command *cobra.Command, client *api.Client, manag
 			return err
 		}
 	}
-	value, err := prompt.Secret(prompt.SecretOptions{Context: command.Context(), Title: "Value of " + name, Description: "Hidden while you type or paste", Stdin: os.Stdin, Output: command.ErrOrStderr(), MaxBytes: api.MaximumEnvironmentVariableValueBytes})
+	value, err := prompt.Secret(prompt.SecretOptions{Context: command.Context(), Title: "Value of " + name, Description: "Hidden while you type or paste", Stdin: os.Stdin, Output: command.ErrOrStderr(), MaxBytes: environmente2ee.MaximumValueBytes})
 	if err != nil {
 		return err
 	}

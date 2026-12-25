@@ -169,7 +169,7 @@ func TestAdapterRejectsEscapedCWDAndInvalidEnvironment(t *testing.T) {
 
 func TestProcessPolicyRejectsUnboundedOrNULStaticValues(t *testing.T) {
 	tooManyArguments := make([]string, 65)
-	tooManyEnvironment := make([]string, maximumProcessEnvironmentEntries+1)
+	tooManyEnvironment := make([]string, MaximumProcessEnvironmentBytes/len("KEY_0=value")+1)
 	for index := range tooManyEnvironment {
 		tooManyEnvironment[index] = fmt.Sprintf("KEY_%d=value", index)
 	}

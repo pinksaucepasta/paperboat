@@ -30,7 +30,7 @@ import (
 )
 
 // TestPlatformCertificateLifecycleOnPostgres is the opt-in SQL acceptance
-// boundary for the server-owned preview, tunnel, and runtime wildcard
+// boundary for the server-owned tunnel and runtime wildcard
 // certificates. It is
 // deliberately external to tunnelcert so the same test exercises the worker,
 // SQL store, generated queries, and the migration catalog together.
@@ -66,7 +66,6 @@ func TestPlatformCertificateLifecycleOnPostgres(t *testing.T) {
 	fixture := newPlatformAcceptanceFixture(suffix)
 	fixture.insertEdges(t, database, clock.Now())
 	fixture.insertUserDomain(t, database, clock.Now())
-	fixture.insertPreviewDomain(t, database, clock.Now())
 
 	keys := tunnelcert.ReferenceKeySource{Keys: map[string][]byte{"master/current": bytes.Repeat([]byte{0x2a}, 32)}}
 	issuer := &platformAcceptanceIssuer{clock: clock}
@@ -85,7 +84,6 @@ func TestPlatformCertificateLifecycleOnPostgres(t *testing.T) {
 	}
 
 	definitions, err := tunnelcert.PlatformCertificateTargetDefinitions(tunnelcert.PlatformCertificateBases{
-		PreviewBaseDomain: fixture.previewBase,
 		TunnelBaseDomain:  fixture.tunnelBase,
 		RuntimeBaseDomain: fixture.runtimeBase,
 	})
@@ -108,7 +106,7 @@ func TestPlatformCertificateLifecycleOnPostgres(t *testing.T) {
 
 	worker, err := tunnelv1.NewPlatformCertificateWorker(tunnelv1.PlatformCertificateWorkerConfig{
 		Database:            database,
-		Bases:               tunnelcert.PlatformCertificateBases{PreviewBaseDomain: fixture.previewBase, TunnelBaseDomain: fixture.tunnelBase, RuntimeBaseDomain: fixture.runtimeBase},
+		Bases:               tunnelcert.PlatformCertificateBases{TunnelBaseDomain: fixture.tunnelBase, RuntimeBaseDomain: fixture.runtimeBase},
 		EdgeTargets:         resolver.Resolve,
 		Issuer:              issuer,
 		CAA:                 platformAcceptanceCAA{},
@@ -122,6 +120,22 @@ func TestPlatformCertificateLifecycleOnPostgres(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	// A pass cut off by a restart of our own database is no failed attempt: the next pass does it again, without a delay.
+	issuer.fail = db.ErrConnectionLost
+	if _, err := worker.Reconcile(ctx, 10); !errors.Is(err, db.ErrConnectionLost) {
+		t.Fatalf("a pass without the database ended with %v", err)
+	}
+	issuer.fail = nil
+	cutOff, err := platformStore.ListPlatformTargets(ctx, 10)
+	if err != nil || len(cutOff) != 2 {
+		t.Fatalf("platform targets after a cut-off pass=%+v err=%v", cutOff, err)
+	}
+	for _, target := range cutOff {
+		if target.RetryCount != 0 || !target.NextRetryAt.IsZero() {
+			t.Fatalf("a cut-off pass was recorded as a failed attempt: %+v", target)
+		}
 	}
 
 	// Force the first attempt down the durable failed-record path. The next
@@ -331,20 +345,6 @@ func TestPlatformCertificateLifecycleOnPostgres(t *testing.T) {
 	}
 	assertUserOwnerCascade(t, ctx, database, fixture)
 
-	previewStored := fixture.previewCertificate(t, keys, clock.Now())
-	if err := userStore.PutStaged(ctx, previewStored); err != nil {
-		t.Fatalf("put preview certificate: %v", err)
-	}
-	if _, err := userStore.Activate(ctx, previewStored.ID, 1, clock.Now()); err != nil {
-		t.Fatalf("activate preview certificate: %v", err)
-	}
-	previewLockOwner := "preview-lock-" + suffix
-	if locked, err := lock.Acquire(ctx, fixture.previewDomainID, previewLockOwner, 1, clock.Now(), clock.Now().Add(time.Minute)); err != nil || !locked {
-		t.Fatalf("preview issuance lock=%v err=%v", locked, err)
-	}
-
-	assertPreviewRowsPresent(t, ctx, database, fixture, previewStored, previewLockOwner)
-
 	// The ordinary user row is still present after the guarded rollback and is
 	// removed through the restored owner cascade. Platform targets survive it.
 	if _, err := database.SQL().ExecContext(ctx, `DELETE FROM paperboat.users WHERE id=$1`, fixture.userAccountID); err != nil {
@@ -359,7 +359,7 @@ func TestPlatformCertificateLifecycleOnPostgres(t *testing.T) {
 	assertNoPlaintextCertificateColumnsOrLogs(t, ctx, database)
 
 	t.Cleanup(func() {
-		cleanupPlatformAcceptanceFixture(database, fixture, definitions, previewStored, previewLockOwner)
+		cleanupPlatformAcceptanceFixture(database, fixture, definitions)
 	})
 }
 
@@ -411,6 +411,7 @@ type platformAcceptanceIssuer struct {
 	calls          int
 	requests       []tunnelcert.Domain
 	challengeNames []string
+	fail           error
 }
 
 func (i *platformAcceptanceIssuer) Issue(context.Context, tunnelcert.IssueRequest) (tunnelcert.CertificateBundle, error) {
@@ -418,6 +419,9 @@ func (i *platformAcceptanceIssuer) Issue(context.Context, tunnelcert.IssueReques
 }
 
 func (i *platformAcceptanceIssuer) IssueDNS01(_ context.Context, domain tunnelcert.Domain) (tunnelcert.CertificateBundle, error) {
+	if i.fail != nil {
+		return tunnelcert.CertificateBundle{}, i.fail
+	}
 	if domain.TargetKind != tunnelcert.TargetPlatformWildcard || domain.Strategy != tunnelcert.StrategyPlatformDNS01 {
 		return tunnelcert.CertificateBundle{}, fmt.Errorf("unexpected platform issuer identity: target=%q strategy=%q", domain.TargetKind, domain.Strategy)
 	}
@@ -587,7 +591,6 @@ type platformAcceptanceEdge struct {
 type platformAcceptanceFixture struct {
 	suffix string
 
-	previewBase string
 	tunnelBase  string
 	runtimeBase string
 	edgeA       string
@@ -600,26 +603,18 @@ type platformAcceptanceFixture struct {
 	userRouteID   string
 	userDomainID  string
 	userHostname  string
-
-	previewAccountID string
-	previewLeaseID   string
-	previewDomainID  string
-	previewHostname  string
 }
 
 func newPlatformAcceptanceFixture(suffix string) platformAcceptanceFixture {
 	return platformAcceptanceFixture{
 		suffix:      suffix,
-		previewBase: "preview-" + suffix + ".platform.example.test",
-		tunnelBase:  "preview-" + suffix + ".platform.example.test",
+		tunnelBase:  "tunnel-" + suffix + ".platform.example.test",
 		runtimeBase: "runtime-" + suffix + ".platform.example.test",
 		edgeA:       "edge-platform-a-" + suffix, edgeB: "edge-platform-b-" + suffix,
 		epochA: "epoch-platform-a-" + suffix, epochB: "epoch-platform-b-" + suffix,
 		userAccountID: "usr-platform-user-" + suffix, userTunnelID: "tun-platform-user-" + suffix,
 		userRouteID: "rte-platform-user-" + suffix, userDomainID: "dom-platform-user-" + suffix,
-		userHostname:     "user-" + suffix + ".customer.example.test",
-		previewAccountID: "usr-platform-preview-" + suffix, previewLeaseID: "lease-platform-preview-" + suffix,
-		previewDomainID: "dom-platform-preview-" + suffix, previewHostname: "preview-cert-" + suffix + ".customer.example.test",
+		userHostname: "user-" + suffix + ".customer.example.test",
 	}
 }
 
@@ -659,30 +654,10 @@ func (f platformAcceptanceFixture) insertUserDomain(t *testing.T, database *db.D
 	}
 }
 
-func (f platformAcceptanceFixture) insertPreviewDomain(t *testing.T, database *db.DB, now time.Time) {
-	t.Helper()
-	ws := strings.ReplaceAll(uuid.NewString(), "-", "")
-	queries := []struct {
-		query string
-		args  []any
-	}{
-		{`INSERT INTO paperboat.users (id,workos_subject,primary_email,status) VALUES ($1,$2,$3,'active')`, []any{f.previewAccountID, "subject_preview_" + f.suffix, "preview-" + f.suffix + "@example.test"}},
-		{`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state) VALUES($1,$2,$1,'linux','amd64','/workspace','offline','released')`, []any{"machine-" + f.suffix, f.previewAccountID}},
-		{`INSERT INTO paperboat.preview_leases (owner_session_kind,id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,target_scheme,target_address,access_mode,lease_deadline,user_deadline,allocation_state,edge_state,origin_state,terminal_state,created_at,ready_at,last_renewed_at) VALUES ('foreground',$1,$2,$3,$4,$5,$6,'http','127.0.0.1:3000','public',$7,$8,'ready','ready','ready','active',$9,$9,$9)`, []any{f.previewLeaseID, "https://preview-" + f.suffix + ".preview.example.test", f.previewAccountID, f.previewAccountID, "machine-" + f.suffix, "session-" + f.suffix, now.Add(24 * time.Hour), now.Add(12 * time.Hour), now}},
-		{`INSERT INTO paperboat.workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, []any{"wsd_" + ws, f.previewAccountID, ws + ".example.test"}},
-		{`INSERT INTO paperboat.preview_domains (id,account_id,preview_id,preview_generation,hostname,match_type,ownership_challenge_reference,dns_target,observed_records,dns_provider,expected_records,dns_next_check_at,dns_ttl_seconds,verification_attempts,certificate_strategy,certificate_state,caa_state,conflict_state,generation,created_at,updated_at,workspace_domain_id) VALUES ($1,$2,$3,1,$4,'exact','dns-preview-platform','target.preview.example.test','[]'::jsonb,'generic','[]'::jsonb,$5,300,0,'managed','issuing','ready','clear',1,$5,$5,$6)`, []any{f.previewDomainID, f.previewAccountID, f.previewLeaseID, f.previewHostname, now, "wsd_" + ws}},
-	}
-	for _, item := range queries {
-		if _, err := database.SQL().ExecContext(context.Background(), item.query, item.args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
 func assertPlatformDefinitions(t *testing.T, definitions []tunnelcert.PlatformCertificateTargetDefinition, f platformAcceptanceFixture) {
 	t.Helper()
 	want := []tunnelcert.PlatformCertificateTargetDefinition{
-		{ID: tunnelcert.PlatformPublicTargetID, Kind: tunnelcert.PlatformPublicWildcardTarget, Hostname: "*." + f.previewBase, AccountID: tunnelcert.PlatformAccountID, ChallengeReference: tunnelcert.PlatformPublicChallengeReference, Generation: 1},
+		{ID: tunnelcert.PlatformPublicTargetID, Kind: tunnelcert.PlatformPublicWildcardTarget, Hostname: "*." + f.tunnelBase, AccountID: tunnelcert.PlatformAccountID, ChallengeReference: tunnelcert.PlatformPublicChallengeReference, Generation: 1},
 		{ID: tunnelcert.PlatformRuntimeTargetID, Kind: tunnelcert.PlatformRuntimeWildcardTarget, Hostname: "*." + f.runtimeBase, AccountID: tunnelcert.PlatformAccountID, ChallengeReference: tunnelcert.PlatformRuntimeChallengeReference, Generation: 1},
 	}
 	if fmt.Sprintf("%+v", definitions) != fmt.Sprintf("%+v", want) {
@@ -729,7 +704,7 @@ func assertPlatformTargetsReady(t *testing.T, ctx context.Context, store *tunnel
 		t.Fatalf("platform targets=%d, want 2", len(rows))
 	}
 	want := map[string]tunnelcert.PlatformCertificateTargetDefinition{
-		tunnelcert.PlatformPublicTargetID:  {ID: tunnelcert.PlatformPublicTargetID, Kind: tunnelcert.PlatformPublicWildcardTarget, Hostname: "*." + f.previewBase, AccountID: tunnelcert.PlatformAccountID, ChallengeReference: tunnelcert.PlatformPublicChallengeReference, Generation: 1},
+		tunnelcert.PlatformPublicTargetID:  {ID: tunnelcert.PlatformPublicTargetID, Kind: tunnelcert.PlatformPublicWildcardTarget, Hostname: "*." + f.tunnelBase, AccountID: tunnelcert.PlatformAccountID, ChallengeReference: tunnelcert.PlatformPublicChallengeReference, Generation: 1},
 		tunnelcert.PlatformRuntimeTargetID: {ID: tunnelcert.PlatformRuntimeTargetID, Kind: tunnelcert.PlatformRuntimeWildcardTarget, Hostname: "*." + f.runtimeBase, AccountID: tunnelcert.PlatformAccountID, ChallengeReference: tunnelcert.PlatformRuntimeChallengeReference, Generation: 1},
 	}
 	for index, row := range rows {
@@ -756,8 +731,7 @@ func assertActivePlatformCertificates(t *testing.T, ctx context.Context, databas
 	if !distributor.sawStaged {
 		t.Fatal("distributor never observed an encrypted staged platform record")
 	}
-	// There are two platform targets, public and runtime (a838e10e removed the
-	// separate preview and tunnel targets). The first pass makes one stage call
+	// There are two platform targets, public and runtime. The first pass makes one stage call
 	// per target before the injected failure (2 calls), and the retry stages
 	// both edges for both targets (4 more calls).
 	if distributor.stageCount != 6 {
@@ -876,20 +850,6 @@ func assertUserOwnerCascade(t *testing.T, ctx context.Context, database *db.DB, 
 	}
 }
 
-func assertPreviewRowsPresent(t *testing.T, ctx context.Context, database *db.DB, f platformAcceptanceFixture, certificate tunnelcert.StoredCertificate, lockOwner string) {
-	t.Helper()
-	var state, targetKind, previewID string
-	if err := database.SQL().QueryRowContext(ctx, `SELECT state,target_kind,preview_id FROM paperboat.tunnel_certificate_records WHERE id=$1`, certificate.ID).Scan(&state, &targetKind, &previewID); err != nil {
-		t.Fatal(err)
-	}
-	if state != "active" || targetKind != string(tunnelcert.TargetPreviewLease) || previewID != f.previewLeaseID {
-		t.Fatalf("preview certificate in baseline schema state=%q kind=%q preview=%q", state, targetKind, previewID)
-	}
-	if got := countRows(t, ctx, database.SQL(), `SELECT count(*) FROM paperboat.tunnel_certificate_issuance_locks WHERE domain_id=$1 AND owner_id=$2`, f.previewDomainID, lockOwner); got != 1 {
-		t.Fatalf("preview lock rows in baseline schema=%d, want 1", got)
-	}
-}
-
 func assertNoPlaintextCertificateColumnsOrLogs(t *testing.T, ctx context.Context, database *db.DB) {
 	t.Helper()
 	forbidden := countRows(t, ctx, database.SQL(), `SELECT count(*) FROM information_schema.columns WHERE table_schema='paperboat' AND table_name IN ('tunnel_certificate_records','tunnel_log_entries') AND column_name IN ('certificate','certificate_pem','private_key','private_key_pem','private_key_plaintext','certificate_plaintext','key_material','secret_key')`)
@@ -934,23 +894,6 @@ func (f platformAcceptanceFixture) userCertificate(t *testing.T, bundle tunnelce
 	return tunnelcert.StoredCertificate{ID: "tcert-user-platform-" + f.suffix, DomainID: f.userDomainID, AccountID: f.userAccountID, TunnelID: f.userTunnelID, RouteID: f.userRouteID, TargetKind: tunnelcert.TargetDurableRoute, Hostname: f.userHostname, DomainGeneration: 1, CertificateGeneration: 1, Strategy: tunnelcert.StrategyDelegatedDNS01, State: tunnelcert.StateStaged, CertificateReference: "ref-user-platform-" + f.suffix, MasterKeyReference: "master/current", Envelope: append([]byte(nil), certificate...), CertificateCiphertext: certificate, PrivateKeyCiphertext: privateKey, Fingerprint: identity.Fingerprint, Issuer: identity.Issuer, NotBefore: identity.NotBefore, ExpiresAt: identity.NotAfter, RenewalAt: identity.NotAfter.Add(-24 * time.Hour), UpdatedAt: now}
 }
 
-func (f platformAcceptanceFixture) previewCertificate(t *testing.T, keys tunnelcert.MasterKeySource, now time.Time) tunnelcert.StoredCertificate {
-	t.Helper()
-	bundle, err := acceptanceBundle(f.previewHostname, now, 9, "preview-acceptance-ca")
-	if err != nil {
-		t.Fatal(err)
-	}
-	certificate, privateKey, err := tunnelcert.SealParts(context.Background(), keys, "master/current", bundle)
-	if err != nil {
-		t.Fatal(err)
-	}
-	identity, err := bundle.Validate(f.previewHostname, now, 90*24*time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return tunnelcert.StoredCertificate{ID: "tcert-preview-platform-" + f.suffix, DomainID: f.previewDomainID, AccountID: f.previewAccountID, PreviewID: f.previewLeaseID, PreviewGeneration: 1, PreviewState: "active", PreviewExpiresAt: now.Add(24 * time.Hour), TargetKind: tunnelcert.TargetPreviewLease, Hostname: f.previewHostname, DomainGeneration: 1, CertificateGeneration: 1, Strategy: tunnelcert.StrategyDelegatedDNS01, State: tunnelcert.StateStaged, CertificateReference: "ref-preview-platform-" + f.suffix, MasterKeyReference: "master/current", Envelope: append([]byte(nil), certificate...), CertificateCiphertext: certificate, PrivateKeyCiphertext: privateKey, Fingerprint: identity.Fingerprint, Issuer: identity.Issuer, NotBefore: identity.NotBefore, ExpiresAt: identity.NotAfter, RenewalAt: identity.NotAfter.Add(-24 * time.Hour), UpdatedAt: now}
-}
-
 func acceptanceBundle(hostname string, now time.Time, serial int, issuer string) (tunnelcert.CertificateBundle, error) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -979,21 +922,19 @@ func countRows(t *testing.T, ctx context.Context, database *sql.DB, query string
 	return count
 }
 
-func cleanupPlatformAcceptanceFixture(database *db.DB, fixture platformAcceptanceFixture, definitions []tunnelcert.PlatformCertificateTargetDefinition, previewCertificate tunnelcert.StoredCertificate, previewLockOwner string) {
+func cleanupPlatformAcceptanceFixture(database *db.DB, fixture platformAcceptanceFixture, definitions []tunnelcert.PlatformCertificateTargetDefinition) {
 	if database == nil || database.SQL() == nil {
 		return
 	}
 	ctx := context.Background()
-	_, _ = database.SQL().ExecContext(ctx, `DELETE FROM paperboat.tunnel_certificate_edge_distributions WHERE certificate_id IN (SELECT id FROM paperboat.tunnel_certificate_records WHERE domain_id IN ($1,$2,$3))`, definitions[0].ID, definitions[1].ID, fixture.previewDomainID)
-	_, _ = database.SQL().ExecContext(ctx, `DELETE FROM paperboat.tunnel_certificate_records WHERE target_kind='platform_wildcard' OR id=$1`, previewCertificate.ID)
-	_, _ = database.SQL().ExecContext(ctx, `DELETE FROM paperboat.tunnel_certificate_issuance_locks WHERE domain_id IN ($1,$2,$3) OR owner_id=$4`, definitions[0].ID, definitions[1].ID, fixture.previewDomainID, previewLockOwner)
+	_, _ = database.SQL().ExecContext(ctx, `DELETE FROM paperboat.tunnel_certificate_edge_distributions WHERE certificate_id IN (SELECT id FROM paperboat.tunnel_certificate_records WHERE domain_id IN ($1,$2))`, definitions[0].ID, definitions[1].ID)
+	_, _ = database.SQL().ExecContext(ctx, `DELETE FROM paperboat.tunnel_certificate_records WHERE target_kind='platform_wildcard'`)
+	_, _ = database.SQL().ExecContext(ctx, `DELETE FROM paperboat.tunnel_certificate_issuance_locks WHERE domain_id IN ($1,$2)`, definitions[0].ID, definitions[1].ID)
 	if tableExistsQuiet(ctx, database.SQL(), "tunnel_platform_certificate_targets") {
 		_, _ = database.SQL().ExecContext(ctx, `DELETE FROM paperboat.tunnel_platform_certificate_targets WHERE id IN ($1,$2)`, definitions[0].ID, definitions[1].ID)
 	}
-	_, _ = database.SQL().ExecContext(ctx, `DELETE FROM paperboat.preview_domains WHERE id=$1`, fixture.previewDomainID)
-	_, _ = database.SQL().ExecContext(ctx, `DELETE FROM paperboat.preview_leases WHERE id=$1`, fixture.previewLeaseID)
 	_, _ = database.SQL().ExecContext(ctx, `DELETE FROM paperboat.control_tunnel_nodes WHERE id IN ($1,$2)`, fixture.edgeA, fixture.edgeB)
-	_, _ = database.SQL().ExecContext(ctx, `DELETE FROM paperboat.users WHERE id IN ($1,$2)`, fixture.userAccountID, fixture.previewAccountID)
+	_, _ = database.SQL().ExecContext(ctx, `DELETE FROM paperboat.users WHERE id=$1`, fixture.userAccountID)
 }
 
 func tableExistsQuiet(ctx context.Context, database *sql.DB, table string) bool {

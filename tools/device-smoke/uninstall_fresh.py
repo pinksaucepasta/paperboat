@@ -3,7 +3,7 @@
 
 A fresh throwaway systemd container on HOST (image SMOKE_CT_IMAGE): BINARY is installed and paired as the container user (SMOKE_CT_USER; a
 throwaway machine of the account HOST's pb is signed in to, or of $FRESH_MINT's), the privileged uninstall inventory
-is recorded (it must see the install), then the command a user runs, `pb uninstall --confirmation 'UNINSTALL PAPERBOAT'
+is recorded (it must see the install), then the command a user runs, `pb uninstall --yes
 --hostname <h> --json`, removes it. Every leftover is listed, none stops the check:
   uninstall_inventory.py (services, files, CA trust, firewall, manuals, credentials, ssh config, processes), a sweep of
   the whole container for anything named paperboat and for a `pb` binary, system and user systemd units, sockets and
@@ -255,7 +255,7 @@ class Check:
                 return
         # The system install is root's: an unprivileged run is refused with the exact `sudo -- ...` command pb
         # prints; the container user has passwordless sudo (fresh_pair_lib add_user).
-        uninstall = ("sudo -n -- %s uninstall --confirmation 'UNINSTALL PAPERBOAT' --hostname \"$(hostname)\" --json" % PB)
+        uninstall = ("sudo -n -- %s uninstall --yes --json" % PB)
         began = self.exec('date +%T.%N', user=False)[1].strip()
         code, out = self.exec(uninstall, timeout=600)
         self.window = '%s .. %s' % (began, self.exec('date +%T.%N', user=False)[1].strip())

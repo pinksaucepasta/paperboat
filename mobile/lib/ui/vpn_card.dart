@@ -174,27 +174,28 @@ class _Card extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
-                                children: [
-                                  StatusDot(on: on, color: dot),
-                                  const SizedBox(width: Space.x2),
-                                  Text('VPN', style: text.titleMedium),
-                                ],
+                              // On and Off are the dot and the switch; the card's label says them.
+                              DotName(
+                                'VPN',
+                                state: vpnWord(state),
+                                on: on,
+                                color: dot,
+                                letters: DotLetters.capital,
                               ),
-                              const SizedBox(height: 2),
-                              Semantics(
-                                liveRegion: true,
-                                child: AnimatedSwitcher(
-                                  duration: Motion.of(context, Motion.short4),
-                                  child: Text(
-                                    vpnWord(state),
-                                    key: ValueKey(phase),
-                                    style: text.bodyMedium?.copyWith(
-                                      color: ink,
+                              if (phase != VpnPhase.on && phase != VpnPhase.off)
+                                Semantics(
+                                  liveRegion: true,
+                                  child: AnimatedSwitcher(
+                                    duration: Motion.of(context, Motion.short4),
+                                    child: Text(
+                                      vpnWord(state),
+                                      key: ValueKey(phase),
+                                      style: text.bodyMedium?.copyWith(
+                                        color: ink,
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
                               if (phase == VpnPhase.starting)
                                 Text(
                                   'Tap to cancel',

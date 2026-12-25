@@ -132,7 +132,8 @@ func lostConnection(err error, replayable bool) (lost bool) {
 			return replayable
 		}
 		if safe, ok := err.(interface{ SafeToRetry() bool }); ok && safe.SafeToRetry() {
-			return replayable
+			// pgx also says so when it did not send because the caller's context had ended: nothing was lost.
+			return replayable && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded)
 		}
 		if err == io.EOF || err == io.ErrUnexpectedEOF {
 			return replayable
@@ -250,25 +251,29 @@ type sentOnceConn struct{ *stdlib.Conn }
 func (c sentOnceConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
 	open := !c.Conn.Conn().IsClosed()
 	result, err := c.Conn.ExecContext(ctx, query, args)
-	return result, sentOnce(open, err)
+	return result, sentOnce(ctx, open, err)
 }
 
 func (c sentOnceConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	open := !c.Conn.Conn().IsClosed()
 	rows, err := c.Conn.QueryContext(ctx, query, args)
 	if err != nil {
-		return nil, sentOnce(open, err)
+		return nil, sentOnce(ctx, open, err)
 	}
 	return rows, nil
 }
 
 // sentOnce is the error of a statement that ran on a connection open before it: never driver.ErrBadConn, and a
-// lost connection carries ErrConnectionLost.
-func sentOnce(open bool, err error) error {
+// lost connection carries ErrConnectionLost. pgx also answers ErrBadConn when the caller's context ended before it
+// could send: the caller gets the context's error, as database/sql answers any cancelled statement.
+func sentOnce(ctx context.Context, open bool, err error) error {
 	switch {
 	case !open || err == nil:
 		return err
 	case errors.Is(err, driver.ErrBadConn):
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return errStatementOutcomeUnknown
 	case lostConnection(err, true):
 		return fmt.Errorf("%w: %w", ErrConnectionLost, err)

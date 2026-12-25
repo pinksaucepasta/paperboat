@@ -15,12 +15,12 @@ func serverRefusal(status int, code, message string) *api.APIError {
 // A 4xx says what the server said, with its code, in the human message and in --json, for any status.
 func TestServerRefusalIsShownInItsOwnWordsWithItsCode(t *testing.T) {
 	for _, status := range []int{http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity} {
-		err := serverRefusal(status, "preview_team_mode_conflict", "This preview already belongs to another team")
+		err := serverRefusal(status, "tunnel_team_mode_conflict", "This temporary tunnel already belongs to another team")
 		message := commandFailureMessage(err, classifyCommandFailure(err))
-		if !strings.Contains(message, "This preview already belongs to another team") || !strings.Contains(message, "preview_team_mode_conflict") {
+		if !strings.Contains(message, "This temporary tunnel already belongs to another team") || !strings.Contains(message, "tunnel_team_mode_conflict") {
 			t.Errorf("%d: message = %q", status, message)
 		}
-		if encoded := classifyCLIJSONError(err); encoded.Code != "preview_team_mode_conflict" {
+		if encoded := classifyCLIJSONError(err); encoded.Code != "tunnel_team_mode_conflict" {
 			t.Errorf("%d: json code = %q", status, encoded.Code)
 		}
 	}

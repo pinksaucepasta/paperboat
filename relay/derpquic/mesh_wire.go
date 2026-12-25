@@ -36,6 +36,7 @@ type meshFrame struct {
 	Key       string   `json:"key,omitempty"`
 	Namespace string   `json:"namespace,omitempty"` // hex of the carrier namespace (grant only)
 	Token     string   `json:"token,omitempty"`
+	Outdated  uint64   `json:"outdated,omitempty"` // need_grant: the generation of that grant, if its peer here has a newer one
 }
 
 var errMeshFrame = errors.New("invalid mesh frame")
@@ -87,6 +88,7 @@ type remoteSource struct {
 	expires   int64
 	dead      atomic.Bool
 	paired    pairMemo
+	asked     time.Time // when its relay was last asked for a newer grant (guarded by Server.mu)
 }
 
 // verifyRemoteGrant checks a grant token a mesh peer relays for one of its carriers, exactly as Verifier.Verify
@@ -198,6 +200,9 @@ func (s *Server) authorizedRemoteLocked(rs *remoteSource, q *peerConn, control b
 	}
 	if rs.paired.peer != q || rs.paired.theirs != q.grant.signedHash {
 		rs.paired = pairMemo{peer: q, theirs: q.grant.signedHash, allowed: allowedAdmitted(rs.grant, q.grant)}
+	}
+	if !rs.paired.allowed {
+		s.tellOutdatedLocked(q, rs.grant, now) // the remote one is told by its own relay (Mesh.deliver)
 	}
 	return rs.paired.allowed || control && controlAdmitted(rs.grant, q.grant)
 }
