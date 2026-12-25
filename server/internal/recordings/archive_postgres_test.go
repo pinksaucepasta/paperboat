@@ -126,6 +126,14 @@ func TestPostgresRecordingsArchive(t *testing.T) {
 	if !strings.HasSuffix(strings.Split(out.Segments[1].URL, "?")[0], "/000001.seg") || !strings.HasSuffix(out.Segments[1].URL, "?get") {
 		t.Fatalf("segment urls = %+v", out.Segments)
 	}
+	// Asked for the whole recording, an unfinished copy is refused, and a refusal is no replay in the audit log.
+	whole := recording.ReplayRequest{Source: recording.SourceBucket, Complete: true}
+	if _, err := f.s.Replay(f.ctx, f.member, recID, whole); !errors.Is(err, ErrNotArchived) {
+		t.Fatalf("an unfinished copy asked for as whole = %v", err)
+	}
+	if _, err := f.s.Replay(f.ctx, f.member, recID, recording.ReplayRequest{Complete: true, CLIClientSessionID: "cli_" + f.member}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("complete without the bucket = %v", err)
+	}
 	var audited int
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='recording.replayed' AND resource_id=$1 AND actor_user_id=$2 AND metadata->>'source'='bucket'`, f.team, f.member).Scan(&audited); err != nil || audited != 1 {
 		t.Fatalf("bucket replay audit events = %d, %v", audited, err)
@@ -133,7 +141,7 @@ func TestPostgresRecordingsArchive(t *testing.T) {
 	if err := f.s.Archived(f.ctx, f.prod, recID, 3); err != nil {
 		t.Fatal(err)
 	}
-	if out, err = f.s.Replay(f.ctx, f.member, recID, recording.ReplayRequest{Source: recording.SourceBucket}); err != nil || !out.Final || len(out.Segments) != 3 {
+	if out, err = f.s.Replay(f.ctx, f.member, recID, whole); err != nil || !out.Final || len(out.Segments) != 3 {
 		t.Fatalf("complete archive = %+v, %v", out, err)
 	}
 

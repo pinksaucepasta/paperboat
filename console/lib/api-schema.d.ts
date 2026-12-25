@@ -11453,6 +11453,8 @@ export interface components {
              * @enum {string}
              */
             source?: "bucket";
+            /** @description With source: refuse a copy that is not the whole recording (409 recording_not_archived). */
+            complete?: boolean;
             /** @description Read it from the machine: the browser's end-to-end public key hash, base64url without padding. */
             browser_public_key_sha256?: string;
         };
@@ -11506,12 +11508,14 @@ export interface components {
             /** @description Browser form only: SHA-256 fingerprint of the transport root, hex. */
             root_fingerprint?: string;
         };
-        /** @description Either one client field (the CLI names its client session, and the peer network admits it to the machine for capability recording; a browser sends its E2E public key hash and gets a browser ticket and stream URL), or source "bucket" alone to replay the archive in the team bucket, which needs no machine. */
+        /** @description Either one client field (the CLI names its client session, and the peer network admits it to the machine for capability recording; a browser sends its E2E public key hash and gets a browser ticket and stream URL), or source "bucket" without one to replay the archive in the team bucket, which needs no machine. */
         RecordingReplayRequest: {
             cli_client_session_id?: string;
             browser_public_key_sha256?: string;
             /** @constant */
             source?: "bucket";
+            /** @description With source: refuse a copy that is not the whole recording (409 recording_not_archived). */
+            complete?: boolean;
         };
         /** @description The replay audit event was written before this answer. The browser form adds the same connect fields as a browser terminal ticket, so the browser pins the machine before any byte moves. */
         RecordingReplay: {

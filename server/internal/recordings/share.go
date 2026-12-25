@@ -345,7 +345,7 @@ func (s *Service) OpenShare(ctx context.Context, visitor, share string, in recor
 	if !recording.ValidShareID(share) {
 		return out, "", ErrShareEnded
 	}
-	if in.Source != "" && !archive || archive == (in.BrowserPublicKeySHA256 != "") {
+	if in.Source != "" && !archive || in.Complete && !archive || archive == (in.BrowserPublicKeySHA256 != "") {
 		return out, "", ErrInvalid
 	}
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
@@ -370,7 +370,7 @@ func (s *Service) OpenShare(ctx context.Context, visitor, share string, in recor
 		}
 		if archive {
 			var replay recording.Replay
-			if err := s.archiveReplayTx(ctx, tx, t, row.recordingID, &replay); err != nil {
+			if err := s.archiveReplayTx(ctx, tx, t, row.recordingID, in.Complete, &replay); err != nil {
 				return err
 			}
 			out.Segments, out.Final = replay.Segments, replay.Final

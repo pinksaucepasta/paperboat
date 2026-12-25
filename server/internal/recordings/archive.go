@@ -145,16 +145,17 @@ func (s *Service) Archived(ctx context.Context, machineID, id string, n int) err
 	})
 }
 
-// archiveReplayTx fills out for an archive replay of recording id (already authorized) and returns whether the
-// archive holds every segment of an ended recording.
-func (s *Service) archiveReplayTx(ctx context.Context, tx *db.Tx, t target, id string, out *recording.Replay) error {
+// archiveReplayTx fills out for an archive replay of recording id (already authorized); out.Final says that the archive
+// holds every segment of an ended recording. With complete, any other archive is ErrNotArchived.
+func (s *Service) archiveReplayTx(ctx context.Context, tx *db.Tx, t target, id string, complete bool, out *recording.Replay) error {
 	var archived, segments int64
 	var state string
 	var onServer bool
 	if err := tx.QueryRow(ctx, `SELECT archived_segments, segments, state, archive_on_server FROM session_recordings WHERE id = $1`, id).Scan(&archived, &segments, &state, &onServer); err != nil {
 		return err
 	}
-	if archived < 1 {
+	out.Final = state != recording.StateRecording && archived >= segments
+	if archived < 1 || complete && !out.Final {
 		return ErrNotArchived
 	}
 	store, _, err := s.archiveTx(ctx, tx, t.team, onServer, archived)
@@ -181,7 +182,6 @@ func (s *Service) archiveReplayTx(ctx context.Context, tx *db.Tx, t target, id s
 		}
 		out.Segments = append(out.Segments, get)
 	}
-	out.Final = state != recording.StateRecording && archived >= segments
 	return nil
 }
 

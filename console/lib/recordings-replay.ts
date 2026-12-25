@@ -30,7 +30,7 @@ type Answer = Partial<
  * reader's handle.
  */
 export type ReplaySource<A extends Answer> = {
-  request: (how: { browser_public_key_sha256: string } | { source: "bucket" }) => Promise<A>
+  request: (how: { browser_public_key_sha256: string } | { source: "bucket"; complete?: boolean }) => Promise<A>
   open: (answer: A) => Promise<string>
 }
 
@@ -98,16 +98,17 @@ const machineGone = (error: unknown) =>
 
 /**
  * Plays the copy in the team bucket: the server writes the replay audit event and signs one download per archived
- * segment; the vault worker opens the key and every segment in order. The bucket must allow this console's address
- * (CORS) for the browser to read it.
+ * segment; the vault worker opens the key and every segment in order. With `complete`, only a copy of the whole
+ * recording. The bucket must allow this console's address (CORS) for the browser to read it.
  */
 async function loadArchive<A extends Answer>(
   source: ReplaySource<A>,
   update: (next: ReplayLoad<A>) => void,
   setHandle: (handle: string) => void,
   stopped: () => boolean,
+  complete: boolean,
 ) {
-  const answer = await source.request({ source: "bucket" })
+  const answer = await source.request({ source: "bucket", ...(complete && { complete }) })
   const segments = answer.segments ?? []
   const handle = await source.open(answer)
   setHandle(handle)
@@ -140,9 +141,10 @@ async function loadArchive<A extends Answer>(
 }
 
 /**
- * Loads one recording into memory (`source`: the same object until it is another one): the server writes the replay audit
- * event and answers with a single-use browser ticket and the sealed key; the machine streams the ciphertext over the end-to-end channel; the vault
- * worker opens the key and every segment (checking their order and chain). Nothing is decrypted outside the worker.
+ * Loads one recording into memory (`source`: the same object until it is another one), from the bucket or its machine.
+ * For the machine's copy the server writes the replay audit event and answers with a single-use browser ticket and the
+ * sealed key; the machine streams the ciphertext over the end-to-end channel; the vault worker opens the key and every
+ * segment (checking their order and chain). Nothing is decrypted outside the worker.
  */
 export function useRecordingReplay<A extends Answer>(
   source: ReplaySource<A>,
@@ -162,13 +164,14 @@ export function useRecordingReplay<A extends Answer>(
       handle = next
       if (stopped) close()
     }
-    // The machine's copy first; when the machine is gone or offline, the archive in the team bucket, if there is one.
+    // A whole copy in the bucket first: it costs the machine nothing. Without one the machine's; when the machine is gone
+    // or offline too, what the bucket has of it.
     let archiveTried = false
     const fail = (error: unknown) => {
       leave()
       if (!machineGone(error) || archiveTried) return update({ phase: "failed", error })
       archiveTried = true
-      void loadArchive(source, update, keep, () => stopped).catch((archiveError) =>
+      void loadArchive(source, update, keep, () => stopped, false).catch((archiveError) =>
         update({
           phase: "failed",
           error:
@@ -181,6 +184,12 @@ export function useRecordingReplay<A extends Answer>(
     }
     update({ phase: "loading", received: 0, total: 0 })
     void (async () => {
+      const whole = await loadArchive(source, update, keep, () => stopped, true).then(
+        () => true,
+        () => false,
+      )
+      if (whole || stopped) return
+      update({ phase: "loading", received: 0, total: 0 })
       const runtime = await loadBrowserTerminal()
       const identity = await runtime.createIdentity()
       if ("error" in identity) throw new Error(identity.message)

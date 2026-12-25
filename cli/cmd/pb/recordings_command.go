@@ -44,10 +44,10 @@ func recordingsCobraCommand() *cobra.Command {
 	play := &cobra.Command{Use: "play <recording-id>", Short: "Replay a recording in this terminal", Args: commandArgs(cobra.ExactArgs(1)), RunE: actionRun(recordingsPlay)}
 	play.Flags().Float64("speed", 1, "playback speed")
 	play.Flags().Duration("idle-limit", 2*time.Second, "longest pause between frames")
-	play.Flags().Bool("archive", false, "replay the copy in the team bucket instead of asking the machine")
+	play.Flags().Bool("archive", false, "replay what the bucket holds, also when it is not the whole recording")
 	export := &cobra.Command{Use: "export <recording-id>", Short: "Write a recording as an asciicast v2 file", Args: commandArgs(cobra.ExactArgs(1)), RunE: actionRun(recordingsExport)}
 	export.Flags().StringP("output", "o", "", "file to write; standard output when omitted")
-	export.Flags().Bool("archive", false, "read the copy in the team bucket instead of asking the machine")
+	export.Flags().Bool("archive", false, "read what the bucket holds, also when it is not the whole recording")
 	for _, action := range []struct{ use, short, action string }{
 		{"start [session-id]", "Start recording the terminal session you are attached to", wire.ActionStart},
 		{"stop [session-id]", "Stop the recording of the terminal session you are attached to", wire.ActionStop},
@@ -514,7 +514,14 @@ func readRecording(c *command.Context, id string, emit func([]byte) error) (resu
 		return errors.New("replay requires CLI command context")
 	}
 	if archive, _ := parent.Flags().GetBool("archive"); archive {
-		return readArchive(c, parent, client, id, emit)
+		return readArchive(c, parent, client, id, false, emit)
+	}
+	// The whole copy in the bucket first: it costs the machine nothing. Anything in its way leaves the machine's copy,
+	// unless part of the recording is out already.
+	started := false
+	err = readArchive(c, parent, client, id, true, func(text []byte) error { started = true; return emit(text) })
+	if err == nil || started || c.Context.Err() != nil {
+		return err
 	}
 	replay, err := client.ReplayRecording(c.Context, id, profile.CLIClientSessionID)
 	if err != nil {
@@ -582,9 +589,9 @@ func openRecordingKey(c *command.Context, parent *cobra.Command, replay wire.Rep
 }
 
 // readArchive replays from the team bucket: the server audits the replay and signs one download per archived
-// segment; the segments verify and decrypt here exactly as the machine's do.
-func readArchive(c *command.Context, parent *cobra.Command, client *api.Client, id string, emit func([]byte) error) error {
-	replay, err := client.ReplayRecordingArchive(c.Context, id)
+// segment; the segments verify and decrypt here exactly as the machine's do. With complete, only a whole copy is read.
+func readArchive(c *command.Context, parent *cobra.Command, client *api.Client, id string, complete bool, emit func([]byte) error) error {
+	replay, err := client.ReplayRecordingArchive(c.Context, id, complete)
 	if err != nil {
 		return err
 	}

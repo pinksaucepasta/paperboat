@@ -947,6 +947,10 @@
             ],
             "description": "Read the copy in the team bucket instead of the machine's."
           },
+          "complete": {
+            "type": "boolean",
+            "description": "With source: refuse a copy that is not the whole recording (409 recording_not_archived)."
+          },
           "browser_public_key_sha256": {
             "type": "string",
             "minLength": 43,
@@ -1079,7 +1083,7 @@
         "additionalProperties": false,
         "minProperties": 0,
         "maxProperties": 2,
-        "description": "Either one client field (the CLI names its client session, and the peer network admits it to the machine for capability recording; a browser sends its E2E public key hash and gets a browser ticket and stream URL), or source \"bucket\" alone to replay the archive in the team bucket, which needs no machine.",
+        "description": "Either one client field (the CLI names its client session, and the peer network admits it to the machine for capability recording; a browser sends its E2E public key hash and gets a browser ticket and stream URL), or source \"bucket\" without one to replay the archive in the team bucket, which needs no machine.",
         "properties": {
           "cli_client_session_id": {
             "type": "string",
@@ -1093,6 +1097,10 @@
           "source": {
             "type": "string",
             "const": "bucket"
+          },
+          "complete": {
+            "type": "boolean",
+            "description": "With source: refuse a copy that is not the whole recording (409 recording_not_archived)."
           }
         }
       },

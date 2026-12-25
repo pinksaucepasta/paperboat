@@ -268,7 +268,7 @@ func (s *Service) ResolveReplay(ctx context.Context, account, id string) (team, 
 // already committed), and the host credential is minted at edge admission.
 func (s *Service) Replay(ctx context.Context, account, id string, in recording.ReplayRequest) (recording.Replay, error) {
 	archive := in.Source == recording.SourceBucket
-	if archive && (in.CLIClientSessionID != "" || in.BrowserPublicKeySHA256 != "") || in.Source != "" && !archive ||
+	if archive && (in.CLIClientSessionID != "" || in.BrowserPublicKeySHA256 != "") || (in.Source != "" || in.Complete) && !archive ||
 		!archive && ((in.CLIClientSessionID == "") == (in.BrowserPublicKeySHA256 == "") || len(in.CLIClientSessionID) > 128) {
 		return recording.Replay{}, ErrInvalid
 	}
@@ -291,7 +291,7 @@ func (s *Service) Replay(ctx context.Context, account, id string, in recording.R
 			return err
 		}
 		if archive {
-			return s.archiveReplayTx(ctx, tx, t, id, &out)
+			return s.archiveReplayTx(ctx, tx, t, id, in.Complete, &out)
 		}
 		if in.CLIClientSessionID == "" {
 			return nil

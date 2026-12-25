@@ -115,6 +115,7 @@ func ValidShareTTL(seconds int64) bool {
 // the recording from its machine, or Source SourceBucket to read the copy in the team bucket.
 type ShareOpen struct {
 	Source                 string `json:"source,omitempty"`
+	Complete               bool   `json:"complete,omitempty"` // as ReplayRequest.Complete
 	BrowserPublicKeySHA256 string `json:"browser_public_key_sha256,omitempty"`
 }
 

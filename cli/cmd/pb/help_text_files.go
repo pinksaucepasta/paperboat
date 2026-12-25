@@ -184,8 +184,8 @@ delivered are not deleted.`,
 		Long: `List, replay and export terminal recordings, and start or stop recording a session you are
 attached to. Team recordings are made on the recorded machine and stay there, encrypted for the
 team; the team's bucket can hold an archived copy. Replay and export are audited by Paperboat
-before any data moves, travel over the end-to-end encrypted machine connection, and are
-decrypted on your computer with your unlocked ENV vault (pb env unlock).`,
+before any data moves, come encrypted from the bucket, or from the machine when the bucket does
+not hold the whole recording, and are decrypted on your computer with your unlocked ENV vault (pb env unlock).`,
 		Example: `
   pb recordings list
   pb recordings play rec_abc123 --speed 2
@@ -210,8 +210,9 @@ unless you pass --all.`,
 		Long: `Replay one recording in this terminal at its recorded pace. --speed scales the pace and
 --idle-limit caps any pause between frames (default 2s); both must be positive. The replay
 is audited and needs your ENV vault unlocked; if it is locked the command says to run
-pb env unlock. --archive replays the archived copy in the team bucket instead of asking the
-machine, which is useful when the machine is offline.`,
+pb env unlock. A whole copy in the bucket is played first, else the
+machine's. --archive plays what the bucket holds of a recording that is not all there, for when
+the machine is offline.`,
 		Example: `
   pb recordings play rec_abc123
   pb recordings play rec_abc123 --speed 2 --idle-limit 1s
@@ -220,8 +221,9 @@ machine, which is useful when the machine is offline.`,
 		Long: `Write one recording as an asciicast v2 file that standard players read. -o names the file;
 without it the recording goes to standard output. The file is created readable by you only and
 an existing file is never overwritten; a partial file is removed if the export fails. Like a
-replay, the export is audited and needs your unlocked ENV vault. --archive reads the archived
-copy in the team bucket instead of asking the machine.`,
+replay, the export is audited and needs your unlocked ENV vault. A whole copy
+in the bucket is read first, else the machine's. --archive reads what the bucket holds of a
+recording that is not all there, for when the machine is offline.`,
 		Example: `
   pb recordings export rec_abc123 -o session.cast
   pb recordings export rec_abc123 --archive > session.cast`},

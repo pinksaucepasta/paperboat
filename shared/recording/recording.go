@@ -296,14 +296,16 @@ type ChainLink struct {
 	SealedPrevious []byte `json:"sealed_previous"`
 }
 
-// ReplayRequest is POST /v1/recordings/{id}/replay with exactly one of the two fields. The CLI names
+// ReplayRequest is POST /v1/recordings/{id}/replay with exactly one of the two client fields. The CLI names
 // its client session: the peer network then admits it to the machine for the consumer peerconsumer.Recording
 // until the ticket expires, and the ticket is bound to it. A browser sends its E2E public key hash
 // and gets a browser ticket (role "recording") and a stream URL instead of a machine ticket.
 type ReplayRequest struct {
 	// Source "bucket" replays the archive in the team bucket, which needs no machine: no ticket is issued and
 	// neither client field is sent. Empty replays from the recording's machine.
-	Source                 string `json:"source,omitempty"`
+	Source string `json:"source,omitempty"`
+	// Complete, with Source "bucket", refuses a copy that is not the whole recording: the machine then has more of it.
+	Complete               bool   `json:"complete,omitempty"`
 	CLIClientSessionID     string `json:"cli_client_session_id,omitempty"`
 	BrowserPublicKeySHA256 string `json:"browser_public_key_sha256,omitempty"`
 }
