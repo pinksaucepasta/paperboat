@@ -95,7 +95,7 @@ class _RequestRowState extends State<RequestRow> {
             Padding(
               padding: const EdgeInsets.only(top: Space.x1),
               child: Text(
-                'Encrypted until it arrives. Approve it in the web console.',
+                'Encrypted until it arrives.',
                 style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
               ),
             ),
@@ -108,11 +108,10 @@ class _RequestRowState extends State<RequestRow> {
                   onPressed: _busy ? null : () => _decide(false),
                   child: const Text('Decline'),
                 ),
-                if (!r.stored)
-                  FilledButton(
-                    onPressed: _busy ? null : () => _decide(true),
-                    child: const Text('Approve'),
-                  ),
+                FilledButton(
+                  onPressed: _busy ? null : () => _decide(true),
+                  child: const Text('Approve'),
+                ),
               ],
             ),
           ),
@@ -125,6 +124,18 @@ class _RequestRowState extends State<RequestRow> {
 String _pauseText(ServerTransfer t) => switch (t.pauseReason) {
   'destination_offline' =>
     '${t.destinationName} is offline. It continues when it is back.',
+  'waiting_uploading' =>
+    'Not sent completely to ${t.holderName}. If it isn’t still sending, send it again.',
+  'waiting_approval' =>
+    'Waiting until the owner of ${t.destinationName} accepts.',
+  'waiting_holder_offline' =>
+    '${t.holderName} keeps the files and is offline. They arrive when both machines are on.',
+  'waiting_holder_signed_out' =>
+    'Nobody who may send files to ${t.destinationName} is signed in to pb on ${t.holderName}. Run pb login there.',
+  'waiting_destination_offline' =>
+    'Waiting on ${t.holderName} for ${t.destinationName}. ${t.holderName} must be on when ${t.destinationName} comes back.',
+  'waiting_delivering' => 'On its way from ${t.holderName}.',
+  'waiting_storage' => 'Waiting in storage for ${t.destinationName}.',
   'no_eligible_path' => 'Waiting for a direct connection or your relay. These machines can’t connect directly and you have no relay of your own.',
   _ => 'Paused',
 };

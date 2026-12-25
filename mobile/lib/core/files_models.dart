@@ -197,6 +197,7 @@ class ServerTransfer {
     this.totalBytes = -1,
     this.state = ServerTransferState.sending,
     this.pauseReason,
+    this.holderName = '',
     this.outgoing = false,
   });
 
@@ -212,6 +213,7 @@ class ServerTransfer {
       orElse: () => ServerTransferState.sending,
     ),
     pauseReason: asText(j['pauseReason']),
+    holderName: asText(j['holderName']) ?? '',
     outgoing: j['outgoing'] == true,
   );
 
@@ -224,6 +226,9 @@ class ServerTransfer {
   final int totalBytes;
   final ServerTransferState state;
   final String? pauseReason;
+
+  /// The machine that keeps the files while [destinationName] is offline; empty when storage does.
+  final String holderName;
   final bool outgoing;
 
   String get title => filesTitle(files, fileCount, totalBytes);
@@ -238,6 +243,7 @@ class ServerTransfer {
     totalBytes: totalBytes,
     state: state,
     pauseReason: pauseReason,
+    holderName: holderName,
     outgoing: outgoing,
   );
 

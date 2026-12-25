@@ -7,10 +7,14 @@ import (
 	"slices"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/admission"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
+	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/policy"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 )
 
@@ -54,6 +58,7 @@ type AppDelivery struct {
 // or the app's collection from it. The machine identity lets the client open its native lease.
 type AppDeliveryGrant struct {
 	DeliveryID        string                 `json:"delivery_id"`
+	MachineID         string                 `json:"machine_id,omitempty"` // of a held send, whose machine the server knows
 	EnvironmentID     string                 `json:"environment_id"`
 	MachineGeneration int64                  `json:"machine_generation"`
 	Descriptor        FileTransferDescriptor `json:"descriptor"`
@@ -97,7 +102,7 @@ func (s *Service) SendToApp(ctx context.Context, userID, machineID, appID, cliCl
 	if err := s.requireApp(ctx, userID, appID); err != nil {
 		return AppDeliveryGrant{}, err
 	}
-	machine, err := s.appDeliveryMachine(ctx, userID, machineID)
+	machine, err := s.appHoldMachine(ctx, userID, machineID)
 	if err != nil {
 		return AppDeliveryGrant{}, err
 	}
@@ -168,7 +173,7 @@ func (s *Service) HoldBrowserAppDelivery(ctx context.Context, userID, appID, ter
 	if err != nil {
 		return BrowserAppDelivery{}, err
 	}
-	if _, err := s.appDeliveryMachine(ctx, userID, machineID); err != nil {
+	if _, err := s.appHoldMachine(ctx, userID, machineID); err != nil {
 		return BrowserAppDelivery{}, err
 	}
 	id, err := s.holdAppDeliveryAs(ctx, terminalSessionID, userID, appID, machineID, terminalSessionID, fileCount, intent.DeclaredBytes, s.now().UTC())
@@ -187,7 +192,7 @@ func (s *Service) PrepareInboxAppDelivery(ctx context.Context, userID, appID, ma
 	if err := s.requireApp(ctx, userID, appID); err != nil {
 		return "", 0, err
 	}
-	if _, err := s.appDeliveryMachine(ctx, userID, machineID); err != nil {
+	if _, err := s.appHoldMachine(ctx, userID, machineID); err != nil {
 		return "", 0, err
 	}
 	id := newID("delivery")
@@ -238,7 +243,33 @@ func (s *Service) AppDeliveries(ctx context.Context, userID, session string) ([]
 		d.ExpiresAt = d.ExpiresAt.UTC()
 		out = append(out, d)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	return s.allowedDeliveries(ctx, userID, appID, out)
+}
+
+// allowedDeliveries drops, for good, the deliveries on machines the policy no longer lets keep files.
+func (s *Service) allowedDeliveries(ctx context.Context, userID, appID string, waiting []AppDelivery) ([]AppDelivery, error) {
+	may := map[string]bool{}
+	out := []AppDelivery{}
+	for _, d := range waiting {
+		allowed, asked := may[d.MachineID]
+		if !asked {
+			var err error
+			if allowed, err = s.mayHoldForApp(ctx, userID, d.MachineID); err != nil {
+				return nil, err
+			}
+			may[d.MachineID] = allowed
+		}
+		if allowed {
+			out = append(out, d)
+		} else if err := s.FinishAppDelivery(ctx, userID, appID, d.ID); err != nil && !errors.Is(err, ErrNotFound) {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // CollectAppDelivery mints the collection of one delivery, by the phone session is signed in on, from the machine that
@@ -260,7 +291,7 @@ func (s *Service) CollectAppDelivery(ctx context.Context, userID, session, deliv
 	if err != nil {
 		return AppDeliveryGrant{}, err
 	}
-	machine, err := s.appDeliveryMachine(ctx, userID, machineID)
+	machine, err := s.appHoldMachine(ctx, userID, machineID)
 	if err != nil {
 		return AppDeliveryGrant{}, err
 	}
@@ -277,6 +308,44 @@ func (s *Service) FinishAppDelivery(ctx context.Context, userID, appID, delivery
 		return ErrNotFound
 	}
 	return nil
+}
+
+// appHoldMachine is appDeliveryMachine for a machine the policy lets keep files for the user's phones.
+func (s *Service) appHoldMachine(ctx context.Context, userID, machineID string) (dbsqlc.UserMachine, error) {
+	machine, err := s.appDeliveryMachine(ctx, userID, machineID)
+	if err != nil {
+		return machine, err
+	}
+	may, err := s.mayHoldForApp(ctx, userID, machineID)
+	if err == nil && !may {
+		err = teaminbox.ErrHoldRefused
+	}
+	return machine, err
+}
+
+// mayHoldForApp asks the policy (hold_files) of the teams through which the user reaches a machine that is not their own.
+// Any machine of the team, a member's too, counts as "team" here: by default phones may use every machine they can reach.
+func (s *Service) mayHoldForApp(ctx context.Context, userID, machineID string) (may bool, err error) {
+	err = s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_machines WHERE id=$1 AND user_id=$2 AND owner_team_id IS NULL)`, machineID, userID).Scan(&may); err != nil || may {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT DISTINCT b.team_id FROM team_resource_bindings b JOIN team_members tm ON tm.team_id=b.team_id AND tm.account_id=$2 AND tm.active
+ WHERE b.resource_kind='machine' AND b.resource_id=$1 AND b.active`, machineID, userID)
+		if err != nil {
+			return err
+		}
+		reached, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		for _, team := range reached {
+			rule, err := teams.HoldFilesTx(ctx, tx, team)
+			if err != nil {
+				return err
+			}
+			may = may || rule(policy.HoldFilesTeam)
+		}
+		return err
+	})
+	return may, err
 }
 
 // appDeliveryMachine is the machine that holds an app's files: one the user may transfer files to, online and

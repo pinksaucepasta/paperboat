@@ -122,6 +122,84 @@ func TestStoredFileControlProofAndLostReceiptRetry(t *testing.T) {
 	}
 }
 
+// What a machine kept for this computer is opened from where that machine put it, without storage, and published once:
+// nothing happens before it is there, and a lost receipt is sent again without publishing twice.
+func TestStoredFileControlOpensWhatAMachineKept(t *testing.T) {
+	root := t.TempDir()
+	plaintext := []byte("waited on another machine")
+	delivery, prepared, material := storedControlTestDelivery(t, plaintext)
+	delivery.Held = true
+	durable, err := store.Open(t.Context(), store.Config{Root: filepath.Join(root, "state")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer durable.Close()
+	inbox := filepath.Join(root, "Inbox")
+	receiver, err := filetransfer.New(filetransfer.Config{Root: filepath.Join(root, "spool"), Store: durable, LocalMachineID: "machine_recipient", PublishRoot: func() (string, error) { return inbox, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity, err := runtimeidentity.Open(runtimeidentity.Config{StateRoot: filepath.Join(root, "identity")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := &storedControlTestCounts{}
+	backend := storedControlTestServer(t, identity, delivery, "https://bucket.example.test", inbox, plaintext, counts)
+	defer backend.Close()
+	key := identity.Current()
+	if err := identity.SaveRegistration(runtimeidentity.Registration{ServerURL: backend.URL, MachineID: "machine_recipient", EnvironmentID: "environment_recipient", PublicKeyID: key.ID, PublicIdentityKey: base64.RawURLEncoding.EncodeToString(key.Public()), InboxPath: inbox, InstallationGeneration: 1, UpdatedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	client := api.New(backend.URL, clientconfig.Credential{}, backend.Client())
+	client.SetMachineAuth(storedPullTestCredential{identity: identity})
+	var operations atomic.Int32
+	control := &storedFileControl{client: client, bucket: http.DefaultClient, keys: storedPullTestKeys{material: material}, receiver: receiver, machine: "machine_recipient", operationID: func() (string, error) { return fmt.Sprintf("stored-test-operation-%d", operations.Add(1)), nil }}
+	if err := control.pull(t.Context()); err != nil || counts.downloads.Load() != 0 {
+		t.Fatalf("before the files are here: %v, %d downloads", err, counts.downloads.Load())
+	}
+
+	sealed := prepared.Sealed()
+	raw, err := io.ReadAll(sealed.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := receiver.Create(t.Context(), filetransfer.CreateRequest{BatchID: "held:request_1", SourceMachineID: "machine_holder", DestinationMachineID: "request_1", DeliveryClientID: "request_1", SessionID: "request_1", InitiatingUserID: "account_holder",
+		Files: []filetransfer.File{{Basename: "sealed", Size: sealed.Size, SHA256: hex.EncodeToString(sealed.SHA256[:])}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := receiver.Append(t.Context(), created[0].ID, 0, bytes.NewReader(raw)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := receiver.Complete(t.Context(), created[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	// Its arrival ends the wait for the next check.
+	if control.waitForFiles(t.Context(), func(ctx context.Context, _ time.Duration) bool { <-ctx.Done(); return false }, time.Hour) != true {
+		t.Error("the arrival did not start a check")
+	}
+	if _, err := os.Stat(inbox); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the sealed file is in the Inbox: %v", err)
+	}
+
+	var lost *api.ResponseLostError
+	if err := control.pull(t.Context()); !errors.As(err, &lost) {
+		t.Fatalf("lost receipt = %v", err)
+	}
+	for range 2 {
+		if err := control.pull(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, err := os.ReadDir(inbox)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "proof.bin" {
+		t.Errorf("Inbox = %v, %v; want the file once", entries, err)
+	}
+	if _, _, err := receiver.HeldSend(t.Context(), "request_1"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the sealed copy is still here: %v", err)
+	}
+}
+
 type storedControlTestCounts struct{ reads, lists, downloads, receipts atomic.Int32 }
 
 func storedControlTestServer(t *testing.T, identity *runtimeidentity.Store, delivery wire.Delivery, bucketURL, inbox string, plaintext []byte, counts *storedControlTestCounts) *httptest.Server {

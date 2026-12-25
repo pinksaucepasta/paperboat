@@ -5,8 +5,10 @@ package runtime
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"sync"
 	"time"
 
@@ -18,10 +20,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
 	runtimeidentity "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
 	"github.com/pinksaucepasta/paperboat/cli/internal/storedfiles"
 	"github.com/pinksaucepasta/paperboat/cli/internal/storedmanifest"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
+	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
@@ -84,13 +88,29 @@ func (c *storedFileControl) Start(ctx context.Context) error {
 			if err != nil {
 				wait = c.events.Retry
 			}
-			if !wait(run, interval) {
+			if !c.waitForFiles(run, wait, interval) {
 				return
 			}
 		}
 	}()
 	return nil
 }
+
+// waitForFiles waits as wait does, and also ends when a machine handed over the files it kept for this one.
+func (c *storedFileControl) waitForFiles(run context.Context, wait func(context.Context, time.Duration) bool, interval time.Duration) bool {
+	ctx, cancel := context.WithCancel(run)
+	defer cancel()
+	go func() {
+		defer safego.Report()
+		select {
+		case <-c.receiver.HeldArrived():
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	return wait(ctx, interval) || run.Err() == nil
+}
+
 func (c *storedFileControl) Shutdown(ctx context.Context) error {
 	c.mu.Lock()
 	cancel := c.cancel
@@ -125,35 +145,65 @@ func (c *storedFileControl) pull(ctx context.Context) error {
 	defer material.Destroy()
 	var failures []error
 	for _, d := range page.Transfers {
-		raw := d.Metadata.SealedKeys[c.machine]
-		key, err := environmente2ee.OpenStoredFileKey(ctx, raw, d.Metadata.WriterPublic, material.Private[:], d.RequestID, d.ManifestDigest, c.machine)
-		if err != nil {
-			failures = append(failures, err)
+		if d.Held {
+			if err := c.pullHeld(ctx, d, material.Private[:]); err != nil {
+				failures = append(failures, err)
+			}
 			continue
 		}
-		err = storedfiles.Pull(ctx, storedfiles.PullConfig{RequestID: d.RequestID, ManifestDigest: d.ManifestDigest, MachineID: c.machine,
-			SourceMachineID: d.SourceMachineID, SenderAccount: d.SenderAccount, SealedManifest: d.SealedManifest, FileCount: d.FileCount, TotalBytes: d.TotalBytes, Metadata: d.Metadata, Key: key, Receiver: c.receiver, Client: c.bucket,
-			URLs: func(ctx context.Context, first, count int) ([]teambucket.Authority, error) {
-				op, err := c.operationID()
-				if err != nil {
-					return nil, err
-				}
-				urls, err := c.client.MachineStoredDownloads(ctx, op, d.RequestID, first, count)
-				return urls.URLs, err
-			}})
-		clear(key)
-		if err == nil {
-			var op string
-			op, err = c.operationID()
-			if err == nil {
-				err = c.client.MachineStoredReceived(ctx, op, d.RequestID, d.ManifestDigest)
-			}
-		}
-		if err != nil {
+		if err := c.pullOne(ctx, d, material.Private[:], nil); err != nil {
 			failures = append(failures, err)
 		}
 	}
 	return errors.Join(failures...)
+}
+
+// pullHeld opens what a machine kept for this computer, once it handed it over; before that there is nothing to do.
+func (c *storedFileControl) pullHeld(ctx context.Context, d wire.Delivery, private []byte) error {
+	path, transfer, err := c.receiver.HeldSend(ctx, d.RequestID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	sealed, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	err = c.pullOne(ctx, d, private, sealed)
+	err = errors.Join(err, sealed.Close())
+	if err != nil {
+		return err
+	}
+	return c.receiver.Receipt(ctx, transfer.ID, d.RequestID, "stored", "")
+}
+
+// pullOne delivers one waiting send to the Inbox; sealed has its parts when a machine handed them over.
+func (c *storedFileControl) pullOne(ctx context.Context, d wire.Delivery, private []byte, sealed io.ReaderAt) error {
+	key, err := environmente2ee.OpenStoredFileKey(ctx, d.Metadata.SealedKeys[c.machine], d.Metadata.WriterPublic, private, d.RequestID, d.ManifestDigest, c.machine)
+	if err != nil {
+		return err
+	}
+	err = storedfiles.Pull(ctx, storedfiles.PullConfig{RequestID: d.RequestID, ManifestDigest: d.ManifestDigest, MachineID: c.machine,
+		SourceMachineID: d.SourceMachineID, SenderAccount: d.SenderAccount, SealedManifest: d.SealedManifest, FileCount: d.FileCount, TotalBytes: d.TotalBytes, Metadata: d.Metadata, Key: key, Receiver: c.receiver, Client: c.bucket, Sealed: sealed,
+		URLs: func(ctx context.Context, first, count int) ([]teambucket.Authority, error) {
+			op, err := c.operationID()
+			if err != nil {
+				return nil, err
+			}
+			urls, err := c.client.MachineStoredDownloads(ctx, op, d.RequestID, first, count)
+			return urls.URLs, err
+		}})
+	clear(key)
+	if err != nil {
+		return err
+	}
+	operation, err := c.operationID()
+	if err != nil {
+		return err
+	}
+	return c.client.MachineStoredReceived(ctx, operation, d.RequestID, d.ManifestDigest)
 }
 
 // openFileLists opens the file lists of live sends to or from this machine with its host key. One that does not open

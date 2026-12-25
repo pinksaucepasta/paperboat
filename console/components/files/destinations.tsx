@@ -1,7 +1,7 @@
 "use client"
 
 import { CaretDownIcon, XIcon } from "@phosphor-icons/react"
-import { useMachines, usePhones, useWorkspace, type Machine } from "@/lib/api"
+import { meQuery, useApiQuery, useMachines, usePhones, useWorkspace, type Machine } from "@/lib/api"
 import type { PhoneMachine } from "@/lib/phones"
 import { useShellState } from "@/lib/use-shell-state"
 import { useTimeFormat } from "@/lib/use-time-format"
@@ -23,8 +23,8 @@ export const canUpload = (machine: Machine) => canReceive(machine) && canHostTer
 
 /**
  * Where files can be sent: a machine's Inbox, or a phone signed in with the app. A phone never listens, so a machine
- * holds its files until Paperboat is open on it; a phone that is closed can therefore be sent files, a machine that is
- * offline can't.
+ * holds its files until Paperboat is open on it. Files for a computer that is offline wait too, in storage or on a
+ * machine, and one of the person's own machines (a carrier) has to send them.
  */
 export type Destination = { id: string; label: string; online: boolean; lastSeen?: string | null } & (
   { kind: "machine"; machine: Machine } | { kind: "phone"; machine: PhoneMachine }
@@ -43,25 +43,33 @@ export const phoneDestination = (phone: PhoneMachine): Destination => ({
   machine: phone,
 })
 
-/** Every machine and phone of the workspace, and the machines that can take an upload now. */
+export const isOfflineComputer = (entry: Destination) => entry.kind === "machine" && !entry.machine.online
+
+/** Every machine and phone of the workspace, the machines that can take an upload now, and those of them that are the
+ * person's own: only these send in the person's name. */
 export function useDestinations() {
   const workspace = useWorkspace()
   const machines = useMachines(true)
   // Phones belong to the account: a team workspace has none.
   const phones = usePhones(workspace?.kind === "personal")
+  const me = useApiQuery(meQuery).data
+  const holders = (machines.data ?? []).filter(canUpload)
   return {
     all: [...(machines.data ?? []).map(machineDestination), ...(phones.data ?? []).map(phoneDestination)],
-    holders: (machines.data ?? []).filter(canUpload),
+    holders,
+    carriers: holders.filter((machine) => machine.owner_account === me?.id),
     pending: machines.isPending,
   }
 }
 
 /** Why a destination can't be chosen; undefined when it can. */
-function useBlocked(canHold: boolean) {
+function useBlocked(canHold: boolean, canCarry: boolean) {
   const time = useTimeFormat()
   return (destination: Destination): string | undefined => {
     if (destination.kind === "phone") return canHold ? undefined : "No machine to hold files"
     if (destination.online) return canUpload(destination.machine) ? undefined : "Can’t receive files"
+    if (!destination.machine.capabilities?.file_receive?.configured) return "Can’t receive files"
+    if (canCarry) return
     return destination.lastSeen && time.now ? `Last seen ${time.relative(destination.lastSeen)}` : "Offline"
   }
 }
@@ -75,6 +83,7 @@ export function DestinationChips({
   rest,
   pending,
   canHold,
+  canCarry,
   onAdd,
   onRemove,
 }: {
@@ -83,11 +92,13 @@ export function DestinationChips({
   pending: boolean
   /** Whether a machine can hold files for a phone now. */
   canHold: boolean
+  /** Whether one of the person's machines can send to a computer that is offline. */
+  canCarry: boolean
   onAdd: (id: string) => void
   onRemove: (id: string) => void
 }) {
   const [open, setOpen] = useShellState("files/destinations.tsx:open", false)
-  const blocked = useBlocked(canHold)
+  const blocked = useBlocked(canHold, canCarry)
   const time = useTimeFormat()
   const ready = rest.filter((entry) => !blocked(entry))
   const listed = [...ready, ...rest.filter((entry) => blocked(entry))]
@@ -136,7 +147,6 @@ export function DestinationChips({
                 <CommandGroup>
                   {listed.map((entry) => {
                     const reason = blocked(entry)
-                    const closed = entry.kind === "phone" && !entry.online
                     return (
                       <CommandItem
                         key={entry.id}
@@ -154,7 +164,7 @@ export function DestinationChips({
                           {entry.label}
                         </span>
                         <StatusDot online={entry.online} letters="mixed" />
-                        {(reason || closed) && (
+                        {(reason || !entry.online) && (
                           <span className="ml-auto shrink-0 text-xs text-muted-foreground">
                             {reason ??
                               (entry.lastSeen && time.now ? `Last seen ${time.relative(entry.lastSeen)}` : "Offline")}

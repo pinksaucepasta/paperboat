@@ -14,21 +14,51 @@ import (
 	"os/exec"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
 	"github.com/pinksaucepasta/paperboat/cli/internal/processlaunch"
 )
 
 // sendInboxFile runs pb send on this machine, as its owner would in a terminal: the same sign-in, access checks, audit,
 // limits, resume and end-to-end path. pb send refuses when this machine is signed in as another account than user's.
-func sendInboxFile(ctx context.Context, user, machine, path string, sent func(int64)) error {
+func sendInboxFile(ctx context.Context, user, machine, holder, path string, sent func(int64)) error {
 	self, err := os.Executable()
 	if err != nil {
 		return err
 	}
 	self = strings.TrimSuffix(self, " (deleted)") // Linux names it so once an update replaced it
-	command := exec.CommandContext(ctx, self, "send", "--json", "--as-account", user, "--to", machine, "--", path)
+	command := exec.CommandContext(ctx, self, "send", "--json", "--as-account", user, "--to", machine, "--hold-on", holder, "--", path)
 	processlaunch.ConfigureBackground(command)
 	return runInboxSend(command, sent)
+}
+
+// pushHeldFiles hands the sealed file at path, which this machine keeps for request, to the computer it is for, with
+// this machine's sign-in: the one place that opens that connection.
+func pushHeldFiles(ctx context.Context, request, path string) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	command := exec.CommandContext(ctx, strings.TrimSuffix(self, " (deleted)"), "__push-held-files", "--json", request, path)
+	processlaunch.ConfigureBackground(command)
+	return runInboxSend(command, func(int64) {})
+}
+
+// machineSignIn is the id of the pb sign-in on this machine, "" when nobody is signed in.
+func machineSignIn() (string, error) {
+	cfg, err := config.Load("")
+	if err != nil || cfg.ServerURL == "" {
+		return "", err
+	}
+	store, err := config.ProfileStoreFor(cfg)
+	if err != nil {
+		return "", err
+	}
+	profile, err := store.Load(cfg.ServerURL)
+	if errors.Is(err, config.ErrNoCredentials) {
+		return "", nil
+	}
+	return profile.CLIClientSessionID, err
 }
 
 func runInboxSend(command *exec.Cmd, sent func(int64)) error {
@@ -68,6 +98,6 @@ func runInboxSend(command *exec.Cmd, sent func(int64)) error {
 	if !started && refused.Error.Category == "authentication" {
 		return server.ErrInboxSendNotSignedIn
 	}
-	log.Printf("sending an Inbox file for the console failed: %v code=%q", exit, refused.Error.Code)
+	log.Printf("a send by this machine failed: %v code=%q", exit, refused.Error.Code)
 	return server.InboxSendFailed{Code: refused.Error.Code}
 }

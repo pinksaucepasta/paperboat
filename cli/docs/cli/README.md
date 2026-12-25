@@ -187,12 +187,12 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb rsync](pb_rsync.md) | Run rsync with Paperboat machine resolution |
 | [pb scp](pb_scp.md) | Run scp with Paperboat machine resolution |
 | [pb send](pb_send.md) | Send files or folders to a machine's Paperboat Inbox |
-| [pb send cancel](pb_send_cancel.md) | Cancel a file transfer batch |
+| [pb send cancel](pb_send_cancel.md) | Take back a waiting send, or with --on cancel a file transfer batch |
 | [pb send destination](pb_send_destination.md) | Show the default transfer destination |
 | [pb send destination clear](pb_send_destination_clear.md) | Clear the default transfer destination |
 | [pb send destination set](pb_send_destination_set.md) | Set the default transfer destination |
-| [pb send list](pb_send_list.md) | List file transfers |
-| [pb send status](pb_send_status.md) | Inspect a file transfer |
+| [pb send list](pb_send_list.md) | List sends that wait for a machine, or with --on the file transfers to one |
+| [pb send status](pb_send_status.md) | Inspect a waiting send, or with --on a file transfer |
 | [pb service](pb_service.md) | Publish Services: names for ports and LAN hosts of a machine |
 | [pb service hosts](pb_service_hosts.md) | Show the hosts of a published subnet and their addresses |
 | [pb service ls](pb_service_ls.md) | List published services |

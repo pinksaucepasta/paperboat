@@ -25,11 +25,14 @@ func TestPostgresStoredForOneselfWhileOffline(t *testing.T) {
 	in := f.input()
 	in.DestinationMachineID = mine
 
-	// No storage for the personal workspace (a server with plans): the send stays live and the machine is offline.
+	// No storage for the personal workspace (a server with plans): the files wait on the machine they are sent from.
 	f.s.SetBuckets(teambucket.New(f.db, "test-bucket-custody-key"))
 	live := in
 	live.SealedManifest = nil
-	if _, err := f.s.Create(f.ctx, live); !errors.Is(err, ErrOffline) {
+	if list, err := f.s.Holders(f.ctx, f.sender, f.source, mine); err != nil || list.Stored {
+		t.Fatalf("who keeps it without storage = %+v, %v", list, err)
+	}
+	if _, err := f.s.Create(f.ctx, live); !errors.Is(err, ErrSendModeChanged) {
 		t.Fatalf("own offline send without storage = %v", err)
 	}
 
@@ -38,9 +41,12 @@ func TestPostgresStoredForOneselfWhileOffline(t *testing.T) {
 	if err := f.db.SQL().QueryRowContext(f.ctx, `SELECT rtrim(paperboat.workspace_folder($1), '/')`, recording.PersonalScope(f.sender)).Scan(&f.b.prefix); err != nil {
 		t.Fatal(err)
 	}
-	mode, err := f.s.SendMode(f.ctx, f.sender, f.source, mine)
+	mode, err := f.s.SendMode(f.ctx, f.sender, f.source, mine, "")
 	if err != nil || mode.Own || !mode.Stored || mode.HostKeys[mine] == nil {
 		t.Fatalf("send mode = %+v, %v", mode, err)
+	}
+	if list, err := f.s.Holders(f.ctx, f.sender, f.source, mine); err != nil || !list.Stored || len(list.Holders) != 0 {
+		t.Fatalf("who keeps it with storage = %+v, %v", list, err)
 	}
 	if _, err := f.s.Create(f.ctx, live); !errors.Is(err, ErrSendModeChanged) {
 		t.Fatalf("a live send to an offline machine with storage = %v", err)

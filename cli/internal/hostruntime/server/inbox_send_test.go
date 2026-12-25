@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,7 +21,7 @@ func TestInboxSendRunsOnceAndOutlivesItsAsker(t *testing.T) {
 	}
 	type started struct{ user, machine, path string }
 	starts, finish := make(chan started, 2), make(chan error)
-	d.config.SendInboxFile = func(_ context.Context, user, machine, path string, sent func(int64)) error {
+	d.config.SendInboxFile = func(_ context.Context, user, machine, _, path string, sent func(int64)) error {
 		sent(3)
 		starts <- started{user, machine, path}
 		return <-finish
@@ -108,9 +109,30 @@ func TestInboxSendRunsOnceAndOutlivesItsAsker(t *testing.T) {
 	}
 
 	// Many sends in a row: the oldest finished one is forgotten, never the new one refused.
-	d.config.SendInboxFile = func(context.Context, string, string, string, func(int64)) error { return nil }
+	d.config.SendInboxFile = func(context.Context, string, string, string, string, func(int64)) error { return nil }
 	for n := range maxInboxSends + 5 {
 		ask.SendID = fmt.Sprintf("many-0123456789-%d", n)
 		ends(machinechannel.InboxSend{State: machinechannel.InboxSendSent, Sent: 5, Size: 5})
+	}
+
+	// What the page put here only to be sent on goes once it was sent, and stays when it was not.
+	var holders []string
+	refused := error(InboxSendFailed{Code: "holder_unavailable"})
+	d.config.SendInboxFile = func(_ context.Context, _, _, holder, _ string, _ func(int64)) error {
+		holders = append(holders, holder)
+		return refused
+	}
+	ask.SendID, ask.HolderID, ask.Remove = "remove-0123456789-1", "machine_3", true
+	ends(machinechannel.InboxSend{State: machinechannel.InboxSendFailed, Size: 5, Error: "holder_unavailable"})
+	if _, err := os.Stat(filepath.Join(root, "a.txt")); err != nil {
+		t.Fatalf("a send that failed took the file: %v", err)
+	}
+	refused, ask.SendID = nil, "remove-0123456789-2"
+	ends(machinechannel.InboxSend{State: machinechannel.InboxSendSent, Sent: 5, Size: 5})
+	if _, err := os.Stat(filepath.Join(root, "a.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the sent file is still in the Inbox: %v", err)
+	}
+	if len(holders) != 2 || holders[0] != "machine_3" {
+		t.Fatalf("kept on %v", holders)
 	}
 }

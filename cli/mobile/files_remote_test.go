@@ -671,8 +671,8 @@ func TestTeamInboxRequestsAndDecide(t *testing.T) {
 	}
 	stored.Store(true)
 	decided.Store("")
-	if code := callCode(c, "teamInbox.decide", `{"requestId":"req_1","decision":"approve","expectedGeneration":7}`); code != "refused" || decided.Load() != "" {
-		t.Errorf("approving a stored request = %q (sent %q), want refused and nothing sent", code, decided.Load())
+	if got := call(t, c, "teamInbox.decide", `{"requestId":"req_1","decision":"approve","expectedGeneration":7}`); got["stored"] != true || !strings.Contains(decided.Load().(string), `"expected_generation":7`) {
+		t.Errorf("approving a stored request = %v (sent %q)", got, decided.Load())
 	}
 	if code := callCode(c, "teamInbox.decide", `{"requestId":"req_1","decision":"maybe","expectedGeneration":7}`); code != "invalid_request" {
 		t.Errorf("an unknown decision = %q", code)
@@ -693,17 +693,30 @@ func TestTeamInboxTransfersFollowTheConsolesFilter(t *testing.T) {
 		row("failed_old", "acct_me", "acct_b", "approved", "failed", past, ""),
 		row("done", "acct_me", "acct_b", "approved", "done", future, ""),
 		row("other", "acct_b", "acct_c", "approved", "sending", future, ""),
+		row("held", "acct_me", "acct_me", "approved", "", future, `,"stored":true,"held_machine_id":"mch_n","held_machine_name":"nas","waiting":"destination_offline"`),
 	}
+	pending := []string{
+		row("asked", "acct_me", "acct_b", "pending", "", future, `,"stored":true,"held_machine_id":"mch_n","held_machine_name":"nas","waiting":"approval"`),
+		row("to_answer", "acct_b", "acct_me", "pending", "", future, `,"stored":true`),
+		row("direct", "acct_me", "acct_b", "pending", "", future, ""),
+	}
+	consumed := []string{row("in_storage", "acct_me", "acct_b", "consumed", "", future, `,"stored":true`)}
 	c, _ := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("state") != "approved" {
+		page, known := map[string][]string{"approved": rows, "pending": pending, "consumed": consumed}[r.URL.Query().Get("state")]
+		if !known {
 			t.Errorf("query = %s", r.URL.RawQuery)
 		}
-		_, _ = io.WriteString(w, `{"data":{"requests":[`+strings.Join(rows, ",")+`],"pagination":{"limit":200,"offset":0,"total":6,"next_offset":null}}}`)
+		_, _ = fmt.Fprintf(w, `{"data":{"requests":[%s],"pagination":{"limit":200,"offset":0,"total":%d,"next_offset":null}}}`, strings.Join(page, ","), len(page))
 	})
 	out := call(t, c, "teamInbox.transfers", `{}`)
 	transfers := out["transfers"].([]any)
-	if len(transfers) != 3 {
+	if len(transfers) != 6 {
 		t.Fatalf("teamInbox.transfers = %v", out)
+	}
+	for i, want := range [][3]string{{"held", "waiting_destination_offline", "nas"}, {"asked", "waiting_approval", "nas"}, {"in_storage", "waiting_storage", ""}} {
+		if got := transfers[3+i].(map[string]any); got["requestId"] != want[0] || got["state"] != "paused" || got["pauseReason"] != want[1] || got["holderName"] != want[2] {
+			t.Errorf("waiting send = %v, want %v", got, want)
+		}
 	}
 	first, second := transfers[0].(map[string]any), transfers[1].(map[string]any)
 	if first["requestId"] != "out" || first["outgoing"] != true || first["fileCount"] != float64(2) || first["state"] != "sending" ||

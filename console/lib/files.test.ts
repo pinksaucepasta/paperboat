@@ -3,9 +3,11 @@ import {
   displayRequestFiles,
   liveNames,
   pickHost,
+  sendForLater,
   sendInboxFile,
   shareNewFile,
   storedNames,
+  waitingText,
   type InboxFile,
   type InboxRequest,
 } from "@/lib/files"
@@ -372,4 +374,50 @@ test("an unlocked vault names a stored request only through this account's grant
       open: async () => ({}),
     }),
   ).toEqual({})
+})
+
+test("new files for an offline computer go through one of the person's machines, which deletes its copy", async () => {
+  const sent: unknown[] = []
+  const steps = {
+    upload: () => ({ done: Promise.resolve(["/home/me/Downloads/Paperboat/a (2).txt", "/x/b.txt"]), cancel() {} }),
+    list: async () => ({ items: [item("file_a", "a.txt"), item("file_a2", "a (2).txt"), item("file_b", "b.txt")] }),
+    send: (from: { id: string }, workspace: string, file: InboxFile, to: unknown) => {
+      sent.push([from.id, workspace, file.id, to])
+      return { done: file.id === "file_b" ? Promise.reject(new Error("offline")) : Promise.resolve(), cancel() {} }
+    },
+  } as unknown as Parameters<typeof sendForLater>[5]
+  const files = [
+    { name: "a.txt", size: 3 },
+    { name: "b.txt", size: 4 },
+  ] as File[]
+  const progress: number[][] = []
+  const to = { id: "mach_laptop", label: "laptop", holderId: "mach_nas" }
+  const failed = await sendForLater(
+    { id: "mach_home", alias: "homelab" },
+    "personal",
+    files,
+    to,
+    (bytes, done) => progress.push([bytes, done]),
+    steps,
+  ).done.catch((error) => error)
+  // The name the machine gave the file is the one sent, and what went before the failure counts as sent.
+  expect(sent).toEqual([
+    ["mach_home", "personal", "file_a2", { ...to, remove: true }],
+    ["mach_home", "personal", "file_b", { ...to, remove: true }],
+  ])
+  expect(failed.message).toBe("offline")
+  expect(failed.filesDone).toBe(1)
+  expect(progress).toEqual([[7, 1]])
+})
+
+test("a waiting send says what it waits for", () => {
+  const request = (values: Partial<InboxRequest>) =>
+    waitingText({ status: "approved", held_machine_name: "nas", ...values } as InboxRequest, "laptop")
+  expect(request({ waiting: "destination_offline" })).toBe(
+    "Waiting on nas for laptop. nas must be on when laptop comes back.",
+  )
+  expect(request({ waiting: "holder_signed_out" })).toContain("Run pb login there.")
+  expect(request({ stored: true })).toBe("Waiting in storage for laptop.")
+  expect(request({ stored: true, status: "completed" })).toBeUndefined()
+  expect(request({})).toBeUndefined()
 })

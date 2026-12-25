@@ -228,6 +228,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	if err != nil {
 		return nil, err
 	}
+	revocationRefresh.signIn, revocationRefresh.push = machineSignIn, pushHeldFiles
 	// A rule that ends a held file or terminal moves the machine's config topic (teams policy_store.go).
 	revocationRefresh.events = machineEvents.Subscribe(machineevents.TopicMachineAccess, machineevents.TopicConfig)
 	reachable := machineEvents.Recovered()

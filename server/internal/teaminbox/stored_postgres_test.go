@@ -197,6 +197,7 @@ func (f *storedFixture) uploaded() Request {
 func TestPostgresStoredCreateOfflineAndFrozenManifest(t *testing.T) {
 	f := newStoredFixture(t)
 	live := f.input()
+	f.exec(`UPDATE paperboat.user_machines SET observed_capabilities='{}' WHERE id=$1`, f.source) // so it keeps no files itself
 	f.s.SetBuckets(nil)
 	if _, err := f.s.Create(f.ctx, live); !errors.Is(err, ErrOffline) {
 		t.Fatalf("offline without a bucket: %v", err)

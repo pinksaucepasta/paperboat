@@ -49,9 +49,12 @@ type Request struct {
 	Length int64  `json:"length,omitempty"`
 	// Etag names the file's content as an earlier InboxRange did; a read continues only that content.
 	Etag string `json:"etag,omitempty"`
-	// SendID and MachineID (the destination) are ActionInboxSend's.
+	// SendID, MachineID (the destination) and HolderID (which machine keeps the file while that is offline, "" for the
+	// one asked) are ActionInboxSend's. Remove deletes the file from the Inbox once it was sent.
 	SendID    string `json:"send_id,omitempty"`
 	MachineID string `json:"machine_id,omitempty"`
+	HolderID  string `json:"holder_id,omitempty"`
+	Remove    bool   `json:"remove,omitempty"`
 	// Poll asks how far the send SendID names is and never starts it.
 	Poll bool `json:"poll,omitempty"`
 	// SessionIDs or Lists, and Grant, ask what shared/terminaldetails answers (Action); any open channel may.

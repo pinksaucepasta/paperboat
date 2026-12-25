@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
@@ -29,6 +30,9 @@ func registerAppDeliveryRoutes(mux *http.ServeMux, opts Options) {
 	mux.Handle("DELETE /v1/app-deliveries/{delivery_id}", connect(appDeliveryFinish(opts.Machines)))
 	// The sender says the machine has every file of the delivery: pb with its bearer, the console with its cookie.
 	mux.Handle("POST /v1/apps/{app_id}/deliveries/{delivery_id}/held", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireCSRF(opts.Auth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, appDeliveryHeld(opts.Machines))))))
+	if opts.TeamInbox != nil {
+		mux.Handle("POST /v1/team-inbox/requests/{request_id}/held/descriptor", connect(heldFilesGrant(opts.Machines)))
+	}
 	if opts.Inbox != nil {
 		// A file already in a machine's Inbox: console only, like the browser's own sends.
 		mux.Handle("POST /v1/machines/{machine_id}/inbox/{file_id}/send", requireAuth(opts.Auth, requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, inboxSendToApp(opts.Machines, opts.Inbox)))))
@@ -206,6 +210,8 @@ func writeAppDeliveryError(w http.ResponseWriter, r *http.Request, err error) bo
 		writeError(w, r, http.StatusNotFound, "not_found", "The app, machine or delivery was not found.")
 	case errors.Is(err, usermachines.ErrMachineCapabilityUnavailable):
 		writeError(w, r, http.StatusConflict, "machine_capability_unavailable", "This machine does not receive files, so it cannot hold them for the app. Turn on receiving files on it.")
+	case errors.Is(err, teaminbox.ErrHoldRefused):
+		writeError(w, r, http.StatusConflict, "hold_not_allowed", "The team's policy (hold_files) does not allow this machine to hold files for your phone. Send from one of your own machines.")
 	case errors.Is(err, usermachines.ErrMachineOffline):
 		writeError(w, r, http.StatusConflict, "machine_offline", "The machine holding the files is offline.")
 	default:
