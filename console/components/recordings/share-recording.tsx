@@ -254,10 +254,7 @@ function Live({
       ) : !link.data ? (
         <Skeleton className="h-8" />
       ) : (
-        <CopyRow value={link.data} className="font-mono text-code">
-          {/* All of it: its last part is the key. */}
-          <span className="block wrap-anywhere whitespace-normal">{link.data}</span>
-        </CopyRow>
+        <CopyRow value={link.data} className="font-mono text-code" />
       )}
       <TermsFields
         state={state}
