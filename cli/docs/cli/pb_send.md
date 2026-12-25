@@ -89,6 +89,6 @@ pb send [path...] [--to <machine>...] [flags]
 * [pb](pb.md)	 - Your machines, terminals, links and files
 * [pb send cancel](pb_send_cancel.md)	 - Take back a waiting send, or with --on cancel a file transfer batch
 * [pb send destination](pb_send_destination.md)	 - Show the default transfer destination
-* [pb send list](pb_send_list.md)	 - List sends that wait for a machine, or with --on the file transfers to one
+* [pb send list](pb_send_list.md)	 - List sends that wait for a machine or phone, or with --on the file transfers to one
 * [pb send status](pb_send_status.md)	 - Inspect a waiting send, or with --on a file transfer
 

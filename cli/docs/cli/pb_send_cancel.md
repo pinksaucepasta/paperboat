@@ -4,7 +4,7 @@ Take back a waiting send, or with --on cancel a file transfer batch
 
 ### Synopsis
 
-Take back a waiting send by its request ID: the kept copy is deleted. With --on, the machine the
+Take back a waiting send by its ID in pb send list: the kept copy is deleted. With --on, the machine the
 files were sent to, cancel one outgoing transfer batch by its transfer ID. The command prints the batch's resulting state; files that were already
 delivered are not deleted.
 
