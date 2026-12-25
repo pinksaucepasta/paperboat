@@ -62,7 +62,7 @@ type inventory struct {
 	lanHosts  map[netip.Addr]lanHost           // the hosts that have an address (services.go)
 	lanNames  map[string]netip.Addr            // their names, with the domain
 	domain    string
-	names     sshnames.Endings // the domain, and the workspace's own one for the machines it names (own_domain.go)
+	names     sshnames.Endings // the domain, and the others for the machines they name (domains.go)
 	loaded    time.Time
 	scope     uint64 // the workspace generation this listing belongs to
 }
@@ -131,7 +131,7 @@ func (i *inventory) clear(scope uint64, keepDomain bool) {
 	}
 	i.byAddress, i.byAlias, i.services, i.routes, i.loaded, i.scope = nil, nil, nil, map[string]splitdns.BrowserRoute{}, time.Now(), scope
 	i.machines, i.lan, i.lanHosts, i.lanNames = nil, nil, nil, nil
-	i.names = i.names.Without(func(string) bool { return true }) // the own domain was the old workspace's
+	i.names = i.names.Without(func(string) bool { return true }) // the others were the old workspace's
 	if !keepDomain {
 		i.domain, i.names = "", sshnames.Endings{}
 	}
@@ -321,7 +321,7 @@ func (c *Core) listMachines(arguments) (any, error) {
 			continue
 		}
 		row := machineRow(m, domain, routes)
-		names.showOwn(row)
+		names.show(row)
 		row["udpPorts"] = c.inventory.udpPorts(m.ID)
 		if lan := hosts[m.ID]; len(lan) > 0 {
 			row["lanServices"] = lan
@@ -332,7 +332,7 @@ func (c *Core) listMachines(arguments) (any, error) {
 		out = append(out, row)
 	}
 	result := map[string]any{"machines": out, "workspace": w.ID}
-	if shown := c.inventory.shownDomain(); shown != "" {
+	if shown := c.inventory.endings().ShownDomain(); shown != "" {
 		result["localDomain"] = shown
 	}
 	return result, nil
@@ -502,7 +502,7 @@ func (c *Core) loadInventory(parent context.Context) ([]api.UserMachine, string,
 	workspace := cmp.Or(client.Workspace(), "personal")
 	var names sshnames.Endings
 	var wait sync.WaitGroup
-	wait.Go(func() { names = c.localNames(ctx, s, workspace, domain, machines) })
+	wait.Go(func() { names = c.machineNames(ctx, s, workspace, domain, machines) })
 	// The gateway's names and pages; without them machines still list and connect by address.
 	services, servicesErr := client.MachineServices(ctx)
 	wait.Wait()

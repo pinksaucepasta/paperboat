@@ -64,11 +64,11 @@ func TestAPITokenBearerRequests(t *testing.T) {
 	}
 	handler := NewRouter(Options{Config: config.Default(), Auth: auth.NewService(store, writer, nil, []string{"test-api-token-key"}, false),
 		DeviceAuth: auth.NewDeviceService(store, writer, config.Default().CLIAuth, []string{"test-api-token-session-key"}),
-		Workspaces: workspace.New(store), APITokens: tokens, Favorites: favorites.NewService(store), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		Workspaces: workspace.New(store, ""), APITokens: tokens, Favorites: favorites.NewService(store), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	// Regions and their servers are console-only: a valid API token is refused before the handler runs, on every one of their routes.
 	regionsOnly := NewRouter(Options{Config: config.Default(), Auth: auth.NewService(store, writer, nil, []string{"test-api-token-key"}, false),
 		DeviceAuth: auth.NewDeviceService(store, writer, config.Default().CLIAuth, []string{"test-api-token-session-key"}),
-		Workspaces: workspace.New(store), APITokens: tokens, Selfhost: &SelfhostHandlers{Service: selfhost.New(store, strings.Repeat("k", 32))}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		Workspaces: workspace.New(store, ""), APITokens: tokens, Selfhost: &SelfhostHandlers{Service: selfhost.New(store, strings.Repeat("k", 32))}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	for _, route := range [][2]string{{"GET", "/v1/selfhost/regions"}, {"POST", "/v1/selfhost/regions"}, {"PATCH", "/v1/selfhost/regions/lab"}, {"DELETE", "/v1/selfhost/regions/lab"},
 		{"GET", "/v1/selfhost/servers"}, {"PATCH", "/v1/selfhost/servers/srv_1"}, {"DELETE", "/v1/selfhost/servers/srv_1"}, {"POST", "/v1/selfhost/joins"}, {"GET", "/v1/selfhost/joins/join_1"}} {
 		req := httptest.NewRequest(route[0], route[1], strings.NewReader(`{"name":"x"}`))

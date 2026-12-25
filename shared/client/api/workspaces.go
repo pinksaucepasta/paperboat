@@ -26,9 +26,8 @@ type Workspace struct {
 	SSOSignedIn *bool `json:"sso_signed_in,omitempty"`
 	// DefaultAccess is who can open a new tunnel created here without a choice (the policy's default_access).
 	DefaultAccess policy.DefaultAccess `json:"default_access"`
-	// PrivateDomain is the workspace's own domain for private access, and PrivateDomainReady whether its DNS records are there.
-	PrivateDomain      string `json:"private_domain,omitempty"`
-	PrivateDomainReady bool   `json:"private_domain_ready,omitempty"`
+	// MachineDomains are the domains its machines' names work under, the one to show first at the front.
+	MachineDomains []string `json:"machine_domains,omitempty"`
 }
 
 // WorkspacePage is the authenticated workspace inventory returned by the

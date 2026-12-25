@@ -93,7 +93,7 @@ func newMCPFixture(t *testing.T, tune func(*config.Config)) *mcpFixture {
 	router := NewRouter(Options{Config: f.cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Auth:       auth.NewService(store, writer, testauth.FakeSignInVerifier{}, []string{"test-mcp-key"}, true, "https://login.example.test"),
 		DeviceAuth: auth.NewDeviceService(store, writer, f.cfg.CLIAuth, []string{sessionKey}),
-		Workspaces: workspace.New(store), Machines: usermachines.New(store, writer, usermachines.Policy{}, nil), APITokens: f.tokens,
+		Workspaces: workspace.New(store, ""), Machines: usermachines.New(store, writer, usermachines.Policy{}, nil), APITokens: f.tokens,
 		MCPVerifier: mcpauth.NewVerifier(f.issuer.URL, f.resource, nil), MCPAuthorizer: f.authorizer, MCPAgents: f.authorizer})
 	f.handler = authTestOriginHandler{next: router} // the console
 	f.server = httptest.NewServer(router)           // an agent, which sends no Origin

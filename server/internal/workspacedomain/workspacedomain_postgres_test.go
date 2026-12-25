@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"database/sql"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -242,7 +243,7 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	stale := dbsqlc.WorkspaceDomain{ID: view.ID, AccountID: owner, Hostname: hostname, OwnershipState: "verified"} // as the due list read it
+	stale := dbsqlc.WorkspaceDomain{ID: view.ID, AccountID: sql.NullString{String: owner, Valid: true}, Hostname: hostname, OwnershipState: "verified"} // as the due list read it
 	// Lapsed before the order starts: no order at all.
 	setState("pending")
 	if err := worker.issue(ctx, stale); !errors.Is(err, ErrNotVerified) || len(issuer.names) != 0 {

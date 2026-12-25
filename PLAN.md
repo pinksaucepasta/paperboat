@@ -468,6 +468,7 @@ ignores `state` and returns deleted tombstones (console/NOTES.md).
 - F9-04: Access is denied without permission; revoking access ends active flows.
 - F9-05: Works over direct P2P and over relay fallback (block UDP to force relay).
 - F9-06: `pb edge list`, `pb relay list` correct; console Network shows edges, relays and real latency.
+- F9-12: private access domains the server's admin adds in the admin panel reach every computer and phone by themselves; all work, one is shown.
 
 ### F10. ENV
 

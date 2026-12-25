@@ -99,7 +99,7 @@ func TestPublicationsMergeTunnelsAndLeasesOnPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := NewRouter(Options{Config: cfg, Auth: auth.NewService(store, audit.NewWriter(store), nil, []string{"test-publications-key"}, false), DeviceAuth: &auth.DeviceService{}, Workspaces: workspace.New(store),
+	handler := NewRouter(Options{Config: cfg, Auth: auth.NewService(store, audit.NewWriter(store), nil, []string{"test-publications-key"}, false), DeviceAuth: &auth.DeviceService{}, Workspaces: workspace.New(store, ""),
 		TunnelLeases: leases, Tunnels: tunnels, TunnelAPI: struct{ TunnelAPI }{}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	cookies := map[string]string{}
 	for _, user := range []string{owner, stranger, many} {

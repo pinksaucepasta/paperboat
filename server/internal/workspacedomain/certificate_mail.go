@@ -51,7 +51,7 @@ func (w *Worker) tellVerificationLost(ctx context.Context, row dbsqlc.WorkspaceD
 // that holds it. link opens the domain page in that workspace.
 func (w *Worker) tellHolders(ctx context.Context, row dbsqlc.WorkspaceDomain, key string, compose func(address, link string) transactionalmail.Message) error {
 	query, id, workspace := `SELECT u.id,u.primary_email FROM users u
- WHERE u.id=$1 AND u.status='active' AND u.email_verified AND u.primary_email<>''`, row.AccountID, "personal"
+ WHERE u.id=$1 AND u.status='active' AND u.email_verified AND u.primary_email<>''`, row.AccountID.String, "personal"
 	if row.OwnerTeamID.Valid {
 		query, id, workspace = `SELECT u.id,u.primary_email FROM teams t JOIN team_members m ON m.team_id=t.team_id AND m.active
  JOIN users u ON u.id=m.account_id WHERE t.team_id=$1 AND t.deleted_at IS NULL

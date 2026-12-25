@@ -124,12 +124,12 @@ The sidebar has these sections; each needs the listed control-plane support.
 
 ## Machine domains
 
-Machines and services answer on `<name>.<local_access_base_domain>` and, when the workspace has a domain added for private
-access whose DNS leads there (`private_domain`, `private_domain_ready` in `GET /v1/workspaces`), on `<name>.<own domain>` too.
-`lib/machine-domains.ts` gives every address, the own domain first; the machine's Address menu and the service panel list
-both, so there is always one that works on a computer that has not picked the domain up yet. A name with a DNS record of its
-own (www) leads elsewhere, so each shown name is asked about once an hour (`GET /v1/private-names/{name}`) and such a
-machine keeps its Paperboat name. The browser never tries a private address itself: that would raise Chrome's prompt for
+Machines and services answer on `<name>.<domain>` under every domain in `machine_domains` (`GET /v1/workspaces`). The server
+decides the order, and the first is the one to show: the workspace's own, else the default of the server's admin, else
+`local_access_base_domain`. `lib/machine-domains.ts` takes the list as it is and gives the addresses down to
+`local_access_base_domain`, which always works; the machine's Address menu and the service panel list them. A name with a DNS
+record of its own (www) leads elsewhere, so each shown name is asked about once an hour (`GET /v1/private-names/{name}`) and such a
+machine is shown under the next domain. The browser never tries a private address itself: that would raise Chrome's prompt for
 devices on the local network.
 
 ## Bandwidth card
@@ -429,7 +429,8 @@ policy's `config_sync`; `allow_other_repository: false` there takes the choice a
 
 ## Domains page
 
-Workspace domains (`lib/workspace-domains.ts`, `components/domains/`), on `GET/POST /v1/domains`,
+Workspace domains (`lib/workspace-domains.ts`, `components/domains/workspace-domains.tsx`; the list, its panel and the DNS
+records are in `packages/ui`, which the admin panel uses for the private access domains of the whole server), on `GET/POST /v1/domains`,
 `GET/DELETE /v1/domains/{id}` and `POST /v1/domains/{id}/check`. Adding one asks what it is for, tunnels or private access
 (`purpose`, at most one private per workspace). Record names are shown relative to the DNS zone they go in, which
 `/api/dns-zone` finds by the nearest SOA record. A domain is added once; a tunnels domain's panel

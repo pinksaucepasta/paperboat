@@ -139,7 +139,7 @@ func TestRenewalFailureIsMailedOncePerCertificateOnPostgres(t *testing.T) {
 		team sql.NullString
 		told []string
 	}{{"personal", sql.NullString{}, []string{owner}}, {"team", sql.NullString{String: team, Valid: true}, []string{owner, admin}}} {
-		row := dbsqlc.WorkspaceDomain{ID: "wsd_" + held.name + suffix, AccountID: owner, OwnerTeamID: held.team, Hostname: held.name + ".example.com"}
+		row := dbsqlc.WorkspaceDomain{ID: "wsd_" + held.name + suffix, AccountID: sql.NullString{String: owner, Valid: true}, OwnerTeamID: held.team, Hostname: held.name + ".example.com"}
 		fail := func(ends time.Time, want int) {
 			t.Helper()
 			row.CertificateExpiresAt = sql.NullTime{Time: ends, Valid: !ends.IsZero()}

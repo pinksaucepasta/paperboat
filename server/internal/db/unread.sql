@@ -18,3 +18,4 @@ DROP TABLE IF EXISTS preview_handovers;
 DROP TABLE IF EXISTS preview_lease_create_operations;
 DROP TABLE IF EXISTS preview_domains;
 DROP TABLE IF EXISTS preview_leases;
+DROP FUNCTION IF EXISTS workspace_private_domain(text);

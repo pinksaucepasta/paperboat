@@ -177,7 +177,6 @@ func configShow(c *command.Context) error {
 	fmt.Fprintf(c.Writer, "status_bar.mode: %s (set with pb config status-bar set)\n", d.cfg.StatusBar.Mode)
 	fmt.Fprintf(c.Writer, "status_bar.fullscreen: %s (set with pb config status-bar set)\n", d.cfg.StatusBar.Fullscreen)
 	fmt.Fprintf(c.Writer, "status_bar.theme: %s (set with pb config status-bar set)\n", d.cfg.StatusBar.Theme)
-	own, _ := namesHere(c.Context).Own()
-	fmt.Fprintf(c.Writer, "local_access.domain: %s (set with pb domain add --for private)\n", orNone(cmp.Or(own, localAccessDomain(c.Context))))
+	fmt.Fprintf(c.Writer, "local_access.domain: %s (set with pb domain add --for private)\n", orNone(cmp.Or(namesHere(c.Context).ShownDomain(), localAccessDomain(c.Context))))
 	return nil
 }

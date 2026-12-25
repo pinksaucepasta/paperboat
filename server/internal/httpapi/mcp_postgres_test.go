@@ -100,7 +100,7 @@ func TestHostedMCPEndToEndOnPostgres(t *testing.T) {
 	handler := NewRouter(Options{Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Auth:       auth.NewService(store, writer, nil, []string{"test-mcp-key"}, false),
 		DeviceAuth: auth.NewDeviceService(store, writer, cfg.CLIAuth, []string{sessionKey}),
-		Workspaces: workspace.New(store), Machines: usermachines.New(store, writer, usermachines.Policy{}, nil),
+		Workspaces: workspace.New(store, ""), Machines: usermachines.New(store, writer, usermachines.Policy{}, nil),
 		MCPVerifier: mcpauth.NewVerifier(issuer.URL, resource, nil), MCPAuthorizer: authorizer})
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)

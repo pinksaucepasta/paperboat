@@ -305,7 +305,7 @@ export async function startNetworkStub() {
               kind: "personal",
               role: "owner",
               default_access: { tunnels: "public" },
-              ...(state.own && { private_domain: state.own.hostname, private_domain_ready: state.own.ready }),
+              machine_domains: [...(state.own?.ready ? [state.own.hostname] : []), "boats.example.test"],
             },
             { id: "acme", name: "Acme", kind: "team", role: "owner", default_access: { tunnels: "public" } },
           ],

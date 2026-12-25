@@ -94,7 +94,7 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 | `vpn.start` | `{}` | `VpnState` (Android 13+: Kotlin first asks to allow notifications, once per tap, and goes on whatever the answer; then the system consent dialog if needed; error `vpn_denied`) |
 | `vpn.stop` | `{}` | `VpnState` |
 | `vpn.state` | `{}` | `VpnState` |
-| `ca.info` | `{}` | `{domain: String?, fingerprint: String, installed: bool?}` (`installed` null when unknown) |
+| `ca.info` | `{}` | `{fingerprint: String, installed: bool?}` (`installed` null when unknown) |
 | `ca.save` | `{}` | `{fileName}` — writes `Paperboat-local-CA.crt` to Downloads (Android 8-9 first ask for storage) |
 | `settings.openSecurity` | `{}` | `null` (opens Android "Encryption & credentials" / security settings) |
 | `browser.open` | `{url}` | `null` (ACTION_VIEW). https anywhere; plain http only to a machine: a name under `localDomain` or a 100.127.x.y address. The page `signIn.start` returned opens in a Custom Tab in the app's task, and when `signIn.wait` succeeds the app comes back over it (as Tailscale's login) |

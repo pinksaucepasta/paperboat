@@ -110,7 +110,7 @@ func TestScopedAPITokenSeesOnlyItsScope(t *testing.T) {
 	}
 	handler := NewRouter(Options{Config: config.Default(), Auth: auth.NewService(store, writer, nil, []string{"test-api-token-key"}, false),
 		DeviceAuth: auth.NewDeviceService(store, writer, config.Default().CLIAuth, []string{"test-api-token-session-key"}),
-		Workspaces: workspace.New(store), APITokens: tokens, Machines: usermachines.New(store, writer, usermachines.Policy{}, nil), MachineServices: service,
+		Workspaces: workspace.New(store, ""), APITokens: tokens, Machines: usermachines.New(store, writer, usermachines.Policy{}, nil), MachineServices: service,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	do := func(method, path, bearer, body string) (int, string) {
 		t.Helper()

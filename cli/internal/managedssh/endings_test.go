@@ -157,7 +157,7 @@ func TestEveryEndingParsesToTheSameTarget(t *testing.T) {
 
 // The workspace's own domain names its machines one by one: `ssh www.<own domain>` stays the user's own host.
 func TestOwnedOpenSSHNamesMachinesUnderTheOwnDomainOneByOne(t *testing.T) {
-	names := threeEndings.WithOwn("home.example.org", []string{"box", "printer"})
+	names := threeEndings.WithDomains([]sshnames.Domain{{Name: "home.example.org", Machines: []string{"box", "printer"}}})
 	rendered, err := formatOwnedOpenSSH(names, lanFragment())
 	if err != nil {
 		t.Fatal(err)
@@ -182,7 +182,7 @@ func TestOwnedOpenSSHNamesMachinesUnderTheOwnDomainOneByOne(t *testing.T) {
 	if _, ok := parseOwnedOpenSSH(rendered, threeEndings); ok {
 		t.Error("the fragment parsed without the own domain")
 	}
-	if domain, _ := usableEndings([]byte("Host git.home.example.org\n  HostName 10.0.0.4\n"), names).Own(); domain != "" {
+	if left := usableEndings([]byte("Host git.home.example.org\n  HostName 10.0.0.4\n"), names); left.ShownDomain() != "machines.example.test" {
 		t.Error("the user routes a host under the domain, and pb still takes it")
 	}
 }

@@ -1,13 +1,10 @@
 "use client"
 
 import { useQueryClient } from "@tanstack/react-query"
-import { operatorAction, useApiQuery, useCan, type Schemas } from "@/lib/api"
+import { act, useApiQuery, useCan, type Schemas } from "@/lib/api"
 import { settling, type Role, type Selfhost, type Server } from "@/lib/selfhost"
 
 export const serverPath = (serverId: string) => `/v1/admin/selfhost/servers/${encodeURIComponent(serverId)}`
-
-const act = <T,>(method: "POST" | "PATCH", path: string, target: string, body: object) =>
-  operatorAction<T>(method, path, { target, key: crypto.randomUUID() }, body)
 
 /** Every node for everyone that was added with its install command, of every region. */
 export const useSelfhostServers = () =>

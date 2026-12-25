@@ -28,10 +28,20 @@ var privateNames = []string{"alt", "corp", "example", "home", "internal", "intra
 type Endings struct {
 	canonical string
 	all       []string
-	// own is the workspace's own domain, and machines the names it is an ending for. Other names under it are not Paperboat's,
-	// so it never stands in a wildcard rule.
-	own      string
-	machines []string
+	// The machines' other domains, in the order they are shown: before the endings above, and after them.
+	first, rest []Domain
+}
+
+// Domain is a domain machine names work under beside the server's own: the workspace's or one the server's admin added. Only
+// Machines are Paperboat's there and every other name is somebody's website, so it never stands in a wildcard rule.
+type Domain struct {
+	Name     string   `json:"name"`
+	Machines []string `json:"machines,omitempty"`
+}
+
+// has reports whether name, or the machine a service name is under, works under the domain.
+func (d Domain) has(name string) bool {
+	return slices.Contains(d.Machines, strings.ToLower(name[strings.LastIndexByte(name, '.')+1:]))
 }
 
 // New checks endings, in the order they are preferred (the first is the one shown). canonical must be one of them.
@@ -48,12 +58,17 @@ func New(canonical string, endings []string) (Endings, error) {
 		}
 		for j, other := range endings {
 			// `Host *.<ending> !*.*.<ending>` tells a machine from a service by counting labels, so no ending may hold another.
-			if i != j && (ending == other || strings.HasSuffix(ending, "."+other)) {
-				return Endings{}, fmt.Errorf("%w: %q is the same as or below %q", ErrInvalid, ending, other)
+			if i != j && Overlap(ending, other) {
+				return Endings{}, fmt.Errorf("%w: %q is the same as, above or below %q", ErrInvalid, ending, other)
 			}
 		}
 	}
 	return Endings{canonical: canonical, all: slices.Clone(endings)}, nil
+}
+
+// Overlap reports whether two domains are the same or one is under the other.
+func Overlap(a, b string) bool {
+	return a == b || strings.HasSuffix(a, "."+b) || strings.HasSuffix(b, "."+a)
 }
 
 // unsafe says why ending cannot be one, or "".
@@ -84,24 +99,55 @@ func unsafe(ending string) string {
 // Canonical is the ending that is the identity inside Paperboat, "" for the zero value.
 func (e Endings) Canonical() string { return e.canonical }
 
-// WithOwn adds the workspace's own domain as the ending shown first for machines, and only for them. A domain New would refuse,
-// or one that overlaps another ending, adds nothing.
-func (e Endings) WithOwn(domain string, machines []string) Endings {
-	if _, err := New(domain, append([]string{domain}, e.all...)); err != nil || e.canonical == "" {
+// WithDomains adds the domains the server lists for the workspace's machines, the one to show first at the front; the canonical
+// one stands for the endings e has. A domain New would refuse, or one that overlaps another, adds nothing.
+func (e Endings) WithDomains(domains []Domain) Endings {
+	if e.canonical == "" {
 		return e
 	}
-	e.own, e.machines = domain, slices.DeleteFunc(slices.Clone(machines), func(name string) bool {
-		return strings.Contains(name, ".") || unsafe(name+"."+domain) != ""
-	})
+	e.first, e.rest = nil, nil
+	list, taken := &e.first, slices.Clone(e.all)
+	for _, domain := range domains {
+		if domain.Name == e.canonical {
+			list = &e.rest
+			continue
+		}
+		if unsafe(domain.Name) != "" || slices.ContainsFunc(taken, func(other string) bool { return Overlap(domain.Name, other) }) {
+			continue
+		}
+		taken = append(taken, domain.Name)
+		*list = append(*list, Domain{domain.Name, slices.DeleteFunc(slices.Clone(domain.Machines), func(name string) bool {
+			return strings.Contains(name, ".") || unsafe(name+"."+domain.Name) != ""
+		})})
+	}
 	return e
 }
 
-// Own is the workspace's own domain and the machine names it is an ending for.
-func (e Endings) Own() (domain string, machines []string) { return e.own, slices.Clone(e.machines) }
+// Domains is what WithDomains takes: every domain machine names work under, the one to show first at the front. The canonical
+// one holds for all names, so it lists no machines.
+func (e Endings) Domains() []Domain {
+	if e.canonical == "" {
+		return nil
+	}
+	return slices.Concat(e.first, []Domain{{Name: e.canonical}}, e.rest)
+}
 
-// hasOwn reports whether name, or the machine a service name is under, works under the own domain.
-func (e Endings) hasOwn(name string) bool {
-	return e.own != "" && slices.Contains(e.machines, strings.ToLower(name[strings.LastIndexByte(name, '.')+1:]))
+// ShownDomain is the domain to show machine names under, "" for the zero value.
+func (e Endings) ShownDomain() string {
+	if e.canonical == "" {
+		return ""
+	}
+	return e.Domains()[0].Name
+}
+
+// DomainOf is the one of Domains host is under, whether a machine has that name or not, or "".
+func (e Endings) DomainOf(host string) string {
+	for _, domain := range e.Domains() {
+		if strings.HasSuffix(host, "."+domain.Name) {
+			return domain.Name
+		}
+	}
+	return ""
 }
 
 // All is every ending that holds for all names, the shown one first.
@@ -117,13 +163,19 @@ func (e Endings) Shown() string {
 
 // Hosts is name under every ending it has, the shown one first.
 func (e Endings) Hosts(name string) []string {
-	hosts := make([]string, 0, len(e.all)+1)
-	if e.hasOwn(name) {
-		hosts = append(hosts, name+"."+e.own)
+	var hosts []string
+	under := func(domains []Domain) {
+		for _, domain := range domains {
+			if domain.has(name) {
+				hosts = append(hosts, name+"."+domain.Name)
+			}
+		}
 	}
+	under(e.first)
 	for _, ending := range e.all {
 		hosts = append(hosts, name+"."+ending)
 	}
+	under(e.rest)
 	return hosts
 }
 
@@ -135,8 +187,10 @@ func (e Endings) Cut(host string) (name string, ok bool) {
 			return name, true
 		}
 	}
-	if name, ok := strings.CutSuffix(host, "."+e.own); ok && e.hasOwn(name) {
-		return name, true
+	for _, domain := range slices.Concat(e.first, e.rest) {
+		if name, ok := strings.CutSuffix(host, "."+domain.Name); ok && domain.has(name) {
+			return name, true
+		}
 	}
 	return "", false
 }
@@ -150,11 +204,15 @@ func (e Endings) ShownHost(host string) string {
 	return host
 }
 
-// OwnHost is host under the workspace's own domain when its machine has a name there, else host: for an address a browser opens,
-// where the other endings do not hold.
-func (e Endings) OwnHost(host string) string {
-	if name, ok := e.Cut(host); ok && e.hasOwn(name) {
-		return name + "." + e.own
+// BrowserHost is host under the shown domain its machine has a name in, for an address a browser opens: the endings that are
+// only for SSH do not hold there. A host under no domain shown before the canonical one stays as it is.
+func (e Endings) BrowserHost(host string) string {
+	if name, ok := e.Cut(host); ok {
+		for _, domain := range e.first {
+			if domain.has(name) {
+				return name + "." + domain.Name
+			}
+		}
 	}
 	return host
 }
@@ -162,8 +220,7 @@ func (e Endings) OwnHost(host string) string {
 // Without leaves out the endings drop names; the canonical one always stays.
 func (e Endings) Without(drop func(ending string) bool) Endings {
 	e.all = slices.DeleteFunc(slices.Clone(e.all), func(ending string) bool { return ending != e.canonical && drop(ending) })
-	if e.own != "" && drop(e.own) {
-		e.own, e.machines = "", nil
-	}
+	dropped := func(domain Domain) bool { return drop(domain.Name) }
+	e.first, e.rest = slices.DeleteFunc(slices.Clone(e.first), dropped), slices.DeleteFunc(slices.Clone(e.rest), dropped)
 	return e
 }

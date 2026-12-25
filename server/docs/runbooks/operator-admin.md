@@ -317,6 +317,20 @@ heartbeats and selection, and drains them. Re-enabling does not silently resume 
 a node to another region, remove it and add it again with a command of the other region. These APIs manage
 actual machines; they do not purchase or create cloud VMs.
 
+## Private access domains
+
+Settings > Domains (`/v1/admin/private-domains`) lists the domains every workspace's machine names work under: the server's
+own (`PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN`, which cannot be removed) and up to 7 more. All of them work at the same time.
+One is the default, the one shown to workspaces without a domain of their own; until another is picked, and until that one
+works, it is the server's own.
+
+A new domain needs the two DNS records its panel shows, also when the server could write to that zone itself: a CNAME at
+`_paperboat.<domain>` that proves control, and `*.<domain>` to `127.100.0.1`. The server checks them like a workspace's
+domain. Once they are there, computers and phones pick the domain up by themselves; nothing is installed again. Nobody can
+add a domain at or under one of these to a workspace, and one that a workspace has verified cannot be added here.
+
+A phone that signs in to a server of your own uses only the domains under that server's own registrable domain.
+
 ## Backups
 
 Production backups are pgBackRest only: see [deploy/pgbackrest/README.md](../../../deploy/pgbackrest/README.md).
