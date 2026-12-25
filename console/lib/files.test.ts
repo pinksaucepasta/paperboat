@@ -413,7 +413,9 @@ test("new files for an offline computer go through one of the person's machines,
 test("a waiting send says what it waits for", () => {
   const request = (values: Partial<InboxRequest>) =>
     waitingText({ status: "approved", held_machine_name: "nas", ...values } as InboxRequest, "laptop")
-  expect(request({ waiting: "destination_offline" })).toBe("Waiting on nas for laptop. nas must be on when laptop comes back.")
+  expect(request({ waiting: "destination_offline" })).toBe(
+    "Waiting on nas for laptop. nas must be on when laptop comes back.",
+  )
   expect(request({ waiting: "holder_signed_out" })).toContain("Run pb login there.")
   expect(request({ stored: true })).toBe("Waiting in storage for laptop.")
   expect(request({ stored: true, status: "completed" })).toBeUndefined()

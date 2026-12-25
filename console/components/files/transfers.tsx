@@ -61,17 +61,7 @@ export function Transfers({ scope }: { scope?: string | null }) {
 const waits = (request: InboxRequest, account?: string) =>
   Boolean(waitingText(request, "")) && (request.status !== "pending" || request.sender_account === account)
 
-function TransferRow({
-  request,
-  from,
-  to,
-  mine,
-}: {
-  request: InboxRequest
-  from: string
-  to: string
-  mine: boolean
-}) {
+function TransferRow({ request, from, to, mine }: { request: InboxRequest; from: string; to: string; mine: boolean }) {
   const waiting = waitingText(request, to)
   const total = request.total_bytes
   const done = request.committed_bytes ?? 0
