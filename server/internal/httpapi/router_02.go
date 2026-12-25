@@ -155,11 +155,59 @@ func allowVaultBodyTime(w http.ResponseWriter) {
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(vaultBodyTime))
 }
 
+// vaultSmallBody is the size up to which a body of variables needs no turn: what the other ENV routes take.
+const vaultSmallBody = 2 << 20
+
+// vaultUploadsPerAccount is how many large bodies of variables one account sends to this server at once. Two, so
+// that a retry does not wait for the connection it replaces.
+const vaultUploadsPerAccount = 2
+
+type vaultUploadTurns struct {
+	turns chan struct{}
+	users int
+}
+
+var (
+	vaultUploadsMu sync.Mutex
+	vaultUploads   = map[string]*vaultUploadTurns{}
+)
+
+// admitVaultUpload gives a signed-in account's body of variables its longer time. A large one waits for one of the
+// account's own turns, so no account holds up another or fills the server's memory. It is false when the request ended.
+func admitVaultUpload(w http.ResponseWriter, r *http.Request, account string) (release func(), ok bool) {
+	allowVaultBodyTime(w)
+	if r.ContentLength >= 0 && r.ContentLength <= vaultSmallBody {
+		return func() {}, true
+	}
+	vaultUploadsMu.Lock()
+	own := vaultUploads[account]
+	if own == nil {
+		own = &vaultUploadTurns{turns: make(chan struct{}, vaultUploadsPerAccount)}
+		vaultUploads[account] = own
+	}
+	own.users++
+	vaultUploadsMu.Unlock()
+	leave := func() {
+		vaultUploadsMu.Lock()
+		defer vaultUploadsMu.Unlock()
+		if own.users--; own.users == 0 {
+			delete(vaultUploads, account)
+		}
+	}
+	select {
+	case own.turns <- struct{}{}:
+		return func() { <-own.turns; leave() }, true
+	case <-r.Context().Done():
+		leave()
+		return nil, false
+	}
+}
+
 // vaultBodyLimit is the body limit of a route that carries a place's variables, 0 for every other route.
 func vaultBodyLimit(path string) int64 {
 	switch {
 	case strings.HasPrefix(path, "/v1/environment/teams/") && strings.HasSuffix(path, "/rotate"):
-		return int64(environment.MaximumVaultTeamRotateBodyBytes())
+		return int64(environment.MaximumVaultTeamRotateBodyBytes(environment.MaximumVaultTeamMembers()))
 	case strings.HasPrefix(path, "/v1/environment/scopes/") && strings.HasSuffix(path, "/records"), strings.HasPrefix(path, "/v1/environment/rotate-personal/"):
 		return environment.MaximumVaultRecordsBodyBytes
 	}

@@ -50,7 +50,7 @@ func TestBodyLimitAllowsLargeEnvironmentRotationAndRetainsDefault(t *testing.T) 
 		{
 			name:       "team_vault_rotation_fits_its_largest_team",
 			path:       "/v1/environment/teams/team_a/rotate",
-			bodySize:   environment.MaximumVaultTeamRotateBodyBytes(),
+			bodySize:   environment.MaximumVaultTeamRotateBodyBytes(environment.MaximumVaultTeamMembers()),
 			wantStatus: http.StatusNoContent,
 		},
 		{
