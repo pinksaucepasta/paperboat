@@ -53,7 +53,7 @@ const (
 func TeamRotateBytes(members int) int { return teamRotateBaseBytes + members*teamRotateMemberBytes }
 
 // UploadTime is how long a request with that many bytes of variables or keys may take to arrive: five minutes, and more for
-// what does not fit into them at 0.5 Mbit/s (64 KiB a second). The largest team's new key gets 22 minutes.
+// what does not fit into them at 0.4 Mbit/s (48 KiB a second). The largest team's new key gets 30 minutes.
 func UploadTime(bytes int64) time.Duration {
-	return max(5*time.Minute, time.Duration(bytes>>16)*time.Second)
+	return max(5*time.Minute, time.Duration(bytes/(48<<10))*time.Second)
 }
