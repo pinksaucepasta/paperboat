@@ -55,7 +55,6 @@ func timeout(duration time.Duration, logger *slog.Logger, next http.Handler) htt
 		}
 		if vaultBodyLimit(r.URL.Path) > 0 {
 			limit = max(limit, vaultBodyTime)
-			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(limit)) // past the server-wide ReadTimeout
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), limit)
 		defer cancel()
@@ -150,6 +149,11 @@ func acceptsEventStream(r *http.Request) bool {
 
 // vaultBodyTime is how long a request that carries a place's variables may take: the largest fits at 2.5 Mbit/s.
 const vaultBodyTime = 5 * time.Minute
+
+// allowVaultBodyTime reads the body past the server-wide ReadTimeout; call it only after authentication.
+func allowVaultBodyTime(w http.ResponseWriter) {
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(vaultBodyTime))
+}
 
 // vaultBodyLimit is the body limit of a route that carries a place's variables, 0 for every other route.
 func vaultBodyLimit(path string) int64 {

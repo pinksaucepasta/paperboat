@@ -2,8 +2,10 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -50,10 +52,18 @@ func TestStreamingHeadersDoNotLiftTheRequestTimeoutOnOrdinaryRoutes(t *testing.T
 	}
 }
 
-// Variables may arrive over a slow line: the body is read past the request timeout and the server's ReadTimeout.
+// Variables may arrive over a slow line: once signed in, the body is read past the request timeout and the server's
+// ReadTimeout. A visitor who is refused keeps the connection no longer than that ReadTimeout.
 func TestVariablesOutliveTheRequestTimeout(t *testing.T) {
 	const short = 100 * time.Millisecond
 	server := httptest.NewUnstartedServer(timeout(short, slog.New(slog.NewTextHandler(io.Discard, nil)), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut { // the visitor who is not signed in
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if vaultBodyLimit(r.URL.Path) > 0 {
+			allowVaultBodyTime(w)
+		}
 		if body, err := io.ReadAll(r.Body); err != nil || string(body) != "slow" {
 			w.WriteHeader(http.StatusBadRequest)
 		}
@@ -75,6 +85,31 @@ func TestVariablesOutliveTheRequestTimeout(t *testing.T) {
 		if got := err == nil && response.StatusCode == http.StatusOK; got != want {
 			t.Errorf("%s: a slow body was read: %v, want %v", path, got, want)
 		}
+	}
+
+	conn, err := net.Dial("tcp", server.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := io.WriteString(conn, "PUT /v1/environment/scopes/personal/account_a/records HTTP/1.1\r\nHost: example.test\r\nContent-Length: 100000\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	go func() { // never finishes the body; ends when the connection is closed
+		for {
+			if _, err := io.WriteString(conn, "x"); err != nil {
+				return
+			}
+			time.Sleep(short / 4)
+		}
+	}()
+	if err := conn.SetReadDeadline(time.Now().Add(20 * short)); err != nil {
+		t.Fatal(err)
+	}
+	// A reset counts as closed too; only our own deadline means the server still holds the connection.
+	var timedOut net.Error
+	if _, err := io.ReadAll(conn); errors.As(err, &timedOut) && timedOut.Timeout() {
+		t.Error("a refused visitor still holds the connection past the server's ReadTimeout")
 	}
 }
 

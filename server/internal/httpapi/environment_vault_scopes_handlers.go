@@ -34,6 +34,7 @@ func registerEnvironmentVaultScopeRoutes(mux *http.ServeMux, service environment
 		if !requirePersonalWorkspaceTarget(w, r) {
 			return
 		}
+		allowVaultBodyTime(w)
 		limitEnvironmentJSON(w, r, environment.MaximumVaultRecordsBodyBytes)
 		var req environment.VaultPersonalScopeStage
 		if !decodeStrictJSON(w, r, &req) {
@@ -216,6 +217,7 @@ func environmentVaultTeamHandler(service environmentVaultScopesAPI, operation st
 				return
 			}
 			// A 10,000-member rotate is up to ~84 MiB: admit one at a time to bound decode memory.
+			allowVaultBodyTime(w)
 			limitEnvironmentJSON(w, r, int64(environment.MaximumVaultTeamRotateBodyBytes()))
 			select {
 			case vaultTeamRotateSlot <- struct{}{}:

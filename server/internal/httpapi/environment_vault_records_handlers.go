@@ -91,6 +91,7 @@ func registerEnvironmentVaultRecordRoutes(mux *http.ServeMux, service environmen
 				if _, ok := vaultRecordQuery(w, r); !ok {
 					return
 				}
+				allowVaultBodyTime(w)
 				limitEnvironmentJSON(w, r, environment.MaximumVaultRecordsBodyBytes)
 				var in environment.VaultRecordsPut
 				if !decodeStrictJSON(w, r, &in) {
