@@ -436,12 +436,13 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 		return err
 	})
 	if err != nil {
+		var refused *api.APIError
+		if errors.As(err, &refused) && refused.Code == "send_mode_changed" {
+			t.newRequest() // Retry asks for the send mode again
+		}
 		return sendFailure(machine.Alias, err)
 	}
 	request := prepared.Request
-	if request.Stored {
-		return failure("refused", storedSendRefusal, nil)
-	}
 	if request.Status == "consumed" {
 		request.Status = "approved" // a retry after a lost answer: the first call consumed the approval
 	}
@@ -497,8 +498,6 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 	return nil
 }
 
-const storedSendRefusal = "This machine is offline. Files for it would wait in the team's storage, which this device cannot send to yet. Send from a computer, or tap Retry when the machine is back."
-
 // sealedSend is a send as Paperboat's servers hear of it, and what shows the receiving machine that it is the approved one.
 type sealedSend struct {
 	request  api.SendPrepareRequest
@@ -511,9 +510,6 @@ func sealSend(ctx context.Context, client *api.Client, request api.SendPrepareRe
 	mode, err := client.TeamInboxSendMode(ctx, request.SourceMachineID, request.DestinationMachineID)
 	if err != nil {
 		return nil, err
-	}
-	if mode.Stored {
-		return nil, failure("refused", storedSendRefusal, nil)
 	}
 	if mode.Own {
 		sendlist.Count(&request, files)

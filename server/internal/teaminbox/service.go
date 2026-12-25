@@ -391,6 +391,7 @@ type route struct {
 	storedPrefix                 *string
 	state                        string
 	online, configured, observed bool
+	noStorage                    bool // the recipient's team could connect storage and has none
 }
 
 // receiving is whether the machine takes files right now.
@@ -409,17 +410,21 @@ func acceptanceTx(ctx context.Context, tx *db.Tx, recipient, sender string) (mod
 }
 
 // directTx is whether a send to a teammate goes to their machine without waiting in storage: the machine takes files now
-// and nobody has to approve them first, or the sender is a phone, which cannot send into storage.
+// and nobody has to approve them first, or a phone sends.
 func (r route) directTx(ctx context.Context, tx *db.Tx, sender, source string) (bool, error) {
+	if phone, err := fromPhoneTx(ctx, tx, source); err != nil || phone {
+		return phone, err
+	}
 	if !r.receiving() {
 		return false, nil
 	}
 	mode, _, err := acceptanceTx(ctx, tx, r.recipient, sender)
-	if err != nil || mode == "automatic" {
-		return err == nil, err
-	}
-	var phone bool
-	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM phones WHERE id=$1 AND user_id=$2)`, source, sender).Scan(&phone)
+	return mode == "automatic", err
+}
+
+// fromPhoneTx is whether source is a phone. A phone cannot send into storage.
+func fromPhoneTx(ctx context.Context, tx *db.Tx, source string) (phone bool, err error) {
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM phones WHERE id=$1)`, source).Scan(&phone)
 	return phone, err
 }
 
@@ -485,6 +490,7 @@ func (s *Service) routeTx(ctx context.Context, tx *db.Tx, sender, source, destin
 	}
 	store, err := s.buckets.StoreFor(ctx, tx, out.team)
 	if errors.Is(err, teambucket.ErrNotFound) {
+		out.noStorage = true
 		return out, nil
 	}
 	if err != nil {
@@ -509,6 +515,9 @@ func (s *Service) keepOwnTx(ctx context.Context, tx *db.Tx, sender, source, dest
 	}
 	if pin, pinned := workspace.Pinned(ctx); pinned && pin.TeamID != "" {
 		return nil
+	}
+	if phone, err := fromPhoneTx(ctx, tx, source); err != nil || phone {
+		return err
 	}
 	var personal bool
 	if err := tx.QueryRow(ctx, `SELECT owner_team_id IS NULL FROM user_machines WHERE id=$1`, destination).Scan(&personal); err != nil || !personal {
@@ -602,11 +611,11 @@ func (s *Service) Create(ctx context.Context, in RequestInput) (Request, error) 
 			return nil
 		}
 		recipient, team, storedPrefix := r.recipient, r.team, r.storedPrefix
-		if !r.configured {
+		if !r.configured || storedPrefix == nil && !r.receiving() {
+			if r.configured && r.noStorage {
+				return ErrNoStorage
+			}
 			return ErrOffline
-		}
-		if storedPrefix == nil && !r.receiving() {
-			return ErrNoStorage
 		}
 		var sealedKeys, writer []byte
 		if len(in.SealedKeys) > 0 {

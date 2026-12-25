@@ -274,12 +274,10 @@ func TestPostgresStoredRemovedMachineVouchesForNoKey(t *testing.T) {
 	f.exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,'paperboat','Phone','app','android','{machines:connect}','active',now(),now())`, "app_"+f.sender, f.sender)
 	f.exec(`INSERT INTO paperboat.phones(id,user_id,installation_hash,session_id,name,os,created_at) VALUES($1,$2,$3,$3,'Phone','android',now())`, "machine_app_"+f.sender, f.sender, "app_"+f.sender)
 	fromPhone := f.input()
-	fromPhone.SourceMachineID = "machine_app_" + f.sender
-	phone, err := f.s.Create(f.ctx, fromPhone)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.s.PutStored(f.ctx, f.sender, phone.RequestID, foreign); err != nil {
+	fromPhone.SourceMachineID, fromPhone.WriterPublic = "machine_app_"+f.sender, foreign.WriterPublic
+	fromPhone.SealedKeys = map[string][]byte{f.destination: bytes.Repeat([]byte{1}, 64)}
+	f.exec(`UPDATE paperboat.user_machines SET state='online',online=true WHERE id=$1`, f.destination)
+	if _, err := f.s.Create(f.ctx, fromPhone); err != nil {
 		t.Fatalf("a phone's own key: %v", err)
 	}
 }

@@ -132,7 +132,8 @@ func TestPostgresLiveSendWaitsForTheSendersSSOSignIn(t *testing.T) {
 }
 
 // A team's bucket is connected without choosing what it holds, and a teammate's files wait in it. They go directly when
-// the machine is online and nobody has to approve them, or when a phone sends, which cannot use storage.
+// the machine is online and nobody has to approve them, and a phone, which cannot send into storage, never leaves
+// a request waiting there.
 func TestPostgresTeamStorageHoldsFilesOnlyWhenTheyHaveToWait(t *testing.T) {
 	f := newStoredFixture(t)
 	buckets := teambucket.New(f.db, "test-bucket-custody-key")
@@ -174,4 +175,10 @@ func TestPostgresTeamStorageHoldsFilesOnlyWhenTheyHaveToWait(t *testing.T) {
 	send("online, to be approved", f.source, true, false, true, "pending")
 	send("online, accepted automatically", f.source, true, true, false, "approved")
 	send("online, from a phone", phone, true, false, false, "pending")
+	f.exec(`UPDATE paperboat.user_machines SET state='offline',online=false WHERE id=$1`, f.destination)
+	in := f.input()
+	in.SourceMachineID = phone
+	if _, err := f.s.Create(f.ctx, in); err != ErrOffline {
+		t.Errorf("offline, from a phone: %v, want ErrOffline", err)
+	}
 }
