@@ -398,7 +398,7 @@ try {
           /Model Google Pixel 6a/.test(phoneText) &&
             /OS Android 16/.test(phoneText) &&
             /Version 1\.4\.0/.test(phoneText) &&
-            /Files waiting 2 files \(3\.\d MB\) on apple/.test(phoneText) &&
+            /Transfers 2 files to Pixel 6a 3\.\d MB · Waiting on apple/.test(phoneText) &&
             /Machine ID mach_9/.test(phoneText) &&
             /Remove machine/.test(phoneText) &&
             !/Network|Terminals|Tunnels|Edge/.test(phoneText),

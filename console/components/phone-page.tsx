@@ -4,13 +4,13 @@ import { CheckIcon, CircleNotchIcon, PencilSimpleIcon, XIcon } from "@phosphor-i
 import { useRouter } from "next/navigation"
 import { useOwnerName } from "@/lib/api"
 import { addressTips, phoneAddress } from "@/lib/machine-addresses"
-import { phoneSystem, waitingFiles, type PhoneMachine } from "@/lib/phones"
-import { formatBytes } from "@/lib/format"
+import { phoneSystem, type PhoneMachine } from "@/lib/phones"
 import { useShellState } from "@/lib/use-shell-state"
 import { PhoneDot, RemovePhone, useRenamePhone } from "@/components/phone-rows"
 import { Detail } from "@/components/detail"
 import { DeviceIcon } from "@/components/device-icon"
 import { SendFilesButton } from "@/components/files/file-dialogs"
+import { Transfers } from "@/components/files/transfers"
 import { InfoTip } from "@/components/info-tip"
 import { DangerRow, DangerZone, SectionHeading } from "@/components/section"
 import { Time } from "@/components/time"
@@ -84,23 +84,11 @@ export function PhonePage({ phone }: { phone: PhoneMachine }) {
         {(phone.online || phone.last_seen_at) && (
           <Detail label="Last seen">{phone.online ? "Connected" : <Time iso={phone.last_seen_at!} relative />}</Detail>
         )}
-        {phone.phone.waiting_files > 0 && (
-          <Detail label="Files waiting">
-            <span className="inline-flex max-w-full items-center gap-1.5">
-              <span className="truncate">
-                {waitingFiles(phone)} ({formatBytes(phone.phone.waiting_bytes)}) on {phone.phone.waiting_on.join(", ")}
-              </span>
-              <InfoTip label="About waiting files">
-                They arrive by themselves while the machine that holds them is online. If they do not, open Paperboat on{" "}
-                {phone.alias}.
-              </InfoTip>
-            </span>
-          </Detail>
-        )}
         <Detail label="Machine ID" mono copy={phone.id}>
           {phone.id}
         </Detail>
       </Details>
+      <Transfers scope={phone.id} />
       <DangerZone>
         <DangerRow
           title="Remove machine"
