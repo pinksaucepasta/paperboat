@@ -52,7 +52,10 @@ try {
       heights.join(" | "),
     )
     if (width < 640) {
-      const get = await page.getByRole("link", { name: /^Download (?!all$)/ }).first().boundingBox()
+      const get = await page
+        .getByRole("link", { name: /^Download (?!all$)/ })
+        .first()
+        .boundingBox()
       pass(`${view}: a file's download icon is a full touch target`, get.width >= 44 && get.height >= 44)
     }
     const all = page.getByRole("link", { name: "Download all", exact: true })
