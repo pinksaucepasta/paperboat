@@ -145,7 +145,6 @@ func TestPrivateTCPProxyCarriesTheOwningUser(t *testing.T) {
 func TestPrivateTCPProxyServesTheOwnerDuringASlowLookup(t *testing.T) {
 	var dials, lookups atomic.Int32
 	release := make(chan struct{})
-	defer close(release)
 	proxy := startTCPPeerProxy(t, func(net.Conn) (uint32, error) {
 		if lookups.Add(1) == 1 {
 			<-release
@@ -158,6 +157,15 @@ func TestPrivateTCPProxyServesTheOwnerDuringASlowLookup(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stuck.Close()
+	// The released lookup refuses and reports to the process-wide fault observer. Its close comes after the report:
+	// wait for it, or the report lands in a later test.
+	defer func() {
+		close(release)
+		_ = stuck.SetReadDeadline(time.Now().Add(5 * time.Second))
+		if _, err := stuck.Read(make([]byte, 1)); errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Error("another user's connection was not closed after its lookup")
+		}
+	}()
 	for lookups.Load() == 0 {
 		time.Sleep(time.Millisecond)
 	}
