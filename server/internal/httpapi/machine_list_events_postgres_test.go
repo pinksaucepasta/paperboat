@@ -27,12 +27,12 @@ func TestMachineListEventsPostgres(t *testing.T) {
 	account := userIDByEmail(t, f.store, email)
 	service := auth.NewService(f.store, audit.NewWriter(f.store), testauth.FakeSignInVerifier{}, []string{"test-session-key"}, true, "https://login.example.test")
 	hub := machineevents.NewHub(f.store.Pool(), f.store.Direct())
+	listening := hub.Watch("account:" + account) // before the listener: its start wakes only who already watches
 	go func() {
 		for f.ctx.Err() == nil {
 			_ = hub.ListenFor(f.ctx, 10*time.Second)
 		}
 	}()
-	listening := hub.Watch("account:" + account)
 	if woken, err := listening.Wait(f.ctx, 10*time.Second); err != nil || !woken {
 		t.Fatalf("the listener never started: %v %v", woken, err)
 	}
