@@ -51,7 +51,7 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
           {
             header: "Time",
             className: "w-36",
-            cellClassName: "text-muted-foreground tabular-nums",
+            cellClassName: "whitespace-nowrap text-muted-foreground tabular-nums",
             bar: "w-24",
             info,
             cell: (flow) => (
@@ -97,7 +97,7 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
           {
             header: "Bytes",
             className: "hidden w-44 text-right lg:table-cell",
-            cellClassName: "tabular-nums",
+            cellClassName: "whitespace-nowrap tabular-nums",
             bar: "w-20",
             cell: (flow) => `${formatBytes(flow.bytes_up)} up, ${formatBytes(flow.bytes_down)} down`,
           },

@@ -8,6 +8,8 @@
 #   shared cli relay edge helper server   one Go module: vet, policy and static analysis, go test -race, and the module's extra suites
 #                                         (LINT_ONLY=1: only gofmt, vet, policy checks and extras; the shards run the tests)
 #   console admin                         bun run check
+#   visual                                RUN=<before>..<after>: every page of console and admin at both commits, and the pixels that differ
+#                                         (tools/web-visual-diff.mjs; PACKAGES=<pattern of page names> narrows it); only when named
 #   smoke                                 the device harness's and quick-update's Python unit tests
 #   policy                                the repository's own checks (tools, deploy, probe, status, migration numbers, domains, doc links)
 #   e2e | e2e-multi                       the end-to-end core / three server instances
@@ -346,6 +348,22 @@ console_browser() { # against stub servers, no real one
   SHOTS=/tmp/ci-output/shots in_dir console timeout 600 node scripts/check-shared-page.mjs # the page is made by cli's Go code
 }
 
+visual_job() { # RUN=<before>..<after>: console and admin of two commits photographed against the same stubs (tools/web-visual-diff.mjs)
+  local before=${RUN%%..*} after=${RUN##*..} side app dir=/tmp/visual pids=() pid
+  { [ -n "$RUN" ] && [ "$before" != "$RUN" ]; } || { echo "visual: name the commits: -run <before>..<after>" >&2; return 2; }
+  install_bun console; [ -z "${CIRCLECI:-}" ] || install_go # the console's WASM builds need Go
+  step "chromium" && install_chromium && check npm install --prefix /tmp/pw pngjs@7.0.0
+  check bun install --frozen-lockfile # the page lists and stubs are this commit's
+  for side in before after; do
+    step "build $side (${!side})"
+    git worktree add --detach "$dir/$side" "${!side:-HEAD}" || { failed=1; return; }
+    (cd "$dir/$side" && bun install --frozen-lockfile) || { failed=1; return; }
+    for app in console admin; do (cd "$dir/$side/$app" && bun run build) >"/tmp/ci-output/build-$side-$app.log" 2>&1 & pids+=($!); done
+    for pid in "${pids[@]}"; do wait "$pid" || { tail -n 40 /tmp/ci-output/build-"$side"-*.log; failed=1; return; }; done; pids=()
+  done
+  step "pictures"; PNG_MODULE=/tmp/pw/node_modules/pngjs/lib/png.js ONLY=$PACKAGES check node tools/web-visual-diff.mjs "$dir/before" "$dir/after" /tmp/ci-output/visual
+}
+
 smoke_job() {
   export PATH=/usr/bin:$PATH # the system python3 (the image's pyenv one has no apt packages)
   apt_install sshpass python3-pexpect
@@ -518,6 +536,7 @@ case $job in
   console | admin) bun_module ;;
   core-web) check tools/test-web-images.sh ;; # the core image with both web apps, every page opened against it
   smoke) smoke_job ;;
+  visual) visual_job ;; # two commits' console and admin, pixel by pixel; only when named
   policy) policy_job ;;
   prepush) prepush_job ;;
   e2e | e2e-multi) e2e_job ;;

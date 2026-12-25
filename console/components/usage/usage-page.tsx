@@ -292,7 +292,7 @@ function UsageTable({ perMachine, rows, placeholders }: { perMachine: boolean; r
         {
           header: "Total",
           className: "w-24 text-right",
-          cellClassName: "text-foreground tabular-nums",
+          cellClassName: "whitespace-nowrap text-foreground tabular-nums",
           bar: "w-14",
           cell: (row) => formatBytes(row.up + row.down),
         },

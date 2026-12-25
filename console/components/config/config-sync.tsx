@@ -342,6 +342,7 @@ function MachineTable(props: {
           {
             header: "Last synced",
             className: "hidden w-36 sm:table-cell",
+            cellClassName: "whitespace-nowrap",
             bar: "w-20",
             cell: (environment) =>
               environment.last_successful_sync_at ? (

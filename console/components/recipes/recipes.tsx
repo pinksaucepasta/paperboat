@@ -77,19 +77,21 @@ export function Recipes() {
           {
             header: "Machines",
             className: "w-[24%] sm:w-[18%]",
-            cellClassName: "text-foreground tabular-nums",
+            cellClassName: "whitespace-nowrap text-foreground tabular-nums",
             bar: "w-12",
             cell: (recipe) => `${recipe.machines}${recipe.max_machines ? ` / ${recipe.max_machines}` : ""}`,
           },
           {
             header: "Expires",
             className: "hidden w-[16%] lg:table-cell",
+            cellClassName: "whitespace-nowrap",
             bar: "w-24",
             cell: (recipe) => <Time iso={recipe.expires_at} relative />,
           },
           {
             header: "Last used",
             className: "hidden w-[16%] lg:table-cell",
+            cellClassName: "whitespace-nowrap",
             bar: "w-20",
             cell: (recipe) => (recipe.last_used_at ? <Time iso={recipe.last_used_at} relative /> : "Never"),
           },

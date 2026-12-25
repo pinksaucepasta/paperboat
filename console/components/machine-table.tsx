@@ -325,6 +325,7 @@ function machineColumns({
     {
       header: "Version",
       className: recipeTab ? "hidden w-28 xl:table-cell" : "hidden w-28 lg:table-cell",
+      cellClassName: "whitespace-nowrap",
       bar: "w-20",
       cell: (machine) =>
         isPhone(machine) ? (

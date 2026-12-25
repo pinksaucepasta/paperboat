@@ -244,6 +244,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
     view === "closed" && {
       header: "Ended",
       className: "hidden w-52 sm:table-cell",
+      cellClassName: "whitespace-nowrap",
       bar: "w-24",
       cell: ({ session, time }) => <Ended session={session} time={time} now={now} />,
     },

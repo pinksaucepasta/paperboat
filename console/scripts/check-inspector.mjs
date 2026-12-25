@@ -3,6 +3,7 @@
 // type, copy as curl, replay, edit and replay, a tunnel's other address, capture off, and the phone layout.
 //   ORIGIN=http://127.0.0.1:3171 PW_MODULE=... PW_CHROMIUM=... node scripts/check-inspector.mjs [shots dir]
 import { mkdirSync } from "node:fs"
+import { stubInspector } from "./machine-stub.mjs"
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const origin = process.env.ORIGIN ?? "http://127.0.0.1:3171"
 const shots = process.argv[2]
@@ -11,185 +12,6 @@ let failed = 0
 const pass = (name, ok, note = "") => {
   if (!ok) failed++
   console.log(`${ok ? "PASS" : "FAIL"} ${name}${note ? ` — ${note}` : ""}`)
-}
-
-/** Runs in the worker: the daemon's inspector API over fixed captures (inspectorapi/service.go). */
-function machine() {
-  const now = Date.now()
-  let serial = 0
-  const b64 = (text) => btoa(text)
-  const record = (ago, ms, method, path, status, over = {}) => {
-    const { type = "application/json", request = "", response = "", requestType = "application/json", ...rest } = over
-    const at = now - ago * 1000
-    return {
-      id: `cap_${String(++serial).padStart(3, "0")}`,
-      method,
-      url: `http://localhost:3000${path}`,
-      url_truncated: false,
-      request_headers: {
-        Accept: ["*/*"],
-        "Accept-Encoding": ["gzip, br"],
-        "User-Agent": ["Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/143.0 Safari/537.36"],
-        "X-Forwarded-For": ["203.0.113.24"],
-        "X-Forwarded-Host": ["grafana.tunnel.example.test"],
-        "X-Forwarded-Proto": ["https"],
-        ...(request && { "Content-Type": [requestType], "Content-Length": [String(request.length)] }),
-        ...rest.headers,
-      },
-      response_headers: status ? { "Content-Type": [type], "Cache-Control": ["no-store"], Server: ["app"] } : null,
-      headers_truncated: false,
-      request_body: request,
-      request_body_state: "complete",
-      response_body: response,
-      response_body_state: status ? "complete" : "dropped",
-      response_status: status,
-      error_code: "",
-      state: "complete",
-      request_bytes: request.length,
-      response_bytes: response.length,
-      started_at: new Date(at).toISOString(),
-      ...(status && { responded_at: new Date(at + ms * 0.8).toISOString() }),
-      finished_at: new Date(at + ms).toISOString(),
-      ...rest,
-      headers: undefined,
-    }
-  }
-  const event = JSON.stringify({
-    id: "evt_1042",
-    type: "invoice.paid",
-    data: { customer: "cus_81", amount: 4200, lines: [{ sku: "team", seats: 6 }] },
-  })
-  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
-  const sets = {}
-  const make = () => [
-    ...Array.from({ length: 18 }, (_, i) =>
-      record(900 - i * 30, 12 + ((i * 37) % 90), "GET", `/api/dashboards/${100 + i}`, 200, {
-        response: JSON.stringify({ id: 100 + i, title: `Dashboard ${i}` }),
-      }),
-    ),
-    record(240, 31, "GET", "/assets/app-4f1c9a.js", 200, {
-      type: "text/javascript",
-      response: "export const start = () => {}",
-      response_body_state: "truncated",
-      response_bytes: 482_113,
-    }),
-    record(200, 8, "GET", "/logo.png", 200, {
-      type: "image/png",
-      response: png,
-      response_body_encoding: "base64",
-      response_bytes: 70,
-    }),
-    record(170, 44, "POST", "/login", 302, {
-      request: "user=ada&next=%2Fhome",
-      requestType: "application/x-www-form-urlencoded",
-    }),
-    record(130, 6, "GET", "/favicon.ico", 404, { type: "text/plain", response: "not found" }),
-    record(110, 900_000, "GET", "/events", 200, {
-      type: "text/event-stream",
-      response: "data: one\n\n",
-      response_body_state: "truncated",
-      cut: true,
-    }),
-    record(100, 2140, "GET", "/api/reports?range=30d&format=csv", 200, {
-      type: "text/csv",
-      response: "day,visits\n2026-12-01,412\n2026-12-02,398\n",
-    }),
-    record(80, 3, "GET", "/socket", 101, {
-      type: "",
-      response_body_state: "unsupported",
-      replay_ineligible: "stream_unsupported",
-    }),
-    record(60, 4, "GET", "/api/health", 0, { error_code: "origin_refused" }),
-    record(30, 512, "POST", "/hooks/billing", 500, {
-      request: event,
-      response: '{"error":"no such customer","trace":["billing.apply","store.find"]}',
-      headers: { "X-Signature": ["t=1766400000,v1=5f2b"] },
-    }),
-    record(5, 38, "POST", "/hooks/billing", 200, {
-      request: event,
-      response: '{"ok":true}',
-      headers: { "X-Signature": ["t=1766400060,v1=91ac"] },
-    }),
-  ]
-  const setOf = (route) =>
-    (sets[route] ??= { records: route === "r2" ? [] : make(), enabled: route !== "r2", bodies: route !== "r2" })
-  const reply = (status, body) => ({ result: { status, body } })
-  const inspector = ({ method, path, query, body }) => {
-    const set = setOf(query?.route ?? body?.route_id)
-    if (path.endsWith("/policy")) {
-      Object.assign(set, { enabled: body.enabled, bodies: body.capture_request_body })
-      return reply(200, {})
-    }
-    if (path.endsWith("/replay")) {
-      const from = set.records.find((each) => each.id === body.capture_id)
-      if (body.edit?.path?.startsWith("/outside"))
-        return reply(400, { code: "invalid_inspector_request", reason: "edit_path_outside" })
-      const next = {
-        ...record(0, 21, body.edit?.method ?? from.method, body.edit?.path ?? new URL(from.url).pathname, 200, {
-          request: body.edit?.body ?? from.request_body,
-          response: '{"ok":true}',
-        }),
-        replay_of: from.id,
-      }
-      for (const [name, values] of Object.entries(body.edit?.headers ?? {})) next.request_headers[name] = values
-      next.started_at = new Date().toISOString()
-      next.finished_at = new Date(Date.now() + 21).toISOString()
-      set.records.push(next)
-      return reply(200, { replay_record_id: next.id, response_status: 200 })
-    }
-    if (method === "DELETE") {
-      set.records = []
-      return reply(200, {})
-    }
-    if (path.endsWith("/records")) {
-      const from = query.cursor ? set.records.findIndex((each) => each.id === query.cursor) + 1 : 0
-      const open =
-        set.enabled && set.records.length
-          ? [
-              {
-                id: "open_1",
-                method: "GET",
-                url: "http://localhost:3000/api/live",
-                started_at: new Date(now - 12_000).toISOString(),
-              },
-            ]
-          : []
-      return reply(200, {
-        records: set.records.slice(from),
-        next_cursor: "",
-        open,
-        missed: 0,
-        enabled: set.enabled,
-        bodies: set.bodies,
-        raw: set.bodies,
-      })
-    }
-    return reply(
-      200,
-      set.records.find((each) => path.endsWith(each.id)),
-    )
-  }
-  const methods = {
-    ready: () => true,
-    createIdentity: () => ({ id: "identity", public_key_sha256: b64("key") }),
-    inspectRoot: () => ({ root_key_id: "root", fingerprint: "0".repeat(64) }),
-    connect: () => ({ id: "connection" }),
-    inspectorRequest: (_, payload) => inspector(payload),
-  }
-  self.onmessage = ({ data }) => {
-    if (data.type !== "call") return
-    self.postMessage({ type: "result", id: data.id, value: methods[data.method]?.(...data.args) })
-    if (data.method === "connect")
-      setTimeout(
-        () =>
-          self.postMessage({
-            type: "events",
-            callbackID: data.callbackID,
-            batch: { id: 1, events: [{ type: "state", connection_id: "connection", state: "connected" }] },
-          }),
-        20,
-      )
-  }
 }
 
 const views = [
@@ -210,31 +32,9 @@ const check = async ({ name: view, ...device }, colorScheme) => {
     { name: "pb-dev-session", value: "rows", url: origin },
     { name: "pb-workspace", value: "personal", url: origin },
   ])
-  await context.route("**/terminal/browser-terminal-worker.js*", (route) =>
-    route.fulfill({ contentType: "text/javascript", body: `(${machine})()` }),
-  )
-  const expires_at = new Date(Date.now() + 3_600_000).toISOString()
   let owner = "m1"
   const asked = []
-  await context.route("**/api/v1/inspector/**", (route) => {
-    const path = new URL(route.request().url()).pathname
-    const body = route.request().postDataJSON?.() ?? {}
-    if (path.endsWith("/credentials")) asked.push(body)
-    const data = path.endsWith("/browser-ticket")
-      ? {
-          role: "inspector",
-          machine_id: owner,
-          stream_url: "wss://edge.example.test/inspector",
-          subprotocols: ["paperboat.browser-terminal.e2ee.v1", "pb-ticket.check"],
-          owner_account_id: "acct",
-          root_public_key: "key",
-          root_fingerprint: "0".repeat(64),
-          root_key_id: "root",
-          expires_at,
-        }
-      : { credential_id: `cred_${asked.length}`, token: "check", expires_at }
-    return route.fulfill({ contentType: "application/json", body: JSON.stringify({ data }) })
-  })
+  await stubInspector(context, { asked, owner: () => owner })
   const page = await context.newPage()
   page.setDefaultTimeout(20_000)
   const problems = []

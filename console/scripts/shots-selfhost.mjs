@@ -7,7 +7,8 @@ const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const origin = process.env.ORIGIN ?? "http://127.0.0.1:3171"
 const out = process.argv[2] ?? "shots"
 const wanted = process.argv[3] ?? ""
-mkdirSync(out, { recursive: true })
+const main = process.argv[1]?.endsWith("/shots-selfhost.mjs") // tools/web-visual-diff.mjs takes only the list
+if (main) mkdirSync(out, { recursive: true })
 
 const press = (name) => async (p) => {
   await p.getByRole("button", { name, exact: true }).first().click()
@@ -29,7 +30,7 @@ const all =
 
 const linkOf = (name) => (p) => p.getByRole("dialog", { name }).getByRole("button", { name: "Done" }).waitFor()
 /** Name, path, what to do before the picture, whether nobody is signed in, the workspace, and the stub (a server without mail). */
-const pages = [
+export const pages = [
   ["login", "/login", undefined, true],
   ["login-signup", "/login", press("Create account"), true],
   ["login-forgot", "/login", press("Forgot password?"), true],
@@ -223,61 +224,68 @@ const looks = [
   ["phone-light", { viewport: { width: 390, height: 844 }, colorScheme: "light" }],
 ]
 
-const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM })
-let bad = 0
-for (const [look, options] of looks) {
-  for (const [title, path, act, signedOut, workspace, stub = "selfhost"] of pages) {
-    const name = `${title}-${look}`
-    if (!name.includes(wanted)) continue
-    const context = await browser.newContext({ ...options, reducedMotion: "reduce", timezoneId: process.env.TZ })
-    context.setDefaultTimeout(15_000)
-    const cookies = [
-      { name: "pb-stub", value: stub, url: origin },
-      ...(signedOut
-        ? []
-        : [
-            { name: "pb-dev-session", value: "rows", url: origin },
-            { name: "pb-workspace", value: workspace ?? "personal", url: origin },
-          ]),
-    ]
-    await context.addCookies(cookies)
-    const page = await context.newPage()
-    const note = (text) => {
-      bad++
-      console.log(name, text)
-    }
-    page.on("pageerror", (e) => note(`page error: ${e.message.slice(0, 200)}`))
-    page.on("console", (m) => {
-      if (m.type() === "error" && !/Failed to load resource/.test(m.text())) note(`console: ${m.text().slice(0, 300)}`)
-    })
-    try {
-      await page.goto(origin + path)
-      await page.waitForLoadState("networkidle").catch(() => {})
-      // With data, not placeholders.
-      const loaded = () =>
-        page
-          .waitForFunction(() => !document.querySelector('[data-slot="skeleton"], [data-state="loading"]'), undefined, {
-            timeout: 30_000,
-          })
-          .catch(() => note("still loading"))
-      await loaded()
-      await act?.(page)
-      if (act) await loaded()
-    } catch (e) {
-      note(`step failed: ${String(e.message).split("\n")[0]}`)
-    }
-    await page.waitForTimeout(500)
-    const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
-    if (wide > 0) note(`is ${wide}px wider than the window`)
-    if (
-      await page.evaluate(() =>
-        [...document.querySelectorAll("[data-mfa-enroll] button span")].some((el) => el.scrollWidth > el.clientWidth),
+if (main) {
+  const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM })
+  let bad = 0
+  for (const [look, options] of looks) {
+    for (const [title, path, act, signedOut, workspace, stub = "selfhost"] of pages) {
+      const name = `${title}-${look}`
+      if (!name.includes(wanted)) continue
+      const context = await browser.newContext({ ...options, reducedMotion: "reduce", timezoneId: process.env.TZ })
+      context.setDefaultTimeout(15_000)
+      const cookies = [
+        { name: "pb-stub", value: stub, url: origin },
+        ...(signedOut
+          ? []
+          : [
+              { name: "pb-dev-session", value: "rows", url: origin },
+              { name: "pb-workspace", value: workspace ?? "personal", url: origin },
+            ]),
+      ]
+      await context.addCookies(cookies)
+      const page = await context.newPage()
+      const note = (text) => {
+        bad++
+        console.log(name, text)
+      }
+      page.on("pageerror", (e) => note(`page error: ${e.message.slice(0, 200)}`))
+      page.on("console", (m) => {
+        if (m.type() === "error" && !/Failed to load resource/.test(m.text()))
+          note(`console: ${m.text().slice(0, 300)}`)
+      })
+      try {
+        await page.goto(origin + path)
+        await page.waitForLoadState("networkidle").catch(() => {})
+        // With data, not placeholders.
+        const loaded = () =>
+          page
+            .waitForFunction(
+              () => !document.querySelector('[data-slot="skeleton"], [data-state="loading"]'),
+              undefined,
+              {
+                timeout: 30_000,
+              },
+            )
+            .catch(() => note("still loading"))
+        await loaded()
+        await act?.(page)
+        if (act) await loaded()
+      } catch (e) {
+        note(`step failed: ${String(e.message).split("\n")[0]}`)
+      }
+      await page.waitForTimeout(500)
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+      if (wide > 0) note(`is ${wide}px wider than the window`)
+      if (
+        await page.evaluate(() =>
+          [...document.querySelectorAll("[data-mfa-enroll] button span")].some((el) => el.scrollWidth > el.clientWidth),
+        )
       )
-    )
-      note("the authenticator's key is cut")
-    await page.screenshot({ path: `${out}/${name}.png`, fullPage: !act })
-    await context.close()
+        note("the authenticator's key is cut")
+      await page.screenshot({ path: `${out}/${name}.png`, fullPage: !act })
+      await context.close()
+    }
   }
+  await browser.close()
+  console.log(bad === 0 ? "no errors" : `${bad} problems`)
 }
-await browser.close()
-console.log(bad === 0 ? "no errors" : `${bad} problems`)

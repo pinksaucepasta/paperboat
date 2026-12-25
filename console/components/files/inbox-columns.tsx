@@ -151,13 +151,14 @@ export function inboxColumns(options: Options): Column<Row>[] {
     {
       header: "Size",
       className: "hidden w-[10%] text-right sm:table-cell",
-      cellClassName: "tabular-nums",
+      cellClassName: "whitespace-nowrap tabular-nums",
       bar: "w-12",
       cell: (row) => (row.note ? row.note === "loading" && <Skeleton className="ml-auto h-3 w-12" /> : row.size),
     },
     {
       header: "Received",
       className: "hidden w-[16%] sm:table-cell",
+      cellClassName: "whitespace-nowrap",
       bar: "w-24",
       cell: (row) =>
         row.note ? (
