@@ -17,6 +17,9 @@ type Layout = { name: string; renamed: boolean; order: number[]; headers: number
 const folders = new WeakMap<object, { name: string; members: Member[] }>()
 /** Whether a file to upload is a packed folder. */
 export const isFolder = (file: object) => folders.has(file)
+/** The bytes of a file, or of a packed folder's files without the tar around them: what the server's limits count. */
+export const contentSize = (file: { size: number }) =>
+  folders.get(file)?.members.reduce((sum, member) => sum + (member.file?.size ?? 0), 0) ?? file.size
 
 /** "3 files", "1 folder", or "3 items" when there are both. */
 export function countItems(items: (File | { folder?: boolean })[]) {

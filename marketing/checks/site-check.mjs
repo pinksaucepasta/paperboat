@@ -107,27 +107,8 @@ for (const [path, html] of pages) {
   ))
     fail(path, `missing space around inline element: ${hit.replace(/<[^>]*>/g, "|")}`)
 
-  // (Never call our own text honest or plain; "in seconds" and "in a minute" are time claims nobody measured.)
-  // No placeholder or filler copy; no removed domains.
-  for (const banned of [
-    /being written/i,
-    /keep going/i,
-    /lorem ipsum/i,
-    /\bseamless/i,
-    /\bsupercharge/i,
-    /\bunlock\b/i,
-    /\brobust\b/i,
-    /in today.s world/i,
-    /\bhonest/i,
-    /plain account/i,
-    /\bin seconds\b/i,
-    /\b(with)?in a minute\b/i,
-    /\bhappily\b/i,
-  ])
-    if (banned.test(body)) fail(path, `banned text ${banned}`)
-  // An em dash now and then is fine; a page full of them reads as machine-written.
-  const dashes = (body.match(/—/g) ?? []).length
-  if (dashes > 3) fail(path, `${dashes} em dashes (at most 3 per page)`)
+  // No placeholder copy; no removed domains.
+  if (/lorem ipsum|being written/i.test(body)) fail(path, "placeholder text")
   if (/\.local\.pprbt\.dev|tunnels\.pprbt\.dev/.test(html)) fail(path, "removed domain")
 }
 

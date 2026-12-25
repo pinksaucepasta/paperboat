@@ -36,6 +36,9 @@ func TestClientConfigurationPublishesDashboardURLs(t *testing.T) {
 	if !slices.Equal(response.Data.Features, []string{"mail"}) {
 		t.Fatalf("features=%q", response.Data.Features)
 	}
+	if response.Data.SharedFileMaxBytes != cfg.Tunnel.SharedFileMaxBytes || response.Data.SharedFileMaxBytes == 0 {
+		t.Fatalf("shared_file_max_bytes=%d", response.Data.SharedFileMaxBytes)
+	}
 	if response.Data.Version != "1" {
 		t.Fatalf("version=%q", response.Data.Version)
 	}

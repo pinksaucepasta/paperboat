@@ -3,8 +3,8 @@
 import { FileIcon, FolderIcon, UploadSimpleIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
-import { useMachines, useWorkspace, type Machine } from "@/lib/api"
-import { inboxNames, shareInboxFiles, pickHost, shareNewFiles, type InboxFile } from "@/lib/files"
+import { clientConfigQuery, useApiQuery, useMachines, useWorkspace, type Machine } from "@/lib/api"
+import { inboxNames, shareInboxFiles, sharedTooLarge, pickHost, shareNewFiles, type InboxFile } from "@/lib/files"
 import { formatBytes } from "@/lib/format"
 import { opensInBrowser } from "@/lib/tunnels"
 import { Choice } from "@/components/choice"
@@ -221,9 +221,12 @@ function InboxBody({
   const [first, ...more] = source.files
   const listed = more.length > 0 || Boolean(first.folder)
   const opens = listed || opensInBrowser({ name: first.name, type: "" })
+  const maxBytes = useApiQuery(clientConfigQuery).data?.shared_file_max_bytes
   const share = useMutation({
-    mutationFn: () =>
-      shareInboxFiles(
+    mutationFn: async () => {
+      const tooLarge = sharedTooLarge(source.files, maxBytes)
+      if (tooLarge) throw new Error(tooLarge)
+      return shareInboxFiles(
         source.machine.id,
         source.files.map((file) => file.id),
         {
@@ -231,7 +234,8 @@ function InboxBody({
           hours: settings.hours,
           workspace: workspace?.id ?? "personal",
         },
-      ),
+      )
+    },
     onSuccess: (id) =>
       onShared({
         id,
@@ -290,9 +294,12 @@ function UploadBody({
   const [progress, setProgress] = useState(0)
   const [error, setError] = useState<Error>()
   const cancel = useRef<() => void>(undefined)
+  const maxBytes = useApiQuery(clientConfigQuery).data?.shared_file_max_bytes
 
   const start = (next: File[]) => {
     if (!destination) return
+    const tooLarge = sharedTooLarge(next, maxBytes)
+    if (tooLarge) return setError(new Error(tooLarge))
     setFiles(next)
     setError(undefined)
     setProgress(0)

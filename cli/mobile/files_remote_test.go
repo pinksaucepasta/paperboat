@@ -843,6 +843,8 @@ func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 			}
 			w.WriteHeader(http.StatusAccepted)
 			_, _ = io.WriteString(w, `{"data":{"schema":"paperboat.tunnel/v1","kind":"operation","id":"op_01","resource_kind":"tunnel","resource_id":"prv_01","phase":"connecting","state":"running","progress":1,"retrying":false,"correlation_id":"correlation_01","created_at":"2026-08-30T12:00:00Z","updated_at":"2026-08-30T12:00:00Z"}}`)
+		case r.URL.Path == "/v1/client-configuration":
+			_, _ = io.WriteString(w, `{"data":{"version":"1","machines_url":"https://console.example.test/machines","shared_file_max_bytes":2097152}}`)
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/tunnels/prv_01":
 			current := lease
 			if gets.Add(1) > 1 {
@@ -855,12 +857,12 @@ func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
 		}
 	})
-	out := call(t, c, "machines.inboxShare", `{"machineId":"mch_1","fileIds":["0123456789abcdef","fedcba9876543210"],"accessMode":"private","lifetimeHours":8}`)
+	out := call(t, c, "machines.inboxShare", `{"machineId":"mch_1","fileIds":["0123456789abcdef","fedcba9876543210"],"bytes":2097152,"accessMode":"private","lifetimeHours":8}`)
 	if out["url"] != "https://quiet-river-7.tunnel.example.test" || out["accessMode"] != "private" || out["expiresAt"] != deadline.Format(time.RFC3339) || gets.Load() != 2 {
 		t.Fatalf("machines.inboxShare = %v after %d reads", out, gets.Load())
 	}
 	for code, want := range map[string][2]string{
-		"file_too_large":       {"file_too_large", "too large to share as a link"}, // the shared-file cap, not the 2 GiB download cap
+		"file_too_large":       {"file_too_large", "refused"}, // in the server's words: the shared-file cap, not the 2 GiB download cap
 		"machine_offline":      {"machine_offline", "offline"},
 		"insufficient_scope":   {"forbidden", "sign in again"}, // an app signed in before inbox:share
 		"inbox_file_not_found": {"not_found", "removed"},
@@ -875,6 +877,10 @@ func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 		if shown.Code != want[0] || !strings.Contains(shown.Message, want[1]) || strings.Contains(shown.Message, "2 GiB") {
 			t.Errorf("%s = %+v, want %s saying %q", code, shown, want[0], want[1])
 		}
+	}
+	refusal.Store("not_on_this_server") // what the server would say if it were asked
+	if _, err := c.Call("machines.inboxShare", `{"machineId":"mch_1","fileIds":["0123456789abcdef"],"bytes":2097153,"accessMode":"public","lifetimeHours":1}`); err == nil || !strings.Contains(err.Error(), "Up to 2 MB can be shared as one link. Send more with pb send.") {
+		t.Errorf("too large = %v", err)
 	}
 	for _, bad := range []string{
 		`{"machineId":"mch_1","fileIds":["0123456789abcdef","fedcba9876543210"],"accessMode":"public","lifetimeHours":2}`,

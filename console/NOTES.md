@@ -333,6 +333,7 @@ inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps
   (`components/files/folder-rows.ts`), one level per question to the machine, refreshed like the Inbox. Every file and folder
   at any depth has its own id that every call takes, so a nested one is downloaded, shared, sent and deleted like a
   top-level one. A ticked folder stands for all it holds (`lib/inbox-selection.ts`). A folder downloads as a zip.
+  A folder goes to a phone as it does to a computer: uploaded as a tar marked as a directory, with Linux's naming rules.
 - **Share a file (drop.new-style) lives on the Files page.**
   Files has "Share a file" next to Send files and "Share link…" in each Inbox row's menu (`components/files/share-dialog.tsx`,
   one dialog for both); the links are temporary tunnels, so Tunnels keeps listing them. The server stays out of the file's

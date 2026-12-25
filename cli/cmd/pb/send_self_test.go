@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
+	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 )
 
 // `pb send <file> --to <this computer>` copies the file into this computer's own Inbox, where it is
@@ -143,6 +144,8 @@ func selfSendFixture(t *testing.T, answer func(http.ResponseWriter, *http.Reques
 		case "/v1/machines":
 			machine := api.UserMachine{ID: registration.MachineID, Alias: "thiscomputer", OwnerAccount: "user_1", State: "ready", Online: true, Capabilities: api.MachineCapabilities{FileReceive: api.MachineCapability{Configured: true, Observed: true}}}
 			writeAPIData(t, w, map[string]any{"items": []api.UserMachine{machine}, "pagination": api.Pagination{Limit: 200, Total: 1}})
+		case "/v1/client-configuration": // pb share asks how much one link takes
+			writeAPIData(t, w, clientapi.ClientConfiguration{Version: "1", MachinesURL: "https://console.example.test/machines", SharedFileMaxBytes: 1 << 20})
 		case "/v1/team-inbox/requests":
 			writeAPIData(t, w, api.TeamInboxRequest{RequestID: "request_self", Status: "not_required"})
 		default:

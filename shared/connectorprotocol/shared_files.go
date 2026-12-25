@@ -1,6 +1,9 @@
 package connectorprotocol
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 const (
 	// MaxSharedFiles is the most Inbox files and folders one link leads to.
@@ -24,6 +27,12 @@ func SharedFileIDs(address string) []string {
 		seen[id] = true
 	}
 	return ids
+}
+
+// SharedTooLarge is the answer to more bytes than one link takes, in the words of the server, pb and the app; the
+// console has the same sentence (console/lib/files.ts sharedTooLarge).
+func SharedTooLarge(maxBytes int64) string {
+	return fmt.Sprintf("Up to %d MB can be shared as one link. Send more with pb send.", maxBytes>>20)
 }
 
 // ValidOriginAddressSize bounds an origin address: a "file" origin's by its ids, any other to MaxOriginAddressBytes.

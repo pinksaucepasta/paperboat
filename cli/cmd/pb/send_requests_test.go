@@ -135,10 +135,27 @@ func runCounted(t *testing.T, machines []localapi.MachineStatus, answer map[stri
 func runCountedToTheEnd(t *testing.T, machines []localapi.MachineStatus, rounds []int, answer map[string]http.HandlerFunc, args ...string) (names []string, inRow int, all []string, err error) {
 	t.Helper()
 	backend := newCountedServer(t, rounds, answer)
-	_, configPath := localDaemonReadinessTestConfig(t, true)
+	configPath, hostCtx, stop := serveKnownMachines(t, machines, backend.URL, nil)
+	defer stop()
+	command := newRootCommand()
+	command.SetOut(io.Discard)
+	command.SetErr(io.Discard)
+	command.SetArgs(append([]string{"--config", configPath, "--no-customization"}, args...))
+	commandCtx, finish := context.WithTimeout(withMachineBlip(hostCtx, 400*time.Millisecond, 50*time.Millisecond), 10*time.Second)
+	defer finish()
+	commandErr := command.ExecuteContext(commandCtx)
+	names, inRow = backend.before(time.Now())
+	return names, inRow, backend.settled(), commandErr
+}
+
+// serveKnownMachines is the running daemon of a signed-in person (account_me): it holds machines, relays requests to
+// backendURL and hands files to transfers. hostCtx is the context a command finds it with.
+func serveKnownMachines(t *testing.T, machines []localapi.MachineStatus, backendURL string, transfers localapi.FileTransferBroker) (configPath string, hostCtx context.Context, stop func()) {
+	t.Helper()
+	_, configPath = localDaemonReadinessTestConfig(t, true)
 	t.Setenv("PAPERBOAT_TERMINAL_SESSION_ID", "")
-	writeTestProfileOf(t, filepath.Dir(configPath), configPath, backend.URL, config.Account{ID: "account_me"})
-	prepareTestRegistration(t, backend.URL)
+	writeTestProfileOf(t, filepath.Dir(configPath), configPath, backendURL, config.Account{ID: "account_me"})
+	prepareTestRegistration(t, backendURL)
 	paths, err := hostDependenciesOf(t.Context()).daemonPaths()
 	if err != nil {
 		t.Fatal(err)
@@ -151,9 +168,10 @@ func runCountedToTheEnd(t *testing.T, machines []localapi.MachineStatus, rounds 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if serverConfig.ServerRelay, err = localapi.NewServerRelay(backend.URL, http.DefaultTransport); err != nil {
+	if serverConfig.ServerRelay, err = localapi.NewServerRelay(backendURL, http.DefaultTransport); err != nil {
 		t.Fatal(err)
 	}
+	serverConfig.FileTransfers = transfers
 	server, err := localapi.NewServer(serverConfig)
 	if err != nil {
 		t.Fatal(err)
@@ -161,21 +179,12 @@ func runCountedToTheEnd(t *testing.T, machines []localapi.MachineStatus, rounds 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- server.Run(ctx) }()
-	defer stopLocalDaemonReadinessServer(t, cancel, done)
 	waitForCommandSocket(t, paths.SocketPath)
-	command := newRootCommand()
-	command.SetOut(io.Discard)
-	command.SetErr(io.Discard)
-	command.SetArgs(append([]string{"--config", configPath, "--no-customization"}, args...))
 	paths.StateRoot = t.TempDir() // a running service has its state folder; on Windows the tests' own does not exist
-	hostCtx := withHostDependencies(context.Background(), func(d *hostDependencies) {
+	hostCtx = withHostDependencies(context.Background(), func(d *hostDependencies) {
 		d.daemonPaths = func() (localapi.Paths, error) { return paths, nil }
 	})
-	commandCtx, finish := context.WithTimeout(withMachineBlip(hostCtx, 400*time.Millisecond, 50*time.Millisecond), 10*time.Second)
-	defer finish()
-	commandErr := command.ExecuteContext(commandCtx)
-	names, inRow = backend.before(time.Now())
-	return names, inRow, backend.settled(), commandErr
+	return configPath, hostCtx, func() { stopLocalDaemonReadinessServer(t, cancel, done) }
 }
 
 func countedMachine(owner string) localapi.MachineStatus {

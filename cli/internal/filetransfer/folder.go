@@ -122,6 +122,33 @@ func scanFolder(root string, opened *os.Root, rename func(string) string) ([]fol
 	return entries, folder, err
 }
 
+// ContentSize is the bytes of the regular files under absolute paths, reading no file. A path that cannot be read
+// counts 0: Prepare names it afterwards.
+func ContentSize(paths []string) int64 {
+	var total int64
+	for _, path := range paths {
+		info, err := os.Lstat(path)
+		if err == nil && info.Mode()&os.ModeSymlink != 0 {
+			// Followed, as Prepare follows a link given on the command line.
+			if path, err = filepath.EvalSymlinks(path); err == nil {
+				info, err = os.Lstat(path)
+			}
+		}
+		switch {
+		case err != nil:
+		case info.IsDir():
+			if entries, _, err := scanFolder(path, nil, nil); err == nil {
+				for _, entry := range entries {
+					total += entry.size
+				}
+			}
+		case info.Mode().IsRegular():
+			total += info.Size()
+		}
+	}
+	return total
+}
+
 // sentPath is rel with each part renamed for the receiver.
 func sentPath(rel string, rename func(string) string) string {
 	if rename == nil {

@@ -34,7 +34,11 @@ func registerEnvironmentVaultScopeRoutes(mux *http.ServeMux, service environment
 		if !requirePersonalWorkspaceTarget(w, r) {
 			return
 		}
-		allowVaultBodyTime(w)
+		release, ok := admitVaultUpload(w, r, account)
+		if !ok {
+			return
+		}
+		defer release()
 		limitEnvironmentJSON(w, r, environment.MaximumVaultRecordsBodyBytes)
 		var req environment.VaultPersonalScopeStage
 		if !decodeStrictJSON(w, r, &req) {
@@ -99,9 +103,6 @@ func vaultScopePrincipal(w http.ResponseWriter, r *http.Request) (string, bool) 
 	}
 	return p.User.ID, true
 }
-
-// vaultTeamRotateSlot admits one team rotate decode per server process at a time.
-var vaultTeamRotateSlot = make(chan struct{}, 1)
 
 func writeVaultScopeResult(w http.ResponseWriter, r *http.Request, result any, err error) {
 	if expectedHTTPErrorOnly(err, environment.ErrTeamEntitlementRequired) {
@@ -216,15 +217,18 @@ func environmentVaultTeamHandler(service environmentVaultScopesAPI, operation st
 			if !requireTeamWorkspaceTarget(w, r, team) {
 				return
 			}
-			// A 10,000-member rotate is up to ~84 MiB: admit one at a time to bound decode memory.
-			allowVaultBodyTime(w)
-			limitEnvironmentJSON(w, r, int64(environment.MaximumVaultTeamRotateBodyBytes()))
-			select {
-			case vaultTeamRotateSlot <- struct{}{}:
-				defer func() { <-vaultTeamRotateSlot }()
-			case <-r.Context().Done():
+			// The body may be as large as this team's own members need, and only a member may send it.
+			state, stateErr := service.GetVaultTeam(r.Context(), account, team)
+			if stateErr != nil {
+				writeVaultScopeResult(w, r, out, stateErr)
 				return
 			}
+			release, ok := admitVaultUpload(w, r, account)
+			if !ok {
+				return
+			}
+			defer release()
+			limitEnvironmentJSON(w, r, int64(environment.MaximumVaultTeamRotateBodyBytes(len(state.Members))))
 			var req environment.VaultTeamRotate
 			if !decodeStrictJSON(w, r, &req) {
 				return

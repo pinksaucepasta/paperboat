@@ -399,7 +399,7 @@ void main() {
     expect(find.text('Share 2 files and folders'), findsOneWidget);
     await tester.tap(find.text('Create link'));
     await settle(tester);
-    expect(core.calls, contains('machines.inboxShare m1 d1,f2 public 24'));
+    expect(core.calls, contains('machines.inboxShare m1 d1,f2 12 public 24'));
   });
 
   testWidgets('the machine sends selected files to another one', (
@@ -606,7 +606,7 @@ void main() {
     await tester.tap(find.text('In 8 hours'));
     await tester.tap(find.text('Create link'));
     await settle(tester);
-    expect(core.calls, contains('machines.inboxShare m1 f1 private 8'));
+    expect(core.calls, contains('machines.inboxShare m1 f1 2048 private 8'));
     expect(find.text('https://share.example.test/f/f1'), findsOneWidget);
     // The link sits in a read-only field with its copy button inside; no Done, and the line says who and until when.
     final dialog = find.byType(AlertDialog);
