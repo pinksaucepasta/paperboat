@@ -339,7 +339,12 @@ class _PickerState extends State<_Picker> {
         children: [
           if (note != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x2),
+              padding: const EdgeInsets.fromLTRB(
+                Space.x4,
+                0,
+                Space.x4,
+                Space.x2,
+              ),
               child: Semantics(
                 liveRegion: true,
                 child: Text(

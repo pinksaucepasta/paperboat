@@ -135,16 +135,16 @@ func ended(t *testing.T, p *eventPlatform, ids ...string) map[string]string {
 }
 
 const (
-	nasKeeps = `{"holders":[{"machine_id":"mch_team","name":"team-host","kind":"team"},{"machine_id":"mch_1","name":"nas","kind":"own"}],"stored":false,"not_allowed":false}`
-	stored   = `{"holders":[],"stored":true,"not_allowed":false}`
-	nobody   = `{"holders":[],"stored":false,"not_allowed":false}`
-	refused  = `{"holders":[],"stored":false,"not_allowed":true}`
+	nasKeeps        = `{"holders":[{"machine_id":"mch_team","name":"team-host","kind":"team"},{"machine_id":"mch_1","name":"nas","kind":"own"}],"stored":false,"not_allowed":false}`
+	storageKeeps    = `{"holders":[],"stored":true,"not_allowed":false}`
+	nobodyKeepsThem = `{"holders":[],"stored":false,"not_allowed":false}`
+	policyRefuses   = `{"holders":[],"stored":false,"not_allowed":true}`
 )
 
 // The files travel to an online machine of the account once; it sends them on, to storage or a machine that keeps them, and
 // drops its copy with the last send. A send that failed is retried without uploading again.
 func TestSendLaterUploadsOnceAndRetries(t *testing.T) {
-	l := &laterWorld{machines: teamHost + "," + offlineHost + "," + ownHost, fail: "mch_new", holders: map[string]string{"mch_off": nasKeeps, "mch_new": stored}}
+	l := &laterWorld{machines: teamHost + "," + offlineHost + "," + ownHost, fail: "mch_new", holders: map[string]string{"mch_off": nasKeeps, "mch_new": storageKeeps}}
 	c, p := l.start(t)
 	ids := l.send(t, c)
 	got := ended(t, p, ids...)
@@ -172,9 +172,9 @@ func TestSendLaterUploadsOnceAndRetries(t *testing.T) {
 
 func TestSendLaterSaysWhyNothingKeepsTheFiles(t *testing.T) {
 	for name, tc := range map[string]struct{ machines, holders, laptop, pi string }{
-		"no machine is on": {offlineHost + "," + startingHost, nobody, "laptop is offline, and no machine that is on can keep the files.", "Paperboat is starting on pi, and no machine that is on can keep the files."},
-		"nobody may keep":  {ownHost, nobody, "Turn on a machine signed in to pb, or send when laptop is back.", "Turn on a machine signed in to pb, or send when pi is ready."},
-		"the policy":       {ownHost, refused, "laptop is offline, and the team’s policy (hold_files)", "Paperboat is starting on pi, and the team’s policy (hold_files)"},
+		"no machine is on": {offlineHost + "," + startingHost, nobodyKeepsThem, "laptop is offline, and no machine that is on can keep the files.", "Paperboat is starting on pi, and no machine that is on can keep the files."},
+		"nobody may keep":  {ownHost, nobodyKeepsThem, "Turn on a machine signed in to pb, or send when laptop is back.", "Turn on a machine signed in to pb, or send when pi is ready."},
+		"the policy":       {ownHost, policyRefuses, "laptop is offline, and the team’s policy (hold_files)", "Paperboat is starting on pi, and the team’s policy (hold_files)"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			l := &laterWorld{machines: tc.machines, holders: map[string]string{"mch_off": tc.holders, "mch_new": tc.holders}}
@@ -189,7 +189,7 @@ func TestSendLaterSaysWhyNothingKeepsTheFiles(t *testing.T) {
 }
 
 func TestFilesKeepers(t *testing.T) {
-	l := &laterWorld{machines: ownHost, holders: map[string]string{"mch_off": nasKeeps, "mch_new": refused}}
+	l := &laterWorld{machines: ownHost, holders: map[string]string{"mch_off": nasKeeps, "mch_new": policyRefuses}}
 	c, _ := l.start(t)
 	keepers := call(t, c, "files.keepers", `{"machineIds":["mch_off","mch_new"]}`)["keepers"].([]any)
 	first, second := keepers[0].(map[string]any), keepers[1].(map[string]any)

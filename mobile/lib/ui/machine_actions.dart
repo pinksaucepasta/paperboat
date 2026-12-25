@@ -128,10 +128,7 @@ Future<void> startSendingToAll(
       if (m.filesReady) ([m.alias], () => model.send(m, files)),
     // Together: the files go to the machine that sends them on once.
     if (later.isNotEmpty)
-      (
-        [for (final m in later) m.alias],
-        () => model.sendLater(later, files),
-      ),
+      ([for (final m in later) m.alias], () => model.sendLater(later, files)),
     for (final p in phones) ([p.name], () => model.sendToPhone(p, files)),
   ];
   final refused = <String>[];

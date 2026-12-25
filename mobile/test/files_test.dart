@@ -274,6 +274,8 @@ void main() {
     expect(find.text('Send 2 items to'), findsOneWidget);
     await tester.tap(find.text('nas'));
     await settle(tester);
+    await tester.tap(find.text('Send to nas'));
+    await settle(tester);
     expect(core.calls, contains('files.send m1'));
   });
 
@@ -340,7 +342,8 @@ void main() {
   });
 
   testWidgets('files wait for computers that take none now', (tester) async {
-    final core = FakeCore();
+    final core = FakeCore()
+      ..onMachines = () async => MachineList([nas, laptop, desk, pi]);
     await pumpApp(tester, core);
     await openFiles(tester);
     await tester.tap(find.text('Send files'));
@@ -370,7 +373,7 @@ void main() {
     await settle(tester);
     expect(core.calls.where((c) => c.startsWith('files.send')), [
       'files.send m1',
-      'files.sendLater m2 m4',
+      'files.sendLater m4 m2',
     ]);
     expect(find.text('Sending to 3 machines'), findsOneWidget);
   });
@@ -420,6 +423,8 @@ void main() {
     await pumpApp(tester, core);
     await openFiles(tester);
     await tester.tap(find.text('Send files'));
+    await settle(tester);
+    await tester.tap(find.text('Choose files'));
     await settle(tester);
     expect(find.text('Choose a machine'), findsOneWidget);
     expect(find.text('Add all 3'), findsOneWidget);
@@ -564,7 +569,10 @@ void main() {
       await openFiles(tester);
       expect(find.text('No machine can receive files'), findsOneWidget);
       expect(
-        find.text('Turn it on and connect it to the internet, then try again.'),
+        find.text(
+          'No machine that is on can keep the files. Turn on a machine '
+          'signed in to pb, or send when laptop is back.',
+        ),
         findsOneWidget,
       );
       expect(

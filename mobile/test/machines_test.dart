@@ -740,9 +740,7 @@ void main() {
     );
   });
 
-  testWidgets('a machine whose Paperboat is starting says so', (
-    tester,
-  ) async {
+  testWidgets('a machine whose Paperboat is starting says so', (tester) async {
     final core = FakeCore()..onMachines = () async => MachineList([pi]);
     await pumpApp(tester, core);
     await tester.tap(find.text('pi'));
@@ -750,10 +748,7 @@ void main() {
     expect(find.text('New terminal'), findsOneWidget);
     await tester.tap(find.byTooltip('Send files'));
     await settle(tester);
-    expect(
-      find.text('Paperboat is starting on pi'),
-      findsOneWidget,
-    );
+    expect(find.text('Paperboat is starting on pi'), findsOneWidget);
     expect(find.textContaining('Try again in a moment.'), findsOneWidget);
   });
 
