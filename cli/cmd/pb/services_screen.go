@@ -405,7 +405,11 @@ func neighborItems(found api.Discovered) []selector.Item {
 		if len(n.Names) > 0 {
 			title, ip = n.Names[0], n.IP
 		}
-		items = append(items, selector.Item{ID: n.IP, Title: title, Description: facts(ip, n.Vendor), Search: n.MAC})
+		ports := announcedPorts(n)
+		if ports != "" {
+			ports = "ports " + ports
+		}
+		items = append(items, selector.Item{ID: n.IP, Title: title, Description: facts(ip, n.Vendor, ports, n.MAC)})
 	}
 	return items
 }
