@@ -24,7 +24,7 @@ import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
 import { DangerRow, DangerZone, SectionHeading } from "@/components/section"
-import { EmptySkeleton, TableRowsSkeleton } from "@/components/skeletons"
+import { EmptySkeleton } from "@/components/skeletons"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -33,8 +33,8 @@ import { Input } from "@/components/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
-import { ListHead, ListTable } from "@/components/list-table"
 import { PageTitle } from "@/components/page-main"
+import { Table } from "@/components/data-table"
 
 const useNamedVaults = (workspace: Workspace | undefined) =>
   useApiQuery({
@@ -85,31 +85,27 @@ export function VaultList() {
             }}
             action={create}
           />
-          <ListTable>
-            <ListHead>
-              <th>Name</th>
-              <th>Read by</th>
-            </ListHead>
-            <tbody className="divide-y divide-divider border-b border-divider">
-              {!vaults.data ? (
-                <TableRowsSkeleton rows={lastRows ?? 3} columns={[{ bar: "w-32" }, { bar: "w-28" }]} />
-              ) : (
-                vaults.data.map((vault) => (
-                  <tr key={vault.name} className="relative transition-colors hover:bg-surface [&>td]:h-14 [&>td]:px-3">
-                    <td>
-                      <Link
-                        href={vaultHref(vault.name)}
-                        className="block truncate font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
-                      >
-                        {vault.name}
-                      </Link>
-                    </td>
-                    <td className="truncate text-muted-foreground">{vault.recipes.join(", ") || "No recipe"}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </ListTable>
+          <Table
+            lastLine
+            items={vaults.data}
+            rowKey={(vault) => vault.name}
+            placeholders={lastRows ?? 3}
+            columns={[
+              {
+                header: "Name",
+                bar: "w-32",
+                cell: (vault) => (
+                  <Link
+                    href={vaultHref(vault.name)}
+                    className="block truncate font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
+                  >
+                    {vault.name}
+                  </Link>
+                ),
+              },
+              { header: "Read by", bar: "w-28", cell: (vault) => vault.recipes.join(", ") || "No recipe" },
+            ]}
+          />
         </>
       )}
       {creating && workspace && (

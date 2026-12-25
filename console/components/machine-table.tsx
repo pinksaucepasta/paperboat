@@ -1,6 +1,5 @@
 "use client"
 
-import { cn } from "@/lib/utils"
 import { DeviceIcon } from "@/components/device-icon"
 import { LaptopIcon } from "@phosphor-icons/react"
 import Link from "next/link"
@@ -21,7 +20,7 @@ import { cursorPageSize } from "@/lib/cursor-pages"
 import { reachLabel } from "@/lib/machine-reach"
 import { filterKeys, parseQuery, withFilter, type FilterKey, type Filters } from "@/lib/machine-filter"
 import { machineListQuery, type MachineSource } from "@/lib/machine-list"
-import { isPhone } from "@/lib/phones"
+import { isPhone, phoneSystem, waitingFiles } from "@/lib/phones"
 import { machineUrl, shownTabs, type MachineTab } from "@/lib/machine-tab"
 import { tagsLive, tagsQuery } from "@/lib/policy"
 import { servicesQuery } from "@/lib/services"
@@ -36,7 +35,7 @@ import { MachineQueryProvider, useMachineQuery, useMachineUrl } from "@/componen
 import { MachineIP, MachineNameAddress } from "@/components/machine-address"
 import { InfoTip } from "@/components/info-tip"
 import { ListToolbar, openedUrl, UrlValues } from "@/components/list-toolbar"
-import { PhoneRow } from "@/components/phone-rows"
+import { PhoneDot, PhoneRowMenus } from "@/components/phone-rows"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { MachineUpdate } from "@/components/machine-update"
 import { MachineDot, machineVersion } from "@/components/machine-status"
@@ -48,8 +47,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { LoadError } from "@/components/load-error"
 import { ShellTab } from "@/components/shell-scripts"
-import { TableRowsSkeleton } from "@/components/skeletons"
-import { ListHead, ListRow, ListTable } from "@/components/list-table"
+import { Table, type Column } from "@/components/data-table"
 
 export function MachineTable() {
   const { data: me } = useApiQuery(meQuery)
@@ -159,73 +157,27 @@ export function MachineTable() {
       </ListToolbar>
 
       <div {...tabPanelProps(tab, "machines")}>
-        {/* Fixed column widths: loading data (or a long name) never moves the columns. */}
-        <ListTable>
-          <colgroup>
-            <col />
-            {recipeTab && <col className="hidden w-[16%] md:table-column" />}
-            <col className={cn("hidden md:table-column xl:w-60", recipeTab ? "w-[30%]" : "w-[36%]")} />
-            {!recipeTab && <col className="hidden w-40 min-[1400px]:table-column" />}
-            <col className="hidden w-36 xl:table-column" />
-            <col className={cn("hidden w-28", recipeTab ? "xl:table-column" : "lg:table-column")} />
-            {!recipeTab && <col className="hidden w-36 min-[1400px]:table-column" />}
-            <col className="w-20" />
-          </colgroup>
-          <ListHead>
-            <th>Machine</th>
-            {recipeTab && <th className="hidden md:table-cell">Recipe</th>}
-            <th className="hidden md:table-cell">
-              <span className="inline-flex items-center gap-1">
-                <span className="trim-cap">Address</span>
-                <InfoTip label="About addresses">
-                  The name works everywhere, the IP on computers running pb. The IP for a phone is in the machine’s
-                  details.
-                </InfoTip>
-              </span>
-            </th>
-            {!recipeTab && <th className="hidden min-[1400px]:table-cell">IP</th>}
-            <th className="hidden xl:table-cell">Running</th>
-            <th className={cn("hidden", recipeTab ? "xl:table-cell" : "lg:table-cell")}>Version</th>
-            {!recipeTab && <th className="hidden min-[1400px]:table-cell">System</th>}
-            <th aria-label="Actions" />
-          </ListHead>
-          <tbody className="divide-y divide-divider">
-            {isPending && (
-              <TableRowsSkeleton
-                list={`machines:{workspace}:${tab}:{q}:{page}`}
-                rows={lastRows ?? Math.min(summary.data?.total ?? 5, cursorPageSize)}
-                columns={[
-                  { bar: "w-28", dot: true },
-                  ...(recipeTab ? [{ className: "hidden md:table-cell", bar: "w-20" }] : []),
-                  { className: "hidden md:table-cell", bar: "w-40" },
-                  ...(recipeTab ? [] : [{ className: "hidden min-[1400px]:table-cell", bar: "w-24" }]),
-                  { className: "hidden xl:table-cell", bar: "w-32" },
-                  { className: cn("hidden", recipeTab ? "xl:table-cell" : "lg:table-cell"), bar: "w-20" },
-                  ...(recipeTab ? [] : [{ className: "hidden min-[1400px]:table-cell", bar: "w-24" }]),
-                  { empty: true },
-                ]}
-              />
-            )}
-            {shown?.map((machine) =>
-              isPhone(machine) ? (
-                <PhoneRow key={machine.id} phone={machine} showRecipe={recipeTab} />
-              ) : (
-                <MachineRow
-                  key={machine.id}
-                  machine={machine}
-                  letters={shown.some(isPhone) ? "mixed" : "small"}
-                  me={me}
-                  showRecipe={recipeTab}
-                  running={
-                    runningFailed
-                      ? null
-                      : running && (running.counts.get(machine.id) ?? (running.truncated ? null : idle))
-                  }
-                />
-              ),
-            )}
-          </tbody>
-        </ListTable>
+        <Table
+          items={isPending ? undefined : (shown ?? [])}
+          rowKey={(machine) => machine.id}
+          menu={(machine, draw) =>
+            isPhone(machine) ? (
+              <PhoneRowMenus phone={machine} row={draw} />
+            ) : (
+              <MachineRowMenus machine={machine} row={draw} />
+            )
+          }
+          menuClassName="w-20"
+          placeholders={lastRows ?? Math.min(summary.data?.total ?? 5, cursorPageSize)}
+          countKey={`machines:{workspace}:${tab}:{q}:{page}`}
+          columns={machineColumns({
+            me,
+            recipeTab,
+            letters: shown?.some(isPhone) ? "mixed" : "small",
+            runningOn: (id) =>
+              runningFailed ? null : running && (running.counts.get(id) ?? (running.truncated ? null : idle)),
+          })}
+        />
         {isError && <LoadError what="machines" error={error} retry={() => refetch()} />}
         {list.data && <ListPager page={list.data.page} size={cursorPageSize} total={total} go={pages.go} />}
         {list.data && total === 0 && !filtered && (
@@ -278,90 +230,123 @@ function useMachineList(
 
 const idle: RunningCounts = { terminals: 0, tunnels: 0 }
 
-function MachineRow({
-  machine,
-  letters,
+function machineColumns({
   me,
-  showRecipe,
-  running,
+  recipeTab,
+  letters,
+  runningOn,
 }: {
-  machine: Machine
+  me: Me | undefined
+  recipeTab: boolean
   /** Phones in the same list have names of their own; the dots keep one line for all of them. */
   letters: Letters
-  me: Me | undefined
-  showRecipe: boolean
   /** Undefined while loading, null when the counts could not be loaded. */
-  running: RunningCounts | null | undefined
-}) {
-  const owner = machineOwner(machine, me)
-  const subtitle = owner === "shared" ? "Shared with you" : undefined
-  // Right-clicking anywhere on the row opens the same menu as its "…" button.
-  return (
-    <MachineRowMenus
-      machine={machine}
-      row={(actions) => (
-        <ListRow>
-          <td>
-            <div className="flex h-[1lh] min-w-0 items-center gap-2">
-              <DeviceIcon type={machine.device_type} />
-              <Link href={`/machines/${machine.id}`} className="min-w-0 font-medium after:absolute after:inset-0">
-                <span className="block truncate-x trim-cap">{machine.alias}</span>
-              </Link>
+  runningOn: (machine: string) => RunningCounts | null | undefined
+}): Column<Machine>[] {
+  return [
+    {
+      header: "Machine",
+      bar: "w-28",
+      dot: true,
+      cell: (machine) => (
+        <div className="flex h-[1lh] min-w-0 items-center gap-2">
+          <DeviceIcon type={machine.device_type} />
+          <Link href={`/machines/${machine.id}`} className="min-w-0 font-medium after:absolute after:inset-0">
+            <span className="block truncate-x trim-cap">{machine.alias}</span>
+          </Link>
+          {isPhone(machine) ? (
+            <PhoneDot phone={machine} letters="mixed" className="relative z-10" />
+          ) : (
+            <>
               <MachineDot machine={machine} letters={letters} />
-              {subtitle && <span className="shrink-0 text-xs text-muted-foreground">{subtitle}</span>}
+              {machineOwner(machine, me) === "shared" && (
+                <span className="shrink-0 text-xs text-muted-foreground">Shared with you</span>
+              )}
               {/* Above the row's link overlay, so a tag filters instead of opening the machine. */}
               <TagChips
                 tags={machine.tags}
                 className="relative z-10 hidden max-w-1/2 shrink-0 flex-nowrap overflow-hidden sm:inline-flex"
               />
-            </div>
-          </td>
-          {showRecipe && (
-            <td className="hidden md:table-cell">
-              {machine.recipe && (
-                // Above the row's link overlay, so it opens the recipe instead of the machine.
-                <Link
-                  href={`/recipes/${encodeURIComponent(machine.recipe)}`}
-                  className="relative z-10 block truncate text-muted-foreground hover:text-foreground hover:underline"
-                >
-                  {machine.recipe}
-                </Link>
-              )}
-            </td>
+            </>
           )}
-          <td className="hidden md:table-cell">
-            <MachineNameAddress machine={machine} />
-          </td>
-          {!showRecipe && (
-            <td className="hidden min-[1400px]:table-cell">
-              <MachineIP machine={machine} />
-            </td>
-          )}
-          <td className="hidden xl:table-cell">
-            {machine.reach ? (
-              <span className="block truncate text-muted-foreground">{reachLabel(machine.reach)}</span>
-            ) : (
-              <Running counts={running} />
-            )}
-          </td>
-          <td className={cn("hidden whitespace-nowrap", showRecipe ? "xl:table-cell" : "lg:table-cell")}>
-            {!machine.reach && (
-              <span className="inline-flex items-center gap-1.5 font-mono text-code text-muted-foreground">
-                {machineVersion(machine)}
-                <MachineUpdate machine={machine} />
-              </span>
-            )}
-          </td>
-          {!showRecipe && (
-            <td className="hidden truncate text-muted-foreground min-[1400px]:table-cell">
-              {!machine.reach && `${formatPlatform(machine.platform)} ${machine.architecture}`}
-            </td>
-          )}
-          <td className="text-right">{actions}</td>
-        </ListRow>
-      )}
-    />
-  )
+        </div>
+      ),
+    },
+    // A phone has no recipe, address or IP.
+    recipeTab && {
+      header: "Recipe",
+      className: "hidden w-[16%] md:table-cell",
+      bar: "w-20",
+      cell: (machine) =>
+        !isPhone(machine) &&
+        machine.recipe && (
+          // Above the row's link overlay, so it opens the recipe instead of the machine.
+          <Link
+            href={`/recipes/${encodeURIComponent(machine.recipe)}`}
+            className="relative z-10 block truncate text-muted-foreground hover:text-foreground hover:underline"
+          >
+            {machine.recipe}
+          </Link>
+        ),
+    },
+    {
+      header: "Address",
+      info: (
+        <InfoTip label="About addresses">
+          The name works everywhere, the IP on computers running pb. The IP for a phone is in the machine’s details.
+        </InfoTip>
+      ),
+      className: recipeTab ? "hidden w-[30%] md:table-cell xl:w-60" : "hidden w-[36%] md:table-cell xl:w-60",
+      cellClassName: "text-foreground",
+      bar: "w-40",
+      cell: (machine) => !isPhone(machine) && <MachineNameAddress machine={machine} />,
+    },
+    !recipeTab && {
+      header: "IP",
+      className: "hidden w-40 min-[1400px]:table-cell",
+      cellClassName: "text-foreground",
+      bar: "w-24",
+      cell: (machine) => !isPhone(machine) && <MachineIP machine={machine} />,
+    },
+    {
+      header: "Running",
+      className: "hidden w-36 xl:table-cell",
+      bar: "w-32",
+      cell: (machine) =>
+        isPhone(machine) ? (
+          machine.phone.waiting_files > 0 && `${waitingFiles(machine)} waiting`
+        ) : machine.reach ? (
+          reachLabel(machine.reach)
+        ) : (
+          <Running counts={runningOn(machine.id)} />
+        ),
+    },
+    {
+      header: "Version",
+      className: recipeTab ? "hidden w-28 xl:table-cell" : "hidden w-28 lg:table-cell",
+      bar: "w-20",
+      cell: (machine) =>
+        isPhone(machine) ? (
+          <span className="block truncate font-mono text-code">{machine.phone.app_version}</span>
+        ) : (
+          !machine.reach && (
+            <span className="inline-flex items-center gap-1.5 font-mono text-code">
+              {machineVersion(machine)}
+              <MachineUpdate machine={machine} />
+            </span>
+          )
+        ),
+    },
+    !recipeTab && {
+      header: "System",
+      className: "hidden w-36 min-[1400px]:table-cell",
+      bar: "w-24",
+      cell: (machine) =>
+        isPhone(machine)
+          ? phoneSystem(machine)
+          : !machine.reach && `${formatPlatform(machine.platform)} ${machine.architecture}`,
+    },
+  ]
 }
 
 const runningKinds = [

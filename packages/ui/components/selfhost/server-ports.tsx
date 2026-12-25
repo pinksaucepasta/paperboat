@@ -8,6 +8,7 @@ import { ErrorMessage } from "@/components/error-reference"
 import { PanelSection } from "@/components/panel-section"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
+import { ListTable } from "@/components/list-table"
 import { cn } from "@/lib/utils"
 
 const uses: Record<ServerPort["use"], string> = {
@@ -41,7 +42,7 @@ export function PortTable({
 }) {
   // Columns size by their content on a desktop, so "Closed: open TCP 7272" stays on one line.
   return (
-    <table className="w-full table-fixed text-sm sm:table-auto" data-ports>
+    <ListTable className="sm:table-auto" data-ports>
       <colgroup>
         <col />
         <col className="hidden sm:table-column" />
@@ -93,7 +94,7 @@ export function PortTable({
           )
         })}
       </tbody>
-    </table>
+    </ListTable>
   )
 }
 

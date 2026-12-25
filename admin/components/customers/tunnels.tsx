@@ -3,7 +3,8 @@
 import { ArrowSquareOutIcon, PauseIcon, PlayIcon, ProhibitIcon } from "@phosphor-icons/react"
 import { ActionDialog } from "@/components/action-dialog"
 import { BlockAddressDialog } from "@/components/abuse/block-dialogs"
-import { DataTable, Name } from "@/components/data-table"
+import { CursorTable } from "@/components/cursor-table"
+import { Name } from "@/components/data-table"
 import { machineHref, RecordLink } from "@/components/links"
 import { copyAction, type RowAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
@@ -24,7 +25,7 @@ export function TunnelsList({
   const operate = useCan("operate")
   const list = useCursorList<Data<"/v1/admin/tunnels">>("/v1/admin/tunnels", filters)
   return (
-    <DataTable
+    <CursorTable
       what="tunnels"
       list={list}
       rows={(d) => d.tunnels}

@@ -34,13 +34,12 @@ import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { TableRowsSkeleton } from "@/components/skeletons"
 import { LoadError } from "@/components/load-error"
 import { SectionHeading } from "@/components/section"
 import { errorToast } from "@/components/error-reference"
+import { Table } from "@/components/data-table"
 import { usePageParam } from "@/lib/use-page-param"
 import { useShellState } from "@/lib/use-shell-state"
-import { ListHead, ListTable } from "@/components/list-table"
 
 const filesOf = (id: string) => `/files?machine=${encodeURIComponent(id)}`
 
@@ -210,52 +209,83 @@ function MachineInbox({ machineId }: { machineId: string }) {
           </ListToolbar>
 
           {!(inbox.isError && !inbox.data) && (
-            <ListTable>
-              <colgroup>
-                <col className="w-10" />
-                <col />
-                <col className="hidden w-[10%] sm:table-column" />
-                <col className="hidden w-[16%] sm:table-column" />
-                <col className="w-12" />
-              </colgroup>
-              <ListHead>
-                <th>
-                  <Checkbox
-                    aria-label="Select all"
-                    checked={allSelected}
-                    disabled={!rows.length}
-                    onCheckedChange={(on) => toggle(shown.map(rowKey), on)}
-                  />
-                </th>
-                <th>Name</th>
-                <th className="hidden text-right sm:table-cell">Size</th>
-                <th className="hidden sm:table-cell">Received</th>
-                <th className="w-12" aria-label="Actions" />
-              </ListHead>
-              <tbody className="divide-y divide-divider border-b border-divider">
-                {loading && !rows.length ? (
-                  <TableRowsSkeleton
-                    rows={lastRows}
-                    columns={[
-                      { bar: "w-4" },
-                      { bar: "w-48" },
-                      { className: "hidden text-right sm:table-cell", bar: "w-12" },
-                      { className: "hidden sm:table-cell", bar: "w-24" },
-                      { empty: true },
-                    ]}
-                  />
-                ) : (
-                  shown.map((row) => (
-                    <FileRow
-                      key={rowKey(row)}
-                      row={row}
-                      selected={selected.has(rowKey(row))}
-                      onSelect={(on) => toggle([rowKey(row)], on)}
+            <Table
+              lastLine
+              items={loading && !rows.length ? undefined : shown}
+              rowKey={rowKey}
+              rowProps={(row) => ({
+                "data-selected": selected.has(rowKey(row)) || undefined,
+                className: "data-selected:bg-surface",
+              })}
+              menu={(row, draw) => <FileMenu row={row} draw={draw} />}
+              placeholders={lastRows ?? 12}
+              columns={[
+                {
+                  header: "Select",
+                  head: (
+                    <Checkbox
+                      aria-label="Select all"
+                      checked={allSelected}
+                      disabled={!rows.length}
+                      onCheckedChange={(on) => toggle(shown.map(rowKey), on)}
                     />
-                  ))
-                )}
-              </tbody>
-            </ListTable>
+                  ),
+                  className: "w-10",
+                  // Above the row's download button, so ticking a box never starts a download.
+                  cellClassName: "relative z-10",
+                  bar: "w-4",
+                  cell: (row) => (
+                    <Checkbox
+                      aria-label={`Select ${row.file.name}`}
+                      checked={selected.has(rowKey(row))}
+                      onCheckedChange={(on) => toggle([rowKey(row)], on)}
+                    />
+                  ),
+                },
+                {
+                  header: "Name",
+                  cellClassName: "text-foreground",
+                  bar: "w-48",
+                  cell: ({ file, machine }) => (
+                    <>
+                      <div className="flex min-w-0 items-center gap-2">
+                        {/* Clicking a file downloads it from the machine, end-to-end encrypted. */}
+                        <button
+                          type="button"
+                          onClick={() => downloadInboxFile(machine, workspace?.id ?? "personal", file)}
+                          className="truncate-x text-left font-medium trim-cap after:absolute after:inset-0"
+                          title={`Download ${file.name}`}
+                        >
+                          {file.name}
+                        </button>
+                        <DownloadSimpleIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100" />
+                      </div>
+                      {/* What the hidden columns say, on a phone. */}
+                      <div className="mt-1 text-xs text-muted-foreground sm:hidden">
+                        {formatBytes(file.size)} · <Time iso={file.received_at} relative />
+                      </div>
+                    </>
+                  ),
+                },
+                {
+                  header: "Size",
+                  className: "hidden w-[10%] text-right sm:table-cell",
+                  cellClassName: "tabular-nums",
+                  bar: "w-12",
+                  cell: ({ file }) => formatBytes(file.size),
+                },
+                {
+                  header: "Received",
+                  className: "hidden w-[16%] sm:table-cell",
+                  bar: "w-24",
+                  cell: ({ file }) => (
+                    <span className="relative z-10">
+                      <Time iso={file.received_at} relative />
+                    </span>
+                  ),
+                },
+              ]}
+            />
           )}
           <ListPager page={page} size={cursorPageSize} total={rows.length} go={pages.go} />
           {!loading && rows.length === 0 && q && (
@@ -293,7 +323,7 @@ function MachineInbox({ machineId }: { machineId: string }) {
   )
 }
 
-function FileRow({ row, selected, onSelect }: { row: Row; selected: boolean; onSelect: (on: boolean) => void }) {
+function FileMenu({ row, draw }: { row: Row; draw: (menu: React.ReactNode) => React.ReactElement }) {
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
   const { file, machine } = row
@@ -308,49 +338,11 @@ function FileRow({ row, selected, onSelect }: { row: Row; selected: boolean; onS
     { kind: "separator" },
     { kind: "item", label: "Delete", icon: TrashIcon, destructive: true, onSelect: () => setDialog("delete") },
   ]
-  const rowOf = (actions: React.ReactNode) => (
-    <tr
-      data-selected={selected || undefined}
-      className="group relative transition-colors hover:bg-surface data-popup-open:bg-surface data-selected:bg-surface [&>td]:h-14 [&>td]:px-3"
-    >
-      {/* Above the row's download button, so ticking a box never starts a download. */}
-      <td className="relative z-10">
-        <Checkbox aria-label={`Select ${file.name}`} checked={selected} onCheckedChange={onSelect} />
-      </td>
-      <td>
-        <div className="flex min-w-0 items-center gap-2">
-          {/* Clicking a file downloads it from the machine, end-to-end encrypted. */}
-          <button
-            type="button"
-            onClick={() => downloadInboxFile(machine, workspace?.id ?? "personal", file)}
-            className="truncate-x text-left font-medium trim-cap after:absolute after:inset-0"
-            title={`Download ${file.name}`}
-          >
-            {file.name}
-          </button>
-          <DownloadSimpleIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100" />
-        </div>
-        {/* What the hidden columns say, on a phone. */}
-        <div className="mt-1 text-xs text-muted-foreground sm:hidden">
-          {formatBytes(file.size)} · <Time iso={file.received_at} relative />
-        </div>
-      </td>
-      <td className="hidden text-right whitespace-nowrap text-muted-foreground tabular-nums sm:table-cell">
-        {formatBytes(file.size)}
-      </td>
-      <td className="hidden whitespace-nowrap text-muted-foreground sm:table-cell">
-        <span className="relative z-10">
-          <Time iso={file.received_at} relative />
-        </span>
-      </td>
-      <td className="text-right">{actions}</td>
-    </tr>
-  )
   return (
     <RowMenus
       label={`Actions for ${file.name}`}
       entries={entries}
-      row={rowOf}
+      row={draw}
       dialogs={
         <>
           {dialog === "share" && (

@@ -31,15 +31,15 @@ import { Badge } from "@/components/ui/badge"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { LoadError } from "@/components/load-error"
 import { RememberedEmpty } from "@/components/remembered-empty"
-import { TableRowsSkeleton } from "@/components/skeletons"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Head, Rows, type Column } from "@/components/data-table"
+import { ListTable } from "@/components/list-table"
 import { copyWithToast } from "@/lib/clipboard"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { useLastCount } from "@/lib/last-count"
 import { cn } from "@/lib/utils"
 import { useShellState } from "@/lib/use-shell-state"
 import { useViewTotals } from "@/lib/use-view-totals"
-import { ListHead, ListTable } from "@/components/list-table"
 
 const day = 86_400_000
 
@@ -197,49 +197,80 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
       </section>
     )
 
-  /** The table with or without the Running column. Fixed column widths: loading data (or a long name) never moves them. */
-  const table = (running: boolean, body: React.ReactNode) => (
-    <ListTable>
-      <colgroup>
-        <col />
-        {!scope && <col className="hidden w-[16%] md:table-column" />}
-        {running && <col className="hidden w-[18%] xl:table-column" />}
-        <col className="hidden w-[20%] lg:table-column" />
-        {view === "closed" && <col className="hidden w-52 sm:table-column" />}
-        <col className="w-12" />
-      </colgroup>
-      <ListHead>
-        <th>Terminal</th>
-        {!scope && <th className="hidden md:table-cell">Machine</th>}
-        {running && <th className="hidden xl:table-cell">Running</th>}
-        <th className="hidden lg:table-cell">Folder</th>
-        {view === "closed" && <th className="hidden sm:table-cell">Ended</th>}
-        <th className="w-12" aria-label="Actions" />
-      </ListHead>
-      {body}
-    </ListTable>
-  )
+  type Listed = (typeof shown)[number]
+  /** With or without the Running column; `offline`: placeholders of terminals whose machine is away. */
+  const columnsOf = (running: boolean, offline = false): Column<Listed>[] => [
+    {
+      header: "Terminal",
+      bar: "w-48",
+      cell: ({ session }) => (
+        <TerminalName session={session} details={told[session.id]} machines={machines} now={now} />
+      ),
+    },
+    !scope && {
+      header: "Machine",
+      className: "hidden w-[16%] md:table-cell",
+      cellClassName: "text-foreground",
+      bar: "w-20",
+      cell: ({ session }) => session.target.name,
+    },
+    running && {
+      header: "Running",
+      className: "hidden w-[18%] xl:table-cell",
+      bar: "w-16",
+      empty: offline,
+      // Unknown stays blank: what an unreachable terminal runs isn't known while its machine is away.
+      cell: ({ session }) => {
+        const details = told[session.id]
+        if (isAway(session)) return ""
+        if (isAsking(session, details)) return <Skeleton className="h-2.5 w-16" />
+        // What's running, when the name does not say it already: the program's own window title, or the program.
+        const name = terminalLabel(session, details)
+        return [details?.title, details?.foreground_process].find((said) => said && !name.startsWith(said))
+      },
+    },
+    {
+      header: "Folder",
+      className: "hidden w-[20%] lg:table-cell",
+      cellClassName: "font-mono",
+      bar: "w-28",
+      empty: offline,
+      cell: ({ session }) =>
+        isAsking(session, told[session.id]) ? (
+          <Skeleton className="h-2.5 w-28" />
+        ) : (
+          !isAway(session) && told[session.id]?.folder
+        ),
+    },
+    view === "closed" && {
+      header: "Ended",
+      className: "hidden w-52 sm:table-cell",
+      bar: "w-24",
+      cell: ({ session, time }) => <Ended session={session} time={time} now={now} />,
+    },
+  ]
+  const rowsOf = {
+    lastLine: true,
+    rowKey: ({ session }: Listed) => session.id,
+    rowProps: ({ session }: Listed) => ({ still: !terminalCanAttach(session) || isAway(session) }),
+    menu: ({ session }: Listed, draw: (menu?: React.ReactNode) => React.ReactElement) => (
+      <TerminalMenu session={session} details={told[session.id]} row={draw} />
+    ),
+  }
   const loading = (quiet: boolean) => {
     const running = view === "open" && !quiet
     const rows = (count: number, list: string, offline = false) => (
-      <tbody className="divide-y divide-divider border-b border-divider">
-        <TableRowsSkeleton
-          rows={count}
-          list={`terminals:{workspace}:{machine}:${list}`}
-          columns={[
-            { bar: "w-48" },
-            !scope && { className: "hidden md:table-cell", bar: "w-20" },
-            running && { className: "hidden xl:table-cell", bar: "w-16", empty: offline },
-            { className: "hidden lg:table-cell", bar: "w-28", empty: offline },
-            view === "closed" && { className: "hidden sm:table-cell", bar: "w-24" },
-            { empty: true },
-          ]}
-        />
-      </tbody>
+      <Rows
+        {...rowsOf}
+        items={undefined}
+        columns={columnsOf(running, offline)}
+        placeholders={count}
+        countKey={`terminals:{workspace}:{machine}:${list}`}
+      />
     )
-    return table(
-      running,
-      <>
+    return (
+      <ListTable>
+        <Head columns={columnsOf(running)} menu />
         {rows(lastRows ?? Math.min((view === "open" ? openTotal : closedTotal) ?? 5, terminalPageSize), view)}
         {view === "open" && (
           <>
@@ -255,7 +286,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
             {rows(lastOffline ?? Number(quiet), "offline", true)}
           </>
         )}
-      </>,
+      </ListTable>
     )
   }
 
@@ -276,10 +307,10 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
             ) : (
               loading(lastQuiet === 1)
             ))}
-          {query.data &&
-            table(
-              running,
-              groups.map((group) => (
+          {query.data && (
+            <ListTable>
+              <Head columns={columnsOf(running)} menu />
+              {groups.map((group) => (
                 <Fragment key={group.key}>
                   {group.label && (
                     <tbody>
@@ -290,23 +321,11 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
                       </tr>
                     </tbody>
                   )}
-                  <tbody className="divide-y divide-divider border-b border-divider">
-                    {group.rows.map(({ session, time }) => (
-                      <Row
-                        key={session.id}
-                        session={session}
-                        details={told[session.id]}
-                        machines={machines}
-                        time={time}
-                        now={now}
-                        showMachine={!scope}
-                        showRunning={running}
-                      />
-                    ))}
-                  </tbody>
+                  <Rows {...rowsOf} items={group.rows} columns={columnsOf(running)} />
                 </Fragment>
-              )),
-            )}
+              ))}
+            </ListTable>
+          )}
           <ListPager page={pages.page} size={terminalPageSize} total={total} go={pages.go} />
           {query.isError && <LoadError what="terminals" error={query.error} retry={() => query.refetch()} />}
           {query.isSuccess && shown.length === 0 && (
@@ -403,35 +422,17 @@ function closedReason(session: TerminalSession): string | undefined {
   }
 }
 
-function Row({
-  session,
-  machines,
-  details,
-  time: used,
-  now,
-  showMachine,
-  showRunning,
-}: {
-  session: TerminalSession
-  machines: Machines
-  /** What its machine says: undefined until it answered, null when it did not. */
-  details: TerminalDetails | null | undefined
-  time: number
-  now: number
-  showMachine: boolean
-  showRunning: boolean
-}) {
-  const queryClient = useQueryClient()
-  const [closing, setClosing] = useShellState(`terminal/terminal-list.tsx:closing:${session.id}`, false)
-  const open = terminalCanAttach(session)
-  // Open, but its machine isn't reporting it: nothing to attach to until the machine is back.
-  const away = open && session.state === "unavailable"
-  const offline = session.target.status === "offline"
-  const asking = open && !away && details === undefined
-  const name = terminalLabel(session, details)
-  // What's running, when the name does not say it already: the program's own window title, or the program.
-  const activity = [details?.title, details?.foreground_process].find((said) => said && !name.startsWith(said))
-  const href = `/terminals/${encodeURIComponent(session.id)}`
+/** Open, but its machine isn't reporting it: nothing to attach to until the machine is back. */
+const isAway = (session: TerminalSession) => terminalCanAttach(session) && session.state === "unavailable"
+
+/** What a terminal's machine says about it: undefined until it answered, null when it did not. */
+type Details = TerminalDetails | null | undefined
+
+const isAsking = (session: TerminalSession, details: Details) =>
+  terminalCanAttach(session) && !isAway(session) && details === undefined
+
+/** Why and when a closed terminal ended. */
+function Ended({ session, time: used, now }: { session: TerminalSession; time: number; now: number }) {
   const time = useTimeFormat()
   const lastUsedLabel =
     used && now > 0
@@ -439,19 +440,83 @@ function Row({
         ? formatRelative(new Date(used).toISOString(), now)
         : time.date(new Date(used).toISOString(), "day")
       : ""
+  const reason = closedReason(session)
+  if (!reason) return lastUsedLabel
+  return (
+    <span className="block truncate" title={`${reason} · ${lastUsedLabel}`}>
+      {reason} · {lastUsedLabel}
+    </span>
+  )
+}
 
+function TerminalName({
+  session,
+  details,
+  machines,
+  now,
+}: {
+  session: TerminalSession
+  details: Details
+  machines: Machines
+  now: number
+}) {
+  const open = terminalCanAttach(session)
+  const name = terminalLabel(session, details)
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      {open && !isAway(session) ? (
+        // Terminals open in their own tab, like a meeting from a calendar.
+        <a
+          href={hrefOf(session)}
+          target="_blank"
+          rel="noopener"
+          className="truncate-x min-w-0 font-medium trim-cap after:absolute after:inset-0"
+        >
+          {name}
+        </a>
+      ) : (
+        // A closed terminal's shell is gone, and an unreachable one can't be opened until its machine is back.
+        <span className="truncate-x min-w-0 font-medium text-muted-foreground">{name}</span>
+      )}
+      {open && <TerminalDot session={session} details={details} now={now} machines={machines} />}
+      {/* Someone else's terminal; your own need no label. */}
+      {session.role !== "owner" && (
+        <Badge variant="outline" className="font-normal text-muted-foreground trim-cap">
+          {session.role === "viewer" ? "View only" : "Shared"}
+        </Badge>
+      )}
+    </div>
+  )
+}
+
+const hrefOf = (session: TerminalSession) => `/terminals/${encodeURIComponent(session.id)}`
+
+function TerminalMenu({
+  session,
+  details,
+  row,
+}: {
+  session: TerminalSession
+  details: Details
+  row: (menu?: React.ReactNode) => React.ReactElement
+}) {
+  const queryClient = useQueryClient()
+  const [closing, setClosing] = useShellState(`terminal/terminal-list.tsx:closing:${session.id}`, false)
+  const away = isAway(session)
+  const offline = session.target.status === "offline"
+  const name = terminalLabel(session, details)
   const close: Entry[] = session.can_manage
     ? [{ kind: "item", label: "Close terminal", icon: PowerIcon, destructive: true, onSelect: () => setClosing(true) }]
     : []
   const entries: Entry[] = away
     ? close
-    : open
+    : terminalCanAttach(session)
       ? [
           {
             kind: "item",
             label: "Open in new tab",
             icon: ArrowSquareOutIcon,
-            onSelect: () => window.open(href, "_blank", "noopener"),
+            onSelect: () => window.open(hrefOf(session), "_blank", "noopener"),
           },
           // Terminals shared only through a browser link can't be joined from the CLI.
           ...(session.browser_only
@@ -468,61 +533,7 @@ function Row({
         ]
       : []
 
-  const row = (actions: React.ReactNode) => (
-    <tr
-      className={`group relative [&>td]:h-14 [&>td]:px-3 ${open && !away ? "transition-colors hover:bg-surface data-popup-open:bg-surface" : ""}`}
-    >
-      <td>
-        <div className="flex min-w-0 items-center gap-2">
-          {open && !away ? (
-            // Terminals open in their own tab, like a meeting from a calendar.
-            <a
-              href={href}
-              target="_blank"
-              rel="noopener"
-              className="truncate-x min-w-0 font-medium trim-cap after:absolute after:inset-0"
-            >
-              {name}
-            </a>
-          ) : (
-            // A closed terminal's shell is gone, and an unreachable one can't be opened until its machine is back.
-            <span className="truncate-x min-w-0 font-medium text-muted-foreground">{name}</span>
-          )}
-          {open && <TerminalDot session={session} details={details} now={now} machines={machines} />}
-          {/* Someone else's terminal; your own need no label. */}
-          {session.role !== "owner" && (
-            <Badge variant="outline" className="font-normal text-muted-foreground trim-cap">
-              {session.role === "viewer" ? "View only" : "Shared"}
-            </Badge>
-          )}
-        </div>
-      </td>
-      {showMachine && <td className="hidden truncate md:table-cell">{session.target.name}</td>}
-      {/* Unknown stays blank: what an unreachable terminal runs isn't known while its machine is away. */}
-      {showRunning && (
-        <td className="hidden truncate text-muted-foreground xl:table-cell">
-          {away ? "" : asking ? <Skeleton className="h-2.5 w-16" /> : activity}
-        </td>
-      )}
-      <td className="hidden truncate font-mono text-code text-muted-foreground lg:table-cell">
-        {asking ? <Skeleton className="h-2.5 w-28" /> : !away && details?.folder}
-      </td>
-      {!open && (
-        <td className="hidden whitespace-nowrap text-muted-foreground sm:table-cell">
-          {closedReason(session) ? (
-            <span className="block truncate" title={`${closedReason(session)} · ${lastUsedLabel}`}>
-              {closedReason(session)} · {lastUsedLabel}
-            </span>
-          ) : (
-            lastUsedLabel
-          )}
-        </td>
-      )}
-      <td className="text-right">{actions}</td>
-    </tr>
-  )
-
-  if (!entries.length) return row(null)
+  if (!entries.length) return row()
   return (
     <RowMenus
       label={`Actions for ${name}`}

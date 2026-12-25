@@ -16,10 +16,9 @@ import { useSelfhost } from "@/components/network/selfhost"
 import { StatusDot } from "@/components/status-dot"
 import { LoadError } from "@/components/load-error"
 import { SectionHeading } from "@/components/section"
-import { TableRowsSkeleton } from "@/components/skeletons"
 import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { ListHead, ListRow, ListTable } from "@/components/list-table"
+import { Table } from "@/components/data-table"
 
 const count = (servers: number) => (servers === 1 ? "1 node" : `${servers} nodes`)
 
@@ -79,67 +78,57 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
         </Empty>
       )}
       {!regions.isError && !none && (
-        <ListTable>
-          <colgroup>
-            <col />
-            <col className="hidden w-[22%] lg:table-column" />
-            <col className="w-[40%] sm:w-[26%]" />
-            <col className="hidden w-[20%] sm:table-column" />
-            <col className="w-10" />
-          </colgroup>
-          <ListHead>
-            <th>Region</th>
-            <th className="hidden lg:table-cell">ID</th>
-            <th className="hidden sm:table-cell">Nodes</th>
-            <th aria-label="Open" />
-          </ListHead>
-          <tbody className="divide-y divide-divider border-b border-divider">
-            {regions.isPending ? (
-              <TableRowsSkeleton
-                rows={lastRows || 2}
-                columns={[
-                  { bar: "w-28" },
-                  { className: "hidden lg:table-cell", bar: "w-16" },
-                  { className: "hidden sm:table-cell", bar: "w-16" },
-                  { className: "text-right", bar: "size-4" },
-                ]}
-              />
-            ) : (
-              regions.data.map((region) => (
-                <ListRow key={region.id} data-region={region.id}>
-                  <td>
-                    <span className="flex min-w-0 items-center gap-2">
-                      <Link
-                        href={`/network/regions/${encodeURIComponent(region.id)}`}
-                        className="min-w-0 truncate font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
-                      >
-                        {region.name}
-                      </Link>
-                      <span data-region-status={regionStateLabel[regionState(region)]}>
-                        <HoverTip
-                          label={regionStateLabel[regionState(region)]}
-                          content={
-                            <StatusDot
-                              online={regionState(region) === "ready"}
-                              warn={regionState(region) === "degraded"}
-                            />
-                          }
-                        />
-                      </span>
-                    </span>
-                  </td>
-                  <td className="hidden truncate font-mono text-code text-muted-foreground lg:table-cell">
-                    {region.id}
-                  </td>
-                  <td className="hidden text-muted-foreground sm:table-cell">{count(region.machines)}</td>
-                  <td className="text-right text-muted-foreground">
-                    <CaretRightIcon className="ml-auto size-4" />
-                  </td>
-                </ListRow>
-              ))
-            )}
-          </tbody>
-        </ListTable>
+        <Table
+          lastLine
+          items={regions.data}
+          rowKey={(region) => region.id}
+          rowProps={(region) => ({ "data-region": region.id })}
+          placeholders={lastRows || 2}
+          columns={[
+            {
+              header: "Region",
+              bar: "w-28",
+              cell: (region) => (
+                <span className="flex min-w-0 items-center gap-2">
+                  <Link
+                    href={`/network/regions/${encodeURIComponent(region.id)}`}
+                    className="min-w-0 truncate font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
+                  >
+                    {region.name}
+                  </Link>
+                  <span data-region-status={regionStateLabel[regionState(region)]}>
+                    <HoverTip
+                      label={regionStateLabel[regionState(region)]}
+                      content={
+                        <StatusDot online={regionState(region) === "ready"} warn={regionState(region) === "degraded"} />
+                      }
+                    />
+                  </span>
+                </span>
+              ),
+            },
+            {
+              header: "ID",
+              className: "hidden w-[22%] lg:table-cell",
+              cellClassName: "font-mono",
+              bar: "w-16",
+              cell: (region) => region.id,
+            },
+            {
+              header: "Nodes",
+              className: "hidden w-[20%] sm:table-cell",
+              bar: "w-16",
+              cell: (region) => count(region.machines),
+            },
+            {
+              header: "Open",
+              head: null,
+              className: "w-10 text-right",
+              bar: "size-4",
+              cell: () => <CaretRightIcon className="ml-auto size-4" />,
+            },
+          ]}
+        />
       )}
       {creating && <NewRegionDialog workspace={workspace?.id ?? ""} scope={scope} onClose={() => setCreating(false)} />}
       {adding && regions.data && (

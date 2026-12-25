@@ -1,6 +1,7 @@
 "use client"
 
-import { DataTable, Name, type Column } from "@/components/data-table"
+import { CursorTable } from "@/components/cursor-table"
+import { Name, type Column } from "@/components/data-table"
 import { errorHref, Owner } from "@/components/links"
 import { copyAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
@@ -42,7 +43,7 @@ export const errorActions = (r: Shown) => [copyAction("reference", r.support_ref
 export function ErrorsList({ account = "", q = "" }: { account?: string; q?: string }) {
   const list = useCursorList<Data<"/v1/admin/support">>("/v1/admin/support", { account, q })
   return (
-    <DataTable
+    <CursorTable
       what="the errors"
       list={list}
       rows={(d) => d.references}

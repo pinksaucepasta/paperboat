@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation"
 import { ErrorsList } from "@/components/customers/errors"
-import { DataTable, Name } from "@/components/data-table"
+import { CursorTable } from "@/components/cursor-table"
+import { Name } from "@/components/data-table"
 import { ListToolbar } from "@/components/list-toolbar"
 import { NotOnThisServer } from "@/components/not-on-this-server"
 import { errorHref } from "@/components/links"
@@ -72,7 +73,7 @@ const word = (text = "") => text.charAt(0).toUpperCase() + text.slice(1)
 function TrackerIssues() {
   const list = useCursorList<Data<"/v1/admin/sentry/issues">>("/v1/admin/sentry/issues", {}, { cursor: "cursor" })
   return (
-    <DataTable
+    <CursorTable
       what="the error tracker’s issues"
       list={list}
       rows={(d) => d.issues}
