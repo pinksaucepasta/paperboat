@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"strings"
 	"sync"
@@ -15,7 +16,7 @@ import (
 )
 
 // Like apt, curl and rsync: on a terminal one line is redrawn in place every second; otherwise (a pipe, a log, CI)
-// a plain line every transferProgressInterval; with --json one transfer_progress event per interval.
+// a plain line every transferProgressInterval; with --json one transfer_progress event per second.
 const (
 	sendTerminalInterval = time.Second
 	sendSpeedWindow      = 10 * time.Second
@@ -42,9 +43,16 @@ type sendTransferOutput struct {
 	throttle float64      // the plan's reduced speed in Mbit/s once the allowance is used up, else 0
 	drawn    int          // width of the in-place line on screen
 	complete bool         // the transfer finished: report all of total, whatever the last checkpoints said
+
+	// all is set on one machine's part of a send to several: its bytes and words go into the one output of all of them.
+	all     *sendTransferOutput
+	machine sendTarget
 }
 
 func newSendTransferOutput(out io.Writer, jsonOutput bool, total int64) *sendTransferOutput {
+	if notes, ok := out.(*machineNotes); ok {
+		return &sendTransferOutput{all: notes.all, machine: notes.machine, json: jsonOutput}
+	}
 	file, isFile := out.(*os.File)
 	return &sendTransferOutput{
 		out: out, json: jsonOutput, tty: !jsonOutput && isFile && term.IsTerminal(int(file.Fd())), total: total,
@@ -60,6 +68,10 @@ func (p *sendTransferOutput) clock() time.Time {
 }
 
 func (p *sendTransferOutput) committed(id string, offset int64) {
+	if p.all != nil {
+		p.all.committed(p.machine.ID+"/"+id, offset)
+		return
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.offsets[id] = max(p.offsets[id], offset)
@@ -70,13 +82,43 @@ func (p *sendTransferOutput) waiting(message string) {
 	defer p.mu.Unlock()
 	if !p.json && p.lastWait != message {
 		p.lastWait = message
+		if p.all != nil {
+			p.all.line(p.all.out, p.machine.Alias+": "+message)
+			return
+		}
 		p.endLine()
 		fmt.Fprintln(p.out, message)
 	}
 }
 
+// line writes one line of a send to several machines above the progress line.
+func (p *sendTransferOutput) line(out io.Writer, text string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.endLine()
+	fmt.Fprintln(out, text)
+}
+
+// settle closes one machine's part: all of its bytes count when they went out, none when it failed or was only asked.
+func (p *sendTransferOutput) settle(machineID string, size int64, status string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	open := len(p.offsets)
+	maps.DeleteFunc(p.offsets, func(id string, _ int64) bool { return strings.HasPrefix(id, machineID+"/") })
+	if status == sendSent || status == sendWaiting && len(p.offsets) < open {
+		p.offsets[machineID] = size
+		return
+	}
+	p.total -= size
+	p.samples = nil // the speed starts over: the bytes sent so far just became fewer
+}
+
 // reportBandwidth tells the sender once when the plan slows relayed transfers; every progress line then says so too.
 func (p *sendTransferOutput) reportBandwidth(ctx context.Context, client *api.Client, teamID string) {
+	if p.all != nil {
+		p.all.reportBandwidth(ctx, client, teamID)
+		return
+	}
 	lookup, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	bandwidth, err := client.WorkspaceBandwidth(lookup, teamID)
@@ -88,6 +130,9 @@ func (p *sendTransferOutput) reportBandwidth(ctx context.Context, client *api.Cl
 	message := fmt.Sprintf("The workspace used its traffic allowance. Transfers through Paperboat relays are throttled to the plan's reduced speed (%g Mbit/s shared across relays).", bandwidth.SlowMbit)
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.throttle > 0 {
+		return // said for another machine of the same send
+	}
 	p.throttle = bandwidth.SlowMbit
 	if p.json {
 		_ = json.NewEncoder(p.out).Encode(map[string]any{
@@ -107,7 +152,7 @@ func (p *sendTransferOutput) start(ctx context.Context, lookup func(context.Cont
 	interval := p.interval
 	if interval == 0 {
 		interval = transferProgressInterval
-		if p.tty {
+		if p.tty || p.json {
 			interval = sendTerminalInterval
 		}
 	}
@@ -119,6 +164,9 @@ func (p *sendTransferOutput) start(ctx context.Context, lookup func(context.Cont
 	if lookup != nil {
 		done.Add(1)
 		go func() { defer done.Done(); lookup(ctx) }()
+	}
+	if p.all != nil {
+		return func(bool) { cancel(); done.Wait() } // the output of all machines draws the progress
 	}
 	done.Add(1)
 	go func() {

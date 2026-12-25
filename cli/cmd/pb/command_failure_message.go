@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsbuild"
 	"net/http"
 	"os"
@@ -114,11 +114,11 @@ func commandFailureMessage(err error, failure commandFailure) string {
 			return "Windows administrator approval was not given. Run the command again and approve the Windows prompt."
 		}
 	}
-	if boundedErrorWalk(err, func(e error) bool { return e == preview.ErrOwnerSessionLeaseLimit }) {
-		return previewSessionLimitMessage
+	if boundedErrorWalk(err, func(e error) bool { return e == tunnellease.ErrOwnerSessionLeaseLimit }) {
+		return temporarySessionLimitMessage
 	}
-	if boundedErrorWalk(err, func(e error) bool { return e == ErrPreviewOwnerSessionUnavailable }) && failure.kind != commandCanceled && failure.kind != commandInteractiveCanceled {
-		return "The local Paperboat service did not keep the preview open: it did not answer in time or is restarting. Retry; if this continues, run `pb doctor`."
+	if boundedErrorWalk(err, func(e error) bool { return e == ErrTemporaryOwnerSessionUnavailable }) && failure.kind != commandCanceled && failure.kind != commandInteractiveCanceled {
+		return "The local Paperboat service did not keep the tunnel open: it did not answer in time or is restarting. Retry; if this continues, run `pb doctor`."
 	}
 	if preference, ok := soleCommandOwner(err).(preferenceLoadFailure); ok {
 		return preference.Error()
@@ -203,7 +203,7 @@ func commandFailureMessage(err error, failure commandFailure) string {
 		return owned.Error()
 	case *envHostRefreshFailure:
 		return owned.Error()
-	case *recordingReplayFailure:
+	case *recordingFailure:
 		return owned.Error()
 	case *hostruntimecmd.CommandFailure:
 		if owned.StillFinishing() {
@@ -331,7 +331,7 @@ func typedCommandOwnerMessage(owner error, failure commandFailure) string {
 			message += " Support reference: " + owner.SupportReference + "."
 		}
 		return message
-	case *recordingReplayFailure:
+	case *recordingFailure:
 		return owner.Error()
 	case *envHostRefreshFailure:
 		return owner.Error()
@@ -344,7 +344,7 @@ func typedCommandOwnerMessage(owner error, failure commandFailure) string {
 		if owner.Code == "environment_unavailable" {
 			return "Managed environment variables could not be delivered on the target. Check ENV delivery and retry."
 		}
-		if message, refused := execRecordRefusalMessage(owner.Code); refused {
+		if message := recordingRefusals[owner.Code]; message != "" {
 			return message
 		}
 		if owner.Code == "terminal_session_limit_reached" || owner.Code == "exec_limit_reached" || localapi.Refusal(owner.Code) {
@@ -360,7 +360,7 @@ func typedCommandOwnerMessage(owner error, failure commandFailure) string {
 	case *TunnelCreateChangedError:
 		if tunnelID := safeTunnelCreateTarget(owner.TunnelID); tunnelID != "" {
 			if owner.Stage == tunnelViewerAllowStage {
-				return fmt.Sprintf("Tunnel %s was created private, so only you can open it: saving the --allow list failed. Run the same command again to retry, or set the list under \"Allowed viewers\" on the tunnel's page in the console.", tunnelID)
+				return fmt.Sprintf("Tunnel %s was created private, but saving its --allow list failed. Run the same command again to retry, or choose \"People I choose\" on the tunnel's page in the console.", tunnelID)
 			}
 			if recovery := safeTunnelCreateRecoveryCommand(tunnelID, owner.RecoveryCommand); recovery != "" {
 				return fmt.Sprintf("Tunnel %s was created, but a later step failed; it was preserved. Recover with `%s`.", tunnelID, recovery)
@@ -499,9 +499,9 @@ func nativeLaunchMessage(launch managedssh.NativeLaunchError) string {
 	return "The native SSH or transfer tool could not start. Check that the required tool is installed and executable, then retry; run `pb ssh doctor` to check SSH setup."
 }
 
-// previewSessionLimitMessage names the limit the local service hit: previews this computer keeps open (the daemon's own
+// temporarySessionLimitMessage names the limit the local service hit: temporary tunnels this computer keeps open (the daemon's own
 // cap, separate from the plan limit the server enforces), so a user at the cap is not told the service is restarting.
-const previewSessionLimitMessage = "This computer already keeps the most previews open that its Paperboat service allows. Stop one you no longer need (pb preview stop), then retry."
+const temporarySessionLimitMessage = "This computer already keeps the most temporary tunnels open that its Paperboat service allows. Stop one you no longer need (pb tunnel delete), then retry."
 
 // Commands that `pb exec` runs on a Mac have no login session, so the login keychain reads as locked to them.
 const credentialStoreRecovery = "On macOS the login keychain is locked or out of reach here (commands run by `pb exec` cannot use it): run the command in the Mac's own Terminal or in an SSH session whose keychain is unlocked (`security unlock-keychain`)."

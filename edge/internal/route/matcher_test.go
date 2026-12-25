@@ -21,7 +21,7 @@ func newTestGenerationRegistry(tb testing.TB) *GenerationRegistry {
 }
 
 func matcherRule(id, host, matchType, pathPrefix string, priority int) RouteRule {
-	rule := RouteRule{ID: id, Kind: HelperHTTPSWSS, MatchType: matchType, Hostname: host, PathPrefix: pathPrefix, Priority: priority, Target: "127.0.0.1:8080", OriginScheme: "http", ObservedState: "ready"}
+	rule := RouteRule{ID: id, Kind: TunnelHTTPSWSS, MatchType: matchType, Hostname: host, PathPrefix: pathPrefix, Priority: priority, Target: "127.0.0.1:8080", OriginScheme: "http", ObservedState: "ready"}
 	if matchType == MatchOneLabelWildcard {
 		rule.Hostname = ""
 		rule.WildcardSuffix = host
@@ -76,18 +76,35 @@ func TestGenerationRegistryPrecedenceAndPathBoundaries(t *testing.T) {
 	}
 }
 
-func TestGenerationRegistryRejectsEqualPrecedenceOverlapAndInvalidWildcard(t *testing.T) {
+func TestGenerationRegistryRefusesATieOnlyWhereItIsAndAnInvalidWildcard(t *testing.T) {
 	registry := newTestGenerationRegistry(t)
-	conflict := []RouteRule{
+	off := matcherRule("off", "app.example.test", MatchExact, "/", 10)
+	off.DesiredState = "disabled"
+	activateMatcher(t, registry, 1, []RouteRule{
 		matcherRule("first", "app.example.test", MatchExact, "/api", 10),
 		matcherRule("second", "app.example.test", MatchExact, "/api", 10),
-	}
-	if err := registry.StageGeneration(1, conflict); !errors.Is(err, ErrMatchConflict) {
-		t.Fatalf("equal overlap error = %v", err)
+		matcherRule("third", "app.example.test", MatchExact, "/api/v1", 10),
+		matcherRule("above", "app.example.test", MatchExact, "/", 10),
+		off,
+		matcherRule("other", "other.example.test", MatchExact, "/api", 10),
+	})
+	for _, test := range []struct {
+		host, path, id string
+		err            error
+	}{
+		{"app.example.test", "/api", "", ErrMatchConflict},
+		{"app.example.test", "/api/v2", "", ErrMatchConflict},
+		{"app.example.test", "/api/v1", "third", nil},
+		{"app.example.test", "/", "above", nil},
+		{"other.example.test", "/api", "other", nil},
+	} {
+		if match, err := registry.Match(test.host, test.path); err != test.err || match.Rule.ID != test.id {
+			t.Errorf("%s%s = %q, %v; want %q, %v", test.host, test.path, match.Rule.ID, err, test.id, test.err)
+		}
 	}
 	invalid := matcherRule("recursive", "*.example.test", MatchOneLabelWildcard, "/", 1)
 	invalid.WildcardSuffix = "*.example.test"
-	if err := registry.StageGeneration(1, []RouteRule{invalid}); !errors.Is(err, ErrInvalid) {
+	if err := registry.StageGeneration(2, []RouteRule{invalid}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("recursive wildcard error = %v", err)
 	}
 	if _, err := registry.Match("a.b.example.test", "/"); !errors.Is(err, ErrNoMatch) {

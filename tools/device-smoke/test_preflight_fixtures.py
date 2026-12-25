@@ -22,7 +22,7 @@ class Selection(unittest.TestCase):
         self.assertEqual(['team-business'], pf.selected(Args(checks='free-plan,team-business', skip='free-plan')))
 
     def test_windows_run_has_no_docker_or_free_fixture(self):
-        self.assertEqual({'ssh-rsync', 'config-team-default', 'team-business'}, set(pf.selected(Args(windows=True))))
+        self.assertEqual({'ssh-rsync', 'config-team-rule', 'team-business'}, set(pf.selected(Args(windows=True))))
         self.assertNotIn('fixture_host', sum(pf.NEEDS_WINDOWS.values(), []))
 
     def test_every_need_has_a_verifier(self):
@@ -42,21 +42,21 @@ class Report(unittest.TestCase):
         patched = {name: (lambda value=value: value) for name, value in verifiers.items()}
         stderr = io.StringIO()
         with mock.patch.dict(pf.VERIFIERS, patched), redirect_stderr(stderr):
-            code = pf.main(['--checks', 'free-plan,config-team-default'])
+            code = pf.main(['--checks', 'free-plan,config-team-rule'])
         return code, stderr.getvalue()
 
     def test_all_present_is_silent_success(self):
-        code, text = self.run_main(free_session=None, free_plan=None, fixture_host=None, operator_session=None, config_repo=None, team_admin=None, team_plan=None)
+        code, text = self.run_main(free_session=None, free_plan=None, fixture_host=None, operator_session=None, team_admin=None, team_plan=None)
         self.assertEqual(0, code)
         self.assertNotIn('MISSING', text)
 
     def test_every_missing_fixture_is_named_once_with_its_fix_and_nothing_starts(self):
         code, text = self.run_main(free_session='Free session expired. Fix: sign in', free_plan=None, fixture_host='no docker host', operator_session=None,
-                                   config_repo='repo not connected. Fix: connect it', team_admin=None, team_plan=None)
+                                   team_admin='not an admin. Fix: use the smoke team', team_plan=None)
         self.assertEqual(2, code)
         self.assertIn('free-plan', text)
         self.assertIn('Free session expired. Fix: sign in', text)
-        self.assertIn('repo not connected. Fix: connect it', text)
+        self.assertIn('not an admin. Fix: use the smoke team', text)
         self.assertEqual(2, text.count('no docker host'))  # a shared fixture is reported under each check that needs it
         self.assertIn('nothing was started', text)
 

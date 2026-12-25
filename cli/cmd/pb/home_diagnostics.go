@@ -10,7 +10,7 @@ import (
 	"sync"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/spf13/cobra"
 )
 
@@ -53,7 +53,7 @@ func runHomeCheck(command *cobra.Command, choice selector.Item) error {
 
 // recoveryCommand is the pb command a recovery text tells the user to run, when it needs nothing filled in.
 func recoveryCommand(recovery string) []string {
-	for _, args := range [][]string{{"doctor", "--repair"}, {"setup"}, {"pair"}, {"auth", "login"}} {
+	for _, args := range [][]string{{"doctor", "--repair"}, {"setup"}, {"login"}} {
 		if strings.Contains(recovery, "pb "+strings.Join(args, " ")) {
 			return args
 		}
@@ -134,13 +134,13 @@ func checkHomeServer(ctx context.Context, command *cobra.Command) homeServerChec
 	unchecked := homeServerCheck{account: "not checked", state: "not checked", configErr: errConfigNotChecked}
 	d, err := buildDeps(actionContext(command, nil))
 	if err != nil {
-		unchecked.account, unchecked.problem, unchecked.detail = "saved sign-in could not be read", "Sign in again: pb auth login", userFacingError(err)
+		unchecked.account, unchecked.problem, unchecked.detail = "saved sign-in could not be read", "Sign in again: pb login", userFacingError(err)
 		return unchecked
 	}
 	credential, err := d.auth.Credential()
 	if err != nil {
 		unchecked.account = diagnosticCredentialFailure(err)
-		unchecked.problem, unchecked.detail = "Sign in: pb auth login", unchecked.account
+		unchecked.problem, unchecked.detail = "Sign in: pb login", unchecked.account
 		return unchecked
 	}
 	if strings.TrimSpace(d.cfg.ServerURL) == "" {

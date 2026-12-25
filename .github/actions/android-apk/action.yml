@@ -3,12 +3,9 @@ description: Installs the pinned toolchain and builds the native libraries, the 
 
 inputs:
   server-url: {description: 'the control plane address built into the app', required: true}
+  local-access-domain: {description: 'the local access domain servers of people''s own have by default; empty (never in a release) = none', required: false, default: ''}
   dsn: {description: 'GlitchTip DSN of project mobile; empty turns error reporting off', required: false, default: ''}
   release: {description: 'release tag YYYY.MM.DD.X; empty = a branch build named dev-<sha>, version code 1', required: false, default: ''}
-outputs:
-  proguard-uuid:
-    description: 'the id the R8 map is uploaded under'
-    value: ${{ steps.debugmeta.outputs.uuid }}
 
 runs:
   using: composite
@@ -45,6 +42,7 @@ runs:
       shell: bash
       env:
         PAPERBOAT_RELEASE: ${{ inputs.release }}
+        PAPERBOAT_DEFAULT_LOCAL_ACCESS_DOMAIN: ${{ inputs.local-access-domain }}
       run: mobile/tool/build-core.sh
     - name: Packages, and Gradle at the Maven Central mirror
       shell: bash
@@ -52,15 +50,14 @@ runs:
       run: |
         flutter pub get
         mkdir -p ~/.gradle/init.d && cp tool/maven-mirror.init.gradle ~/.gradle/init.d/
-    - id: debugmeta
-      name: Id of the R8 map
+    - name: Id of the R8 map
       shell: bash
       # sentry-android reads this to match a crash to the ProGuard map uploaded under the same id.
       run: |
         uuid=$(cat /proc/sys/kernel/random/uuid)
         mkdir -p mobile/android/app/src/main/assets
         echo "io.sentry.ProguardUuids=$uuid" > mobile/android/app/src/main/assets/sentry-debug-meta.properties
-        echo "uuid=$uuid" >> "$GITHUB_OUTPUT"
+        mkdir -p mobile/build/crash && echo "$uuid" > mobile/build/crash/proguard-uuid
     - name: Universal APK
       shell: bash
       working-directory: mobile
@@ -81,3 +78,13 @@ runs:
           sleep 60
         done
         exit 1
+    - name: Collect the symbols
+      shell: bash
+      working-directory: mobile/build
+      run: cp -r symbols app/outputs/mapping/release/mapping.txt crash/
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: paperboat-android-symbols
+        path: mobile/build/crash/
+        if-no-files-found: error
+        retention-days: 30

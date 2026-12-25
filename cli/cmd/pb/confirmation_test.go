@@ -84,12 +84,35 @@ func TestConfirmMutationJSONReportsOneConfirmationErrorWithoutToken(t *testing.T
 	}
 }
 
-func TestConfirmMutationAcceptsConfirmValueAsYes(t *testing.T) {
-	command, output, errorsOutput := confirmationTestCommand("--confirm", "ABC123")
-	if err := command.ExecuteContext(context.Background()); err != nil {
-		t.Fatalf("--confirm ABC123 did not proceed: %v", err)
-	}
-	if output.Len() != 0 || errorsOutput.Len() != 0 {
-		t.Fatalf("--confirm printed stdout=%q stderr=%q", output.String(), errorsOutput.String())
+func TestConfirmPermanentNeedsTheNameTyped(t *testing.T) {
+	for name, tc := range map[string]struct {
+		terminal bool
+		args     []string
+		input    string
+		deletes  bool
+		looked   bool
+	}{
+		"name typed":       {true, nil, "build box\n", true, true},
+		"yes to it":        {true, nil, "y\n", false, true},
+		"other name":       {true, nil, "build\n", false, true},
+		"no terminal":      {false, nil, "build box\n", false, false},
+		"json":             {true, []string{"--json"}, "build box\n", false, false},
+		"--yes in scripts": {false, []string{"--yes"}, "", true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			previous := confirmInputIsTerminal
+			confirmInputIsTerminal = func(*cobra.Command) bool { return tc.terminal }
+			t.Cleanup(func() { confirmInputIsTerminal = previous })
+			command, _, _ := confirmationTestCommand()
+			if err := command.ParseFlags(tc.args); err != nil {
+				t.Fatal(err)
+			}
+			command.SetIn(strings.NewReader(tc.input))
+			looked := false
+			err := confirmPermanent(command, "Delete the build box?", func() (string, error) { looked = true; return "build box", nil })
+			if (err == nil) != tc.deletes || looked != tc.looked {
+				t.Fatalf("err=%v looked=%v", err, looked)
+			}
+		})
 	}
 }

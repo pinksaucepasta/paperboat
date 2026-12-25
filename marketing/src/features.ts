@@ -51,7 +51,7 @@ export const features: Feature[] = [
     slug: "private-access",
     icon: "lock-key",
     name: "Private access",
-    line: "An HTTPS address for every port on every machine, just for you.",
+    line: "Every port, and the whole network around a machine, just for you.",
     command: "pb resolve studio",
     group: "Work on your machines",
   },
@@ -64,26 +64,18 @@ export const features: Feature[] = [
     group: "Work on your machines",
   },
   {
-    slug: "previews",
-    icon: "globe-simple",
-    name: "Previews",
-    line: "Put localhost on a public link in one command.",
-    command: "pb preview 3000",
-    group: "Put things online",
-  },
-  {
     slug: "tunnels",
     icon: "plugs-connected",
-    name: "Tunnels and domains",
-    line: "A permanent public address for a service, on your own domain.",
-    command: "pb tunnel create api --port 8080",
+    name: "Tunnels",
+    line: "Put a web app, a TCP or a UDP service online, for an hour or for good.",
+    command: "pb 3000",
     group: "Put things online",
   },
   {
     slug: "self-hosting",
     icon: "hard-drives",
     name: "Self-hosting",
-    line: "Run your own relay and tunnel server.",
+    line: "Run all of Paperboat yourself, or only your own region.",
     command: "pbh status",
     group: "Put things online",
   },
@@ -120,6 +112,14 @@ export const features: Feature[] = [
     group: "Set up and share",
   },
   {
+    slug: "mcp",
+    icon: "robot",
+    name: "MCP for AI agents",
+    line: "Let Claude Code, Cursor or Codex use your machines, with your say.",
+    command: "pb mcp install claude-code",
+    group: "Set up and share",
+  },
+  {
     slug: "console",
     icon: "browser",
     name: "Web console",
@@ -128,9 +128,6 @@ export const features: Feature[] = [
     group: "Set up and share",
   },
 ]
-
-/** Not built yet: listed with the features, always marked "Coming soon". */
-export const upcoming = { name: "MCP gateway", line: "One place to give AI agents approved access to your MCP servers." }
 
 export const featureGroups = ["Work on your machines", "Put things online", "Set up and share"] as const
 export const feature = (slug: string) => {

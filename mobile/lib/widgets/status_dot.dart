@@ -57,3 +57,66 @@ class StatusDot extends StatelessWidget {
     );
   }
 }
+
+/// A name with its status behind it: the dot, which a screen reader hears as [state]. No dot while [state] is ''.
+class DotName extends StatelessWidget {
+  const DotName(
+    this.name, {
+    super.key,
+    required this.state,
+    this.on = false,
+    this.color,
+    this.letters = DotLetters.mixed,
+    this.style,
+    this.tapSays = false,
+  });
+
+  final String name;
+  final String state;
+  final bool on;
+  final Color? color;
+  final DotLetters letters;
+
+  /// The name's; titleMedium when null.
+  final TextStyle? style;
+
+  /// A tap on the dot shows [state], as the console's dots do: for a row with nowhere else to read it.
+  final bool tapSays;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Flexible(
+          child: Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: style ?? Theme.of(context).textTheme.titleMedium,
+          ),
+        ),
+        if (state.isNotEmpty) _dot(),
+      ],
+    );
+  }
+
+  Widget _dot() {
+    final dot = Semantics(
+      label: state,
+      child: StatusDot(on: on, color: color, letters: letters),
+    );
+    if (!tapSays) {
+      return Padding(
+        padding: const EdgeInsets.only(left: Space.x2),
+        child: dot,
+      );
+    }
+    return Tooltip(
+      message: state,
+      triggerMode: TooltipTriggerMode.tap,
+      excludeFromSemantics: true, // the dot already says it
+      // The padding is the gap before the dot, and room for a finger.
+      child: Padding(padding: const EdgeInsets.all(Space.x2), child: dot),
+    );
+  }
+}

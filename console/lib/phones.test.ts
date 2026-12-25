@@ -7,7 +7,23 @@ const phone = {
   id: "machine_2",
   alias: "Ada's Pixel",
   platform: "android",
-  phone: { os_version: "16", signed_in_at: "2026-12-01T00:00:00Z", waiting_files: 1, waiting_bytes: 5, waiting_on: ["nas"] },
+  phone: {
+    os_version: "16",
+    signed_in_at: "2026-12-01T00:00:00Z",
+    waiting_files: 1,
+    waiting_bytes: 5,
+    waiting_on: ["nas"],
+    waiting: [
+      {
+        id: "delivery_1",
+        machine_id: "machine_1",
+        machine_name: "nas",
+        file_count: 1,
+        total_bytes: 5,
+        expires_at: "2026-12-08T00:00:00Z",
+      },
+    ],
+  },
 } as PhoneMachine
 
 describe("phones in the machine list", () => {

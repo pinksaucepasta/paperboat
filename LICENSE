@@ -2,7 +2,9 @@ Copyright (c) 2026 Paperboat contributors
 
 Portions of this software are licensed as follows:
 
-* Everything under the "server/", "console/" and "admin/" directories is licensed under the
+* Everything under the "server/ee/" directory is licensed under the Paperboat Commercial
+  License, as defined in "server/ee/LICENSE".
+* Everything else under the "server/", "console/" and "admin/" directories is licensed under the
   GNU Affero General Public License version 3.0 (AGPLv3), as defined in the LICENSE file in
   each of those directories.
 * Third-party components keep the licence of their original owner (for example

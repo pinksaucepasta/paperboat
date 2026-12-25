@@ -33,7 +33,7 @@ func vaultCreate(service *recipes.Service) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		limitEnvironmentJSON(w, r, 64<<10)
+		limitEnvironmentJSON(w, r, 128<<10) // 64 wraps of 1.7 KB
 		var in struct {
 			Name  string         `json:"name"`
 			Wraps []recipes.Wrap `json:"wraps"`

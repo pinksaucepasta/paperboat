@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
@@ -46,6 +47,11 @@ func recipePair(c *command.Context, tokenText, name string) error {
 	}
 	if name != "" && !recipeenv.ValidName(name) {
 		return localArgumentError("--name must be one line of at most 128 bytes")
+	}
+	if cfg, err := config.Load(c.String("config")); err == nil && cfg.ServerURL != "" {
+		if err := takeServerVersion(c.Context, c.ErrWriter, cfg.ServerURL); err != nil {
+			return err
+		}
 	}
 	args, err := json.Marshal(adminapi.RecipeBindArgs{Token: tokenText, Name: name})
 	if err != nil {

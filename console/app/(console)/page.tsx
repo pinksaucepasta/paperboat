@@ -29,7 +29,9 @@ function MachinesPage({ initial, shell }: { initial?: MachineUrl; shell?: boolea
 
 async function Prefetched({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
   const [{ state, workspace }, params] = await Promise.all([prefetchMachinesPage(), searchParams])
-  const search = new URLSearchParams(Object.entries(params).flatMap(([key, value]) => [value ?? []].flat().map((one) => [key, one])))
+  const search = new URLSearchParams(
+    Object.entries(params).flatMap(([key, value]) => [value ?? []].flat().map((one) => [key, one])),
+  )
   return (
     <ServerData state={state} workspace={workspace}>
       <MachinesPage initial={machineUrl(search.toString())} />

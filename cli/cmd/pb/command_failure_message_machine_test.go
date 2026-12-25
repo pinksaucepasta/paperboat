@@ -30,7 +30,7 @@ func TestUnknownAndAmbiguousMachinesAreExplained(t *testing.T) {
 }
 
 func TestSharedSessionAuthorityMismatchIsExplained(t *testing.T) {
-	err := fmt.Errorf("%w: capabilities terminal,file_transfer,preview", resolver.ErrSharedSessionAuthority)
+	err := fmt.Errorf("%w: capabilities terminal,file_transfer,tunnel", resolver.ErrSharedSessionAuthority)
 	failure := classifyCommandFailure(err)
 	message := commandFailureMessage(err, failure)
 	if failure.kind != commandRejected || !strings.Contains(message, "shared session") || !strings.Contains(message, "Update Paperboat") {

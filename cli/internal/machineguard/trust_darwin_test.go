@@ -13,10 +13,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 )
 
 func TestEnsureDarwinSystemTrustAddsOnceAndReusesExactRoot(t *testing.T) {
-	_, _, rootPEM := renewalFixture(t, 365)
+	rootPEM := localRootPEM(t)
 	if _, err := parseLocalTrustRoot(rootPEM); err != nil {
 		t.Fatal(err)
 	}
@@ -94,11 +96,15 @@ func TestDarwinPartialTrustRetirementPreservesOtherNamespace(t *testing.T) {
 	}
 	state := t.TempDir()
 	cfg := Config{StateDir: state}
-	retained, err := prepareNamespaceCA(state, "local.example.test", false)
+	retained, err := prepareRoot(t.Context(), state)
 	if err != nil {
 		t.Fatal(err)
 	}
-	retired, err := prepareNamespaceCA(state, "custom.example", false)
+	other := filepath.Join(state, "certificates", "custom.example")
+	if err := protectedDirectory(other, 0700); err != nil {
+		t.Fatal(err)
+	}
+	retired, err := splitdns.LoadOrCreateRoot(other)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +174,7 @@ func TestDarwinPartialTrustRetirementPreservesOtherNamespace(t *testing.T) {
 	if deletes != 1 {
 		t.Fatalf("retired %d roots", deletes)
 	}
-	for _, path := range []string{pathFor(retained.CertPEM()), pathFor(retained.CertPEM()) + ".installed", filepath.Join(state, "certificates", "local.example.test", "rootCA.pem"), filepath.Join(state, "certificates", "custom.example", "rootCA.pem")} {
+	for _, path := range []string{pathFor(retained.CertPEM()), pathFor(retained.CertPEM()) + ".installed", filepath.Join(state, "certificates", localRootName, "rootCA.pem"), filepath.Join(state, "certificates", "custom.example", "rootCA.pem")} {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatalf("unrelated trust or caller-owned CA state removed: %s %v", path, err)
 		}

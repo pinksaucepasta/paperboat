@@ -13,7 +13,7 @@ var reserved = map[string]bool{
 	"api": true, "auth": true, "bugreport": true, "config": true, "connect": true,
 	"doctor": true, "e2ee": true, "exec": true, "inbox": true, "internal": true,
 	"login": true, "logout": true, "machine": true, "pb": true, "ping": true,
-	"preview": true, "serve": true, "session": true, "sessions": true, "ssh": true,
+	"tunnel": true, "serve": true, "session": true, "sessions": true, "ssh": true,
 	"status": true, "transfer": true, "wait": true, "www": true,
 }
 

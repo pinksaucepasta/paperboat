@@ -1,10 +1,16 @@
 package httpapi
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/nodedrain"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorinfra"
 )
+
+const lastServingEdge = "This is the last node that serves tunnels in a region that is turned on. Add another node there first, or turn the region off."
 
 type operatorRegionInput struct {
 	Revision    int64  `json:"revision"`
@@ -41,19 +47,6 @@ func registerOperatorInfrastructure(mux *http.ServeMux, opts Options) {
 			writeJSON(w, 200, SuccessResponse{Data: out})
 		})))
 	}
-	mux.Handle("GET /v1/admin/publications", operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		limit, ok := operatorPageLimit(w, r, 100)
-		if !ok {
-			return
-		}
-		p, _ := principalFromContext(r.Context())
-		out, err := service.ListPublicationBlocks(r.Context(), p.User.ID, r.URL.Query().Get("blocked"), r.URL.Query().Get("after"), limit)
-		if err != nil {
-			operatorInfrastructureError(w, r, err)
-			return
-		}
-		writeJSON(w, 200, SuccessResponse{Data: out})
-	})))
 	for _, action := range []string{"create", "update", "enable", "disable", "replace"} {
 		mux.Handle("POST /v1/admin/regions/{region_id}/"+action, operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			var in operatorRegionInput
@@ -109,15 +102,20 @@ func registerOperatorInfrastructure(mux *http.ServeMux, opts Options) {
 	}
 }
 func operatorInfrastructureError(w http.ResponseWriter, r *http.Request, err error) {
+	var tunnels *operatorinfra.RegionTunnelsError
 	switch {
+	case errors.As(err, &tunnels):
+		writeError(w, r, 409, "region_in_use", fmt.Sprintf("%d TCP and UDP tunnels come in on this region and would lose their address: %s. Their owners must delete them first.", tunnels.Total, strings.Join(tunnels.Names, ", ")))
 	case expectedHTTPErrorOnly(err, operatorinfra.ErrInvalid):
 		writeError(w, r, 400, "invalid_request", "Use a valid region/node configuration and explicit revision.")
 	case expectedHTTPErrorOnly(err, operatorinfra.ErrForbidden):
 		writeError(w, r, 403, "forbidden", "Current staff authority does not permit this infrastructure action.")
 	case expectedHTTPErrorOnly(err, operatorinfra.ErrNotFound):
 		writeError(w, r, 404, "not_found", "The managed infrastructure target does not exist.")
-	case expectedHTTPErrorOnly(err, operatorinfra.ErrLastServingEdge):
-		writeError(w, r, 409, "last_serving_edge", "This is the last serving edge of an enabled region. Bring another edge in the region up first, or disable the region.")
+	case expectedHTTPErrorOnly(err, nodedrain.ErrLastServingEdge):
+		writeError(w, r, 409, "last_serving_edge", lastServingEdge)
+	case expectedHTTPErrorOnly(err, operatorinfra.ErrRegionName):
+		writeError(w, r, 409, "region_name_taken", "A tunnel or another region already has this name. Choose another region ID.")
 	case expectedHTTPErrorOnly(err, operatorinfra.ErrRegionInUse):
 		writeError(w, r, 409, "region_in_use", "This region is still in use. Retire its nodes, re-place its workspaces, and remove any self-hosted region using this ID before retrying.")
 	case expectedHTTPErrorOnly(err, operatorinfra.ErrConflict):

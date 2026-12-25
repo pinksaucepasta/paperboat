@@ -17,7 +17,7 @@ HERE = Path(__file__).resolve().parent
 # A pb whose `auth status` says signed in while the server answers `team list` only after a token sign-in.
 PB = '''#!/bin/sh
 case "$*" in
-"config show --json") echo '{"data":{"server_url":"https://api.example.test"}}';;
+"config show --json") echo '{"data":{"server":"https://api.example.test"}}';;
 *"auth status --json") echo '{"signed_in":true}';;
 *"team list --json") [ -f "$HOME_OF_TEST/live" ] || exit 1; echo '[{"team_id":"paid"}]';;
 *"login --api-token -") cat > "$HOME_OF_TEST/live";;

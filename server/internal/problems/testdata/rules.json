@@ -1,0 +1,210 @@
+{
+  "findings": [
+    {
+      "name": "nothing wrong",
+      "machines": [
+        { "id": "server", "name": "Server", "host": true, "age": 60, "usage": { "cpu": 20, "memory": 40, "disks": { "/": 30 } } },
+        { "id": "db", "name": "Database", "host": true, "database": true, "age": 60, "usage": { "disks": { "/": 79 } }, "backup": { "age": 0, "problems": {} } }
+      ],
+      "nodes": [{ "id": "a", "role": "edge", "region": "eu", "region_name": "EU", "down": false, "age": 10 }],
+      "counts": { "unsent_mail": 0, "ports:eu": 69, "unknown": 5 },
+      "expect": []
+    },
+    {
+      "name": "a disk is for the morning from 80, on the database urgent from 90",
+      "machines": [
+        { "id": "server", "name": "Server", "host": true, "age": 60, "usage": { "disks": { "/": 95 } } },
+        { "id": "db", "name": "Database", "host": true, "database": true, "age": 60, "usage": { "disks": { "/": 90, "/data": 80 } } }
+      ],
+      "expect": ["today disk:server:/: Server disk is 95% full", "now disk:db:/: Database disk is 90% full", "today disk:db:/data: Database disk (/data) is 80% full"]
+    },
+    {
+      "name": "an urgent disk is over five points lower",
+      "machines": [{ "id": "db", "name": "Database", "host": true, "database": true, "age": 60, "usage": { "disks": { "/": 86 } } }],
+      "open": { "disk:db:/": "now" },
+      "expect": ["now disk:db:/: Database disk is 86% full"]
+    },
+    {
+      "name": "below that it is a disk for the morning again",
+      "machines": [{ "id": "db", "name": "Database", "host": true, "database": true, "age": 60, "usage": { "disks": { "/": 84 } } }],
+      "open": { "disk:db:/": "now" },
+      "expect": ["today disk:db:/: Database disk is 84% full"]
+    },
+    {
+      "name": "and over five points below 80 it is over",
+      "machines": [{ "id": "db", "name": "Database", "host": true, "database": true, "age": 60, "usage": { "disks": { "/": 74 } } }],
+      "open": { "disk:db:/": "today" },
+      "expect": []
+    },
+    {
+      "name": "full in about N days",
+      "machines": [{ "id": "db", "name": "Database", "host": true, "database": true, "age": 60, "usage": { "disks": { "/": 82 } } }],
+      "disks": { "db:/": { "2026-12-20": 76, "2026-12-21": 78, "2026-12-23": 82 } },
+      "expect": ["today disk:db:/: Database disk is 82% full"],
+      "details": { "disk:db:/": "Machine. Full in about 9 days." }
+    },
+    {
+      "name": "files, memory and processor",
+      "machines": [{ "id": "server", "name": "Server", "host": true, "age": 60, "usage": { "files": 80, "memory": 90, "cpu": 89 } }],
+      "expect": ["today files:server: Server has 80% of its files open", "later memory:server: Server memory is over 85%"],
+      "details": { "files:server": "Machine. At 100% nothing new can open a file or a connection.", "memory:server": "Machine." }
+    },
+    {
+      "name": "an open processor problem stays until five points lower",
+      "machines": [{ "id": "server", "name": "Server", "host": true, "age": 60, "usage": { "cpu": 85 } }],
+      "open": { "cpu:server": "later" },
+      "expect": ["later cpu:server: Server processor is over 85%"]
+    },
+    {
+      "name": "backups are urgent",
+      "machines": [{ "id": "db", "name": "Database", "host": true, "database": true, "age": 60, "backup": { "age": 0, "problems": { "backup_fresh": "no backup", "backup_archiver": "failing" } } }],
+      "expect": ["now backup:backup_fresh: Backups are failing", "now backup:backup_archiver: The database change log is not archived"],
+      "details": { "backup:backup_fresh": "Backups. no backup." }
+    },
+    {
+      "name": "a backup check that stopped is for the morning",
+      "machines": [{ "id": "db", "name": "Database", "host": true, "database": true, "age": 60, "backup": { "age": 1260, "problems": {} } }],
+      "expect": ["today silent:backup: The backup check stopped"]
+    },
+    {
+      "name": "a silent machine whose work still answers only stopped reporting, and says nothing else",
+      "machines": [{ "id": "server", "name": "Server", "host": true, "age": 240, "usage": { "disks": { "/": 95 } } }],
+      "expect": ["today silent:server: Server stopped reporting"]
+    },
+    {
+      "name": "one that does not answer either is down",
+      "machines": [{ "id": "console", "name": "Console", "host": true, "answers": false, "age": 240 }],
+      "expect": ["now silent:console: Console is not answering"]
+    },
+    {
+      "name": "a silent node machine that still answers",
+      "machines": [{ "id": "m", "name": "EU 1", "nodes": ["edge:a"], "age": 300 }],
+      "nodes": [
+        { "id": "a", "role": "edge", "region": "eu", "region_name": "EU", "down": false, "age": 10 },
+        { "id": "b", "role": "edge", "region": "eu", "region_name": "EU", "down": false, "age": 10 }
+      ],
+      "expect": ["today silent:m: EU 1 stopped reporting"]
+    },
+    {
+      "name": "one that does not is said once, by its node",
+      "machines": [{ "id": "m", "name": "EU 1", "nodes": ["edge:a"], "age": 300 }],
+      "nodes": [
+        { "id": "a", "role": "edge", "region": "eu", "region_name": "EU", "down": true, "age": 300 },
+        { "id": "b", "role": "edge", "region": "eu", "region_name": "EU", "down": false, "age": 10 }
+      ],
+      "expect": ["today node:edge:a: Edge a is not answering"]
+    },
+    {
+      "name": "a whole region is urgent and one problem",
+      "nodes": [
+        { "id": "a", "role": "edge", "region": "eu", "region_name": "EU", "down": true, "age": 300 },
+        { "id": "b", "role": "edge", "region": "eu", "region_name": "EU", "down": true, "age": 200 },
+        { "id": "c", "role": "edge", "region": "us", "region_name": "US", "down": false, "age": 10 }
+      ],
+      "expect": ["now region:eu: Edges in EU are down"]
+    },
+    {
+      "name": "edges and relays of a region",
+      "nodes": [
+        { "id": "a", "role": "edge", "region": "eu", "region_name": "EU", "down": true, "age": 300 },
+        { "id": "r", "role": "relay", "region": "eu", "region_name": "EU", "down": true, "age": 300 }
+      ],
+      "expect": ["now region:eu: Edges and relays in EU are down"]
+    },
+    {
+      "name": "stuck work",
+      "counts": { "stuck_operations": 1, "unsent_mail": 2 },
+      "expect": ["later count:stuck_operations: 1 operation is stuck", "later count:unsent_mail: 2 emails could not be sent"]
+    },
+    {
+      "name": "port numbers from 70 percent",
+      "nodes": [{ "id": "a", "role": "edge", "region": "eu", "region_name": "EU", "down": false, "age": 10 }],
+      "counts": { "ports:eu": 70 },
+      "expect": ["today count:ports:eu: EU has 70% of its public port numbers in use"]
+    },
+    {
+      "name": "from 90 at once",
+      "nodes": [{ "id": "a", "role": "edge", "region": "eu", "region_name": "EU", "down": false, "age": 10 }],
+      "counts": { "ports:eu": 90 },
+      "open": { "count:ports:eu": "today" },
+      "expect": ["now count:ports:eu: EU has 90% of its public port numbers in use"]
+    },
+    {
+      "name": "and urgent until below 85",
+      "nodes": [{ "id": "a", "role": "edge", "region": "eu", "region_name": "EU", "down": false, "age": 10 }],
+      "counts": { "ports:eu": 85 },
+      "open": { "count:ports:eu": "now" },
+      "expect": ["now count:ports:eu: EU has 85% of its public port numbers in use"]
+    },
+    {
+      "name": "open port numbers end below 65",
+      "nodes": [{ "id": "a", "role": "edge", "region": "eu", "region_name": "EU", "down": false, "age": 10 }],
+      "counts": { "ports:eu": 64 },
+      "open": { "count:ports:eu": "today" },
+      "expect": []
+    }
+  ],
+  "days_left": [
+    [{ "2026-12-22": 1, "2026-12-23": 9 }, 9, null],
+    [{ "2026-12-20": 50, "2026-12-21": 50, "2026-12-23": 49 }, 49, null],
+    [{ "2026-12-20": 76, "2026-12-21": 78, "2026-12-23": 82 }, 82, 9]
+  ],
+  "advance": [
+    {
+      "name": "a new finding waits",
+      "machines": [{ "id": "db", "name": "Database", "host": true, "database": true, "age": 60, "usage": { "disks": { "/": 95 } } }],
+      "open": [],
+      "expect": { "insert": ["disk:db:/ waiting"] }
+    },
+    {
+      "name": "still waiting after two minutes",
+      "machines": [{ "id": "db", "name": "Database", "host": true, "database": true, "age": 60, "usage": { "disks": { "/": 95 } } }],
+      "open": [{ "key": "disk:db:/", "machine": "db", "level": "now", "shown": false, "since_age": 120 }],
+      "expect": { "update": ["disk:db:/ waiting"] }
+    },
+    {
+      "name": "shown after three",
+      "machines": [{ "id": "db", "name": "Database", "host": true, "database": true, "age": 60, "usage": { "disks": { "/": 95 } } }],
+      "open": [{ "key": "disk:db:/", "machine": "db", "level": "now", "shown": false, "since_age": 180 }],
+      "expect": { "update": ["disk:db:/ shown"] }
+    },
+    {
+      "name": "gone: one never was a problem, one is over",
+      "machines": [{ "id": "db", "name": "Database", "host": true, "database": true, "age": 60, "usage": { "disks": { "/": 10 } } }],
+      "open": [
+        { "key": "disk:db:/", "machine": "db", "level": "now", "shown": false, "since_age": 120 },
+        { "key": "x", "machine": "db", "level": "now", "shown": true, "since_age": 120 }
+      ],
+      "expect": { "drop": ["disk:db:/ waiting"], "end": ["x shown"] }
+    },
+    {
+      "name": "a quiet machine keeps its problems",
+      "machines": [{ "id": "m", "name": "M", "age": 540 }],
+      "open": [{ "key": "disk:m:/", "machine": "m", "level": "today", "shown": true, "since_age": 900 }],
+      "expect": { "insert": ["silent:m shown"] }
+    },
+    {
+      "name": "a removed machine takes its problems along",
+      "machines": [],
+      "open": [{ "key": "disk:m:/", "machine": "m", "level": "today", "shown": true, "since_age": 900 }],
+      "expect": { "end": ["disk:m:/ shown"] }
+    }
+  ],
+  "due_now": [
+    { "name": "one that lasted", "problems": [{ "since_age": 120 }], "expect": [0] },
+    { "name": "wait a minute for the rest", "problems": [{ "since_age": 30 }], "expect": [] },
+    { "name": "another one is about to be shown", "problems": [{ "since_age": 120 }, { "since_age": 120, "shown": false }], "expect": [] },
+    { "name": "but never longer than three", "problems": [{ "since_age": 180 }, { "since_age": 0, "shown": false }], "expect": [0] },
+    { "name": "at most one in ten minutes", "problems": [{ "since_age": 120 }], "last_mail_age": 599, "expect": [] },
+    { "name": "ten minutes later", "problems": [{ "since_age": 120 }], "last_mail_age": 600, "expect": [0] },
+    { "name": "never twice", "problems": [{ "since_age": 120, "mailed": 2 }], "expect": [] },
+    { "name": "it was in a morning mail and got worse", "problems": [{ "since_age": 120, "mailed": 1 }], "expect": [0] },
+    { "name": "never when muted, only now ones, only shown ones", "problems": [{ "since_age": 120, "muted": true }, { "since_age": 120, "level": "today" }, { "since_age": 120, "shown": false }], "expect": [] }
+  ],
+  "due_morning": [
+    { "name": "nothing new", "problems": [{ "mailed": 2 }, { "level": "later" }], "expect": [] },
+    { "name": "already told", "problems": [{ "level": "today", "mailed": 1 }], "expect": [] },
+    { "name": "new ones with what is still urgent", "problems": [{ "mailed": 2 }, { "level": "today" }, { "level": "later" }, { "level": "today", "muted": true }], "expect": [0, 1] }
+  ],
+  "morning_of": [["2026-12-23T02:29:00Z", "2026-12-22"], ["2026-12-23T02:30:00Z", "2026-12-23"]]
+}

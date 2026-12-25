@@ -175,7 +175,7 @@ func TestTunnelRouteMutationReportsTerminalFailureWithoutWait(t *testing.T) {
 		operation.Phase = "failed"
 		operation.State = "failed"
 		operation.Progress = 100
-		operation.Error = &api.PreviewTunnelAPIError{Schema: api.TunnelV1Schema, Kind: "error", Code: "origin_unreachable", Component: "edge", Message: "origin unavailable", Outcome: "failed", RequestID: "request_1", CorrelationID: operation.CorrelationID}
+		operation.Error = &tunnelv1.APIError{Schema: api.TunnelV1Schema, Kind: "error", Code: "origin_unreachable", Component: "edge", Message: "origin unavailable", Outcome: "failed", RequestID: "request_1", CorrelationID: operation.CorrelationID}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": api.TunnelRouteMutation{Route: route, Operation: operation, Changed: true}})
 	})
 	command := tunnelCobraCommandV1()
@@ -284,7 +284,7 @@ func TestTunnelRouteAddDefaultHostMatchFollowsAccessMode(t *testing.T) {
 	for _, test := range []struct {
 		name, accessMode, wantType, wantHost string
 	}{
-		{"public", "public", "managed_exact", "123e4567-e89b-42d3-a456-426614174000.tunnels.example.test"},
+		{"public", "public", "managed_exact", ""}, // the server names the tunnel's own address
 		{"private", "private", "catch_all", ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {

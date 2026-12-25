@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -50,4 +51,19 @@ func TestSendTakesAFolderAndRefusesALinkNamingThePathAndWhatToDo(t *testing.T) {
 		t.Fatalf("a link argument sends its target: %+v, %v", followed, err)
 	}
 	followed.Close()
+	// The console's sends of an Inbox item (--inside) refuse the link.
+	command := sendCommand()
+	for flag, value := range map[string]string{"inside": dir, "unlimited": "true"} {
+		if err := command.Flags().Set(flag, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := prepareSendPaths(context.Background(), command, nil, []string{"link.txt"}, "linux"); !errors.Is(err, errUsage) || !strings.Contains(err.Error(), link+" is not there or is a link") {
+		t.Fatalf("a link with --inside = %v", err)
+	}
+	for _, paths := range [][]string{{target}, {"real.txt", "tree"}} {
+		if _, err := prepareSendPaths(context.Background(), command, nil, paths, "linux"); !errors.Is(err, errUsage) {
+			t.Fatalf("--inside with %q = %v", paths, err)
+		}
+	}
 }

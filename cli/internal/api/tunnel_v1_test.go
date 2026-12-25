@@ -170,6 +170,23 @@ func TestTunnelV1RejectsUnsafeEndpointIdentityAndURL(t *testing.T) {
 	}
 }
 
+// In a region of the workspace's own edges without a DNS record a TCP or UDP tunnel is at its server's IP address.
+func TestTunnelV1AcceptsAnIPAddressForAPort(t *testing.T) {
+	tunnel := validTunnelTestValue()
+	for endpoint, ok := range map[string]bool{"192.0.2.10:24567": true, "[2001:db8::10]:24567": true, "[fe80::1%eth0]:24567": false, "192.0.2.10": false, "https://192.0.2.10": false} {
+		tunnel.StableEndpoint = endpoint
+		if err := validateTunnel(tunnel); (err == nil) != ok {
+			t.Errorf("address %q: %v", endpoint, err)
+		}
+	}
+	for host, ok := range map[string]bool{"192.0.2.10": true, "2001:db8::10": true, "fe80::1%eth0": false} {
+		route := TunnelRouteInput{Name: "game", Protocol: "tcp", HostMatch: TunnelRouteHostMatch{Type: "managed_exact", Hostname: host}, Origin: TunnelRouteOrigin{Scheme: "tcp", Address: "127.0.0.1:25565"}, ConnectTimeoutMS: 10000, IdleTimeoutMS: 300000, MaxConcurrentStreams: 128}
+		if err := validateTunnelRouteInput(route, false); (err == nil) != ok {
+			t.Errorf("a TCP route at %q: %v", host, err)
+		}
+	}
+}
+
 func TestTunnelV1AllowsEmptyEndpointOnlyWithAStableIdentity(t *testing.T) {
 	value := validTunnelTestValue()
 	value.StableEndpoint = ""
@@ -350,10 +367,10 @@ func TestTunnelV1RejectsUnsafeAndOversizedPages(t *testing.T) {
 		}
 		writeTunnelTestData(t, w, TunnelPage{Items: items})
 	})
-	if _, err := client.ListTunnelsV1(context.Background(), "", 2); !errors.Is(err, ErrUnsafeTunnelResponse) {
+	if _, err := client.ListTunnelsV1(context.Background(), "", 2, nil); !errors.Is(err, ErrUnsafeTunnelResponse) {
 		t.Fatalf("error = %v", err)
 	}
-	if _, err := client.ListTunnelsV1(context.Background(), "", 201); err == nil {
+	if _, err := client.ListTunnelsV1(context.Background(), "", 201, nil); err == nil {
 		t.Fatal("expected limit error")
 	}
 	if _, err := client.GetTunnelV1(context.Background(), "../secret"); err == nil {
@@ -410,14 +427,14 @@ func TestTunnelV1AcceptsCanonicalServerResourceShapesAndRedactsFailure(t *testin
 
 func TestTunnelV1RejectsTrailingResponseJSON(t *testing.T) {
 	for _, body := range []string{
-		`{"data":{"schema":"paperboat.preview-tunnel/v1","kind":"tunnel","id":"tun_1"} {}}`,
+		`{"data":{"schema":"paperboat.tunnel/v1","kind":"tunnel","id":"tun_1"} {}}`,
 	} {
 		t.Run(body[:20], func(t *testing.T) {
 			client := tunnelTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = w.Write([]byte(body))
 			})
-			if _, err := client.ListTunnelsV1(context.Background(), "", 10); err == nil {
+			if _, err := client.ListTunnelsV1(context.Background(), "", 10, nil); err == nil {
 				t.Fatal("expected strict decode error")
 			}
 		})
@@ -428,7 +445,7 @@ func TestTunnelOperationV1IsBoundAndRedactsFailureText(t *testing.T) {
 	operation := validTunnelOperationTestValue("tunnel", "tun_1")
 	operation.Phase = "failed"
 	operation.State = "failed"
-	operation.Error = &PreviewTunnelAPIError{Schema: TunnelV1Schema, Kind: "error", Code: "origin_failed", Component: "origin", Message: "PRIVATE_PAYLOAD", Outcome: "failed", RepairAction: "PRIVATE_ACTION", RequestID: "request_1", CorrelationID: "correlation_1"}
+	operation.Error = &tunnelv1.APIError{Schema: TunnelV1Schema, Kind: "error", Code: "origin_failed", Component: "origin", Message: "PRIVATE_PAYLOAD", Outcome: "failed", RepairAction: "PRIVATE_ACTION", RequestID: "request_1", CorrelationID: "correlation_1"}
 	client := tunnelTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != "/v1/operations/operation_1" {
 			t.Fatalf("request=%s %s", r.Method, r.URL.Path)
@@ -445,7 +462,7 @@ func TestTunnelOperationV1IsBoundAndRedactsFailureText(t *testing.T) {
 }
 
 func TestTunnelOperationV1RejectsOtherResourceFamilies(t *testing.T) {
-	operation := validTunnelOperationTestValue("preview_lease", "preview_1")
+	operation := validTunnelOperationTestValue("workspace_domain", "domain_1")
 	client := tunnelTestClient(t, func(w http.ResponseWriter, _ *http.Request) { writeTunnelTestData(t, w, operation) })
 	if _, err := client.GetTunnelOperationV1(context.Background(), operation.ID); !errors.Is(err, ErrUnsafeTunnelResponse) {
 		t.Fatalf("error=%v", err)
@@ -516,7 +533,7 @@ func TestTunnelV1RefusesRedirects(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	client := New(server.URL, config.Credential{AccessToken: "client-token"}, server.Client())
-	if _, err := client.GetTunnelV1(context.Background(), "tun_1"); !errors.Is(err, ErrTunnelRedirect) {
+	if _, err := client.GetTunnelV1(context.Background(), "tun_1"); !errors.Is(err, ErrRedirected) {
 		t.Fatalf("redirect error = %v", err)
 	}
 	if redirected != 0 {
@@ -533,7 +550,7 @@ func TestTunnelV1RejectsDuplicateAndTrailingJSON(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(body))
 		})
-		if _, err := client.ListTunnelsV1(context.Background(), "", 10); err == nil {
+		if _, err := client.ListTunnelsV1(context.Background(), "", 10, nil); err == nil {
 			t.Fatalf("body %q was accepted", body)
 		}
 	}
@@ -729,7 +746,7 @@ func TestTunnelV1ListPassesTheMachineFilter(t *testing.T) {
 		}
 		writeTunnelTestData(t, w, TunnelPage{})
 	})
-	if _, err := client.ListTunnelsV1Filtered(context.Background(), "", 10, url.Values{"machine_id": {"mch_1"}}); err != nil {
+	if _, err := client.ListTunnelsV1(context.Background(), "", 10, url.Values{"machine_id": {"mch_1"}}); err != nil {
 		t.Fatal(err)
 	}
 }

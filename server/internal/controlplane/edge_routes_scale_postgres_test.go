@@ -50,7 +50,7 @@ func TestEdgeRouteSnapshotOfAThousandTunnelsOnPostgres(t *testing.T) {
 		`INSERT INTO paperboat.tunnels (id,account_id,name,desired_state,access_mode,generation,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,summary_code,created_at,updated_at)
  SELECT tun||'_'||g,acct,'scale-'||g||'-'||sfx,'active','public',1,'endpoint_'||gen_random_uuid(),'https://scale-'||g||'-'||sfx||'.tunnels.example.test',host,acct,'pending',now(),now() FROM p,generate_series(2,p.n) g`,
 		`INSERT INTO paperboat.tunnel_routes (id,tunnel_id,name,protocol,match_type,match_hostname,path_prefix,origin_scheme,origin_address,created_by_actor_id,updated_by_actor_id,created_at,updated_at)
- SELECT 'rte_'||tun||'_'||g,tun||'_'||g,'web','http','exact','scale-'||g||'-'||sfx||'.example.test','/','http','127.0.0.1:3000',acct,acct,now(),now() FROM p,generate_series(2,p.n) g`,
+ SELECT 'rte_'||tun||'_'||g,tun||'_'||g,'web','http','managed','scale-'||g||'-'||sfx||'.tunnels.example.test','/','http','127.0.0.1:3000',acct,acct,now(),now() FROM p,generate_series(2,p.n) g`,
 		`INSERT INTO paperboat.endpoints(id,kind,account_id,agent_machine_id,access_mode,lifetime,tunnel_id)
  SELECT t.id,'tunnel',t.account_id,t.created_by_host_id,t.access_mode,'persistent',t.id FROM p JOIN paperboat.tunnels t ON t.account_id=p.acct AND t.id LIKE p.tun||'\_%'`,
 		`INSERT INTO paperboat.endpoint_routes(id,endpoint_id,hostname,protocol,tunnel_route_id)

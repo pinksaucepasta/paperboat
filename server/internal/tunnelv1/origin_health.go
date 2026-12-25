@@ -29,20 +29,22 @@ type OriginRouteReport struct {
 }
 
 // RecordOriginHealth stores the latest origin state per route reported by the machine and writes a
-// tunnel log line when a route changes between reachable and unreachable. Routes that are not
-// active or whose tunnel the machine does not serve are ignored:
+// tunnel log line when a route changes between reachable and unreachable; the tunnel's health follows at once. Routes
+// that are not active or whose tunnel the machine does not serve are ignored:
 // the report is a request, not authority.
-func (r *SQLRepository) RecordOriginHealth(ctx context.Context, accountID, machineID, correlationID string, routes []OriginRouteReport, now time.Time) error {
-	if accountID == "" || machineID == "" || len(routes) == 0 {
+func (r *SQLRepository) RecordOriginHealth(ctx context.Context, machineID, correlationID string, routes []OriginRouteReport, now time.Time) error {
+	if machineID == "" || len(routes) == 0 {
 		return ErrInvalidInput
 	}
-	return r.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+	var changed map[string][]string // the tunnels whose origin went down or came back, by account
+	err := r.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		changed = map[string][]string{}
 		for _, route := range routes {
-			var active bool
-			err := tx.QueryRow(ctx, `SELECT true FROM tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id AND t.account_id=$1
-JOIN endpoints e ON e.tunnel_id=t.id AND e.kind='tunnel' AND e.agent_machine_id=$2 AND e.desired_state='active'
-WHERE r.id=$3 AND r.tunnel_id=$4 AND r.desired_state='active' AND r.deleted_at IS NULL`,
-				accountID, machineID, route.RouteID, route.TunnelID).Scan(&active)
+			var accountID string
+			err := tx.QueryRow(ctx, `SELECT t.account_id FROM tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id
+JOIN endpoints e ON e.tunnel_id=t.id AND e.agent_machine_id=$1 AND e.desired_state='active'
+WHERE r.id=$2 AND r.tunnel_id=$3 AND r.desired_state='active' AND r.deleted_at IS NULL`,
+				machineID, route.RouteID, route.TunnelID).Scan(&accountID)
 			if errors.Is(err, pgx.ErrNoRows) {
 				continue
 			}
@@ -83,7 +85,15 @@ WHERE tunnel_route_origin_health.observed_at<=EXCLUDED.observed_at`, route.Route
 			}); err != nil {
 				return translate(err)
 			}
+			changed[accountID] = append(changed[accountID], route.TunnelID)
 		}
 		return nil
 	})
+	for account, tunnels := range changed {
+		if err != nil {
+			break
+		}
+		err = r.RefreshHealth(ctx, account, tunnels)
+	}
+	return err
 }

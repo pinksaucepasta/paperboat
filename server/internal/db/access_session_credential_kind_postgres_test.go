@@ -19,16 +19,16 @@ func TestAccessSessionCredentialKindAllowsOnlyControlPlaneSignedOnPostgres(t *te
 	if err := ValidateIsolatedTestDSN(dsn, os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
 	store, err := Open(config.Database{Driver: "postgres", DSN: dsn})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	if err := Migrate(ctx, store); err != nil {
+	if err := Migrate(context.Background(), store); err != nil {
 		t.Fatal(err)
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
 	var definition string
 	var validated bool
 	if err := store.SQL().QueryRowContext(ctx, `SELECT pg_get_constraintdef(oid), convalidated FROM pg_constraint

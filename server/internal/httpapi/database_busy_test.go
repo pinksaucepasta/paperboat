@@ -76,7 +76,7 @@ func TestSaturatedServiceAnswers503WithRetryAfter(t *testing.T) {
 }
 
 // requireAuth answers a database that is down with 503 database_busy, not a bare 500 (2026-12-13: a 7 s PostgreSQL
-// restart gave /v1/me, /v1/previews and /v1/machines a 500 internal_error).
+// restart gave /v1/me, /v1/tunnels and /v1/machines a 500 internal_error).
 func TestRequireAuthDatabaseDownAnswers503(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

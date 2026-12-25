@@ -3,17 +3,18 @@ package datacarrier
 import (
 	"context"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/shared/health"
-	"github.com/pinksaucepasta/paperboat/shared/logging"
-	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
-	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
-	"github.com/pinksaucepasta/paperboat/shared/telemetry/safe"
 	"io"
 	"net"
 	"reflect"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/health"
+	"github.com/pinksaucepasta/paperboat/shared/logging"
+	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
+	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
+	"github.com/pinksaucepasta/paperboat/shared/telemetry/safe"
 
 	edgetelemetry "github.com/pinksaucepasta/paperboat/edge/internal/telemetry"
 
@@ -44,11 +45,10 @@ const (
 
 var (
 	carrierRouteKinds = map[string]struct{}{
-		"preview_public_https_wss": {},
-		"tunnel_https_wss":         {},
-		"tunnel_tcp":               {},
-		"tunnel_udp":               {},
-		"tunnel_private_tcp":       {},
+		"tunnel_https_wss":   {},
+		"tunnel_tcp":         {},
+		"tunnel_udp":         {},
+		"tunnel_private_tcp": {},
 	}
 	carrierQueueKinds = map[string]struct{}{
 		"control":   {},

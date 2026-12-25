@@ -12,18 +12,36 @@ import type { Env } from "../lib/types.ts"
 
 let db: D1Database
 let dispose: () => Promise<void>
-const env = () => ({ DB: db, PROBE_KEYS: "{}", ADMIN_TOKEN: "admin-secret", PUBLIC_ORIGIN: "https://status.example.test" }) as Env
+const env = () =>
+  ({ DB: db, PROBE_KEYS: "{}", ADMIN_TOKEN: "admin-secret", PUBLIC_ORIGIN: "https://status.example.test" }) as Env
 const ctx = { waitUntil() {} }
-const get = (path: string, init?: RequestInit) => handle(new Request(`https://status.example.test${path}`, init), env(), ctx)
+const get = (path: string, init?: RequestInit) =>
+  handle(new Request(`https://status.example.test${path}`, init), env(), ctx)
 const recorded = JSON.parse(readFileSync(new URL("./fixtures/statuspage-recorded.json", import.meta.url), "utf8"))
 const admin = (path: string, body: object) =>
-  handle(new Request(`https://status.example.test${path}`, { method: "POST", headers: { authorization: "Bearer admin-secret", "content-type": "application/json" }, body: JSON.stringify(body) }), env(), ctx)
+  handle(
+    new Request(`https://status.example.test${path}`, {
+      method: "POST",
+      headers: { authorization: "Bearer admin-secret", "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+    env(),
+    ctx,
+  )
 
 before(async () => {
-  const p = await getPlatformProxy<{ DB: D1Database }>({ configPath: new URL("../dev/wrangler.jsonc", import.meta.url).pathname, persist: { path: mkdtempSync(join(tmpdir(), "status-v2-")) } })
+  const p = await getPlatformProxy<{ DB: D1Database }>({
+    configPath: new URL("../dev/wrangler.jsonc", import.meta.url).pathname,
+    persist: { path: mkdtempSync(join(tmpdir(), "status-v2-")) },
+  })
   db = p.env.DB
   dispose = p.dispose
-  for (const stmt of readFileSync(new URL("../schema.sql", import.meta.url), "utf8").replace(/^--.*$/gm, "").split(";").map((s) => s.trim()).filter(Boolean)) await db.prepare(stmt).run()
+  for (const stmt of readFileSync(new URL("../schema.sql", import.meta.url), "utf8")
+    .replace(/^--.*$/gm, "")
+    .split(";")
+    .map((s) => s.trim())
+    .filter(Boolean))
+    await db.prepare(stmt).run()
 })
 after(async () => dispose?.())
 
@@ -35,7 +53,9 @@ async function healthy() {
   for (let k = 4; k >= 0; k--) {
     const t = Date.now() - k * 60_000
     for (const v of catalog.vantages) {
-      const r: Reported = Object.fromEntries(units.filter((u) => u.vantage === v).map((u) => [u.id, [1, 100] as [number, number]]))
+      const r: Reported = Object.fromEntries(
+        units.filter((u) => u.vantage === v).map((u) => [u.id, [1, 100] as [number, number]]),
+      )
       await saveReport(db, v, t, t, true, "test", r)
     }
     await evaluate(db, t)
@@ -55,7 +75,8 @@ function sameShape(ours: unknown, rec: unknown, at: string) {
   assert.equal(typeof ours, typeof rec, `${at}: type`)
   if (typeof rec !== "object") return
   assert.deepEqual(Object.keys(ours as object), Object.keys(rec as object), `${at}: keys`)
-  for (const k of Object.keys(rec as object)) sameShape((ours as Record<string, unknown>)[k], (rec as Record<string, unknown>)[k], `${at}.${k}`)
+  for (const k of Object.keys(rec as object))
+    sameShape((ours as Record<string, unknown>)[k], (rec as Record<string, unknown>)[k], `${at}.${k}`)
 }
 const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/
 /** every string that is a key ending in _at (or scheduled_for/until) is an ISO-8601 UTC timestamp with milliseconds, like Statuspage */
@@ -78,8 +99,16 @@ const json = async (path: string) => {
 
 test("the recordings agree with each other: GitHub's and Cloudflare's Statuspage responses have the same keys", () => {
   sameShape(recorded.unresolved.incidents[0], recorded.incidents.incidents[0], "cloudflare incident")
-  sameShape(recorded.upcoming.scheduled_maintenances[0], recorded.maintenances.scheduled_maintenances[0], "cloudflare maintenance")
-  sameShape(recorded.active.scheduled_maintenances[0], recorded.maintenances.scheduled_maintenances[0], "cloudflare active maintenance")
+  sameShape(
+    recorded.upcoming.scheduled_maintenances[0],
+    recorded.maintenances.scheduled_maintenances[0],
+    "cloudflare maintenance",
+  )
+  sameShape(
+    recorded.active.scheduled_maintenances[0],
+    recorded.maintenances.scheduled_maintenances[0],
+    "cloudflare active maintenance",
+  )
 })
 
 test("no data yet is a 503 with CORS, never a green status", async () => {
@@ -94,14 +123,31 @@ test("all green: summary, status and components match the recorded responses, ke
   const summary = await json("/api/v2/summary.json")
   assert.deepEqual(Object.keys(summary), ["page", "components", "incidents", "scheduled_maintenances", "status"])
   sameShape(summary, { ...recorded.summary, incidents: [], scheduled_maintenances: [] }, "summary")
-  assert.deepEqual(summary.page, { id: "paperboat", name: "Paperboat", url: "https://status.example.test", time_zone: "Etc/UTC", updated_at: summary.page.updated_at })
+  assert.deepEqual(summary.page, {
+    id: "paperboat",
+    name: "Paperboat",
+    url: "https://status.example.test",
+    time_zone: "Etc/UTC",
+    updated_at: summary.page.updated_at,
+  })
   assert.deepEqual(summary.status, { indicator: "none", description: "All Systems Operational" })
   assert.deepEqual([summary.incidents, summary.scheduled_maintenances], [[], []]) // empty lists stay arrays
-  assert.ok(summary.components.length > 0 && summary.components.every((c: { status: string }) => c.status === "operational"))
-  assert.deepEqual(summary.components.map((c: { position: number }) => c.position), summary.components.map((_: unknown, i: number) => i + 1))
+  assert.ok(
+    summary.components.length > 0 && summary.components.every((c: { status: string }) => c.status === "operational"),
+  )
+  assert.deepEqual(
+    summary.components.map((c: { position: number }) => c.position),
+    summary.components.map((_: unknown, i: number) => i + 1),
+  )
   sameShape(await json("/api/v2/status.json"), recorded.status, "status")
   sameShape(await json("/api/v2/components.json"), recorded.components, "components")
-  for (const p of ["/api/v2/incidents.json", "/api/v2/incidents/unresolved.json", "/api/v2/scheduled-maintenances.json", "/api/v2/scheduled-maintenances/upcoming.json", "/api/v2/scheduled-maintenances/active.json"]) {
+  for (const p of [
+    "/api/v2/incidents.json",
+    "/api/v2/incidents/unresolved.json",
+    "/api/v2/scheduled-maintenances.json",
+    "/api/v2/scheduled-maintenances/upcoming.json",
+    "/api/v2/scheduled-maintenances/active.json",
+  ]) {
     const body = await json(p)
     assert.deepEqual(Object.keys(body), ["page", p.includes("maint") ? "scheduled_maintenances" : "incidents"], p)
     assert.deepEqual(body.incidents ?? body.scheduled_maintenances, [], p)
@@ -121,16 +167,38 @@ test("stale data is still a 200 with the last known state and the real updated_a
 })
 
 test("incidents and maintenance: every endpoint matches the recorded response key for key", async () => {
-  const made = (await (await admin("/api/admin/incidents", { title: "API trouble", body: "We are looking into it.", components: ["api"], impact: "critical" })).json()) as { id: string }
+  const made = (await (
+    await admin("/api/admin/incidents", {
+      title: "API trouble",
+      body: "We are looking into it.",
+      components: ["api"],
+      impact: "critical",
+    })
+  ).json()) as { id: string }
   await admin(`/api/admin/incidents/${made.id}/updates`, { status: "monitoring", body: "A fix is out." })
   const now = Date.now()
-  await admin("/api/admin/maintenance", { title: "Tunnel move", body: "Moving the tunnels.", components: ["console"], starts: now + 3_600_000, ends: now + 7_200_000 })
-  await admin("/api/admin/maintenance", { title: "Edge work", components: ["website"], starts: now - 60_000, ends: now + 3_600_000 })
+  await admin("/api/admin/maintenance", {
+    title: "Tunnel move",
+    body: "Moving the tunnels.",
+    components: ["console"],
+    starts: now + 3_600_000,
+    ends: now + 7_200_000,
+  })
+  await admin("/api/admin/maintenance", {
+    title: "Edge work",
+    components: ["website"],
+    starts: now - 60_000,
+    ends: now + 3_600_000,
+  })
 
   const checks: [string, unknown][] = [
-    ["/api/v2/summary.json", recorded.summary], ["/api/v2/status.json", recorded.status], ["/api/v2/components.json", recorded.components],
-    ["/api/v2/incidents.json", recorded.incidents], ["/api/v2/incidents/unresolved.json", recorded.unresolved],
-    ["/api/v2/scheduled-maintenances.json", recorded.maintenances], ["/api/v2/scheduled-maintenances/upcoming.json", recorded.upcoming],
+    ["/api/v2/summary.json", recorded.summary],
+    ["/api/v2/status.json", recorded.status],
+    ["/api/v2/components.json", recorded.components],
+    ["/api/v2/incidents.json", recorded.incidents],
+    ["/api/v2/incidents/unresolved.json", recorded.unresolved],
+    ["/api/v2/scheduled-maintenances.json", recorded.maintenances],
+    ["/api/v2/scheduled-maintenances/upcoming.json", recorded.upcoming],
     ["/api/v2/scheduled-maintenances/active.json", recorded.active],
   ]
   for (const [path, rec] of checks) {
@@ -143,19 +211,37 @@ test("incidents and maintenance: every endpoint matches the recorded response ke
   assert.equal(open.length, 1)
   const inc = open[0]
   assert.deepEqual([inc.id, inc.name, inc.status, inc.impact], [made.id, "API trouble", "monitoring", "critical"])
-  assert.deepEqual(inc.incident_updates.map((u: { status: string }) => u.status), ["monitoring", "investigating"]) // newest first
+  assert.deepEqual(
+    inc.incident_updates.map((u: { status: string }) => u.status),
+    ["monitoring", "investigating"],
+  ) // newest first
   assert.equal(inc.shortlink, `https://status.example.test/incidents/${made.id}`)
   assert.ok(inc.monitoring_at && inc.resolved_at === null && inc.started_at === inc.created_at)
-  assert.deepEqual(inc.components.map((c: { id: string }) => c.id), ["api"])
-  assert.deepEqual(inc.incident_updates[0].affected_components.map((c: { code: string }) => c.code), ["api"])
+  assert.deepEqual(
+    inc.components.map((c: { id: string }) => c.id),
+    ["api"],
+  )
+  assert.deepEqual(
+    inc.incident_updates[0].affected_components.map((c: { code: string }) => c.code),
+    ["api"],
+  )
   assert.ok(inc.incident_updates.every((u: { incident_id: string }) => u.incident_id === made.id))
 
   const upcoming = (await json("/api/v2/scheduled-maintenances/upcoming.json")).scheduled_maintenances
-  assert.deepEqual(upcoming.map((m: { name: string; status: string; impact: string }) => [m.name, m.status, m.impact]), [["Tunnel move", "scheduled", "maintenance"]])
+  assert.deepEqual(
+    upcoming.map((m: { name: string; status: string; impact: string }) => [m.name, m.status, m.impact]),
+    [["Tunnel move", "scheduled", "maintenance"]],
+  )
   assert.ok(Date.parse(upcoming[0].scheduled_until) > Date.parse(upcoming[0].scheduled_for))
   const active = (await json("/api/v2/scheduled-maintenances/active.json")).scheduled_maintenances
-  assert.deepEqual(active.map((m: { name: string; status: string }) => [m.name, m.status]), [["Edge work", "in_progress"]])
-  assert.deepEqual(active[0].incident_updates.map((u: { status: string }) => u.status), ["in_progress", "scheduled"])
+  assert.deepEqual(
+    active.map((m: { name: string; status: string }) => [m.name, m.status]),
+    [["Edge work", "in_progress"]],
+  )
+  assert.deepEqual(
+    active[0].incident_updates.map((u: { status: string }) => u.status),
+    ["in_progress", "scheduled"],
+  )
   assert.equal((await json("/api/v2/scheduled-maintenances.json")).scheduled_maintenances.length, 2)
 
   const summary = await json("/api/v2/summary.json")
@@ -186,17 +272,56 @@ test("indicator: none, minor, major, critical (every component down), maintenanc
 
 test("component states map to Statuspage statuses; a component still collecting data is not published", () => {
   const states = ["operational", "degraded", "major", "delayed", "maintenance", "new"] as const
-  const components = states.map((state, i) => ({ id: `c${i}`, name: `C${i}`, note: "n", state, since: Date.UTC(2026, 11, 1), units: [], days: [], uptime: null }))
-  const snap = { at: Date.UTC(2026, 11, 5), public: { components, incidents: [], maintenance: [] }, admin: { evidence: {}, vantages: [], subscribers: 0 } }
-  const out = bodies(snap as never, "https://status.example.test", snap.at) as Record<string, { components: { status: string; created_at: string }[]; status: { indicator: string; description: string } }>
+  const components = states.map((state, i) => ({
+    id: `c${i}`,
+    name: `C${i}`,
+    note: "n",
+    state,
+    since: Date.UTC(2026, 11, 1),
+    units: [],
+    days: [],
+    uptime: null,
+  }))
+  const snap = {
+    at: Date.UTC(2026, 11, 5),
+    public: { components, incidents: [], maintenance: [] },
+    admin: { evidence: {}, vantages: [], subscribers: 0 },
+  }
+  const out = bodies(snap as never, "https://status.example.test", snap.at) as Record<
+    string,
+    { components: { status: string; created_at: string }[]; status: { indicator: string; description: string } }
+  >
   const summary = out["/api/v2/summary.json"]
-  assert.deepEqual(summary.components.map((c) => c.status), ["operational", "degraded_performance", "major_outage", "degraded_performance", "under_maintenance"])
+  assert.deepEqual(
+    summary.components.map((c) => c.status),
+    ["operational", "degraded_performance", "major_outage", "degraded_performance", "under_maintenance"],
+  )
   assert.equal(summary.components[0].created_at, "2026-12-01T00:00:00.000Z")
   assert.deepEqual(summary.status, { indicator: "major", description: "Partial System Outage" })
-  const down = bodies({ ...snap, public: { ...snap.public, components: components.slice(2, 3) } } as never, "https://status.example.test", snap.at)["/api/v2/status.json"] as { status: unknown }
+  const down = bodies(
+    { ...snap, public: { ...snap.public, components: components.slice(2, 3) } } as never,
+    "https://status.example.test",
+    snap.at,
+  )["/api/v2/status.json"] as { status: unknown }
   assert.deepEqual(down.status, { indicator: "critical", description: "Major System Outage" })
-  const incident = { id: "i1", title: "Down", status: "resolved", components: ["c2"], created: snap.at - 60_000, updated: snap.at, resolved: snap.at, impact: "major", updates: [] }
-  const inc = (bodies({ ...snap, public: { ...snap.public, incidents: [incident] } } as never, "https://status.example.test", snap.at)["/api/v2/incidents.json"] as { incidents: { impact: string; status: string }[] }).incidents
+  const incident = {
+    id: "i1",
+    title: "Down",
+    status: "resolved",
+    components: ["c2"],
+    created: snap.at - 60_000,
+    updated: snap.at,
+    resolved: snap.at,
+    impact: "major",
+    updates: [],
+  }
+  const inc = (
+    bodies(
+      { ...snap, public: { ...snap.public, incidents: [incident] } } as never,
+      "https://status.example.test",
+      snap.at,
+    )["/api/v2/incidents.json"] as { incidents: { impact: string; status: string }[] }
+  ).incidents
   assert.deepEqual([inc[0].status, inc[0].impact], ["resolved", "major"]) // the impact recorded while it was open survives the resolve
 })
 

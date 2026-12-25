@@ -68,7 +68,7 @@ func TestCarrierTunnelHandlerIsAheadOfRoutes(t *testing.T) {
 		req    *http.Request
 		routed bool
 	}{
-		{"other host, tunnel path", upgrade(httptest.NewRequest(http.MethodGet, "https://app.preview.example.test"+carriertunnel.Path+"?to=edge", nil)), true},
+		{"other host, tunnel path", upgrade(httptest.NewRequest(http.MethodGet, "https://app.tunnels.example.test"+carriertunnel.Path+"?to=edge", nil)), true},
 		{"node name, tunnel path", upgrade(httptest.NewRequest(http.MethodGet, "https://eu-alpha.nodes.example.test"+carriertunnel.Path+"?to=edge", nil)), true},
 		{"tunnel host, other path", httptest.NewRequest(http.MethodGet, "https://"+host+"/", nil), false},
 		{"tunnel host with port, other path", httptest.NewRequest(http.MethodGet, "https://"+host+":443/index.html", nil), false},

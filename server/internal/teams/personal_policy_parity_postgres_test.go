@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
@@ -40,9 +41,8 @@ func TestPersonalPolicyDenySQLMatchesGo(t *testing.T) {
 		{"everyone off", `{"rules": [{"src": ["*"], "dst": ["machine:web1"], "deny": ["terminal", "exec", "files"]}]}`, []string{"terminal_host", "file_receive"}},
 		{"owner only", `{"rules": [{"src": ["user:` + f.email(f.member) + `"], "dst": ["machine:web1"], "deny": ["managed_ssh"]}]}`, nil},
 		{"partial port deny takes only those ports", `{"rules": [{"src": ["*"], "dst": ["machine:*"], "deny": ["private_access"], "ports": [5432]}]}`, nil},
-		{"every port", `{"rules": [{"src": ["*"], "dst": ["machine:*"], "deny": ["private_access", "preview_manage"]}]}`, []string{"preview_launch"}},
-		{"previews off keeps tunnels", `{"rules": [{"src": ["*"], "dst": ["machine:web1"], "deny": ["preview_manage"]}]}`, []string{"preview_launch"}},
-		{"tunnels off keeps previews", `{"rules": [{"src": ["*"], "dst": ["machine:web1"], "deny": ["tunnel_manage"]}]}`, []string{"tunnel_host"}},
+		{"every port", `{"rules": [{"src": ["*"], "dst": ["machine:*"], "deny": ["private_access", "tunnel_manage"]}]}`, []string{"tunnel_host"}},
+		{"tunnels off", `{"rules": [{"src": ["*"], "dst": ["machine:web1"], "deny": ["tunnel_manage"]}]}`, []string{"tunnel_host"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			savePersonal(tc.source)
@@ -83,7 +83,7 @@ func TestPersonalPolicyDenySQLMatchesGo(t *testing.T) {
 				t.Fatal(err)
 			}
 			switches := strings.Split(column, ",")
-			for _, name := range []string{"terminal_host", "ssh_host", "file_receive", "preview_launch", "tunnel_host"} {
+			for _, name := range []string{"terminal_host", "ssh_host", "file_receive", "tunnel_host"} {
 				off := strings.Contains(strings.Join(tc.off, ","), name)
 				on := false
 				for _, s := range switches {
@@ -137,17 +137,23 @@ func TestPersonalTerminalDenyKeepsExecSessions(t *testing.T) {
 	}
 }
 
-// Turning previews off in the policy stops the previews already running on the machine, like terminal sessions.
-func TestPersonalPreviewDenyStopsRunningPreviews(t *testing.T) {
+// Turning tunnels off in the policy ends the temporary tunnels already running on the machine, like terminal sessions,
+// and gives their domains up; a lasting tunnel stays its owner's.
+func TestPersonalTunnelDenyEndsRunningTemporaryTunnels(t *testing.T) {
 	f := newPolicyFixture(t)
-	preview := "pv_off_" + f.web1
-	f.exec(`INSERT INTO paperboat.preview_leases(owner_session_kind,id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,target_scheme,target_address,access_mode,lease_deadline)
-		VALUES('foreground',$1,'https://pv-off-'||md5($1)||'.preview.example.test',$2,$2,$3,'s_'||$1,'http','127.0.0.1:3000','private',now()+interval '1 hour')`, preview, f.member, f.web1)
+	running, lasting := "tun_off_"+f.web1, "tun_kept_"+f.web1
+	host := strings.ReplaceAll(running, "_", "-")
+	testutil.LeasedTunnel{ID: running, Host: host + ".tunnels.example.test", Account: f.member, Machine: f.web1}.Insert(t, f.store.SQL())
+	domain := testutil.VerifiedWorkspaceDomain(t, f.store.SQL(), f.member, "", host+".example.test")
+	f.exec(`INSERT INTO paperboat.tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,workspace_domain_id)
+		VALUES('dom_'||$1,$2,$1,'rte_'||$1||'_default','app.'||$3||'.example.test','exact','c','t',$4)`, running, f.member, host, domain)
+	f.exec(`INSERT INTO paperboat.tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id)
+		VALUES($1,$2,$1,$3,$4,$5,$2)`, lasting, f.member, testutil.EndpointID(lasting), "https://kept-"+host+".tunnels.example.test", f.web1)
 	cur, err := f.service.Policy(f.ctx, f.member, "personal", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := PolicySaveRequest{Policy: `{"rules": [{"src": ["user:` + f.email(f.member) + `"], "dst": ["machine:web1"], "deny": ["preview_manage"]}]}`, ExpectedVersion: cur.Version}
+	req := PolicySaveRequest{Policy: `{"rules": [{"src": ["user:` + f.email(f.member) + `"], "dst": ["machine:web1"], "deny": ["tunnel_manage"]}]}`, ExpectedVersion: cur.Version}
 	_, err = f.service.SavePolicy(f.ctx, f.member, "personal", req)
 	var unconfirmed *PolicyUnconfirmedError
 	if errors.As(err, &unconfirmed) {
@@ -157,8 +163,11 @@ func TestPersonalPreviewDenyStopsRunningPreviews(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var state string
-	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT terminal_state FROM paperboat.preview_leases WHERE id=$1`, preview).Scan(&state); err != nil || state != "stopped" {
-		t.Fatalf("preview state %q err %v, want stopped by an owner-only preview deny", state, err)
+	var ended, stays string
+	var released bool
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT t.desired_state||'/'||coalesce(l.end_reason,'running'),(SELECT desired_state FROM paperboat.tunnels WHERE id=$2),
+		(SELECT deleted_at IS NOT NULL AND quarantine_until>now() FROM paperboat.tunnel_domains WHERE tunnel_id=$1)
+		FROM paperboat.tunnels t JOIN paperboat.tunnel_leases l ON l.tunnel_id=t.id WHERE t.id=$1`, running, lasting).Scan(&ended, &stays, &released); err != nil || ended != "deleted/stopped" || stays != "active" || !released {
+		t.Fatalf("temporary tunnel %q (domain given up: %v), lasting tunnel %q, err %v; want deleted/stopped, true, active", ended, released, stays, err)
 	}
 }

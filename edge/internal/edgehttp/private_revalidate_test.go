@@ -24,17 +24,17 @@ type expiredPrivateFixture struct {
 func newExpiredPrivateFixture(t *testing.T) expiredPrivateFixture {
 	t.Helper()
 	now := time.Now().UTC()
-	identity := testEdgePreviewIdentity(2, 3)
+	identity := testEdgeLeaseIdentity(2, 3)
 	id := func(noun string) string { return noun + "_11111111-1111-4111-8111-111111111111" }
 	identity.AccountID, identity.TunnelID, identity.ConnectorID, identity.HostID, identity.SessionID = id("user"), id("machine"), id("machine"), id("machine"), id("session")
 	request := edgePrivateAccessRequest(now)
 	request.AccountID, request.MachineID, request.CarrierSessionID = identity.AccountID, "machine_22222222-2222-4222-8222-222222222222", identity.SessionID
-	request.ResourceID, request.RouteID, request.OperationID = id("preview"), id("route"), id("operation")
+	request.ResourceID, request.RouteID = id("tunnel"), id("route")
 	request.SessionID, request.IdempotencyKey, request.RequestID, request.CorrelationID = id("session"), id("operation"), id("request"), id("correlation")
 	request.ResourceKind, request.ResourceID, request.ConnectorID, request.Audience = "tunnel", identity.TunnelID, identity.ConnectorID, "paperboat-tunnel-http"
 	request.ProcessGeneration, request.ConfigGeneration = identity.ProcessGeneration, identity.Generation
 	request.SessionGeneration, request.AssignmentGeneration = 1, 1
-	request.EdgeProcessEpoch = "epoch_private_preview_12345678"
+	request.EdgeProcessEpoch = "epoch_private_tunnel_12345678"
 	rule := replicaRule()
 	rule.Generation, rule.Revision = 1, request.RouteGeneration
 	rule.Target, rule.ObservedState = request.RouteID, "ready"
@@ -45,7 +45,7 @@ func newExpiredPrivateFixture(t *testing.T) expiredPrivateFixture {
 	rule.AccessMode, rule.ResourceKind, rule.Hostname, rule.PathPrefix, rule.MatchType = "private", "tunnel", request.Host, "/", route.MatchExact
 	rule.Node, rule.EdgeProcessEpoch = request.EdgeNodeID, request.EdgeProcessEpoch
 	evidence := connectorprotocol.PrivateAccessOpen{Schema: connectorprotocol.PrivateAccessSchema, Kind: connectorprotocol.PrivateAccessKind, Grant: "signed-grant", Request: request}
-	decision := connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "environment_test", AccountID: request.AccountID, TunnelID: request.ResourceID, Lifecycle: "durable", ResourceGeneration: 1, RouteID: request.RouteID, RouteGeneration: request.RouteGeneration, TargetID: request.RouteID, TargetGeneration: request.RouteGeneration, HostID: identity.HostID, InstallationGeneration: 1, Audience: "private", ConnectionMethod: "edge", Protocol: "http", Hostname: request.Host, PathPrefix: "/", OriginScheme: "http", OriginAddress: "127.0.0.1:3000", TLSVerification: "not_applicable", PublicationID: request.RouteID, PublicationGeneration: request.RouteGeneration}, DecisionID: "decision_test", PolicyGeneration: 1, EdgeNodeID: request.EdgeNodeID, EdgeProcessEpoch: request.EdgeProcessEpoch, ConnectorID: identity.ConnectorID, SessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, ConfigGeneration: identity.Generation, AssignmentGeneration: request.AssignmentGeneration, PrincipalID: request.MachineID, GrantID: request.Nonce, GrantGeneration: request.InstallationGeneration, Action: "view", IssuedAt: now, ExpiresAt: now.Add(connectorprotocol.IngressAuthorityLifetime), NativeAuthorization: &evidence}
+	decision := connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "environment_test", AccountID: request.AccountID, TunnelID: request.ResourceID, ResourceGeneration: 1, RouteID: request.RouteID, RouteGeneration: request.RouteGeneration, TargetID: request.RouteID, TargetGeneration: request.RouteGeneration, HostID: identity.HostID, InstallationGeneration: 1, Audience: "private", ConnectionMethod: "edge", Protocol: "http", Hostname: request.Host, PathPrefix: "/", OriginScheme: "http", OriginAddress: "127.0.0.1:3000", TLSVerification: "not_applicable", PublicationID: request.RouteID, PublicationGeneration: request.RouteGeneration}, DecisionID: "decision_test", PolicyGeneration: 1, EdgeNodeID: request.EdgeNodeID, EdgeProcessEpoch: request.EdgeProcessEpoch, ConnectorID: identity.ConnectorID, SessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, ConfigGeneration: identity.Generation, AssignmentGeneration: request.AssignmentGeneration, PrincipalID: request.MachineID, GrantID: request.Nonce, GrantGeneration: request.InstallationGeneration, Action: "view", IssuedAt: now, ExpiresAt: now.Add(connectorprotocol.IngressAuthorityLifetime), NativeAuthorization: &evidence}
 	registry := NewPrivateAccessConnectionRegistry()
 	clock := &atomic.Int64{}
 	clock.Store(now.UnixNano())

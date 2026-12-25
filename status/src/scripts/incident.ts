@@ -9,7 +9,9 @@ async function draw() {
   try {
     const res = await fetch("/api/page", { cache: "no-store", signal: AbortSignal.timeout(10_000) })
     p = res.ok ? ((await res.json()) as Payload) : null
-  } catch { /* shown as unavailable */ }
+  } catch {
+    /* shown as unavailable */
+  }
   renderIncident(root, p, id)
 }
 void draw()

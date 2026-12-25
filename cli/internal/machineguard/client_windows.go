@@ -163,6 +163,12 @@ func (c *Client) ReplaceAliases(ctx context.Context, aliases map[string]string) 
 	_, err := c.exchange(ctx, request{Operation: "aliases", Names: aliases})
 	return err
 }
+
+// ReplacePrivateDomains sends every private domain of the daemon's workspace. The guard proves each one; Status says how it went.
+func (c *Client) ReplacePrivateDomains(ctx context.Context, domains []string) error {
+	_, err := c.exchange(ctx, request{Operation: "private_domains", Domains: domains})
+	return err
+}
 func (c *Client) ReplaceNames(ctx context.Context, names map[string]netip.Addr) error {
 	values := make(map[string]string, len(names))
 	for name, ip := range names {

@@ -1,9 +1,6 @@
 package hostruntimecmd
 
-import (
-	"errors"
-	"runtime"
-)
+import "errors"
 
 // ErrSystemCommandNotWritable is a machine without systemd whose system command directory this account cannot write,
 // even with sudo. Pairing and pb daemon run from wherever pb is, so only an explicit pb install needs that copy.
@@ -16,8 +13,5 @@ func ServiceInstallFix() string {
 	if NoSystemd() {
 		return "pb daemon start"
 	}
-	if runtime.GOOS == "windows" {
-		return "pb install" // it asks for administrator approval (UAC) itself
-	}
-	return "sudo pb install"
+	return "pb install" // it asks for administrator rights itself (sudo, UAC)
 }

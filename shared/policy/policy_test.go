@@ -9,7 +9,7 @@ import (
 )
 
 // team is a team workspace: ana owns it, bo is an admin, cy a member. db1 and runner are
-// team machines, web1 is cy's personal machine shared into the team, p1 a preview on web1.
+// team machines, web1 is cy's personal machine shared into the team, p1 a tunnel on web1.
 func team() Inventory {
 	return Inventory{
 		Team:   true,
@@ -24,7 +24,7 @@ func team() Inventory {
 			{ID: "m-runner", Alias: "runner"},
 			{ID: "m-web1", Alias: "web1", PersonalOwner: "cy"},
 		},
-		Resources: []Resource{{Kind: "preview", ID: "pv-1", Name: "p1", MachineID: "m-web1", Owner: "cy"}},
+		Resources: []Resource{{ID: "tn-p1", Name: "p1", MachineID: "m-web1", Owner: "cy"}},
 		// bo published a LAN host through db1, cy a LAN range through web1, ana a name for a port of runner.
 		Services: []Service{
 			{ID: "sv-nas", Name: "nas", MachineID: "m-db1", Kind: "host", Publisher: "bo"},
@@ -107,7 +107,7 @@ func TestCompileChecksNamesAgainstTheWorkspace(t *testing.T) {
 		"rules": [
 			{"src": ["group:nope", "role:boss", "bo@example.test"], "dst": ["tag:missing"], "allow": ["exec"]},
 			{"src": ["*"], "dst": ["machine:db1", "env:team"], "allow": ["exec"]},
-			{"src": ["*"], "dst": ["preview:p1"], "allow": ["terminal", "teleport"]},
+			{"src": ["*"], "dst": ["tunnel:p1"], "allow": ["terminal", "teleport"]},
 			{"src": ["*"], "dst": ["machine:db1"], "allow": ["exec"], "ports": [22]},
 		]
 	}`
@@ -188,10 +188,10 @@ func TestPlanExampleCompilesAndDecides(t *testing.T) {
 }
 
 func TestDefaultDenyAndNoImpliedInspector(t *testing.T) {
-	c := mustCompile(t, `{"rules": [{"src": ["*"], "dst": ["machine:web1"], "allow": ["preview_manage"]}]}`, team())
-	pv := Target{Kind: "preview", ID: "pv-1"}
-	if d := c.Decide("bo", pv, ActionInspect, 0); d.Allowed || d.Reason != "no_rule" {
-		t.Fatalf("preview_manage must not imply inspect: %+v", d)
+	c := mustCompile(t, `{"rules": [{"src": ["*"], "dst": ["machine:web1"], "allow": ["tunnel_manage"]}]}`, team())
+	p1 := Target{Kind: "tunnel", ID: "tn-p1"}
+	if d := c.Decide("bo", p1, ActionInspect, 0); d.Allowed || d.Reason != "no_rule" {
+		t.Fatalf("tunnel_manage must not imply inspect: %+v", d)
 	}
 	if d := c.Decide("bo", machine("m-db1"), ActionTerminal, 0); d.Allowed || d.Reason != "no_rule" {
 		t.Fatalf("default deny: %+v", d)
@@ -257,25 +257,25 @@ func TestTeamDecideSeesTheMachinesOwnOff(t *testing.T) {
 
 func TestTeamOwnershipGivesOnlyInspectorRights(t *testing.T) {
 	c := mustCompile(t, `{"rules": [{"src": ["*"], "dst": ["machine:*"], "deny": ["inspect", "replay"]}]}`, team())
-	pv := Target{Kind: "preview", ID: "pv-1"}
-	if d := c.Decide("cy", pv, ActionReplay, 0); !d.Allowed || d.Reason != "owner" {
-		t.Fatalf("the preview owner may always replay: %+v", d)
+	p1 := Target{Kind: "tunnel", ID: "tn-p1"}
+	if d := c.Decide("cy", p1, ActionReplay, 0); !d.Allowed || d.Reason != "owner" {
+		t.Fatalf("the tunnel's owner may always replay: %+v", d)
 	}
 	if d := c.Decide("cy", machine("m-web1"), ActionTerminal, 0); d.Allowed {
 		t.Fatalf("in a team workspace a shared machine's owner needs a rule like everyone else (today's behaviour): %+v", d)
 	}
-	if d := c.Decide("bo", pv, ActionInspect, 0); d.Allowed || d.Reason != "denied_by_rule" {
-		t.Fatalf("a deny on the machine covers its previews: %+v", d)
+	if d := c.Decide("bo", p1, ActionInspect, 0); d.Allowed || d.Reason != "denied_by_rule" {
+		t.Fatalf("a deny on the machine covers its tunnels: %+v", d)
 	}
 }
 
-func TestMachineInspectRuleCoversItsPreviews(t *testing.T) {
+func TestMachineInspectRuleCoversItsTunnels(t *testing.T) {
 	c := mustCompile(t, `{"rules": [{"src": ["user:bo@example.test"], "dst": ["machine:web1"], "allow": ["inspect"]}]}`, team())
-	pv := Target{Kind: "preview", ID: "pv-1"}
-	if d := c.Decide("bo", pv, ActionInspect, 0); !d.Allowed || !slices.Equal(d.Rules, []string{"/rules/0"}) {
+	p1 := Target{Kind: "tunnel", ID: "tn-p1"}
+	if d := c.Decide("bo", p1, ActionInspect, 0); !d.Allowed || !slices.Equal(d.Rules, []string{"/rules/0"}) {
 		t.Fatalf("got %+v", d)
 	}
-	if d := c.Decide("bo", pv, ActionReplay, 0); d.Allowed {
+	if d := c.Decide("bo", p1, ActionReplay, 0); d.Allowed {
 		t.Fatalf("inspect must not imply replay: %+v", d)
 	}
 }
@@ -563,12 +563,11 @@ func TestScopedAPITokenNarrowsItsCreator(t *testing.T) {
 	}
 }
 
-// A workspace that sets nothing gets public; each kind is set on its own.
+// A workspace that sets nothing gets public.
 func TestDefaultAccess(t *testing.T) {
 	for src, want := range map[string]DefaultAccess{
-		`{}`: {Previews: AccessPublic, Tunnels: AccessPublic},
-		`{"default_access": {"previews": "private"}}`:                    {Previews: AccessPrivate, Tunnels: AccessPublic},
-		`{"default_access": {"previews": "team", "tunnels": "private"}}`: {Previews: AccessTeam, Tunnels: AccessPrivate},
+		`{}`: {Tunnels: AccessPublic},
+		`{"default_access": {"tunnels": "private"}}`: {Tunnels: AccessPrivate},
 	} {
 		d, errs := Parse([]byte(src))
 		if len(errs) > 0 || d.Defaults() != want {
@@ -577,54 +576,16 @@ func TestDefaultAccess(t *testing.T) {
 	}
 }
 
-// The rules that name a preview apply to the tunnel it was made permanent as, a deny over a broader allow above all.
-func TestPreviewRulesApplyToThePermanentTunnel(t *testing.T) {
-	inv := team()
-	inv.Resources = append(inv.Resources, Resource{Kind: "tunnel", ID: "tn-1", Name: "api", MachineID: "m-web1", Owner: "cy", MadeFrom: "pv-1"},
-		Resource{Kind: "tunnel", ID: "tn-2", Name: "other", MachineID: "m-web1", Owner: "cy"})
-	allow := `{"src": ["user:bo@example.test"], "dst": ["%s"], "allow": ["inspect", "replay"]}`
-	deny := `{"src": ["user:bo@example.test"], "dst": ["preview:p1"], "deny": ["inspect", "replay"]}`
-	for _, action := range []string{"inspect", "replay"} {
-		for _, broad := range []string{"machine:*", "machine:web1", "tunnel:api"} {
-			c := mustCompile(t, `{"rules": [`+strings.Replace(allow, "%s", broad, 1)+`, `+deny+`]}`, inv)
-			if c.Decide("bo", Target{Kind: "tunnel", ID: "tn-1"}, action, 0).Allowed {
-				t.Errorf("%s over %s: the deny on the preview is lost on its tunnel", action, broad)
-			}
-			if broad != "tunnel:api" && !c.Decide("bo", Target{Kind: "tunnel", ID: "tn-2"}, action, 0).Allowed {
-				t.Errorf("%s over %s: the deny reached another tunnel", action, broad)
-			}
-		}
-		c := mustCompile(t, `{"rules": [`+strings.Replace(allow, "%s", "preview:p1", 1)+`]}`, inv)
-		if !c.Decide("bo", Target{Kind: "tunnel", ID: "tn-1"}, action, 0).Allowed || c.Decide("bo", Target{Kind: "tunnel", ID: "tn-2"}, action, 0).Allowed {
-			t.Errorf("%s: an allow on the preview applies to its tunnel and to no other", action)
-		}
-	}
-	// What is shown to a person names the tunnel, whichever of the two names the rule has, and never the old preview.
-	onTunnel := `{"src": ["user:bo@example.test"], "dst": ["tunnel:api"], "allow": ["inspect"]}`
-	onPreview := `{"src": ["user:bo@example.test"], "dst": ["preview:p1"], "allow": ["inspect"]}`
-	denied := `{"src": ["user:bo@example.test"], "dst": ["preview:p1"], "deny": ["inspect"]}`
-	none := mustCompile(t, `{"rules": []}`, inv)
-	inspects := func(c Compiled) (out []string) {
-		for _, a := range c.WhatCan("bo") {
-			if a.Action == "inspect" {
-				out = append(out, a.Target)
-			}
-		}
-		return out
-	}
-	for _, allow := range []string{onTunnel, onPreview, onTunnel + "," + onPreview} {
-		c := mustCompile(t, `{"rules": [`+allow+`]}`, inv)
-		if what := inspects(c); !slices.Equal(what, []string{"tunnel:api"}) {
-			t.Errorf("%s: what bo can do = %+v", allow, what)
-		}
-		closed := mustCompile(t, `{"rules": [`+allow+`,`+denied+`]}`, inv)
-		if what := inspects(closed); len(what) != 0 {
-			t.Errorf("%s: denied, but shown as allowed: %+v", allow, what)
-		}
-		for _, after := range []Compiled{none, closed} {
-			if got := Changes(c, after); len(got) != 1 || got[0].Change != "lost" || got[0].Target != "tunnel:api" {
-				t.Errorf("%s: the change to confirm = %+v", allow, got)
-			}
+// A workspace that sets nothing may share a recording with anyone.
+func TestRecordingShares(t *testing.T) {
+	for src, want := range map[string]string{
+		`{}`:                              RecordingSharingAnyone,
+		`{"recording_sharing": "emails"}`: RecordingSharingEmails,
+		`{"recording_sharing": "off"}`:    RecordingSharingOff,
+	} {
+		d, errs := Parse([]byte(src))
+		if len(errs) > 0 || d.RecordingShares() != want {
+			t.Errorf("%s: %q %v, want %q", src, d.RecordingShares(), errs, want)
 		}
 	}
 }

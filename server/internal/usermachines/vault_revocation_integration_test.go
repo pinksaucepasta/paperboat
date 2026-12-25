@@ -10,6 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 )
 
 func TestExplicitMachineRevocationLeavesEveryDeliveryUntouched(t *testing.T) {
@@ -64,7 +65,7 @@ func TestExplicitMachineRevocationLeavesEveryDeliveryUntouched(t *testing.T) {
 				if _, err := store.SQL().ExecContext(ctx, `DELETE FROM environment_vault_team_members WHERE team_id=$1 AND account_id=$2`, team, account); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := store.SQL().ExecContext(ctx, `INSERT INTO environment_vault_hosts(machine_id,account_id,installation_generation,host_key_generation,host_public) VALUES($1,$2,1,1,$3)`, machine, account, public); err != nil {
+				if _, err := store.SQL().ExecContext(ctx, `INSERT INTO environment_vault_hosts(machine_id,account_id,installation_generation,host_key_generation,host_public) VALUES($1,$2,1,1,$3)`, machine, account, hybridkemtest.Public(19)); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := store.SQL().ExecContext(ctx, `INSERT INTO environment_vault_layers(machine_id,workspace_id,owner_kind,owner_id,source_machine_id,delivery_generation,document_id,installation_generation,host_key_generation,applied_fence_generation,writer_account,writer_public,envelope) VALUES($1,$2,'team',$2,'',1,'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',1,1,1,$3,$4,$5)`, machine, team, account, public, []byte{1}); err != nil {

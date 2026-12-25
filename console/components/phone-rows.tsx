@@ -2,26 +2,22 @@
 
 import { PencilSimpleIcon, TrashIcon, UploadSimpleIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import Link from "next/link"
 import { useState } from "react"
 import { toast } from "sonner"
 import { machineQuery, removeMachine, updateMachine } from "@/lib/api"
-import { phoneSystem, waitingFiles, type PhoneMachine } from "@/lib/phones"
-import { cn } from "@/lib/utils"
+import { type PhoneMachine } from "@/lib/phones"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { useShellState } from "@/lib/use-shell-state"
-import { DeviceIcon } from "@/components/device-icon"
 import { ErrorMessage } from "@/components/error-reference"
 import { SendFilesDialog } from "@/components/files/file-dialogs"
 import { ConfirmAction } from "@/components/list-toolbar"
-import { StatusDot, type Letters } from "@/components/machine-status"
+import { HoverTip } from "@/components/hover-tip"
+import { StatusDot, type Letters } from "@/components/status-dot"
 import { RowMenus, type Entry } from "@/components/row-menus"
-import { Time } from "@/components/time"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { Input } from "@/components/input"
 
 /**
  * A phone's actions: "Send files" where a computer offers a terminal, then what a machine's menu has that applies to
@@ -49,8 +45,14 @@ function usePhoneMenu(phone: PhoneMachine) {
   return { send, entries, dialogs }
 }
 
-/** A phone's row of the machines table, under the same columns. */
-export function PhoneRow({ phone }: { phone: PhoneMachine }) {
+/** A phone's row menu in the machines table, around its row. */
+export function PhoneRowMenus({
+  phone,
+  row,
+}: {
+  phone: PhoneMachine
+  row: (actions: React.ReactNode) => React.ReactElement
+}) {
   const { send, entries, dialogs } = usePhoneMenu(phone)
   return (
     <RowMenus
@@ -58,47 +60,34 @@ export function PhoneRow({ phone }: { phone: PhoneMachine }) {
       action={{ ...send, label: `Send files to ${phone.alias}` }}
       entries={entries}
       dialogs={dialogs}
-      row={(actions) => (
-        <tr className="group relative transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3">
-          <td>
-            <div className="flex h-[1lh] min-w-0 items-center gap-2">
-              <DeviceIcon type={phone.device_type} />
-              <Link href={`/machines/${phone.id}`} className="min-w-0 font-medium after:absolute after:inset-0">
-                <span className="block truncate-x trim-cap">{phone.alias}</span>
-              </Link>
-              <PhoneDot phone={phone} letters="mixed" className="relative z-10" />
-            </div>
-          </td>
-          <td className="hidden text-muted-foreground md:table-cell">
-            {phone.online ? "Connected" : phone.last_seen_at && <>Last seen <Time iso={phone.last_seen_at} relative /></>}
-          </td>
-          <td className="hidden text-muted-foreground xl:table-cell">
-            {phone.phone.waiting_files > 0 && `${waitingFiles(phone)} waiting`}
-          </td>
-          <td className="hidden whitespace-nowrap lg:table-cell">
-            {phone.phone.app_version && (
-              <span className="block truncate font-mono text-code text-muted-foreground">{phone.phone.app_version}</span>
-            )}
-            <span className="text-xs text-muted-foreground">{phoneSystem(phone)}</span>
-          </td>
-          <td className="text-right">{actions}</td>
-        </tr>
-      )}
+      row={row}
     />
   )
 }
 
 /** The dot beside a phone's name; hovering it says whether Paperboat is open on it. */
-export function PhoneDot({ phone, letters, className }: { phone: PhoneMachine; letters?: Letters; className?: string }) {
+export function PhoneDot({
+  phone,
+  letters,
+  className,
+}: {
+  phone: PhoneMachine
+  letters?: Letters
+  className?: string
+}) {
   const time = useTimeFormat()
-  const label = phone.online ? "Connected" : phone.last_seen_at && time.now ? `Last seen ${time.relative(phone.last_seen_at)}` : "Offline"
+  const label = phone.online
+    ? "Connected"
+    : phone.last_seen_at && time.now
+      ? `Last seen ${time.relative(phone.last_seen_at)}`
+      : "Offline"
   return (
-    <Tooltip>
-      <TooltipTrigger render={<span className={cn("-m-1.5 inline-flex p-1.5", className)} />} aria-label={label}>
-        <StatusDot online={phone.online} letters={letters} />
-      </TooltipTrigger>
-      <TooltipContent side="top">{label}</TooltipContent>
-    </Tooltip>
+    <HoverTip
+      label={label}
+      trigger={<span />}
+      className={className}
+      content={<StatusDot online={phone.online} letters={letters} />}
+    />
   )
 }
 
@@ -168,7 +157,15 @@ function RenamePhoneDialog({ phone, onClose }: { phone: PhoneMachine; onClose: (
 }
 
 /** Removes the phone from the account, after a confirmation: that signs it out. */
-export function RemovePhone({ phone, onClose, onDone }: { phone: PhoneMachine; onClose: () => void; onDone?: () => void }) {
+export function RemovePhone({
+  phone,
+  onClose,
+  onDone,
+}: {
+  phone: PhoneMachine
+  onClose: () => void
+  onDone?: () => void
+}) {
   const queryClient = useQueryClient()
   return (
     <ConfirmAction

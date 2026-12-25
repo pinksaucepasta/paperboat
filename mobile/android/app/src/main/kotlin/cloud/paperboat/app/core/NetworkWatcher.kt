@@ -7,6 +7,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
+import java.net.Inet6Address
 import java.util.concurrent.Executors
 
 /**
@@ -76,16 +77,16 @@ object NetworkWatcher {
     // The device's default network when it is a real one: the app is excluded from its own VPN (PaperboatVpnService
     // addDisallowedApplication), so for this process that is the network its sockets use, and a second Wi-Fi or a
     // hotspot in the background cannot hand the core its DNS servers. Mid-handover there may be no default for a
-    // moment; the newest validated network the callbacks still hold stands in. Link-local and loopback servers are
-    // skipped.
+    // moment; the newest validated network the callbacks still hold stands in. Loopback servers are skipped, and
+    // link-local ones without their interface; the core knows interfaces by number only.
     private fun report(manager: ConnectivityManager) {
         val network = manager.activeNetwork
             ?.takeIf { manager.getNetworkCapabilities(it)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) == true }
             ?: standIn(manager)
         val properties = network?.let { manager.getLinkProperties(it) }
         val dns = properties?.dnsServers.orEmpty()
-            .filterNot { it.isLinkLocalAddress || it.isLoopbackAddress }
-            .mapNotNull { it.hostAddress }
+            .filterNot { it.isLoopbackAddress || it.isLinkLocalAddress && ((it as? Inet6Address)?.scopeId ?: 0) == 0 }
+            .mapNotNull { if (it is Inet6Address && it.scopeId != 0) "${it.hostAddress?.substringBefore('%')}%${it.scopeId}" else it.hostAddress }
             .distinct()
             .joinToString(",")
         if (dns.isNotEmpty()) lastDns = dns // a network going away keeps the last good servers instead of none

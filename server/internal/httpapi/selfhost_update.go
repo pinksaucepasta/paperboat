@@ -3,16 +3,18 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/clientupdate"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
+	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 )
 
 // UpdateCheck is pbh's check-in (its node's runtime credential): it reports its own version and learns the update
-// an operator requested, if any. A pbh below its update floor is told so (426) with how to update.
+// that was asked for, if any, and what it is to run. A pbh below its update floor is told so (426) with how to update.
 func (h *SelfhostHandlers) UpdateCheck(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	credential, ok := bearerToken(r)
@@ -21,13 +23,17 @@ func (h *SelfhostHandlers) UpdateCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Version string `json:"version"`
+		Version string                 `json:"version"`
+		Usage   *nodemetrics.HostUsage `json:"usage"`
+		// The key the node signs its usage reports with, and the public key that is to replace it.
+		UsageKeyID   string `json:"usage_key_id"`
+		NextUsageKey string `json:"next_usage_key"`
 	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in) != nil {
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&in) != nil {
 		writeError(w, r, 400, "invalid_request", `Send {"version": <this pbh release>}.`, nil)
 		return
 	}
-	request, err := h.Service.UpdateCheck(r.Context(), credential)
+	check, err := h.Service.UpdateCheck(r.Context(), credential, in.Usage)
 	switch {
 	case errors.Is(err, selfhost.ErrUnauthorized):
 		writeError(w, r, 401, "runtime_unauthorized", "This node's credential is no longer accepted; contact its operator.", nil)
@@ -36,8 +42,14 @@ func (h *SelfhostHandlers) UpdateCheck(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, 503, "update_check_unavailable", "The update check is unavailable; retry shortly.", err)
 		return
 	}
+	if in.UsageKeyID != "" {
+		// A renewal that fails is asked for again in a minute, months before the key ends: it never holds back an update.
+		if check.UsageKey, err = h.Service.UsageKeyCheck(r.Context(), credential, in.UsageKeyID, in.NextUsageKey); err != nil {
+			slog.Warn("usage_key_not_renewed", "key", in.UsageKeyID, "error", err)
+		}
+	}
 	// An operator's update request comes first: it is how a node below the floor gets current.
-	if request == nil {
+	if check.Update == nil {
 		if floor := h.Floors["pbh"]; floor != nil {
 			if _, release := clientupdate.ParseVersion(in.Version); release {
 				if policy, err := floor.Get(r.Context()); err == nil && clientupdate.RequiresUpdate(policy, in.Version, time.Now()) {
@@ -47,7 +59,7 @@ func (h *SelfhostHandlers) UpdateCheck(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"update": request}})
+	writeJSON(w, http.StatusOK, SuccessResponse{Data: check})
 }
 
 // UpdateReport records one step of the node's running update, with the exact failure and its support reference.

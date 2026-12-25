@@ -5,6 +5,8 @@ package sessionowner
 import (
 	"context"
 	"errors"
+	"fmt"
+	runtimeconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
@@ -85,7 +87,7 @@ func TestArchivedHistoryAdmitsNewTerminalWithoutNativeStartup(t *testing.T) {
 	if e = durable.Close(); e != nil {
 		t.Fatal(e)
 	}
-	reader, e := NewArchiveReader(catalog.Root, active, 4)
+	reader, e := NewArchiveReader(catalog.Root, active)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -133,8 +135,8 @@ func TestArchivedHistoryAdmitsNewTerminalWithoutNativeStartup(t *testing.T) {
 	if len(snapshots) != 1 || snapshots[0].ID != record.ID || snapshots[0].State != session.Closed {
 		t.Fatalf("closed history unavailable: count=%d error=%v", len(snapshots), remote.LastError())
 	}
-	if _, e = remote.Create(ctx, session.CreateRequest{ID: "collision", Name: record.Name, Command: routerShellCommand(shell, workspace, "exec sleep 60")}); !errors.Is(e, session.ErrSessionExists) {
-		t.Fatalf("history name admission: %v", e)
+	if _, e = remote.Create(ctx, session.CreateRequest{ID: "same-name", Name: record.Name, Command: routerShellCommand(shell, workspace, "exec sleep 60")}); e != nil {
+		t.Fatalf("the name of a closed terminal refused a new one: %v", e)
 	}
 	created, e := remote.Create(ctx, session.CreateRequest{ID: "new-terminal", Name: "fresh-name", Command: routerShellCommand(shell, workspace, "exec sleep 60")})
 	if e != nil {
@@ -150,12 +152,28 @@ func TestArchivedHistoryAdmitsNewTerminalWithoutNativeStartup(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	metadata, e := reader(ctx, old.Generation)
+	metadata, e := reader(ctx, old.Generation, true)
 	if e != nil || metadata.Available {
 		t.Fatalf("live owner metadata admitted: %v", e)
 	}
 	if e = unlock(); e != nil {
 		t.Fatal(e)
+	}
+	// Closed terminals stay in the history: more of them than may run at once must not make it unreadable.
+	if durable, e = store.Open(ctx, store.Config{Root: old.StoreRoot()}); e != nil {
+		t.Fatal(e)
+	}
+	for i := range runtimeconfig.DefaultResources.MaxSessions {
+		record.ID, record.Name = fmt.Sprintf("closed-%d", i), fmt.Sprintf("closed-%d", i)
+		if e = durable.CreateSession(ctx, record); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if e = durable.Close(); e != nil {
+		t.Fatal(e)
+	}
+	if metadata, e = reader(ctx, old.Generation, true); e != nil || len(metadata.Snapshots) != runtimeconfig.DefaultResources.MaxSessions+1 {
+		t.Fatalf("long history: %d sessions, %v", len(metadata.Snapshots), e)
 	}
 	foreign := old
 	foreign.Generation = generation(3)
@@ -172,12 +190,12 @@ func TestArchivedHistoryAdmitsNewTerminalWithoutNativeStartup(t *testing.T) {
 	if e = PublishSessions(foreign); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = reader(ctx, foreign.Generation); !errors.Is(e, ErrInvalid) {
+	if _, e = reader(ctx, foreign.Generation, false); !errors.Is(e, ErrInvalid) {
 		t.Fatalf("foreign account read accepted: %v", e)
 	}
 	canceled, stop := context.WithCancel(ctx)
 	stop()
-	if _, e = reader(canceled, old.Generation); !errors.Is(e, context.Canceled) {
+	if _, e = reader(canceled, old.Generation, false); !errors.Is(e, context.Canceled) {
 		t.Fatalf("canceled archive read: %v", e)
 	}
 }

@@ -76,7 +76,10 @@ describe("liveness probe", () => {
 
   test("the default timers are real ones that fire once, detached from any object", async () => {
     let silent = 0
-    const probe = createLivenessProbe(async () => "probe_real", () => silent++)
+    const probe = createLivenessProbe(
+      async () => "probe_real",
+      () => silent++,
+    )
     const realSet = globalThis.setTimeout
     globalThis.setTimeout = ((run: () => void) => realSet(run, 0)) as typeof setTimeout // the 5 s deadline, shortened
     try {

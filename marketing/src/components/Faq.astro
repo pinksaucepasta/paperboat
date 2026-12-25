@@ -14,17 +14,13 @@ const { items, title = "Questions", display = false } = Astro.props
   <div class="wrap cols">
     <h2 class={display ? "d-title" : "h2"} id="faq-title">{title}</h2>
     <div class="faq">
-      {
-        items.map((item) => (
-          <details>
-            <summary>
-              <span>{item.q}</span>
-              <span class="mark" aria-hidden="true" />
-            </summary>
-            <p set:html={item.a} />
-          </details>
-        ))
-      }
+      {items.map((item) => <details>
+        <summary>
+          <span>{item.q}</span>
+          <span class="mark" aria-hidden="true" />
+        </summary>
+        <p set:html={item.a} />
+      </details>)}
     </div>
   </div>
 </section>

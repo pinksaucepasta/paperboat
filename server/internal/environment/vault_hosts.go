@@ -2,13 +2,13 @@ package environment
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 )
 
 type VaultHostKeyRequest struct {
@@ -24,10 +24,6 @@ func stringsVaultKeyID(id string) bool {
 	}
 	raw, err := base64url.Decode(id[5:])
 	return err == nil && len(raw) == 32
-}
-func vaultHostKeyID(public []byte) string {
-	sum := sha256.Sum256([]byte(`{"crv":"X25519","kty":"OKP","x":"` + base64.RawURLEncoding.EncodeToString(public) + `"}`))
-	return "envk_" + base64.RawURLEncoding.EncodeToString(sum[:])
 }
 func authorizeVaultHostTx(ctx context.Context, tx *db.Tx, account, machine string) (uint64, error) {
 	var generation uint64
@@ -71,8 +67,8 @@ func readVaultRecipientTx(ctx context.Context, tx *db.Tx, account, machine strin
 
 func (s *Service) RegisterVaultHostKey(ctx context.Context, account, machine string, request VaultHostKeyRequest) (VaultLayerRecipient, error) {
 	var out VaultLayerRecipient
-	public, err := DecodeCanonicalBase64URL(request.HostPublic, 32)
-	if err != nil || !validX25519Public(public) || !validCounter(request.InstallationGeneration) || !validCounter(request.HostKeyGeneration) || !validIdentifier(request.OperationID) {
+	public, err := DecodeCanonicalBase64URL(request.HostPublic, hybridkem.PublicKeySize)
+	if err != nil || !hybridkem.ValidPublicKey(public) || !validCounter(request.InstallationGeneration) || !validCounter(request.HostKeyGeneration) || !validIdentifier(request.OperationID) {
 		return out, ErrProtocolInvalid
 	}
 	err = s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {

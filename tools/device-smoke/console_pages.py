@@ -4,9 +4,9 @@ against the live console and removes everything again. The browser may run on an
 
   console-public          F15-06, W-14, W-08, W-13, F14-09 (console half): read only, on the smoke team owner's session
   console-account         F2-02, F1-12, F1-01 (Linux), F2-07, F2-06 (keep awake), F18-09, F18-11, F9-06
-  console-account-delete  F2-09, with a machine, preview, tunnel, ENV vault and API token
-  console-previews        F7-06 (New preview dialog on an account's first and next preview, list, stop), F17-01..F17-06
-  console-tunnels         F8-08, F8-16, W-10, W-11, preview and tunnel IP rules
+  console-account-delete  F2-09, with a machine, temporary tunnel, tunnel, ENV vault and API token
+  console-temporaries        F7-06 (New tunnel dialog on an account's first and next temporary tunnel, list, delete), F17-01..F17-06
+  console-tunnels         F8-08, F8-16, W-10, W-11, temporary and lasting tunnel IP rules
   console-files           F6-06 (own machines): the Files screens
   console-team            F6-06 (team requests), F12-07, F12-04, F27-01, W-15, F10-08 (team), F2-09 (refusal)
   console-env             F10-06, F10-07, F10-08 (one person)
@@ -14,7 +14,7 @@ against the live console and removes everything again. The browser may run on an
   console-terminal        F3-07 (Linux), F3-08 (People panel, guest with a code, teammate)
   console-terminal-fleet  F3-07 on macOS and Windows machines named by SMOKE_CONSOLE_TERMINAL_TARGETS
   console-site            S2-02 (legal pages), F2-11 (/auth/failed, /auth/deleted), F9-08 (own regions), F11-08 (GitHub)
-  console-access-login    F9-07 (/access-login for a private preview)
+  console-access-login    F9-07 (/access-login for a private temporary tunnel)
   console-announcements   W-16 (operator announcements: ribbon, bell, dismiss, retract)
   admin-panel             S3-09: the operator admin panel, read only
 
@@ -121,20 +121,20 @@ def shell(m, label, argv, state, env=None, timeout=900):
 
 
 def inspector_refusals(m, owner_state, stranger_state, prefix):
-    """F17-02 from the browser's side: only the owner gets an inspector credential for a live preview."""
+    """F17-02 from the browser's side: only the owner gets an inspector credential for a live temporary tunnel."""
     f = fx()
-    made = json.loads(m.at(prefix, '%s preview 18088 --background --ttl 20m --json' % f.PB, timeout=180).stdout)
-    preview = (made.get('data') or made)['id']
+    made = json.loads(m.at(prefix, '%s tunnel 18088 --background --ttl 20m --json' % f.PB, timeout=180).stdout)
+    temporary = (made.get('data') or made)['id']
     try:
         # the request console/lib/inspector/channel.ts sends
-        request = {'resource_kind': 'preview', 'resource_id': preview, 'route_id': preview, 'action': 'inspect', 'ttl_seconds': 300}
+        request = {'resource_kind': 'tunnel', 'resource_id': temporary, 'route_id': temporary, 'action': 'inspect', 'ttl_seconds': 300}
         empty = os.path.join(console_rows.private_directory(m, 'console-anon-'), 'state.json')
         with open(empty, 'w') as handle:
             json.dump({'cookies': [], 'origins': []}, handle)
         code = lambda body: ((body or {}).get('error') or {}).get('code', '') if isinstance(body, dict) else ''
         owner, owner_body = api(m, owner_state, 'POST', '/v1/inspector/credentials', request)
         deadline = time.monotonic() + 90
-        while owner not in (200, 201) and time.monotonic() < deadline:  # a preview a few seconds old is still being routed
+        while owner not in (200, 201) and time.monotonic() < deadline:  # a temporary tunnel a few seconds old is still being routed
             time.sleep(5)
             owner, owner_body = api(m, owner_state, 'POST', '/v1/inspector/credentials', request)
         stranger, stranger_body = api(m, stranger_state, 'POST', '/v1/inspector/credentials', request)
@@ -143,33 +143,23 @@ def inspector_refusals(m, owner_state, stranger_state, prefix):
                 step('inspector-stranger', stranger in (403, 404), 'another account is refused (HTTP %s %s)' % (stranger, code(stranger_body))),
                 step('inspector-signed-out', anonymous in (401, 403), 'a signed-out request is refused (HTTP %s)' % anonymous)]
     finally:
-        m.at(prefix, '%s preview stop %s --json' % (f.PB, preview), check=False, timeout=120)
+        m.at(prefix, '%s tunnel delete %s --json' % (f.PB, temporary), check=False, timeout=120)
 
 
-def stop_previews(m, state):
-    """Whatever a failed preview check left running on the throwaway account."""
-    for item in data(m, state, '/v1/previews?workspace=personal')['items']:
-        if item['state'] in ('ready', 'provisioning', 'starting'):
-            api(m, state, 'DELETE', '/v1/previews/' + item['id'])
-
-
-def console_previews(m):
+def console_temporaries(m):
     f = fx()
     _, state = m.account('prev')
     name, _, prefix = machine(m, 'pv', state)
     serve(m, prefix, 18088)
-    # The account's first preview and then another: the page of an account without previews is a different one.
+    # The account's first tunnel and then another: the page of an account without tunnels is a different one.
     wanted = {'__port': '18088', '__machine': name}
-    results = [paste(m, 'check-previews.js', '/previews', state, wanted, label='first-preview', timeout=600)]
-    if results[0][1]:
-        stop_previews(m, state)
-    results.append(paste(m, 'check-previews.js', '/previews', state, wanted, label='next-preview', timeout=600))
-    stop_previews(m, state)
+    results = [paste(m, 'check-new-tunnel.js', '/tunnels', state, wanted, label='first-tunnel', timeout=600)]
+    results.append(paste(m, 'check-new-tunnel.js', '/tunnels', state, wanted, label='next-tunnel', timeout=600))
     results.append(shell(m, 'inspector', [str(HERE / 'final_console_inspector.sh'), f.HOST, name], state,
                          env=dict(browser_env(), HOLD=f.ENV.get('SMOKE_INSPECTOR_HOLD', '300')), timeout=1500))
     _, stranger = m.account('prev-other')
     results += inspector_refusals(m, state, stranger, prefix)
-    return console_rows.verdict('console-previews', results)
+    return console_rows.verdict('console-temporaries', results)
 
 
 def console_public(m):
@@ -263,9 +253,9 @@ def expected_release():
 
 
 def cli_approval(m, state, prefix):
-    """F2-02: `pb auth login --reauth` prints a link; the console's approval page approves it and the command succeeds."""
+    """F2-02: `pb login --reauth` prints a link; the console's approval page approves it and the command succeeds."""
     f = fx()
-    m.at(prefix, 'rm -f login.out login.rc; (timeout 900 %s auth login --reauth --no-browser --json >login.out 2>&1; echo $? >login.rc) >/dev/null 2>&1 &' % f.PB)
+    m.at(prefix, 'rm -f login.out login.rc; (timeout 900 %s login --reauth --no-browser --json >login.out 2>&1; echo $? >login.rc) >/dev/null 2>&1 &' % f.PB)
     url, deadline = '', time.monotonic() + 90
     while not url and time.monotonic() < deadline:
         text = m.at(prefix, 'cat login.out 2>/dev/null; true', check=False).stdout
@@ -274,7 +264,7 @@ def cli_approval(m, state, prefix):
         if not url:
             time.sleep(3)
     if not url:
-        return [step('cli-approval', False, 'pb auth login --reauth printed no approval link: ' + ' '.join(text.split())[-200:])]
+        return [step('cli-approval', False, 'pb login --reauth printed no approval link: ' + ' '.join(text.split())[-200:])]
     approved = console_rows.script(m, 'cli-approval', 'approve_cli_login.mjs', url, state=state, timeout=300)
     results = [step('cli-approval-page', approved[1] == 0, 'the console approval page approves the printed link%s'
                     % ('' if not approved[1] else ': ' + ' '.join(approved[2].split())[-200:]))]
@@ -284,7 +274,7 @@ def cli_approval(m, state, prefix):
         time.sleep(3)
     status = m.at(prefix, '%s auth status --json' % f.PB, check=False).stdout
     results.append(step('cli-approval-done', code == '0' and '"signed_in": true' in status.replace('":true', '": true'),
-                        'the waiting pb auth login exits 0 and the machine is signed in (exit %s)' % (code or 'still waiting')))
+                        'the waiting pb login exits 0 and the machine is signed in (exit %s)' % (code or 'still waiting')))
     return results
 
 
@@ -363,9 +353,9 @@ def public_url_status(url):
 
 
 def console_account_delete(m):
-    """F2-09 on a throwaway account with a machine, a live preview, a tunnel, an ENV vault and an API token: a stale
+    """F2-09 on a throwaway account with a machine, a live temporary tunnel, a tunnel, an ENV vault and an API token: a stale
     sign-in is refused; after signing in again the console deletes it (check-account-deletion.mjs: what goes, the typed
-    email, 204, signed out); then the machine reads signed out, the preview and tunnel stop serving, the old token is
+    email, 204, signed out); then the machine reads signed out, the temporary and lasting tunnel stop serving, the old token is
     refused, the confirmation mail arrives, and the address can sign up again as a new, empty account."""
     f = fx()
     directory, state = signup(m, 'delete')
@@ -376,15 +366,15 @@ def console_account_delete(m):
     name, machine_id, prefix = machine(m, 'del', state)
     serve(m, prefix, 18088)
     shown = lambda done: (lambda v: v.get('data') or v)(json.loads(done.stdout))
-    preview = shown(m.at(prefix, '%s preview 18088 --background --ttl 1h --json' % f.PB, timeout=180))
+    temporary = shown(m.at(prefix, '%s tunnel 18088 --background --ttl 1h --json' % f.PB, timeout=180))
     tunnel = shown(m.at(prefix, '%s tunnel create del-%s --port 18088 --wait --json' % (f.PB, m.run_id[-4:]), timeout=300))
     tunnel_url = tunnel.get('stable_endpoint') or (tunnel.get('tunnel') or {}).get('stable_endpoint') or ''
     vault = f.secret_file(m, prefix, 'vault.pw')
     m.at(prefix, '%s env init --password-stdin' % f.PB, stdin=vault)
     token = m.node('mint_api_token.mjs', 'fx-delete', state=state).stdout.strip()
-    urls = [u for u in (preview.get('endpoint'), tunnel_url) if u]
+    urls = [u for u in (temporary.get('stable_endpoint'), tunnel_url) if u]
     before = [public_url_status(u) for u in urls]
-    results = [step('delete-fixture', len(urls) == 2 and before == ['200', '200'], 'the preview and the tunnel serve before the deletion (%s)' % before)]
+    results = [step('delete-fixture', len(urls) == 2 and before == ['200', '200'], 'the temporary tunnel and the tunnel serve before the deletion (%s)' % before)]
     old = old_session(m, state, directory)
     time.sleep(max(0, 320 - (time.monotonic() - signed_in)))  # the server asks for a sign-in from the last five minutes
     refused, body = api(m, state, 'DELETE', '/v1/account', {'confirm_email': email})
@@ -403,7 +393,7 @@ def console_account_delete(m):
         if '200' not in after:
             break
         time.sleep(10)
-    results.append(step('delete-published', len(urls) == 2 and '200' not in after, 'the preview and the tunnel stop serving (%s)' % after))
+    results.append(step('delete-published', len(urls) == 2 and '200' not in after, 'the temporary tunnel and the tunnel stop serving (%s)' % after))
     anonymous = subprocess.run(['curl', '-sS', '-m', '30', '-o', '/dev/null', '-w', '%{http_code}', '-H', '@-', f.ENV['SMOKE_OPERATOR_API'] + '/v1/me'],
                                input='Authorization: Bearer %s' % token, capture_output=True, text=True, timeout=60).stdout.strip()
     results.append(step('delete-token', anonymous == '401', 'an API token made before the deletion is refused (HTTP %s)' % anonymous))
@@ -423,7 +413,7 @@ def old_session(m, state, directory):
 def console_tunnels(m):
     """F8-08, F8-16 (console), W-10, W-11: a tunnel made on the machine is listed, renamed, paused, resumed and its
     hostname routes edited (check-tunnels.js); header rules (console_route_rules.mjs); IP rules on the tunnel and on a
-    preview, and the flood notice (check-ip-rules.mjs)."""
+    temporary tunnel, and the flood notice (check-ip-rules.mjs)."""
     f = fx()
     _, state = m.account('tun')
     name, _, prefix = machine(m, 'tn', state)
@@ -432,10 +422,10 @@ def console_tunnels(m):
     results = [paste(m, 'check-tunnels.js', '/tunnels', state, {'__tunnel': 'test-f808', '__port': '18088'}, timeout=900)]
     tunnel = next(t for t in data(m, state, '/v1/tunnels?workspace=personal')['items'] if t['name'] == 'test-f808')['id']
     results.append(json_steps(console_rows.script(m, 'route-rules', 'console_route_rules.mjs', tunnel, state=state, timeout=600)))
-    made = json.loads(m.at(prefix, '%s preview 18088 --background --ttl 30m --json' % f.PB, timeout=180).stdout)
-    preview = (made.get('data') or made)['id']
-    results.append(node_check(m, 'check-ip-rules.mjs', state=state, env={'TUNNEL': tunnel, 'PREVIEW': preview}, timeout=900))
-    m.at(prefix, '%s preview stop %s --json' % (f.PB, preview), check=False, timeout=120)
+    made = json.loads(m.at(prefix, '%s tunnel 18088 --background --ttl 30m --json' % f.PB, timeout=180).stdout)
+    temporary = (made.get('data') or made)['id']
+    results.append(node_check(m, 'check-ip-rules.mjs', state=state, env={'TUNNEL': tunnel, 'TEMPORARY': temporary}, timeout=900))
+    m.at(prefix, '%s tunnel delete %s --json' % (f.PB, temporary), check=False, timeout=120)
     return console_rows.verdict('console-tunnels', results)
 
 
@@ -634,20 +624,20 @@ def console_site(m):
 
 
 def console_access_login(m):
-    """The /access-login page: a private preview in the browser (console_access_login.mjs): the owner comes back to the
+    """The /access-login page: a private temporary tunnel in the browser (console_access_login.mjs): the owner comes back to the
     page, a signed-out browser is asked to sign in, another account gets 403."""
     f = fx()
     _, state = m.account('access')
     _, stranger = m.account('access-other')
     _, _, prefix = machine(m, 'al', state)
     serve(m, prefix, 18088)
-    made = json.loads(m.at(prefix, '%s preview 18088 --private --background --ttl 20m --json' % f.PB, timeout=180).stdout)
+    made = json.loads(m.at(prefix, '%s tunnel 18088 --private --background --ttl 20m --json' % f.PB, timeout=180).stdout)
     made = made.get('data') or made
     try:
-        result = console_rows.script(m, 'access-login', 'console_access_login.mjs', made['endpoint'], state=state,
+        result = console_rows.script(m, 'access-login', 'console_access_login.mjs', made['stable_endpoint'], state=state,
                                      env={'STRANGER_STATE': stranger, 'MARKER': 'console-row'}, timeout=600)
     finally:
-        m.at(prefix, '%s preview stop %s --json' % (f.PB, made['id']), check=False, timeout=120)
+        m.at(prefix, '%s tunnel delete %s --json' % (f.PB, made['id']), check=False, timeout=120)
     return console_rows.verdict('console-access-login', [result])
 
 
@@ -700,7 +690,7 @@ def admin_panel(m):
 
 
 CHECKS = {'console-public': console_public, 'console-account': console_account, 'console-account-delete': console_account_delete,
-          'console-previews': console_previews, 'console-tunnels': console_tunnels, 'console-files': console_files, 'console-team': console_team,
+          'console-temporaries': console_temporaries, 'console-tunnels': console_tunnels, 'console-files': console_files, 'console-team': console_team,
           'console-env': console_env, 'console-config-sync': console_config_sync, 'console-terminal': console_terminal,
           'console-terminal-fleet': console_terminal_fleet, 'console-site': console_site,
           'console-access-login': console_access_login, 'console-announcements': console_announcements, 'admin-panel': admin_panel}

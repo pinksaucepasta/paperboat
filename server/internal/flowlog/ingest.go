@@ -255,7 +255,7 @@ func resolve(ctx context.Context, tx *db.Tx, machine string, generation int64, o
 		// server does not know, or the machine may not see, is stored as none.
 		var visible bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM control_tunnel_nodes n LEFT JOIN selfhost_installations i ON i.node_id=n.id
- WHERE n.id=$1 AND (i.id IS NULL OR paperboat.selfhost_scope_visible(i.scope_kind,i.scope_id,(SELECT user_id FROM user_machines WHERE id=$2 AND installation_generation=$3))))`, f.NodeID, machine, generation).Scan(&visible); err != nil {
+ WHERE n.id=$1 AND (i.id IS NULL OR i.scope_kind='global' OR EXISTS(SELECT 1 FROM paperboat.selfhost_node_scopes u WHERE u.installation_id=i.id AND paperboat.selfhost_scope_visible(u.scope_kind,u.scope_id,(SELECT user_id FROM user_machines WHERE id=$2 AND installation_generation=$3)))))`, f.NodeID, machine, generation).Scan(&visible); err != nil {
 			return r, false, fmt.Errorf("read flow node: %w", err)
 		}
 		if !visible {
@@ -363,7 +363,7 @@ WHERE f.final_sequence IS NULL`,
 }
 
 // serverConsumer names the consumer of a capability the server refuses: the one consumer decided under it
-// (resourceusage.ConsumerCapability), else "unknown". private_access has two (private_tcp, private_http), but no
+// (resourceusage.ConsumerCapability), else "unknown". private_access has two (private_tcp, private_udp), but no
 // server refusal passes it: usermachines records refusals only for terminal, files, exec and managed_ssh.
 func serverConsumer(capability string) string {
 	consumer := "unknown"

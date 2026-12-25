@@ -144,7 +144,7 @@ func mcpAgents() []mcpAgent {
 		{id: "copilot-cli", path: copilot, keys: servers, entry: mcpCopilotEntry, next: restart},
 		{id: "antigravity", path: mcpHome(".gemini", "config", "mcp_config.json"), keys: servers, entry: mcpEntryAs("serverUrl", "", false), next: restart},
 		{id: "gemini-cli", path: mcpUnder("GEMINI_CLI_HOME", mcpHome(".gemini", "settings.json"), filepath.Join(".gemini", "settings.json")), keys: servers, entry: mcpEntryAs("httpUrl", "", false), next: restart},
-		{id: "windsurf", path: mcpWindsurfPath, keys: servers, entry: func(e mcpEntry) map[string]any {
+		{id: "devin-desktop", path: mcpDevinDesktopPath, keys: servers, entry: func(e mcpEntry) map[string]any {
 			entry := plain(e)
 			if e.URL != "" {
 				entry["transport"] = "http"
@@ -186,7 +186,7 @@ func mcpZedPath(home, config string) string {
 }
 
 // Devin Desktop, which Windsurf became, uses ~/.config on macOS too.
-func mcpWindsurfPath(home, config string) string {
+func mcpDevinDesktopPath(home, config string) string {
 	if runtime.GOOS != "windows" {
 		config = filepath.Join(home, ".config")
 	}

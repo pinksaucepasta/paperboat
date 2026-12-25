@@ -10,10 +10,10 @@ import { copyTo, inVault, samePlace, savePlace, type Place } from "@/lib/envvaul
 import { DeliveryPending, readDotenv, type EnvRecord } from "@/lib/envvault/vault"
 import { PlaceField, usePlaceChoice } from "@/components/environment/env-place"
 import { ErrorMessage } from "@/components/error-reference"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { Textarea } from "@/components/ui/textarea"
 import { count } from "@/lib/format"
 import { useShellState } from "@/lib/use-shell-state"
@@ -33,7 +33,11 @@ export type EnvDialog =
  * Runs a change, then reloads the list. A change that is saved but still has to reach a machine is a success with a
  * note, not a failure.
  */
-export function useEnvChange<T = void>(change: (input: T) => Promise<unknown>, done: (input: T) => string, onDone: () => void) {
+export function useEnvChange<T = void>(
+  change: (input: T) => Promise<unknown>,
+  done: (input: T) => string,
+  onDone: () => void,
+) {
   const client = useQueryClient()
   return useMutation({
     mutationFn: async (input: T) => {
@@ -102,7 +106,7 @@ function SecretField({
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
+          size="icon-lg"
           aria-label={shown ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
           aria-pressed={shown}
           className="absolute top-1 right-1 text-muted-foreground hover:text-foreground"
@@ -116,7 +120,13 @@ function SecretField({
   )
 }
 
-function Footer({ pending, ready, action, onClose, children }: {
+function Footer({
+  pending,
+  ready,
+  action,
+  onClose,
+  children,
+}: {
   pending: boolean
   ready: boolean
   action: string
@@ -180,7 +190,14 @@ const Title = ({ children }: { children: React.ReactNode }) => (
 
 type FormProps = { items: Item[]; fixed?: Place; onClose: () => void }
 
-function Add({ name: initial = "", machine, items, fixed, onOpen, onClose }: FormProps & {
+function Add({
+  name: initial = "",
+  machine,
+  items,
+  fixed,
+  onOpen,
+  onClose,
+}: FormProps & {
   name?: string
   machine?: string | null
   onOpen: (dialog: EnvDialog) => void
@@ -235,7 +252,14 @@ function Add({ name: initial = "", machine, items, fixed, onOpen, onClose }: For
             replaces && <p className="text-xs text-muted-foreground">Already set there. This replaces its value.</p>
           )}
         </Field>
-        <SecretField id="env-value" label="Value" value={value} onChange={setValue} autoFocus={Boolean(initial)} submitOnEnter>
+        <SecretField
+          id="env-value"
+          label="Value"
+          value={value}
+          onChange={setValue}
+          autoFocus={Boolean(initial)}
+          submitOnEnter
+        >
           <p className="text-xs text-muted-foreground">Can’t be shown here once it’s saved.</p>
         </SecretField>
         {!fixed && <PlaceField choice={choice} />}
@@ -268,8 +292,8 @@ function Change({ item, label, onClose }: { item: Item; label: (place: Place) =>
       >
         <SecretField id="env-value" label="New value" value={value} onChange={setValue} autoFocus submitOnEnter>
           <p className="text-xs text-muted-foreground">
-            {inVault(item.place) ? label(item.place) : `Set for ${lowerFirst(label(item.place))}`}. Open terminals keep the old
-            value.
+            {inVault(item.place) ? label(item.place) : `Set for ${lowerFirst(label(item.place))}`}. Open terminals keep
+            the old value.
           </p>
         </SecretField>
         <Failure error={save.error} />
@@ -282,7 +306,13 @@ function Change({ item, label, onClose }: { item: Item; label: (place: Place) =>
 /** "All your machines" inside a sentence; a machine's or a team's own name keeps its case. */
 export const lowerFirst = (label: string) => (label === "All your machines" ? "all your machines" : label)
 
-function Import({ text: initial = "", machine, items, fixed, onClose }: FormProps & { text?: string; machine?: string | null }) {
+function Import({
+  text: initial = "",
+  machine,
+  items,
+  fixed,
+  onClose,
+}: FormProps & { text?: string; machine?: string | null }) {
   const choice = usePlaceChoice({ kind: machine === undefined ? "all" : "machine", machine })
   const place = fixed ?? choice.place
   const [text, setText] = useShellState("environment/env-dialogs.tsx:text", initial)
@@ -301,7 +331,9 @@ function Import({ text: initial = "", machine, items, fixed, onClose }: FormProp
   })
   const names = (read.text === text && found.data?.names) || []
   const skipped = (read.text === text && found.data?.skipped) || []
-  const replaced = names.filter((name) => place && items.some((item) => item.name === name && samePlace(item.place, place)))
+  const replaced = names.filter(
+    (name) => place && items.some((item) => item.name === name && samePlace(item.place, place)),
+  )
   const save = useEnvChange(
     () => savePlace(place!, { text }, choice.windows),
     () => `${count(names.length, "variable", "variables")} saved`,
@@ -340,7 +372,9 @@ function Import({ text: initial = "", machine, items, fixed, onClose }: FormProp
                 {names.map((name) => (
                   <li key={name} className="flex items-center justify-between gap-3 py-1.5">
                     <span className="truncate font-mono text-code">{name}</span>
-                    {replaced.includes(name) && <span className="shrink-0 text-xs text-muted-foreground">Replaces the value</span>}
+                    {replaced.includes(name) && (
+                      <span className="shrink-0 text-xs text-muted-foreground">Replaces the value</span>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -369,7 +403,17 @@ function Import({ text: initial = "", machine, items, fixed, onClose }: FormProp
   )
 }
 
-function Copy({ item, items, label, onClose }: { item: Item; items: Item[]; label: (place: Place) => string; onClose: () => void }) {
+function Copy({
+  item,
+  items,
+  label,
+  onClose,
+}: {
+  item: Item
+  items: Item[]
+  label: (place: Place) => string
+  onClose: () => void
+}) {
   const fromAll = !inVault(item.place) && item.place.kind === "personal" && !item.place.machine
   const choice = usePlaceChoice({ kind: fromAll ? "machine" : "all" })
   const to = choice.place
@@ -401,7 +445,13 @@ function Copy({ item, items, label, onClose }: { item: Item; items: Item[]; labe
         <Failure error={save.error} />
         <Footer pending={save.isPending} ready={ready} action="Copy" onClose={onClose}>
           {!locked && (
-            <Button type="button" variant="outline" size="lg" disabled={!ready || save.isPending} onClick={() => save.mutate(true)}>
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              disabled={!ready || save.isPending}
+              onClick={() => save.mutate(true)}
+            >
               Move
             </Button>
           )}

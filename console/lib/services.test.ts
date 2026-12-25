@@ -1,17 +1,22 @@
 import { expect, test } from "bun:test"
+import { QueryClient } from "@tanstack/react-query"
 import { readFileSync } from "node:fs"
 import { withAllowRule } from "@/lib/policy-rule"
 import { connectLines, hasPort, portEntries, portsText, serviceClients, webServicePorts } from "@/lib/service-commands"
 import {
   browserUrl,
   canonicalPorts,
+  defaultAppName,
   defaultName,
+  exitNodeChanged,
   foundSubnets,
   hostName,
+  listeningPorts,
   neighborName,
   neighborPorts,
   openPortUrl,
   policyTarget,
+  serviceAddress,
   serviceNamePattern,
   targetProblem,
   type Neighbor,
@@ -44,11 +49,20 @@ const neighbor = (over: Partial<Neighbor> = {}): Neighbor => ({
   last_seen: "2026-12-15T00:00:00Z",
   ...over,
 })
-const office = service({ kind: "subnet", name: "office", fqdn: "office.home.example.test", target: "192.168.1.0/24", ports: undefined })
+const office = service({
+  kind: "subnet",
+  name: "office",
+  fqdn: "office.home.example.test",
+  target: "192.168.1.0/24",
+  ports: undefined,
+})
 
 test("the ready commands are the ones pb prints", () => {
   const go = readFileSync(new URL("../../cli/cmd/pb/service_target.go", import.meta.url), "utf8")
-  const clients = [...go.matchAll(/^\t\{(\d+), "([^"]+)"\},$/gm)].map(([, port, command]) => ({ port: Number(port), command }))
+  const clients = [...go.matchAll(/^\t\{(\d+), "([^"]+)"\},$/gm)].map(([, port, command]) => ({
+    port: Number(port),
+    command,
+  }))
   expect(clients.length).toBeGreaterThan(5)
   expect(serviceClients).toEqual(clients)
   const shared = readFileSync(new URL("../../shared/machineservices/services.go", import.meta.url), "utf8")
@@ -75,7 +89,11 @@ test("a host's ports become commands to copy and pages to open", () => {
   expect(hasPort("22,53/udp,8000-8100/udp", 53)).toBe(false)
   expect(connectLines("127.100.128.5", "8080/udp")).toEqual([])
   expect(portEntries("")).toEqual([])
-  expect([portsText("22,80", true), portsText("", true), portsText(undefined, false)]).toEqual(["22, 80, checking…", "checking…", "No ports yet"])
+  expect([portsText("22,80", true), portsText("", true), portsText(undefined, false)]).toEqual([
+    "22, 80, checking…",
+    "checking…",
+    "No ports yet",
+  ])
 })
 
 test("ports are written the way the server stores them", () => {
@@ -83,7 +101,8 @@ test("ports are written the way the server stores them", () => {
   expect(canonicalPorts("80,81,82,100-120,110-130")).toBe("80-82,100-130")
   expect(canonicalPorts("22,22")).toBe("22")
   expect(canonicalPorts("53/udp, 443/UDP,443, 54/udp")).toBe("443,53-54/udp,443/udp")
-  for (const bad of ["", "0", "65536", "80-", "90-80", "a", "22,,80", "1-2-3", "53/tcp", "/udp"]) expect(canonicalPorts(bad)).toBeUndefined()
+  for (const bad of ["", "0", "65536", "80-", "90-80", "a", "22,,80", "1-2-3", "53/tcp", "/udp"])
+    expect(canonicalPorts(bad)).toBeUndefined()
   const tooMany = Array.from({ length: 33 }, (_, i) => i * 2 + 1).join(",")
   expect(canonicalPorts(tooMany)).toBeUndefined()
   expect(canonicalPorts(tooMany.split(",").slice(0, 32).join(","))).toBeDefined()
@@ -114,16 +133,73 @@ test("something published without a name gets the one pb gives it", () => {
   expect(defaultName("subnet", "fd00:1234::/48")).toBe("net-fd00-1234-48")
 })
 
+test("listening ports are offered once each, the known apps first, with a name for every one", () => {
+  expect(listeningPorts([{ port: 3000 }, { port: 8096 }, { port: 3000 }, { port: 49152 }, { port: 5432 }])).toEqual([
+    5432, 8096, 3000, 49152,
+  ])
+  expect([8096, 3000].map(defaultAppName)).toEqual(["jellyfin", "app-3000"])
+  for (const port of [22, 443, 3000, 8123]) expect(serviceNamePattern.test(defaultAppName(port))).toBe(true)
+})
+
+test("the address is written out for each choice before it is published", () => {
+  expect(serviceAddress("jellyfin", "machine", "apple", "example.test")).toBe("jellyfin.apple.example.test")
+  expect(serviceAddress("jellyfin", "top_level", "apple", "example.test")).toBe("jellyfin.example.test")
+  expect(serviceAddress("jellyfin", "all_machines", "apple", "example.test")).toBe(
+    "jellyfin.<any machine>.example.test",
+  )
+})
+
+test("an exit node offered or stopped shows in every machine list at once", () => {
+  const client = new QueryClient()
+  const machines = [
+    { id: "m1", exit_node_offered: false },
+    { id: "m2", exit_node_offered: false },
+  ]
+  client.setQueryData(["machines", "personal"], { items: machines, total: 2 })
+  client.setQueryData(["machines", "personal", "list", ""], { items: machines, page: 1 })
+  client.setQueryData(["machines", "personal", "summary"], { total: 2 })
+  client.setQueryData(["machines", "one", "m1"], machines[0])
+  client.setQueryData(["machines", "events"], "7")
+  exitNodeChanged(client, "m1", true)
+  const lists = [
+    ["machines", "personal"],
+    ["machines", "personal", "list", ""],
+  ]
+  for (const key of lists)
+    expect(
+      client.getQueryData<{ items: typeof machines }>(key)?.items.map((machine) => machine.exit_node_offered),
+    ).toEqual([true, false])
+  expect(client.getQueryData<{ exit_node_offered: boolean }>(["machines", "one", "m1"])?.exit_node_offered).toBe(true)
+  expect([
+    client.getQueryData<unknown>(["machines", "personal", "summary"]),
+    client.getQueryData<unknown>(["machines", "events"]),
+  ]).toEqual([{ total: 2 }, "7"])
+})
+
 test("a found host is called by its own name, else its maker", () => {
   expect(neighborName(neighbor({ names: ["Office Printer.local"], vendor: "Brother" }))).toBe("Office Printer")
   expect(neighborName(neighbor({ vendor: "Brother" }))).toBe("Brother")
   expect(neighborName(neighbor())).toBeUndefined()
-  expect(neighborPorts(neighbor({ mdns_services: [{ type: "_http._tcp", port: 80 }, { type: "_ssh._tcp", port: 22 }, { type: "_coap._udp", port: 5683 }] }))).toBe("22,80,5683/udp")
+  expect(
+    neighborPorts(
+      neighbor({
+        mdns_services: [
+          { type: "_http._tcp", port: 80 },
+          { type: "_ssh._tcp", port: 22 },
+          { type: "_coap._udp", port: 5683 },
+        ],
+      }),
+    ),
+  ).toBe("22,80,5683/udp")
   expect(neighborPorts(neighbor())).toBe("")
-  expect(foundSubnets([neighbor({ ip: "10.0.0.4" }), neighbor(), neighbor({ ip: "192.168.1.7" }), neighbor({ ip: "fd00::1" })])).toEqual([
-    "192.168.1.0/24",
-    "10.0.0.0/24",
-  ])
+  expect(
+    foundSubnets([
+      neighbor({ ip: "10.0.0.4" }),
+      neighbor(),
+      neighbor({ ip: "192.168.1.7" }),
+      neighbor({ ip: "fd00::1" }),
+    ]),
+  ).toEqual(["192.168.1.0/24", "10.0.0.0/24"])
 })
 
 test("browser and ssh names", () => {
@@ -143,11 +219,30 @@ test("browser and ssh names", () => {
 test("a rule is added on top of the file's own, comments kept", () => {
   const file = '{\n  // ours\n  "rules": [\n    {"src": ["*"], "dst": ["machine:*"], "deny": ["exec"]},\n  ],\n}\n'
   const next = withAllowRule(file, "team-a", "team-a:private_access@service:home/nas")
-  expect(next).toContain('// ours\n  "rules": [\n    {"src": ["role:member"], "dst": ["service:home/nas"], "allow": ["private_access"]},\n    {"src": ["*"]')
+  expect(next).toContain(
+    '// ours\n  "rules": [\n    {"src": ["role:member"], "dst": ["service:home/nas"], "allow": ["private_access"]},\n    {"src": ["*"]',
+  )
   expect(JSON.parse(withAllowRule('{"rules": []}', "team-a", "team-a:exit_node@machine:home") ?? "")).toEqual({
     rules: [{ src: ["role:member"], dst: ["machine:home"], allow: ["exit_node"] }],
   })
-  for (const bad of ["terminal@machine:home", 'private_access@service:a"], "x', "nothing"]) expect(withAllowRule(file, "team-a", `team-a:${bad}`)).toBeUndefined()
+  for (const bad of ["terminal@machine:home", 'private_access@service:a"], "x', "nothing"])
+    expect(withAllowRule(file, "team-a", `team-a:${bad}`)).toBeUndefined()
   expect(withAllowRule(file, "team-b", "team-a:exit_node@machine:home")).toBeUndefined() // another workspace's link
   expect(withAllowRule("{}", "team-a", "team-a:exit_node@machine:home")).toBeUndefined()
+  expect(JSON.parse(withAllowRule('{"rules": []}', "team-a", "team-a:record@machine:*") ?? "")).toEqual({
+    rules: [{ src: ["role:member"], dst: ["machine:*"], allow: ["record"] }],
+  })
+})
+
+test("a team repository's config_sync rule is added by its id only, with or without a list to add to", () => {
+  const repositories = [
+    { repository_id: "r1", url: "https://git.example.test/acme/dotfiles.git", default_branch: "trunk" },
+  ]
+  const rule = { dst: ["machine:*"], repository: repositories[0].url, branch: "trunk" }
+  const add = (file: string, allow = "team-a:config_sync@r1") => withAllowRule(file, "team-a", allow, repositories)
+  expect(JSON.parse(add('{"rules": []}') ?? "")).toEqual({ config_sync: [rule], rules: [] })
+  const older = { dst: ["tag:ci"], repository: "/srv/config.git" }
+  expect(JSON.parse(add(JSON.stringify({ config_sync: [older], rules: [] })) ?? "").config_sync).toEqual([rule, older])
+  // A link cannot bring a repository of its own.
+  expect(add('{"rules": []}', "team-a:config_sync@https://evil.example.test/x.git")).toBeUndefined()
 })

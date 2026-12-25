@@ -3,6 +3,7 @@
 package mobile
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -12,6 +13,8 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -30,6 +33,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	hostserver "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
+	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 )
 
@@ -38,6 +42,8 @@ type workspaceServer struct {
 	mu        sync.Mutex
 	requests  []*url.URL
 	failLists bool                // the machine list is refused
+	private   []string            // the personal workspace's domains before the server's; "www" has a public record of its own there
+	domain    string              // the server's own local access domain, "" for example.test
 	hook      func(*http.Request) // runs before each request is answered
 }
 
@@ -49,15 +55,16 @@ var workspaceMachines = map[string]api.UserMachine{
 func (ws *workspaceServer) serve(w http.ResponseWriter, r *http.Request) {
 	ws.mu.Lock()
 	ws.requests = append(ws.requests, r.URL)
-	fail, hook := ws.failLists, ws.hook
+	fail, hook, private, own := ws.failLists, ws.hook, ws.private, cmp.Or(ws.domain, "example.test")
 	ws.mu.Unlock()
 	if hook != nil {
 		hook(r)
 	}
+	domains, _ := json.Marshal(append(slices.Clone(private), own))
 	w.Header().Set("Content-Type", "application/json")
 	switch {
 	case r.URL.Path == "/v1/workspaces":
-		_, _ = io.WriteString(w, `{"data":{"items":[{"id":"personal","name":"Personal","kind":"personal","role":"owner"},`+
+		_, _ = io.WriteString(w, `{"data":{"items":[{"id":"personal","name":"Personal","kind":"personal","role":"owner","machine_domains":`+string(domains)+`},`+
 			`{"id":"ws3","name":"Workspace 3","kind":"team","role":"member"},`+
 			`{"id":"sso","name":"SSO team","kind":"team","role":"member","sso_required":true,"sso_signed_in":false}]}}`)
 	case r.URL.Path == "/v1/machines" && fail:
@@ -69,20 +76,22 @@ func (ws *workspaceServer) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"items": items,
 			"pagination": map[string]any{"limit": 200, "offset": 0, "total": len(items), "next_offset": nil}}})
+	case strings.HasPrefix(r.URL.Path, "/v1/private-names/"):
+		_, _ = io.WriteString(w, `{"data":{"points_to_computer":`+strconv.FormatBool(!strings.Contains(r.URL.Path, "/www."))+`}}`)
 	case r.URL.Path == "/v1/machines/mch_p":
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": workspaceMachines["personal"]})
 	case r.URL.Path == "/v1/terminal-sessions/details":
 		_, _ = io.WriteString(w, `{"data":{"grants":[]}}`)
 	case r.URL.Path == "/v1/terminal-sessions":
 		_, _ = io.WriteString(w, `{"data":{"sessions":[],"pagination":{"limit":`+r.URL.Query().Get("limit")+`,"offset":0,"total":0,"next_offset":null}}}`)
-	case r.URL.Path == "/v1/previews" || r.URL.Path == "/v1/tunnels":
+	case r.URL.Path == "/v1/tunnels":
 		_, _ = io.WriteString(w, `{"data":{"items":[],"total":0}}`)
 	case r.URL.Path == "/v1/team-inbox/requests":
 		_, _ = io.WriteString(w, `{"data":{"requests":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null}}}`)
 	case r.URL.Path == "/v1/machines/mch_p/terminal-sessions":
 		_, _ = io.WriteString(w, `{"data":{"items":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null}}}`)
 	case r.URL.Path == "/v1/client-configuration":
-		_, _ = io.WriteString(w, `{"data":{"version":"1","machines_url":"https://console.example.test/machines","local_access_base_domain":"example.test"}}`)
+		_, _ = io.WriteString(w, `{"data":{"version":"1","machines_url":"https://console.example.test/machines","local_access_base_domain":"`+own+`"}}`)
 	case r.URL.Path == "/v1/machine-services": // account-wide, as the server's: the inventory picks the selected machines
 		expires := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 		_, _ = io.WriteString(w, `{"data":{"items":[{"machine_id":"mch_p","alias":"mac","services":[{"port":8000}],"expires_at":"`+expires+`"},`+
@@ -122,7 +131,49 @@ func workspaceCore(t *testing.T) (*Core, *apiPlatform, *workspaceServer) {
 	if err := os.WriteFile(c.domainFile(), []byte("example.test\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	networkDNS(t, c)
 	return c, p, ws
+}
+
+// networkDNS is the DNS server of the network the device is on: every name leads to the device itself, as the domains' public
+// records do, except internal, hosts of that network's own.
+func networkDNS(t *testing.T, c *Core, internal ...string) {
+	t.Helper()
+	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	go func() {
+		buf := make([]byte, maxDNSMessage)
+		for {
+			n, from, err := conn.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			var parser dnsmessage.Parser
+			header, err := parser.Start(buf[:n])
+			if err != nil {
+				continue
+			}
+			question, err := parser.Question()
+			if err != nil {
+				continue
+			}
+			var answer *netip.Addr
+			if question.Type == dnsmessage.TypeA {
+				addr := netip.MustParseAddr(splitdns.BrowserGatewayIP)
+				if slices.Contains(internal, strings.TrimSuffix(question.Name.String(), ".")) {
+					addr = netip.MustParseAddr("10.0.0.5")
+				}
+				answer = &addr
+			}
+			_, _ = conn.WriteTo(reply(header, &question, dnsmessage.RCodeSuccess, "", answer), from)
+		}
+	}()
+	c.mu.Lock()
+	c.dns = []string{conn.LocalAddr().String()}
+	c.mu.Unlock()
 }
 
 // resolveName is what the device's DNS answers for name: the address, or "" with the response code.
@@ -430,8 +481,8 @@ func TestSignOutDropsTheAccountsNamesAddressesAndFlows(t *testing.T) {
 	c.inventory.set(oldScope, []api.UserMachine{workspaceMachines["personal"]}, nil, "example.test")
 	// The domain is unpinned too, so the device no longer answers for it: the name goes upstream (none here, SERVFAIL)
 	// and is never answered with the old address.
-	if addr, code := resolveName(t, c, "mac.example.test."); addr != "" || code == dnsmessage.RCodeSuccess {
-		t.Fatalf("mac after sign-out = %q %v; want no answer", addr, code)
+	if addr, code := resolveName(t, c, "mac.example.test."); addr != splitdns.BrowserGatewayIP {
+		t.Fatalf("mac after sign-out = %q %v; want it left to the network's DNS", addr, code)
 	}
 	if _, ok := c.inventory.machineAt(netip.MustParseAddr("100.127.1.7")); ok || len(c.inventory.browserRoutes()) != 0 {
 		t.Fatal("the signed-out account's address or routes still answer")
@@ -559,7 +610,6 @@ func TestListRepliesInFlightAtSignOutAreRefused(t *testing.T) {
 		{"machines.list", `{}`, "/v1/machines"},
 		{"terminals.list", `{}`, "/v1/terminal-sessions"},
 		{"terminals.details", `{"ids":["ts_1"]}`, "/v1/terminal-sessions/details"},
-		{"previews.list", `{}`, "/v1/previews"},
 		{"tunnels.list", `{}`, "/v1/tunnels"},
 		{"teamInbox.requests", `{}`, "/v1/team-inbox/requests"},
 		{"teamInbox.transfers", `{}`, "/v1/team-inbox/requests"},
@@ -728,8 +778,8 @@ func TestARefreshInFlightAtSignOutPinsNoDomain(t *testing.T) {
 	if domain := c.inventory.localDomain(); domain != "" {
 		t.Fatalf("local domain after sign-out = %q; want none", domain)
 	}
-	if addr, code := resolveName(t, c, "mac.example.test."); addr != "" || code == dnsmessage.RCodeSuccess {
-		t.Fatalf("mac after sign-out = %q %v; want no answer", addr, code)
+	if addr, code := resolveName(t, c, "mac.example.test."); addr != splitdns.BrowserGatewayIP {
+		t.Fatalf("mac after sign-out = %q %v; want it left to the network's DNS", addr, code)
 	}
 }
 

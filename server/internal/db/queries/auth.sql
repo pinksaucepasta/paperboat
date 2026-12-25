@@ -1,4 +1,4 @@
--- name: UpsertWorkOSUser :one
+-- name: UpsertProviderUser :one
 WITH upsert_user AS (
 	INSERT INTO users (id, workos_subject, primary_email, canonical_email, email_verified, display_name, status, created_at, updated_at)
 	VALUES (sqlc.arg(user_id), sqlc.arg(workos_subject), sqlc.arg(primary_email), sqlc.narg(canonical_email), sqlc.arg(email_verified), sqlc.arg(display_name), 'active', now(), now())

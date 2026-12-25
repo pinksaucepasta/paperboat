@@ -1,4 +1,4 @@
-// Package keyedlock serializes work per key within one process.
+// Package keyedlock serializes, or bounds, work per key within one process.
 package keyedlock
 
 import (
@@ -9,6 +9,8 @@ import (
 // Locks serializes work per key within this process; entries are removed
 // when their last holder leaves, so it never grows beyond the keys in use.
 type Locks struct {
+	// Slots is how many holders a key has at once; 0 is one. Set before the first Lock.
+	Slots int
 	mu    sync.Mutex
 	locks map[string]*entry
 }
@@ -18,7 +20,7 @@ type entry struct {
 	refs int
 }
 
-// Lock waits for key's slot until ctx ends and returns its release.
+// Lock waits for one of key's slots until ctx ends and returns its release.
 func (k *Locks) Lock(ctx context.Context, key string) (func(), error) {
 	k.mu.Lock()
 	if k.locks == nil {
@@ -26,7 +28,7 @@ func (k *Locks) Lock(ctx context.Context, key string) (func(), error) {
 	}
 	l := k.locks[key]
 	if l == nil {
-		l = &entry{slot: make(chan struct{}, 1)}
+		l = &entry{slot: make(chan struct{}, max(k.Slots, 1))}
 		k.locks[key] = l
 	}
 	l.refs++

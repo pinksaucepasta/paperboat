@@ -5,7 +5,7 @@ export function StripedPanel({ className, children, ...props }: React.ComponentP
   return (
     <div className={cn("relative isolate", className)} {...props}>
       {children}
-      <span aria-hidden className="absolute! surface-pattern inset-0 -z-10" />
+      <span aria-hidden className="surface-pattern absolute! inset-0 -z-10" />
     </div>
   )
 }

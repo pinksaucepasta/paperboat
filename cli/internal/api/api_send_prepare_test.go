@@ -180,7 +180,7 @@ func TestTeamInboxSendModeAsksForTheMachinePair(t *testing.T) {
 		writeData(w, http.StatusOK, map[string]any{"own": false, "host_keys": map[string]any{"machine_dst": "a2V5"}})
 	}))
 	defer server.Close()
-	mode, err := New(server.URL, config.Credential{AccessToken: "token"}, nil).TeamInboxSendMode(context.Background(), "machine_src", "machine_dst")
+	mode, err := New(server.URL, config.Credential{AccessToken: "token"}, nil).TeamInboxSendMode(context.Background(), "machine_src", "machine_dst", "")
 	if err != nil || mode.Own || string(mode.HostKeys["machine_dst"]) != "key" {
 		t.Fatalf("mode=%+v err=%v", mode, err)
 	}

@@ -10,25 +10,18 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// SQLResolver is the production account-scoped resolver. Preview rows are
-// read from preview_routes while durable
-// tunnel rows, route rows, and the current connector session are checked in a
-// single SQL statement. Every call rechecks current state and expiry.
+// SQLResolver is the production account-scoped resolver: tunnel, lease, route and the current connector session are
+// checked in a single SQL statement. Every call rechecks current state and expiry.
 type SQLResolver struct {
-	db      *db.DB
-	preview *PreviewRouteResolver
-	clock   func() time.Time
+	db    *db.DB
+	clock func() time.Time
 }
 
 func NewSQLResolver(database *db.DB) (*SQLResolver, error) {
 	if database == nil || database.Pool() == nil {
 		return nil, fmt.Errorf("%w: private access database is not open", ErrInvalid)
 	}
-	preview, err := NewPreviewRouteResolver(database)
-	if err != nil {
-		return nil, err
-	}
-	return &SQLResolver{db: database, preview: preview, clock: func() time.Time { return time.Now().UTC() }}, nil
+	return &SQLResolver{db: database, clock: func() time.Time { return time.Now().UTC() }}, nil
 }
 
 func (r *SQLResolver) SetClock(now func() time.Time) error {
@@ -36,7 +29,7 @@ func (r *SQLResolver) SetClock(now func() time.Time) error {
 		return fmt.Errorf("%w: SQL resolver clock is required", ErrInvalid)
 	}
 	r.clock = now
-	return r.preview.SetClock(now)
+	return nil
 }
 
 func (r *SQLResolver) ResolvePrivate(ctx context.Context, lookup Lookup) (Binding, error) {
@@ -51,9 +44,6 @@ func (r *SQLResolver) ResolvePrivate(ctx context.Context, lookup Lookup) (Bindin
 	}
 	if lookup.AccountID == "" || lookup.AccountID != lookup.Request.AccountID {
 		return Binding{}, newDenied(ReasonAccountMismatch)
-	}
-	if lookup.Request.ResourceKind == ResourcePreview {
-		return r.preview.ResolvePrivate(ctx, lookup)
 	}
 	if lookup.Request.ResourceKind != ResourceTunnel {
 		return Binding{}, ErrResourceNotFound
@@ -126,12 +116,13 @@ SELECT t.account_id, t.id, r.id, (ra.admission->'binding'->>'connector_id'), ra.
        t.generation, r.generation, 1::bigint, ra.worker_generation,
        (ra.admission->'binding'->>'config_generation')::bigint, x.generation, r.protocol, v.effective_access_mode,
        t.desired_state, r.desired_state, 'active', 'accepting', 'ready',
-       LEAST(COALESCE(t.expires_at, $7), ra.expires_at, $7),
+       LEAST(COALESCE(t.expires_at, $7), l.lease_deadline, ra.expires_at, $7),
        COALESCE(r.match_hostname, t.stable_endpoint), COALESCE(r.path_prefix, ''),
        x.edge_node_id, x.edge_process_epoch
 FROM endpoint_edge_assignments AS x
-JOIN endpoints AS e ON e.id = x.endpoint_id AND e.kind = 'tunnel' AND e.desired_state = 'active'
+JOIN endpoints AS e ON e.id = x.endpoint_id AND e.desired_state = 'active'
 JOIN tunnels AS t ON t.id = e.tunnel_id
+LEFT JOIN tunnel_leases AS l ON l.tunnel_id = t.id
 JOIN endpoint_routes AS er ON er.id = x.route_id
 JOIN tunnel_routes AS r ON r.id = er.tunnel_route_id AND r.tunnel_id = t.id
 JOIN current_tunnel_route_viewer_policy AS v ON v.route_id = r.id
@@ -152,6 +143,7 @@ WHERE t.account_id = $1
   AND v.effective_access_mode = 'private'
   AND t.deleted_at IS NULL
   AND r.deleted_at IS NULL
+  AND EXISTS (SELECT 1 FROM paperboat.tunnel_has_name(t.id, COALESCE(r.match_hostname, '*.' || r.wildcard_suffix, substring(t.stable_endpoint from 9))))
   AND ra.expires_at > $6
 	AND machine.state = 'online'
 	AND machine.online
@@ -162,4 +154,5 @@ WHERE t.account_id = $1
 	AND edge_node.last_heartbeat_at IS NOT NULL
 	AND edge_node.last_heartbeat_at > $6::timestamptz - interval '2 minutes'
   AND (t.expires_at IS NULL OR t.expires_at > $6)
+  AND (l.tunnel_id IS NULL OR (l.end_reason IS NULL AND l.lease_deadline > $6))
 FOR SHARE OF t, r`

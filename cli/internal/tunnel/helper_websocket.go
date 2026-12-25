@@ -58,8 +58,11 @@ type helperRemoteError struct {
 // LocalAPICode exposes authored terminal failures without remote prose.
 func (e *helperRemoteError) LocalAPICode() string {
 	if e != nil {
+		if wire.StartRefusal(e.Code) {
+			return e.Code
+		}
 		switch e.Code {
-		case "environment_unavailable", "resource_limit", "exec_cwd_unavailable", wire.ErrorUnavailable, wire.ErrorForbidden:
+		case "environment_unavailable", "resource_limit", "exec_cwd_unavailable":
 			return e.Code
 		case "unavailable", "deadline_exceeded":
 			// An authenticated terminal response proves the machine was reached.
@@ -228,6 +231,7 @@ type helperTerminalConn struct {
 	stallAfter                time.Duration // helperStallAfter when the connection was made; read only by watchSilence
 	linkState                 atomic.Pointer[func(stalled bool)]
 	recordingState            recordingState
+	describedState            describedState
 }
 
 func newHelperTerminalConn(message helperMessageConnection, target *resolver.TerminalTarget, queue int) *helperTerminalConn {
@@ -295,7 +299,7 @@ func (c *helperTerminalConn) initialize(ctx context.Context) error {
 	// Terminal IDs such as "term-1" can be reused and collide with durable
 	// helper history left by the previous machine identity.
 	name := canonicalSessionName(c.target.SessionID)
-	createPayload, _ := json.Marshal(map[string]any{"action": "create", "session_id": c.target.SessionID, "name": name, "cwd": c.target.CWD, "columns": cols, "rows": rows, "environment": c.target.Env, "existing_snapshot": true})
+	createPayload, _ := json.Marshal(map[string]any{"action": "create", "session_id": c.target.SessionID, "name": name, "cwd": c.target.CWD, "columns": cols, "rows": rows, "environment": c.target.Env, "existing_snapshot": true, "record": c.target.Record})
 	frame, err := c.requestSync(ctx, "terminal.v1", createPayload)
 	if err != nil {
 		return err
@@ -303,11 +307,18 @@ func (c *helperTerminalConn) initialize(ctx context.Context) error {
 	if c.target.LaunchWarningSink != nil {
 		var created struct {
 			Result struct {
-				LaunchWarnings []string `json:"launch_warnings"`
+				LaunchWarnings   []string `json:"launch_warnings"`
+				RecordingStarted bool     `json:"recording_started"`
 			} `json:"result"`
 		}
-		if json.Unmarshal(frame.Payload, &created) == nil && len(created.Result.LaunchWarnings) > 0 {
-			c.target.LaunchWarningSink(created.Result.LaunchWarnings)
+		if json.Unmarshal(frame.Payload, &created) == nil {
+			notices := created.Result.LaunchWarnings
+			if created.Result.RecordingStarted {
+				notices = append(notices, resolver.TerminalRecordingFromHere)
+			}
+			if len(notices) > 0 {
+				c.target.LaunchWarningSink(notices)
+			}
 		}
 	}
 	existingSession := helperResponseSessionExisting(frame)
@@ -316,7 +327,7 @@ func (c *helperTerminalConn) initialize(ctx context.Context) error {
 		var state string
 		state, _, snapshotLatest = helperResponseSessionState(frame)
 		if c.target.RestartIfNotRunning && (state == "exited" || state == "closed") {
-			restartPayload, _ := json.Marshal(map[string]any{"action": "restart", "session_id": c.target.SessionID})
+			restartPayload, _ := json.Marshal(map[string]any{"action": "restart", "session_id": c.target.SessionID, "record": c.target.Record})
 			frame, err = c.requestSync(ctx, "terminal.v1", restartPayload)
 			if err != nil {
 				return fmt.Errorf("restart helper terminal session: %w", err)
@@ -334,7 +345,7 @@ func (c *helperTerminalConn) initialize(ctx context.Context) error {
 		fromSequence = snapshotLatest
 	}
 	attach := func(sequence uint64, liveBoundary bool) (helperFrame, error) {
-		payload, _ := json.Marshal(map[string]any{"action": "attach", "session_id": c.target.SessionID, "attachment_id": c.target.InputAttachmentID, "from_sequence": sequence, "at_live_boundary": liveBoundary})
+		payload, _ := json.Marshal(map[string]any{"action": "attach", "session_id": c.target.SessionID, "name": c.target.SessionName, "attachment_id": c.target.InputAttachmentID, "from_sequence": sequence, "at_live_boundary": liveBoundary})
 		attachEnd := diagnostics.ReconnectStep(ctx, "attach")
 		frame, err := c.requestSync(ctx, "terminal.v1", payload)
 		attachEnd(err)
@@ -377,8 +388,9 @@ func (c *helperTerminalConn) finishAttachment(frame helperFrame, existingSession
 			InputSequence   uint64 `json:"input_sequence"`
 			Session         struct {
 				Snapshot struct {
-					Generation uint64           `json:"generation"`
-					Recording  *json.RawMessage `json:"recording"`
+					Generation uint64      `json:"generation"`
+					State      string      `json:"state"`
+					Recording  *wire.State `json:"recording"`
 				} `json:"snapshot"`
 			} `json:"session"`
 		} `json:"result"`
@@ -390,6 +402,10 @@ func (c *helperTerminalConn) finishAttachment(frame helperFrame, existingSession
 		if modes := helperResponseTerminalModes(frame); modes != "" {
 			c.initial = append([]helperOutput{{data: []byte(modes)}}, c.initial...)
 		}
+	}
+	// --record never opens an unrecorded terminal; one whose shell already ended has ended its recording too.
+	if snapshot := response.Result.Session.Snapshot; c.target.Record && recordingID(snapshot.Recording) == "" && snapshot.State != "exited" {
+		return &helperRemoteError{Code: wire.ErrorUnavailable}
 	}
 	c.attachmentID = response.Result.AttachmentID
 	c.attachmentLease = response.Result.AttachmentLease
@@ -415,7 +431,7 @@ func (c *helperTerminalConn) finishAttachment(frame helperFrame, existingSession
 	if response.Result.Session.Snapshot.Generation != 0 {
 		c.generation = response.Result.Session.Snapshot.Generation
 	}
-	c.recordingState.report(response.Result.Session.Snapshot.Recording != nil)
+	c.recordingState.report(recordingID(response.Result.Session.Snapshot.Recording))
 	if c.generation == 0 {
 		return errors.New("helper terminal session has no generation")
 	}
@@ -524,8 +540,13 @@ func (c *helperTerminalConn) nextWrite() (helperWrite, bool) {
 // returns, with the input it queued, so a stall only changes what the user sees.
 var helperStallAfter = terminalprotocol.StallAfter
 
-func (c *helperTerminalConn) ObserveRecording(observer func(recording bool)) {
+func (c *helperTerminalConn) ObserveRecording(observer func(recordingID string)) {
 	c.recordingState.observe(observer)
+}
+
+// ObserveDescription reports what the session shows: its title, folder and program, now and at every change.
+func (c *helperTerminalConn) ObserveDescription(observer func(terminaldetails.Session)) {
+	c.describedState.observe(observer)
 }
 
 // ObserveLinkState reports when the host goes silent (true) and when it is heard again (false).
@@ -660,11 +681,15 @@ func (c *helperTerminalConn) handleEvent(frame helperFrame) bool {
 		BytesWritten int    `json:"bytes_written"`
 		ErrorCode    string `json:"error_code,omitempty"`
 		// The host's cut for a lone Ctrl-C (helper_hold.go).
-		InterruptThrough   uint64           `json:"interrupt_through"`
-		InterruptDiscarded bool             `json:"interrupt_discarded"`
-		Recording          *json.RawMessage `json:"recording"`
-		State              string           `json:"state"`
-		FinalSequence      uint64           `json:"final_sequence"`
+		InterruptThrough   uint64      `json:"interrupt_through"`
+		InterruptDiscarded bool        `json:"interrupt_discarded"`
+		Recording          *wire.State `json:"recording"`
+		Title              string      `json:"title"`
+		StartedIn          string      `json:"started_in"`
+		CurrentDirectory   string      `json:"current_directory"`
+		ForegroundProcess  string      `json:"foreground_process"`
+		State              string      `json:"state"`
+		FinalSequence      uint64      `json:"final_sequence"`
 		Exit               *struct {
 			Code   int    `json:"code"`
 			Signal string `json:"signal"`
@@ -697,11 +722,15 @@ func (c *helperTerminalConn) handleEvent(frame helperFrame) bool {
 		return true
 	}
 	if event.Event == wire.EventRecording {
-		c.recordingState.report(event.Recording != nil)
+		c.recordingState.report(recordingID(event.Recording))
+		return false
+	}
+	if event.Event == "participants" {
+		c.describedState.report(event.Title, event.StartedIn, event.CurrentDirectory, event.ForegroundProcess)
 		return false
 	}
 	if event.Event != "terminal_stream_end" {
-		// Newer hosts add events (for example participants for browser viewers); ignore what this
+		// Newer hosts add events (for example a browser's notices); ignore what this
 		// client does not use instead of ending the terminal.
 		return false
 	}

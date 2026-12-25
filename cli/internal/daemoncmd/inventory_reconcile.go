@@ -11,6 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 )
@@ -38,6 +39,7 @@ type appliedNames struct {
 	own      []api.UserMachine
 	teams    map[string][]api.UserMachine
 	selected string
+	names    daemonrpc.MachineNames
 }
 
 // reconcile asks the server for reads and reuses the rest. A machine that comes, goes or changes hands moves no
@@ -85,13 +87,13 @@ func (r *inventoryReconciler) reconcile(ctx context.Context, own []api.UserMachi
 	}
 	_, teams := r.teams.held()
 	err := r.apply(func(selected string) error {
-		next := &appliedNames{own: own, teams: teams, selected: selected}
+		next := &appliedNames{own: own, teams: teams, selected: selected, names: r.teams.names(selected, own)}
 		// The coordinator can have lost the machine guard since: then it is applied, and reported, again.
 		if !listed && r.applied != nil && reflect.DeepEqual(r.applied, next) && r.coordinator.ReconcileStatus(ctx) == nil {
 			return nil
 		}
 		r.applied = nil
-		machines, names := mergeSharedMachines(own, flatten(teams)), r.teams.names(selected, own)
+		machines, names := mergeSharedMachines(own, flatten(teams)), next.names
 		if listed {
 			if err := r.coordinator.ApplyNamedMachines(ctx, machines, services, names); err != nil {
 				return err
@@ -141,8 +143,8 @@ func (r *inventoryReconciler) applyWorkspace(ctx context.Context) bool {
 			return nil
 		}
 		next := *r.applied
-		next.selected = selected
-		machines, names := mergeSharedMachines(next.own, flatten(next.teams)), r.teams.names(selected, next.own)
+		next.selected, next.names = selected, r.teams.names(selected, next.own)
+		machines, names := mergeSharedMachines(next.own, flatten(next.teams)), next.names
 		r.applied = nil
 		var err error
 		if applied, err = r.coordinator.ApplyHeldServices(ctx, machines, names); err == nil && applied {

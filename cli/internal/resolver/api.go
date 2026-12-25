@@ -139,13 +139,13 @@ func (r *APIResolver) Resolve(ctx context.Context, req ConnectRequest) (ConnectI
 				outcome = "offline"
 				return offline, nil
 			}
-			return ConnectInfo{}, fmt.Errorf("connect to environment %q: %w", req.Machine, api.ForMachine(createErr, target.name))
+			return ConnectInfo{}, fmt.Errorf("connect to machine %q: %w", req.Machine, api.ForMachine(createErr, target.name))
 		}
 	} else {
 		var connectErr error
 		resp, connectErr = r.connect(ctx, target, req.TerminalSessionID)
 		if connectErr != nil {
-			return ConnectInfo{}, fmt.Errorf("connect to environment %q: %w", req.Machine, api.ForMachine(connectErr, target.name))
+			return ConnectInfo{}, fmt.Errorf("connect to machine %q: %w", req.Machine, api.ForMachine(connectErr, target.name))
 		}
 	}
 
@@ -163,7 +163,7 @@ func (r *APIResolver) Resolve(ctx context.Context, req ConnectRequest) (ConnectI
 	}
 
 	if !completeTerminalDescriptor(resp.Terminal) {
-		return ConnectInfo{}, fmt.Errorf("connect to environment %q: server did not return a terminal", req.Machine)
+		return ConnectInfo{}, fmt.Errorf("connect to machine %q: server did not return a terminal", req.Machine)
 	}
 
 	info := ConnectInfo{
@@ -250,7 +250,7 @@ func (r *APIResolver) connectWithSessionCreate(ctx context.Context, target targe
 	if !ok {
 		return api.ConnectionDescriptor{}, nil, errors.New("this server client does not support create-and-connect for machines")
 	}
-	descriptor, session, err := client.UserMachineConnectionDescriptorWithSessionCreate(ctx, target.id, create.Name, create.IdempotencyKey, create.CWD != "")
+	descriptor, session, err := client.UserMachineConnectionDescriptorWithSessionCreate(ctx, target.id, create.Name, create.IdempotencyKey, create.CWD != "" || create.Record)
 	if err != nil {
 		return api.ConnectionDescriptor{}, nil, err
 	}

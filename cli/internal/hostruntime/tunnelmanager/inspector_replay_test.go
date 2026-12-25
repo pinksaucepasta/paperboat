@@ -17,7 +17,7 @@ import (
 
 // TestInspectorDurableRegistersReplayBinding proves the durable forwarding
 // choke point refreshes the current replay binding from the admitted decision
-// on the same shared registry the ephemeral preview path uses. Deliberate
+// on the same shared registry the ephemeral tunnel path uses. Deliberate
 // replay then reuses exact bytes to the same origin through the route's
 // transport and TLS policy.
 func TestInspectorDurableRegistersReplayBinding(t *testing.T) {

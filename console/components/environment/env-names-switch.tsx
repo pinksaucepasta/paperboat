@@ -5,7 +5,7 @@ import { api, useApiQuery, useWorkspace, type Workspace } from "@/lib/api"
 import { teamAction, teamQuery } from "@/lib/teams"
 import { preferencesQuery } from "@/lib/transfer-mode"
 import { Section, SettingRow } from "@/components/section"
-import { Switch } from "@/components/ui/switch"
+import { Switch } from "@/components/switch"
 import { ErrorMessage } from "@/components/error-reference"
 
 const label = "Let commands on machines list variable names"

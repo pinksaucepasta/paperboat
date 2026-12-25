@@ -9,6 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	sessionauth "github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/health"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
@@ -22,9 +23,8 @@ import (
 // ports. Renewing before the earliest lease of every machine in the account cost one GET every
 // ~7 s per idle daemon (F21-19).
 const (
-	// machineServicesIdleRefresh bounds the wait between topics: a missed topic still shows up
-	// within it.
-	machineServicesIdleRefresh  = 5 * time.Minute
+	// machineServicesIdleRefresh is the net under the topic (machineevents.DefaultFallbackInterval says why it is this long).
+	machineServicesIdleRefresh  = machineevents.DefaultFallbackInterval
 	machineServicesTimeout      = 10 * time.Second
 	machineServicesFirstRetry   = 2 * time.Second
 	machineServicesMaximumRetry = 30 * time.Second

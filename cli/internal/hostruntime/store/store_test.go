@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/operationrevocation"
 )
 
 func openStore(t testing.TB, hook func(string) error) (*Store, string) {
@@ -173,6 +175,19 @@ func TestFileTransfersPersistOffsetsPendingRecipientAndReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer state.Close()
+	for phone, want := range map[string]int{"machine_client": 0, "cli_1": 0} { // kept for a session of a machine, not for a phone
+		if held, err := state.HeldFiles(context.Background(), operationrevocation.HeldDelivery{AppID: phone, DeliveryID: "ses_1"}); err != nil || len(held) != want {
+			t.Fatalf("held for %s = %+v, %v", phone, held, err)
+		}
+	}
+	kept := transfer
+	kept.ID, kept.BatchID, kept.SessionID, kept.DestinationMachineID, kept.DeliveryClientID, kept.Basename = "ft_2", "fb_2", "delivery_1", "phone_1", "phone_1", "photo.jpg"
+	if err := state.CreateFileTransfers(context.Background(), []FileTransfer{kept}); err != nil {
+		t.Fatal(err)
+	}
+	if held, err := state.HeldFiles(context.Background(), operationrevocation.HeldDelivery{AppID: "phone_1", DeliveryID: "delivery_1"}); err != nil || len(held) != 1 || held[0].Basename != "photo.jpg" {
+		t.Fatalf("held for the phone = %+v, %v", held, err)
+	}
 	pending, err := state.PendingFileTransfers(context.Background(), "cli_1", "ses_1", now, 10)
 	if err != nil || len(pending) != 1 || pending[0].ID != transfer.ID {
 		t.Fatalf("pending=%#v err=%v", pending, err)

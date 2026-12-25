@@ -3,23 +3,23 @@ package environment
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 	"slices"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 type PasswordVaultHead = vaultprotocol.PasswordVaultHead
 
-const MaximumPasswordVaultBytes = (256 << 10) + (2 << 10)
+const MaximumPasswordVaultBytes = vaultprotocol.MaximumPasswordVaultBytes
 
 var ErrPasswordVaultConflict = errors.New("environment password vault changed")
 
@@ -32,7 +32,7 @@ type PasswordVaultMetadata struct {
 	PasswordEpoch    uint64
 	RecoveryEpoch    uint64
 	RecoveryEnabled  bool
-	SharingPublicKey [32]byte
+	SharingPublicKey [hybridkem.PublicKeySize]byte
 }
 
 type passwordVaultDescriptor struct {
@@ -102,9 +102,9 @@ func parsePasswordVault(raw []byte, issuer, accountID string) (parsedPasswordVau
 	}
 	var body passwordVaultBody
 	if strictDecoding.Unmarshal(envelope.UnsignedBody, &body) != nil || len(body.Header) == 0 ||
-		len(body.Header) > 2048 || !canonical(body.Header) || len(body.PasswordWrap) != 80 ||
-		body.RecoveryWrap == nil || (len(body.RecoveryWrap) != 0 && len(body.RecoveryWrap) != 80) ||
-		len(body.Ciphertext) <= 16 || len(body.Ciphertext) > (256<<10)+16 {
+		len(body.Header) > vaultprotocol.MaximumVaultHeaderBytes || !canonical(body.Header) || len(body.PasswordWrap) != vaultprotocol.WrappedKeyBytes ||
+		body.RecoveryWrap == nil || (len(body.RecoveryWrap) != 0 && len(body.RecoveryWrap) != vaultprotocol.WrappedKeyBytes) ||
+		len(body.Ciphertext) <= 16 || len(body.Ciphertext) > vaultprotocol.MaximumScopeBytes+16 {
 		return out, ErrProtocolInvalid
 	}
 	if encoded, err := canonicalEncoding.Marshal(body); err != nil || !bytes.Equal(encoded, envelope.UnsignedBody) {
@@ -112,11 +112,11 @@ func parsePasswordVault(raw []byte, issuer, accountID string) (parsedPasswordVau
 	}
 	var header passwordVaultHeader
 	if strictDecoding.Unmarshal(body.Header, &header) != nil ||
-		header.Domain != "paperboat.environment.password-vault" || header.Version != 1 ||
+		header.Domain != "paperboat.environment.password-vault" || header.Version != vaultprotocol.FormatVersion ||
 		header.Issuer != issuer || header.AccountID != accountID || !validCounter(header.Generation) ||
 		len(header.Previous) != sha256.Size || len(header.WriterPublic) != ed25519.PublicKeySize ||
 		!validCounter(header.RecoveryEpoch) || len(header.PayloadNonce) != 12 ||
-		!validX25519Public(header.SharingPublic) ||
+		!hybridkem.ValidPublicKey(header.SharingPublic) ||
 		(header.Generation == 1) != allZeroBytes(header.Previous) {
 		return out, ErrProtocolInvalid
 	}
@@ -130,12 +130,12 @@ func parsePasswordVault(raw []byte, issuer, accountID string) (parsedPasswordVau
 		if len(body.RecoveryWrap) != 0 {
 			return out, ErrProtocolInvalid
 		}
-	} else if len(body.RecoveryWrap) != 80 ||
+	} else if len(body.RecoveryWrap) != vaultprotocol.WrappedKeyBytes ||
 		header.RecoveryDescriptor.Epoch != header.RecoveryEpoch ||
 		!validVaultDescriptor(*header.RecoveryDescriptor, 2, issuer, accountID, header.WriterPublic) {
 		return out, ErrProtocolInvalid
 	}
-	signatureMessage, err := canonicalEncoding.Marshal([]any{"paperboat.environment.vault-signature", uint64(1), envelope.UnsignedBody})
+	signatureMessage, err := canonicalEncoding.Marshal([]any{"paperboat.environment.vault-signature", uint64(vaultprotocol.FormatVersion), envelope.UnsignedBody})
 	if err != nil || !ed25519.Verify(ed25519.PublicKey(header.WriterPublic), signatureMessage, envelope.Signature) {
 		return out, ErrProtocolSignature
 	}
@@ -162,16 +162,8 @@ func parsePasswordVault(raw []byte, issuer, accountID string) (parsedPasswordVau
 	return out, nil
 }
 
-func validX25519Public(raw []byte) bool {
-	if len(raw) != 32 || allZeroBytes(raw) {
-		return false
-	}
-	_, err := ecdh.X25519().NewPublicKey(raw)
-	return err == nil
-}
-
 func validVaultDescriptor(d passwordVaultDescriptor, kind uint64, issuer, accountID string, writerPublic []byte) bool {
-	if d.Kind != kind || !validCounter(d.Epoch) || !validX25519Public(d.RecipientPublic) ||
+	if d.Kind != kind || !validCounter(d.Epoch) || !hybridkem.ValidPublicKey(d.RecipientPublic) ||
 		len(d.CredentialSignPublic) != ed25519.PublicKeySize || len(d.DelegationSignature) != ed25519.SignatureSize {
 		return false
 	}
@@ -179,11 +171,11 @@ func validVaultDescriptor(d passwordVaultDescriptor, kind uint64, issuer, accoun
 		(kind == 2 && (d.Profile != 0 || d.Salt == nil || len(d.Salt) != 0)) {
 		return false
 	}
-	contextBytes, err := canonicalEncoding.Marshal([]any{"paperboat.environment.vault-credential", uint64(1), issuer, accountID, kind, d.Epoch, d.Profile, d.Salt})
+	contextBytes, err := canonicalEncoding.Marshal([]any{"paperboat.environment.vault-credential", uint64(vaultprotocol.FormatVersion), issuer, accountID, kind, d.Epoch, d.Profile, d.Salt})
 	if err != nil {
 		return false
 	}
-	delegation, err := canonicalEncoding.Marshal([]any{"paperboat.environment.vault-delegation", uint64(1), contextBytes, d.RecipientPublic, d.CredentialSignPublic, writerPublic})
+	delegation, err := canonicalEncoding.Marshal([]any{"paperboat.environment.vault-delegation", uint64(vaultprotocol.FormatVersion), contextBytes, d.RecipientPublic, d.CredentialSignPublic, writerPublic})
 	return err == nil && ed25519.Verify(ed25519.PublicKey(d.CredentialSignPublic), delegation, d.DelegationSignature)
 }
 

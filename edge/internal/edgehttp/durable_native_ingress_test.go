@@ -36,21 +36,21 @@ func testPrivateDurableGrantReachesTLSHTTPIngress(t *testing.T, afterExpiry bool
 		issued = now.Add(-connectorprotocol.IngressAuthorityLifetime + time.Second) // expires 1 s from now
 	}
 	refused := revalidateErr != nil
-	identity := testEdgePreviewIdentity(2, 3)
+	identity := testEdgeLeaseIdentity(2, 3)
 	id := func(noun string) string { return noun + "_11111111-1111-4111-8111-111111111111" }
 	identity.AccountID, identity.TunnelID, identity.ConnectorID, identity.HostID, identity.SessionID = id("user"), id("machine"), id("machine"), id("machine"), id("session")
-	server, client := testEdgePreviewCarrierPair(t, identity)
+	server, client := testEdgeLeaseCarrierPair(t, identity)
 	accessorIdentity := identity
 	accessorIdentity.HostID = "machine_22222222-2222-4222-8222-222222222222"
-	accessorServer, accessorClient := testEdgePreviewCarrierPair(t, accessorIdentity)
+	accessorServer, accessorClient := testEdgeLeaseCarrierPair(t, accessorIdentity)
 	request := edgePrivateAccessRequest(now)
 	request.AccountID, request.MachineID, request.CarrierSessionID = identity.AccountID, accessorIdentity.HostID, identity.SessionID
-	request.ResourceID, request.RouteID, request.OperationID = id("preview"), id("route"), id("operation")
+	request.ResourceID, request.RouteID = id("tunnel"), id("route")
 	request.SessionID, request.IdempotencyKey, request.RequestID, request.CorrelationID = id("session"), id("operation"), id("request"), id("correlation")
 	request.ResourceKind, request.ResourceID, request.ConnectorID, request.Audience = "tunnel", identity.TunnelID, identity.ConnectorID, "paperboat-tunnel-http"
 	request.ProcessGeneration, request.ConfigGeneration = identity.ProcessGeneration, identity.Generation
 	request.SessionGeneration, request.AssignmentGeneration = 1, 1
-	request.EdgeProcessEpoch = "epoch_private_preview_12345678"
+	request.EdgeProcessEpoch = "epoch_private_tunnel_12345678"
 	rule := replicaRule()
 	rule.Generation, rule.Revision = 1, request.RouteGeneration
 	rule.Target, rule.ObservedState = request.RouteID, "ready"
@@ -73,13 +73,13 @@ func testPrivateDurableGrantReachesTLSHTTPIngress(t *testing.T, afterExpiry bool
 	if err != nil {
 		t.Fatal(err)
 	}
-	routes := route.NewRegistry("preview.example.test", "runtime.example.test")
+	routes := route.NewRegistry()
 	if err = routes.ApplyGeneration(context.Background(), 1, []route.RouteRule{rule}, func(context.Context, []route.RouteRule) error { return nil }, 0); err != nil {
 		t.Fatal(err)
 	}
 
 	evidence := connectorprotocol.PrivateAccessOpen{Schema: connectorprotocol.PrivateAccessSchema, Kind: connectorprotocol.PrivateAccessKind, Grant: "signed-grant", Request: request}
-	decision := connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "environment_test", AccountID: request.AccountID, TunnelID: request.ResourceID, Lifecycle: "durable", ResourceGeneration: 1, RouteID: request.RouteID, RouteGeneration: request.RouteGeneration, TargetID: request.RouteID, TargetGeneration: request.RouteGeneration, HostID: identity.HostID, InstallationGeneration: 1, Audience: "private", ConnectionMethod: "edge", Protocol: "http", Hostname: request.Host, PathPrefix: "/", OriginScheme: "http", OriginAddress: "127.0.0.1:3000", TLSVerification: "not_applicable", PublicationID: request.RouteID, PublicationGeneration: request.RouteGeneration}, DecisionID: "decision_test", PolicyGeneration: 1, EdgeNodeID: request.EdgeNodeID, EdgeProcessEpoch: request.EdgeProcessEpoch, ConnectorID: identity.ConnectorID, SessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, ConfigGeneration: identity.Generation, AssignmentGeneration: request.AssignmentGeneration, PrincipalID: request.MachineID, GrantID: request.Nonce, GrantGeneration: request.InstallationGeneration, Action: "view", IssuedAt: issued, ExpiresAt: issued.Add(connectorprotocol.IngressAuthorityLifetime), NativeAuthorization: &evidence}
+	decision := connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "environment_test", AccountID: request.AccountID, TunnelID: request.ResourceID, ResourceGeneration: 1, RouteID: request.RouteID, RouteGeneration: request.RouteGeneration, TargetID: request.RouteID, TargetGeneration: request.RouteGeneration, HostID: identity.HostID, InstallationGeneration: 1, Audience: "private", ConnectionMethod: "edge", Protocol: "http", Hostname: request.Host, PathPrefix: "/", OriginScheme: "http", OriginAddress: "127.0.0.1:3000", TLSVerification: "not_applicable", PublicationID: request.RouteID, PublicationGeneration: request.RouteGeneration}, DecisionID: "decision_test", PolicyGeneration: 1, EdgeNodeID: request.EdgeNodeID, EdgeProcessEpoch: request.EdgeProcessEpoch, ConnectorID: identity.ConnectorID, SessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, ConfigGeneration: identity.Generation, AssignmentGeneration: request.AssignmentGeneration, PrincipalID: request.MachineID, GrantID: request.Nonce, GrantGeneration: request.InstallationGeneration, Action: "view", IssuedAt: issued, ExpiresAt: issued.Add(connectorprotocol.IngressAuthorityLifetime), NativeAuthorization: &evidence}
 	if err = decision.Validate(now); err != nil {
 		t.Fatal(err)
 	}

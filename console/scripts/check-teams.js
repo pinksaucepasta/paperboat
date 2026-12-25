@@ -7,8 +7,8 @@
 // It changes nothing that is left behind. Prints the steps.
 ;(async () => {
   const saved = {}
-  // A dropped request must not leave the team renamed or its approval setting flipped: whatever the
-  // check changed is put back through the API when it ends, even when it throws.
+  // A dropped request must not leave the team renamed: whatever the check changed is put back through
+  // the API when it ends, even when it throws.
   const restoreTeam = async () => {
     if (!saved.id) return
     const call = async (fields) => {
@@ -26,10 +26,6 @@
     }
     const now = (await (await fetch(`/api/v1/teams/${saved.id}`, { signal: AbortSignal.timeout(8000) })).json()).data
     if ((now.display_name || now.name) !== saved.name) await call({ action: "rename", name: saved.name })
-    if (now.approve_new_machines !== saved.approve)
-      await call({ action: "machine_approval", approve_new_machines: saved.approve })
-    if (Boolean(now.allow_private_access) !== saved.privateAccess)
-      await call({ action: "private_access", allow_private_access: saved.privateAccess })
   }
   try {
     return await (async () => {
@@ -88,19 +84,16 @@
       if (!opened) return steps
       const team = await get(`teams/${encodeURIComponent(teamId)}`)
       team.members = (await get(`teams/${encodeURIComponent(teamId)}/members?limit=200`)).items
-      Object.assign(saved, {
-        id: teamId,
-        name: team.display_name || team.name,
-        approve: team.approve_new_machines,
-        privateAccess: Boolean(team.allow_private_access),
-      })
+      Object.assign(saved, { id: teamId, name: team.display_name || team.name })
       const active = team.members.filter((member) => member.active)
       const billing = await get(`billing/workspaces/teams/${encodeURIComponent(teamId)}`)
       // The page counts "1 member" / "2 members"; the seat line arrives with the billing query, after the
       // rest of the page. Read the header once it shows what the server says, not when "Danger zone" appears.
       const count = `${active.length} ${active.length === 1 ? "member" : "members"}`
       const seatCount = (n) => n.toLocaleString("en-US")
-      const seatLine = billing?.seats_bought ? `${seatCount(billing.seats_used)} of ${seatCount(billing.seats_bought)} seats used` : null
+      const seatLine = billing?.seats_bought
+        ? `${seatCount(billing.seats_used)} of ${seatCount(billing.seats_bought)} seats used`
+        : null
       const header =
         (await until(() => {
           const text = main().innerText
@@ -121,7 +114,8 @@
       if (billing && seats) {
         pass(
           "seats match billing",
-          Number(seats[1].replaceAll(",", "")) === billing.seats_used && Number(seats[2].replaceAll(",", "")) === billing.seats_bought,
+          Number(seats[1].replaceAll(",", "")) === billing.seats_used &&
+            Number(seats[2].replaceAll(",", "")) === billing.seats_bought,
         )
       }
 
@@ -152,96 +146,30 @@
         await close()
       }
 
-      // Rename and restore.
-      const input = [...main().querySelectorAll("input")].find(
-        (i) => i.value === (team.display_name || team.name || teamId),
-      )
-      if (input) {
-        const original = input.value
-        type(input, `${original}-check`)
+      // Rename in the header (owners and admins) and restore.
+      pass("the team ID is shown under the name", main().innerText.includes(teamId))
+      const pencil = () => main().querySelector('[aria-label="Edit name"]')
+      pass("the name has a pencil", Boolean(pencil()))
+      const rename = async (name) => {
+        const edit = await until(pencil)
+        edit?.click()
+        const input = await until(() => main().querySelector('input[aria-label="Team name"]'))
+        if (!input) return false
+        type(input, name)
         await sleep(200)
-        button(main(), (t) => t === "Save").click()
-        await sleep(2500)
-        const after = await get(`teams/${encodeURIComponent(teamId)}`)
-        pass("rename saved on the server", (after.display_name || after.name) === `${original}-check`)
-        const again = await until(() =>
-          [...main().querySelectorAll("input")].find((i) => i.value === `${original}-check`),
+        input.form.requestSubmit()
+        return Boolean(
+          await until(async () => {
+            const now = await get(`teams/${encodeURIComponent(teamId)}`)
+            return (now.display_name || now.name) === name
+          }),
         )
-        type(again, original)
-        const save = await until(() => {
-          const b = button(main(), (t) => t === "Save")
-          return b && !b.disabled ? b : null
-        })
-        save?.click()
-        await sleep(2500)
-        const restored = await until(async () => {
-          const now = await get(`teams/${encodeURIComponent(teamId)}`)
-          return (now.display_name || now.name) === original
-        })
-        pass("name restored", Boolean(restored))
-      } else {
-        pass("settings show the team name", false)
+      }
+      if (pencil()) {
+        pass("rename saved on the server", await rename(`${saved.name}-check`))
+        pass("name restored", await rename(saved.name))
       }
 
-      // Approve new machines: shown for owners/admins, flips on the server and is restored.
-      const toggle = main().querySelector('[role="switch"][aria-label="Approve new machines"]')
-      pass("Approve new machines switch is shown", Boolean(toggle))
-      if (toggle) {
-        const current = (await get(`teams/${encodeURIComponent(teamId)}`)).approve_new_machines
-        pass(
-          "switch shows the server's value",
-          toggle.getAttribute("aria-checked") === String(Boolean(current)),
-          `server=${current}`,
-        )
-        toggle.click()
-        const flipped = await until(
-          async () => (await get(`teams/${encodeURIComponent(teamId)}`)).approve_new_machines === !current,
-        )
-        pass("turning it off/on is saved on the server", Boolean(flipped))
-        // Restore only once the page shows the new value and the switch can be used again.
-        await until(() => {
-          const now = main().querySelector('[role="switch"][aria-label="Approve new machines"]')
-          return now && !now.hasAttribute("data-disabled") && now.getAttribute("aria-checked") === String(!current)
-        })
-        ;(main().querySelector('[role="switch"][aria-label="Approve new machines"]') ?? toggle).click()
-        pass(
-          "switch restored",
-          Boolean(
-            await until(
-              async () => (await get(`teams/${encodeURIComponent(teamId)}`)).approve_new_machines === current,
-            ),
-          ),
-        )
-      }
-      // Allow private access (team-level): shown, matches the server, saved and restored.
-      const privateSwitch = () => main().querySelector('[role="switch"][aria-label="Allow private access"]')
-      pass("Allow private access switch is shown", Boolean(privateSwitch()))
-      if (privateSwitch()) {
-        const before = Boolean((await get(`teams/${encodeURIComponent(teamId)}`)).allow_private_access)
-        pass(
-          "it shows the server's value",
-          privateSwitch().getAttribute("aria-checked") === String(before),
-          `server=${before}`,
-        )
-        privateSwitch().click()
-        const changed = await until(
-          async () => Boolean((await get(`teams/${encodeURIComponent(teamId)}`)).allow_private_access) === !before,
-        )
-        pass("turning it on/off is saved on the server", Boolean(changed))
-        await until(() => {
-          const now = privateSwitch()
-          return now && !now.hasAttribute("data-disabled") && now.getAttribute("aria-checked") === String(!before)
-        })
-        privateSwitch()?.click()
-        pass(
-          "private access setting restored",
-          Boolean(
-            await until(
-              async () => Boolean((await get(`teams/${encodeURIComponent(teamId)}`)).allow_private_access) === before,
-            ),
-          ),
-        )
-      }
       const waiting = main().innerText.includes("Machines waiting")
       const requests = (await get(`teams/${encodeURIComponent(teamId)}`)).machine_requests ?? []
       pass(

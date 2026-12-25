@@ -26,7 +26,10 @@ func NewReader(teamPrivate []byte, recordingID string, generation int64) *Reader
 // Open authenticates the next segment file and returns its asciicast lines.
 func (r *Reader) Open(file []byte) ([]byte, error) {
 	header, err := ParseSegmentHeader(file)
-	if err != nil || r.final || header.Recording != r.recordingID || header.Index != r.next || header.KeyGeneration != r.generation || header.PreviousSHA256 != r.previous {
+	if err != nil {
+		return nil, err
+	}
+	if r.final || header.Recording != r.recordingID || header.Index != r.next || header.KeyGeneration != r.generation || header.PreviousSHA256 != r.previous {
 		return nil, ErrInvalid
 	}
 	if r.dataKey == nil {

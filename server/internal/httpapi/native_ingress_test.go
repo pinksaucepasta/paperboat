@@ -14,18 +14,18 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/browseringress"
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/privateaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
 type nativePublisherProof struct {
-	proof previewattachment.MachineProof
+	proof carrierauth.MachineProof
 }
 
-func (p nativePublisherProof) VerifyMachineRequest(context.Context, *http.Request, []byte) (previewattachment.MachineProof, error) {
+func (p nativePublisherProof) VerifyMachineRequest(context.Context, *http.Request, []byte) (carrierauth.MachineProof, error) {
 	return p.proof, nil
 }
 
@@ -38,12 +38,12 @@ func (f nativeIngressCheck) AuthorizeIngress(c context.Context, i privateaccess.
 func TestNativeMachineIngressKeepsOperationalFailureDistinctFromDenial(t *testing.T) {
 	now := time.Now().UTC()
 	q := connectorprotocol.PrivateAccessRequest{AccountID: "account_1", ResourceKind: "tunnel", ResourceID: "tunnel_1", RouteID: "route_1", Audience: "paperboat-tunnel-http", MachineID: "accessor_1", SessionID: "accessor_install_1", InstallationGeneration: 3, ExpiresAt: now.Add(30 * time.Second), Nonce: "nonce_1", ConnectorID: "connector_1", CarrierSessionID: "carrier_1", RouteGeneration: 2, SessionGeneration: 1, ProcessGeneration: 4, ConfigGeneration: 5, AssignmentGeneration: 6, EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_12345678901234567890", Protocol: "http", Method: "CONNECT", Host: "private.example.test", Path: "/", IdempotencyKey: "operation_1", RequestID: "request_1", CorrelationID: "correlation_1"}
-	d := connectorprotocol.IngressDecision{NativeAuthorization: &connectorprotocol.PrivateAccessOpen{Schema: connectorprotocol.PrivateAccessSchema, Kind: connectorprotocol.PrivateAccessKind, Grant: "signed_grant", Request: q}, Binding: connectorprotocol.IngressBinding{EnvironmentID: "env_1", AccountID: q.AccountID, TunnelID: q.ResourceID, Lifecycle: "durable", ResourceGeneration: 1, RouteID: q.RouteID, RouteGeneration: 2, TargetID: q.RouteID, TargetGeneration: 2, HostID: "publisher_1", InstallationGeneration: 9, Audience: "private", ConnectionMethod: "edge", Protocol: "http", Hostname: q.Host, PathPrefix: "/", OriginScheme: "http", OriginAddress: "127.0.0.1:3000", TLSVerification: "not_applicable", PublicationID: q.RouteID, PublicationGeneration: 2}, DecisionID: "decision_1", PolicyGeneration: 1, EdgeNodeID: q.EdgeNodeID, EdgeProcessEpoch: q.EdgeProcessEpoch, ConnectorID: q.ConnectorID, SessionID: q.CarrierSessionID, ProcessGeneration: 4, ConfigGeneration: 5, AssignmentGeneration: 6, PrincipalID: q.MachineID, GrantID: q.Nonce, GrantGeneration: 3, Action: "view", IssuedAt: now, ExpiresAt: now.Add(10 * time.Second)}
+	d := connectorprotocol.IngressDecision{NativeAuthorization: &connectorprotocol.PrivateAccessOpen{Schema: connectorprotocol.PrivateAccessSchema, Kind: connectorprotocol.PrivateAccessKind, Grant: "signed_grant", Request: q}, Binding: connectorprotocol.IngressBinding{EnvironmentID: "env_1", AccountID: q.AccountID, TunnelID: q.ResourceID, ResourceGeneration: 1, RouteID: q.RouteID, RouteGeneration: 2, TargetID: q.RouteID, TargetGeneration: 2, HostID: "publisher_1", InstallationGeneration: 9, Audience: "private", ConnectionMethod: "edge", Protocol: "http", Hostname: q.Host, PathPrefix: "/", OriginScheme: "http", OriginAddress: "127.0.0.1:3000", TLSVerification: "not_applicable", PublicationID: q.RouteID, PublicationGeneration: 2}, DecisionID: "decision_1", PolicyGeneration: 1, EdgeNodeID: q.EdgeNodeID, EdgeProcessEpoch: q.EdgeProcessEpoch, ConnectorID: q.ConnectorID, SessionID: q.CarrierSessionID, ProcessGeneration: 4, ConfigGeneration: 5, AssignmentGeneration: 6, PrincipalID: q.MachineID, GrantID: q.Nonce, GrantGeneration: 3, Action: "view", IssuedAt: now, ExpiresAt: now.Add(10 * time.Second)}
 	open := connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: q.AccountID, TunnelID: q.ResourceID, ConnectorID: q.ConnectorID, SessionID: q.CarrierSessionID, ProcessGeneration: 4, Generation: 5, RouteID: q.RouteID, RequestID: "request_1", Kind: "http"}
 	if err := d.Validate(now); err != nil {
 		t.Fatal(err)
 	}
-	proof := nativePublisherProof{previewattachment.MachineProof{UserID: q.AccountID, MachineID: d.Binding.HostID, InstallationGeneration: d.Binding.InstallationGeneration}}
+	proof := nativePublisherProof{carrierauth.MachineProof{UserID: q.AccountID, MachineID: d.Binding.HostID, InstallationGeneration: d.Binding.InstallationGeneration}}
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
 	reference := supportreport.NewReference()
@@ -90,7 +90,7 @@ func TestNativeMachineIngressKeepsOperationalFailureDistinctFromDenial(t *testin
 func TestNativeMachineIngressInitialRefreshPublisherFences(t *testing.T) {
 	now := time.Now().UTC()
 	q := connectorprotocol.PrivateAccessRequest{AccountID: "account_1", ResourceKind: "tunnel", ResourceID: "tunnel_1", RouteID: "route_1", Audience: "paperboat-tunnel-http", MachineID: "accessor_1", SessionID: "accessor_install_1", InstallationGeneration: 3, ExpiresAt: now.Add(30 * time.Second), Nonce: "nonce_1", ConnectorID: "connector_1", CarrierSessionID: "carrier_1", RouteGeneration: 2, SessionGeneration: 1, ProcessGeneration: 4, ConfigGeneration: 5, AssignmentGeneration: 6, EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_12345678901234567890", Protocol: "http", Method: "CONNECT", Host: "private.example.test", Path: "/", IdempotencyKey: "operation_1", RequestID: "request_1", CorrelationID: "correlation_1"}
-	d := connectorprotocol.IngressDecision{NativeAuthorization: &connectorprotocol.PrivateAccessOpen{Schema: connectorprotocol.PrivateAccessSchema, Kind: connectorprotocol.PrivateAccessKind, Grant: "signed_grant", Request: q}, Binding: connectorprotocol.IngressBinding{EnvironmentID: "env_1", AccountID: q.AccountID, TunnelID: q.ResourceID, Lifecycle: "durable", ResourceGeneration: 1, RouteID: q.RouteID, RouteGeneration: 2, TargetID: q.RouteID, TargetGeneration: 2, HostID: "publisher_1", InstallationGeneration: 9, Audience: "private", ConnectionMethod: "edge", Protocol: "http", Hostname: q.Host, PathPrefix: "/", OriginScheme: "http", OriginAddress: "127.0.0.1:3000", TLSVerification: "not_applicable", PublicationID: q.RouteID, PublicationGeneration: 2}, DecisionID: "decision_1", PolicyGeneration: 1, EdgeNodeID: q.EdgeNodeID, EdgeProcessEpoch: q.EdgeProcessEpoch, ConnectorID: q.ConnectorID, SessionID: q.CarrierSessionID, ProcessGeneration: 4, ConfigGeneration: 5, AssignmentGeneration: 6, PrincipalID: q.MachineID, GrantID: q.Nonce, GrantGeneration: 3, Action: "view", IssuedAt: now, ExpiresAt: now.Add(10 * time.Second)}
+	d := connectorprotocol.IngressDecision{NativeAuthorization: &connectorprotocol.PrivateAccessOpen{Schema: connectorprotocol.PrivateAccessSchema, Kind: connectorprotocol.PrivateAccessKind, Grant: "signed_grant", Request: q}, Binding: connectorprotocol.IngressBinding{EnvironmentID: "env_1", AccountID: q.AccountID, TunnelID: q.ResourceID, ResourceGeneration: 1, RouteID: q.RouteID, RouteGeneration: 2, TargetID: q.RouteID, TargetGeneration: 2, HostID: "publisher_1", InstallationGeneration: 9, Audience: "private", ConnectionMethod: "edge", Protocol: "http", Hostname: q.Host, PathPrefix: "/", OriginScheme: "http", OriginAddress: "127.0.0.1:3000", TLSVerification: "not_applicable", PublicationID: q.RouteID, PublicationGeneration: 2}, DecisionID: "decision_1", PolicyGeneration: 1, EdgeNodeID: q.EdgeNodeID, EdgeProcessEpoch: q.EdgeProcessEpoch, ConnectorID: q.ConnectorID, SessionID: q.CarrierSessionID, ProcessGeneration: 4, ConfigGeneration: 5, AssignmentGeneration: 6, PrincipalID: q.MachineID, GrantID: q.Nonce, GrantGeneration: 3, Action: "view", IssuedAt: now, ExpiresAt: now.Add(10 * time.Second)}
 	open := connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: q.AccountID, TunnelID: q.ResourceID, ConnectorID: q.ConnectorID, SessionID: q.CarrierSessionID, ProcessGeneration: 4, Generation: 5, RouteID: q.RouteID, RequestID: "request_1", Kind: "http"}
 	if err := d.Validate(now); err != nil {
 		t.Fatal(err)
@@ -104,7 +104,7 @@ func TestNativeMachineIngressInitialRefreshPublisherFences(t *testing.T) {
 			}
 			for _, mode := range []string{"allow", "accessor-proof", "wrong-install", "wrong-account", "revoked", "target", "carrier", "assignment", "node", "expired"} {
 				t.Run(mode, func(t *testing.T) {
-					proof := previewattachment.MachineProof{UserID: q.AccountID, MachineID: d.Binding.HostID, InstallationGeneration: 9}
+					proof := carrierauth.MachineProof{UserID: q.AccountID, MachineID: d.Binding.HostID, InstallationGeneration: 9}
 					if mode == "accessor-proof" {
 						proof.MachineID = q.MachineID
 					}

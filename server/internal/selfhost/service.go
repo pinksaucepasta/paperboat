@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/nodeauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 	"net"
 	"net/netip"
 	"strings"
@@ -25,17 +26,15 @@ import (
 )
 
 var (
-	ErrInvalid       = errors.New("invalid self-hosted server request")
-	ErrUnauthorized  = errors.New("self-hosted server authority rejected")
-	ErrExpired       = errors.New("installation code expired; run pbh selfhost code again")
-	ErrUsed          = errors.New("installation already belongs to another scope")
-	ErrRevoked       = errors.New("installation removed; reinstall before enrollment")
-	ErrLimit         = errors.New("self-hosted server limit reached")
-	ErrUnreachable   = errors.New("server could not be verified at this address; check address, port and enrollment code")
-	ErrNodeName      = fmt.Errorf("%w: install a Paperboat node with the command from the admin panel; its endpoint host must be <region>-<label> in the node domain", ErrInvalid)
-	ErrNodeNameTaken = fmt.Errorf("%w: a workspace's own server already has this name; pick another label", ErrUsed)
-	ErrNodeReplaced  = fmt.Errorf("%w: another enrolment installed a node under this name meanwhile; enrol again", ErrUsed)
-	ErrNodeAddress   = fmt.Errorf("%w: enter the node's public IP address as the claim address", ErrInvalid)
+	ErrInvalid      = errors.New("invalid self-hosted server request")
+	ErrUnauthorized = errors.New("self-hosted server authority rejected")
+	ErrExpired      = errors.New("the installation code expired; run the install command again")
+	ErrUsed         = errors.New("installation already belongs to another scope")
+	ErrRevoked      = errors.New("installation removed; reinstall before enrollment")
+	ErrLimit        = errors.New("self-hosted server limit reached")
+	ErrUnreachable  = errors.New("server could not be verified at this address; check address, port and enrollment code")
+	ErrNodeName     = fmt.Errorf("%w: this node does not have the name the server gave it; add it with the install command of the admin panel", ErrInvalid)
+	ErrNodeAddress  = fmt.Errorf("%w: a node for everyone needs an IPv4 address", ErrInvalid)
 )
 
 type Service struct {
@@ -52,10 +51,14 @@ type Service struct {
 	allowPrivateIngress bool
 	ControlURL          string
 	TrustDocuments      func(context.Context) ([]byte, []byte, error)
+	Global              GlobalNode // the domains of this server's nodes for everyone
 	Names               *NodeNames // nil: no DNS publisher, nodes keep the host they report
 	DialAddress         func(context.Context, string) (string, error)
 	// ProbeIngress replaces VerifyIngress inside ReconcileIngress when set (tests hold probes open).
 	ProbeIngress func(context.Context, string) error
+	// probeAddress replaces the outside check of one address inside RecheckIngress when set (tests).
+	probeAddress  func(ip netip.Addr, node string) bool
+	ingressChecks map[string]ingressCheck // by installation, of the worker that runs RecheckIngress
 	// PortProbeDial replaces the port probe's dialer when set (tests).
 	PortProbeDial func(ctx context.Context, network, address string) (net.Conn, error)
 }
@@ -64,14 +67,20 @@ func New(database *db.DB, encryptionKey string) *Service {
 	return &Service{database: database, key: encryptionKey, now: time.Now}
 }
 
-// AllowPrivateIngress accepts private node addresses for claim and ingress verification. Addresses are
+// AllowPrivateIngress accepts private addresses of every node, not only those an admin added, for claim and ingress verification. Addresses are
 // still resolved once and pinned, and every node still proves its credential.
 func (s *Service) AllowPrivateIngress() { s.allowPrivateIngress = true }
 
-// ingressIP reports whether a node may be reached at ip: a public address, or a private one when allowed.
+// ingressIP reports whether anybody's node may be reached at ip: a public address, or a private one when allowed.
 func (s *Service) ingressIP(ip netip.Addr) bool {
 	ip = ip.Unmap()
-	return publicIngressIP(ip) || s.allowPrivateIngress && ip.IsPrivate()
+	return publicIngressIP(ip) || s.allowPrivateIngress && tunnelcert.PrivateAddress(ip)
+}
+
+// ingressFor is ingressIP for a node of this kind of scope. A machine an admin adds for everybody (global) may stand in the
+// private network of the server; anybody else could use such an address to look around in there.
+func (s *Service) ingressFor(kind string) func(netip.Addr) bool {
+	return func(ip netip.Addr) bool { return s.ingressIP(ip) || kind == "global" && tunnelcert.PrivateAddress(ip) }
 }
 
 func (s *Service) available() bool {
@@ -106,12 +115,12 @@ func publicKey(v string) (ed25519.PublicKey, error) {
 func validLabel(v string, max int) bool {
 	return len(v) > 0 && len(v) <= max && strings.TrimSpace(v) == v && strings.IndexFunc(v, func(r rune) bool { return unicode.IsControl(r) || unicode.In(r, unicode.Cf) }) < 0
 }
-func (s *Service) validHost(v string) bool {
+func validHost(v string, allowed func(netip.Addr) bool) bool {
 	if !validLabel(v, 253) {
 		return false
 	}
 	if ip, e := netip.ParseAddr(v); e == nil {
-		return s.ingressIP(ip)
+		return allowed(ip)
 	}
 	if strings.ContainsAny(v, " /:@?#\\") {
 		return false

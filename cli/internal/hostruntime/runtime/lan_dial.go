@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/appidentity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager"
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanscan"
@@ -248,12 +249,15 @@ func (d *lanDialer) openUDP(origins *tunnelmanager.UDPOrigins) server.NativePriv
 		if err != nil {
 			return nil, err
 		}
+		who := appidentity.FromContext(ctx)
 		return func() error {
 			return origins.ServePrivate(ctx, stream, mux, id, tunnelmanager.PrivateUDP{
 				Viewer: binding.UserID,
 				Key:    strings.Join([]string{binding.UserID, binding.CLIClientSessionID, binding.ResourceKind, binding.TargetAddress}, "\x00"), Address: target, Count: count,
 				Dial: func(address netip.AddrPort) (net.Conn, error) {
-					return d.dial(context.Background(), "udp", address.String())
+					return appidentity.Dial(context.Background(), "udp", who, func() (net.Conn, error) {
+						return d.dial(context.Background(), "udp", address.String())
+					})
 				},
 			})
 		}, nil

@@ -1,6 +1,7 @@
 "use client"
 
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query"
+import Link from "next/link"
 import { meQuery, useApiQuery, useWorkspace } from "@/lib/api"
 import {
   actionLabels,
@@ -8,18 +9,21 @@ import {
   explainPolicy,
   guardrailLabels,
   machineActions,
+  personName,
   reasonLabels,
   validatePolicy,
   type Policy,
 } from "@/lib/policy"
 import { recipesQuery } from "@/lib/recipes"
+import { FieldName } from "@/components/fields"
 import { NativeSelect } from "@/components/native-select"
 import { Section } from "@/components/section"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { ErrorMessage } from "@/components/error-reference"
+import { Label } from "@/components/label"
 import { useShellState } from "@/lib/use-shell-state"
 
 /** "May this person do this here, and why": explain against the saved policy or the unsaved draft. */
@@ -34,7 +38,6 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
   const team = workspace !== "personal"
   const targets = [
     ...policy.names.machines.map((name) => `machine:${name}`),
-    ...policy.names.previews.map((name) => `preview:${name}`),
     ...policy.names.tunnels.map((name) => `tunnel:${name}`),
     ...(team ? ["env:team"] : []),
   ]
@@ -84,7 +87,7 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
   return (
     <div className="flex flex-col gap-10">
       <form
-        className="grid gap-4 sm:grid-cols-2"
+        className="grid gap-4 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end lg:[&>[data-slot=field]]:w-52"
         onSubmit={(event) => {
           event.preventDefault()
           if (who && where && portValid) explain.mutate()
@@ -95,7 +98,7 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
           <NativeSelect id="test-who" value={who} onChange={(event) => setSrc(event.target.value)}>
             {users.map((user) => (
               <option key={user} value={user}>
-                {user}
+                {personName(policy.names, user)}
               </option>
             ))}
           </NativeSelect>
@@ -123,9 +126,9 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
         </Field>
         {chosen === "private_access" && (
           <Field className="gap-1.5">
-            <FieldLabel htmlFor="test-port" className="flex justify-between">
-              Port <span className="font-normal text-muted-foreground">Optional</span>
-            </FieldLabel>
+            <FieldName htmlFor="test-port" optional>
+              Port
+            </FieldName>
             <Input
               id="test-port"
               inputMode="numeric"
@@ -138,9 +141,9 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
         )}
         {tokens.isSuccess && (live.length > 0 || tokens.hasNextPage) && (
           <Field className="gap-1.5">
-            <FieldLabel htmlFor="test-token" className="flex justify-between">
-              API token <span className="font-normal text-muted-foreground">Optional</span>
-            </FieldLabel>
+            <FieldName htmlFor="test-token" optional>
+              API token
+            </FieldName>
             <NativeSelect id="test-token" value={token} onChange={(event) => setToken(event.target.value)}>
               <option value="">None</option>
               {live.map((t) => (
@@ -164,9 +167,9 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
         )}
         {recipes.length > 0 && (
           <Field className="gap-1.5">
-            <FieldLabel htmlFor="test-recipe" className="flex justify-between">
-              Recipe <span className="font-normal text-muted-foreground">Optional</span>
-            </FieldLabel>
+            <FieldName htmlFor="test-recipe" optional>
+              Recipe
+            </FieldName>
             <NativeSelect id="test-recipe" value={recipe} onChange={(event) => setRecipe(event.target.value)}>
               <option value="">None</option>
               {recipes.map((r) => (
@@ -179,15 +182,15 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
         )}
         <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
           {draft && (
-            <label className="flex items-center gap-2 text-sm">
+            <Label className="flex items-center gap-2 text-sm">
               <Checkbox checked={useDraft} onCheckedChange={(on) => setUseDraft(Boolean(on))} />
               Test your unsaved changes
-            </label>
+            </Label>
           )}
           <Button
             type="submit"
             size="lg"
-            className="ml-auto"
+            className="ml-auto lg:ml-0"
             disabled={!who || !where || !portValid || explain.isPending}
           >
             {explain.isPending ? "Testing…" : "Test"}
@@ -214,8 +217,10 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
           </span>
           {decision.allowed && decision.key_delivered === false && (
             <span data-key-delivered="false">
-              The team ENV key isn’t delivered to them yet: a key holder runs{" "}
-              <code className="font-mono text-code">pb env grants sync</code>.
+              The team ENV key isn’t delivered to them yet.{" "}
+              <Link href="/environment/settings" className="underline underline-offset-2">
+                Give them the key
+              </Link>
             </span>
           )}
           <span>

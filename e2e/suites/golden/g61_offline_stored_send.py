@@ -1,7 +1,7 @@
 """G-61: a teammate's offline machine gets a stored file later, byte-equal (F25-08).
 
-When the destination is a teammate's machine and the team keeps files in its bucket (`pb team bucket set
---use-files`), the server decides the send is stored (server/internal/teaminbox/service.go routeTx): the sender
+When the destination is a teammate's machine and the team connected a bucket (`pb team bucket
+set`), the server decides the send is stored (server/internal/teaminbox/service.go routeTx): the sender
 seals the file list, uploads ciphertext parts to the team bucket itself and exits with a stored receipt
 (cli/cmd/pb/send_stored.go) - the recipient need not be online or hold a connection. The addressed machine,
 once online, lists the pending request and approves it; the approving machine pulls the parts and writes the
@@ -39,7 +39,7 @@ def approve(t, receiver, request):
 
 
 def configure_bucket(t, sender, team_id, store):
-    """`pb team bucket set --use-files` on the owner's machine against this run's S3 fixture store."""
+    """`pb team bucket set` on the owner's machine against this run's S3 fixture store."""
     access = Path(store.access_key_file).read_text().strip()
     secret = Path(store.secret_key_file).read_text().strip()
     t.secret(access)
@@ -49,15 +49,14 @@ def configure_bucket(t, sender, team_id, store):
     saved = common.pb_json(
         t, sender, 'team', 'bucket', 'set', team_id,
         '--endpoint', store.endpoint, '--bucket', store.bucket, '--region', 'us-east-1',
-        '--access-key-id', access, '--path-style', '--use-files', '--secret-access-key-stdin', '--json',
+        '--access-key-id', access, '--path-style', '--secret-access-key-stdin', '--json',
         timeout=180, input=secret + '\n')
     t.equal(saved.get('bucket'), store.bucket, 'saved bucket')
-    t.check(saved.get('use_files') is True, f'the saved bucket does not hold files: {saved!r}')
 
 
 @golden('G-61', title='Offline teammate: a stored send waits encrypted in the team bucket and arrives byte-equal on accept',
         platforms=(P.LINUX,),
-        asserts=['with the team bucket holding files (--use-files), a send to a teammate machine that is offline is '
+        asserts=['with a team bucket connected, a send to a teammate machine that is offline is '
                  'stored: the sender exits at once with a stored, pending receipt',
                  'nothing is written on the recipient machine before it accepts',
                  'once online, the recipient lists the pending request and approves it; the file lands in its Inbox '
@@ -84,7 +83,7 @@ def run(t):
         common.pb_json(t, recipient, 'team', 'machine', 'grant', team.id, recipient.machine_id, '--member', owner_id,
                        '--capability', 'files', '--generation', generation(), '--json', timeout=90)
         inbox = common.pb_json(t, recipient, 'inbox', 'path', '--json', timeout=60)['path']
-    with t.setup('the team bucket holds files (--use-files) on this run\'s S3 fixture store'):
+    with t.setup('the team bucket is connected to this run\'s S3 fixture store'):
         store = s3_fixture.start(t)
         configure_bucket(t, sender, team.id, store)
     name = t.unique('stored') + '.bin'

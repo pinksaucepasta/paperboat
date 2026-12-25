@@ -5,7 +5,7 @@ This is our own operations tooling (nothing here is part of `pb`, `pbh` or the s
 
 | Container | What | Limit |
 |---|---|---|
-| `pb-canary-a`, `pb-canary-b` | the two canary machines (systemd containers, `tools/probe/canary-setup.sh`): the user paths run between them (`exec`, `ssh`, `send`, ENV, signed-in API read, a preview, the console's reads, the standing tunnel) | 768 MB each |
+| `pb-canary-a`, `pb-canary-b` | the two canary machines (systemd containers, `tools/probe/canary-setup.sh`): the user paths run between them (`exec`, `ssh`, `send`, ENV, signed-in API read, a temporary tunnel, the console's reads, the standing tunnel) | 768 MB each |
 | `pb-pair` | the account probe's pair machine (`TOKEN_CMD` empty: the probe enrolls and revokes `canary-pair-*` machines on it) | 768 MB |
 | `pb-canary` | access canary + status page probe (`canary.py` every 2 minutes, `status_run.py` every minute): the steps above, the checks of every region, alerts | 256 MB |
 | `pb-account-canary` | account probe (`canary.py --account`, the browser image), once an hour: WorkOS sign-in, enroll, device login, revoke, sign-out | 768 MB |
@@ -22,12 +22,12 @@ endpoint and nothing removes an older one: with two `peer-network-relays-v1-*.js
 ## What it covers
 
 - **Every edge by its own address.** `with-edges.sh` sets `CANARY_EDGES` from the status Worker's node list (`status_report.py --edges`: every IPv4 of every
-  edge node), so a region enrolled in the admin panel is probed from its first run and nobody keeps an address list. `probe.sh` fetches one fresh preview
+  edge node), so a region enrolled in the admin panel is probed from its first run and nobody keeps an address list. `probe.sh` fetches one fresh temporary tunnel
   through each address (`edge_<address>`), holds a WebSocket for 90 s through each (`ws_<address>`), and the browser canary loads the console's links through
   each. A list that cannot be fetched fails the run.
 - **Every relay pinned.** `status_report.py` checks each relay's TLS port with the key the signed relay set names for it (`relay_set_cmd`) and the
   `401 relay authorization required` body, never the public roots.
-- **The user paths** (`exec`, `ssh`, `send`, ENV, `api_auth`, preview, tunnel, console reads, the optional team fixture) run between the two local machines,
+- **The user paths** (`exec`, `ssh`, `send`, ENV, `api_auth`, temporary tunnel, tunnel, console reads, the optional team fixture) run between the two local machines,
   once, from the device's own place. They are no longer one run per region: nothing here proves exec across a region pair. Each region is covered by its
   edge and relay checks, and the status page shows exec, SSH and Send as single rows, not per region.
 
@@ -56,8 +56,11 @@ It also sets every pb on the device to the next route (`pb config set route next
 
 `TOKEN_CMD` (the enrollment token on stdout only) is minted with the account probe's console session:
 `ORIGIN=<console origin> STATE=<its storage state> node tools/device-smoke/mint_enrollment_token.mjs`. The team fixture (`CANARY_TEAM`, `CANARY_TEAM_MACHINE`)
-is optional; make its machine with `canary-setup.sh`, transfer it to the team (`pb team machine transfer-to-team <team> <machine-id> --confirm <machine-id>
+is optional; make its machine with `canary-setup.sh`, transfer it to the team (`pb team machine transfer-to-team <team> <machine-id> --yes
 --generation N`) and grant it to the canary account (`pb team machine grant <team> <machine-id> --member <member> --capability exec --generation N`).
+
+The canary account's public links must be open to anyone, because the probes fetch them with plain requests and a Free account's links are closed to code.
+Once per account: `python3 tools/device-smoke/operator_fixture.py public-links --account <account.id of pb auth status --json> --api <API origin>`.
 
 ### Host files (written by `install.sh`)
 
@@ -79,7 +82,7 @@ priorities above keep monitoring from endangering anything else on the host. `do
 
 The device is a vantage named by `status.json`'s `vantage` (lowercase letters and digits; `device` in the example): the name in the Worker's `PROBE_KEYS` and the prefix of its units (`status/config/components.ts`). It feeds **only the admin view and our alerts**, never the public page: the public
 page is decided by the Worker's own outside checks alone (`status/README.md` rules 9 and 11). What the device decides are the `admin` components: sign-in start
-and signed-in read, exec, ssh, send, ENV delivery, previews, the public tunnel, and the full check of every relay and edge (`device:relay:<id>`,
+and signed-in read, exec, ssh, send, ENV delivery, temporary tunnels, the public tunnel, and the full check of every relay and edge (`device:relay:<id>`,
 `device:edge:<id>`). One vantage decides each, red after 3 failed checks in a row, green after 5 passes; a runner that fails or times out reports nothing for
 the steps it did not run (those units go "delayed", never red, `status_report.py step_results`). The Worker mails the operator when one of these turns red or
 is back (`status/README.md` "Alerts for us"), besides the canary's own alert lines (`alerts.log`). Its `checks` in `status.json` are only the units it owns
@@ -97,8 +100,7 @@ Install the same stack on as many hosts as you like: **every device runs every c
 `pb config set route next`. The setting is persisted, and both the CLI and the daemon send it as a header on every server request, TUF update checks
 included. So during a server rollout the front door sends everything the probes do (the canary machines' daemons and commands, the account probe) to the
 NEW server by that header, wherever the device's address is, and the probes' own status checks (curl and the Worker posts) are the plain HTTP checks the
-front door treats like any client. The machines also follow the TUF "next" update list, so they always run the newest pb; `deploy/release.py`'s `clients` step
-still installs the release's pb on them.
+front door treats like any client. The machines also follow the TUF "next" update list, so they always run the newest pb.
 
 ## After recreating a canary machine
 
@@ -108,7 +110,7 @@ still installs the release's pb on them.
 4. Tag the machine's Sentry/GlitchTip reports `canary`: `canary-setup.sh` does it before `pb install`; a machine recreated by other means:
    `tools/probe/device/canary-sentry-env.sh pb-canary-a pb-canary-b pb-pair`.
 5. Recreate the controllers: `docker compose -f tools/probe/device/compose.yaml up -d --force-recreate` (`docker restart` does not re-read `env_file`).
-6. Upgrading `pb` on the machines is `deploy/release.py`'s `clients` step (`canary_machines` in the release config lists the device's three containers).
+6. `pb` on the machines follows the update list by itself; no deploy step touches them, and no deploy waits for this device.
 
 ## Browser canary
 
@@ -116,7 +118,7 @@ One engine, Playwright's headless Chromium (chromium-headless-shell): it is ther
 Measured over 22 runs: cgroup memory.peak 307 MB for chromium-headless-shell against 604 MB for WebKit alone; a 300 MB limit OOM-killed one run ('Page
 crashed'), so the limit is 400 MB. It pins each link host to one edge without a container per job by `--host-resolver-rules` (`BROWSER_CANARY_LOCAL=1`,
 `browser_canary.mjs launch`); Playwright reports the address reached, so the "reached the pinned edge" check is unchanged. Build contexts are the repository
-root (`.dockerignore` next to each Dockerfile keeps them small). The browser canary lists previews of the machines named `canary-*`
+root (`.dockerignore` next to each Dockerfile keeps them small). The browser canary lists temporary tunnels of the machines named `canary-*`
 (`BROWSER_CANARY_MACHINES`), which is why the device's machines are `canary-<device>-a`, `canary-<device>-b` (and `canary-<device>-pair`), the device being `status.json`'s `vantage`.
 
 Alerts (red and recovery lines) go to `/state/alerts.log` and, through the spool `/state/alerts.spool`, to the status Worker (`alert_url`, signed with the
@@ -125,8 +127,7 @@ vantage key); lines it did not take are sent again next run.
 **The status page itself.** After every access run the canary reads the public page's own data (`/api/page` at the origin of `status.json`'s `url`) and fails the
 step `statuspage` when its newest decision (`at`, the Worker's last cron run, judged against the `now` in the same answer) is more than 5 minutes old, when the
 page cannot be read, or when it has no decision. Like the browser canary it alerts after two runs in a row (about 7 to 9 minutes after the cron stops), says
-`RECOVERED` when the page is fresh again, shows in the admin panel's canary health, and never sets the canary's `red` (the deploy gate reads that: a dead
-status page must not refuse the deploy that fixes it). The Worker has no dependency on this check. **Limit:** the alert line travels the device's usual
+`RECOVERED` when the page is fresh again, shows in the admin panel's canary health, and never sets the canary's `red`. The Worker has no dependency on this check. **Limit:** the alert line travels the device's usual
 path (`alerts.log`, then the Worker's alert endpoint, then the relay): a cron that throws on every run still leaves the API able to take and mail it, but a
 Worker that is down, over its free-tier cap or without its D1 database cannot, and then the line waits in `alerts.log`/`alerts.spool` until it can. A channel
 that does not pass through the Worker needs `CANARY_ALERT_THREAD` and the `t3` CLI on the device, which the container does not have.
@@ -136,10 +137,9 @@ that does not pass through the Worker needs `CANARY_ALERT_THREAD` and the `t3` C
 Not a script and not part of any product: these are the exact commands, read from what runs on anvit, eu-1 and us-west-1 on 2026-12-15 (compose project
 `pb-probe` built from `~/probe-build-8fd53819` (anvit: `/home/ubuntu/...`, eu-1 and us-west-1: `/root/...`); no systemd timers, no cron entries). Run them
 only when the device is live and green: the Worker is deployed with the `device` vantage and its key, `status.json`'s `vantage` is `device`, the admin Status
-section shows the device's last report under a minute old with its internet up, every probe-device check there is operational, and one release `canary` run is green
-(`deploy/gated-deploy.py --canary-host <probe device>`). Cutover order: deploy the Worker (`status/deploy.sh`) and start the device in the same session
-(`install.sh`); the device's checks show "delayed" in the admin view until its first report (the public page does not depend on it); then update `canary_host`/`vantages`/`canary_machines` in the release config
-(`deploy/release.example.json`). Edge and relay (`paperboat-pbh-*` containers, `ghcr.io/pinksaucepasta/paperboat/*` and `paperboat-{edge,relay}:*` images)
+section shows the device's last report under a minute old with its internet up, every probe-device check there is operational. Cutover order: deploy the Worker (`status/deploy.sh`) and start the device in the same session
+(`install.sh`); the device's checks show "delayed" in the admin view until its first report (the public page does not depend on it).
+Edge and relay (`paperboat-pbh-*` containers, `ghcr.io/pinksaucepasta/paperboat/*` and `paperboat-{edge,relay}:*` images)
 are never touched.
 
 On each node, as root (anvit: `pb-pair-b pb-canary-t pb-canary-b pb-canary-b-old`; eu-1: `pb-pair-eu pb-canary-eu`; us-west-1: `pb-pair-us pb-canary-us`):

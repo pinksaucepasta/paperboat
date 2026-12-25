@@ -22,24 +22,28 @@ git -C "$repo" fetch -q origin main
 want=$(git -C "$repo" rev-parse FETCH_HEAD)
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
-git -C "$repo" archive "$want" admin server/docs/openapi.json | tar -x -C "$build"
+# The workspace the panel builds in: its own files, the shared package, and every member's package.json, which the lock file covers.
+# shellcheck disable=SC2046 # paths of the repository, no spaces
+git -C "$repo" archive "$want" admin packages package.json bun.lock console/patches server/docs/openapi.json \
+  $(git -C "$repo" ls-tree -r --name-only "$want" | grep -E '^[^/]+/package\.json$') | tar -x -C "$build"
 old=$(ssh "$host" "sed -n 's/^NEXT_DIST_DIR=//p' $dir/slot.env 2>/dev/null" || true)
 case $old in .next-a) new=.next-b ;; *) new=.next-a ;; esac
-cd "$build/admin"
-bun install --frozen-lockfile
-# Error reports: the DSN is the host's own (its admin.env), read here only to build it into the browser bundle; the build names its
-# release by the commit. Source maps are built for the upload below and never reach the host.
-dsn=$(ssh "$host" "sed -n 's/^NEXT_PUBLIC_SENTRY_DSN=//p' /etc/paperboat-admin/admin.env" | tr -d '"'"'")
-NEXT_PUBLIC_SENTRY_DSN=$dsn SENTRY_RELEASE=$want PB_ADMIN_SOURCE_MAPS=1 NEXT_DIST_DIR=$new bun run build
-NEXT_PUBLIC_SENTRY_DSN=$dsn PB_SOURCEMAP_PROJECT=admin sh "$here/console-sourcemaps.sh" "$build/admin" "$new" "$want"
-ssh "$host" "rm -rf $dir/$new"
-rsync -a --delete --exclude '.next-*' package.json bun.lock next.config.ts "$host:$dir/"
-rsync -a "$new/" "$host:$dir/$new/"
+cd "$build"
+bun install --frozen-lockfile --filter ./admin
+cd admin
+# Error reports: the DSN is the host's own (its admin.env), read here only to name the GlitchTip the source maps go to; the
+# build names its release by the commit. Source maps are built for the upload below and never reach the host.
+dsn=$(ssh "$host" "sed -n 's/^PAPERBOAT_SENTRY_DSN=//p' /etc/paperboat-admin/admin.env" | tr -d '"'"'")
+SENTRY_RELEASE=$want PB_ADMIN_SOURCE_MAPS=1 NEXT_DIST_DIR=$new bun run build
+PAPERBOAT_SENTRY_DSN=$dsn PB_SOURCEMAP_PROJECT=admin sh "$here/console-sourcemaps.sh" "$build/admin" "$new" "$want"
+cd "$build"
+ssh "$host" "rm -rf $dir/admin/$new"
+rsync -aR --exclude "$new/cache" package.json bun.lock ./*/package.json packages/*/package.json console/patches admin/next.config.ts "admin/$new" "$host:$dir/"
 rsync -a "$here/../deploy/paperboat-admin.service" "$host:/etc/systemd/system/paperboat-admin.service"
 ssh "$host" "set -eu
   cd $dir
   chown -R pbadmin:pbadmin .
-  runuser -u pbadmin -- env HOME=$dir bun install --production --frozen-lockfile
+  runuser -u pbadmin -- env HOME=$dir bun install --production --frozen-lockfile --filter ./admin
   systemctl daemon-reload
   systemctl enable paperboat-admin >/dev/null 2>&1
   point() { printf 'NEXT_DIST_DIR=%s\n' \"\$1\" > slot.env; systemctl restart paperboat-admin; }

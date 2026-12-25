@@ -15,7 +15,7 @@ import (
 // C263: deleting an account is console-only (user decision 2026-10-23); pb prints the link.
 func TestAccountDeleteOnlyPrintsTheConsoleLink(t *testing.T) {
 	link, err := accountDeletionLink("https://console.example.test/")
-	if err != nil || link != "https://console.example.test/settings/account" {
+	if err != nil || link != "https://console.example.test/account/delete" {
 		t.Fatalf("link=%q err=%v", link, err)
 	}
 	for _, bad := range []string{"", "ftp://console.example.test", "https://user@console.example.test"} {
@@ -32,14 +32,14 @@ func TestAccountDeleteOnlyPrintsTheConsoleLink(t *testing.T) {
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": "account_deletion_console_only", "message": "raw", "details": map[string]any{"console_url": "https://console.example.test/settings/account"}}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": "account_deletion_console_only", "message": "raw", "details": map[string]any{"console_url": "https://console.example.test/account/delete"}}})
 	}))
 	defer server.Close()
 	client := api.New(server.URL, config.Credential{AccessToken: "token"}, server.Client())
 	_, err = client.ListWorkspaces(t.Context())
 	var out bytes.Buffer
 	out.WriteString(commandFailureMessage(err, classifyCommandFailure(err)))
-	if !strings.Contains(out.String(), "https://console.example.test/settings/account") {
+	if !strings.Contains(out.String(), "https://console.example.test/account/delete") {
 		t.Fatalf("refusal message %q", out.String())
 	}
 }

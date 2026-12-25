@@ -37,7 +37,7 @@ func TestEvery5xxIsReportedExactlyOnce(t *testing.T) {
 			httpaccess.MarkReported(r.Context())
 			w.WriteHeader(http.StatusServiceUnavailable)
 		}, 0, []string{"status=503"}},
-		"not found": {func(w http.ResponseWriter, r *http.Request) { notFound(w, r) }, 0, []string{"status=404", "code=not_found"}},
+		"not found": {func(w http.ResponseWriter, r *http.Request) { NotOnThisServer(w, r) }, 0, []string{"status=404", "code=not_on_this_server"}},
 		"panic":     {func(http.ResponseWriter, *http.Request) { panic("boom") }, 1, []string{"status=500", "code=panic"}},
 	} {
 		var logs bytes.Buffer

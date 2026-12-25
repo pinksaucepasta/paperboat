@@ -27,6 +27,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
 
@@ -552,7 +553,7 @@ func TestBindWritesNothingWhenEnrollmentDisagrees(t *testing.T) {
 		"bad identity": func(e Enrollment) Enrollment { e.IdentityPublicKey = "short"; return e },
 		// L9 D2: the host child saved another machine key than the one root sent.
 		"other machine key": func(e Enrollment) Enrollment {
-			e.MachinePublicKey = base64.StdEncoding.EncodeToString(make([]byte, 32))
+			e.MachinePublicKey = base64.StdEncoding.EncodeToString(hybridkemtest.Public(1))
 			return e
 		},
 		"no machine key": func(e Enrollment) Enrollment { e.MachinePublicKey = ""; return e },
@@ -608,7 +609,7 @@ func TestBindSendsTheHostChildASessionNotTheToken(t *testing.T) {
 	if got := h.requested[0].Session; got.AccessToken != "at_1" || got.RefreshToken != "rt_1" || got.CLIClientSessionID != "cs_1" {
 		t.Fatalf("session = %+v", got)
 	}
-	for _, field := range []string{`"session":`, `"recipe_key":`, `"token_id":`, `"private_key":`, `"machine_key":`} {
+	for _, field := range []string{`"session":`, `"recipe_key":`, `"token_id":`, `"recipe_private_key":`, `"machine_private_key":`} {
 		if !strings.Contains(string(body), field) {
 			t.Fatalf("enroll body lacks %s (contract A7): %s", field, body)
 		}

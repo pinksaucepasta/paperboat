@@ -1,10 +1,10 @@
 ## pb tunnel show
 
-Show a durable tunnel
+Show a tunnel
 
 ### Synopsis
 
-Show one durable tunnel's identity, address, access mode and desired state. Name it by ID or
+Show one tunnel's identity, address, access mode and desired state. Name it by ID or
 exact name; if a name is ambiguous, retry with the tunnel's ID. --json prints the whole
 resource. For current health use pb tunnel status; for history use pb tunnel logs.
 
@@ -39,5 +39,5 @@ pb tunnel show <tunnel> [flags]
 
 ### SEE ALSO
 
-* [pb tunnel](pb_tunnel.md)	 - Share a port on an address that stays the same
+* [pb tunnel](pb_tunnel.md)	 - Share a local app, and manage every link you made
 

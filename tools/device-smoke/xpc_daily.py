@@ -5,7 +5,7 @@
 
 For every ordered pair A>B: name resolution (`pb resolve`), `pb exec` (the target's own hostname comes back), ENV (one variable set
 once is seen by the target), a file sent into the target's Inbox (sha256), private TCP (xplat_access.t_access). Per machine: the console
-inventory lists it online with its OS, a preview of a local origin is reachable, `pb doctor` is healthy. Config sync with one
+inventory lists it online with its OS, a temporary tunnel of a local origin is reachable, `pb doctor` is healthy. Config sync with one
 shared config file runs through xplat_config.py (X-01). Then the Linux container restarts (a reboot of that machine) and loses and regains its
 network (`docker network disconnect/connect`): the other machines reach it again without any user action and doctor is healthy
 on all three. A hosted Mac or Windows runner cannot reboot or change networks (README, macpool/winpool), so those two
@@ -113,23 +113,23 @@ def t_send(src, dst):
     return 'file arrived (sha256) in %s Inbox' % dst.name
 
 
-def t_preview(dev):
-    port, marker = port_for(dev, 'preview'), 'x22-preview-' + dev.os
+def t_temporary(dev):
+    port, marker = port_for(dev, 'temporary'), 'x22-temporary-' + dev.os
     with Origin(dev, 'http', '127.0.0.1', str(port), marker):
-        done = dev.pb('preview', str(port), '--background', '--ttl', '5m', '--json', timeout=180)
+        done = dev.pb('tunnel', str(port), '--background', '--ttl', '5m', '--json', timeout=180)
         text = done.text
         urls = re.findall(r'https://[A-Za-z0-9._-]+', text)
         ident = re.search(r'"id"\s*:\s*"([^"]+)"', text)
-        assert done.rc == 0 and urls and ident, 'preview: ' + (text + done.errtext)[-300:]
+        assert done.rc == 0 and urls and ident, 'temporary tunnel: ' + (text + done.errtext)[-300:]
         try:
             for _ in range(10):
                 out = curl(urls[0] + '/', '--http1.1').stdout.decode().rsplit('\n', 1)
                 if out[0] == marker:
-                    return 'preview %s serves the marker' % urls[0].split('//')[1][:14]
+                    return 'temporary tunnel %s serves the marker' % urls[0].split('//')[1][:14]
                 time.sleep(4)
-            raise AssertionError('preview does not serve the marker: %r' % out[-1])
+            raise AssertionError('temporary tunnel does not serve the marker: %r' % out[-1])
         finally:
-            dev.pb('preview', 'stop', ident.group(1), '--json', timeout=60)
+            dev.pb('tunnel', 'delete', ident.group(1), '--json', timeout=60)
             kill_fixtures(dev)
 
 
@@ -253,7 +253,7 @@ def main():
         for name, action in (('resolve', t_resolve), ('exec', t_exec), ('env', t_env), ('send', t_send), ('access', xplat_access.t_access)):
             record('X-22:%s:%s>%s' % (name, a, b), lambda: action(devices[a], devices[b]))
     for key, dev in (devices if daily else {}).items():
-        record('X-22:preview:' + key, lambda: t_preview(dev))
+        record('X-22:temporary:' + key, lambda: t_temporary(dev))
         record('X-22:doctor:' + key, lambda: t_doctor(dev))
     if daily:
         record('X-22:config', t_config)

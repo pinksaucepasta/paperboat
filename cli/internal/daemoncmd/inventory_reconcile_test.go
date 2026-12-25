@@ -67,7 +67,7 @@ func newInventoryServer(t *testing.T, byWorkspace map[string][]api.UserMachine, 
 			data = map[string]any{"items": []map[string]string{{"id": "personal", "name": "Personal", "kind": "personal", "role": "owner"}, {"id": "team-a", "name": "A", "kind": "team", "role": "member"}}}
 		case "/v1/machine-services":
 			data = map[string]any{"items": services}
-		case "/v1/previews":
+		case "/v1/tunnels":
 			data = map[string]any{"items": []any{}, "next_cursor": ""}
 		case "/v1/terminal-sessions":
 			data = map[string]any{"sessions": []any{}, "pagination": page}
@@ -185,7 +185,7 @@ func TestServiceStartAndSwitchRequestsInARow(t *testing.T) {
 	}
 	time.Sleep(2500 * time.Millisecond) // past every debounce
 	byPath, before, inRow := server.counts()
-	if want := map[string]int{"/v1/machines": 4, "/v1/workspaces": 2, "/v1/machine-services": 2, "/v1/previews": 1, "/v1/terminal-sessions": 1}; !maps.Equal(byPath, want) || inRow != 6 {
+	if want := map[string]int{"/v1/machines": 4, "/v1/workspaces": 2, "/v1/machine-services": 2, "/v1/tunnels": 1, "/v1/terminal-sessions": 1}; !maps.Equal(byPath, want) || inRow != 6 {
 		t.Fatalf("requests %v, %d in a row; want %v, 6 in a row", byPath, inRow, want)
 	}
 	if got, err := c.rpcBackend.ResolveMachine(t.Context(), "studio"); err != nil || got.GetMachineId() != "machine_own" {
@@ -305,9 +305,12 @@ func TestATeamListTheServerFailedToGiveIsReadAgain(t *testing.T) {
 	}
 	hub := machineevents.NewPushed()
 	hub.Push(nil, true)
+	started := make(chan struct{})
+	firstPass := sync.OnceFunc(func() { close(started) })
 	inventory, err := localdaemon.NewInventory(localdaemon.InventoryConfig{
 		Source: localdaemon.AuthenticatedMachineSource{ServerURL: server.URL, Auth: sessionAuth{}, HTTPClient: server.Client()},
 		Store:  store, RefreshInterval: time.Second, ReconcileMachines: r.reconcile, Events: hub.Subscribe(machineevents.TopicInventory),
+		OnRefresh: func(error) { firstPass() },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -316,6 +319,9 @@ func TestATeamListTheServerFailedToGiveIsReadAgain(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- inventory.Run(ctx) }()
 	defer func() { cancel(); <-done }()
+	// Run's first pass is its own: one asked for before it began does not answer it, and it can run after that one,
+	// reading the server in the middle of a later step.
+	<-started
 	set := func(refused int, machines []api.UserMachine) {
 		server.mu.Lock()
 		defer server.mu.Unlock()

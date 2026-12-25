@@ -5,9 +5,9 @@
 
 Runs the command with -json and prints what plain `go test` would print (tools/gotest-json.py). A test that fails runs
 again ALONE, in its own package, up to MAX_RETRIES times and RETRY_BUDGET seconds (at least MIN_RETRIES; RETRY_TOTAL
-seconds for all retries of the run). A test that never passes fails the run. A test that fails and then passes is
-FLAKY: the run passes, the test is named in the summary, written to $PB_FLAKY_DIR/flaky.jsonl (tools/flaky_issues.py
-opens an issue per test from it) and shown as a GitHub warning. A data race is never retried: the run fails. Nothing else
+seconds for all retries of the run). The run fails either way: the retry only tells a test that always fails from
+one that fails sometimes. The second is FLAKY: named in the summary, written to $PB_FLAKY_DIR/flaky.jsonl
+(tools/flaky_issues.py opens an issue per test from it) and shown as a GitHub warning. A data race is never retried: the run fails. Nothing else
 is retried or excused: a build error, a package that fails without a failing test (TestMain, a race outside any test), a
 panic or a timeout (the tests after it never ran), or output this script cannot account for, all fail the run as go test did.
 
@@ -303,14 +303,12 @@ def execute(go_test, arguments, verbose, saved):
     if first.exit == 0 and not first.failed and not first.failed_packages and not first.build_failed:
         return 0
 
-    lines, clean = [], not first.build_failed
+    lines = []
     if first.build_failed:
         lines.append('FAILED: a package did not build (not retried)')
     for package, why in sorted(first.broken.items(), key=lambda item: str(item[0])):
-        clean = False
         lines.append(f'FAILED: {package}: {why} (not retried)')
     if not first.failed and not first.broken and not first.build_failed:
-        clean = False
         lines.append(f'FAILED: go test exited {first.exit} without a failing test (not retried)')
     deadline = time.monotonic() + RETRY_TOTAL
     for package, tests in sorted(first.failed.items(), key=lambda item: str(item[0])):
@@ -319,7 +317,6 @@ def execute(go_test, arguments, verbose, saved):
             if package in first.broken:
                 lines.append(f'FAILED: {name}')
             elif any(raced == package for raced, _ in first.raced):  # a race is often credited to another test of the package
-                clean = False
                 lines.append(f'FAILED: {name}: data race (never retried)')
             else:
                 attempts, passed = retry(go_test, items, tail, package, test, first, verbose, saved, deadline)
@@ -327,12 +324,11 @@ def execute(go_test, arguments, verbose, saved):
                     lines.append(f'FLAKY: {name} (failed, passed on retry {attempts})')
                     flaky_record(package, test, attempts, first.failure.get((package, test), ''))
                 else:
-                    clean = False
                     lines.append(f'FAILED: {name} (failed, and failed or did not run on {attempts} retries)')
 
-    lines.append('testwrapper: every failure passed on retry (flaky): PASS' if clean else 'testwrapper: FAIL')
+    lines.append('testwrapper: FAIL')
     report(lines)
-    return 0 if clean else (first.exit if first.exit > 0 else 1)
+    return first.exit if first.exit > 0 else 1
 
 
 def main():

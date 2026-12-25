@@ -28,7 +28,7 @@ void copyText(BuildContext context, String value, String what) {
     Clipboard.setData(ClipboardData(text: value)).catchError((Object _) {}),
   );
   AppScope.of(context).haptics.light();
-  showMessage(context, 'Copied $what');
+  showMessage(context, '${what[0].toUpperCase()}${what.substring(1)} copied');
 }
 
 /// "Machine ID" inside a sentence: "machine ID". A word in capitals ("IP", "VPN address") stays as it is.

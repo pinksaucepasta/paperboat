@@ -49,7 +49,7 @@ grep -q '^pb-canary-a name=canary-device-a token=echo token server=https://api.e
 grep -q '^pb-canary-b name=canary-device-b token=echo token ' "$w/setup.log" || fail "machine b"
 grep -q '^pb-pair name=canary-device-pair token= ' "$w/setup.log" || fail "the pair machine is installed without a token (the account probe enrolls on it)"
 has canary.env "CANARY_TUNNEL_URL=https://canary-tunnel.example.test/"; has canary.env "CANARY_A=canary-device-a"; has canary.env "CANARY_B=canary-device-b"
-has account.env "ACCOUNT_PREFIX=canary-pair-device-"; has browser-canary.env "BROWSER_CANARY_MACHINES=canary-device-"
+has account.env "ACCOUNT_PREFIX=canary-pair-device-"; has browser-canary.env "BROWSER_CANARY_MACHINES=canary-device-"; has browser-canary.env "BROWSER_CANARY_SIGNED_OUT=content"
 has canary.env "CANARY_ENV_NAME=PROBE_ENV"; ! grep -q '^CANARY_EDGES\|^PROBE_STEPS' "$w/etc/canary.env" || fail "edges and steps are not configured by hand"
 grep -q '^RUN_A=ssh .* pbt@pb-canary-a env HOME=/home/pbt$' "$w/etc/canary.env" || fail "RUN_A"
 grep -q 'UserKnownHostsFile=/config/pair.known_hosts .* pbt@pb-pair ' "$w/etc/account.env" || fail "ACCOUNT_RUN"

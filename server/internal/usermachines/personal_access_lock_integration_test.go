@@ -159,3 +159,65 @@ func TestPostgresPersonalAccessSessionWakesTheHostOnlyWhenRevoked(t *testing.T) 
 		}
 	}
 }
+
+// Terminals of different accounts are opened and closed side by side, and two that one account opens at once on two
+// machines without naming them get different names.
+func TestTerminalsAreOpenedSideBySidePostgres(t *testing.T) {
+	store := testStore(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	owner := "side_owner_" + suffix
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@invalid.test','active')`, owner); err != nil {
+		t.Fatal(err)
+	}
+	service := New(store, audit.NewWriter(store), Policy{}, nil)
+	const machines = 8
+	held, release, holder := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() { // somebody else's terminal is being opened all the while
+		holder <- store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+			if err := teams.LockReads(ctx, tx); err != nil {
+				return err
+			}
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	<-held
+	type opened struct {
+		name string
+		err  error
+	}
+	answers := make(chan opened, machines)
+	for i := range machines {
+		machine := fmt.Sprintf("side_machine_%d_%s", i, suffix)
+		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,configured_capabilities,observed_capabilities) VALUES($1,$2,'env_'||$1,$3,'linux','amd64','/workspace','online','occupied',true,ARRAY['terminal_host'],ARRAY['terminal_host'])`, machine, owner, fmt.Sprintf("side-%d", i)); err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			callCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			session, err := service.CreateTerminalSession(callCtx, owner, machine, "", "side-"+machine)
+			if err == nil {
+				_, err = service.CloseTerminalSession(callCtx, owner, machine, session.ID)
+			}
+			answers <- opened{session.Name, err}
+		}()
+	}
+	names := map[string]bool{}
+	for range machines {
+		got := <-answers
+		if got.err != nil {
+			t.Error(got.err)
+		}
+		names[got.name] = true
+	}
+	close(release)
+	if err := <-holder; err != nil {
+		t.Fatal(err)
+	}
+	if len(names) != machines {
+		t.Fatalf("%d terminals share %d names", machines, len(names))
+	}
+}

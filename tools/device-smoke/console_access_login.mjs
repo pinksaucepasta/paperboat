@@ -1,7 +1,7 @@
-// The /access-login page ("Signing in"): a private preview opened in a browser goes to the console and, for the owner's
+// The /access-login page ("Signing in"): a private temporary tunnel opened in a browser goes to the console and, for the owner's
 // signed-in browser, comes back to the page; a signed-out browser is asked to sign in; another account sees what a name
 // that does not exist would show. STATE is the owner, STRANGER_STATE another account.
-// usage: ORIGIN=... STATE=... STRANGER_STATE=... MARKER=<text the app serves> [PW_MODULE=...] node console_access_login.mjs <preview url>
+// usage: ORIGIN=... STATE=... STRANGER_STATE=... MARKER=<text the app serves> [PW_MODULE=...] node console_access_login.mjs <temporary tunnel url>
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const origin = process.env.ORIGIN
 const url = process.argv[2]
@@ -35,7 +35,7 @@ async function visit(state) {
 try {
   const owner = await visit(process.env.STATE)
   log(owner.text.includes(marker), "the owner's browser lands on the private page", `HTTP ${owner.status}`)
-  log(new URL(owner.page.url()).host === new URL(url).host, "back on the preview's own address", new URL(owner.page.url()).host)
+  log(new URL(owner.page.url()).host === new URL(url).host, "back on the temporary's own address", new URL(owner.page.url()).host)
   log(owner.seen.some((at) => at.startsWith(new URL(origin).host) && /access/.test(at)), "by way of the console's Signing in page", owner.seen.join(" → "))
   log(!/handoff|token/.test(owner.page.url()), "no handoff or token is left in the address")
   const nobody = await visit(null)

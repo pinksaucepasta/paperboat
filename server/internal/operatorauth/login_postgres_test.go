@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"os"
 	"runtime"
 	"testing"
@@ -35,7 +36,7 @@ func TestLoginLockoutWithThePasswordCheckedOutsideTheLock(t *testing.T) {
 	}
 	email := fmt.Sprintf("lockout-%d@example.test", time.Now().UnixNano())
 	password := "a sufficiently long operator password"
-	encoded, err := passwordHash(password)
+	encoded, err := credentials.HashPassword(context.Background(), password)
 	if err != nil {
 		t.Fatal(err)
 	}

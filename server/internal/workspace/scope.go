@@ -27,6 +27,12 @@ func (ssoRequired) Is(target error) bool {
 	return target == ErrForbidden || target == teams.ErrSSORequired
 }
 
+// Refused reports whether err says the workspace is not the account's to select, which callers answer in their own words.
+// A missing SSO sign-in is not that: it goes on as it is, so the person is told to sign in.
+func Refused(err error) bool {
+	return errors.Is(err, ErrInvalid) || errors.Is(err, ErrForbidden) && !errors.Is(err, teams.ErrSSORequired)
+}
+
 var teamSlug = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // Scope is a request-local selection. ID is "personal" or the canonical team
@@ -93,7 +99,7 @@ func Validate(ctx context.Context, database *db.DB, account string, scope Scope)
 		return err
 	}
 	return database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		return teams.SSOGuardTx(ctx, tx, scope.TeamID, account)
+		return ssoGuardTx(ctx, tx, scope.TeamID, account)
 	})
 }
 
@@ -110,7 +116,16 @@ func ValidateTx(ctx context.Context, tx *db.Tx, account string, scope Scope) err
 	if err != nil || !ssoRequired {
 		return err
 	}
-	return teams.SSOGuardTx(ctx, tx, scope.TeamID, account)
+	return ssoGuardTx(ctx, tx, scope.TeamID, account)
+}
+
+// ssoGuardTx is teams.SSOGuardTx with this package's refusal, which every caller tells from a failure.
+func ssoGuardTx(ctx context.Context, tx *db.Tx, team, account string) error {
+	err := teams.SSOGuardTx(ctx, tx, team, account)
+	if errors.Is(err, teams.ErrSSORequired) {
+		return ErrSSORequired
+	}
+	return err
 }
 
 // checkTx reports whether the account may select scope, and whether its team requires SSO.

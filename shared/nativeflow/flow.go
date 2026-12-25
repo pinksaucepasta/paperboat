@@ -15,7 +15,7 @@ type Flow struct {
 	Outcome         string     `json:"outcome"`                     // allowed | denied
 	Reason          string     `json:"reason,omitempty"`            // denied only: header_invalid | deadline_passed | credential | scope | unavailable | login_not_allowed | revoked
 	Consumer        string     `json:"consumer"`                    // peerconsumer name or "unknown"
-	Target          string     `json:"target,omitempty"`            // private_tcp: port; private_http: route id; ssh: login user; else empty. Only if it decoded as a valid binding/login.
+	Target          string     `json:"target,omitempty"`            // private_tcp: port; ssh: login user; else empty. Only if it decoded as a valid binding/login.
 	AccessSessionID string     `json:"access_session_id,omitempty"` // allowed online streams
 	PeerAccountID   string     `json:"peer_account_id,omitempty"`
 	PeerEndpointID  string     `json:"peer_endpoint_id,omitempty"`

@@ -36,7 +36,7 @@ PB = winhost.pb_path()
 
 def key_command(action, team):
     """`pb recordings key replace|reset`: the new generation and the copies handed out."""
-    result = command_result(PB, 'recordings', 'key', action, '--team', team, '--confirm', team, '--json', timeout=180)
+    result = command_result(PB, 'recordings', 'key', action, '--team', team, '--yes', '--json', timeout=180)
     if result.returncode:
         raise RuntimeError('pb recordings key %s failed: exit %d' % (action, result.returncode))  # no output: it may name a key
     receipt = json.loads(result.stdout)

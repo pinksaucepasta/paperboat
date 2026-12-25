@@ -10,7 +10,8 @@ import (
 )
 
 // The same grant and channel read the file names of a live send to a teammate. The server holds the list sealed; the
-// machine it goes to, and the one it comes from, hold the keys that open it.
+// machine it goes to, and the one it comes from, hold the keys that open it. The files a machine keeps for a phone have no
+// list at the server: that machine names them from what it keeps.
 
 const (
 	// ScopeFiles opens the sealed file lists the grant names, and nothing else.
@@ -19,13 +20,15 @@ const (
 	MaxListsBytes = 32 << 10
 )
 
-// SealedList is one request's file list as the server holds it, with its key sealed to the asked machine.
+// SealedList is one request's file list as the server holds it, with its key sealed to the asked machine; or, with
+// PhoneID, the delivery RequestID the asked machine keeps for that phone.
 type SealedList struct {
 	RequestID      string `json:"request_id"`
-	ManifestDigest string `json:"manifest_digest"`
-	SealedManifest []byte `json:"sealed_manifest"`
-	SealedKey      []byte `json:"sealed_key"`
-	WriterPublic   []byte `json:"writer_public"`
+	PhoneID        string `json:"phone_id,omitempty"`
+	ManifestDigest string `json:"manifest_digest,omitempty"`
+	SealedManifest []byte `json:"sealed_manifest,omitempty"`
+	SealedKey      []byte `json:"sealed_key,omitempty"`
+	WriterPublic   []byte `json:"writer_public,omitempty"`
 }
 
 // FileList is an opened list.
