@@ -23,7 +23,7 @@ x-hardened: &hardened
   logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
 
 services:
-  # The access canary and status probe: canary.py every 2 minutes (the user-path steps between the two canary machines, one preview and one
+  # The access canary and status probe: canary.py every 2 minutes (the user-path steps between the two canary machines, one temporary and one
   # WebSocket hold through every edge's own address, alerts) and status_run.py every minute (every region's checks plus the newest run's
   # steps, posted to the status Worker as the vantage `device`).
   canary:
@@ -47,7 +47,7 @@ services:
       - /etc/paperboat-probe/machines.known_hosts:/config/canary.known_hosts:ro
 
   # The hourly account probe (account-run.sh); it uses the pair machine (a systemd container of its own) and records into the same state as
-  # pb-canary, so a red account run keeps the deploy gate red like any other step.
+  # pb-canary.
   account-canary:
     <<: *hardened
     build: {context: ../../.., dockerfile: tools/probe/device/browser-canary.Dockerfile}

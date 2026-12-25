@@ -27,15 +27,19 @@ import (
 //	    BatchMode yes
 //	    PasswordAuthentication no
 //	    KbdInteractiveAuthentication no
-//	Host *.*.<ending> ...                 published LAN hosts: transport only, the user's own known_hosts
+//	Host *.*.<ending> ... *.<alias>.<other domain> ...
+//	                                      published LAN hosts: transport only, the user's own known_hosts
 //	    ProxyCommand ...
 //	    KnownHostsCommand ...             the key the user accepted under another ending (LANKnownHosts)
-//	Host *.<ending> ... !*.*.<ending> ... machines: transport and host-key trust for every user
+//	Host *.<ending> ... <alias>.<other domain> ... !*.*.<ending> ...
+//	                                      machines: transport and host-key trust for every user
 //	    ProxyCommand ...
 //	    KnownHostsCommand ...
 //	    StrictHostKeyChecking yes
 //	    ...
 //	# END paperboat-managed-ssh-v1
+//
+// The machines' other domains (sshnames.Endings.WithDomains) name each machine: its other names are the user's own hosts.
 //
 // Any other OS user reaches the machine over the same ProxyCommand and authenticates with their own
 // key, agent or password: nothing here forces or offers the managed key to them.
@@ -153,6 +157,17 @@ func prefixed(prefix string, endings sshnames.Endings) string {
 	return prefix + strings.Join(endings.All(), " "+prefix)
 }
 
+// domainHosts puts prefix before every machine under the other domains, for the end of a Host line.
+func domainHosts(prefix string, endings sshnames.Endings) string {
+	var hosts strings.Builder
+	for _, domain := range endings.Domains() {
+		for _, machine := range domain.Machines {
+			hosts.WriteString(" " + prefix + machine + "." + domain.Name)
+		}
+	}
+	return hosts.String()
+}
+
 // formatOwnedOpenSSH renders the fragment. Callers validate the inputs first.
 func formatOwnedOpenSSH(endings sshnames.Endings, owned ownedOpenSSH) ([]byte, error) {
 	var out strings.Builder
@@ -177,10 +192,10 @@ func formatOwnedOpenSSH(endings sshnames.Endings, owned ownedOpenSSH) ([]byte, e
 		out.WriteString("    CertificateFile " + quoteOpenSSHPath(managedCertificatePathIn(filepath.Dir(owned.Identity), target.Alias)) + "\n")
 		out.WriteString(ownedOpenSSHManagedAuth)
 	}
-	out.WriteString("Host " + prefixed("*.*.", endings) + "\n    ProxyCommand " + owned.ProxyCommand + "\n")
+	out.WriteString("Host " + prefixed("*.*.", endings) + domainHosts("*.", endings) + "\n    ProxyCommand " + owned.ProxyCommand + "\n")
 	out.WriteString("    KnownHostsCommand " + owned.LANKnownHostsCommand + "\n")
 	// Prior art: teleport/lib/config/openssh/openssh.go:59 (`Host *.<cluster> !<proxy>` excludes hosts by negation).
-	out.WriteString("Host " + prefixed("*.", endings) + " " + prefixed("!*.*.", endings) + "\n")
+	out.WriteString("Host " + prefixed("*.", endings) + domainHosts("", endings) + " " + prefixed("!*.*.", endings) + "\n")
 	out.WriteString("    ProxyCommand " + owned.ProxyCommand + "\n")
 	out.WriteString("    KnownHostsCommand " + owned.KnownHostsCommand + "\n")
 	out.WriteString(ownedOpenSSHTransport)
@@ -193,7 +208,7 @@ func formatOwnedOpenSSH(endings sshnames.Endings, owned ownedOpenSSH) ([]byte, e
 func parseOwnedOpenSSH(value []byte, endings sshnames.Endings) (ownedOpenSSH, bool) {
 	lines := strings.Split(strings.TrimSuffix(string(value), "\n"), "\n")
 	var owned ownedOpenSSH
-	index, lanHosts := 1, "Host "+prefixed("*.*.", endings)
+	index, lanHosts := 1, "Host "+prefixed("*.*.", endings)+domainHosts("*.", endings)
 	for index+10 < len(lines) && strings.HasPrefix(lines[index], "Host ") && lines[index] != lanHosts {
 		first, _, _ := strings.Cut(strings.TrimPrefix(lines[index], "Host "), " ")
 		alias, err := ParseAliasHost(first, endings)

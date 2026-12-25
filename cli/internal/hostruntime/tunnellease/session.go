@@ -1,0 +1,789 @@
+package tunnellease
+
+import (
+	"context"
+	cryptorand "crypto/rand"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/shared/reattach"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
+	"github.com/pinksaucepasta/paperboat/shared/serverclock"
+)
+
+const (
+	TunnelLeaseDefaultRenewInterval = 10 * time.Second
+	// TunnelLeaseBackgroundRenewInterval: a background temporary tunnel (host-owned local lease with a deadline) survives 5 minutes
+	// without a renewal on the server (tunnellease.DefaultBackgroundOwnerGrace), so a minute still leaves four attempts. At 10 s
+	// 1,000 temporary tunnels cost the server 100 renewal transactions a second and renewals fell behind: 299 of 365 temporary tunnels
+	// were marked owner_lost on staging (F21-168).
+	TunnelLeaseBackgroundRenewInterval = time.Minute
+	TunnelLeaseDefaultShutdown         = 10 * time.Second
+	TunnelLeaseDefaultReconnect        = 250 * time.Millisecond
+	TunnelLeaseMaxReconnect            = 5 * time.Second
+	TunnelLeaseParentPoll              = 500 * time.Millisecond
+)
+
+var (
+	ErrSessionInvalid       = errors.New("invalid tunnel session")
+	ErrSessionStopped       = errors.New("tunnel session stopped before readiness")
+	ErrLeaseLost            = errors.New("tunnel lease lost")
+	ErrLeaseExpired         = errors.New("tunnel lease expired")
+	ErrCarrierStopped       = errors.New("tunnel carrier stopped")
+	ErrCarrierUnavailable   = errors.New("tunnel carrier unavailable")
+	ErrCustomDomainRequired = errors.New("self-hosted temporary tunnel requires a customer domain")
+)
+
+// LeaseTarget is the canonical v1 target. It intentionally does not reuse the
+// retired host/port target used by the old tunnel registry.
+type LeaseTarget struct {
+	Scheme  string `json:"scheme"`
+	Address string `json:"address"`
+	// HostHeader is the Host the origin receives instead of the public host (http, https and h2c targets).
+	HostHeader string `json:"host_header,omitempty"`
+	// PublicHost is the temporary tunnel's public name, set by the carrier for each forwarded stream (never serialized): an https origin
+	// on localhost or an IP literal is sent it as TLS SNI, as Caddy and Traefik choose their site by it.
+	PublicHost string `json:"-"`
+	// Path is where the printed link opens (path and query of the target URL); the whole origin is shared. Never serialized.
+	Path string `json:"-"`
+}
+
+// Lease is the in-memory, safe projection of a canonical tunnel lease. The
+// endpoint is available to the carrier, but Session.URL only exposes it after
+// readiness has been reported by an authenticated carrier.
+type Lease struct {
+	ID               string      `json:"id"`
+	AccountID        string      `json:"account_id"`
+	ActorID          string      `json:"actor_id"`
+	OwnerMachineID   string      `json:"owner_machine_id"`
+	OwnerSessionID   string      `json:"owner_session_id"`
+	OwnerSessionKind string      `json:"owner_session_kind"`
+	Target           LeaseTarget `json:"target"`
+	AccessMode       string      `json:"access_mode"`
+	Endpoint         string      `json:"endpoint"`
+	EndpointState    string      `json:"endpoint_state"`
+	LeaseDeadline    time.Time   `json:"lease_deadline"`
+	UserDeadline     *time.Time  `json:"user_deadline,omitempty"`
+	State            string      `json:"state"`
+	CreatedAt        time.Time   `json:"created_at"`
+	LastRenewedAt    time.Time   `json:"last_renewed_at"`
+	// CreateOperationID is the durable server operation that allocated this
+	// lease. It is transport-only metadata used by the authenticated carrier
+	// attachment path and is never serialized in a tunnel resource.
+	CreateOperationID string `json:"-"`
+	ETag              string `json:"-"`
+	Generation        int64  `json:"-"`
+	DomainCount       int    `json:"-"`
+	// EffectiveAccess and UpgradeURL are the server's read of who a browser reaches (signin_required_free on the Free
+	// plan), from the create response. Transport-only like the fields above: never on the hostd wire.
+	EffectiveAccess string `json:"-"`
+	UpgradeURL      string `json:"-"`
+	// OpenToAccessRules is the server's read of a private tunnel a team governs; transport-only too.
+	OpenToAccessRules bool `json:"-"`
+}
+
+// LeaseRequest contains only create-time owner and target information. The
+// server allocates the random endpoint and never accepts a requested hostname.
+type LeaseRequest struct {
+	OwnerMachineID   string
+	OwnerSessionID   string
+	OwnerSessionKind string
+	Target           LeaseTarget
+	AccessMode       string
+	UserDeadline     *time.Time
+	Duration         time.Duration
+	IdempotencyKey   string
+}
+
+// LeaseClient owns the control-plane calls for one foreground session. Stop
+// must be idempotent at the implementation boundary.
+type LeaseClient interface {
+	// Every method must honor ctx. Stop receives a caller-owned
+	// idempotency key so an uncertain HTTP result can be retried safely.
+	Create(context.Context, LeaseRequest) (Lease, error)
+	Stop(context.Context, Lease, string) error
+}
+
+// Carrier owns the authenticated data-plane attachment. Run must return when
+// ctx is canceled. It may keep the same lease and invoke ready again after an
+// edge reconnect, but it must never allocate a replacement endpoint.
+type Carrier interface {
+	Run(context.Context, Lease, func(Lease) error) error
+	Close(context.Context) error
+}
+
+// RetryableCarrierError lets a carrier request a bounded reconnect retry while
+// preserving the existing lease and URL. Non-retryable setup errors fail fast.
+type RetryableCarrierError struct {
+	Err error
+}
+
+func (e *RetryableCarrierError) Error() string {
+	if e == nil || e.Err == nil {
+		return ErrCarrierUnavailable.Error()
+	}
+	return e.Err.Error()
+}
+
+func (e *RetryableCarrierError) Unwrap() error {
+	if e == nil || e.Err == nil {
+		return ErrCarrierUnavailable
+	}
+	return e.Err
+}
+
+// SessionConfig controls one non-persistent foreground temporary tunnel. Set
+// DisableParentWatch only for an embedding process that supplies an equivalent
+// owner lifecycle through OwnerDone.
+type SessionConfig struct {
+	LeaseClient LeaseClient
+	Carrier     Carrier
+
+	OwnerMachineID     string
+	OwnerSessionID     string
+	OwnerSessionKind   string
+	Target             LeaseTarget
+	AccessMode         string
+	UserDeadline       *time.Time
+	Duration           time.Duration
+	IdempotencyKey     string
+	StopIdempotencyKey string
+	OwnerDone          <-chan struct{}
+
+	ShutdownTimeout     time.Duration
+	ReconnectBackoff    time.Duration
+	MaxReconnectBackoff time.Duration
+	ParentPollInterval  time.Duration
+	DisableParentWatch  bool
+	ParentPID           func() int
+	Random              io.Reader
+	Now                 func() time.Time
+	// Interrupt, when canceled, also ends the wait between create retries, for a caller
+	// whose Start context is detached from user cancellation. It never cancels a create
+	// already in flight. Nil means only Start's context.
+	Interrupt context.Context
+	// Stderr receives one line per create retry; nil means os.Stderr.
+	Stderr io.Writer
+	// sleep waits between create retries; tests replace it.
+	sleep func(context.Context, time.Duration) bool
+}
+
+// L41: a create the server answered 409 machine_unreachable reached neither the
+// machine nor its edge and is marked failed, so it is retried a bounded number
+// of times, each with a new Idempotency-Key. Other codes (machine_route_moving
+// included) are returned unchanged, as before.
+const (
+	unreachableCreateAttempts = 3
+	unreachableCreateBudget   = 10 * time.Second
+	unreachableDefaultWait    = 2 * time.Second
+)
+
+func createLeaseRetryingUnreachable(ctx context.Context, config *SessionConfig, request *LeaseRequest) (Lease, error) {
+	stderr := config.Stderr
+	if stderr == nil {
+		stderr = os.Stderr
+	}
+	sleep := config.sleep
+	if sleep == nil {
+		sleep = sleepWithContext
+	}
+	waitCtx, stopWaiting := context.WithCancel(ctx)
+	defer stopWaiting()
+	if config.Interrupt != nil {
+		defer context.AfterFunc(config.Interrupt, stopWaiting)()
+	}
+	var waited time.Duration
+	for attempt := 1; ; attempt++ {
+		lease, err := config.LeaseClient.Create(ctx, *request)
+		var refused *api.APIError
+		if err == nil || attempt == unreachableCreateAttempts || !errors.As(err, &refused) || refused.Status != http.StatusConflict || refused.Code != "machine_unreachable" {
+			return lease, err
+		}
+		wait := refused.RetryAfter
+		if wait <= 0 {
+			wait = unreachableDefaultWait
+		}
+		if waited+wait > unreachableCreateBudget {
+			return lease, err
+		}
+		key, keyErr := newSessionIdempotencyKey(config.Random)
+		if keyErr != nil {
+			return lease, err
+		}
+		fmt.Fprintf(stderr, "Temporary tunnel machine or its edge was not reachable; retrying in %s (attempt %d of %d)\n", wait, attempt+1, unreachableCreateAttempts)
+		if !sleep(waitCtx, wait) {
+			return Lease{}, waitCtx.Err() // canceled by the user, not "machine unreachable"
+		}
+		waited += wait
+		request.IdempotencyKey, config.IdempotencyKey = key, key
+	}
+}
+
+func sleepWithContext(ctx context.Context, wait time.Duration) bool {
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+// Session owns the complete lifetime of one temporary tunnel lease. It has
+// no durable descriptor and therefore has nothing to restore after reboot.
+type Session struct {
+	config SessionConfig
+	ctx    context.Context
+	cancel context.CancelFunc
+
+	mu       sync.RWMutex
+	lease    Lease
+	ready    Lease
+	readySet bool
+	readyErr error
+	result   error
+
+	readyDone chan struct{}
+	done      chan struct{}
+	readyOnce sync.Once
+	closeOnce sync.Once
+	closeDone chan struct{}
+	closeMu   sync.Mutex
+	closeErr  error
+	stopOnce  sync.Once
+}
+
+// Start creates the server-owned lease, starts carrier and renewal loops, and
+// returns before readiness. Call WaitReady before publishing the URL.
+func Start(ctx context.Context, config SessionConfig) (*Session, error) {
+	if ctx == nil {
+		return nil, fmt.Errorf("%w: context is required", ErrSessionInvalid)
+	}
+	config, err := prepareSessionConfig(config)
+	if err != nil {
+		return nil, err
+	}
+
+	request := LeaseRequest{
+		OwnerMachineID: config.OwnerMachineID, OwnerSessionID: config.OwnerSessionID, OwnerSessionKind: config.OwnerSessionKind,
+		Target: config.Target, AccessMode: config.AccessMode,
+		UserDeadline: config.UserDeadline, Duration: config.Duration,
+		IdempotencyKey: config.IdempotencyKey,
+	}
+	if config.Duration > 0 {
+		deadline := config.Now().UTC().Add(config.Duration)
+		if request.UserDeadline == nil || deadline.Before(request.UserDeadline.UTC()) {
+			request.UserDeadline = &deadline
+		}
+	}
+	if request.UserDeadline != nil {
+		deadline := request.UserDeadline.UTC()
+		request.UserDeadline = &deadline
+		config.UserDeadline = &deadline
+	}
+	lease, err := createLeaseRetryingUnreachable(ctx, &config, &request)
+	if err != nil {
+		return nil, err
+	}
+	err = validateSessionLease(lease, config, config.Now())
+	if err == nil && config.AccessMode != "" && lease.AccessMode != config.AccessMode { // empty takes the workspace's default
+		err = fmt.Errorf("%w: server changed the lease access mode", ErrSessionInvalid)
+	}
+	if err != nil {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), config.ShutdownTimeout)
+		cleanupErr := stopLease(cleanupCtx, config.LeaseClient, lease, config.StopIdempotencyKey)
+		cancel()
+		return nil, errors.Join(err, cleanupErr)
+	}
+	return startSession(ctx, config, lease), nil
+}
+
+func prepareSessionConfig(config SessionConfig) (SessionConfig, error) {
+	if config.Now == nil {
+		config.Now = serverclock.Now
+	}
+	config.OwnerMachineID = strings.TrimSpace(config.OwnerMachineID)
+	config.OwnerSessionID = strings.TrimSpace(config.OwnerSessionID)
+	config.Target.Scheme = strings.ToLower(strings.TrimSpace(config.Target.Scheme))
+	config.Target.Address = strings.TrimSpace(config.Target.Address)
+	config.Target.HostHeader = strings.ToLower(strings.TrimSpace(config.Target.HostHeader))
+	config.IdempotencyKey = strings.TrimSpace(config.IdempotencyKey)
+	config.StopIdempotencyKey = strings.TrimSpace(config.StopIdempotencyKey)
+	config.AccessMode = strings.ToLower(strings.TrimSpace(config.AccessMode))
+	if err := validateSessionConfig(config); err != nil {
+		return SessionConfig{}, err
+	}
+	if config.ShutdownTimeout <= 0 {
+		config.ShutdownTimeout = TunnelLeaseDefaultShutdown
+	}
+	if config.ReconnectBackoff <= 0 {
+		config.ReconnectBackoff = TunnelLeaseDefaultReconnect
+	}
+	if config.MaxReconnectBackoff <= 0 {
+		config.MaxReconnectBackoff = TunnelLeaseMaxReconnect
+	}
+	if config.MaxReconnectBackoff < config.ReconnectBackoff {
+		config.MaxReconnectBackoff = config.ReconnectBackoff
+	}
+	if config.ParentPollInterval <= 0 {
+		config.ParentPollInterval = TunnelLeaseParentPoll
+	}
+	if config.IdempotencyKey == "" {
+		key, keyErr := newSessionIdempotencyKey(config.Random)
+		if keyErr != nil {
+			return SessionConfig{}, fmt.Errorf("%w: generate idempotency key: %w", ErrSessionInvalid, keyErr)
+		}
+		config.IdempotencyKey = key
+	}
+	if config.StopIdempotencyKey == "" {
+		key, keyErr := newSessionIdempotencyKey(config.Random)
+		if keyErr != nil {
+			return SessionConfig{}, fmt.Errorf("%w: generate stop idempotency key: %w", ErrSessionInvalid, keyErr)
+		}
+		config.StopIdempotencyKey = key
+	}
+	if config.StopIdempotencyKey == config.IdempotencyKey {
+		return SessionConfig{}, fmt.Errorf("%w: create and stop idempotency keys must differ", ErrSessionInvalid)
+	}
+	return config, nil
+}
+
+func startSession(ctx context.Context, config SessionConfig, lease Lease) *Session {
+	runCtx, cancel := context.WithCancel(ctx)
+	session := &Session{
+		config: config, ctx: runCtx, cancel: cancel, lease: lease,
+		readyDone: make(chan struct{}), done: make(chan struct{}), closeDone: make(chan struct{}),
+	}
+	if config.OwnerDone != nil {
+		go session.watchOwner(config.OwnerDone)
+	}
+	if !config.DisableParentWatch {
+		parentPID := os.Getppid
+		if config.ParentPID != nil {
+			parentPID = config.ParentPID
+		}
+		go session.watchParent(parentPID(), parentPID)
+	}
+	go session.run()
+	return session
+}
+
+func validateSessionConfig(config SessionConfig) error {
+	if config.LeaseClient == nil || config.Carrier == nil {
+		return fmt.Errorf("%w: lease client and carrier are required", ErrSessionInvalid)
+	}
+	if !validOwnerSessionKind(config.OwnerSessionKind) || strings.TrimSpace(config.OwnerMachineID) == "" || strings.TrimSpace(config.OwnerSessionID) == "" {
+		return fmt.Errorf("%w: owner machine and session are required", ErrSessionInvalid)
+	}
+	if err := validateLeaseTarget(config.Target); err != nil {
+		return err
+	}
+	if config.AccessMode != "" && config.AccessMode != "public" && config.AccessMode != "private" && config.AccessMode != "team" {
+		return fmt.Errorf("%w: access mode must be public, private, or team", ErrSessionInvalid)
+	}
+	if config.Duration < 0 {
+		return fmt.Errorf("%w: duration cannot be negative", ErrSessionInvalid)
+	}
+	if config.UserDeadline != nil && config.UserDeadline.IsZero() {
+		return fmt.Errorf("%w: user deadline is invalid", ErrSessionInvalid)
+	}
+	return nil
+}
+
+func validateLeaseTarget(target LeaseTarget) error {
+	if err := api.ValidateTunnelTarget(target.wire()); err != nil {
+		return fmt.Errorf("%w: %w", ErrSessionInvalid, err)
+	}
+	return nil
+}
+
+// validateSessionLease checks that the lease is the one this session asked for; its document was checked when it was read.
+func validateSessionLease(lease Lease, config SessionConfig, now time.Time) error {
+	if lease.OwnerMachineID != config.OwnerMachineID || lease.OwnerSessionID != config.OwnerSessionID || lease.OwnerSessionKind != config.OwnerSessionKind {
+		return fmt.Errorf("%w: server returned a lease for a different owner", ErrSessionInvalid)
+	}
+	if lease.Target != config.Target {
+		return fmt.Errorf("%w: server changed the lease target", ErrSessionInvalid)
+	}
+	if lease.ID == "" || lease.ETag == "" || lease.Generation < 1 {
+		return fmt.Errorf("%w: server returned a lease without its version", ErrSessionInvalid)
+	}
+	// A foreground lease (no user deadline) outlives a sleep: after a wake the local clock is past its deadline until
+	// the first renew reaches the server, and only the server decides when it ended.
+	if lease.LeaseDeadline.IsZero() {
+		return fmt.Errorf("%w: server returned no lease deadline", ErrSessionInvalid)
+	}
+	// A passed deadline is an expiry wherever it is noticed: at create, at readiness or in a renewal's answer.
+	if lease.UserDeadline != nil && !lease.LeaseDeadline.After(now.UTC()) {
+		return fmt.Errorf("%w: %w: lease deadline has already passed", ErrSessionInvalid, ErrLeaseExpired)
+	}
+	if lease.UserDeadline != nil && !lease.UserDeadline.After(now.UTC()) {
+		return fmt.Errorf("%w: %w: user deadline has already passed", ErrSessionInvalid, ErrLeaseExpired)
+	}
+	if config.UserDeadline != nil {
+		if lease.UserDeadline == nil || lease.UserDeadline.After(config.UserDeadline.UTC()) || lease.LeaseDeadline.After(config.UserDeadline.UTC()) {
+			return fmt.Errorf("%w: lease exceeds the requested maximum duration", ErrSessionInvalid)
+		}
+	}
+	return nil
+}
+
+func validLeaseID(value string) bool {
+	value = strings.TrimSpace(value)
+	if len(value) < 3 || len(value) > 128 {
+		return false
+	}
+	for _, r := range value {
+		if r == ' ' || r == '\t' || r == '\r' || r == '\n' || r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Session) run() {
+	defer safego.Report()
+	defer close(s.done)
+
+	primary := s.runCarrier(s.ctx)
+	s.cancel()
+	closeCtx, cancelClose := context.WithTimeout(context.Background(), s.config.ShutdownTimeout)
+	closeErr := s.closeCarrier(closeCtx)
+	cancelClose()
+	if primary == context.Canceled {
+		primary = nil
+	}
+	result := errors.Join(primary, closeErr)
+	s.mu.Lock()
+	s.result = result
+	if !s.readySet {
+		if result == nil {
+			s.readyErr = ErrSessionStopped
+		} else {
+			s.readyErr = result
+		}
+	}
+	s.mu.Unlock()
+	s.readyOnce.Do(func() { close(s.readyDone) })
+}
+
+func (s *Session) runCarrier(ctx context.Context) error {
+	attempt := 0
+	for {
+		err := s.runCarrierAttempt(ctx)
+		if err == nil {
+			if ctx.Err() != nil {
+				return carrierCancellationResult(ctx, nil)
+			}
+			return ErrCarrierStopped
+		}
+		if ctx.Err() != nil {
+			return carrierCancellationResult(ctx, err)
+		}
+		if !retryableCarrier(err) {
+			return err
+		}
+		if err := waitReconnect(ctx, reconnectDelay(s.config.ReconnectBackoff, s.config.MaxReconnectBackoff, attempt)); err != nil {
+			return nil
+		}
+		attempt++
+	}
+}
+
+func (s *Session) runCarrierAttempt(ctx context.Context) error {
+	result := make(chan error, 1)
+	lease := s.currentLease()
+	go func() {
+		defer safego.Report()
+		result <- s.config.Carrier.Run(ctx, lease, s.markReady)
+	}()
+	select {
+	case err := <-result:
+		return err
+	case <-ctx.Done():
+		select {
+		case err := <-result:
+			return err
+		default:
+			return carrierCancellationResult(ctx, nil)
+		}
+	}
+}
+
+func carrierCancellationResult(ctx context.Context, err error) error {
+	ctxErr := ctx.Err()
+	if ctxErr == nil || err != nil && err != ctxErr {
+		return err
+	}
+	cause := context.Cause(ctx)
+	if cause != nil && cause != ctxErr {
+		return errors.Join(ctxErr, cause)
+	}
+	return nil
+}
+
+func retryableCarrier(err error) bool {
+	var retryable *RetryableCarrierError
+	return errors.As(err, &retryable) || errors.Is(err, ErrCarrierUnavailable)
+}
+
+func retryableLeaseError(err error) bool {
+	var retryable interface{ Retryable() bool }
+	if errors.As(err, &retryable) {
+		return retryable.Retryable()
+	}
+	// Any network failure, not only a timeout: a PC just woken from sleep fails its first renewals with "network is
+	// unreachable" or a DNS error, and giving up there loses the lease for good (X-26).
+	var networkErr net.Error
+	return errors.As(err, &networkErr)
+}
+
+func reconnectDelay(initial, maximum time.Duration, attempt int) time.Duration {
+	return reattach.Backoff(initial, maximum)(attempt + 1)
+}
+
+func waitReconnect(ctx context.Context, delay time.Duration) error { return reattach.Wait(ctx, delay) }
+
+func (s *Session) markReady(lease Lease) error {
+	if err := s.ctx.Err(); err != nil {
+		return err
+	}
+	current := s.currentLease()
+	if !sameLeaseIdentity(current, lease) {
+		return fmt.Errorf("%w: carrier changed the lease identity", ErrSessionInvalid)
+	}
+	if !isPublishedLease(lease) {
+		return fmt.Errorf("%w: carrier reported readiness before the address answers", ErrSessionInvalid)
+	}
+	if lease.ETag == "" {
+		lease.ETag, lease.Generation = current.ETag, current.Generation
+	}
+	if lease.CreateOperationID == "" {
+		lease.CreateOperationID = current.CreateOperationID
+	}
+	if err := validateSessionLease(lease, s.config, s.config.Now()); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	if s.readySet {
+		if s.ready.ID != lease.ID {
+			s.mu.Unlock()
+			return fmt.Errorf("%w: carrier reported a second lease", ErrSessionInvalid)
+		}
+		if lease.Generation >= s.lease.Generation {
+			s.lease, s.ready = lease, lease
+		}
+		s.mu.Unlock()
+		return nil
+	}
+	s.ready = lease
+	s.lease = lease
+	s.readySet = true
+	s.mu.Unlock()
+
+	s.readyOnce.Do(func() { close(s.readyDone) })
+	return nil
+}
+
+func (s *Session) watchOwner(ownerDone <-chan struct{}) {
+	defer safego.Report()
+	select {
+	case <-ownerDone:
+		s.cancel()
+	case <-s.ctx.Done():
+	}
+}
+
+func (s *Session) watchParent(parentPID int, currentParentPID func() int) {
+	defer safego.Report()
+	if parentPID <= 1 {
+		return
+	}
+	if currentParentPID == nil {
+		currentParentPID = os.Getppid
+	}
+	ticker := time.NewTicker(s.config.ParentPollInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-ticker.C:
+			if currentParentPID() != parentPID {
+				s.cancel()
+				return
+			}
+		}
+	}
+}
+
+func (s *Session) closeCarrier(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	s.closeOnce.Do(func() {
+		go func() {
+			err := s.config.Carrier.Close(ctx)
+			s.closeMu.Lock()
+			s.closeErr = err
+			s.closeMu.Unlock()
+			close(s.closeDone)
+		}()
+	})
+	select {
+	case <-s.closeDone:
+		s.closeMu.Lock()
+		err := s.closeErr
+		s.closeMu.Unlock()
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func stopLease(ctx context.Context, client LeaseClient, lease Lease, idempotencyKey string) error {
+	completed := make(chan error, 1)
+	go func() {
+		completed <- client.Stop(ctx, lease, idempotencyKey)
+	}()
+	return awaitStop(ctx, completed)
+}
+
+// awaitStop is the Stop's outcome. A Stop that completed as the context ended is a completed Stop, not a failed one
+// (as Session.Close does): the result that is there wins over a context that is done.
+func awaitStop(ctx context.Context, completed <-chan error) error {
+	select {
+	case err := <-completed:
+		return err
+	case <-ctx.Done():
+		select {
+		case err := <-completed:
+			return err
+		default:
+			return ctx.Err()
+		}
+	}
+}
+
+func (s *Session) currentLease() Lease {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.lease
+}
+
+// WaitReady returns the lease only after the carrier saw its address answer. This is the only URL publication boundary.
+func (s *Session) WaitReady(ctx context.Context) (Lease, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	select {
+	case <-s.readyDone:
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		if s.readySet {
+			return s.ready, nil
+		}
+		if s.readyErr != nil {
+			return Lease{}, s.readyErr
+		}
+		return Lease{}, ErrSessionStopped
+	case <-ctx.Done():
+		return Lease{}, ctx.Err()
+	}
+}
+
+// URL exposes no endpoint before readiness. A reconnect never changes the
+// returned value while the owner lease remains valid.
+func (s *Session) URL() (string, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if !s.readySet || !isPublishedLease(s.lease) {
+		return "", false
+	}
+	return s.lease.Endpoint, true
+}
+
+// Wait blocks until carrier and lease cleanup complete.
+func (s *Session) Wait() error {
+	<-s.done
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.result
+}
+
+// Stop cancels owner work and waits for bounded carrier and lease cleanup.
+func (s *Session) Stop(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	s.stopOnce.Do(func() {
+		s.cancel()
+	})
+	select {
+	case <-s.done:
+		return s.Wait()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func newSessionIdempotencyKey(source io.Reader) (string, error) {
+	if source == nil {
+		source = cryptorand.Reader
+	}
+	id, err := uuid.NewRandomFromReader(source)
+	if err != nil {
+		return "", err
+	}
+	return "operation_" + id.String(), nil
+}
+
+const (
+	OwnerSessionLocalLease  = "local_lease"
+	OwnerSessionForeground  = "foreground"
+	OwnerSessionLazyRuntime = "lazy_runtime"
+)
+
+func validOwnerSessionKind(kind string) bool {
+	return kind == OwnerSessionLocalLease || kind == OwnerSessionForeground || kind == OwnerSessionLazyRuntime
+}
+
+// renewIntervalFor is how often the keeper renews a lease.
+func renewIntervalFor(ownerSessionKind string, userDeadline *time.Time) time.Duration {
+	if ownerSessionKind == OwnerSessionLocalLease && userDeadline != nil {
+		return TunnelLeaseBackgroundRenewInterval
+	}
+	return TunnelLeaseDefaultRenewInterval
+}
+
+// LeasePublicationTimeout bounds initial managed publication, not lease lifetime.
+const LeasePublicationTimeout = 2 * time.Minute
+
+// isPublishedLease is a lease whose public URL is live, also when the app behind it is not answering. Like ngrok,
+// cloudflared and Tailscale serve, a dead local app does not hold the URL back: visitors see "App not responding" until it
+// starts, and the CLI says so.
+func isPublishedLease(lease Lease) bool {
+	return (lease.State == "ready" || lease.State == "origin_unavailable") && lease.EndpointState == "ready"
+}
+
+// sameLeaseIdentity ignores the access mode: a tunnel's owner may change who can open it while it runs.
+func sameLeaseIdentity(left, right Lease) bool {
+	return right.ID == left.ID && right.AccountID == left.AccountID && right.ActorID == left.ActorID && right.OwnerMachineID == left.OwnerMachineID && right.OwnerSessionID == left.OwnerSessionID && right.OwnerSessionKind == left.OwnerSessionKind && right.Target == left.Target && right.CreatedAt.Equal(left.CreatedAt) && equalOptionalTime(right.UserDeadline, left.UserDeadline)
+}
+
+func equalOptionalTime(left, right *time.Time) bool {
+	if left == nil || right == nil {
+		return left == nil && right == nil
+	}
+	return left.Equal(*right)
+}

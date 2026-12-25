@@ -27,8 +27,7 @@ func createOwnedRootFixture(t *testing.T, state, suffix string) ownedRoot {
 		Subject:      pkix.Name{Organization: []string{"Paperboat Local Development CA"}, CommonName: "Paperboat Local Root CA"},
 		NotBefore:    now.Add(-time.Hour), NotAfter: now.AddDate(5, 0, 0),
 		IsCA: true, BasicConstraintsValid: true,
-		KeyUsage:                    x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
-		PermittedDNSDomainsCritical: true, PermittedDNSDomains: []string{"." + suffix},
+		KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, publicKey, privateKey)
 	if err != nil {

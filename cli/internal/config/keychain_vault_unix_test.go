@@ -4,7 +4,9 @@ package config
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -13,6 +15,10 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol/vaultprotocoltest"
 )
 
 type keychainVaultTestSecretStore struct {
@@ -87,7 +93,7 @@ func newKeychainVaultTestStore(t *testing.T) (keychainVaultStore, *keychainVault
 		t.Fatal(err)
 	}
 	secrets := &keychainVaultTestSecretStore{values: make(map[string]string)}
-	ref := "environment-password-vault-v1-" + strings.Repeat("a", 32)
+	ref := "environment-password-vault-v2-" + strings.Repeat("a", 32)
 	return keychainVaultStore{directory: directory, keys: secrets}, secrets, directory, ref
 }
 
@@ -110,7 +116,7 @@ func requireKeychainGetUnavailable(t *testing.T, store keychainVaultStore, ref s
 
 func TestKeychainVaultStoreRoundTripAtBoundAndSmallWrappingSecret(t *testing.T) {
 	store, secrets, directory, ref := newKeychainVaultTestStore(t)
-	value := string(bytes.Repeat([]byte{'v'}, passwordVaultRecordBytes))
+	value := strings.Repeat("v", passwordVaultRecordBytes)
 	if err := store.Set(ref, value); err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +137,7 @@ func TestKeychainVaultStoreRoundTripAtBoundAndSmallWrappingSecret(t *testing.T) 
 	if bytes.Contains(raw, []byte(value[:64])) {
 		t.Fatal("sealed file contains plaintext")
 	}
-	clear(raw)
+	before := sha256.Sum256(raw)
 	stored := secrets.snapshot()
 	if len(stored) != 1 {
 		t.Fatalf("underlying secret count=%d, want one wrapping key", len(stored))
@@ -145,21 +151,49 @@ func TestKeychainVaultStoreRoundTripAtBoundAndSmallWrappingSecret(t *testing.T) 
 		t.Fatalf("wrapping secret is not canonical 32-byte base64: len=%d err=%v", len(decoded), err)
 	}
 	clear(decoded)
-	before, err := os.ReadFile(keychainVaultPath(directory, ref))
+	requireCredentialStoreUnavailable(t, store.Set(ref, value+"x"))
+	raw, err = os.ReadFile(keychainVaultPath(directory, ref))
 	if err != nil {
 		t.Fatal(err)
 	}
-	oversize := string(bytes.Repeat([]byte{'x'}, passwordVaultRecordBytes+1))
-	requireCredentialStoreUnavailable(t, store.Set(ref, oversize))
-	after, err := os.ReadFile(keychainVaultPath(directory, ref))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(before, after) {
+	if sha256.Sum256(raw) != before {
 		t.Fatal("oversize Set replaced the current sealed value")
 	}
-	clear(before)
-	clear(after)
+}
+
+type secureKeychainVaultTestStore struct{ keychainVaultStore }
+
+func (secureKeychainVaultTestStore) EnvironmentSecureStore() {}
+
+// The new key of the largest team, every field at its protocol maximum, is saved before it is sent and read back after a crash.
+func TestPasswordVaultCustodyHoldsTheNewKeyOfTheLargestTeam(t *testing.T) {
+	issuer, accountID := "https://api.example.test", "account_1"
+	keychain, _, _, _ := newKeychainVaultTestStore(t)
+	store := ProfileStore{Path: t.TempDir(), Secrets: secureKeychainVaultTestStore{keychain}}
+	request, err := json.Marshal(vaultprotocoltest.LargestTeamRotate(vaultprotocol.MaximumTeamMembers))
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope, head := passwordVaultTestEnvelope(t, issuer, accountID, 1, environmente2ee.DocumentID{})
+	pendingEnvelope, pendingHead := passwordVaultTestEnvelope(t, issuer, accountID, 2, head.ID)
+	record := PasswordVaultRecord{Head: head, Envelope: envelope, Payload: passwordVaultTestPayload(t, envelope, head),
+		Pending:   &PasswordVaultPending{Head: pendingHead, Envelope: pendingEnvelope, Payload: passwordVaultTestPayload(t, pendingEnvelope, pendingHead)},
+		Operation: &VaultOperation{Kind: "team-rotate", OwnerKind: "team", OwnerID: "team_1", Request: request}}
+	if err := store.SavePasswordVault(record); err != nil {
+		t.Fatalf("save a request of %d bytes: %v", len(request), err)
+	}
+	loaded, err := store.LoadPasswordVault(issuer, accountID)
+	if err != nil {
+		t.Fatalf("load a request of %d bytes: %v", len(request), err)
+	}
+	defer loaded.Clear()
+	if loaded.Operation == nil || !bytes.Equal(loaded.Operation.Request, request) || loaded.Pending == nil || loaded.Pending.Head != pendingHead {
+		t.Fatal("the pending key change did not survive")
+	}
+	record.Operation.Kind = "records-put"
+	if err := store.SavePasswordVault(record); !errors.Is(err, ErrPasswordVaultInvalid) {
+		t.Fatalf("another operation got the size of a team's key change: %v", err)
+	}
 }
 
 func TestKeychainVaultDoesNotReplaceAfterMixedMissingAndKeychainFailure(t *testing.T) {
@@ -361,8 +395,8 @@ func TestKeychainVaultStoreSerializesConcurrentWritersAndReaders(t *testing.T) {
 func TestKeychainVaultReferenceValidation(t *testing.T) {
 	store, _, _, valid := newKeychainVaultTestStore(t)
 	for _, ref := range []string{
-		"", "environment-password-vault-v1-", "environment-password-vault-v1-" + strings.Repeat("A", 32),
-		"environment-password-vault-v1-" + strings.Repeat("a", 31), "environment-password-vault-v1-" + strings.Repeat("g", 32),
+		"", "environment-password-vault-v2-", "environment-password-vault-v2-" + strings.Repeat("A", 32),
+		"environment-password-vault-v2-" + strings.Repeat("a", 31), "environment-password-vault-v2-" + strings.Repeat("g", 32),
 	} {
 		if keychainVaultReference(ref) {
 			t.Fatalf("invalid reference accepted: %q", ref)

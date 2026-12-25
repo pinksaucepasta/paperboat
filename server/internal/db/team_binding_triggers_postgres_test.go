@@ -11,7 +11,7 @@ import (
 )
 
 // ceilingTeam is a team at its plan ceiling: 20 machine bindings among 12,001 bindings (2,000 ended terminal sessions,
-// 9,981 previews), and a session of the team for each machine, none granted, so any change of the team's bindings
+// 9,981 tunnels), and a session of the team for each machine, none granted, so any change of the team's bindings
 // revokes them.
 type ceilingTeam struct {
 	t           *testing.T
@@ -89,7 +89,7 @@ SELECT $1,'machine',$2||'_m_'||g,$2,true,1 FROM generate_series(0,19) g`, team, 
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation)
 SELECT $1,'terminal_session','ended_'||g,$2,false,1 FROM generate_series(1,2000) g`, team, user)
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation)
-SELECT $1,'preview','gone_'||g,$2,true,1 FROM generate_series(1,9981) g`, team, user)
+SELECT $1,'tunnel','gone_'||g,$2,true,1 FROM generate_series(1,9981) g`, team, user)
 	// A session of the team for each machine, none granted: a change to the team's bindings revokes all of them, once.
 	addSessions := func(round string) {
 		t.Helper()

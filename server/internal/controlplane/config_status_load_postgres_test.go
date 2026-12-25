@@ -48,7 +48,7 @@ type loadConfigFixture struct {
 	machines []*loadConfigMachine
 }
 
-// loadConfigTeam makes one team whose member owns `count` machines, all adopting the team's default.
+// loadConfigTeam makes one team whose member owns `count` machines, all using the team's repository.
 func (f *loadConfigFixture) team(enrollment *EnrollmentService, assignments *ConfigAssignmentService, tag string, count int) []*loadConfigMachine {
 	t, ctx := f.t, f.ctx
 	owner, member, team := "loadcfg_"+tag+"_o", "loadcfg_"+tag+"_m", "loadcfg-"+tag+"-t" // a team id is a lowercase slug
@@ -82,17 +82,6 @@ func (f *loadConfigFixture) team(enrollment *EnrollmentService, assignments *Con
 			t.Fatal(err)
 		}
 	}
-	repo, err := assignments.ConnectRepository(ctx, owner, "github", "loadcfg-"+tag, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := assignments.ConnectRepository(ctx, member, "github", "loadcfg-"+tag, ""); err != nil { // adopting needs the member's own connection to it
-		t.Fatal(err)
-	}
-	if _, err := assignments.SetTeamDefault(ctx, owner, team, repo.ID, 0); err != nil {
-		t.Fatal(err)
-	}
-	// Enrol before adopting, adoption assigns every live machine of the member at once.
 	out := make([]*loadConfigMachine, count)
 	for i := range count {
 		grant, err := enrollment.Issue(ctx, member, fmt.Sprintf("loadcfg-%s-%03d", tag, i), envs[i], 5*time.Minute)
@@ -106,14 +95,9 @@ func (f *loadConfigFixture) team(enrollment *EnrollmentService, assignments *Con
 		}
 		out[i] = &loadConfigMachine{env: envs[i], team: team, member: member, identity: identity, key: key}
 	}
-	if _, err := assignments.AdoptTeamDefault(ctx, member, team, 1); err != nil {
-		t.Fatal(err)
-	}
+	giveTeamConfigRepository(t, store, team, owner, member, "https://git.example.test/"+tag+"/config.git", "", machines...)
 	for _, m := range out {
-		assignment, err := store.Queries().GetControlConfigAssignment(ctx, m.env)
-		if err != nil {
-			t.Fatal(err)
-		}
+		assignment := applyConfigRule(t, assignments, member, m.identity.MachineID)
 		machine, err := store.Queries().GetCanonicalMachineForEnvironment(ctx, m.env)
 		if err != nil {
 			t.Fatal(err)

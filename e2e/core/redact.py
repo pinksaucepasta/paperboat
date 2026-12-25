@@ -20,7 +20,7 @@ SHAPES = [
     (re.compile(r'(Code: )[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}'), r'\1[redacted-code]'),
     (re.compile(r'\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+'), '[redacted-jwt]'),
     (re.compile(r'-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----', re.S), '[redacted-key]'),
-    (re.compile(r'\b(?:pbat|pbet|pbrt|pbst|sk_test|sk_live|rk_test|whsec)_[A-Za-z0-9_-]{8,}'), '[redacted-token]'),
+    (re.compile(r'\b(?:pbat|pbk|pbet|pbrt|pbst|sk_test|sk_live|rk_test|whsec)_[A-Za-z0-9_-]{8,}'), '[redacted-token]'),
     (re.compile(r'(?i)\b([a-z][a-z0-9+.-]*://)[^/\s:@"\']+(?::[^/\s@"\']*)?@'), r'\1[redacted]@'),
     # one-time values in links
     (re.compile(r'(?i)([?&#](?:token|code|ticket|key|secret|sig|signature|state)=)[^&\s"\'<>]+'), r'\1[redacted]'),

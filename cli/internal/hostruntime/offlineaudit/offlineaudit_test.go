@@ -236,7 +236,7 @@ func TestUploaderBatchesStayUnderTheBodyLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sealed := make([]byte, 2048) // shared/recording.MaxCommandSealedBytes
+	sealed := make([]byte, recording.MaxCommandSealedBytes)
 	for range MaxBatch {
 		q.events = append(q.events, Event{EventID: "e", Kind: KindRefused, OccurredAt: time.Now(), Recording: &recording.Report{RecordingID: "rec_00000000-0000-4000-8000-000000000001", CommandSealed: sealed}})
 	}

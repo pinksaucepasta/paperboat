@@ -34,7 +34,7 @@ func TestDrainAnswersAKeepAliveClientAndEndsItsConnection(t *testing.T) {
 	defer connection.Close()
 	reader := bufio.NewReader(connection)
 	get := func() (*http.Response, error) {
-		if _, err := io.WriteString(connection, "GET / HTTP/1.1\r\nHost: preview.example.test\r\n\r\n"); err != nil {
+		if _, err := io.WriteString(connection, "GET / HTTP/1.1\r\nHost: tunnels.example.test\r\n\r\n"); err != nil {
 			return nil, err
 		}
 		response, err := http.ReadResponse(reader, nil)

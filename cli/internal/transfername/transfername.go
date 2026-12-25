@@ -117,6 +117,9 @@ func Numbered(name string, index int) string {
 		return name
 	}
 	extension := filepath.Ext(name)
+	if extension == name { // ".env" is a name, not an extension: ".env (2)"
+		extension = ""
+	}
 	stem := strings.TrimSuffix(name, extension)
 	suffix := fmt.Sprintf(" (%d)%s", index, extension)
 	for len(stem)+len(suffix) > MaxBytes && stem != "" {

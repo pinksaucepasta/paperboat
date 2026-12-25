@@ -1,6 +1,6 @@
 // Package viewerallow is the syntax and matching of a browser viewer allow list: exact email addresses and
 // "*@domain" entries. pb checks a list with it before it creates anything, and the server stores and matches with it.
-// Preview, tunnel and terminal sharing all use it; terminal sharing uses the Terminal rules, which keep the terminal
+// Temporary tunnel, tunnel and terminal sharing all use it; terminal sharing uses the Terminal rules, which keep the terminal
 // API's older, more lenient input handling (see Rules).
 package viewerallow
 
@@ -40,7 +40,7 @@ type Rules struct {
 }
 
 var (
-	// Viewer is the rule set for preview and tunnel allow lists.
+	// Viewer is the rule set for tunnel allow lists.
 	Viewer = Rules{}
 	// Terminal is the rule set for terminal sharing: entries are trimmed and lower-cased, a local part may be
 	// non-ASCII, an IP-form domain is admitted, and a list may be empty and is stored sorted.

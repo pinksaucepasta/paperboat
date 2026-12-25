@@ -14,7 +14,7 @@ func TestLinuxUserTrustCleanupLeavesNoEmptyPaperboatFolders(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("browser trust cleanup refuses root by design; this runs in the unprivileged test step")
 	}
-	_, _, rootPEM := renewalFixture(t, 365)
+	rootPEM := localRootPEM(t)
 	root, err := parseLocalTrustRoot(rootPEM)
 	if err != nil {
 		t.Fatal(err)
@@ -59,7 +59,7 @@ func TestLinuxUserTrustInstallsOverAnEmptyLeftoverFolder(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("browser trust cleanup refuses root by design; this runs in the unprivileged test step")
 	}
-	_, _, rootPEM := renewalFixture(t, 365)
+	rootPEM := localRootPEM(t)
 	root, err := parseLocalTrustRoot(rootPEM)
 	if err != nil {
 		t.Fatal(err)

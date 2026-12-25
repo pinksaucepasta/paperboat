@@ -39,7 +39,7 @@ type SignIn struct {
 func CompleteSignIn(ctx context.Context, cfg *config.Config, store config.ProfileStore, t clientapi.TokenSet, httpClient *http.Client) (*SignIn, error) {
 	issuer := cfg.ServerURL
 	if t.TokenType != "Bearer" || t.AccessToken == "" || t.RefreshToken == "" || t.CLIClientSessionID == "" || t.ExpiresIn <= 0 || t.ExpiresIn > 86400 {
-		return nil, errors.New("the recipe session is invalid; run the same sudo pb pair again")
+		return nil, errors.New("the recipe session is invalid; run the same pb pair again")
 	}
 	credential := config.Credential{AccessToken: t.AccessToken, RefreshToken: t.RefreshToken, TokenType: t.TokenType, ExpiresAt: serverclock.Now().UTC().Add(time.Duration(t.ExpiresIn) * time.Second)}
 	client := api.New(issuer, credential, httpClient)
@@ -57,11 +57,12 @@ func CompleteSignIn(ctx context.Context, cfg *config.Config, store config.Profil
 	} else if !errors.Is(e, config.ErrNoCredentials) {
 		return nil, e
 	}
-	if _, err = auth.CompleteLogin(ctx, auth.LoginCompletion{Store: store, Client: client, Issuer: issuer, Credential: credential, SessionID: t.CLIClientSessionID, ExpectedAccountID: me.ID, PreviousSessionID: &previous, AllowAccountChange: true, ServerAuthorized: true}); err != nil {
-		return nil, fmt.Errorf("save the recipe session; run the same sudo pb pair again: %w", err)
+	if _, err = auth.CompleteLogin(ctx, auth.LoginCompletion{Store: store, Client: client, Issuer: issuer, Credential: credential, SessionID: t.CLIClientSessionID, ExpectedAccountID: me.ID, PreviousSessionID: &previous, AllowAccountChange: true, ServerAuthorized: true, Me: &me}); err != nil {
+		return nil, fmt.Errorf("save the recipe session; run the same pb pair again: %w", err)
 	}
+	cfg.SetServer(issuer)
 	if err = cfg.Save(); err != nil {
-		return signIn, fmt.Errorf("save the configuration; run the same sudo pb pair again: %w", err)
+		return signIn, fmt.Errorf("save the configuration; run the same pb pair again: %w", err)
 	}
 	return signIn, nil
 }

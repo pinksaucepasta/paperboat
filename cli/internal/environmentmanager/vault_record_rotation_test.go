@@ -241,6 +241,59 @@ func TestTeamRecordRotationPreservesLiveValuesAndTotalLossSkipsCiphertext(t *tes
 	}
 }
 
+type largeTeamControl struct{ *teamRecordRotationControl }
+
+func (c largeTeamControl) GetVaultSharing(ctx context.Context, account string) (api.VaultSharingState, error) {
+	if account == "unreachable" {
+		return api.VaultSharingState{}, errors.New("sharing key unavailable")
+	}
+	out, err := c.teamRecordRotationControl.GetVaultSharing(ctx, c.account)
+	out.AccountID = account
+	return out, err
+}
+
+func TestTeamRotationSealsTheKeyForEveryMemberOfALargeTeam(t *testing.T) {
+	ctx := context.Background()
+	v, base, _ := newVaultScopesFixture(t)
+	control := &teamRecordRotationControl{personalRotationControl: &personalRotationControl{vaultScopesControl: base, records: map[string]api.VaultRecordsResult{}}}
+	v.Client = largeTeamControl{control}
+	const team = "team_alpha"
+	if err := v.CreateTeamAt(ctx, team, 1, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.SetScopeVariable(ctx, "team", team, "", "PRESERVED", []byte("team-rotation-value")); err != nil {
+		t.Fatal(err)
+	}
+	state := control.teams[team]
+	own := len(state.Members)
+	member := api.VaultTeamMember{EnvPermission: "read", MembershipGeneration: 1, Role: "member", Active: true}
+	for i := range 200 {
+		member.AccountID = "member_" + strconv.Itoa(1000+i)
+		state.Members = append(state.Members, member)
+	}
+	member.AccountID = "unreachable"
+	withUnreachable := state
+	withUnreachable.Members = append(append([]api.VaultTeamMember{}, state.Members...), member)
+	control.teams[team] = withUnreachable
+	if err := v.RotateTeam(ctx, team, nil, false); err == nil || err.Error() != "sharing key unavailable" || len(control.requests) != 0 {
+		t.Fatalf("a member without a key: %v", err)
+	}
+	control.teams[team] = state
+	if err := v.RotateTeam(ctx, team, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	grants := control.requests[0].GrantEnvelopes
+	if len(grants) != len(state.Members) {
+		t.Fatalf("%d sealed keys for %d members", len(grants), len(state.Members))
+	}
+	for i, member := range state.Members[own:] {
+		raw, err := base64.RawURLEncoding.DecodeString(grants[own+i])
+		if err != nil || !bytes.Contains(raw, []byte(member.AccountID)) {
+			t.Fatalf("the key of %s is not its own: %v", member.AccountID, err)
+		}
+	}
+}
+
 // Removed variables leave tombstones, so a scope can hold far more record IDs than live variables.
 func TestTeamRecordRotationHasNoRecordCountCap(t *testing.T) {
 	ctx := context.Background()

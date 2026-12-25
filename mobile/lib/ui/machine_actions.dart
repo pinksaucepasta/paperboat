@@ -9,6 +9,8 @@ import '../widgets/copy.dart';
 import '../widgets/reason_card.dart';
 import '../widgets/sheets.dart';
 import 'browser_sheet.dart';
+import 'files/choose_machine_sheet.dart';
+import 'files/pick_sheet.dart';
 import 'format.dart';
 import 'machine_detail_screen.dart';
 import 'machine_icon_sheet.dart';
@@ -25,6 +27,7 @@ Future<void> openTerminal(
   Machine machine, {
   String? sessionId,
   String name = '',
+  bool named = false,
   bool newSession = false,
 }) async {
   final lists = AppScope.of(context).lists;
@@ -34,6 +37,7 @@ Future<void> openTerminal(
         machineId: machine.id,
         sessionId: sessionId,
         name: name,
+        named: named,
         newSession: newSession,
       ),
     ),
@@ -102,16 +106,72 @@ Future<void> startSendingToPhone(
   }
 }
 
+/// Sends [files] to every one of [machines] and [phones]: one that is refused does not stop the others.
+Future<void> startSendingToAll(
+  BuildContext context,
+  List<Machine> machines,
+  List<Phone> phones,
+  List<LocalFile> files,
+) async {
+  final model = AppScope.of(context).files;
+  final messenger = ScaffoldMessenger.of(context);
+  final later = [
+    for (final m in machines)
+      if (!m.filesReady) m,
+  ];
+  final names = [
+    for (final m in machines) m.alias,
+    for (final p in phones) p.name,
+  ];
+  final sends = <(List<String>, Future<void> Function())>[
+    for (final m in machines)
+      if (m.filesReady) ([m.alias], () => model.send(m, files)),
+    // Together: the files go to the machine that sends them on once.
+    if (later.isNotEmpty)
+      ([for (final m in later) m.alias], () => model.sendLater(later, files)),
+    for (final p in phones) ([p.name], () => model.sendToPhone(p, files)),
+  ];
+  final refused = <String>[];
+  Object? why;
+  for (final (to, send) in sends) {
+    try {
+      await send();
+    } catch (e) {
+      refused.addAll(to);
+      why ??= e;
+    }
+  }
+  final started = names.length - refused.length;
+  showMessageOn(
+    messenger,
+    [
+      if (started > 0)
+        'Sending to ${names.length == 1 ? names.single : countOf(started, 'machines')}',
+      if (why != null)
+        names.length == 1
+            ? errorText(why)
+            : 'Not sent to ${refused.join(', ')}: ${errorText(why)}',
+    ].join('. '),
+  );
+}
+
 /// Picks files and sends them to [machine]; says why instead when it cannot take them. True when a transfer started.
 Future<bool> sendFilesTo(BuildContext context, Machine machine) async {
   final toPhone = machine.phone != null; // a closed phone gets them later
-  if (!toPhone && !machine.filesReady) {
+  final models = AppScope.of(context);
+  final later = machine.canReceiveLater && models.machines.canHold;
+  if (!toPhone && !machine.filesReady && !later) {
     await showWhyBlocked(context, machine, files: true);
     return false;
   }
   try {
-    final files = await AppScope.of(context).files.pick();
+    final files = await pickFiles(context);
     if (files.isEmpty || !context.mounted) return false;
+    if (!toPhone && !machine.filesReady) {
+      // The sheet says what keeps them until the machine is back.
+      await chooseMachineAndSend(context, files, chosen: machine.id);
+      return false;
+    }
     if (toPhone) {
       await startSendingToPhone(
         context,
@@ -147,7 +207,7 @@ class WhyBlocked extends StatelessWidget {
     return ReasonCard(
       icon: switch (why) {
         Blocked.offline => Icons.cloud_off,
-        Blocked.notSetUp => Icons.system_update_alt,
+        Blocked.starting => Icons.hourglass_empty,
         _ => Icons.lock_outline,
       },
       title: text.title,
@@ -169,12 +229,15 @@ Future<void> showWhyBlocked(
   BuildContext context,
   Machine machine, {
   required bool files,
-}) => showSheet<void>(
+}) => showReason(context, WhyBlocked(machine: machine, files: files));
+
+/// A sheet with [card], which says why something cannot be done.
+Future<void> showReason(BuildContext context, Widget card) => showSheet<void>(
   context,
   builder: (sheet) => SafeArea(
     child: Padding(
       padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x6),
-      child: WhyBlocked(machine: machine, files: files),
+      child: card,
     ),
   ),
 );
@@ -196,14 +259,19 @@ Future<void> runMachineAction(
       await showBrowserSheet(context, machine);
     case MachineAction.files:
       await sendFilesTo(context, machine);
+    case MachineAction.share:
+      await shareNew(context, machine: machine);
     case MachineAction.details:
       await showMachineDetails(context, machine);
     case MachineAction.rename:
       await showRenameMachine(context, machine);
     case MachineAction.changeIcon:
       await showMachineIconSheet(context, machine);
-    case MachineAction.copyName:
-      final name = machine.dnsName ?? machine.address;
-      if (name != null) copyText(context, name, 'name');
+    case MachineAction.copyAddress:
+      copyText(context, machine.dnsName!, 'address');
+    case MachineAction.copyComputerIp:
+      copyText(context, machine.localAddress!, 'computer IP');
+    case MachineAction.copyPhoneIp:
+      copyText(context, machine.address!, 'phone IP');
   }
 }

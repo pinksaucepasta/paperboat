@@ -110,7 +110,7 @@ func TestPrivateGrantTransportCauseIsPrivateAndRecovers(t *testing.T) {
 		if calls == 1 {
 			return nil, cause
 		}
-		return response(http.StatusForbidden, `{"schema":"paperboat.preview-tunnel/v1","kind":"private_access_authorization","allowed":false,"reason":"denied"}`), nil
+		return response(http.StatusForbidden, `{"schema":"paperboat.tunnel/v1","kind":"private_access_authorization","allowed":false,"reason":"denied"}`), nil
 	})
 	client.controlFailure = func(_ context.Context, _, _ string, err error) {
 		failures++

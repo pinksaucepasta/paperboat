@@ -25,7 +25,7 @@ func updatePolicyRecoveryCommand(command *cobra.Command) bool {
 	path := strings.Fields(command.CommandPath())
 	if len(path) > 1 {
 		switch path[1] {
-		case "update", "login", "logout", "auth", "switch", "doctor", "diagnostics", "version", "help", "completion", "daemon", "install", "uninstall", "__service":
+		case "update", "login", "logout", "switch", "doctor", "diagnostics", "version", "help", "completion", "daemon", "install", "uninstall", "__service":
 			return true
 		}
 		if strings.HasPrefix(path[1], "__") {

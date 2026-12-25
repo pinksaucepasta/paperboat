@@ -43,6 +43,9 @@ func explainMachineVersionSkew(ctx context.Context, client machineVersionReader,
 	}
 	if skew := machineVersionSkew(ctx, client, machine); skew != nil {
 		skew.cause = err
+		if refused {
+			skew.message += " (" + remote.Code + ")" // the version is only the likely cause
+		}
 		return skew
 	}
 	return err

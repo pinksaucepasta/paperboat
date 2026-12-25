@@ -52,7 +52,6 @@ void main() {
         studio.version!,
         studio.workspaceRoot!,
         studio.id,
-        studio.publicIdentityKey!,
       ]) {
         final row = copyRow(value);
         await reach(tester, row);

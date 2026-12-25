@@ -1,6 +1,7 @@
 """main_commit.py against real git repositories: only a commit that origin/main holds, fetched now, passes."""
 import importlib.util
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -123,9 +124,9 @@ class RequireTest(unittest.TestCase):
         (tools / 'go').write_text('#!/bin/sh\nif [ "$1" = list ]; then echo "%s"; exit 0; fi\necho "$@" >> "%s"\n'
                                   'while [ "$1" != -o ]; do shift; done\n: > "$2"\n' % (self.clone / 'relay' / 'tailscale-module', built))
         (tools / 'go').chmod(0o755)
+        images = {part: f'example.test/{part}:1@sha256:{digit * 64}' for part, digit in (('server', 'a'), ('edge', 'b'), ('relay', 'c'), ('caddy', 'd'), ('server-ee', 'e'), ('console', 'f'), ('admin', '1'))}
         env = dict(ENV, PATH=f'{tools}{os.pathsep}{ENV["PATH"]}', PAPERBOAT_SELFHOST_ADDRESS_URL='https://api.example.test/selfhost/address',
-                   PAPERBOAT_SELFHOST_RELAY_IMAGE='example.test/relay:1', PAPERBOAT_SELFHOST_EDGE_IMAGE='example.test/edge:1',
-                   PAPERBOAT_SELFHOST_SERVER_IMAGE='example.test/server:1', PAPERBOAT_SELFHOST_PROXY_IMAGE='example.test/caddy:2', PAPERBOAT_SELFHOST_RELEASE_URL='https://releases.example.test/tuf')
+                   PAPERBOAT_SELFHOST_IMAGES='\n'.join(f'{part} {image}' for part, image in images.items()), PAPERBOAT_SELFHOST_RELEASE_URL='https://releases.example.test/tuf')
         output = self.clone / '.build' / 'selfhost'
 
         def package():
@@ -134,8 +135,17 @@ class RequireTest(unittest.TestCase):
         done = package()
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn('-X main.commit=' + git(self.clone, 'rev-parse', 'HEAD') + ' ', built.read_text())
+        # The images are in the package itself, so the package's signature covers their content.
+        listed = tarfile.open(output / 'paperboat-selfhost-linux-amd64.tar.gz').extractfile('images.json').read()
+        self.assertEqual(json.loads(listed), {'version': '2026.01.02.3', 'images': images})
         shutil.rmtree(output)
         built.unlink()
+        good = env['PAPERBOAT_SELFHOST_IMAGES']
+        for bad in (good.replace('@sha256:' + 'a' * 64, ''), good.replace('a' * 64, 'a' * 63), good.replace('caddy ', 'proxy '), good + '\nserver example.test/other@sha256:' + 'e' * 64,
+                    good.replace('example.test/edge', 'example.test/"edge')):
+            env['PAPERBOAT_SELFHOST_IMAGES'] = bad
+            self.assertEqual((package().returncode, built.exists(), output.exists()), (2, False, False), bad)
+        env['PAPERBOAT_SELFHOST_IMAGES'] = good
 
         (self.clone / 'helper' / 'untracked.go').write_text('package main\n')
         done = package()

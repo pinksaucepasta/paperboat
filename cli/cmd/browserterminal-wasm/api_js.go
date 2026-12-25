@@ -75,7 +75,7 @@ func apiConnect(_ js.Value, args []js.Value) any {
 		zero(identity.PrivateKey)
 		return errorObject("connection_failed", "The encrypted connection could not be started.")
 	}
-	connection := &browserTerminal{id: id, identity: identity, callback: args[2], config: config, writes: newTerminalWriterQueue(), fileRequests: make(map[string]chan protocol.Frame), calls: make(map[string]pendingCall), machineRanges: make(map[uint32]*machineRange), fileDone: make(chan struct{})}
+	connection := &browserTerminal{id: id, identity: identity, callback: args[2], config: config, writes: newTerminalWriterQueue(), fileRequests: make(map[string]chan protocol.Frame), calls: make(map[string]pendingCall), machineRanges: make(map[uint32]*machineRange), uploadWrites: make(chan terminalWrite), fileDone: make(chan struct{})}
 	browserRuntime.Lock()
 	browserRuntime.connections[id] = connection
 	browserRuntime.Unlock()
@@ -119,7 +119,7 @@ func apiResize(_ js.Value, args []js.Value) any {
 	return nil
 }
 
-// apiActivity tells the machine this window is now the one in use (it gained focus): the PTY size follows the
+// apiActivity tells the machine this window is now the one in use (it was clicked): the PTY size follows the
 // window that was last active (F3-17). Typing counts too; this covers focusing without typing.
 func apiActivity(_ js.Value, args []js.Value) any {
 	if len(args) != 1 {

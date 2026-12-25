@@ -1,5 +1,6 @@
 import "server-only"
 import { withDeadline } from "@/lib/deadline"
+import { maintenanceFrom } from "@/lib/maintenance"
 
 /** Session cookies are issued by the control plane; the console only relays them. */
 export const sessionCookieNames = ["__Host-pb-session", "pb-dev-session"] as const
@@ -58,6 +59,13 @@ export function isSameOrigin(request: Request): boolean {
   return request.headers.get("origin") === consoleOrigin()
 }
 
+/** The page a sign-in waits on while the server is in maintenance; `returnTo` is where it goes on to. */
+export function maintenancePage(returnTo?: string): Response {
+  const url = new URL("/auth/maintenance", consoleOrigin())
+  if (returnTo) url.searchParams.set("return_to", returnTo)
+  return new Response(null, { status: 303, headers: { location: url.toString(), "cache-control": "no-store" } })
+}
+
 export function relayCookies(from: Response, to: Response): void {
   for (const cookie of from.headers.getSetCookie()) to.headers.append("set-cookie", cookie)
 }
@@ -81,19 +89,26 @@ export function cookieAttributes(path: string, maxAge: number): string {
   return `Path=${path}; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`
 }
 
+export class RefusedByMaintenance extends Error {
+  constructor(readonly answer: Response) {
+    super("the server is in maintenance")
+  }
+}
+
 export type CsrfCredentials = { cookie: string; token: string; issued?: Response }
 
 /**
  * Resolves the double-submit CSRF token for an unsafe request. The browser never reads it;
  * the console attaches it only after its own same-origin check. A missing token is reissued
  * by the control plane, and `issued` carries the cookie the browser must store. Returns
- * undefined only when the session is gone; other failures throw.
+ * undefined only when the session is gone; other failures throw (maintenance with the server's own answer).
  */
 export async function csrfCredentials(cookie: string): Promise<CsrfCredentials | undefined> {
   const existing = readCsrfCookie(cookie)
   if (existing) return { cookie, token: existing }
   const issued = await controlPlaneFetch("/v1/auth/csrf", { headers: { cookie } })
   if (issued.status === 401) return
+  if (await maintenanceFrom(issued)) throw new RefusedByMaintenance(issued)
   if (!issued.ok) throw new Error(`CSRF token unavailable (${issued.status})`)
   const body = (await issued.json()) as { data?: { csrf_token?: string } }
   const token = body.data?.csrf_token

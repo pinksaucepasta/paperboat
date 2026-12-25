@@ -28,6 +28,9 @@ func TestNextChannelLifecycle(t *testing.T) {
 		}
 		versions := map[string]string{}
 		for name, info := range targets.Signed.Targets {
+			if isVersionTarget(name) {
+				continue
+			}
 			if isSelfhostTarget(name) {
 				versions[name] = selfhostTargetPattern.FindStringSubmatch(name)[1]
 				continue
@@ -81,7 +84,7 @@ func TestNextChannelLifecycle(t *testing.T) {
 		if err := publishTestChannel(t, repository, version, channel); err != nil {
 			return err
 		}
-		return addSelfhost(repository, version, bundles, channel)
+		return addTestSelfhost(t, repository, version, bundles, channel)
 	}
 
 	if err := release("2026.12.01.1", "stable"); err != nil {
@@ -116,6 +119,27 @@ func TestNextChannelLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect("next caught up again", map[string]string{"stable": "2026.12.04.1", "selfhost-stable": "2026.12.04.1"})
+
+	// A quarantined release is withdrawn for good: every later index names it.
+	if err := mutateRollout(repository, "quarantine", 1<<41, 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, version := range []string{"2026.12.05.1", "2026.12.06.1"} {
+		if err := release(version, "stable"); err != nil {
+			t.Fatal(err)
+		}
+		targets, err := metadata.Targets().FromFile(filepath.Join(repository, "metadata", "targets.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		custom, err := decodeAndValidateAssetTargetCustom(*targets.Signed.Targets["pb-linux-amd64"].Custom, time.Now().UTC())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if index := custom.ReleaseIndex; index.Permits("2026.12.04.1") || !index.Permits("2026.12.02.1") || !index.Permits(version) || len(index.RevokedVersions) != 1 {
+			t.Fatalf("release %s withdraws %v", version, index.RevokedVersions)
+		}
+	}
 }
 
 // rollout re-signs the deployment policy of every pb target, of both channels.

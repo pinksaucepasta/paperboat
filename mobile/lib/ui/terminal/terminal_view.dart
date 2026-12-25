@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../core/models.dart';
 import '../../state/settings.dart';
 import 'terminal_prefs.dart';
+import 'terminal_search.dart';
 import 'terminal_themes.dart';
 
 /// View-local calls on the native terminal (CONTRACT.md "Native terminal view").
@@ -31,6 +32,13 @@ abstract class TerminalSurfaceController {
 
   /// Text typed on the extra-keys row; the latch applies to it like to the keyboard's.
   Future<void> sendText(String text);
+
+  /// Pastes [text] as one paste, then Enter when [enter].
+  Future<void> submit(String text, {required bool enter});
+
+  /// Marks a match of [text] on the screen or in its scrollback and scrolls to it: with a step of 0 the newest, 1 the
+  /// next older, -1 the next newer. Empty text ends the search.
+  Future<TerminalMatches> search(String text, int step);
 
   /// The web links on the screen and in its scrollback, newest first, each once.
   Future<List<String>> links();
@@ -209,6 +217,22 @@ class _ChannelController implements TerminalSurfaceController {
   @override
   Future<void> sendText(String text) =>
       _channel.invokeMethod<void>('sendText', {'text': text});
+
+  @override
+  Future<void> submit(String text, {required bool enter}) =>
+      _channel.invokeMethod<void>('submit', {'text': text, 'enter': enter});
+
+  @override
+  Future<TerminalMatches> search(String text, int step) async {
+    final reply = await _channel.invokeMapMethod<String, Object?>('search', {
+      'text': text,
+      'step': step,
+    });
+    return (
+      total: reply?['total'] as int? ?? 0,
+      index: reply?['index'] as int? ?? -1,
+    );
+  }
 
   @override
   Future<List<String>> links() async {

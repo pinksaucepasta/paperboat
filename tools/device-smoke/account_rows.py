@@ -133,8 +133,6 @@ def check_vault_reset(check, platform):
         ok(device.pb('env', 'set', key, '--value-stdin', stdin=value), 'pb env set')
         state['names'], state['epoch'] = inventory()
         need(key in state['names'], 'the value is not listed: %s' % state['names'])
-        account = rd.json_data(device.pb('auth', 'status', '--json'))['account']['id']
-        state['confirm'] = 'RESET ENV ' + account
         state['recovery'] = device.write('reset-input.txt', 'x') + '.' + secrets.token_hex(4) + '.recovery'
     if 'recovery' not in state:
         return
@@ -147,11 +145,8 @@ def check_vault_reset(check, platform):
         state['locked'] = True
     with steps.step('without-the-exact-confirmation-nothing-changes'):
         need(state.get('locked'), 'the vault was not locked')
-        wrong = {'no --confirm': (), 'another account': ('--confirm', 'RESET ENV account_wrong'),
-                 'lower case': ('--confirm', state['confirm'].replace('RESET ENV', 'reset env')), 'the words alone': ('--confirm', 'RESET ENV')}
-        for what, confirm in wrong.items():
-            done = refused(reset(*confirm), 'reset with ' + what, '--confirm must exactly match')
-            need(new not in done.text, 'the refusal shows the password')
+        done = refused(reset(), 'reset without --yes', '--yes')
+        need(new not in done.text, 'the refusal shows the password')
         locked()  # still locked
         need(unlock(new).code != 0, 'the new password of a refused reset unlocks')
         ok(unlock(old), 'pb env unlock with the old password after the refused resets')
@@ -159,7 +154,7 @@ def check_vault_reset(check, platform):
         lock()
     with steps.step('reset-while-locked'):
         locked()
-        ok(reset('--confirm', state['confirm']), 'pb env reset on the locked vault')
+        ok(reset('--yes'), 'pb env reset on the locked vault')
         state['reset'] = True
         s.password = new
     with steps.step('personal-values-deleted-new-keys'):

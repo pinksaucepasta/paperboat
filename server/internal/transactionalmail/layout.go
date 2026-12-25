@@ -55,7 +55,7 @@ func Compose(policy config.TransactionalMail, to, subject string, c Content) Mes
 		host = u.Host
 	}
 	footer := "Paperboat · " + host
-	return Message{From: policy.From, To: []string{to}, Subject: subject, HTML: renderHTML(site, footer, subject, c), Text: renderText(footer, c)}
+	return Message{To: []string{to}, Subject: subject, HTML: renderHTML(site, footer, subject, c), Text: renderText(footer, c)}
 }
 
 // lockup is the mark as table cells (an image would be blocked or invisible in dark mode) beside the lowercase wordmark.

@@ -9,11 +9,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/admission"
 	"github.com/pinksaucepasta/paperboat/server/internal/inspectaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
 // RoleInspector marks a console inspector channel (F17): the browser reaches
-// the inspector of the machine that serves a preview or tunnel over the same E2E browser transport as a
+// the inspector of the machine that serves a tunnel over the same E2E browser transport as a
 // terminal, admitted by one inspector credential instead of a terminal session.
 const RoleInspector = "inspector"
 
@@ -24,7 +25,7 @@ type InspectorAuthorizer interface {
 }
 
 // IssueInspector issues a single-use ticket bound to the user, their browser
-// session and key, one live inspector credential and the machine that serves its preview or tunnel.
+// session and key, one live inspector credential and the machine that serves its tunnel.
 func (g *Gateway) IssueInspector(ctx context.Context, userID, browserSessionID, credentialID, origin, browserPublicKeySHA256 string) (Ticket, string, Decision, error) {
 	return g.issue(ctx, Ticket{UserID: userID, BrowserSessionID: browserSessionID, InspectorCredentialID: credentialID, Role: RoleInspector, Origin: origin, BrowserPublicKeySHA256: browserPublicKeySHA256})
 }
@@ -37,7 +38,7 @@ func (a MachineAuthorizer) ResolveInspector(ctx context.Context, userID, credent
 	}
 	credential, err := a.Inspector.ResolveBrowserCredential(ctx, userID, credentialID)
 	if err != nil {
-		if inspectaccess.IsExactExpectedRejection(err) {
+		if err != teams.ErrSSORequired && inspectaccess.IsExactExpectedRejection(err) {
 			return Decision{}, ErrForbidden
 		}
 		return Decision{}, err

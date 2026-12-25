@@ -15,10 +15,11 @@ import (
 // delivery. Prior art: nginx binary upgrade and Envoy hot restart pass listening sockets, not TLS
 // state; a certificate cache that the replacement cannot rebuild must be passed explicitly.
 
-// ExportedCertificate is one active certificate carried across a handover.
+// ExportedCertificate is one certificate carried across a handover.
 type ExportedCertificate struct {
 	Binding Binding
 	Bundle  Bundle
+	Ready   bool // staged, and the server has not activated it yet: that action may reach the replacement
 }
 
 // ImportReport counts an import's outcome by reason only; it never names a hostname or key.
@@ -27,7 +28,7 @@ type ImportReport struct {
 	Dropped  map[string]int
 }
 
-// ExportEncoded returns the active, unexpired certificates as opaque JSON records for the handover
+// ExportEncoded returns the active and the ready, unexpired certificates as opaque JSON records for the handover
 // socket. The records hold private keys: the caller sends them and wipes them (WipeEncoded).
 func (r *Registry) ExportEncoded() ([][]byte, error) {
 	now := r.now().UTC()
@@ -38,7 +39,7 @@ func (r *Registry) ExportEncoded() ([][]byte, error) {
 	}
 	var records [][]byte
 	for _, e := range r.entries {
-		if e.state != StateActive || !e.notAfter.After(now) {
+		if e.state != StateActive && e.state != StateReady || !e.notAfter.After(now) {
 			continue
 		}
 		record, err := encodeEntry(e)
@@ -64,13 +65,13 @@ func encodeEntry(e *entry) ([]byte, error) {
 	}
 	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
 	clear(keyDER)
-	record, err := json.Marshal(ExportedCertificate{Binding: e.binding, Bundle: Bundle{CertificatePEM: chain, PrivateKeyPEM: keyPEM, Issuer: e.issuer, NotBefore: e.notBefore, NotAfter: e.notAfter}})
+	record, err := json.Marshal(ExportedCertificate{Binding: e.binding, Bundle: Bundle{CertificatePEM: chain, PrivateKeyPEM: keyPEM, Issuer: e.issuer, NotBefore: e.notBefore, NotAfter: e.notAfter}, Ready: e.state == StateReady})
 	clear(keyPEM)
 	clear(chain)
 	return record, err
 }
 
-// ImportEncoded stages, readies and activates handed-over certificates through the registry's own
+// ImportEncoded stages, readies and (those that were active) activates handed-over certificates through the registry's own
 // checks (chain and key match, hostname, lifetime, generation fences) and only for this node and
 // epoch. A record that fails any check is dropped and counted; the import never fails the start.
 // The records are wiped before it returns.
@@ -102,7 +103,12 @@ func (r *Registry) importOne(ctx context.Context, nodeID, epoch string, item Exp
 	for _, step := range []func() error{
 		func() error { return r.stage(ctx, item.Binding, item.Bundle, nil) },
 		func() error { return r.markReady(ctx, item.Binding, nil) },
-		func() error { return r.activate(ctx, item.Binding, nil) },
+		func() error {
+			if item.Ready {
+				return nil
+			}
+			return r.activate(ctx, item.Binding, nil)
+		},
 	} {
 		if err := step(); err != nil {
 			return importDropReason(err)

@@ -79,7 +79,7 @@ func (v PasswordVault) prepareRecordReplacement(ctx context.Context, previous, n
 			return out, err
 		}
 		liveBytes += ciphertextBytes
-		if len(names) > env.MaximumVariables || liveBytes > 256<<10 {
+		if liveBytes > env.MaximumScopeBytes {
 			return out, env.ErrInvalid
 		}
 		out.DocumentIDs = append(out.DocumentIDs, state.DocumentID)

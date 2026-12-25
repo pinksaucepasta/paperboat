@@ -7,12 +7,14 @@ import '../core/files_models.dart';
 import 'errors.dart' as errors;
 import 'machines_model.dart';
 
-/// One machine's Inbox as the console lists it: the newest files, narrowed by a search.
-class RemoteInboxModel extends ChangeNotifier {
-  RemoteInboxModel(this._core, this.machineId);
+/// One listing with ticks: a machine's Inbox as the console lists it (the newest files, narrowed by a search), one
+/// folder in it ([folderId]), or a folder received on this phone ([machineId] null).
+class ListingModel extends ChangeNotifier {
+  ListingModel(this._core, this.machineId, {this.folderId});
 
   final Core _core;
-  final String machineId;
+  final String? machineId;
+  final String? folderId;
 
   /// The core ends a listing at 30 s; this is the app's own backstop, so no call that never returns leaves the rows loading.
   static const loadTimeout = Duration(seconds: 45);
@@ -23,10 +25,23 @@ class RemoteInboxModel extends ChangeNotifier {
   String errorCode = '';
   String query = '';
 
-  /// The files picked for a delete.
+  /// The files and folders picked to share, send or delete together.
   final selected = <String>{};
   int _load = 0;
   bool _busy = false;
+
+  Future<RemoteInbox> _list() async {
+    final machine = machineId, folder = folderId;
+    if (machine == null) {
+      final files = await _core.inboxFolder(folder!);
+      return RemoteInbox([
+        for (final f in files) RemoteFile.received(f),
+      ], total: files.length);
+    }
+    return folder == null
+        ? _core.machineInbox(machine, q: query)
+        : _core.machineInboxFolder(machine, folder);
+  }
 
   Future<void> load({String? query}) async {
     // The screen's poll or a Retry while a load is out would only restart that load's clock, and a call that never
@@ -36,9 +51,7 @@ class RemoteInboxModel extends ChangeNotifier {
     final mine = ++_load;
     _busy = true;
     try {
-      final list = await _core
-          .machineInbox(machineId, q: this.query)
-          .timeout(loadTimeout);
+      final list = await _list().timeout(loadTimeout);
       if (mine != _load) return;
       inbox = list;
       selected.retainAll({for (final f in list.items) f.id});
@@ -67,8 +80,29 @@ class RemoteInboxModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<DeleteResult> _deleteHere(List<String> ids) async {
+    final deleted = <String>[];
+    final failed = <({String id, String code, String message})>[];
+    for (final id in ids) {
+      try {
+        await _core.inboxDelete(id);
+        deleted.add(id);
+      } catch (e) {
+        failed.add((
+          id: id,
+          code: errors.errorCode(e),
+          message: errors.errorText(e),
+        ));
+      }
+    }
+    return DeleteResult(deleted, failed);
+  }
+
   Future<DeleteResult> delete(List<String> ids) async {
-    final result = await _core.machineInboxDelete(machineId, ids);
+    final machine = machineId;
+    final result = machine == null
+        ? await _deleteHere(ids)
+        : await _core.machineInboxDelete(machine, ids);
     final gone = result.deleted.toSet();
     selected.removeAll(gone);
     inbox = RemoteInbox(
@@ -78,6 +112,7 @@ class RemoteInboxModel extends ChangeNotifier {
       ],
       total: inbox.total - gone.length,
       truncated: inbox.truncated,
+      leftOut: inbox.leftOut,
     );
     notifyListeners();
     return result;

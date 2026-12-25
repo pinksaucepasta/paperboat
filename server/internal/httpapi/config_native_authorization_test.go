@@ -43,11 +43,11 @@ func TestConfigNativeRepositoryAndConsentAuthorization(t *testing.T) {
 	}
 	cfg := config.Default()
 	writer := audit.NewWriter(store)
-	accounts := auth.NewService(store, writer, testauth.FakeWorkOSVerifier{}, []string{"config-native-session"}, true, "https://login.example.test")
+	accounts := auth.NewService(store, writer, testauth.FakeSignInVerifier{}, []string{"config-native-session"}, true, "https://login.example.test")
 	cliAuth := auth.NewDeviceService(store, writer, cfg.CLIAuth, []string{"config-native-machine"})
 	cliAuth.ConfigureAuthorizationEncryptionKey("test-device-recovery-key")
 	assignments := controlplane.NewConfigAssignmentService(store, writer, "native-warning")
-	router := authTestOriginHandler{next: NewRouter(Options{Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: accounts, DeviceAuth: cliAuth, ConfigAssignments: assignments, ConfigRepositoryAccess: controlplane.NewConfigRepositoryAccessService(store, nil, controlplane.ConfigRepositoryAccessIssuerFuncs{Issue: func(context.Context, string, string, string) (controlplane.ScopedRepositoryCredential, error) {
+	router := authTestOriginHandler{next: NewRouter(Options{Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: accounts, DeviceAuth: cliAuth, ConfigAssignments: assignments, ConfigRepositoryAccess: controlplane.NewConfigRepositoryAccessService(store, nil, controlplane.ConfigRepositoryAccessIssuerFuncs{Issue: func(context.Context, string, string, string, string) (controlplane.ScopedRepositoryCredential, error) {
 		return controlplane.ScopedRepositoryCredential{Token: "private-provider-fixture", ExpiresAt: time.Now().Add(time.Hour)}, nil
 	}}, "")})}
 	suffix := fmt.Sprint(time.Now().UnixNano())
@@ -133,7 +133,7 @@ func TestConfigNativeRepositoryAndConsentAuthorization(t *testing.T) {
 	body := map[string]any{"warning_revision": "native-warning", "expected_version": assignment.Version}
 	call(readToken, nil, path, body, http.StatusForbidden)
 	call("", ownerCookies, path, body, http.StatusForbidden)
-	call(otherToken, nil, path, body, http.StatusBadRequest)
+	call(otherToken, nil, path, body, http.StatusNotFound)
 	call(ownerToken, nil, path, map[string]any{"warning_revision": "wrong-warning", "expected_version": assignment.Version}, http.StatusConflict)
 	call(ownerToken, nil, path, body, http.StatusOK)
 	call(ownerToken, nil, path, body, http.StatusConflict)

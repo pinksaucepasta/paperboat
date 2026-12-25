@@ -73,7 +73,7 @@ VALUES ($1,$2,$3,$4,$5,'exact','dns-challenge://test','stable.example.test','gen
 	if err != nil || !facts.EdgeReady || facts.HostConnected || facts.EngineServed {
 		t.Fatalf("a tunnel whose agent holds no carrier is reported connected: %+v err=%v", facts, err)
 	}
-	exec(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,preview_session_id,admission,expires_at,active) SELECT $1,m.id,m.user_id,m.installation_generation,1,'process_health',1,$2,$3,m.public_identity_key,1,$4,$4,'{}',$5::timestamptz+interval '1 hour',true FROM paperboat.user_machines m WHERE m.id=$6`, carrierRoute, node, epoch, session, now, host)
+	exec(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,lease_session_id,admission,expires_at,active) SELECT $1,m.id,m.user_id,m.installation_generation,1,'process_health',1,$2,$3,m.public_identity_key,1,$4,$4,'{}',$5::timestamptz+interval '1 hour',true FROM paperboat.user_machines m WHERE m.id=$6`, carrierRoute, node, epoch, session, now, host)
 	// An unexpired attachment whose carrier the edge does not see is a stopped host, not a connected one.
 	facts, err = f.repository.HealthFacts(ctx, account, tunnel, now.Add(5*time.Second))
 	if err != nil || facts.HostConnected {
@@ -86,6 +86,7 @@ VALUES ($1,$2,$3,$4,$5,'exact','dns-challenge://test','stable.example.test','gen
 	if view := explainHealth(HealthView{OverallCode: "ready"}, facts); view.OverallCode != "ready" {
 		t.Fatalf("a carrier blip turns a ready tunnel into %s", view.OverallCode)
 	}
+	exec(`UPDATE paperboat.user_machines SET online=true,state='online' WHERE id=$1`, host)
 	served := facts
 	served.EngineServed = true
 	if view := explainHealth(HealthView{OverallCode: "tunnel_pending"}, served); view.OverallCode == "connector_offline" {
@@ -104,6 +105,15 @@ VALUES ($1,$2,$3,$4,$5,'exact','dns-challenge://test','stable.example.test','gen
 	if err != nil || facts.HostConnected {
 		t.Fatalf("an agent whose carrier expired still counts as online: %+v err=%v", facts, err)
 	}
+	// A carrier that is up has no deadline: when its edge dies too, the machine's own presence says whether it is there.
+	exec(`UPDATE paperboat.runtime_carrier_attachments SET expires_at='9999-01-01' WHERE route_id=$1`, carrierRoute)
+	for _, online := range []bool{true, false} {
+		exec(`UPDATE paperboat.user_machines SET online=$2,state=CASE WHEN $2 THEN 'online' ELSE 'offline' END WHERE id=$1`, host, online)
+		if facts, err = f.repository.HealthFacts(ctx, account, tunnel, now.Add(2*time.Hour)); err != nil || facts.HostConnected != online {
+			t.Fatalf("dead edge, machine online=%v: %+v err=%v", online, facts, err)
+		}
+	}
+	exec(`UPDATE paperboat.runtime_carrier_attachments SET expires_at=$2::timestamptz+interval '1 hour' WHERE route_id=$1`, carrierRoute, now)
 	exec(`INSERT INTO paperboat.endpoint_edge_assignments(route_id,endpoint_id,edge_node_id,edge_process_epoch,carrier_session_id,observed_ready,observed_at) VALUES($1,$2,$3,$4,$5,true,$6)`, route, tunnel, node, epoch, session, now)
 	facts, err = f.repository.HealthFacts(ctx, account, tunnel, now)
 	if err != nil || !facts.EngineServed {
@@ -124,7 +134,7 @@ VALUES ($1,$2,$3,$4,$5,'exact','dns-challenge://test','stable.example.test','gen
 		code string
 		want bool
 	}{{"udp_over_tcp", true}, {"", false}} {
-		if err := f.repository.RecordOriginHealth(ctx, account, host, "correlation_udp", []OriginRouteReport{{TunnelID: tunnel, RouteID: route, State: "ready", Code: report.code, ObservedAt: now}}, now); err != nil {
+		if err := f.repository.RecordOriginHealth(ctx, host, "corr_origin", []OriginRouteReport{{TunnelID: tunnel, RouteID: route, State: "ready", Code: report.code, ObservedAt: now}}, now); err != nil {
 			t.Fatal(err)
 		}
 		if facts, err = f.repository.HealthFacts(ctx, account, tunnel, now); err != nil || facts.UDPOverTCP != report.want || facts.OriginReason != "" {

@@ -9,17 +9,6 @@ import (
 	"context"
 )
 
-const countUserFavorites = `-- name: CountUserFavorites :one
-SELECT count(*) FROM user_favorites WHERE user_id = $1
-`
-
-func (q *Queries) CountUserFavorites(ctx context.Context, userID string) (int64, error) {
-	row := q.db.QueryRow(ctx, countUserFavorites, userID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const createUserFavorite = `-- name: CreateUserFavorite :execrows
 INSERT INTO user_favorites (user_id, kind, resource_id)
 VALUES ($1, $2, $3)
@@ -38,6 +27,25 @@ func (q *Queries) CreateUserFavorite(ctx context.Context, arg CreateUserFavorite
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deleteEndedUserFavorites = `-- name: DeleteEndedUserFavorites :exec
+DELETE FROM user_favorites f WHERE f.user_id = $1
+  AND NOT EXISTS (
+    SELECT 1 FROM user_machines m
+    WHERE f.kind = 'machine' AND m.id = f.resource_id AND m.deleted_at IS NULL
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM user_machine_terminal_sessions s
+    JOIN user_machines m ON m.id = s.user_machine_id
+    WHERE f.kind = 'session' AND m.id = split_part(f.resource_id, ':', 1) AND s.id = split_part(f.resource_id, ':', 2)
+      AND m.deleted_at IS NULL AND s.deleted_at IS NULL
+  )
+`
+
+func (q *Queries) DeleteEndedUserFavorites(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, deleteEndedUserFavorites, userID)
+	return err
 }
 
 const deleteUserFavorite = `-- name: DeleteUserFavorite :execrows

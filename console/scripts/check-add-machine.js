@@ -84,7 +84,10 @@
     // The first command is the POSIX one-liner; Windows has its own switch below.
     const escapedUrl = installUrl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
     const shape = new RegExp(`^curl -fsSL ${escapedUrl} \\| PB_TOKEN='[A-Za-z0-9_.-]+' (PB_NAME='[a-z0-9-]+' )?sh$`)
-    pass("the command is the published install address, piped to sh with the token in its environment", shape.test(withToken))
+    pass(
+      "the command is the published install address, piped to sh with the token in its environment",
+      shape.test(withToken),
+    )
     const token = withToken.match(/PB_TOKEN='([^']+)'/)?.[1] ?? ""
 
     // The enrollment the dialog created is waiting for a machine.
@@ -104,13 +107,22 @@
     button(dialog(), (t) => t === "Windows")?.click()
     const windowsCommand = await until(() => /^\$env:PB_TOKEN=/.test(command()) && command())
     pass("Windows shows a PowerShell command", Boolean(windowsCommand))
-    const windowsShape = new RegExp(`^\\$env:PB_TOKEN='[A-Za-z0-9_.-]+'; (\\$env:PB_NAME='[a-z0-9-]+'; )?irm ${escapedUrl} \\| iex$`)
-    pass("it is the install address with the token in the environment, run by PowerShell", windowsShape.test(windowsCommand ?? ""))
+    const windowsShape = new RegExp(
+      `^\\$env:PB_TOKEN='[A-Za-z0-9_.-]+'; (\\$env:PB_NAME='[a-z0-9-]+'; )?irm ${escapedUrl} \\| iex$`,
+    )
+    pass(
+      "it is the install address with the token in the environment, run by PowerShell",
+      windowsShape.test(windowsCommand ?? ""),
+    )
     const windowsToken = windowsCommand?.match(/PB_TOKEN='([^']+)'/)?.[1] ?? ""
     pass("it carries the same token", Boolean(windowsToken) && windowsToken === token)
     await sleep(1500)
     const kept = await get(`machine-enrollments/${posixId}`)
-    pass("choosing Windows neither replaces nor revokes the enrollment", enrollmentId === posixId && kept?.state === "awaiting_bootstrap", kept?.state ?? "")
+    pass(
+      "choosing Windows neither replaces nor revokes the enrollment",
+      enrollmentId === posixId && kept?.state === "awaiting_bootstrap",
+      kept?.state ?? "",
+    )
     button(dialog(), (t) => t === "macOS and Linux")?.click()
     const posixAgain = await until(() => /^curl -fsSL .*PB_TOKEN=/.test(command()) && command())
     pass("switching back shows a macOS and Linux command", Boolean(posixAgain))

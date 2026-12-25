@@ -21,12 +21,22 @@ import (
 // when the daemon asks for the descriptor; the command must say so, not "local service failed".
 // The refusal also carries the server's support reference, so pb shows and reports the one the server stored.
 func TestLocalAPIPeerStreamOpenReportsAnAPITokenScopeRefusal(t *testing.T) {
+	testPeerStreamRefusal(t, TokenScopeCode)
+}
+
+// So must a machine reached through a team whose SSO sign-in is due.
+func TestLocalAPIPeerStreamOpenReportsADueSSOSignIn(t *testing.T) {
+	testPeerStreamRefusal(t, api.TeamSSORequiredCode)
+}
+
+func testPeerStreamRefusal(t *testing.T, code string) {
+	t.Helper()
 	socket := filepath.Join(localAPITestDir(t), "scope.sock")
 	reference := supportref.New()
 	server, err := NewServer(ServerConfig{SocketPath: socket, OwnerUID: os.Geteuid(), OwnerGID: os.Getegid(),
 		Source: snapshotSourceFunc(func(context.Context) (Snapshot, error) { return validSnapshot(), nil }),
 		PeerStreams: peerStreamBrokerFunc(func(context.Context, Peer, PeerStreamRequest) (net.Conn, error) {
-			return nil, fmt.Errorf("issue exec descriptor: %w", &api.APIError{Status: http.StatusForbidden, Code: TokenScopeCode, Message: "raw server text", SupportReference: reference})
+			return nil, fmt.Errorf("issue exec descriptor: %w", &api.APIError{Status: http.StatusForbidden, Code: code, Message: "raw server text", SupportReference: reference})
 		})})
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +55,7 @@ func TestLocalAPIPeerStreamOpenReportsAnAPITokenScopeRefusal(t *testing.T) {
 	}
 	_, err = client.OpenPeerStream(context.Background(), request)
 	var remote *RemoteError
-	if !errors.As(err, &remote) || remote.StatusCode != http.StatusForbidden || remote.Code != TokenScopeCode || remote.Message != api.PublicMessage(TokenScopeCode) || remote.Message == "" || supportref.FromError(err) != reference {
+	if !errors.As(err, &remote) || remote.StatusCode != http.StatusForbidden || remote.Code != code || !Refusal(code) || remote.Message != api.PublicMessage(code) || remote.Message == "" || supportref.FromError(err) != reference {
 		t.Fatalf("error = %#v", err)
 	}
 }

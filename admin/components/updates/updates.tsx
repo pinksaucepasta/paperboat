@@ -1,0 +1,332 @@
+"use client"
+
+import { ArrowDownIcon, ArrowUpIcon } from "@phosphor-icons/react"
+import { useQuery } from "@tanstack/react-query"
+import { useState } from "react"
+import { ActionDialog } from "@/components/action-dialog"
+import { ErrorBlock } from "@/components/error-block"
+import { ChoiceField, optionsOf } from "@/components/fields"
+import { OneLine } from "@/components/one-line"
+import { Facts, Page, Panel } from "@/components/page"
+import type { DialogControl } from "@/components/row-menu"
+import { HoverTip } from "@/components/hover-tip"
+import { StatusDot } from "@/components/status-dot"
+import { Time } from "@/components/time"
+import { Button } from "@/components/button"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Label } from "@/components/label"
+import { operatorAction, post, useApiQuery, useCan, type Data, type Schemas } from "@/lib/api"
+import type { paths } from "@/lib/api-schema"
+import { behind, stepStates, weekdays } from "@/lib/updates"
+
+type Updates = Data<"/v1/admin/updates">
+type Run = Schemas["UpdateRun"]
+type Settings = Schemas["UpdateSettings"]
+type Check = paths["/v1/admin/updates/check"]["post"]["responses"][200]["content"]["application/json"]["data"]
+type Open = "update" | "settings"
+
+/** Updates of a server that runs its own releases from us: the version, one button for every machine, and how it went. */
+export function UpdatesPage() {
+  const admin = useCan("operate")
+  const updates = useApiQuery<Updates>(["updates"], "/v1/admin/updates", (data) =>
+    data?.run?.state === "running" ? 3000 : 60_000,
+  )
+  const [open, setOpen] = useState<Open>()
+  const data = updates.data
+  const control = { open: true, onOpenChange: () => setOpen(undefined) }
+  const running = data?.run?.state === "running"
+  const value = (of: (data: Updates) => React.ReactNode) => (data ? of(data) : <Skeleton className="my-0.5 h-4 w-32" />)
+  return (
+    <Page title="Updates">
+      {updates.isError && !data ? (
+        <ErrorBlock what="the updates" error={updates.error} retry={() => updates.refetch()} />
+      ) : (
+        <>
+          <Panel
+            title="Version"
+            action={
+              admin &&
+              data?.available &&
+              !running && (
+                <Button size="lg" onClick={() => setOpen("update")}>
+                  Update to {data.available.version}
+                </Button>
+              )
+            }
+          >
+            <Facts
+              rows={[
+                ["Running version", value((d) => <span className="font-mono text-code">{d.version}</span>)],
+                data?.available && ["New version", <NewVersion key="new" available={data.available} />],
+                data?.available && ["Released", <Time key="released" iso={data.available.published_at} relative />],
+                data?.channel === "next" && ["Channel", "next"],
+                data !== undefined && data.own_nodes_behind > 0 && ["Nodes behind", data.own_nodes_behind],
+              ]}
+            />
+          </Panel>
+          {data?.run && <RunPanel run={data.run} version={data.version} admin={admin} />}
+          <Panel
+            title="When"
+            action={
+              admin && (
+                <Button size="lg" variant="outline" disabled={!data} onClick={() => setOpen("settings")}>
+                  Change
+                </Button>
+              )
+            }
+          >
+            <Facts
+              rows={[
+                [
+                  "Automatic updates",
+                  value((d) =>
+                    d.settings.automatic
+                      ? `${weekdays[d.settings.weekday ?? 0]} at ${d.settings.hour ?? 0}:00 UTC`
+                      : "Off",
+                  ),
+                ],
+                ["Region order", value((d) => d.settings.region_order.join(", ") || "Any")],
+              ]}
+            />
+          </Panel>
+        </>
+      )}
+      {open === "update" && data?.available && <UpdateDialog {...control} version={data.available.version} />}
+      {open === "settings" && data && <SettingsDialog {...control} settings={data.settings} />}
+    </Page>
+  )
+}
+
+function NewVersion({ available }: { available: NonNullable<Updates["available"]> }) {
+  return (
+    <span className="flex items-center gap-3 whitespace-nowrap">
+      <span className="min-w-0 truncate font-mono text-code">{available.version}</span>
+      {available.notes_url && (
+        <a
+          href={available.notes_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="ml-auto shrink-0 underline underline-offset-4"
+        >
+          What is new
+        </a>
+      )}
+    </span>
+  )
+}
+
+function RunPanel({ run, version, admin }: { run: Run; version: string; admin: boolean }) {
+  const [asked, setAsked] = useState<{ title: string; path: string }>()
+  const running = run.state === "running"
+  const title = {
+    running: `Updating to ${run.version}`,
+    failed: `The update to ${run.version} stopped`,
+    done: `Updated to ${run.version}`,
+    stopped: `Stopped at ${run.version}`,
+  }[run.state]
+  const runPath = `/v1/admin/updates/${encodeURIComponent(run.run_id)}`
+  return (
+    <Panel
+      title={title}
+      action={
+        admin && (
+          <span data-full className="grid w-full auto-cols-fr grid-flow-col gap-2 sm:flex sm:w-auto">
+            {run.can_continue && (
+              <Button
+                size="lg"
+                variant="outline"
+                onClick={() => setAsked({ title: "Continue with the others", path: `${runPath}/continue` })}
+              >
+                Continue with the others
+              </Button>
+            )}
+            {run.can_retry && (
+              <Button size="lg" onClick={() => setAsked({ title: "Try again", path: `${runPath}/retry` })}>
+                Try again
+              </Button>
+            )}
+          </span>
+        )
+      }
+    >
+      <ul className="border-t border-divider" data-update-steps>
+        {run.steps.map((step, index) => (
+          <li key={index} className="flex min-h-12 items-center gap-3 border-b border-divider py-2 text-sm">
+            <span className="flex min-w-0 flex-1 items-center gap-2">
+              <span className="max-w-full shrink-0 truncate font-medium">{step.name}</span>
+              <HoverTip
+                label={stepStates[step.state]}
+                content={
+                  <StatusDot
+                    online={step.state === "updated"}
+                    warn={step.state === "running"}
+                    bad={step.state === "failed"}
+                    letters="mixed"
+                  />
+                }
+              />
+              {step.message && <OneLine className="text-xs text-muted-foreground">{step.message}</OneLine>}
+            </span>
+            {step.version && (
+              <span className="hidden font-mono text-xs text-muted-foreground sm:inline">{step.version}</span>
+            )}
+            {step.state !== "updated" && step.state !== "waiting" && (
+              <span className="shrink-0 text-muted-foreground">{stepStates[step.state]}</span>
+            )}
+            {admin && !running && behind(step, version) && (
+              <Button
+                variant="outline"
+                onClick={() =>
+                  setAsked({
+                    title: `Update ${step.name}`,
+                    path: `/v1/admin/updates/regions/${encodeURIComponent(step.region!)}`,
+                  })
+                }
+              >
+                Update
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {asked && (
+        <ActionDialog
+          open
+          onOpenChange={() => setAsked(undefined)}
+          title={`${asked.title}?`}
+          target="updates"
+          submitLabel={asked.title}
+          run={(h) => operatorAction("POST", asked.path, h)}
+        />
+      )}
+    </Panel>
+  )
+}
+
+/** Asks the server whether the update can start before offering to start it. */
+function UpdateDialog({ version, ...control }: { version: string } & DialogControl) {
+  // gcTime 0: every opening looks again.
+  const check = useQuery({
+    queryKey: ["update-check"],
+    queryFn: () => post<Check>("/v1/admin/updates/check"),
+    gcTime: 0,
+    staleTime: Infinity,
+    retry: false,
+  })
+  const [stop, setStop] = useState(false)
+  const result = check.data
+  return (
+    <ActionDialog
+      {...control}
+      title={`Update to ${version}?`}
+      description="Every machine is updated, one after the other. Terminals keep running."
+      target="updates"
+      submitLabel={result?.short_stop ? "Update with a short stop" : "Update"}
+      valid={result?.ready === true}
+      run={(h) =>
+        operatorAction("POST", "/v1/admin/updates", h, {
+          version,
+          ...(result?.short_stop && { short_stop: true }),
+          ...(stop && { stop_after_server: true }),
+        })
+      }
+    >
+      {check.isError ? (
+        <ErrorBlock what="the check" error={check.error} retry={() => check.refetch()} />
+      ) : !result ? (
+        <Skeleton className="h-16 w-full" />
+      ) : (
+        <ul className="flex flex-col gap-1.5 text-sm">
+          {result.checks.map((each) => (
+            <li key={each.name} className="flex items-baseline gap-2">
+              <StatusDot online={each.ok} className={each.ok ? undefined : "bg-destructive"} />
+              <span className="min-w-0 wrap-anywhere">{each.message}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Label className="flex items-center gap-2 text-sm">
+        <Checkbox checked={stop} onCheckedChange={(on) => setStop(on === true)} />
+        Stop after the server, then update regions one by one
+      </Label>
+    </ActionDialog>
+  )
+}
+
+const hours = Object.fromEntries(Array.from({ length: 24 }, (_, hour) => [`${hour}`, `${hour}:00 UTC`]))
+
+function SettingsDialog({ settings, ...control }: { settings: Settings } & DialogControl) {
+  const [automatic, setAutomatic] = useState(settings.automatic ? "weekly" : "off")
+  const [weekday, setWeekday] = useState(`${settings.weekday ?? 0}`)
+  const [hour, setHour] = useState(`${settings.hour ?? 3}`)
+  const [order, setOrder] = useState(settings.region_order)
+  const move = (from: number, to: number) => {
+    const next = [...order]
+    next.splice(to, 0, ...next.splice(from, 1))
+    setOrder(next)
+  }
+  return (
+    <ActionDialog
+      {...control}
+      title="When updates run"
+      target="updates"
+      submitLabel="Save"
+      run={(h) =>
+        operatorAction("PUT", "/v1/admin/updates/settings", h, {
+          automatic: automatic === "weekly",
+          ...(automatic === "weekly" && { weekday: Number(weekday), hour: Number(hour) }),
+          region_order: order,
+        })
+      }
+    >
+      <ChoiceField
+        label="Automatic updates"
+        value={automatic}
+        onChange={setAutomatic}
+        options={optionsOf({ off: "Off", weekly: "Every week" })}
+      />
+      {automatic === "weekly" && (
+        <div className="grid grid-cols-2 gap-3">
+          <ChoiceField
+            label="Day"
+            value={weekday}
+            onChange={setWeekday}
+            options={weekdays.map((label, index) => ({ value: `${index}`, label }))}
+          />
+          <ChoiceField label="Time" value={hour} onChange={setHour} options={optionsOf(hours)} />
+        </div>
+      )}
+      {order.length > 1 && (
+        <div className="flex flex-col gap-1 text-sm">
+          <span className="font-medium">Region order</span>
+          {order.map((region, index) => (
+            <span key={region} className="flex items-center gap-2 border-b border-divider py-1">
+              <span className="min-w-0 flex-1 truncate">{region}</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-lg"
+                aria-label={`Move ${region} earlier`}
+                disabled={index === 0}
+                onClick={() => move(index, index - 1)}
+              >
+                <ArrowUpIcon />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-lg"
+                aria-label={`Move ${region} later`}
+                disabled={index === order.length - 1}
+                onClick={() => move(index, index + 1)}
+              >
+                <ArrowDownIcon />
+              </Button>
+            </span>
+          ))}
+        </div>
+      )}
+    </ActionDialog>
+  )
+}

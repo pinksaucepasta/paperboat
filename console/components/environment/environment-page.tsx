@@ -1,7 +1,7 @@
 "use client"
 
 import { environmentTabs } from "@/lib/sections"
-import { CommandBlock } from "@/components/add-machine-dialog"
+import { CommandBlock } from "@/components/command-block"
 import { EnvSettings } from "@/components/environment/env-settings"
 import { Variables } from "@/components/environment/env-variables"
 import { VaultList } from "@/components/environment/env-vaults"
@@ -24,7 +24,11 @@ export function EnvironmentPage({ tab }: { tab: "" | "vaults" | "settings" }) {
       <PageTabs
         label="Environment"
         value={tab}
-        tabs={environmentTabs.map(({ slug, title }) => ({ id: slug, title, href: slug ? `/environment/${slug}` : "/environment" }))}
+        tabs={environmentTabs.map(({ slug, title }) => ({
+          id: slug,
+          title,
+          href: slug ? `/environment/${slug}` : "/environment",
+        }))}
       />
       {tab === "" && (
         <>

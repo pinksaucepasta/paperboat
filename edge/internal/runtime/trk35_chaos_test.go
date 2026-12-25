@@ -18,7 +18,7 @@ func TestTRK35RouteWorkerLostAckRestartAndIdempotentReconcile(t *testing.T) {
 	publicKey, thumbprint := durableWorkerIdentity(t)
 	assignment := durableWorkerAssignment(publicKey, thumbprint, "route_trk35", "assignment_trk35", route.TunnelHTTPSWSS)
 	source := &workerSnapshotSource{snapshot: control.RouteSnapshot{Routes: []control.RouteAssignment{assignment}, Complete: true, Canonical: true}}
-	canonical := route.NewRegistry("", "")
+	canonical := route.NewRegistry()
 	durable, err := datacarrier.NewDurableAdmissionRegistry(datacarrier.DurableAdmissionRegistryConfig{
 		NodeID: "edge_1", ProcessEpoch: "edge_epoch_1",
 	})

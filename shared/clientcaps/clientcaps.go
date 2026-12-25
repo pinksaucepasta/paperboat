@@ -19,15 +19,14 @@ const MaxResponseBytes = 4096
 // Caps are the client-enforced product caps.
 type Caps struct {
 	// Host runtime, per machine.
-	MachineTerminals      int `json:"machine_terminals"`
-	MachineAttachments    int `json:"machine_attachments"`
-	MachinePreviewTargets int `json:"machine_preview_targets"`
+	MachineTerminals    int `json:"machine_terminals"`
+	MachineAttachments  int `json:"machine_attachments"`
+	MachineLeaseTargets int `json:"machine_tunnel_targets"`
 	// Recipe.
-	RecipeTags     int `json:"recipe_tags"`
-	RecipeReach    int `json:"recipe_reach"`
-	RecipeVaults   int `json:"recipe_vaults"`
-	RecipePreviews int `json:"recipe_previews"`
-	RecipeTunnels  int `json:"recipe_tunnels"`
+	RecipeTags    int `json:"recipe_tags"`
+	RecipeReach   int `json:"recipe_reach"`
+	RecipeVaults  int `json:"recipe_vaults"`
+	RecipeTunnels int `json:"recipe_tunnels"`
 	// Tunnel route rules.
 	RouteHeaderRules int `json:"route_header_rules"`
 	RouteRedirects   int `json:"route_redirects"`
@@ -40,8 +39,8 @@ type Caps struct {
 // Default is the built-in set: the values every client used before the server sent them.
 func Default() Caps {
 	return Caps{
-		MachineTerminals: 256, MachineAttachments: 128, MachinePreviewTargets: 20,
-		RecipeTags: 32, RecipeReach: 64, RecipeVaults: 16, RecipePreviews: 16, RecipeTunnels: 16,
+		MachineTerminals: 256, MachineAttachments: 128, MachineLeaseTargets: 20,
+		RecipeTags: 32, RecipeReach: 64, RecipeVaults: 16, RecipeTunnels: 16,
 		RouteHeaderRules: 8, RouteRedirects: 4,
 		ListDefault: 50, ListMax: 200, ListAll: 10000,
 	}
@@ -58,8 +57,8 @@ func pick(got, def int) int {
 func Merge(got Caps) Caps {
 	d := Default()
 	out := Caps{
-		MachineTerminals: pick(got.MachineTerminals, d.MachineTerminals), MachineAttachments: pick(got.MachineAttachments, d.MachineAttachments), MachinePreviewTargets: pick(got.MachinePreviewTargets, d.MachinePreviewTargets),
-		RecipeTags: pick(got.RecipeTags, d.RecipeTags), RecipeReach: pick(got.RecipeReach, d.RecipeReach), RecipeVaults: pick(got.RecipeVaults, d.RecipeVaults), RecipePreviews: pick(got.RecipePreviews, d.RecipePreviews), RecipeTunnels: pick(got.RecipeTunnels, d.RecipeTunnels),
+		MachineTerminals: pick(got.MachineTerminals, d.MachineTerminals), MachineAttachments: pick(got.MachineAttachments, d.MachineAttachments), MachineLeaseTargets: pick(got.MachineLeaseTargets, d.MachineLeaseTargets),
+		RecipeTags: pick(got.RecipeTags, d.RecipeTags), RecipeReach: pick(got.RecipeReach, d.RecipeReach), RecipeVaults: pick(got.RecipeVaults, d.RecipeVaults), RecipeTunnels: pick(got.RecipeTunnels, d.RecipeTunnels),
 		RouteHeaderRules: pick(got.RouteHeaderRules, d.RouteHeaderRules), RouteRedirects: pick(got.RouteRedirects, d.RouteRedirects),
 		ListMax: pick(got.ListMax, d.ListMax), ListAll: pick(got.ListAll, d.ListAll),
 	}

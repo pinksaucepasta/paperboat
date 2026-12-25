@@ -3,20 +3,20 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
-	"crypto/rand"
 	"testing"
 
 	env "github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 )
 
-func hostRecipient(t *testing.T, account, machine string) (layerRecipient, *ecdh.PrivateKey) {
+func hostRecipient(t *testing.T, account, machine string) (layerRecipient, hybridkemtest.Key) {
 	t.Helper()
-	private, err := ecdh.X25519().GenerateKey(rand.Reader)
+	private, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return layerRecipient{RecipientAccount: account, MachineID: machine, InstallationGeneration: 1, HostKeyGeneration: 1, HostPublic: encoded(private.PublicKey().Bytes()), FenceGeneration: 1}, private
+	return layerRecipient{RecipientAccount: account, MachineID: machine, InstallationGeneration: 1, HostKeyGeneration: 1, HostPublic: encoded(private.Public), FenceGeneration: 1}, private
 }
 
 func layerRequest(v vaultState, anchor scopeState, r layerRecipient) request {
@@ -45,7 +45,7 @@ func TestHostLayerSealsOnlyToBoundRecipientAndOpensNatively(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := env.OpenVaultScopeKey(ctx, layer, layer.Claims, private.Bytes())
+	key, err := env.OpenVaultScopeKey(ctx, layer, layer.Claims, private.Private)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,10 +64,10 @@ func TestHostLayerRefusesForgedOrUnboundRecipients(t *testing.T) {
 	e, v := initialized(t)
 	defer e.clear()
 	anchor := createAnchor(t, e, v, "personal", "personal", v.Account, "")
-	good, _ := hostRecipient(t, v.Account, "machine-one")
+	good, goodKey := hostRecipient(t, v.Account, "machine-one")
 	override := createAnchor(t, e, v, "personal", "personal", v.Account, "machine-one")
 	lowOrder := good
-	lowOrder.HostPublic = encoded(make([]byte, 32))
+	lowOrder.HostPublic = encoded(append(bytes.Clone(goodKey.Public[:hybridkem.PublicKeySize-32]), make([]byte, 32)...))
 	shortKey := good
 	shortKey.HostPublic = encoded([]byte{1, 2, 3})
 	notBase64 := good

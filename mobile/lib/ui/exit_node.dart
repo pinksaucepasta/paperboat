@@ -109,13 +109,12 @@ class _ChoicesState extends State<_Choices> {
           ),
           for (final m in nodes.machines)
             ListTile(
-              title: Text(m.alias),
-              subtitle: Row(
-                children: [
-                  StatusDot(on: m.online),
-                  const SizedBox(width: Space.x2),
-                  Text(m.online ? 'Online' : 'Offline'),
-                ],
+              title: DotName(
+                m.alias,
+                state: m.online ? 'Online' : 'Offline',
+                on: m.online,
+                letters: DotLetters.small,
+                style: Theme.of(context).textTheme.bodyLarge,
               ),
               trailing: nodes.selected?.id == m.id
                   ? const Icon(Icons.check)

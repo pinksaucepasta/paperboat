@@ -26,7 +26,10 @@ export function MyAccess({ workspace }: { workspace: string }) {
               <span className="min-w-0 flex-1 basis-48 truncate font-medium">{target}</span>
               <span className="min-w-0 flex-[2] basis-60 text-muted-foreground">
                 {actions
-                  .map(({ action, ports }) => (actionLabels[action] ?? action) + (ports ? ` (ports ${ports.replaceAll(",", ", ")})` : ""))
+                  .map(
+                    ({ action, ports }) =>
+                      (actionLabels[action] ?? action) + (ports ? ` (ports ${ports.replaceAll(",", ", ")})` : ""),
+                  )
                   .join(", ")}
               </span>
             </li>

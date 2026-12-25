@@ -13,7 +13,7 @@ import {
   type BillingWorkspace,
 } from "@/lib/billing"
 import { Row, Section } from "@/components/section"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
@@ -22,7 +22,6 @@ const kinds: Addon[] = ["sso", "scim", "sso_scim"]
 
 /** Why the add-on cannot be changed right now, when it cannot. */
 function blocked(billing: BillingWorkspace, date: (iso: string) => string): string | undefined {
-  if (!billing.can_manage) return "Only the owner and billing admins can change the add-on."
   if (billing.state !== "active" && billing.state !== "trialing")
     return "The add-on can be changed while the plan is active."
   if (billing.cancel_at_period_end) return "The plan ends at the end of this period, so the add-on can’t be changed."
@@ -54,12 +53,16 @@ export function Addons({ workspace, billing }: { workspace: Workspace; billing: 
   const charged = selected !== "" && selected !== running
   const price = selected ? addonProduct(products.data, selected, interval) : undefined
   const access = [billing.sso_addon && "SSO", billing.scim_addon && "SCIM"].filter(Boolean).join(" and ")
+  const available = (
+    <Row label="Available">
+      {access || "None"}
+      {billing.addon && billing.addon_until && ` · ${addonNames[billing.addon]} ends ${date(billing.addon_until)}`}
+    </Row>
+  )
+  if (!billing.can_manage) return <Section title="Single sign-on and directory sync">{available}</Section>
   return (
     <Section title="Single sign-on and directory sync">
-      <Row label="Available">
-        {access || "None"}
-        {billing.addon && billing.addon_until && ` · ${addonNames[billing.addon]} ends ${date(billing.addon_until)}`}
-      </Row>
+      {available}
       <div className="flex flex-wrap items-center gap-2 border-b border-divider py-3">
         {([...kinds, ""] as Addon[]).map((kind) => {
           const product = kind ? addonProduct(products.data, kind, interval) : undefined

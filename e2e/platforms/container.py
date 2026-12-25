@@ -43,7 +43,7 @@ PUBLISHED_PACKAGES = {
 
 SYSTEM_PB = '/usr/local/bin/pb'  # the machine's one pb, whoever installs it
 SUDOERS = '/etc/sudoers.d/pbe2e'
-SUDO_RETRY = 'Run `sudo pb uninstall` to finish removing Paperboat.'  # cli/cmd/pb/errors_types.go uninstallRetryHint
+SUDO_RETRY = 'Run `pb uninstall` to finish removing Paperboat.'  # cli/cmd/pb/errors_types.go uninstallRetryHint
 # The other refusal an ordinary user's uninstall meets first, at the admin socket: the exact elevated command pb
 # prints (cli/internal/adminclient Command). Either wording means: told to re-run with sudo, so do, and judge that run.
 ADMIN_RETRY = 'This needs an administrator. Run: sudo -- '
@@ -623,8 +623,7 @@ class ContainerDevice(PosixDevice):
         """The user's own removal: `pb uninstall`, with nothing stopped first. A running `pb daemon --foreground` is
         left to it: stopping that is pb's job. That daemon is never the container's PID 1 here (PID 1 is the init of
         `docker run --init`, and every daemon is started by `docker exec`)."""
-        return self.sh(f'{"sudo -n -- " if sudo else ""}{self.pb_path} uninstall --confirmation "UNINSTALL PAPERBOAT" '
-                       '--hostname "$(hostname)" --json', timeout=300)
+        return self.sh(f'{"sudo -n -- " if sudo else ""}{self.pb_path} uninstall --yes --json', timeout=300)
 
     # ---- test API
     def serve_http(self, body):

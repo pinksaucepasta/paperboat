@@ -22,7 +22,7 @@ type repeatLimiter struct {
 // repeatClass names a record by where it came from and what it says, not by its support reference or time.
 func repeatClass(category, code, severity string, fields map[string]string) string {
 	return strings.Join([]string{category, code, severity, fields["component"], fields["operation"], fields["source_function"],
-		fields["cause"], fields["outcome"], fields["errno"], fields["http_status"]}, "|")
+		fields["cause"], fields["error_message"], fields["outcome"], fields["errno"], fields["http_status"]}, "|")
 }
 
 func (l *repeatLimiter) suppress(class string, now time.Time) bool {

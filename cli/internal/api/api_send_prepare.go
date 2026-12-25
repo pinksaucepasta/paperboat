@@ -15,10 +15,12 @@ import (
 type SendPrepareRequest struct {
 	DestinationMachineID string
 	SourceMachineID      string
-	SessionID            string
-	RequestID            string
-	OperationID          string
-	BatchID              string
+	// HolderMachineID keeps the files while the destination is offline and no storage does; "" is the source.
+	HolderMachineID string
+	SessionID       string
+	RequestID       string
+	OperationID     string
+	BatchID         string
 	// SealedManifest is the file list for a teammate, SealedKeys its key sealed to each machine that may open it and
 	// WriterPublic the key that signed those; a send to an own machine has only FileCount and TotalBytes.
 	SealedManifest []byte
@@ -63,6 +65,9 @@ func (c *Client) PrepareSend(ctx context.Context, in SendPrepareRequest) (SendPr
 		"declared_bytes":         in.DeclaredBytes,
 		"file_count":             in.FileCount,
 		"total_bytes":            in.TotalBytes,
+	}
+	if in.HolderMachineID != "" {
+		body["holder_machine_id"] = in.HolderMachineID
 	}
 	if in.SealedManifest != nil {
 		body["sealed_manifest"] = in.SealedManifest

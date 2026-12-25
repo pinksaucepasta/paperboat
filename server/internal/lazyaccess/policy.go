@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
 func maxPoliciesPerEnvironment() int { return machineservices.MaxBrowserPolicies() }
@@ -120,6 +121,9 @@ WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL AND deleted_at IS NULL AND sta
 	if err != nil {
 		return Policy{}, fmt.Errorf("resolve lazy policy machine: %w", err)
 	}
+	if err = askTeam(ctx, tx, accountID, input.MachineID); err != nil {
+		return Policy{}, err
+	}
 	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,168))`, environmentID); err != nil {
 		return Policy{}, fmt.Errorf("lock lazy policy environment: %w", err)
 	}
@@ -151,13 +155,6 @@ func publishMachineServices(ctx context.Context, tx *sql.Tx, machine string) err
 }
 
 func (s *Service) create(ctx context.Context, tx *sql.Tx, accountID, environmentID string, installationGeneration int64, input UpsertRequest, now time.Time) (Policy, error) {
-	var count int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM paperboat.lazy_access_policies WHERE environment_id=$1 AND deleted_at IS NULL`, environmentID).Scan(&count); err != nil {
-		return Policy{}, fmt.Errorf("count lazy policies: %w", err)
-	}
-	if count >= maxPoliciesPerEnvironment() {
-		return Policy{}, ErrCapacity
-	}
 	id := input.ID
 	if id == "" {
 		token, err := randomToken(16)
@@ -174,6 +171,16 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, accountID, environment
 	hostname, err := machineservices.ReserveBrowserHostname(ctx, tx, input.MachineID, port, s.endpointDomain)
 	if err != nil {
 		return Policy{}, err
+	}
+	if _, err := tx.ExecContext(ctx, machineservices.EndExpiredBrowserPolicies, environmentID, hostname, maxPoliciesPerEnvironment(), now); err != nil {
+		return Policy{}, fmt.Errorf("end expired lazy policies: %w", err)
+	}
+	var count int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM paperboat.lazy_access_policies WHERE environment_id=$1 AND deleted_at IS NULL`, environmentID).Scan(&count); err != nil {
+		return Policy{}, fmt.Errorf("count lazy policies: %w", err)
+	}
+	if count >= maxPoliciesPerEnvironment() {
+		return Policy{}, ErrCapacity
 	}
 	policy := Policy{ID: id, Hostname: hostname, AccountID: accountID, MachineID: input.MachineID, InstallationGeneration: installationGeneration, Generation: 1, Target: input.Target, AccessMode: input.AccessMode, OwnershipMode: input.OwnershipMode, ExpiresAt: input.ExpiresAt.UTC()}
 	_, err = tx.ExecContext(ctx, `INSERT INTO paperboat.lazy_access_policies
@@ -233,17 +240,36 @@ WHERE p.id=$1 AND p.account_id=$2 AND p.deleted_at IS NULL AND m.user_id=$2 AND 
 	if err != nil {
 		return Policy{}, fmt.Errorf("get lazy policy: %w", err)
 	}
+	if err = askTeam(ctx, s.db.SQL(), accountID, p.MachineID); err != nil {
+		return Policy{}, err
+	}
 	return p, nil
 }
 
+// askTeam asks the account for the SSO sign-in of the team its machine is for (teams.ErrSSORequired).
+func askTeam(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, accountID, machineID string) error {
+	var due bool
+	err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.user_machines m JOIN paperboat.team_members t ON t.team_id=m.owner_team_id AND t.account_id=$1 AND t.active WHERE m.id=$2 AND NOT paperboat.team_member_sso_ok(t.team_id,$1))`, accountID, machineID).Scan(&due)
+	if err != nil {
+		return fmt.Errorf("check the sign-in of the machine's team: %w", err)
+	}
+	if due {
+		return teams.ErrSSORequired
+	}
+	return nil
+}
+
 // List returns the account's current policies, expired ones included (they stay re-approvable by ID), so a lost ID is recoverable.
+// It leaves out those of a team whose SSO sign-in is due.
 func (s *Service) List(ctx context.Context, accountID string) ([]Policy, error) {
 	if strings.TrimSpace(accountID) == "" {
 		return nil, ErrInvalid
 	}
 	rows, err := s.db.SQL().QueryContext(ctx, `SELECT p.id,p.hostname,p.account_id,p.machine_id,p.installation_generation,p.generation,p.target_scheme,p.target_address,p.access_mode,p.ownership_mode,p.expires_at
 FROM paperboat.lazy_access_policies p JOIN paperboat.user_machines m ON m.id=p.machine_id AND m.environment_id=p.environment_id
-WHERE p.account_id=$1 AND p.deleted_at IS NULL AND m.user_id=$1 AND m.installation_generation=p.installation_generation AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND m.state NOT IN ('revoked','deleted')
+WHERE p.account_id=$1 AND p.deleted_at IS NULL AND m.user_id=$1 AND NOT EXISTS(SELECT 1 FROM paperboat.team_members t WHERE t.team_id=m.owner_team_id AND t.account_id=$1 AND t.active AND NOT paperboat.team_member_sso_ok(t.team_id,$1)) AND m.installation_generation=p.installation_generation AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND m.state NOT IN ('revoked','deleted')
 ORDER BY p.created_at,p.id LIMIT $2`, accountID, maxPoliciesPerEnvironment())
 	if err != nil {
 		return nil, fmt.Errorf("list lazy policies: %w", err)
@@ -282,6 +308,9 @@ RETURNING p.machine_id`, now, id, accountID, expectedGeneration).Scan(&machine)
 	}
 	if err != nil {
 		return fmt.Errorf("delete lazy policy: %w", err)
+	}
+	if err = askTeam(ctx, tx, accountID, machine); err != nil {
+		return err
 	}
 	if err = publishMachineServices(ctx, tx, machine); err != nil {
 		return err

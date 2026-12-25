@@ -41,7 +41,7 @@ func accessRouter(t *testing.T, trusted []string) (http.Handler, *syncBuffer) {
 	logs := &syncBuffer{}
 	router := httpapi.NewRouter(httpapi.Options{
 		Config: cfg,
-		Logger: slog.New(slog.NewJSONHandler(logs, nil)),
+		Logger: slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		OverrideHandler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			r.Header.Del("Authorization")
 			r.Header.Del("X-Paperboat-Machine-Identity")

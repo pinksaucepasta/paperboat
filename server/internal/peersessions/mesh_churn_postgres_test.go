@@ -34,7 +34,7 @@ func TestOneChangeInATwoHundredMachineAccountCostsItsChangedPeersOnPostgres(t *t
 		t.Fatal(err)
 	}
 	usePolicyCache(t, service, store)
-	state, err := service.refreshMesh(ctx, account)
+	state, err := service.refreshMesh(ctx, service.store.SQL(), account)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ SELECT account_id,$2+row_number() OVER (ORDER BY r,mesh_seq),endpoint_id,'update
 		t.Fatalf("a renewal after one change took %v to build, want well under 50 ms", perBuild)
 	}
 	// What the renewals read is exactly the log's view of the account, and it carries the change.
-	state, err = service.refreshMesh(ctx, account)
+	state, err = service.refreshMesh(ctx, service.store.SQL(), account)
 	if err != nil {
 		t.Fatal(err)
 	}

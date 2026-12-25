@@ -2,6 +2,7 @@ package usermachines
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"slices"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
+	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/operationrevocation"
@@ -109,6 +111,23 @@ func TestAppDeliveryHeldForTheAccountsOnlineAppPostgres(t *testing.T) {
 	if err := f.service.SetPhoneDevice(ctx, f.account, stale, phoneID(stale), PhoneDevice{Model: "a\nb"}); !errors.Is(err, ErrInvalidPhoneDevice) {
 		t.Fatalf("a line break in a model: %v", err)
 	}
+	for _, bad := range []string{"https://push.example.test/x", "https://fcm.googleapis.com/fcm/send/a?b", "https://fcm.googleapis.com/fcm/send/" + strings.Repeat("a", 901)} {
+		if err := f.service.SetPhoneDevice(ctx, f.account, stale, phoneID(stale), PhoneDevice{PushAddress: bad}); !errors.Is(err, ErrInvalidPhoneDevice) {
+			t.Fatalf("push address %.60s: %v", bad, err)
+		}
+	}
+	// It tells its push address once; a later report without one keeps it.
+	const address = "https://fcm.googleapis.com/fcm/send/phone:1_a-b"
+	for _, reported := range []string{address, ""} {
+		if err := f.service.SetPhoneDevice(ctx, f.account, stale, phoneID(stale), PhoneDevice{Model: "Google Pixel 6a", PushAddress: reported}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	woken := make(chan string, 2)
+	f.service.ConfigurePhoneWaker(func(_ context.Context, phone, at string) (bool, error) {
+		woken <- phone + " " + at
+		return true, nil
+	})
 	// Until the machine has every file a delivery lasts minutes; then as long as the machine keeps them.
 	lasts := func() time.Duration {
 		list, err := f.service.AppDeliveries(ctx, f.account, stale)
@@ -127,7 +146,43 @@ func TestAppDeliveryHeldForTheAccountsOnlineAppPostgres(t *testing.T) {
 	if err := f.service.KeepAppDelivery(ctx, f.account, phoneID(stale), waiting.DeliveryID); err != nil || lasts() < 167*time.Hour {
 		t.Fatalf("a finished upload: %v", err)
 	}
-	if err := f.service.FinishAppDelivery(ctx, f.account, phoneID(stale), waiting.DeliveryID); err != nil {
+	if err := f.service.KeepAppDelivery(ctx, f.account, phoneID(stale), waiting.DeliveryID); err != nil {
+		t.Fatal(err)
+	}
+	// The whole upload wakes the phone once, another app's name did not, and an address that is gone is forgotten.
+	if got := <-woken; got != phoneID(stale)+" "+address || len(woken) != 0 {
+		t.Fatalf("woke %q", got)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var kept sql.NullString
+		if err := f.service.db.SQL().QueryRowContext(ctx, `SELECT push_address FROM phones WHERE id=$1`, phoneID(stale)).Scan(&kept); err != nil {
+			t.Fatal(err)
+		}
+		if !kept.Valid {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("an address that is gone was kept")
+		}
+	}
+	// The machine that keeps the files may be asked for their names, by the phone's owner only.
+	exec(`UPDATE paperboat.user_machines SET state='online',online=true WHERE id=$1`, f.machine)
+	if grants, err := f.service.FileListGrants(ctx, f.account, []string{waiting.DeliveryID}); err != nil || len(grants) != 1 || grants[0].MachineID != f.machine || len(grants[0].Lists) != 1 || grants[0].Lists[0].RequestID != waiting.DeliveryID || grants[0].Lists[0].PhoneID != phoneID(stale) {
+		t.Fatalf("grants for the names = %+v, %v", grants, err)
+	}
+	if grants, err := f.service.FileListGrants(ctx, "acct_other", []string{waiting.DeliveryID}); err != nil || len(grants) != 0 {
+		t.Fatalf("another account may ask for the names: %+v, %v", grants, err)
+	}
+	if got, err := f.service.Phone(ctx, f.account, phoneID(stale)); err != nil || len(got.Phone.Waiting) != 1 || got.Phone.Waiting[0].ID != waiting.DeliveryID || got.Phone.Waiting[0].FileCount != 3 || got.Phone.Waiting[0].ExpiresAt.IsZero() {
+		t.Fatalf("what waits = %+v, %v", got.Phone, err)
+	}
+	// Cancel is its owner's, and names the phone.
+	for _, other := range [][2]string{{"acct_other", phoneID(stale)}, {f.account, phoneID(app)}} {
+		if err := f.service.CancelAppDelivery(ctx, other[0], other[1], waiting.DeliveryID); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("%v canceled: %v", other, err)
+		}
+	}
+	if err := f.service.CancelAppDelivery(ctx, f.account, phoneID(stale), waiting.DeliveryID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -585,5 +640,55 @@ func TestMachineHearsWhichHeldDeliveriesEndedPostgres(t *testing.T) {
 	}
 	if _, err := edge.UncollectableDeliveries(f.ctx, "env_"+f.suffix, make([]operationrevocation.HeldDelivery, operationrevocation.MaxHeldDeliveries+1)); err == nil {
 		t.Fatal("an unbounded list was accepted")
+	}
+}
+
+// hold_files counts for phones: a team that does not let its machines hold files refuses a new hold, and what already
+// waits is not handed over. The person's own machines hold whatever the team says.
+func TestHoldFilesPolicyCountsForPhonesPostgres(t *testing.T) {
+	f, _, _ := newWorkspaceDescriptorFixture(t)
+	mate := addTeammate(t, f)
+	teamstest.SetMachineAccess(t, f.store, f.teamOne, f.machine, "", "terminal", "files")
+	session := "app_policy_" + f.suffix
+	app := phoneID(session)
+	addCLISession(t, f, session, mate, "app")
+	if _, err := f.service.holdAppDelivery(f.ctx, mate, app, f.machine, "fb_policy", 1, 1, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if may, err := f.service.mayHoldForApp(f.ctx, mate, f.machine); err != nil || !may {
+		t.Fatalf("by default a machine of the team holds = %v, %v", may, err)
+	}
+	if _, err := f.store.SQL().ExecContext(f.ctx, `UPDATE paperboat.workspace_policies SET source=$2 WHERE team_id=$1`, f.teamOne, `{"hold_files":"own","rules":[]}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.service.PrepareInboxAppDelivery(f.ctx, mate, app, f.machine); !errors.Is(err, teaminbox.ErrHoldRefused) {
+		t.Errorf("hold on a team machine = %v, want ErrHoldRefused", err)
+	}
+	if list, err := f.service.AppDeliveries(f.ctx, mate, session); err != nil || len(list) != 0 {
+		t.Errorf("the app still lists %+v, %v", list, err)
+	}
+	var left int
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.phone_deliveries WHERE phone_id=$1`, app).Scan(&left); err != nil || left != 0 {
+		t.Errorf("%d deliveries are left, %v", left, err)
+	}
+	if may, err := f.service.mayHoldForApp(f.ctx, f.account, f.machine); err != nil || !may {
+		t.Errorf("the owner's own machine holds = %v, %v", may, err)
+	}
+}
+
+// A held send can go to a teammate's machine: whoever hands it over reaches that machine through the team.
+func TestHeldFilesGoToATeammatesMachinePostgres(t *testing.T) {
+	f, _, _ := newWorkspaceDescriptorFixture(t)
+	mate := addTeammate(t, f)
+	session := "app_held_" + f.suffix
+	addCLISession(t, f, session, mate, "app")
+	leg := teaminbox.HeldSend{MachineID: f.machine, SourceMachineID: phoneID(session), Bytes: 33}
+	if _, err := f.service.heldFilesGrant(f.ctx, mate, session, "request_"+f.suffix, leg); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("without the file right = %v, want ErrNotFound", err)
+	}
+	teamstest.SetMachineAccess(t, f.store, f.teamOne, f.machine, "", "terminal", "files")
+	grant, err := f.service.heldFilesGrant(f.ctx, mate, session, "request_"+f.suffix, leg)
+	if err != nil || grant.MachineID != f.machine || grant.DeliveryID != "request_"+f.suffix || grant.Descriptor.Auth.Token == "" {
+		t.Fatalf("grant for %q on %q, %v", grant.DeliveryID, grant.MachineID, err)
 	}
 }

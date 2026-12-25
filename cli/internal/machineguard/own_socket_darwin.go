@@ -48,17 +48,27 @@ func procInfo(call, pid, flavor int, arg uint64, buf []byte) (int, error) {
 	return int(n), nil
 }
 
+// ownSockets are the live TCP sockets the processes of this effective user hold.
+var ownSockets = &scanFlight[map[socketTuple]struct{}]{fetch: scanOwnSockets}
+
 // ownProcessHasSocket reports whether a process of this effective user holds the TCP socket of tuple. Any failure
 // to read is no match. Root reads every user's processes, so for root holding a socket proves nothing.
 func ownProcessHasSocket(tuple socketTuple) bool {
 	if ownSocketEUID() == 0 {
 		return false
 	}
+	sockets, err := ownSockets.get()
+	_, held := sockets[tuple]
+	return err == nil && held
+}
+
+func scanOwnSockets() (map[socketTuple]struct{}, error) {
 	pids := make([]byte, 4*maximumOwnPIDs)
 	n, err := procInfo(procCallListPIDs, procUIDOnly, ownSocketEUID(), 0, pids)
 	if err != nil {
-		return false
+		return nil, err
 	}
+	sockets := map[socketTuple]struct{}{}
 	info := make([]byte, socketFDInfoLen)
 	var fds []byte
 	for at := 0; at+4 <= n && at+4 <= len(pids); at += 4 {
@@ -83,19 +93,23 @@ func ownProcessHasSocket(tuple socketTuple) bool {
 			}
 			fd := int(int32(binary.LittleEndian.Uint32(fds[off:])))
 			length, err := procInfo(procCallPIDFDInfo, pid, procPIDFDSocket, uint64(fd), info)
-			if err == nil && length == socketFDInfoLen && socketInfoMatches(info, tuple) {
-				return true
+			if err != nil || length != socketFDInfoLen {
+				continue
+			}
+			if tuple, ok := socketInfoTuple(info); ok {
+				sockets[tuple] = struct{}{}
 			}
 		}
 	}
-	return false
+	return sockets, nil
 }
 
-func socketInfoMatches(info []byte, tuple socketTuple) bool {
+// socketInfoTuple is the tuple of a live TCP socket.
+func socketInfoTuple(info []byte) (socketTuple, bool) {
 	le, be := binary.LittleEndian, binary.BigEndian
 	// A closed or time-wait socket a process still holds no longer owns its port: another user may reuse it.
 	if le.Uint32(info[256:]) != sockInfoTCP || !livePCBState(le.Uint32(info[tcpStateOffset:])) {
-		return false
+		return socketTuple{}, false
 	}
 	// in_sockinfo at 264: foreign port, local port (network order), vflag at 288, foreign and local address unions
 	// at 296 and 312; an IPv4 address is the last 4 bytes of its union.
@@ -107,7 +121,7 @@ func socketInfoMatches(info []byte, tuple socketTuple) bool {
 	case info[288]&0x2 != 0:
 		foreign, local = netip.AddrFrom16([16]byte(info[296:312])), netip.AddrFrom16([16]byte(info[312:328]))
 	default:
-		return false
+		return socketTuple{}, false
 	}
-	return netip.AddrPortFrom(local.Unmap(), localPort) == tuple.Source && netip.AddrPortFrom(foreign.Unmap(), foreignPort) == tuple.Destination
+	return socketTuple{Source: netip.AddrPortFrom(local.Unmap(), localPort), Destination: netip.AddrPortFrom(foreign.Unmap(), foreignPort)}, true
 }

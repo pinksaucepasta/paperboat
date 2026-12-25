@@ -120,7 +120,7 @@ func TestRestartedGuardServesThePACAgainWithinTheRefreshBound(t *testing.T) {
 	}
 }
 
-// A missing guard is a named, reported failure of the preview_recovery component, never a silent skip: the
+// A missing guard is a named, reported failure of the tunnel_recovery component, never a silent skip: the
 // access service fails to start with the reason, which the host records as the component's degraded summary.
 func TestMissingGuardFailsPrivateAccessWithANamedReason(t *testing.T) {
 	g := newGuardPAC(func(context.Context, string) error {
@@ -133,7 +133,7 @@ func TestMissingGuardFailsPrivateAccessWithANamedReason(t *testing.T) {
 	if !errors.Is(err, ErrMachineGuardUnavailable) || privateproxyconfig.UnsupportedOnly(err) {
 		t.Fatalf("missing guard must be a reported failure, not an unsupported skip: %v", err)
 	}
-	summary := "Host component preview_recovery failed to start: " + err.Error()
+	summary := "Host component tunnel_recovery failed to start: " + err.Error()
 	if !strings.Contains(summary, "machine guard") || !strings.Contains(summary, "pb daemon restart") {
 		t.Fatalf("degraded reason does not name the cause and repair: %s", summary)
 	}

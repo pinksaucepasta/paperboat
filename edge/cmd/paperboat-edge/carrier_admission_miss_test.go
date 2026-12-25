@@ -31,7 +31,7 @@ type missSource struct {
 	pullDelay, observeDelay time.Duration
 }
 
-func (s *missSource) RuntimeCarrierAdmissions(context.Context, string, string, string) (control.EndpointUpdate, error) {
+func (s *missSource) RuntimeCarrierAdmissions(context.Context, string, string, string) (control.AdmissionUpdate, error) {
 	s.mu.Lock()
 	delay := s.pullDelay
 	s.mu.Unlock()
@@ -39,14 +39,15 @@ func (s *missSource) RuntimeCarrierAdmissions(context.Context, string, string, s
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pulls++
-	return control.EndpointUpdate{Complete: true, Admissions: append([]runtimewire.Admission(nil), s.admissions...)}, nil
+	return control.AdmissionUpdate{Complete: true, Admissions: append([]runtimewire.Admission(nil), s.admissions...)}, nil
 }
 
-func (s *missSource) EndpointAdmissions(context.Context, string, string, string, time.Duration) (control.EndpointUpdate, error) {
-	return control.EndpointUpdate{Complete: true, Cursor: "cursor"}, nil
+func (s *missSource) TunnelChanges(ctx context.Context, _, _, _ string, _ time.Duration) (runtimewire.TunnelChanges, error) {
+	<-ctx.Done()
+	return runtimewire.TunnelChanges{}, ctx.Err()
 }
 
-func (s *missSource) ObserveRuntimeCarriers(ctx context.Context, _, _ string, _ []runtimewire.Observation) error {
+func (s *missSource) ObserveRuntimeCarriers(ctx context.Context, _, _ string, _ []runtimewire.Observation) ([]string, error) {
 	s.mu.Lock()
 	delay := s.observeDelay
 	s.mu.Unlock()
@@ -54,7 +55,7 @@ func (s *missSource) ObserveRuntimeCarriers(ctx context.Context, _, _ string, _ 
 	case <-time.After(delay):
 	case <-ctx.Done():
 	}
-	return nil
+	return nil, nil
 }
 
 // Prod 2026-11-05 12:05:53: after an edge restart the server handed 21 hosts their admission for the
@@ -101,16 +102,12 @@ func carrierAdmittedOnFirstDial(t *testing.T, pullDelay, observeDelay time.Durat
 	if err != nil {
 		t.Fatal(err)
 	}
-	routes, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: edgeProcess})
-	if err != nil {
-		t.Fatal(err)
-	}
-	endpoints, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: edgeProcess})
+	routes, err := edgehttp.NewRuntimeRouteRegistry(edgehttp.RuntimeRouteRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: edgeProcess})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The pull ticker is far longer than the test: only the handshake's own pull can admit the carrier.
-	worker := &edgeruntime.RuntimeCarrierWorker{Source: source, Expected: expected, Routes: routes, Endpoints: endpoints, Interval: 5 * time.Minute, Timeout: 10 * time.Second}
+	worker := &edgeruntime.RuntimeCarrierWorker{Source: source, Expected: expected, Routes: routes, Interval: 5 * time.Minute, Timeout: 10 * time.Second}
 	if err := worker.Start(ctx); err != nil {
 		t.Fatal(err)
 	}

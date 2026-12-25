@@ -36,8 +36,10 @@ func TestInstallSuppliesCurrentExecutableAndPropagatesFailure(t *testing.T) {
 	command.SetContext(withInstallDependencies(t.Context(), func(d *installDependencies) {
 		d.runningSource = func() (string, installsource.Source, error) { return "/supplied/pb", source, nil }
 		d.installExecutable = installExecutable
+		d.gitSSH = func(context.Context) string { return "Git now uses Windows' own OpenSSH" }
 	}))
-	var out bytes.Buffer
+	var out, said bytes.Buffer
+	command.SetErr(&said)
 	command.SetOut(&out)
 	command.SetArgs([]string{"--json"})
 	if err := command.Execute(); err != nil {
@@ -48,10 +50,14 @@ func TestInstallSuppliesCurrentExecutableAndPropagatesFailure(t *testing.T) {
 			Executable       string `json:"executable"`
 			AutomaticUpdates bool   `json:"automatic_update_checks"`
 			Enrollment       string `json:"enrollment"`
+			Git              string `json:"git_for_windows"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
 		t.Fatal(err)
+	}
+	if result.Data.Git == "" || !strings.Contains(said.String(), result.Data.Git) {
+		t.Fatalf("what was done to Git: result %q, told %q", result.Data.Git, said.String())
 	}
 	if result.Data.Executable != "/commands/pb" || result.Data.AutomaticUpdates || result.Data.Enrollment != "unchanged" {
 		t.Fatalf("unexpected result: %s", out.String())

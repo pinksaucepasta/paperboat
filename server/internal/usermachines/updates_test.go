@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/updateobservation"
 )
 
 func validUpdateObservation() UpdateObservation {
@@ -22,7 +24,13 @@ func TestUpdateObservationValidationFencesUnsafeState(t *testing.T) {
 	if err := ValidateUpdateObservation(observation, observation.ObservedAt); err != nil {
 		t.Fatalf("valid observation rejected: %v", err)
 	}
+	waiting := observation
+	waiting.State, waiting.TargetVersion, waiting.ErrorCode = "deferred", "2026.08.19.1", updateobservation.WaitingSSH
+	if err := ValidateUpdateObservation(waiting, waiting.ObservedAt); err != nil {
+		t.Fatalf("a waiting update with its reason was rejected: %v", err)
+	}
 	for name, mutate := range map[string]func(*UpdateObservation){
+		"healthy with a code":             func(value *UpdateObservation) { value.ErrorCode = updateobservation.WaitingSSH },
 		"missing operation":               func(value *UpdateObservation) { value.OperationID = "short" },
 		"failed without error":            func(value *UpdateObservation) { value.State = "failed" },
 		"unknown error code":              func(value *UpdateObservation) { value.State, value.ErrorCode = "failed", "unsafe-value!" },

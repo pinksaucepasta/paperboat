@@ -1,4 +1,4 @@
-// G-18: public preview and tunnel addresses opened in a browser. args {urls, marker, who: "stranger"|"owner"}.
+// G-18: public temporary and lasting tunnel addresses opened in a browser. args {urls, marker, who: "stranger"|"owner"}.
 // A stranger must reach the sign-in page (never a 5xx, never the origin); the signed-in owner reaches the origin.
 import { check, drive, fail, textOf, until, where } from "./lib.mjs"
 import { atSignIn } from "./pages.mjs"

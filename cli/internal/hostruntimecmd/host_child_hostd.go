@@ -4,10 +4,22 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/netip"
+	"os"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/appidentity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
+	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 )
+
+// setTakeover tells the worker this hostd starts whether it continues a running one; an inherited value never does.
+func setTakeover(takeover bool) error {
+	if !takeover {
+		return os.Unsetenv(hostruntime.TakeoverEnv)
+	}
+	return os.Setenv(hostruntime.TakeoverEnv, "1")
+}
 
 // HostChildHostd is hostd inside pb daemon __host: its private lifecycle socket and state under the login user's
 // runtime directory, the executable the worker runs, and the capability token the host child made in memory for
@@ -31,6 +43,8 @@ type HostChildHostd struct {
 type HostChildWork interface {
 	OpenSSHStreams(context.Context) (int, error)
 	FileTransfers(context.Context) (int, error)
+	// Whois names the visitor of an open private connection to an app on this machine.
+	Whois(context.Context, string, netip.AddrPort) (appidentity.Visitor, error)
 	// HandleUpdateGate is the worker's update gate (target, candidate probe, transfer drain, rollback).
 	HandleUpdateGate(context.Context, hostdproto.UpdateGateRequest) (hostdproto.UpdateGateResponse, error)
 }

@@ -10,6 +10,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // PeerNetworkState is one atomic secure-store record. Keys are independent of
@@ -127,7 +133,55 @@ func (s ProfileStore) SavePeerNetworkConfiguration(issuer, accountID, endpointID
 	// A plain owner-only file, not a credential file: Windows credential files are DPAPI blobs of at most 5 KiB, which
 	// the reader below does not unwrap and a real configuration exceeds. The document is signed and public; custody's
 	// hash is its integrity.
-	return atomicWrite(path, []byte(token), 0o600)
+	if token == "" { // cleared because Paperboat refused this endpoint: custody still matches the old copy, so it must not come back
+		return atomicWrite(path, nil, 0o600)
+	}
+	return writePeerCopy(path, []byte(token))
+}
+
+// writePeerCopy replaces a copy of what the server sent without waiting for the disk: every change of a machine in the
+// account sends a new one. It is flushed in the background, at once and then at most once per peerCopyFlushEvery, so an idle
+// machine writes nothing and a power cut loses at most the last minute's change. Custody is flushed before the copy: one that
+// a power cut lost or left old does not match the hash there (or the configuration, for relays) and is refused. The machine
+// then has no peers until Paperboat answers, also not those on its own network.
+func writePeerCopy(path string, data []byte) error {
+	if err := atomicfile.Write(path, data, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, Volatile: true}); err != nil {
+		return err
+	}
+	peerCopyFlushes.schedule(path)
+	return nil
+}
+
+const peerCopyFlushEvery = time.Minute
+
+var peerCopyFlushes = copyFlusher{every: peerCopyFlushEvery, flush: atomicfile.Flush, next: map[string]time.Time{}, waiting: map[string]bool{}}
+
+// copyFlusher flushes changed files in the background, each at most once per every.
+type copyFlusher struct {
+	every   time.Duration
+	flush   func(path string) error
+	mu      sync.Mutex
+	next    map[string]time.Time // when a file may be flushed again
+	waiting map[string]bool      // files with a flush to come, which will cover this change too
+}
+
+func (f *copyFlusher) schedule(path string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.waiting[path] {
+		return
+	}
+	f.waiting[path] = true
+	time.AfterFunc(time.Until(f.next[path]), func() {
+		defer safego.Report()
+		f.mu.Lock()
+		delete(f.waiting, path) // before the flush: a change during it gets its own
+		f.next[path] = time.Now().Add(f.every)
+		f.mu.Unlock()
+		if err := f.flush(path); err != nil {
+			diagnosticlog.TryWarn("peer network copy not flushed", "error", err)
+		}
+	})
 }
 
 // LoadPeerNetworkConfiguration reads the persisted configuration of at most limit bytes; "" when none.
@@ -168,7 +222,7 @@ func (s ProfileStore) SavePeerNetworkRelays(issuer, accountID, endpointID string
 	if err := os.MkdirAll(s.Path, 0o700); err != nil {
 		return err
 	}
-	return atomicWrite(path, data, 0o600)
+	return writePeerCopy(path, data)
 }
 
 // LoadPeerNetworkRelays reads the persisted relay state of at most limit bytes; nil when none.
@@ -218,16 +272,31 @@ func (s ProfileStore) RemoveSupersededPeerNetworkFiles(issuer, accountID, endpoi
 	return failed
 }
 
+// unflushedTrust holds the trust files whose last write failed. It may have failed after the rename, at the directory
+// flush, so equal content does not prove the file is on the disk.
+var unflushedTrust sync.Map
+
 // SavePeerLocalTrust replaces the persisted local trust with data, atomically, mode 0600.
 func (s ProfileStore) SavePeerLocalTrust(issuer, accountID, endpointID string, data []byte) error {
 	path, err := s.peerLocalTrustPath(issuer, accountID, endpointID)
 	if err != nil {
 		return err
 	}
+	// Every renewal confirms the trust, about once a minute; it rarely changes.
+	if _, unflushed := unflushedTrust.Load(path); !unflushed {
+		if held, err := readOwnerFile(path, len(data)); err == nil && held != nil && bytes.Equal(held, data) {
+			return nil
+		}
+	}
 	if err := os.MkdirAll(s.Path, 0o700); err != nil {
 		return err
 	}
-	return atomicWrite(path, data, 0o600)
+	if err := atomicWrite(path, data, 0o600); err != nil {
+		unflushedTrust.Store(path, true)
+		return err
+	}
+	unflushedTrust.Delete(path)
+	return nil
 }
 
 // LoadPeerLocalTrust reads the persisted local trust of at most limit bytes; nil when none.

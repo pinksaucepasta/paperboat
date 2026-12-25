@@ -28,7 +28,7 @@ func execMeta(t *testing.T, s *Service, id string) Meta {
 
 func TestExecRecordingHoldsOutputCRLFAndTheEnd(t *testing.T) {
 	s, team := testService(t, Config{})
-	request := StartRequest{Trigger: TriggerRule, Accounts: []string{"acct_a"}, Key: Key{Generation: 1, Public: team.PublicKey().Bytes()}, QuotaBytes: 1 << 20}
+	request := StartRequest{Trigger: TriggerRule, Accounts: []string{"acct_a"}, Key: Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20}
 	r, err := s.StartExec(Exec{OperationID: "op_1", Argv: []string{"sh", "-c", "echo it's"}, CWD: "/srv"}, request)
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +45,7 @@ func TestExecRecordingHoldsOutputCRLFAndTheEnd(t *testing.T) {
 	if meta.EndedAt == nil || meta.Kind != wire.KindExec || meta.SessionID != "op_1" || meta.ExitCode == nil || *meta.ExitCode != 3 || meta.RunAs == "" {
 		t.Fatalf("index entry %+v", meta)
 	}
-	command, err := recording.OpenCommand(team.Bytes(), meta.ID, 1, meta.CommandSealed)
+	command, err := recording.OpenCommand(team.Private, meta.ID, 1, meta.CommandSealed)
 	if err != nil || command != `sh -c 'echo it'\''s'` {
 		t.Fatalf("sealed command %q, %v", command, err)
 	}
@@ -70,7 +70,7 @@ func TestExecRecordingHoldsOutputCRLFAndTheEnd(t *testing.T) {
 
 func TestExecRecordingNeverSharesATerminalSessionID(t *testing.T) {
 	s, team := testService(t, Config{})
-	request := StartRequest{Trigger: TriggerRule, Key: Key{Generation: 1, Public: team.PublicKey().Bytes()}, QuotaBytes: 1 << 20}
+	request := StartRequest{Trigger: TriggerRule, Key: Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20}
 	if _, err := s.Prepare("exec:op_1", request); err != ErrInvalid {
 		t.Fatalf("a terminal id in the exec space: %v", err)
 	}

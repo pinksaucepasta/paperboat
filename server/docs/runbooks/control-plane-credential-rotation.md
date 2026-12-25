@@ -22,20 +22,19 @@ requests, or the workspace.
    deploying the server.
 2. As an admin operator with a current operator session and CSRF token, send
    `POST /v1/admin/mint/signing-keys/{key_id}/revoke` with `Operator-Target` (the key ID),
-   an opaque `Operator-Reason`, an `Idempotency-Key` header and
-   JSON body `{"reason":"<bounded operator reason>"}`; success is 204.
+   the reason in `Operator-Reason`, an `Idempotency-Key` header and the JSON body `{}`; success is 204.
 3. Verify `GET /v1/trust/revocations` through the private edge-control identity contains
    the key ID in `key_ids`. Do not expose the edge-control credential in command history.
 4. Confirm tunnel instances refresh within one control interval. New use fails closed after
    three missed intervals when revocation state cannot be refreshed.
-5. Search redacted audit events for `mint.signing_key_revoked`, correlating the request and
+5. Search redacted audit events for `signing_key.revoked`, correlating the request and
    operation IDs. Verify no private key, token, or credential body appears in the event.
 
 ## After a server breach: break-glass
 
-Admin panel, Security, Break glass (`internal/breakglass`). It rotates what the server can rotate in one staged run
+Admin panel, Settings, Emergency (`internal/breakglass`). It rotates what the server can rotate in one staged run
 and signs everyone out. Keys held in server configuration are deployed ahead, by the steps above and below; the
-preview refuses to start until they are, and says which are missing:
+temporary tunnel refuses to start until they are, and says which are missing:
 
 - mint signing keys: the new key as the active one beside the old one (Planned rotation, steps 1-3);
 - `PAPERBOAT_SESSION_KEYS`: the new key first, the old one kept;
@@ -43,7 +42,7 @@ preview refuses to start until they are, and says which are missing:
   ciphertext names its key; any key of the ring opens one.
 
 Confirmation is the phrase `BREAK GLASS`, a reason and a current authenticator code, all checked when the run
-starts. The stages, in order, each audited (`breakglass.stage_started`, `breakglass.stage_finished`):
+starts. The stages, in order, each audited (`emergency.stage_started`, `emergency.stage_finished`):
 
 1. publish: a pending SSH CA is added beside the active one for every account (managed SSH `AdvanceUserCA`);
 2. pickup: wait until 90% of the machines that fetched their CAs recently fetched them again, or 20 minutes

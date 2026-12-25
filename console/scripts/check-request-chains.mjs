@@ -53,15 +53,61 @@ const agreedIdle = {
 
 // `ready` is something real the page is for; `via` are the clicks that lead back to it, the last of which is timed.
 const pagesToCheck = [
-  { name: "Machines /", path: "/", ready: (p) => p.locator("#machines-table tbody").getByText("homelab"), via: ["/usage", "/"] },
-  { name: "Machine /machines/m1", path: "/machines/m1", ready: (p) => p.locator("main dl").getByText("100.64.0.1"), via: ["/", "/machines/m1"] },
-  { name: "Terminal /terminals/term_1", path: "/terminals/term_1", opensTab: true, ready: (p) => p.locator('[data-terminal-phase="attached"]'), via: ["/", "/terminals", "/terminals/term_1"] },
-  { name: "Files /files", path: "/files", ready: (p) => p.locator('main a[href="/files?machine=m1"]'), via: ["/usage", "/files"] },
-  { name: "Inbox /files?machine=m1", path: "/files?machine=m1", ready: (p) => p.locator("main").getByText("report.pdf"), via: ["/files", "/files?machine=m1"] },
-  { name: "Tunnels /tunnels", path: "/tunnels", ready: (p) => p.locator("main").getByText("home-assistant"), via: ["/access", "/tunnels"] },
-  { name: "Usage /usage", path: "/usage", ready: (p) => p.locator("main table tbody tr").getByText("homelab"), via: ["/tunnels", "/usage"] },
-  { name: "Access /access", path: "/access", ready: (p) => p.locator("main").getByText("group:platform"), via: ["/usage", "/access"] },
-  { name: "Environment /environment", path: "/environment", ready: (p) => p.locator('input[name="vault-password"]'), via: ["/usage", "/environment"] },
+  {
+    name: "Machines /",
+    path: "/",
+    ready: (p) => p.locator("#machines-table tbody").getByText("homelab"),
+    via: ["/usage", "/"],
+  },
+  {
+    name: "Machine /machines/m1",
+    path: "/machines/m1",
+    ready: (p) => p.locator("main dl").getByText("127.100.1.1"),
+    via: ["/", "/machines/m1"],
+  },
+  {
+    name: "Terminal /terminals/term_1",
+    path: "/terminals/term_1",
+    opensTab: true,
+    ready: (p) => p.locator('[data-terminal-phase="attached"]'),
+    via: ["/", "/terminals", "/terminals/term_1"],
+  },
+  {
+    name: "Files /files",
+    path: "/files",
+    ready: (p) => p.locator('main a[href="/files?machine=m1"]'),
+    via: ["/usage", "/files"],
+  },
+  {
+    name: "Inbox /files?machine=m1",
+    path: "/files?machine=m1",
+    ready: (p) => p.locator("main").getByText("report.pdf"),
+    via: ["/files", "/files?machine=m1"],
+  },
+  {
+    name: "Tunnels /tunnels",
+    path: "/tunnels",
+    ready: (p) => p.locator("main").getByText("home-assistant"),
+    via: ["/access", "/tunnels"],
+  },
+  {
+    name: "Usage /usage",
+    path: "/usage",
+    ready: (p) => p.locator("main table tbody tr").getByText("homelab"),
+    via: ["/tunnels", "/usage"],
+  },
+  {
+    name: "Access /access",
+    path: "/access",
+    ready: (p) => p.locator("main").getByText("group:platform"),
+    via: ["/usage", "/access"],
+  },
+  {
+    name: "Environment /environment",
+    path: "/environment",
+    ready: (p) => p.locator('input[name="vault-password"]'),
+    via: ["/usage", "/environment"],
+  },
 ]
 
 const roundTripMs = 200
@@ -69,7 +115,11 @@ const controlMs = 20
 const now = () => performance.now()
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 /** "GET /v1/x" without what differs from one read to the next (a time range's ends). */
-const read = (one) => `${one.method} ${one.path.replace(/^\/api/, "").replace(/([?&])(start|end)=[^&]*&?/g, "$1").replace(/[?&]$/, "")}`
+const read = (one) =>
+  `${one.method} ${one.path
+    .replace(/^\/api/, "")
+    .replace(/([?&])(start|end)=[^&]*&?/g, "$1")
+    .replace(/[?&]$/, "")}`
 /** "name ×n" for every read in `entries`, the repeated ones only unless `all`. */
 function tally(entries, all = false) {
   const counts = new Map()
@@ -79,7 +129,8 @@ function tally(entries, all = false) {
     .sort((a, b) => b[1].length - a[1].length)
     .map(([name, sides]) => `${name}${sides.length > 1 ? ` ×${sides.length}` : ""} (${[...new Set(sides)].join("+")})`)
 }
-const listen = (server, port = 0) => new Promise((resolve) => server.listen(port, "127.0.0.1", () => resolve(server.address().port)))
+const listen = (server, port = 0) =>
+  new Promise((resolve) => server.listen(port, "127.0.0.1", () => resolve(server.address().port)))
 let browserLog = []
 let serverLog = []
 
@@ -94,7 +145,8 @@ const control = createServer((request, response) => {
   response.on("finish", () => (entry.done = entry.end = now()))
   // Live presence: nothing changes, so the wait ends by itself.
   if (path === "/v1/machines/events") {
-    const answer = () => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: { generation: "1" } }))
+    const answer = () =>
+      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: { generation: "1" } }))
     const wait = setTimeout(answer, request.url.includes("generation=1") ? 25_000 : controlMs)
     return response.on("close", () => clearTimeout(wait))
   }
@@ -107,12 +159,18 @@ const control = createServer((request, response) => {
 
 // The encryption worker: machine-stub's answers, plus a terminal that attaches, after the loads of the real worker.
 let machineWorker
-const inbox = { m1: [{ id: "0123456789abcdef", name: "report.pdf", size: 1200, received_at: new Date().toISOString() }] }
+const inbox = {
+  m1: [{ id: "0123456789abcdef", name: "report.pdf", size: 1200, received_at: new Date().toISOString() }],
+}
 await stubMachines({ route: (_, handle) => handle({ fulfill: ({ body }) => (machineWorker = body) }) }, { inbox })
 function terminalStandIn() {
   const ready = (async () => {
     const version = self.location.search
-    const files = [import(`./output-flow.js${version}`), import(`./wasm_exec.js${version}`), fetch(`./browserterminal.wasm${version}`)]
+    const files = [
+      import(`./output-flow.js${version}`),
+      import(`./wasm_exec.js${version}`),
+      fetch(`./browserterminal.wasm${version}`),
+    ]
     await (await Promise.all(files))[2].arrayBuffer()
   })()
   const answer = self.onmessage
@@ -123,7 +181,15 @@ function terminalStandIn() {
     if (!config?.terminal_session_id) return answer(event)
     const connection_id = `terminal_${data.id}`
     self.postMessage({ type: "result", id: data.id, value: { id: connection_id } })
-    const attached = { type: "attached", connection_id, screen: new TextEncoder().encode("$ "), screen_sequence: "2", columns: 80, rows: 24, role: config.role }
+    const attached = {
+      type: "attached",
+      connection_id,
+      screen: new TextEncoder().encode("$ "),
+      screen_sequence: "2",
+      columns: 80,
+      rows: 24,
+      role: config.role,
+    }
     self.postMessage({ type: "events", callbackID: data.callbackID, batch: { id: 1, events: [attached] } })
   }
 }
@@ -141,7 +207,13 @@ function forward(request, response, body, entry) {
   const first = () => (entry.first ??= now())
   const standIn = standIns[request.url.split("?")[0]]
   if (standIn) {
-    const headers = { "content-type": standIn[0], "cache-control": /\?v=[0-9a-f]{16}$/.test(request.url) ? "public, max-age=31536000, immutable" : "public, max-age=0", etag: '"stand-in"' }
+    const headers = {
+      "content-type": standIn[0],
+      "cache-control": /\?v=[0-9a-f]{16}$/.test(request.url)
+        ? "public, max-age=31536000, immutable"
+        : "public, max-age=0",
+      etag: '"stand-in"',
+    }
     const unchanged = request.headers["if-none-match"] === headers.etag
     first()
     response.writeHead(unchanged ? 304 : 200, headers)
@@ -162,10 +234,34 @@ function forward(request, response, body, entry) {
 }
 
 const scratch = mkdtempSync(join(tmpdir(), "request-chains-"))
-execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "1", "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", join(scratch, "key"), "-out", join(scratch, "cert")], { stdio: "ignore" })
+execFileSync(
+  "openssl",
+  [
+    "req",
+    "-x509",
+    "-newkey",
+    "ec",
+    "-pkeyopt",
+    "ec_paramgen_curve:prime256v1",
+    "-nodes",
+    "-days",
+    "1",
+    "-subj",
+    "/CN=127.0.0.1",
+    "-addext",
+    "subjectAltName=IP:127.0.0.1",
+    "-keyout",
+    join(scratch, "key"),
+    "-out",
+    join(scratch, "cert"),
+  ],
+  { stdio: "ignore" },
+)
 const key = readFileSync(join(scratch, "key"))
 const cert = readFileSync(join(scratch, "cert"))
-const spki = createHash("sha256").update(new X509Certificate(cert).publicKey.export({ type: "spki", format: "der" })).digest("base64")
+const spki = createHash("sha256")
+  .update(new X509Certificate(cert).publicKey.export({ type: "spki", format: "der" }))
+  .digest("base64")
 const proxy = createSecureServer({ key, cert, allowHTTP1: true }, (request, response) => {
   const headers = request.headers
   const entry = {
@@ -193,7 +289,14 @@ function longestChain(log, until) {
   const chains = []
   // What an old page still asked before this navigation's document is not part of it.
   const from = log.find((one) => one.document)?.start ?? 0
-  const counted = log.filter((one) => !one.prefetch && !one.decoration && !one.path.startsWith("/api/v1/machines/events") && one.start >= from && one.done <= until)
+  const counted = log.filter(
+    (one) =>
+      !one.prefetch &&
+      !one.decoration &&
+      !one.path.startsWith("/api/v1/machines/events") &&
+      one.start >= from &&
+      one.done <= until,
+  )
   for (const entry of counted.sort((a, b) => a.start - b.start)) {
     const before = chains.filter((chain) => chain.at(-1).done <= entry.start)
     const best = before.sort((a, b) => b.length - a.length || b.at(-1).done - a.at(-1).done)[0] ?? []
@@ -224,36 +327,55 @@ async function measure(page, spec, visit, act, prepare) {
   try {
     // A terminal opens in a new tab: the clicks answer the page to watch.
     const watched = (await act())?.watched ?? page
-    await spec.ready(watched).filter({ visible: true }).first().waitFor({ timeout: 20_000 })
+    // Not waitFor: it soon looks only twice a second, and what the page asks for in the background meanwhile would count.
+    const target = spec.ready(watched).filter({ visible: true }).first()
+    while (!(await target.isVisible().catch(() => false))) {
+      if (now() - began > 20_000) throw new Error("not usable after 20 s")
+      await sleep(20)
+    }
     usable = now()
   } catch (reason) {
     failure(reason)
   }
   const chain = longestChain(browserLog, usable ?? now())
-  const rendering = longestChain(serverLog.filter((one) => one.side === "server"), usable ?? now())
+  const rendering = longestChain(
+    serverLog.filter((one) => one.side === "server"),
+    usable ?? now(),
+  )
   await sleep(5000)
   const until = (usable ?? now()) + 5000
   const from = browserLog.find((one) => one.document)?.start ?? began
   const reads = [
-    ...browserLog.filter((one) => one.path.startsWith("/api/v1/") && one.start >= from && one.start <= until).map((one) => ({ ...one, side: "browser" })),
+    ...browserLog
+      .filter((one) => one.path.startsWith("/api/v1/") && one.start >= from && one.start <= until)
+      .map((one) => ({ ...one, side: "browser" })),
     ...serverLog.filter((one) => one.side === "server" && one.start <= until),
   ]
   if (process.env.LOG)
     for (const one of browserLog)
-      console.log(`      log ${spec.name} ${visit}: ${one.method} ${one.path.slice(0, 80)} ${Math.round(one.start - began)}-${Math.round(one.end - began)}${one.prefetch ? " prefetch" : ""}${one.streamed ? " streamed" : ""} usable=${Math.round(usable - began)}`)
+      console.log(
+        `      log ${spec.name} ${visit}: ${one.method} ${one.path.slice(0, 80)} ${Math.round(one.start - began)}-${Math.round(one.end - began)}${one.prefetch ? " prefetch" : ""}${one.streamed ? " streamed" : ""} usable=${Math.round(usable - began)}`,
+      )
   const [browserMost, serverMost, readsMost] = agreed[spec.name][visit]
   const ok = !error && chain.length <= browserMost && rendering.length <= serverMost && reads.length <= readsMost
   if (!ok) failed++
   results.push({ name: spec.name, visit, ok })
   const seconds = usable ? ((usable - began) / 1000).toFixed(2) : "never"
-  console.log(`${ok ? "PASS" : "FAIL"}  | ${spec.name.padEnd(26)} | ${visit.padEnd(6)} | ${seconds.padStart(5)} s | ${String(chain.length).padStart(2)} browser (≤${browserMost}) | ${rendering.length} server (≤${serverMost}) | ${String(reads.length).padStart(2)} reads (≤${readsMost}): ${reads.filter((one) => one.side === "browser").length} browser + ${reads.filter((one) => one.side === "server").length} render${error && `  ${error}`}`)
+  console.log(
+    `${ok ? "PASS" : "FAIL"}  | ${spec.name.padEnd(26)} | ${visit.padEnd(6)} | ${seconds.padStart(5)} s | ${String(chain.length).padStart(2)} browser (≤${browserMost}) | ${rendering.length} server (≤${serverMost}) | ${String(reads.length).padStart(2)} reads (≤${readsMost}): ${reads.filter((one) => one.side === "browser").length} browser + ${reads.filter((one) => one.side === "server").length} render${error && `  ${error}`}`,
+  )
   const twice = tally(reads)
   if (twice.length) console.log(`        twice: ${twice.join(", ")}`)
   if (process.env.CHAINS) console.log(`        reads: ${tally(reads, true).join(", ")}`)
   if (!ok || process.env.CHAINS) {
-    for (const [side, links] of [["browser", chain], ["server", rendering]])
+    for (const [side, links] of [
+      ["browser", chain],
+      ["server", rendering],
+    ])
       for (const one of links)
-        console.log(`        ${side.padEnd(7)} ${one.method} ${one.path.slice(0, 90)}  ${Math.round(one.start - began)}-${Math.round(one.end - began)} ms${one.streamed ? ` (first byte ${Math.round(one.done - began)})` : ""}`)
+        console.log(
+          `        ${side.padEnd(7)} ${one.method} ${one.path.slice(0, 90)}  ${Math.round(one.start - began)}-${Math.round(one.end - began)} ms${one.streamed ? ` (first byte ${Math.round(one.done - began)})` : ""}`,
+        )
   }
 }
 
@@ -314,17 +436,31 @@ try {
   upstream = process.env.ORIGIN
   if (!upstream) {
     const root = fileURLToPath(new URL("..", import.meta.url))
-    if (!existsSync(join(root, ".next/BUILD_ID"))) throw new Error("No production build: run `next build` first, or pass ORIGIN.")
+    if (!existsSync(join(root, ".next/BUILD_ID")))
+      throw new Error("No production build: run `next build` first, or pass ORIGIN.")
     const free = createServer()
     const port = await listen(free)
     free.close()
     upstream = `http://127.0.0.1:${port}`
     next = spawn("node", ["node_modules/next/dist/bin/next", "start", "-p", String(port)], {
       cwd: root,
-      env: { ...process.env, PAPERBOAT_SERVER_URL: `http://127.0.0.1:${stubPort}`, WORKOS_REDIRECT_URI: `${upstream}/auth/callback`, NEXT_TELEMETRY_DISABLED: "1" },
+      env: {
+        ...process.env,
+        PAPERBOAT_SERVER_URL: `http://127.0.0.1:${stubPort}`,
+        WORKOS_REDIRECT_URI: `${upstream}/auth/callback`,
+        NEXT_TELEMETRY_DISABLED: "1",
+      },
       stdio: ["ignore", "ignore", "inherit"],
     })
-    for (let i = 0; i < 60 && !(await fetch(`${upstream}/auth/sign-in`, { redirect: "manual" }).then(() => true, () => false)); i++)
+    for (
+      let i = 0;
+      i < 60 &&
+      !(await fetch(`${upstream}/auth/sign-in`, { redirect: "manual" }).then(
+        () => true,
+        () => false,
+      ));
+      i++
+    )
       await new Promise((resolve) => setTimeout(resolve, 500))
   }
   origin = `https://127.0.0.1:${await listen(proxy)}`
@@ -369,9 +505,16 @@ try {
       if (!ok) failed++
       results.push({ name: spec.name, ok })
       const cells = counts.map((count, at) => `${count} (≤${most[at]})`)
-      console.log(`${ok ? "PASS" : "FAIL"}  | ${spec.name.padEnd(26)} | ${error ?? `${cells.join(" | ")}${hidden.length ? ` | ${hidden.length} WHILE HIDDEN` : ""}`}`)
+      console.log(
+        `${ok ? "PASS" : "FAIL"}  | ${spec.name.padEnd(26)} | ${error ?? `${cells.join(" | ")}${hidden.length ? ` | ${hidden.length} WHILE HIDDEN` : ""}`}`,
+      )
       if (error) continue
-      for (const [what, list] of [["open", open], ["hidden", hidden], ["focus", refocus], ["reconnect", reconnect]])
+      for (const [what, list] of [
+        ["open", open],
+        ["hidden", hidden],
+        ["focus", refocus],
+        ["reconnect", reconnect],
+      ])
         if (list.length) console.log(`        ${what}: ${tally(list, true).join(", ")}`)
     }
   }

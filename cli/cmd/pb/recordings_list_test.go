@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
@@ -21,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmentmanager"
 	irecording "github.com/pinksaucepasta/paperboat/cli/internal/recording"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/spf13/cobra"
 )
@@ -127,41 +127,59 @@ func TestRecordingsListStopsOnAStallOrAFailedPage(t *testing.T) {
 	}
 }
 
-// pb recordings list shows each recording's kind; an exec recording adds its OS user, exit code and command line,
-// opened with the list's key copy only while this computer's vault is unlocked, else "(locked)".
-func TestRecordingsListShowsKindsAndExecCommands(t *testing.T) {
+// recordingKeyHolder is this computer with an unlocked vault that holds team "acme"'s recording key, that key, and the
+// copy of it the server keeps for this account.
+func recordingKeyHolder(t *testing.T) (context.Context, hybridkemtest.Key, []byte) {
+	t.Helper()
 	fixture := newCommandVaultFixture(t)
 	if err := fixture.manager.InitializeWithRecovery(context.Background(), []byte("list test password"), nil); err != nil {
 		t.Fatal(err)
 	}
 	var sharing []byte
 	if err := fixture.manager.WithUnlockedKeys(context.Background(), func(keys *environmente2ee.VaultKeys) error {
-		private, err := ecdh.X25519().NewPrivateKey(keys.SharingPrivate)
+		private, err := hybridkemtest.KeyOf(keys.SharingPrivate)
 		if err == nil {
-			sharing = private.PublicKey().Bytes()
+			sharing = private.Public
 		}
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	team, err := ecdh.X25519().GenerateKey(rand.Reader)
+	team, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, signing, _ := ed25519.GenerateKey(rand.Reader)
-	viewerCopy, err := irecording.SealBundle(sharing, "acme", 1, irecording.Bundle{Private: team.Bytes(), Signing: signing})
+	viewerCopy, err := irecording.SealBundle(sharing, "acme", 1, irecording.Bundle{Private: team.Private, Signing: signing})
 	if err != nil {
 		t.Fatal(err)
 	}
+	return withEnvDependencies(t.Context(), func(d *envDependencies) {
+		d.passwordVault = func(*cobra.Command) (environmentmanager.PasswordVault, error) { return fixture.manager, nil }
+	}), team, viewerCopy
+}
+
+// pb recordings list shows each recording's kind, name and what ran, opened with the list's key copy only while this
+// computer's vault is unlocked, else "(locked)"; an exec recording adds its OS user and exit code.
+func TestRecordingsListShowsKindsNamesAndCommands(t *testing.T) {
+	unlocked, team, viewerCopy := recordingKeyHolder(t)
 	execID, lockedID := listedRecordingID(2), listedRecordingID(3)
-	command, err := irecording.SealCommand(team.PublicKey().Bytes(), execID, 1, "ls -la '/tmp/a b'\n\x1b[2J")
+	command, err := irecording.SealCommand(team.Public, execID, 1, "ls -la '/tmp/a b'\n\x1b[2J")
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, err := irecording.SealName(team.Public, listedRecordingID(1), 1, "deploy box")
+	if err != nil {
+		t.Fatal(err)
+	}
+	title, err := irecording.SealCommand(team.Public, listedRecordingID(1), 1, "vim notes.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	ended := time.Now().UTC()
 	deploy, three := "dep\u202eloy", int32(3) // a bidi override is shown as a space
 	page := recording.List{Total: 3, TeamID: "acme", ViewerKey: &recording.SealedKey{Generation: 1, Sealed: viewerCopy}, Recordings: []recording.Recording{
-		{ID: listedRecordingID(1), MachineID: "m_1", MachineName: "prod", Kind: recording.KindTerminal, Trigger: recording.TriggerRule, State: recording.StateRecording, KeyGeneration: 1, StartedAt: ended},
+		{ID: listedRecordingID(1), MachineID: "m_1", MachineName: "prod", Kind: recording.KindTerminal, NameSealed: name, CommandSealed: title, Trigger: recording.TriggerRule, State: recording.StateRecording, KeyGeneration: 1, StartedAt: ended},
 		{ID: execID, MachineID: "m_1", MachineName: "prod", Kind: recording.KindExec, CommandSealed: command, RunAs: &deploy, ExitCode: &three, Trigger: recording.TriggerRule, State: "ended", KeyGeneration: 1, StartedAt: ended, EndedAt: &ended},
 		{ID: lockedID, MachineID: "m_1", MachineName: "prod", Kind: recording.KindExec, CommandSealed: []byte("sealed to another key, too short"), Trigger: recording.TriggerRule, State: recording.StateRecording, KeyGeneration: 1, StartedAt: ended},
 	}}
@@ -181,12 +199,9 @@ func TestRecordingsListShowsKindsAndExecCommands(t *testing.T) {
 		}
 		return stdout.String()
 	}
-	unlocked := withEnvDependencies(t.Context(), func(d *envDependencies) {
-		d.passwordVault = func(*cobra.Command) (environmentmanager.PasswordVault, error) { return fixture.manager, nil }
-	})
 	out := listCLI(unlocked)
 	lines := strings.Split(out, "\n")
-	if !strings.Contains(lines[0], "  prod  ") || !strings.HasSuffix(lines[0], "  terminal  rule  recording") ||
+	if !strings.Contains(lines[0], "  prod  ") || !strings.HasSuffix(lines[0], "  terminal  rule  recording  deploy box  vim notes.md") ||
 		!strings.HasSuffix(lines[1], "  exec  rule  ended  dep loy  exit 3  ls -la '/tmp/a b'  [2J") ||
 		!strings.HasSuffix(lines[2], "  exec  rule  recording  -  running  (locked)") {
 		t.Fatalf("table:\n%s", out)
@@ -197,6 +212,7 @@ func TestRecordingsListShowsKindsAndExecCommands(t *testing.T) {
 				ID      string  `json:"id"`
 				Kind    string  `json:"kind"`
 				RunAs   *string `json:"run_as"`
+				Name    *string `json:"name"`
 				Command *string `json:"command"`
 			} `json:"recordings"`
 		} `json:"data"`
@@ -205,7 +221,7 @@ func TestRecordingsListShowsKindsAndExecCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := envelope.Data.Recordings
-	if len(got) != 3 || got[0].Kind != recording.KindTerminal || got[0].Command != nil || got[1].Kind != recording.KindExec || got[1].Command == nil ||
+	if len(got) != 3 || got[0].Kind != recording.KindTerminal || got[0].Name == nil || *got[0].Name != "deploy box" || got[0].Command == nil || got[1].Name != nil || got[1].Kind != recording.KindExec || got[1].Command == nil ||
 		*got[1].Command != "ls -la '/tmp/a b'\n\x1b[2J" || got[1].RunAs == nil || *got[1].RunAs != deploy || got[2].Command != nil {
 		t.Fatalf("json = %+v", got)
 	}
@@ -214,7 +230,7 @@ func TestRecordingsListShowsKindsAndExecCommands(t *testing.T) {
 			return environmentmanager.PasswordVault{}, environmentmanager.ErrVaultLocked
 		}
 	})
-	if out := listCLI(locked); !strings.Contains(out, "dep loy  exit 3  (locked)") || strings.Contains(out, "/tmp/a b") {
+	if out := listCLI(locked); !strings.Contains(out, "dep loy  exit 3  (locked)") || !strings.Contains(out, "terminal  rule  recording  (locked)") || strings.Contains(out, "deploy box") || strings.Contains(out, "/tmp/a b") {
 		t.Fatalf("locked table:\n%s", out)
 	}
 }

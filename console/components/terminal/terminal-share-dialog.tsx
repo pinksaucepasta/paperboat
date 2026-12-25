@@ -33,49 +33,31 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
-import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
+} from "@/components/alert-dialog"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+} from "@/components/dropdown-menu"
+import { Field, FieldLabel } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Switch } from "@/components/ui/switch"
-import { copyText } from "@/lib/clipboard"
+import { Switch } from "@/components/switch"
+import { CopyButton, useCopy } from "@/components/copy-button"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
+import { Choice } from "@/components/choice"
 import { AccessList } from "@/components/access-list"
 import { LoadError } from "@/components/load-error"
+import { Label } from "@/components/label"
 
 type Expiry = 3600 | 28800 | 86400
 const expiryLabels: Record<Expiry, string> = { 3600: "1 hour", 28800: "8 hours", 86400: "24 hours" }
 
 export function codeIsLive(access: CodeAccess | undefined, now: number) {
   return !!access?.enabled && !!access.expires_at && Date.parse(access.expires_at) > now
-}
-
-export function useCopy() {
-  const [copied, setCopied] = useState<string | null>(null)
-  return {
-    copied,
-    copy: (key: string, text: string, message?: string) =>
-      void copyText(text).then((done) => {
-        if (!done) return void toast.error("Couldn’t copy", { description: "Select it and copy it yourself." })
-        setCopied(key)
-        if (message) toast.success(message)
-        setTimeout(() => setCopied((current) => (current === key ? null : current)), 1500)
-      }),
-  }
 }
 
 /**
@@ -100,10 +82,10 @@ export function TerminalShareDialog({
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="pr-8 wrap-anywhere">Share {session.name}</DialogTitle>
-          <DialogDescription>
-            Everyone who joins sees this terminal live, including any secrets shown in it.
-          </DialogDescription>
         </DialogHeader>
+        <p className="text-sm text-muted-foreground">
+          Everyone who joins sees this terminal live, including any secrets shown in it.
+        </p>
         {open && <Share session={session} attached={attached} onDone={() => onOpenChange(false)} />}
       </DialogContent>
     </Dialog>
@@ -199,7 +181,7 @@ function Share({
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {team && (
-        <label className="flex items-center justify-between gap-4 text-sm">
+        <Label className="flex items-center justify-between gap-4 text-sm">
           <span>
             Everyone in {team} can join
             <span className="block text-xs text-muted-foreground">They can watch. Only you can type.</span>
@@ -209,7 +191,7 @@ function Share({
             disabled={save.isPending}
             onCheckedChange={(on) => save.mutate({ audience: on ? "team" : "owner", emails: [], typists: [] })}
           />
-        </label>
+        </Label>
       )}
 
       {shown.audience !== "team" && (
@@ -333,7 +315,6 @@ function JoiningInfo({
   const live = codeIsLive(access, now)
   const code = useKnownCode(session.id, access)
   const [expiresIn, setExpiresIn] = useState<Expiry>(28800)
-  const { copied, copy } = useCopy()
 
   const change = useMutation({
     mutationFn: (next: { reset?: boolean; role?: CodeAccess["role"]; expiresIn?: Expiry; confirm?: boolean }) => {
@@ -379,20 +360,13 @@ function JoiningInfo({
   const hours = live ? Math.round((Date.parse(access.expires_at!) - now) / 3_600_000) : 0
   return (
     <div className="flex min-w-0 flex-col gap-1 rounded-lg bg-surface px-4 py-3">
-      <Field
-        label="Link"
-        value={terminalLink(session.id, true)}
-        copied={copied === "link"}
-        onCopy={() => copy("link", terminalLink(session.id, true))}
-      />
+      <CopyField label="Link" value={terminalLink(session.id, true)} />
       <div className="flex h-10 min-w-0 items-center gap-3">
         <span className="w-10 shrink-0 text-xs text-muted-foreground">Code</span>
         {code && live ? (
           <>
             <span className="min-w-0 flex-1 truncate font-mono text-lg tracking-[0.2em]">{code}</span>
-            <Button size="icon-sm" variant="ghost" aria-label="Copy code" onClick={() => copy("code", code)}>
-              {copied === "code" ? <CheckIcon /> : <CopyIcon />}
-            </Button>
+            <CopyButton value={code} label="Copy code" />
           </>
         ) : change.isError ? (
           <span className="min-w-0 flex-1 truncate text-xs text-destructive">
@@ -403,7 +377,7 @@ function JoiningInfo({
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
               {live ? "Made in another browser" : "Expired: nobody new can join"}
             </span>
-            <Button size="sm" variant="ghost" onClick={() => change.mutate({ reset: true })}>
+            <Button variant="ghost" onClick={() => change.mutate({ reset: true })}>
               New code
             </Button>
           </>
@@ -411,31 +385,38 @@ function JoiningInfo({
           <Skeleton className="h-5 w-28" />
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground">
-        Guests
-        <RoleMenu value={access.role} disabled={change.isPending} onChange={(role) => rotate({ role })} />· new people
-        can join for
-        <DropdownMenu>
-          <DropdownMenuTrigger
+      <div className="grid grid-cols-2 gap-3">
+        <Field className="min-w-0 gap-1.5">
+          <FieldLabel>Guests</FieldLabel>
+          <Choice
+            field
+            name="guest-role"
+            title="Guests"
+            value={access.role}
             disabled={change.isPending}
-            className="inline-flex items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
-          >
-            {hours > 0 ? (hours === 1 ? "about an hour" : `${hours} more hours`) : expiryLabels[expiresIn]}
-            <CaretDownIcon className="size-3" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-36">
-            <DropdownMenuRadioGroup
-              value={String(expiresIn)}
-              onValueChange={(value) => rotate({ expiresIn: Number(value) as Expiry })}
-            >
-              {([3600, 28800, 86400] as const).map((value) => (
-                <DropdownMenuRadioItem key={value} value={String(value)}>
-                  {expiryLabels[value]}
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
+            options={[
+              { value: "viewer", label: "Can watch" },
+              { value: "interactive", label: "Can type" },
+            ]}
+            onChange={(role) => rotate({ role: role as CodeAccess["role"] })}
+          />
+        </Field>
+        <Field className="min-w-0 gap-1.5">
+          <FieldLabel>New people can join for</FieldLabel>
+          <Choice
+            field
+            name="guest-expiry"
+            title="New people can join for"
+            value={String(expiresIn)}
+            label={hours > 0 ? (hours === 1 ? "About an hour" : `${hours} more hours`) : expiryLabels[expiresIn]}
+            disabled={change.isPending}
+            options={([3600, 28800, 86400] as const).map((value) => ({
+              value: String(value),
+              label: expiryLabels[value],
+            }))}
+            onChange={(value) => rotate({ expiresIn: Number(value) as Expiry })}
+          />
+        </Field>
       </div>
       {guests > 0 && (
         <p className="text-xs wrap-anywhere text-muted-foreground">
@@ -447,41 +428,26 @@ function JoiningInfo({
   )
 }
 
-function Field({
-  label,
-  value,
-  copied,
-  onCopy,
-}: {
-  label: string
-  value: string
-  copied: boolean
-  onCopy: () => void
-}) {
+function CopyField({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex h-8 min-w-0 items-center gap-3">
       <span className="w-10 shrink-0 text-xs text-muted-foreground">{label}</span>
       <span className="min-w-0 flex-1 truncate font-mono text-xs">{value}</span>
-      <Button size="icon-sm" variant="ghost" aria-label={`Copy ${label.toLowerCase()}`} onClick={onCopy}>
-        {copied ? <CheckIcon /> : <CopyIcon />}
-      </Button>
+      <CopyButton value={value} label={`Copy ${label.toLowerCase()}`} />
     </div>
   )
 }
 
 /** The dialog's one main action. With `access` anyone may join, so the invite carries the code; named people and teams sign in, so the link is all they need. */
 function InviteButton({ session, access, now }: { session: TerminalSession; access?: CodeAccess; now: number }) {
-  const { copied, copy } = useCopy()
   const code = useKnownCode(session.id, access)
+  const { copied, copy } = useCopy(
+    access ? inviteText(session, code, access.expires_at) : inviteText(session),
+    "Invite copied",
+  )
   return (
-    <Button
-      size="lg"
-      disabled={access && (!code || !codeIsLive(access, now))}
-      onClick={() =>
-        copy("invite", access ? inviteText(session, code, access.expires_at) : inviteText(session), "Invite copied")
-      }
-    >
-      {copied === "invite" ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
+    <Button size="lg" disabled={access && (!code || !codeIsLive(access, now))} onClick={copy}>
+      {copied ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
       Copy invite
     </Button>
   )

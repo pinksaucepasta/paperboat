@@ -15,6 +15,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
@@ -60,9 +61,12 @@ const (
 	KindExec     = "exec"
 )
 
-// Bounds of an exec recording's sealed command line (only team recording key holders open it) and OS user.
+// Bounds of what a recording is called and what ran in it, both sealed (only recording key holders open them), of its
+// sealed data key (cli/internal/recording SealedKey: the encapsulated key, then the ciphertext) and of an exec's OS user.
 const (
-	MaxCommandSealedBytes = 2048
+	MaxNameSealedBytes    = hybridkem.Overhead + 256
+	MaxCommandSealedBytes = hybridkem.Overhead + 1024
+	KeySealedBytes        = hybridkem.Overhead + 32
 	MaxRunAsBytes         = 128
 )
 
@@ -84,22 +88,20 @@ const (
 // Bounds shared by producer and consumer.
 const (
 	MaxAccounts = 64
-	// SealedBytes is the size of a sealed key bundle (cli/internal/recording bundle.go): HPKE base mode, DHKEM
-	// X25519 + HKDF-SHA256 + AES-256-GCM, enc (32) || ciphertext of X25519 private (32) || Ed25519 private (64)
-	// plus the tag (16); info "paperboat recording key bundle v1", aad team_id "\x00" decimal generation of the
-	// sealed bundle.
-	SealedBytes = 32 + 32 + 64 + 16
+	// SealedBytes is the size of a sealed key bundle (cli/internal/recording bundle.go): the private key and the Ed25519
+	// signing key, sealed with hybridkem.
+	SealedBytes = hybridkem.Overhead + hybridkem.PrivateKeySize + ed25519.PrivateKeySize
 	// MaxReportAge is how old a Report may be when it reaches the server (the audit backlog bound).
 	MaxReportAge = 7 * 24 * time.Hour
 )
 
 // Key is the public half of one generation of the team recording key. Hosts seal each
-// recording's data key to PublicKey (X25519). They pin generation 1 on first use and accept
+// recording's data key to PublicKey. They pin generation 1 on first use and accept
 // generation N+1 only when RotationSignature verifies under the pinned generation N
 // SigningPublicKey (VerifyRotation).
 type Key struct {
 	Generation        int64  `json:"generation"`
-	PublicKey         []byte `json:"public_key"`                   // X25519, 32 bytes
+	PublicKey         []byte `json:"public_key"`                   // MLKEM768-X25519, 1,216 bytes
 	SigningPublicKey  []byte `json:"signing_public_key"`           // Ed25519, 32 bytes
 	RotationSignature []byte `json:"rotation_signature,omitempty"` // by the previous generation's signing key; absent at generation 1
 	// ResetPublicKey is the team owner's ENV vault writer public key (Ed25519) when this generation was made: the
@@ -113,9 +115,10 @@ type Key struct {
 // Policy is what one machine needs to decide recordings on its own, online and offline.
 type Policy struct {
 	Version int64 `json:"version"`
-	// Enabled is false without the Teams entitlement or on a machine without an owner team.
-	Enabled bool   `json:"enabled"`
-	TeamID  string `json:"team_id,omitempty"`
+	// Enabled is false when the machine's team may not record; Disabled then says why (ErrorTeamPlanRequired, ErrorOff).
+	Enabled  bool   `json:"enabled"`
+	Disabled string `json:"disabled,omitempty"`
+	TeamID   string `json:"team_id,omitempty"`
 	// Keys are every generation of the team recording key, oldest first; the last is current. A host that
 	// pinned generation g verifies g+1..last in order (VerifyRotation), so it catches up after missing
 	// rotations while offline. Empty until an admin sets the key up.
@@ -154,10 +157,14 @@ const maxPolicyAccounts = 100_000
 // Report is the recording part of an audit backlog event (kinds KindStarted, KindStopped,
 // KindDeleted).
 type Report struct {
-	RecordingID    string    `json:"recording_id"`
-	SessionID      string    `json:"session_id,omitempty"`       // started
-	Kind           string    `json:"kind,omitempty"`             // KindTerminal (also when empty) or KindExec; stored from started
-	CommandSealed  []byte    `json:"command_sealed,omitempty"`   // KindExec, started: the command line sealed to the team key
+	RecordingID string `json:"recording_id"`
+	SessionID   string `json:"session_id,omitempty"`  // started
+	Kind        string `json:"kind,omitempty"`        // KindTerminal (also when empty) or KindExec; stored from started
+	NameSealed  []byte `json:"name_sealed,omitempty"` // started: the terminal's name sealed to the team key
+	// CommandSealed is what ran, sealed to the team key: an exec's command line (started), a terminal's window title
+	// (started, and again on stopped when it changed).
+	CommandSealed  []byte    `json:"command_sealed,omitempty"`
+	KeySealed      []byte    `json:"key_sealed,omitempty"`       // started: the recording's data key as its segments carry it, sealed to the team key
 	RunAs          string    `json:"run_as,omitempty"`           // KindExec, started: the OS user the command ran as
 	ExitCode       *int32    `json:"exit_code,omitempty"`        // KindExec, stopped (a Windows code as its int32 bits)
 	Trigger        string    `json:"trigger,omitempty"`          // started
@@ -189,7 +196,11 @@ var ErrInvalidReport = errors.New("recording report is invalid")
 func (r Report) Validate(kind string, now time.Time) error {
 	if !ValidRecordingID(r.RecordingID) || len(r.Accounts) > MaxAccounts || r.Bytes < 0 || r.Segments < 0 ||
 		r.Kind != "" && r.Kind != KindTerminal && r.Kind != KindExec ||
-		(r.Kind != KindExec || kind != KindStarted) && (r.CommandSealed != nil || r.RunAs != "") ||
+		(r.Kind != KindExec || kind != KindStarted) && r.RunAs != "" ||
+		kind != KindStarted && (r.NameSealed != nil || r.KeySealed != nil) ||
+		(kind == KindDeleted || kind == KindStopped && r.Kind == KindExec) && r.CommandSealed != nil ||
+		r.NameSealed != nil && !ValidNameSealed(r.NameSealed) ||
+		r.KeySealed != nil && len(r.KeySealed) != KeySealedBytes ||
 		r.ExitCode != nil && kind != KindStopped || // the server keeps it for exec rows only, so a stop needs no kind
 		r.CommandSealed != nil && (len(r.CommandSealed) == 0 || len(r.CommandSealed) > MaxCommandSealedBytes) ||
 		len(r.RunAs) > MaxRunAsBytes || !utf8.ValidString(r.RunAs) || strings.ContainsFunc(r.RunAs, Unprintable) {
@@ -233,9 +244,12 @@ type Recording struct {
 	MachineName string `json:"machine_name"`
 	SessionID   string `json:"session_id"`
 	Kind        string `json:"kind"` // KindTerminal or KindExec
-	// KindExec only, else null: the command line sealed to KeyGeneration's team key (open with List.ViewerKey and
-	// List.Chain), the OS user and the exit code (null while running or when the host reported none).
-	CommandSealed []byte     `json:"command_sealed"`
+	// What the recording is called (the terminal's name, or what a person renamed it to) and what ran (an exec's command
+	// line, a terminal's window title), each sealed to KeyGeneration's team key: open with List.ViewerKey and List.Chain.
+	// Null when there is none or the caller may not replay the recording.
+	NameSealed    []byte `json:"name_sealed"`
+	CommandSealed []byte `json:"command_sealed"`
+	// KindExec only, else null: the OS user and the exit code (null while running or when the host reported none).
 	RunAs         *string    `json:"run_as"`
 	ExitCode      *int32     `json:"exit_code"`
 	KeyGeneration int64      `json:"key_generation"`
@@ -249,6 +263,9 @@ type Recording struct {
 	// ArchivedSegments of the recording's leading segments are in the team bucket (0 without one).
 	ArchivedSegments int64  `json:"archived_segments"`
 	State            string `json:"state"`
+	// Shareable: the caller may share it (it ended, they may replay it, and its machine reported its data key).
+	Shareable bool         `json:"shareable"`
+	Share     *ShareStatus `json:"share"` // the live share, null when there is none
 }
 
 // List is GET /v1/teams/{team}/recordings?machine=&session=&kind=&limit=&offset=.
@@ -256,15 +273,15 @@ type List struct {
 	Recordings []Recording `json:"recordings"`
 	Total      int64       `json:"total"`
 	// ViewerKey is the caller's copy of the team's current key and Chain the links down to the oldest key generation
-	// of the page's sealed commands (as Replay; partial when a reset broke it), so a holder opens CommandSealed without
+	// of the page's sealed names and commands (as Replay; partial when a reset broke it), so a holder opens them without
 	// a replay; TeamID is their scope (the AAD, as Replay.TeamID). All absent when no listed recording has a sealed
-	// command or the caller holds no copy.
+	// name or command or the caller holds no copy.
 	TeamID    string      `json:"team_id,omitempty"`
 	ViewerKey *SealedKey  `json:"viewer_key,omitempty"`
 	Chain     []ChainLink `json:"chain,omitempty"`
 }
 
-// SealedKey is a viewer's copy of one generation's private bundle (X25519 private key and Ed25519
+// SealedKey is a viewer's copy of one generation's private bundle (hybrid private key and Ed25519
 // signing private key), HPKE-sealed by a client to the viewer's vault sharing key. Opaque to the
 // server.
 type SealedKey struct {
@@ -311,7 +328,8 @@ type Replay struct {
 	TeamID        string                 `json:"team_id"`        // the aad of the viewer's copy and the chain
 	KeyGeneration int64                  `json:"key_generation"` // the recording's
 	Kind          string                 `json:"kind"`           // as Recording
-	CommandSealed []byte                 `json:"command_sealed"` // as Recording: open it with ViewerKey and Chain
+	NameSealed    []byte                 `json:"name_sealed"`    // as Recording: open both with ViewerKey and Chain
+	CommandSealed []byte                 `json:"command_sealed"`
 	RunAs         *string                `json:"run_as"`
 	ExitCode      *int32                 `json:"exit_code"`
 	ViewerKey     SealedKey              `json:"viewer_key"`
@@ -329,6 +347,17 @@ type Replay struct {
 	RootFingerprint string    `json:"root_fingerprint,omitempty"`
 }
 
+// Name is PUT /v1/recordings/{id}/name: a new name for a recording, sealed like Recording.NameSealed by someone who may
+// replay it.
+type Name struct {
+	NameSealed []byte `json:"name_sealed"`
+	// ShareNameSealed is the same name for the recording's share page (ShareKeys.NameSealed), when it is shared.
+	ShareNameSealed []byte `json:"share_name_sealed,omitempty"`
+}
+
+// ValidNameSealed bounds a sealed name.
+func ValidNameSealed(b []byte) bool { return len(b) > 0 && len(b) <= MaxNameSealedBytes }
+
 // Viewer is one account with replay permission somewhere in the team.
 type Viewer struct {
 	AccountID        string `json:"account_id"`
@@ -338,9 +367,10 @@ type Viewer struct {
 
 // KeyState is GET /v1/teams/{team}/recording-key.
 type KeyState struct {
-	Key         *Key     `json:"key"`
-	ManualStart string   `json:"manual_start"`
-	Viewers     []Viewer `json:"viewers"`
+	Key     *Key     `json:"key"`
+	Viewers []Viewer `json:"viewers"`
+	// CanCreate: the caller may make the first key (POST recording-key still decides).
+	CanCreate bool `json:"can_create"`
 	// MyKey is the caller's own copy of the current generation, so a holder can seal it for viewers added later;
 	// absent when the caller has none or it is not sealed to their current vault.
 	MyKey *SealedKey `json:"my_key,omitempty"`
@@ -365,11 +395,6 @@ type KeyCreate struct {
 type GrantsPut struct {
 	Generation int64   `json:"generation"`
 	Grants     []Grant `json:"grants"`
-}
-
-// Settings is PUT /v1/teams/{team}/recording-settings.
-type Settings struct {
-	ManualStart string `json:"manual_start"`
 }
 
 // Live recording state and control on a terminal attachment (terminal.v1, browser E2E or native). The actor of a
@@ -397,12 +422,33 @@ const (
 	EventStreamEnd = "recording_stream_end"
 )
 
-// Control refusals (terminal error codes); not_found_or_forbidden is the terminal's own.
+// Control refusals (terminal error codes), one per reason; not_found_or_forbidden is the terminal's own. A start is
+// also refused with ErrorTeamPlanRequired, ErrorKeyUnavailable (no key yet) and ErrorForbidden (a team machine).
 const (
-	ErrorUnavailable = "recording_unavailable" // not enabled, no key, or the recorder cannot start
-	ErrorActive      = "recording_active"      // start while already recording
-	ErrorInactive    = "recording_inactive"    // stop while not recording
+	ErrorUnavailable   = "recording_unavailable"    // the machine's service has no recorder
+	ErrorStorage       = "recording_storage_failed" // the recording could not be written to the machine's disk
+	ErrorPolicyPending = "recording_policy_pending" // the machine has not received its recording policy yet
+	ErrorOff           = "recording_off"            // the machine's team is suspended or deleted
+	ErrorKeyUnverified = "recording_key_unverified" // the key does not follow the one the machine pinned
+	ErrorOwnerOnly     = "recording_owner_only"     // a personal machine, and the caller is not its owner
+	ErrorActive        = "recording_active"         // start while already recording
+	ErrorInactive      = "recording_inactive"       // stop while not recording
 )
+
+// StartRefusal reports whether code is a machine's refusal to record at all.
+func StartRefusal(code string) bool {
+	switch code {
+	case ErrorUnavailable, ErrorStorage, ErrorPolicyPending, ErrorOff, ErrorKeyUnverified, ErrorOwnerOnly, ErrorTeamPlanRequired, ErrorKeyUnavailable, ErrorForbidden:
+		return true
+	}
+	return false
+}
+
+// SetupRefusal reports whether code may only mean that the machine still waits for its workspace's first key or for the
+// policy that carries it: whoever may make that key checks with the server and starts again.
+func SetupRefusal(code string) bool {
+	return code == ErrorKeyUnavailable || code == ErrorPolicyPending || code == ErrorTeamPlanRequired || code == ErrorOff
+}
 
 // State is a session's live recording: in the attach snapshot (Snapshot.recording) before any output frame, absent
 // when not recording, and in every EventRecording event (null when it stopped). Every attached client shows REC
@@ -467,7 +513,7 @@ func (k Key) ValidKey() bool {
 			}
 		}
 	}
-	return k.Generation >= 1 && len(k.PublicKey) == 32 && len(k.SigningPublicKey) == ed25519.PublicKeySize &&
+	return k.Generation >= 1 && len(k.PublicKey) == hybridkem.PublicKeySize && len(k.SigningPublicKey) == ed25519.PublicKeySize &&
 		(len(k.ResetPublicKey) == 0 || len(k.ResetPublicKey) == ed25519.PublicKeySize) && signatures == min(int(k.Generation-1), 1)
 }
 

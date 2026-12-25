@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -14,6 +13,7 @@ import (
 
 	env "github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recording"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 )
 
 // wasmPeer talks to a built wasm module through testdata/harness.mjs.
@@ -116,7 +116,7 @@ func TestBuiltWasmInteroperatesWithNativeCode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("native code rejected the wasm layer: %v", err)
 	}
-	opened, err := env.OpenVaultScopeKey(ctx, layer, layer.Claims, private.Bytes())
+	opened, err := env.OpenVaultScopeKey(ctx, layer, layer.Claims, private.Private)
 	if err != nil || string(opened) != string(key) {
 		t.Fatalf("native open of wasm layer failed: %v", err)
 	}
@@ -204,7 +204,7 @@ func interopRecording(t *testing.T, peer *wasmPeer, e *engine) {
 		t.Fatalf("native code rejected the wasm recording key copy: %v", err)
 	}
 	public, _ := decode(created["key"].(map[string]any)["public_key"].(string))
-	if derived, err := ecdh.X25519().NewPrivateKey(bundle.Private); err != nil || !bytes.Equal(derived.PublicKey().Bytes(), public) {
+	if derived, err := hybridkemtest.KeyOf(bundle.Private); err != nil || !bytes.Equal(derived.Public, public) {
 		t.Fatal("the wasm key copy does not match its public key")
 	}
 	const id = "rec_00000000-0000-4000-8000-000000000001"
