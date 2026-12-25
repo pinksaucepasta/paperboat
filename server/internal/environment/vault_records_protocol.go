@@ -1,9 +1,13 @@
 package environment
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 const MaximumVaultRecordBytes = 34943
@@ -27,8 +31,41 @@ type VaultRecordMutation struct {
 	Envelope         string `json:"envelope"`
 }
 type VaultRecordsPut struct {
-	OperationID string                `json:"operation_id"`
-	Records     []VaultRecordMutation `json:"records"`
+	OperationID string               `json:"operation_id"`
+	Records     vaultRecordMutations `json:"records"`
+}
+type vaultRecordMutations []VaultRecordMutation
+
+// UnmarshalJSON stops at the most records one place can hold, so a body of millions of empty objects is
+// refused before they are held in memory.
+func (m *vaultRecordMutations) UnmarshalJSON(raw []byte) error {
+	*m = nil
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	// The outer decoder's setting does not reach in here.
+	dec.DisallowUnknownFields()
+	start, err := dec.Token()
+	if err != nil || start == nil {
+		return err
+	}
+	if start != json.Delim('[') {
+		return ErrProtocolInvalid
+	}
+	out := vaultRecordMutations{}
+	for dec.More() {
+		if len(out) == vaultprotocol.MaximumScopeRecords {
+			return ErrLimitExceeded
+		}
+		var mutation VaultRecordMutation
+		if err := dec.Decode(&mutation); err != nil {
+			return err
+		}
+		out = append(out, mutation)
+	}
+	if _, err := dec.Token(); err != nil {
+		return err
+	}
+	*m = out
+	return nil
 }
 
 // VaultRecordsWritten answers a write: the sequence it got, and the one before it.

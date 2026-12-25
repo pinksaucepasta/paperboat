@@ -16,6 +16,9 @@ func (s *Service) StagePersonalVaultScope(ctx context.Context, account, operatio
 	if !validIdentifier(request.WorkspaceID) || !validIdentifier(operation) || !digestExpression.MatchString(request.ExpectedVaultDocumentID) || (request.MachineID != "" && !validIdentifier(request.MachineID)) {
 		return out, ErrProtocolInvalid
 	}
+	if len(request.Records.Envelopes) > vaultprotocol.MaximumScopeRecords || len(request.Records.DocumentIDs) > vaultprotocol.MaximumScopeRecords {
+		return out, ErrLimitExceeded
+	}
 	raw, err := DecodeCanonicalBase64URL(request.Envelope, MaximumVaultScopeBytes)
 	if err != nil {
 		return out, err

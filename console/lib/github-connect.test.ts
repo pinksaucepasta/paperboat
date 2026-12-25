@@ -126,6 +126,16 @@ describe("finishing a GitHub connect", () => {
     deadlines.length = 0
     await call("github/oauth/start")
     expect(deadlines).toEqual([10_000])
+    for (const path of [
+      "environment/scopes/personal/a/records",
+      "environment/rotate-personal",
+      "environment/rotate-personal/op/scopes",
+      "environment/teams/t/rotate",
+    ]) {
+      deadlines.length = 0
+      await call(path)
+      expect(deadlines).toEqual([100_000])
+    }
     spy.mockRestore()
   })
 })

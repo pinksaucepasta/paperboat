@@ -6761,7 +6761,7 @@ export interface paths {
         };
         /** Read a frozen encrypted ENV snapshot or delta; omitted through_sequence freezes current sequence, explicit zero is an empty watermark. */
         get: operations["list_environment_vault_records"];
-        /** Atomically CAS up to 128 encrypted ENV records without changing the scope-key grant fence. */
+        /** Atomically CAS encrypted ENV records without changing the scope-key grant fence. */
         put: operations["put_environment_vault_records"];
         post?: never;
         delete?: never;

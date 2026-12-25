@@ -15,11 +15,15 @@ import (
 
 const passwordVaultCustodyVersion = 1
 
+// passwordVaultRequestBytes bounds one operation's request: every record of a
+// full place and the rest of the request around them.
+const passwordVaultRequestBytes = vaultprotocol.MaximumRecordsBytes + (1 << 20)
+
 // passwordVaultRecordBytes bounds the JSON representation before it is handed
 // to encoding/json. The record can contain two envelopes and two plaintext key
-// payloads, each at its contract limit, one operation with every record of a full
-// place, plus a small amount of metadata.
-const passwordVaultRecordBytes = 2*((environmente2ee.MaximumVaultBytes+environmente2ee.MaximumScopeBytes)*4/3+4) + vaultprotocol.MaximumRecordsBytes + (2 << 20)
+// payloads, each at its contract limit, one operation at its limit, plus a small
+// amount of metadata.
+const passwordVaultRecordBytes = 2*((environmente2ee.MaximumVaultBytes+environmente2ee.MaximumScopeBytes)*4/3+4) + passwordVaultRequestBytes + (1 << 20)
 
 // PasswordVaultRecordMaximumBytes bounds custody on both native secure stores
 // and the authenticated local daemon transport.
@@ -201,7 +205,7 @@ func validatePasswordVaultEnvelope(head environmente2ee.VaultHead, envelope []by
 
 func validatePasswordVaultRecord(record PasswordVaultRecord, issuer, accountID string) error {
 	if op := record.Operation; op != nil {
-		if len(op.Request) == 0 || len(op.Request) > 1<<20 || !json.Valid(op.Request) {
+		if len(op.Request) == 0 || len(op.Request) > passwordVaultRequestBytes || !json.Valid(op.Request) {
 			return ErrPasswordVaultInvalid
 		}
 		switch op.Kind {

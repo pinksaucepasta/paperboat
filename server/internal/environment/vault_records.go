@@ -74,6 +74,9 @@ func (s *Service) PutVaultRecords(ctx context.Context, account string, c VaultLa
 	if !validLayerCoordinate(c) || len(in.Records) == 0 {
 		return out, ErrProtocolInvalid
 	}
+	if len(in.Records) > vaultprotocol.MaximumScopeRecords {
+		return out, ErrLimitExceeded
+	}
 	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := lockVaultWorkspace(ctx, tx, true, c.WorkspaceID, account); err != nil {
 			return err

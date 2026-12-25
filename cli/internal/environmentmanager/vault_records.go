@@ -10,6 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	env "github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 type VaultRecordClient interface {
@@ -169,7 +170,7 @@ func (v PasswordVault) changeScopeRecords(ctx context.Context, kind, owner, mach
 		// Before anything is written: a place holds no more, whatever it has now.
 		size := 0
 		for name, value := range values {
-			size += len(name) + len(value)
+			size += len(name) + len(value) + env.MaximumScopeBytes/vaultprotocol.MaximumScopeRecords // encrypted, each is that much longer
 		}
 		if size > env.MaximumScopeBytes {
 			return &api.APIError{Status: 409, Code: "record_capacity_exceeded"}

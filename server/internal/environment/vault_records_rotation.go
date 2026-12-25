@@ -19,6 +19,9 @@ func (s *Service) RebuildVaultRecordsTx(ctx context.Context, tx *db.Tx, c VaultL
 	if !validLayerCoordinate(c) || !validCounter(epoch) {
 		return ErrProtocolInvalid
 	}
+	if len(envelopes) > vaultprotocol.MaximumScopeRecords || len(oldDocumentIDs) > vaultprotocol.MaximumScopeRecords {
+		return ErrLimitExceeded
+	}
 	anchor, err := readVaultScopeWorkspaceTx(ctx, tx, c.WorkspaceID, c.OwnerKind, c.OwnerID, c.MachineID)
 	if err != nil {
 		return err
@@ -38,7 +41,7 @@ func (s *Service) RebuildVaultRecordsTx(ctx context.Context, tx *db.Tx, c VaultL
 	if !totalLoss && len(envelopes) != len(oldDocumentIDs) {
 		return ErrProtocolInvalid
 	}
-	if totalLoss && len(envelopes) != 0 {
+	if totalLoss && (len(envelopes) != 0 || len(oldDocumentIDs) != 0) {
 		return ErrProtocolInvalid
 	}
 	if !totalLoss && exists {

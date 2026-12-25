@@ -56618,7 +56618,7 @@
         "operationId": "list_environment_vault_records"
       },
       "put": {
-        "summary": "Atomically CAS up to 128 encrypted ENV records without changing the scope-key grant fence.",
+        "summary": "Atomically CAS encrypted ENV records without changing the scope-key grant fence.",
         "security": [
           {
             "bearerAccess": []
