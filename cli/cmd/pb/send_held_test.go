@@ -24,13 +24,14 @@ func TestHeldSendsSayWhatTheyWaitFor(t *testing.T) {
 		t.Errorf("kept on another machine until it is accepted: %s", got)
 	}
 	for waiting, want := range map[string]string{
-		"uploading":           "cancel it and send again",
-		"approval":            "waiting on this machine for homelab's owner to accept",
-		"holder_offline":      "this machine, which keeps the files, is offline",
-		"holder_signed_out":   "run `pb login` there",
-		"destination_offline": "waiting on this machine until homelab is back online",
-		"delivering":          "on its way to homelab",
-		"":                    "waiting for homelab",
+		"uploading":            "cancel it and send again",
+		"approval":             "waiting on this machine for homelab's owner to accept",
+		"holder_offline":       "this machine, which keeps the files, is offline",
+		"holder_signed_out":    "run `pb login` there",
+		"destination_offline":  "waiting on this machine until homelab is back online",
+		"destination_starting": "waiting on this machine until Paperboat has started on homelab",
+		"delivering":           "on its way to homelab",
+		"":                     "waiting for homelab",
 	} {
 		r.Waiting = waiting
 		if got := waitingWords(r, "machine_1"); !strings.Contains(got, want) {

@@ -16285,10 +16285,10 @@ export interface components {
             held_machine_id?: string;
             held_machine_name?: string;
             /**
-             * @description Why files a machine holds have not arrived: still on their way to it, not accepted, it is offline, nobody who may send files to the destination is signed in to pb on it, or the destination is offline. Absent when nothing is held or the send is over.
+             * @description Why files a machine holds have not arrived: still on their way to it, not accepted, it is offline, nobody who may send files to the destination is signed in to pb on it, or the destination is offline or its Paperboat is starting. Absent when nothing is held or the send is over.
              * @enum {string}
              */
-            waiting?: "uploading" | "approval" | "holder_offline" | "holder_signed_out" | "destination_offline" | "delivering";
+            waiting?: "uploading" | "approval" | "holder_offline" | "holder_signed_out" | "destination_offline" | "destination_starting" | "delivering";
             stored_uploaded: boolean;
             request_id: string;
             team_id: string;

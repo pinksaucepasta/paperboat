@@ -292,6 +292,8 @@ export function waitingText(request: InboxRequest, to: string): string | undefin
       return `Nobody who may send files to ${to} is signed in to pb on ${holder}. Run pb login there.`
     case "destination_offline":
       return `Waiting on ${holder} for ${to}. ${holder} must be on when ${to} comes back.`
+    case "destination_starting":
+      return `Waiting on ${holder} until Paperboat has started on ${to}.`
     case "delivering":
       return `On its way from ${holder}.`
   }
