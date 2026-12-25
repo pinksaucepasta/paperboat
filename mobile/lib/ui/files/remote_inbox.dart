@@ -136,8 +136,10 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
                       onOpen: f.folder
                           ? () => Navigator.of(context).push(
                               MaterialPageRoute<void>(
-                                builder: (_) =>
-                                    RemoteFolderScreen(machineId: id, folder: f),
+                                builder: (_) => RemoteFolderScreen(
+                                  machineId: id,
+                                  folder: f,
+                                ),
                               ),
                             )
                           : () => _download(context, id, f, open: true),
@@ -540,9 +542,10 @@ class RemoteFolderScreen extends StatefulWidget {
 class _RemoteFolderScreenState extends State<RemoteFolderScreen> {
   late Future<RemoteInbox> _listing = _load();
 
-  Future<RemoteInbox> _load() => AppScope.read(context).files
-      .openFolder(widget.machineId, widget.folder.id, widget.path)
-      .timeout(RemoteInboxModel.loadTimeout);
+  Future<RemoteInbox> _load() =>
+      AppScope.read(context).files
+          .openFolder(widget.machineId, widget.folder.id, widget.path)
+          .timeout(RemoteInboxModel.loadTimeout);
 
   void _open(RemoteFile file, {bool open = true}) {
     final path = widget.path.isEmpty

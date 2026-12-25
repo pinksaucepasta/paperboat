@@ -406,7 +406,8 @@ class FilesModel extends ChangeNotifier {
       }
       if (open.isEmpty) return failed;
       silent = answer.sends.every((s) => s.state == 'unknown') ? silent + 1 : 0;
-      if (silent > 10) return failed..addAll({for (final id in open) id: 'lost'});
+      if (silent > 10)
+        return failed..addAll({for (final id in open) id: 'lost'});
       await Future<void>.delayed(Duration(seconds: wait));
       if (wait < 5) wait++;
       try {
