@@ -51,6 +51,14 @@ type Holder struct {
 	Kind      string `json:"kind"`
 }
 
+// HolderList are the machines a sender can choose from. Stored says that storage keeps the files, so no machine needs to;
+// NotAllowed that a machine could, but the policy (hold_files) does not let it.
+type HolderList struct {
+	Holders    []Holder `json:"holders"`
+	Stored     bool     `json:"stored"`
+	NotAllowed bool     `json:"not_allowed"`
+}
+
 // holdersTx are the machines that can keep what sender sends to destination, a machine of team ("" is personal): online,
 // receiving files from the sender, signed in to pb by somebody who may send files to destination, and allowed by the
 // policy. only names one machine to ask about, "" asks for all.
@@ -78,24 +86,27 @@ func holdersTx(ctx context.Context, tx *db.Tx, sender, destination, team, only s
 }
 
 // Holders are the machines the sender can choose to keep files for an offline computer. It authorizes like Create.
-func (s *Service) Holders(ctx context.Context, sender, source, destination string) ([]Holder, error) {
+func (s *Service) Holders(ctx context.Context, sender, source, destination string) (HolderList, error) {
 	for _, value := range []string{sender, source, destination} {
 		if !safeID.MatchString(value) {
-			return nil, ErrInvalid
+			return HolderList{}, ErrInvalid
 		}
 	}
-	var out []Holder
+	var out HolderList
 	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
-		out = []Holder{} // a replay starts over (InReadOnlySnapshot)
+		out = HolderList{Holders: []Holder{}} // a replay starts over (InReadOnlySnapshot)
 		r, err := s.routeTx(ctx, tx, sender, source, destination, "")
-		if err != nil || !r.configured || r.receiving() || r.holder == "" && r.storedPrefix != nil || auth.ScopedToken(ctx).Valid {
-			return err // delivered now, kept in storage, or refused whoever holds it
+		if err != nil || !r.configured || r.receiving() || auth.ScopedToken(ctx).Valid {
+			return err // delivered now, or refused whoever holds it
+		}
+		if out.Stored = r.holder == "" && r.storedPrefix != nil; out.Stored {
+			return nil
 		}
 		team, err := machineTeamTx(ctx, tx, destination, r)
 		if err != nil {
 			return err
 		}
-		out, _, err = holdersTx(ctx, tx, sender, destination, team, "")
+		out.Holders, out.NotAllowed, err = holdersTx(ctx, tx, sender, destination, team, "")
 		return err
 	})
 	return out, err

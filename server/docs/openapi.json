@@ -18759,6 +18759,10 @@
             "type": "string",
             "contentEncoding": "base64",
             "description": "The Ed25519 key that signed sealed_keys: the sending machine's identity."
+          },
+          "holder_machine_id": {
+            "type": "string",
+            "description": "The machine that keeps the files while the destination is offline and no storage does (GET /v1/team-inbox/holders). Absent: the sending machine."
           }
         }
       },
@@ -42344,7 +42348,7 @@
       "get": {
         "operationId": "list_team_inbox_holders",
         "summary": "List machines that can hold files for an offline machine",
-        "description": "Same authorization as POST /v1/team-inbox/requests. The machines that are online, receive files from the sender, are signed in to pb by somebody who may send files to the destination, and that the workspace's policy (hold_files) lets hold files. Empty when the destination takes files now or storage keeps them.",
+        "description": "Same authorization as POST /v1/team-inbox/requests. The machines that are online, receive files from the sender, are signed in to pb by somebody who may send files to the destination, and that the workspace's policy (hold_files) lets hold files. Empty when the destination takes files now.",
         "responses": {
           "200": {
             "description": "Machines.",
@@ -42360,7 +42364,9 @@
                       "type": "object",
                       "additionalProperties": false,
                       "required": [
-                        "holders"
+                        "holders",
+                        "stored",
+                        "not_allowed"
                       ],
                       "properties": {
                         "holders": {
@@ -42391,6 +42397,14 @@
                               }
                             }
                           }
+                        },
+                        "stored": {
+                          "type": "boolean",
+                          "description": "Connected storage keeps the files, so no machine needs to."
+                        },
+                        "not_allowed": {
+                          "type": "boolean",
+                          "description": "A machine could hold the files, but the policy does not allow it."
                         }
                       }
                     }
@@ -42538,7 +42552,8 @@
                 "rejected",
                 "revoked",
                 "expired",
-                "completed"
+                "completed",
+                "consumed"
               ]
             }
           },

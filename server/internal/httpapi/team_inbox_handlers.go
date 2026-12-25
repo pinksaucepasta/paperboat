@@ -138,7 +138,7 @@ func registerTeamInboxRoutes(mux *http.ServeMux, service *teaminbox.Service, rea
 			teamInboxError(w, r, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"holders": holders}})
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: holders})
 	})))
 	mux.Handle("POST /v1/team-inbox/requests/{request_id}/cancel", write(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		account, ok := principal(w, r)
