@@ -3,6 +3,7 @@ package db
 import (
 	"bytes"
 	"context"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"io"
@@ -386,5 +387,47 @@ func TestSQLWriteWithLostAnswerIsNotResentOnPostgres(t *testing.T) {
 	var n int
 	if err := store.Pool().QueryRow(ctx, `SELECT count(*) FROM `+table+` WHERE attempt = 88`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("rows of the cut database/sql write=%d err=%v, want exactly the one that landed", n, err)
+	}
+}
+
+// A context that ends between database/sql's own check and pgx's send makes pgx refuse to send and call that safe to
+// retry, which its database/sql driver reports as a bad connection. The caller gets the context's error, not a lost
+// database. Raw is past database/sql's check, so a cancelled context lands in that window every time.
+func TestSQLStatementAfterContextEndedIsNotALostConnectionOnPostgres(t *testing.T) {
+	store := openTransactionFailureTestDB(t)
+	conn, err := store.SQL().Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	const statement = `SELECT $1::bigint`
+	args := []driver.NamedValue{{Ordinal: 1, Value: int64(1)}}
+	exec := func(ctx context.Context) func(any) error {
+		return func(dc any) error {
+			_, err := dc.(driver.ExecerContext).ExecContext(ctx, statement, args)
+			return err
+		}
+	}
+	query := func(ctx context.Context) func(any) error {
+		return func(dc any) error {
+			rows, err := dc.(driver.QueryerContext).QueryContext(ctx, statement, args)
+			if err != nil {
+				return err
+			}
+			return rows.Close()
+		}
+	}
+	for name, run := range map[string]func(context.Context) func(any) error{"exec": exec, "query": query} {
+		t.Run(name, func(t *testing.T) {
+			// The statement is described and cached first, as in a loop that has run it before.
+			if err := conn.Raw(run(context.Background())); err != nil {
+				t.Fatal(err)
+			}
+			if err := conn.Raw(run(cancelled)); !errors.Is(err, context.Canceled) || errors.Is(err, ErrConnectionLost) {
+				t.Fatalf("err=%v, want context.Canceled and no lost connection", err)
+			}
+		})
 	}
 }
