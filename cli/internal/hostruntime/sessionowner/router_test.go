@@ -695,6 +695,9 @@ func TestRouterDeletesATerminalTheListLeftOut(t *testing.T) {
 		t.Fatalf("delete of a terminal nobody has: %v", err)
 	}
 	reachable = false
+	router.deleteArchived = func(context.Context, string) (workloadbridge.ArchiveDeletion, error) {
+		return workloadbridge.ArchiveDeletion{Running: []string{oldGeneration}}, nil
+	}
 	if err := remote.Delete("closed-0"); err == nil || errors.Is(err, session.ErrSessionUnknown) {
 		t.Fatalf("delete while an owner is out of reach: %v; want an error that does not say unknown", err)
 	}

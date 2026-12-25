@@ -6,12 +6,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/windows"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 )
 
@@ -70,6 +72,21 @@ func TestSessionsPublishedAsTheLoginUserReadBack(t *testing.T) {
 	// Publishing again over its own catalog and descriptor works (a restart of the same version).
 	if err := PublishSessions(d); err != nil {
 		t.Fatalf("publish again: %v", err)
+	}
+	// The next version deletes a terminal from this one's store once its process has ended.
+	durable, err := store.Open(t.Context(), store.Config{Root: d.StoreRoot()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(durable.CreateSession(t.Context(), store.Session{ID: "old", Name: "old", CWD: home, Columns: 80, Rows: 24, State: "closed", Generation: 1}), durable.Close()); err != nil {
+		t.Fatal(err)
+	}
+	next := d
+	next.Generation, next.Endpoint = strings.Repeat("a", 32), SessionsEndpoint(strings.Repeat("a", 32))
+	for _, want := range []bool{true, false} {
+		if deletion, err := DeleteArchived(t.Context(), next, "old"); err != nil || deletion.Deleted != want || len(deletion.Running) != 0 {
+			t.Fatalf("delete from an ended version's store: %+v, %v; want deleted %t", deletion, err, want)
+		}
 	}
 	// A catalog everyone may write is no longer the login user's alone.
 	if err := applyCatalogSecurity(SessionsCatalogRoot(), "O:"+sid+"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;"+sid+")(A;OICI;FA;;;WD)"); err != nil {

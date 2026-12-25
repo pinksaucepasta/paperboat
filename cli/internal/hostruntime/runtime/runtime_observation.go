@@ -469,7 +469,7 @@ func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Dur
 		Availability       *availability.Observation          `json:"availability,omitempty"`
 		RuntimeDiagnostics *runtimeDiagnosticsObservation     `json:"runtime_diagnostics,omitempty"`
 		Update             *runtimeUpdateObservation          `json:"update,omitempty"`
-		TerminalSessions   []terminalStateObservation         `json:"terminal_sessions"` // [] too: deletes then settle; null when unknown
+		TerminalSessions   []terminalStateObservation         `json:"terminal_sessions"` // null when the list could not be read
 	}{
 		MachineServices:    services,
 		LazyRuntime:        s.lazyRuntimeObservation(),
@@ -775,6 +775,9 @@ func (s *runtimeObservationSender) terminalStates() (out []terminalStateObservat
 	}
 	out, listed = make([]terminalStateObservation, 0, len(snapshots)+len(deleted)), make(map[string]session.State, len(snapshots))
 	for _, snapshot := range snapshots {
+		if snapshot.State == session.Deleted {
+			continue // still being deleted: the server reads "deleted" as done
+		}
 		out = append(out, terminalStateObservation{ID: snapshot.ID, State: snapshot.State, Generation: snapshot.Generation})
 		listed[snapshot.ID] = snapshot.State
 	}
@@ -901,8 +904,9 @@ func (s *runtimeObservationSender) applyTerminalSessionOrder(ctx context.Context
 		return fmt.Errorf("unknown action %q", action)
 	}
 	_, err := s.terminals.Close(ctx, id)
-	leftOut := action == "delete" && errors.Is(err, session.ErrSessionUnknown) // Close finds only listed ones, Delete all
-	if action == "close" || err != nil && !leftOut {
+	// Close reaches only listed sessions of a process that answers; Delete also the history of one that has ended.
+	ended := errors.Is(err, session.ErrSessionUnknown) || errors.Is(err, session.ErrOwnerUnavailable)
+	if action == "close" || err != nil && !ended {
 		return err
 	}
 	return s.terminals.Delete(id)

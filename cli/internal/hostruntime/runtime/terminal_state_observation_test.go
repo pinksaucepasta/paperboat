@@ -133,7 +133,12 @@ func TestRuntimeObservationAppliesTerminalSessionOrders(t *testing.T) {
 	if len(reports) != 2 || !slices.Equal(reports[1], want) {
 		t.Fatalf("reports = %+v, want a second report right away with %+v", reports, want)
 	}
-	// A list that could not be read says nothing: an empty one would settle every delete.
+	// A session still being deleted is not named as deleted yet.
+	terminals = fakeTerminalList{{ID: "ts_deleting", State: session.Deleted}}
+	if snapshot, err := s.snapshot(context.Background(), 0); err != nil || strings.Contains(string(snapshot.body), "ts_deleting") {
+		t.Fatalf("a session being deleted is reported: %s, %v", snapshot.body, err)
+	}
+	// A list that could not be read says nothing.
 	terminals = nil
 	if snapshot, err := s.snapshot(context.Background(), 0); err != nil || !strings.Contains(string(snapshot.body), `"terminal_sessions":null`) {
 		t.Fatalf("a failed list is reported as %s, %v", snapshot.body, err)
@@ -162,7 +167,10 @@ func (*stuckTerminals) Close(context.Context, string) (session.Snapshot, error) 
 // leftOutTerminals is ordered to delete only sessions the list left out, which the router's Close does not find.
 type leftOutTerminals struct{ stuckTerminals }
 
-func (*leftOutTerminals) Close(context.Context, string) (session.Snapshot, error) {
+func (*leftOutTerminals) Close(_ context.Context, id string) (session.Snapshot, error) {
+	if id == "ts_dead" { // its process has ended and cannot be started
+		return session.Snapshot{}, session.ErrOwnerUnavailable
+	}
 	return session.Snapshot{}, session.ErrSessionUnknown
 }
 
@@ -234,14 +242,14 @@ func TestRuntimeObservationTerminalOrdersNeverHoldBackTheAnswer(t *testing.T) {
 	}
 
 	sends, deleted, orderOnce = 0, nil, true
-	orders = []map[string]string{{"id": "ts_unlisted", "action": "delete"}, {"id": "ts_gone", "action": "delete"}, {"id": "ts_failing", "action": "delete"}}
-	leftOut := &leftOutTerminals{stuckTerminals{fakeTerminalList{{ID: "ts_a", State: session.Running, Generation: 1}, {ID: "ts_unlisted", State: session.Closed}, {ID: "ts_failing", State: session.Closed}}}}
+	orders = []map[string]string{{"id": "ts_unlisted", "action": "delete"}, {"id": "ts_gone", "action": "delete"}, {"id": "ts_failing", "action": "delete"}, {"id": "ts_dead", "action": "delete"}}
+	leftOut := &leftOutTerminals{stuckTerminals{fakeTerminalList{{ID: "ts_a", State: session.Running, Generation: 1}, {ID: "ts_unlisted", State: session.Closed}, {ID: "ts_failing", State: session.Closed}, {ID: "ts_dead", State: session.Closed}}}}
 	s := sender(leftOut, "")
 	if err := s.Send(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(leftOut.fakeTerminalList) != 2 || sends != 2 || deleted[0] != nil || !slices.Equal(deleted[1], []string{"ts_gone", "ts_unlisted"}) {
-		t.Fatalf("%d sends name %v as deleted, the host keeps %+v; want ts_unlisted deleted, and named with ts_gone in the second", sends, deleted, leftOut.fakeTerminalList)
+	if len(leftOut.fakeTerminalList) != 2 || sends != 2 || deleted[0] != nil || !slices.Equal(deleted[1], []string{"ts_dead", "ts_gone", "ts_unlisted"}) {
+		t.Fatalf("%d sends name %v as deleted, the host keeps %+v; want ts_unlisted and ts_dead deleted, and named with ts_gone in the second", sends, deleted, leftOut.fakeTerminalList)
 	}
 	if snapshot, err := s.snapshot(context.Background(), 0); err != nil || strings.Contains(string(snapshot.body), `"deleted"`) {
 		t.Fatalf("deleted terminals are named again: %s, %v", snapshot.body, err)

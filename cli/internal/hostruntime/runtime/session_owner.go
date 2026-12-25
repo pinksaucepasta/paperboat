@@ -118,7 +118,10 @@ func NewIndependentSessionOwner(ctx context.Context, d sessionowner.Descriptor, 
 	owner := &IndependentSessionOwner{retired: make(chan struct{}), recordings: recorder, sessions: manager, executions: executions, durable: durable, unlock: unlock, descriptor: d, lifetime: ctx, catalogRoot: catalogRoot}
 	owner.bridge = &workloadbridge.Server{
 		ArchiveMetadata: archiveReader,
-		Endpoint:        d.Endpoint, Token: token, Sessions: manager, SessionOnly: true,
+		DeleteArchived: func(ctx context.Context, id string) (workloadbridge.ArchiveDeletion, error) {
+			return sessionowner.DeleteArchived(ctx, d, id)
+		},
+		Endpoint: d.Endpoint, Token: token, Sessions: manager, SessionOnly: true,
 		Executions: &execprocess.RemoteServer{Manager: executions, MaximumReaders: 4096},
 		Identity:   &workloadbridge.OwnerIdentity{Schema: sessionowner.Schema, Generation: d.Generation, ExecutableSHA256: d.Source.SHA256},
 		Fence: func() hostdproto.Status {

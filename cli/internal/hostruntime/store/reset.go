@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -31,6 +32,12 @@ func Open(ctx context.Context, config Config) (*Store, error) {
 		}
 	}
 	return store, err
+}
+
+// SetAside reports whether root has a database that was set aside: what it holds can no longer be read.
+func SetAside(root string) (bool, error) {
+	entries, err := os.ReadDir(root)
+	return slices.ContainsFunc(entries, func(entry os.DirEntry) bool { return strings.HasPrefix(entry.Name(), resetPrefix) }), err
 }
 
 // OpenResetting opens the runtime state store. When the existing database fails schema validation or is corrupt

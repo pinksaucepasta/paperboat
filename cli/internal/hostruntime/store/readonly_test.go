@@ -3,7 +3,9 @@ package store
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -281,5 +283,43 @@ func assertReadOnlyTestFileUnchanged(t *testing.T, path string, before []byte) {
 	after := readOnlyTestFile(t, path)
 	if !bytes.Equal(before, after) {
 		t.Fatal("read-only store changed a database file")
+	}
+}
+
+// The store of an ended version is deleted from as it is, whatever its version, and the output goes with the terminal.
+func TestDeleteStoppedSessionKeepsTheStoresVersion(t *testing.T) {
+	state, root := openStore(t, nil)
+	record := testSession()
+	if err := state.CreateSession(t.Context(), record); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := state.AppendOutput(t.Context(), record.ID, 1, 0, []byte("private"), 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := state.db.ExecContext(t.Context(), fmt.Sprintf("PRAGMA user_version=%d", CurrentVersion+1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []bool{true, false} {
+		if found, err := DeleteStoppedSession(t.Context(), root, record.ID); err != nil || found != want {
+			t.Fatalf("delete: found %t, %v; want %t", found, err, want)
+		}
+	}
+	db, err := sql.Open("sqlite", filepath.Join(root, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var version, output int
+	if err := errors.Join(db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version), db.QueryRowContext(t.Context(), "SELECT count(*) FROM output_events").Scan(&output)); err != nil {
+		t.Fatal(err)
+	}
+	if version != CurrentVersion+1 || output != 0 {
+		t.Fatalf("version %d with %d pieces of output; want %d and none", version, output, CurrentVersion+1)
+	}
+	if found, err := DeleteStoppedSession(t.Context(), t.TempDir(), record.ID); found || err != nil {
+		t.Fatalf("delete without a store: found %t, %v", found, err)
 	}
 }

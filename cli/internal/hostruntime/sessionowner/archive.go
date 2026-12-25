@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"os"
 	"path/filepath"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
@@ -11,6 +12,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workloadbridge"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 )
+
+// archiveTurn serializes this process's use of ended owners' stores, independently of live terminal operations: a store it
+// has locked itself must not look like one whose owner runs.
+var archiveTurn = make(chan struct{}, 1)
 
 // NewArchiveReader runs inside the current account-user owner. Root hostd
 // requests only a protected generation and never opens account-controlled DBs.
@@ -22,16 +27,14 @@ func NewArchiveReader(root string, active Descriptor) (func(context.Context, str
 	if err != nil || declared != active {
 		return nil, errors.Join(ErrInvalid, err)
 	}
-	// Metadata reads are serialized independently of live terminal operations.
-	admission := make(chan struct{}, 1)
 	return func(ctx context.Context, generation string, held bool) (_ workloadbridge.ArchiveMetadata, resultErr error) {
 		out := workloadbridge.ArchiveMetadata{Generation: generation}
 		if ctx == nil || !ValidGeneration(generation) || generation == active.Generation {
 			return out, ErrInvalid
 		}
 		select {
-		case admission <- struct{}{}:
-			defer func() { <-admission }()
+		case archiveTurn <- struct{}{}:
+			defer func() { <-archiveTurn }()
 		case <-ctx.Done():
 			return out, ctx.Err()
 		}
@@ -72,6 +75,57 @@ func NewArchiveReader(root string, active Descriptor) (func(context.Context, str
 		}
 		return out, nil
 	}, nil
+}
+
+// DeleteArchived deletes a terminal from the store of every owner of this account that has ended. An update removes such an
+// owner from the catalog but leaves its store, so the stores are found on disk. An error means that one of them could not
+// be read and may still have the terminal.
+func DeleteArchived(ctx context.Context, active Descriptor, id string) (workloadbridge.ArchiveDeletion, error) {
+	var out workloadbridge.ArchiveDeletion
+	select {
+	case archiveTurn <- struct{}{}:
+		defer func() { <-archiveTurn }()
+	case <-ctx.Done():
+		return out, ctx.Err()
+	}
+	entries, err := os.ReadDir(filepath.Dir(active.PrivateRoot()))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return out, err
+	}
+	var failed error
+	for _, entry := range entries {
+		if !entry.IsDir() || !ValidGeneration(entry.Name()) {
+			continue
+		}
+		d := active
+		d.Generation, d.Endpoint, d.InitialStore = entry.Name(), SessionsEndpoint(entry.Name()), false
+		if unreadable, err := store.SetAside(d.StoreRoot()); err != nil || unreadable {
+			failed = errors.Join(failed, err, ownerUnavailable("a damaged terminal history was set aside in "+d.StoreRoot()))
+		}
+		if d.Generation == active.Generation {
+			continue // this process has it open
+		}
+		deleted, err := deleteFromStore(ctx, d, id)
+		if errors.Is(err, ErrBusy) {
+			out.Running = append(out.Running, d.Generation)
+			continue
+		}
+		out.Deleted = out.Deleted || deleted
+		failed = errors.Join(failed, err)
+	}
+	return out, failed
+}
+
+func deleteFromStore(ctx context.Context, d Descriptor, id string) (_ bool, resultErr error) {
+	if _, err := os.Lstat(filepath.Join(d.StoreRoot(), "state.db")); errors.Is(err, fs.ErrNotExist) {
+		return false, nil // nothing to lock either
+	}
+	unlock, err := LockStore(d)
+	if err != nil {
+		return false, err
+	}
+	defer func() { resultErr = errors.Join(resultErr, unlock()) }()
+	return store.DeleteStoppedSession(ctx, d.StoreRoot(), id)
 }
 
 // heldIDs reads which sessions a live owner runs from its store, for a router that gets no answer from the owner itself.
