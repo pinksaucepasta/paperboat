@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -222,6 +223,10 @@ func (run sendRun) shareDelivered(machine api.UserMachine, batch filetransfer.Ba
 
 func (run sendRun) makeLink(machine api.UserMachine, batch filetransfer.Batch, chosen shareOptionsChosen) (*madeLink, error) {
 	ctx := run.ctx.Context
+	if len(batch.FileIDs) == 0 || slices.Contains(batch.FileIDs, "") {
+		return nil, usageError{err: errors.New("the machine did not name the delivered files"), refusal: true,
+			publicMessage: machine.Alias + " has the files, but did not say where in its Inbox they are, so there is no link. Update Paperboat on it (`pb update`) and share again."}
+	}
 	expires := serverclock.Now().UTC().Add(chosen.ttl)
 	id, err := run.client.ShareMachineInboxFiles(ctx, machine.ID, batch.FileIDs, chosen.access, chosen.allowed, expires)
 	if err != nil {

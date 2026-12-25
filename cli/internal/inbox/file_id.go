@@ -65,6 +65,10 @@ func idKeyOf(root string) (idKey, error) {
 	if key, ok, err := readIDKey(root); ok || err != nil {
 		return key, err
 	}
+	folder := filepath.Clean(linkTarget(root)) // one Inbox may be named by its link and by its folder
+	if kept, ok := unsavedKeys.Load(folder); ok {
+		return kept.(idKey), nil
+	}
 	key, err := makeIDKey(root)
 	if err == nil {
 		return key, nil
@@ -72,7 +76,7 @@ func idKeyOf(root string) (idKey, error) {
 	if _, readErr := rand.Read(key[:]); readErr != nil {
 		return idKey{}, errors.Join(err, readErr)
 	}
-	kept, _ := unsavedKeys.LoadOrStore(root, key)
+	kept, _ := unsavedKeys.LoadOrStore(folder, key)
 	return kept.(idKey), nil
 }
 

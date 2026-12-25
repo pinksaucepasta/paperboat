@@ -27,6 +27,8 @@ MARKERS = tuple(map(re.compile, (
     r'\.paperboat-receipts\.json',                 # inbox.go:33 journalName
     r'\.paperboat-receipts\.lock',                 # inbox.go:34 journalLockName
     r'\.paperboat-receipts\.json\.rejected-[0-9]+',  # inbox.go:681, an unreadable journal put aside
+    r'\.paperboat-links\.(?:json|lock)',            # paths.go linksName, linksLockName
+    r'\.paperboat-ids\.key',                       # file_id.go idKeyName
     r'\.paperboat-delivery-[0-9a-f]{16}',          # deliver.go:33-37, 8 random bytes in hex
     # inbox.go partial transfer, around a minted transfer id only (protocol.ValidFileTransferID): hostd's
     # transfer_<uuid v4, lowercase> or pb send's self_<16 hex>
@@ -34,7 +36,7 @@ MARKERS = tuple(map(re.compile, (
     r'\.paperboat-inbox-probe-[0-9]+',             # inbox.go:578, os.CreateTemp puts a number for the *
     # what a crash can leave of a write of the journal (atomicfile/temporary_name.go:12-20 at 4fb1d94397); both
     # forms on every system, as there
-    r'\.\.paperboat-receipts\.json[0-9]+',          # Unix
+    r'\.\.paperboat-(?:receipts\.json|links\.json|ids\.key)[0-9]+',  # Unix
     r'\.paperboat-[0-9a-f]{32}',                    # Windows
 )))
 # what is read of a home -> the Inbox in it ('' for the folder itself), by the folder's last two names

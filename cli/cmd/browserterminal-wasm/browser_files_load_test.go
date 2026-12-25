@@ -145,7 +145,11 @@ func TestBrowserFilesMachine(t *testing.T) {
 		if fail(w, err) || fail(w, file.Close()) {
 			return
 		}
-		reply(w, map[string]string{"id": inbox.FileID(name)})
+		id, err := inbox.FileID(inboxPath, name)
+		if fail(w, err) {
+			return
+		}
+		reply(w, map[string]string{"id": id})
 	})
 	done := make(chan struct{})
 	mux.HandleFunc("/done", func(w http.ResponseWriter, _ *http.Request) { reply(w, true); close(done) })

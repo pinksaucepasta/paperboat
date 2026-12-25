@@ -169,6 +169,7 @@ class Folders(unittest.TestCase):
     def test_paperboats_own_files_in_the_inbox_folder(self):
         for name in ('.paperboat-receipts.json', '.paperboat-receipts.lock',
                      '.paperboat-receipts.json.rejected-1764576000000000000',
+                     '.paperboat-links.json', '.paperboat-links.lock', '.paperboat-ids.key', '..paperboat-ids.key557',
                      '.paperboat-delivery-0123456789abcdef', '.paperboat-transfer-transfer_0f8e2c1a-9b3d-4e5f-a617-28394a5b6c7d.part',
                      '.paperboat-transfer-self_0123456789abcdef.part',
                      '.paperboat-inbox-probe-2910551234',
