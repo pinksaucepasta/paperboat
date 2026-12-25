@@ -1,10 +1,12 @@
 package filetransfer
 
 import (
+	"crypto/sha256"
 	"github.com/google/uuid"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -149,5 +151,44 @@ func TestNewBatchIDIsUniquePerAction(t *testing.T) {
 	parsed, parseErr := uuid.Parse(strings.TrimPrefix(first, "batch_"))
 	if first == second || parseErr != nil || parsed.Version() != 4 || parsed.Variant() != uuid.RFC4122 || "batch_"+parsed.String() != first {
 		t.Fatalf("batch IDs %q and %q", first, second)
+	}
+}
+
+// Copies of one batch are read side by side, and only a folder whose names change for the receiver is hashed again.
+func TestCopiesOfABatchAreReadApart(t *testing.T) {
+	root := makeTree(t)
+	same := func(name string) string { return name }
+	batch, err := Prepare([]string{filepath.Join(root, "top.txt"), root}, Limits{Rename: same})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer batch.Close()
+	first, err := batch.Copy(same)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	renamed, err := batch.Copy(func(name string) string { return strings.Replace(name, "CON", "_CON", 1) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer renamed.Close()
+	for i, source := range first.Sources {
+		half := make([]byte, 2)
+		if _, err := io.ReadFull(source.Reader, half); err != nil {
+			t.Fatal(err)
+		}
+		other := readAll(t, renamed.Sources[i]) // moves no other copy's position
+		rest, err := io.ReadAll(source.Reader)
+		if err != nil || sha256.Sum256(append(half, rest...)) != source.SHA256 || source.SHA256 != batch.Sources[i].SHA256 {
+			t.Fatalf("%s: the copy differs from the batch (%v)", source.Basename, err)
+		}
+		if sha256.Sum256(other) != renamed.Sources[i].SHA256 || int64(len(other)) != renamed.Sources[i].Size {
+			t.Fatalf("%s: the renamed copy does not match its digest", source.Basename)
+		}
+	}
+	folder := renamed.Sources[1]
+	if folder.SHA256 == batch.Sources[1].SHA256 || len(folder.Folder.Renamed) != 1 || !slices.Contains(tarNames(t, readAll(t, folder)), "_CON.txt") || len(batch.Sources[1].Folder.Renamed) != 0 {
+		t.Fatalf("renamed folder: %+v", folder.Folder)
 	}
 }

@@ -371,7 +371,8 @@ The server can still ask a machine for one Inbox file's size (the limit of a sha
 
 **Sending files is one dialog** (`SendFilesDialog`; destinations in `components/files/destinations.tsx`) for the Files page,
 files dropped on it, an Inbox file's "Send to…", and a phone's row and page. Its one list holds every machine, phones
-included; what can't be sent to now is listed with the reason. To a machine, files go over the terminal's encrypted
+included; what can't be sent to now is listed with the reason. Tags above the list and the search narrow it (two tags: machines with
+both) and "Add all" adds what is left. Each machine is its own send, a few at a time (`lib/send-many.ts`); files are hashed once. To a machine, files go over the terminal's encrypted
 browser connection, not the server: `lib/terminal/inbox-upload.ts` opens a shell session per machine only to carry them, uploads
 through `FilePasteUploader` and closes the session (it counts toward the plan's browser-terminal limit). A phone never listens, so a
 machine holds its files until the app collects them: the page's machine or the first that can, changeable as "Held on". The phone

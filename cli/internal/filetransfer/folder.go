@@ -85,14 +85,7 @@ func scanFolder(root string, rename func(string) string) ([]folderEntry, *Folder
 			return err
 		}
 		rel := filepath.ToSlash(relative)
-		sent := rel
-		if rename != nil {
-			parts := strings.Split(rel, "/")
-			for i := range parts {
-				parts[i] = rename(parts[i])
-			}
-			sent = strings.Join(parts, "/")
-		}
+		sent := sentPath(rel, rename)
 		switch {
 		case d.IsDir():
 			entries = append(entries, folderEntry{rel: rel, sent: sent, dir: true})
@@ -113,13 +106,29 @@ func scanFolder(root string, rename func(string) string) ([]folderEntry, *Folder
 		if len(entries) > folderEntryLimit {
 			return &FolderEntriesError{Path: root, Limit: folderEntryLimit}
 		}
-		folder.Paths = append(folder.Paths, sent)
-		if sent != rel && filepath.Base(sent) != filepath.Base(rel) {
-			folder.Renamed = append(folder.Renamed, RenamedEntry{From: rel, To: sent})
-		}
+		folder.add(rel, sent)
 		return nil
 	})
 	return entries, folder, err
+}
+
+// sentPath is rel with each part renamed for the receiver.
+func sentPath(rel string, rename func(string) string) string {
+	if rename == nil {
+		return rel
+	}
+	parts := strings.Split(rel, "/")
+	for i := range parts {
+		parts[i] = rename(parts[i])
+	}
+	return strings.Join(parts, "/")
+}
+
+func (f *Folder) add(rel, sent string) {
+	f.Paths = append(f.Paths, sent)
+	if sent != rel && filepath.Base(sent) != filepath.Base(rel) {
+		f.Renamed = append(f.Renamed, RenamedEntry{From: rel, To: sent})
+	}
 }
 
 // folderStream is the tar of a folder as a ReadSeeker: reading starts a writer that walks the entries once; seeking

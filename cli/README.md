@@ -309,6 +309,14 @@ cannot hold the files is refused up front ("<machine> has no room for this in it
 N, M free) ... Nothing was delivered"; JSON code `destination_storage_full`, nothing changed,
 not retryable): free space there or move its Inbox with `pb inbox set`, then send again.
 
+`--to` can be repeated and takes `tag:<name>` (every machine of the workspace with the tag),
+`tag:<name>+<name>` (machines with all of them) and `all`, without this computer, phones and
+machines that take no files from you. Files are hashed once and every machine gets its own ordinary
+send, eight at a time; a machine that fails does not stop the others. `--json` answers
+`data.machines[]` with `machine_id`, `machine`, `status` (`sent`, `waiting`, `failed`) and that
+machine's own `data` or `error`; `ok` is false and the exit code 1 when any failed. The answer for
+one machine named once is unchanged.
+
 Use `pb send destination set <machine>` for a default recipient, and `pb send list`,
 `pb send status <transfer-id>`, or `pb send cancel <transfer-id>` with `--on <machine>`
 to manage an outgoing delivery. `pb inbox` controls the receiving directory and
