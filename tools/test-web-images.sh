@@ -9,6 +9,10 @@ commit=$(git -C "$repo" rev-parse HEAD)
 fail() { echo "WEB IMAGES FAILED: $*" >&2; docker logs "${name:-none}" 2>&1 | tail -40 >&2 || true; exit 1; }
 args=(--build-arg PAPERBOAT_VERSION=2026.01.01.1 --build-arg PAPERBOAT_COMMIT="$commit")
 
+# shadcn's files stay as its registry ships them.
+(export LC_ALL=C; cd "$repo/packages/ui/components/ui" && sha256sum -- *) | diff "$repo/packages/ui/shadcn.sha256" - >&2 ||
+  fail "a file in packages/ui/components/ui is not shadcn's: put the look in a wrapper, packages/ui/components/<name>.tsx. After taking a newer registry version: (cd packages/ui/components/ui && LC_ALL=C sha256sum -- * > ../../shadcn.sha256)"
+
 # The three builds are most of the job's time: at once.
 docker build -q -t web-test-core "${args[@]}" --build-arg PAPERBOAT_EDITION=core -f "$repo/server/deploy/Dockerfile" "$repo" >/dev/null & builds=($!)
 for app in console admin; do
