@@ -94,7 +94,7 @@ const crypto = [
   ],
   [
     "Terminal, exec, SSH and files between machines",
-    "QUIC with TLS 1.3 only. Each side checks that the other holds the Ed25519 key listed for it in a network configuration our server signs. Leaf certificates last about 24 hours.",
+    "QUIC with TLS 1.3 only. Keys are agreed with a post-quantum hybrid (X25519 with ML-KEM-768). Each side checks that the other holds the Ed25519 key listed for it in a network configuration our server signs. Leaf certificates last about 24 hours.",
     "Each machine's key is generated on it and never sent. Our server has the public keys, and says which one belongs to which machine.",
   ],
   [
@@ -393,6 +393,11 @@ const faq = [
             middle of a terminal, exec, SSH or file stream. Which public key belongs to which machine comes from a
             network configuration our server signs, so you trust our server for that list. Each side signs its own
             certificate, and a leaf lasts about 24 hours.
+          </p>
+          <p>
+            That connection agrees its keys with a post-quantum method (ML-KEM-768) together with X25519. Someone who
+            records your terminals or files today should not be able to read them later with a quantum computer. ENV
+            values, recordings and other stored data do not use a post-quantum method yet.
           </p>
         </div>
       </section>

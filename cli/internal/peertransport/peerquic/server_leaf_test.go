@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"net"
 	"testing"
 	"time"
@@ -19,6 +20,9 @@ func TestListenerServesTheFreshLeafNotTheStartupOne(t *testing.T) {
 	freshLeaf := fresh.Certificates[0]
 	serverTLS.GetCertificate = func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return &freshLeaf, nil }
 	clientTLS.VerifyConnection = func(state tls.ConnectionState) error {
+		if state.CurveID != tls.X25519MLKEM768 { // the security page says so
+			return fmt.Errorf("the key exchange is %v, not post-quantum", state.CurveID)
+		}
 		if len(state.PeerCertificates) != 1 || string(state.PeerCertificates[0].Raw) != string(freshLeaf.Certificate[0]) {
 			return errors.New("server presented its startup leaf")
 		}
