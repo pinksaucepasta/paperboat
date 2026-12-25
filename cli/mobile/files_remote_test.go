@@ -746,7 +746,17 @@ func TestTeamInboxTransfersFollowTheConsolesFilter(t *testing.T) {
 		row("direct", "acct_me", "acct_b", "pending", "", future, ""),
 	}
 	consumed := []string{row("in_storage", "acct_me", "acct_b", "consumed", "", future, `,"stored":true`)}
+	canceled := make(chan string, 1)
 	c, _ := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			canceled <- r.URL.Path
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if r.URL.Path == "/v1/machines" {
+			_, _ = fmt.Fprintf(w, `{"data":{"items":[{"id":"machine_2","alias":"Pixel","phone":{"waiting":[{"id":"delivery_1","machine_id":"mch_n","machine_name":"nas","file_count":3,"total_bytes":9,"expires_at":%q}]}}],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`, future)
+			return
+		}
 		page, known := map[string][]string{"approved": rows, "pending": pending, "consumed": consumed}[r.URL.Query().Get("state")]
 		if !known {
 			t.Errorf("query = %s", r.URL.RawQuery)
@@ -755,13 +765,23 @@ func TestTeamInboxTransfersFollowTheConsolesFilter(t *testing.T) {
 	})
 	out := call(t, c, "teamInbox.transfers", `{}`)
 	transfers := out["transfers"].([]any)
-	if len(transfers) != 6 {
+	if len(transfers) != 7 {
 		t.Fatalf("teamInbox.transfers = %v", out)
 	}
-	for i, want := range [][3]string{{"held", "waiting_destination_offline", "nas"}, {"asked", "waiting_approval", "nas"}, {"in_storage", "waiting_storage", ""}} {
+	for i, want := range [][3]string{{"held", "waiting_destination_offline", "nas"}, {"asked", "waiting_approval", "nas"}, {"in_storage", "waiting_storage", ""}, {"delivery_1", "waiting_phone", "nas"}} {
 		if got := transfers[3+i].(map[string]any); got["requestId"] != want[0] || got["state"] != "paused" || got["pauseReason"] != want[1] || got["holderName"] != want[2] {
 			t.Errorf("waiting send = %v, want %v", got, want)
 		}
+	}
+	phone := transfers[6].(map[string]any)
+	if phone["phoneId"] != "machine_2" || phone["destinationMachineName"] != "Pixel" || phone["fileCount"] != float64(3) || phone["canCancel"] != true || transfers[0].(map[string]any)["canCancel"] != false {
+		t.Fatalf("a phone's = %v", phone)
+	}
+	if _, err := c.Call("teamInbox.cancel", `{"requestId":"delivery_1","phoneId":"machine_2"}`); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-canceled; got != "/v1/apps/machine_2/deliveries/delivery_1" {
+		t.Fatalf("canceled %s", got)
 	}
 	first, second := transfers[0].(map[string]any), transfers[1].(map[string]any)
 	if first["requestId"] != "out" || first["outgoing"] != true || first["fileCount"] != float64(2) || first["state"] != "sending" ||

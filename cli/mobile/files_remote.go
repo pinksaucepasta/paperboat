@@ -819,6 +819,12 @@ func (c *Core) teamInboxTransfers(arguments) (any, error) {
 		}
 		requests = append(requests, page...)
 	}
+	var phones []api.PhoneSend
+	if w, _ := s.selected(); w.ID == personalWorkspace.ID { // phones are the person's own, not a team's
+		if phones, err = client.PhoneSends(ctx); err != nil {
+			return nil, remoteFailure("Paperboat could not list what waits for your phones", err)
+		}
+	}
 	if err := done(); err != nil {
 		return nil, err
 	}
@@ -836,7 +842,7 @@ func (c *Core) teamInboxTransfers(arguments) (any, error) {
 		row := requestRow(r)
 		out := map[string]any{"requestId": r.RequestID, "fileCount": row["fileCount"], "sourceMachineName": row["sourceMachineName"],
 			"destinationMachineName": row["destinationMachineName"], "committedBytes": r.CommittedBytes, "totalBytes": row["totalBytes"],
-			"state": r.TransferState, "outgoing": r.SenderAccount == me}
+			"state": r.TransferState, "outgoing": r.SenderAccount == me, "canCancel": waiting && r.SenderAccount == me}
 		if r.PauseReason != "" {
 			out["pauseReason"] = r.PauseReason
 		}
@@ -851,7 +857,37 @@ func (c *Core) teamInboxTransfers(arguments) (any, error) {
 		}
 		rows = append(rows, out)
 	}
+	for _, send := range phones {
+		if send.PhoneID == s.profile.MachineID && s.receiver.busy() {
+			continue // on its way to this phone: the Inbox says so
+		}
+		rows = append(rows, map[string]any{"requestId": send.ID, "phoneId": send.PhoneID, "fileCount": send.FileCount, "sourceMachineName": machineLabel(send.MachineName),
+			"destinationMachineName": send.PhoneName, "committedBytes": int64(0), "totalBytes": send.TotalBytes, "outgoing": true, "canCancel": true,
+			"state": "paused", "pauseReason": "waiting_phone", "holderName": machineLabel(send.MachineName)})
+	}
 	return map[string]any{"transfers": rows}, nil
+}
+
+// teamInboxCancel takes back a send that waits: the user's to a machine or, with phoneId, one for their phone.
+func (c *Core) teamInboxCancel(a arguments) (any, error) {
+	requestID, phoneID := a.str("requestId"), a.str("phoneId")
+	if requestID == "" {
+		return nil, failure("invalid_request", "This send cannot be canceled. Update the app.", nil)
+	}
+	client, ctx, cancel, _, err := c.listClient()
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	if phoneID != "" {
+		err = client.CancelPhoneSend(ctx, phoneID, requestID)
+	} else {
+		_, err = client.CancelTeamInboxRequest(ctx, requestID)
+	}
+	if err != nil {
+		return nil, apiFailure("Paperboat could not cancel the send", err)
+	}
+	return nil, nil
 }
 
 // filesTransferMode and filesSetTransferMode read and change the account's transfer mode (console Files settings).

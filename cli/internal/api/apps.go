@@ -72,6 +72,32 @@ func (c *Client) ListPhones(ctx context.Context, q string) ([]UserMachine, error
 	return slices.DeleteFunc(machines, func(m UserMachine) bool { return m.Phone == nil }), err
 }
 
+// PhoneSend is a send that waits on a machine until one of the account's phones collects it.
+type PhoneSend struct {
+	AppDelivery
+	PhoneID, PhoneName string
+}
+
+// PhoneSends is everything that waits for the account's phones.
+func (c *Client) PhoneSends(ctx context.Context) ([]PhoneSend, error) {
+	phones, err := c.ListPhones(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	var sends []PhoneSend
+	for _, phone := range phones {
+		for _, delivery := range phone.Phone.Waiting {
+			sends = append(sends, PhoneSend{AppDelivery: delivery, PhoneID: phone.ID, PhoneName: phone.Alias})
+		}
+	}
+	return sends, nil
+}
+
+// CancelPhoneSend is DELETE /v1/apps/{id}/deliveries/{delivery_id}: the phone no longer gets the files.
+func (c *Client) CancelPhoneSend(ctx context.Context, phoneID, deliveryID string) error {
+	return c.do(ctx, http.MethodDelete, "/v1/apps/"+url.PathEscape(phoneID)+"/deliveries/"+url.PathEscape(deliveryID), nil, nil)
+}
+
 // PhoneRefused is the server's code for asking of a phone what only a computer has.
 const PhoneRefused = "machine_is_a_phone"
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -182,6 +183,8 @@ func waitingWords(r api.TeamInboxRequest, thisMachine string) string {
 		return "waiting on " + holder + " until " + destination + " is back online"
 	case "destination_starting":
 		return "waiting on " + holder + " until Paperboat has started on " + destination
+	case "phone":
+		return "waiting on " + holder + ", which must be on; if it does not arrive, open Paperboat on " + destination
 	case "delivering":
 		return "on its way to " + destination
 	}
@@ -205,7 +208,26 @@ func waitingSends(ctx context.Context, client *api.Client, account string) ([]ap
 			}
 		}
 	}
-	return out, nil
+	phones, err := client.PhoneSends(ctx)
+	for _, send := range phones {
+		out = append(out, phoneSendRow(send))
+	}
+	return out, err
+}
+
+// phoneSendRow shows files that wait for a phone as any other send that waits.
+func phoneSendRow(send api.PhoneSend) api.TeamInboxRequest {
+	return api.TeamInboxRequest{RequestID: send.ID, Status: "approved", Waiting: "phone", HeldMachineID: send.MachineID, HeldMachineName: send.MachineName,
+		DestinationMachineID: send.PhoneID, DestinationMachineName: send.PhoneName, FileCount: send.FileCount, TotalBytes: send.TotalBytes, ExpiresAt: send.ExpiresAt}
+}
+
+// waitingPhoneSend is the send id when it waits for one of the account's phones, else nil.
+func waitingPhoneSend(ctx context.Context, client *api.Client, id string) (*api.PhoneSend, error) {
+	sends, err := client.PhoneSends(ctx)
+	if at := slices.IndexFunc(sends, func(send api.PhoneSend) bool { return send.ID == id }); at >= 0 {
+		return &sends[at], nil
+	}
+	return nil, err
 }
 
 // isWaitingSend tells a waiting send, named by its request ID, from a transfer on a machine (--on).
@@ -251,6 +273,11 @@ func showWaitingSend(command *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	if phone, err := waitingPhoneSend(command.Context(), client, args[0]); err != nil {
+		return friendlyCommandError(err)
+	} else if phone != nil {
+		return printWaitingSend(command, phoneSendRow(*phone))
+	}
 	r, err := client.TeamInboxRequest(command.Context(), args[0])
 	if err != nil {
 		return friendlyCommandError(err)
@@ -263,7 +290,18 @@ func cancelWaitingSend(command *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	r, err := client.CancelTeamInboxRequest(command.Context(), args[0])
+	phone, err := waitingPhoneSend(command.Context(), client, args[0])
+	if err != nil {
+		return friendlyCommandError(err)
+	}
+	var r api.TeamInboxRequest
+	if phone != nil {
+		r = phoneSendRow(*phone)
+		r.Status = "revoked"
+		err = client.CancelPhoneSend(command.Context(), phone.PhoneID, phone.ID)
+	} else {
+		r, err = client.CancelTeamInboxRequest(command.Context(), args[0])
+	}
 	if err != nil {
 		return friendlyCommandError(err)
 	}

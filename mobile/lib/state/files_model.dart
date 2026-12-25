@@ -336,6 +336,15 @@ class FilesModel extends ChangeNotifier {
   /// Counts [clear]s: an answer that left before one belongs to an account or workspace no longer shown.
   int _epoch = 0;
 
+  /// Takes back a send that waits; the list is read again also when that failed: it may have arrived meanwhile.
+  Future<void> cancelSend(ServerTransfer transfer) async {
+    try {
+      await _core.teamCancel(transfer.id, phoneId: transfer.phoneId);
+    } finally {
+      await _reloadShared();
+    }
+  }
+
   /// Approves or declines; a request that changed meanwhile is re-read so the next tap uses its new state.
   Future<void> decide(FileRequest request, {required bool approve}) async {
     try {

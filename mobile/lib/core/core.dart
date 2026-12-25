@@ -259,6 +259,9 @@ abstract class Core {
 
   /// [approve] false declines. Throws `conflict` when the request changed meanwhile.
   Future<void> teamDecide(String requestId, bool approve, int generation);
+
+  /// Takes back a send that waits, for a phone with [phoneId].
+  Future<void> teamCancel(String requestId, {String? phoneId});
   Future<List<ServerTransfer>> teamTransfers();
 
   /// The file names of listed requests and transfers, by id, from the user's own machines. One whose machine did not

@@ -8777,6 +8777,7 @@ waiting_files
 waiting_for_dns
 waiting_for_parent
 waiting_on
+waiting_phone
 waiting_ssh
 waiting_transfer
 waiting_tunnel

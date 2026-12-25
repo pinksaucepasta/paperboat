@@ -146,6 +146,36 @@ void main() {
     expect(find.text('Decline'), findsOneWidget);
   });
 
+  testWidgets('files that wait for a phone are named and can be canceled', (
+    tester,
+  ) async {
+    final core = FakeCore()
+      ..serverTransfers = [
+        const ServerTransfer(
+          id: 'delivery_1',
+          phoneId: 'phone_2',
+          fileCount: 1,
+          totalBytes: 1,
+          destinationName: 'Pixel',
+          holderName: 'pi',
+          state: ServerTransferState.paused,
+          pauseReason: 'waiting_phone',
+          canCancel: true,
+        ),
+      ]
+      ..fileNames = {
+        'delivery_1': [(name: 'plan.pdf', size: 1)],
+      };
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    expect(find.text('plan.pdf'), findsOneWidget);
+    expect(find.textContaining('Waiting on pi, which must be on.'), findsOne);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(core.calls, contains('teamInbox.cancel delivery_1 phone_2'));
+    expect(find.text('plan.pdf'), findsNothing);
+  });
+
   testWidgets('Transfers lists the server’s paused and failed ones', (
     tester,
   ) async {

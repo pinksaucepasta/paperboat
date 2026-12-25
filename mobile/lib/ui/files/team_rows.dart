@@ -136,6 +136,8 @@ String _pauseText(ServerTransfer t) => switch (t.pauseReason) {
     'Waiting on ${t.holderName} for ${t.destinationName}. ${t.holderName} must be on when ${t.destinationName} comes back.',
   'waiting_destination_starting' =>
     'Waiting on ${t.holderName} until Paperboat has started on ${t.destinationName}.',
+  'waiting_phone' =>
+    'Waiting on ${t.holderName}, which must be on. If it does not arrive, open Paperboat on ${t.destinationName}.',
   'waiting_delivering' => 'On its way from ${t.holderName}.',
   'waiting_storage' => 'Waiting in storage for ${t.destinationName}.',
   'no_eligible_path' => 'Waiting for a direct connection or your relay. These machines can’t connect directly and you have no relay of your own.',
@@ -143,16 +145,42 @@ String _pauseText(ServerTransfer t) => switch (t.pauseReason) {
 };
 
 /// A transfer between machines that the server tracks: progress, or why it is paused or failed.
-class ServerTransferRow extends StatelessWidget {
+class ServerTransferRow extends StatefulWidget {
   const ServerTransferRow({super.key, required this.transfer});
 
   final ServerTransfer transfer;
 
   @override
+  State<ServerTransferRow> createState() => _ServerTransferRowState();
+}
+
+class _ServerTransferRowState extends State<ServerTransferRow> {
+  bool _busy = false;
+
+  Future<void> _cancel() async {
+    final t = widget.transfer;
+    final files = AppScope.of(context).files;
+    setState(() => _busy = true);
+    try {
+      await files.cancelSend(t);
+      if (mounted) {
+        showMessage(
+          context,
+          'Canceled. ${t.destinationName} doesn’t get the files.',
+        );
+      }
+    } catch (e) {
+      if (mounted) showMessage(context, errorText(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    final t = transfer;
+    final t = widget.transfer;
     final sizes = t.totalBytes >= 0
         ? '${formatBytes(t.committedBytes)} of ${formatBytes(t.totalBytes)}'
         : formatBytes(t.committedBytes);
@@ -210,6 +238,11 @@ class ServerTransferRow extends StatelessWidget {
               ),
             ),
           ),
+          if (t.canCancel)
+            TextButton(
+              onPressed: _busy ? null : _cancel,
+              child: const Text('Cancel'),
+            ),
         ],
       ),
     );

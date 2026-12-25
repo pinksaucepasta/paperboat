@@ -331,6 +331,8 @@ class ServerTransfer {
     this.pauseReason,
     this.holderName = '',
     this.outgoing = false,
+    this.canCancel = false,
+    this.phoneId,
   });
 
   factory ServerTransfer.fromJson(Json j) => ServerTransfer(
@@ -347,6 +349,8 @@ class ServerTransfer {
     pauseReason: asText(j['pauseReason']),
     holderName: asText(j['holderName']) ?? '',
     outgoing: j['outgoing'] == true,
+    canCancel: j['canCancel'] == true,
+    phoneId: asText(j['phoneId']),
   );
 
   final String id;
@@ -363,6 +367,12 @@ class ServerTransfer {
   final String holderName;
   final bool outgoing;
 
+  /// It waits and is the user's to take back.
+  final bool canCancel;
+
+  /// The user's phone it waits for, when it is one.
+  final String? phoneId;
+
   String get title => filesTitle(files, fileCount, totalBytes);
 
   ServerTransfer withFiles(FileNames? files) => ServerTransfer(
@@ -377,6 +387,8 @@ class ServerTransfer {
     pauseReason: pauseReason,
     holderName: holderName,
     outgoing: outgoing,
+    canCancel: canCancel,
+    phoneId: phoneId,
   );
 
   double? get progress => totalBytes > 0

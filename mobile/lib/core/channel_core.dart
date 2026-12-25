@@ -611,6 +611,10 @@ class ChannelCore implements Core {
       });
 
   @override
+  Future<void> teamCancel(String requestId, {String? phoneId}) =>
+      _call('teamInbox.cancel', {'requestId': requestId, 'phoneId': ?phoneId});
+
+  @override
   Future<List<ServerTransfer>> teamTransfers() async => [
     for (final t in asJsonList(
       (await _call('teamInbox.transfers'))['transfers'],

@@ -951,6 +951,15 @@ class FakeCore implements Core {
   }
 
   @override
+  Future<void> teamCancel(String requestId, {String? phoneId}) async {
+    calls.add('teamInbox.cancel $requestId $phoneId');
+    serverTransfers = [
+      for (final t in serverTransfers)
+        if (t.id != requestId) t,
+    ];
+  }
+
+  @override
   Future<List<ServerTransfer>> teamTransfers() async {
     calls.add('teamInbox.transfers');
     return serverTransfers;
