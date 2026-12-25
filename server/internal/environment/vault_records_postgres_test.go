@@ -211,6 +211,10 @@ func TestPostgresVaultRecordsCASAtomicSnapshotAndDeletion(t *testing.T) {
 		t.Fatal("total loss reset retained records", err)
 	}
 	// 1,000 variables are written in one request and get their new key in one.
+	// The rotations above replaced only this scope; a write also needs the account's Personal epoch to match it.
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.environment_vault_personal_epochs(account_id,key_epoch) VALUES($1,3)`, account); err != nil {
+		t.Fatal(err)
+	}
 	const many = 1000
 	write := VaultRecordsPut{OperationID: "record_many_" + account}
 	var renewed []string
@@ -387,26 +391,36 @@ func assertWorkspaceRecords(ctx context.Context, t *testing.T, store *db.DB, ser
 			t.Fatalf("more than 256 KiB in one place: %v, want ErrLimitExceeded", err)
 		}
 	}
-	seen := map[string]bool{}
-	cursor := ""
-	for page := 0; page == 0 || cursor != ""; page++ {
-		list, err := service.ListVaultWorkspaceRecords(ctx, account, "personal", cursor)
-		if err != nil || page > 10 {
-			t.Fatalf("page %d: %v", page, err)
+	allPages := func() map[string]bool {
+		t.Helper()
+		seen := map[string]bool{}
+		cursor := ""
+		for page := 0; page == 0 || cursor != ""; page++ {
+			list, err := service.ListVaultWorkspaceRecords(ctx, account, "personal", cursor)
+			if err != nil || page > 10 {
+				t.Fatalf("page %d: %v", page, err)
+			}
+			for _, record := range list.Records {
+				seen[record.MachineID+" "+record.RecordID] = true
+			}
+			cursor = list.NextCursor
 		}
-		for _, record := range list.Records {
-			seen[record.MachineID+" "+record.RecordID] = true
-		}
-		cursor = list.NextCursor
+		return seen
 	}
-	if len(seen) != 1+2*each {
+	if seen := allPages(); len(seen) != 1+2*each {
 		t.Fatalf("the pages held %d different records, want %d", len(seen), 1+2*each)
 	}
 	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machines SET deleted_at=now() WHERE id=$1`, machines[0]); err != nil {
 		t.Fatal(err)
 	}
-	if list, err = service.ListVaultWorkspaceRecords(ctx, account, "personal", ""); err != nil || len(list.Records) != 1+each {
-		t.Fatalf("after a machine was removed the list has %d records, err %v", len(list.Records), err)
+	seen := allPages()
+	if len(seen) != 1+each {
+		t.Fatalf("after a machine was removed the pages held %d different records, want %d", len(seen), 1+each)
+	}
+	for record := range seen {
+		if strings.HasPrefix(record, machines[0]+" ") {
+			t.Fatalf("the list holds a removed machine's record %q", record)
+		}
 	}
 	if foreign, err := service.ListVaultWorkspaceRecords(ctx, "foreign", "personal", ""); err != nil || len(foreign.Records) != 0 {
 		t.Fatalf("another account was given %d records, err %v", len(foreign.Records), err)

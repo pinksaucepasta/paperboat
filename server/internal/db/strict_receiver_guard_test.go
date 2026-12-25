@@ -24,6 +24,7 @@ var strictDecoders = map[string]string{
 	"internal/controlplane/helper_proof.go:strictProofJSON":                        "signed helper proof claims",
 	"internal/controlplane/machine_proof.go:strictCanonicalMachineJSON":            "signed machine proof claims",
 	"internal/controlplane/signed_usage.go:strictUsageJSON":                        "signed edge usage document",
+	"internal/environment/vault_records_protocol.go:UnmarshalJSON":                 "records of a decodeStrictJSON body: E2EE tripwire (a plaintext field must fail loudly)",
 	"internal/httpapi/account_deletion_handlers.go:accountDelete":                  "browser-only body",
 	"internal/httpapi/device_auth_handlers.go:decodeBody":                          "decodeStrictJSON only: web-app bodies and E2EE/identity tripwires; decodeClientJSON is tolerant",
 	"internal/httpapi/browser_access_handlers.go:browserDecode":                    "browser-only bodies (refuses CLI principals)",
