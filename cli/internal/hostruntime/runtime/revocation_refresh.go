@@ -144,6 +144,7 @@ type heldPush struct {
 	running  bool
 	failures int
 	next     time.Time
+	streak   errorreport.Streak
 }
 
 const (
@@ -171,7 +172,7 @@ func (s *revocationRefreshService) pushReady(ctx context.Context, transfers *fil
 	for id := range ready {
 		push := s.pushes[id]
 		if push == nil {
-			push = &heldPush{}
+			push = &heldPush{streak: errorreport.Streak{Component: "paperboat-daemon", Operation: "inbox", Code: "file_transfer_failed"}}
 			s.pushes[id] = push
 		}
 		if push.running || running >= maxHeldPushes || time.Now().Before(push.next) {
@@ -179,6 +180,7 @@ func (s *revocationRefreshService) pushReady(ctx context.Context, transfers *fil
 		}
 		path, _, err := transfers.HeldSend(ctx, id)
 		if err != nil {
+			push.streak.Fail(ctx, "delivery", err)
 			continue
 		}
 		push.running = true
@@ -191,7 +193,11 @@ func (s *revocationRefreshService) pushReady(ctx context.Context, transfers *fil
 			push.running = false
 			if err == nil {
 				push.failures, push.next = 0, time.Now().Add(heldPushAgain)
+				push.streak.Succeed(s.lifetime)
 				return
+			}
+			if s.lifetime.Err() == nil {
+				push.streak.Fail(s.lifetime, "delivery", err)
 			}
 			push.failures++
 			push.next = time.Now().Add(backoff.Retry(push.failures, s.interval, revocationMaximumRetry))

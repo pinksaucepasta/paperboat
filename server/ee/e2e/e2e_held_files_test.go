@@ -59,6 +59,25 @@ func (e *e2eCore) holdFilesForOfflineMachines() {
 			return nil
 		})
 	}
+	// stuck adds to err what holder has and what one more hand-over of request id says.
+	stuck := func(err error, holder, id, to string) error {
+		if err == nil {
+			return nil
+		}
+		list, _ := e.pb(holder, "send", "list")
+		const spool = `find / -xdev -type f -name '*.content' -printf '%p %s bytes\n' 2>/dev/null`
+		kept, _ := e.docker(holder, "bash", "-c", spool)
+		arrived, _ := e.docker(to, "bash", "-c", spool)
+		pushed := "no sealed file"
+		if path, _, found := strings.Cut(strings.TrimSpace(kept), " "); found {
+			out, pushErr := e.pbBound(time.Minute, holder, "__push-held-files", "--json", id, path)
+			pushed = fmt.Sprintf("%v: %s", pushErr, lastBytes(out, 1500))
+		}
+		time.Sleep(5 * time.Second)
+		got, _ := inbox(to)
+		return fmt.Errorf("%w\nsends: %s\nkept on %s: %s\nkept on %s: %s\na hand-over now: %s\nthen the Inbox has: %q", err, lastBytes(list, 600), holder, kept, to, arrived, pushed, got)
+	}
+	var first string
 	e.step(fmt.Sprintf("held files: %s to %s, which is off", a, b), func() error {
 		if _, err := e.docker(a, "sudo", "-u", "pbt", "bash", "-c", "cd /home/pbt && mkdir -p kept/deep && printf one >plan.txt && printf two >kept/deep/note.txt"); err != nil {
 			return err
@@ -70,6 +89,7 @@ func (e *e2eCore) holdFilesForOfflineMachines() {
 		if err == nil && status != "approved" {
 			err = fmt.Errorf("send %s is %q, want approved: it is one's own machine", id, status)
 		}
+		first = id
 		if err != nil {
 			return err
 		}
@@ -89,7 +109,7 @@ func (e *e2eCore) holdFilesForOfflineMachines() {
 		if err := daemon(b, "start"); err != nil {
 			return err
 		}
-		if err := arrives(b, "./plan.txt=one", "./kept/deep/note.txt=two"); err != nil {
+		if err := stuck(arrives(b, "./plan.txt=one", "./kept/deep/note.txt=two"), a, first, b); err != nil {
 			return err
 		}
 		return waitFor(time.Minute, func() error {
@@ -97,7 +117,7 @@ func (e *e2eCore) holdFilesForOfflineMachines() {
 			if err != nil || !strings.Contains(out, "No sends are waiting") {
 				return fmt.Errorf("pb send list after it arrived: %v: %s", err, lastBytes(out, 400))
 			}
-			left, err := e.docker(a, "bash", "-c", "find / -xdev -type f -size +0 -name '*.part' 2>/dev/null | wc -l")
+			left, err := e.docker(a, "bash", "-c", "find / -xdev -type f -size +0 -name '*.content' 2>/dev/null | wc -l")
 			if err != nil || strings.TrimSpace(left) != "0" {
 				return fmt.Errorf("%s still keeps the sealed files: %q, %v", a, left, err)
 			}
