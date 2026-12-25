@@ -111,7 +111,7 @@ export function DestinationChips({
               onClick={() => onRemove(entry.id)}
               className="-mr-1 rounded-full text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
             >
-              <XIcon />
+              <XIcon className="size-[1em]" />
             </TextButton>
           )}
         </Badge>

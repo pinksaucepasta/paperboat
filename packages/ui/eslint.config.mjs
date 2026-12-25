@@ -6,6 +6,7 @@ import nextTs from "eslint-config-next/typescript"
 // shadcn's files in components/ui are never edited; what we add is in the wrapper of the same name, and only it imports them.
 const wrapped = [
   "alert-dialog",
+  "breadcrumb",
   "button",
   "command",
   "context-menu",

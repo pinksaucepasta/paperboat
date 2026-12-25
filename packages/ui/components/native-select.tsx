@@ -10,7 +10,7 @@ export function NativeSelect({ className, ...props }: React.ComponentProps<typeo
   return (
     <div className={cn("relative flex", className)}>
       <UiNativeSelect
-        className="w-full [&_option]:bg-popover [&_option]:text-popover-foreground [&>select]:h-8 [&>select]:truncate [&>select]:pr-7 [&>select]:pl-2.5 [&>svg]:hidden"
+        className="w-full [&_option]:bg-popover [&_option]:text-popover-foreground [&>select]:h-8 [&>select]:truncate [&>select]:pr-7 [&>select]:pl-2.5 [&>select]:transition-none dark:[&>select]:hover:bg-input/30 [&>svg]:hidden"
         {...props}
       />
       <CaretUpDownIcon

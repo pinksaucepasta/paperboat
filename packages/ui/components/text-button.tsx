@@ -9,8 +9,9 @@ export function TextButton({ className, ...props }: Omit<React.ComponentProps<ty
   return (
     <Button
       variant="link"
+      data-text-button
       className={cn(
-        "inline-block h-auto shrink rounded-sm border-0 p-0 text-[length:inherit] leading-[inherit] font-[number:inherit] whitespace-normal text-inherit select-auto active:not-aria-[haspopup]:translate-y-0",
+        "inline-block h-auto shrink rounded-sm border-0 p-0 text-[length:inherit] leading-[inherit] font-[number:inherit] whitespace-normal text-inherit select-auto hover:no-underline active:not-aria-[haspopup]:translate-y-0",
         className as string | undefined,
       )}
       {...props}

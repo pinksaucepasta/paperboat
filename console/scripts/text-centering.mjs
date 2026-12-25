@@ -141,7 +141,7 @@ export function controls() {
     if (
       !shown(el) ||
       el.parentElement.closest('[data-slot="input-group"], [data-slot="toggle-group"]') ||
-      el.matches(".hover\\:underline")
+      el.matches(".hover\\:underline, [data-text-button]")
     )
       continue
     // An input without a box of its own sits in one: a chips field, or text edited where it stands.

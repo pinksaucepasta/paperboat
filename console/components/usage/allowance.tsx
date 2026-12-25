@@ -67,7 +67,11 @@ export function AllowanceLegend({ split }: { split: Split }) {
     return (
       <div className="flex items-center gap-2 text-xs whitespace-nowrap text-muted-foreground">
         Couldn’t load the split.
-        <TextButton className="underline underline-offset-4" disabled={split.retrying} onClick={split.retry}>
+        <TextButton
+          className="underline underline-offset-4 hover:underline"
+          disabled={split.retrying}
+          onClick={split.retry}
+        >
           {split.retrying ? "Retrying…" : "Retry"}
         </TextButton>
       </div>

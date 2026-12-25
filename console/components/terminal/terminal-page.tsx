@@ -69,7 +69,7 @@ import {
   BreadcrumbList,
   BreadcrumbPage,
   BreadcrumbSeparator,
-} from "@/components/ui/breadcrumb"
+} from "@/components/breadcrumb"
 import { Button } from "@/components/button"
 import {
   DropdownMenu,
@@ -498,7 +498,7 @@ export function TerminalRoom({
                     aria-pressed={peopleOpen}
                     aria-label={`People (${people?.length ?? 0})`}
                     className={cn(
-                      "gap-1.5 px-1 text-sm font-normal hover:bg-accent sm:pr-2.5",
+                      "gap-1.5 border-0 px-1 text-sm font-normal hover:bg-accent active:not-aria-[haspopup]:translate-y-0 sm:pr-2.5 dark:hover:bg-accent",
                       peopleOpen && "bg-accent",
                       !people?.length && "px-2.5",
                     )}

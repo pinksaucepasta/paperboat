@@ -7,7 +7,7 @@ import {
   BreadcrumbList,
   BreadcrumbPage,
   BreadcrumbSeparator,
-} from "@/components/ui/breadcrumb"
+} from "@/components/breadcrumb"
 import { cn } from "@/lib/utils"
 import { SidebarTrigger } from "@/components/sidebar"
 

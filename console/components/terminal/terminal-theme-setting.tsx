@@ -28,7 +28,10 @@ export function TerminalThemeSection() {
           ) : (
             <>
               This browser uses {nameOf(choice)}.{" "}
-              <TextButton className="underline underline-offset-2 hover:text-foreground" onClick={() => choose(null)}>
+              <TextButton
+                className="underline underline-offset-2 hover:text-foreground hover:underline"
+                onClick={() => choose(null)}
+              >
                 Use account default
               </TextButton>
             </>
