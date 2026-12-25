@@ -901,7 +901,9 @@ func (r *regionalRecovery) run(ctx context.Context) {
 						return
 					}
 				}
-				results <- regionalScore{node: n, rtt: time.Since(start), peerTransport: peerTransport, order: position[n.NodeID]}
+				// Windows' clock moves in steps (0.5 to 15.6 ms), so a near relay's answer can take none: a zero is no measurement
+				// to validRegionalScores, and one zero dropped the whole sweep.
+				results <- regionalScore{node: n, rtt: max(time.Since(start), 1), peerTransport: peerTransport, order: position[n.NodeID]}
 			}(n)
 		}
 		workers.Wait()
