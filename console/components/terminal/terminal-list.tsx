@@ -232,14 +232,13 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
     {
       header: "Folder",
       className: "hidden w-[20%] lg:table-cell",
-      cellClassName: "font-mono",
       bar: "w-28",
       empty: offline,
       cell: ({ session }) =>
         isAsking(session, told[session.id]) ? (
           <Skeleton className="h-2.5 w-28" />
         ) : (
-          !isAway(session) && told[session.id]?.folder
+          !isAway(session) && <span className="block truncate font-mono text-code">{told[session.id]?.folder}</span>
         ),
     },
     view === "closed" && {

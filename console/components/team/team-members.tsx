@@ -700,7 +700,7 @@ function InvitationsTable({
             header: "Actions",
             head: null,
             className: "w-40 text-right sm:w-44",
-            cellClassName: "max-sm:px-0",
+            cellClassName: "text-foreground max-sm:px-0",
             cell: (invitation) => (
               <>
                 <Button

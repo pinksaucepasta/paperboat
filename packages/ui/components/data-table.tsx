@@ -226,7 +226,9 @@ export function Table<R>({
         <Head columns={columns} menu={Boolean(actions || menu)} menuClassName={menuClassName} />
         <Rows {...{ items, columns, rowKey, actions, menu, rowProps, placeholders, countKey, lastLine }} />
       </ListTable>
-      {empty && items?.length === 0 && <p className="py-12 text-center text-sm text-muted-foreground">{empty}</p>}
+      {empty !== undefined && items?.length === 0 && (
+        <p className="py-12 text-center text-sm text-muted-foreground">{empty}</p>
+      )}
     </div>
   )
 }

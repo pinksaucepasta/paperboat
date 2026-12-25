@@ -157,7 +157,6 @@ function TokenTable({
         items={tokens}
         rowKey={(token) => token.id}
         rowProps={(token) => ({ "data-token": token.name, "data-log-row": token.id })}
-        empty={searching ? "No tokens match" : active ? "No active tokens" : "No revoked or expired tokens"}
         placeholders={3}
         columns={[
           {
@@ -219,6 +218,7 @@ function TokenTable({
             header: "Actions",
             head: null,
             className: "w-22 text-right sm:w-24",
+            cellClassName: "text-foreground",
             empty: true,
             cell: (token) => (
               <Button
@@ -233,6 +233,11 @@ function TokenTable({
           },
         ]}
       />
+      {tokens?.length === 0 && (
+        <p className="py-12 text-center text-sm text-muted-foreground">
+          {searching ? "No tokens match" : active ? "No active tokens" : "No revoked or expired tokens"}
+        </p>
+      )}
       {open && (
         <LogDrawer
           open

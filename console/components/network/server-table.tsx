@@ -60,9 +60,8 @@ export function ServerTable({
         {
           header: "ID",
           className: "hidden w-[16%] xl:table-cell",
-          cellClassName: "font-mono",
           bar: "w-20",
-          cell: (server) => server.id,
+          cell: (server) => <span className="block truncate font-mono text-code">{server.id}</span>,
         },
         { header: "Runs", className: "hidden w-[20%] sm:table-cell", bar: "w-24", cell: runsLabel },
         {

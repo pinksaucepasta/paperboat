@@ -110,9 +110,8 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
             {
               header: "ID",
               className: "hidden w-[22%] lg:table-cell",
-              cellClassName: "font-mono",
               bar: "w-16",
-              cell: (region) => region.id,
+              cell: (region) => <span className="block truncate font-mono text-code">{region.id}</span>,
             },
             {
               header: "Nodes",

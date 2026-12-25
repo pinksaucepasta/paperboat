@@ -139,7 +139,7 @@ const bodyStates: Record<string, string> = {
 
 function Fields({ rows }: { rows: [string, string][] }) {
   return (
-    <ListTable className="text-left font-mono text-code">
+    <ListTable className="text-left font-mono [&_td]:text-code">
       <tbody className="divide-y divide-divider">
         {rows.map(([name, value], index) => (
           <tr key={`${name}-${index}`} className="[&>td]:py-1 [&>td]:align-top">

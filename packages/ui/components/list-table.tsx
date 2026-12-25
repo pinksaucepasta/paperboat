@@ -48,8 +48,10 @@ export function ListRow({ still, className, ...props }: React.ComponentProps<"tr
   return (
     <TableRow
       className={cn(
-        "group relative border-divider has-aria-expanded:bg-transparent data-popup-open:bg-surface",
-        still ? "hover:bg-transparent" : "hover:bg-surface hover:has-aria-expanded:bg-surface",
+        "group relative border-divider has-aria-expanded:bg-transparent",
+        still
+          ? "hover:bg-transparent"
+          : "hover:bg-surface hover:has-aria-expanded:bg-surface data-popup-open:bg-surface",
         className,
       )}
       {...props}
