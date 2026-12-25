@@ -97,8 +97,8 @@ func TestListKeptPlansServeTheExtremesOnPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.team_terminal_session_grants(team_id,terminal_session_id,audience,role,active) SELECT owner_team_id,'s'||id,'all_members','viewer',true FROM paperboat.user_machines WHERE owner_team_id LIKE 'kp-t%-'||$1`, s)
 	exec(`INSERT INTO paperboat.terminal_browser_access_policies(terminal_session_id,audience,allowed_emails) SELECT 'skp_other'||g||'_'||$1::text,'specific_emails',ARRAY['nobody'||g||'@example.test'] FROM generate_series(1,2000) g
  ON CONFLICT(terminal_session_id) DO UPDATE SET audience=excluded.audience,allowed_emails=excluded.allowed_emails`, s)
-	for _, table := range []string{"users", "user_machines", "teams", "team_members", "team_resource_bindings", "workspace_policies", "workspace_policy_rules", "user_machine_terminal_sessions", "team_terminal_session_grants", "terminal_browser_access_policies"} {
-		exec(`ANALYZE paperboat.` + table)
+	for _, table := range []string{"users", "user_machines", "teams", "team_members", "team_resource_bindings", "billing_workspaces", "workspace_policies", "workspace_policy_rules", "user_machine_terminal_sessions", "team_terminal_session_grants", "terminal_browser_access_policies"} {
+		exec(`VACUUM (ANALYZE) paperboat.` + table) // autovacuum would else decide how many pages a lookup reads
 	}
 
 	service := New(store, nil, Policy{}, nil)

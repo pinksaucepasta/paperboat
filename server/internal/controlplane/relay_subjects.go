@@ -127,7 +127,7 @@ func storeRelaySubjects(ctx context.Context, tx *sql.Tx, node, epoch string, gen
 
 // relayFloor is the first grant generation the relays accept from identity n: its relay revocation generation, or one
 // above every grant it holds once a team they depend on is lost (relay_teams, migration 1024). A login in use renews
-// within 25 minutes, so one whose team sign-in merely ran out keeps its connections until it has its next grant.
+// within 25 minutes, so one whose team sign-in or team plan merely ran out keeps its connections until it has its next grant.
 const relayFloor = `CASE WHEN n.relay_teams<>'{}' AND paperboat.relay_team_lost(n.user_id,n.endpoint_id,n.relay_teams,'30 minutes')
  THEN greatest(n.config_generation,n.relay_revocation_generation)+1 ELSE n.relay_revocation_generation END`
 
