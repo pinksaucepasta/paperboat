@@ -7,12 +7,14 @@ import {
   pickHost,
   sendForLater,
   sendInboxFile,
+  sharedTooLarge,
   shareNewFiles,
   storedNames,
   waitingText,
   type InboxFile,
   type InboxRequest,
 } from "@/lib/files"
+import { pickedFolder } from "@/lib/folder-upload"
 import { inboxBasename } from "@/lib/terminal/inbox-upload"
 import type { MachineChannels } from "@/lib/terminal/machine-channel"
 
@@ -94,6 +96,27 @@ test("several files and folders become one link", async () => {
   expect(calls.shared).toEqual([
     ["machine_1", "folder", "page", { access: "private", hours: 8, workspace: "personal" }],
   ])
+})
+
+test("files too large together for one link are refused in the server's words", () => {
+  const files = [{ size: 1_500_000 }, { size: 600_000 }]
+  expect(sharedTooLarge(files, 2 ** 21)).toBe("Up to 2 MB can be shared as one link. Send more with pb send.")
+  expect(sharedTooLarge(files, 2_100_000)).toBeUndefined()
+  expect(sharedTooLarge(files, undefined)).toBeUndefined()
+})
+
+test("a packed folder counts by its files, not by the tar around them", async () => {
+  const chosen = Object.defineProperty(new File(["x".repeat(100)], "a.txt"), "webkitRelativePath", {
+    value: "docs/a.txt",
+  }) as File
+  // Stands in for the Go side: one 512-byte header.
+  const layout = JSON.stringify({ name: "docs", renamed: false, order: [0], headers: [512] })
+  const [folder] = await pickedFolder([chosen], async () => ({
+    packFolder: async () => ({ layout, data: new Uint8Array(512) }),
+  }))
+  expect(folder.size).toBeGreaterThan(100)
+  expect(sharedTooLarge([folder], 100)).toBeUndefined()
+  expect(sharedTooLarge([folder], 99)).toBeDefined()
 })
 
 test("canceling cancels the upload", () => {

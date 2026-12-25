@@ -3240,7 +3240,8 @@
           "ssh_endings",
           "tunnel_base_domain",
           "runtime_base_domain",
-          "features"
+          "features",
+          "shared_file_max_bytes"
         ],
         "properties": {
           "version": {
@@ -3331,6 +3332,11 @@
           "runtime_base_domain": {
             "type": "string",
             "format": "hostname"
+          },
+          "shared_file_max_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The most bytes one share link takes, files and folders together (POST /v1/machines/{machine_id}/inbox/share): refuse more before copying anything."
           },
           "features": {
             "type": "array",

@@ -66,7 +66,7 @@ func userMachineInboxShare(machines inboxAuthority, inbox InboxAPI, leases Tunne
 			return
 		}
 		if err != nil || size < 0 || size > maxBytes {
-			writeError(w, r, http.StatusRequestEntityTooLarge, "file_too_large", fmt.Sprintf("Up to %d MB can be shared as one link. Send more with pb send.", maxBytes>>20))
+			writeError(w, r, http.StatusRequestEntityTooLarge, "file_too_large", connectorprotocol.SharedTooLarge(maxBytes))
 			return
 		}
 		// inbox:share (the app's narrow scope, admitted on this route only) stands for tunnels:write in this one

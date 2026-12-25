@@ -30,6 +30,8 @@ type clientConfigurationResponse struct {
 	PrivacyURL string `json:"privacy_url,omitempty"`
 	// Features are the optional things this server has (shared/serverfeature). A client ignores a name it does not know.
 	Features []string `json:"features"`
+	// SharedFileMaxBytes is the most one share link takes (tunnel.shared_file_max_bytes), so a client refuses before it copies.
+	SharedFileMaxBytes int64 `json:"shared_file_max_bytes"`
 	// PurchaseConsent is the wording and version a buyer accepts before any purchase (console and CLI show it).
 	PurchaseConsent *PurchaseConsent `json:"purchase_consent,omitempty"`
 	// UsageStatistics is the operator's own PostHog project (paperboat.env), published only by a server with its own
@@ -81,6 +83,7 @@ func clientConfiguration(opts Options) http.HandlerFunc {
 		SupportEmail:          cfg.Mail.SupportEmail,
 		PrivacyURL:            privacyURL(cfg.Mail.SiteURL),
 		Features:              opts.Features,
+		SharedFileMaxBytes:    cfg.Tunnel.SharedFileMaxBytes,
 		PurchaseConsent:       opts.PurchaseConsent,
 		UsageStatistics:       ownUsageStatistics(opts.Features, cfg.Analytics),
 	}

@@ -213,9 +213,11 @@ abstract class Core {
   });
 
   /// One link that anyone (`public`) or only the signed-in owner (`private`) can open, for [lifetimeHours] hours.
+  /// [bytes] is how large the files are together, as far as the list says.
   Future<ShareLink> machineInboxShare(
     String machineId,
     List<String> fileIds, {
+    required int bytes,
     required String accessMode,
     required int lifetimeHours,
   });

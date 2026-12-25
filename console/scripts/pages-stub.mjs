@@ -1066,6 +1066,7 @@ function answer(path, url, scenario, wrote) {
       return {
         ...answerFor(path),
         installer_base_url: "https://get.example.test",
+        shared_file_max_bytes: 2 ** 31,
         features: ["billing", "team_sso", "team_scim", "audit_streams", "config_sync", "github", "mail"],
         local_access_base_domain: "boats.test", // as long as a real one, so a name fits a phone row as it does live
         tunnel_base_domain: "tunnel.example.test",

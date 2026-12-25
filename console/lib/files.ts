@@ -3,6 +3,7 @@
 import { queryOptions } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
 import { api, idempotencyKey, type Data, type Schemas } from "@/lib/api"
+import { contentSize } from "@/lib/folder-upload"
 import { formatBytes } from "@/lib/format"
 import { vaultCrypto } from "@/lib/envvault/crypto"
 import { pipedInboxFile } from "@/lib/inbox-download"
@@ -460,6 +461,16 @@ export function sendForLater(
     })
     return { done, cancel: upload.cancel }
   }
+}
+
+/**
+ * Why files are too large together for one link, before any is copied: the server's own sentence (connectorprotocol
+ * SharedTooLarge). Undefined when they fit or the limit isn't known yet; the server checks again.
+ */
+export function sharedTooLarge(files: { size: number }[], maxBytes: number | undefined): string | undefined {
+  const total = files.reduce((sum, file) => sum + contentSize(file), 0)
+  if (maxBytes === undefined || total <= maxBytes) return undefined
+  return `Up to ${Math.floor(maxBytes / 2 ** 20)} MB can be shared as one link. Send more with pb send.`
 }
 
 /** One link (a temporary tunnel) to 1 to 100 files and folders already in a machine's Inbox. */
