@@ -104,19 +104,19 @@ func TestPostgresFreshHostBootstrapRequiresNeverConfiguredAccount(t *testing.T) 
 	}
 	assertContext(0)
 	recordID := strings.Repeat("1", 64)
-	mutate := func(revision, expected uint64, deleted bool) VaultRecordsPage {
+	mutate := func(revision, expected uint64, deleted bool) {
 		t.Helper()
-		page, err := service.PutVaultRecords(ctx, freshAccount, coordinate, VaultRecordsPut{OperationID: "empty_record_" + suffix + "_" + strings.Repeat("r", int(revision)), Records: []VaultRecordMutation{{ExpectedRevision: expected, Envelope: vaultRecordFixture(t, coordinate, freshAccount, recordID, revision, 1, deleted)}}})
+		_, err := service.PutVaultRecords(ctx, freshAccount, coordinate, VaultRecordsPut{OperationID: "empty_record_" + suffix + "_" + strings.Repeat("r", int(revision)), Records: []VaultRecordMutation{{ExpectedRevision: expected, Envelope: vaultRecordFixture(t, coordinate, freshAccount, recordID, revision, 1, deleted)}}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return page
 	}
 	mutate(1, 0, false)
 	if bundle := assertContext(1); bundle.Layers[0].State != "pending" || bundle.Layers[0].Envelope != "" {
 		t.Fatal("nonempty unpublished scope lost its pending delivery guard")
 	}
-	if page := mutate(2, 1, true); page.Sequence == 0 || len(page.Records) != 1 || !page.Records[0].Deleted {
+	mutate(2, 1, true)
+	if page, err := service.ListVaultRecords(ctx, freshAccount, coordinate, VaultRecordsQuery{Limit: 1}); err != nil || page.Sequence == 0 || len(page.Records) != 1 || !page.Records[0].Deleted {
 		t.Fatal("signed deletion did not retain its nonzero record history")
 	}
 	assertContext(0)

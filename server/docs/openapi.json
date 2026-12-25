@@ -10614,24 +10614,6 @@
                   }
                 }
               },
-              "variables": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "used",
-                  "limit"
-                ],
-                "properties": {
-                  "used": {
-                    "type": "integer",
-                    "description": "Current use where the overview counts it, else 0."
-                  },
-                  "limit": {
-                    "type": "integer",
-                    "description": "ENV names per scope."
-                  }
-                }
-              },
               "active_credentials": {
                 "type": "object",
                 "additionalProperties": false,
@@ -15344,7 +15326,6 @@
           "records": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 128,
             "items": {
               "type": "object",
               "additionalProperties": false,
@@ -15386,6 +15367,37 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/VaultRecordsPage"
+          }
+        }
+      },
+      "VaultRecordsWritten": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sequence",
+          "after_sequence"
+        ],
+        "properties": {
+          "sequence": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "after_sequence": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        }
+      },
+      "VaultRecordsWrittenResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/VaultRecordsWritten"
           }
         }
       },
@@ -41912,8 +41924,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "$ref": "#/components/responses/Error",
-            "description": "May use code environment_unconfigured only when this authorized account has never published an ENV password vault. Its details contain machine_id, installation_generation, host_key_generation, the request's host_public, and account_config_generation 0. If prior ENV configuration exists but the current vault is absent, the response remains not_found_or_forbidden."
+            "$ref": "#/components/responses/Error"
           },
           "412": {
             "$ref": "#/components/responses/Error"
@@ -56608,7 +56619,7 @@
         "operationId": "list_environment_vault_records"
       },
       "put": {
-        "summary": "Atomically CAS up to 128 encrypted ENV records without changing the scope-key grant fence.",
+        "summary": "Atomically CAS encrypted ENV records without changing the scope-key grant fence.",
         "security": [
           {
             "bearerAccess": []
@@ -56658,7 +56669,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VaultRecordsPageResponse"
+                  "$ref": "#/components/schemas/VaultRecordsWrittenResponse"
                 }
               }
             }

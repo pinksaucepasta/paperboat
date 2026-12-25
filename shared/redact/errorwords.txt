@@ -77,7 +77,6 @@ account_banned
 account_binding
 account_byte_burst
 account_bytes_per_second
-account_config_generation
 account_deletion_console_only
 account_deletion_jobs
 account_demand
@@ -1297,7 +1296,6 @@ codes_left
 codesign
 cohort_seed
 collect
-collection
 collection_method
 collector
 collector_failed
@@ -2360,7 +2358,6 @@ envelope
 envhook
 envinject
 environment
-environment-variable
 environment_access_ended
 environment_enrollment
 environment_held
@@ -2377,7 +2374,6 @@ environment_readiness
 environment_state
 environment_sync_failed
 environment_unavailable
-environment_unconfigured
 environment_undeliverable
 environment_vault
 environment_vault_operations
@@ -3652,7 +3648,6 @@ key_id
 key_ids
 key_name
 key_sealed
-key_state
 key_thumbprint
 key_unknown
 keychain
@@ -8408,7 +8403,6 @@ unexpected_response
 unexpectedly
 unfavorite
 unfinished
-uninitialized
 uninstall
 uninstall_activator
 uninstall_files

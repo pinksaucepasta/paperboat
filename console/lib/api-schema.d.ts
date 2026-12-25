@@ -6761,7 +6761,7 @@ export interface paths {
         };
         /** Read a frozen encrypted ENV snapshot or delta; omitted through_sequence freezes current sequence, explicit zero is an empty watermark. */
         get: operations["list_environment_vault_records"];
-        /** Atomically CAS up to 128 encrypted ENV records without changing the scope-key grant fence. */
+        /** Atomically CAS encrypted ENV records without changing the scope-key grant fence. */
         put: operations["put_environment_vault_records"];
         post?: never;
         delete?: never;
@@ -13929,12 +13929,6 @@ export interface components {
                     /** @description Members one team ENV vault operation carries. */
                     limit: number;
                 };
-                variables?: {
-                    /** @description Current use where the overview counts it, else 0. */
-                    used: number;
-                    /** @description ENV names per scope. */
-                    limit: number;
-                };
                 active_credentials?: {
                     /** @description Current use where the overview counts it, else 0. */
                     used: number;
@@ -15309,6 +15303,13 @@ export interface components {
         };
         VaultRecordsPageResponse: {
             data: components["schemas"]["VaultRecordsPage"];
+        };
+        VaultRecordsWritten: {
+            sequence: number;
+            after_sequence: number;
+        };
+        VaultRecordsWrittenResponse: {
+            data: components["schemas"]["VaultRecordsWritten"];
         };
         VaultWorkspaceRecords: {
             records: components["schemas"]["VaultRecordState"][];
@@ -26850,7 +26851,6 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
-            /** @description May use code environment_unconfigured only when this authorized account has never published an ENV password vault. Its details contain machine_id, installation_generation, host_key_generation, the request's host_public, and account_config_generation 0. If prior ENV configuration exists but the current vault is absent, the response remains not_found_or_forbidden. */
             409: components["responses"]["Error"];
             412: components["responses"]["Error"];
         };
@@ -34405,7 +34405,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VaultRecordsPageResponse"];
+                    "application/json": components["schemas"]["VaultRecordsWrittenResponse"];
                 };
             };
             /** @description Exact source, member or machine authorization denied. */

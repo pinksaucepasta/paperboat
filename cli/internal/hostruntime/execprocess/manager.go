@@ -49,10 +49,6 @@ const (
 	StateSignaled   State = "signaled"
 	StateCanceled   State = "canceled"
 	StateFailed     State = "failed"
-
-	maximumProcessEnvironmentEntries    = 272
-	maximumProcessEnvironmentEntryBytes = 128 + 1 + 32_767
-	maximumProcessEnvironmentBytes      = 320 << 10
 )
 
 type State string
@@ -916,9 +912,6 @@ func (e *Execution) signalLocked() {
 }
 
 func validBaseEnvironment(values []string) bool {
-	if len(values) > maximumProcessEnvironmentEntries {
-		return false
-	}
 	seen := map[string]bool{}
 	total := 0
 	for _, entry := range values {
@@ -926,7 +919,7 @@ func validBaseEnvironment(values []string) bool {
 		key, value, ok := strings.Cut(entry, "=")
 		folded := envinject.FoldName(key)
 		// Base names come from the owner's own environment block, which holds names such as ProgramFiles(x86).
-		if !ok || key == "" || strings.ContainsAny(key, "\x00\r\n") || len(entry) > maximumProcessEnvironmentEntryBytes || total > maximumProcessEnvironmentBytes || strings.ContainsRune(value, '\x00') || seen[folded] {
+		if !ok || key == "" || strings.ContainsAny(key, "\x00\r\n") || len(entry) > pty.MaximumProcessEnvironmentEntryBytes || total > pty.MaximumProcessEnvironmentBytes || strings.ContainsRune(value, '\x00') || seen[folded] {
 			return false
 		}
 		seen[folded] = true

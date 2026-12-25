@@ -18,7 +18,7 @@ Source: `paperboat-private/research/test-lists-20261130.md` (PL rows). Existing 
 - **PL-10** Free plan limits refuse, naming the limit and upgrade path: `free_plan.py`, free_plan fixture
 - **PL-11** Free TCP gating: refused; Pro succeeds, debit matches: `raw_tunnel_limit_test.go`, `test_public_tcp_plan_gate.py` [wip]
 - **PL-12** Team 10,000th member refused, billing unaffected: `team_seat_limit.py` [wip]
-- **PL-13** ENV bounds 128 / batch 256 KiB: oversized refused whole: `env_scopes.py`, `env_delivery.py`
+- **PL-13** ENV bound 256 KiB in one place: oversized refused whole: `env_scopes.py`, `env_delivery.py`
 - **PL-14** Config sync 5 MiB refused, 4.9 MiB syncs: `config_sync_lifecycle.py`
 - **PL-15** 100 terminals, 50 viewers, slow viewer evicted, others unharmed: `terminal_scale.py`, `session_limit.py`
 - **PL-16** 32 concurrent exec limit, 2000 short, no leak: `exec_scale.py`

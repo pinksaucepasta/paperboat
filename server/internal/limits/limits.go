@@ -84,7 +84,6 @@ type Limits struct {
 	PendingInvites    int   `json:"pending_invites"`    // team inbox deliveries waiting for one recipient
 	VaultMembers      int   `json:"vault_members"`      // members one team ENV vault operation carries
 	VaultRotate       int   `json:"vault_rotate"`       // members one team ENV vault rotation re-wraps
-	Variables         int   `json:"variables"`          // ENV names per scope manifest
 	ActiveCredentials int   `json:"active_credentials"` // live inspector access credentials per capture
 
 	// Workspace objects.
@@ -103,7 +102,6 @@ func defaults(p Plan) Limits {
 		PendingInvites:            128,
 		VaultMembers:              10000, // the team member limit (user rule)
 		VaultRotate:               10000,
-		Variables:                 128,
 		ActiveCredentials:         128,
 		Favorites:                 5,
 		IPRuleEntries:             256,

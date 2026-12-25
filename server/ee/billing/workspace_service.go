@@ -838,7 +838,6 @@ func addProductLimits(out *Workspace, isTeam bool) {
 	out.Limits[planlimits.TeamsPerAccount] = planlimits.Usage{Limit: ptr(l.TeamsPerAccount)}
 	out.Limits[planlimits.PendingInvites] = planlimits.Usage{Limit: ptr(l.PendingInvites)}
 	out.Limits[planlimits.VaultMembers] = planlimits.Usage{Limit: ptr(l.VaultMembers)}
-	out.Limits[planlimits.Variables] = planlimits.Usage{Limit: ptr(l.Variables)}
 	out.Limits[planlimits.ActiveCredentials] = planlimits.Usage{Limit: ptr(l.ActiveCredentials)}
 	out.Limits[planlimits.VaultRotate] = planlimits.Usage{Limit: ptr(l.VaultRotate)}
 }

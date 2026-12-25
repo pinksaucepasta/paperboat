@@ -2,10 +2,10 @@
 
 package environment
 
-// F21-170: ENV under load, no storm and no slow neighbor. Many accounts write full 128-record batches and read their
+// F21-170: ENV under load, no storm and no slow neighbor. Many accounts write 1,000-record batches and read their
 // scope at once while one unrelated account does small reads and writes; the neighbor's latency under that load
 // against its latency alone is the slow-neighbor check, the database's idle-in-transaction and lock-wait samples
-// are the storm check, and the bounds (129th record of a batch, 256 KiB live) must still refuse cleanly under it.
+// are the storm check, and the bound (256 KiB live) must still refuse cleanly under it.
 //
 //	PAPERBOAT_TEST_DATABASE_DSN=... go test -tags load -run TestLoadVaultRecords -v ./internal/environment/
 //	(PAPERBOAT_LOAD_ENV_ACCOUNTS, PAPERBOAT_LOAD_ENV_SECONDS: 20 accounts and 20 s by default (8 of them at full batches))
@@ -219,17 +219,9 @@ func TestLoadVaultRecords(t *testing.T) {
 		}
 	}
 	phase("daily", workers[:accountsN], 8, time.Second, true)
-	phase("full-batches", workers[accountsN:], MaximumVaultRecordBatch, 0, false)
+	phase("full-batches", workers[accountsN:], 1000, 0, false)
 
-	// The bounds refuse cleanly while the database is busy: the 129th record of a batch, and the byte after 256 KiB live.
-	over := workers[0]
-	tooMany := VaultRecordsPut{OperationID: "load_over_batch_" + run}
-	for r := 0; r <= MaximumVaultRecordBatch; r++ {
-		tooMany.Records = append(tooMany.Records, VaultRecordMutation{Envelope: loadRecord(t, over.c, over.name, id(1000+r), 1, 32)})
-	}
-	if _, err := service.PutVaultRecords(ctx, over.name, over.c, tooMany); !errors.Is(err, ErrProtocolInvalid) {
-		t.Errorf("129 records in one batch: %v, want ErrProtocolInvalid", err)
-	}
+	// The bound refuses cleanly while the database is busy.
 	big := loadVaultAccount(t, ctx, store, service, "loadenv_"+run+"_b")
 	live := VaultRecordsPut{OperationID: "load_over_bytes_" + run}
 	for r := 0; r < 9; r++ { // nine 30,000-byte records are 270,000 bytes live, over 256 KiB

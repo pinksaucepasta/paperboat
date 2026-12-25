@@ -641,19 +641,19 @@ func (c *commandVaultControl) GetVaultRecord(_ context.Context, coordinate api.V
 	}
 	return api.VaultRecordState{}, &api.APIError{Status: 404}
 }
-func (c *commandVaultControl) PutVaultRecords(_ context.Context, coordinate api.VaultLayerCoordinate, in api.VaultRecordsPut) (api.VaultRecordsResult, error) {
+func (c *commandVaultControl) PutVaultRecords(_ context.Context, coordinate api.VaultLayerCoordinate, in api.VaultRecordsPut) (api.VaultRecordsWritten, error) {
 	local, err := c.store.LoadPasswordVault(commandVaultIssuer, commandVaultAccount)
 	if err != nil {
-		return api.VaultRecordsResult{}, err
+		return api.VaultRecordsWritten{}, err
 	}
 	defer local.Clear()
 	var staged api.VaultRecordsPut
 	if local.Operation == nil || local.Operation.Kind != "records-put" || local.Operation.WorkspaceID != coordinate.WorkspaceID || local.Operation.OwnerKind != coordinate.OwnerKind || local.Operation.OwnerID != coordinate.OwnerID || local.Operation.MachineID != coordinate.MachineID || json.Unmarshal(local.Operation.Request, &staged) != nil || !reflect.DeepEqual(staged, in) {
-		return api.VaultRecordsResult{}, errors.New("record operation not exactly staged")
+		return api.VaultRecordsWritten{}, errors.New("record operation not exactly staged")
 	}
 	keys, err := environmente2ee.ParseVaultKeys(local.Payload)
 	if err != nil {
-		return api.VaultRecordsResult{}, err
+		return api.VaultRecordsWritten{}, err
 	}
 	defer keys.Clear()
 	writer := scopeWriterPublic(keys.WriterSeed)
@@ -661,7 +661,7 @@ func (c *commandVaultControl) PutVaultRecords(_ context.Context, coordinate api.
 	key := commandVaultRecordKey(coordinate)
 	prior := c.records[key]
 	next := api.VaultRecordsResult{Sequence: prior.Sequence + 1, Records: append([]api.VaultRecordState{}, prior.Records...)}
-	out := api.VaultRecordsResult{Sequence: next.Sequence}
+	out := api.VaultRecordsWritten{Sequence: next.Sequence}
 	for _, mutation := range in.Records {
 		raw, err := base64.RawURLEncoding.Strict().DecodeString(mutation.Envelope)
 		if err != nil {
@@ -693,7 +693,6 @@ func (c *commandVaultControl) PutVaultRecords(_ context.Context, coordinate api.
 		} else {
 			next.Records[index] = state
 		}
-		out.Records = append(out.Records, state)
 	}
 	if c.records == nil {
 		c.records = map[string]api.VaultRecordsResult{}

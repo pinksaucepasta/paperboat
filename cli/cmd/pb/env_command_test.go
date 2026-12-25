@@ -72,14 +72,14 @@ func TestVaultScopeTargetRejectsMixedTeamMachineSelection(t *testing.T) {
 }
 
 func TestEnvironmentVariableStdinIsRawBoundedAndAllowsEmpty(t *testing.T) {
-	for _, value := range []string{"", "  canary  \n", strings.Repeat("x", api.MaximumEnvironmentVariableValueBytes)} {
+	for _, value := range []string{"", "  canary  \n", strings.Repeat("x", environmente2ee.MaximumValueBytes)} {
 		got, err := readBoundedEnvironmentVariableStdin(strings.NewReader(value))
 		if err != nil || !bytes.Equal(got, []byte(value)) {
 			t.Fatalf("value length=%d got length=%d err=%v", len(value), len(got), err)
 		}
 		clear(got)
 	}
-	if got, err := readBoundedEnvironmentVariableStdin(strings.NewReader(strings.Repeat("x", api.MaximumEnvironmentVariableValueBytes+1))); err == nil || got != nil || !strings.Contains(err.Error(), "32767") {
+	if got, err := readBoundedEnvironmentVariableStdin(strings.NewReader(strings.Repeat("x", environmente2ee.MaximumValueBytes+1))); err == nil || got != nil || !strings.Contains(err.Error(), "32767") {
 		t.Fatalf("oversized stdin got length=%d err=%v", len(got), err)
 	}
 	if got, err := readBoundedEnvironmentVariableStdin(strings.NewReader("prefix\x00suffix")); err == nil || got != nil || !strings.Contains(err.Error(), "NUL") {

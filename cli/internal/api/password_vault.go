@@ -5,10 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 	"net/http"
+	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 type PasswordVaultHead = vaultprotocol.PasswordVaultHead
@@ -109,4 +110,25 @@ func checkedPasswordVault(state PasswordVaultHead) (PasswordVaultHead, error) {
 		return PasswordVaultHead{}, err
 	}
 	return state, nil
+}
+
+func environmentNoStoreRequestHeaders(headers http.Header) http.Header {
+	if headers == nil {
+		headers = make(http.Header)
+	} else {
+		headers = headers.Clone()
+	}
+	headers.Set("Accept-Encoding", "identity")
+	headers.Set("Cache-Control", "no-store")
+	headers.Set("Pragma", "no-cache")
+	return headers
+}
+
+func validateEnvironmentNoStore(headers http.Header) error {
+	for _, directive := range strings.Split(strings.ToLower(headers.Get("Cache-Control")), ",") {
+		if strings.TrimSpace(directive) == "no-store" {
+			return nil
+		}
+	}
+	return errors.New("paperboat-server returned cacheable ENV data")
 }

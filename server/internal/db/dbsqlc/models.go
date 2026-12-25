@@ -1399,106 +1399,6 @@ type EndpointRoute struct {
 	TunnelRouteID sql.NullString
 }
 
-type EnvironmentAuthority struct {
-	AccountID           string
-	Generation          int64
-	AuthorityID         string
-	PreviousAuthorityID sql.NullString
-	OperationID         string
-	Envelope            []byte
-	CreatedAt           time.Time
-}
-
-type EnvironmentAuthorityHead struct {
-	AccountID   string
-	Generation  int64
-	AuthorityID string
-	UpdatedAt   time.Time
-}
-
-type EnvironmentAuthorityRoot struct {
-	AccountID string
-	KeyID     string
-	PublicKey []byte
-}
-
-type EnvironmentAuthorityTransition struct {
-	TransitionID        string
-	AccountID           string
-	OperationID         string
-	BaseAuthorityID     sql.NullString
-	ProposedGeneration  int64
-	ProposedAuthorityID string
-	ProposedAuthority   []byte
-	State               string
-	RequiredScopes      []string
-	AbortOperationID    sql.NullString
-	AbortAuthorization  []byte
-	CreatedAt           time.Time
-	ActivatedAt         sql.NullTime
-	AbortedAt           sql.NullTime
-}
-
-type EnvironmentHostBootstrap struct {
-	AccountID           string
-	MachineID           string
-	SubjectGeneration   int64
-	KeyGeneration       int64
-	RecipientKeyID      string
-	AuthorityGeneration int64
-	AuthorityID         string
-	GlobalVersion       int64
-	GlobalKeyEpoch      int64
-	GlobalManifestID    string
-	GlobalEnvelope      []byte
-	MachineVersion      int64
-	MachineKeyEpoch     int64
-	MachineManifestID   string
-	MachineEnvelope     []byte
-	CreatedAt           time.Time
-}
-
-type EnvironmentKeyBinding struct {
-	BindingID          string
-	AccountID          string
-	SubjectKind        string
-	SubjectID          string
-	SubjectGeneration  int64
-	KeyGeneration      int64
-	SigningKeyID       sql.NullString
-	SigningPublicKey   []byte
-	RecipientKeyID     string
-	RecipientPublicKey []byte
-	Envelope           []byte
-	CreatedAt          time.Time
-}
-
-type EnvironmentKeyEnrollmentRequest struct {
-	ID                 string
-	AccountID          string
-	RequesterKind      string
-	RequesterID        string
-	SubjectKind        string
-	SubjectID          string
-	SubjectGeneration  int64
-	KeyGeneration      int64
-	OperationID        string
-	RequestDigest      []byte
-	CanonicalRequest   []byte
-	SigningProof       []byte
-	RecipientKeyID     string
-	RecipientPublicKey []byte
-	SafetyCode         string
-	ChallengeEnvelope  []byte
-	ExpectedProof      []byte
-	State              string
-	TransitionID       sql.NullString
-	ExpiresAt          time.Time
-	ProvedAt           sql.NullTime
-	ApprovedAt         sql.NullTime
-	CreatedAt          time.Time
-}
-
 type EnvironmentNamedVault struct {
 	ID            string
 	OwnerAccount  string
@@ -1521,25 +1421,6 @@ type EnvironmentNamedVaultWrap struct {
 	Wrapped       []byte
 }
 
-type EnvironmentObservation struct {
-	MachineID           string
-	AccountID           string
-	HostRecipientKeyID  string
-	ObservationSeq      int64
-	AuthorityGeneration sql.NullInt64
-	AuthorityID         sql.NullString
-	GlobalVersion       sql.NullInt64
-	GlobalKeyEpoch      sql.NullInt64
-	GlobalManifestID    sql.NullString
-	MachineVersion      sql.NullInt64
-	MachineKeyEpoch     sql.NullInt64
-	MachineManifestID   sql.NullString
-	State               string
-	ErrorCode           sql.NullString
-	ObservedAt          time.Time
-	ReceivedAt          time.Time
-}
-
 type EnvironmentPasswordVault struct {
 	AccountID  string
 	Generation int64
@@ -1547,51 +1428,6 @@ type EnvironmentPasswordVault struct {
 	Envelope   []byte
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
-}
-
-type EnvironmentScope struct {
-	ID                  string
-	AccountID           string
-	Scope               string
-	MachineID           sql.NullString
-	ScopeState          string
-	Version             int64
-	KeyEpoch            int64
-	AuthorityGeneration int64
-	AuthorityID         string
-	ManifestID          string
-	UpdatedAt           time.Time
-}
-
-type EnvironmentScopeManifest struct {
-	ScopeID             string
-	Version             int64
-	KeyEpoch            int64
-	AuthorityGeneration int64
-	AuthorityID         string
-	OperationID         string
-	ManifestID          string
-	Envelope            []byte
-	CreatedAt           time.Time
-}
-
-type EnvironmentScopeName struct {
-	ScopeID   string
-	Name      string
-	UpdatedAt time.Time
-}
-
-type EnvironmentTransitionManifest struct {
-	TransitionID    string
-	ScopeRef        string
-	ExpectedVersion int64
-	Version         int64
-	KeyEpoch        int64
-	OperationID     string
-	ManifestID      string
-	Envelope        []byte
-	Names           []string
-	CreatedAt       time.Time
 }
 
 type EnvironmentVaultAccountConfiguration struct {

@@ -25,9 +25,7 @@ func TestPutVaultRecordsAcceptsProducerSequenceReceipt(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
-		// The producer's VaultRecordsPage always emits after_sequence, including
-		// zero on the first successful mutation; next_cursor is omitted on PUT.
-		fmt.Fprint(w, `{"data":{"records":[{"record_id":"record-one","revision":1,"sequence":1}],"sequence":1,"after_sequence":0}}`)
+		fmt.Fprint(w, `{"data":{"sequence":1,"after_sequence":0}}`)
 	}))
 	defer server.Close()
 	client := New(server.URL, config.Credential{}, server.Client())
@@ -41,7 +39,7 @@ func TestPutVaultRecordsAcceptsProducerSequenceReceipt(t *testing.T) {
 		}
 		t.Fatalf("successful producer record receipt was rejected: %v", err)
 	}
-	if out.Sequence != 1 || len(out.Records) != 1 || out.Records[0].RecordID != "record-one" || out.Records[0].Revision != 1 {
+	if out.Sequence != 1 {
 		t.Fatalf("successful producer record receipt was lost: %+v", out)
 	}
 }
