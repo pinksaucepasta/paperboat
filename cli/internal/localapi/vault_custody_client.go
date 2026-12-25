@@ -13,9 +13,9 @@ import (
 const vaultCustodyMaximumJSONBytes = vaultCustodyMaximumValueBytes*4/3 + 16384
 const vaultCustodyHandoffMaximumJSONBytes = vaultCustodyMaximumBytes*4/3 + vaultCustodyMaximumEntries*16384
 
-// vaultCustodyTime is what a body of that size may take beyond the usual timeout: 4 MiB a second.
+// vaultCustodyTime is what a body of that size may take beyond the usual timeout: 1 MiB a second, for a slow or busy computer.
 func vaultCustodyTime(bytes int64) time.Duration {
-	return time.Duration(max(bytes, 0)) * time.Second / (4 << 20)
+	return time.Duration(max(bytes, 0)) * time.Second / (1 << 20)
 }
 
 // VaultCustody sends secret custody only to the authenticated local daemon
