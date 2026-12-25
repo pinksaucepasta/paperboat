@@ -135,7 +135,7 @@ class _CaTutorialScreenState extends State<CaTutorialScreen>
     );
   }
 
-  List<Widget> _steps(bool? installed, String? domain) {
+  List<Widget> _steps(bool? installed) {
     final done = installed == true;
     final savedAs = AppScope.read(context).cert.savedAs;
     return [
@@ -205,8 +205,8 @@ class _CaTutorialScreenState extends State<CaTutorialScreen>
         last: true,
         body:
             'Android warns “Your data won’t be private” for every certificate you '
-            'install yourself. That is expected. This certificate can only sign '
-            '${domain == null ? 'your machines’ names' : 'names under $domain'}. Then pick '
+            'install yourself. That is expected. Paperboat uses it only for your '
+            'machines’ names. Then pick '
             '${savedAs ?? 'Paperboat-local-CA.crt'} from Downloads. '
             'This page then shows it installed.',
       ),
@@ -228,11 +228,11 @@ class _CaTutorialScreenState extends State<CaTutorialScreen>
             title: const Text('Install again'),
             shape: const Border(),
             collapsedShape: const Border(),
-            children: _steps(installed, info.domain),
+            children: _steps(installed),
           )
         else ...[
           const SectionHeader('Steps'),
-          ..._steps(installed, info.domain),
+          ..._steps(installed),
         ],
         if (info.fingerprint.isNotEmpty)
           Padding(

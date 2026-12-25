@@ -138,7 +138,8 @@ func (d Document) HoldsFiles() string { return cmp.Or(d.HoldFiles, HoldFilesTeam
 
 // MayHoldFiles is whether a machine of kind (HoldFilesOwn, HoldFilesTeam or HoldFilesAny) may hold files.
 func (d Document) MayHoldFiles(kind string) bool {
-	return slices.Index(holdFiles, kind) <= slices.Index(holdFiles, d.HoldsFiles())
+	i := slices.Index(holdFiles, kind)
+	return i > 0 && i <= slices.Index(holdFiles, d.HoldsFiles())
 }
 
 // ConfigSyncFor returns the first config_sync rule whose targets include machine:* or one of

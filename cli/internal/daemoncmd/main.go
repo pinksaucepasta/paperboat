@@ -373,7 +373,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		return err
 	}
 	if managedConfig != nil {
-		managedConfig.OwnNames = coordinator.OwnNames
+		managedConfig.MachineDomains = coordinator.MachineDomains
 	}
 	if err = coordinator.Start(ctx); err != nil {
 		return err

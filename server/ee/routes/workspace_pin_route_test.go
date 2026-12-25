@@ -29,7 +29,7 @@ import (
 func TestEveryWorkspaceInAPathIsHeldToThePin(t *testing.T) {
 	router := httpapi.NewRouter(httpapi.Options{
 		Config: config.Default(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: &auth.Service{}, DeviceAuth: &auth.DeviceService{},
-		Workspaces: workspace.New(nil),
+		Workspaces: workspace.New(nil, ""),
 		Extend: func(mux *http.ServeMux, opts httpapi.Options) {
 			Register(mux, opts, Services{Billing: &billing.WorkspaceService{}, TeamIdentity: &teamidentity.Service{}, AuditStreams: &auditstream.Service{}})
 		},

@@ -96,7 +96,7 @@ void main() {
       200,
     );
     expect(
-      find.textContaining('only sign your machines’ names'),
+      find.textContaining('uses it only for your machines’ names'),
       findsOneWidget,
     );
 

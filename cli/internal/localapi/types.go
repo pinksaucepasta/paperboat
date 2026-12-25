@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
@@ -417,9 +418,8 @@ type Snapshot struct {
 	// SSHEndings every ending it answers, the one to show first. Read them with SSHNames.
 	SSHDomain  string   `json:"ssh_domain,omitempty"`
 	SSHEndings []string `json:"ssh_endings,omitempty"`
-	// OwnDomain is the workspace's own domain while this computer serves it, and OwnNames the machine names that work under it.
-	OwnDomain string   `json:"own_domain,omitempty"`
-	OwnNames  []string `json:"own_names,omitempty"`
+	// MachineDomains are the domains machine names work under on this computer, the one to show first at the front.
+	MachineDomains []sshnames.Domain `json:"machine_domains,omitempty"`
 	// HomeRelay is the relay this machine advertises as its home to its peers: its own lowest latency reachable relay,
 	// from its periodic probes (each machine's relay path is RelayRegion). Absent while no relay is usable.
 	HomeRelay *HomeRelay `json:"home_relay,omitempty"`
@@ -567,7 +567,7 @@ func (s Snapshot) SSHNames() sshnames.Endings {
 	if err != nil {
 		return sshnames.Endings{}
 	}
-	return names.WithOwn(s.OwnDomain, s.OwnNames)
+	return names.WithDomains(s.MachineDomains)
 }
 
 func (s Snapshot) Validate() error {
@@ -734,11 +734,11 @@ type RecipeEnrollResult = recipeenv.Enrollment
 func validRecipeEnrollRequest(r RecipeEnrollRequest) bool {
 	s, k := r.Session, r.RecipeKey
 	return s.AccessToken != "" && s.RefreshToken != "" && s.CLIClientSessionID != "" && s.TokenType == "Bearer" && s.ExpiresIn > 0 && s.ExpiresIn <= 86400 &&
-		recipe.ValidID(k.TokenID) && len(k.PrivateKey) == 32 && len(k.Machine) == 32 && (r.Name == "" || recipeenv.ValidName(r.Name))
+		recipe.ValidID(k.TokenID) && len(k.PrivateKey) == hybridkem.PrivateKeySize && len(k.Machine) == hybridkem.PrivateKeySize && (r.Name == "" || recipeenv.ValidName(r.Name))
 }
 
 // validRecipeEnrollResult reports a complete answer.
 func validRecipeEnrollResult(r RecipeEnrollResult) bool {
 	public, err := base64.StdEncoding.DecodeString(r.MachinePublicKey)
-	return safeValue(r.MachineID) && r.IdentityPublicKey != "" && len(r.IdentityPublicKey) <= 4096 && safeValue(r.TokenID) && err == nil && len(public) == 32
+	return safeValue(r.MachineID) && r.IdentityPublicKey != "" && len(r.IdentityPublicKey) <= 4096 && safeValue(r.TokenID) && err == nil && len(public) == hybridkem.PublicKeySize
 }

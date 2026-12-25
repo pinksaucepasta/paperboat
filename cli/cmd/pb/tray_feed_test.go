@@ -660,10 +660,10 @@ func TestTraySSHCommandSuitsWhatTheMachineListsAndSSHDomain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	names = names.WithOwn("home.example.org", []string{"box"})
+	names = names.WithDomains([]sshnames.Domain{{Name: "home.example.org", Machines: []string{"box"}}})
 	for alias, want := range map[string]string{"Box": "ssh box.home.example.org", "other": "ssh other.pb.example.test"} {
 		if got := traySSHCommand(localapi.MachineStatus{Alias: alias}, names); got != want {
-			t.Errorf("with the workspace's own domain: %q, want %q", got, want)
+			t.Errorf("with another shown domain: %q, want %q", got, want)
 		}
 	}
 }

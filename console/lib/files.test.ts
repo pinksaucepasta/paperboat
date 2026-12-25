@@ -408,6 +408,19 @@ test("new files for an offline computer go through one of the person's machines,
   expect(failed.message).toBe("offline")
   expect(failed.filesDone).toBe(1)
   expect(progress).toEqual([[7, 1]])
+  // Without the machine's word on the name, an older file of the same name is neither sent nor deleted.
+  sent.length = 0
+  const unnamed = { ...steps, upload: () => ({ done: Promise.resolve([]), cancel() {} }) } as unknown as typeof steps
+  const lost = await sendForLater(
+    { id: "mach_home", alias: "homelab" },
+    "personal",
+    files,
+    to,
+    () => undefined,
+    unnamed,
+  ).done.catch((error) => error)
+  expect(lost.message).toContain("Send it from there.")
+  expect(sent).toEqual([])
 })
 
 test("a waiting send says what it waits for", () => {

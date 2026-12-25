@@ -3,7 +3,7 @@
 import { useWorkspace } from "@/lib/api"
 import { networkTabs } from "@/lib/sections"
 import { DefaultDomains } from "@/components/network/default-domains"
-import { DomainList } from "@/components/domains/domain-list"
+import { WorkspaceDomains } from "@/components/domains/workspace-domains"
 import { PageTabs } from "@/components/page-tabs"
 import { RegionsSection } from "@/components/network/regions-section"
 import { RoutingSection } from "@/components/network/routing-section"
@@ -28,7 +28,7 @@ export function NetworkPage({ tab }: { tab: (typeof networkTabs)[number]["slug"]
       {tab === "domains" && (
         <>
           <DefaultDomains />
-          <DomainList />
+          <WorkspaceDomains />
         </>
       )}
       {tab === "regions" && (

@@ -19,7 +19,7 @@ an authenticated machine. If Paperboat is already installed, `pb login` signs in
 adds the computer to your account if it is not on it yet) through browser approval.
 
 See [installing Paperboat](docs/install.md), the [CLI guide](docs/cli.md),
-[how Paperboat protects your machines](docs/security.md), the
+[how Paperboat protects your machines](docs/threat-model.md), the
 [complete command reference](docs/cli/README.md),
 and [man pages](docs/man/man1) for all public commands. The Linux and macOS installers
 install bundled manuals automatically. For source installs, use

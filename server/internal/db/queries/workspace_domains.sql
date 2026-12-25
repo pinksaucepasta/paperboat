@@ -1,24 +1,36 @@
 -- name: CreateWorkspaceDomain :one
 INSERT INTO workspace_domains (id, account_id, owner_team_id, hostname, challenge_reference, purpose, created_by_actor_id, created_at, updated_at, dns_next_check_at)
-VALUES (sqlc.arg(id), sqlc.arg(account_id), sqlc.narg(owner_team_id), sqlc.arg(hostname), sqlc.arg(challenge_reference), sqlc.arg(purpose),
+VALUES (sqlc.arg(id), sqlc.narg(account_id), sqlc.narg(owner_team_id), sqlc.arg(hostname), sqlc.arg(challenge_reference), sqlc.arg(purpose),
         sqlc.arg(created_by_actor_id), sqlc.arg(now), sqlc.arg(now), sqlc.arg(now))
 ON CONFLICT (hostname) DO NOTHING
 RETURNING *;
 
--- name: GetWorkspaceDomainByHostname :one
+-- name: ListWorkspaceDomainsByHostname :many
 SELECT * FROM workspace_domains WHERE hostname = sqlc.arg(hostname);
 
--- A workspace is a personal workspace (team NULL, owned by the account) or a team.
+-- What a domain of the installation would take from workspaces: the name itself, every name under it, and a private domain above it.
+-- name: ListWorkspaceDomainsAround :many
+SELECT * FROM workspace_domains
+WHERE account_id IS NOT NULL AND (hostname = sqlc.arg(hostname)::text
+  OR right(hostname, length(sqlc.arg(hostname)::text) + 1) = '.' || sqlc.arg(hostname)::text
+  OR purpose = 'private' AND right(sqlc.arg(hostname)::text, length(hostname) + 1) = '.' || hostname);
+
+-- name: SetDefaultPrivateDomain :exec
+UPDATE workspace_domains SET is_default = sqlc.arg(is_default), updated_at = sqlc.arg(now) WHERE id = sqlc.arg(id) AND account_id IS NULL;
+
+-- A domain is a personal workspace's (team NULL, owned by the account), a team's, or without either the installation's.
 -- name: GetWorkspaceDomain :one
 SELECT * FROM workspace_domains
 WHERE id = sqlc.arg(id)
-  AND ((sqlc.narg(team_id)::text IS NULL AND owner_team_id IS NULL AND account_id = sqlc.arg(account_id))
-    OR (sqlc.narg(team_id)::text IS NOT NULL AND owner_team_id = sqlc.narg(team_id)::text));
+  AND ((sqlc.narg(team_id)::text IS NULL AND owner_team_id IS NULL AND account_id = sqlc.narg(account_id)::text)
+    OR (sqlc.narg(team_id)::text IS NOT NULL AND owner_team_id = sqlc.narg(team_id)::text)
+    OR (sqlc.narg(team_id)::text IS NULL AND sqlc.narg(account_id)::text IS NULL AND account_id IS NULL));
 
 -- name: ListWorkspaceDomains :many
 SELECT * FROM workspace_domains
-WHERE ((sqlc.narg(team_id)::text IS NULL AND owner_team_id IS NULL AND account_id = sqlc.arg(account_id))
-   OR (sqlc.narg(team_id)::text IS NOT NULL AND owner_team_id = sqlc.narg(team_id)::text))
+WHERE ((sqlc.narg(team_id)::text IS NULL AND owner_team_id IS NULL AND account_id = sqlc.narg(account_id)::text)
+   OR (sqlc.narg(team_id)::text IS NOT NULL AND owner_team_id = sqlc.narg(team_id)::text)
+   OR (sqlc.narg(team_id)::text IS NULL AND sqlc.narg(account_id)::text IS NULL AND account_id IS NULL))
   AND strpos(lower(hostname), lower(sqlc.arg(q)::text)) > 0
 ORDER BY hostname
 LIMIT sqlc.arg(row_limit);
@@ -28,7 +40,7 @@ LIMIT sqlc.arg(row_limit);
 -- name: GetCoveringWorkspaceDomain :one
 SELECT * FROM workspace_domains
 WHERE hostname IN (sqlc.arg(hostname)::text, sqlc.arg(parent)::text)
-  AND ((sqlc.narg(team_id)::text IS NULL AND owner_team_id IS NULL AND account_id = sqlc.arg(account_id))
+  AND ((sqlc.narg(team_id)::text IS NULL AND owner_team_id IS NULL AND account_id = sqlc.arg(account_id)::text)
     OR (sqlc.narg(team_id)::text IS NOT NULL AND owner_team_id = sqlc.narg(team_id)::text))
 ORDER BY length(hostname) DESC
 LIMIT 1;
@@ -66,7 +78,7 @@ WHERE dns_next_check_at <= sqlc.arg(now)
 ORDER BY dns_next_check_at, id
 LIMIT sqlc.arg(row_limit);
 
--- A private domain that failed for good is no longer given to the workspace's computers (paperboat.workspace_private_domain).
+-- A private domain that failed for good is no longer given to the workspace's computers (workspace.Service.List).
 -- name: ApplyWorkspaceDomainDNSObservation :exec
 UPDATE workspace_domains
 SET ownership_state = sqlc.arg(ownership_state),

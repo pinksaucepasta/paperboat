@@ -1,6 +1,7 @@
 package database
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -65,6 +66,9 @@ func TestTheRecoveryKeyDerivationIsFixed(t *testing.T) {
 	}
 	if a.BackupPassphrase != "5ab8506f2c902dc0ab0538c52cf2ef12504c66a7d4a431b53076b3ccde6ff683" { // computed apart from this code
 		t.Error("the passphrase of a known key changed: every backup made so far would be lost")
+	}
+	if got := fmt.Sprintf("%x", sha256.Sum256(a.LockPublic)); got != "5a5d2f92c837cbeb564d3a12dc6567cad97d3e665a4700b8f576aeb6193e2dec" {
+		t.Errorf("the lock of a known key changed (%s): the keys and settings locked so far would be lost", got)
 	}
 	if strings.Contains(fmt.Sprintf("%v %+v %#v %s", key, key, key, key), "0x1") || strings.Contains(fmt.Sprint(key), "pbrk") {
 		t.Error("printing the key shows it")

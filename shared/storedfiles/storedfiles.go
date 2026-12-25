@@ -4,6 +4,7 @@ package storedfiles
 
 import (
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 	"time"
 )
@@ -17,7 +18,10 @@ const (
 	MaxSealedManifestBytes = 16384 + SealedManifestOverhead
 	SealedManifestOverhead = 32 + 12 + 16
 	MaxFiles               = 10
-	MachinePath            = "/v1/machine/stored-transfers"
+	// MaxSealedKeyBytes bounds a signed key sealed to one machine or account (cli/internal/environmente2ee stored_file.go):
+	// its claims name the recipient's public key, two ids and a digest.
+	MaxSealedKeyBytes = 640 + hybridkem.PublicKeySize + hybridkem.Overhead + 32
+	MachinePath       = "/v1/machine/stored-transfers"
 )
 
 // File is one entry of the sealed manifest. Only the sender, the recipient and

@@ -95,7 +95,7 @@ func recordingHandler(s *recordings.Service, action string) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		limitEnvironmentJSON(w, r, 2<<20)
+		limitEnvironmentJSON(w, r, 4<<20) // 1,000 grants of 3.5 KB
 		team, ctx := r.PathValue("team_id"), r.Context()
 		var out any
 		var err error

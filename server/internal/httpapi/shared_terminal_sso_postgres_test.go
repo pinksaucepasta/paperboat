@@ -89,7 +89,7 @@ func TestASharedTerminalAsksItsViewerForTheTeamsSSOPostgres(t *testing.T) {
 		r.Header.Set("Content-Type", "application/json")
 		r = r.WithContext(context.WithValue(r.Context(), authContextKey{}, principal{User: auth.User{ID: account}, Client: &auth.ClientPrincipal{SessionID: "sso_cli_" + suffix}}))
 		w := httptest.NewRecorder()
-		workspaceQueryContext(requireWorkspaceSelection(workspace.New(store), routes)).ServeHTTP(w, r)
+		workspaceQueryContext(requireWorkspaceSelection(workspace.New(store, ""), routes)).ServeHTTP(w, r)
 		if w.Code == http.StatusOK {
 			return "ok"
 		}

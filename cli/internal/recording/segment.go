@@ -1,15 +1,13 @@
 // Package recording is the Paperboat terminal recording format: asciicast v2 event lines, compressed
 // and encrypted in independent segment files. The host writes it, and the CLI and the browser (WASM)
 // read it. Prior art: Tailscale sessionrecording (asciicast v2), Teleport recordingencryption (age to
-// an X25519 key held away from nodes).
+// a key held away from nodes).
 package recording
 
 import (
 	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/ecdh"
-	"crypto/hpke"
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/json"
@@ -17,11 +15,12 @@ import (
 	"strconv"
 
 	"github.com/klauspost/compress/zstd"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
 // Magic starts every segment file.
-const Magic = "PBREC1\n"
+const Magic = "PBREC2\n"
 
 const (
 	// MaxSegmentPlaintext bounds one segment's asciicast bytes; the host closes a segment well below it.
@@ -32,9 +31,13 @@ const (
 	dataKeyBytes   = 32
 )
 
-var ErrInvalid = errors.New("invalid recording segment")
+var (
+	ErrInvalid = errors.New("invalid recording segment")
+	// ErrOldFormat is a segment made before Magic changed.
+	ErrOldFormat = errors.New("an older version of Paperboat made this recording and it can no longer be opened")
+)
 
-// SealedKey is a recording's data key sealed with HPKE (X25519, HKDF-SHA256, AES-256-GCM) to the team
+// SealedKey is a recording's data key sealed (hybridkem) to the team
 // recording public key of one generation.
 type SealedKey struct {
 	Encapsulated []byte `json:"enc"`
@@ -51,7 +54,7 @@ func ParseSealedKey(b []byte) (SealedKey, error) {
 	if len(b) != wire.KeySealedBytes {
 		return SealedKey{}, ErrInvalid
 	}
-	return SealedKey{Encapsulated: b[:encapsulatedKey], Ciphertext: b[encapsulatedKey:]}, nil
+	return SealedKey{Encapsulated: b[:hybridkem.EncapsulatedSize], Ciphertext: b[hybridkem.EncapsulatedSize:]}, nil
 }
 
 // SegmentHeader is authenticated as the AEAD's additional data. Every segment carries the sealed data
@@ -76,40 +79,24 @@ func NewDataKey() ([]byte, error) {
 }
 
 func dataKeyContext(recordingID string, generation int64) (info, aad []byte) {
-	return []byte("paperboat recording data key v1"), []byte(recordingID + "\x00" + strconv.FormatInt(generation, 10))
+	return []byte("paperboat recording data key v2"), []byte(recordingID + "\x00" + strconv.FormatInt(generation, 10))
 }
 
 func SealDataKey(teamPublic []byte, recordingID string, generation int64, dataKey []byte) (SealedKey, error) {
 	if len(dataKey) != dataKeyBytes || recordingID == "" || generation < 1 {
 		return SealedKey{}, ErrInvalid
 	}
-	public, err := hpke.DHKEM(ecdh.X25519()).NewPublicKey(teamPublic)
-	if err != nil {
-		return SealedKey{}, ErrInvalid
-	}
 	info, aad := dataKeyContext(recordingID, generation)
-	enc, sender, err := hpke.NewSender(public, hpke.HKDFSHA256(), hpke.AES256GCM(), info)
+	sealed, err := hybridkem.Seal(teamPublic, info, aad, dataKey)
 	if err != nil {
 		return SealedKey{}, ErrInvalid
 	}
-	ciphertext, err := sender.Seal(aad, dataKey)
-	if err != nil {
-		return SealedKey{}, ErrInvalid
-	}
-	return SealedKey{Encapsulated: enc, Ciphertext: ciphertext}, nil
+	return ParseSealedKey(sealed)
 }
 
 func OpenDataKey(teamPrivate []byte, recordingID string, generation int64, sealed SealedKey) ([]byte, error) {
-	private, err := hpke.DHKEM(ecdh.X25519()).NewPrivateKey(teamPrivate)
-	if err != nil {
-		return nil, ErrInvalid
-	}
 	info, aad := dataKeyContext(recordingID, generation)
-	recipient, err := hpke.NewRecipient(sealed.Encapsulated, private, hpke.HKDFSHA256(), hpke.AES256GCM(), info)
-	if err != nil {
-		return nil, ErrInvalid
-	}
-	key, err := recipient.Open(aad, sealed.Ciphertext)
+	key, err := hybridkem.Open(teamPrivate, info, aad, sealed.Bytes())
 	if err != nil || len(key) != dataKeyBytes {
 		return nil, ErrInvalid
 	}
@@ -166,6 +153,9 @@ func ParseSegmentHeader(file []byte) (SegmentHeader, error) {
 }
 
 func splitSegment(file []byte) (SegmentHeader, []byte, []byte, error) {
+	if bytes.HasPrefix(file, []byte("PBREC")) && !bytes.HasPrefix(file, []byte(Magic)) {
+		return SegmentHeader{}, nil, nil, ErrOldFormat
+	}
 	if len(file) > MaxSegmentFile || len(file) < len(Magic)+4 || string(file[:len(Magic)]) != Magic {
 		return SegmentHeader{}, nil, nil, ErrInvalid
 	}

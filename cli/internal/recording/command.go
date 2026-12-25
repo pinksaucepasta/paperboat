@@ -1,27 +1,25 @@
 package recording
 
 import (
-	"crypto/ecdh"
-	"crypto/hpke"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
 const (
 	// MaxCommand bounds a recorded command line; wire.MaxCommandSealedBytes its sealed form (encapsulated key, line,
 	// tag). MaxName bounds a name the same way (a terminal's is at most 64 characters).
-	MaxCommand      = 1024
-	MaxName         = 256
-	encapsulatedKey = 32 // DHKEM(X25519)
+	MaxCommand = 1024
+	MaxName    = 256
 )
 
 // What a sealed value is; one can never be opened as another.
 const (
-	commandInfo = "paperboat recording command v1"
-	nameInfo    = "paperboat recording name v1"
+	commandInfo = "paperboat recording command v2"
+	nameInfo    = "paperboat recording name v2"
 )
 
 func sealedContext(kind, recordingID string, generation int64) (info, aad []byte) {
@@ -70,48 +68,31 @@ func OpenName(teamPrivateKey []byte, recordingID string, generation int64, seale
 
 // PublicKey is the public half of a team recording private key: a holder seals a new name to it.
 func PublicKey(teamPrivateKey []byte) ([]byte, error) {
-	private, err := ecdh.X25519().NewPrivateKey(teamPrivateKey)
+	public, err := hybridkem.PublicKey(teamPrivateKey)
 	if err != nil {
 		return nil, ErrInvalid
 	}
-	return private.PublicKey().Bytes(), nil
+	return public, nil
 }
 
-// sealValue is HPKE single shot with the data key's suite: the encapsulated key followed by the ciphertext.
 func sealValue(kind string, teamPublicKey []byte, recordingID string, generation int64, value []byte) ([]byte, error) {
 	if recordingID == "" || generation < 1 {
 		return nil, ErrInvalid
 	}
-	public, err := hpke.DHKEM(ecdh.X25519()).NewPublicKey(teamPublicKey)
-	if err != nil {
-		return nil, ErrInvalid
-	}
 	info, aad := sealedContext(kind, recordingID, generation)
-	enc, sender, err := hpke.NewSender(public, hpke.HKDFSHA256(), hpke.AES256GCM(), info)
-	if err != nil || len(enc) != encapsulatedKey {
-		return nil, ErrInvalid
-	}
-	ciphertext, err := sender.Seal(aad, value)
+	sealed, err := hybridkem.Seal(teamPublicKey, info, aad, value)
 	if err != nil {
 		return nil, ErrInvalid
 	}
-	return append(enc, ciphertext...), nil
+	return sealed, nil
 }
 
 func openValue(kind string, teamPrivateKey []byte, recordingID string, generation int64, sealed []byte) ([]byte, error) {
-	if len(sealed) <= encapsulatedKey || len(sealed) > wire.MaxCommandSealedBytes {
-		return nil, ErrInvalid
-	}
-	private, err := hpke.DHKEM(ecdh.X25519()).NewPrivateKey(teamPrivateKey)
-	if err != nil {
+	if len(sealed) > wire.MaxCommandSealedBytes {
 		return nil, ErrInvalid
 	}
 	info, aad := sealedContext(kind, recordingID, generation)
-	recipient, err := hpke.NewRecipient(sealed[:encapsulatedKey], private, hpke.HKDFSHA256(), hpke.AES256GCM(), info)
-	if err != nil {
-		return nil, ErrInvalid
-	}
-	value, err := recipient.Open(aad, sealed[encapsulatedKey:])
+	value, err := hybridkem.Open(teamPrivateKey, info, aad, sealed)
 	if err != nil {
 		return nil, ErrInvalid
 	}

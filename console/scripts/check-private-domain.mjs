@@ -105,8 +105,8 @@ try {
     state.own.ready = true
     await goto("/network/domains")
     log(
-      `${name}: the list says Private and Ready`,
-      (await seen(own)) && (await page.locator('[aria-label="Ready"]').count()) > 0,
+      `${name}: the list says Private and Works`,
+      (await seen(own)) && (await page.locator('[aria-label="Works"]').count()) > 0,
       await body(),
     )
     await shot("list")

@@ -15,22 +15,19 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"time"
 )
 
-// CA is a root that never leaves this computer. A constrained CA carries its one domain as a name limit (the phone's);
-// the computer's root carries none, so a domain a workspace adds later needs no second approval, and only the machine
-// guard may ask it to sign.
+// CA is a computer's or phone's root, which never leaves it. It carries no name limit, so a domain added later needs no second
+// approval. Its owner (the machine guard, the phone's gateway) asks it only for names it has checked.
 type CA struct {
 	mu        sync.RWMutex
 	caCert    *x509.Certificate
 	caKey     *rsa.PrivateKey
 	caCertPEM []byte
 	directory string
-	domain    string // the constraint; "" for the computer's root
 }
 
 const (
@@ -42,21 +39,8 @@ const (
 // ErrKeyUnreadable is a root whose key this computer cannot open, such as one restored from another computer.
 var ErrKeyUnreadable = errors.New("the local HTTPS key cannot be opened on this computer")
 
-// LoadOrCreateConstrainedCA owns a root that can sign only names beneath the
-// validated private suffix. Existing unconstrained or differently constrained
-// roots are rejected and preserved for explicit operator recovery.
-func LoadOrCreateConstrainedCA(caDir, suffix string) (*CA, error) {
-	clean, err := NormalizeBrowserDomain(suffix)
-	if err != nil {
-		return nil, err
-	}
-	return loadOrCreateCA(caDir, clean)
-}
-
-// LoadOrCreateRoot owns the computer's root, which can sign for any domain (IssueCertificateFor).
-func LoadOrCreateRoot(caDir string) (*CA, error) { return loadOrCreateCA(caDir, "") }
-
-func loadOrCreateCA(caDir, suffix string) (*CA, error) {
+// LoadOrCreateRoot owns the root in caDir, which can sign for any domain (IssueCertificateFor).
+func LoadOrCreateRoot(caDir string) (*CA, error) {
 	if err := os.MkdirAll(caDir, 0700); err != nil {
 		return nil, fmt.Errorf("create ca dir %s: %w", caDir, err)
 	}
@@ -64,7 +48,7 @@ func loadOrCreateCA(caDir, suffix string) (*CA, error) {
 	certPath := filepath.Join(caDir, "rootCA.pem")
 	keyPath := filepath.Join(caDir, "rootCA-key.pem")
 
-	ca := &CA{directory: caDir, domain: suffix}
+	ca := &CA{directory: caDir}
 
 	certBytes, errCert := readCAFile(certPath, 16<<10)
 	keyBytes, errKey := readCAFile(keyPath, 16<<10)
@@ -81,9 +65,6 @@ func loadOrCreateCA(caDir, suffix string) (*CA, error) {
 		}
 		if cert.NotAfter.Before(now.Add(minimumLeafLifetime)) {
 			return nil, fmt.Errorf("existing Paperboat CA expires at %s and cannot issue a certificate valid for 24 hours; reinstall Paperboat to renew local HTTPS trust (state retained at %s and %s)", cert.NotAfter.UTC().Format(time.RFC3339), certPath, keyPath)
-		}
-		if suffix != "" && (!cert.PermittedDNSDomainsCritical || !slices.Equal(cert.PermittedDNSDomains, []string{suffix})) {
-			return nil, errors.New("existing Paperboat CA is not constrained to the active private suffix")
 		}
 		ca.caCert, ca.caKey, ca.caCertPEM = cert, key, certBytes
 		return ca, nil
@@ -115,13 +96,8 @@ func loadOrCreateCA(caDir, suffix string) (*CA, error) {
 		IsCA:                  true,
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
 		BasicConstraintsValid: true,
-	}
-	if suffix != "" {
-		caTemplate.PermittedDNSDomainsCritical = true
-		caTemplate.PermittedDNSDomains = []string{suffix} // the domain itself and every name beneath it (RFC 5280 4.2.1.10)
-	} else {
-		caTemplate.MaxPathLenZero = true // no certificate authority beneath it
-		caTemplate.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}
+		MaxPathLenZero:        true, // no certificate authority beneath it
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}
 
 	caDer, err := x509.CreateCertificate(rand.Reader, caTemplate, caTemplate, &privKey.PublicKey, privKey)
@@ -168,14 +144,9 @@ func (c *CA) CertPEM() []byte {
 	return append([]byte(nil), c.caCertPEM...)
 }
 
-// IssueCertificate issues a leaf for names of a constrained CA's own domain.
-func (c *CA) IssueCertificate(names []string) ([]byte, []byte, error) {
-	return c.IssueCertificateFor(c.domain, names)
-}
-
 // IssueCertificateFor issues a leaf whose names are all domain or beneath it, wildcards included.
 func (c *CA) IssueCertificateFor(domain string, domains []string) ([]byte, []byte, error) {
-	if clean, err := NormalizeBrowserDomain(domain); err != nil || clean != domain || c.domain != "" && c.domain != domain {
+	if clean, err := NormalizeBrowserDomain(domain); err != nil || clean != domain {
 		return nil, nil, errors.New("this certificate authority does not sign for that domain")
 	}
 	c.mu.RLock()

@@ -927,7 +927,7 @@ func New(opts Options) (*App, error) {
 		Machines:                 userMachineService,
 		Inbox:                    inboxDispatcher,
 		MachineTunnels:           tunnelDispatcher,
-		Workspaces:               workspace.New(store),
+		Workspaces:               workspace.New(store, opts.Config.LocalAccessBaseDomain),
 		BrowserTerminal:          browserTerminalGateway,
 		MintKeys:                 mintKeys,
 		EdgeControl:              edgeControlHandler,

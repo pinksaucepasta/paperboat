@@ -15,7 +15,7 @@ import (
 
 // testShareKeys are stand-ins of the real sizes; cli/internal/recording's tests cover what is inside.
 func testShareKeys() recording.ShareKeys {
-	return recording.ShareKeys{SecretSealed: bytes.Repeat([]byte{1}, 80), KeySealed: bytes.Repeat([]byte{2}, 60), NameSealed: []byte("sealed share name")}
+	return recording.ShareKeys{SecretSealed: bytes.Repeat([]byte{1}, recording.KeySealedBytes), KeySealed: bytes.Repeat([]byte{2}, 60), NameSealed: []byte("sealed share name")}
 }
 
 // ended indexes a finished recording of machine and returns its id.

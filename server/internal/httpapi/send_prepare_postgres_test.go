@@ -89,7 +89,7 @@ func newSendPrepareFixture(t *testing.T) *sendPrepareFixture {
 		Auth:               service,
 		DeviceAuth:         machineService,
 		AccountPreferences: accountprefs.New(store),
-		Workspaces:         workspace.New(store),
+		Workspaces:         workspace.New(store, ""),
 		Machines:           userMachineService,
 		Teams:              authority,
 		TeamInbox:          inbox,

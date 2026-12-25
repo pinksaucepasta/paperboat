@@ -287,7 +287,7 @@ Each feature lists: **What** (the user-facing capability), **Surfaces** (CLI, co
 Prerequisite: the user has formatted deployment-host and said so.
 
 - S1-01: **No domain is hardcoded anywhere** (AGENTS.md). Remove every domain literal from code in all modules. Find them with `grep -rnE "pprbt\.dev|pprbt\.app|ppr\.boats|paperboat\.cloud"` (today `local.pprbt.dev` ~43 files, `get.pprbt.dev` ~19, `api.pprbt.dev` ~12, `preview.pprbt.dev`/`tunnels.pprbt.dev` ~7 each). Sources: server/tunnel/relay = deployment configuration; CLI/daemon = API address from build config (`DefaultServerURL`, overridable with `--server`), all other domains from a server discovery response fetched at login/pair and cached; console = environment config + the same discovery response; marketing = site config; tests = `example.test`. Afterwards the grep returns nothing in code.
-- S1-02: Local access names: `<machine>.ppr.boats`, `<port>.<machine>.ppr.boats` (lazy URL), `<machine>.ppr.boats:<port>`; local CA name constraint and leaves use the configured local domain; OpenSSH aliases `<machine>.<local domain>`. DNS is done (not on Cloudflare; already verified 2026-10-14: `x.ppr.boats` and `3000.x.ppr.boats` → `127.100.0.1`); never automate ppr.boats DNS.
+- S1-02: Local access names: `<machine>.ppr.boats`, `<port>.<machine>.ppr.boats` (lazy URL), `<machine>.ppr.boats:<port>`; leaves use the domains the server lists; OpenSSH aliases `<machine>.<local domain>`. DNS is done (not on Cloudflare; already verified 2026-10-14: `x.ppr.boats` and `3000.x.ppr.boats` → `127.100.0.1`); never automate ppr.boats DNS.
 - S1-03: Previews and tunnels at `<generated-address>.pprbt.app` (stable, from the existing name generator, never derived from a name); preview names immutable; tunnel rename (label only) in server, CLI and console with the address shown next to the name.
 - S1-04: Console origin `app.paperboat.cloud` and marketing `paperboat.cloud` configured for production (links, CORS/allowed origins, WorkOS redirects) while the dev console keeps https://console.example.test — configuration only.
 - S1-05: Unit tests use the configured test domain; switching the deployment's domains in configuration works without a code change (verify once).
@@ -468,6 +468,7 @@ ignores `state` and returns deleted tombstones (console/NOTES.md).
 - F9-04: Access is denied without permission; revoking access ends active flows.
 - F9-05: Works over direct P2P and over relay fallback (block UDP to force relay).
 - F9-06: `pb edge list`, `pb relay list` correct; console Network shows edges, relays and real latency.
+- F9-12: private access domains the server's admin adds in the admin panel reach every computer and phone by themselves; all work, one is shown.
 
 ### F10. ENV
 
@@ -1362,7 +1363,7 @@ later, one existing command each.
 - **Token:** `pbr_<id>_<secret>`, `id` 10 and `secret` 52 lowercase base32 characters (32 random
   bytes); fixed shape for secret scanning. The device derives two values with HKDF-SHA256:
   `auth = HKDF(secret, "paperboat recipe auth")`, sent to the server, which stores only
-  SHA-256(auth); and `key = HKDF(secret, "paperboat recipe key")`, an X25519 private key that
+  SHA-256(auth); and `key = HKDF(secret, "paperboat recipe key v2")`, a hybrid (MLKEM768-X25519) private key that
   never leaves the device. The server can admit a machine but can never decrypt a vault.
 - **Tags and reach:** pairing creates the machine under the creator's account in the recipe's
   workspace and adds it to the recipe's tags in the policy (one policy version, author "recipe

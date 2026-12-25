@@ -115,7 +115,10 @@ func (s vaultState) verified() (env.VaultHead, []byte, error) {
 		return env.VaultHead{}, nil, env.ErrInvalid
 	}
 	head, _, err := env.InspectPasswordVault(raw)
-	if err != nil || head.Issuer != s.Issuer || head.AccountID != s.Account || head.Generation != s.Generation || digest(head.ID) != s.DocumentID {
+	if err != nil {
+		return env.VaultHead{}, nil, err
+	}
+	if head.Issuer != s.Issuer || head.AccountID != s.Account || head.Generation != s.Generation || digest(head.ID) != s.DocumentID {
 		return env.VaultHead{}, nil, env.ErrInvalid
 	}
 	return head, raw, nil
@@ -174,6 +177,8 @@ func (e *engine) run(ctx context.Context, r request) (any, error) {
 		return e.writeRecords(ctx, r)
 	case "scope-create":
 		return e.createScope(ctx, r)
+	case "recipe-token":
+		return newRecipeToken(r)
 	case "dotenv":
 		return readDotenv(r)
 	case "scope-candidate", "scope-reconcile":

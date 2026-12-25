@@ -214,7 +214,7 @@ func TestPostgresRecordingKinds(t *testing.T) {
 		"unknown kind":    `INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at,kind) VALUES('rec_00000000-0000-4000-8000-0000000000f1',$1,'m','m','s','rule',1,now(),'ssh')`,
 		"terminal run_as": `INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at,run_as) VALUES('rec_00000000-0000-4000-8000-0000000000f3',$1,'m','m','s','rule',1,now(),'root')`,
 		"terminal exit":   `INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at,exit_code) VALUES('rec_00000000-0000-4000-8000-0000000000f4',$1,'m','m','s','rule',1,now(),0)`,
-		"long command":    `INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at,kind,command_sealed) VALUES('rec_00000000-0000-4000-8000-0000000000f5',$1,'m','m','s','rule',1,now(),'exec',decode(repeat('00',2049),'hex'))`,
+		"long command":    `INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at,kind,command_sealed) VALUES('rec_00000000-0000-4000-8000-0000000000f5',$1,'m','m','s','rule',1,now(),'exec',decode(repeat('00',2161),'hex'))`,
 		"long run_as":     `INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at,kind,run_as) VALUES('rec_00000000-0000-4000-8000-0000000000f6',$1,'m','m','s','rule',1,now(),'exec',repeat('u',129))`,
 	} {
 		if _, err := f.store.SQL().ExecContext(f.ctx, q, f.team); err == nil {

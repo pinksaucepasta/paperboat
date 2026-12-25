@@ -65,7 +65,7 @@ func workspacePaths(t *testing.T) []string {
 func TestEveryWorkspaceInAPathIsHeldToThePin(t *testing.T) {
 	router := NewRouter(Options{
 		Config: config.Default(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: &auth.Service{}, DeviceAuth: &auth.DeviceService{},
-		Workspaces: workspace.New(nil), Teams: struct {
+		Workspaces: workspace.New(nil, ""), Teams: struct {
 			teamAPI
 			teamInvitationAPI
 		}{}, TeamInbox: &teaminbox.Service{}, Policy: struct{ policyAPI }{}, APITokens: &apitokens.Service{}, Recipes: &recipes.Service{},

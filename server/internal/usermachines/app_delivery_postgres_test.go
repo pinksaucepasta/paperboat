@@ -604,10 +604,7 @@ func TestHoldFilesPolicyCountsForPhonesPostgres(t *testing.T) {
 	if may, err := f.service.mayHoldForApp(f.ctx, mate, f.machine); err != nil || !may {
 		t.Fatalf("by default a machine of the team holds = %v, %v", may, err)
 	}
-	if _, err := f.store.SQL().ExecContext(f.ctx, `DELETE FROM paperboat.workspace_policies WHERE team_id=$1`, f.teamOne); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.store.SQL().ExecContext(f.ctx, `INSERT INTO paperboat.workspace_policies(team_id,version,source,digest) VALUES($1,1,$2,'test')`, f.teamOne, `{"hold_files":"own","rules":[]}`); err != nil {
+	if _, err := f.store.SQL().ExecContext(f.ctx, `UPDATE paperboat.workspace_policies SET source=$2 WHERE team_id=$1`, f.teamOne, `{"hold_files":"own","rules":[]}`); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := f.service.PrepareInboxAppDelivery(f.ctx, mate, app, f.machine); !errors.Is(err, teaminbox.ErrHoldRefused) {
@@ -622,5 +619,22 @@ func TestHoldFilesPolicyCountsForPhonesPostgres(t *testing.T) {
 	}
 	if may, err := f.service.mayHoldForApp(f.ctx, f.account, f.machine); err != nil || !may {
 		t.Errorf("the owner's own machine holds = %v, %v", may, err)
+	}
+}
+
+// A held send can go to a teammate's machine: whoever hands it over reaches that machine through the team.
+func TestHeldFilesGoToATeammatesMachinePostgres(t *testing.T) {
+	f, _, _ := newWorkspaceDescriptorFixture(t)
+	mate := addTeammate(t, f)
+	session := "app_held_" + f.suffix
+	addCLISession(t, f, session, mate, "app")
+	leg := teaminbox.HeldSend{MachineID: f.machine, SourceMachineID: phoneID(session), Bytes: 33}
+	if _, err := f.service.heldFilesGrant(f.ctx, mate, session, "request_"+f.suffix, leg); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("without the file right = %v, want ErrNotFound", err)
+	}
+	teamstest.SetMachineAccess(t, f.store, f.teamOne, f.machine, "", "terminal", "files")
+	grant, err := f.service.heldFilesGrant(f.ctx, mate, session, "request_"+f.suffix, leg)
+	if err != nil || grant.MachineID != f.machine || grant.DeliveryID != "request_"+f.suffix || grant.Descriptor.Auth.Token == "" {
+		t.Fatalf("grant for %q on %q, %v", grant.DeliveryID, grant.MachineID, err)
 	}
 }

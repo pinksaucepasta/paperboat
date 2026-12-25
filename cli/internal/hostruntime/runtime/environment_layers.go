@@ -146,7 +146,7 @@ func (s *layerEnvironmentService) layerEnvironment(ctx context.Context, names *l
 	}
 
 	if s.layers == nil {
-		s.layers, err = envinject.NewLayerStore(envinject.LayerConfig{Path: filepath.Join(s.stateRoot, "environment", "layer-high-water.json"), Issuer: strings.TrimRight(s.base.String(), "/"), AccountID: s.layerRecipient.RecipientAccount, MachineID: s.registration.MachineID, InstallationGeneration: uint64(s.registration.InstallationGeneration), Keys: keys, Marker: marker, Records: s})
+		s.layers, err = envinject.NewLayerStore(envinject.LayerConfig{Path: filepath.Join(s.stateRoot, "environment", "recipient-high-water.json"), Issuer: strings.TrimRight(s.base.String(), "/"), AccountID: s.layerRecipient.RecipientAccount, MachineID: s.registration.MachineID, InstallationGeneration: uint64(s.registration.InstallationGeneration), Keys: keys, Marker: marker, Records: s})
 		if err != nil {
 			return nil, err
 		}

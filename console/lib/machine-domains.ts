@@ -1,21 +1,19 @@
 "use client"
 
-import { queryOptions } from "@tanstack/react-query"
+import { queryOptions, useQueries } from "@tanstack/react-query"
 import { api, clientConfigQuery, useApiQuery, useWorkspace, type Data } from "@/lib/api"
 import type { Service } from "@/lib/services"
 
 /*
- * Machines and services answer as `<name>.<domain>` under Paperboat's local access domain, and under the workspace's own
- * domain for private access once its DNS leads to your computers. The own one is shown first; the other always works too.
+ * Machines and services answer as `<name>.<domain>` under several domains at once. The server lists a workspace's
+ * (`machine_domains`), the one to show first; its local access domain, which every address it sends ends in, always works.
  */
 
 /** The domains machine names end in, the one to show first. For a name still being typed; an address is `useAddresses`. */
-export function useMachineDomains(): string[] {
-  const primary = useApiQuery(clientConfigQuery).data?.local_access_base_domain
-  const workspace = useWorkspace()
-  const own = workspace?.private_domain_ready ? workspace.private_domain : undefined
-  return primary ? (own ? [own, primary] : [primary]) : []
-}
+export const useMachineDomains = (): string[] => useWorkspace()?.machine_domains ?? []
+
+/** The domain every machine has a name under. */
+export const useServerDomain = () => useApiQuery(clientConfigQuery).data?.local_access_base_domain
 
 /** Whether a name leads to your computers: one with a DNS record of its own (www) leads where that says. */
 const privateNameQuery = (name: string) =>
@@ -29,27 +27,32 @@ const privateNameQuery = (name: string) =>
     retry: false,
   })
 
-/** Every address of `host`, which ends in Paperboat's local access domain; none until they are known. */
+/** The addresses of `host`, which ends in the server's local access domain: those shown before it, then itself; none until they are known. */
 export function useAddresses(host: string): string[] {
-  const domains = useMachineDomains()
-  const own = domains.length > 1 ? domains[0] : undefined
-  const names = host.slice(0, -(domains.at(-1)?.length ?? 0) - 1)
+  const all = useMachineDomains()
+  const server = useServerDomain()
+  const before = server ? all.slice(0, Math.max(all.indexOf(server), 0)) : []
+  const names = host.slice(0, -(server?.length ?? 0) - 1)
   // `grafana.*`: a service on every machine, so there is no one name to ask about.
   const name = names.slice(names.lastIndexOf(".") + 1)
-  const leadsHere = useApiQuery({
-    ...privateNameQuery(`${name}.${own}`),
-    enabled: Boolean(own && name && name !== "*"),
+  const leadHere = useQueries({
+    queries: before.map((domain) => ({
+      ...privateNameQuery(`${name}.${domain}`),
+      enabled: Boolean(name && name !== "*"),
+    })),
   })
-  if (!domains.length || !names) return []
-  if (!own) return [host]
-  if (name !== "*" && leadsHere.isPending) return []
-  return name === "*" || leadsHere.data ? [`${names}.${own}`, host] : [host]
+  if (!server || !names) return []
+  if (name !== "*" && leadHere.some((query) => query.isPending)) return []
+  return [
+    ...before.filter((_, index) => name === "*" || leadHere[index].data).map((domain) => `${names}.${domain}`),
+    host,
+  ]
 }
 
-/** Every address a machine name has; none until they are known. */
+/** The addresses of a machine name, the one to show first; none until they are known. */
 export function useMachineHostnames(alias: string): string[] {
-  const primary = useMachineDomains().at(-1)
-  return useAddresses(primary ? `${alias}.${primary}` : "")
+  const server = useServerDomain()
+  return useAddresses(server ? `${alias}.${server}` : "")
 }
 
 /** A service under the name to show and open. */

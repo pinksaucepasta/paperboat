@@ -1,8 +1,6 @@
 package teaminbox
 
 import (
-	"crypto/ecdh"
-	"crypto/rand"
 	"errors"
 	"slices"
 	"strings"
@@ -11,6 +9,8 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 )
@@ -26,11 +26,11 @@ func (f *storedFixture) machine(id, account string, online bool) {
 	}
 	f.exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,configured_capabilities,observed_capabilities)
  VALUES($1,$2,$3,replace($1,'_','-'),'linux','amd64','/workspace',$4,'occupied',$5,ARRAY['file_receive'],ARRAY['file_receive'])`, id, account, "env_"+id, state, online)
-	host, err := ecdh.X25519().GenerateKey(rand.Reader)
+	host, err := hybridkemtest.NewKey()
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	f.exec(`INSERT INTO paperboat.environment_vault_hosts(machine_id,account_id,installation_generation,host_key_generation,host_public) VALUES($1,$2,1,1,$3)`, id, account, host.PublicKey().Bytes())
+	f.exec(`INSERT INTO paperboat.environment_vault_hosts(machine_id,account_id,installation_generation,host_key_generation,host_public) VALUES($1,$2,1,1,$3)`, id, account, host.Public)
 }
 
 // signIn is pb login by account on machine, as the machine reports it.
@@ -69,9 +69,15 @@ func (f *storedFixture) held(holder string) Request {
 
 func (f *storedFixture) keep(r Request, destination string) {
 	f.t.Helper()
+	recipients, err := f.s.StoredRecipients(f.ctx, f.sender, r.RequestID)
+	if err != nil || !slices.ContainsFunc(recipients, func(m wire.Recipient) bool { return m.MachineID == destination }) {
+		f.t.Fatalf("the machines to seal for = %+v, %v", recipients, err)
+	}
 	metadata := f.metadata()
-	if destination != f.destination {
-		metadata.SealedKeys = map[string][]byte{destination: metadata.SealedKeys[f.destination]}
+	key := metadata.SealedKeys[f.destination]
+	metadata.SealedKeys = map[string][]byte{}
+	for _, m := range recipients {
+		metadata.SealedKeys[m.MachineID] = key
 	}
 	if err := f.s.PutStored(f.ctx, f.sender, r.RequestID, metadata); err != nil {
 		f.t.Fatal(err)
@@ -83,6 +89,15 @@ func (f *storedFixture) keep(r Request, destination string) {
 	if err := f.s.StoredUploaded(f.ctx, f.sender, r.RequestID); err != nil {
 		f.t.Fatal(err)
 	}
+}
+
+// woken counts what machine heard about files it keeps or gets.
+func (f *storedFixture) woken(machine string) (generation int64) {
+	f.t.Helper()
+	if err := f.db.SQL().QueryRowContext(f.ctx, `SELECT coalesce((SELECT generation FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='stored_files'),0)`, machine).Scan(&generation); err != nil {
+		f.t.Fatal(err)
+	}
+	return generation
 }
 
 func (f *storedFixture) state(machine, id string) string {
@@ -124,6 +139,11 @@ func TestPostgresHeldForOneselfOnTheSendingMachine(t *testing.T) {
 	if err != nil || r.Status != "approved" || !r.Stored || r.HeldMachineID != f.source || r.TeamID != recording.PersonalScope(f.sender) || !r.ExpiresAt.Equal(f.now.Add(7*24*time.Hour)) {
 		t.Fatalf("create = %+v, %v", r, err)
 	}
+	if to, err := f.s.StoredRecipients(f.ctx, f.sender, r.RequestID); err != nil || !slices.ContainsFunc(to, func(m wire.Recipient) bool {
+		return m.MachineID == mine && len(m.HostPublic) == hybridkem.PublicKeySize
+	}) {
+		t.Fatalf("the machines to seal for = %+v, %v", to, err)
+	}
 	if got := f.waiting(r.RequestID); got != "uploading" {
 		t.Errorf("before the parts are there: %q", got)
 	}
@@ -141,20 +161,28 @@ func TestPostgresHeldForOneselfOnTheSendingMachine(t *testing.T) {
 	if got := f.state(f.source, r.RequestID); got != HeldWaits {
 		t.Errorf("the holder does %q, want waits", got)
 	}
-	if _, err := f.s.PushHeld(f.ctx, f.source, r.RequestID); !errors.Is(err, ErrPending) {
+	if _, err := f.s.PushHeld(f.ctx, f.source, "signin_"+f.source, r.RequestID); !errors.Is(err, ErrPending) {
 		t.Errorf("push to an offline computer = %v, want ErrPending", err)
 	}
+	woken := f.woken(f.source)
 	f.online(mine, true)
+	if f.woken(f.source) == woken {
+		t.Error("the holder does not hear that the computer is back")
+	}
 	if got := f.waiting(r.RequestID); got != "delivering" {
 		t.Errorf("both are on: %q", got)
 	}
 	if got := f.state(f.source, r.RequestID); got != HeldReady {
 		t.Errorf("the holder does %q, want ready", got)
 	}
-	if leg, err := f.s.PushHeld(f.ctx, f.source, r.RequestID); err != nil || leg.MachineID != mine || leg.SourceMachineID != f.source || leg.Bytes != 33 {
+	if leg, err := f.s.PushHeld(f.ctx, f.source, "signin_"+f.source, r.RequestID); err != nil || leg.MachineID != mine || leg.SourceMachineID != f.source || leg.Bytes != 33 {
 		t.Errorf("push = %+v, %v", leg, err)
 	}
-	if _, err := f.s.PushHeld(f.ctx, f.alternate, r.RequestID); !errors.Is(err, ErrNotFound) {
+	other := f.signIn(mine, f.sender) // the same person, signed in on another machine
+	if _, err := f.s.PushHeld(f.ctx, f.source, other, r.RequestID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a sign-in of another machine pushes: %v", err)
+	}
+	if _, err := f.s.PushHeld(f.ctx, f.alternate, "signin_"+f.source, r.RequestID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("a machine that keeps nothing pushes: %v", err)
 	}
 	f.received(r, mine)
@@ -241,7 +269,7 @@ func TestPostgresTeamMachineHoldsAnotherMembersSend(t *testing.T) {
 	if got := f.state(box, r.RequestID); got != HeldReady {
 		t.Errorf("the team's machine does %q, want ready", got)
 	}
-	if leg, err := f.s.PushHeld(f.ctx, box, r.RequestID); err != nil || leg.MachineID != f.destination {
+	if leg, err := f.s.PushHeld(f.ctx, box, session, r.RequestID); err != nil || leg.MachineID != f.destination {
 		t.Fatalf("push = %+v, %v", leg, err)
 	}
 	// Signed out, the machine says why it stopped.
@@ -325,12 +353,31 @@ func TestPostgresHoldFilesPolicy(t *testing.T) {
 	if got := f.state(theirs, r.RequestID); got != HeldWaits {
 		t.Errorf("allowed, it does %q, want waits", got)
 	}
+	// A machine that no longer is the team's holds nothing for it, whatever the policy.
+	f.exec(`UPDATE paperboat.team_resource_bindings SET active=false WHERE team_id=$1 AND resource_id=$2`, f.team, theirs)
+	if got := f.state(theirs, r.RequestID); got != HeldEnded {
+		t.Errorf("taken out of the team, it does %q, want ended", got)
+	}
+	f.exec(`UPDATE paperboat.team_resource_bindings SET active=true WHERE team_id=$1 AND resource_id=$2`, f.team, theirs)
+	r = f.held(theirs)
 	f.holdFiles("team")
 	if got := f.state(theirs, r.RequestID); got != HeldEnded {
 		t.Errorf("no longer allowed, it does %q, want ended", got)
 	}
 	if got, err := f.s.Get(f.ctx, f.sender, r.RequestID); err != nil || got.Status != "revoked" {
 		t.Errorf("the sender sees %q, %v, want revoked", got.Status, err)
+	}
+}
+
+// What a machine cannot take is refused before the sender encrypts anything.
+func TestPostgresTooLargeToHold(t *testing.T) {
+	f := newStoredFixture(t)
+	f.b.missing = true
+	in := f.input()
+	in.TotalBytes = f.s.transfer.AutomaticMaxBatchBytes // sealed, it is over the limit
+	var large *HeldTooLargeError
+	if _, err := f.s.Create(f.ctx, in); !errors.As(err, &large) || large.MaxBytes != in.TotalBytes {
+		t.Errorf("create = %v, want HeldTooLargeError", err)
 	}
 }
 
@@ -345,8 +392,10 @@ func TestPostgresHeldSendEnds(t *testing.T) {
 			if _, err := f.s.CancelStored(f.ctx, f.recipient, r.RequestID); !errors.Is(err, ErrNotFound) {
 				f.t.Errorf("the recipient canceled the send: %v", err)
 			}
-			if _, err := f.s.CancelStored(f.ctx, f.sender, r.RequestID); err != nil {
-				f.t.Error(err)
+			for range 2 { // the second after a lost answer
+				if got, err := f.s.CancelStored(f.ctx, f.sender, r.RequestID); err != nil || got.Status != "revoked" {
+					f.t.Errorf("cancel = %q, %v", got.Status, err)
+				}
 			}
 		}},
 		"declined": {"declined", func(f *storedFixture, r Request) {
@@ -381,7 +430,7 @@ func TestPostgresHeldSendEnds(t *testing.T) {
 			if got := f.state(f.source, r.RequestID); got != HeldEnded {
 				t.Errorf("the holder does %q, want ended", got)
 			}
-			if _, err := f.s.PushHeld(f.ctx, f.source, r.RequestID); !errors.Is(err, ErrNotFound) {
+			if _, err := f.s.PushHeld(f.ctx, f.source, "signin_"+f.source, r.RequestID); !errors.Is(err, ErrNotFound) {
 				t.Errorf("push = %v, want ErrNotFound", err)
 			}
 			for range 200 { // other tests' requests share the sweep

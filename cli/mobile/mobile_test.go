@@ -30,7 +30,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
-	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
@@ -694,7 +693,7 @@ func testGateway(t *testing.T, c *Core) (*gateway, func() string) {
 	t.Cleanup(service.Close)
 	var mu sync.Mutex
 	last := ""
-	g := &gateway{core: c, certs: map[string]*tls.Certificate{}, cas: map[string]*splitdns.CA{}, dialMachine: func(ctx context.Context, machineID string, port int) (net.Conn, error) {
+	g := &gateway{core: c, certs: map[string]*tls.Certificate{}, dialMachine: func(ctx context.Context, machineID string, port int) (net.Conn, error) {
 		mu.Lock()
 		last = machineID + ":" + strconv.Itoa(port)
 		mu.Unlock()

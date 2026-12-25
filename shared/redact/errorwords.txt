@@ -1311,7 +1311,6 @@ collector_failed
 collector_limit_exceeded
 collector_panicked
 collision
-collision-free
 color
 column
 combined
@@ -1519,7 +1518,6 @@ console
 console_client_ip_key
 console_origin
 console_url
-constrained
 constraint
 consume
 consumed
@@ -1793,6 +1791,7 @@ deeply
 default
 default_access
 default_branch
+default_changed
 default_hostname
 default_inbound_action
 default_lifetime_days
@@ -2995,6 +2994,7 @@ heartbeats
 held
 held_back
 held_deliveries
+held_machine_id
 held_since
 hello
 help
@@ -3027,9 +3027,15 @@ history_retention
 history_unavailable
 hmac
 hold
+hold_files
+hold_not_allowed
 hold_seconds
 holder
+holder_machine_id
 holder_miss
+holder_offline
+holder_signed_out
+holder_unavailable
 holders
 holding
 holds
@@ -3060,6 +3066,7 @@ host_id
 host_identity
 host_key_conflict
 host_key_generation
+host_key_id
 host_key_set
 host_keys
 host_keys_observe
@@ -3073,7 +3080,6 @@ host_output_received
 host_override
 host_path_binding
 host_public
-host_public_key
 host_read
 host_ready
 host_recipient_key_id
@@ -3160,6 +3166,7 @@ httptransport
 hub
 hub_ended
 hung
+hybridkem
 hyphen
 hyphens
 i
@@ -3902,7 +3909,6 @@ local_peer_open
 local_peer_resume
 local_port
 local_read
-local_serve
 local_signing_key
 local_state
 local_state_integrity
@@ -4004,6 +4010,7 @@ machine_count
 machine_credentials
 machine_decline
 machine_device_type_failed
+machine_domains
 machine_down
 machine_edge_unavailable
 machine_enrolled
@@ -4040,7 +4047,6 @@ machine_installation_failed
 machine_installation_invalid
 machine_installation_unavailable
 machine_is_a_phone
-machine_key
 machine_key_changed
 machine_key_invalid
 machine_keys
@@ -4073,6 +4079,7 @@ machine_peer_network_config_burst
 machine_peer_network_config_per_minute
 machine_plan_inactive
 machine_port_names_address_check
+machine_private_key
 machine_provisioning_unavailable
 machine_public_key
 machine_publication_active
@@ -4301,6 +4308,7 @@ may
 mb
 mbit_s
 mcp
+mcp_approvals
 mcp_auth
 mcp_calls_burst
 mcp_calls_per_minute
@@ -4430,6 +4438,7 @@ missing_scopes
 mixed_targets
 mkdir
 mkwinres
+mlkem
 mm
 mobile
 mod_time
@@ -6068,6 +6077,7 @@ reads
 ready
 ready_by_direct
 ready_by_relay
+ready_deliveries
 ready_routes
 real
 reason
@@ -6102,6 +6112,7 @@ recipe_key
 recipe_list
 recipe_machine_exists
 recipe_name_taken
+recipe_private_key
 recipe_public_key
 recipe_reach
 recipe_replaced
@@ -7044,7 +7055,6 @@ selected
 selected_at
 selected_member
 selected_members
-selected_node_missed
 selected_node_unreachable
 selected_path
 selected_roots
@@ -7086,6 +7096,7 @@ selfhost_unavailable
 selfhost_update_notice_failed
 selfupdate
 send
+send_incomplete
 send_invoice
 send_mode_changed
 send_origin_acknowledge_abuse_risk
@@ -7331,6 +7342,7 @@ sign_in_per_minute
 sign_in_provider
 sign_in_providers
 sign_in_ranges
+sign_in_saved
 sign_in_unavailable
 sign_ms
 signal
@@ -7341,6 +7353,7 @@ signed
 signed-in
 signed_in
 signed_in_at
+signed_in_session
 signed_in_with
 signed_out
 signed_up
@@ -8109,6 +8122,7 @@ too_many_approvals
 too_many_calls
 too_many_pending
 too_many_pending_tickets
+too_many_private_domains
 too_many_routes
 too_many_rules
 too_old

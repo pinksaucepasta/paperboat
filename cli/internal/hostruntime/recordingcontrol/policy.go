@@ -22,7 +22,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/wirejson"
 )
 
-const policyLimit = 256 << 10
+// policyLimit bounds the server's answer: 100 key generations are 200 KiB, a team of 10,000 names two lists of accounts.
+const policyLimit = 2 << 20
 
 // Fetcher reads the machine's recording policy with the machine's own credential.
 type Fetcher struct {

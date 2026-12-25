@@ -3,14 +3,16 @@ package environmente2ee
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/hkdf"
 	"crypto/sha256"
+
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 // VaultLayerSource is the exact source coordinate and authenticated encrypted head.
-// Field order is the canonical v1 CBOR array contract shared with the control plane.
+// Field order is the canonical CBOR array contract shared with the control plane.
 type VaultLayerSource struct {
 	_           struct{} `cbor:",toarray"`
 	WorkspaceID string
@@ -51,11 +53,11 @@ func validLayerSource(s VaultLayerSource) bool {
 		validVaultCounter(s.KeyEpoch) && validVaultCounter(s.Revision) && len(s.Digest) == 32 && !allZero(s.Digest)
 }
 func validLayer(c VaultLayerClaims) bool {
-	return c.Domain == "paperboat.environment.host-layer" && c.Version == 1 && validVaultIssuer(c.Issuer) &&
-		validIdentifier(c.RecipientAccount) && validIdentifier(c.MachineID) && validVaultCounter(c.InstallationGeneration) && validVaultCounter(c.HostKeyGeneration) && validVaultPublic(c.HostPublic) &&
+	return c.Domain == "paperboat.environment.host-layer" && c.Version == vaultprotocol.FormatVersion && validVaultIssuer(c.Issuer) &&
+		validIdentifier(c.RecipientAccount) && validIdentifier(c.MachineID) && validVaultCounter(c.InstallationGeneration) && validVaultCounter(c.HostKeyGeneration) && hybridkem.ValidPublicKey(c.HostPublic) &&
 		validVaultCounter(c.DeliveryGeneration) && len(c.Previous) == 32 && ((c.DeliveryGeneration == 1) == allZero(c.Previous)) && validVaultCounter(c.FenceGeneration) && validLayerSource(c.Source) &&
 		(c.Source.MachineID == "" || c.Source.MachineID == c.MachineID) && validIdentifier(c.WriterAccount) && (c.Source.OwnerKind != "personal" || c.WriterAccount == c.Source.OwnerID && c.RecipientAccount == c.Source.OwnerID) &&
-		validVaultCounter(c.WriterVaultGeneration) && validVaultPublic(c.WriterPublic)
+		validVaultCounter(c.WriterVaultGeneration) && len(c.WriterPublic) == ed25519.PublicKeySize
 }
 
 // WorkspaceScopeKey isolates a member's private Team values from Personal and
@@ -71,11 +73,14 @@ func WorkspaceScopeKey(key []byte, workspace string) ([]byte, error) {
 }
 func ParseVaultLayer(raw, writer []byte) (VaultLayer, error) {
 	e, err := parseVaultDelivery(raw, writer, "paperboat.environment.host-layer", MaximumScopeBytes+65536)
-	if err != nil || len(e.Ciphertext) > MaximumScopeBytes+16 {
+	if err != nil {
+		return VaultLayer{}, err
+	}
+	if len(e.Ciphertext) > MaximumScopeBytes+16 {
 		return VaultLayer{}, ErrInvalid
 	}
 	var c VaultLayerClaims
-	if decodeCanonical(e.Claims, 65536, &c) != nil || !validLayer(c) || !bytes.Equal(c.WriterPublic, writer) {
+	if decodeCanonical(e.Claims, vaultprotocol.MaximumDeliveryClaimsBytes, &c) != nil || !validLayer(c) || !bytes.Equal(c.WriterPublic, writer) {
 		return VaultLayer{}, ErrInvalid
 	}
 	return VaultLayer{Claims: c, ID: DocumentID(sha256.Sum256(raw)), Raw: bytes.Clone(raw)}, nil
@@ -87,7 +92,7 @@ func SealVaultScopeKey(ctx context.Context, c VaultLayerClaims, writerSeed, scop
 	if ctx == nil || len(writerSeed) != 32 || len(scopeKey) != 32 || allZero(scopeKey) {
 		return VaultLayer{}, ErrInvalid
 	}
-	c.Domain, c.Version = "paperboat.environment.host-layer", 1
+	c.Domain, c.Version = "paperboat.environment.host-layer", vaultprotocol.FormatVersion
 	signer := ed25519.NewKeyFromSeed(writerSeed)
 	defer clear(signer)
 	c.WriterPublic = bytes.Clone(signer.Public().(ed25519.PublicKey))
@@ -111,11 +116,10 @@ func OpenVaultScopeKey(ctx context.Context, p VaultLayer, expected VaultLayerCla
 	if ctx == nil || err != nil || actualErr != nil || !bytes.Equal(claims, actual) || !validLayer(p.Claims) || p.ID != DocumentID(sha256.Sum256(p.Raw)) {
 		return nil, ErrInvalid
 	}
-	private, err := ecdh.X25519().NewPrivateKey(privateBytes)
-	if err != nil || !bytes.Equal(private.PublicKey().Bytes(), p.Claims.HostPublic) {
+	if !hybridkem.IsPair(privateBytes, p.Claims.HostPublic) {
 		return nil, ErrInvalid
 	}
-	e, err := parseVaultDelivery(p.Raw, expected.WriterPublic, "paperboat.environment.host-layer", 4096)
+	e, err := parseVaultDelivery(p.Raw, expected.WriterPublic, "paperboat.environment.host-layer", vaultprotocol.MaximumKeyDeliveryBytes)
 	if err != nil || !bytes.Equal(e.Claims, claims) {
 		return nil, ErrInvalid
 	}
