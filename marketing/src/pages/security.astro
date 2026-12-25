@@ -202,7 +202,7 @@ const faq = [
   },
   {
     q: "Does it work behind a company proxy or firewall?",
-    a: "Yes. It uses the system's proxy settings and needs outbound HTTPS on port 443 to *.pprbt.dev. A firewall that inspects HTTPS can see what your machine asks our server, but cannot read terminals, files or ENV values.",
+    a: "Yes. It follows the proxy settings of macOS and Windows, and HTTPS_PROXY on Linux. It needs outbound HTTPS on port 443 to *.pprbt.dev. A firewall that inspects HTTPS can see what your machine asks our server, but cannot read terminals, files or ENV values.",
   },
   {
     q: "Can a teammate I removed still get in?",
@@ -518,8 +518,9 @@ const faq = [
               <a href={`${sourceUrl}/tree/main/helper`} target="_blank" rel="noopener">helper</a>.
             </li>
             <li>
-              AGPL-3.0: <a href={`${sourceUrl}/tree/main/server`} target="_blank" rel="noopener">server</a> and
-              <a href={`${sourceUrl}/tree/main/console`} target="_blank" rel="noopener">console</a>.
+              AGPL-3.0: <a href={`${sourceUrl}/tree/main/server`} target="_blank" rel="noopener">server</a>,
+              <a href={`${sourceUrl}/tree/main/console`} target="_blank" rel="noopener">console</a> and
+              <a href={`${sourceUrl}/tree/main/admin`} target="_blank" rel="noopener">admin</a>.
             </li>
             <li>
               Commercial licence:
