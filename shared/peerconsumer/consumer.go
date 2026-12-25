@@ -16,7 +16,6 @@ const (
 	Inspector       = "inspector"
 	PrivateTCP      = "private_tcp"
 	PrivateUDP      = "private_udp"
-	PrivateHTTP     = "private_http"
 	// HealthProbe opens a native session and no stream: no credential, no scope, no usage.
 	HealthProbe = "health_probe"
 )
@@ -41,7 +40,6 @@ var consumers = map[string]consumer{
 	Inspector:       {network: "inspector", protocol: "inspector.v1"},
 	PrivateTCP:      {network: "private_access", protocol: "private.access.v1"},
 	PrivateUDP:      {network: "private_access", protocol: "private.access.v1"},
-	PrivateHTTP:     {network: "private_access", protocol: "private.access.v1"},
 	HealthProbe:     {daemon: true},
 }
 

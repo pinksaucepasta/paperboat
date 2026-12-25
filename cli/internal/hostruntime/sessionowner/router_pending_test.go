@@ -44,7 +44,7 @@ func TestPublishingAnUnstartedOwnerDoesNotInterruptAHeldTerminal(t *testing.T) {
 	}
 	// The installer has published the next owner, but its process has not
 	// created its store yet. Global inventory must still report this failure.
-	router.archive = func(context.Context, string) (workloadbridge.ArchiveMetadata, error) {
+	router.archive = func(context.Context, string, bool) (workloadbridge.ArchiveMetadata, error) {
 		return workloadbridge.ArchiveMetadata{}, os.ErrNotExist
 	}
 	key := session.InputKey{ClientID: "client", AttachmentID: "held-attachment", Generation: created.Generation, InputID: "held-input"}

@@ -5,10 +5,10 @@ import { ErrorMessage } from "@/components/error-reference"
 import type { InboxFile } from "@/lib/files"
 import { formatBytes } from "@/lib/format"
 import { inboxDownload } from "@/lib/inbox-download"
+import { keepPage } from "@/lib/keep-page"
 
-/** Downloads under way, by machine and file: one file isn't fetched twice, and leaving the page warns first. */
+/** Downloads under way, by machine and file: one file isn't fetched twice. */
 const active = new Set<string>()
-const warn = (event: BeforeUnloadEvent) => event.preventDefault()
 
 /** Small files are saved before a notice would be readable. */
 const noticeAfterMs = 500
@@ -25,29 +25,33 @@ function save(blob: Blob, name: string) {
 }
 
 /**
- * Downloads an Inbox file from its machine over the encrypted channel, then hands it to the browser to save. A notice
- * shows how far it is, wherever in the console the person goes meanwhile; a failed download continues with Try again.
+ * Downloads an Inbox file, or a whole folder (as a zip), at any depth, from its machine over the
+ * encrypted channel, then hands it to the browser to save. A notice shows how far it is, wherever in the console the person
+ * goes meanwhile; a failed download continues with Try again.
  */
 export function downloadInboxFile(machine: { id: string }, workspace: string, file: InboxFile) {
   const key = `${machine.id}/${file.id}`
   if (active.has(key)) return
   let shown = false
+  // A folder's size is known with its first bytes.
+  let total = file.folder ? Infinity : file.size
   const notice = (received: number) => {
     toast.loading(`Downloading ${file.name}`, {
       id: key,
-      description: `${formatBytes(received)} of ${formatBytes(file.size)}`,
+      description: Number.isFinite(total) ? `${formatBytes(received)} of ${formatBytes(total)}` : undefined,
       duration: Infinity,
       action: { label: "Cancel", onClick: () => download.cancel() },
     })
     shown = true
   }
   let received = 0
-  const download = inboxDownload({ machineId: machine.id, workspace, file }, (bytes) => {
+  const download = inboxDownload({ machineId: machine.id, workspace, file }, (bytes, size) => {
     received = bytes
+    total = size
     if (shown) notice(bytes)
   })
   const run = async () => {
-    if (active.size === 0) window.addEventListener("beforeunload", warn)
+    const letGo = keepPage()
     active.add(key)
     const timer = setTimeout(() => notice(received), noticeAfterMs)
     try {
@@ -69,7 +73,7 @@ export function downloadInboxFile(machine: { id: string }, workspace: string, fi
       clearTimeout(timer)
       shown = false
       active.delete(key)
-      if (active.size === 0) window.removeEventListener("beforeunload", warn)
+      letGo()
     }
   }
   void run()

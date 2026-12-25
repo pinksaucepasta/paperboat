@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
@@ -25,28 +26,16 @@ type VaultScopeDocument = vaultprotocol.VaultScopeDocument
 type VaultPersonalScopeStage = vaultprotocol.VaultPersonalScopeStage
 type VaultRecordReplacement = vaultprotocol.VaultRecordReplacement
 
-const MaximumVaultScopeBytes = (256 << 10) + 2048
-const MaximumTeamGrantBytes = 4096
+const MaximumVaultScopeBytes = vaultprotocol.MaximumScopeEnvelopeBytes
+const MaximumTeamGrantBytes = vaultprotocol.MaximumKeyDeliveryBytes
+
+// MaximumVaultRecordsBodyBytes is the largest body that writes a place's records or stages their new key.
+const MaximumVaultRecordsBodyBytes = vaultprotocol.MaximumRecordsBytes + (MaximumVaultScopeBytes*8+5)/6 + 4096
 
 func MaximumVaultTeamMembers() int { return limits.Teams().VaultMembers }
 
 // maximumVaultGrantsListed bounds the team grants one account lists at once (unchanged by the team size).
 const maximumVaultGrantsListed = 128
-
-// MaximumVaultTeamRotateBodyBytes is the largest POST teams/{id}/rotate body: every field at its protocol
-// maximum, base64url without padding, plus JSON quoting. 62,642,112 B (~59.7 MiB) for 10,000 members.
-func MaximumVaultTeamRotateBodyBytes() int {
-	members := MaximumVaultTeamMembers()
-	return members*((MaximumTeamGrantBytes*8+5)/6+3) + // grant_envelopes
-		members*(maximumIdentifierBytes+3) + // remove_account_ids
-		(MaximumVaultScopeBytes*8+5)/6 + // scope_envelope
-		(MaximumPasswordVaultBytes*8+5)/6 + // vault_envelope
-		MaximumVaultRecordBatch*((MaximumVaultRecordBytes*8+5)/6+3) + // records.envelopes
-		MaximumVaultRecordBatch*(7+64+3) + // records.document_ids
-		4096 // field names, counters, operation id, brackets
-}
-
-const maximumIdentifierBytes = 128
 
 type vaultScopeHeader struct {
 	_                     struct{} `cbor:",toarray"`
@@ -114,7 +103,7 @@ func parseVaultScope(raw []byte, issuer string, writer PasswordVaultMetadata) (p
 	var env vaultScopeEnvelope
 	var h vaultScopeHeader
 	var out parsedVaultScope
-	if !decodeVaultCanonical(raw, MaximumVaultScopeBytes, &env) || !decodeVaultCanonical(env.Header, 2048, &h) || h.Domain != "paperboat.environment.vault-scope" || h.Version != 1 || h.Issuer != issuer || !validIdentifier(h.WorkspaceID) || (h.OwnerKind == "team" && h.WorkspaceID != h.OwnerID) || !validIdentifier(h.OwnerID) || (h.OwnerKind != "personal" && h.OwnerKind != "team") || (h.MachineID != "" && !validIdentifier(h.MachineID)) || (h.OwnerKind == "team" && h.MachineID != "") || !validCounter(h.KeyEpoch) || !validCounter(h.Revision) || !validCounter(h.WriterVaultGeneration) || len(h.Previous) != 32 || (h.Revision == 1) != allZeroBytes(h.Previous) || len(h.Nonce) != 12 || len(env.Ciphertext) <= 16 || len(env.Ciphertext) > (256<<10)+16 || len(env.Signature) != 64 || h.WriterAccount != writer.Head.AccountID || h.WriterVaultGeneration > writer.Head.Generation {
+	if !decodeVaultCanonical(raw, MaximumVaultScopeBytes, &env) || !decodeVaultCanonical(env.Header, 2048, &h) || h.Domain != "paperboat.environment.vault-scope" || h.Version != 1 || h.Issuer != issuer || !validIdentifier(h.WorkspaceID) || (h.OwnerKind == "team" && h.WorkspaceID != h.OwnerID) || !validIdentifier(h.OwnerID) || (h.OwnerKind != "personal" && h.OwnerKind != "team") || (h.MachineID != "" && !validIdentifier(h.MachineID)) || (h.OwnerKind == "team" && h.MachineID != "") || !validCounter(h.KeyEpoch) || !validCounter(h.Revision) || !validCounter(h.WriterVaultGeneration) || len(h.Previous) != 32 || (h.Revision == 1) != allZeroBytes(h.Previous) || len(h.Nonce) != 12 || len(env.Ciphertext) <= 16 || len(env.Ciphertext) > vaultprotocol.MaximumScopeBytes+16 || len(env.Signature) != 64 || h.WriterAccount != writer.Head.AccountID || h.WriterVaultGeneration > writer.Head.Generation {
 		return out, ErrProtocolInvalid
 	}
 	message, err := canonicalEncoding.Marshal([]any{"paperboat.environment.vault-scope-signature", uint64(1), env.Header, env.Ciphertext})
@@ -129,10 +118,10 @@ func parseVaultGrant(raw []byte, issuer string, sender, recipient PasswordVaultM
 	var env vaultTeamGrantEnvelope
 	var c vaultTeamGrantClaims
 	var out parsedVaultGrant
-	if !decodeVaultCanonical(raw, MaximumTeamGrantBytes, &env) || !decodeVaultCanonical(env.Claims, 2048, &c) || c.Domain != "paperboat.environment.team-grant" || c.Version != 1 || c.Issuer != issuer || !validIdentifier(c.TeamID) || !validCounter(c.TeamEpoch) || !validCounter(c.MembershipGeneration) || c.SenderAccount != sender.Head.AccountID || !bytes.Equal(c.SenderWriterPublic, sender.WriterPublicKey[:]) || c.RecipientAccount != recipient.Head.AccountID || c.RecipientVaultGeneration != recipient.Head.Generation || !bytes.Equal(c.RecipientSharingPublic, recipient.SharingPublicKey[:]) || !validIdentifier(c.OperationID) || len(env.Enc) != 32 || len(env.Ciphertext) != 48 || len(env.Signature) != 64 {
+	if !decodeVaultCanonical(raw, MaximumTeamGrantBytes, &env) || !decodeVaultCanonical(env.Claims, vaultprotocol.MaximumDeliveryClaimsBytes, &c) || c.Domain != "paperboat.environment.team-grant" || c.Version != vaultprotocol.FormatVersion || c.Issuer != issuer || !validIdentifier(c.TeamID) || !validCounter(c.TeamEpoch) || !validCounter(c.MembershipGeneration) || c.SenderAccount != sender.Head.AccountID || !bytes.Equal(c.SenderWriterPublic, sender.WriterPublicKey[:]) || c.RecipientAccount != recipient.Head.AccountID || c.RecipientVaultGeneration != recipient.Head.Generation || !bytes.Equal(c.RecipientSharingPublic, recipient.SharingPublicKey[:]) || !validIdentifier(c.OperationID) || len(env.Enc) != hybridkem.EncapsulatedSize || len(env.Ciphertext) != 48 || len(env.Signature) != 64 {
 		return out, ErrProtocolInvalid
 	}
-	message, err := canonicalEncoding.Marshal([]any{"paperboat.environment.team-grant-signature", uint64(1), env.Claims, env.Enc, env.Ciphertext})
+	message, err := canonicalEncoding.Marshal([]any{"paperboat.environment.team-grant-signature", uint64(vaultprotocol.FormatVersion), env.Claims, env.Enc, env.Ciphertext})
 	if err != nil || !ed25519.Verify(sender.WriterPublicKey[:], message, env.Signature) {
 		return out, ErrProtocolSignature
 	}

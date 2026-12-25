@@ -85,7 +85,7 @@ func runSystemEnvironmentHook(command *cobra.Command, install bool) error {
 		} else if recipeWantsMachineEnv(spec) {
 			written, err := env.Install(values, manager)
 			if err != nil {
-				return fmt.Errorf("install the recipe ENV: %w; %s", err, installFix(env))
+				return fmt.Errorf("install the recipe ENV: %w; make those files writable by this user, then run `pb env hook --install --system`", err)
 			}
 			_, err = fmt.Fprintf(out, "%s (%d values) in %s. It reaches %s.%s\n", recipeEnvScopeName(env), len(values), strings.Join(written, ", "), env.Reach(), machineWideHint(env))
 			return err
@@ -147,15 +147,6 @@ func systemEnvironmentHookStatus(env systemenv.Env) string {
 		restart = " Running services see changes after they restart."
 	}
 	return fmt.Sprintf("%s: %d values in %s; it reaches %s.%s%s", recipeEnvScopeName(env), len(record.Values), strings.Join(record.Files, ", "), env.Reach(), restart, machineWideHint(env))
-}
-
-// installFix says what to do when the install fails: the machine-wide copy needs root or an
-// administrator; a user's copy needs its own files writable.
-func installFix(env systemenv.Env) string {
-	if env.Home == "" {
-		return "the machine-wide ENV needs administrator rights: run `sudo pb env hook --install --system` (Windows: from an elevated prompt)"
-	}
-	return "make those files writable by this user, then run `pb env hook --install --system`"
 }
 
 // lookupUser finds the sudo user's account; tests swap it.

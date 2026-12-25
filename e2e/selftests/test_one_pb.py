@@ -10,7 +10,7 @@ from e2e.core import verdict as V
 from e2e.fixtures import one_pb
 from e2e.suites.golden import g05_install_macos, g06_install_windows, g39_machines_teams
 
-SAID = 'Paperboat on this computer is used by alice. An administrator can change that with sudo pb set --user.'
+SAID = 'Paperboat on this computer is used by alice. An administrator can change that with pb set --user.'
 
 
 class Ticket:

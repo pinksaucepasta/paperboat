@@ -25,8 +25,12 @@ func registerRecordingRoutes(mux *http.ServeMux, s *recordings.Service, gateway 
 	mux.Handle("GET /v1/teams/{team_id}/recording-key", read(recordingHandler(s, "key")))
 	mux.Handle("POST /v1/teams/{team_id}/recording-key", write(recordingHandler(s, "create_key")))
 	mux.Handle("PUT /v1/teams/{team_id}/recording-key/grants", write(recordingHandler(s, "grants")))
-	mux.Handle("PUT /v1/teams/{team_id}/recording-settings", write(recordingHandler(s, "settings")))
 	mux.Handle("POST /v1/recordings/{recording_id}/replay", write(recordingReplay(s, gateway, signer)))
+	mux.Handle("PUT /v1/recordings/{recording_id}/name", write(recordingHandler(s, "rename")))
+	mux.Handle("GET /v1/recordings/{recording_id}/share", read(recordingShareHandler(s, "state")))
+	mux.Handle("POST /v1/recordings/{recording_id}/share", write(recordingShareHandler(s, "create")))
+	mux.Handle("PATCH /v1/recordings/{recording_id}/share", write(recordingShareHandler(s, "update")))
+	mux.Handle("DELETE /v1/recordings/{recording_id}/share", write(recordingShareHandler(s, "stop")))
 }
 
 // recordingReplay is POST /v1/recordings/{id}/replay. The service writes the replay audit event first; the browser
@@ -93,7 +97,7 @@ func recordingHandler(s *recordings.Service, action string) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		limitEnvironmentJSON(w, r, 2<<20)
+		limitEnvironmentJSON(w, r, 4<<20) // 1,000 grants of 3.5 KB
 		team, ctx := r.PathValue("team_id"), r.Context()
 		var out any
 		var err error
@@ -124,12 +128,12 @@ func recordingHandler(s *recordings.Service, action string) http.HandlerFunc {
 			}
 			err = s.PutGrants(ctx, account, team, in)
 			out = map[string]bool{"granted": err == nil}
-		case "settings":
-			var in recording.Settings
+		case "rename":
+			var in recording.Name
 			if !decodeStrictJSON(w, r, &in) {
 				return
 			}
-			err = s.PutSettings(ctx, account, team, in)
+			err = s.Rename(ctx, account, r.PathValue("recording_id"), in)
 			out = in
 		}
 		writeRecordingResult(w, r, out, err)
@@ -146,6 +150,8 @@ func writeRecordingResult(w http.ResponseWriter, r *http.Request, out any, err e
 		writeError(w, r, 404, recording.ErrorNotFound, "The recording or team is unavailable.")
 	case errors.Is(err, recordings.ErrForbidden):
 		writeError(w, r, 403, recording.ErrorForbidden, "The team's policy does not let you do this. Ask a team admin for a recording_view rule on this machine.")
+	case errors.Is(err, teams.ErrSSORequired):
+		writeWorkspaceError(w, r, workspace.ErrSSORequired)
 	case errors.Is(err, recordings.ErrNeedsTeam):
 		writeError(w, r, 409, recording.ErrorTeamPlanRequired, "Recordings of a team's terminals need the Teams plan. Your personal recordings are free.")
 	case errors.Is(err, recordings.ErrKeyUnavailable):
@@ -162,8 +168,6 @@ func writeRecordingResult(w http.ResponseWriter, r *http.Request, out any, err e
 		writeError(w, r, 429, "too_many_pending", "Too many replays are open at once. Wait a few minutes and retry.")
 	case errors.Is(err, recordings.ErrDeleted):
 		writeError(w, r, 410, recording.ErrorRecordingDeleted, "The recording was deleted from its machine.")
-	case errors.Is(err, teams.ErrSSORequired):
-		writeWorkspaceError(w, r, workspace.ErrSSORequired)
 	default:
 		writeError(w, r, 503, "recordings_unavailable", "Session recordings are unavailable. Try again.", err)
 	}

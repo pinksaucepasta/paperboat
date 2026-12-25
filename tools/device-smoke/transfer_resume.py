@@ -55,7 +55,7 @@ def pilot_rate(binary, target, directory, prefix):
 
 
 def progress_events(stderr):
-    """The transfer_progress events pb send --json wrote to stderr so far (one every 5 s, stalled or not)."""
+    """The transfer_progress events pb send --json wrote to stderr so far (one every second, stalled or not)."""
     events = []
     for line in stderr.decode(errors='replace').splitlines():
         try:
@@ -196,7 +196,7 @@ def main():
     prefix = 'paperboat-smoke-resume-' + uuid.uuid4().hex
     expected = {}
     cleanup = ("from pathlib import Path\n"
-               "root=Path.home()/'Paperboat/Inbox'\n"
+               "root=" + windows_target.UNIX_INBOX + "\n"
                "for path in root.glob(" + repr(prefix + '*') + "): path.unlink()\n")
     failure = None
 
@@ -283,7 +283,7 @@ def main():
             if len(batch['transfers']) != FILES:
                 raise RuntimeError('resumed send did not report every file')
             verify = ("from pathlib import Path\nimport hashlib\n"
-                      "root=Path.home()/'Paperboat/Inbox'\n"
+                      "root=" + windows_target.UNIX_INBOX + "\n"
                       "expected=" + repr(expected) + "\n"
                       "files=sorted(root.glob(" + repr(prefix + '*') + "))\n"
                       "assert [f.name for f in files]==sorted(expected),[f.name for f in files]\n"

@@ -8,12 +8,21 @@ import '../core/models.dart';
 class MachineOrder {
   var _ids = <String>[];
 
-  /// [ready] says which machines can do what the picker is for (take files, unless it says otherwise).
-  List<Machine> of(List<Machine> all, {bool Function(Machine m)? ready}) {
+  /// [ready] says which machines can do what the picker is for (take files, unless it says otherwise), [can] which of
+  /// the others can be chosen too.
+  List<Machine> of(
+    List<Machine> all, {
+    bool Function(Machine m)? ready,
+    bool Function(Machine m)? can,
+  }) {
     final byId = {for (final m in all) m.id: m};
-    // Ready first, then the rest online, then offline; by name within each.
-    int rank(Machine m) =>
-        (ready?.call(m) ?? m.filesReady) ? 0 : (m.online ? 1 : 2);
+    // Ready first, then the rest online, then offline, then those that cannot
+    // be chosen; by name within each.
+    int rank(Machine m) => switch (m) {
+      _ when ready?.call(m) ?? m.filesReady => 0,
+      _ when !(can?.call(m) ?? true) => 3,
+      _ => m.online ? 1 : 2,
+    };
     final fresh =
         ([...all]..sort((a, b) {
               final r = rank(a).compareTo(rank(b));

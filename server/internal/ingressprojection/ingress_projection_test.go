@@ -24,7 +24,7 @@ func TestIngressProjectionPreservesExactAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := d.Binding
-	if b.OriginAddress != "127.0.0.1:3000" || b.TargetID != b.RouteID || b.TargetGeneration != 4 || b.PublicationID != b.RouteID || b.PublicationGeneration != 4 || b.Lifecycle != wire.TunnelDurable || d.PolicyGeneration != 3 || b.InstallationGeneration != 5 || d.AssignmentGeneration != 8 {
+	if b.OriginAddress != "127.0.0.1:3000" || b.TargetID != b.RouteID || b.TargetGeneration != 4 || b.PublicationID != b.RouteID || b.PublicationGeneration != 4 || d.PolicyGeneration != 3 || b.InstallationGeneration != 5 || d.AssignmentGeneration != 8 {
 		t.Fatalf("authority mapping incorrect: %+v", d)
 	}
 	next := projectionFixture(now)

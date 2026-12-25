@@ -2,7 +2,6 @@ package controlplane
 
 import (
 	"context"
-	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"testing"
@@ -43,7 +42,7 @@ func TestOperationRecoveryIsAuditedAndIdempotent(t *testing.T) {
 		t.Fatalf("state/attempts = %s/%d, want pending/0", state, attempts)
 	}
 	var audits int
-	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='control.operation_recovered' AND resource_id=$1 AND idempotency_key=$2`, operationID, key).Scan(&audits); err != nil {
+	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='job.retried' AND resource_id=$1 AND idempotency_key=$2`, operationID, key).Scan(&audits); err != nil {
 		t.Fatal(err)
 	}
 	if audits != 1 {
@@ -58,41 +57,6 @@ func TestOperationRecoveryIsAuditedAndIdempotent(t *testing.T) {
 	setOperatorRole(t, store, actorID, "user")
 	if err := service.Recover(ctx, actorID, key, operationID, now); !errors.Is(err, ErrOperationRecoveryForbidden) {
 		t.Fatalf("demoted replay error = %v, want ErrOperationRecoveryForbidden", err)
-	}
-}
-
-func TestAdminUsageKeyMutationBindsReplayAndRechecksRole(t *testing.T) {
-	store := openControlPlaneTestDB(t)
-	ctx := context.Background()
-	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
-	actorID, nodeID := "usage_admin_"+suffix, "usage_node_"+suffix
-	seedRecoveryUser(t, store, actorID, "usage_"+suffix)
-	setOperatorRole(t, store, actorID, "admin")
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch) VALUES($1,'default','1.0',$2)`, nodeID, "usage_epoch_"+suffix); err != nil {
-		t.Fatal(err)
-	}
-	service := NewEdgeService(store, "test")
-	keyID, operationKey := "usage_key_"+suffix, "usage_provision_"+suffix
-	publicKey := ed25519.PublicKey(make([]byte, ed25519.PublicKeySize))
-	notBefore := time.Date(2026, 9, 19, 12, 0, 0, 0, time.UTC)
-	if err := service.ProvisionUsageKey(ctx, actorID, operationKey, keyID, nodeID, publicKey, notBefore, notBefore.Add(time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	if err := service.ProvisionUsageKey(ctx, actorID, operationKey, keyID, nodeID, publicKey, notBefore, notBefore.Add(time.Hour)); err != nil {
-		t.Fatalf("exact replay: %v", err)
-	}
-	changed := append(ed25519.PublicKey(nil), publicKey...)
-	changed[0] = 1
-	if err := service.ProvisionUsageKey(ctx, actorID, operationKey, keyID, nodeID, changed, notBefore, notBefore.Add(time.Hour)); !errors.Is(err, ErrUsageOperationConflict) {
-		t.Fatalf("changed replay error = %v, want ErrUsageOperationConflict", err)
-	}
-	setOperatorRole(t, store, actorID, "support")
-	if err := service.ProvisionUsageKey(ctx, actorID, operationKey, keyID, nodeID, publicKey, notBefore, notBefore.Add(time.Hour)); !errors.Is(err, ErrAdminMutationForbidden) {
-		t.Fatalf("support replay error = %v, want ErrAdminMutationForbidden", err)
-	}
-	var audits int
-	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='edge.usage_key_provisioned' AND resource_id=$1 AND idempotency_key=$2`, keyID, operationKey).Scan(&audits); err != nil || audits != 1 {
-		t.Fatalf("audit count=%d err=%v", audits, err)
 	}
 }
 

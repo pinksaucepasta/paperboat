@@ -15,7 +15,7 @@ type Row struct {
 	Deny        bool        `json:"deny"`
 	SubjectKind string      `json:"subject_kind"` // all, role, account or group
 	SubjectID   string      `json:"subject_id"`   // "", owner/admin/member, account ID, group name
-	TargetKind  string      `json:"target_kind"`  // all_machines, machine, tag, preview, tunnel, service, machine_services, all_services or env
+	TargetKind  string      `json:"target_kind"`  // all_machines, machine, tag, tunnel, service, machine_services, all_services or env
 	TargetID    string      `json:"target_id"`    // "", machine ID, tag name, resource ID, service ID, team ID
 	Action      string      `json:"action"`
 	Ports       []PortRange `json:"ports"` // private_access only; other actions every port

@@ -38,7 +38,6 @@ func TestReconcileUsageFromManyEdgesAtOnceNeverFailsAndCountsExactly(t *testing.
 	}
 	t.Cleanup(func() {
 		for i := 1; i < edges; i++ {
-			_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.control_usage_receipts WHERE edge_node_id=$1`, fmt.Sprintf("node_%d_%s", i, suffix))
 			_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.control_usage_counters WHERE edge_node_id=$1`, fmt.Sprintf("node_%d_%s", i, suffix))
 			_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, fmt.Sprintf("node_%d_%s", i, suffix))
 		}
@@ -99,7 +98,7 @@ func TestReconcileUsageFromManyEdgesAtOnceNeverFailsAndCountsExactly(t *testing.
 }
 
 // An edge that resends a report while its first send is still in flight posts the same operation
-// twice at once: one of them counts, the others answer from its receipt, none fails.
+// twice at once: one of them counts, the others find it counted, none fails.
 func TestReconcileUsageSameOperationAtOnceCountsOnce(t *testing.T) {
 	store := openControlPlaneTestDB(t)
 	ctx := context.Background()
@@ -126,17 +125,10 @@ func TestReconcileUsageSameOperationAtOnceCountsOnce(t *testing.T) {
 			if !receipt.Duplicate {
 				fresh++
 			}
-			if receipt.DeltaBytes != 500 {
-				t.Errorf("delta = %d, want 500", receipt.DeltaBytes)
-			}
 		}()
 	}
 	wg.Wait()
-	var receipts int64
-	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.control_usage_receipts WHERE environment_id=$1`, "env_"+suffix).Scan(&receipts); err != nil {
-		t.Fatal(err)
-	}
-	if fresh != 1 || receipts != 1 || debiter.total != 500 {
-		t.Fatalf("fresh=%d receipts=%d debited=%d, want 1, 1, 500", fresh, receipts, debiter.total)
+	if fresh != 1 || debiter.total != 500 {
+		t.Fatalf("fresh=%d debited=%d, want 1, 500", fresh, debiter.total)
 	}
 }

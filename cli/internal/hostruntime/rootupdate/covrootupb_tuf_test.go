@@ -67,7 +67,7 @@ func covRootUpBRelease(t *testing.T, source TUFSource) Release {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	release, found, err := source.ResolveManual(ctx)
+	release, found, err := source.ResolveManual(ctx, covRootUpBVersion)
 	if err != nil || !found {
 		t.Fatalf("manual resolve: release=%+v found=%v err=%v", release, found, err)
 	}
@@ -86,11 +86,11 @@ func TestCovRootUpBResolveCohortDelayBlocksAutomaticButNotManual(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	release, found, err := source.Resolve(ctx)
+	release, found, err := source.Resolve(ctx, covRootUpBVersion)
 	if err != nil || found || release != (Release{}) {
 		t.Fatalf("automatic resolve during cohort delay: release=%+v found=%v err=%v, want not found without error", release, found, err)
 	}
-	release, found, err = source.ResolveManual(ctx)
+	release, found, err = source.ResolveManual(ctx, covRootUpBVersion)
 	sum := sha256.Sum256(body)
 	want := Release{Version: covRootUpBVersion, SHA256: hex.EncodeToString(sum[:]), Length: int64(len(body)), Platform: runtime.GOOS, Architecture: runtime.GOARCH, ManifestSHA256: strings.Repeat("b", 64)}
 	if err != nil || !found || release != want {
@@ -106,7 +106,7 @@ func TestCovRootUpBResolveMissingPBComponentFailsClosed(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	release, found, err := source.ResolveManual(ctx)
+	release, found, err := source.ResolveManual(ctx, covRootUpBVersion)
 	if found || release != (Release{}) || !errors.Is(err, bootstrap.ErrArtifactMismatch) || errors.Is(err, ErrInvalidRelease) {
 		t.Fatalf("resolve of an index without a pb component: release=%+v found=%v err=%v, want not found with %v", release, found, err, bootstrap.ErrArtifactMismatch)
 	}

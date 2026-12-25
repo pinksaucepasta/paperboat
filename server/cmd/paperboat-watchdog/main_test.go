@@ -10,11 +10,25 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 )
+
+// The watchdog reads the server's configuration, not the DNS companies' modules: they are 16 MB of it.
+func TestTheWatchdogCarriesNoDNSModules(t *testing.T) {
+	out, err := exec.Command("go", "list", "-deps", ".").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, module := range []string{"github.com/libdns/", "github.com/aws/", "github.com/Azure/"} {
+		if strings.Contains(string(out), module) {
+			t.Errorf("it imports %s", module)
+		}
+	}
+}
 
 type failingWriter struct{ err error }
 

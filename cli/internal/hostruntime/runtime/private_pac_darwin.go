@@ -9,12 +9,12 @@ import (
 	"sync"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
-	"github.com/pinksaucepasta/paperboat/cli/internal/privatepreviewproxy"
+	"github.com/pinksaucepasta/paperboat/cli/internal/privatetunnelproxy"
 )
 
 // newPlatformPrivatePAC registers hostd's PAC with the machine guard over one long-lived connection (the guard
 // drops it when the connection closes).
-func newPlatformPrivatePAC(string) (privatepreviewproxy.PACConfigurator, error) {
+func newPlatformPrivatePAC(string) (privatetunnelproxy.PACConfigurator, error) {
 	var mu sync.Mutex
 	var client *machineguard.Client
 	set := func(ctx context.Context, body string) error {
@@ -27,7 +27,7 @@ func newPlatformPrivatePAC(string) (privatepreviewproxy.PACConfigurator, error) 
 			}
 			client = c
 		}
-		err := client.SetPreviewPAC(ctx, body)
+		err := client.SetLeasePAC(ctx, body)
 		if err != nil || body == "" {
 			err = errors.Join(err, client.Close())
 			client = nil // the next call reconnects, and registers again on the new connection

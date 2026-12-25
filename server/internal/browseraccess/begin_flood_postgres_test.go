@@ -33,18 +33,18 @@ func beginFloodService(t *testing.T, limits config.RateLimits) (*Service, *db.DB
 	if e != nil {
 		t.Fatal(e)
 	}
-	svc.MachineServiceDomain = "preview.example.test"
+	svc.MachineServiceDomain = "tunnel.example.test"
 	svc.ConfigureBegin(limits)
 	suffix := fmt.Sprint(time.Now().UnixNano())
 	t.Cleanup(func() {
-		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.browser_access_transactions WHERE hostname LIKE '%'||$1||'.preview.example.test'`, suffix)
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.browser_access_transactions WHERE hostname LIKE '%'||$1||'.tunnel.example.test'`, suffix)
 	})
 	return svc, store, suffix
 }
 
 func countBeginRows(t *testing.T, store *db.DB, suffix string) (mine, all int) {
 	t.Helper()
-	if e := store.SQL().QueryRowContext(context.Background(), `SELECT count(*) FILTER (WHERE hostname LIKE '%'||$1||'.preview.example.test'), count(*) FROM paperboat.browser_access_transactions`, suffix).Scan(&mine, &all); e != nil {
+	if e := store.SQL().QueryRowContext(context.Background(), `SELECT count(*) FILTER (WHERE hostname LIKE '%'||$1||'.tunnel.example.test'), count(*) FROM paperboat.browser_access_transactions`, suffix).Scan(&mine, &all); e != nil {
 		t.Fatal(e)
 	}
 	return mine, all
@@ -58,7 +58,7 @@ func TestBeginFloodOfRandomHostsStaysBoundedPostgres(t *testing.T) {
 	const flood = 700
 	var first, last BeginResult
 	for i := 0; i < flood; i++ {
-		out, e := svc.Begin(ctx, BeginRequest{Host: fmt.Sprintf("flood-%d-%s.preview.example.test", i, suffix), ReturnPath: "/", ClientIP: fmt.Sprintf("198.51.%d.%d", i/250, i%250)})
+		out, e := svc.Begin(ctx, BeginRequest{Host: fmt.Sprintf("flood-%d-%s.tunnel.example.test", i, suffix), ReturnPath: "/", ClientIP: fmt.Sprintf("198.51.%d.%d", i/250, i%250)})
 		if e != nil {
 			t.Fatalf("begin %d: %v", i, e)
 		}
@@ -80,7 +80,7 @@ func TestBeginFloodOfRandomHostsStaysBoundedPostgres(t *testing.T) {
 	}
 	// A cap lowered under a full table comes down on the next begin, not after hundreds of them.
 	svc.maxLive = 100
-	if _, e := svc.Begin(ctx, BeginRequest{Host: "lowered-" + suffix + ".preview.example.test", ReturnPath: "/", ClientIP: "192.0.2.1"}); e != nil {
+	if _, e := svc.Begin(ctx, BeginRequest{Host: "lowered-" + suffix + ".tunnel.example.test", ReturnPath: "/", ClientIP: "192.0.2.1"}); e != nil {
 		t.Fatal(e)
 	}
 	if _, all := countBeginRows(t, store, suffix); all > svc.maxLive {
@@ -95,7 +95,7 @@ func TestBeginRateLimitStoresNothingAndAnswersLikeAnyOtherPostgres(t *testing.T)
 	ctx := context.Background()
 	begin := func(i int, ip string) BeginResult {
 		t.Helper()
-		out, e := svc.Begin(ctx, BeginRequest{Host: fmt.Sprintf("limited-%d-%s.preview.example.test", i, suffix), ReturnPath: "/", ClientIP: ip})
+		out, e := svc.Begin(ctx, BeginRequest{Host: fmt.Sprintf("limited-%d-%s.tunnel.example.test", i, suffix), ReturnPath: "/", ClientIP: ip})
 		if e != nil || out.TransactionID == "" || out.State == "" || !out.ExpiresAt.After(time.Now()) || out.LoginOrigin != "https://console.example.test" {
 			t.Fatalf("begin %d from %s: %+v %v", i, ip, out, e)
 		}

@@ -1,9 +1,11 @@
 "use client"
 
+import { HoverTip } from "@/components/hover-tip"
 import { ArrowsClockwiseIcon, CaretRightIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useDeferredValue, useState } from "react"
 import { useApiQuery, useWorkspace, type Machine } from "@/lib/api"
+import { useFeature } from "@/lib/features"
 import { useQuery } from "@tanstack/react-query"
 import { cursorPageSize } from "@/lib/cursor-pages"
 import { usePageParam } from "@/lib/use-page-param"
@@ -14,6 +16,7 @@ import {
   configRuleQuery,
   configStatusQuery,
   directionLabels,
+  errorDetail,
   reasonLabel,
   sourceLabels,
   syncState,
@@ -23,21 +26,25 @@ import {
 import { formatBytes } from "@/lib/format"
 import { useLastCount } from "@/lib/last-count"
 import { GitHubConnection } from "@/components/config/github-connection"
-import { ConfigRepositories, TeamConfigDefaults } from "@/components/config/repositories"
-import { SyncActions } from "@/components/config/sync-actions"
-import { ListToolbar, useListScope } from "@/components/list-toolbar"
-import { Detail } from "@/components/machine-overview"
+import { ConfigRepositories, ConnectDialog } from "@/components/config/repositories"
+import { applyCommand, StartSync, useOwnMachine } from "@/components/config/start-sync"
+import { TeamRepositories } from "@/components/config/team-repositories"
+import { canApprove, canForce, SyncActions } from "@/components/config/sync-actions"
+import { useListScope } from "@/components/list-scope"
+import { ListToolbar } from "@/components/list-toolbar"
+import { Detail } from "@/components/detail"
 import { useCurrentMachine } from "@/components/machine-shell"
-import { StatusDot } from "@/components/machine-status"
+import { StatusDot } from "@/components/status-dot"
 import { SchemaHelp } from "@/components/schema-help"
 import { Section, SectionHeading } from "@/components/section"
 import { Time } from "@/components/time"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
-import { CommandBlock } from "@/components/add-machine-dialog"
-import { EmptySkeleton, TableRowsSkeleton } from "@/components/skeletons"
+import { CommandBlock } from "@/components/command-block"
+import { EmptySkeleton } from "@/components/skeletons"
 import { LoadError } from "@/components/load-error"
+import { Table } from "@/components/data-table"
 import { useShellState } from "@/lib/use-shell-state"
 
 /** The machine page's Config sync tab. */
@@ -51,11 +58,13 @@ export function MachineConfigSync() {
  */
 export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   const { scope, machine } = useListScope(tabMachine)
-  // Your GitHub account and repositories belong to Personal; a team shows its own default instead.
+  // Your GitHub accounts and repositories belong to Personal; a team shows the ones it connected instead.
   const workspace = useWorkspace()
   const personal = workspace?.kind !== "team"
-  // A team's owners and admins pick its default from their own repositories, so they see their GitHub account here too.
+  // A team's owners and admins connect its repositories with their own GitHub accounts, so they see them here too.
   const teamAdmin = workspace?.kind === "team" && (workspace.role === "owner" || workspace.role === "admin")
+  // Without the server's GitHub app a repository is added by its Git address only; team repositories are read through it.
+  const github = useFeature("github")
   const [search, setSearch] = useShellState("config/config-sync.tsx:search", "")
   const q = useDeferredValue(search.trim())
   const pages = usePageParam(`${q}|${scope ?? ""}`)
@@ -71,7 +80,7 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
     }),
     enabled: Boolean(workspace),
   })
-  // A team lists the machines on its default repository. A machine of the team can sync its owner's own one instead,
+  // A team lists the machines on its repositories. A machine of the team can sync its owner's own one instead,
   // which its page says too.
   const own = Boolean(scope) && !personal && listed.data?.total === 0
   const ownStatus = useApiQuery({
@@ -86,7 +95,10 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
     refetchInterval: 60_000, // machines that don't sync change only when someone sets them up
     enabled: Boolean(workspace) && !scope,
   })
-  const conflicts = useApiQuery({ ...configStatusQuery({ workspace: ws, state: "conflict" }), enabled: Boolean(workspace) && !scope })
+  const conflicts = useApiQuery({
+    ...configStatusQuery({ workspace: ws, state: "conflict" }),
+    enabled: Boolean(workspace) && !scope,
+  })
   const environments = status.data?.items ?? []
   // The cookie's workspace: known in the browser before the session is (the prerendered shell).
   const workspaceId = useWorkspaceId()
@@ -104,9 +116,9 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
 
   if (scope) {
     return environments[0] ? (
-      <MachineSync environment={environments[0]} />
+      <MachineSync environment={environments[0]} machine={machine} />
     ) : (
-      <NotSetUp name={machine?.alias ?? "This machine"} />
+      <NotSetUp name={machine?.alias ?? "This machine"} machine={machine} />
     )
   }
   return (
@@ -132,14 +144,14 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
       ) : (
         <NotSetUp />
       )}
-      <TeamConfigDefaults />
+      {github && teamAdmin && <TeamRepositories team={workspace.id} />}
       {personal && <ConfigRepositories />}
-      {(personal || teamAdmin) && <GitHubConnection />}
+      {github && (personal || teamAdmin) && <GitHubConnection />}
     </div>
   )
 }
 
-function NotSetUp({ name }: { name?: string }) {
+function NotSetUp({ name, machine }: { name?: string; machine?: Machine }) {
   return (
     <Empty className="py-16">
       <EmptyHeader>
@@ -148,11 +160,12 @@ function NotSetUp({ name }: { name?: string }) {
         </EmptyMedia>
         <EmptyTitle>{name ? `${name} doesn’t sync config` : "No machine syncs config yet"}</EmptyTitle>
         <EmptyDescription>
-          Keep your shell and editor settings in a Git repository, the same on every machine. Set it up on a machine:
+          Keep your shell and editor settings in a Git repository, the same on every machine.
+          {!machine && " Set it up on a machine:"}
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent className="w-full max-w-sm">
-        <CommandBlock command="pb config sync init" />
+        {machine ? <StartSync machine={machine} /> : <CommandBlock command="pb config sync init" />}
         <SchemaHelp file="config-sync" />
       </EmptyContent>
     </Empty>
@@ -186,10 +199,9 @@ function AllMachines(props: {
                 ? "Files on a machine changed in two places"
                 : `Files on ${conflicted} machines changed in two places`}
             </p>
-            <p className="text-muted-foreground">{conflictNote}</p>
-            <div className="mt-2">
-              <CommandBlock command="pb config conflict" />
-            </div>
+            <p className="text-muted-foreground">
+              These files changed on the machine and in the repository. Open the machine to choose which to keep.
+            </p>
           </div>
         </div>
       )}
@@ -247,117 +259,126 @@ function MachineTable(props: {
   const { loading, environments, total, page, go } = props
   return (
     <>
-      <table className="w-full table-fixed text-sm">
-        <colgroup>
-          <col className="md:w-[16%]" />
-          <col className="hidden md:table-column" />
-          <col className="hidden w-[17%] xl:table-column" />
-          <col className="hidden w-[12%] xl:table-column" />
-          <col className="hidden w-[8%] sm:table-column" />
-          <col className="w-[45%] sm:w-[20%]" />
-          <col className="hidden w-36 sm:table-column" />
-        </colgroup>
-        <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-          <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-            <th>Machine</th>
-            <th className="hidden md:table-cell">Repository</th>
-            <th className="hidden xl:table-cell">Direction</th>
-            <th className="hidden xl:table-cell">Chosen by</th>
-            <th className="hidden text-right sm:table-cell">Files</th>
-            <th>Status</th>
-            <th className="hidden sm:table-cell">Last synced</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-divider border-b border-divider">
-          {loading && (
-            <TableRowsSkeleton
-              rows={props.lastRows ?? 4}
-              columns={[
-                { bar: "w-28", second: "w-20 md:hidden" },
-                { className: "hidden md:table-cell", bar: "w-40" },
-                { className: "hidden xl:table-cell", bar: "w-20" },
-                { className: "hidden xl:table-cell", bar: "w-16" },
-                { className: "hidden text-right sm:table-cell", bar: "w-6" },
-                { bar: "w-14" },
-                { className: "hidden sm:table-cell", bar: "w-20" },
-              ]}
-            />
-          )}
-          {environments.map((environment) => {
-            const state = syncState(environment)
-            return (
-              <tr
-                key={environment.environment_id}
-                className="group relative transition-colors hover:bg-surface [&>td]:h-14 [&>td]:px-3"
-              >
-                <td>
+      <Table
+        lastLine
+        items={loading ? undefined : environments}
+        rowKey={(environment) => environment.environment_id}
+        placeholders={props.lastRows ?? 4}
+        columns={[
+          {
+            header: "Machine",
+            className: "md:w-[16%]",
+            bar: "w-28",
+            second: "w-20 md:hidden",
+            cell: (environment) => {
+              const state = syncState(environment)
+              return (
+                <span className="flex min-w-0 items-center gap-2">
                   <Link
                     href={`/machines/${encodeURIComponent(environment.machine_id)}/config`}
-                    className="block truncate-x font-medium trim-cap after:absolute after:inset-0"
+                    className="truncate-x min-w-0 font-medium trim-cap after:absolute after:inset-0"
                   >
                     {environment.alias}
                   </Link>
-                  {environment.repository_name && (
-                    <span className="mt-1 block truncate text-xs text-muted-foreground md:hidden">
-                      {environment.repository_name}
-                    </span>
-                  )}
-                </td>
-                <td className="hidden truncate text-muted-foreground md:table-cell" title={environment.repository_name}>
-                  {environment.repository_name}
-                </td>
-                <td
-                  className="hidden truncate text-muted-foreground xl:table-cell"
-                  title={directionLabels[environment.mode ?? ""]}
-                >
-                  {directionLabels[environment.mode ?? ""]}
-                </td>
-                <td className="hidden truncate text-muted-foreground xl:table-cell">
-                  {sourceLabels[environment.source ?? ""]}
-                </td>
-                <td className="hidden text-right text-muted-foreground tabular-nums sm:table-cell">
-                  {environment.repository_name && environment.managed_path_count}
-                </td>
-                <td>
+                  <HoverTip
+                    label={state.label}
+                    content={<StatusDot online={state.ok} warn={state.attention} bad={state.danger} letters="small" />}
+                  />
+                </span>
+              )
+            },
+          },
+          {
+            header: "Repository",
+            className: "hidden md:table-cell",
+            bar: "w-40",
+            cell: ({ repository_name: name }) => (
+              <span className="block truncate" title={name}>
+                {name}
+              </span>
+            ),
+          },
+          {
+            header: "Direction",
+            className: "hidden w-[17%] xl:table-cell",
+            bar: "w-20",
+            cell: ({ mode = "" }) => (
+              <span className="block truncate" title={directionLabels[mode]}>
+                {directionLabels[mode]}
+              </span>
+            ),
+          },
+          {
+            header: "Chosen by",
+            className: "hidden w-[12%] xl:table-cell",
+            bar: "w-16",
+            cell: ({ source = "" }) => sourceLabels[source],
+          },
+          {
+            header: "Files",
+            className: "hidden w-[8%] text-right sm:table-cell",
+            cellClassName: "tabular-nums",
+            bar: "w-6",
+            cell: (environment) => environment.repository_name && environment.managed_path_count,
+          },
+          {
+            header: "Status",
+            className: "w-[45%] sm:w-[20%]",
+            bar: "w-14",
+            cell: (environment) => {
+              const state = syncState(environment)
+              return (
+                !["In sync", "Syncing", "Offline", "Off"].includes(state.label) && (
                   <span
-                    className={`flex items-center gap-2 ${state.danger ? "text-destructive" : "text-muted-foreground"}`}
+                    className={`block truncate ${state.danger ? "text-destructive" : "text-muted-foreground"}`}
+                    title={state.label}
                   >
-                    <StatusDot
-                      online={state.ok}
-                      warn={state.attention}
-                      className={state.danger ? "bg-destructive" : undefined}
-                    />
-                    <span className="truncate">{state.label}</span>
+                    {state.label}
                   </span>
-                </td>
-                <td className="hidden whitespace-nowrap text-muted-foreground sm:table-cell">
-                  {environment.last_successful_sync_at ? (
-                    <span className="relative z-10">
-                      <Time iso={environment.last_successful_sync_at} relative />
-                    </span>
-                  ) : (
-                    // Only a machine that syncs can say it never has.
-                    environment.repository_name && "Never"
-                  )}
-                </td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
+                )
+              )
+            },
+          },
+          {
+            header: "Last synced",
+            className: "hidden w-36 sm:table-cell",
+            cellClassName: "whitespace-nowrap",
+            bar: "w-20",
+            cell: (environment) =>
+              environment.last_successful_sync_at ? (
+                <span className="relative z-10">
+                  <Time iso={environment.last_successful_sync_at} relative />
+                </span>
+              ) : (
+                // Only a machine that syncs can say it never has.
+                environment.repository_name && "Never"
+              ),
+          },
+        ]}
+      />
       <ListPager page={page} size={cursorPageSize} total={total} go={go} />
     </>
   )
 }
 
-function MachineSync({ environment }: { environment: ConfigEnvironment }) {
+function MachineSync({ environment, machine }: { environment: ConfigEnvironment; machine?: Machine }) {
   const workspace = useWorkspace()?.id ?? "personal"
   const source = environment.source
   const state = syncState(environment)
   const conflicts = environment.conflicts ?? []
   const review = environment.review ?? []
   const skipped = environment.skipped ?? []
-  const actions = actionLabels(environment.recovery_actions ?? [])
+  const rule = useQuery(configRuleQuery(environment.machine_id, workspace)).data
+  // A policy that keeps the machine to its rule's repository leaves no other to choose.
+  const locked = rule?.matched && !rule.allow_other_repository
+  // Keeping one side of a conflict is explained once, above the conflicts.
+  const actions = actionLabels(
+    (environment.recovery_actions ?? []).filter(
+      (action) => !(locked && action === "choose_repository") && !(conflicts.length && action.startsWith("keep_")),
+    ),
+  )
+  const detail = errorDetail(environment)
+  const mine = useOwnMachine(machine)
   return (
     <div className="flex flex-col gap-10">
       <div className="flex flex-col gap-1.5">
@@ -372,6 +393,7 @@ function MachineSync({ environment }: { environment: ConfigEnvironment }) {
             </span>
           )}
         </span>
+        {detail && <p className="text-sm">{detail}</p>}
         {actions.length > 0 && <p className="text-sm text-muted-foreground">To fix: {actions.join("; ")}.</p>}
       </div>
 
@@ -392,19 +414,40 @@ function MachineSync({ environment }: { environment: ConfigEnvironment }) {
         </dl>
       </section>
 
-      <PolicyRule machineId={environment.machine_id} workspace={workspace} source={source} />
+      {machine && !environment.repository_name && (
+        <section className="flex flex-col gap-3">
+          <SectionHeading title="Start syncing" />
+          <StartSync machine={machine} />
+        </section>
+      )}
+
+      <PolicyRule
+        machineId={environment.machine_id}
+        workspace={workspace}
+        source={source}
+        mine={mine}
+        // Without a repository yet, Start syncing above already has the command.
+        apply={environment.repository_name ? applyCommand(environment.alias) : undefined}
+      />
 
       <SyncActions environment={environment} />
 
       {conflicts.length > 0 && (
-        <PathList title="Conflicts" paths={conflicts} note={conflictNote} command="pb config conflict" />
+        <PathList
+          title="Conflicts"
+          paths={conflicts}
+          note={`These files changed on the machine and in the repository. To choose file by file, run this on the machine with --keep machine or --keep repository.${
+            canForce(environment) ? " Pull or Push above replaces every file instead." : ""
+          }`}
+          command={`pb config conflict resolve ${environment.alias} <path> --keep repository`}
+        />
       )}
       {review.length > 0 && (
         <PathList
           title="Waiting for approval"
           paths={review}
-          note="Repository changes waiting for approval on the machine:"
-          command="pb config approve"
+          note={canApprove(environment) ? undefined : "Repository changes waiting for approval on the machine:"}
+          command={canApprove(environment) ? undefined : "pb config approve"}
         />
       )}
       {skipped.length > 0 && <PathList title="Skipped" paths={skipped} />}
@@ -434,7 +477,9 @@ function MachineSyncSkeleton() {
 }
 
 /** The policy rule that picks this machine's repository, when one matches. */
-function PolicyRule({ machineId, workspace, source }: { machineId: string; workspace: string; source?: string }) {
+function PolicyRule(props: { machineId: string; workspace: string; source?: string; mine: boolean; apply?: string }) {
+  const { machineId, workspace, source, mine, apply } = props
+  const [connecting, setConnecting] = useState(false)
   const rule = useQuery(configRuleQuery(machineId, workspace)).data
   if (!rule?.matched) return null
   return (
@@ -446,6 +491,10 @@ function PolicyRule({ machineId, workspace, source }: { machineId: string; works
         <Detail label="Branch">{rule.branch || "main"}</Detail>
         <Detail label="Policy">{rule.team_id ? "Team policy" : "Your policy"}</Detail>
       </dl>
+      {rule.read_only && <p className="text-sm text-muted-foreground">From the team, read only.</p>}
+      {!rule.allow_other_repository && (
+        <p className="text-sm text-muted-foreground">The team’s access policy chooses this machine’s repository.</p>
+      )}
       {source === "machine" && (
         <p className="text-sm text-muted-foreground">This machine uses its own choice, which comes before the rule.</p>
       )}
@@ -454,17 +503,28 @@ function PolicyRule({ machineId, workspace, source }: { machineId: string; works
           This machine uses its recipe’s repository, which comes before the rule.
         </p>
       )}
-      {rule.state === "connect_on_apply" && (
+      {rule.state === "connect_on_apply" && !mine && (
+        <p className="text-sm text-muted-foreground">
+          The repository isn’t connected yet. Its owner’s apply connects it.
+        </p>
+      )}
+      {rule.state === "connect_on_apply" && mine && (
         <>
-          <p className="text-sm text-muted-foreground">The repository isn’t connected yet. Connect it and apply:</p>
-          <CommandBlock command="pb config sync apply" />
+          <p className="text-sm text-muted-foreground">
+            The repository isn’t connected yet. Applying connects it, or connect it first.
+          </p>
+          <Button variant="outline" size="lg" className="self-start" onClick={() => setConnecting(true)}>
+            Connect a repository
+          </Button>
+          {connecting && (
+            <ConnectDialog url={rule.repository} branch={rule.branch} onClose={() => setConnecting(false)} />
+          )}
+          {apply && <CommandBlock command={apply} />}
         </>
       )}
     </section>
   )
 }
-
-const conflictNote = "These files changed on the machine and in the repository. Choose which to keep on the machine:"
 
 function PathList({
   title,

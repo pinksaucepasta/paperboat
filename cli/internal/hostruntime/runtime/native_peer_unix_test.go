@@ -69,7 +69,7 @@ func TestProductionNativePeerSupervisorRestartsAndShutdownRemainsAwaitable(t *te
 
 func TestProductionNativePeerDispatchesPrivateTCPThroughCurrentState(t *testing.T) {
 	expires := time.Now().UTC().Add(time.Minute)
-	binding := nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "tunnel", ResourceID: "tunnel_1", ResourceGeneration: 1, RouteID: "route_1", RouteGeneration: 2, TargetGeneration: 3, OwnerEndpointID: "machine_1", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:4321", ExpiresAt: expires}
+	binding := fencedBinding(nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "machine_service", ResourceID: "tunnel_1", ResourceGeneration: 1, RouteID: "route_1", RouteGeneration: 2, TargetGeneration: 3, OwnerEndpointID: "machine_1", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:4321", ExpiresAt: expires})
 	target, err := json.Marshal(binding)
 	if err != nil {
 		t.Fatal(err)

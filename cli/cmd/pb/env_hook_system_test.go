@@ -179,18 +179,6 @@ func TestRemoveRecipeEnvRemovesBothScopes(t *testing.T) {
 	}
 }
 
-// A failed machine-wide install says administrator rights are missing; a user's says what to fix.
-func TestInstallFixNamesAdministrator(t *testing.T) {
-	env := machineEnvTestEnv(t)
-	if fix := installFix(env); !strings.Contains(fix, "administrator") {
-		t.Fatalf("machine scope: %q", fix)
-	}
-	env.Home = "/home/u"
-	if fix := installFix(env); !strings.Contains(fix, "writable") {
-		t.Fatalf("user scope: %q", fix)
-	}
-}
-
 // `sudo pb uninstall`: HOME is root's, so the sudo user's own copy is found by name; an unknown name
 // touches nothing outside the machine scope.
 func TestRemoveRecipeEnvSudoUser(t *testing.T) {

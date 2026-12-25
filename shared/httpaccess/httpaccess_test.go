@@ -164,13 +164,13 @@ func TestVisitorNamesAreLoggedAsADigest(t *testing.T) {
 	options := testOptions(&log, nil)
 	options.HashHost = true
 	request := httptest.NewRequest(http.MethodGet, "/", nil)
-	request.Host = "My-Secret-App.preview.example.test:443"
+	request.Host = "My-Secret-App.tunnel.example.test:443"
 	serve(Wrap(options, http.NotFoundHandler()), request)
 	raw := log.out.String()
 	if strings.Contains(strings.ToLower(raw), "secret-app") {
 		t.Fatalf("the name is in the line: %s", raw)
 	}
-	if got := log.all(t)[0]["name"]; got != HostDigest("my-secret-app.preview.example.test") || len(got.(string)) != 12 {
+	if got := log.all(t)[0]["name"]; got != HostDigest("my-secret-app.tunnel.example.test") || len(got.(string)) != 12 {
 		t.Fatalf("name %v", got)
 	}
 }

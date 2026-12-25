@@ -69,7 +69,7 @@ func newInspectorTestServer(t *testing.T, issueStatus int, routes string) (*api.
 	return client, fixture
 }
 
-const inspectorTestRouteJSON = `{"schema":"paperboat.preview-tunnel/v1","kind":"route","id":"rte_01","tunnel_id":"tun_01","name":"web","protocol":"http","host_match":{"type":"catch_all"},"origin":{"scheme":"http","address":"127.0.0.1:3000","preserve_host":true},"priority":0,"connect_timeout_ms":10000,"idle_timeout_ms":90000,"max_concurrent_streams":128,"desired_state":"active","generation":7,"etag":"\"route:rte_01:7\""}`
+const inspectorTestRouteJSON = `{"schema":"paperboat.tunnel/v1","kind":"route","id":"rte_01","tunnel_id":"tun_01","name":"web","protocol":"http","host_match":{"type":"catch_all"},"origin":{"scheme":"http","address":"127.0.0.1:3000","preserve_host":true},"priority":0,"connect_timeout_ms":10000,"idle_timeout_ms":90000,"max_concurrent_streams":128,"desired_state":"active","generation":7,"etag":"\"route:rte_01:7\""}`
 
 func inspectorTestDaemon(t *testing.T, handler http.HandlerFunc) inspectorTestCaller {
 	t.Helper()

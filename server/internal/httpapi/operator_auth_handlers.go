@@ -28,6 +28,10 @@ func clearOperatorCookie(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{Name: operatorSessionCookie, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
 }
 func operatorOriginAllowed(r *http.Request, opts Options) bool {
+	if opts.SignIn != nil { // on a server with its own accounts the console shares the admin panel's domain, not its rights
+		from := r.Header.Values("Origin")
+		return len(from) == 0 && !unsafeMethod(r.Method) || len(from) == 1 && from[0] == opts.SignIn.AdminOrigin
+	}
 	origin := r.Header.Get("Origin")
 	if origin == "" {
 		return true
@@ -40,25 +44,26 @@ func operatorOriginAllowed(r *http.Request, opts Options) bool {
 	return slices.Contains(opts.Config.HTTP.TrustedBrowserOrigins(), origin)
 }
 func operatorCredentialRequest(w http.ResponseWriter, r *http.Request) (string, string, bool) {
-	email, password, _, ok := operatorSetupRequest(w, r, false)
+	email, password, _, _, ok := operatorSetupRequest(w, r, false)
 	return email, password, ok
 }
 
-// operatorSetupRequest also reads the setup token, which only the setup route accepts.
-func operatorSetupRequest(w http.ResponseWriter, r *http.Request, withToken bool) (email, password, token string, ok bool) {
+// operatorSetupRequest also reads the setup token and the name, which only the setup route accepts.
+func operatorSetupRequest(w http.ResponseWriter, r *http.Request, setup bool) (email, password, token, name string, ok bool) {
 	var body struct {
 		Email    string `json:"email"`
 		Password string `json:"password"`
 		Token    string `json:"token"`
+		Name     string `json:"name"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 2048)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&body) != nil || strings.TrimSpace(body.Email) == "" || (body.Token != "" && !withToken) {
+	if decoder.Decode(&body) != nil || strings.TrimSpace(body.Email) == "" || (!setup && (body.Token != "" || body.Name != "")) {
 		writeError(w, r, 400, "invalid_request", "Valid email and password are required.")
-		return "", "", "", false
+		return "", "", "", "", false
 	}
-	return body.Email, body.Password, body.Token, true
+	return body.Email, body.Password, body.Token, body.Name, true
 }
 func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 	service := opts.OperatorAuth
@@ -98,11 +103,15 @@ func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 			writeError(w, r, 403, "origin_failed", "Origin is not allowed.")
 			return
 		}
-		email, password, token, ok := operatorSetupRequest(w, r, true)
+		email, password, token, name, ok := operatorSetupRequest(w, r, true)
 		if !ok {
 			return
 		}
-		session, err := service.Setup(r.Context(), email, token, password)
+		session, err := service.Setup(r.Context(), email, token, password, name)
+		if expectedHTTPErrorOnly(err, operatorauth.ErrName) {
+			writeError(w, r, 400, "operator_name", operatorNameMessage)
+			return
+		}
 		if expectedHTTPErrorOnly(err, operatorauth.ErrBootstrapConsumed) {
 			writeError(w, r, 409, "setup_complete", "The first operator is already set up.")
 			return
@@ -127,6 +136,9 @@ func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 			return
 		}
 		session, err := service.Login(r.Context(), email, password)
+		if writeOperatorRuleError(w, r, err) {
+			return
+		}
 		if expectedHTTPErrorOnly(err, operatorauth.ErrInvalid) || expectedHTTPErrorOnly(err, operatorauth.ErrLocked) {
 			writeError(w, r, 401, "invalid_credentials", "Operator sign-in failed.")
 			return
@@ -139,6 +151,9 @@ func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 	})
 	mux.HandleFunc("GET /v1/operator/me", func(w http.ResponseWriter, r *http.Request) {
 		account, state, err := service.AuthenticatePending(r.Context(), operatorCookie(r), "", false)
+		if writeOperatorRuleError(w, r, err) {
+			return
+		}
 		if expectedHTTPErrorOnly(err, operatorauth.ErrInvalid) {
 			writeError(w, r, 401, "unauthenticated", "Operator sign-in is required.")
 			return
@@ -148,7 +163,7 @@ func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"email": account.Email, "role": account.Role, "mfa": state}})
+		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"email": account.Email, "name": account.Name, "role": account.Role, "mfa": state, "features": opts.Features}})
 	})
 	registerOperatorMFA(mux, opts)
 	mux.HandleFunc("POST /v1/operator/logout", func(w http.ResponseWriter, r *http.Request) {
@@ -172,6 +187,19 @@ func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"status": "signed_out"}})
 	})
 }
+
+// writeOperatorRuleError answers what the sign-in rules of a server with its own accounts refuse.
+func writeOperatorRuleError(w http.ResponseWriter, r *http.Request, err error) bool {
+	switch {
+	case expectedHTTPErrorOnly(err, operatorauth.ErrAddress):
+		writeError(w, r, 403, "address_not_allowed", "The admin panel does not answer to this address. `pbh admin link` on the server opens it from anywhere.")
+	case expectedHTTPErrorOnly(err, operatorauth.ErrPasswordOff):
+		writeError(w, r, 403, "password_sign_in_off", "Signing in with a password is off. Use a sign-in provider.")
+	default:
+		return false
+	}
+	return true
+}
 func requireOperator(opts Options, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if opts.OperatorAuth == nil {
@@ -184,6 +212,9 @@ func requireOperator(opts Options, next http.Handler) http.Handler {
 		}
 		unsafe := unsafeMethod(r.Method)
 		account, err := opts.OperatorAuth.Authenticate(r.Context(), operatorCookie(r), r.Header.Get("X-CSRF-Token"), unsafe)
+		if writeOperatorRuleError(w, r, err) {
+			return
+		}
 		if expectedHTTPErrorOnly(err, operatorauth.ErrInvalid) {
 			writeError(w, r, 403, "forbidden", "Operator sign-in is required.")
 			return

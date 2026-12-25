@@ -40,7 +40,7 @@ def target(script, timeout=300):
 
 
 def arrived(name, sha):
-    got = target('sha256sum ~/Paperboat/Inbox/%s 2>/dev/null | cut -d" " -f1' % shlex.quote(name))
+    got = target('sha256sum ~/Downloads/Paperboat/%s 2>/dev/null | cut -d" " -f1' % shlex.quote(name))
     TRACE.append('%s arrived=%s want=%s' % (name, got[:12] or 'none', sha[:12]))
     return got == sha
 
@@ -67,7 +67,7 @@ def main():
     scratch = work.__enter__()
     stack, detail, job = contextlib.ExitStack(), '', None
     try:
-        target('mkdir -p ~/Paperboat/Inbox; /usr/local/bin/pb inbox policy automatic >/dev/null; cd ~/Paperboat/Inbox && rm -f x-auto.bin b?.bin x-unl.bin')
+        target('mkdir -p ~/Downloads/Paperboat; /usr/local/bin/pb inbox policy automatic >/dev/null; cd ~/Downloads/Paperboat && rm -f x-auto.bin b?.bin x-unl.bin')
         auto = scratch / 'x-auto.bin'
         sha = auto.write_random(120 * MIB)
         R.append('AUTOMATIC_OK' if send(alias, [auto]).returncode == 0 and arrived('x-auto.bin', sha) else 'AUTOMATIC_FAILED')
@@ -77,12 +77,12 @@ def main():
             batch.append(scratch / ('b%d.bin' % i))
             want.append(batch[-1].write_random(100 * MIB))
         R.append('BATCH_OK' if send(alias, batch).returncode == 0 and
-                 target('cd ~/Paperboat/Inbox && sha256sum b?.bin | cut -d" " -f1 | sort').split() == sorted(want) else 'BATCH_FAILED')
+                 target('cd ~/Downloads/Paperboat && sha256sum b?.bin | cut -d" " -f1 | sort').split() == sorted(want) else 'BATCH_FAILED')
 
         huge = scratch / 'x-huge.bin'
         huge.truncate(2200 * MIB)
         done = send(alias, [huge], timeout=300)
-        refused = 'Automatic sends up to' in done.stdout + done.stderr and not target('test -e ~/Paperboat/Inbox/x-huge.bin && echo yes')
+        refused = 'Automatic sends up to' in done.stdout + done.stderr and not target('test -e ~/Downloads/Paperboat/x-huge.bin && echo yes')
         R.append('HUGE_ACCEPTED' if done.returncode == 0 else 'HUGE_REFUSED' if refused else 'HUGE_FAILED')
         huge.unlink()
 
@@ -106,7 +106,7 @@ def main():
         R.append('UNLIMITED_RESUMED' if job.wait(900) == 0 and arrived('x-unl.bin', sha) else 'UNLIMITED_FAILED')
         job.close()
 
-        target('rm -f ~/Paperboat/Inbox/x-unl.bin')
+        target('rm -f ~/Downloads/Paperboat/x-unl.bin')
         job = winhost.job(PB, ['send', str(unl), '--to', alias, '--unlimited'])
         start = tx()
         for _ in range(120):
@@ -138,7 +138,7 @@ def main():
                 job.kill()
                 job.close()
         with contextlib.suppress(Exception):
-            target('cd ~/Paperboat/Inbox && rm -f x-auto.bin b?.bin x-unl.bin x-huge.bin')
+            target('cd ~/Downloads/Paperboat && rm -f x-auto.bin b?.bin x-unl.bin x-huge.bin')
         with contextlib.suppress(Exception):
             work.__exit__(None, None, None)
     print(json.dumps({'check': 'transfer-modes-windows', 'status': status, 'steps': R, 'detail': detail, 'trace': TRACE}), flush=True)

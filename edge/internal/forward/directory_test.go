@@ -108,15 +108,15 @@ func TestDirectoryTCPPortsListsWatchedAndSeededPortsOnly(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	d := NewDirectory(10*time.Minute, func() time.Time { return now })
 	d.SetPeers([]nodemesh.Peer{peer("a", "r", false), peer("b", "r", false)})
-	if err := d.ApplyWatch(Source{Node: "a"}, nodemesh.Watch{Kind: nodemesh.WatchSnapshot, Names: []string{nodemesh.TCPKey(30000), "x.example.test"}}); err != nil {
+	if err := d.ApplyWatch(Source{Node: "a"}, nodemesh.Watch{Kind: nodemesh.WatchSnapshot, Names: []string{nodemesh.TCPKey(nodemesh.EntryPort{Entry: "r", Port: 30000}), "x.example.test"}}); err != nil {
 		t.Fatal(err)
 	}
-	d.ApplySeed([]nodemesh.Holder{{Name: nodemesh.TCPKey(20000), NodeIDs: []string{"b"}}, {Name: nodemesh.TCPKey(40000), NodeIDs: []string{"gone"}}})
-	if got := d.TCPPorts(); !slices.Equal(got, []uint16{20000, 30000}) {
+	d.ApplySeed([]nodemesh.Holder{{Name: nodemesh.TCPKey(nodemesh.EntryPort{Entry: "r", Port: 20000}), NodeIDs: []string{"b"}}, {Name: nodemesh.TCPKey(nodemesh.EntryPort{Entry: "r", Port: 40000}), NodeIDs: []string{"gone"}}})
+	if got := d.TCPPorts(); !slices.Equal(got, []nodemesh.EntryPort{{Entry: "r", Port: 20000}, {Entry: "r", Port: 30000}}) {
 		t.Fatalf("ports %v", got)
 	}
 	now = now.Add(11 * time.Minute) // the seed expires; a's watch entry stays
-	if got := d.TCPPorts(); !slices.Equal(got, []uint16{30000}) {
+	if got := d.TCPPorts(); !slices.Equal(got, []nodemesh.EntryPort{{Entry: "r", Port: 30000}}) {
 		t.Fatalf("ports after the seed expired %v", got)
 	}
 }
@@ -201,7 +201,7 @@ func TestDirectoryWildcardFallbackExactFirst(t *testing.T) {
 		t.Fatalf("a refused concrete name hid the wildcard: %v", got)
 	}
 	// A raw TCP key never matches a wildcard.
-	if len(d.Holders(nodemesh.TCPKey(30000))) != 0 {
+	if len(d.Holders(nodemesh.TCPKey(nodemesh.EntryPort{Entry: "r", Port: 30000}))) != 0 {
 		t.Fatal("tcp key matched")
 	}
 }

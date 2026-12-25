@@ -1,0 +1,53 @@
+.nh
+.TH "PB-TUNNEL-KEY-CREATE" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-tunnel-key-create - Create an access key and show it once
+
+
+.SH SYNOPSIS
+\fBpb tunnel key create <tunnel> <name> [flags]\fP
+
+
+.SH DESCRIPTION
+Creates an access key for this tunnel and prints it once, with a ready curl line and a webhook link that
+carries the key. Copy it now: only a hash is stored. The key works until you delete it.
+
+.PP
+JSON output is supported with --json.
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP[=false]
+	help for create
+
+.PP
+\fB--json\fP[=false]
+	print JSON
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--config\fP=""
+	path to the CLI config file
+
+.PP
+\fB--no-customization\fP[=false]
+	ignore local shortcuts, command defaults, and TUI preferences
+
+.PP
+\fB--server\fP=""
+	paperboat-server base URL override
+
+.PP
+\fB--workspace\fP=""
+	resource workspace selector: personal or a team slug
+
+
+.SH EXAMPLE
+.EX
+  pb tunnel key create web "deploy hook"
+.EE
+
+
+.SH SEE ALSO
+\fBpb-tunnel-key(1)\fP

@@ -15,12 +15,40 @@ type ArchiveMetadata struct {
 	Available  bool               `json:"available"`
 	Generation string             `json:"generation"`
 	Snapshots  []session.Snapshot `json:"snapshots"`
+	HeldIDs    []string           `json:"held_ids,omitempty"` // when asked for: the sessions a live owner's store says it runs
 }
 
-func (c *Client) ReadArchiveMetadata(ctx context.Context, generation string) (ArchiveMetadata, error) {
-	request, err := json.Marshal(struct {
-		Generation string `json:"generation"`
-	}{generation})
+// ArchiveDeletion is the result of deleting a terminal from the history of every session owner that has ended.
+type ArchiveDeletion struct {
+	Deleted bool     `json:"deleted"`
+	Running []string `json:"running"` // the generations whose owner still runs: those are asked themselves
+}
+
+type archiveDeletionRequest struct {
+	ID string `json:"id"`
+}
+
+func (c *Client) DeleteArchived(ctx context.Context, id string) (deletion ArchiveDeletion, err error) {
+	request, err := json.Marshal(archiveDeletionRequest{id})
+	if err != nil {
+		return deletion, err
+	}
+	body, err := c.Call(ctx, "owner", "archive-delete", request)
+	if err != nil {
+		return deletion, err
+	}
+	return deletion, json.Unmarshal(body, &deletion)
+}
+
+// archiveRequest leaves held out when it is not asked: an owner of another version refuses fields it does not know, and
+// every new terminal waits for this answer.
+type archiveRequest struct {
+	Generation string `json:"generation"`
+	Held       bool   `json:"held,omitempty"`
+}
+
+func (c *Client) ReadArchiveMetadata(ctx context.Context, generation string, held bool) (ArchiveMetadata, error) {
+	request, err := json.Marshal(archiveRequest{generation, held})
 	if err != nil {
 		return ArchiveMetadata{}, err
 	}

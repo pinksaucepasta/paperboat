@@ -11,6 +11,7 @@ import (
 )
 
 type teamAPI interface {
+	Create(context.Context, string, teams.CreateRequest) (teams.Team, error)
 	Machine(context.Context, string, string, teams.MachineRequest) (teams.Team, error)
 	GrantMachine(context.Context, string, string, teams.MachineGrantRequest) (teams.Team, error)
 	List(context.Context, string) ([]teams.Team, error)
@@ -25,6 +26,8 @@ type teamAPI interface {
 	Grant(context.Context, string, string, teams.GrantRequest) (teams.Team, error)
 	Attach(context.Context, string, string, teams.AttachRequest) (teams.Team, error)
 }
+
+const teamSuspendedMessage = "Ask the team owner to restore billing or resume the team."
 
 func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(http.Handler) http.Handler) {
 	registerTeamInvitationRoutes(mux, service, read, write)
@@ -62,6 +65,9 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 			case "mutate":
 				var in teams.MutationRequest
 				if !decodeStrictJSON(w, r, &in) {
+					return
+				}
+				if !tokenTeamAction(w, r, in.Action) {
 					return
 				}
 				out, err = service.Mutate(r.Context(), account, team, in)
@@ -121,7 +127,7 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 			case expectedHTTPErrorOnly(err, teams.ErrReservedSlug):
 				writeError(w, r, http.StatusBadRequest, "team_id_reserved", teams.ErrReservedSlug.Error())
 			case expectedHTTPErrorOnly(err, teams.ErrSuspended):
-				writeError(w, r, http.StatusConflict, "team_suspended", "Ask the team owner to restore billing or resume the team.")
+				writeError(w, r, http.StatusConflict, "team_suspended", teamSuspendedMessage)
 			case expectedHTTPErrorOnly(err, teams.ErrForbidden):
 				writeError(w, r, http.StatusForbidden, "forbidden", "Current team role and exact resource permission are required.")
 			case expectedHTTPErrorOnly(err, teams.ErrNotFound):
@@ -134,6 +140,8 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 				writeError(w, r, http.StatusConflict, "machine_publication_active", teams.ErrMachinePublication.Error())
 			case expectedHTTPErrorOnly(err, teams.ErrMachineTeamResources):
 				writeError(w, r, http.StatusConflict, "machine_team_resources_active", teams.ErrMachineTeamResources.Error())
+			case expectedHTTPErrorOnly(err, teams.ErrMachineOtherTeam):
+				writeError(w, r, http.StatusConflict, "machine_team_resources_active", teams.ErrMachineOtherTeam.Error())
 			case expectedHTTPErrorOnly(err, teams.ErrMachineOwnerLeft):
 				writeError(w, r, http.StatusConflict, "machine_owner_not_member", teams.ErrMachineOwnerLeft.Error())
 			case expectedHTTPErrorOnly(err, teams.ErrAlreadyMember):
@@ -144,8 +152,6 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 				writeError(w, r, http.StatusConflict, "invitation_unavailable", "Invitation expired, was cancelled or has already been accepted.")
 			case expectedHTTPErrorOnly(err, teams.ErrInvalid):
 				writeError(w, r, http.StatusBadRequest, "invalid_request", "Check the team action, resource permission and confirmation.")
-			case expectedHTTPErrorOnly(err, teams.ErrSSORequired):
-				writeError(w, r, http.StatusForbidden, "team_sso_required", "This team requires signing in through your company's SSO. Sign in again (pb login, or sign out and in on the console) with your work email.")
 			case expectedHTTPErrorOnly(err, teams.ErrDirectoryManaged):
 				writeError(w, r, http.StatusConflict, "directory_managed", teams.ErrDirectoryManaged.Error())
 			case expectedHTTPErrorOnly(err, teams.ErrDomainNotVerified):

@@ -474,8 +474,7 @@ def uninstall(binary, identifier, check, inbox, script, password):
     if check == 'prompts':
         invoke(binary, 'uninstall', '--yes', raw=True)
     else:
-        receipt = invoke(binary, 'uninstall', '--confirmation', 'UNINSTALL PAPERBOAT',
-                         '--hostname', hostname(binary), '--json')
+        receipt = invoke(binary, 'uninstall', '--yes', '--json')
         await_windows_uninstall(receipt)
     inventory(script, inbox, installed=False, password=password)
 

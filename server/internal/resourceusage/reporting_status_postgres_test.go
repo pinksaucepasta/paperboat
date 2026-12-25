@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
@@ -43,7 +45,9 @@ func TestUnchangedNativeReportingStatusWritesNoRowOnPostgres(t *testing.T) {
 	record := func(batch NativeBatch, now time.Time) {
 		t.Helper()
 		if err := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-			return recordNativeReportingStatus(ctx, tx, machine, 1, batch, 0, now)
+			statements := &pgx.Batch{}
+			queueNativeReportingStatus(statements, machine, 1, batch, 0, now)
+			return tx.SendBatch(ctx, statements).Close()
 		}); err != nil {
 			t.Fatal(err)
 		}

@@ -9,6 +9,9 @@ import (
 	"time"
 )
 
+// maximumRequestBytes fits a full place's records with twice as many removed ones, and a recording's segment file.
+const maximumRequestBytes = 64 << 20
+
 func main() {
 	state := &engine{}
 	run := js.FuncOf(func(_ js.Value, args []js.Value) any {
@@ -21,8 +24,7 @@ func main() {
 			go func() {
 				result := map[string]any{}
 				var r request
-				// Only recording-segment carries a segment file (base64url, up to recording.MaxSegmentFile).
-				if len(input) > 6<<20 || json.Unmarshal([]byte(input), &r) != nil || len(input) > 2<<20 && r.Action != "recording-segment" {
+				if len(input) > maximumRequestBytes || json.Unmarshal([]byte(input), &r) != nil {
 					result["error"] = "Invalid ENV operation."
 				} else {
 					ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)

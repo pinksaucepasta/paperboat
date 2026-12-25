@@ -8,13 +8,16 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
 	"net"
 	"net/http"
+	"net/netip"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/appidentity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
 
 type ManagedSSHConfig struct {
@@ -28,6 +31,8 @@ type ManagedSSHConfig struct {
 	Executable           string
 	OwnerUID             uint32
 	InheritedAgentSocket string
+	// MachineDomains are the domains machine names work under here (daemoncmd Coordinator.MachineDomains).
+	MachineDomains func(ctx context.Context, machines []api.UserMachine) []sshnames.Domain
 }
 
 type DaemonConfig struct {
@@ -52,6 +57,8 @@ type DaemonConfig struct {
 	LAN localapi.LANBroker
 	// WorkerOpenSSH counts the managed SSH connections the hostd worker bridges (reported with the open connections).
 	WorkerOpenSSH func(context.Context) (int, error)
+	// Whois names the visitor of an open private connection to an app (localapi.ServerConfig.Whois).
+	Whois func(context.Context, string, netip.AddrPort) (appidentity.Visitor, error)
 	// HostFileTransfers counts the incoming file transfers the host side serves; RecipeEnroll enrolls this machine
 	// from a recipe token. Both are set by the host child (localapi.ServerConfig).
 	HostFileTransfers func(context.Context) (int, error)
@@ -74,6 +81,8 @@ type DaemonConfig struct {
 	InventoryEvents *machineevents.Subscription
 	// AccessEvents wakes it at once for an access change (see InventoryConfig.AccessEvents).
 	AccessEvents *machineevents.Subscription
+	// PresenceEvents: see InventoryConfig.PresenceEvents.
+	PresenceEvents *machineevents.Subscription
 	// InboxEvents reads the Team Inbox counts again (see InventoryConfig.InboxEvents).
 	InboxEvents *machineevents.Subscription
 	// LocalAccessChanged wakes it when a local access step clears or fails (see InventoryConfig.Nudge).

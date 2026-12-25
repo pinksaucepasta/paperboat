@@ -76,7 +76,7 @@ func TestCreateRegionDerivesSlugs(t *testing.T) {
 	f := newPairFixture(t)
 	create := func(name string) Region {
 		t.Helper()
-		r, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, name)
+		r, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, name, "")
 		if err != nil {
 			t.Fatalf("CreateRegion(%q): %v", name, err)
 		}
@@ -129,13 +129,32 @@ func TestCreateRegionDerivesSlugs(t *testing.T) {
 	}
 }
 
+func TestCreateRegionTakesAChosenID(t *testing.T) {
+	f := newPairFixture(t)
+	if r, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, "Europe", "eu"); err != nil || r.ID != "eu" || r.Name != "Europe" {
+		t.Fatalf("eu=%+v %v", r, err)
+	}
+	// A chosen id is never changed into eu-2 behind the person's back.
+	if _, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, "Europe two", "eu"); !errors.Is(err, ErrRegionExists) || !strings.Contains(err.Error(), `"eu" is taken`) {
+		t.Fatalf("taken id: %v", err)
+	}
+	for _, bad := range []string{"EU", "1eu", "-eu", "eu-", "e_u", "eu.west", "eu west", strings.Repeat("a", 41)} {
+		if _, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, "Bad", bad); !errors.Is(err, ErrInvalid) {
+			t.Errorf("id %q: %v", bad, err)
+		}
+	}
+	if _, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, "Reserved", defaultRegion); !errors.Is(err, ErrRegionExists) {
+		t.Fatalf("the default id: %v", err)
+	}
+}
+
 func TestCreateRegionRefusesDuplicateNames(t *testing.T) {
 	f := newPairFixture(t)
-	if _, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, "Home lab"); err != nil {
+	if _, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, "Home lab", ""); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"Home lab", "HOME LAB", " home lab ", "hOmE LaB"} {
-		_, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, name)
+		_, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, name, "")
 		var refused *regionError
 		if !errors.Is(err, ErrRegionExists) || !errors.As(err, &refused) || !strings.Contains(refused.Error(), "Home lab") {
 			t.Fatalf("duplicate %q: %v", name, err)
@@ -144,7 +163,7 @@ func TestCreateRegionRefusesDuplicateNames(t *testing.T) {
 	// An implicit region is named by its slug; creating a region with that name collides, and so does the default.
 	f.regionNode("garage", "account", f.owner, "garage")
 	for _, name := range []string{"garage", "GARAGE", "Garage", "selfhost", "SelfHost"} {
-		_, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, name)
+		_, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, name, "")
 		if !errors.Is(err, ErrRegionExists) {
 			t.Fatalf("implicit %q: %v", name, err)
 		}
@@ -153,10 +172,10 @@ func TestCreateRegionRefusesDuplicateNames(t *testing.T) {
 		}
 	}
 	// Names are per scope: another account (and the team) may use the same name.
-	if _, err := f.service.CreateRegion(f.ctx, f.other, Scope{Kind: "account", ID: f.other}, "Home lab"); err != nil {
+	if _, err := f.service.CreateRegion(f.ctx, f.other, Scope{Kind: "account", ID: f.other}, "Home lab", ""); err != nil {
 		t.Fatalf("another scope's name: %v", err)
 	}
-	if _, err := f.service.CreateRegion(f.ctx, f.owner, f.teamScope, "Home lab"); err != nil {
+	if _, err := f.service.CreateRegion(f.ctx, f.owner, f.teamScope, "Home lab", ""); err != nil {
 		t.Fatalf("the team's name: %v", err)
 	}
 	// Concurrent creates of one name: exactly one wins (the scope lock serializes them).
@@ -166,7 +185,7 @@ func TestCreateRegionRefusesDuplicateNames(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, results[i] = f.service.CreateRegion(f.ctx, f.owner, f.personal, "Racing region")
+			_, results[i] = f.service.CreateRegion(f.ctx, f.owner, f.personal, "Racing region", "")
 		}()
 	}
 	wg.Wait()
@@ -187,16 +206,16 @@ func TestCreateRegionRefusesDuplicateNames(t *testing.T) {
 func TestCreateRegionBoundsAndLimit(t *testing.T) {
 	f := newPairFixture(t)
 	for _, bad := range []string{"", "  ", strings.Repeat("x", 49), "bad\x00name", "tab\tin"} {
-		if _, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, bad); !errors.Is(err, ErrInvalid) {
+		if _, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, bad, ""); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("name %q: %v", bad, err)
 		}
 	}
 	for i := range regionLimit {
-		if _, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, "Region "+string(rune('A'+i/26))+string(rune('a'+i%26))); err != nil {
+		if _, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, "Region "+string(rune('A'+i/26))+string(rune('a'+i%26)), ""); err != nil {
 			t.Fatalf("region %d: %v", i, err)
 		}
 	}
-	if _, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, "One too many"); !errors.Is(err, ErrLimit) {
+	if _, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, "One too many", ""); !errors.Is(err, ErrLimit) {
 		t.Fatalf("past the limit: %v", err)
 	}
 }
@@ -204,7 +223,7 @@ func TestCreateRegionBoundsAndLimit(t *testing.T) {
 func TestRegionListUnionsStoredAndImplicitRegions(t *testing.T) {
 	f := newPairFixture(t)
 	// The fixture's own servers: own1 has two nodes (s1, s1b), own2 one. Paperboat's regions and other scopes never appear.
-	if _, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, "Zeta empty"); err != nil {
+	if _, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, "Zeta empty", ""); err != nil {
 		t.Fatal(err)
 	}
 	got := f.regions(f.owner, f.personal)
@@ -269,7 +288,7 @@ func TestRegionListUnionsStoredAndImplicitRegions(t *testing.T) {
 
 func TestRenameRegion(t *testing.T) {
 	f := newPairFixture(t)
-	created, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, "Home lab")
+	created, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, "Home lab", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +301,7 @@ func TestRenameRegion(t *testing.T) {
 		t.Fatalf("recase: %+v %v", r, err)
 	}
 	// The old name is free again; the slug is unchanged for later regions.
-	if r, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, "Home lab"); err != nil || r.ID != "home-lab-2" {
+	if r, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, "Home lab", ""); err != nil || r.ID != "home-lab-2" {
 		t.Fatalf("new region with the old name: %+v %v", r, err)
 	}
 	// An implicit region is stored by its first rename; its servers, nodes and slug do not change.
@@ -322,7 +341,7 @@ func TestRenameRegion(t *testing.T) {
 
 func TestDeleteRegionGuards(t *testing.T) {
 	f := newPairFixture(t)
-	empty, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, "Empty lab")
+	empty, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, "Empty lab", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,7 +402,7 @@ func TestDeleteRegionGuards(t *testing.T) {
 
 func TestDeleteTeamRegionHeldByAMembersPersonalPair(t *testing.T) {
 	f := newPairFixture(t)
-	lab, err := f.service.CreateRegion(f.ctx, f.admin, f.teamScope, "Team lab")
+	lab, err := f.service.CreateRegion(f.ctx, f.admin, f.teamScope, "Team lab", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -409,16 +428,16 @@ func TestDeleteTeamRegionHeldByAMembersPersonalPair(t *testing.T) {
 
 func TestRegionAuthorization(t *testing.T) {
 	f := newPairFixture(t)
-	region, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, "Mine")
+	region, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, "Mine", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	teamRegion, err := f.service.CreateRegion(f.ctx, f.owner, f.teamScope, "Team's")
+	teamRegion, err := f.service.CreateRegion(f.ctx, f.owner, f.teamScope, "Team's", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	// A team admin may write; a plain member reads only; an account outside the team does neither.
-	if _, err = f.service.CreateRegion(f.ctx, f.admin, f.teamScope, "Admin's"); err != nil {
+	if _, err = f.service.CreateRegion(f.ctx, f.admin, f.teamScope, "Admin's", ""); err != nil {
 		t.Fatalf("team admin create: %v", err)
 	}
 	if got := f.regions(f.member, f.teamScope); got[teamRegion.ID].Name != "Team's" {
@@ -430,30 +449,30 @@ func TestRegionAuthorization(t *testing.T) {
 			t.Fatalf("%s: %v", what, err)
 		}
 	}
-	_, err = f.service.CreateRegion(f.ctx, f.member, f.teamScope, "Member's")
+	_, err = f.service.CreateRegion(f.ctx, f.member, f.teamScope, "Member's", "")
 	denied("member create", err)
 	_, err = f.service.RenameRegion(f.ctx, f.member, f.teamScope, teamRegion.ID, "Renamed")
 	denied("member rename", err)
 	denied("member delete", f.service.DeleteRegion(f.ctx, f.member, f.teamScope, teamRegion.ID))
 	_, err = f.service.ListRegions(f.ctx, f.other, f.teamScope)
 	denied("outsider list of the team", err)
-	_, err = f.service.CreateRegion(f.ctx, f.other, f.teamScope, "Outsider")
+	_, err = f.service.CreateRegion(f.ctx, f.other, f.teamScope, "Outsider", "")
 	denied("outsider create in the team", err)
 	denied("outsider delete in the team", f.service.DeleteRegion(f.ctx, f.other, f.teamScope, teamRegion.ID))
 	// Another account's personal scope is closed, for reads and writes, and the operator's global scope too.
 	_, err = f.service.ListRegions(f.ctx, f.other, f.personal)
 	denied("other list of the owner's regions", err)
-	_, err = f.service.CreateRegion(f.ctx, f.other, f.personal, "Intruder")
+	_, err = f.service.CreateRegion(f.ctx, f.other, f.personal, "Intruder", "")
 	denied("other create in the owner's scope", err)
 	_, err = f.service.RenameRegion(f.ctx, f.other, f.personal, region.ID, "Hijack")
 	denied("other rename", err)
 	denied("other delete", f.service.DeleteRegion(f.ctx, f.other, f.personal, region.ID))
 	_, err = f.service.ListRegions(f.ctx, f.owner, Scope{Kind: "global"})
 	denied("global list", err)
-	_, err = f.service.CreateRegion(f.ctx, f.owner, Scope{Kind: "global"}, "Global")
+	_, err = f.service.CreateRegion(f.ctx, f.owner, Scope{Kind: "global"}, "Global", "")
 	denied("global create", err)
 	// The default scope is the actor's own account.
-	if _, err = f.service.CreateRegion(f.ctx, f.other, Scope{}, "Default scope"); err != nil {
+	if _, err = f.service.CreateRegion(f.ctx, f.other, Scope{}, "Default scope", ""); err != nil {
 		t.Fatalf("default scope create: %v", err)
 	}
 	if _, err = f.service.ListRegions(f.ctx, f.owner, Scope{Kind: "bogus"}); !errors.Is(err, ErrInvalid) {

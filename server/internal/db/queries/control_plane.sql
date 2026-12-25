@@ -141,84 +141,28 @@ SELECT * FROM control_config_repository_lease_operations WHERE operation_id = sq
 SELECT * FROM control_config_assignments WHERE environment_id = $1;
 
 -- name: SetControlConfigAssignment :one
-INSERT INTO control_config_assignments (id, machine_id, environment_id, repository_id, push_repository_id, mode, consent_state, warning_revision, automatic_updates, path_rules, repository_bindings, configuration_revision, source)
+INSERT INTO control_config_assignments (id, machine_id, environment_id, repository_id, push_repository_id, mode, consent_state, warning_revision, automatic_updates, path_rules, repository_bindings, configuration_revision, source, adopted_team_id)
 SELECT sqlc.arg(assignment_id), machine.id, sqlc.arg(environment_id), sqlc.arg(repository_id),
-       sqlc.narg(push_repository_id), sqlc.arg(mode), sqlc.arg(consent_state), sqlc.narg(warning_revision), sqlc.arg(automatic_updates), sqlc.arg(path_rules), sqlc.arg(repository_bindings), sqlc.arg(configuration_revision), sqlc.arg(source)
+       sqlc.narg(push_repository_id), sqlc.arg(mode), sqlc.arg(consent_state), sqlc.narg(warning_revision), sqlc.arg(automatic_updates), sqlc.arg(path_rules), sqlc.arg(repository_bindings), sqlc.arg(configuration_revision), sqlc.arg(source), sqlc.narg(adopted_team_id)
 FROM user_machines machine
 WHERE machine.environment_id = sqlc.arg(environment_id) AND machine.deleted_at IS NULL
 ON CONFLICT (machine_id) DO UPDATE
 -- A live assignment keeps its id when its configuration changes: the machine's sync state (last
--- synced baseline, conflicts, comparisons) is keyed by it. A revoked or adopted assignment starts a
--- new lifecycle with a new id.
+-- synced baseline, conflicts, comparisons) is keyed by it. A revoked assignment, or one moved to or from a
+-- team's repository, starts a new lifecycle with a new id.
 SET id = CASE WHEN control_config_assignments.revoked_at IS NULL
                   AND control_config_assignments.consent_state <> 'revoked'
-                  AND control_config_assignments.adopted_team_id IS NULL
+                  AND control_config_assignments.adopted_team_id IS NOT DISTINCT FROM EXCLUDED.adopted_team_id
              THEN control_config_assignments.id ELSE EXCLUDED.id END,
     repository_id = EXCLUDED.repository_id, push_repository_id = EXCLUDED.push_repository_id,
     mode = EXCLUDED.mode, consent_state = EXCLUDED.consent_state, automatic_updates = EXCLUDED.automatic_updates,
     path_rules = EXCLUDED.path_rules, repository_bindings = EXCLUDED.repository_bindings,
     configuration_revision = EXCLUDED.configuration_revision, source = EXCLUDED.source,
-    adopted_team_id = NULL, adopted_default_version = NULL, approved_pull_revision = NULL, approved_at = NULL,
+    adopted_team_id = EXCLUDED.adopted_team_id, approved_pull_revision = NULL, approved_at = NULL,
     warning_revision = EXCLUDED.warning_revision, accepted_at = NULL, revoked_at = NULL,
     version = control_config_assignments.version + 1, updated_at = sqlc.arg(now)
 WHERE control_config_assignments.version = sqlc.arg(expected_version)
 RETURNING *;
-
--- name: GetTeamConfigDefault :one
-SELECT * FROM team_config_defaults WHERE team_id = sqlc.arg(team_id);
-
--- name: SetTeamConfigDefault :one
-INSERT INTO team_config_defaults (team_id,provider,external_repository_id,display_name,branch,updated_by)
-VALUES (sqlc.arg(team_id),sqlc.arg(provider),sqlc.arg(external_repository_id),sqlc.arg(display_name),sqlc.arg(branch),sqlc.arg(updated_by))
-ON CONFLICT (team_id) DO UPDATE SET
- provider=EXCLUDED.provider, external_repository_id=EXCLUDED.external_repository_id,
- display_name=EXCLUDED.display_name, branch=EXCLUDED.branch, updated_by=EXCLUDED.updated_by,
- version=team_config_defaults.version+1, updated_at=now()
-WHERE team_config_defaults.version=sqlc.arg(expected_version)
-RETURNING *;
-
--- name: DeleteTeamConfigDefault :one
-DELETE FROM team_config_defaults d USING teams t
-WHERE d.team_id=sqlc.arg(team_id) AND t.team_id=d.team_id
-  AND d.version=sqlc.arg(expected_version)
-RETURNING d.*;
-
--- name: GetTeamConfigDefaultAuthority :one
-SELECT t.owner_account, t.generation, m.role, m.active
-FROM teams t LEFT JOIN team_members m ON m.team_id=t.team_id AND m.account_id=sqlc.arg(account_id)
-WHERE t.team_id=sqlc.arg(team_id) AND t.deleted_at IS NULL;
-
--- name: AdoptTeamConfigDefault :one
-INSERT INTO team_config_default_adoptions (team_id,account_id,default_version,repository_id)
-SELECT d.team_id, sqlc.arg(account_id), d.version, r.id
-FROM team_config_defaults d
-JOIN teams t ON t.team_id=d.team_id AND t.deleted_at IS NULL
-LEFT JOIN team_members m ON m.team_id=d.team_id AND m.account_id=sqlc.arg(account_id) AND m.active
-JOIN control_config_repositories r ON r.owner_user_id=sqlc.arg(account_id)
- AND r.provider=d.provider AND coalesce(r.external_repository_id, r.external_ref)=d.external_repository_id
- AND r.state='active' AND r.disconnected_at IS NULL
-WHERE d.team_id=sqlc.arg(team_id) AND d.version=sqlc.arg(default_version)
- AND (t.owner_account=sqlc.arg(account_id) OR m.account_id IS NOT NULL)
-ON CONFLICT (account_id) DO UPDATE SET team_id=EXCLUDED.team_id,
- default_version=EXCLUDED.default_version, repository_id=EXCLUDED.repository_id, adopted_at=now()
-RETURNING *;
-
--- name: GetTeamConfigDefaultAdoption :one
-SELECT a.*, d.provider, d.external_repository_id, d.display_name, d.branch, d.version AS current_default_version
-FROM team_config_default_adoptions a JOIN team_config_defaults d USING(team_id)
-JOIN teams t ON t.team_id=a.team_id AND t.deleted_at IS NULL
-LEFT JOIN team_members m ON m.team_id=a.team_id AND m.account_id=a.account_id AND m.active
-WHERE a.account_id=sqlc.arg(account_id) AND (t.owner_account=a.account_id OR m.account_id IS NOT NULL);
-
--- name: DeleteTeamConfigDefaultAdoption :one
-DELETE FROM team_config_default_adoptions WHERE account_id=sqlc.arg(account_id) RETURNING *;
-
--- name: RevokeAdoptedTeamConfigAssignments :execrows
-UPDATE control_config_assignments a SET consent_state='revoked', revoked_at=sqlc.arg(now),
- approved_pull_revision=NULL, approved_at=NULL, version=a.version+1, updated_at=sqlc.arg(now)
-FROM user_machines m
-WHERE a.machine_id=m.id AND m.user_id=sqlc.arg(account_id)
- AND a.adopted_team_id=sqlc.arg(team_id) AND a.revoked_at IS NULL;
 
 -- name: ApproveControlConfigPullRevision :one
 UPDATE control_config_assignments a
@@ -245,14 +189,9 @@ WHERE a.environment_id = sqlc.arg(environment_id) AND m.id = sqlc.arg(machine_id
   AND e.desired_state = 'active' AND e.revoked_at IS NULL
   AND u.status = 'active'
   AND r.state = 'active' AND r.disconnected_at IS NULL
-  AND (a.adopted_team_id IS NULL OR EXISTS (
-    SELECT 1 FROM team_config_default_adoptions adoption
-    JOIN teams team ON team.team_id=adoption.team_id AND team.deleted_at IS NULL
-    LEFT JOIN team_members member ON member.team_id=adoption.team_id AND member.account_id=e.owner_user_id AND member.active
-    WHERE adoption.account_id=e.owner_user_id AND adoption.team_id=a.adopted_team_id
-      AND adoption.default_version=a.adopted_default_version
-      AND (team.owner_account=e.owner_user_id OR member.account_id IS NOT NULL)
-  ))
+  AND (a.adopted_team_id IS NULL OR paperboat.team_machine_bound_for(e.owner_user_id, a.adopted_team_id, m.id) AND EXISTS (
+    SELECT 1 FROM team_config_repositories connected
+    WHERE connected.team_id=a.adopted_team_id AND connected.external_repository_id=r.external_repository_id))
 FOR UPDATE OF a, m, e, u, r;
 
 -- name: GetEligibleMachineConfigAssignment :one
@@ -268,14 +207,9 @@ WHERE a.machine_id = sqlc.arg(machine_id) AND a.environment_id = sqlc.arg(enviro
   AND e.desired_state = 'active' AND e.revoked_at IS NULL
   AND u.status = 'active'
   AND r.state = 'active' AND r.disconnected_at IS NULL
-  AND (a.adopted_team_id IS NULL OR EXISTS (
-    SELECT 1 FROM team_config_default_adoptions adoption
-    JOIN teams team ON team.team_id=adoption.team_id AND team.deleted_at IS NULL
-    LEFT JOIN team_members member ON member.team_id=adoption.team_id AND member.account_id=e.owner_user_id AND member.active
-    WHERE adoption.account_id=e.owner_user_id AND adoption.team_id=a.adopted_team_id
-      AND adoption.default_version=a.adopted_default_version
-      AND (team.owner_account=e.owner_user_id OR member.account_id IS NOT NULL)
-  ))
+  AND (a.adopted_team_id IS NULL OR paperboat.team_machine_bound_for(e.owner_user_id, a.adopted_team_id, m.id) AND EXISTS (
+    SELECT 1 FROM team_config_repositories connected
+    WHERE connected.team_id=a.adopted_team_id AND connected.external_repository_id=r.external_repository_id))
 FOR UPDATE OF a, m, e, u, r;
 
 -- name: CreateControlConfigCredential :one
@@ -574,10 +508,10 @@ SELECT
   status.last_successful_at,
   status.machine_updated_at,
   status.observed_at,
-  -- Who chose the repository (team default adoption, then the stored source, then a recipe whose
+  -- Who chose the repository (the team, then the stored source, then a recipe whose
   -- [config] names it, as recipes.Service.ReadsRepository matches); empty without a live assignment.
   CASE WHEN assignment.id IS NULL OR assignment.revoked_at IS NOT NULL OR assignment.repository_id IS NULL THEN ''
-       WHEN assignment.adopted_team_id IS NOT NULL THEN 'team_default'
+       WHEN assignment.adopted_team_id IS NOT NULL THEN 'team'
        WHEN assignment.source = 'tag_rule' THEN 'tag_rule'
        WHEN EXISTS (SELECT 1 FROM recipe_machines recipe_machine
          JOIN recipes recipe ON recipe.id = recipe_machine.recipe_id AND recipe.revoked_at IS NULL
@@ -632,9 +566,12 @@ WHERE environment_id = sqlc.arg(environment_id) AND state = 'pending' AND revoke
 ORDER BY updated_at DESC LIMIT 1;
 
 -- name: RevokeExpiredControlHelperEnrollments :execrows
+-- An expired grant gives its operation key up: a caller that retries with the key (a machine setup or recovery left
+-- unfinished keeps one) is issued a new grant instead of being handed the dead one every time.
 UPDATE control_helper_enrollments
-SET state='revoked', revoked_at=sqlc.arg(now)
-WHERE environment_id=sqlc.arg(environment_id) AND state='pending' AND expires_at<=sqlc.arg(now) AND revoked_at IS NULL;
+SET state='revoked', revoked_at=coalesce(revoked_at, sqlc.arg(now)), operation_key=operation_key||':expired:'||id
+WHERE environment_id=sqlc.arg(environment_id) AND expires_at<=sqlc.arg(now)
+  AND (state='pending' AND revoked_at IS NULL OR state<>'consumed' AND operation_key=sqlc.arg(operation_key));
 
 -- name: RevokeUnboundAuthenticatedHostHelperEnrollment :one
 WITH revoked AS (
@@ -981,34 +918,6 @@ SELECT * FROM control_connector_generations
 WHERE environment_id = sqlc.arg(environment_id) AND connector_id = sqlc.arg(connector_id)
 FOR UPDATE;
 
--- name: ListControlRoutesForNode :many
-SELECT r.id AS route_id, r.desired_revision AS route_revision, r.environment_id, c.connector_id,
-       c.generation AS connector_generation, c.edge_node_id, r.kind, r.public_host,
-       r.target_host, r.target_port,
-       CASE
-         WHEN r.applied_revision = r.desired_revision
-          AND r.applied_node_id = c.edge_node_id
-          AND r.applied_generation = c.generation
-         THEN 'ready'::text
-         ELSE 'pending'::text
-       END AS preview_state,
-       CASE
-         WHEN r.applied_revision = r.desired_revision
-          AND r.applied_node_id = c.edge_node_id
-          AND r.applied_generation = c.generation
-         THEN ''::text
-         ELSE 'route_not_applied'::text
-       END AS preview_reason
-FROM control_routes r
-JOIN control_connector_generations c ON c.environment_id = r.environment_id AND c.connector_id = r.connector_id
-JOIN user_machines m ON m.id = c.machine_id AND m.environment_id = c.environment_id
-WHERE c.edge_node_id = sqlc.arg(edge_node_id)
-  AND r.kind <> 'runtime_https_wss'
-  AND r.desired_state IN ('attached','replacing')
-  AND c.state IN ('pending','admitted')
-  AND m.revoked_at IS NULL AND m.deleted_at IS NULL
-ORDER BY r.id;
-
 -- name: HeartbeatControlTunnelNode :one
 UPDATE control_tunnel_nodes
 SET state = CASE WHEN state = 'offline' THEN 'offline' WHEN sqlc.arg(draining)::boolean THEN 'draining' WHEN state = 'registered' AND sqlc.arg(ready)::boolean THEN 'ready' ELSE state END,
@@ -1024,22 +933,18 @@ WHERE control_tunnel_nodes.id = sqlc.arg(id) AND control_tunnel_nodes.process_ep
 RETURNING state, ready, drain_deadline, version;
 
 -- name: GetActiveControlUsageVerificationKey :one
-SELECT public_key FROM control_usage_verification_keys
-WHERE key_id = sqlc.arg(key_id) AND edge_node_id = sqlc.arg(edge_node_id)
-  AND revoked_at IS NULL AND not_before <= sqlc.arg(now) AND expires_at > sqlc.arg(now);
+-- replaces: an older key of the node is still valid past older_until.
+SELECT k.public_key, EXISTS (SELECT 1 FROM control_usage_verification_keys o WHERE o.edge_node_id = k.edge_node_id
+  AND o.revoked_at IS NULL AND o.not_before < k.not_before AND o.expires_at > sqlc.arg(older_until)::timestamptz) AS replaces
+FROM control_usage_verification_keys k
+WHERE k.key_id = sqlc.arg(key_id) AND k.edge_node_id = sqlc.arg(edge_node_id)
+  AND k.revoked_at IS NULL AND k.not_before <= sqlc.arg(now) AND k.expires_at > sqlc.arg(now);
 
--- name: CreateControlUsageVerificationKey :one
-INSERT INTO control_usage_verification_keys (key_id, edge_node_id, public_key, not_before, expires_at)
-VALUES (sqlc.arg(key_id), sqlc.arg(edge_node_id), sqlc.arg(public_key), sqlc.arg(not_before), sqlc.arg(expires_at))
-ON CONFLICT (key_id) DO NOTHING
-RETURNING *;
-
--- name: GetControlUsageVerificationKey :one
-SELECT * FROM control_usage_verification_keys WHERE key_id = $1;
-
--- name: RevokeControlUsageVerificationKey :execrows
-UPDATE control_usage_verification_keys SET revoked_at = coalesce(revoked_at, sqlc.arg(revoked_at))
-WHERE key_id = sqlc.arg(key_id) AND revoked_at IS NULL;
+-- name: EndOlderControlUsageVerificationKeys :exec
+UPDATE control_usage_verification_keys o SET expires_at = sqlc.arg(older_until)::timestamptz
+FROM control_usage_verification_keys k
+WHERE k.key_id = sqlc.arg(key_id) AND o.edge_node_id = k.edge_node_id
+  AND o.revoked_at IS NULL AND o.not_before < k.not_before AND o.expires_at > sqlc.arg(older_until)::timestamptz;
 
 -- name: ListStaleControlTunnelNodesForUpdate :many
 SELECT id, version FROM control_tunnel_nodes
@@ -1073,8 +978,12 @@ WHERE applied_node_id = sqlc.arg(edge_node_id) AND desired_state IN ('attached',
 -- runtime carrier's, exactly as the edge admitted it; the route id names the tunnel route. Only an
 -- edge process that serves tunnel endpoints is told.
 WITH valid_carrier AS MATERIALIZED (
- -- The edge's valid carriers in one pass; the account's edge eligibility runs once per account, not once per route.
- SELECT paperboat.runtime_carriers_valid(sqlc.arg(edge_node_id), sqlc.arg(edge_process_epoch), false)::text AS route_id
+ -- The valid carriers of the machines with a tunnel here, in one pass; the account's edge eligibility runs once per account,
+ -- not once per route.
+ SELECT paperboat.runtime_carriers_valid(sqlc.arg(edge_node_id), sqlc.arg(edge_process_epoch), false,
+  ARRAY(SELECT DISTINCT e.agent_machine_id FROM endpoint_edge_assignments x JOIN endpoints e ON e.id = x.endpoint_id
+   WHERE x.edge_node_id = sqlc.arg(edge_node_id) AND x.edge_process_epoch = sqlc.arg(edge_process_epoch)
+     AND x.desired = 'active'))::text AS route_id
 ), managed_account AS MATERIALIZED (
  SELECT DISTINCT t.account_id, t.owner_team_id FROM endpoint_edge_assignments x
  JOIN endpoints e ON e.id = x.endpoint_id JOIN tunnels t ON t.id = e.tunnel_id
@@ -1118,6 +1027,7 @@ SELECT ('epa_' || x.route_id)::text AS assignment_id,
        tr.protocol AS protocol,
        tr.public_tcp_listener_id AS public_tcp_listener_id,
        tr.public_tcp_port AS public_tcp_port,
+       (CASE WHEN tr.protocol IN ('tcp','udp') THEN COALESCE(t.entry_region, '') ELSE '' END)::text AS entry,
        tr.origin_scheme AS origin_scheme,
        tr.preserve_host AS preserve_host,
        tr.host_override AS host_override,
@@ -1132,7 +1042,7 @@ SELECT ('epa_' || x.route_id)::text AS assignment_id,
            FROM tunnel_domains AS d
            WHERE d.route_id = tr.id AND d.tunnel_id = tr.tunnel_id AND d.deleted_at IS NULL AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified')
              AND ((tr.protocol = 'tls' AND d.certificate_strategy = 'none' AND d.certificate_state = 'not_applicable' AND d.match_type = 'exact')
-               OR (tr.protocol <> 'tls' AND d.certificate_state = 'ready'))
+               OR (tr.protocol <> 'tls' AND paperboat.tunnel_domain_certificate_serves(d.certificate_state,d.certificate_reference,d.certificate_expires_at)))
              AND d.conflict_state = 'clear'
            UNION ALL
            -- The name an address change is moving to is served next to the old one until every edge confirms it
@@ -1142,11 +1052,12 @@ SELECT ('epa_' || x.route_id)::text AS assignment_id,
            WHERE h.tunnel_id = tr.tunnel_id AND h.kind = 'incoming' AND tr.protocol = 'http' AND tr.match_type = 'managed'
          ) AS b
        ), '[]'::jsonb)::text AS domain_bindings,
+       EXISTS(SELECT 1 FROM tunnel_leases l WHERE l.tunnel_id = t.id) AS temporary,
        'active' AS state,
        CASE WHEN x.observed_ready THEN 'ready' ELSE 'pending' END AS observed_state,
        tr.desired_state AS route_desired_state
 FROM endpoint_edge_assignments AS x
-JOIN endpoints AS e ON e.id = x.endpoint_id AND e.kind = 'tunnel' AND e.desired_state = 'active'
+JOIN endpoints AS e ON e.id = x.endpoint_id AND e.desired_state = 'active'
 JOIN tunnels AS t ON t.id = e.tunnel_id
 JOIN endpoint_routes AS er ON er.id = x.route_id
 JOIN tunnel_routes AS tr ON tr.id = er.tunnel_route_id AND tr.tunnel_id = t.id
@@ -1170,10 +1081,13 @@ LEFT JOIN LATERAL (
 WHERE x.edge_node_id = sqlc.arg(edge_node_id)
   AND x.edge_process_epoch = sqlc.arg(edge_process_epoch)
   AND x.desired = 'active'
+  AND (sqlc.narg(route_ids)::text[] IS NULL OR x.route_id = ANY(sqlc.narg(route_ids)::text[]))
   AND node.tunnel_endpoints_epoch = x.edge_process_epoch
   AND t.desired_state = 'active' AND t.deleted_at IS NULL
   AND (t.expires_at IS NULL OR t.expires_at > sqlc.arg(now))
   AND tr.desired_state = 'active' AND tr.deleted_at IS NULL AND tr.protocol IN ('http', 'tcp', 'udp', 'tls', 'private_tcp')
+  AND EXISTS (SELECT 1 FROM tunnel_has_name(t.id, COALESCE(tr.match_hostname, '*.' || tr.wildcard_suffix, substring(t.stable_endpoint from 9))))
+  AND tunnel_path_prefix_valid(tr.path_prefix)
   AND ra.route_id IN (SELECT route_id FROM valid_carrier)
   AND node.process_epoch = x.edge_process_epoch
   AND ((node.ready AND node.state = 'ready') OR (node.state = 'draining' AND node.drain_deadline > sqlc.arg(now)))
@@ -1263,22 +1177,6 @@ INSERT INTO control_routes (id, environment_id, connector_id, kind, public_host,
 VALUES (sqlc.arg(id), sqlc.arg(environment_id), sqlc.arg(connector_id), sqlc.arg(kind), sqlc.arg(public_host), sqlc.arg(target_host), sqlc.arg(target_port))
 RETURNING *;
 
--- name: ApplyControlRouteObservation :one
-UPDATE control_routes
-SET applied_revision = sqlc.arg(route_revision), applied_node_id = sqlc.arg(edge_node_id),
-    applied_generation = sqlc.arg(connector_generation), version = version + 1, updated_at = sqlc.arg(now)
-WHERE id = sqlc.arg(id) AND desired_revision = sqlc.arg(route_revision)
-  AND desired_state IN ('attached','replacing') AND applied_revision <= sqlc.arg(route_revision)
-  AND EXISTS (
-    SELECT 1 FROM control_connector_generations c
-    WHERE c.environment_id = control_routes.environment_id
-	  AND c.connector_id = control_routes.connector_id
-      AND c.edge_node_id = sqlc.arg(edge_node_id)
-      AND c.generation = sqlc.arg(connector_generation)
-      AND c.state IN ('pending','admitted')
-  )
-RETURNING *;
-
 -- name: ListDetachingControlRoutesForNode :many
 SELECT id, desired_revision FROM control_routes
 WHERE desired_state = 'detaching' AND applied_node_id = sqlc.arg(edge_node_id)
@@ -1312,24 +1210,6 @@ SET bytes = greatest(control_usage_counters.bytes, EXCLUDED.bytes),
     route_revision = CASE WHEN EXCLUDED.bytes >= control_usage_counters.bytes THEN EXCLUDED.route_revision ELSE control_usage_counters.route_revision END,
     observed_at = greatest(control_usage_counters.observed_at, EXCLUDED.observed_at)
 RETURNING *;
-
--- name: InsertControlUsageReceipt :one
-INSERT INTO control_usage_receipts
-  (authority_id, operation_id, edge_node_id, counter_epoch, environment_id, route_id, route_revision, direction,
-   observed_bytes, delta_bytes, interval_start, interval_end)
-VALUES
-  (sqlc.arg(authority_id), sqlc.arg(operation_id), sqlc.arg(edge_node_id), sqlc.arg(counter_epoch), sqlc.arg(environment_id), sqlc.arg(route_id),
-   sqlc.arg(route_revision), sqlc.arg(direction), sqlc.arg(observed_bytes), sqlc.arg(delta_bytes),
-   sqlc.arg(interval_start), sqlc.arg(interval_end))
-ON CONFLICT (operation_id) DO NOTHING
-RETURNING operation_id, edge_node_id, counter_epoch, environment_id, route_id, route_revision, direction, observed_bytes, delta_bytes, interval_start, interval_end, acknowledged_at, created_at, authority_id, workspace_id, disposition, actor_account_id;
-
--- name: GetControlUsageReceipt :one
-SELECT operation_id, edge_node_id, counter_epoch, environment_id, route_id, route_revision, direction, observed_bytes, delta_bytes, interval_start, interval_end, acknowledged_at, created_at, authority_id, workspace_id, disposition, actor_account_id FROM control_usage_receipts WHERE operation_id = $1;
-
--- name: AcknowledgeControlUsageReceipt :execrows
-UPDATE control_usage_receipts SET acknowledged_at = coalesce(acknowledged_at, sqlc.arg(now))
-WHERE operation_id = sqlc.arg(operation_id);
 
 -- name: GetOwnedControlConfigConflictContext :one
 SELECT assignment.id AS assignment_id,

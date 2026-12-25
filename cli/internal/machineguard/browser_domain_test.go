@@ -10,27 +10,20 @@ import (
 )
 
 func TestProtectedBrowserDomainSelectionValidation(t *testing.T) {
-	owner := "1000"
-	if !validBrowserDomainOwner(owner) {
-		owner = "S-1-5-21-1-2-3-1000"
-	}
+	owner, _ := testOwners()
 	for _, domain := range []string{"com", "co.uk", "github.io", "*.mynet.xyz", "Mynet.xyz"} {
-		data, _ := json.Marshal(browserDomains{Schema: browserDomainSchema, Owners: map[string]string{owner: domain}})
+		data, _ := json.Marshal(browserDomains{Schema: browserDomainSchema, Private: map[string]map[string]*privateProof{owner: {domain: {}}}})
 		if _, err := decodeBrowserDomains(data); err == nil {
 			t.Fatalf("accepted unsafe protected domain %q", domain)
 		}
 	}
-	shadowed, _ := json.Marshal(browserDomains{Schema: browserDomainSchema, Default: testBrowserDomain, Owners: map[string]string{owner: testBrowserDomain}})
-	if _, err := decodeBrowserDomains(shadowed); err == nil {
-		t.Fatal("accepted an owner selection equal to the deployment default")
-	}
-	for _, data := range []string{`{}`, `{"schema":"other","owners":{}}`, `{"schema":"paperboat.browser-domains/v1","owners":{"foreign owner":"mynet.xyz"}}`, `{"schema":"paperboat.browser-domains/v1","owners":null}`} {
+	for _, data := range []string{`{}`, `{"schema":"other"}`, `{"schema":"paperboat.browser-domains/v1","private":{"foreign owner":{"mynet.xyz":{}}}}`, `{"schema":"paperboat.browser-domains/v1","private":{"` + owner + `":{"mynet.xyz":null}}}`, `{"schema":"paperboat.browser-domains/v1","default":"com"}`} {
 		if _, err := decodeBrowserDomains([]byte(data)); err == nil {
 			t.Fatalf("accepted malformed selection %s", data)
 		}
 	}
-	data, _ := json.Marshal(browserDomains{Schema: browserDomainSchema, Owners: map[string]string{owner: "mynet.xyz"}})
-	if got, err := decodeBrowserDomains(data); err != nil || got.Owners[owner] != "mynet.xyz" {
+	data, _ := json.Marshal(browserDomains{Schema: browserDomainSchema, Private: map[string]map[string]*privateProof{owner: {"mynet.xyz": {}}}})
+	if got, err := decodeBrowserDomains(data); err != nil || got.Private[owner]["mynet.xyz"] == nil {
 		t.Fatalf("valid selection: %+v %v", got, err)
 	}
 }

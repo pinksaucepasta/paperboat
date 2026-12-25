@@ -5,10 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 	"net/http"
+	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 type PasswordVaultHead = vaultprotocol.PasswordVaultHead
@@ -69,30 +70,65 @@ func DecodePasswordVaultHead(s PasswordVaultHead) (environmente2ee.VaultHead, []
 	return head, raw, nil
 }
 
+// GetPasswordVault returns the account's vault; before one exists the error is a 404 APIError.
 func (c *Client) GetPasswordVault(ctx context.Context) (PasswordVaultHead, error) {
-	return c.passwordVaultRequest(ctx, http.MethodGet, nil)
+	var state struct {
+		Vault *PasswordVaultHead `json:"vault"`
+	}
+	if err := c.passwordVaultRequest(ctx, http.MethodGet, nil, &state); err != nil {
+		return PasswordVaultHead{}, err
+	}
+	if state.Vault == nil {
+		return PasswordVaultHead{}, &APIError{Status: http.StatusNotFound, Code: "not_found", Message: "ENV credential vault has not been initialized."}
+	}
+	return checkedPasswordVault(*state.Vault)
 }
 
 func (c *Client) PutPasswordVault(ctx context.Context, raw []byte) (PasswordVaultHead, error) {
 	if len(raw) == 0 || len(raw) > environmente2ee.MaximumVaultBytes {
 		return PasswordVaultHead{}, errors.New("invalid ENV vault envelope size")
 	}
-	return c.passwordVaultRequest(ctx, http.MethodPut, struct {
+	var state PasswordVaultHead
+	if err := c.passwordVaultRequest(ctx, http.MethodPut, struct {
 		Envelope string `json:"envelope"`
-	}{base64.RawURLEncoding.EncodeToString(raw)})
+	}{base64.RawURLEncoding.EncodeToString(raw)}, &state); err != nil {
+		return PasswordVaultHead{}, err
+	}
+	return checkedPasswordVault(state)
 }
 
-func (c *Client) passwordVaultRequest(ctx context.Context, method string, body any) (PasswordVaultHead, error) {
-	var state PasswordVaultHead
+func (c *Client) passwordVaultRequest(ctx context.Context, method string, body, state any) error {
 	var headers http.Header
-	if err := c.doRequestMeta(ctx, method, "/v1/environment-vault", body, &state, environmentNoStoreRequestHeaders(nil), true, &headers); err != nil {
-		return PasswordVaultHead{}, err
+	if err := c.doRequestMeta(ctx, method, "/v1/environment-vault", body, state, environmentNoStoreRequestHeaders(nil), true, &headers); err != nil {
+		return err
 	}
-	if err := validateEnvironmentNoStore(headers); err != nil {
-		return PasswordVaultHead{}, err
-	}
+	return validateEnvironmentNoStore(headers)
+}
+
+func checkedPasswordVault(state PasswordVaultHead) (PasswordVaultHead, error) {
 	if _, _, err := DecodePasswordVaultHead(state); err != nil {
 		return PasswordVaultHead{}, err
 	}
 	return state, nil
+}
+
+func environmentNoStoreRequestHeaders(headers http.Header) http.Header {
+	if headers == nil {
+		headers = make(http.Header)
+	} else {
+		headers = headers.Clone()
+	}
+	headers.Set("Accept-Encoding", "identity")
+	headers.Set("Cache-Control", "no-store")
+	headers.Set("Pragma", "no-cache")
+	return headers
+}
+
+func validateEnvironmentNoStore(headers http.Header) error {
+	for _, directive := range strings.Split(strings.ToLower(headers.Get("Cache-Control")), ",") {
+		if strings.TrimSpace(directive) == "no-store" {
+			return nil
+		}
+	}
+	return errors.New("paperboat-server returned cacheable ENV data")
 }

@@ -122,7 +122,7 @@ func TestCarrierThatBreaksRightAfterReadyIsLogged(t *testing.T) {
 			s.servePeer(&peerConn{
 				stream: breaksAfterReady{input: bytes.NewReader(auth.Bytes()), broke: func() { cancel(c.cause) }},
 				ctx:    ctx, cancel: func() { cancel(nil) }, tlsState: tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert.Leaf}},
-				rate: newBudget(carrierBytesPerSecond), out: newSendQueue(), control: make(chan []byte, 8),
+				rate: newBudget(carrierBytesPerSecond), out: newSendQueue(), control: make(chan controlFrame, 8),
 			})
 			lines := failures()
 			if len(lines) != c.lines {

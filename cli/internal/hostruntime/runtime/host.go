@@ -24,7 +24,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 	"github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
-	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/bandwidth"
@@ -39,7 +38,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/inspectorapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/operation"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/process"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
@@ -50,6 +48,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
 	hosttelemetry "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/telemetry"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
@@ -89,15 +88,17 @@ type HostDependencies struct {
 	AuthorizationService      Service
 	Listener                  ListenerFactory
 	// NetworkMonitor watches the platform network and records its changes.
-	NetworkMonitor       Service
-	PreviewRoutesChanged func()
-	PreviewDispatcher    server.PreviewDispatcher
+	NetworkMonitor     Service
+	LeaseRoutesChanged func()
+	PrivateTCPAccess   http.Handler
 	// CreateTunnel creates a tunnel with this machine's proof, for the web console (nil: not served).
 	CreateTunnel              server.TunnelCreator
-	PreviewRecovery           Service
-	PreviewOwnerSessions      *preview.OwnerSessionLeaseManager
+	LeaseRecovery             Service
+	LeaseOwnerSessions        *tunnellease.OwnerSessionLeaseManager
 	RuntimeObservationService Service
 	RuntimeAttachmentService  Service
+	// Retire is called once when the next worker took over, before this one finishes its accepted work.
+	Retire func(context.Context)
 	// EngineTunnels serves the machine's tunnels on its runtime carriers (PLAN 3a step 4).
 	EngineTunnels          Service
 	ManagedEnvironment     envinject.EnvironmentSource
@@ -128,14 +129,6 @@ type HostDependencies struct {
 	RecordingControl func(session.Service, execprocess.Service) (*recordingcontrol.Controller, error)
 }
 
-func previewPrivateTCPAccessHandler(value any) http.Handler {
-	provider, ok := value.(interface{ PrivateTCPAccess() http.Handler })
-	if !ok {
-		return nil
-	}
-	return provider.PrivateTCPAccess()
-}
-
 type Host struct {
 	// nativePeer is the machine's peer connection when this worker holds it (nil with a dispatch carrier).
 	nativePeer          interface{ Quiesce(context.Context) error }
@@ -156,6 +149,7 @@ type Host struct {
 	updateGate          hostdproto.UpdateGateHandler
 	terminals           interface{ DrainBrowserTerminals(context.Context) error }
 	localProxy          interface{ StopAccepting(context.Context) error }
+	retire              func(context.Context)
 }
 
 func (h *Host) UpdateGate() hostdproto.UpdateGateHandler {
@@ -349,9 +343,9 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 			return nil, err
 		}
 	}
-	var openFileLists func(context.Context, []terminaldetails.SealedList) ([]terminaldetails.FileList, error)
+	lists := fileLists{held: transferService.HeldFiles}
 	if stored, ok := storedControl.(*storedFileControl); ok {
-		openFileLists = stored.openFileLists
+		lists.sealed = stored.openFileLists
 	}
 	var recordingControl *recordingcontrol.Controller
 	var recordingDecisions server.RecordingControl
@@ -374,7 +368,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 		FileTransfers: transferService, Exec: executions,
 		SSH: dependencies.ManagedSSH, Capabilities: dependencies.Capabilities,
 		Inspector: browserInspector(dependencies.Inspector),
-		InboxPath: config.InboxPath, Grants: dependencies.Authorizer, OpenFileLists: openFileLists,
+		InboxPath: config.InboxPath, SendInboxFile: sendInboxFile, Grants: dependencies.Authorizer, OpenFileLists: lists.open,
 	})
 	if err != nil {
 		return nil, err
@@ -397,11 +391,11 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 	var nativeTransferHandler http.Handler = transferHandler
 	var inboxHandler http.Handler
 	if config.InboxPath != nil {
-		inboxConfig := server.InboxHandlerConfig{Authorizer: dependencies.Authorizer, MachineID: config.MachineID, InboxPath: config.InboxPath, Transfers: transferService, Capabilities: dependencies.Capabilities}
+		inboxConfig := server.InboxHandlerConfig{Authorizer: dependencies.Authorizer, MachineID: config.MachineID, InboxPath: config.InboxPath, Transfers: transferService, Capabilities: dependencies.Capabilities, Archive: dispatcher.InboxArchive}
 		if inboxHandler, err = server.NewInboxHandler(inboxConfig); err != nil {
 			return nil, err
 		}
-		inboxConfig.Native = true
+		inboxConfig.Native, inboxConfig.Send = true, dispatcher.SendInboxFile
 		nativeInboxHandler, err := server.NewInboxHandler(inboxConfig)
 		if err != nil {
 			return nil, err
@@ -511,8 +505,8 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 			return header.OperationID, nil
 		}
 		if dispatchConfig.SSHTarget == nil && dependencies.ManagedSSH != nil {
-			dispatchConfig.SSHTarget = func(context.Context) (managedssh.HostTarget, error) {
-				target, ok := dependencies.ManagedSSH.Target()
+			dispatchConfig.SSHTarget = func(ctx context.Context) (managedssh.HostTarget, error) {
+				target, ok := dependencies.ManagedSSH.AwaitTarget(ctx)
 				if !ok {
 					return target, managedssh.ErrSSHHostStale
 				}
@@ -557,9 +551,9 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 		mux.Handle(server.NativeDispatchPath, nativeDispatch)
 	}
 
-	if dependencies.PreviewOwnerSessions != nil && dependencies.LocalControlToken != "" {
-		mux.Handle("/v1/preview-owner-sessions", dependencies.PreviewOwnerSessions)
-		mux.Handle("/v1/preview-owner-sessions/", dependencies.PreviewOwnerSessions)
+	if dependencies.LeaseOwnerSessions != nil && dependencies.LocalControlToken != "" {
+		mux.Handle("/v1/tunnel-owner-sessions", dependencies.LeaseOwnerSessions)
+		mux.Handle("/v1/tunnel-owner-sessions/", dependencies.LeaseOwnerSessions)
 	}
 	if source, ok := dependencies.ManagedEnvironment.(ownerShellEnvironment); ok {
 		if handler := newShellEnvironmentHandler(source, dependencies.LocalControlToken); handler != nil {
@@ -571,7 +565,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 	if dependencies.Inspector != nil && dependencies.LocalControlToken != "" {
 		mux.Handle("/v1/inspector/", dependencies.Inspector)
 	}
-	if handler := previewPrivateTCPAccessHandler(dependencies.PreviewDispatcher); handler != nil {
+	if handler := dependencies.PrivateTCPAccess; handler != nil {
 		mux.Handle("/v1/private-tcp-access", handler)
 		mux.Handle("/v1/private-tcp-access/", handler)
 	}
@@ -592,13 +586,6 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 	}
 	mux.Handle("/v1/local-file-transfers", localTransferHandler)
 	mux.Handle("/v1/local-file-transfers/", localTransferHandler)
-	if dependencies.PreviewDispatcher != nil {
-		previewDispatchHandler, dispatchErr := server.NewPreviewDispatchHandler(server.PreviewDispatchHandlerConfig{Authorizer: dependencies.Authorizer, Dispatcher: dependencies.PreviewDispatcher, MachineID: config.MachineID, Capabilities: dependencies.Capabilities})
-		if dispatchErr != nil {
-			return nil, dispatchErr
-		}
-		mux.Handle("/v1/preview-launches", adoptSupportReference(previewDispatchHandler))
-	}
 	if dependencies.CreateTunnel != nil {
 		tunnelCreateHandler, createErr := server.NewTunnelCreateHandler(server.TunnelCreateHandlerConfig{Authorizer: dependencies.Authorizer, MachineID: config.MachineID, Create: dependencies.CreateTunnel})
 		if createErr != nil {
@@ -671,15 +658,15 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 	if dependencies.ManagedSSHService != nil {
 		// Managed SSH is an independently selectable incoming capability. An
 		// unavailable target authority must fail SSH closed without taking the
-		// terminal, file-transfer, or preview services down with it. Its Start only launches its loop, so it
+		// terminal, file-transfer, or temporary tunnel services down with it. Its Start only launches its loop, so it
 		// is local: behind the Remote ones it would publish host keys and report ssh.v1 late after a restart.
 		stableComponents = append(stableComponents, stablehostd.Component{Name: "managed_ssh_authority", Required: false, Service: dependencies.ManagedSSHService})
 	}
 	// Components that ask the control plane while they start are Remote: their Start waits out request timeouts when
 	// Paperboat is unreachable (35 s after a restart in an outage), so they start after hostd's Start returned and the
 	// host serves exec, terminals and files from its cached state, and reports ready, meanwhile (offline until revoked).
-	if dependencies.PreviewRecovery != nil {
-		stableComponents = append(stableComponents, stablehostd.Component{Name: "preview_recovery", Required: false, Retry: true, Remote: true, Service: dependencies.PreviewRecovery})
+	if dependencies.LeaseRecovery != nil {
+		stableComponents = append(stableComponents, stablehostd.Component{Name: "lease_recovery", Required: false, Retry: true, Remote: true, Service: dependencies.LeaseRecovery})
 	}
 	if dependencies.RuntimeObservationService != nil {
 		// Presence is a stable host responsibility. The replaceable worker
@@ -736,8 +723,9 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 	}
 	host.managedSSHSelection, _ = dependencies.ManagedSSHService.(interface{ Disable(context.Context) error })
 	host.terminals, _ = dependencies.RuntimeAttachmentService.(interface{ DrainBrowserTerminals(context.Context) error })
-	host.localProxy, _ = dependencies.PreviewRecovery.(interface{ StopAccepting(context.Context) error })
-	host.updateGate, err = newStandaloneUpdateGate(standaloneUpdateGateConfig{MachineID: config.MachineID, StatePath: filepath.Join(config.Runtime.StateRoot, "updates", "standalone-deployment-gate.json"), Health: mux, BeginUpdate: host.beginTransferUpdate, EndUpdate: host.endTransferUpdate})
+	host.retire = dependencies.Retire
+	host.localProxy, _ = dependencies.LeaseRecovery.(interface{ StopAccepting(context.Context) error })
+	host.updateGate, err = newStandaloneUpdateGate(standaloneUpdateGateConfig{MachineID: config.MachineID, StatePath: filepath.Join(config.Runtime.StateRoot, "updates", "standalone-deployment-gate.json"), Health: mux})
 	if err != nil {
 		return nil, errors.Join(ErrHostInvalid, err)
 	}
@@ -832,20 +820,6 @@ func (h *Host) WorkloadStatus() hostdproto.WorkloadStatus {
 		protected += h.transfers.ActiveCount()
 	}
 	return hostdproto.WorkloadStatus{Protected: protected}
-}
-
-func (h *Host) beginTransferUpdate(ctx context.Context, transactionID string) error {
-	if h == nil || h.transfers == nil {
-		return ErrHostInvalid
-	}
-	return h.transfers.BeginUpdate(ctx, transactionID)
-}
-
-func (h *Host) endTransferUpdate(transactionID string) error {
-	if h == nil || h.transfers == nil {
-		return ErrHostInvalid
-	}
-	return h.transfers.EndUpdate(transactionID)
 }
 
 func writeAgentToken(path string, random io.Reader) (string, error) {
@@ -980,9 +954,12 @@ func (h *Host) BindControlPlane(ctx context.Context) error { return h.http.Bind(
 // DrainLocal stops accepting on the loopback listener and waits, until ctx
 // ends, for in-flight local requests and, each up to runtimewire.DrainLimit,
 // the file transfers its native streams carry and the browser terminals and
-// open streams (previews) its runtime carriers hold. A retiring worker generation calls it before
+// open streams (temporary tunnels) its runtime carriers hold. A retiring worker generation calls it before
 // Shutdown while the next generation already serves the same socket.
 func (h *Host) DrainLocal(ctx context.Context) error {
+	if h.retire != nil {
+		h.retire(ctx)
+	}
 	var proxyErr error
 	if h.localProxy != nil { // the next generation takes the browser proxy's port and system setting over
 		proxyErr = h.localProxy.StopAccepting(ctx)

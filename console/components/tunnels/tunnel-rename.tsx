@@ -3,12 +3,13 @@
 import { CheckIcon, CircleNotchIcon, PencilSimpleIcon, XIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { patchTunnel, type Tunnel } from "@/lib/tunnels"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
+import { PageTitle } from "@/components/page-main"
 
 /** The server's rule (tunnelv1 validateTunnelName): 1–63 of letters, digits, ".", "_", "-", not starting with punctuation. */
 const namePattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/
@@ -50,18 +51,19 @@ const inPlace =
   "h-auto rounded-none border-0 border-b border-dashed border-border bg-transparent px-0 shadow-none focus-visible:border-ring focus-visible:ring-0 dark:bg-transparent"
 
 /** The tunnel's name on its page, edited in place (DESIGN.md: hovering shows a pencil). */
-export function TunnelTitle({ tunnel }: { tunnel: Tunnel }) {
+export function TunnelTitle({ tunnel, dot }: { tunnel: Tunnel; dot?: React.ReactNode }) {
   const [editing, setEditing] = useShellState("tunnels/tunnel-rename.tsx:editing", false)
   if (editing) return <TitleEditor tunnel={tunnel} onDone={() => setEditing(false)} />
   return (
-    <div className="group/title flex min-w-0 items-center gap-1">
-      <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{tunnel.name}</h1>
+    <div className="group/title flex min-w-0 items-center gap-2">
+      <PageTitle>{tunnel.name}</PageTitle>
+      {dot}
       <Button
         variant="ghost"
-        size="icon-sm"
+        size="icon-lg"
         aria-label="Rename"
         onClick={() => setEditing(true)}
-        className="text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 pointer-coarse:opacity-100 focus-visible:opacity-100"
+        className="text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
       >
         <PencilSimpleIcon className="size-4" />
       </Button>
@@ -92,13 +94,13 @@ function TitleEditor({ tunnel, onDone }: { tunnel: Tunnel; onDone: () => void })
           autoComplete="off"
           spellCheck={false}
         />
-        <Button type="submit" variant="ghost" size="icon-sm" aria-label="Save" disabled={edit.save.isPending}>
+        <Button type="submit" variant="ghost" size="icon-lg" aria-label="Save" disabled={edit.save.isPending}>
           {edit.save.isPending ? <CircleNotchIcon className="size-4 animate-spin" /> : <CheckIcon className="size-4" />}
         </Button>
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
+          size="icon-lg"
           aria-label="Cancel"
           onClick={onDone}
           disabled={edit.save.isPending}

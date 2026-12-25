@@ -22,6 +22,11 @@ Use the existing `publish`, `refresh`, `refresh-targets`, `promote`, `pause`, `q
 root chain and the online key without changing repository metadata. No local
 signing-state file, Keychain item or separate metadata repository is required.
 
+Kept versions: `add-selfhost -channel stable` also signs `versions/<version>.json`, one small file (`release.json` of the
+`selfhost-<version>` release, written by `version-file`) that names every asset of that release with its sha256: pb for every
+platform, the two pbh packages and the phone app. An entry is never changed or removed, so any stable version can be installed
+again. `publish-tuf-origin.sh` refuses a list that drops one; signing warns when the list reaches 80 % of what clients read.
+
 Release channels: `publish` and `add-selfhost` take `-channel stable|next` (default stable). next signs a release as
 `next/<asset>` and `next/selfhost/…` targets in the same targets role, signed by the same online key, as soon as it is
 released; stable signs today's names only after the fleet is deployed and drops the next targets it caught up with. A next

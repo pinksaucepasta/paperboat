@@ -47,8 +47,8 @@ func openFixture(t *testing.T) fixture {
 	f := fixture{store: store, owner: "at_owner_" + suffix, member: "at_member_" + suffix, other: "at_other_" + suffix}
 	f.team = workspace.Scope{ID: "at-" + suffix, TeamID: "at-" + suffix}
 	for _, user := range []string{f.owner, f.member, f.other} {
-		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.users(id,workos_subject,primary_email,status)
-VALUES($1,$2,$3,'active')`, user, "workos_"+user, user+"@example.test"); err != nil {
+		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.users(id,workos_subject,primary_email,status,display_name)
+VALUES($1,$2,$3,'active',$4)`, user, "workos_"+user, user+"@example.test", "Name of "+user); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -81,7 +81,7 @@ func TestAPITokenLifecycle(t *testing.T) {
 	if err := f.store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.api_token_scope_rules WHERE token_id=$1 AND target_kind='all_machines' AND action='exec'`, token.ID).Scan(&rules); err != nil || rules != 1 {
 		t.Fatalf("scope rows %d %v", rules, err)
 	}
-	if token.CreatedBy != "user:"+f.member+"@example.test" || token.Workspace != f.team || len(token.Scope) != 1 {
+	if token.CreatedBy != "user:"+f.member+"@example.test" || token.CreatedByName != "Name of "+f.member || token.Workspace != f.team || len(token.Scope) != 1 {
 		t.Fatalf("token = %+v", token)
 	}
 	if d := token.ExpiresAt.Sub(token.CreatedAt); d != 90*24*time.Hour {
@@ -244,6 +244,16 @@ func TestAPITokenAuthenticateRejectsExpiredAndInactive(t *testing.T) {
 	}
 	if _, err := s.Authenticate(ctx, expiredSecret); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("expired: %v", err)
+	}
+	// Its name is free again, and it stays in the list as ended.
+	if _, _, err := s.Create(ctx, f.member, f.team, CreateInput{Name: "expired"}, ""); err != nil {
+		t.Fatalf("name of an expired token: %v", err)
+	}
+	if ended, err := s.List(ctx, f.member, f.team, StateEnded, 0, ""); err != nil || len(ended.Items) != 1 || ended.Items[0].ID != expired.ID {
+		t.Fatalf("ended tokens %+v %v", ended, err)
+	}
+	if _, _, err := s.Create(ctx, f.member, f.team, CreateInput{Name: "expired"}, ""); !errors.Is(err, ErrNameTaken) {
+		t.Fatalf("name of a live token: %v", err)
 	}
 	_, secret, err := s.Create(ctx, f.member, f.team, CreateInput{Name: "live"}, "")
 	if err != nil {

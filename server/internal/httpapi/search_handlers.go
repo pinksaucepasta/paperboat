@@ -37,9 +37,9 @@ const (
 type searchItem struct {
 	ID        string     `json:"id"`
 	Name      string     `json:"name"`
-	Detail    string     `json:"detail,omitempty"`     // a terminal's machine, a preview's target, a member's email, …
-	MachineID string     `json:"machine_id,omitempty"` // the machine a terminal, preview, tunnel or port name is on
-	Address   string     `json:"address,omitempty"`    // what a person copies: a machine's IP, a preview's or tunnel's URL, a port name's host
+	Detail    string     `json:"detail,omitempty"`     // a terminal's machine, a temporary tunnel's target, a member's email, …
+	MachineID string     `json:"machine_id,omitempty"` // the machine a terminal, temporary tunnel, tunnel or port name is on
+	Address   string     `json:"address,omitempty"`    // what a person copies: a machine's IP, a temporary tunnel's or tunnel's URL, a port name's host
 	Online    *bool      `json:"online,omitempty"`     // machines
 	At        *time.Time `json:"at,omitempty"`         // when a recording started
 }
@@ -84,16 +84,6 @@ func searchSources(opts Options) []searchSource {
 		return searchItems(list, func(t usermachines.SharedTerminalSession) searchItem {
 			return searchItem{ID: t.ID, Name: t.Name, Detail: t.Target.Name, MachineID: t.Target.MachineID}
 		}), err
-	})
-	add(opts.PreviewLeases != nil, "preview", func(ctx context.Context, s searchQuery) ([]searchItem, error) {
-		p, _ := principalFromContext(ctx)
-		ctx = workspace.WithInventoryFilters(ctx, workspace.InventoryFilters{Q: s.q, State: "active"})
-		page, err := opts.PreviewLeases.List(ctx, tunnelRequestContext(p, s.r), "", s.limit+1)
-		out := []searchItem{}
-		for _, v := range page.Items {
-			out = append(out, searchItem{ID: v.ID, Name: hostOf(v.Endpoint), Detail: v.Target.Address, MachineID: v.OwnerMachineID, Address: v.Endpoint})
-		}
-		return out, err
 	})
 	add(opts.Tunnels != nil, "tunnel", func(ctx context.Context, s searchQuery) ([]searchItem, error) {
 		p, _ := principalFromContext(ctx)

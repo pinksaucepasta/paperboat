@@ -27,7 +27,6 @@ const (
 	MaxOffline     = 30 * 24 * time.Hour
 	MinLifetime    = 5 * time.Minute
 	MaxLifetime    = 365 * 24 * time.Hour
-	MaxTTL         = 24 * time.Hour
 )
 
 // Recipe is the canonical form: defaults filled, durations as written ("30m", "7d"). The tags are the
@@ -42,7 +41,6 @@ type Recipe struct {
 	MachineLifetime    string              `json:"machine_lifetime,omitempty" ref:"durationLifetime" doc:"How long after pairing a machine is removed, online or not; never when left out." examples:"[\"8h\", \"7d\"]"`
 	Env                *Env                `json:"env,omitempty" doc:"The ENV vaults machines paired from this recipe read." examples:"[{\"vaults\": [\"canary-env\"]}]"`
 	Config             *Config             `json:"config,omitempty" doc:"The config sync repository these machines pull; a machine with this section only pulls, never pushes." examples:"[{\"repository\": \"dotfiles\"}]"`
-	Preview            []Preview           `json:"preview,omitempty" maxItems:"16" doc:"Previews opened on each machine when it pairs." examples:"[[{\"port\": 3000, \"ttl\": \"2h\"}]]"`
 	Tunnel             []Tunnel            `json:"tunnel,omitempty" maxItems:"16" doc:"Tunnels opened on each machine when it pairs." examples:"[[{\"port\": 8123, \"private\": true}]]"`
 	Services           []Service           `json:"services,omitempty" maxItems:"16" doc:"Services each machine publishes when it pairs: one of its ports, a LAN host or a LAN range reached through it." examples:"[[{\"target\": \"192.168.1.10\", \"name\": \"nas\", \"ports\": \"22,443\"}]]"`
 	ExitNode           bool                `json:"exit_node,omitempty" doc:"Whether each machine is offered as an exit node when it pairs; policy decides who may use it." examples:"[true]"`
@@ -57,23 +55,15 @@ type Config struct {
 	Repository string `json:"repository" required:"true" minLength:"1" maxLength:"253" doc:"The name of a config sync repository of this workspace." examples:"[\"dotfiles\"]"`
 }
 
-type Preview struct {
-	Port       int    `json:"port" required:"true" minimum:"1" maximum:"65535" doc:"The local port to open a preview for." examples:"[3000, 8080]"`
-	Private    bool   `json:"private,omitempty" doc:"Whether only members signed in to Paperboat can open the preview." examples:"[true]"`
-	Team       bool   `json:"team,omitempty" doc:"Whether only members of the workspace's team can open the preview." examples:"[true]"`
-	TTL        string `json:"ttl" ref:"durationTTL" default:"\"1h\"" doc:"How long the preview stays open." examples:"[\"30m\", \"2h\"]"`
-	Domain     string `json:"domain,omitempty" minLength:"1" maxLength:"253" doc:"A custom domain of this workspace to serve the preview on." examples:"[\"preview.example.test\"]"`
-	HostHeader string `json:"host_header,omitempty" minLength:"1" maxLength:"253" doc:"The Host header sent to the local server, for servers that check it." examples:"[\"localhost:3000\"]"`
-}
-
 type Tunnel struct {
-	Name    string `json:"name,omitempty" pattern:"^[a-z0-9][a-z0-9-]{0,62}$" doc:"The tunnel's name: lowercase letters, digits and -, up to 63 characters." examples:"[\"dashboard\"]"`
-	Port    int    `json:"port,omitempty" minimum:"1" maximum:"65535" doc:"The local port to open a tunnel to; a tunnel has port or from, not both." examples:"[8123]"`
-	From    string `json:"from,omitempty" minLength:"1" maxLength:"253" doc:"A local address to open a tunnel to, like http://localhost:8123, instead of a port; a tunnel has port or from, not both." examples:"[\"http://localhost:8123\"]"`
-	Private bool   `json:"private,omitempty" doc:"Whether only members signed in to Paperboat can reach the tunnel." examples:"[true]"`
-	Team    bool   `json:"team,omitempty" doc:"Whether only members of the workspace's team can reach the tunnel." examples:"[true]"`
-	TTL     string `json:"ttl,omitempty" ref:"durationTunnel" doc:"How long the tunnel stays open; until the machine is removed when left out." examples:"[\"2h\", \"7d\"]"`
-	Domain  string `json:"domain,omitempty" minLength:"1" maxLength:"253" doc:"A custom domain of this workspace to serve the tunnel on." examples:"[\"tunnel.example.test\"]"`
+	Name       string `json:"name,omitempty" pattern:"^[a-z0-9][a-z0-9-]{0,62}$" doc:"The tunnel's name: lowercase letters, digits and -, up to 63 characters." examples:"[\"dashboard\"]"`
+	Port       int    `json:"port,omitempty" minimum:"1" maximum:"65535" doc:"The local port to open a tunnel to; a tunnel has port or from, not both." examples:"[8123]"`
+	From       string `json:"from,omitempty" minLength:"1" maxLength:"253" doc:"A local address to open a tunnel to, like http://localhost:8123, instead of a port; a tunnel has port or from, not both." examples:"[\"http://localhost:8123\"]"`
+	Private    bool   `json:"private,omitempty" doc:"Whether only members signed in to Paperboat can reach the tunnel." examples:"[true]"`
+	Team       bool   `json:"team,omitempty" doc:"Whether only members of the workspace's team can reach the tunnel." examples:"[true]"`
+	TTL        string `json:"ttl,omitempty" ref:"durationTunnel" doc:"How long the tunnel stays open; until the machine is removed when left out." examples:"[\"2h\", \"7d\"]"`
+	Domain     string `json:"domain,omitempty" minLength:"1" maxLength:"253" doc:"A custom domain of this workspace to serve the tunnel on." examples:"[\"tunnel.example.test\"]"`
+	HostHeader string `json:"host_header,omitempty" minLength:"1" maxLength:"253" doc:"The Host header sent to the local server, for servers that check it." examples:"[\"localhost:3000\"]"`
 }
 
 // Service is published from the pairing machine: target is a port, an IP address, a DNS name or a CIDR, as in

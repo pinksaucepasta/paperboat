@@ -7,9 +7,11 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"unicode/utf8"
+
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
-const MaximumVaultScopeBytes = MaximumScopeBytes + 2048
+const MaximumVaultScopeBytes = vaultprotocol.MaximumScopeEnvelopeBytes
 
 // VaultScopeClaims identifies the complete personal/team value set. Machine
 // overrides use the personal key; no scope key is ever delivered to a host.

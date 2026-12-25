@@ -25,7 +25,7 @@ func actionContext(cobraCommand *cobra.Command, args []string) *command.Context 
 		}
 	})
 	set.Bool("duration-set", cobraCommand.Flags().Changed("duration"), "")
-	_ = set.Parse(args)
+	_ = set.Parse(append([]string{"--"}, args...)) // cobra has read the flags: a file named "--server=x" is a file
 	result := command.NewContext(set, cobraCommand.InOrStdin())
 	result.Context = cobraCommand.Context()
 	result.Writer = cobraCommand.OutOrStdout()

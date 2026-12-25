@@ -14,9 +14,10 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmentmanager"
-	"github.com/pinksaucepasta/paperboat/cli/internal/prompt"
 	"github.com/pinksaucepasta/paperboat/shared/envname"
+	"github.com/pinksaucepasta/paperboat/shared/prompt"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
@@ -408,12 +409,12 @@ func readEnvironmentVariableValueFile(command *cobra.Command, valueStdin bool, v
 		Placeholder: "value",
 		Stdin:       file,
 		Output:      command.ErrOrStderr(),
-		MaxBytes:    api.MaximumEnvironmentVariableValueBytes,
+		MaxBytes:    environmente2ee.MaximumValueBytes,
 	})
 }
 
 func readBoundedEnvironmentVariableStdin(input io.Reader) ([]byte, error) {
-	value, err := io.ReadAll(io.LimitReader(input, api.MaximumEnvironmentVariableValueBytes+1))
+	value, err := io.ReadAll(io.LimitReader(input, environmente2ee.MaximumValueBytes+1))
 	if err != nil {
 		clear(value)
 		return nil, safeCommandFailureFor("could not read environment variable value", err)
@@ -428,7 +429,7 @@ func readBoundedEnvironmentVariableStdin(input io.Reader) ([]byte, error) {
 // environmentVariableValueError says why value cannot be stored; the sentences hold no input.
 func environmentVariableValueError(value []byte) error {
 	switch {
-	case len(value) > api.MaximumEnvironmentVariableValueBytes:
+	case len(value) > environmente2ee.MaximumValueBytes:
 		return errors.New("environment variable value exceeds 32767 bytes")
 	case bytes.IndexByte(value, 0) >= 0:
 		return errors.New("environment variable value contains NUL")
@@ -571,7 +572,7 @@ func safeEnvironmentVariableCommandError(ctx context.Context, err error) error {
 		case "team_entitlement_required":
 			return envCommandError(err, "Team variables need an active Team plan. Activate Team Billing, then try again, or run `pb env resume` for a change that is unfinished.")
 		case "record_capacity_exceeded":
-			return envCommandError(err, "No room: at most 128 variables and 256 KiB can be set for one of all your machines, one machine or a team. Nothing was changed; unset a variable, or run `pb env rotate` if you removed many, then try again.")
+			return envCommandError(err, "No room: all your machines, one machine or a team each hold up to 256 KiB of names and values. Nothing was changed; remove a variable or shorten a value, then try again.")
 		case "forbidden":
 			return envCommandError(err, "You do not have write access to these variables; nothing was changed. Ask a team admin for it, then try again.")
 		case "operation_conflict":

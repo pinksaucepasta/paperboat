@@ -125,7 +125,9 @@ describe("a usage card", () => {
   test("a replaced result does not redraw on a refresh that changed nothing", async () => {
     const observer = new QueryObserver(client(), { queryKey: ["same"], queryFn: () => 1 })
     await observer.refetch()
-    expect(withFields(observer.trackResult(observer.getCurrentResult()), { data: undefined, isPending: true }).isPending).toBe(true)
+    expect(
+      withFields(observer.trackResult(observer.getCurrentResult()), { data: undefined, isPending: true }).isPending,
+    ).toBe(true)
     void observer.trackResult(observer.getCurrentResult()).data
     let draws = 0
     const stop = observer.subscribe(() => draws++)

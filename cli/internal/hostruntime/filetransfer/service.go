@@ -49,7 +49,7 @@ func New(config Config) (*Service, error) {
 	if err := os.Chmod(config.Root, 0o700); err != nil {
 		return nil, storageFailure(err)
 	}
-	return &Service{config: config}, nil
+	return &Service{config: config, heldArrived: make(chan struct{}, 1)}, nil
 }
 
 func privateDirectory(path string) error {
@@ -67,106 +67,13 @@ func (s *Service) ActiveCount() uint64 {
 	return uint64(s.active)
 }
 
-// BeginUpdate closes transfer mutation admission and waits for admitted
-// work to finish its durable commit. Interrupted updates reopen admission.
-func (s *Service) BeginUpdate(ctx context.Context, transactionID string) error {
-	if ctx == nil || transactionID == "" || len(transactionID) > 128 {
-		return &Error{Code: InvalidPath}
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	s.slotMu.Lock()
-	if s.updateTransaction != "" {
-		if s.updateTransaction == transactionID && s.operations == 0 {
-			s.slotMu.Unlock()
-			return nil
-		}
-		s.slotMu.Unlock()
-		return &Error{Code: ResourceLimit}
-	}
-	s.updateTransaction = transactionID
-	s.updateGeneration++
-	generation := s.updateGeneration
-	done, pending := s.operationDone, s.operations != 0
-	s.slotMu.Unlock()
-	if pending {
-		select {
-		case <-done:
-		case <-ctx.Done():
-			s.slotMu.Lock()
-			if s.updateGeneration == generation && s.updateTransaction == transactionID {
-				s.updateTransaction = ""
-			}
-			s.slotMu.Unlock()
-			return ctx.Err()
-		}
-	}
-	s.slotMu.Lock()
-	defer s.slotMu.Unlock()
-	if err := ctx.Err(); err != nil {
-		if s.updateGeneration == generation && s.updateTransaction == transactionID {
-			s.updateTransaction = ""
-		}
-		return err
-	}
-	if s.updateGeneration != generation || s.updateTransaction != transactionID || s.operations != 0 {
-		return &Error{Code: ResourceLimit}
-	}
-	return nil
-}
-
-// EndUpdate releases only the matching transaction's mutation fence.
-func (s *Service) EndUpdate(transactionID string) error {
-	if transactionID == "" || len(transactionID) > 128 {
-		return &Error{Code: InvalidPath}
-	}
-	s.slotMu.Lock()
-	defer s.slotMu.Unlock()
-	if s.updateTransaction == "" {
-		return nil
-	}
-	if s.updateTransaction != transactionID {
-		return &Error{Code: ResourceLimit}
-	}
-	s.updateTransaction = ""
-	return nil
-}
-
-func (s *Service) admitMutation(ctx context.Context) (func(), error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	s.slotMu.Lock()
-	defer s.slotMu.Unlock()
-	if s.updateTransaction != "" {
-		return nil, &Error{Code: UpdateInProgress}
-	}
-	if s.operations == 0 {
-		s.operationDone = make(chan struct{})
-	}
-	s.operations++
-	return s.releaseMutation, nil
-}
-
-func (s *Service) releaseMutation() {
-	s.slotMu.Lock()
-	defer s.slotMu.Unlock()
-	s.operations--
-	if s.operations == 0 {
-		close(s.operationDone)
-	}
-}
-
 // Policy returns the current limits enforced by this receiver.
 func (s *Service) Policy() Policy { return s.config.Policy.Current() }
 
 func (s *Service) Create(ctx context.Context, request CreateRequest) ([]store.FileTransfer, error) {
-	releaseMutation, err := s.admitMutation(ctx)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	defer releaseMutation()
 	policy := s.config.Policy.Current()
 	if request.BatchID == "" || request.SourceMachineID == "" || request.DestinationMachineID == "" || request.InitiatingUserID == "" || request.SourceMachineID == request.DestinationMachineID || request.DestinationMachineID != s.config.LocalMachineID && (request.SessionID == "" || request.DeliveryClientID == "") {
 		return nil, &Error{Code: InvalidPath}
@@ -192,7 +99,7 @@ func (s *Service) Create(ctx context.Context, request CreateRequest) ([]store.Fi
 		platform = s.config.Platform
 	}
 	for i, file := range request.Files {
-		if !validBasename(platform, file.Basename) || file.Directory && request.DestinationMachineID != s.config.LocalMachineID {
+		if !validBasename(platform, file.Basename) {
 			return nil, &Error{Code: InvalidPath}
 		}
 		if file.Size < 0 || file.Size > maxFile {
@@ -279,15 +186,9 @@ func (s *Service) AppendVerified(ctx context.Context, id string, offset int64, b
 // append writes body at offset. A limit above zero caps the bytes one call takes. Data is synced and committed
 // at checkpoints, at the end, and when the body ends early (everything received so far is kept for the resume).
 func (s *Service) append(ctx context.Context, id string, offset int64, body io.Reader, digest *[sha256.Size]byte, limit int64) (store.FileTransfer, error) {
-	releaseMutation, err := s.admitMutation(ctx)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return store.FileTransfer{}, err
 	}
-	defer releaseMutation()
-	if err := s.acquire(ctx); err != nil {
-		return store.FileTransfer{}, err
-	}
-	defer s.release()
 	lock := s.lock(id)
 	lock.Lock()
 	defer lock.Unlock()
@@ -303,6 +204,30 @@ func (s *Service) append(ctx context.Context, id string, offset int64, body io.R
 	if offset != transfer.CommittedOffset {
 		return transfer, &Error{Code: OffsetConflict}
 	}
+	file, err := openSpoolFile(s.partialPath(id), true)
+	if err != nil {
+		return transfer, storageFailure(err)
+	}
+	defer file.Close()
+	// Right after an update the last generation can still be ending a cut stream of this transfer: it commits the bytes
+	// it got before it lets go of the file, so the offset is read again under the lock.
+	if err := s.lockSpool(ctx, id, file); err != nil {
+		return transfer, err
+	}
+	if transfer, err = s.config.Store.FileTransfer(ctx, id); err != nil {
+		return store.FileTransfer{}, lookupFailure(err)
+	}
+	if transfer.State == "canceled" {
+		return store.FileTransfer{}, &Error{Code: Canceled}
+	}
+	if offset != transfer.CommittedOffset {
+		return transfer, &Error{Code: OffsetConflict}
+	}
+	// The slot comes last: a stream that waits for the file keeps no other transfer waiting.
+	if err := s.acquire(ctx, s.cancelSignal(id)); err != nil {
+		return transfer, err
+	}
+	defer s.release()
 	if digest != nil {
 		chunk, readErr := io.ReadAll(io.LimitReader(&contextReader{ctx: ctx, reader: body, canceled: s.cancelSignal(id)}, protocol.FileTransferChunkBytes+1))
 		if readErr != nil {
@@ -324,11 +249,6 @@ func (s *Service) append(ctx context.Context, id string, offset int64, body io.R
 		}
 		body = bytes.NewReader(chunk)
 	}
-	file, err := openSpoolFile(s.partialPath(id), true)
-	if err != nil {
-		return transfer, storageFailure(err)
-	}
-	defer file.Close()
 	if err := file.Truncate(offset); err != nil {
 		return transfer, storageFailure(err)
 	}
@@ -349,7 +269,7 @@ func (s *Service) append(ctx context.Context, id string, offset int64, body io.R
 			return storageFailure(err)
 		}
 		var lease time.Time
-		if transfer.DestinationMachineID == s.config.LocalMachineID {
+		if transfer.DestinationMachineID == s.config.LocalMachineID || transfer.DestinationMachineID == transfer.DeliveryClientID { // here, or held for an app
 			lease = s.config.Now().Add(time.Duration(s.config.Policy.Current().DeliveryTimeoutSeconds) * time.Second)
 		}
 		if err := s.config.Store.CommitFileTransferOffset(commitCtx, id, transfer.CommittedOffset, upTo, lease); err != nil {
@@ -401,8 +321,7 @@ func (s *Service) append(ctx context.Context, id string, offset int64, body io.R
 			return transfer, &Error{Code: Canceled}
 		default:
 		}
-		// A checkpoint is due by bytes or by time, so a slow link still renews the lease and yields its slot to an
-		// update within a bounded time.
+		// A checkpoint is due by bytes or by time, so a slow link still renews the lease.
 		if offset+written-transfer.CommittedOffset < checkpointBytes && time.Since(lastCommit) < checkpointInterval {
 			continue
 		}
@@ -410,9 +329,6 @@ func (s *Service) append(ctx context.Context, id string, offset int64, body io.R
 			return transfer, err
 		}
 		lastCommit = time.Now()
-		if s.updating() {
-			return transfer, &Error{Code: UpdateInProgress}
-		}
 	}
 	select {
 	case <-canceled:
@@ -430,17 +346,34 @@ func (s *Service) append(ctx context.Context, id string, offset int64, body io.R
 	return transfer, nil
 }
 
-// updating reports that an update fence is closing admission: a long stream stops at its next checkpoint.
-func (s *Service) updating() bool {
-	s.slotMu.Lock()
-	defer s.slotMu.Unlock()
-	return s.updateTransaction != ""
+// lockSpool makes this the file's only writer among the generations that share the spool, until file closes.
+func (s *Service) lockSpool(ctx context.Context, id string, file *os.File) error {
+	deadline := time.Now().Add(slotWait)
+	for {
+		locked, err := tryLockSpoolFile(file)
+		if err != nil {
+			return storageFailure(err)
+		}
+		if locked {
+			return nil
+		}
+		if !time.Now().Before(deadline) {
+			return &Error{Code: ResourceLimit, Cause: errors.New("another stream still writes this file")}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-s.cancelSignal(id):
+			return &Error{Code: Canceled}
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
 }
 
 // checkpointBytes is how much a streamed upload writes between fsync + offset commits. A var only so tests can shorten it.
 var checkpointBytes int64 = protocol.FileTransferCheckpointBytes
 
-// copyStepBytes is how much is copied between checks for a due checkpoint, cancellation or update. A var only so tests can shorten it.
+// copyStepBytes is how much is copied between checks for a due checkpoint or cancellation. A var only so tests can shorten it.
 var copyStepBytes int64 = 64 << 10
 
 // checkpointInterval is the longest a streamed upload goes without a commit, however slow the link.
@@ -450,7 +383,7 @@ var checkpointInterval = 15 * time.Second
 // HTTP client) gets ResourceLimit instead of waiting forever.
 var slotWait = 30 * time.Second
 
-func (s *Service) acquire(ctx context.Context) error {
+func (s *Service) acquire(ctx context.Context, canceled <-chan struct{}) error {
 	deadline := time.Now().Add(slotWait)
 	for {
 		s.slotMu.Lock()
@@ -469,6 +402,9 @@ func (s *Service) acquire(ctx context.Context) error {
 		case <-ctx.Done():
 			timer.Stop()
 			return ctx.Err()
+		case <-canceled:
+			timer.Stop()
+			return &Error{Code: Canceled}
 		case <-timer.C:
 		}
 	}
@@ -476,11 +412,9 @@ func (s *Service) acquire(ctx context.Context) error {
 func (s *Service) release() { s.slotMu.Lock(); s.active--; s.slotMu.Unlock() }
 
 func (s *Service) Complete(ctx context.Context, id string) (store.FileTransfer, error) {
-	releaseMutation, err := s.admitMutation(ctx)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return store.FileTransfer{}, err
 	}
-	defer releaseMutation()
 	requested, err := s.config.Store.FileTransfer(ctx, id)
 	if err != nil {
 		return store.FileTransfer{}, lookupFailure(err)
@@ -548,7 +482,10 @@ func (s *Service) Complete(ctx context.Context, id string) (store.FileTransfer, 
 			return requested, &Error{Code: DigestMismatch}
 		}
 		if s.isDirectory(transfer.ID) {
-			if folderErr := s.checkFolder(contentPath); folderErr != nil {
+			if folderErr := s.checkFolder(ctx, contentPath, transfer); folderErr != nil {
+				if errors.Is(folderErr, context.Canceled) || errors.Is(folderErr, context.DeadlineExceeded) {
+					return requested, folderErr // the caller stopped: the upload stays for the next complete
+				}
 				_ = s.cancelBatchLocked(context.Background(), transfers)
 				return requested, folderErr
 			}
@@ -588,6 +525,11 @@ func (s *Service) Complete(ctx context.Context, id string) (store.FileTransfer, 
 	for _, transfer := range transfers {
 		if transfer.DestinationMachineID == s.config.LocalMachineID {
 			s.cancels.Delete(transfer.ID)
+		} else {
+			select {
+			case s.heldArrived <- struct{}{}:
+			default:
+			}
 		}
 	}
 	return s.config.Store.FileTransfer(ctx, id)
@@ -614,11 +556,6 @@ func (s *Service) CancelActive(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	// Revocation can arrive while an update waits for an admitted writer. Take
-	// cleanup ownership before that writer leaves the drain's operation set.
-	// This admits no new transfer and keeps the fence until durable cancellation
-	// and payload removal finish; calling public Cancel would reject that work.
-	s.slotMu.Lock()
 	ids := make([]string, 0)
 	s.writes.Range(func(key, _ any) bool {
 		if id, ok := key.(string); ok {
@@ -626,17 +563,6 @@ func (s *Service) CancelActive(ctx context.Context) error {
 		}
 		return true
 	})
-	if len(ids) == 0 {
-		s.slotMu.Unlock()
-		return nil
-	}
-	if s.operations == 0 {
-		s.slotMu.Unlock()
-		return &Error{Code: ResourceLimit}
-	}
-	s.operations++
-	s.slotMu.Unlock()
-	defer s.releaseMutation()
 	var result error
 	for _, id := range ids {
 		result = errors.Join(result, s.cancel(ctx, id))
@@ -706,6 +632,9 @@ func (s *Service) removeSpoolFiles(transfer store.FileTransfer) error {
 		if err := remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			result = errors.Join(result, err)
 		}
+	}
+	if directory && transfer.ReceiptPath != "" { // an unpacking that a crash cut short; the caller holds the batch lock
+		result = errors.Join(result, os.RemoveAll(unpackingPath(filepath.Dir(transfer.ReceiptPath), transfer.ID)))
 	}
 	return result
 }

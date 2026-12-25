@@ -10,14 +10,14 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 )
 
 // TestHoldersRequestIgnoresUnknownFields: a holders request is a receiver of an edge's request, so an unknown field is
 // ignored (AGENTS.md: clients ignore unknown fields), while a wrong-typed known field or a missing edge_node_id is refused.
 func TestHoldersRequestIgnoresUnknownFields(t *testing.T) {
 	f := newAgentFixture(t, "holdreq")
-	verifier := edgeVerifierFunc(func(context.Context, *http.Request, []byte) (previewattachment.PreviewEdgeIdentity, error) {
+	verifier := edgeVerifierFunc(func(context.Context, *http.Request, []byte) (carrierauth.LeaseEdgeIdentity, error) {
 		return f.edge, nil
 	})
 	h := &Handler{Service: f.service, Edge: verifier}

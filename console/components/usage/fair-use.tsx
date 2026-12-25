@@ -1,13 +1,14 @@
 "use client"
 
 import Link from "next/link"
-import { billingQuery, fairUse, formatSpeed } from "@/lib/billing"
-import { useApiQuery, useWorkspace } from "@/lib/api"
+import { useFeature } from "@/lib/features"
+import { useBilling, fairUse, formatSpeed } from "@/lib/billing"
+import { useWorkspace } from "@/lib/api"
 import { formatBytes } from "@/lib/format"
 import { loadState } from "@/lib/load-state"
 import { AllowanceBar, AllowanceLegend, allowanceLoading, useHostedSplit } from "@/components/usage/allowance"
 import { useTimeFormat } from "@/lib/use-time-format"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { InfoTip } from "@/components/info-tip"
 
@@ -16,11 +17,11 @@ type Fair = NonNullable<ReturnType<typeof fairUse>>
 /** What the allowance covers and what happens past it: the card's one explanation, kept in its ⓘ. */
 function explanation(fair: Fair) {
   if (fair.ownEdges)
-    return "Traffic through your own edges and relays is never counted or limited. Previews and tunnels on them have no plan limits."
+    return "Traffic through your own edges and relays is never counted or limited. Tunnels on them have no plan limits."
   const seats = fair.seats
     ? ` (${formatBytes(fair.seats.perSeat)} × ${fair.seats.count} seat${fair.seats.count === 1 ? "" : "s"}, shared by the team)`
     : ""
-  return `${formatBytes(fair.amount)} a month${seats}, shared by previews, tunnels and relayed connections, plus files uploaded through a console terminal. Direct connections and terminal typing are not counted. Past it, speed drops to ${formatSpeed(fair.mbit)} until the next billing date; nothing is cut off or billed extra. Until then relays run at up to ${formatSpeed(fair.relay.mbit)}, edges at full speed.`
+  return `${formatBytes(fair.amount)} a month${seats}, shared by tunnels and relayed connections, plus files uploaded through a console terminal. Direct connections and terminal typing are not counted. Past it, speed drops to ${formatSpeed(fair.mbit)} until the next billing date; nothing is cut off or billed extra. Until then relays run at up to ${formatSpeed(fair.relay.mbit)}, edges at full speed.`
 }
 
 /**
@@ -30,16 +31,17 @@ function explanation(fair: Fair) {
  */
 export function FairUse() {
   const workspace = useWorkspace()
-  const billing = useApiQuery(billingQuery(workspace))
+  const billing = useBilling(workspace)
+  const sells = useFeature("billing")
   const time = useTimeFormat()
   const split = useHostedSplit(billing.data, workspace?.id ?? "")
-  if (loadState(billing) === "failed") return null
+  if (!sells || loadState(billing) === "failed") return null
   const data = billing.data
   if (!workspace || !data) return <FairUseSkeleton />
   const fair = fairUse(data)
   if (!fair) return null
   const until = fair.ends ? time.date(fair.ends, "day") : undefined
-  const canBuy = workspace.kind === "personal" || workspace.role === "owner" || workspace.role === "admin"
+  const canBuy = workspace.kind === "personal" || workspace.role === "owner" || workspace.role === "billing"
   const nearly = !fair.ownEdges && (fair.throttled || fair.share >= 0.8)
   return (
     <section

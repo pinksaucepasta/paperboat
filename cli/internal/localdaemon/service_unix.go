@@ -38,7 +38,7 @@ var ErrSystemServiceMissing error = systemServiceMissingError{}
 type systemServiceMissingError struct{}
 
 func (systemServiceMissingError) Error() string {
-	return "the Paperboat local daemon service is not installed; run sudo pb install (or pb doctor --repair) to install it"
+	return "the Paperboat local daemon service is not installed; run pb install (or pb doctor --repair) to install it"
 }
 
 // InstallSystemService checks the local daemon unit the privileged install step wrote. It writes no unit file. A

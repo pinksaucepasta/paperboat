@@ -22,7 +22,7 @@ status.`,
   pb team get acme
   pb team get acme --json`},
 	"pb team create": {
-		Long: `Create a team by paying for its seats. The command prints a Checkout link, opens it in a
+		Long: `Create a team. The command prints a Checkout link, opens it in a
 browser when it can, and then waits until payment completes and the team exists. The owner uses
 one of the seats.
 
@@ -93,27 +93,27 @@ leaving.
 		Long: `Delete a team. Team-owned machines are revoked; personal resources stay with their owners.
 Check pb team get first for machines and attached resources.
 
---confirm must repeat the exact team ID, so a typo cannot delete the wrong team.
+In a terminal pb asks you to type the team's name; a script passes --yes.
 ` + teamGenerationNote,
 		Example: `
-  pb team delete acme --confirm acme`},
+  pb team delete acme`},
 	"pb team grant": {
 		Long: `Give one member a permission on one resource, or revoke it with --active=false. The
 permission is read or write for an ENV vault (env), and use, manage, inspect or replay for a
-preview or tunnel. Each permission stands alone: manage does not imply inspect, and inspect does
+tunnel. Each permission stands alone: manage does not imply inspect, and inspect does
 not imply replay. Team membership alone grants none of them.
 ` + teamGenerationNote,
 		Example: `
   pb team grant acme ana@example.test env vault1 read
-  pb team grant acme ana@example.test preview blog manage
-  pb team grant acme ana@example.test preview blog manage --active=false`},
+  pb team grant acme ana@example.test tunnel blog manage
+  pb team grant acme ana@example.test tunnel blog manage --active=false`},
 	"pb team attach": {
-		Long: `Attach one of your personal previews or tunnels to the team so team grants can refer to it,
-or detach it with --active=false. Only previews and tunnels can be attached.
+		Long: `Attach one of your personal tunnels to the team so team grants can refer to it,
+or detach it with --active=false. Only tunnels can be attached.
 ` + teamGenerationNote,
 		Example: `
-  pb team attach acme preview blog
-  pb team attach acme preview blog --active=false`},
+  pb team attach acme tunnel blog
+  pb team attach acme tunnel blog --active=false`},
 	"pb team invitations": {
 		Long: `List pending invitations: the ones addressed to you, or with a team argument the ones
 that team has outstanding (owners and admins). Each line shows invitation ID, team, recipient,
@@ -138,7 +138,7 @@ invitations. This only displays it; use accept, decline or cancel-invite to act 
 	"pb team machine share": {
 		Long: `Share your personal machine with the team. You keep ownership; sharing alone lets nobody
 use the machine, so add a grant with pb team machine grant. If the team requires approval for
-new machines (pb team machine approval), the machine waits until an owner or admin accepts it.
+new machines (approve_new_machines in its access policy), the machine waits until an owner or admin accepts it.
 ` + teamGenerationNote,
 		Example: `
   pb team machine share acme m_abc123`},
@@ -149,23 +149,23 @@ new machines (pb team machine approval), the machine waits until an owner or adm
   pb team machine unshare acme m_abc123`},
 	"pb team machine transfer-to-team": {
 		Long: `Give ownership of a machine you enrolled to the team. This changes who owns and can
-revoke the machine, so --confirm must repeat the exact machine ID.
+revoke the machine, so pb asks first; a script passes --yes.
 ` + teamGenerationNote,
 		Example: `
-  pb team machine transfer-to-team acme m_abc123 --confirm m_abc123`},
+  pb team machine transfer-to-team acme m_abc123`},
 	"pb team machine transfer-to-personal": {
-		Long: `Return a team-owned machine to the personal account that enrolled it. --confirm must
-repeat the exact machine ID.
+		Long: `Return a team-owned machine to the personal account that enrolled it. pb asks first;
+a script passes --yes.
 ` + teamGenerationNote,
 		Example: `
-  pb team machine transfer-to-personal acme m_abc123 --confirm m_abc123`},
+  pb team machine transfer-to-personal acme m_abc123`},
 	"pb team machine remove": {
-		Long: `Revoke a team-owned machine's enrollment without handing it to a person. --confirm must
-repeat the exact machine ID. If the machine was lost or compromised, rotate the team's ENV keys
-afterwards.
+		Long: `Revoke a team-owned machine's enrollment without handing it to a person. This cannot be
+undone: in a terminal pb asks you to type the machine's name; a script passes --yes. If the machine
+was lost or compromised, rotate the team's ENV keys afterwards.
 ` + teamGenerationNote,
 		Example: `
-  pb team machine remove acme m_abc123 --confirm m_abc123`},
+  pb team machine remove acme m_abc123`},
 	"pb team machine grant": {Example: `
   pb team machine grant acme m_abc123 --all-members --capability terminal --capability exec
   pb team machine grant acme m_abc123 --member ana --capability terminal
@@ -188,10 +188,4 @@ name, state and who asked. Prints "No machines are waiting." when there are none
 		Example: `
   pb team machine requests acme
   pb team machine requests acme --json`},
-	"pb team machine approval": {
-		Long: `Choose whether machines members add to the team wait for an owner or admin. With on, a new
-machine waits until pb team machine approve; with off, it joins right away.`,
-		Example: `
-  pb team machine approval acme on
-  pb team machine approval acme off`},
 }

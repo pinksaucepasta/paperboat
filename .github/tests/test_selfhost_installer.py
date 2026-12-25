@@ -17,10 +17,10 @@ VERSION = "2026.11.18.1"
 REPO = "example/paperboat"
 CURL = """#!/bin/sh
 out= url=
-while [ "$#" -gt 0 ]; do case "$1" in -o) out=$2; shift 2;; --connect-timeout|--max-time|--max-filesize|--proto|--proto-redir) shift 2;; -*) shift;; *) url=$1; shift;; esac; done
+while [ "$#" -gt 0 ]; do case "$1" in -o) out=$2; shift 2;; --connect-timeout|--max-time|--max-filesize|--proto|--proto-redir|-w) shift 2;; -*) shift;; *) url=$1; shift;; esac; done
 printf '%s\\n' "$url" >> "$FAKE_LOG"
 case "$url" in
-  https://api.github.com/repos/$FAKE_REPO/git/matching-refs/tags/selfhost-) cp "$FAKE_RELEASES/refs.json" "$out" ;;
+  https://github.com/$FAKE_REPO/releases/latest) cat "$FAKE_RELEASES/latest" ;;
   https://download.docker.com/linux/*/gpg) printf 'docker key placeholder\\n' > "$out" ;;
   https://github.com/$FAKE_REPO/releases/download/*/*) f=${url##*/}; v=${url%/*}; v=${v##*/}; [ -f "$FAKE_RELEASES/$v/$f" ] || exit 22; cp "$FAKE_RELEASES/$v/$f" "$out" ;;
   *) exit 22 ;;
@@ -56,20 +56,21 @@ class SelfhostFixture(unittest.TestCase):
         self.installer.write_text("\n".join(lines) + "\n")
         self.release = self.releases / f"selfhost-{VERSION}"
         self.package(b"#!/bin/sh\necho reached-check-host >&2\nexit 77\n")
-        (self.releases / "refs.json").write_text(f'[{{"ref": "refs/tags/selfhost-2026.10.01.0"}}, {{"ref": "refs/tags/selfhost-{VERSION}"}}]\n')
+        (self.releases / "latest").write_text(f"https://github.com/{REPO}/releases/tag/{VERSION}")  # where GitHub redirects to
+        (self.releases / "selfhost-2026.12.31.1").mkdir()  # newer, but not Latest: only our own servers try it
         for name, body in {"curl": CURL, **SHIMS}.items():
             (self.bin / name).write_text(body)
             (self.bin / name).chmod(0o755)
 
-    def package(self, pbh):
+    def package(self, pbh, members=("pbh", "LICENSE", "tailscale.LICENSE", "manifest.json", "images.json")):
         work = self.root / "pkg"
         shutil.rmtree(work, True)
         work.mkdir()
         (work / "pbh").write_bytes(pbh)
-        for name in ("LICENSE", "tailscale.LICENSE", "manifest.json"):
+        for name in members[1:]:
             (work / name).write_text("x\n")
         (work / "pbh").chmod(0o755)
-        subprocess.run(["tar", "-czf", str(self.release / "paperboat-selfhost-linux-amd64.tar.gz"), "-C", str(work), "pbh", "LICENSE", "tailscale.LICENSE", "manifest.json"], check=True)
+        subprocess.run(["tar", "-czf", str(self.release / "paperboat-selfhost-linux-amd64.tar.gz"), "-C", str(work), *members], check=True)
         self.sign()
 
     def sign(self, tag=None, directory=None):
@@ -88,17 +89,17 @@ class SelfhostFixture(unittest.TestCase):
 
 @unittest.skipUnless(have("ssh-keygen") and have("sha256sum"), "ssh-keygen and sha256sum are required")
 class SelfhostInstallerTest(SelfhostFixture):
-    def test_a_verified_release_reaches_the_package_and_picks_the_highest_version(self):
+    def test_a_verified_release_reaches_the_package_and_picks_the_latest_one(self):
         result = self.run_installer()
         self.assertEqual(result.returncode, 77, result.stderr)
         self.assertIn("reached-check-host", result.stderr)
-        self.assertEqual(self.log()[0], f"https://api.github.com/repos/{REPO}/git/matching-refs/tags/selfhost-")
+        self.assertEqual(self.log()[0], f"https://github.com/{REPO}/releases/latest")
         self.assertIn(f"https://github.com/{REPO}/releases/download/selfhost-{VERSION}/SHA256SUMS.sig", self.log())
 
-    def test_a_pinned_version_skips_the_tag_lookup(self):
+    def test_a_pinned_version_skips_the_lookup(self):
         result = self.run_installer(PB_VERSION=VERSION)
         self.assertEqual(result.returncode, 77, result.stderr)
-        self.assertFalse(any("matching-refs" in u for u in self.log()))
+        self.assertFalse(any("latest" in u for u in self.log()))
 
     def refuses(self, expect, **env):
         result = self.run_installer(**env)
@@ -135,9 +136,15 @@ class SelfhostInstallerTest(SelfhostFixture):
             f.write(b"tamper")
         self.refuses("Release integrity check failed")
 
+    def test_a_package_without_its_image_list_is_refused(self):
+        self.package(b"#!/bin/sh\nexit 0\n", members=("pbh", "LICENSE", "tailscale.LICENSE", "manifest.json"))
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("Incomplete release package; installation unchanged", result.stderr)
+
     def test_no_published_release_is_a_clear_error(self):
-        (self.releases / "refs.json").write_text("[]\n")
-        self.refuses("has no published self-host release yet")
+        (self.releases / "latest").write_text(f"https://github.com/{REPO}/releases")
+        self.refuses("has no published release yet")
 
     def test_a_bad_version_is_refused(self):
         self.refuses("is not a release version", PB_VERSION="latest")
@@ -256,19 +263,6 @@ true''')
             self.assertEqual(result.returncode, 1, output)
             self.assertIn(message, result.stderr)
             self.assertEqual(pm, [])
-
-    def test_the_log_sizes_reach_pbh_install_through_the_root_helper(self):
-        self.shim("docker", 'case "$1" in --version) echo "Docker version 27.5.1, build abc" ;; esac')
-        self.shim("mv", 'true')
-        real_env = shutil.which("env")
-        self.shim("env", f'case "$1" in PAPERBOAT_LOG_*) printf "env %s\\n" "$*" >> "$PM_LOG" ;; *) exec {real_env} "$@" ;; esac')
-        env = {**os.environ, "PATH": str(self.limited), "TMPDIR": str(self.root), "FAKE_RELEASES": str(self.releases), "FAKE_REPO": REPO,
-               "FAKE_LOG": str(self.root / "log"), "PB_REPO": REPO, "PB_VERSION": VERSION, "PM_LOG": str(self.root / "pm"),
-               "CAPTURE": str(self.root / "capture"), "PAPERBOAT_LOG_MAX_SIZE": "20G", "PAPERBOAT_LOG_KEEP_FREE": "5G"}
-        result = subprocess.run([shutil.which("sh"), str(self.installer), "--relay"], env=env, capture_output=True, text=True, timeout=60)
-        pm = (self.root / "pm").read_text().splitlines() if (self.root / "pm").exists() else []
-        self.assertIn("env PAPERBOAT_LOG_MAX_SIZE=20G PAPERBOAT_LOG_KEEP_FREE=5G /usr/local/lib/paperboat-selfhost/pbh install --relay", pm,
-                      result.stdout + result.stderr)
 
     def test_without_apt_the_installer_points_at_dockers_documentation(self):
         (self.limited / "apt-get").unlink()

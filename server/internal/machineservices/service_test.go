@@ -16,7 +16,7 @@ import (
 )
 
 func TestBrowserHostnameValidation(t *testing.T) {
-	if !validBrowserHostname("calm-coastal-harbor-0732.preview.example.test") {
+	if !validBrowserHostname("calm-coastal-harbor-0732.tunnel.example.test") {
 		t.Fatal("readable host rejected")
 	}
 	for _, host := range []string{"", "a.b/path", "https://example.test", "bad..test", "-alias.example.test", "alias-.example.test", "UPPER.example.test", strings.Repeat("a", 64) + ".example.test"} {

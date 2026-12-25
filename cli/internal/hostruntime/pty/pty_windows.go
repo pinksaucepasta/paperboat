@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -676,34 +677,24 @@ func environmentBlock(environment []string) (*uint16, error) {
 	}
 	copyEnvironment := append([]string(nil), environment...)
 	// CreateProcess requires a sorted, double-NUL-terminated UTF-16 block.
-	sortStrings(copyEnvironment)
+	slices.SortStableFunc(copyEnvironment, func(a, b string) int { return strings.Compare(strings.ToUpper(a), strings.ToUpper(b)) })
 	// UTF16PtrFromString rejects embedded NULs, but the NUL separators are
 	// required by the CreateProcess environment-block contract. Encode the
 	// complete block directly and retain both terminators after the last entry.
 	block := utf16.Encode([]rune(strings.Join(copyEnvironment, "\x00") + "\x00\x00"))
 	return &block[0], nil
 }
-func sortStrings(values []string) {
-	for index := 1; index < len(values); index++ {
-		for cursor := index; cursor > 0 && strings.ToUpper(values[cursor]) < strings.ToUpper(values[cursor-1]); cursor-- {
-			values[cursor], values[cursor-1] = values[cursor-1], values[cursor]
-		}
-	}
-}
 func validDimensions(dimensions Dimensions) bool {
 	return dimensions.Columns >= 1 && dimensions.Columns <= 1000 && dimensions.Rows >= 1 && dimensions.Rows <= 1000
 }
 func validEnvironment(environment []string) bool {
-	if len(environment) > maximumProcessEnvironmentEntries {
-		return false
-	}
 	seen := make(map[string]bool, len(environment))
 	total := 0
 	for _, entry := range environment {
 		total += len(entry)
 		key, value, ok := strings.Cut(entry, "=")
 		folded := strings.ToUpper(key)
-		if !ok || key == "" || len(entry) > maximumProcessEnvironmentEntryBytes || total > maximumProcessEnvironmentBytes || strings.ContainsAny(key, "\x00\r\n") || strings.ContainsRune(value, '\x00') || seen[folded] {
+		if !ok || key == "" || len(entry) > MaximumProcessEnvironmentEntryBytes || total > MaximumProcessEnvironmentBytes || strings.ContainsAny(key, "\x00\r\n") || strings.ContainsRune(value, '\x00') || seen[folded] {
 			return false
 		}
 		seen[folded] = true

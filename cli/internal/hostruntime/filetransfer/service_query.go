@@ -20,20 +20,26 @@ func (s *Service) List(ctx context.Context, sourceMachineID, userID, sessionID s
 	return s.config.Store.FileTransfersForSource(ctx, sourceMachineID, userID, sessionID, limit, offset, q, state)
 }
 
-func (s *Service) Pending(ctx context.Context, clientID, sessionID string, limit int) ([]store.FileTransfer, error) {
-	return s.config.Store.PendingFileTransfers(ctx, clientID, sessionID, s.config.Now(), limit)
+func (s *Service) Pending(ctx context.Context, clientID, sessionID string, limit int) ([]Waiting, error) {
+	transfers, err := s.config.Store.PendingFileTransfers(ctx, clientID, sessionID, s.config.Now(), limit)
+	if err != nil {
+		return nil, err
+	}
+	waiting := make([]Waiting, len(transfers))
+	for i, transfer := range transfers {
+		waiting[i] = Waiting{FileTransfer: transfer, Directory: s.isDirectory(transfer.ID)}
+	}
+	return waiting, nil
 }
 
 func (s *Service) Receipt(ctx context.Context, id, clientID, resultCode, receiptPath string) error {
-	releaseMutation, err := s.admitMutation(ctx)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	defer releaseMutation()
 	if err := s.config.Store.ReceiptFileTransfer(ctx, id, clientID, resultCode, receiptPath); err != nil {
 		return err
 	}
-	for _, path := range []string{s.contentPath(id), s.markerPath(id)} {
+	for _, path := range []string{s.contentPath(id), s.markerPath(id), s.directoryMarker(id)} {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return &Error{Code: StorageUnavailable, Cause: err}
 		}
@@ -43,16 +49,14 @@ func (s *Service) Receipt(ctx context.Context, id, clientID, resultCode, receipt
 }
 
 func (s *Service) ReceiptBatch(ctx context.Context, receipts []store.FileTransferReceipt) error {
-	releaseMutation, err := s.admitMutation(ctx)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	defer releaseMutation()
 	if err := s.config.Store.ReceiptFileTransferBatch(ctx, receipts); err != nil {
 		return err
 	}
 	for _, receipt := range receipts {
-		for _, path := range []string{s.contentPath(receipt.ID), s.markerPath(receipt.ID)} {
+		for _, path := range []string{s.contentPath(receipt.ID), s.markerPath(receipt.ID), s.directoryMarker(receipt.ID)} {
 			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return &Error{Code: StorageUnavailable, Cause: err}
 			}
@@ -79,10 +83,8 @@ func (s *Service) OpenContent(ctx context.Context, id string) (*os.File, store.F
 }
 
 func (s *Service) Cancel(ctx context.Context, id string) error {
-	releaseMutation, err := s.admitMutation(ctx)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	defer releaseMutation()
 	return s.cancel(ctx, id)
 }

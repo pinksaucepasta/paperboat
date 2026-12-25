@@ -94,9 +94,9 @@ func (c *Client) WakeService(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodPost, "/v1/services/"+url.PathEscape(id)+"/wake", struct{}{}, nil)
 }
 
-// StartDiscovery asks the machine to scan its LAN; the result is read with Discovered.
-func (c *Client) StartDiscovery(ctx context.Context, machineID string, warm bool) error {
-	return c.do(ctx, http.MethodPost, "/v1/machines/"+url.PathEscape(machineID)+"/discover", map[string]bool{"warm": warm}, nil)
+// StartDiscovery asks the machine to greet and list the hosts of its LAN; the result is read with Discovered.
+func (c *Client) StartDiscovery(ctx context.Context, machineID string) error {
+	return c.do(ctx, http.MethodPost, "/v1/machines/"+url.PathEscape(machineID)+"/discover", map[string]bool{"warm": true}, nil)
 }
 
 func (c *Client) Discovered(ctx context.Context, machineID string) (out Discovered, err error) {

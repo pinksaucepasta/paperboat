@@ -24,7 +24,9 @@ export function browserRefuses(nav: Navigator & { globalPrivacyControl?: boolean
 export function choice(storage: Storage = localStorage): Choice | null {
   try {
     const stored = JSON.parse(storage.getItem(KEY) ?? "null") as { v?: number; choice?: string } | null
-    return stored?.v === VERSION && (stored.choice === "accepted" || stored.choice === "rejected") ? stored.choice : pageChoice
+    return stored?.v === VERSION && (stored.choice === "accepted" || stored.choice === "rejected")
+      ? stored.choice
+      : pageChoice
   } catch {
     return pageChoice // Storage blocked or unreadable.
   }

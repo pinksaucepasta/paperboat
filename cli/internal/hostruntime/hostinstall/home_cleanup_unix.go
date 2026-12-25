@@ -86,7 +86,11 @@ func CleanUserHome() error {
 	if err := cleanupBrowserTrust(trustCtx); err != nil {
 		result = errors.Join(result, fmt.Errorf("browser certificate trust: %w", err))
 	}
-	inbox.Settle([]string{filepath.Join(home, "Paperboat", "Inbox")}) // a non-empty Inbox stays: it holds received files
+	received, err := inbox.DefaultPath()
+	if err != nil {
+		return errors.Join(result, err)
+	}
+	inbox.Settle([]string{received}) // a non-empty Inbox stays: it holds received files
 	return result
 }
 

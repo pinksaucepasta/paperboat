@@ -22,7 +22,8 @@
     }
     return null
   }
-  const main = () => [...document.querySelectorAll("main main")].find((e) => e.offsetParent !== null) ?? document.querySelector("main")
+  const main = () =>
+    [...document.querySelectorAll("main main")].find((e) => e.offsetParent !== null) ?? document.querySelector("main")
   const text = () => main().innerText.replace(/\s+/g, " ")
   const asked = []
   const realFetch = window.fetch
@@ -33,15 +34,29 @@
   }
   try {
     window.next.router.push("/files")
-    pass("without a machine it lists the machines to choose from", Boolean(await until(() => main().querySelector(`a[href*="machine=${online}"]`))))
+    pass(
+      "without a machine it lists the machines to choose from",
+      Boolean(await until(() => main().querySelector(`a[href*="machine=${online}"]`))),
+    )
     window.next.router.push(`/files?machine=${online}`)
     const row = await until(() => [...main().querySelectorAll("tbody tr")].find((tr) => tr.innerText.includes(name)))
     pass("an online machine's Inbox lists its file", Boolean(row), row?.innerText.replace(/\s+/g, " ").slice(0, 100))
-    pass("the page asked the server for a ticket to that machine", asked.some((path) => path === `/api/v1/machines/${online}/browser-ticket`))
+    pass(
+      "the page asked the server for a ticket to that machine",
+      asked.some((path) => path === `/api/v1/machines/${online}/browser-ticket`),
+    )
     window.next.router.push(`/files?machine=${offline}`)
     const off = await until(() => main().querySelector("[data-inbox-offline]") && / is offline/.test(text()))
-    pass("an offline machine says so and lists nothing", Boolean(off) && !main().querySelector("tbody tr"), text().slice(0, 120))
-    pass("no Inbox request goes to the server", !asked.some((path) => /\/inbox(\/|$)/.test(path)), asked.filter((path) => path.includes("inbox")).join(" "))
+    pass(
+      "an offline machine says so and lists nothing",
+      Boolean(off) && !main().querySelector("tbody tr"),
+      text().slice(0, 120),
+    )
+    pass(
+      "no Inbox request goes to the server",
+      !asked.some((path) => /\/inbox(\/|$)/.test(path)),
+      asked.filter((path) => path.includes("inbox")).join(" "),
+    )
     if (window.__content) {
       window.next.router.push(`/files?machine=${online}`)
       const file = await until(() => main().querySelector(`button[title="Download ${name}"]`))
@@ -51,17 +66,31 @@
       file?.click()
       const blob = await until(() => saved[0])
       URL.createObjectURL = realURL
-      pass("the file's download returns its exact content", (await blob?.text()) === window.__content, blob ? `${blob.size} bytes` : "nothing was saved")
+      pass(
+        "the file's download returns its exact content",
+        (await blob?.text()) === window.__content,
+        blob ? `${blob.size} bytes` : "nothing was saved",
+      )
     }
     if (window.__delete) {
       const rowOf = () => [...main().querySelectorAll("tbody tr")].find((tr) => tr.innerText.includes(name))
       const menu = rowOf()?.querySelector(`button[aria-label="Actions for ${name}"]`)
       menu?.click()
-      const item = await until(() => [...document.querySelectorAll('[role="menuitem"]')].find((e) => e.textContent.trim() === "Delete"))
+      const item = await until(() =>
+        [...document.querySelectorAll('[role="menuitem"]')].find((e) => e.textContent.trim() === "Delete"),
+      )
       item?.click()
-      const confirm = await until(() => [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].flatMap((d) => [...d.querySelectorAll("button")]).find((b) => b.textContent.trim() === "Delete"))
+      const confirm = await until(() =>
+        [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')]
+          .flatMap((d) => [...d.querySelectorAll("button")])
+          .find((b) => b.textContent.trim() === "Delete"),
+      )
       confirm?.click()
-      pass("Delete asks for confirmation and removes the file from the list", Boolean(await until(() => !rowOf())), item && confirm ? "" : "menu or confirm button not found")
+      pass(
+        "Delete asks for confirmation and removes the file from the list",
+        Boolean(await until(() => !rowOf())),
+        item && confirm ? "" : "menu or confirm button not found",
+      )
     }
   } finally {
     window.fetch = realFetch

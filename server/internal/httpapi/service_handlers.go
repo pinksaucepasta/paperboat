@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
@@ -29,6 +31,10 @@ func serviceError(w http.ResponseWriter, r *http.Request, e error) {
 		writeError(w, r, 422, "target_refused", "That target is never a service: loopback, link-local, cloud metadata, unspecified, multicast and broadcast addresses, and .local, .lan, localhost and single-label names are refused. Use the host's LAN address or full DNS name.")
 	case expectedHTTPErrorOnly(e, wire.ErrInvalid):
 		writeError(w, r, 400, "invalid", "A name is one lowercase DNS label that is not a number (letters, digits and '-', at most 63). kind is port (with port 1-65535), host (target: an IP address or DNS name) or subnet (target: a CIDR, IPv4 /16-/32 or IPv6 /48-/128); host and subnet are machine scope. ports are ports and ranges like 22,80,8000-8100 (at most 32 ranges and 1024 ports); there is no \"all\".")
+	case errors.Is(e, teams.ErrSSORequired):
+		writeWorkspaceError(w, r, workspace.ErrSSORequired)
+	case errors.Is(e, workspace.ErrForbidden):
+		writeWorkspaceError(w, r, workspace.ErrForbidden)
 	case expectedHTTPErrorOnly(e, machineservices.ErrPublishDenied):
 		writeError(w, r, 403, "publish_denied", "A workspace policy rule (action publish_service) denies publishing services on this machine. Ask a workspace owner or admin.")
 	case expectedHTTPErrorOnly(e, machineservices.ErrDenied):
@@ -38,12 +44,12 @@ func serviceError(w http.ResponseWriter, r *http.Request, e error) {
 	case expectedHTTPErrorOnly(e, machineservices.ErrNotInSubnet):
 		writeError(w, r, 422, "not_in_subnet", "That address is not in this published subnet. Use an address inside its range, or publish the host as its own service.")
 	case expectedHTTPErrorOnly(e, machineservices.ErrNoMAC):
-		writeError(w, r, 409, "no_mac", "Only a host service with a MAC address can be woken. Scan the machine's LAN while the host is awake (pb discover), then publish it again.")
+		writeError(w, r, 409, "no_mac", "Only a host service can be woken, once its machine has seen it on. Turn the device on once, then wake it.")
 	case expectedHTTPErrorOnly(e, machineservices.ErrDiscoveryBusy):
 		w.Header().Set("Retry-After", strconv.Itoa(int(machineservices.DiscoveryInterval.Seconds())))
 		writeError(w, r, 429, "rate_limited", "This machine was scanned less than 30 seconds ago. Wait a moment and scan again.")
 	case expectedHTTPErrorOnly(e, machineservices.ErrMachineOffline):
-		writeError(w, r, 409, "machine_offline", "The machine is offline, and the scan runs on it. Start the machine, then scan again.")
+		writeError(w, r, 409, "machine_offline", "The machine is offline. Start it, then try again.")
 	case expectedHTTPErrorOnly(e, machineservices.ErrNotRequested):
 		writeError(w, r, 409, "not_requested", "This result answers no pending request.")
 	default:
@@ -90,6 +96,7 @@ func services(s *machineservices.Service) http.HandlerFunc {
 				serviceError(w, r, wire.ErrInvalid)
 				return
 			}
+			r = withSSONamed(r, actor, usermachines.SSOSubject{Machine: in.MachineID})
 			out, e := s.PublishService(r.Context(), actor, scope, in)
 			if e != nil {
 				serviceError(w, r, e)
@@ -314,7 +321,8 @@ func runtimeLANRequests(identities machineRequestVerifier, s *machineservices.Se
 }
 
 // runtimeDiscoveries serves POST /v1/runtime-discoveries from the machine itself: a discovery's neighbours (or why
-// it failed), or with probe set a host service's common-port check result.
+// it failed), with probe set a host service's common-port check result, with learned set a host service's MAC, or
+// with woke set what became of a wake request.
 func runtimeDiscoveries(identities machineRequestVerifier, s *machineservices.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		noStore(w)
@@ -331,6 +339,10 @@ func runtimeDiscoveries(identities machineRequestVerifier, s *machineservices.Se
 		in, e := wire.ValidateDiscoveryReport(in)
 		if e == nil && in.Probe != nil {
 			e = s.RecordProbe(r.Context(), machine, *in.Probe)
+		} else if e == nil && in.Learned != nil {
+			e = s.RecordMAC(r.Context(), machine, *in.Learned)
+		} else if e == nil && in.Woke != nil {
+			e = s.RecordWake(r.Context(), machine, *in.Woke)
 		} else if e == nil {
 			e = s.RecordDiscovery(r.Context(), machine, in)
 		}

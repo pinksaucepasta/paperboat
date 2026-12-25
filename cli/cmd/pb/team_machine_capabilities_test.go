@@ -3,7 +3,7 @@ package main
 import "testing"
 
 func TestMachineGrantAcceptsEveryServerCapabilityIncludingPrivateAccess(t *testing.T) {
-	if err := validateMachineGrantCapabilities([]string{"terminal", "exec", "managed_ssh", "files", "preview_manage", "tunnel_manage", "private_access"}); err != nil {
+	if err := validateMachineGrantCapabilities([]string{"terminal", "exec", "managed_ssh", "files", "tunnel_manage", "private_access"}); err != nil {
 		t.Fatalf("a full grant was refused: %v", err)
 	}
 	if err := validateMachineGrantCapabilities([]string{"private_access"}); err != nil {

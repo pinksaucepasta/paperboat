@@ -21,7 +21,7 @@ func TestCoordinatorRedistributesActiveCertificateAfterEdgeProcessReplacement(t 
 	coordinator.config.Distributor = distributor
 
 	domain := Domain{
-		ID: "platform_cert_preview_v1", AccountID: PlatformAccountID,
+		ID: "platform_cert_tunnel_v1", AccountID: PlatformAccountID,
 		TargetKind: TargetPlatformWildcard, Hostname: "*.edge.example.test",
 		Generation: 1, Strategy: StrategyPlatformDNS01,
 		CAAState: "not_applicable",

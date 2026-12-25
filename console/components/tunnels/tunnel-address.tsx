@@ -3,27 +3,20 @@
 import { toast } from "sonner"
 import { CheckIcon, PencilSimpleIcon, WarningIcon } from "@phosphor-icons/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useEffect, useState } from "react"
 import {
   addressParts,
   hostOf,
   patchTunnel,
   subdomainAvailabilityQuery,
-  subdomainPattern,
+  wellFormedSubdomain,
   type Tunnel,
 } from "@/lib/tunnels"
-import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { ErrorMessage } from "@/components/error-reference"
+import { useDebounced } from "@/hooks/use-debounced"
 import { useShellState } from "@/lib/use-shell-state"
 
 /** The pencil next to a tunnel's address; opens the dialog that picks a new one. */
@@ -33,7 +26,7 @@ export function ChangeAddress({ tunnel, disabled }: { tunnel: Tunnel; disabled?:
     <>
       <Button
         variant="ghost"
-        size="icon-sm"
+        size="icon-lg"
         aria-label="Change address"
         disabled={disabled}
         onClick={() => setOpen(true)}
@@ -46,24 +39,14 @@ export function ChangeAddress({ tunnel, disabled }: { tunnel: Tunnel; disabled?:
   )
 }
 
-/** The typed label once the typing has paused, so the availability check runs per name, not per keystroke. */
-function useSettled(value: string) {
-  const [settled, setSettled] = useState(value)
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), 400)
-    return () => clearTimeout(timer)
-  }, [value])
-  return settled
-}
-
 function ChangeAddressDialog({ tunnel, onClose }: { tunnel: Tunnel; onClose: () => void }) {
   const queryClient = useQueryClient()
   const { label: current, base } = addressParts(tunnel.stable_endpoint)
   const [typed, setTyped] = useShellState("tunnels/tunnel-address.tsx:typed", current)
   const label = typed.trim()
-  const settled = useSettled(label)
+  const settled = useDebounced(label, 400)
   const unchanged = label === current
-  const wellFormed = subdomainPattern.test(label) && !/^\d+$/.test(label) && !label.startsWith("xn--")
+  const wellFormed = wellFormedSubdomain(label)
   const check = useQuery({
     ...subdomainAvailabilityQuery(tunnel.id, settled),
     enabled: settled === label && !unchanged && wellFormed,
@@ -95,11 +78,6 @@ function ChangeAddressDialog({ tunnel, onClose }: { tunnel: Tunnel; onClose: () 
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Change address</DialogTitle>
-          <DialogDescription>
-            Pick the name this tunnel answers on. The new address starts working first; the current one keeps working
-            until the new one is ready everywhere, then stops. Anyone using it, including webhooks and bookmarks, must
-            switch to the new one.
-          </DialogDescription>
         </DialogHeader>
         <form
           className="flex flex-col gap-4"
@@ -141,7 +119,7 @@ function ChangeAddressDialog({ tunnel, onClose }: { tunnel: Tunnel; onClose: () 
                 <span className="flex items-center gap-1.5 text-destructive">
                   <WarningIcon className="size-3.5" />
                   <ErrorMessage error={check.error} />
-                  <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => check.refetch()}>
+                  <Button type="button" variant="link" className="h-auto p-0" onClick={() => check.refetch()}>
                     Try again
                   </Button>
                 </span>
@@ -150,6 +128,9 @@ function ChangeAddressDialog({ tunnel, onClose }: { tunnel: Tunnel; onClose: () 
               ) : null}
             </p>
           </Field>
+          <p className="text-xs text-muted-foreground">
+            The current address stops once the new one works. Update your webhooks and bookmarks.
+          </p>
           {save.isError && (
             <p className="text-sm text-destructive">
               <ErrorMessage error={save.error} />

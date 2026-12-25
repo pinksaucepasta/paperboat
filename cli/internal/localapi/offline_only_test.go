@@ -10,6 +10,7 @@ func TestSnapshotOfflineOnly(t *testing.T) {
 		want  bool
 	}{
 		"server unreachable": {[]string{"control_plane_unavailable"}, true},
+		"maintenance":        {[]string{"maintenance"}, true},
 		"network down":       {[]string{"network_down"}, true},
 		"healthy":            {nil, false},
 		"local failure":      {[]string{"local_access_unavailable"}, false},

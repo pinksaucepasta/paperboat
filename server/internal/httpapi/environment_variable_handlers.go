@@ -76,16 +76,16 @@ func environmentPasswordVaultGet(service environmentVariableAPI) http.HandlerFun
 			return
 		}
 		head, err := service.GetPasswordVault(r.Context(), p.User.ID)
-		if err != nil {
-			if expectedHTTPErrorOnly(err, environment.ErrNotFound) {
-				writeErrorDetails(w, r, http.StatusNotFound, "not_found", "ENV credential vault has not been initialized.", map[string]any{"issuer": service.PasswordVaultIssuer()})
-				return
-			}
+		// No vault yet is where every account starts, not a failure; a new vault must carry the issuer.
+		state := map[string]any{"issuer": service.PasswordVaultIssuer(), "vault": nil}
+		if err == nil {
+			w.Header().Set("ETag", `"`+head.DocumentID+`"`)
+			state["vault"] = head
+		} else if !expectedHTTPErrorOnly(err, environment.ErrNotFound) {
 			writeEnvironmentError(w, r, err)
 			return
 		}
-		w.Header().Set("ETag", `"`+head.DocumentID+`"`)
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: head})
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: state})
 	}
 }
 
@@ -130,7 +130,7 @@ func writeEnvironmentError(w http.ResponseWriter, r *http.Request, err error) {
 	status, code, message := 500, "internal_error", "Environment management operation failed."
 	details := map[string]any{}
 	switch {
-	case expectedHTTPErrorOnly(err, environment.ErrProtocolInvalid, environment.ErrProtocolSignature, environment.ErrInvalidScope, environment.ErrInvalidName, environment.ErrLimitExceeded, environment.ErrObservationInvalid):
+	case expectedHTTPErrorOnly(err, environment.ErrProtocolInvalid, environment.ErrProtocolSignature, environment.ErrInvalidScope, environment.ErrLimitExceeded, environment.ErrObservationInvalid):
 		status, code, message = 400, "validation_failed", "Environment management request is invalid."
 	case expectedHTTPErrorOnly(err, environment.ErrPrecondition):
 		status, code, message = 412, "precondition_failed", "Environment management precondition failed."
@@ -146,26 +146,10 @@ func writeEnvironmentError(w http.ResponseWriter, r *http.Request, err error) {
 		}
 	case expectedHTTPErrorOnly(err, environment.ErrPasswordVaultConflict):
 		status, code, message = 409, "vault_conflict", "ENV password vault changed; fetch it and retry."
-	case expectedHTTPErrorOnly(err, environment.ErrEnvironmentUnconfigured):
-		status, code, message = 409, "environment_unconfigured", "ENV has not been configured for this account."
-		var unconfigured *environment.EnvironmentUnconfiguredError
-		if errors.As(err, &unconfigured) {
-			details["machine_id"] = unconfigured.MachineID
-			details["installation_generation"] = unconfigured.InstallationGeneration
-			details["host_key_generation"] = unconfigured.HostKeyGeneration
-			details["host_public"] = unconfigured.HostPublic
-			details["account_config_generation"] = uint64(0)
-		}
-	case expectedHTTPErrorOnly(err, environment.ErrAuthorityConflict):
-		status, code, message = 409, "authority_conflict", "ENV authority changed; fetch it and retry."
-	case expectedHTTPErrorOnly(err, environment.ErrTransitionInProgress):
-		status, code, message = 409, "transition_in_progress", "An ENV authority transition is already in progress."
 	case expectedHTTPErrorOnly(err, environment.ErrOperationConflict):
 		status, code, message = 409, "operation_conflict", "The ENV operation ID is already bound to different bytes."
 	case expectedHTTPErrorOnly(err, environment.ErrKeyAuthorizationRequired):
 		status, code, message = 409, "key_authorization_required", "A trusted ENV manager must authorize this key."
-	case expectedHTTPErrorOnly(err, environment.ErrAuthorityFork, environment.ErrRootSetChanged):
-		status, code, message = 409, "authority_fork", "ENV authority continuity could not be verified."
 	}
 	writeErrorDetails(w, r, status, code, message, details, err)
 }

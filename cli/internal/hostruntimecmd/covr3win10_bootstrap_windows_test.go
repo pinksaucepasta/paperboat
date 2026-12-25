@@ -115,7 +115,7 @@ func TestCovR3Win10EnsureWindowsMachineControlKeepsStoredCredentialAndRefusesBad
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := ensureWindowsMachineControl(ctx, bootstrap.Material{ControlURL: "https://unused.example.test"}, root); err != nil {
+	if err := ensurePairCredentials(ctx, root, "https://unused.example.test"); err != nil {
 		t.Fatalf("stored credential was not kept without network: %v", err)
 	}
 	after, err := os.ReadFile(controlPath)
@@ -126,7 +126,7 @@ func TestCovR3Win10EnsureWindowsMachineControlKeepsStoredCredentialAndRefusesBad
 		t.Fatal("the cached-credential path rewrote machine-control.json")
 	}
 
-	if err := ensureWindowsMachineControl(ctx, bootstrap.Material{ControlURL: "http://unused.example.test"}, root); !errors.Is(err, machinecontrol.ErrInvalid) {
+	if err := ensurePairCredentials(ctx, root, "http://unused.example.test"); !errors.Is(err, machinecontrol.ErrInvalid) {
 		t.Fatalf("non-https control URL: %v, want machinecontrol.ErrInvalid", err)
 	}
 
@@ -136,7 +136,7 @@ func TestCovR3Win10EnsureWindowsMachineControlKeepsStoredCredentialAndRefusesBad
 	if err := os.WriteFile(fileRoot, []byte("not-a-dir"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	err = ensureWindowsMachineControl(ctx, bootstrap.Material{ControlURL: "https://unused.example.test"}, fileRoot)
+	err = ensurePairCredentials(ctx, fileRoot, "https://unused.example.test")
 	if !errors.Is(err, machinecontrol.ErrUnavailable) || errors.Is(err, machinecontrol.ErrInvalid) {
 		t.Fatalf("unopenable state root: %v, want machinecontrol.ErrUnavailable without ErrInvalid", err)
 	}

@@ -28,7 +28,7 @@ from pathlib import Path
 
 import winhost  # noqa: E402
 from pairing_lifecycle import command_result  # noqa: E402
-from preview_lifecycle import stoppable_origin  # noqa: E402
+from temporary_lifecycle import stoppable_origin  # noqa: E402
 
 BOOT_TIME = "(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('o')"
 # a host without Hyper-V (a pool runner) has no VMs: no output at all, not an error

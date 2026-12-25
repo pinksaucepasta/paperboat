@@ -203,7 +203,7 @@ func TestRecipeLifecycle(t *testing.T) {
 
 	// A machine reports what it applied with its own key, which show returns for rotate to seal to.
 	machineKey := f.token().PublicKey()
-	if err := f.service.RecordApply(f.ctx, created.ID, f.web, 2, map[string]any{"preview": map[string]any{"ok": true}}, machineKey); err != nil {
+	if err := f.service.RecordApply(f.ctx, created.ID, f.web, 2, map[string]any{"tunnel": map[string]any{"ok": true}}, machineKey); err != nil {
 		t.Fatal(err)
 	}
 	if _, ms, err := f.service.Get(f.ctx, f.account, f.personal, "ci"); err != nil || len(ms) != 1 || string(ms[0].PublicKey) != string(machineKey) || ms[0].AppliedRevision != 2 {

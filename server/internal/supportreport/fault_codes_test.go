@@ -13,8 +13,8 @@ import (
 
 // codeArgs names the httpapi error writers and which of their arguments are error codes.
 var codeArgs = map[string][]int{
-	"writeError": {3}, "writeErrorDetails": {3}, "writePreviewTunnelError": {3}, "writePreviewTunnelErrorDetails": {3},
-	"writePreviewTunnelErrorWithDiagnosticCode": {3, 4}, "writePreviewTunnelErrorFull": {3, 4},
+	"writeError": {3}, "writeErrorDetails": {3}, "writeTunnelAPIError": {3}, "writeTunnelErrorDetails": {3},
+	"writeTunnelAPIErrorWithDiagnosticCode": {3, 4}, "writeTunnelErrorFull": {3, 4},
 }
 
 func codeName(name string) bool { return name == "code" || strings.HasSuffix(name, "Code") }
@@ -34,6 +34,11 @@ func TestEveryHTTPErrorCodeIsKnown(t *testing.T) {
 		}
 		files = append(files, matched...)
 	}
+	extension, err := filepath.Glob("../../ee/routes/*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files = append(files, extension...)
 	fset := token.NewFileSet()
 	var parsed []*ast.File
 	constants := map[string]string{}
@@ -173,7 +178,7 @@ var reportArgs = map[string]int{
 // and renewal_refusal_storm were reported as internal_error).
 func TestEveryReportedCodeIsKnown(t *testing.T) {
 	var files []string
-	for _, pattern := range []string{"../*/*.go", "../*/*/*.go", "../../cmd/*/*.go"} {
+	for _, pattern := range []string{"../*/*.go", "../*/*/*.go", "../../cmd/*/*.go", "../../ee/*.go", "../../ee/*/*.go"} {
 		matched, _ := filepath.Glob(pattern)
 		files = append(files, matched...)
 	}

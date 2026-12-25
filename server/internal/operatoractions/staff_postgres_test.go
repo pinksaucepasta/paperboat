@@ -188,7 +188,23 @@ func TestOperatorManagementThroughReceipts(t *testing.T) {
 		t.Fatalf("after reset: totp=%d codes=%d live=%d %v", factors, codes, liveSessions(t, store, victim), err)
 	}
 	var events int
-	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='operator.operator_mfa_reset' AND resource_id=$1 AND resource_type='operator_account'`, victim).Scan(&events); err != nil || events != 1 {
+	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='operator.authenticator_reset' AND resource_id=$1 AND resource_type='operator_account'`, victim).Scan(&events); err != nil || events != 1 {
 		t.Fatalf("audit events=%d %v", events, err)
+	}
+	// On a server with its own accounts the reset ends the sign-ins of the admin's account as well.
+	linked := staffOperator(t, store, "billing")
+	person, ended := "opa_reset_"+x, ""
+	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.users(id,workos_subject,primary_email,status,role) VALUES($1,$1,$1||'@test.invalid','active','user')`, person); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.operator_accounts SET user_id=$2 WHERE id=$1`, linked, person); err != nil {
+		t.Fatal(err)
+	}
+	s.UseOwnAccounts(func(_ context.Context, _ *db.Tx, userID string) error { ended = userID; return nil })
+	if _, err = run(admin, "reset-linked-"+x, "operator_mfa_reset", linked, Input{}); err != nil {
+		t.Fatal(err)
+	}
+	if ended != person {
+		t.Fatalf("the reset ended the sign-ins of %q", ended)
 	}
 }

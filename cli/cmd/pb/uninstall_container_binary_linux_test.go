@@ -23,7 +23,7 @@ func TestUninstallFailsOverTheContainersRootBinary(t *testing.T) {
 	if check < 0 || success < 0 || jsonSuccess < 0 || check > success || check > jsonSuccess {
 		t.Fatal("uninstall no longer checks for the container's root-owned pb before reporting success")
 	}
-	if got := (uninstallCleanupError{err: uninstallStepFailure{name: uninstallSystemRuntimeStep, err: &os.PathError{Op: "remove", Path: "/usr/local/bin/pb", Err: os.ErrPermission}}}).Error(); !strings.Contains(got, "/usr/local/bin/pb") || !strings.Contains(got, "sudo pb uninstall") {
-		t.Fatalf("message does not name the binary and the root retry: %q", got)
+	if got := (uninstallCleanupError{err: uninstallStepFailure{name: uninstallSystemRuntimeStep, err: &os.PathError{Op: "remove", Path: "/usr/local/bin/pb", Err: os.ErrPermission}}}).Error(); !strings.Contains(got, "/usr/local/bin/pb") || !strings.Contains(got, "Run `pb uninstall`") {
+		t.Fatalf("message does not name the binary and the retry: %q", got)
 	}
 }

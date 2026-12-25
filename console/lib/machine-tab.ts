@@ -14,7 +14,12 @@ export function machineUrl(search: string): MachineUrl {
   const params = new URLSearchParams(search)
   const tab = parseMachineTab(params.get("tab"))
   const own = tab !== "services"
-  return { q: (own && params.get("q")) || "", page: (own && Number(params.get("page"))) || 1, tab, search: params.toString() }
+  return {
+    q: (own && params.get("q")) || "",
+    page: (own && Number(params.get("page"))) || 1,
+    tab,
+    search: params.toString(),
+  }
 }
 
 /**

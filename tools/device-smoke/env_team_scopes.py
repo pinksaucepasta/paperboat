@@ -3,7 +3,7 @@
 
 OWNER is a paired machine of the team owner (an unlocked-able ENV vault), MEMBER a paired machine of a second account
 (its own ENV vault). Both are commands that run pb and keep every argument intact (over ssh use a wrapper that quotes:
-`ssh host cmd` splits `--confirm "RESET ENV TEAM x"`), e.g. `sudo -n docker exec -u pbt -e HOME=/home/pbt
+`ssh host cmd` splits an argument with spaces), e.g. `sudo -n docker exec -u pbt -e HOME=/home/pbt
 -e XDG_RUNTIME_DIR=/run/user/1000 CT /usr/local/bin/pb`. The team must be paid, with a free seat.
 
 Usage: env_team_scopes.py --team TEAM --owner-cmd CMD --owner-password-file F --member-cmd CMD --member-password-file F
@@ -89,7 +89,7 @@ def main():
         if team_state().get('env_status') == 'not_initialized':  # a fresh team has no scope to reset
             must(owner('env', 'team', 'create', team, '--json'), 'create')
         else:
-            must(owner('env', 'team', 'reset', team, '--confirm', 'RESET ENV TEAM ' + team, '--json'), 'reset')
+            must(owner('env', 'team', 'reset', team, '--yes', '--json'), 'reset')
         results['reset_creates_an_empty_scope'] = scope(args.owner_cmd)['names'] == []
 
         value = uuid.uuid4().hex
@@ -113,11 +113,11 @@ def main():
         if member('--workspace', team, 'env', 'set', name + '_X', '--team', '--value-stdin', '--json', stdin='denied')[0] == 0:
             raise Failure('a read-only member set a team value')
         for verb in ('rotate', 'reset'):
-            if member('env', 'team', verb, team, '--confirm', ('ROTATE' if verb == 'rotate' else 'RESET') + ' ENV TEAM ' + team, '--json')[0] == 0:
+            if member('env', 'team', verb, team, '--yes', '--json')[0] == 0:
                 raise Failure('a member could %s the team scope' % verb)
         results['roles_are_enforced'] = True
 
-        must(owner('env', 'team', 'rotate', team, '--confirm', 'ROTATE ENV TEAM ' + team, '--json'), 'rotate')
+        must(owner('env', 'team', 'rotate', team, '--yes', '--json'), 'rotate')
         rotated = scope(args.owner_cmd)
         if rotated['names'] != [name] or rotated['key_epoch'] <= first['key_epoch']:
             raise Failure('rotation lost the value or kept the key epoch')
@@ -127,7 +127,7 @@ def main():
             raise Failure('the member does not follow the rotation after a sync')
         results['rotate_preserves_values'] = True
 
-        must(owner('env', 'team', 'revoke', team, '--remove', args.member_account, '--confirm', 'ROTATE ENV TEAM ' + team, '--json'), 'revoke')
+        must(owner('env', 'team', 'revoke', team, '--remove', args.member_account, '--yes', '--json'), 'revoke')
         joined = granted = False  # revoking removes the member and its grants
         revoked = scope(args.owner_cmd)
         sync_member()
@@ -136,7 +136,7 @@ def main():
             raise Failure('revoke lost the owner\'s value or the member still reads the new key epoch')
         results['revoke_fences_the_member'] = True
 
-        must(owner('env', 'team', 'reset', team, '--confirm', 'RESET ENV TEAM ' + team, '--json'), 'final reset')
+        must(owner('env', 'team', 'reset', team, '--yes', '--json'), 'final reset')
         if scope(args.owner_cmd)['names'] != []:
             raise Failure('reset left the value')
         results['reset_discards_values'] = True

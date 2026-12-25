@@ -70,7 +70,7 @@ func TestProjectFaultSuppressesOnlyExplicitExpectedRetryableStatus(t *testing.T)
 	if unexpected.Cause != "network_timeout" || unexpected.HTTPStatus != 503 || unexpected.Outcome != "failed" || unexpected.Severity != "error" {
 		t.Fatalf("unexpected 503 was not retained as a failure: %+v", unexpected)
 	}
-	expected := ProjectFault(context.Background(), "paperboat-server", "http_previews", "http_handler", "edge_admission_unavailable", WithExpectedRetryableStatus(503, syscall.ETIMEDOUT))
+	expected := ProjectFault(context.Background(), "paperboat-server", "http_tunnels", "http_handler", "edge_admission_unavailable", WithExpectedRetryableStatus(503, syscall.ETIMEDOUT))
 	if expected.Cause != "network_timeout" || expected.HTTPStatus != 503 || expected.Outcome != "failed" || expected.Severity != "warning" {
 		t.Fatalf("typed retryable 503 lost local cause or was treated as an exception: %+v", expected)
 	}

@@ -12,9 +12,10 @@ import { EnvGate } from "@/components/environment/env-gate"
 import { usePlaceLabel, useTeamVariables } from "@/components/environment/env-place"
 import { EnvTable, type Row } from "@/components/environment/env-table"
 import { ErrorMessage } from "@/components/error-reference"
-import { ListToolbar, useListScope } from "@/components/list-toolbar"
+import { useListScope } from "@/components/list-scope"
+import { ListToolbar } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
@@ -29,7 +30,12 @@ export function Variables({ machine: tabMachine }: { machine?: Machine }) {
   return (
     <EnvGate>
       {workspace && (
-        <VariableList key={`${workspace.id} ${machineId ?? ""}`} workspace={workspace} machineId={machineId} machine={machine} />
+        <VariableList
+          key={`${workspace.id} ${machineId ?? ""}`}
+          workspace={workspace}
+          machineId={machineId}
+          machine={machine}
+        />
       )}
     </EnvGate>
   )
@@ -81,7 +87,11 @@ function VariableList({
   const add = () => setDialog({ kind: "add", machine: machineId ?? undefined })
   const actions = (
     <>
-      <Button variant="outline" size="lg" onClick={() => setDialog({ kind: "import", machine: machineId ?? undefined })}>
+      <Button
+        variant="outline"
+        size="lg"
+        onClick={() => setDialog({ kind: "import", machine: machineId ?? undefined })}
+      >
         <FileArrowUpIcon data-icon="inline-start" />
         Import .env
       </Button>
@@ -140,13 +150,7 @@ function VariableList({
         </p>
       )}
       {machineId && list.data && rows.length > 0 && <Waiting workspace={workspace.id} machineId={machineId} />}
-      <EnvDialogs
-        dialog={dialog}
-        items={items}
-        label={label}
-        onOpen={setDialog}
-        onClose={() => setDialog(null)}
-      />
+      <EnvDialogs dialog={dialog} items={items} label={label} onOpen={setDialog} onClose={() => setDialog(null)} />
     </section>
   )
 }

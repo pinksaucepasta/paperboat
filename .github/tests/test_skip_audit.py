@@ -9,7 +9,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 AUDIT = ROOT / "tools/skip-audit.py"
 REPORT = ROOT / "tools/gotest-json.py"
-PERF = ("github.com/pinksaucepasta/paperboat/server/internal/app", "TestPerformanceBudgetsOnSeededPostgres",
+PERF = ("github.com/pinksaucepasta/paperboat/server/ee/e2e", "TestPerformanceBudgetsOnSeededPostgres",
         "set PAPERBOAT_PERF_DATABASE_DSN to an isolated *_test database to run the performance budgets")
 ROOT_TEST = ("github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall",
              "TestInstallLockRecreatesResetStateWithoutRepairingUnsafeEntries", "protected native installer state requires root")

@@ -315,7 +315,14 @@ func TestCovR2SSHExecuteManagedSSHRunsSSHWithCertificateReadyEnv(t *testing.T) {
 		t.Fatalf("server calls = %d, want 0 (the valid certificate on file is reused)", calls.Load())
 	}
 	got := covR2SSHReadFakeSSHResult(t, result)
-	wantArgs := []string{"-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "PreferredAuthentications=publickey", "-o", "PasswordAuthentication=no", "-o", "KbdInteractiveAuthentication=no", "-p", "2222", "covr2ssh-os-user@covr2ssh-machine.machines.example.test"}
+	// The fragment here has no group for the machine, as while the daemon has not heard of it yet: pb names the key itself.
+	paths, err := hostDependenciesOf(t.Context()).daemonPaths()
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity := managedssh.ManagedIdentityArguments(filepath.Join(paths.RuntimeRoot, "paperboat-ssh-agent.sock"), managedssh.ManagedIdentityPublicKeyPath(home), certPath)
+	wantArgs := []string{"-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "PreferredAuthentications=publickey", "-o", "PasswordAuthentication=no", "-o", "KbdInteractiveAuthentication=no"}
+	wantArgs = append(append(wantArgs, identity...), "-p", "2222", "covr2ssh-os-user@covr2ssh-machine.machines.example.test")
 	if !reflect.DeepEqual(got.args, wantArgs) {
 		t.Fatalf("ssh argv = %q, want %q", got.args, wantArgs)
 	}

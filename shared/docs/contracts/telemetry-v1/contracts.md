@@ -2,7 +2,7 @@
 
 This family freezes the internal detailed health snapshot used by the
 Paperboat control plane, stable host runtime, and tunnel. It is the
-`paperboat.health/v1` diagnostic contract, not the public preview resource
+`paperboat.health/v1` diagnostic contract, not the public tunnel resource
 health projection. A consumer may decode the same snapshot from any of the
 three services.
 
