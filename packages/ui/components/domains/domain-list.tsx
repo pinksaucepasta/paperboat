@@ -237,7 +237,6 @@ function DomainRow({
             <span className={name}>{hostname}</span>
           )}
           {status.tone === "ok" && <HoverTip label={status.label} content={<StatusDot online letters="small" />} />}
-          {shown && <Tag>Default</Tag>}
         </div>
       </td>
       {domain && domains.purposes.length > 1 && (
@@ -248,7 +247,12 @@ function DomainRow({
           <td className="hidden truncate text-muted-foreground md:table-cell">{usedBy(domain)}</td>
         </>
       )}
-      <td>{status.tone !== "ok" && <State tone={status.tone} label={status.label} />}</td>
+      <td>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {shown && <Tag>Default</Tag>}
+          {status.tone !== "ok" && <State tone={status.tone} label={status.label} />}
+        </div>
+      </td>
       <td className="text-right">{actions}</td>
     </ListRow>
   )
