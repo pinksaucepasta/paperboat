@@ -26,6 +26,7 @@ type AppDelivery struct {
 // spool (send with session id DeliveryID) or the app's collection from it.
 type AppDeliveryGrant struct {
 	DeliveryID        string       `json:"delivery_id"`
+	MachineID         string       `json:"machine_id,omitempty"` // of a held send: the machine the upload goes to
 	EnvironmentID     string       `json:"environment_id"`
 	MachineGeneration int64        `json:"machine_generation"`
 	Descriptor        FileTransfer `json:"descriptor"`
@@ -69,6 +70,32 @@ func (c *Client) ListPhones(ctx context.Context, q string) ([]UserMachine, error
 	}
 	machines, err := personal.ListMachines(ctx, url.Values{"q": {q}})
 	return slices.DeleteFunc(machines, func(m UserMachine) bool { return m.Phone == nil }), err
+}
+
+// PhoneSend is a send that waits on a machine until one of the account's phones collects it.
+type PhoneSend struct {
+	AppDelivery
+	PhoneID, PhoneName string
+}
+
+// PhoneSends is everything that waits for the account's phones.
+func (c *Client) PhoneSends(ctx context.Context) ([]PhoneSend, error) {
+	phones, err := c.ListPhones(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	var sends []PhoneSend
+	for _, phone := range phones {
+		for _, delivery := range phone.Phone.Waiting {
+			sends = append(sends, PhoneSend{AppDelivery: delivery, PhoneID: phone.ID, PhoneName: phone.Alias})
+		}
+	}
+	return sends, nil
+}
+
+// CancelPhoneSend is DELETE /v1/apps/{id}/deliveries/{delivery_id}: the phone no longer gets the files.
+func (c *Client) CancelPhoneSend(ctx context.Context, phoneID, deliveryID string) error {
+	return c.do(ctx, http.MethodDelete, "/v1/apps/"+url.PathEscape(phoneID)+"/deliveries/"+url.PathEscape(deliveryID), nil, nil)
 }
 
 // PhoneRefused is the server's code for asking of a phone what only a computer has.
@@ -115,6 +142,8 @@ type AppDevice struct {
 	Model      string `json:"model"`
 	OSVersion  string `json:"os_version"`
 	AppVersion string `json:"app_version"`
+	// PushAddress is where the server wakes the closed app; left out while the app does not know it.
+	PushAddress string `json:"push_address,omitempty"`
 }
 
 // SetAppDevice is PUT /v1/apps/{id}/device, for the calling phone itself.

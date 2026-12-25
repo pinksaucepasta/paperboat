@@ -189,7 +189,7 @@ type unixHost struct {
 	link         string // the pb command on PATH, a link to binary
 	manDir       string // the manual directory install writes (documentation.Install); "" = none
 	processes    func(ctx context.Context, binary string, loginUID int) ([]int, error)
-	// drain lets the running service's file transfers finish before the restart (rootupdate.DrainForSwap); nil skips.
+	// drain asks the running service for the restart (rootupdate.DrainForSwap); nil skips.
 	drain    func(ctx context.Context, from, to, digest string) (abort func(), err error)
 	signal   func(pid int, sig syscall.Signal) error
 	stopWait time.Duration
@@ -445,13 +445,12 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	}
 
 	if h.drain != nil && runningVersion != "" {
-		progress("Letting file transfers in progress finish")
+		progress("Checking the running Paperboat service")
 		abort, err := h.drain(ctx, runningVersion, request.Source.Version, request.Source.SHA256)
 		if err != nil {
 			return fmt.Errorf("restarting the Paperboat service: %w", err)
 		}
-		// The restart ends the drained worker (the next one serves transfers); an undo before it reopens them.
-		changes = append(changes, installChange{"the file transfer fence", func(context.Context) error { abort(); return nil }})
+		changes = append(changes, installChange{"the announced restart", func(context.Context) error { abort(); return nil }})
 	}
 
 	progress("Registering the Paperboat service")
@@ -467,7 +466,7 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 		stopErr := h.stopUnit(ctx)
 		// As uninstall: what still answers was not stopped, so nothing it runs on is removed.
 		if answering := answeringSockets(ctx, []string{statedir.AdminSocket(), statedir.WorkSocket()}); len(answering) > 0 {
-			return errors.Join(stopErr, fmt.Errorf("%w: %s; pb and its files were kept: run `sudo pb uninstall`", ErrStillAnswering, strings.Join(answering, ", ")))
+			return errors.Join(stopErr, fmt.Errorf("%w: %s; pb and its files were kept: run `pb uninstall`", ErrStillAnswering, strings.Join(answering, ", ")))
 		}
 		if err := undo(ctx); err != nil {
 			return errors.Join(stopErr, err)

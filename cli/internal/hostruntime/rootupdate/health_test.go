@@ -27,6 +27,7 @@ func TestUpdateConfirmationComparesWithThePreSwapBaseline(t *testing.T) {
 			Health{State: "degraded", Version: newVersion, Codes: []string{"recipe"}}, ""},
 		"offline, every machine kept": {ready, Health{State: "degraded", Version: newVersion, Machines: 3, Codes: []string{"control_plane_unavailable"}}, ""},
 		"offline with relay failover": {ready, Health{State: "degraded", Version: newVersion, Machines: 3, Codes: []string{"control_plane_unavailable", "relay_failover"}}, ""},
+		"maintenance":                 {ready, Health{State: "degraded", Version: newVersion, Machines: 3, Codes: []string{"maintenance"}}, ""},
 		"offline, fewer machines":     {ready, Health{State: "degraded", Version: newVersion, Machines: 1, Codes: []string{"control_plane_unavailable"}}, "lists 1 of the 3 machines"},
 		"a new item where it was degraded": {Health{State: "degraded", Version: oldVersion, Codes: []string{"recipe"}},
 			Health{State: "degraded", Version: newVersion, Codes: []string{"recipe", "peer_authority"}}, "came up degraded (recipe, peer authority)"},

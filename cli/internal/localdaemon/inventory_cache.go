@@ -89,7 +89,7 @@ func (i *Inventory) saveCachedMachines(machines []localapi.MachineStatus) {
 	if err != nil || bytes.Equal(data, i.cached) {
 		return
 	}
-	if err := atomicfile.Write(i.cachePath, data, atomicfile.CurrentOwnerOptions(0o600)); err != nil {
+	if err := atomicfile.Write(i.cachePath, data, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, Volatile: true}); err != nil {
 		i.cacheFailures.Fail(context.Background(), "diagnostic_storage", err)
 		return
 	}

@@ -33,7 +33,8 @@
   const phrase = (row) => cell(row, 2)
   const target = (row) => cell(row, 3)
   const timeOf = (row) => row.querySelector("time")?.getAttribute("datetime") ?? ""
-  const toggle = (name) => [...(place()?.querySelectorAll("button") ?? [])].find((button) => button.textContent.trim() === name)
+  const toggle = (name) =>
+    [...(place()?.querySelectorAll("button") ?? [])].find((button) => button.textContent.trim() === name)
   const expected = window.__expect ?? []
   delete window.__expect
 
@@ -47,7 +48,11 @@
 
   try {
     const tab = await fetch("/machines/x/activity", { credentials: "same-origin" })
-    pass("a machine's /activity redirects to its logs", tab.redirected && new URL(tab.url).pathname.startsWith("/machines/x/logs"), tab.url)
+    pass(
+      "a machine's /activity redirects to its logs",
+      tab.redirected && new URL(tab.url).pathname.startsWith("/machines/x/logs"),
+      tab.url,
+    )
   } catch (error) {
     pass("a machine's /activity redirects to its logs", false, String(error))
   }
@@ -85,13 +90,19 @@
   // two events written at once by two requests may be listed either way round: only a second or more is out of order
   const late = times.findIndex((time, index) => index > 0 && time - times[index - 1] >= 1000)
   const named = (index) => `${timeOf(rows()[index])} ${phrase(rows()[index]).slice(0, 60)}`
-  pass("newest first", late < 0, late < 0 ? "" : `row ${late + 1} is newer than the row above: ${named(late - 1)} | then ${named(late)}`)
+  pass(
+    "newest first",
+    late < 0,
+    late < 0 ? "" : `row ${late + 1} is newer than the row above: ${named(late - 1)} | then ${named(late)}`,
+  )
   pass(
     "every row has an actor and a phrase",
     rows().every((row) => actor(row).length > 0 && phrase(row).length > 3),
   )
   // The server's phrase is words; an event code ("machine.access_started") is a missing catalog entry.
-  const raw = rows().map(phrase).filter((line) => /\b[a-z]+(_[a-z]+)*\.[a-z_.]+\b/.test(line))
+  const raw = rows()
+    .map(phrase)
+    .filter((line) => /\b[a-z]+(_[a-z]+)*\.[a-z_.]+\b/.test(line))
   pass("no raw event codes in phrases", raw.length === 0, raw.slice(0, 3).join(" | "))
   for (const fragment of expected) {
     pass(
@@ -109,7 +120,8 @@
     const body = drawer.textContent.replace(/\s+/g, " ")
     pass(
       "the drawer shows the time, actor, event code, area and result",
-      ["Time", "Actor", "Event", "Area", "Result"].every((label) => body.includes(label)) && /[a-z_]+\.[a-z_.]+/.test(body),
+      ["Time", "Actor", "Event", "Area", "Result"].every((label) => body.includes(label)) &&
+        /[a-z_]+\.[a-z_.]+/.test(body),
       body.slice(0, 120),
     )
     pass(
@@ -195,10 +207,7 @@
       toggle("Network")?.click()
       const shown = await until(() => document.querySelector("[data-logs-upgrade]"), 20000)
       pass("a Free workspace's Network view shows the upgrade state", Boolean(shown), String(view()))
-      pass(
-        "the upgrade state links to Billing",
-        Boolean(shown?.querySelector('a[href="/billing"]')),
-      )
+      pass("the upgrade state links to Billing", Boolean(shown?.querySelector('a[href="/billing"]')))
     } else {
       pass(
         "the personal workspace's flow logs answer (no upgrade state expected)",

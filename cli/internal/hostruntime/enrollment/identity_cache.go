@@ -51,3 +51,10 @@ func storeRuntimeIdentity(root string, runtime os.FileInfo, value RuntimeIdentit
 	identityCache.root, identityCache.runtime, identityCache.secret = root, runtime, secret
 	identityCache.loaded, identityCache.value = identityCacheNow(), value
 }
+
+// forgetRuntimeIdentity follows a write: two writes within one tick of the file system's clock look the same to stat.
+func forgetRuntimeIdentity() {
+	identityCache.Lock()
+	defer identityCache.Unlock()
+	identityCache.root = ""
+}

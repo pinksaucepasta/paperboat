@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	env "github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/environmentkey"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 )
 
 type LayerConfig struct {
@@ -233,7 +234,7 @@ func (s *LayerStore) environment(ctx context.Context, binding LaunchContext, bun
 		overlay(values, byFold, scopes, opened, layerScopeNames[n])
 		next := layerFloor{RecordFloors: recordFloors, RecordSequence: delivery.RecordSequence, Records: records, Generation: recipient.DeliveryGeneration, DocumentID: recipient.DocumentID, Fence: recipient.FenceGeneration, Epoch: source.KeyEpoch, Revision: source.Revision, SourceID: source.DocumentID, ObservationSeq: previous.ObservationSeq, ObservedState: previous.ObservedState, Pending: previous.Pending}
 		if previous.Generation != next.Generation || previous.DocumentID != next.DocumentID || previous.Fence != next.Fence || previous.ObservedState != "applied" {
-			keyID, err := env.KeyIDX25519(public[:])
+			keyID, err := hybridkem.KeyID(public[:])
 			if err != nil {
 				return nil, err
 			}
@@ -242,16 +243,6 @@ func (s *LayerStore) environment(ctx context.Context, binding LaunchContext, bun
 			next.Pending = &api.VaultLayerObservation{WorkspaceID: source.WorkspaceID, OwnerKind: source.OwnerKind, OwnerID: source.OwnerID, SourceMachineID: source.MachineID, DeliveryGeneration: next.Generation, DocumentID: next.DocumentID, FenceGeneration: next.Fence, HostRecipientKeyID: keyID, ObservationSeq: next.ObservationSeq, State: "applied", ObservedAt: time.Now().UTC()}
 		}
 		floor.Floors[coordinate] = next
-	}
-	if len(values) > env.MaximumVariables {
-		return nil, ErrInvalidSnapshot
-	}
-	bytesTotal := 0
-	for name, value := range values {
-		bytesTotal += len(name) + len(value) + 2
-		if bytesTotal > env.MaximumScopeBytes {
-			return nil, ErrInvalidSnapshot
-		}
 	}
 	if len(floor.Floors) > 1024 {
 		return nil, ErrResourceExhausted
@@ -384,7 +375,7 @@ func (s *LayerStore) recordLayerFailure(ctx context.Context, floor *layerHighWat
 	if previous.Generation == r.DeliveryGeneration && previous.DocumentID == r.DocumentID && previous.Fence == r.FenceGeneration && previous.SourceID == source.DocumentID && previous.ObservedState == "failed" {
 		return nil
 	}
-	keyID, err := env.KeyIDX25519(public)
+	keyID, err := hybridkem.KeyID(public)
 	if err != nil {
 		return err
 	}

@@ -6,7 +6,7 @@ build:
 	cd cli && CGO_ENABLED=0 go build -trimpath -o ../.build/pb ./cmd/pb
 	cd relay && CGO_ENABLED=0 go build -trimpath -o ../.build/paperboat-relay ./cmd/paperboat-relay
 	cd edge && CGO_ENABLED=0 go build -trimpath -o ../.build/paperboat-edge ./cmd/paperboat-edge
-	cd server && CGO_ENABLED=0 go build -trimpath -o ../.build/paperboat-server ./cmd/paperboat-server
+	cd server && CGO_ENABLED=0 go build -trimpath -o ../.build/paperboat-server ./ee/cmd/paperboat-server
 
 test:
 	cd shared && go vet ./... && go test ./...
@@ -22,8 +22,8 @@ smoke:
 gate:
 	tools/gate.sh
 
-# Pre-push hook: build + vet the Go modules a push touches on a clean checkout of the pushed commit.
+# Pre-push hook: build, vet and lint the Go packages a push touches on a clean checkout of the pushed commit.
 # One-time per clone (the setting is shared by every worktree of the clone).
 hooks:
 	git config core.hooksPath tools/hooks
-	@echo "pre-push hook installed (tools/hooks/pre-push): local gofmt and rollback checks, go build and vet on a CircleCI job"
+	@echo "pre-push hook installed (tools/hooks/pre-push): local gofmt and rollback checks, build, vet, lint and generated files on a CircleCI job"

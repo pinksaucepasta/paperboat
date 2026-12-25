@@ -19,9 +19,9 @@ pb env rotate cancel [flags]
 ### Options
 
 ```
-      --confirm string   exact confirmation phrase: CANCEL ENV ROTATE <account_id>
-  -h, --help             help for cancel
-      --json             print JSON
+  -h, --help   help for cancel
+      --json   print JSON
+      --yes    do not ask for confirmation
 ```
 
 ### Options inherited from parent commands

@@ -17,8 +17,9 @@ const sources = {
   domains: "https://ngrok.com/docs/gateway/domains/custom-domains",
   tcp: "https://ngrok.com/docs/gateway/endpoints/tcp",
   tls: "https://ngrok.com/docs/gateway/domains/tls-termination",
-  sshrdp: "https://ngrok.com/docs/gateway/ssh-rdp",
+  sshrdp: "https://ngrok.com/docs/gateway/device-gateway/remote-access",
   device: "https://ngrok.com/docs/gateway/device-gateway/overview",
+  mcp: "https://ngrok.com/docs/mcp-server",
   api: "https://ngrok.com/docs/api",
 }
 
@@ -26,9 +27,10 @@ export const ngrok: Product = {
   slug: "ngrok",
   label: "ngrok",
   tagline: "Terminals, SSH and files on the machines behind your public links.",
-  description: "Paperboat vs ngrok: previews, tunnels and your own domains, plus terminals, SSH and files. Differences and pricing.",
+  description:
+    "Paperboat vs ngrok: tunnels and your own domains, plus terminals, SSH and files. Differences and pricing.",
   verdict:
-    "ngrok puts a service on a public address and adds a gateway in front of it, with sign-in, rules and logs. Paperboat gives you the machine behind the link, with terminals, SSH, files and secrets, plus previews and tunnels, and the two run side by side.",
+    "ngrok puts a service on a public address and adds a gateway in front of it, with sign-in, rules and logs. Paperboat gives you the machine behind the link, with terminals, SSH, files and secrets, plus tunnels, and the two run side by side.",
   pickThem: [
     "You want sign-in, rate limits or URL rewrites at the edge, written as Traffic Policy rules.",
     "You want a searchable request log in the cloud, kept up to 90 days with an add-on.",
@@ -39,10 +41,14 @@ export const ngrok: Product = {
     "You also want a terminal, SSH, files and secrets on the same machines.",
     "You want your own domains and request inspection on the free plan.",
     "You prefer plans that differ by bandwidth, with Team priced per seat.",
-    "You want to run the relays and tunnel servers yourself.",
+    "You want to run the tunnel server yourself.",
   ],
   glance: [
-    { label: "Public link in one command", them: { text: "Yes, ngrok http 3000", source: sources.quick }, us: "Yes, pb preview 3000" },
+    {
+      label: "Public link in one command",
+      them: { text: "Yes, ngrok http 3000", source: sources.quick },
+      us: "Yes, pb 3000",
+    },
     {
       label: "See and replay requests",
       them: { text: "Yes, local and cloud inspector; kept 24 to 72 hours", source: sources.inspector },
@@ -55,22 +61,30 @@ export const ngrok: Product = {
     },
     {
       label: "Protocols",
-      them: { text: "HTTP, TCP and TLS; TLS endpoints from Hobbyist", source: sources.pricing },
-      us: "HTTP/1–3, WebSocket, gRPC, TLS passthrough, raw TCP and UDP",
+      them: { text: "HTTP, TCP and TLS; TLS on paid plans", source: sources.pricing },
+      us: "HTTP/1–3, WebSocket, gRPC, TLS passthrough, TCP and UDP",
     },
     {
       label: "Links just for you or your team",
       them: { text: "Yes, with OAuth, basic auth or IP rules", source: sources.policy },
-      us: "Yes, public, just you, or your team",
+      us: "Yes, just you, people you name, or your team",
     },
-    { label: "Keeps a terminal running", them: { text: "No", source: sources.agent }, us: "Yes, sessions keep running on the machine" },
+    {
+      label: "Keeps a terminal running",
+      them: { text: "No", source: sources.agent },
+      us: "Yes, sessions keep running on the machine",
+    },
     {
       label: "SSH",
       them: { text: "Through a TCP endpoint to your own sshd", source: sources.sshrdp },
       us: "Yes, keys and host trust handled",
     },
-    { label: "Send files to a machine", them: { text: "No", source: sources.agent }, us: "Yes, pb send, files and folders, resumes" },
-    { label: "Run it yourself", them: { text: "No", source: sources.agent }, us: "Relays and tunnel servers" },
+    {
+      label: "Send files to a machine",
+      them: { text: "No", source: sources.agent },
+      us: "Yes, pb send, files and folders, resumes",
+    },
+    { label: "Run it yourself", them: { text: "No", source: sources.agent }, us: "Your own region: tunnels and relay" },
     {
       label: "How you pay",
       them: { text: "A plan plus usage: hours, data and requests", source: sources.pricing },
@@ -80,11 +94,11 @@ export const ngrok: Product = {
   gains: [
     {
       title: "The machine behind the link",
-      body: "Open a terminal that keeps running and replays what you missed, run a command, send a file or read a secret on the same machine that serves your preview.",
+      body: "Open a terminal that keeps running and replays what you missed, run a command, send a file or read a secret on the same machine that serves your tunnel.",
     },
     {
       title: "Your own domains on every plan",
-      body: "Add a domain on Free with two CNAME records and Paperboat issues the certificate. Previews and tunnels run on every plan.",
+      body: "Add a domain on Free with two CNAME records and Paperboat issues the certificate. Tunnels run on every plan.",
     },
     {
       title: "SSH without keys to copy",
@@ -95,8 +109,8 @@ export const ngrok: Product = {
       body: "Free has 5 GB a month and Pro has 100 GB. Past that, traffic through our servers is slowed, not stopped, and direct traffic between your machines is never counted.",
     },
     {
-      title: "Servers you can run yourself",
-      body: "Self-host relays and tunnel servers on every plan, so traffic through your own servers is not counted against it.",
+      title: "A region of your own",
+      body: "Run the tunnel server on your own machine, on every plan. Its traffic is never counted, and TCP and UDP tunnels on it need no paid plan.",
     },
   ],
   theyWin: [
@@ -122,7 +136,7 @@ export const ngrok: Product = {
     },
   ],
   together:
-    "Keep ngrok where you want its gateway, such as OAuth in front of a staging app, and use Paperboat for the terminals, SSH, files, secrets, previews and tunnels on the same machines. The two run side by side.",
+    "Keep ngrok where you want its gateway, such as OAuth in front of a staging app, and use Paperboat for the terminals, SSH, files, secrets and tunnels on the same machines. The two run side by side.",
   cells: cells(sources, {
     terminal_persistent: ["No", "agent"],
     terminal_replay: ["No", "agent"],
@@ -133,22 +147,24 @@ export const ngrok: Product = {
     exec: ["No", "agent"],
     ssh_keys: ["No", "sshrdp"],
     ssh_tools: ["Through a TCP endpoint to your sshd", "sshrdp"],
-    ssh_vscode: ["No", "sshrdp"],
+    ssh_vscode: ["Through a TCP endpoint to your sshd", "sshrdp"],
     files_send: ["No", "agent"],
     files_inbox: ["No", "agent"],
     files_large: ["No", "agent"],
     env_secrets: ["No; vaults are for Traffic Policy", "secrets"],
     env_where: ["n/a"],
     config_sync: ["No", "agent"],
-    preview_url: ["Yes, ngrok http 3000", "quick"],
-    preview_inspect: ["Yes, with replay; kept 24 to 72 hours", "inspector"],
-    preview_private: ["Yes, with OAuth, basic auth or IP rules", "policy"],
+    tunnel_quick: ["Yes, ngrok http 3000", "quick"],
+    tunnel_inspect: ["Yes, with replay; kept 24 to 72 hours", "inspector"],
+    tunnel_private: ["Yes, with OAuth, basic auth or IP rules", "policy"],
     tunnel_permanent: ["Yes, one dev domain; more on paid plans", "free"],
     tunnel_domains: ["Pay-as-you-go, $0.01 per active hour", "pricing"],
-    tunnel_protocols: ["HTTP, TCP and TLS; TLS from Hobbyist", "pricing"],
+    tunnel_protocols: ["HTTP, TCP and TLS; TLS on paid plans", "pricing"],
     tunnel_dns: ["A CNAME; apex needs ALIAS or flattening", "domains"],
     private_network: ["Internal endpoints, routed through ngrok", "sshrdp"],
     private_names: ["No", "agent"],
+    network_subnet: ["No, an endpoint per service", "sshrdp"],
+    network_exit: ["No", "agent"],
     no_client: ["Yes, an agent dials out on port 443", "device"],
     containers: ["Yes, the agent needs no extra privileges", "docker"],
     setup_one_line: ["Per machine: install, add an authtoken", "authtokens"],
@@ -166,6 +182,7 @@ export const ngrok: Product = {
     outage: ["No, traffic travels through ngrok's network", "agent"],
     updates: ["n/a"],
     automation: ["Yes, a REST API", "api"],
+    mcp: ["Yes, to manage your ngrok account", "mcp"],
     platforms: ["Linux, macOS, Windows, FreeBSD, Docker", "download"],
     pricing_model: ["A plan plus usage: hours, data, requests", "pricing"],
     free_tier: ["3 endpoints, 1 GB out, 20k requests", "free"],
@@ -181,9 +198,9 @@ export const ngrok: Product = {
   },
   switching: [
     { text: "Install Paperboat on the machine that runs your service." },
-    { text: "Replace ngrok http 3000 with a Paperboat preview for short-lived links.", code: "pb preview 3000" },
+    { text: "Replace ngrok http 3000 with a Paperboat tunnel for short-lived links.", code: "pb 3000" },
     { text: "For a lasting address, create a tunnel, add your domain, and point its two CNAME records at the tunnel." },
-    { text: "Set each link to public, just you, or your team in place of ngrok's sign-in rules." },
+    { text: "Set each link to public, just you, people you name, or your team in place of ngrok's sign-in rules." },
     { text: "Stop the ngrok agent and remove the domain from your ngrok account once nothing points at it." },
   ],
   faq: [
@@ -193,11 +210,11 @@ export const ngrok: Product = {
     },
     {
       q: "Can I put sign-in in front of a link?",
-      a: "A Paperboat link can be public, just for you, or for your team. For visitors who sign in through an identity provider you choose, ngrok's OAuth action is built for that.",
+      a: "Yes. A Paperboat link can be public, just for you, for people you name by email, or for your team, and they sign in with Paperboat. For visitors who sign in through an identity provider you choose, ngrok's OAuth action is built for that.",
     },
     {
-      q: "Does Paperboat have raw TCP endpoints?",
-      a: "Yes. A tunnel can have a tcp or udp route with its own public port, and a tls route that passes your app's own TLS through.",
+      q: "Does Paperboat have TCP endpoints?",
+      a: "Yes. A TCP or UDP tunnel gets its own address and port, on Pro and Team. TLS passthrough, where your app keeps its own certificate, is on every plan.",
     },
     {
       q: "Can I keep my domain when I move?",

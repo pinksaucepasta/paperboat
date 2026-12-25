@@ -41,7 +41,7 @@ func TestE2ESelfhostNode(t *testing.T) {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
 	defer stop()
-	if err := RunWithLauncher(ctx, dir, binaryLauncher{directory: binaries}, os.Stderr, nil); err != nil && ctx.Err() == nil {
+	if err := RunWithLauncher(ctx, dir, binaryLauncher{directory: binaries}, os.Stderr, nil, nil); err != nil && ctx.Err() == nil {
 		t.Fatalf("run the edge installation: %v", err)
 	}
 }

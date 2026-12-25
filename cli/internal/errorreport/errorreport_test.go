@@ -78,6 +78,7 @@ func TestDistributionReportingDefaults(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			buildinfo.DefaultSentryDSN, buildinfo.DefaultSentryRelease = tt.defaultDSN, tt.defaultRelease
+			t.Setenv("PAPERBOAT_CONTROL_URL", buildinfo.DefaultServerURL) // used with our own server
 			t.Setenv("PB_SENTRY_ENABLED", tt.enabled)
 			t.Setenv("PB_SENTRY_DSN", tt.dsn)
 			t.Setenv("PB_SENTRY_RELEASE", tt.release)
@@ -107,6 +108,7 @@ func TestOfficialLinkedReportingDefaults(t *testing.T) {
 	for _, key := range []string{"PB_SENTRY_ENABLED", "PB_SENTRY_DSN", "PB_SENTRY_RELEASE", "PB_SENTRY_LOGS_ENABLED", "PB_SENTRY_METRICS_ENABLED", "PB_SENTRY_TRACES_SAMPLE_RATE"} {
 		t.Setenv(key, "")
 	}
+	t.Setenv("PAPERBOAT_CONTROL_URL", buildinfo.DefaultServerURL) // used with our own server
 	if buildinfo.DefaultSentryDSN != "https://public@example.invalid/1" || buildinfo.DefaultSentryRelease != "paperboat:2026.09.19.0" {
 		t.Fatal("release link defaults missing")
 	}

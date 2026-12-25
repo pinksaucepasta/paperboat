@@ -1,47 +1,30 @@
 package resourceusage
 
 import (
-	"context"
-	"database/sql"
+	"encoding/json"
 	"time"
-
-	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// Aggregate before detail pagination. Grouping sets keep combined totals and
-// path breakdowns on the same filtered measurements and UTC bucket boundary.
-func aggregateUsage(ctx context.Context, tx *db.Tx, args []any, out *Result) error {
-	bucket := "hour"
-	if out.End.Sub(out.Start) > 48*time.Hour {
-		bucket = "day"
+// addSums takes the totals and the series of detailQuery, before its page of resources: both come from the same filtered rows
+// and UTC buckets.
+func addSums(raw []byte, out *Result) error {
+	var sums []struct {
+		Bucket           time.Time
+		Mode, Hosting    string
+		Upload, Download int64
+		AllTime          int `json:"all_time"`
+		AllPaths         int `json:"all_paths"`
 	}
-	queryArgs := append(append([]any{}, args...), bucket)
-	// Sum per bucket and path first: grouping sets sort their input, and sorting every event spills to disk.
-	rows, err := tx.Query(ctx, `WITH measurements AS (
- SELECT date_trunc($13,interval_end AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' bucket,
- mode,hosting,sum(upload_bytes) upload_bytes,sum(download_bytes) download_bytes FROM (`+usageSource+`) e WHERE `+predicate+`
- GROUP BY 1,2,3
- ) SELECT bucket,mode,hosting,coalesce(sum(upload_bytes),0)::bigint,
- coalesce(sum(download_bytes),0)::bigint,grouping(bucket),grouping(mode,hosting)
- FROM measurements GROUP BY GROUPING SETS ((),(mode,hosting),(bucket),(bucket,mode,hosting))
- ORDER BY bucket NULLS FIRST,mode NULLS FIRST,hosting NULLS FIRST`, queryArgs...)
-	if err != nil {
+	if err := json.Unmarshal(raw, &sums); err != nil {
 		return err
 	}
-	defer rows.Close()
 	out.Totals.ByPath = []PathTotal{}
 	indexes := map[time.Time]int{}
-	for rows.Next() {
-		var bucketTime sql.NullTime
-		var mode, hosting sql.NullString
-		var amount Bytes
-		var groupedTime, groupedPath int
-		if err = rows.Scan(&bucketTime, &mode, &hosting, &amount.Upload, &amount.Download, &groupedTime, &groupedPath); err != nil {
-			return err
-		}
+	for _, s := range sums {
+		amount := Bytes{Upload: s.Upload, Download: s.Download}
 		target := &out.Totals
-		if groupedTime == 0 {
-			start := bucketTime.Time.UTC()
+		if s.AllTime == 0 {
+			start := s.Bucket.UTC()
 			index, ok := indexes[start]
 			if !ok {
 				index = len(out.Series)
@@ -50,11 +33,11 @@ func aggregateUsage(ctx context.Context, tx *db.Tx, args []any, out *Result) err
 			}
 			target = &out.Series[index].Totals
 		}
-		if groupedPath != 0 {
+		if s.AllPaths != 0 {
 			target.Bytes = amount
 			continue
 		}
-		target.ByPath = append(target.ByPath, PathTotal{Mode: mode.String, Hosting: hosting.String, Bytes: amount})
+		target.ByPath = append(target.ByPath, PathTotal{Mode: s.Mode, Hosting: s.Hosting, Bytes: amount})
 	}
-	return rows.Err()
+	return nil
 }

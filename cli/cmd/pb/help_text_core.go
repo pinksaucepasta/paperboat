@@ -11,9 +11,9 @@ addresses or content) so failures are fixed without you reporting them. Off send
 CLI and the running daemon at once, without a restart (its other service processes within 30 s; they
 drop what they had queued, and turning it back on resumes); local logs keep working and support is best-effort.
 PB_TELEMETRY=0 (or the older PB_SENTRY_ENABLED=false) does the same for one process; the
-environment wins over the config (PB_TELEMETRY first). error-reporting is an alias of telemetry.
+environment wins over the config (PB_TELEMETRY first). route names the server route requests take (default).
 pb status and pb doctor show the current choice. Check the effective value afterwards with pb config show; pb config unset
-server removes the setting.
+<key> puts any of these back to its default.
 
 pb keeps a skill for AI agents (Claude Code, Codex, Cursor and others) in ~/.agents/skills/paperboat, and in
 the folders of Claude Code, Antigravity and Kiro when they are used here. It teaches them to use pb and gives them no
@@ -24,6 +24,9 @@ access of its own. agent-skill off removes it and keeps it away. A copy you chan
   pb config set telemetry off
   pb config set agent-skill off
   pb config set server https://api.example.test --json`},
+	"pb config unset": {Example: `
+  pb config unset route
+  pb config unset telemetry --json`},
 	"pb config sync": {Example: `
   pb config sync path
   pb config sync validate
@@ -45,11 +48,13 @@ access of its own. agent-skill off removes it and keeps it away. A copy you chan
   pb session delete Studio --all --yes`},
 	"pb new": {Example: `
   pb new
-  pb new --name demo`},
+  pb new --name demo
+  pb new --record`},
 	"pb setup": {
 		Long: `Enroll this machine in the signed-in account and set it up: create its Inbox, install the
-running executable as the Paperboat service, and register its managed SSH target. Sign in with
-pb login first. --name chooses the machine name (the policy decides who may use what on it), and
+running executable as the Paperboat service, and register its managed SSH target. To add a
+computer, use pb login; setup runs the same steps again to repair one, and signs you in first
+when you are signed out. --name chooses the machine name (the policy decides who may use what on it), and
 --ssh-port names the loopback port of the SSH server already running here (default 22).
 
 On Windows, setup prepares OpenSSH first and may ask for administrator approval. On macOS a
@@ -135,6 +140,18 @@ lost sample. A reachable transport does not mean the service on the machine is r
   pb ping studio
   pb ping studio --count 10 --timeout 5s
   pb ping studio --json`},
+	"pb whois": {
+		Long: `Show who is connecting to an app on this machine over private access. Give the address your app
+sees the connection come from, such as 127.0.0.1:52144, while the connection is open. The answer
+is the person's email, name and user ID, or the name of the API token or recipe that connects.
+
+It answers for the account Paperboat runs as on this machine and for root, and only for
+connections that are open now. Use --udp for a UDP app. An HTTP app does not need this command:
+it gets the same facts in the Paperboat-User-* headers of every request.`,
+		Example: `
+  pb whois 127.0.0.1:52144
+  pb whois 127.0.0.1:52144 --json
+  pb whois 127.0.0.1:52144 --udp`},
 	"pb resolve": {Example: `
   pb resolve studio
   pb resolve studio --json`},

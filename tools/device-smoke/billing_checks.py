@@ -49,7 +49,7 @@ import workspace_usage
 
 SPENT = 7_000_000
 SEND_BYTES = 1_500_000
-FREE_SLOW_BYTES_PER_SECOND = 64_000  # config FairUse.EdgeFreeBytesPerSecond: 512 kbit/s
+FREE_SLOW_BYTES_PER_SECOND = 64_000  # Free's starting SlowMbit (server/internal/limits): 512 kbit/s
 MAX_LOAD = 12
 
 
@@ -476,7 +476,7 @@ def billing_usage_categories(m):
     return steps.result('billing-usage-categories', 'every traffic category recorded by path, billing grows by the charged paths only, tunnel downloads counted as edge bytes')
 
 
-TERMS_VERSION = '2026-12-02'  # server/internal/legalconsent: the wording a purchase request accepts
+TERMS_VERSION = '2026-12-02'  # server/ee/legalconsent: the wording a purchase request accepts
 
 
 def api_call(m, state, method, path, body=None):

@@ -7,7 +7,7 @@ import uuid
 
 from install_lifecycle import registration
 from pairing_lifecycle import confirmed_command, invoke
-from preview_lifecycle import serving
+from temporary_lifecycle import serving
 import winhost
 
 SETTLE = 150  # seconds: the old address is retired only after every edge serves the new one

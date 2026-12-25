@@ -30,7 +30,7 @@ func TestExistingAccountForAliasPostgres(t *testing.T) {
 	}
 	prefix := fmt.Sprintf("aliascheck%d", time.Now().UnixNano())
 	defer store.SQL().ExecContext(ctx, `DELETE FROM paperboat.users WHERE workos_subject LIKE $1`, prefix+"%")
-	s := NewService(store, nil, FakeWorkOSVerifier{}, []string{"test-signup-key"}, true)
+	s := NewService(store, nil, FakeSignInVerifier{}, []string{"test-signup-key"}, true)
 	existing := prefix + "@example.test"
 	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$2,'active')`, prefix+"-user", existing); err != nil {
 		t.Fatal(err)

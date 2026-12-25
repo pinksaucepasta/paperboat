@@ -68,7 +68,6 @@ func (a HMACDistributionAuthenticator) Verify(_ context.Context, action string, 
 		Version: 1, Action: envelope.Action, CertificateID: envelope.CertificateID,
 		AccountID: envelope.Binding.AccountID, TunnelID: envelope.Binding.TunnelID,
 		DomainID: envelope.Binding.DomainID, TargetKind: string(envelope.Binding.TargetKind), RouteID: envelope.Binding.RouteID,
-		PreviewID: envelope.Binding.PreviewID, PreviewGeneration: envelope.Binding.PreviewGeneration, PreviewState: envelope.Binding.PreviewState, PreviewExpiresAt: envelope.Binding.PreviewExpiresAt,
 		Hostname: envelope.Binding.Hostname, OnDemandLeaf: envelope.Binding.OnDemandLeaf,
 		DomainGeneration: envelope.Binding.DomainGeneration, CertificateGeneration: envelope.Binding.CertificateGeneration,
 		EdgeNodeID: envelope.Binding.EdgeNodeID, EdgeProcessEpoch: envelope.Binding.EdgeProcessEpoch,
@@ -110,12 +109,13 @@ type certificateDistributionAckWire = tlscertwire.DistributionAck
 
 // Pull obtains a bounded, complete set of pending actions for exactly one
 // edge process. The server may page a large set with a stable key cursor; an
-// empty complete set is meaningful and does not erase local registry state.
-func (c *CertificateDistributionClient) Pull(ctx context.Context, nodeID, processEpoch string) ([]tlscert.DistributionEnvelope, error) {
+// empty complete set is meaningful and does not erase local registry state. A message that cannot be read or is not
+// proven is left out and its certificate named in leftOut: the others are taken.
+func (c *CertificateDistributionClient) Pull(ctx context.Context, nodeID, processEpoch string) (result []tlscert.DistributionEnvelope, leftOut []string, err error) {
 	if c == nil || c.client == nil || connectorprotocol.ValidateIdentifier(nodeID) != nil || connectorprotocol.ValidateOpaqueEpoch(processEpoch) != nil {
-		return nil, ErrCertificateDistributionInvalid
+		return nil, nil, ErrCertificateDistributionInvalid
 	}
-	result := make([]tlscert.DistributionEnvelope, 0, certificateDistributionMaximumMessages)
+	result = make([]tlscert.DistributionEnvelope, 0, certificateDistributionMaximumMessages)
 	cursor := ""
 	now := time.Now().UTC()
 	total := 0
@@ -127,45 +127,45 @@ func (c *CertificateDistributionClient) Pull(ctx context.Context, nodeID, proces
 			Limit            int    `json:"limit"`
 			Cursor           string `json:"cursor,omitempty"`
 		}{EdgeNodeID: nodeID, EdgeProcessEpoch: processEpoch, Limit: certificateDistributionMaximumMessages, Cursor: cursor}, &response, certificateDistributionMaximumBytes); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if response.Version != 1 || len(response.Messages) > certificateDistributionMaximumMessages {
 			wipeCertificateDistributionWires(response.Messages)
-			return nil, ErrCertificateDistributionInvalid
+			return nil, nil, ErrCertificateDistributionInvalid
 		}
 		// The page is measured as marshalled JSON, which carries key material, so the copy is cleared at once.
 		pageBytes, err := json.Marshal(response.Messages)
 		if err != nil {
 			wipeCertificateDistributionWires(response.Messages)
-			return nil, ErrCertificateDistributionInvalid
+			return nil, nil, ErrCertificateDistributionInvalid
 		}
 		total += len(pageBytes)
 		clearControlBytes(pageBytes)
 		if total > certificateDistributionPagesMaximumBytes {
 			wipeCertificateDistributionWires(response.Messages)
-			return nil, ErrCertificateDistributionInvalid
+			return nil, nil, ErrCertificateDistributionInvalid
 		}
 		if response.Complete {
 			if response.NextCursor != "" {
 				wipeCertificateDistributionWires(response.Messages)
-				return nil, ErrCertificateDistributionInvalid
+				return nil, nil, ErrCertificateDistributionInvalid
 			}
 		} else if response.NextCursor == "" || len(response.Messages) == 0 || response.NextCursor == cursor {
 			wipeCertificateDistributionWires(response.Messages)
-			return nil, ErrCertificateDistributionInvalid
+			return nil, nil, ErrCertificateDistributionInvalid
 		}
 		for index := range response.Messages {
 			message := &response.Messages[index]
 			envelope, err := decodeCertificateDistribution(*message, nodeID, processEpoch, c.credential, now)
 			wipeCertificateDistributionWire(message)
 			if err != nil {
-				wipeCertificateDistributionWires(response.Messages[index+1:])
-				return nil, err
+				leftOut = append(leftOut, message.CertificateID)
+				continue
 			}
 			result = append(result, envelope)
 		}
 		if response.Complete {
-			return result, nil
+			return result, leftOut, nil
 		}
 		cursor = response.NextCursor
 	}
@@ -181,7 +181,7 @@ func (c *CertificateDistributionClient) Ack(ctx context.Context, envelope tlscer
 	if envelope.Action == "" || envelope.CertificateID == "" || envelope.Fingerprint == [sha256.Size]byte{} {
 		return ErrCertificateDistributionInvalid
 	}
-	input := certificateDistributionAckWire{Version: 1, Action: envelope.Action, CertificateID: envelope.CertificateID, AccountID: envelope.Binding.AccountID, TunnelID: envelope.Binding.TunnelID, DomainID: envelope.Binding.DomainID, TargetKind: string(envelope.Binding.TargetKind), RouteID: envelope.Binding.RouteID, PreviewID: envelope.Binding.PreviewID, PreviewGeneration: envelope.Binding.PreviewGeneration, PreviewState: envelope.Binding.PreviewState, PreviewExpiresAt: envelope.Binding.PreviewExpiresAt, Hostname: envelope.Binding.Hostname, DomainGeneration: envelope.Binding.DomainGeneration, CertificateGeneration: envelope.Binding.CertificateGeneration, EdgeNodeID: envelope.Binding.EdgeNodeID, EdgeProcessEpoch: envelope.Binding.EdgeProcessEpoch, AssignmentGeneration: envelope.Binding.AssignmentGeneration, Fingerprint: base64.RawURLEncoding.EncodeToString(envelope.Fingerprint[:]), Status: status, Code: code}
+	input := certificateDistributionAckWire{Version: 1, Action: envelope.Action, CertificateID: envelope.CertificateID, AccountID: envelope.Binding.AccountID, TunnelID: envelope.Binding.TunnelID, DomainID: envelope.Binding.DomainID, TargetKind: string(envelope.Binding.TargetKind), RouteID: envelope.Binding.RouteID, Hostname: envelope.Binding.Hostname, DomainGeneration: envelope.Binding.DomainGeneration, CertificateGeneration: envelope.Binding.CertificateGeneration, EdgeNodeID: envelope.Binding.EdgeNodeID, EdgeProcessEpoch: envelope.Binding.EdgeProcessEpoch, AssignmentGeneration: envelope.Binding.AssignmentGeneration, Fingerprint: base64.RawURLEncoding.EncodeToString(envelope.Fingerprint[:]), Status: status, Code: code}
 	return c.client.postNodeWithMaximumAndIdentity(ctx, CertificateDistributionAckPath, envelope.Binding.EdgeNodeID, envelope.Binding.EdgeProcessEpoch, input, nil, 64<<10)
 }
 
@@ -241,8 +241,8 @@ func decodeCertificateDistribution(message certificateDistributionWire, nodeID, 
 	}
 	var fingerprint [sha256.Size]byte
 	copy(fingerprint[:], fingerprintBytes)
-	envelope := tlscert.DistributionEnvelope{Action: message.Action, CertificateID: message.CertificateID, Fingerprint: fingerprint, Binding: tlscert.Binding{AccountID: message.AccountID, TunnelID: message.TunnelID, DomainID: message.DomainID, TargetKind: tlscert.TargetKind(message.TargetKind), RouteID: message.RouteID, PreviewID: message.PreviewID, PreviewGeneration: message.PreviewGeneration, PreviewState: message.PreviewState, PreviewExpiresAt: message.PreviewExpiresAt, Hostname: message.Hostname, OnDemandLeaf: message.OnDemandLeaf, DomainGeneration: message.DomainGeneration, CertificateGeneration: message.CertificateGeneration, EdgeNodeID: message.EdgeNodeID, EdgeProcessEpoch: message.EdgeProcessEpoch, AssignmentGeneration: message.AssignmentGeneration}, Bundle: tlscert.Bundle{CertificatePEM: append([]byte(nil), message.CertificatePEM...), PrivateKeyPEM: append([]byte(nil), message.PrivateKeyPEM...), Issuer: message.Issuer, NotBefore: message.NotBefore, NotAfter: message.CertificateExpiresAt}, IssuedAt: message.IssuedAt, ExpiresAt: message.ExpiresAt, Proof: []byte(message.Proof)}
-	if err := envelope.Binding.Validate(); err != nil || message.TargetKind == string(tlscert.TargetPreviewLease) && !message.PreviewExpiresAt.After(now) {
+	envelope := tlscert.DistributionEnvelope{Action: message.Action, CertificateID: message.CertificateID, Fingerprint: fingerprint, Binding: tlscert.Binding{AccountID: message.AccountID, TunnelID: message.TunnelID, DomainID: message.DomainID, TargetKind: tlscert.TargetKind(message.TargetKind), RouteID: message.RouteID, Hostname: message.Hostname, OnDemandLeaf: message.OnDemandLeaf, DomainGeneration: message.DomainGeneration, CertificateGeneration: message.CertificateGeneration, EdgeNodeID: message.EdgeNodeID, EdgeProcessEpoch: message.EdgeProcessEpoch, AssignmentGeneration: message.AssignmentGeneration}, Bundle: tlscert.Bundle{CertificatePEM: append([]byte(nil), message.CertificatePEM...), PrivateKeyPEM: append([]byte(nil), message.PrivateKeyPEM...), Issuer: message.Issuer, NotBefore: message.NotBefore, NotAfter: message.CertificateExpiresAt}, IssuedAt: message.IssuedAt, ExpiresAt: message.ExpiresAt, Proof: []byte(message.Proof)}
+	if err := envelope.Binding.Validate(); err != nil {
 		return tlscert.DistributionEnvelope{}, ErrCertificateDistributionInvalid
 	}
 	if message.Action == "stage" && (len(envelope.Bundle.CertificatePEM) == 0 || len(envelope.Bundle.PrivateKeyPEM) == 0 || len(envelope.Bundle.CertificatePEM) > certificateDistributionMaximumBytes || len(envelope.Bundle.PrivateKeyPEM) > certificateDistributionMaximumBytes) {

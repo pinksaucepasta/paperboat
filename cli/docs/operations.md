@@ -9,7 +9,7 @@ retry.
 - Never put machine, access, or refresh tokens in URLs or logs.
 - A rejected session requires signing in again with `pb login` (or the enrollment command from the dashboard); there is no local-shell fallback.
 - Upload failures are fail-open only for the affected paste. Image bytes and paths are never logged.
-- For a stolen machine, revoke its client session in the dashboard, then run `pb auth logout`.
+- For a stolen machine, revoke its client session in the dashboard, then run `pb logout`.
 - A machine revoked with `pb machine revoke <machine>` or in the dashboard loses access at once.
   On that machine a command fails with "Your Paperboat session is no longer valid. Run `pb login`
   ...", `pb status` reports that Paperboat is signed out on this computer and to run `pb login`,
@@ -71,9 +71,9 @@ server publishes metadata only; installers and runtime updates download executab
 the immutable GitHub release URLs recorded in the signed metadata.
 
 General incident procedures are maintained in [runbooks.md](runbooks.md).
-The complete v1 preview and tunnel workflow is in
-[preview-tunnels.md](preview-tunnels.md), with focused recovery procedures in
-[runbooks-preview-tunnels.md](runbooks-preview-tunnels.md).
+The complete v1 tunnel workflow is in
+[tunnels.md](tunnels.md), with focused recovery procedures in
+[runbooks-tunnels.md](runbooks-tunnels.md).
 
 When encrypted ENV delivery is not ready, native exec returns the established
 `environment_unavailable` code through the local API and an instruction to wait
@@ -136,18 +136,20 @@ Enrollment derives a stable label, avoids reserved Paperboat command and infrast
 names, and allocates deterministic `-2`, `-3`, and later suffixes under account-scoped
 transaction serialization. Local inventory rejects absent or malformed aliases.
 
-Managed SSH uses the canonical OpenSSH host `<machine>.<local access domain>` (the local access
-domain is the one your Paperboat server publishes, `ppr.boats` on the hosted service; `pb config local-access show` prints it). SSH aliases are
+Managed SSH uses the OpenSSH host `<machine>.ppr.bt` on the hosted service: the ending is the first your
+Paperboat server publishes, so a server of your own shows its own.
+Every further private domain, the workspace's own or one the server's admin added, is another name for the same machine: the
+configuration lists each machine under it by name and has no rule for the whole domain, so its other hosts stay yours. SSH aliases are
 handled by the installed Paperboat `ProxyCommand`; they do not depend on local DNS or the
 browser gateway. `pb ssh <machine>` delegates to the system OpenSSH client as
-`<setup-user>@<machine>.<local access domain>`, where the setup user is the operating-system account that
+`<setup-user>@<machine>.ppr.bt`, where the setup user is the operating-system account that
 ran `pb setup`. That registered user is an authorization boundary: an explicit username
 is accepted only when it exactly matches the registered target, and any other username
-fails before the SSH stream opens. The installed `Host *.<local access domain>` configuration uses the
+fails before the SSH stream opens. The installed `Host *.ppr.bt` configuration uses the
 same ProxyCommand, public selector for the credential-store-backed managed identity, and
 strict host-key source for native `ssh`, `scp`, `sftp`, `rsync`, Git-over-SSH, and OpenSSH
 forwarding. Native ecosystem commands should spell the registered user explicitly, for
-example `scp file root@hn.<local access domain>:/tmp/file`.
+example `scp file root@hn.ppr.bt:/tmp/file`.
 
 A machine trusts only the managed-SSH CA set the server signed for it (keys, principal and revoked certificate key
 IDs in one token, verified against the server's JWKS) and refuses an older one than it applied. On Windows the
@@ -170,7 +172,7 @@ Native editors use the installed managed OpenSSH configuration. They must invoke
 system `ssh` client against the canonical host, not replace it with `pb ssh`: editor
 backends need OpenSSH's normal command, dynamic-forwarding, file-operation, and reconnect
 behavior. The daemon owns the `~/.ssh/paperboat_config` include, the per-machine
-`<alias>.<local access domain>` target block, the Paperboat `ProxyCommand`, the managed identity agent,
+`<alias>.ppr.bt` target block, the Paperboat `ProxyCommand`, the managed identity agent,
 and the generation-bound `KnownHostsCommand`.
 
 The setup flow is:
@@ -180,7 +182,7 @@ The setup flow is:
    display name. `pb ssh doctor <machine>` checks OpenSSH parsing, the managed agent,
    current host-key authority, and the native SSH path.
 2. In the editor's native SSH or remote-development connection flow, select
-   `<registered-os-user>@<alias>.<local access domain>`. Keep the editor on its normal system OpenSSH
+   `<registered-os-user>@<alias>.ppr.bt`. Keep the editor on its normal system OpenSSH
    executable so it reads the Paperboat include and preserves OpenSSH forwarding.
 3. Allow the editor to start its remote backend in a task-owned workspace. Verify a
    file create/edit/save/reopen, one editor port-forward, and a reconnect after the
@@ -262,7 +264,7 @@ invalid policy prevents the runtime from starting. On macOS and Windows, Paperbo
 operating system to evaluate the system PAC script (CFNetwork on macOS, WinHTTP on Windows);
 on macOS it downloads the script itself, directly and without a proxy, up to 1 MiB. Linux uses
 the environment variables only. Paperboat never accepts proxy credentials in configuration. For
-private preview hostnames and a selected exit node, hostd sets one local PAC as this OS user's
+private temporary tunnel hostnames and a selected exit node, hostd sets one local PAC as this OS user's
 system proxy (GNOME settings, Windows Internet Settings, macOS network services). A PAC or proxy
 you or your company set is never replaced; web browsing then does not use them, and
 `pb exit status` and `pb doctor` say so. The previous setting is journaled first and put back when
@@ -285,17 +287,17 @@ plane too.
 
 `pb pair` installs the terminal host and its `runtime` connector. Configuration sync is a
 separate `__runtime-config` service and starts only while the local machine has an
-assignment. Neither process initializes preview monitoring.
+assignment. Neither process initializes temporary tunnel monitoring.
 
-`pb preview <port|url|path>` creates one temporary server lease and dispatches it to the
-stable host runtime. The host runtime owns the machine-wide authenticated carrier, origin
+`pb tunnel <port|url|path>` creates one tunnel with a lease, which the stable host
+runtime finds in its tunnel list and serves. The host runtime owns the machine-wide authenticated carrier, origin
 probe, owner-session heartbeat, recovery, and cleanup. CLI processes observe the lease and
-never create competing carriers or per-preview operating-system services.
+never create competing carriers or per-tunnel operating-system services.
 
 `--background` transfers owner lifetime to the daemon only after readiness; without `--ttl`
 it runs until stopped or the computer restarts (`--ttl` cannot exceed 24 hours); a reboot
 always releases it. Tunnels are the permanent feature.
-`pb preview list` and `status` read canonical server resources. `stop` and `delete` revoke the
+`pb tunnel list` and `show` read canonical server resources. `pb tunnel delete` revokes the
 lease and converges the route, carrier registration, and owner session. `--domain` attaches
 a verified custom domain. `--private` uses the hostd-owned narrow local proxy/PAC route so
 browser traffic carries no Paperboat credential or browser login state.
@@ -303,7 +305,7 @@ browser traffic carries no Paperboat credential or browser login state.
 `pb tunnel doctor --bundle /absolute/output.zip` previews a bounded, redacted host-runtime
 support bundle without returning source paths or secrets. Add `--write-bundle` to publish
 the previewed file. Machine capability changes, machine revocation, and uninstall revoke runtime authority
-and retire affected preview routes.
+and retire affected temporary tunnel routes.
 
 Machine-control credentials renew in memory and are bound to the enrolled Ed25519 key and
 installation generation. Reinstall or machine revocation invalidates them. Never
@@ -314,7 +316,7 @@ copy a runtime state directory to another machine.
 Any Linux container can run Paperboat without systemd. `pb daemon --foreground` is the
 container's main command, like `tailscaled`: one supervisor that checks the state tree, enrolls
 the machine on its first start and runs `hostd` (which owns terminals, managed SSH, file
-transfers, previews and tunnels) as the user that started it: root in a stock container, uid N
+transfers, tunnels) as the user that started it: root in a stock container, uid N
 with `--user N`. There is no separate service account. It runs what the installed service runs:
 the host child (`pb daemon __host`, with hostd) and the sessions process (`pb daemon __sessions`,
 which owns the terminal PTYs) as its children. It never installs or changes a service; `SIGTERM`
@@ -406,7 +408,7 @@ logs. SDK hostname/default attributes are removed before export.
 Coverage is operational rather than function-level: request traces cover the
 configured control API and command execution, including machine pairing, helper
 and machine identity renewal, environment/peer/tunnel enrollment, config sync,
-connector admission, runtime/preview observations, preview attachments, private
+connector admission, runtime/tunnel observations, tunnel attachments, private
 and browser authorization, inspector authorization, JWKS and revocation refresh.
 The same origin restriction applies to these independent native clients.
 Encrypted peer transport and

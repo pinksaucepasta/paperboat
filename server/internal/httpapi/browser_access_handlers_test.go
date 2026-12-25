@@ -13,8 +13,8 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/browseraccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/browseringress"
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/lazyaccess"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 )
 
 func TestBrowserAccessErrorMapsAmbiguousTeamAccess(t *testing.T) {
@@ -120,9 +120,9 @@ func TestBrowserAccessClassificationPreservesMixedOperationalFailure(t *testing.
 func TestBrowserAccessBodyIOFailurePreservesOperationalCauseAndRecovers(t *testing.T) {
 	const secret = "BROWSER_BODY_PRIVATE"
 	calls := 0
-	h := &BrowserAccessHandlers{Edge: browserEdgeVerifierFunc(func(context.Context, *http.Request, []byte) (previewattachment.PreviewEdgeIdentity, error) {
+	h := &BrowserAccessHandlers{Edge: browserEdgeVerifierFunc(func(context.Context, *http.Request, []byte) (carrierauth.LeaseEdgeIdentity, error) {
 		calls++
-		return previewattachment.PreviewEdgeIdentity{}, previewattachment.ErrUnauthorized
+		return carrierauth.LeaseEdgeIdentity{}, carrierauth.ErrUnauthorized
 	})}
 	r, logs, reference := diagnosticRequest("/v1/edge/browser-access/begin")
 	r.Method = http.MethodPost

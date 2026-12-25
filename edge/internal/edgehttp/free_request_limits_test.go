@@ -28,11 +28,11 @@ func TestFreeRequestLimitsAdmitAFirstLoadBurst(t *testing.T) {
 	now := time.Unix(1_000_000, 0)
 	l := freeTestLimits(&now)
 	for i := 0; i < 1500; i++ {
-		if l.over("app.preview.example.test", "192.0.2.1") != nil {
+		if l.over("app.tunnels.example.test", "192.0.2.1") != nil {
 			t.Fatalf("first-load request %d refused", i)
 		}
 	}
-	if l.over("app.preview.example.test", "192.0.2.1") == nil {
+	if l.over("app.tunnels.example.test", "192.0.2.1") == nil {
 		t.Fatal("request past the burst admitted")
 	}
 }
@@ -44,7 +44,7 @@ func TestFreeRequestLimitsSlowOneAddressSustainedAboveItsRate(t *testing.T) {
 	admitted, refused := 0, 0
 	for i := 0; i < 20*400; i++ { // 400 s at 20/s
 		now = now.Add(50 * time.Millisecond)
-		if l.over("app.preview.example.test", "192.0.2.1") != nil {
+		if l.over("app.tunnels.example.test", "192.0.2.1") != nil {
 			refused++
 		} else {
 			admitted++
@@ -54,7 +54,7 @@ func TestFreeRequestLimitsSlowOneAddressSustainedAboveItsRate(t *testing.T) {
 		t.Fatalf("admitted %d, refused %d: want the burst plus about 10/s", admitted, refused)
 	}
 	// Another visitor of the same link is untouched by it.
-	if l.over("app.preview.example.test", "192.0.2.2") != nil {
+	if l.over("app.tunnels.example.test", "192.0.2.2") != nil {
 		t.Fatal("a different visitor was refused")
 	}
 }
@@ -65,20 +65,20 @@ func TestFreeRequestLimitsCapAPublicationAcrossManyAddresses(t *testing.T) {
 	l := freeTestLimits(&now)
 	admitted := 0
 	for i := 0; i < 5000; i++ { // 500 addresses, 10 requests each: well inside the per-address burst
-		if l.over("busy.preview.example.test", fmt.Sprintf("198.51.%d.%d", i/250, i%250)) == nil {
+		if l.over("busy.tunnels.example.test", fmt.Sprintf("198.51.%d.%d", i/250, i%250)) == nil {
 			admitted++
 		}
 	}
 	if admitted != 3000 {
 		t.Fatalf("admitted %d of 5000, want the publication burst of 3000", admitted)
 	}
-	if l.over("quiet.preview.example.test", "198.51.100.1") != nil {
+	if l.over("quiet.tunnels.example.test", "198.51.100.1") != nil {
 		t.Fatal("another publication was refused")
 	}
 	now = now.Add(time.Second)
 	got := 0
 	for i := 0; i < 100; i++ {
-		if l.over("busy.preview.example.test", fmt.Sprintf("203.0.%d.1", i)) == nil {
+		if l.over("busy.tunnels.example.test", fmt.Sprintf("203.0.%d.1", i)) == nil {
 			got++
 		}
 	}
@@ -99,9 +99,9 @@ func TestPolicyAppliesFreeRequestLimitsOnlyToFreeHostsOfAnEdgeThatWasTold(t *tes
 		return recorder
 	}
 	build := func(limits *FreeRequestLimits) *Policy {
-		policy, err := New(Config{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 1024,
+		policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 1024,
 			Readiness:      readinessFunc(func(string) (string, string, bool) { return "ready", "", true }),
-			RequestLimited: func(host string) bool { return host == "free.preview.example.test" },
+			RequestLimited: func(host string) bool { return host == "free.tunnels.example.test" },
 			FreeRequests:   limits,
 		}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 		if err != nil {
@@ -115,13 +115,13 @@ func TestPolicyAppliesFreeRequestLimitsOnlyToFreeHostsOfAnEdgeThatWasTold(t *tes
 	told.Set(rates)
 	policy := build(told)
 	for i := 0; i < 1200; i++ {
-		if got := serve(policy, "free.preview.example.test", "192.0.2.1"); got.Code == http.StatusTooManyRequests {
+		if got := serve(policy, "free.tunnels.example.test", "192.0.2.1"); got.Code == http.StatusTooManyRequests {
 			t.Fatalf("first-load request %d of 1200 refused: %s", i, got.Header().Get("X-Paperboat-Error"))
 		}
 	}
 	var refused *httptest.ResponseRecorder
 	for i := 0; i < 400 && refused == nil; i++ {
-		if got := serve(policy, "free.preview.example.test", "192.0.2.1"); got.Code == http.StatusTooManyRequests {
+		if got := serve(policy, "free.tunnels.example.test", "192.0.2.1"); got.Code == http.StatusTooManyRequests {
 			refused = got
 		}
 	}
@@ -136,19 +136,19 @@ func TestPolicyAppliesFreeRequestLimitsOnlyToFreeHostsOfAnEdgeThatWasTold(t *tes
 	}
 	// The same visitor, on a host the server did not list as Free, is never limited by it.
 	for i := 0; i < 600; i++ {
-		if got := serve(policy, "paid.preview.example.test", "192.0.2.1"); got.Code == http.StatusTooManyRequests {
+		if got := serve(policy, "paid.tunnels.example.test", "192.0.2.1"); got.Code == http.StatusTooManyRequests {
 			t.Fatalf("paid host request %d refused: %s", i, got.Header().Get("X-Paperboat-Error"))
 		}
 	}
 	// A customer-owned edge is sent no rates: the same Free host is never limited there.
 	untold := build(NewFreeRequestLimits())
 	for i := 0; i < 5000; i++ {
-		if got := serve(untold, "free.preview.example.test", fmt.Sprintf("198.51.%d.%d", i/250, i%250)); got.Code == http.StatusTooManyRequests {
+		if got := serve(untold, "free.tunnels.example.test", fmt.Sprintf("198.51.%d.%d", i/250, i%250)); got.Code == http.StatusTooManyRequests {
 			t.Fatalf("request %d refused on an edge that was told no limits", i)
 		}
 	}
 	told.Set(edgelimits.FreeRequests{}) // the server later sends none (the node became customer-owned)
-	if got := serve(policy, "free.preview.example.test", "192.0.2.1"); got.Code == http.StatusTooManyRequests {
+	if got := serve(policy, "free.tunnels.example.test", "192.0.2.1"); got.Code == http.StatusTooManyRequests {
 		t.Fatal("limit survived the server withdrawing it")
 	}
 }

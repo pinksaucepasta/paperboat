@@ -174,6 +174,8 @@ func runtimeFailureMessage(err error) string {
 		return machineNameTakenMessage
 	case errors.Is(err, bootstrap.ErrMachineOtherAccount):
 		return otherAccountMessage
+	case errors.Is(err, bootstrap.ErrTeamSSORequired):
+		return teamSSOMessage
 	}
 	var refused *api.APIError
 	if errors.As(err, &refused) && api.PlanLimitRefusal(refused.Status, refused.Code, nil) != nil {

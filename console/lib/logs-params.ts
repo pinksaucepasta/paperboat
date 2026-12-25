@@ -30,7 +30,6 @@ export const protocols = {
   file_transfer: "File transfer",
   private_tcp: "Private TCP",
   private_udp: "Private UDP",
-  private_http: "Private HTTP",
   inspector: "Inspector",
   recording: "Recording",
   config_compare: "Config sync",
@@ -79,7 +78,13 @@ export const defaultLogFilters: LogFilters = {
 }
 
 /** What a list reads: the filters plus the workspace, the machine and the window resolved at a moment. */
-export type LogScope = { workspace: string; machineId?: string | null; filters: LogFilters; since?: string; until?: string }
+export type LogScope = {
+  workspace: string
+  machineId?: string | null
+  filters: LogFilters
+  since?: string
+  until?: string
+}
 
 /** The query string of the activity list and its export. */
 export function activityParams({ workspace, machineId, filters, since, until }: LogScope): URLSearchParams {

@@ -8,11 +8,13 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/appidentity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workloadbridge"
@@ -101,6 +103,10 @@ type runHostdBridgeHost struct {
 func (h *runHostdBridgeHost) BindLifecycle(endpoint string, token []byte, fence func() hostdproto.Status, acquire func(string, uint64) (func(), error)) {
 	// The bridge only checks Sessions is set: this test never sends it a terminal request.
 	h.bridge = &workloadbridge.Server{Endpoint: endpoint, Token: token, Sessions: struct{ session.Service }{}, SessionOnly: true, Fence: fence, AcquireActive: acquire, Ready: make(chan error, 1), MaximumConcurrent: 1}
+}
+
+func (h *runHostdBridgeHost) Whois(context.Context, string, netip.AddrPort) (appidentity.Visitor, error) {
+	return appidentity.Visitor{}, nil
 }
 
 func (h *runHostdBridgeHost) FileTransfers(context.Context) (int, error) { return 0, nil }

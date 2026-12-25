@@ -41,7 +41,7 @@ func TestUpdateAsksTheServiceAndSendsNoSource(t *testing.T) {
 }
 
 // Restores main 15fc66e584 TestUpdateFromSaysWhenItIsAlreadyOnThatVersion: the service answers with its outcome
-// record (no message), and pb says in a sentence that nothing changed, or from which version to which it updates.
+// record (no message), and pb says in a sentence that nothing changed, or from which version to which it updated.
 func TestUpdateFromSaysWhenItIsAlreadyOnThatVersion(t *testing.T) {
 	release := filepath.Join(t.TempDir(), "pb")
 	if err := os.WriteFile(release, []byte("release"), 0o600); err != nil {
@@ -49,13 +49,14 @@ func TestUpdateFromSaysWhenItIsAlreadyOnThatVersion(t *testing.T) {
 	}
 	original := adminDo
 	t.Cleanup(func() { adminDo = original })
+	confirmedUpdate(t, "2026.10.20.12")
 	for _, test := range []struct {
 		name, answer, want string
 		args               []string
 	}{
 		{"up to date", `{"result":"up_to_date","from":"2026.10.20.12"}`, "Paperboat is already on 2026.10.20.12.", nil},
-		{"installing", `{"result":"restarting","from":"2026.10.20.8","to":"2026.10.20.12"}`, "Updating Paperboat from 2026.10.20.8 to 2026.10.20.12", nil},
-		{"installing a file", `{"result":"restarting","from":"2026.10.20.8","to":"2026.10.20.12"}`, "Updating Paperboat from 2026.10.20.8 to 2026.10.20.12", []string{"--from", release}},
+		{"installing", `{"result":"restarting","from":"2026.10.20.8","to":"2026.10.20.12"}`, "Updated Paperboat from 2026.10.20.8 to 2026.10.20.12.", nil},
+		{"installing a file", `{"result":"restarting","from":"2026.10.20.8","to":"2026.10.20.12"}`, "Updated Paperboat from 2026.10.20.8 to 2026.10.20.12.", []string{"--from", release}},
 	} {
 		adminDo = func(context.Context, adminapi.Request) (adminapi.Response, error) {
 			return adminapi.Response{OK: true, Result: []byte(test.answer)}, nil

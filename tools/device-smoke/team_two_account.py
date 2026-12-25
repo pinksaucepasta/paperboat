@@ -13,6 +13,7 @@ Usage: team_two_account.py --team TEAM --owner-ssh Linux test VM --machine MACHI
 """
 import argparse
 import json
+import re
 import shlex
 import subprocess
 import sys
@@ -170,16 +171,30 @@ def main():
         """C282-C285, one named result each, on the member's machine mm and the team's approve-new-machines rule."""
         if not args.member_machine:
             raise Failure('--member-machine is required for the approval rows')
+        if winhost.is_side(args.owner_ssh) or winhost.is_side(args.member_cmd):
+            raise Failure('the approval rows save the policy file through a shell: run them with Linux or macOS sides')
         mm = args.member_machine
         first_state = owner('team', 'get', team).get('approve_new_machines')
 
         def member_gen():
             return str(member('team', 'get', team)['generation'])
 
+        def save_rule(who, value):
+            """Saves the team's policy file with approve_new_machines set; the answer of pb policy set."""
+            text = owner('policy', 'get', '--workspace', team)['policy']
+            text, found = re.subn(r'("approve_new_machines":\s*)[^,}\s]+', r'\g<1>' + value, text)
+            if not found:
+                text = text.replace('{', '{"approve_new_machines": ' + value + ',', 1)
+            pb = PB if who == 'owner' else args.member_pb
+            line = f"printf %s {shlex.quote(text)} | {pb} policy set - --workspace {shlex.quote(team)} --yes"
+            if who == 'owner':
+                return run(['ssh', args.owner_ssh, line], 120)
+            return run(member_prefix + ['bash', '-lc', shlex.quote(line) if member_prefix[0] == 'ssh' else line], 120)
+
         def set_rule(value):
-            code, out, err = owner_raw('team', 'machine', 'approval', team, value)
+            code, out, err = save_rule('owner', {'on': 'true', 'off': 'false'}[value])
             if code != 0:
-                raise Failure(f'approval {value}: {(out or err)[:200]}')
+                raise Failure(f'approval {value}: {(err or out)[-200:]}')
 
         def rule():
             return owner('team', 'get', team).get('approve_new_machines')
@@ -231,10 +246,9 @@ def main():
             member('team', 'machine', 'share', team, mm, '--generation', member_gen())
             if active() or not mine('owner', 'pending'):
                 raise Failure('with approval on a member machine joined without an owner or admin')
-            code = parse(*owner_raw('team', 'machine', 'approval', team, 'maybe'))[0]
-            if code == 0:
-                raise Failure('approval accepted a value that is not on or off')
-            code = parse(*member_raw('team', 'machine', 'approval', team, 'off'))[0]
+            if save_rule('owner', '"maybe"')[0] == 0:
+                raise Failure('the policy file accepted an approve_new_machines that is not true or false')
+            code = save_rule('member', 'false')[0]
             if code == 0 or rule() is not True:
                 raise Failure('a plain member switched the approval rule')
             withdraw()
@@ -296,17 +310,17 @@ def main():
             raise Failure('--member-machine is required')
         mm = args.member_machine
         # Only a team owner or admin may hand a machine to the team; a plain member is refused.
-        denied = refused('member', 'team', 'machine', 'transfer-to-team', team, mm, '--confirm', mm, '--generation', str(member('team', 'get', team)['generation']))
+        denied = refused('member', 'team', 'machine', 'transfer-to-team', team, mm, '--yes', '--generation', str(member('team', 'get', team)['generation']))
         if denied != 'forbidden':
             raise Failure(f'a plain member transferring a machine to the team got {denied!r}, want forbidden')
         owner('team', 'role', team, member_id, 'admin', '--generation', generation())
         cleanup.append(lambda: owner('team', 'role', team, member_id, 'member', '--generation', generation()))
         member('team', 'machine', 'share', team, mm, '--generation', str(member('team', 'get', team)['generation']))
-        member('team', 'machine', 'transfer-to-team', team, mm, '--confirm', mm, '--generation', str(member('team', 'get', team)['generation']))
+        member('team', 'machine', 'transfer-to-team', team, mm, '--yes', '--generation', str(member('team', 'get', team)['generation']))
         listed = [m for m in owner('team', 'get', team).get('machines', []) if m['machine_id'] == mm]
         if not listed or not listed[0]['active']:
             raise Failure(f'a transferred machine is not an active team machine: {listed}')
-        owner('team', 'machine', 'remove', team, mm, '--confirm', mm, '--generation', generation())
+        owner('team', 'machine', 'remove', team, mm, '--yes', '--generation', generation())
         if any(m['machine_id'] == mm and m['active'] for m in owner('team', 'get', team).get('machines', [])):
             raise Failure('a removed team machine is still active')
         # `auth status` reads the local credential file; only a real server call shows the credential is dead.
@@ -340,7 +354,7 @@ def main():
             raise Failure('a revoked tunnel grant is still active for the member')
         owner('team', 'attach', team, 'tunnel', tunnel, '--active=false', '--generation', generation())
 
-    def preview_resource():
+    def temporary_resource():
         port = '8124'
         if winhost.is_side(args.owner_ssh):  # no python3 there: a PowerShell origin on the device's loopback
             origin = winhost.device().origin('team-two-account')
@@ -349,23 +363,23 @@ def main():
         else:
             run(['ssh', args.owner_ssh, 'nohup python3 -m http.server 8124 --bind 127.0.0.1 >/dev/null 2>&1 &'])
             cleanup.append(lambda: run(['ssh', args.owner_ssh, 'pkill -f "http.server 8124"; true']))
-        preview = None
-        code, value = parse(*owner_raw('preview', port, '--background', '--private', '--ttl', '15m', '--json', timeout=180))
+        temporary = None
+        code, value = parse(*owner_raw('tunnel', port, '--background', '--private', '--ttl', '15m', '--json', timeout=180))
         if isinstance(value, dict):
-            preview = value.get('id') or (value.get('preview') or {}).get('id')
-        if not preview:
-            raise Failure(f'could not start the throwaway preview: {value}')
+            temporary = value.get('id')
+        if not temporary:
+            raise Failure(f'could not start the throwaway temporary tunnel: {value}')
         def stop():
-            owner_raw('preview', 'stop', preview, '--json')
-            owner_raw('preview', 'delete', preview, '--json')
+            owner_raw('tunnel', 'delete', temporary, '--json')
+            owner_raw('tunnel', 'delete', temporary, '--json')
         cleanup.append(stop)
-        owner('team', 'attach', team, 'preview', preview, '--generation', generation())
-        owner('team', 'grant', team, member_id, 'preview', preview, 'use', '--generation', generation())
-        mine = [g for g in member('team', 'get', team).get('grants', []) if g.get('resource_kind') == 'preview' and g.get('resource_id') == preview and g.get('active')]
+        owner('team', 'attach', team, 'tunnel', temporary, '--generation', generation())
+        owner('team', 'grant', team, member_id, 'tunnel', temporary, 'use', '--generation', generation())
+        mine = [g for g in member('team', 'get', team).get('grants', []) if g.get('resource_kind') == 'tunnel' and g.get('resource_id') == temporary and g.get('active')]
         if not mine:
-            raise Failure('the member does not see the active preview grant')
-        owner('team', 'grant', team, member_id, 'preview', preview, 'use', '--active=false', '--generation', generation())
-        owner('team', 'attach', team, 'preview', preview, '--active=false', '--generation', generation())
+            raise Failure('the member does not see the active temporary tunnel grant')
+        owner('team', 'grant', team, member_id, 'tunnel', temporary, 'use', '--active=false', '--generation', generation())
+        owner('team', 'attach', team, 'tunnel', temporary, '--active=false', '--generation', generation())
 
     def delete_tunnel(tunnel):
         owner_raw('tunnel', 'delete', tunnel, '--yes', '--json')
@@ -431,7 +445,7 @@ def main():
         if 'resources' not in skip:
             check('F12-05 attach tunnel, explicit grant, revoke, detach', resources)
         if 'resources' not in skip:
-            check('F12-05 attach preview, explicit grant, revoke, detach', preview_resource)
+            check('F12-05 attach temporary tunnel, explicit grant, revoke, detach', temporary_resource)
         if 'share' not in skip:
             check('F12-05 owner activity lists the changes; member refused', activity)
         if 'suspension' not in skip:

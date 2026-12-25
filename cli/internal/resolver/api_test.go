@@ -666,6 +666,22 @@ func TestResolveCreatesSessionAndDescriptorInOneRoundTrip(t *testing.T) {
 	}
 }
 
+// The server must not start the shell of a --record terminal: it would run unrecorded.
+func TestResolveOfARecordedTerminalLeavesTheStartToTheClient(t *testing.T) {
+	for _, record := range []bool{false, true} {
+		term := readyTerminal()
+		term.SessionID = "umts_1"
+		fc := &fakeClient{connectSeq: []api.ConnectionDescriptor{readyUserMachineResponse(term)}}
+		if _, err := newTestResolver(fc).Resolve(context.Background(), ConnectRequest{
+			Machine:               "machine-ready",
+			ResolvedMachine:       &ResolvedMachine{ID: "um_1", Name: "machine-ready", State: "online", Generation: 3},
+			CreateTerminalSession: &TerminalSessionCreate{IdempotencyKey: "pb-key-1", Record: record},
+		}); err != nil || fc.createStarts != record {
+			t.Fatalf("record %v: client starts=%v, %v", record, fc.createStarts, err)
+		}
+	}
+}
+
 func TestResolveRejectsSessionCreationWithoutIdempotencyKey(t *testing.T) {
 	fc := &fakeClient{machinesErr: errors.New("listing must not be called")}
 	_, err := newTestResolver(fc).Resolve(context.Background(), ConnectRequest{Machine: "machine-ready", ResolvedMachine: &ResolvedMachine{ID: "um_1", Name: "hn", State: "online", Generation: 3}, CreateTerminalSession: &TerminalSessionCreate{Name: "named"}})

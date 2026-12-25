@@ -509,3 +509,29 @@ func TestChannelBindsTheTargetPath(t *testing.T) {
 		t.Error("Newer compares release versions numerically")
 	}
 }
+
+func TestParseImagesRefusesAnythingNotPinnedToItsContent(t *testing.T) {
+	digest := "@sha256:" + strings.Repeat("a", 64)
+	list := func(version, image string) []byte {
+		body, _ := json.Marshal(Images{Version: version, Images: map[string]string{"edge": "example.test/edge:1" + digest, "server": image}})
+		return body
+	}
+	got, err := ParseImages(list("2026.12.24.1", "example.test:5000/server:2026.12.24.1"+digest), "2026.12.24.1")
+	if err != nil || got.Images["edge"] != "example.test/edge:1"+digest {
+		t.Fatalf("a pinned list: %+v %v", got, err)
+	}
+	for name, body := range map[string][]byte{
+		"tag only":        list("2026.12.24.1", "example.test/server:2026.12.24.1"),
+		"short digest":    list("2026.12.24.1", "example.test/server@sha256:abc"),
+		"two digests":     list("2026.12.24.1", "example.test/server"+digest+digest),
+		"flag":            list("2026.12.24.1", "--privileged"+digest),
+		"other release":   list("2026.12.23.1", "example.test/server"+digest),
+		"no images":       []byte(`{"version":"2026.12.24.1","images":{}}`),
+		"not JSON":        []byte("x"),
+		"larger than 64K": append(list("2026.12.24.1", "example.test/server"+digest), []byte(strings.Repeat(" ", 64<<10))...),
+	} {
+		if _, err := ParseImages(body, "2026.12.24.1"); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}

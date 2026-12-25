@@ -21,7 +21,7 @@ import 'open_url.dart';
 // Basic usage of the selected workspace, in the console's numbers, words and colours (console/components/usage/,
 // console/components/usage-limits.tsx); everything else is one link away on the console's Usage page.
 
-/// Bytes as the console writes them (console/lib/format.ts): steps of 1000, one decimal under 100.
+/// Bytes as the console writes them (packages/ui/lib/format.ts): steps of 1000, one decimal under 100.
 String trafficBytes(int bytes) {
   const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
   var value = bytes.toDouble();

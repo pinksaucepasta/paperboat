@@ -24,10 +24,12 @@ type Pagination struct {
 // UserMachine describes an enrolled machine. The control plane owns its lifecycle
 // and authorization; the CLI uses this metadata to select and manage it.
 type UserMachine struct {
-	Ownership    string   `json:"ownership"`
-	OwnerAccount string   `json:"owner_account,omitempty"`
-	OwnerTeamID  string   `json:"owner_team_id,omitempty"`
-	Permissions  []string `json:"permissions"`
+	Ownership    string `json:"ownership"`
+	OwnerAccount string `json:"owner_account,omitempty"`
+	OwnerTeamID  string `json:"owner_team_id,omitempty"`
+	// RecordingTeamID is set only for the caller's own personal machine shared into a team: whose key it records with.
+	RecordingTeamID string   `json:"recording_team_id,omitempty"`
+	Permissions     []string `json:"permissions"`
 	// Reach is set when only a rule for ports, services or the exit node lets the account see the machine: its details
 	// are empty then.
 	Reach *MachineReach `json:"reach,omitempty"`
@@ -79,6 +81,8 @@ type Phone struct {
 	AppVersion   string   `json:"app_version,omitempty"`
 	WaitingFiles int      `json:"waiting_files"`
 	WaitingOn    []string `json:"waiting_on"`
+	// Waiting is each send that waits for it, oldest first.
+	Waiting []AppDelivery `json:"waiting"`
 }
 
 // MachineReach is what an account that does not see a machine's details may use on it.
@@ -202,7 +206,7 @@ type MachineCapability struct {
 
 type MachineCapabilities struct {
 	FileReceive          MachineCapability `json:"file_receive"`
-	PreviewLaunch        MachineCapability `json:"preview_launch"`
+	TunnelHost           MachineCapability `json:"tunnel_host"`
 	TerminalHost         MachineCapability `json:"terminal_host"`
 	SessionHost          MachineCapability `json:"session_host"`
 	KeepAwake            MachineCapability `json:"keep_awake"`
@@ -226,6 +230,20 @@ type MachineEnrollmentStart struct {
 	BootstrapToken string    `json:"bootstrap_token"`
 	ServerURL      string    `json:"server_url"`
 	ExpiresAt      time.Time `json:"expires_at"`
+}
+
+// MachineEnrollment is how far a started enrollment has come.
+type MachineEnrollment struct {
+	State          string `json:"state"`
+	MachineID      string `json:"machine_id"`
+	RequestedAlias string `json:"requested_alias"`
+	FailureCode    string `json:"failure_code"`
+}
+
+func (c *Client) MachineEnrollment(ctx context.Context, id string) (MachineEnrollment, error) {
+	var out MachineEnrollment
+	err := c.do(ctx, http.MethodGet, "/v1/machine-enrollments/"+url.PathEscape(id), nil, &out)
+	return out, err
 }
 
 // StartMachineEnrollment creates the single-use credential used by the

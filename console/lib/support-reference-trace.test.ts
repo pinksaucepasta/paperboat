@@ -64,14 +64,22 @@ test("an answer that does not match the API document keeps the server's header r
 })
 
 test("an optional /me outage keeps the server's reference from the body, else the header", async () => {
-  answer(() => Response.json({ error: { code: "x", support_reference: server } }, { status: 503, headers: { "support-reference": other } }))
+  answer(() =>
+    Response.json(
+      { error: { code: "x", support_reference: server } },
+      { status: 503, headers: { "support-reference": other } },
+    ),
+  )
   expect((await failure(optionalMe())).reference).toBe(server)
   answer(headerOnly(503))
   expect((await failure(optionalMe())).reference).toBe(server)
 })
 
 test("a recording refusal worded by the console keeps the reference of the answer", () => {
-  const original = new ApiError(403, "recording_forbidden", "x", undefined, undefined, { reference: server, requestId: "req_1" })
+  const original = new ApiError(403, "recording_forbidden", "x", undefined, undefined, {
+    reference: server,
+    requestId: "req_1",
+  })
   const shown = recordingLoadError(original) as InstanceType<typeof ApiError>
   expect(shown).not.toBe(original)
   expect(shown.reference).toBe(server)

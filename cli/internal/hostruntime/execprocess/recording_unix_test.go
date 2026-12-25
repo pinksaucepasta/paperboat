@@ -14,7 +14,7 @@ import (
 
 func TestRecordedPTYExecHasItsSizeAndKeepsLineEnds(t *testing.T) {
 	manager, service, team, root := recordedManager(t)
-	execution, _, err := manager.Start(WithRecording(context.Background(), recordRequest(team)), Request{OperationID: "operation_pty", Argv: []string{"/bin/sh", "-c", "printf 'tty\\n'; exit 0"}, CWD: root, PTY: true, Dimensions: pty.Dimensions{Columns: 100, Rows: 30}})
+	execution, _, err := manager.Start(recordings.WithRequest(context.Background(), recordRequest(team)), Request{OperationID: "operation_pty", Argv: []string{"/bin/sh", "-c", "printf 'tty\\n'; exit 0"}, CWD: root, PTY: true, Dimensions: pty.Dimensions{Columns: 100, Rows: 30}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func TestRecordedPTYExecHasItsSizeAndKeepsLineEnds(t *testing.T) {
 
 func TestStoppedExecRecordingLeavesTheCommandRunning(t *testing.T) {
 	manager, service, team, root := recordedManager(t)
-	execution, _, err := manager.Start(WithRecording(context.Background(), recordRequest(team)), Request{OperationID: "operation_long", Argv: []string{"/bin/sh", "-c", "echo before; read line; echo after"}, CWD: root})
+	execution, _, err := manager.Start(recordings.WithRequest(context.Background(), recordRequest(team)), Request{OperationID: "operation_long", Argv: []string{"/bin/sh", "-c", "echo before; read line; echo after"}, CWD: root})
 	if err != nil {
 		t.Fatal(err)
 	}

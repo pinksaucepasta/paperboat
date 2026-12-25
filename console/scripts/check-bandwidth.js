@@ -1,7 +1,7 @@
 // Browser check for F13-06. Paste into the console of a signed-in console tab on /billing for the
 // workspace to check (cookie pb-workspace). Prints the API values and the page text; the dates
 // and totals must agree (dates shown in the browser's time zone).
-(async () => {
+;(async () => {
   const workspace = document.cookie.match(/pb-workspace=([^;]+)/)?.[1] ?? "personal"
   const path = workspace === "personal" ? "personal" : `teams/${workspace}`
   const billing = (await (await fetch(`/api/v1/billing/workspaces/${path}`)).json()).data

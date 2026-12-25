@@ -10,5 +10,6 @@ import (
 var (
 	scanLAN = lanscan.Scan
 	wakeLAN = lanscan.Wake
+	macOf   = lanscan.Lookup
 	dialLAN = (&net.Dialer{}).DialContext
 )

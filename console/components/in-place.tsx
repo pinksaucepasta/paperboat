@@ -1,7 +1,7 @@
 "use client"
 
 import { CheckIcon, CircleNotchIcon, PencilSimpleIcon, XIcon } from "@phosphor-icons/react"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 
 /** A field that reads as the text it edits: a faint dashed underline and no box. */
 export const inPlaceInput =
@@ -12,7 +12,7 @@ export function EditPencil({ label, returned, onClick }: { label: string; return
   return (
     <Button
       variant="ghost"
-      size="icon-sm"
+      size="icon-lg"
       aria-label={label}
       autoFocus={returned}
       onClick={onClick}
@@ -35,10 +35,10 @@ export function InPlaceButtons({
 }) {
   return (
     <>
-      <Button type="submit" variant="ghost" size="icon-sm" aria-label="Save" disabled={invalid || pending}>
+      <Button type="submit" variant="ghost" size="icon-lg" aria-label="Save" disabled={invalid || pending}>
         {pending ? <CircleNotchIcon className="size-4 animate-spin" /> : <CheckIcon className="size-4" />}
       </Button>
-      <Button type="button" variant="ghost" size="icon-sm" aria-label="Cancel" onClick={onCancel} disabled={pending}>
+      <Button type="button" variant="ghost" size="icon-lg" aria-label="Cancel" onClick={onCancel} disabled={pending}>
         <XIcon className="size-4" />
       </Button>
     </>

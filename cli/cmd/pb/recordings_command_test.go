@@ -4,8 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/ecdh"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -20,16 +18,17 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/recording"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 )
 
 const testRecordingID = "rec_00000000-0000-4000-8000-000000000001"
 
 // recordingStream builds what the daemon hands the CLI: the metadata line, then each segment file
 // behind its 4-byte length.
-func recordingStream(t *testing.T, team *ecdh.PrivateKey, final bool, texts ...[]byte) []byte {
+func recordingStream(t *testing.T, team hybridkemtest.Key, final bool, texts ...[]byte) []byte {
 	t.Helper()
 	dataKey, _ := recording.NewDataKey()
-	sealed, err := recording.SealDataKey(team.PublicKey().Bytes(), testRecordingID, 1, dataKey)
+	sealed, err := recording.SealDataKey(team.Public, testRecordingID, 1, dataKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,14 +51,14 @@ func recordingStream(t *testing.T, team *ecdh.PrivateKey, final bool, texts ...[
 }
 
 func TestRecordingStreamDecodesAndPlaysInOrder(t *testing.T) {
-	team, _ := ecdh.X25519().GenerateKey(rand.Reader)
+	team, _ := hybridkemtest.NewKey()
 	header, _ := recording.HeaderLine(recording.Header{Width: 80, Height: 24, Timestamp: 1})
 	first := append(header, recording.EventLine(time.Second, recording.CodeOutput, "hello ")...)
 	second := append(recording.EventLine(30*time.Second, recording.CodeResize, recording.ResizeData(100, 30)), recording.EventLine(31*time.Second, recording.CodeOutput, "world")...)
 	stream := recordingStream(t, team, true, first, second)
 
 	var cast bytes.Buffer
-	if err := decodeRecordingStream(bufio.NewReader(bytes.NewReader(stream)), recording.NewReader(team.Bytes(), testRecordingID, 1), testRecordingID, func(b []byte) error { cast.Write(b); return nil }); err != nil {
+	if err := decodeRecordingStream(bufio.NewReader(bytes.NewReader(stream)), recording.NewReader(bytes.Clone(team.Private), testRecordingID, 1), testRecordingID, func(b []byte) error { cast.Write(b); return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if want := string(first) + string(second); cast.String() != want {
@@ -85,12 +84,12 @@ func TestRecordingStreamDecodesAndPlaysInOrder(t *testing.T) {
 	metadata.Segments, metadata.Bytes = 1, firstSize
 	line, _ := json.Marshal(metadata)
 	cut := append(append(line, '\n'), truncated[end+1:end+1+4+int(firstSize)]...)
-	err := decodeRecordingStream(bufio.NewReader(bytes.NewReader(cut)), recording.NewReader(team.Bytes(), testRecordingID, 1), testRecordingID, func([]byte) error { return nil })
+	err := decodeRecordingStream(bufio.NewReader(bytes.NewReader(cut)), recording.NewReader(bytes.Clone(team.Private), testRecordingID, 1), testRecordingID, func([]byte) error { return nil })
 	if err == nil || !strings.Contains(err.Error(), "final segment") {
 		t.Fatalf("truncated recording: %v", err)
 	}
-	other, _ := ecdh.X25519().GenerateKey(rand.Reader)
-	if err := decodeRecordingStream(bufio.NewReader(bytes.NewReader(stream)), recording.NewReader(other.Bytes(), testRecordingID, 1), testRecordingID, func([]byte) error { return nil }); err == nil {
+	other, _ := hybridkemtest.NewKey()
+	if err := decodeRecordingStream(bufio.NewReader(bytes.NewReader(stream)), recording.NewReader(other.Private, testRecordingID, 1), testRecordingID, func([]byte) error { return nil }); err == nil {
 		t.Fatal("a recording opened with another team key")
 	}
 }
@@ -114,7 +113,7 @@ func TestRecordingExportFileIsNewAndOwnerOnly(t *testing.T) {
 // A replay that fails says why, instead of the generic "could not finish the command".
 func TestReplayFailureIsNamedAndTypedAnswersKeepTheirWords(t *testing.T) {
 	named := namedReplayFailure(errors.New("the recording's final segment is missing"))
-	var failure *recordingReplayFailure
+	var failure *recordingFailure
 	if !errors.As(named, &failure) || !strings.Contains(commandFailureMessage(named, classifyCommandFailure(named)), "final segment is missing") {
 		t.Fatalf("not named: %v / %q", named, commandFailureMessage(named, classifyCommandFailure(named)))
 	}

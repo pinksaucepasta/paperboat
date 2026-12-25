@@ -1,4 +1,5 @@
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useEffect } from "react"
 import { api, type Data } from "@/lib/api"
 import { machines, type MachineChannels } from "@/lib/terminal/machine-channel"
 import { terminalKeys } from "@/lib/terminal/queries"
@@ -21,9 +22,21 @@ export type TerminalDetails = {
 /** By terminal; `null` is a machine that did not answer. A terminal that is not in it has not been asked yet. */
 export type Told = Record<string, TerminalDetails | null>
 
+/**
+ * What a terminal is called on screen, as in the app (terminalLabel in mobile/lib/core/models.dart): the name a person
+ * gave it, else the title its program set, else the program and its folder, else the name it was given.
+ */
+export function terminalLabel(terminal: { name: string; named?: boolean }, shows?: TerminalDetails | null) {
+  if (terminal.named || !shows) return terminal.name
+  if (shows.title) return shows.title
+  if (!shows.foreground_process) return terminal.name
+  const folder = shows.folder.split(/[/\\]/).filter(Boolean).at(-1) ?? shows.folder
+  return [shows.foreground_process, folder].filter(Boolean).join(" · ")
+}
+
 /** Programs choose these texts: no control or text-direction characters, and a bounded length. */
 export const clean = (value: unknown, max: number) =>
-  typeof value === "string" ? [...value.replace(/[\p{Cc}\p{Bidi_Control}]/gu, "")].slice(0, max).join("") : ""
+  typeof value === "string" ? [...value.replace(/[\p{Cc}\p{Bidi_Control}]/gu, "")].slice(0, max).join("").trim() : ""
 
 export function detailsOf(answer: Record<string, unknown>): TerminalDetails {
   return {
@@ -101,5 +114,19 @@ export function useTerminalDetails(sessions: TerminalSession[], workspace: strin
     refetchInterval: new Set(open.map((session) => session.target.machine_id)).size > 6 ? 60_000 : 15_000,
   })
   return useQuery<Told>({ queryKey: terminalKeys.details, queryFn: skipToken }).data ?? nothing
+}
+
+/** What one terminal shows, from a list's reading or, live, from its own open page (`usePublishedDetails`). */
+export const useShown = (id: string) =>
+  useQuery({ queryKey: terminalKeys.details, queryFn: skipToken, select: (told: Told) => told[id] }).data
+
+/** An open terminal hears its title, folder and program on its own stream: every place that names it follows. */
+export function usePublishedDetails(id: string, title: string, details: TerminalDetails | null) {
+  const queryClient = useQueryClient()
+  useEffect(() => {
+    if (!id || (!title && !details)) return
+    const shows = { folder: "", foreground_process: "", ...details, title: clean(title, 128) || details?.title || "" }
+    queryClient.setQueryData<Told>(terminalKeys.details, (before) => ({ ...before, [id]: shows }))
+  }, [queryClient, id, title, details])
 }
 const nothing: Told = {}

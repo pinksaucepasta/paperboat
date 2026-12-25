@@ -1,7 +1,9 @@
 package server
 
 import (
+	"archive/zip"
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +13,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 )
 
 type capabilitiesOff struct{}
@@ -54,7 +59,7 @@ func newInboxFixture(t *testing.T, file string, config InboxHandlerConfig, claim
 			return nil, errors.New("unknown token")
 		}
 		return authorizerFunc(func(_ context.Context, frame protocol.Frame) (Authorization, error) {
-			class := map[string]string{inboxReadCapability: "inbox_read", inboxDeleteCapability: "inbox_delete", inboxListCapability: "inbox_list", inboxHoldCapability: "inbox_hold", inboxSizeCapability: "inbox_size"}[frame.Capability]
+			class := map[string]string{inboxReadCapability: "inbox_read", inboxDeleteCapability: "inbox_delete", inboxListCapability: "inbox_list", inboxHoldCapability: "inbox_hold", inboxSizeCapability: "inbox_size", inboxSendCapability: "inbox_send"}[frame.Capability]
 			if class == "" || frame.OperationID == "" {
 				t.Fatalf("frame = %+v", frame)
 			}
@@ -281,7 +286,7 @@ func TestInboxHandlerRefusesAnythingTheCredentialDoesNotBind(t *testing.T) {
 			c.MachineID = "machine_2"
 			return c
 		},
-		"wrong class": func(id, _ string) auth.Claims { return goodInboxClaims(id, "preview_launch") },
+		"wrong class": func(id, _ string) auth.Claims { return goodInboxClaims(id, "tunnel_create") },
 		"wrong resource": func(id, class string) auth.Claims {
 			c := goodInboxClaims(id, class)
 			c.ResourceKind = "tunnel"
@@ -354,8 +359,10 @@ func TestInboxHandlerListsTheInboxLive(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "second.txt"), []byte("2"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, ".paperboat-receipts.json"), []byte("{}"), 0o600); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{".env", ".paperboat-receipts.json", ".paperboat-links.json"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, inboxRequest(http.MethodGet, ""))
@@ -367,7 +374,7 @@ func TestInboxHandlerListsTheInboxLive(t *testing.T) {
 			Size int64  `json:"size"`
 		} `json:"items"`
 	}
-	if err := json.Unmarshal(recorder.Body.Bytes(), &answer); err != nil || recorder.Code != http.StatusOK || answer.Total != 2 || len(answer.Items) != 2 || recorder.Header().Get("Cache-Control") != "no-store" {
+	if err := json.Unmarshal(recorder.Body.Bytes(), &answer); err != nil || recorder.Code != http.StatusOK || answer.Total != 3 || len(answer.Items) != 3 || recorder.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("status=%d body=%s err=%v", recorder.Code, recorder.Body.String(), err)
 	}
 	names := map[string]int64{}
@@ -377,7 +384,7 @@ func TestInboxHandlerListsTheInboxLive(t *testing.T) {
 			t.Errorf("id of %s = %s", item.Name, item.ID)
 		}
 	}
-	if names["report final.pdf"] != 11 || names["second.txt"] != 1 {
+	if names["report final.pdf"] != 11 || names["second.txt"] != 1 || names[".env"] != 2 {
 		t.Fatalf("items = %v", names)
 	}
 }
@@ -502,5 +509,151 @@ func TestInboxHandlerGivesTheControlPlaneOnlyASize(t *testing.T) {
 	}
 	if !storedAs(root, "report final.pdf") {
 		t.Fatal("the file left the Inbox")
+	}
+}
+
+func TestInboxHandlerListsAndReadsInsideAFolder(t *testing.T) {
+	asked := inbox.FileID("project") // the id each credential is bound to
+	handler, root := newInboxFixture(t, "report final.pdf", InboxHandlerConfig{Native: true, Archive: (&Dispatcher{}).InboxArchive},
+		func(_, class string) auth.Claims { return goodInboxClaims(asked, class) })
+	if err := os.MkdirAll(filepath.Join(root, "project", "src"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{"src/a b.txt": "inside", ".env": "secret"} {
+		if err := os.WriteFile(filepath.Join(root, "project", filepath.FromSlash(name)), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	linked := os.Symlink(".env", filepath.Join(root, "project", "link.txt")) == nil // Windows may refuse links
+	ask := func(method, id, query string, headers ...string) *httptest.ResponseRecorder {
+		asked = id
+		request := inboxRequest(method, id)
+		request.URL.RawQuery = query
+		for i := 0; i+1 < len(headers); i += 2 {
+			request.Header.Set(headers[i], headers[i+1])
+		}
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		return recorder
+	}
+	list := func(id string) inboxListing {
+		t.Helper()
+		got := ask(http.MethodGet, id, "folder")
+		var listing inboxListing
+		if got.Code != http.StatusOK || json.Unmarshal(got.Body.Bytes(), &listing) != nil {
+			t.Fatalf("list: %d %s", got.Code, got.Body)
+		}
+		return listing
+	}
+	project := inbox.FileID("project")
+	top := list(project)
+	if top.Total != 2 || top.Items[0].Name != "src" || !top.Items[0].Folder || top.Items[1].Name != ".env" || top.LeftOut != linked {
+		t.Fatalf("top: %+v", top)
+	}
+	src := list(top.Items[0].ID)
+	if src.Total != 1 || src.Items[0].Name != "a b.txt" || src.LeftOut {
+		t.Fatalf("src: %+v", src)
+	}
+	file := src.Items[0].ID
+	if got := ask(http.MethodGet, file, ""); got.Code != http.StatusOK || got.Body.String() != "inside" {
+		t.Fatalf("file: %d %s", got.Code, got.Body)
+	}
+	if got := ask(http.MethodGet, file, "folder"); got.Code != http.StatusNotFound {
+		t.Errorf("a file listed: %d %s", got.Code, got.Body)
+	}
+
+	if got := ask(http.MethodGet, top.Items[1].ID, ""); got.Code != http.StatusOK || got.Body.String() != "secret" {
+		t.Fatalf(".env: %d %s", got.Code, got.Body)
+	}
+
+	// The folder itself is its zip, continued as a file is.
+	whole := ask(http.MethodGet, project, "")
+	body := whole.Body.Bytes()
+	etag := whole.Header().Get("ETag")
+	if whole.Code != http.StatusOK || etag == "" || whole.Header().Get("Content-Disposition") != "attachment; filename*=UTF-8''project.zip" || whole.Header().Get("Content-Length") != strconv.Itoa(len(body)) {
+		t.Fatalf("zip: %d %v", whole.Code, whole.Header())
+	}
+	archive, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
+	if err != nil || len(archive.File) != 4 || archive.File[1].Name != "project/.env" || archive.File[3].Name != "project/src/a b.txt" {
+		t.Fatalf("zip: %v", err)
+	}
+	if part := ask(http.MethodGet, project, "", "Range", "bytes=20-", "If-Range", etag); part.Code != http.StatusPartialContent || !bytes.Equal(part.Body.Bytes(), body[20:]) {
+		t.Fatalf("resumed zip: %d %v", part.Code, part.Header())
+	}
+	if other := ask(http.MethodGet, project, "", "Range", "bytes=20-", "If-Range", `"other"`); other.Code != http.StatusOK || !bytes.Equal(other.Body.Bytes(), body) {
+		t.Fatalf("another version is sent whole: %d", other.Code)
+	}
+	if got := ask(http.MethodDelete, project, ""); got.Code != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", got.Code, got.Body)
+	}
+	if _, err := os.Stat(filepath.Join(root, "project")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("still there: %v", err)
+	}
+}
+
+// The receipt journal and the share links' paths are Paperboat's own: no credential reaches them, whatever id it names.
+func TestInboxHandlerNeverGivesPaperboatsOwnFiles(t *testing.T) {
+	asked := ""
+	handler, root := newInboxFixture(t, "report final.pdf", InboxHandlerConfig{Native: true, Archive: (&Dispatcher{}).InboxArchive},
+		func(_, class string) auth.Claims { return goodInboxClaims(asked, class) })
+	for _, name := range []string{".paperboat-receipts.json", ".paperboat-links.json"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		asked = inbox.FileID(name)
+		for _, tc := range []struct{ method, query string }{{http.MethodGet, ""}, {http.MethodGet, "folder"}, {http.MethodDelete, ""}} {
+			request := inboxRequest(tc.method, asked)
+			request.URL.RawQuery = tc.query
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, request)
+			if recorder.Code != http.StatusNotFound || !storedAs(root, name) {
+				t.Errorf("%s %s?%s: %d %s", tc.method, name, tc.query, recorder.Code, recorder.Body)
+			}
+		}
+	}
+}
+
+func TestInboxHandlerSendsOnForThePersonTheCredentialNames(t *testing.T) {
+	file := "report final.pdf"
+	var got []machinechannel.Request
+	refusal := ""
+	send := func(user, _ string, request machinechannel.Request) (machinechannel.InboxSend, string) {
+		if user != "actor_1" {
+			t.Errorf("user = %q", user)
+		}
+		got = append(got, request)
+		return machinechannel.InboxSend{State: machinechannel.InboxSendSending, Sent: 1, Size: 11}, refusal
+	}
+	ask := func(handler http.Handler, body string) *httptest.ResponseRecorder {
+		request := inboxRequest(http.MethodPost, inbox.FileID(file))
+		request.Body = io.NopCloser(strings.NewReader(body))
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		return recorder
+	}
+	body := `{"send_id":"send-0123456789abcdef","machine_id":"machine_2","holder_id":"machine_3","remove":true,"poll":true}`
+	native, _ := newInboxFixture(t, file, InboxHandlerConfig{Native: true, Send: send}, goodInboxClaims)
+	if answer := ask(native, body); answer.Code != http.StatusOK || !strings.Contains(answer.Body.String(), `"state":"sending"`) {
+		t.Fatalf("send: %d %s", answer.Code, answer.Body)
+	}
+	if want := (machinechannel.Request{FileID: inbox.FileID(file), SendID: "send-0123456789abcdef", MachineID: "machine_2", HolderID: "machine_3", Remove: true, Poll: true}); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
+		t.Fatalf("asked %+v", got)
+	}
+	if answer := ask(native, "not json"); answer.Code != http.StatusBadRequest || len(got) != 1 {
+		t.Errorf("no body: %d", answer.Code)
+	}
+	refusal = "not_found_or_forbidden"
+	if answer := ask(native, body); answer.Code != http.StatusNotFound || !strings.Contains(answer.Body.String(), refusal) {
+		t.Errorf("a forgotten send: %d %s", answer.Code, answer.Body)
+	}
+	// A credential to read sends nothing, and the control plane's route through an edge has no send.
+	reads, _ := newInboxFixture(t, file, InboxHandlerConfig{Native: true, Send: send}, func(id, _ string) auth.Claims { return goodInboxClaims(id, "inbox_read") })
+	edge, _ := newInboxFixture(t, file, InboxHandlerConfig{Send: send}, goodInboxClaims)
+	got = nil
+	if answer := ask(reads, body); answer.Code != http.StatusForbidden {
+		t.Errorf("a read credential: %d", answer.Code)
+	}
+	if answer := ask(edge, body); answer.Code != http.StatusMethodNotAllowed || len(got) != 0 {
+		t.Errorf("through an edge: %d, %d sends", answer.Code, len(got))
 	}
 }

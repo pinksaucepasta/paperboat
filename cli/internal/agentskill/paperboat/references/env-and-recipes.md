@@ -21,7 +21,7 @@ On another machine: `pb exec homelab --cwd /srv/app -- pb env run -- ./deploy.sh
 
 ## Recipes: machines that set themselves up
 
-A recipe is a file that says what a machine gets when it joins: tags, reach, ENV vaults, config, a preview or tunnel, and
+A recipe is a file that says what a machine gets when it joins: tags, reach, ENV vaults, config, a tunnel, and
 when it is removed. It suits CI jobs, containers and throwaway VMs.
 
 ```sh

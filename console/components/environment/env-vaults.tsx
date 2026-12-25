@@ -8,7 +8,13 @@ import { useState } from "react"
 import { useApiQuery, useWorkspace, type Workspace } from "@/lib/api"
 import { lockVault } from "@/lib/envvault/crypto"
 import type { VaultPlace } from "@/lib/envvault/places"
-import { createNamedVault, deleteNamedVault, listNamedVaults, namedVaultNames, namedVaultsKey } from "@/lib/recipe-vaults"
+import {
+  createNamedVault,
+  deleteNamedVault,
+  listNamedVaults,
+  namedVaultNames,
+  namedVaultsKey,
+} from "@/lib/recipe-vaults"
 import { nameHint, validName } from "@/lib/recipes"
 import { EnvDialogs, type EnvDialog } from "@/components/environment/env-dialogs"
 import { EnvGate } from "@/components/environment/env-gate"
@@ -17,16 +23,18 @@ import { ErrorMessage } from "@/components/error-reference"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
-import { DangerZone, SectionHeading } from "@/components/section"
-import { EmptySkeleton, TableRowsSkeleton } from "@/components/skeletons"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { DangerRow, DangerZone, SectionHeading } from "@/components/section"
+import { EmptySkeleton } from "@/components/skeletons"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
+import { PageTitle } from "@/components/page-main"
+import { Table } from "@/components/data-table"
 
 const useNamedVaults = (workspace: Workspace | undefined) =>
   useApiQuery({
@@ -71,36 +79,33 @@ export function VaultList() {
         <>
           <SectionHeading
             title="Vaults"
-            info={{ title: "Variables for recipes", body: "Only machines set up by a recipe that names the vault get them." }}
+            info={{
+              title: "Variables for recipes",
+              body: "Only machines set up by a recipe that names the vault get them.",
+            }}
             action={create}
           />
-          <table className="w-full table-fixed text-sm">
-            <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-              <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-                <th>Name</th>
-                <th>Read by</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-divider border-b border-divider">
-              {!vaults.data ? (
-                <TableRowsSkeleton rows={lastRows ?? 3} columns={[{ bar: "w-32" }, { bar: "w-28" }]} />
-              ) : (
-                vaults.data.map((vault) => (
-                  <tr key={vault.name} className="relative transition-colors hover:bg-surface [&>td]:h-14 [&>td]:px-3">
-                    <td>
-                      <Link
-                        href={vaultHref(vault.name)}
-                        className="block truncate font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
-                      >
-                        {vault.name}
-                      </Link>
-                    </td>
-                    <td className="truncate text-muted-foreground">{vault.recipes.join(", ") || "No recipe"}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+          <Table
+            lastLine
+            items={vaults.data}
+            rowKey={(vault) => vault.name}
+            placeholders={lastRows ?? 3}
+            columns={[
+              {
+                header: "Name",
+                bar: "w-32",
+                cell: (vault) => (
+                  <Link
+                    href={vaultHref(vault.name)}
+                    className="block truncate font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
+                  >
+                    {vault.name}
+                  </Link>
+                ),
+              },
+              { header: "Read by", bar: "w-28", cell: (vault) => vault.recipes.join(", ") || "No recipe" },
+            ]}
+          />
         </>
       )}
       {creating && workspace && (
@@ -206,9 +211,7 @@ export function VaultPage({ name }: { name?: string }) {
         ) : (
           <>
             <div className="flex min-w-0 flex-col gap-1">
-              <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">
-                {name ?? <Skeleton className="my-1 h-6 w-40" />}
-              </h1>
+              <PageTitle>{name ?? <Skeleton className="my-1 h-6 w-40" />}</PageTitle>
               <div className="text-sm text-muted-foreground">
                 {!vault ? (
                   <Skeleton className="my-0.5 h-4 w-40" />
@@ -220,15 +223,18 @@ export function VaultPage({ name }: { name?: string }) {
               </div>
             </div>
             <EnvGate>
-              {workspace && name && <VaultVariables key={`${workspace.id} ${name}`} place={{ vault: name, workspace: workspace.id }} />}
+              {workspace && name && (
+                <VaultVariables key={`${workspace.id} ${name}`} place={{ vault: name, workspace: workspace.id }} />
+              )}
             </EnvGate>
             {vault && (
-              <DangerZone
-                title="Delete vault"
-                description="Its variables are deleted for good."
-                action="Delete"
-                onAction={() => setConfirming(true)}
-              >
+              <DangerZone>
+                <DangerRow
+                  title="Delete vault"
+                  description="Its variables are deleted for good."
+                  action="Delete"
+                  onAction={() => setConfirming(true)}
+                />
                 <ConfirmAction
                   open={confirming}
                   onOpenChange={setConfirming}

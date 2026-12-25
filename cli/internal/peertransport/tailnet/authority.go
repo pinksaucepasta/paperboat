@@ -46,6 +46,10 @@ const NetworkPort = peernetwork.NetworkPort
 var ErrAuthority = errors.New("peer network authority is invalid")
 var ErrStaleAuthority = errors.New("peer network authority is stale")
 
+// errBehindAuthority is ErrStaleAuthority for a process that has an older configuration in force than this machine
+// stored: during an update the other worker applied one that this worker has yet to ask for.
+var errBehindAuthority = fmt.Errorf("%w: another process stored a newer one", ErrStaleAuthority)
+
 // refused is ErrAuthority naming the check that tripped (never a secret: field names, key ids, generations), so a
 // log line or `pb doctor` says why every peer is refused (X-27: a bare "authority is invalid" hid a clock check).
 func refused(format string, args ...any) error {
@@ -221,7 +225,7 @@ func (a *Authority) RelayProbeWake() <-chan struct{} {
 }
 
 // RequestUrgentRefresh asks Run to renew now for a change the server announced (a machine event: an access
-// revocation, a peer change). Unlike RequestRefresh it may borrow one burst ahead of the renewal budget, and
+// revocation, a peer change). Unlike RequestRefresh it has tokens of its own in the renewal budget, and
 // such renewals are spaced by urgentRefreshSpacing.
 func (a *Authority) RequestUrgentRefresh() {
 	select {
@@ -454,7 +458,9 @@ func (a *Authority) Apply(ctx context.Context, token string) error {
 		return ErrAuthority
 	}
 	var selected key.NodePrivate
+	var stored uint64
 	err = a.state(func(s *config.PeerNetworkState) error {
+		stored = s.Generation
 		if cfg.Generation < s.Generation {
 			return ErrStaleAuthority
 		}
@@ -505,6 +511,9 @@ func (a *Authority) Apply(ctx context.Context, token string) error {
 		return ctx.Err()
 	}
 	if errors.Is(err, ErrStaleAuthority) {
+		if a.current == nil || a.current.Generation < stored {
+			return errBehindAuthority
+		}
 		return err
 	}
 	if err != nil {

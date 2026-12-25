@@ -1,11 +1,10 @@
 package pty
 
-// The PTY policy must accommodate the complete managed environment
-// snapshot (128 variables / 256 KiB), explicit execution overrides, and the
-// small runtime-owned base environment. The environment service validates the
-// managed subset more narrowly before it reaches this boundary.
+import "github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
+
+// A process gets a full team, personal and machine place of variables (nothing refuses them later than where they are
+// set), the owner's own environment and explicit overrides. macOS starts nothing with more than 1 MiB.
 const (
-	maximumProcessEnvironmentEntries    = 272
-	maximumProcessEnvironmentEntryBytes = 128 + 1 + 32_767
-	maximumProcessEnvironmentBytes      = 320 << 10
+	MaximumProcessEnvironmentEntryBytes = 128 + 1 + 32_767
+	MaximumProcessEnvironmentBytes      = 3*vaultprotocol.MaximumScopeBytes + 128<<10
 )

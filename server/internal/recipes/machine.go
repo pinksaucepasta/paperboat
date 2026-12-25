@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
 
@@ -95,7 +96,7 @@ func (s *Service) MachineRecipeForMachine(ctx context.Context, machineID string)
 
 // RecordApply stores the revision a machine applied and each section's outcome.
 func (s *Service) RecordApply(ctx context.Context, recipeID, machineID string, revision int, sections map[string]any, publicKey []byte) error {
-	if revision < 1 || len(sections) > 16 || (publicKey != nil && len(publicKey) != 32) {
+	if revision < 1 || len(sections) > 16 || (publicKey != nil && len(publicKey) != hybridkem.PublicKeySize) {
 		return ErrInvalidInput
 	}
 	state, err := json.Marshal(sections)

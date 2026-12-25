@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/redact"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -98,6 +99,13 @@ func (e Event) Validate() error {
 		// Doctor reasons are locally produced check summaries, never raw probe errors.
 		if e.Category == "doctor" && key == "reason" {
 			if value == "" || len(value) > 512 || strings.ContainsAny(value, "\x00\r\n") {
+				return ErrInvalid
+			}
+			continue
+		}
+		// An error's own words, and only in the form that has everything else replaced already.
+		if key == "error_message" {
+			if value == "" || redact.ErrorText(value) != value {
 				return ErrInvalid
 			}
 			continue

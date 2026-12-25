@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
 	"reflect"
@@ -12,6 +11,7 @@ import (
 
 	env "github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 	"github.com/pinksaucepasta/paperboat/cli/internal/storedmanifest"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 )
 
@@ -21,7 +21,7 @@ func TestStoredNamesOpenOnlyVerifiedGrantsForThisAccount(t *testing.T) {
 	ctx := context.Background()
 	e, v := initialized(t)
 	defer e.clear()
-	sharing, err := ecdh.X25519().NewPrivateKey(e.keys.SharingPrivate)
+	sharing, err := hybridkemtest.KeyOf(e.keys.SharingPrivate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestStoredNamesOpenOnlyVerifiedGrantsForThisAccount(t *testing.T) {
 			t.Fatal(err)
 		}
 		grant, err := env.SealStoredManifestGrant(ctx, env.StoredManifestGrantClaims{RequestID: id, ManifestDigest: digest,
-			AccountID: account, SharingPublic: sharing.PublicKey().Bytes(), WriterPublic: writer}, km, sign)
+			AccountID: account, SharingPublic: sharing.Public, WriterPublic: writer}, km, sign)
 		if err != nil {
 			t.Fatal(err)
 		}

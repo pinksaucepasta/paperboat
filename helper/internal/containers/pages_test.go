@@ -1,0 +1,62 @@
+package containers
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+)
+
+// A machine with only the console serves its name and nothing of the server's, and its page reaches the server by its name.
+func TestAPageAloneRunsWithoutAnythingOfTheServer(t *testing.T) {
+	dir := t.TempDir()
+	images := ServerImages{Proxy: "registry.example.test/caddy:2", Console: "registry.example.test/console:1"}
+	if _, err := PagesConfig("https://boat.example.test", images, false, false); err == nil {
+		t.Error("a server without api. in its name was accepted")
+	}
+	if _, err := PagesConfig("https://api.boat.example.test", ServerImages{Proxy: images.Proxy}, false, false); err == nil {
+		t.Error("a machine without a page was accepted")
+	}
+	c, err := PagesConfig("https://api.boat.example.test", images, false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SavePages(dir, c, ""); err == nil {
+		t.Error("it was set up without the key for its visitors' addresses")
+	}
+	if err := WriteConsoleKey(dir, "the-key"); err != nil {
+		t.Fatal(err)
+	}
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(ca, []byte("a certificate"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	umask := syscall.Umask(0o077) // the service's
+	err = SavePages(dir, c, ca)
+	syscall.Umask(umask)
+	if info, statErr := os.Stat(pageCAFile(dir)); err != nil || statErr != nil || info.Mode().Perm() != 0o644 {
+		t.Fatalf("the page's user cannot read the server's CA: %v %v %v", info, err, statErr)
+	}
+	if got, err := LoadProxyConfig(dir); err != nil || got != c || !PagesInstalled(dir) || ServerInstalled(dir) {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if !slices.Equal(c.Hosts(), []string{"app.boat.example.test"}) {
+		t.Errorf("hosts %v", c.Hosts())
+	}
+	proxy := caddyfile(c, serverRoute{}) + webSites(c, dir, map[string]string{"console": "127.0.0.1:3100"})
+	if strings.Contains(proxy, "api.boat") || strings.Contains(proxy, "email") || !strings.Contains(proxy, "app.boat.example.test {\n\timport "+certificateInContainer+"/*.caddy\n\treverse_proxy 127.0.0.1:3100 {") {
+		t.Errorf("proxy:\n%s", proxy)
+	}
+	if args := strings.Join(proxyArgs(dir, c, "o", false), " "); strings.Contains(args, ReleasesRoot) {
+		t.Errorf("the proxy mounts the server's releases: %s", args)
+	}
+	page := strings.Join(webArgs(c, "o", false, c.webParts(dir)[0], 0), " ")
+	if strings.Contains(page, "--add-host") || strings.Contains(page, "the-key") || !strings.Contains(page, "PAPERBOAT_SERVER_URL=https://api.boat.example.test") || !strings.Contains(page, "WORKOS_REDIRECT_URI=https://app.boat.example.test/auth/callback") || !strings.Contains(page, "NODE_EXTRA_CA_CERTS=") {
+		t.Errorf("page: %s", page)
+	}
+	if edge, err := localServer(dir, "tunnel"); err != nil || slices.Contains(edge, "--add-host") || !strings.Contains(strings.Join(edge, " "), localHTTPS+" app.boat.example.test") {
+		t.Errorf("edge: %v %v", edge, err)
+	}
+}

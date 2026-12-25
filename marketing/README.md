@@ -14,6 +14,10 @@ bun run check:site       # after a build: titles, links, anchors, commands, clai
 ```
 
 - Addresses and limits come from the control plane (`GET /v1/client-configuration`), never from copy in the pages.
+- Writing page text: no advertising words ("seamless", "supercharge", "unlock" as advertising, "robust", "in today's world").
+- No speed claims nobody measured ("in seconds", "in a minute").
+- Never call our own text honest or plain.
+- At most three em dashes per page.
 - `og.mjs` draws the share images into `dist/og/` on every build (one per page in the sitemap).
 - `checks/report-abuse.mjs` drives the abuse report form in a browser against a stand-in API.
 - Fonts and icons are vendored from npm packages; their licenses are in [`../THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).

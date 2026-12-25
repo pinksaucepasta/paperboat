@@ -1,22 +1,32 @@
 "use client"
 
-import { CircleNotchIcon, UploadSimpleIcon, XIcon } from "@phosphor-icons/react"
+import Link from "next/link"
+import { useEffect, useRef, type ReactNode } from "react"
+import {
+  ArrowDownIcon,
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ArrowUpIcon,
+  CircleNotchIcon,
+  UploadSimpleIcon,
+  XIcon,
+} from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
 import type { TerminalConnection } from "@/lib/terminal/use-terminal-connection"
 import type { MobileKey } from "@/lib/terminal/mobile-keys"
 import { terminalThemeStyle, type TerminalTheme } from "@/lib/terminal/themes"
 import { LimitReached } from "@/components/limit-reached"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 
-const mobileKeys: { label: string; key: MobileKey | "CTRL" | "ALT"; description: string }[] = [
+const mobileKeys: { label: ReactNode; key: MobileKey | "CTRL" | "ALT"; description: string }[] = [
   { label: "esc", key: "ESC", description: "Escape" },
   { label: "tab", key: "TAB", description: "Tab" },
   { label: "ctrl", key: "CTRL", description: "Control for the next key" },
   { label: "alt", key: "ALT", description: "Alt for the next key" },
-  { label: "←", key: "LEFT", description: "Left arrow" },
-  { label: "↑", key: "UP", description: "Up arrow" },
-  { label: "↓", key: "DOWN", description: "Down arrow" },
-  { label: "→", key: "RIGHT", description: "Right arrow" },
+  { label: <ArrowLeftIcon className="mx-auto size-3.5" />, key: "LEFT", description: "Left arrow" },
+  { label: <ArrowUpIcon className="mx-auto size-3.5" />, key: "UP", description: "Up arrow" },
+  { label: <ArrowDownIcon className="mx-auto size-3.5" />, key: "DOWN", description: "Down arrow" },
+  { label: <ArrowRightIcon className="mx-auto size-3.5" />, key: "RIGHT", description: "Right arrow" },
   { label: "/", key: "/", description: "Slash" },
   { label: "-", key: "-", description: "Hyphen" },
   { label: "home", key: "HOME", description: "Home" },
@@ -36,6 +46,7 @@ export function TerminalSurface({
   theme,
   machineName,
   onLeave,
+  recordingId,
   className,
 }: {
   connection: TerminalConnection
@@ -44,9 +55,12 @@ export function TerminalSurface({
   machineName: string
   /** Where "stopped" states send people, such as back to the terminal list. */
   onLeave?: { label: string; action: () => void }
+  /** A recording made in this terminal, to play once it has closed. */
+  recordingId?: string
   className?: string
 }) {
   const { phase, error, upload, role, mobile, paste } = connection
+  const keysRef = useAboveKeyboard()
   const busy = phase === "connecting" || phase === "reconnecting"
   const stopped = phase === "denied" || phase === "closed" || phase === "transport-error" || phase === "limit"
   // Overlays take the theme's colours, so they belong to the terminal rather than the page.
@@ -90,7 +104,7 @@ export function TerminalSurface({
               <CircleNotchIcon className="size-3.5 shrink-0 animate-spin" />
               {phase === "reconnecting" ? (error ? `Reconnecting: ${error}` : "Reconnecting") : "Connecting"}
               {phase === "reconnecting" && (
-                <Button size="xs" variant="outline" className="pointer-events-auto ml-1" onClick={connection.reconnect}>
+                <Button variant="outline" className="pointer-events-auto ml-1" onClick={connection.reconnect}>
                   Reconnect now
                 </Button>
               )}
@@ -117,23 +131,25 @@ export function TerminalSurface({
                 <div className="mt-1.5">
                   <LimitReached error={connection.limit} />
                 </div>
-              ) : error && (
-                <p className="mt-1.5" style={muted}>
-                  {error}
-                </p>
+              ) : (
+                error && (
+                  <p className="mt-1.5" style={muted}>
+                    {error}
+                  </p>
+                )
               )}
               <div className="mt-4 flex gap-2">
-                {phase === "transport-error" && (
-                  <Button size="sm" onClick={connection.reconnect}>
-                    Reconnect
+                {phase === "transport-error" && <Button onClick={connection.reconnect}>Reconnect</Button>}
+                {phase === "closed" && recordingId && (
+                  <Button
+                    nativeButton={false}
+                    render={<Link href={`/recordings/${encodeURIComponent(recordingId)}`} />}
+                  >
+                    Play recording
                   </Button>
                 )}
                 {onLeave && (
-                  <Button
-                    size="sm"
-                    variant={phase === "transport-error" ? "ghost" : "secondary"}
-                    onClick={onLeave.action}
-                  >
+                  <Button variant={phase === "transport-error" ? "ghost" : "secondary"} onClick={onLeave.action}>
                     {onLeave.label}
                   </Button>
                 )}
@@ -177,7 +193,6 @@ export function TerminalSurface({
               </p>
             </div>
             <Button
-              size="sm"
               variant="ghost"
               disabled={upload.progress.phase === "canceling"}
               onClick={() => void upload.cancel()}
@@ -202,13 +217,13 @@ export function TerminalSurface({
                 Each line runs as you paste.
               </p>
               <div className="mt-4 flex flex-wrap justify-end gap-2">
-                <Button size="sm" variant="outline" onClick={() => paste.answer("cancel")}>
+                <Button variant="outline" onClick={() => paste.answer("cancel")}>
                   Cancel
                 </Button>
-                <Button size="sm" variant="outline" onClick={() => paste.answer("one-line")}>
+                <Button variant="outline" onClick={() => paste.answer("one-line")}>
                   Paste as one line
                 </Button>
-                <Button size="sm" autoFocus onClick={() => paste.answer("lines")}>
+                <Button autoFocus onClick={() => paste.answer("lines")}>
                   Paste
                 </Button>
               </div>
@@ -234,8 +249,9 @@ export function TerminalSurface({
       {/* Keys phones lack, shown only on touch screens and only to people who can type, while there is a shell. */}
       {role !== "viewer" && phase !== "closed" && (
         <div
-          className="no-scrollbar hidden shrink-0 gap-1 overflow-x-auto border-t px-2 py-1.5 pointer-coarse:flex"
-          style={{ borderColor: overlay.borderColor }}
+          ref={keysRef}
+          className="relative z-10 no-scrollbar hidden shrink-0 gap-1 overflow-x-auto border-t px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] pointer-coarse:flex"
+          style={{ borderColor: overlay.borderColor, background: theme.background }}
           role="group"
           aria-label="Extra keys"
         >
@@ -274,6 +290,33 @@ export function TerminalSurface({
   )
 }
 
+/**
+ * Lifts a row at the bottom of the page over a phone's keyboard, which covers the page without resizing it. As in the
+ * app the terminal keeps its size: a new one at every keyboard would make the shell draw its screen again.
+ */
+function useAboveKeyboard() {
+  const row = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const seen = window.visualViewport
+    if (!seen) return
+    const lift = () => {
+      const element = row.current
+      if (!element?.parentElement) return
+      // Zoomed in with two fingers, the bottom of the view is not a keyboard.
+      const covered =
+        seen.scale > 1.01 ? 0 : element.parentElement.getBoundingClientRect().bottom - seen.offsetTop - seen.height
+      element.style.transform = covered > 1 ? `translateY(${-covered}px)` : ""
+    }
+    seen.addEventListener("resize", lift)
+    seen.addEventListener("scroll", lift)
+    return () => {
+      seen.removeEventListener("resize", lift)
+      seen.removeEventListener("scroll", lift)
+    }
+  }, [])
+  return row
+}
+
 function uploadLabel(progress: NonNullable<TerminalConnection["upload"]["progress"]>): string {
   if (progress.phase === "checking") return "Preparing upload"
   if (progress.phase === "hashing") return `Preparing file ${progress.fileNumber} of ${progress.fileCount}`
@@ -291,7 +334,10 @@ function uploadPercent(progress: NonNullable<TerminalConnection["upload"]["progr
 export function RecChip({ className }: { className?: string }) {
   return (
     <span
-      className={cn("flex h-6 items-center gap-1.5 rounded-md bg-destructive/10 px-2 text-xs font-medium text-destructive", className)}
+      className={cn(
+        "flex h-6 items-center gap-1.5 rounded-md bg-destructive/10 px-2 text-xs font-medium text-destructive",
+        className,
+      )}
       data-terminal-recording
       title="This terminal is being recorded"
     >
@@ -300,4 +346,3 @@ export function RecChip({ className }: { className?: string }) {
     </span>
   )
 }
-

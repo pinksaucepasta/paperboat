@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
@@ -23,6 +24,9 @@ const (
 	MaxOfflineAuditEvents = 500
 	// OfflineAuditRetention is how long a host keeps an event it could not upload; older ones are refused.
 	OfflineAuditRetention = 7 * 24 * time.Hour
+	// The known events of an upload are looked up among the rows of the audit log: this does not compile once events are
+	// packed sooner than a host may still send them.
+	_ = uint64(audit.PackAfter - OfflineAuditRetention - time.Hour)
 )
 
 var ErrOfflineAuditInvalid = errors.New("offline audit backlog is invalid")
@@ -182,7 +186,7 @@ FOR NO KEY UPDATE`, machineID, installationGeneration).Scan(&current)
 				if !known[actor] {
 					actor, actorType = "", audit.ActorSystem
 				}
-				if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: actorType, EventType: "machine." + e.Kind, Result: audit.ResultSuccess,
+				if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: actorType, EventType: strings.Replace(e.Kind, "_", ".", 1), Result: audit.ResultSuccess,
 					ResourceType: "user_machine", ResourceID: machineID, IdempotencyKey: key, Metadata: recordingAuditMetadata(e, installationGeneration)}); err != nil {
 					return err
 				}

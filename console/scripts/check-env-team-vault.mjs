@@ -34,7 +34,8 @@ async function person(state, workspace) {
   people.push(page)
   page.on("request", (request) => seen.push(`${request.url()}\n${request.postData() ?? ""}`))
   page.on("response", (response) => {
-    if (response.status() >= 400) refused.push(`${new Date().toISOString().slice(11, 19)} ${response.status()} ${new URL(response.url()).pathname}`)
+    if (response.status() >= 400)
+      refused.push(`${new Date().toISOString().slice(11, 19)} ${response.status()} ${new URL(response.url()).pathname}`)
   })
   const button = (name) => page.getByRole("button", { name, exact: true })
   return {
@@ -71,7 +72,10 @@ async function person(state, workspace) {
     member: (id) => page.locator(`[data-team-access] [data-member="${id}"]`),
     /** Presses the button of the setting with this label. */
     setting: (label, action) =>
-      page.getByText(label, { exact: true }).locator("xpath=ancestor::div[contains(@class,'border-b')][1]").getByRole("button", { name: action }),
+      page
+        .getByText(label, { exact: true })
+        .locator("xpath=ancestor::div[contains(@class,'border-b')][1]")
+        .getByRole("button", { name: action }),
     dialog: () => page.locator("[data-slot=dialog-content], [data-slot=alert-dialog-content]"),
     typeConfirm: async (text) => page.locator("#confirm-name").fill(text),
     variable: (name) => page.locator(`[data-variable="${name}"]`),
@@ -82,11 +86,26 @@ async function step(name, run) {
   const started = Date.now()
   try {
     const detail = await run()
-    pass(name, true, `${Math.round((Date.now() - started) / 1000)} s${typeof detail === "string" && detail ? `, ${detail}` : ""}`)
+    pass(
+      name,
+      true,
+      `${Math.round((Date.now() - started) / 1000)} s${typeof detail === "string" && detail ? `, ${detail}` : ""}`,
+    )
   } catch (error) {
-    if (process.env.SHOT_DIR) await Promise.all(people.map((page, i) => page.screenshot({ path: `${process.env.SHOT_DIR}/fail-${i}.png`, fullPage: true }).catch(() => {})))
+    if (process.env.SHOT_DIR)
+      await Promise.all(
+        people.map((page, i) =>
+          page.screenshot({ path: `${process.env.SHOT_DIR}/fail-${i}.png`, fullPage: true }).catch(() => {}),
+        ),
+      )
     if (refused.length) console.log(`  answers >= 400 so far: ${refused.slice(-8).join(" | ")}`)
-    pass(name, false, String(error.message ?? error).split("\n")[0].slice(0, 160))
+    pass(
+      name,
+      false,
+      String(error.message ?? error)
+        .split("\n")[0]
+        .slice(0, 160),
+    )
     throw error
   }
 }
@@ -105,7 +124,8 @@ async function resetLocked(who, fresh) {
   await who.button("Start over…").click()
   await dialog.locator("#vault-new-password").fill(fresh)
   await dialog.locator("#vault-confirm-password").fill(fresh)
-  if (await dialog.getByRole("button", { name: "Delete and start over", exact: true }).isEnabled()) throw new Error("Delete is enabled before RESET ENV is typed")
+  if (await dialog.getByRole("button", { name: "Delete and start over", exact: true }).isEnabled())
+    throw new Error("Delete is enabled before RESET ENV is typed")
   await dialog.locator("#reset-confirm").fill("RESET ENV")
   await dialog.getByRole("button", { name: "Delete and start over", exact: true }).click()
   await dialog.waitFor({ state: "detached", ...long })
@@ -116,7 +136,16 @@ async function resetLocked(who, fresh) {
 async function setUp(who, secret, known) {
   const { page, button } = who
   await who.open()
-  if (await page.getByLabel("Environment password").filter({ visible: true }).waitFor({ timeout: 8000 }).then(() => true, () => false)) {
+  if (
+    await page
+      .getByLabel("Environment password")
+      .filter({ visible: true })
+      .waitFor({ timeout: 8000 })
+      .then(
+        () => true,
+        () => false,
+      )
+  ) {
     if (known) return who.unlock(secret).then(who.unlocked)
     await resetLocked(who, secret)
     await who.open()
@@ -128,7 +157,10 @@ async function setUp(who, secret, known) {
   await typeOnce(page.locator("#vault-new-password"), secret)
   await typeOnce(page.locator("#vault-confirm-password"), secret)
   await button("Continue").click()
-  await page.locator("code", { hasText: /^pbvr1-/ }).first().waitFor(long)
+  await page
+    .locator("code", { hasText: /^pbvr1-/ })
+    .first()
+    .waitFor(long)
   await page.getByRole("checkbox").check()
   await button("Finish").click()
   await who.unlocked()
@@ -146,17 +178,24 @@ async function addVariable(who, name, value, place) {
 try {
   const owner = await person(STATE_A)
   const member = await person(STATE_B)
-  const team = await owner.page.goto(`${origin}/environment`).then(() =>
-    owner.page.evaluate(async () => (await (await fetch("/api/v1/workspaces")).json()).data.items.find((w) => w.kind === "team")),
-  )
+  const team = await owner.page
+    .goto(`${origin}/environment`)
+    .then(() =>
+      owner.page.evaluate(async () =>
+        (await (await fetch("/api/v1/workspaces")).json()).data.items.find((w) => w.kind === "team"),
+      ),
+    )
   if (!team) throw new Error("the owner has no team: make it with final_fixtures.py")
-  const memberId = await member.page.goto(`${origin}/environment`).then(() =>
-    member.page.evaluate(async () => (await (await fetch("/api/v1/me")).json()).data.id),
-  )
+  const memberId = await member.page
+    .goto(`${origin}/environment`)
+    .then(() => member.page.evaluate(async () => (await (await fetch("/api/v1/me")).json()).data.id))
   const inTeam = (who) => who.context.addCookies([{ name: "pb-workspace", value: team.id, url: origin }])
   /** Picks an entry of a member's row menu in the team access table. */
   const memberAction = async (id, action) => {
-    await owner.member(id).getByRole("button", { name: /^Actions for / }).click()
+    await owner
+      .member(id)
+      .getByRole("button", { name: /^Actions for / })
+      .click()
     await owner.page.getByRole("menuitem", { name: action, exact: true }).click()
   }
   // PASSWORDS_FILE (mode 600, never printed) keeps the two passwords so a rerun on the same accounts unlocks instead of setting up.
@@ -174,14 +213,17 @@ try {
     const fresh = await person(STATE_B)
     const errors = []
     fresh.page.on("pageerror", (error) => errors.push(String(error.message)))
-    await fresh.page.route("**/api/v1/environment-vault*", (route) => route.fulfill({ status: 404, json: { error: { code: "not_found", message: "none" } } }))
+    await fresh.page.route("**/api/v1/environment-vault*", (route) =>
+      route.fulfill({ json: { data: { issuer: "https://issuer.example.test", vault: null } } }),
+    )
     const cdp = await fresh.context.newCDPSession(fresh.page)
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 })
     await fresh.page.goto(`${origin}/environment`)
     await typeOnce(fresh.page.locator("#vault-new-password"), "not-a-real-password")
     await typeOnce(fresh.page.locator("#vault-confirm-password"), "not-a-real-password")
     await fresh.page.waitForTimeout(3000)
-    if (errors.some((message) => message.includes("#418") || /hydrat/i.test(message))) throw new Error(`hydration error: ${errors[0].slice(0, 80)}`)
+    if (errors.some((message) => message.includes("#418") || /hydrat/i.test(message)))
+      throw new Error(`hydration error: ${errors[0].slice(0, 80)}`)
     await fresh.context.close()
   })
 
@@ -217,36 +259,51 @@ try {
 
   /** Saves the team's access policy with its rules changed. */
   const changeRules = (added) =>
-    owner.page.evaluate(async ([id, added]) => {
-      const url = `/api/v1/workspaces/${encodeURIComponent(id)}/policy`
-      const current = (await (await fetch(url)).json()).data
-      const file = JSON.parse(current.policy.replace(/\/\/.*$/gm, "").replace(/,(\s*[}\]])/g, "$1"))
-      const rule = { src: ["role:member"], dst: ["env:team"], allow: ["env_read"] }
-      const others = (file.rules ?? []).filter((r) => !(r.src?.includes("role:member") && r.dst?.includes("env:team")))
-      file.rules = added ? [...others, rule] : others
-      // A save that changes who can do what is answered 412 with a confirm token; it is sent back, as the console's dialog does.
-      const save = (confirm) =>
-        fetch(url, {
-          method: "PUT",
-          headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() },
-          body: JSON.stringify({ policy: JSON.stringify(file), expected_version: current.version, ...(confirm && { confirm }) }),
-        })
-      let saved = await save()
-      if (saved.status === 412) saved = await save((await saved.json()).error.details.confirm)
-      if (!saved.ok) throw new Error(`policy save answered ${saved.status} ${(await saved.text()).slice(0, 160)}`)
-    }, [team.id, added])
+    owner.page.evaluate(
+      async ([id, added]) => {
+        const url = `/api/v1/workspaces/${encodeURIComponent(id)}/policy`
+        const current = (await (await fetch(url)).json()).data
+        const file = JSON.parse(current.policy.replace(/\/\/.*$/gm, "").replace(/,(\s*[}\]])/g, "$1"))
+        const rule = { src: ["role:member"], dst: ["env:team"], allow: ["env_read"] }
+        const others = (file.rules ?? []).filter(
+          (r) => !(r.src?.includes("role:member") && r.dst?.includes("env:team")),
+        )
+        file.rules = added ? [...others, rule] : others
+        // A save that changes who can do what is answered 412 with a confirm token; it is sent back, as the console's dialog does.
+        const save = (confirm) =>
+          fetch(url, {
+            method: "PUT",
+            headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() },
+            body: JSON.stringify({
+              policy: JSON.stringify(file),
+              expected_version: current.version,
+              ...(confirm && { confirm }),
+            }),
+          })
+        let saved = await save()
+        if (saved.status === 412) saved = await save((await saved.json()).error.details.confirm)
+        if (!saved.ok) throw new Error(`policy save answered ${saved.status} ${(await saved.text()).slice(0, 160)}`)
+      },
+      [team.id, added],
+    )
 
-  await step("the owner lets members read team variables (access policy), then their row says they need the key", async () => {
-    await changeRules(true)
-    await owner.open()
-    await owner.ready(pwA)
-    await owner.settings(true)
-    await owner.member(memberId).getByText("Needs the key").waitFor(long)
-  })
+  await step(
+    "the owner lets members read team variables (access policy), then their row says they need the key",
+    async () => {
+      await changeRules(true)
+      await owner.open()
+      await owner.ready(pwA)
+      await owner.settings(true)
+      await owner.member(memberId).getByText("Needs the key").waitFor(long)
+    },
+  )
 
   await step("the owner gives the member the team key", async () => {
     await owner.button("Give 1 member the key").click()
-    await owner.member(memberId).getByText("Needs the key").waitFor({ state: "detached", ...long })
+    await owner
+      .member(memberId)
+      .getByText("Needs the key")
+      .waitFor({ state: "detached", ...long })
   })
 
   await step("the owner adds a team variable in the team workspace", async () => {
@@ -268,25 +325,34 @@ try {
     await owner.settings(true)
     await memberAction(memberId, "Remove access…")
     await owner.dialog().getByRole("button", { name: "Remove access", exact: true }).click()
-    await owner.dialog().getByText(/^An access rule for more than .* still lets them in/).waitFor(long)
+    await owner
+      .dialog()
+      .getByText(/^An access rule for more than .* still lets them in/)
+      .waitFor(long)
     await owner.dialog().getByRole("button", { name: "Cancel", exact: true }).click()
     await owner.dialog().waitFor({ state: "detached", ...long })
   })
 
-  await step("without that rule the member has no access; the owner lets them read from their row and gives the key", async () => {
-    await changeRules(false)
-    await owner.open()
-    await owner.ready(pwA)
-    await owner.settings(true)
-    await owner.member(memberId).getByText("None").waitFor(long)
-    await memberAction(memberId, "Let them read")
-    await owner.member(memberId).getByText("Needs the key").waitFor(long)
-    await memberAction(memberId, "Give the key")
-    await owner.member(memberId).getByText("Needs the key").waitFor({ state: "detached", ...long })
-    await member.open()
-    await member.ready(pwB)
-    await member.variable(teamVar).waitFor(long)
-  })
+  await step(
+    "without that rule the member has no access; the owner lets them read from their row and gives the key",
+    async () => {
+      await changeRules(false)
+      await owner.open()
+      await owner.ready(pwA)
+      await owner.settings(true)
+      await owner.member(memberId).getByText("None").waitFor(long)
+      await memberAction(memberId, "Let them read")
+      await owner.member(memberId).getByText("Needs the key").waitFor(long)
+      await memberAction(memberId, "Give the key")
+      await owner
+        .member(memberId)
+        .getByText("Needs the key")
+        .waitFor({ state: "detached", ...long })
+      await member.open()
+      await member.ready(pwB)
+      await member.variable(teamVar).waitFor(long)
+    },
+  )
 
   await step("the owner removes the member's access and the member loses the variable", async () => {
     await owner.open()
@@ -340,7 +406,10 @@ try {
     await owner.ready(pwA)
     await owner.variable(teamVar).waitFor(long)
     await owner.settings(true)
-    await owner.page.locator("section", { hasText: `${team.name} key` }).getByRole("button", { name: "Start over…" }).click()
+    await owner.page
+      .locator("section", { hasText: `${team.name} key` })
+      .getByRole("button", { name: "Start over…" })
+      .click()
     await owner.typeConfirm(team.name)
     await owner.dialog().getByRole("button", { name: "Delete and start over", exact: true }).click()
     await owner.dialog().waitFor({ state: "detached", ...long })
@@ -350,25 +419,28 @@ try {
     if (await owner.variable(teamVar).count()) throw new Error("the team variable survived the reset")
   })
 
-  await step("a locked vault is reset with RESET ENV and a new password: old password dead, variables gone", async () => {
-    await member.context.addCookies([{ name: "pb-workspace", value: "personal", url: origin }])
-    await member.open()
-    await member.ready(pwB)
-    await addVariable(member, personalVar, `value-${randomBytes(6).toString("hex")}`)
-    await member.button("Lock").click()
-    await member.locked()
-    const fresh = password()
-    secrets.push(fresh)
-    await resetLocked(member, fresh)
-    await member.open()
-    await member.locked()
-    await member.unlock(pwB)
-    await member.refused()
-    await member.unlock(fresh)
-    await member.unlocked()
-    await member.page.waitForTimeout(2000)
-    if (await member.variable(personalVar).count()) throw new Error("the personal variable survived the reset")
-  })
+  await step(
+    "a locked vault is reset with RESET ENV and a new password: old password dead, variables gone",
+    async () => {
+      await member.context.addCookies([{ name: "pb-workspace", value: "personal", url: origin }])
+      await member.open()
+      await member.ready(pwB)
+      await addVariable(member, personalVar, `value-${randomBytes(6).toString("hex")}`)
+      await member.button("Lock").click()
+      await member.locked()
+      const fresh = password()
+      secrets.push(fresh)
+      await resetLocked(member, fresh)
+      await member.open()
+      await member.locked()
+      await member.unlock(pwB)
+      await member.refused()
+      await member.unlock(fresh)
+      await member.unlocked()
+      await member.page.waitForTimeout(2000)
+      if (await member.variable(personalVar).count()) throw new Error("the personal variable survived the reset")
+    },
+  )
 
   await step("no password was in any request the page sent", async () => {
     const all = seen.join("\n")

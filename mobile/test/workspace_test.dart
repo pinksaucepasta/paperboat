@@ -486,7 +486,7 @@ void main() {
     expect(find.text('build'), findsNothing);
 
     core.listStamp = null;
-    await openDrawerTo(tester, 'Previews');
+    await openDrawerTo(tester, 'Tunnels');
     await openDrawerTo(tester, 'Terminals');
     expect(find.text('build'), findsOneWidget);
   });
@@ -520,6 +520,8 @@ void main() {
     );
     await settle(tester);
     await tester.tap(find.text('nas'));
+    await settle(tester);
+    await tester.tap(find.text('Send to nas'));
     await settle(tester);
     expect(find.text(again), findsOneWidget);
     expect(find.textContaining('Failed'), findsNothing);
@@ -587,6 +589,8 @@ void main() {
     expect(find.text('laptop'), findsNothing);
 
     await tester.tap(find.text('nas'));
+    await settle(tester);
+    await tester.tap(find.text('Send to nas'));
     await settle(tester);
     expect(core.calls, contains('files.send m1'));
     expect(find.text('Send 2 files to'), findsNothing);

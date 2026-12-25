@@ -16,9 +16,9 @@ func TestUnservedLinesAreBoundedAndHideTheName(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
 	defer slog.SetDefault(previous)
 	for range 10 * unservedPerSecond {
-		logUnserved("tls_not_found", "secret-name.preview.test")
+		logUnserved("tls_not_found", "secret-name.tunnel.test")
 	}
-	lines := strings.Count(out.String(), "preview_unserved")
+	lines := strings.Count(out.String(), "tunnel_unserved")
 	if lines == 0 || lines > 2*unservedPerSecond || strings.Contains(out.String(), "secret-name") {
 		t.Fatalf("%d lines: %.200s", lines, out.String())
 	}

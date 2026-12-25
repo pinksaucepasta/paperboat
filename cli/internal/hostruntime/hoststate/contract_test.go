@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-func TestHostStateConsumesPreviewTunnelV1CredentialAndGenerationContracts(t *testing.T) {
-	fixtures := filepath.Join("..", "..", "..", "..", "shared", "testdata", "contracts", "preview-tunnel-v1", "fixtures", "resources.ndjson")
+func TestHostStateConsumesTunnelV1CredentialAndGenerationContracts(t *testing.T) {
+	fixtures := filepath.Join("..", "..", "..", "..", "shared", "testdata", "contracts", "tunnel-v1", "fixtures", "resources.ndjson")
 	file, err := os.Open(fixtures)
 	if err != nil {
 		t.Fatal(err)

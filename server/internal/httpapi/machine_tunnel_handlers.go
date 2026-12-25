@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunneldispatch"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -42,7 +42,7 @@ func machineTunnelCreate(machines MachineTunnelCreator, tunnels tunnelv1.API, al
 			writeTunnelError(w, r, err)
 			return
 		}
-		key, err := previewtunnelapi.ParseIdempotencyKey(r.Header)
+		key, err := tunnelapi.ParseIdempotencyKey(r.Header)
 		if err != nil {
 			writeTunnelError(w, r, err)
 			return

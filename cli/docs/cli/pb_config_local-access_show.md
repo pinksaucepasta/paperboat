@@ -1,10 +1,10 @@
 ## pb config local-access show
 
-Show the local browser domain
+Show the domains of private addresses
 
 ### Synopsis
 
-Show the browser domain this computer uses for private browser addresses. This is a read-only view: it does not change trust, machine permissions, active routes, port names or running services.
+Show the domains this computer uses for private addresses, and for each private domain whether it works here. This is a read-only view: it changes nothing.
 
 JSON output is supported with --json.
 
@@ -30,5 +30,5 @@ pb config local-access show [flags]
 
 ### SEE ALSO
 
-* [pb config local-access](pb_config_local-access.md)	 - Configure the local browser domain
+* [pb config local-access](pb_config_local-access.md)	 - Show the domains of private addresses
 

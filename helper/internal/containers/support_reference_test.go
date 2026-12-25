@@ -88,7 +88,7 @@ func TestServerRefusalCarriesTheReferenceTheServerMinted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = update.Check(context.Background(), "1") // no invocation reference: one is minted and sent
+	_, err = update.Check(context.Background(), "1", nil) // no invocation reference: one is minted and sent
 	if !supportref.Valid(*sent) {
 		t.Fatalf("request sent no valid Support-Reference: %q", *sent)
 	}
@@ -109,7 +109,7 @@ func TestServerRefusalIgnoresAnInvalidAnsweredReference(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = update.Check(reporting.WithSupportReference(context.Background(), reference), "1")
+	_, err = update.Check(reporting.WithSupportReference(context.Background(), reference), "1", nil)
 	if got := RequestReference(err); got != *sent || !supportref.Valid(got) {
 		t.Fatalf("error carries %q, want the sent valid %q", got, *sent)
 	}
@@ -127,9 +127,9 @@ func TestUpdateCheckUsesAFreshReferenceEachCallAndNamesItsStep(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := reporting.WithSupportReference(context.Background(), supportref.New())
-	_, first := update.Check(ctx, "1")
+	_, first := update.Check(ctx, "1", nil)
 	firstSent := *sent
-	_, second := update.Check(ctx, "1")
+	_, second := update.Check(ctx, "1", nil)
 	if !supportref.Valid(firstSent) || firstSent == *sent || RequestReference(first) != firstSent || RequestReference(second) != *sent {
 		t.Fatalf("checks sent %q then %q; errors carry %q and %q", firstSent, *sent, RequestReference(first), RequestReference(second))
 	}
@@ -146,7 +146,7 @@ func TestUpdateFloorRefusalCarriesTheAnsweredReferenceAndMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = update.Check(context.Background(), "1")
+	_, err = update.Check(context.Background(), "1", nil)
 	if !errors.Is(err, ErrUpdateRequired) || RequestReference(err) != minted || !strings.Contains(err.Error(), "update with pbh update") {
 		t.Fatalf("426 lost its reference, kind or message: %v (reference %q)", err, RequestReference(err))
 	}
@@ -173,7 +173,7 @@ func TestUpdateFloorRefusalWithoutAMessageSaysWhatToDo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = update.Check(context.Background(), "1")
+	_, err = update.Check(context.Background(), "1", nil)
 	if !errors.Is(err, ErrUpdateRequired) || !strings.Contains(err.Error(), ErrUpdateRequired.Error()) || !strings.Contains(err.Error(), "run `pbh update`") {
 		t.Fatalf("empty 426 lost its what-to-do: %v", err)
 	}

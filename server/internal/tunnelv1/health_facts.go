@@ -16,6 +16,12 @@ import (
 type HealthFacts struct {
 	// EdgeReady reports whether any edge node can currently accept tunnel traffic.
 	EdgeReady bool
+	// RegionDown names the region of the tunnel's public TCP and UDP ports while no edge of it serves, or is "".
+	RegionDown string
+	// NoRegion reports public TCP or UDP ports of a workspace on its own edges whose region has no edge left.
+	NoRegion bool
+	// AddressPending reports public TCP or UDP ports in a region of the workspace's own edges, none of which has a verified address yet.
+	AddressPending bool
 	// PendingDomains and PendingCertificates hold hostnames still waiting for DNS ownership
 	// verification, or for their certificate once ownership is verified.
 	PendingDomains      []string
@@ -48,8 +54,8 @@ func edgeRefusedSince(now time.Time) time.Time { return now.UTC().Truncate(time.
 const healthFactsFreshness = 15 * time.Second
 
 // HealthFacts reads the live observations for one tunnel.
-// A host is connected while an edge sees its carrier (ready); the attachment alone only says it could dial until
-// expires_at, minutes after the host died. An edge process that is gone can no longer tell, so its rows count until then.
+// A host is connected while an edge sees its carrier (ready); the attachment alone only says that it could dial. An edge
+// process that is gone can no longer tell, so its rows count while the machine itself is online.
 func (r *SQLRepository) HealthFacts(ctx context.Context, accountID, tunnelID string, now time.Time) (HealthFacts, error) {
 	var facts HealthFacts
 	fresh := now.Add(-healthFactsFreshness)
@@ -61,11 +67,12 @@ func (r *SQLRepository) HealthFacts(ctx context.Context, accountID, tunnelID str
  EXISTS(SELECT 1 FROM tunnel_route_origin_health oh JOIN tunnel_routes r ON r.id=oh.route_id AND r.desired_state='active' AND r.deleted_at IS NULL
    WHERE oh.tunnel_id=$1 AND oh.code='udp_over_tcp' AND oh.observed_at>$2::timestamptz-($4::double precision*interval '1 second')),
  EXISTS(SELECT 1 FROM endpoints e JOIN endpoint_edge_assignments x ON x.endpoint_id=e.id
-   WHERE e.tunnel_id=$1 AND e.kind='tunnel' AND e.desired_state='active' AND x.desired='active' AND x.observed_ready),
+   WHERE e.tunnel_id=$1 AND e.desired_state='active' AND x.desired='active' AND x.observed_ready),
  EXISTS(SELECT 1 FROM endpoints e JOIN runtime_carrier_attachments ra ON ra.machine_id=e.agent_machine_id
-   WHERE e.tunnel_id=$1 AND e.kind='tunnel' AND ra.expires_at>$2
-   AND (ra.ready OR NOT EXISTS(SELECT 1 FROM control_tunnel_nodes n WHERE n.id=ra.edge_node_id AND n.process_epoch=ra.edge_process_epoch
-     AND n.last_heartbeat_at>$3 AND n.registry_expires_at>$2))),
+   WHERE e.tunnel_id=$1 AND ra.drain_until IS NULL AND ra.expires_at>$2
+   AND CASE WHEN EXISTS(SELECT 1 FROM control_tunnel_nodes n WHERE n.id=ra.edge_node_id AND n.process_epoch=ra.edge_process_epoch
+     AND n.last_heartbeat_at>$3 AND n.registry_expires_at>$2) THEN ra.ready
+    ELSE EXISTS(SELECT 1 FROM user_machines m WHERE m.id=ra.machine_id AND m.online) END),
  coalesce((SELECT sum(rf.refused) FROM edge_refusals rf WHERE rf.hour>=$5 AND EXISTS(SELECT 1 FROM endpoint_routes er
    JOIN endpoints e ON e.id=er.endpoint_id JOIN endpoint_edge_assignments x ON x.route_id=er.id
    WHERE e.tunnel_id=$1 AND er.hostname=rf.hostname AND x.edge_node_id=rf.edge_node_id)),0)`,
@@ -75,6 +82,14 @@ func (r *SQLRepository) HealthFacts(ctx context.Context, accountID, tunnelID str
 		return HealthFacts{}, translate(err)
 	}
 	facts.EdgeRefusedSince = edgeRefusedSince(now)
+	if err := r.db.Pool().QueryRow(ctx, `SELECT CASE WHEN NOT e.online THEN e.name ELSE '' END,
+ EXISTS(SELECT 1 FROM paperboat.tunnel_routes r WHERE r.tunnel_id=t.id AND r.protocol IN ('tcp','udp') AND r.deleted_at IS NULL)
+  AND paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)='self-hosted-only'
+  AND NOT EXISTS(SELECT 1 FROM paperboat.own_tunnel_regions_v1(CASE WHEN t.owner_team_id IS NULL THEN 'account' ELSE 'team' END,coalesce(t.owner_team_id,t.account_id)) o WHERE o.id=e.id)
+ ,coalesce(e.host='',false)
+ FROM paperboat.tunnels t LEFT JOIN LATERAL paperboat.tunnel_entry_v1(t.id) e ON true WHERE t.id=$1`, tunnelID).Scan(&facts.RegionDown, &facts.NoRegion, &facts.AddressPending); err != nil {
+		return HealthFacts{}, translate(err)
+	}
 	insecure, err := r.db.Pool().Query(ctx, `SELECT name, origin_address FROM tunnel_routes
  WHERE tunnel_id=$1 AND tls_verification='insecure' AND desired_state='active' AND deleted_at IS NULL ORDER BY name LIMIT 64`, tunnelID)
 	if err != nil {
@@ -130,6 +145,21 @@ func explainHealth(view HealthView, facts HealthFacts) HealthView {
 		view.OverallCode, view.Summary, view.RepairAction, view.Retrying = code, summary, action, retrying
 		return view
 	}
+	if facts.NoRegion {
+		view.Dimensions.Edge = HealthDimension{Status: "down", Code: "region_down"}
+		return set("region_down", "No edge of your own is left in this tunnel's region, so its TCP and UDP ports can't be reached.",
+			"Add an edge in that region (`pb edge --help`), or delete the tunnel and make it again in another region.", false)
+	}
+	if facts.RegionDown != "" {
+		view.Dimensions.Edge = HealthDimension{Status: "down", Code: "region_down"}
+		return set("region_down", "The region "+facts.RegionDown+" is down, so this tunnel's TCP and UDP ports can't be reached.",
+			"The tunnel comes back by itself, with the same port, when an edge of the region does. If the edge is your own, check that it is on and that its ports are open to the internet (`pbh doctor`).", true)
+	}
+	if facts.AddressPending {
+		view.Dimensions.Edge = HealthDimension{Status: "unknown", Code: "address_pending"}
+		return set("address_pending", "The public address of your server in this tunnel's region is being checked.",
+			"The address appears here by itself. If it takes more than a few minutes, run `pbh doctor` on the server.", true)
+	}
 	if facts.BandwidthThrottled {
 		view.Dimensions.Access = HealthDimension{Status: "degraded", Code: "bandwidth_throttled"}
 		return set("bandwidth_throttled", "Your workspace used its included traffic, so public traffic is reduced in speed. Nothing is cut off.",
@@ -163,7 +193,7 @@ func explainHealth(view HealthView, facts HealthFacts) HealthView {
 	case !facts.EngineServed && !facts.HostConnected:
 		view.Dimensions.Service = HealthDimension{Status: "down", Code: "connector_offline"}
 		return set("connector_offline", "The Paperboat host that runs this tunnel is offline or its service is stopped.",
-			"Make sure the machine is on and online (`pb environments`), then run `pb doctor` on it; the tunnel reconnects by itself.", true)
+			"Make sure the machine is on and online (`pb ls`), then run `pb doctor` on it; the tunnel reconnects by itself.", true)
 	case !facts.EdgeReady:
 		view.Dimensions.Edge = HealthDimension{Status: "down", Code: "edge_unavailable"}
 		return set("edge_unavailable", "The host is connected, but no Paperboat edge is ready to carry this tunnel's traffic.",

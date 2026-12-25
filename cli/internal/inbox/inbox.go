@@ -25,6 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
+	"github.com/pinksaucepasta/paperboat/cli/internal/userpaths"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
@@ -383,47 +384,37 @@ func (i *Inbox) Deliver(ctx context.Context, manifest filetransfer.Manifest) (pa
 	if err != nil {
 		return "", storageError(err)
 	}
-	prior, hasPrior := receipts.Entries[manifest.TransferID]
-	if hasPrior {
-		if prior.Digest != manifest.SHA256 {
-			return "", errDigestMismatch
-		}
-		name := strings.TrimPrefix(filepath.ToSlash(prior.Path), "Paperboat Inbox/")
-		if name == prior.Path || filepath.Base(name) != name {
-			return "", storageError(errors.New("receipt journal is corrupt"))
-		}
-		finalPath := filepath.Join(root, filepath.FromSlash(name))
-		if info, statErr := os.Lstat(finalPath); statErr == nil && info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0 {
-			if info.Size() != manifest.Size {
-				return "", errDigestMismatch
-			}
-			matches, verifyErr := fileDigestMatches(finalPath, manifest.SHA256)
-			if verifyErr != nil {
-				return "", storageError(verifyErr)
-			}
-			if !matches {
-				return "", errDigestMismatch
+	// The partial download; for a folder, its tar.
+	tempPath := filepath.Join(root, transferPartPrefix+manifest.TransferID+transferPartSuffix)
+	if prior, ok := receipts.Entries[manifest.TransferID]; ok {
+		if done, err := deliveredBefore(root, tempPath, manifest, prior); err != nil || done {
+			if err != nil {
+				return "", err
 			}
 			return prior.Path, nil
-		} else if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
-			return "", storageError(statErr)
 		}
 	}
+	if err := i.download(ctx, manifest, tempPath); err != nil {
+		return "", err
+	}
+	if manifest.Directory {
+		return publishFolder(ctx, root, tempPath, manifest, receipts)
+	}
+	return publishFile(root, tempPath, manifest, receipts)
+}
 
-	tempPath := filepath.Join(root, transferPartPrefix+manifest.TransferID+transferPartSuffix)
-	file, err := os.OpenFile(tempPath, os.O_CREATE|os.O_RDWR, 0o600)
+// download completes the partial file temp with the rest of manifest's bytes and checks them against the digest. An
+// interrupted download keeps what it has for a resume; bytes that cannot be the file are removed.
+func (i *Inbox) download(ctx context.Context, manifest filetransfer.Manifest, temp string) (resultErr error) {
+	file, err := os.OpenFile(temp, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
-		return "", storageError(err)
+		return storageError(err)
 	}
-	keepTemp := true
-	fileClosed := false
+	discard := false
 	defer func() {
-		var cleanupErr error
-		if !fileClosed {
-			cleanupErr = errors.Join(cleanupErr, file.Close())
-		}
-		if !keepTemp {
-			if err := os.Remove(tempPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		cleanupErr := file.Close()
+		if discard {
+			if err := os.Remove(temp); err != nil && !errors.Is(err, os.ErrNotExist) {
 				cleanupErr = errors.Join(cleanupErr, err)
 			}
 		}
@@ -436,116 +427,106 @@ func (i *Inbox) Deliver(ctx context.Context, manifest filetransfer.Manifest) (pa
 	}()
 	info, err := file.Stat()
 	if err != nil {
-		return "", storageError(err)
+		return storageError(err)
 	}
 	if info.Size() < 0 || info.Size() > manifest.Size {
 		if err := file.Truncate(0); err != nil {
-			return "", storageError(errors.Join(errInvalidSize, err))
+			return storageError(errors.Join(errInvalidSize, err))
 		}
-		return "", errInvalidSize
+		return errInvalidSize
 	}
 	offset := info.Size()
 	hash := sha256.New()
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return "", storageError(err)
+		return storageError(err)
 	}
 	if copied, err := io.CopyN(hash, file, offset); err != nil || copied != offset {
-		return "", storageError(errors.Join(err, io.ErrUnexpectedEOF))
+		return storageError(errors.Join(err, io.ErrUnexpectedEOF))
 	}
 	if offset < manifest.Size {
-		response, err := i.config.Client.Content(ctx, manifest, offset)
-		if err != nil {
-			var failure *filetransfer.Error
-			if errors.As(err, &failure) && failure.StatusCode != http.StatusBadGateway && failure.StatusCode != http.StatusServiceUnavailable && failure.StatusCode != http.StatusGatewayTimeout {
-				return "", &inboxFailure{message: "file content stream could not be opened", stage: "stream_open", code: "file_transfer_failed", cause: err}
-			}
-			return "", &interruptedDownload{cause: err, stage: "stream_open"}
-		}
-		if response == nil || response.Body == nil {
-			return "", &inboxFailure{message: "file content stream could not be opened", stage: "stream_open", code: "file_transfer_failed", cause: errors.New("missing content response body")}
-		}
-		stopBodyClose := closeResponseBodyOnCancel(ctx, response.Body)
-		defer stopBodyClose()
-		if offset > 0 && response.StatusCode != http.StatusPartialContent || offset == 0 && response.StatusCode != http.StatusOK {
-			return "", errOffsetConflict
-		}
-		if _, err := file.Seek(offset, io.SeekStart); err != nil {
-			return "", storageError(err)
-		}
-		remaining := manifest.Size - offset
-		reader := &downloadReader{Reader: response.Body}
-		written, copyErr := io.Copy(io.MultiWriter(file, hash), io.LimitReader(reader, remaining+1))
-		if copyErr != nil {
-			if reader.err == nil || !errors.Is(copyErr, reader.err) {
-				return "", storageError(copyErr)
-			}
-			if err := file.Sync(); err != nil {
-				return "", storageError(err)
-			}
-			return "", &interruptedDownload{cause: copyErr}
-		}
-		if written < remaining {
-			if err := file.Sync(); err != nil {
-				return "", storageError(err)
-			}
-			return "", &interruptedDownload{cause: io.ErrUnexpectedEOF}
-		}
-		if written > remaining {
-			keepTemp = false
-			return "", errInvalidSize
+		if err := i.fetch(ctx, manifest, offset, file, hash); err != nil {
+			discard = err == errInvalidSize
+			return err
 		}
 	}
 	if hex.EncodeToString(hash.Sum(nil)) != manifest.SHA256 {
-		keepTemp = false
-		return "", errDigestMismatch
+		discard = true
+		return errDigestMismatch
 	}
 	if err := file.Sync(); err != nil {
-		return "", storageError(err)
+		return storageError(err)
 	}
-	if err := file.Close(); err != nil {
-		fileClosed = true
-		return "", storageError(err)
-	}
-	fileClosed = true
-
-	var finalName, relativePath string
-	if hasPrior {
-		relativePath = prior.Path
-		finalName = strings.TrimPrefix(filepath.ToSlash(prior.Path), "Paperboat Inbox/")
-	} else {
-		finalName, err = availableName(root, localBasename(manifest.Basename, runtime.GOOS))
-		if err != nil {
-			return "", storageError(err)
-		}
-		relativePath = filepath.ToSlash(filepath.Join("Paperboat Inbox", finalName))
-		receipts.Entries[manifest.TransferID] = receipt{Digest: manifest.SHA256, Path: relativePath, At: time.Now().UTC()}
-		boundJournal(&receipts)
-		if err := saveJournal(root, receipts); err != nil {
-			return "", storageError(err)
-		}
-	}
-	if err := publishExclusive(tempPath, filepath.Join(root, filepath.FromSlash(finalName))); err != nil {
-		return "", storageError(err)
-	}
-	if err := syncDir(root); err != nil {
-		return "", storageError(err)
-	}
-	keepTemp = false
-	if err := os.Remove(tempPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return "", storageError(err)
-	}
-	if err := syncDir(root); err != nil {
-		return "", storageError(err)
-	}
-	return relativePath, nil
+	return nil
 }
 
+// fetch appends the bytes from offset on to file and hash. errInvalidSize means the machine sent too many.
+func (i *Inbox) fetch(ctx context.Context, manifest filetransfer.Manifest, offset int64, file *os.File, hash io.Writer) error {
+	response, err := i.config.Client.Content(ctx, manifest, offset)
+	if err != nil {
+		var failure *filetransfer.Error
+		if errors.As(err, &failure) && failure.StatusCode != http.StatusBadGateway && failure.StatusCode != http.StatusServiceUnavailable && failure.StatusCode != http.StatusGatewayTimeout {
+			return &inboxFailure{message: "file content stream could not be opened", stage: "stream_open", code: "file_transfer_failed", cause: err}
+		}
+		return &interruptedDownload{cause: err, stage: "stream_open"}
+	}
+	if response == nil || response.Body == nil {
+		return &inboxFailure{message: "file content stream could not be opened", stage: "stream_open", code: "file_transfer_failed", cause: errors.New("missing content response body")}
+	}
+	stopBodyClose := closeResponseBodyOnCancel(ctx, response.Body)
+	defer stopBodyClose()
+	if offset > 0 && response.StatusCode != http.StatusPartialContent || offset == 0 && response.StatusCode != http.StatusOK {
+		return errOffsetConflict
+	}
+	if _, err := file.Seek(offset, io.SeekStart); err != nil {
+		return storageError(err)
+	}
+	remaining := manifest.Size - offset
+	reader := &downloadReader{Reader: response.Body}
+	written, copyErr := io.Copy(io.MultiWriter(file, hash), io.LimitReader(reader, remaining+1))
+	if copyErr != nil {
+		if reader.err == nil || !errors.Is(copyErr, reader.err) {
+			return storageError(copyErr)
+		}
+		if err := file.Sync(); err != nil {
+			return storageError(err)
+		}
+		return &interruptedDownload{cause: copyErr}
+	}
+	if written < remaining {
+		if err := file.Sync(); err != nil {
+			return storageError(err)
+		}
+		return &interruptedDownload{cause: io.ErrUnexpectedEOF}
+	}
+	if written > remaining {
+		return errInvalidSize
+	}
+	return nil
+}
+
+// DefaultPath is where received files go until the user chooses a folder: Paperboat in their Downloads folder.
 func DefaultPath() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("resolve Paperboat Inbox home folder: %w", err)
 	}
-	return filepath.Join(home, "Paperboat", "Inbox"), nil
+	if runtime.GOOS == "darwin" {
+		return DefaultBelow(home), nil
+	}
+	path, err := userpaths.Downloads("Paperboat")
+	if err != nil {
+		return "", fmt.Errorf("resolve your Downloads folder: %w", err)
+	}
+	return path, nil
+}
+
+// DefaultBelow is DefaultPath for a home whose own settings cannot be read. macOS guards Downloads: the service would
+// have to ask for it, and again after every update, so a Mac has a folder of its own.
+func DefaultBelow(home string) string {
+	if runtime.GOOS == "darwin" {
+		return filepath.Join(home, "Paperboat", "Inbox")
+	}
+	return filepath.Join(home, "Downloads", "Paperboat")
 }
 
 func EnsurePath(path string) error {
@@ -643,9 +624,14 @@ func localBasename(name, goos string) string {
 	return name
 }
 
+// availableName is the first of basename, "basename (2)" ... that nothing in root has and that is not one of the
+// Inbox's own (OwnedFileName), there or not.
 func availableName(root, basename string) (string, error) {
 	for index := 1; index <= 10000; index++ {
 		name := transfername.Numbered(basename, index)
+		if OwnedFileName(name) {
+			continue
+		}
 		_, err := os.Lstat(filepath.Join(root, name))
 		if errors.Is(err, os.ErrNotExist) {
 			return name, nil

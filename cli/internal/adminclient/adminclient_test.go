@@ -53,6 +53,17 @@ func TestInteractiveAdminRefusalRerunsTheSameCommand(t *testing.T) {
 	}
 }
 
+// A live progress line is stopped before the elevated re-run, so sudo's password prompt stays readable.
+func TestBeforeRerunRunsAheadOfTheElevatedRerun(t *testing.T) {
+	var reran []string
+	stopped := false
+	escalator := escalatorFor(&adminapi.RoleError{Need: adminapi.RoleAdmin}, true, &reran)
+	ctx := BeforeRerun(context.Background(), func() { stopped = len(reran) == 0 })
+	if _, err := escalator.Do(ctx, adminapi.Request{Op: adminapi.OpUpdateFrom}); !errors.As(err, new(RerunExit)) || !stopped {
+		t.Fatalf("stopped=%v err=%v", stopped, err)
+	}
+}
+
 // withSudo makes lookPath find (or miss) sudo, so no test depends on the host having it.
 func withSudo(t *testing.T, installed bool) {
 	original := lookPath
@@ -81,7 +92,7 @@ func TestNonInteractiveAdminRefusalPrintsTheExactCommand(t *testing.T) {
 func TestOtherAccountGetsTheOneSentence(t *testing.T) {
 	var reran []string
 	_, err := escalatorFor(&adminapi.RoleError{Need: adminapi.RoleUser, LoginUser: "alice"}, true, &reran).Do(context.Background(), adminapi.Request{Op: adminapi.OpReset})
-	want := "Paperboat on this computer is used by alice. An administrator can change that with sudo pb set --user."
+	want := "Paperboat on this computer is used by alice. An administrator can change that with pb set --user."
 	if runtime.GOOS == "windows" { // no sudo there: the sentence names the elevated terminal
 		want = "Paperboat on this computer is used by alice. An administrator can change that with pb set --user from an elevated terminal."
 	}
