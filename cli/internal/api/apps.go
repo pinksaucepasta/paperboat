@@ -116,6 +116,8 @@ type AppDevice struct {
 	Model      string `json:"model"`
 	OSVersion  string `json:"os_version"`
 	AppVersion string `json:"app_version"`
+	// PushAddress is where the server wakes the closed app; left out while the app does not know it.
+	PushAddress string `json:"push_address,omitempty"`
 }
 
 // SetAppDevice is PUT /v1/apps/{id}/device, for the calling phone itself.

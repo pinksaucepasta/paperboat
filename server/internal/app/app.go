@@ -71,6 +71,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorreporting"
 	"github.com/pinksaucepasta/paperboat/server/internal/peeridentity"
 	"github.com/pinksaucepasta/paperboat/server/internal/peersessions"
+	"github.com/pinksaucepasta/paperboat/server/internal/phonewake"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/posthogcapture"
 	"github.com/pinksaucepasta/paperboat/server/internal/posthogquery"
@@ -338,6 +339,12 @@ func New(opts Options) (*App, error) {
 		return nil, fmt.Errorf("configure Team Inbox receipt delivery: %w", err)
 	}
 	userMachineService.ConfigureInstallationEncryption(opts.Config.Secrets.EncryptionKey)
+	phoneWaker, err := phonewake.New(opts.Config.Secrets.EncryptionKey, config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL))
+	if err != nil {
+		_ = store.Close()
+		return nil, fmt.Errorf("configure phone wake-ups: %w", err)
+	}
+	userMachineService.ConfigurePhoneWaker(phoneWaker.Wake)
 	if len(opts.Config.Secrets.SessionKeys) > 0 {
 		userMachineService.ConfigureCLIAuth(opts.Config.CLIAuth.ClientID, opts.Config.CLIAuth.AllowedScopes, opts.Config.CLIAuth.AccessTokenLifetime, opts.Config.CLIAuth.RefreshTokenLifetime, opts.Config.Secrets.SessionKeys[0])
 	}
@@ -960,6 +967,7 @@ func New(opts Options) (*App, error) {
 		Flows:                    flowlog.NewReader(store, opts.Config.Business),
 		Extend:                   parts.Routes,
 		PurchaseConsent:          parts.PurchaseConsent,
+		PushPublicKey:            phoneWaker.PublicKey(),
 		Providers:                parts.Providers,
 		Features:                 append(connected(opts.Config, mailEnabled), parts.Features...),
 		Recordings:               recordingService,

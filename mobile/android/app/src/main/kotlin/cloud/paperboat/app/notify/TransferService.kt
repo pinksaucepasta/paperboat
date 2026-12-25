@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.content.ContextCompat
 
 /**
@@ -32,6 +33,7 @@ class TransferService : Service() {
             return START_NOT_STICKY
         }
         running = this
+        stayAwake()
         if (Transfers.ended) finish()
         return START_NOT_STICKY
     }
@@ -45,7 +47,18 @@ class TransferService : Service() {
         finish()
     }
 
+    /**
+     * Keeps the processor on while bytes move and the screen is off, or an app Android just woke would sleep again before
+     * its files are here. It ends by itself a minute after the last progress: a send that waits for its machine holds nothing.
+     */
+    internal fun stayAwake() = awake.acquire(60_000)
+
+    private val awake by lazy {
+        getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "paperboat:transfers").apply { setReferenceCounted(false) }
+    }
+
     override fun onDestroy() {
+        if (awake.isHeld) awake.release()
         if (running === this) running = null
         super.onDestroy()
     }
@@ -77,6 +90,9 @@ class TransferService : Service() {
             requested = false
             timedOut = false
         }
+
+        /** Bytes moved. */
+        fun progressed() = running?.stayAwake()
 
         fun finish() {
             val service = running ?: return

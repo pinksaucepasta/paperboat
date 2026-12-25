@@ -25,6 +25,8 @@ type ClientConfiguration struct {
 	Features []string `json:"features"`
 	// SharedFileMaxBytes is the most one share link takes, files and folders together.
 	SharedFileMaxBytes int64 `json:"shared_file_max_bytes"`
+	// PushPublicKey is what the phone app registers with to be woken when files wait for it.
+	PushPublicKey string `json:"push_public_key"`
 	// PrivacyURL is the privacy policy page; empty when the server has no marketing site address.
 	PrivacyURL string `json:"privacy_url"`
 	// PurchaseConsent is the no-refund wording a buyer accepts before paying, and its version.

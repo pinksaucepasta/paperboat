@@ -60,7 +60,7 @@ func appSetDevice(service *usermachines.Service) http.HandlerFunc {
 		case errors.Is(err, usermachines.ErrNotFound):
 			writeError(w, r, http.StatusNotFound, "app_not_found", "That phone is not signed in to this account.")
 		case errors.Is(err, usermachines.ErrInvalidPhoneDevice):
-			writeError(w, r, http.StatusBadRequest, "invalid_request", "model, os_version and app_version are short texts without line breaks.")
+			writeError(w, r, http.StatusBadRequest, "invalid_request", "model, os_version and app_version are short texts without line breaks; push_address is an address of Google's push service.")
 		default:
 			writeError(w, r, http.StatusInternalServerError, "apps_unavailable", "What this phone runs on could not be saved. Retry.", err)
 		}

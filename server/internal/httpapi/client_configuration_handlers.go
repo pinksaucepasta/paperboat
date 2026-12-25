@@ -32,6 +32,8 @@ type clientConfigurationResponse struct {
 	Features []string `json:"features"`
 	// SharedFileMaxBytes is the most one share link takes (tunnel.shared_file_max_bytes), so a client refuses before it copies.
 	SharedFileMaxBytes int64 `json:"shared_file_max_bytes"`
+	// PushPublicKey is the key a phone registers with, so that this server can wake its closed app (phonewake).
+	PushPublicKey string `json:"push_public_key,omitempty"`
 	// PurchaseConsent is the wording and version a buyer accepts before any purchase (console and CLI show it).
 	PurchaseConsent *PurchaseConsent `json:"purchase_consent,omitempty"`
 	// UsageStatistics is the operator's own PostHog project (paperboat.env), published only by a server with its own
@@ -84,6 +86,7 @@ func clientConfiguration(opts Options) http.HandlerFunc {
 		PrivacyURL:            privacyURL(cfg.Mail.SiteURL),
 		Features:              opts.Features,
 		SharedFileMaxBytes:    cfg.Tunnel.SharedFileMaxBytes,
+		PushPublicKey:         opts.PushPublicKey,
 		PurchaseConsent:       opts.PurchaseConsent,
 		UsageStatistics:       ownUsageStatistics(opts.Features, cfg.Analytics),
 	}

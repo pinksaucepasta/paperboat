@@ -19,6 +19,7 @@ import androidx.core.content.FileProvider
 import cloud.paperboat.app.notify.FilesOpenActivity
 import cloud.paperboat.app.notify.Notices
 import cloud.paperboat.app.notify.Transfers
+import cloud.paperboat.app.notify.Wake
 import cloud.paperboat.app.terminal.TerminalRegistry
 import cloud.paperboat.app.vpn.PaperboatVpnService
 import cloud.paperboat.core.mobile.Core
@@ -26,6 +27,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import kotlin.concurrent.thread
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -220,6 +222,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
             // Signed in: ask for notifications now, so an always-on VPN that cannot start is not silent (Android 13+).
             if (method == "signIn.wait") activity.runOnUiThread { askNotifications {} }
             activity.runOnUiThread { result.success(value) }
+            if (method in OPENS_ACCOUNT) thread(name = "push-register") { runCatching { Wake.register(activity.applicationContext) } }
         } catch (e: Exception) {
             val (code, message, reference) = coreError(method, e)
             activity.runOnUiThread { result.error(code, message, reference) }
@@ -636,6 +639,9 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
             ?: Triple("internal", GENERIC, null)
 
     internal companion object {
+        /** After these another account may be the open one: its server is told how to wake this phone. */
+        val OPENS_ACCOUNT = setOf("core.init", "signIn.wait", "account.switch", "server.set", "signOut")
+
         const val REQUEST_PICK = 4101
         const val REQUEST_VPN = 4102
         const val REQUEST_NOTIFICATIONS = 4103

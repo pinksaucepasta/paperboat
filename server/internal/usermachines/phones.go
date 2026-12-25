@@ -12,6 +12,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/phonewake"
 )
 
 // A phone is a machine of the account: it is in the machine list, has a machine id and is addressed by it. It hosts
@@ -32,6 +33,8 @@ type PhoneDevice struct {
 	Model      string `json:"model,omitempty"`      // "Google Pixel 6a"
 	OSVersion  string `json:"os_version,omitempty"` // "16", of the machine's platform
 	AppVersion string `json:"app_version,omitempty"`
+	// PushAddress is where the server wakes the closed app (phonewake); only reported, never shown.
+	PushAddress string `json:"push_address,omitempty"`
 }
 
 // signedInPhone joins a phone p to its current sign-in s. The phone's machine id names it; only s gives it access.
@@ -129,7 +132,10 @@ func (s *Service) Phone(ctx context.Context, userID, machineID string) (UserMach
 }
 
 // maxPhoneDeviceField bounds one reported field: a phone's model or version is a few words.
-const maxPhoneDeviceField = 120
+const (
+	maxPhoneDeviceField = 120
+	maxPushAddress      = 1024
+)
 
 var (
 	ErrInvalidPhoneDevice = errors.New("invalid phone details")
@@ -137,7 +143,8 @@ var (
 )
 
 // SetPhoneDevice stores what a phone says it runs on; session must be the phone's own sign-in. The console only shows
-// it; nothing is decided by it.
+// it; nothing is decided by it. A report without a push address keeps the one before: the app reports as it starts, and
+// learns its address later.
 func (s *Service) SetPhoneDevice(ctx context.Context, userID, session, machineID string, device PhoneDevice) error {
 	for _, field := range []*string{&device.Model, &device.OSVersion, &device.AppVersion} {
 		*field = strings.TrimSpace(*field)
@@ -145,8 +152,12 @@ func (s *Service) SetPhoneDevice(ctx context.Context, userID, session, machineID
 			return ErrInvalidPhoneDevice
 		}
 	}
-	return s.updatePhone(ctx, `UPDATE phones SET model=nullif($3,''),os_version=nullif($4,''),app_version=nullif($5,'')
- WHERE id IN (SELECT p.id FROM`+signedInPhone+`WHERE p.id=$1 AND p.user_id=$2 AND s.id=$6)`, machineID, userID, device.Model, device.OSVersion, device.AppVersion, session)
+	if address := device.PushAddress; address != "" && (!strings.HasPrefix(address, phonewake.Addresses) || len(address) > maxPushAddress ||
+		strings.ContainsFunc(address, func(r rune) bool { return r <= ' ' || r > '~' || r == '?' || r == '#' })) {
+		return ErrInvalidPhoneDevice
+	}
+	return s.updatePhone(ctx, `UPDATE phones SET model=nullif($3,''),os_version=nullif($4,''),app_version=nullif($5,''),push_address=coalesce(nullif($7,''),push_address)
+ WHERE id IN (SELECT p.id FROM`+signedInPhone+`WHERE p.id=$1 AND p.user_id=$2 AND s.id=$6)`, machineID, userID, device.Model, device.OSVersion, device.AppVersion, session, device.PushAddress)
 }
 
 // RenamePhone names one of the account's phones. The name is shown, not addressed (a phone has no hostname), so it keeps

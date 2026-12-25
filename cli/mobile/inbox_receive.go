@@ -29,6 +29,7 @@ import (
 const (
 	deliveryPoll          = 20 * time.Second
 	deliveryPollMax       = 2 * time.Minute // backoff after failed lists
+	wakeRetry             = time.Second     // doubles from here
 	maxActiveCollections  = 2
 	receiveStopBudget     = 10 * time.Second
 	collectionStartBudget = time.Minute
@@ -47,11 +48,12 @@ type receiver struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 	active atomic.Int32
+	look   chan chan struct{} // push.wake: list now, and close this once what waits is being collected
 }
 
 func (c *Core) startReceiving(s *session) *receiver {
 	ctx, cancel := context.WithCancel(c.lifetime)
-	r := &receiver{cancel: cancel, done: make(chan struct{})}
+	r := &receiver{cancel: cancel, done: make(chan struct{}), look: make(chan chan struct{})}
 	go func() {
 		defer close(r.done)
 		c.receiveLoop(ctx, r, func(ctx context.Context) ([]api.AppDelivery, error) { return c.listDeliveries(ctx, s) },
@@ -95,6 +97,7 @@ func (c *Core) receiveLoop(ctx context.Context, r *receiver, list func(context.C
 	resting := map[string]time.Time{} // idle deliveries and when the device looks at them again
 	progress := map[string]*deliveryProgress{}
 	wait := deliveryPoll
+	var looked []chan struct{} // who waits for the next answer of the server
 	for {
 		deliveries, err := list(ctx)
 		if err != nil {
@@ -175,6 +178,12 @@ func (c *Core) receiveLoop(ctx context.Context, r *receiver, list func(context.C
 				}
 			}(d, p)
 		}
+		if err == nil {
+			for _, done := range looked {
+				close(done)
+			}
+			looked = nil
+		}
 		var next <-chan struct{}
 		if len(waiting) > 0 {
 			next = ended
@@ -183,6 +192,8 @@ func (c *Core) receiveLoop(ctx context.Context, r *receiver, list func(context.C
 		case <-ctx.Done():
 			return
 		case <-next:
+		case done := <-r.look:
+			looked, wait = append(looked, done), wakeRetry // a phone just woken may need a moment to reach the server
 		case <-time.After(wait):
 		}
 	}

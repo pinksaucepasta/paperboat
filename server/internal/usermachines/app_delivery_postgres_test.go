@@ -2,6 +2,7 @@ package usermachines
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"slices"
 	"strings"
@@ -110,6 +111,23 @@ func TestAppDeliveryHeldForTheAccountsOnlineAppPostgres(t *testing.T) {
 	if err := f.service.SetPhoneDevice(ctx, f.account, stale, phoneID(stale), PhoneDevice{Model: "a\nb"}); !errors.Is(err, ErrInvalidPhoneDevice) {
 		t.Fatalf("a line break in a model: %v", err)
 	}
+	for _, bad := range []string{"https://push.example.test/x", "https://fcm.googleapis.com/fcm/send/a?b", "https://fcm.googleapis.com/fcm/send/" + strings.Repeat("a", 1024)} {
+		if err := f.service.SetPhoneDevice(ctx, f.account, stale, phoneID(stale), PhoneDevice{PushAddress: bad}); !errors.Is(err, ErrInvalidPhoneDevice) {
+			t.Fatalf("push address %.60s: %v", bad, err)
+		}
+	}
+	// It tells its push address once; a later report without one keeps it.
+	const address = "https://fcm.googleapis.com/fcm/send/phone:1_a-b"
+	for _, reported := range []string{address, ""} {
+		if err := f.service.SetPhoneDevice(ctx, f.account, stale, phoneID(stale), PhoneDevice{Model: "Google Pixel 6a", PushAddress: reported}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	woken := make(chan string, 2)
+	f.service.ConfigurePhoneWaker(func(_ context.Context, phone, at string) (bool, error) {
+		woken <- phone + " " + at
+		return true, nil
+	})
 	// Until the machine has every file a delivery lasts minutes; then as long as the machine keeps them.
 	lasts := func() time.Duration {
 		list, err := f.service.AppDeliveries(ctx, f.account, stale)
@@ -127,6 +145,22 @@ func TestAppDeliveryHeldForTheAccountsOnlineAppPostgres(t *testing.T) {
 	}
 	if err := f.service.KeepAppDelivery(ctx, f.account, phoneID(stale), waiting.DeliveryID); err != nil || lasts() < 167*time.Hour {
 		t.Fatalf("a finished upload: %v", err)
+	}
+	// The whole upload wakes the phone, another app's name did not, and an address that is gone is forgotten.
+	if got := <-woken; got != phoneID(stale)+" "+address || len(woken) != 0 {
+		t.Fatalf("woke %q", got)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var kept sql.NullString
+		if err := f.service.db.SQL().QueryRowContext(ctx, `SELECT push_address FROM phones WHERE id=$1`, phoneID(stale)).Scan(&kept); err != nil {
+			t.Fatal(err)
+		}
+		if !kept.Valid {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("an address that is gone was kept")
+		}
 	}
 	if err := f.service.FinishAppDelivery(ctx, f.account, phoneID(stale), waiting.DeliveryID); err != nil {
 		t.Fatal(err)

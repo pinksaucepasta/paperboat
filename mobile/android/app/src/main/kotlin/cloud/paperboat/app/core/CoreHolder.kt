@@ -87,8 +87,11 @@ object CoreHolder {
     fun addListener(listener: (String) -> Unit) = listeners.add(listener)
     fun removeListener(listener: (String) -> Unit) = listeners.remove(listener)
 
-    fun emit(line: String) {
-        main.post { listeners.forEach { it(line) } }
+    fun emit(line: String) = onMain { listeners.forEach { it(line) } }
+
+    /** Runs [task] on the main thread, after every event sent before. */
+    fun onMain(task: () -> Unit) {
+        main.post(task)
     }
 
     private val platform = object : Platform {

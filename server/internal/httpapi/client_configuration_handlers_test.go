@@ -22,7 +22,7 @@ func TestClientConfigurationPublishesDashboardURLs(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/v1/client-configuration", nil)
 	recorder := httptest.NewRecorder()
 
-	clientConfiguration(Options{Config: cfg, Features: []string{"mail"}}).ServeHTTP(recorder, request)
+	clientConfiguration(Options{Config: cfg, Features: []string{"mail"}, PushPublicKey: "BKey"}).ServeHTTP(recorder, request)
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
@@ -38,6 +38,9 @@ func TestClientConfigurationPublishesDashboardURLs(t *testing.T) {
 	}
 	if response.Data.SharedFileMaxBytes != cfg.Tunnel.SharedFileMaxBytes || response.Data.SharedFileMaxBytes == 0 {
 		t.Fatalf("shared_file_max_bytes=%d", response.Data.SharedFileMaxBytes)
+	}
+	if response.Data.PushPublicKey != "BKey" {
+		t.Fatalf("push_public_key=%q", response.Data.PushPublicKey)
 	}
 	if response.Data.Version != "1" {
 		t.Fatalf("version=%q", response.Data.Version)

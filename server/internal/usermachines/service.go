@@ -270,6 +270,7 @@ type Service struct {
 	authenticatedHelperGrant    func(context.Context, string, string, string, time.Duration, HelperEnrollmentAuthorityGuard) (HelperEnrollmentGrant, error)
 	authenticatedHelperRecovery func(context.Context, string, string, string, string, time.Duration, HelperEnrollmentAuthorityGuard) (HelperEnrollmentGrant, error)
 	helperBaseDomain            string
+	wakePhone                   func(ctx context.Context, phoneID, address string) (gone bool, err error)
 	helperListenPort            int32
 	cliClientID                 string
 	cliScopes                   string

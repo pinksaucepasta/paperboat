@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -209,11 +210,41 @@ func (s *Service) RecordInboxAppDelivery(ctx context.Context, userID, appID, del
 }
 
 // KeepAppDelivery makes a delivery last as long as its machine keeps the files, called once the machine has them all: an
-// upload that never finishes is forgotten soon instead. An app that already collected it leaves nothing to keep.
+// upload that never finishes is forgotten soon instead. An app that already collected it leaves nothing to keep. The phone
+// is woken, so it collects the files also while its app is closed.
 func (s *Service) KeepAppDelivery(ctx context.Context, userID, appID, deliveryID string) error {
-	_, err := s.db.SQL().ExecContext(ctx, `UPDATE phone_deliveries SET expires_at=greatest(expires_at,created_at+$4*interval '1 second') WHERE id=$1 AND user_id=$2 AND phone_id=$3`,
-		deliveryID, userID, appID, s.fileTransferPolicy.RetentionSeconds)
+	var address string
+	err := s.db.SQL().QueryRowContext(ctx, `UPDATE phone_deliveries SET expires_at=greatest(expires_at,created_at+$4*interval '1 second') WHERE id=$1 AND user_id=$2 AND phone_id=$3
+ RETURNING coalesce((SELECT p.push_address FROM`+signedInPhone+`WHERE p.id=phone_id),'')`,
+		deliveryID, userID, appID, s.fileTransferPolicy.RetentionSeconds).Scan(&address)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err == nil && address != "" && s.wakePhone != nil {
+		go s.wake(context.WithoutCancel(ctx), appID, address)
+	}
 	return err
+}
+
+// wakeBudget is the most time one wake-up takes, retries included.
+const wakeBudget = time.Minute
+
+// wake starts the app on a phone. One that cannot be woken collects its files when the app is opened.
+func (s *Service) wake(ctx context.Context, phoneID, address string) {
+	ctx, cancel := context.WithTimeout(ctx, wakeBudget)
+	defer cancel()
+	gone, err := s.wakePhone(ctx, phoneID, address)
+	if gone {
+		_, err = s.db.SQL().ExecContext(ctx, `UPDATE phones SET push_address=NULL WHERE id=$1 AND push_address=$2`, phoneID, address)
+	}
+	if err != nil {
+		slog.WarnContext(ctx, "wake a phone for its files", "phone_id", phoneID, "error", err)
+	}
+}
+
+// ConfigurePhoneWaker sets what wakes a phone whose app is closed (phonewake.Waker.Wake).
+func (s *Service) ConfigurePhoneWaker(wake func(ctx context.Context, phoneID, address string) (gone bool, err error)) {
+	s.wakePhone = wake
 }
 
 // AppDeliveries lists what waits for the phone session is signed in on, after dropping its expired deliveries and those

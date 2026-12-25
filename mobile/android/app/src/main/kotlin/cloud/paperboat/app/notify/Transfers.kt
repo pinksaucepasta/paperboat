@@ -25,10 +25,13 @@ object Transfers {
     private var now = JSONObject()
     private var shownAt = 0L
 
+    /** A push started the app and what waits is not known yet: that too needs the foreground. */
+    private var checking = false
+
     val busy get() = now.optInt("active") > 0
 
-    /** Nothing moves, and what arrived is in the save folder. */
-    val ended get() = !busy && !SavedFiles.busy
+    /** Nothing moves or is about to, and what arrived is in the save folder. */
+    val ended get() = !checking && !busy && !SavedFiles.busy
 
     /** `transfers`: start, update or end the foreground and its progress notification. */
     fun onProgress(context: Context, event: JSONObject) {
@@ -37,7 +40,14 @@ object Transfers {
         if (ended) return finish(context)
         if (!busy) return // [savesEnded] ends it
         TransferService.start(context)
+        TransferService.progressed()
         show(context, force = changed)
+    }
+
+    /** [Wake] looks for files ([on]), or has: what it found is in [now] by then. */
+    internal fun checking(context: Context, on: Boolean) {
+        checking = on
+        if (on) TransferService.start(context) else if (ended) finish(context)
     }
 
     internal fun savesEnded(context: Context) {
@@ -82,7 +92,7 @@ object Transfers {
         val incoming = now.optInt("incoming")
         val name = now.optString("name")
         val title = when {
-            active <= 0 -> context.getString(R.string.transfers_channel)
+            active <= 0 -> context.getString(if (checking) R.string.transfer_checking else R.string.transfers_channel)
             active == 1 && name.isNotEmpty() ->
                 context.getString(if (incoming == 1) R.string.transfer_receiving else R.string.transfer_sending, name)
             incoming == 0 -> context.getString(R.string.transfer_sending_many, active)
@@ -146,6 +156,7 @@ object Transfers {
     /** Tests: forget every transfer. */
     internal fun reset() {
         now = JSONObject()
+        checking = false
         shownAt = 0
         TransferService.reset()
     }

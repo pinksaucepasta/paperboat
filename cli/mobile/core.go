@@ -287,6 +287,9 @@ func (c *Core) methods() map[string]handler {
 		"about.info":             c.aboutInfo,
 		"device.name":            c.deviceNameRead,
 		"device.rename":          c.deviceRename,
+		"push.key":               c.pushKey, // wake.go
+		"push.address":           c.pushAddress,
+		"push.wake":              c.pushWake,
 	}
 }
 

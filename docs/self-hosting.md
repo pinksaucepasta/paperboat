@@ -134,6 +134,11 @@ shows on that computer.
 **The phone app**: on the sign-in screen choose **Use a different server**, enter `https://api.<your domain>`, then
 **Use server**.
 
+When files are sent to a phone whose app is closed, your server wakes the app through Google's push service. There is
+nothing to set up, and no Google account or Firebase project is needed. The message is empty: Google learns that the phone
+was woken, not for which files. The server must be able to reach `https://fcm.googleapis.com`. Without that, or on a phone
+without Google Play services, the files arrive when the app is opened.
+
 ## First steps
 
 Run these on a computer you added. `studio` stands for the name of another one:

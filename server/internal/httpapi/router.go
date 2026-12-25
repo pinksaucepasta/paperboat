@@ -89,6 +89,8 @@ type Options struct {
 	AgentTokens *agenttokens.Service
 	// PurchaseConsent is what a buyer agrees to before paying; nil where the edition sells nothing.
 	PurchaseConsent *PurchaseConsent
+	// PushPublicKey is what a phone registers with to be woken (phonewake.Waker.PublicKey).
+	PushPublicKey string
 	// Providers are the edition's third-party services on the operator status page: configured or not.
 	Providers map[string]bool
 	// Features are the optional things this server has (shared/serverfeature), as GET /v1/client-configuration and the admin panel's sign-in list them.

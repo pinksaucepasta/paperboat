@@ -37,6 +37,7 @@
     <string name="notice_lockdown">Android blocks this phone\'s internet until the VPN is on (Block connections without VPN).</string>
     <string name="notice_vpn_settings">VPN settings</string>
     <string name="transfer_a_file">a file</string>
+    <string name="transfer_checking">Checking for files</string>
     <string name="transfer_sending">Sending %1$s</string>
     <string name="transfer_receiving">Receiving %1$s</string>
     <string name="transfer_many">Moving %1$d files</string>

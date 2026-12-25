@@ -2594,6 +2594,7 @@ type Phone struct {
 	OsVersion        sql.NullString
 	AppVersion       sql.NullString
 	CreatedAt        time.Time
+	PushAddress      sql.NullString
 }
 
 type PhoneDelivery struct {

@@ -81,6 +81,7 @@ dependencies {
     implementation(files("libs/core.aar"))
     implementation("androidx.core:core-ktx:1.17.0") // FileProvider, ContextCompat
     implementation("androidx.customview:customview:1.1.0") // ExploreByTouchHelper: the terminal's rows for TalkBack
+    implementation("org.unifiedpush.android:embedded-fcm-distributor:3.1.0") // a push address without a Firebase project (Wake.kt)
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16.1")
 }
