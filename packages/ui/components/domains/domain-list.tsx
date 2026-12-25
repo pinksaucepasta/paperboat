@@ -115,7 +115,7 @@ export function DomainList({
             <col className={uses ? "w-[44%] sm:w-[30%]" : undefined} />
             {uses && <col className="hidden w-[10%] sm:table-column" />}
             {uses && <col className="hidden md:table-column" />}
-            <col className={uses ? "w-[24%]" : "w-36 sm:w-56"} />
+            <col className={uses ? "w-[24%]" : "w-32 sm:w-56"} />
             <col className="w-12" />
           </colgroup>
           <ListHead>
