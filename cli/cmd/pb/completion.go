@@ -56,6 +56,11 @@ func configureShellCompletion(root *cobra.Command) {
 		_ = command.RegisterFlagCompletionFunc("to", sendToCompletion)
 		_ = command.RegisterFlagCompletionFunc("session", allSessionCompletion)
 	}
+	if command, _, err := root.Find([]string{"share"}); err == nil && command != nil {
+		_ = command.RegisterFlagCompletionFunc("on", func(command *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+			return localCompletion(command, "machine", "", toComplete)
+		})
+	}
 	if command, _, err := root.Find([]string{"send", "destination", "set"}); err == nil && command != nil {
 		command.ValidArgsFunction = transferTargetCompletion
 	}

@@ -90,6 +90,7 @@ pb [machine] [new] [flags]
 * [pb set](pb_set.md)	 - Change which account uses Paperboat on this computer (administrator)
 * [pb setup](pb_setup.md)	 - Set up this machine for Paperboat
 * [pb sftp](pb_sftp.md)	 - Run sftp with Paperboat machine resolution
+* [pb share](pb_share.md)	 - Make one web link to files and folders
 * [pb ssh](pb_ssh.md)	 - Connect to a machine with OpenSSH
 * [pb status](pb_status.md)	 - Show whether this computer or a machine is online
 * [pb switch](pb_switch.md)	 - Switch the active Personal or team workspace

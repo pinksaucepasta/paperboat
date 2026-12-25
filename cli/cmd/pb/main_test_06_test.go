@@ -50,7 +50,9 @@ func TestPeerCommandsWireBoundedLocalDaemonReadiness(t *testing.T) {
 		}
 	}
 	want := map[string]string{
-		"runSendCommand":   "requireLocalDaemonService",
+		"newSendRun":       "requireLocalDaemonService",
+		"runSendCommand":   "newSendRun",
+		"runShareCommand":  "newSendRun",
 		"actionPing":       "requireLocalDaemonService",
 		"actionRemoteExec": "requireLocalDaemonService",
 	}

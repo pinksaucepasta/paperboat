@@ -21,6 +21,10 @@ const faq = [
     a: "Yes. They send a request, and you approve it with <code>pb inbox approve</code> or in the console. You can also accept team requests automatically.",
   },
   {
+    q: "Can I give someone a link to a file?",
+    a: "Yes. <code>pb share report.pdf</code> makes a web link that works for 24 hours, or for less with <code>--ttl</code>. Your computer serves it, so it has to stay on, or name another machine of yours with <code>--on</code>. Name several files and they share one link. The person who opens it needs no Paperboat, but on Free only you and the people you add can open it, signed in.",
+  },
+  {
     q: "Can I get to received files from a browser?",
     a: "Yes. Each machine's page in the web console lists its Inbox, and you can download or remove files there. A file you download this way passes through our servers to your browser, and we don't store it.",
   },
@@ -46,6 +50,7 @@ const commands: [string, string][] = [
   ["pb send ./build.tar.gz --to studio", "Send a file to studio's Inbox"],
   ["pb send report.pdf data.csv --to studio", "Send several at once"],
   ["pb send dataset.tar --to gpu-box --unlimited", "Any size, straight between machines"],
+  ["pb share report.pdf", "Make a web link to it"],
   ["pb inbox requests", "See who wants to send you files"],
   ["pb inbox approve r_41k", "Accept a request"],
   ["pb send destination set studio", "Make --to optional"],

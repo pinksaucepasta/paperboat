@@ -217,16 +217,21 @@ func (run sendRun) sendOne(target sendTarget, output *sendTransferOutput, turn *
 		result.Status, result.Data = one.status, one.data
 		return result, one.text
 	}
+	result.Error = reportedRefusal(ctx, "send", err)
+	return result, ""
+}
+
+// reportedRefusal is one failed part of a command that goes on, in the words of a failed command, and reports it like one.
+func reportedRefusal(ctx context.Context, operation string, err error) *cliJSONError {
 	failure := classifyCommandFailure(err)
 	refusal := classifyCLIJSONFailure(err, failure)
 	switch failure.kind {
 	case commandUnexpected:
-		refusal.SupportReference = errorreport.Current().CaptureFailure(ctx, "paperboat-cli", "send", "command", "unexpected_cli_failure", err).SupportReference
+		refusal.SupportReference = errorreport.Current().CaptureFailure(ctx, "paperboat-cli", operation, "command", "unexpected_cli_failure", err).SupportReference
 	case commandOperational, commandDeadline, commandRejected:
-		errorreport.Current().ObserveFailure(ctx, "paperboat-cli", "send", "command", "command_failed", err)
+		errorreport.Current().ObserveFailure(ctx, "paperboat-cli", operation, "command", "command_failed", err)
 	}
-	result.Error = &refusal
-	return result, ""
+	return &refusal
 }
 
 // severalResult ends the command: with --json one answer that lists every machine, else how many failed.

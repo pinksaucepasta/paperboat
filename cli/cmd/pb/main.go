@@ -623,7 +623,7 @@ Shortcuts and command defaults come from your settings (pb config); flags you ty
 	root.AddCommand(trustCommand())
 	root.AddCommand(freshEnrollmentResetCommand())
 	root.AddCommand(manualInstallCommand())
-	root.AddCommand(sendCommand())
+	root.AddCommand(sendCommand(), shareCommand())
 	root.AddCommand(mcpCommand())
 	root.AddCommand(statusCommand())
 	root.AddCommand(waitCommand())

@@ -60,6 +60,7 @@ From anywhere on home, Ctrl+S shares a port and Ctrl+T sends files. Typing a por
 | Return to a running session | `pb`, type its name, Enter |
 | Share port 3000 | `pb 3000`, or on home type `3000`, Enter |
 | Send a file | `pb send FILE`, or Ctrl+T |
+| Make a web link to files | `pb share FILE...` |
 | See why something is broken | `pb doctor`, or Diagnostics on home |
 
 Screens need a terminal. Scripts use the commands with `--json`; without a terminal no command asks a question.
@@ -316,6 +317,13 @@ send, eight at a time; a machine that fails does not stop the others. `--json` a
 `data.machines[]` with `machine_id`, `machine`, `status` (`sent`, `waiting`, `failed`) and that
 machine's own `data` or `error`; `ok` is false and the exit code 1 when any failed. The answer for
 one machine named once is unchanged.
+
+`pb share <path>...` makes one web link to all these files and folders, at most 100. The files are copied into this computer's Inbox,
+or with `--on <machine>` sent to that machine of yours first, and that machine serves the link for 24 hours
+(`--ttl` for less). `--public`, `--private`, `--team` and `--allow` say who can open it, as for `pb tunnel`.
+`--json` answers `data.link` with `url`, `tunnel_id`, `access_mode`, `expires_at`, `machine_id` and `machine`. When
+the link cannot be made, `ok` is false, `error` says why, the exit code is 1 and the files stay in the Inbox. The
+link is a tunnel: `pb tunnel list` shows it and `pb tunnel delete` stops it.
 
 Use `pb send destination set <machine>` for a default recipient, and `pb send list`,
 `pb send status <transfer-id>`, or `pb send cancel <transfer-id>` with `--on <machine>`

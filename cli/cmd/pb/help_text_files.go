@@ -67,6 +67,29 @@ receipt email, leave it out to turn receipt email off.`,
   pb inbox policy
   pb inbox policy automatic
   pb inbox policy manual --receipt-email`},
+	"pb share": {
+		Long: `Make one web link to files and folders. Whoever has the link opens it in a browser, without
+Paperboat. A page, picture, PDF or text opens there and other files download; a folder, or several
+files (at most 100 in one link), shows as a list. A page runs no scripts. To share an app or a website, share its port with pb tunnel.
+
+The files are copied into this computer's Paperboat Inbox, which serves the link, so this computer has
+to stay on. With --on the files go to that machine of yours first and it serves the link, also while
+this computer is off. The link shows the copy: later changes to your files are not in it.
+
+It is public unless your workspace's policy sets another default (default_access). On the Free plan a
+public link is open only to you and the people you add, who sign in. --public, --private (only you)
+and --team (teammates you grant) choose for this one, and --allow adds people by email. The link ends
+after 24 hours, or sooner with --ttl.
+
+A link is a tunnel: pb tunnel list shows yours, pb tunnel delete stops one, and pb tunnel access
+changes who can open it. The files stay in the Inbox when the link ends.`,
+		Example: `
+  pb share report.pdf
+  pb share ./photos --on homelab
+  pb share report.pdf --allow ana@example.com --ttl 2h
+  pb share report.pdf data.csv ./photos --private --json
+  pb tunnel list
+  pb tunnel delete tunnel_abc123`},
 	"pb send": {
 		Long: `Send files or folders to a machine's Paperboat Inbox. Name the machine with --to. Without
 --to the command uses the saved default (pb send destination set) or, inside a terminal

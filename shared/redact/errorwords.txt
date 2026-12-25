@@ -3234,6 +3234,7 @@ inbox_range_end
 inbox_read
 inbox_request
 inbox_requests
+inbox_send
 inbox_size
 inbox_state
 inbox_unavailable
@@ -3794,6 +3795,7 @@ link
 link-local
 link_expired
 link_id
+link_incomplete
 link_invalid
 link_local
 link_url
@@ -7066,6 +7068,7 @@ selfhost_unavailable
 selfhost_update_notice_failed
 selfupdate
 send
+send_id
 send_incomplete
 send_invoice
 send_mode_changed
@@ -7266,6 +7269,7 @@ shared_file_max_bytes
 shared_output
 shared_payload_parents
 shared_secret
+sharedfolder
 shares
 sharing
 sharing_id
@@ -9020,6 +9024,7 @@ you
 you_may_change
 your
 your_address
+yours
 yourself
 zero
 zip

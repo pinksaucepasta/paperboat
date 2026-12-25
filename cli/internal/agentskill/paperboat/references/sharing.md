@@ -6,6 +6,7 @@
 |---|---|
 | A quick link to an app that runs now | a temporary tunnel |
 | A link that stays, also after a restart | a lasting tunnel |
+| A link to files or folders, not an app | `pb share` |
 | To use a machine's port or a device near it from their own machines | a service |
 | A database or port from this computer only, for now | private access |
 
@@ -26,6 +27,17 @@ pb tunnel delete tunnel_abc123
 - For an app on another machine, run it there: `pb exec homelab -- pb tunnel 3000 --private --ttl 8h --background --json`.
 - If a dev server refuses the public host name, add `--host-header localhost`.
 - `pb tunnel make-permanent tunnel_abc123 --name web` keeps the same link for good.
+
+## Files
+
+```sh
+pb share report.pdf --private --ttl 8h --json
+pb share report.pdf data.csv ./photos --on homelab --private --json
+```
+
+- It is one link to everything you name. It shows a copy: after a change, share again. Pages open without their scripts; for those use a tunnel.
+- Without `--on` this computer serves the link and has to stay on.
+- `pb tunnel delete tunnel_abc123` stops it, as for every link.
 
 ## Tunnels
 
