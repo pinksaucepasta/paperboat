@@ -3,7 +3,8 @@
 import { LinkIcon } from "@phosphor-icons/react"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
-import { DataTable, Name } from "@/components/data-table"
+import { CursorTable } from "@/components/cursor-table"
+import { Name } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
 import { ChoiceField, TextField } from "@/components/fields"
 import { operatorName } from "@/components/links"
@@ -197,7 +198,7 @@ export function Operators() {
           Invite operator
         </Button>
       </ListToolbar>
-      <DataTable
+      <CursorTable
         what="the operators"
         list={list}
         rows={(d) => d.operators}

@@ -14,15 +14,14 @@ import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { LoadError } from "@/components/load-error"
 import { StripedPanel } from "@/components/striped-panel"
-import { TableRowsSkeleton } from "@/components/skeletons"
 import { SectionHeading } from "@/components/section"
 import { FairUse } from "@/components/usage/fair-use"
 import { BarChartFrame } from "@/components/bar-chart"
 import { bucketsOf, namedPaths, PathName, paths, TrafficChart, useTraffic } from "@/components/usage/traffic"
+import { Table } from "@/components/data-table"
 import { useLastCount } from "@/lib/last-count"
 import { useWorkspaceId } from "@/lib/workspace"
 import { useShellState } from "@/lib/use-shell-state"
-import { ListHead, ListTable } from "@/components/list-table"
 
 /*
  * How much traffic Paperboat carried and which way it went: directly between machines, through a
@@ -225,34 +224,7 @@ function Loaded({
       {rows.length > 0 && (
         <div className="flex flex-col gap-3">
           <SectionHeading title={rows.length > topRows ? `Top ${noun}` : `By ${perMachine ? "machine" : "resource"}`} />
-          <UsageTable perMachine={perMachine}>
-            {shown.map((row) => (
-              <tr key={row.key} className="[&>td]:h-14 [&>td]:px-3">
-                <td>
-                  <span className="flex min-w-0 items-baseline gap-2">
-                    {row.href ? (
-                      <Link href={row.href} className="truncate font-medium underline-offset-4 hover:underline">
-                        {row.name}
-                      </Link>
-                    ) : (
-                      <span className="truncate font-medium">{row.name}</span>
-                    )}
-                    {row.detail && <span className="shrink-0 text-xs text-muted-foreground">{row.detail}</span>}
-                  </span>
-                </td>
-                <td className="hidden lg:table-cell">
-                  <PathBar paths={row.paths} />
-                </td>
-                <td className="hidden text-right text-muted-foreground tabular-nums sm:table-cell">
-                  {formatBytes(row.up)}
-                </td>
-                <td className="hidden text-right text-muted-foreground tabular-nums sm:table-cell">
-                  {formatBytes(row.down)}
-                </td>
-                <td className="text-right whitespace-nowrap tabular-nums">{formatBytes(row.up + row.down)}</td>
-              </tr>
-            ))}
-          </UsageTable>
+          <UsageTable perMachine={perMachine} rows={shown} />
           {rows.length > topRows && (
             <Button variant="secondary" className="self-start" onClick={() => setAll(!all)}>
               {all ? `Show top ${topRows}` : `Show all ${rows.length}`}
@@ -271,26 +243,61 @@ function Loaded({
   )
 }
 
-/** The ranked table's columns and header, around its rows. */
-function UsageTable({ perMachine, children }: { perMachine: boolean; children: React.ReactNode }) {
+/** The ranked table; without `rows`, its placeholders. */
+function UsageTable({ perMachine, rows, placeholders }: { perMachine: boolean; rows?: Row[]; placeholders?: number }) {
   return (
-    <ListTable>
-      <colgroup>
-        <col />
-        <col className="hidden w-[24%] lg:table-column" />
-        <col className="hidden w-[12%] sm:table-column" />
-        <col className="hidden w-[12%] sm:table-column" />
-        <col className="w-24" />
-      </colgroup>
-      <ListHead>
-        <th>{perMachine ? "Machine" : "Resource"}</th>
-        <th className="hidden lg:table-cell">Path</th>
-        <th className="hidden text-right sm:table-cell">Up</th>
-        <th className="hidden text-right sm:table-cell">Down</th>
-        <th className="text-right">Total</th>
-      </ListHead>
-      <tbody className="divide-y divide-divider border-b border-divider">{children}</tbody>
-    </ListTable>
+    <Table
+      lastLine
+      items={rows}
+      rowKey={(row) => row.key}
+      rowProps={() => ({ still: true })}
+      placeholders={placeholders}
+      columns={[
+        {
+          header: perMachine ? "Machine" : "Resource",
+          bar: "w-40",
+          cell: (row) => (
+            <span className="flex min-w-0 items-baseline gap-2">
+              {row.href ? (
+                <Link href={row.href} className="truncate font-medium underline-offset-4 hover:underline">
+                  {row.name}
+                </Link>
+              ) : (
+                <span className="truncate font-medium">{row.name}</span>
+              )}
+              {row.detail && <span className="shrink-0 text-xs text-muted-foreground">{row.detail}</span>}
+            </span>
+          ),
+        },
+        {
+          header: "Path",
+          className: "hidden w-[24%] lg:table-cell",
+          track: true,
+          cell: (row) => <PathBar paths={row.paths} />,
+        },
+        {
+          header: "Up",
+          className: "hidden w-[12%] text-right sm:table-cell",
+          cellClassName: "tabular-nums",
+          bar: "w-14",
+          cell: (row) => formatBytes(row.up),
+        },
+        {
+          header: "Down",
+          className: "hidden w-[12%] text-right sm:table-cell",
+          cellClassName: "tabular-nums",
+          bar: "w-14",
+          cell: (row) => formatBytes(row.down),
+        },
+        {
+          header: "Total",
+          className: "w-24 text-right",
+          cellClassName: "text-foreground tabular-nums",
+          bar: "w-14",
+          cell: (row) => formatBytes(row.up + row.down),
+        },
+      ]}
+    />
   )
 }
 
@@ -349,18 +356,7 @@ function UsageSkeleton({ perMachine, rows }: { perMachine: boolean; rows: number
       </StripedPanel>
       <div className="flex flex-col gap-3">
         <SectionHeading title={perMachine ? "By machine" : "By resource"} />
-        <UsageTable perMachine={perMachine}>
-          <TableRowsSkeleton
-            rows={rows}
-            columns={[
-              { bar: "w-40" },
-              { className: "hidden lg:table-cell", track: true },
-              { className: "hidden text-right sm:table-cell", bar: "w-14" },
-              { className: "hidden text-right sm:table-cell", bar: "w-14" },
-              { className: "text-right", bar: "w-14" },
-            ]}
-          />
-        </UsageTable>
+        <UsageTable perMachine={perMachine} placeholders={rows} />
       </div>
     </>
   )

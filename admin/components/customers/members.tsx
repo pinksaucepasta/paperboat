@@ -1,6 +1,7 @@
 "use client"
 
-import { DataTable, Name } from "@/components/data-table"
+import { CursorTable } from "@/components/cursor-table"
+import { Name } from "@/components/data-table"
 import { userHref } from "@/components/links"
 import { copyAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
@@ -13,7 +14,7 @@ export function MembersList({ team }: { team: string }) {
     `/v1/admin/teams/${encodeURIComponent(team)}/members`,
   )
   return (
-    <DataTable
+    <CursorTable
       what="the members"
       list={list}
       rows={(d) => d.members}
