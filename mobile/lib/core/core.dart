@@ -151,12 +151,13 @@ abstract class Core {
   /// A small picture of a picked image, or null when it is not one.
   Future<Uint8List?> filesThumbnail(String uri);
 
-  /// With [accessMode] and [lifetimeHours] ([machineInboxShare]) it ends in one link to them ([Transfer.link]), with or
+  /// With [accessMode], [people] and [lifetimeHours] ([machineInboxShare]) it ends in one link to them ([Transfer.link]), with or
   /// without a screen; more than one link takes is refused before it is sent.
   Future<String> filesSend(
     String machineId,
     List<LocalFile> files, {
     String? accessMode,
+    String? people,
     int? lifetimeHours,
   });
 
@@ -181,10 +182,11 @@ abstract class Core {
   });
   Future<void> filesCancel(String transferId);
 
-  /// [accessMode] and [lifetimeHours] are a share's new choices; once its link is made, it keeps its own.
+  /// [accessMode], [people] and [lifetimeHours] are a share's new choices; once its link is made, it keeps its own.
   Future<void> filesRetry(
     String transferId, {
     String? accessMode,
+    String? people,
     int? lifetimeHours,
   });
 
@@ -242,12 +244,14 @@ abstract class Core {
   Future<ShareRules> shareRules();
 
   /// One link that anyone (`public`), only the signed-in owner (`private`) or the `team` can open, for [lifetimeHours] hours.
+  /// [people], emails and *@domain, can open a private one too, after signing in.
   /// [bytes] is how large the files are together, as far as the list says.
   Future<ShareLink> machineInboxShare(
     String machineId,
     List<String> fileIds, {
     required int bytes,
     required String accessMode,
+    String? people,
     required int lifetimeHours,
   });
 

@@ -118,7 +118,7 @@ func (c *Core) receiveLoop(ctx context.Context, r *receiver, list func(context.C
 			}
 		}
 		for id := range waiting {
-			if !listed[id] && err == nil {
+			if !listed[id] || err != nil { // without the server nothing of it arrives: the next list brings it back
 				delete(waiting, id)
 				c.forgetLive(id)
 			}
@@ -136,19 +136,22 @@ func (c *Core) receiveLoop(ctx context.Context, r *receiver, list func(context.C
 		mu.Unlock()
 		for _, d := range deliveries {
 			mu.Lock()
+			untried := progress[d.ID] == nil
 			start := !collecting[d.ID] && len(collecting) < maxActiveCollections && !time.Now().Before(resting[d.ID])
 			if start {
 				collecting[d.ID] = true
-				if progress[d.ID] == nil {
+				if untried {
 					progress[d.ID] = &deliveryProgress{}
 				}
 			}
 			p := progress[d.ID]
 			mu.Unlock()
+			if untried { // in progress from here on; a retry only once a file is ready
+				c.live.set(d.ID, liveTransfer{size: d.TotalBytes, incoming: true, files: d.FileCount}, c)
+			}
 			if !start {
-				if p == nil {
+				if untried {
 					waiting[d.ID] = true
-					c.live.set(d.ID, liveTransfer{size: d.TotalBytes, incoming: true, files: d.FileCount}, c)
 				}
 				continue
 			}

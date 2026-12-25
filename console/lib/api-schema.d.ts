@@ -35507,6 +35507,8 @@ export interface operations {
                     access_mode?: "public" | "private" | "team";
                     /** Format: date-time */
                     expires_at: string;
+                    /** @description Who can open a private link besides its owner, after signing in with a verified email: addresses and *@domain entries, as in the tunnel's viewer policy. Only with access_mode private, and only from a signed-in person (403 viewer_policy_needs_person). */
+                    allowed_emails?: string[];
                 };
             };
         };

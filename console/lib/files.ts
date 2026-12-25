@@ -475,7 +475,7 @@ export function sharedTooLarge(files: { size: number }[], maxBytes: number | und
 export const shareInboxFiles = async (
   machineId: string,
   fileIds: string[],
-  input: { access: Tunnel["access_mode"]; hours: number; workspace: string },
+  input: { access: Tunnel["access_mode"]; people?: string[]; hours: number; workspace: string },
 ) =>
   resourceId(
     await post<OperationOrResource>(
@@ -483,6 +483,7 @@ export const shareInboxFiles = async (
       {
         file_ids: fileIds,
         access_mode: input.access,
+        ...(input.people?.length && { allowed_emails: input.people }),
         expires_at: new Date(Date.now() + input.hours * 3_600_000).toISOString(),
       },
     ),
@@ -504,6 +505,7 @@ export function shareNewFiles(
     workspace: string
     files: File[]
     access: Tunnel["access_mode"]
+    people?: string[]
     hours: number
   },
   onProgress: (fraction: number) => void,
@@ -526,6 +528,7 @@ export function shareNewFiles(
     })
     return steps.share(input.machine.id, ids, {
       access: input.access,
+      ...(input.people?.length && { people: input.people }),
       hours: input.hours,
       workspace: input.workspace,
     })

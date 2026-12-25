@@ -7,6 +7,8 @@ import { clientConfigQuery, useApiQuery, useMachines, useWorkspace, type Machine
 import { inboxNames, shareInboxFiles, sharedTooLarge, pickHost, shareNewFiles, type InboxFile } from "@/lib/files"
 import { formatBytes } from "@/lib/format"
 import { opensInBrowser } from "@/lib/tunnels"
+import { viewerListProblem } from "@/lib/viewer-access"
+import { AccessList } from "@/components/access-list"
 import { Choice } from "@/components/choice"
 import { canUpload } from "@/components/files/destinations"
 import {
@@ -23,7 +25,7 @@ import { FileDropZone } from "@/components/file-drop"
 import { countItems, isFolder } from "@/lib/folder-upload"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
-import { Field, FieldLabel } from "@/components/ui/field"
+import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { ErrorMessage } from "@/components/error-reference"
 import { TextButton } from "@/components/text-button"
 import { useShellState } from "@/lib/use-shell-state"
@@ -53,7 +55,7 @@ const destinationsOf = (machines: Machine[]): Destination[] =>
     .filter((machine) => canTunnel(machine) && canUpload(machine))
     .map((machine) => ({ kind: "machine", id: machine.id, label: machine.alias, platform: machine.platform }))
 
-type HostInput = { files: File[]; workspace: string; access: Mode; hours: number }
+type HostInput = { files: File[]; workspace: string; access: Mode; people: string[]; hours: number }
 const host: Record<
   Destination["kind"],
   (
@@ -113,6 +115,7 @@ export function ShareDialog({ source, onClose }: { source: ShareSource; onClose:
   const gated = useBrowserGated()
   const usual = workspace?.default_access.tunnels ?? "private"
   const audience = chosenAccess ?? audienceOf(usual, gated)
+  const [people, setPeople] = useShellState<string[]>("files/share-dialog.tsx:people", [])
   const [hours, setHours] = useShellState("files/share-dialog.tsx:hours", 24)
   const [shared, setShared] = useShellState<Shared>("files/share-dialog.tsx:shared")
   const cancel = useRef<() => void>(undefined)
@@ -120,7 +123,16 @@ export function ShareDialog({ source, onClose }: { source: ShareSource; onClose:
     setShared(next)
     void queryClient.invalidateQueries({ queryKey: ["tunnels"] })
   }
-  const settings = { access: modeFor[audience], audience, gated, hours, setAudience, setHours }
+  const settings = {
+    access: modeFor[audience],
+    audience,
+    people: audience === "people" ? people : [],
+    gated,
+    hours,
+    setAudience,
+    setPeople,
+    setHours,
+  }
   return (
     <Dialog
       open
@@ -162,9 +174,12 @@ export function ShareDialog({ source, onClose }: { source: ShareSource; onClose:
 type Settings = {
   access: Mode
   audience: Audience
+  /** Who else can open it: only for "People I choose". */
+  people: string[]
   gated: boolean
   hours: number
   setAudience: (value: Audience) => void
+  setPeople: (value: string[]) => void
   setHours: (value: number) => void
 }
 
@@ -180,6 +195,7 @@ function Setting({ label, children }: { label: string; children: React.ReactNode
 
 /** Who can open it and when it ends: the two defaults both kinds of share have. */
 function SettingsRows({ settings }: { settings: Settings }) {
+  const problem = viewerListProblem(settings.people)
   const teamDefault = useWorkspace()?.default_access.tunnels === "team"
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,9rem)] gap-3">
@@ -203,6 +219,17 @@ function SettingsRows({ settings }: { settings: Settings }) {
           onChange={(value) => settings.setHours(Number(value))}
         />
       </Setting>
+      {settings.audience === "people" && (
+        <div className="col-span-2">
+          <AccessList
+            entries={settings.people}
+            onChange={settings.setPeople}
+            disabled={false}
+            hint="They sign in with a verified email. With nobody listed, only you can open it."
+          />
+          {problem && <FieldError className="mt-1">{problem}</FieldError>}
+        </div>
+      )}
     </div>
   )
 }
@@ -232,6 +259,7 @@ function InboxBody({
         source.files.map((file) => file.id),
         {
           access: settings.access,
+          people: settings.people,
           hours: settings.hours,
           workspace: workspace?.id ?? "personal",
         },
@@ -307,7 +335,13 @@ function UploadBody({
     rememberDestination(destinationValue(destination))
     const upload = host[destination.kind](
       destination,
-      { files: next, workspace: workspace?.id ?? "personal", access: settings.access, hours: settings.hours },
+      {
+        files: next,
+        workspace: workspace?.id ?? "personal",
+        access: settings.access,
+        people: settings.people,
+        hours: settings.hours,
+      },
       setProgress,
     )
     cancel.current = upload.cancel

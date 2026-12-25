@@ -673,9 +673,10 @@ class FakeCore implements Core {
     String machineId,
     List<LocalFile> files, {
     String? accessMode,
+    String? people,
     int? lifetimeHours,
   }) async {
-    calls.add(['files.send $machineId', ?accessMode, ?lifetimeHours].join(' '));
+    calls.add(['files.send $machineId', ?accessMode, ?people, ?lifetimeHours].join(' '));
     final error = sendError;
     if (error != null) throw error;
     return 't1';
@@ -731,9 +732,10 @@ class FakeCore implements Core {
   Future<void> filesRetry(
     String transferId, {
     String? accessMode,
+    String? people,
     int? lifetimeHours,
   }) async => calls.add(
-    ['files.retry $transferId', ?accessMode, ?lifetimeHours].join(' '),
+    ['files.retry $transferId', ?accessMode, ?people, ?lifetimeHours].join(' '),
   );
 
   /// The workspace's answer to who can open a new link.
@@ -903,10 +905,11 @@ class FakeCore implements Core {
     List<String> fileIds, {
     required int bytes,
     required String accessMode,
+    String? people,
     required int lifetimeHours,
   }) async {
     calls.add(
-      'machines.inboxShare $machineId ${fileIds.join(',')} $bytes $accessMode $lifetimeHours',
+      'machines.inboxShare $machineId ${fileIds.join(',')} $bytes ${[accessMode, ?people].join(' ')} $lifetimeHours',
     );
     return ShareLink(
       url: 'https://share.example.test/f/${fileIds.first}',

@@ -1,13 +1,18 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/browseraccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/inboxdispatch"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
@@ -40,7 +45,7 @@ func TestInboxShareCreatesAFileTunnelOnThatMachine(t *testing.T) {
 		Tunnel: tunnellease.Tunnel{ID: "tunnel_1"}, ETag: `"e"`,
 		Operation: tunnelapi.Operation{ID: "operation_1", State: "succeeded"},
 	}}
-	handler := userMachineInboxShare(fakeInboxAuthority{}, inbox, leases, 1<<20)
+	handler := userMachineInboxShare(fakeInboxAuthority{}, inbox, leases, nil, 1<<20)
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, shareHTTP(t, validInboxFile, shareBody(8), "key-1"))
 	if recorder.Code != http.StatusOK {
@@ -76,6 +81,53 @@ func TestInboxShareCreatesAFileTunnelOnThatMachine(t *testing.T) {
 	}
 }
 
+type fakeViewerPolicies struct {
+	got browseraccess.SetViewerPolicyRequest
+	err error
+}
+
+func (f *fakeViewerPolicies) SetViewerPolicy(_ context.Context, in browseraccess.SetViewerPolicyRequest) (browseraccess.ViewerPolicy, error) {
+	f.got = in
+	return browseraccess.ViewerPolicy{}, f.err
+}
+
+// The people of a link are saved with it, by a signed-in person only: an API token lets nobody in.
+func TestInboxShareSavesThePeopleOfAPrivateLink(t *testing.T) {
+	const people = `"allowed_emails":["Ana@Example.test","*@company.test"]`
+	private := strings.Replace(shareBody(8), `"access_mode":"public"`, `"access_mode":"private",`+people, 1)
+	person := principal{User: auth.User{ID: "user_1"}, Client: &auth.ClientPrincipal{SessionID: "app_1", Scopes: testAppScopes}}
+	token := person
+	token.APIToken = &apitokens.Principal{TokenID: "token_1"}
+	for _, tc := range []struct {
+		name, body string
+		who        principal
+		replayed   bool
+		err        error
+		status     int
+		created    bool
+	}{
+		{"a person", private, person, false, nil, http.StatusOK, true},
+		{"an API token", private, token, false, nil, http.StatusForbidden, false},
+		{"a public link", strings.Replace(private, "private", "public", 1), person, false, nil, http.StatusBadRequest, false},
+		{"not an address", strings.Replace(private, "Ana@Example.test", "ana", 1), person, false, nil, http.StatusBadRequest, false},
+		{"asked again", private, person, true, browseraccess.ErrPolicyConflict, http.StatusOK, true},
+		{"not saved", private, person, false, errors.New("down"), http.StatusServiceUnavailable, true},
+	} {
+		viewers := &fakeViewerPolicies{err: tc.err}
+		leases := &fakeTunnelLeaseAPI{create: tunnellease.CreateResult{Tunnel: tunnellease.Tunnel{ID: "tunnel_1"}, Operation: tunnelapi.Operation{ID: "operation_1", State: "succeeded"}, Replayed: tc.replayed}}
+		request := shareHTTP(t, validInboxFile, tc.body, "key-1")
+		request = request.WithContext(context.WithValue(request.Context(), authContextKey{}, tc.who))
+		recorder := httptest.NewRecorder()
+		userMachineInboxShare(fakeInboxAuthority{}, &fakeInboxAPI{size: 1}, leases, viewers, 1<<20).ServeHTTP(recorder, request)
+		if created := leases.createRequest.Target.Scheme != ""; recorder.Code != tc.status || created != tc.created {
+			t.Fatalf("%s: status %d, created %v: %s", tc.name, recorder.Code, created, recorder.Body)
+		}
+		if got := viewers.got; tc.created && (got.ActorAccountID != "user_1" || got.ResourceID != "tunnel_1" || got.Audience != browseraccess.AudienceSpecificEmails || strings.Join(got.AllowedEmails, " ") != "ana@example.test *@company.test") {
+			t.Fatalf("%s: saved %+v", tc.name, got)
+		}
+	}
+}
+
 func TestInboxShareRefusals(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -105,7 +157,7 @@ func TestInboxShareRefusals(t *testing.T) {
 	for _, tc := range cases {
 		leases := &fakeTunnelLeaseAPI{err: tc.createErr}
 		recorder := httptest.NewRecorder()
-		userMachineInboxShare(tc.authority, tc.inbox, leases, 1<<20).ServeHTTP(recorder, shareHTTP(t, tc.fileID, tc.body, tc.key))
+		userMachineInboxShare(tc.authority, tc.inbox, leases, nil, 1<<20).ServeHTTP(recorder, shareHTTP(t, tc.fileID, tc.body, tc.key))
 		if recorder.Code != tc.status || tc.code != "" && !strings.Contains(recorder.Body.String(), `"`+tc.code+`"`) {
 			t.Fatalf("%s: status %d body %s", tc.name, recorder.Code, recorder.Body)
 		}

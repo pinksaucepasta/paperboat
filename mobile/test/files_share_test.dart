@@ -196,6 +196,20 @@ void main() {
     expect(core.calls, contains('files.send m1 public 24'));
   });
 
+  testWidgets('the people of a link go with it', (tester) async {
+    final core = FakeCore()
+      ..rules = const ShareRules(defaultAccess: 'public', signIn: true);
+    await shareNew(tester, core);
+    expect(find.text('Emails'), findsNothing);
+    await tap(tester, 'People I choose');
+    await tester.enterText(find.byType(TextField), 'ana@example.test ');
+    await tap(tester, 'Create link');
+    expect(
+      core.calls,
+      contains('files.send m1 private ana@example.test 24'),
+    );
+  });
+
   testWidgets('what Android stopped is said once at the next start', (
     tester,
   ) async {

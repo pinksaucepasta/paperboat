@@ -396,12 +396,14 @@ class ChannelCore implements Core {
     String machineId,
     List<LocalFile> files, {
     String? accessMode,
+    String? people,
     int? lifetimeHours,
   }) async =>
       asText(
         (await _call('files.send', {
           'machineId': machineId,
           'accessMode': ?accessMode,
+          'people': ?people,
           'lifetimeHours': ?lifetimeHours,
           'files': [for (final f in files) f.toJson()],
         }))['transferId'],
@@ -462,10 +464,12 @@ class ChannelCore implements Core {
   Future<void> filesRetry(
     String transferId, {
     String? accessMode,
+    String? people,
     int? lifetimeHours,
   }) => _call('files.retry', {
     'transferId': transferId,
     'accessMode': ?accessMode,
+    'people': ?people,
     'lifetimeHours': ?lifetimeHours,
   });
 
@@ -579,6 +583,7 @@ class ChannelCore implements Core {
     List<String> fileIds, {
     required int bytes,
     required String accessMode,
+    String? people,
     required int lifetimeHours,
   }) async => ShareLink.fromJson(
     await _call('machines.inboxShare', {
@@ -586,6 +591,7 @@ class ChannelCore implements Core {
       'fileIds': fileIds,
       'bytes': bytes,
       'accessMode': accessMode,
+      'people': ?people,
       'lifetimeHours': lifetimeHours,
     }),
   );

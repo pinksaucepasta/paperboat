@@ -129,9 +129,9 @@ func (c *Core) SendFiles(machineID, filesJSON string) (string, error) {
 }
 
 // SendFilesToShare is SendFiles that ends in one link to the files, on the "done" event: made here, so it needs no
-// screen. accessMode and lifetimeHours are machines.inboxShare's. Too much for one link is refused before any of it is sent.
-func (c *Core) SendFilesToShare(machineID, filesJSON, accessMode string, lifetimeHours int64) (string, error) {
-	return c.sendFiles(&transfer{machineID: machineID, share: &sharing{access: accessMode, hours: lifetimeHours}}, filesJSON)
+// screen. accessMode, people and lifetimeHours are machines.inboxShare's. Too much for one link is refused before any of it is sent.
+func (c *Core) SendFilesToShare(machineID, filesJSON, accessMode, people string, lifetimeHours int64) (string, error) {
+	return c.sendFiles(&transfer{machineID: machineID, share: &sharing{access: accessMode, people: people, hours: lifetimeHours}}, filesJSON)
 }
 
 // sendFiles starts t, which names only its destination yet.
@@ -908,7 +908,7 @@ func (c *Core) transferRetry(a arguments) (any, error) {
 	if t == nil {
 		return nil, failure("not_found", "This send is gone. Pick the files again.", nil)
 	}
-	if err := t.shareAs(a.str("accessMode"), a.integer("lifetimeHours")); err != nil {
+	if err := t.shareAs(a.str("accessMode"), a.str("people"), a.integer("lifetimeHours")); err != nil {
 		return nil, err
 	}
 	if !c.startTransfer(t) && !t.running() { // cancelled since it was looked up

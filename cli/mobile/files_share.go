@@ -7,10 +7,12 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
+	"github.com/pinksaucepasta/paperboat/shared/viewerallow"
 )
 
 // Share links: one for files and folders of a machine's Inbox, whether they were there or go up from this phone first.
@@ -19,16 +21,36 @@ import (
 type sharing struct {
 	access   string // private, public or team
 	hours    int64
+	people   string // who can open a private one after signing in: emails and *@domain, as typed
 	tunnelID string // the link the server made, waiting for an edge: trying again waits for it instead of making another
 	expires  time.Time
 	link     map[string]any // once people can open it
+}
+
+// allowed is people as a list. The server's own check has the last word.
+func (s *sharing) allowed() ([]string, error) {
+	entries := strings.FieldsFunc(strings.ToLower(s.people), func(r rune) bool { return r == ',' || r == ';' || unicode.IsSpace(r) })
+	if s.access != "private" || len(entries) == 0 {
+		return nil, nil
+	}
+	for _, entry := range entries {
+		if _, err := viewerallow.Canonical([]string{entry}); err != nil {
+			return nil, failure("invalid_request", entry+" isn't an email. Use name@company.com, or *@company.com for a whole domain.", nil)
+		}
+	}
+	list, err := viewerallow.Canonical(entries)
+	if err != nil {
+		return nil, failure("invalid_request", "One link takes up to 100 people. For more, use *@company.com for a whole domain.", nil)
+	}
+	return list, nil
 }
 
 func (s *sharing) valid() error {
 	if s.access != "public" && s.access != "private" && s.access != "team" || s.hours != 1 && s.hours != 8 && s.hours != 24 {
 		return failure("invalid_request", "This share link cannot be made. Update the app.", nil)
 	}
-	return nil
+	_, err := s.allowed()
+	return err
 }
 
 func (t *transfer) linkMade() bool {
@@ -38,17 +60,17 @@ func (t *transfer) linkMade() bool {
 }
 
 // shareAs changes who can open the link of a share that failed, and for how long. A link that is made keeps its own.
-func (t *transfer) shareAs(access string, hours int64) error {
+func (t *transfer) shareAs(access, people string, hours int64) error {
 	if t.share == nil || access == "" {
 		return nil
 	}
-	if err := (&sharing{access: access, hours: hours}).valid(); err != nil {
+	if err := (&sharing{access: access, people: people, hours: hours}).valid(); err != nil {
 		return err
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.cancel == nil && t.share.tunnelID == "" {
-		t.share.access, t.share.hours = access, hours
+		t.share.access, t.share.people, t.share.hours = access, people, hours
 	}
 	return nil
 }
@@ -94,7 +116,7 @@ func (c *Core) linkTo(ctx context.Context, t *transfer) error {
 			return err
 		}
 		// Not cut by Cancel: a link the server made without this phone knowing would be nobody's.
-		if share.tunnelID, share.expires, err = shareInbox(context.WithoutCancel(ctx), client, t.machineID, fileIDs, share.access, share.hours); err != nil {
+		if share.tunnelID, share.expires, err = shareInbox(context.WithoutCancel(ctx), client, t.machineID, fileIDs, share); err != nil {
 			return err
 		}
 		t.mu.Lock()
@@ -207,10 +229,13 @@ func (c *Core) shareRules(arguments) (any, error) {
 // machineInboxShare makes one share link for files and folders of a machine's Inbox, as the console's Share dialog does
 // (console/lib/files.ts share, new-tunnel.tsx Starting).
 func (c *Core) machineInboxShare(a arguments) (any, error) {
-	machineID, share := a.str("machineId"), sharing{access: a.str("accessMode"), hours: a.integer("lifetimeHours")}
+	machineID, share := a.str("machineId"), sharing{access: a.str("accessMode"), people: a.str("people"), hours: a.integer("lifetimeHours")}
 	fileIDs, ok := a.inboxFileIDs(connectorprotocol.MaxSharedFiles)
-	if machineID == "" || !ok || share.valid() != nil {
+	if machineID == "" || !ok {
 		return nil, failure("invalid_request", "This share link cannot be made. Update the app.", nil)
+	}
+	if err := share.valid(); err != nil {
+		return nil, err
 	}
 	s, err := c.currentSession()
 	if err != nil {
@@ -225,7 +250,7 @@ func (c *Core) machineInboxShare(a arguments) (any, error) {
 	if err := sharedTooLarge(ctx, client, a.integer("bytes")); err != nil {
 		return nil, err
 	}
-	id, expires, err := shareInbox(ctx, client, machineID, fileIDs, share.access, share.hours)
+	id, expires, err := shareInbox(ctx, client, machineID, fileIDs, share)
 	if err != nil {
 		return nil, err
 	}
@@ -238,11 +263,15 @@ const (
 )
 
 // shareInbox makes the link: a file temporary tunnel until now+hours.
-func shareInbox(ctx context.Context, client *api.Client, machineID string, fileIDs []string, access string, hours int64) (string, time.Time, error) {
+func shareInbox(ctx context.Context, client *api.Client, machineID string, fileIDs []string, share sharing) (string, time.Time, error) {
 	ctx, cancel := context.WithTimeout(ctx, shareTimeout)
 	defer cancel()
-	expires := serverclock.Now().Add(time.Duration(hours) * time.Hour).UTC()
-	id, err := client.ShareMachineInboxFiles(ctx, machineID, fileIDs, access, expires)
+	expires := serverclock.Now().Add(time.Duration(share.hours) * time.Hour).UTC()
+	allowed, err := share.allowed()
+	if err != nil {
+		return "", expires, err
+	}
+	id, err := client.ShareMachineInboxFiles(ctx, machineID, fileIDs, share.access, allowed, expires)
 	if err != nil {
 		return "", expires, shareFailure(shareStep, err)
 	}

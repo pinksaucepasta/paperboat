@@ -646,6 +646,7 @@ class _ShareDialogState extends State<_ShareDialog> {
   late final _model = AppScope.read(context).files;
   ShareRules _rules = const ShareRules();
   String? _chosen;
+  final _emails = TextEditingController();
   int _hours = 24;
   bool _busy = false;
   String? _error;
@@ -672,6 +673,12 @@ class _ShareDialogState extends State<_ShareDialog> {
     unawaited(_loadRules());
   }
 
+  @override
+  void dispose() {
+    _emails.dispose();
+    super.dispose();
+  }
+
   /// Not known: the closed answer stays chosen.
   Future<void> _loadRules() async {
     try {
@@ -686,6 +693,7 @@ class _ShareDialogState extends State<_ShareDialog> {
       _error = null;
     });
     final accessMode = _audiences[_audience]!.$2;
+    final people = _audience == 'people' ? _emails.text.trim() : null;
     try {
       final files = widget.files;
       if (files != null) {
@@ -693,6 +701,7 @@ class _ShareDialogState extends State<_ShareDialog> {
           widget.machineId,
           files,
           accessMode: accessMode,
+          people: people,
           lifetimeHours: _hours,
         );
         if (mounted) setState(() => _link = link);
@@ -703,6 +712,7 @@ class _ShareDialogState extends State<_ShareDialog> {
         await _model.retry(
           failed!.id,
           accessMode: accessMode,
+          people: people,
           lifetimeHours: _hours,
         );
         _tried = failed;
@@ -711,6 +721,7 @@ class _ShareDialogState extends State<_ShareDialog> {
           widget.machineId,
           widget.local,
           accessMode: accessMode,
+          people: people,
           lifetimeHours: _hours,
         );
       }
@@ -852,6 +863,24 @@ class _ShareDialogState extends State<_ShareDialog> {
                 ),
             ],
           ),
+          if (_audience == 'people') ...[
+            const SizedBox(height: Space.x2),
+            TextField(
+              controller: _emails,
+              keyboardType: TextInputType.emailAddress,
+              autocorrect: false,
+              minLines: 1,
+              maxLines: 4,
+              decoration: const InputDecoration(
+                labelText: 'Emails',
+                hintText: 'ana@company.com, *@company.com',
+                helperText:
+                    'They sign in with a verified email. With nobody listed, only you can open it.',
+                helperMaxLines: 3,
+              ),
+            ),
+            const SizedBox(height: Space.x2),
+          ],
           if (_rules.signIn)
             Text(
               'Anyone with the link: in Pro, or on your own edge.',
@@ -924,6 +953,7 @@ class _ShareDialogState extends State<_ShareDialog> {
           [
             switch (link.access) {
               'anyone' => 'Anyone with the link can open it',
+              'people' => 'Only you and the people you added can open it',
               'team' => 'Team members you give access can open it',
               'rules' =>
                 'Its owner can open it, and whoever an access rule allows',
@@ -933,14 +963,6 @@ class _ShareDialogState extends State<_ShareDialog> {
           ].join(' · '),
           style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
         ),
-        if (_audience == 'people')
-          TextButton(
-            onPressed: () => openConsole(
-              context,
-              '/tunnels/${Uri.encodeComponent(link.id)}',
-            ),
-            child: const Text('Add people'),
-          ),
       ],
     );
   }

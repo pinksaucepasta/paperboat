@@ -251,7 +251,7 @@ func (run sendRun) makeLink(machine api.UserMachine, batch filetransfer.Batch, c
 		ids[i] = inbox.FileID(name)
 	}
 	expires := serverclock.Now().UTC().Add(chosen.ttl)
-	id, err := run.client.ShareMachineInboxFiles(ctx, machine.ID, ids, chosen.access, expires)
+	id, err := run.client.ShareMachineInboxFiles(ctx, machine.ID, ids, chosen.access, chosen.allowed, expires)
 	if err != nil {
 		return nil, err
 	}
@@ -273,9 +273,6 @@ func (run sendRun) makeLink(machine api.UserMachine, batch filetransfer.Batch, c
 	link.URL, link.AccessMode = lease.Endpoint, lease.AccessMode
 	link.whoCanOpen = whoCanOpenLine(id, lease.AccessMode, lease.EffectiveAccess, lease.OpenToAccessRules)
 	if len(chosen.allowed) > 0 {
-		if err := saveTemporaryViewerAllowList(ctx, run.client, id, chosen.allowed); err != nil {
-			return link, usageError{err: err, refusal: true, publicMessage: "The list of people was not saved, so they cannot open the link yet. Add them with `pb tunnel access " + id + " private --allow " + strings.Join(chosen.allowed, ",") + "`."}
-		}
 		link.whoCanOpen = viewerAllowSentence(chosen.allowed)
 	}
 	return link, nil

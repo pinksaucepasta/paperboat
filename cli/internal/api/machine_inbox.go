@@ -280,13 +280,16 @@ func SendMachineInboxFile(ctx context.Context, h *http.Client, machineID string,
 }
 
 // ShareMachineInboxFiles makes one share link (a file temporary tunnel) for 1 to 100 files and folders of a machine's Inbox until
-// expiresAt and returns the temporary tunnel id; the link appears on the temporary tunnel once the edge routes it (GetTunnelLease).
-func (c *Client) ShareMachineInboxFiles(ctx context.Context, machineID string, fileIDs []string, accessMode string, expiresAt time.Time) (string, error) {
+// expiresAt, for these people besides its owner when it is private (allowed), and returns the temporary tunnel id; the link appears on the temporary tunnel once the edge routes it (GetTunnelLease).
+func (c *Client) ShareMachineInboxFiles(ctx context.Context, machineID string, fileIDs []string, accessMode string, allowed []string, expiresAt time.Time) (string, error) {
 	if connectorprotocol.SharedFileIDs(strings.Join(fileIDs, ",")) == nil {
 		return "", fmt.Errorf("%w: file ids", ErrMachineInboxInvalid)
 	}
 	var response TunnelMutation
 	body := map[string]any{"file_ids": fileIDs, "access_mode": strings.ToLower(accessMode), "expires_at": expiresAt.UTC()}
+	if len(allowed) > 0 {
+		body["allowed_emails"] = allowed
+	}
 	if err := c.doRequestMeta(ctx, http.MethodPost, machineInboxPath(machineID)+"/share", body, &response, http.Header{"Idempotency-Key": {"operation_" + uuid.NewString()}}, true, nil); err != nil {
 		return "", err
 	}

@@ -202,7 +202,7 @@ class ShareLink {
   final String url;
   final DateTime? expiresAt;
 
-  /// Who can open it, as a tunnel's row has it: `me`, `anyone`, `team` or `rules`.
+  /// Who can open it, as a tunnel's row has it: `me`, `people`, `anyone`, `team` or `rules`.
   final String access;
 }
 

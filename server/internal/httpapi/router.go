@@ -722,7 +722,7 @@ func NewRouter(opts Options) http.Handler {
 			}
 			if opts.Inbox != nil {
 				if opts.TunnelLeases != nil {
-					mux.Handle("POST /v1/machines/{machine_id}/inbox/share", userMachineAuthAny([]string{"tunnels:write", "inbox:share"}, requireCSRF(opts.Auth, userMachineInboxShare(opts.Machines, opts.Inbox, opts.TunnelLeases, opts.Config.Tunnel.SharedFileMaxBytes))))
+					mux.Handle("POST /v1/machines/{machine_id}/inbox/share", userMachineAuthAny([]string{"tunnels:write", "inbox:share"}, requireCSRF(opts.Auth, userMachineInboxShare(opts.Machines, opts.Inbox, opts.TunnelLeases, viewerPolicies(opts.BrowserAccess), opts.Config.Tunnel.SharedFileMaxBytes))))
 				}
 			}
 			mux.Handle("GET /v1/machines/{machine_id}/maintenance-approvals", userMachineAuth("machines:read", userMachineMaintenanceApprovalsList(opts.Machines)))

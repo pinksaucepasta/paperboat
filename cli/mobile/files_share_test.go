@@ -74,14 +74,14 @@ func TestSendFilesToShareEndsInOneLinkAndRetriesOnlyTheLink(t *testing.T) {
 		uploads.Add(1)
 		return []string{"/home/a/Paperboat Inbox/photo (2).jpg"}, nil
 	})
-	id := transferID(t)(c.SendFilesToShare("mch_1", fmt.Sprintf(`[{"fd":%d,"name":"photo.jpg","size":5}]`, detachedFD(t, "photo.jpg", "hello")), "private", 24))
+	id := transferID(t)(c.SendFilesToShare("mch_1", fmt.Sprintf(`[{"fd":%d,"name":"photo.jpg","size":5}]`, detachedFD(t, "photo.jpg", "hello")), "private", "ana@example.test, *@company.test", 24))
 	marker := filepath.Join(c.unfinishedDir(), id)
 
 	failed := waitTransfer(t, &p.eventPlatform, "failed")
 	if text, _ := failed["message"].(string); !strings.HasPrefix(text, "The files arrived, but there is no link yet. ") || failed["share"] != true || failed["linkMade"] != nil {
 		t.Fatalf("a refused link = %v", failed)
 	}
-	if body := asked.Load().(string); !strings.Contains(body, `"0123456789abcdef"`) || strings.Contains(body, "fedcba9876543210") || !strings.Contains(body, `"private"`) {
+	if body := asked.Load().(string); !strings.Contains(body, `"0123456789abcdef"`) || strings.Contains(body, "fedcba9876543210") || !strings.Contains(body, `"private"`) || !strings.Contains(body, `"allowed_emails":["ana@example.test","*@company.test"]`) {
 		t.Fatalf("the link was asked for %s, want the file under the name the machine gave it", body)
 	}
 	idle(t, c, id)
@@ -97,7 +97,7 @@ func TestSendFilesToShareEndsInOneLinkAndRetriesOnlyTheLink(t *testing.T) {
 	}
 
 	call(t, c, "files.retry", `{"transferId":"`+id+`","accessMode":"public","lifetimeHours":8}`)
-	if made := waitTransfer(t, &p.eventPlatform, "failed"); made["linkMade"] != true || !strings.Contains(asked.Load().(string), `"public"`) {
+	if made := waitTransfer(t, &p.eventPlatform, "failed"); made["linkMade"] != true || !strings.Contains(asked.Load().(string), `"public"`) || strings.Contains(asked.Load().(string), "allowed_emails") {
 		t.Fatalf("a made link that is not ready = %v, asked %s", made, asked.Load())
 	}
 	idle(t, c, id)
@@ -113,9 +113,13 @@ func TestSendFilesToShareEndsInOneLinkAndRetriesOnlyTheLink(t *testing.T) {
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatalf("a finished share still counts as unfinished: %v", err)
 	}
+	fd := detachedFD(t, "a.txt", "a")
+	if _, err := c.SendFilesToShare("mch_1", fmt.Sprintf(`[{"fd":%d,"name":"a.txt","size":1}]`, fd), "private", "ana@example.test bob", 8); err == nil || !strings.Contains(err.Error(), "bob isn't an email") {
+		t.Errorf("a list with bob = %v", err)
+	}
 	for _, bad := range []string{"everyone", ""} {
 		fd := detachedFD(t, "a.txt", "a")
-		if _, err := c.SendFilesToShare("mch_1", fmt.Sprintf(`[{"fd":%d,"name":"a.txt","size":1}]`, fd), bad, 8); err == nil || fdOpen(fd) {
+		if _, err := c.SendFilesToShare("mch_1", fmt.Sprintf(`[{"fd":%d,"name":"a.txt","size":1}]`, fd), bad, "", 8); err == nil || fdOpen(fd) {
 			t.Errorf("a share for %q was taken (%v) or its file kept open", bad, err)
 		}
 	}
@@ -148,7 +152,7 @@ func TestSendFilesToShareRefusesTooMuchBeforeSending(t *testing.T) {
 		_, _ = io.WriteString(w, `{"data":{"version":"1","machines_url":"https://console.example.test/machines","shared_file_max_bytes":2097152}}`)
 	})
 	fd := detachedFD(t, "a.txt", "hello")
-	_, err := c.SendFilesToShare("mch_1", fmt.Sprintf(`[{"fd":%d,"name":"a.txt","size":-1},{"name":"photos","folder":[{"path":"b","uri":""},{"path":"b/c.jpg","uri":"content://c","size":2097148}]}]`, fd), "private", 24)
+	_, err := c.SendFilesToShare("mch_1", fmt.Sprintf(`[{"fd":%d,"name":"a.txt","size":-1},{"name":"photos","folder":[{"path":"b","uri":""},{"path":"b/c.jpg","uri":"content://c","size":2097148}]}]`, fd), "private", "", 24)
 	if err == nil || !strings.Contains(err.Error(), "file_too_large") || !strings.Contains(err.Error(), "Up to 2 MB can be shared as one link.") {
 		t.Fatalf("too large = %v", err)
 	}

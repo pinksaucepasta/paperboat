@@ -176,7 +176,7 @@ func shareAs(t *testing.T, client *auth.ClientPrincipal, machines inboxAuthority
 	request := shareHTTP(t, validInboxFile, shareBody(8), "key-1")
 	request = request.WithContext(context.WithValue(request.Context(), authContextKey{}, principal{User: auth.User{ID: "user_1", Role: auth.Role("user")}, Client: client}))
 	recorder := httptest.NewRecorder()
-	userMachineInboxShare(machines, inbox, leases, 1<<20).ServeHTTP(recorder, request)
+	userMachineInboxShare(machines, inbox, leases, nil, 1<<20).ServeHTTP(recorder, request)
 	return recorder, leases
 }
 

@@ -59063,6 +59063,15 @@
                   "expires_at": {
                     "type": "string",
                     "format": "date-time"
+                  },
+                  "allowed_emails": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "description": "Who can open a private link besides its owner, after signing in with a verified email: addresses and *@domain entries, as in the tunnel's viewer policy. Only with access_mode private, and only from a signed-in person (403 viewer_policy_needs_person).",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 254
+                    }
                   }
                 }
               }

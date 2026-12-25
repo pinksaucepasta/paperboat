@@ -43,6 +43,14 @@ func viewerPolicyActor(w http.ResponseWriter, r *http.Request) (string, bool) {
 	return p.User.ID, true
 }
 
+// viewerPolicies is what saves viewer policies, or nil on a server without browser access.
+func viewerPolicies(h *BrowserAccessHandlers) viewerPolicySetter {
+	if h == nil || h.Access == nil {
+		return nil
+	}
+	return h.Access
+}
+
 func browserViewerPolicyError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case err == browseraccess.ErrInvalid:

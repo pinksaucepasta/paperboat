@@ -136,12 +136,14 @@ class FilesModel extends ChangeNotifier {
     String machineId,
     List<LocalFile> files, {
     required String accessMode,
+    String? people,
     required int lifetimeHours,
   }) async {
     final id = await _core.filesSend(
       machineId,
       files,
       accessMode: accessMode,
+      people: people,
       lifetimeHours: lifetimeHours,
     );
     _started(id, files, machineId: machineId);
@@ -482,12 +484,14 @@ class FilesModel extends ChangeNotifier {
     String machineId,
     List<RemoteFile> files, {
     required String accessMode,
+    String? people,
     required int lifetimeHours,
   }) => _core.machineInboxShare(
     machineId,
     [for (final f in files) f.id],
     bytes: files.fold(0, (sum, f) => f.size > 0 ? sum + f.size : sum),
     accessMode: accessMode,
+    people: people,
     lifetimeHours: lifetimeHours,
   );
 
@@ -519,10 +523,16 @@ class FilesModel extends ChangeNotifier {
   }
 
   Future<void> cancel(String id) => _core.filesCancel(id);
-  Future<void> retry(String id, {String? accessMode, int? lifetimeHours}) =>
+  Future<void> retry(
+    String id, {
+    String? accessMode,
+    String? people,
+    int? lifetimeHours,
+  }) =>
       _core.filesRetry(
         id,
         accessMode: accessMode,
+        people: people,
         lifetimeHours: lifetimeHours,
       );
   Future<void> open(String id) => _core.inboxOpen(id);

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -11,10 +12,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/browseraccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/inboxdispatch"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/viewerallow"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -24,12 +27,15 @@ const sizesAtOnce = 8
 // userMachineInboxShare shares 1 to 100 files and folders of a machine's Inbox as one temporary tunnel: the machine
 // serves them itself at the tunnel's address (target scheme "file", address their ids joined by commas), so the server
 // never carries their bytes. It needs both the Inbox authority (404 otherwise, as the listing) and the tunnel authority
-// of POST /v1/tunnels, and answers like it. All together must be at most maxBytes: the machine answers sizes, not names.
-func userMachineInboxShare(machines inboxAuthority, inbox InboxAPI, leases TunnelLeaseAPI, maxBytes int64) http.HandlerFunc {
+// of POST /v1/tunnels, and answers like it. allowed_emails lets these people open a private link after signing in, saved
+// with it so that every client, also the app with its narrow scope, sets it in one request. All together must be at most maxBytes: the machine answers sizes, not names.
+func userMachineInboxShare(machines inboxAuthority, inbox InboxAPI, leases TunnelLeaseAPI, viewers viewerPolicySetter, maxBytes int64) http.HandlerFunc {
 	type request struct {
 		FileIDs    []string   `json:"file_ids"`
 		AccessMode string     `json:"access_mode"`
 		ExpiresAt  *time.Time `json:"expires_at"`
+		// AllowedEmails is a viewer policy's: addresses and "*@domain".
+		AllowedEmails []string `json:"allowed_emails"`
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		raw, ok := readTunnelRequestBody(w, r)
@@ -49,6 +55,18 @@ func userMachineInboxShare(machines inboxAuthority, inbox InboxAPI, leases Tunne
 		if body.ExpiresAt == nil {
 			writeTunnelError(w, r, fmt.Errorf("%w: expires_at is required", tunnellease.ErrInvalidInput))
 			return
+		}
+		viewer := ""
+		if len(body.AllowedEmails) > 0 {
+			allowed, err := viewerallow.Canonical(body.AllowedEmails)
+			if err != nil || body.AccessMode != "private" || viewers == nil {
+				writeTunnelError(w, r, fmt.Errorf("%w: allowed_emails takes 1 to %d email addresses or *@domain entries, with access_mode private", tunnellease.ErrInvalidInput, viewerallow.MaxEntries))
+				return
+			}
+			body.AllowedEmails = allowed
+			if viewer, ok = viewerPolicyActor(w, r); !ok { // as on the policy's own route: only a person lets people in
+				return
+			}
 		}
 		address := strings.Join(body.FileIDs, ",")
 		ids := connectorprotocol.SharedFileIDs(address)
@@ -86,8 +104,24 @@ func userMachineInboxShare(machines inboxAuthority, inbox InboxAPI, leases Tunne
 			writeTunnelError(w, r, err)
 			return
 		}
+		if viewer != "" {
+			// The link is private, so until this is saved only its owner can open it. A replay finds the list it saved.
+			_, err := viewers.SetViewerPolicy(r.Context(), browseraccess.SetViewerPolicyRequest{
+				ActorAccountID: viewer, ResourceKind: "tunnel", ResourceID: result.Tunnel.ID,
+				Audience: browseraccess.AudienceSpecificEmails, AllowedEmails: body.AllowedEmails,
+			})
+			if err != nil && !(result.Replayed && errors.Is(err, browseraccess.ErrPolicyConflict)) {
+				browserViewerPolicyError(w, r, err)
+				return
+			}
+		}
 		writeLeaseCreateResult(w, result)
 	}
+}
+
+// viewerPolicySetter saves who can open a tunnel in a browser (browseraccess.Service).
+type viewerPolicySetter interface {
+	SetViewerPolicy(context.Context, browseraccess.SetViewerPolicyRequest) (browseraccess.ViewerPolicy, error)
 }
 
 // sharedSize is how large the files and folders are together. One that is not in the Inbox fails them all.

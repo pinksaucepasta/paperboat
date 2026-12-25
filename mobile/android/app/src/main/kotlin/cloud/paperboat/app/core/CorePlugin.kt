@@ -192,7 +192,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                 "files.send" -> (args["machineId"] as String).let { machine ->
                     val files = picked.detach(args["files"] as List<*>)
                     val access = args["accessMode"] as? String
-                    parse(if (access != null) core().sendFilesToShare(machine, files, access, (args["lifetimeHours"] as Number).toLong()) else core().sendFiles(machine, files))
+                    parse(if (access != null) core().sendFilesToShare(machine, files, access, args["people"] as? String ?: "", (args["lifetimeHours"] as Number).toLong()) else core().sendFiles(machine, files))
                 }
                 "files.sendLater" -> parse(core().sendFilesLater(JSONArray(args["machineIds"] as List<*>).toString(), picked.detach(args["files"] as List<*>)))
                 "files.sendToPhone" -> parse(core().sendFilesToPhone(args["appId"] as String, picked.detach(args["files"] as List<*>)))
