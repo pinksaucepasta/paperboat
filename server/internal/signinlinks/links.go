@@ -41,7 +41,7 @@ type Link struct {
 	Kind, Email  string
 	UserID       string // Reset and Admin: whose
 	InvitationID string // Invitation: into a team; empty: to the server only
-	Mailed       bool   // it went to Email, so whoever has it has the address
+	Mailed       bool   // it proves the address: it went to Email, or the server's admin made it for Email and hands it over
 	CreatedBy    string
 	ExpiresAt    time.Time
 	// ConfirmEmail: the account that using the link makes, and the hash of the cookie of the browser that asked.

@@ -351,6 +351,10 @@ func (s *Service) Invite(ctx context.Context, admin, email, team, role string) (
 			if err != nil {
 				return err
 			}
+			// Without mail too, the address counts as confirmed: the server's admin typed it. A team's own admin has no such word.
+			if _, err = tx.Exec(ctx, `UPDATE sign_in_links SET mailed=true WHERE kind=$1 AND invitation_id=$2`, signinlinks.Invitation, invitation.InvitationID); err != nil {
+				return err
+			}
 			out.URL, out.ExpiresAt = invitation.URL, invitation.ExpiresAt
 			return adminEventTx(ctx, tx, admin, "user.invited", "team", team)
 		}
@@ -368,7 +372,7 @@ func (s *Service) Invite(ctx context.Context, admin, email, team, role string) (
 		if taken {
 			return ErrAccountExists
 		}
-		token, err := signinlinks.CreateTx(ctx, tx, signinlinks.Link{Kind: signinlinks.Invitation, Email: email, Mailed: out.Mailed, CreatedBy: admin, ExpiresAt: out.ExpiresAt})
+		token, err := signinlinks.CreateTx(ctx, tx, signinlinks.Link{Kind: signinlinks.Invitation, Email: email, Mailed: true, CreatedBy: admin, ExpiresAt: out.ExpiresAt})
 		if err != nil {
 			return err
 		}

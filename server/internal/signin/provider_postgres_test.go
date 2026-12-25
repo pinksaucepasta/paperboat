@@ -426,6 +426,9 @@ func TestAnAdminInvitesIntoATeam(t *testing.T) {
 	if err != nil || used.JoinedTeam == nil || used.JoinedTeam.ID != team {
 		t.Fatalf("%+v %v", used, err)
 	}
+	if n := s.count(t, `SELECT count(*) FROM paperboat.users WHERE id=$1 AND email_verified`, used.Session.UserID); n != 1 {
+		t.Fatal("the server's admin named the address, so it counts as confirmed")
+	}
 }
 
 func TestAnUnconfirmedAddressMakesAndTellsNothing(t *testing.T) {

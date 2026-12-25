@@ -84,7 +84,7 @@ func (s *Service) set(t *testing.T, change func(*signinrules.Rules)) {
 
 func address(name string) string { return name + "-" + uuid.NewString()[:8] + "@example.test" }
 
-// account makes a person with a password through an invitation of the server's admin.
+// account makes a person with a password whose address nobody confirmed, as a team's own invitation without mail does.
 func (s *Service) account(t *testing.T, ctx context.Context) (id, email string) {
 	t.Helper()
 	email = address("person")
@@ -95,6 +95,12 @@ func (s *Service) account(t *testing.T, ctx context.Context) (id, email string) 
 	used, err := s.UseLink(ctx, LinkUse{Token: token(t, out.URL), Name: "Lisa", Password: testPassword})
 	if err != nil || used.State != StateSignedIn {
 		t.Fatalf("use the invitation: %+v %v", used, err)
+	}
+	if n := s.count(t, `SELECT count(*) FROM paperboat.users WHERE id=$1 AND email_verified`, used.Session.UserID); n != 1 {
+		t.Fatal("an invitation of the server's admin confirms the address, without mail too")
+	}
+	if _, err = s.Store.Pool().Exec(ctx, `UPDATE paperboat.users SET email_verified=false WHERE id=$1`, used.Session.UserID); err != nil {
+		t.Fatal(err)
 	}
 	return used.Session.UserID, email
 }
