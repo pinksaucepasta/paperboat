@@ -60,6 +60,10 @@ func platformInstallCommand() *cobra.Command {
 			if len(warnings) > 0 {
 				result["warnings"] = warnings
 			}
+			if said := installDependenciesOf(ctx).gitSSH(ctx); said != "" {
+				result["git_for_windows"] = said
+				fmt.Fprintln(c.ErrOrStderr(), said)
+			}
 			awaiting := installDependenciesOf(c.Context()).awaitingEnrollment(c.Context())
 			skill := installDependenciesOf(ctx).agentSkill(ctx, installed)
 			if len(skill) > 0 {

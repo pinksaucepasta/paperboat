@@ -101,7 +101,7 @@ func actionSSHDoctor(command *cobra.Command, args []string) error {
 	if closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
 		return fmt.Errorf("close managed SSH readiness probe: %w", closeErr)
 	}
-	gitAdvice := sshDoctorGitAdvice()
+	gitAdvice := thisComputersGit(command.Context()).advice()
 	if jsonOutput, _ := command.Flags().GetBool("json"); jsonOutput {
 		result := map[string]any{"openssh": map[string]any{"version": capabilities.Version, "ready": true}, "local_configuration": "ready", "managed_agent": "ready", "machine": map[string]any{"id": machine.ID, "alias": machine.Alias}, "transport": "ready", "target": map[string]any{"state": "ready", "port": target.Port}, "host_identity": keys.Fingerprint, "managed_keys": "reconciled"}
 		if gitAdvice != "" {

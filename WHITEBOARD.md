@@ -413,12 +413,11 @@ paths per feature. Not for launch (user, 2026-10-21).
 
 Today recordings are asciicast v2 segments, `pb recordings export` writes v2, and the console replays with the same
 wterm + Ghostty renderer as live sessions (seek, 1–8× speed; the CLI also has `--idle-limit`). Decision: keep v2 and our
-own player for launch (v2 is what most tools read; one renderer keeps replay identical to live). Later, in order:
-idle limit in the console player; markers and keyboard shortcuts in our player; optional
+own player for launch (v2 is what most tools read; one renderer keeps replay identical to live). Later: optional
 `pb recordings export --format v3` (asciicast v3: relative intervals, marker/exit events, header term metadata) with v2
 staying the default. Not planned: switching to asciinema-player (it brings a second terminal emulator).
 
-- Socket-based agent that Git-for-Windows ssh can reach (after launch): the managed agent is a Windows named pipe, which MSYS OpenSSH cannot use; until then Git runs through `git config --global core.sshCommand C:/Windows/System32/OpenSSH/ssh.exe` (pb ssh doctor prints it).
+- Socket-based agent that Git-for-Windows ssh can reach (after launch): the managed agent is a Windows named pipe, which MSYS OpenSSH cannot use; until then `pb install` points Git at the built-in OpenSSH (`core.sshCommand`).
 
 ### Remote desktop beta — deferred former Task 38
 
