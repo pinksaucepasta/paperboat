@@ -44,12 +44,17 @@ try {
     const heights = await page
       .locator("tr")
       .evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height))
-    // A 44px cell, and up to a pixel of the line between rows.
+    // A 44px cell, and up to a pixel of the line between rows; on a phone 56px, with the size under the name.
+    const [low, high] = width < 640 ? [56, 56] : [44, 45]
     pass(
-      `${view}: every row is one line`,
-      heights.length > 0 && heights.every((height) => height >= 44 && height <= 45),
+      `${view}: every row has the same height`,
+      heights.length > 0 && heights.every((height) => height >= low && height <= high),
       heights.join(" | "),
     )
+    if (width < 640) {
+      const get = await page.getByRole("link", { name: /^Download (?!all$)/ }).first().boundingBox()
+      pass(`${view}: a file's download icon is a full touch target`, get.width >= 44 && get.height >= 44)
+    }
     const all = page.getByRole("link", { name: "Download all", exact: true })
     const box = (await all.isVisible()) && (await all.boundingBox())
     pass(`${view}: Download all is visible`, Boolean(box) && box.x >= 0 && box.x + box.width <= width)

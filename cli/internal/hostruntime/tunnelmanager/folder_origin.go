@@ -252,6 +252,7 @@ type folderEntry struct {
 	Folder          bool
 }
 
+// The download icon is the console's (Phosphor DownloadSimple).
 // folderTemplate needs no script, font or image. Its header is the blue of Paperboat's other visitor pages (errorpage).
 var folderTemplate = template.Must(template.New("folder").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -279,16 +280,35 @@ tr:hover td{background:var(--hover)}
 .size{width:88px;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
 .get{width:88px;text-align:right}
 .get a{color:var(--muted);text-decoration:underline;text-underline-offset:3px}
+.get svg{display:none;width:20px;height:20px;fill:currentColor}
 .note{color:var(--muted)}
+/* A phone: the size goes under the name, which gets the width. Download is its icon. The name's link fills the row up to it. */
+@media(max-width:639px){
+table,tbody{display:block}
+tr{display:grid;grid-template:"icon name get" "icon size get"/36px minmax(0,1fr) auto;align-content:center;align-items:center;position:relative;height:56px;border-bottom:1px solid var(--line)}
+tr:hover{background:var(--hover)}
+td,.size,.get{width:auto;height:auto;border:0}
+.icon{grid-area:icon}
+.name{grid-area:name}
+.name a{line-height:20px}
+.name a::before{content:"";position:absolute;inset:0 44px 0 0}
+.size{grid-area:size;text-align:left;font-size:12px;line-height:16px}
+.size:empty{display:none}
+.get{grid-area:get;padding:0}
+.get a{position:relative;display:flex;align-items:center;justify-content:center;width:44px;height:55px}
+.get span{display:none}
+.get svg{display:block}
+}
 </style></head><body>
 <div class="brand" role="img" aria-label="Paperboat">` + errorpage.Brand + `</div>
 <main>
 <div class="head"><h1 title="{{.Name}}">{{.Name}}</h1><a class="button" href="./?zip">Download all</a></div>
 <table><tbody>
 {{if .Up}}<tr><td class="icon">{{template "folder-icon"}}</td><td class="name"><a href="../">Back</a></td><td class="size"></td><td class="get"></td></tr>
-{{end}}{{range .Entries}}<tr><td class="icon">{{if .Folder}}{{template "folder-icon"}}{{else}}<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4 2h6l4 4v10H4zM10 2v4h4"/></svg>{{end}}</td><td class="name"><a href="{{.URL}}" title="{{.Name}}">{{.Name}}</a></td><td class="size">{{.Size}}</td><td class="get">{{if not .Folder}}<a href="{{.URL}}" download="{{.Name}}" aria-label="Download {{.Name}}">Download</a>{{end}}</td></tr>
+{{end}}{{range .Entries}}<tr><td class="icon">{{if .Folder}}{{template "folder-icon"}}{{else}}<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4 2h6l4 4v10H4zM10 2v4h4"/></svg>{{end}}</td><td class="name"><a href="{{.URL}}" title="{{.Name}}">{{.Name}}</a></td><td class="size">{{.Size}}</td><td class="get">{{if not .Folder}}<a href="{{.URL}}" download="{{.Name}}" aria-label="Download {{.Name}}"><span>Download</span>{{template "download-icon"}}</a>{{end}}</td></tr>
 {{end}}</tbody></table>
 {{if not .Entries}}<p class="note">This folder is empty.</p>{{end}}
 {{if .More}}<p class="note">Only the first {{.Shown}} are shown. Download all has everything.</p>{{end}}
 </main></body></html>
-{{define "folder-icon"}}<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 4h5l2 2h7v9H2z"/></svg>{{end}}`))
+{{define "folder-icon"}}<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 4h5l2 2h7v9H2z"/></svg>{{end}}
+{{define "download-icon"}}<svg viewBox="0 0 256 256" aria-hidden="true"><path d="M224,144v64a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V144a8,8,0,0,1,16,0v56H208V144a8,8,0,0,1,16,0Zm-101.66,5.66a8,8,0,0,0,11.32,0l40-40a8,8,0,0,0-11.32-11.32L136,124.69V32a8,8,0,0,0-16,0v92.69L93.66,98.34a8,8,0,0,0-11.32,11.32Z"/></svg>{{end}}`))
