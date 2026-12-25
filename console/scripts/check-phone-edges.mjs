@@ -464,6 +464,7 @@ try {
         )
         await page.getByRole("option", { name: /Pixel 6a/ }).click()
         if (shots) await page.screenshot({ caret: "initial", path: `${shots}/send-inbox-file-${tag}.png` })
+        await page.keyboard.press("Escape") // the picker stays open; on a phone it lies over Send
         await sendTo.getByRole("button", { name: "Send", exact: true }).click()
         await sendTo
           .getByText("apple has 1 file for Pixel 6a. Open Paperboat there to get it. apple must be on at that time.")
