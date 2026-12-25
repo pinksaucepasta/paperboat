@@ -656,7 +656,7 @@ func (s *Service) Create(ctx context.Context, in RequestInput) (Request, error) 
 			}
 			in.ExpiresAt = now.Add(storedfiles.Lifetime)
 			if r.holder != "" {
-				in.ExpiresAt = now.Add(time.Duration(s.transfer.RetentionSeconds) * time.Second) // as long as a machine keeps files
+				in.ExpiresAt = now.Add(s.transfer.Retention) // as long as a machine keeps files
 			} else if _, err := storedfiles.PartKey(*storedPrefix, in.RequestID, 0); err != nil {
 				return ErrInvalid
 			}
