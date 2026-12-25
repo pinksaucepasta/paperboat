@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/models.dart';
 import '../../state/app_models.dart';
+import '../format.dart';
 import '../machine_actions.dart';
 import '../machine_picker.dart';
 
