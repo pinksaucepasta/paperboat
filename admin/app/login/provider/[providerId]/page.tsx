@@ -1,5 +1,5 @@
 import { Suspense } from "react"
-import { ProviderReturn } from "@/components/sign-in-links"
+import { ProviderReturn } from "@/components/arrivals"
 
 export const metadata = { title: "Signing in", referrer: "no-referrer" as const }
 

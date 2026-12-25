@@ -9,6 +9,7 @@ import type { DialogControl } from "@/components/row-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useDebounced } from "@/hooks/use-debounced"
 import { operatorAction, type ApiError, type Schemas } from "@/lib/api"
+import { idempotencyKey } from "@/lib/request"
 import { count } from "@/lib/format"
 
 export type Mail = Schemas["OperatorNotice"]
@@ -92,7 +93,7 @@ export function MailDialog({ children, ...control }: { children: React.ReactNode
       operatorAction<Mail>(
         "POST",
         "/v1/admin/notices",
-        { target: "notices", key: crypto.randomUUID() },
+        { target: "notices", key: idempotencyKey() },
         { ...(JSON.parse(settled) as object), dry_run: true },
       ),
   })

@@ -1,8 +1,8 @@
 "use client"
 
 import { queryOptions } from "@tanstack/react-query"
-import { api, ApiError, checked, send, type Schemas } from "@/lib/api"
-import { traceFrom } from "@/lib/error-reference"
+import { api, checked, send, unavailable, type Schemas } from "@/lib/api"
+import { readAnswer, refusal } from "@/lib/request"
 import type { ReplaySource } from "@/lib/recordings-replay"
 import { recordingVault, type Recording } from "@/lib/recordings"
 
@@ -116,19 +116,8 @@ async function openShare(share: string, how: Schemas["RecordingShareOpen"]): Pro
     ...write("POST", how),
     cache: "no-store",
   })
-  const body = (await response.json().catch(() => null)) as {
-    data?: SharedRecording
-    error?: { code?: string; message?: string; support_reference?: string; request_id?: string }
-  } | null
-  if (!response.ok || !body?.data)
-    throw new ApiError(
-      response.status,
-      body?.error?.code ?? "unavailable",
-      body?.error?.message ?? "Paperboat is temporarily unavailable.",
-      undefined,
-      undefined,
-      traceFrom(response, body?.error),
-    )
+  const body = await readAnswer<SharedRecording>(response)
+  if (!response.ok || !body?.data) throw refusal(response, body?.error, unavailable)
   return checked("POST", at, body.data, response)
 }
 

@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { clientConfigQuery, meQuery, useApiQuery, useMachines, useWorkspace, type Machine } from "@/lib/api"
 import { newSubdomainQuery, wellFormedSubdomain } from "@/lib/tunnels"
-import { useSettled } from "@/lib/use-settled"
+import { useDebounced } from "@/hooks/use-debounced"
 import { usableDomains, workspaceDomainsQuery, type WorkspaceDomain } from "@/lib/workspace-domains"
 import { Choice } from "@/components/choice"
 import { AddressInput, hostnameOf, type Address } from "@/components/domains/hostname-input"
@@ -146,7 +146,7 @@ function useAddress(
   const workspace = useWorkspace()?.id ?? ""
   const own = web ? domain || (ours ? "" : (usableDomains(domains)[0] ?? "")) : ""
   const subdomain = web && !own && !fixed ? name : ""
-  const settled = useSettled(subdomain)
+  const settled = useDebounced(subdomain, 400)
   const wellFormed = wellFormedSubdomain(subdomain)
   const check = useQuery({
     ...newSubdomainQuery(workspace, settled),

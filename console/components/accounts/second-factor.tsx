@@ -3,7 +3,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { accountCall, type FactorSetup, type RecoveryCodes as Codes } from "@/lib/accounts"
-import { Failed } from "@/components/accounts/parts"
+import { Failed } from "@/components/error-reference"
 import { AuthenticatorCode } from "@/components/authenticator-code"
 import { CodeField } from "@/components/code-field"
 import { RecoveryCodes } from "@/components/recovery-codes"

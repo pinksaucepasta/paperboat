@@ -8,6 +8,7 @@ import { Panel } from "@/components/page"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { operatorAction, useApiQuery, useCan, type Data } from "@/lib/api"
+import { idempotencyKey } from "@/lib/request"
 import { count } from "@/lib/format"
 
 const row = "flex min-h-14 items-center gap-3 border-b border-divider py-2 text-sm"
@@ -128,7 +129,7 @@ function Retry({
 }) {
   const client = useQueryClient()
   const retry = useMutation({
-    mutationFn: () => operatorAction("POST", path, { target: id, key: crypto.randomUUID() }),
+    mutationFn: () => operatorAction("POST", path, { target: id, key: idempotencyKey() }),
     onSuccess: () => client.invalidateQueries(),
     onError: errorToastOf,
   })

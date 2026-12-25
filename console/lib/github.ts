@@ -1,7 +1,7 @@
 "use client"
 
 import { queryOptions, useMutation } from "@tanstack/react-query"
-import { traceFrom } from "@/lib/error-reference"
+import { readAnswer, refusal } from "@/lib/request"
 import { api, ApiError, checked, send, type Data, type Schemas } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 
@@ -140,20 +140,9 @@ async function exchangeCode(code: string, state: string) {
     headers: { ...json, accept: "application/json" },
     body: JSON.stringify({ code, state }),
   })
-  const body = (await response.json().catch(() => null)) as {
-    data?: GitHubConnection
-    error?: { code?: string; message?: string; support_reference?: string; request_id?: string }
-  } | null
-  if (!response.ok || !body?.data) {
-    throw new ApiError(
-      response.status,
-      body?.error?.code ?? "provider_unavailable",
-      body?.error?.message ?? "GitHub is unavailable.",
-      undefined,
-      undefined,
-      traceFrom(response, body?.error),
-    )
-  }
+  const body = await readAnswer<GitHubConnection>(response)
+  if (!response.ok || !body?.data)
+    throw refusal(response, body?.error, { code: "provider_unavailable", message: "GitHub is unavailable." })
   return checked("POST", "github/oauth/callback", body.data, response)
 }
 

@@ -58,23 +58,36 @@ import { StatusDot } from "@/components/status-dot"
 import type { PublishDraft } from "@/components/services/publish-dialog"
 import { useSignOut } from "@/components/sign-out"
 import { canHostTerminal, openNewTerminal } from "@/components/terminal/new-terminal"
+import { orReload } from "@/lib/load-later"
 import { Time } from "@/components/time"
 import { Command, CommandGroup, CommandInput, CommandItem } from "@/components/command"
 
 // The windows the actions open are loaded with the first use of one, not with every page. `ssr: false` gives each its own
 // loading boundary: without one the whole page is hidden while it loads, and hiding resets it (ResetWhenHidden).
-const AddMachineWindow = dynamic(() => import("@/components/add-machine-dialog").then((m) => m.AddMachineWindow), {
-  ssr: false,
-})
-const NewTunnelDialog = dynamic(() => import("@/components/tunnels/new-tunnel").then((m) => m.NewTunnelDialog), {
-  ssr: false,
-})
-const PublishDialog = dynamic(() => import("@/components/services/publish-dialog").then((m) => m.PublishDialog), {
-  ssr: false,
-})
-const SendFilesDialog = dynamic(() => import("@/components/files/file-dialogs").then((m) => m.SendFilesDialog), {
-  ssr: false,
-})
+const AddMachineWindow = dynamic(
+  orReload(() => import("@/components/add-machine-dialog").then((m) => m.AddMachineWindow)),
+  {
+    ssr: false,
+  },
+)
+const NewTunnelDialog = dynamic(
+  orReload(() => import("@/components/tunnels/new-tunnel").then((m) => m.NewTunnelDialog)),
+  {
+    ssr: false,
+  },
+)
+const PublishDialog = dynamic(
+  orReload(() => import("@/components/services/publish-dialog").then((m) => m.PublishDialog)),
+  {
+    ssr: false,
+  },
+)
+const SendFilesDialog = dynamic(
+  orReload(() => import("@/components/files/file-dialogs").then((m) => m.SendFilesDialog)),
+  {
+    ssr: false,
+  },
+)
 
 /** What each type of result is called, in the order the groups are listed. */
 const types: Record<SearchType, { title: string; icon: Icon }> = {
