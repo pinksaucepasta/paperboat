@@ -3966,6 +3966,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/team-inbox/holders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List machines that can hold files for an offline machine
+         * @description Same authorization as POST /v1/team-inbox/requests. The machines that are online, receive files from the sender, are signed in to pb by somebody who may send files to the destination, and that the workspace's policy (hold_files) lets hold files. Empty when the destination takes files now.
+         */
+        get: operations["list_team_inbox_holders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/team-inbox/requests": {
         parameters: {
             query?: never;
@@ -4063,6 +4083,50 @@ export interface paths {
         put?: never;
         /** Record hash-verified atomic receipt and enqueue opted-in email */
         post: operations["complete_team_inbox_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team-inbox/requests/{request_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take back files that wait
+         * @description The sender's stored send ends and its sealed files are deleted from storage or from the machine that holds them. Files that arrived stay.
+         */
+        post: operations["cancel_team_inbox_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team-inbox/requests/{request_id}/held/descriptor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move a held send's sealed files
+         * @description Mints the upload of the sealed files of a send that a machine holds: the sender's to that machine or, with holder_machine_id, from that machine to the destination, for the person signed in to pb on it. That needs the send approved and still allowed, the destination online, and that person's right to send files to it. Send one batch with session_id set to delivery_id. Neither machine puts the sealed files in its Inbox.
+         */
+        post: operations["create_held_files_descriptor"];
         delete?: never;
         options?: never;
         head?: never;
@@ -15926,6 +15990,8 @@ export interface components {
             rules?: string[];
             guardrail?: string;
             key_delivered?: boolean;
+            /** @description For an allowed files action on a team's machine: which machines may hold files while it is offline (the policy's hold_files). Absent otherwise. */
+            hold_files?: string;
         };
         PolicyAccess: {
             subject: string;
@@ -16113,6 +16179,8 @@ export interface components {
             };
             /** @description The Ed25519 key that signed sealed_keys: the sending machine's identity. */
             writer_public?: string;
+            /** @description The machine that keeps the files while the destination is offline and no storage does (GET /v1/team-inbox/holders). Absent: the sending machine. */
+            holder_machine_id?: string;
         };
         SendPrepareResult: {
             request: components["schemas"]["TeamInboxRequest"];
@@ -16126,6 +16194,14 @@ export interface components {
         };
         TeamInboxRequest: {
             stored: boolean;
+            /** @description The machine that keeps a stored send's sealed files when no storage does. Absent otherwise. */
+            held_machine_id?: string;
+            held_machine_name?: string;
+            /**
+             * @description Why files a machine holds have not arrived: still on their way to it, not accepted, it is offline, nobody who may send files to the destination is signed in to pb on it, or the destination is offline. Absent when nothing is held or the send is over.
+             * @enum {string}
+             */
+            waiting?: "uploading" | "approval" | "holder_offline" | "holder_signed_out" | "destination_offline" | "delivering";
             stored_uploaded: boolean;
             request_id: string;
             team_id: string;
@@ -26862,6 +26938,8 @@ export interface operations {
             query: {
                 source_machine_id: string;
                 destination_machine_id: string;
+                /** @description The machine that would keep the files, as in POST /v1/team-inbox/requests. */
+                holder_machine_id?: string;
                 /** @description Selected Personal or canonical team workspace. Validated against the current authenticated account; selecting a team does not grant resource access. */
                 workspace?: string;
             };
@@ -26884,7 +26962,7 @@ export interface operations {
                             host_keys: {
                                 [key: string]: string;
                             };
-                            /** @description The recipient's team keeps the files in its bucket until they are accepted. */
+                            /** @description The files wait sealed until the machine can take them: in the workspace's storage, or on a machine that holds them. */
                             stored: boolean;
                         };
                     };
@@ -26892,6 +26970,50 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             403: components["responses"]["Error"];
+        };
+    };
+    list_team_inbox_holders: {
+        parameters: {
+            query: {
+                source_machine_id: string;
+                destination_machine_id: string;
+                /** @description Selected Personal or canonical team workspace. Validated against the current authenticated account; selecting a team does not grant resource access. */
+                workspace?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Machines. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            holders: {
+                                machine_id: string;
+                                name: string;
+                                /**
+                                 * @description Whose machine it is: the sender's own, the team's, or another member's.
+                                 * @enum {string}
+                                 */
+                                kind: "own" | "team" | "any";
+                            }[];
+                            /** @description Connected storage keeps the files, so no machine needs to. */
+                            stored: boolean;
+                            /** @description A machine could hold the files, but the policy does not allow it. */
+                            not_allowed: boolean;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     list_team_inbox_requests: {
@@ -26903,7 +27025,7 @@ export interface operations {
                 offset?: number;
                 /** @description Search text, at most 160 UTF-8 bytes; NUL is rejected. */
                 q?: string;
-                state?: "pending" | "approved" | "rejected" | "revoked" | "expired" | "completed";
+                state?: "pending" | "approved" | "rejected" | "revoked" | "expired" | "completed" | "consumed";
                 /** @description Exact owner identifier, at most 128 UTF-8 bytes; whitespace and NUL are rejected. */
                 owner?: string;
             };
@@ -26962,6 +27084,8 @@ export interface operations {
                     };
                     /** @description The Ed25519 key that signed sealed_keys: the sending machine's identity. */
                     writer_public?: string;
+                    /** @description The machine that keeps the files while the destination is offline and no storage does (GET /v1/team-inbox/holders). Absent: the sending machine. */
+                    holder_machine_id?: string;
                 };
             };
         };
@@ -27093,6 +27217,81 @@ export interface operations {
                 content?: never;
             };
             409: components["responses"]["Error"];
+        };
+    };
+    cancel_team_inbox_request: {
+        parameters: {
+            query?: {
+                /** @description Selected Personal or canonical team workspace. Validated against the current authenticated account; selecting a team does not grant resource access. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The ended request. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamInboxRequest"];
+                    };
+                };
+            };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    create_held_files_descriptor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    holder_machine_id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Upload descriptor for the sealed files. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            delivery_id: string;
+                            environment_id: string;
+                            /** Format: int64 */
+                            machine_generation: number;
+                            descriptor: components["schemas"]["FileTransfer"];
+                            /** @description The machine the upload goes to. */
+                            machine_id?: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     team_list: {

@@ -256,7 +256,9 @@ export function SendFilesDialog({
   const [picked, setPicked] = useShellState<string[]>("files/file-dialogs.tsx:picked")
   const context = phone?.id ?? machine?.id
   const fallback =
-    choose || inbox ? undefined : usable.find((entry) => (context ? entry.id === context : entry.kind === "machine" && entry.online))
+    choose || inbox
+      ? undefined
+      : usable.find((entry) => (context ? entry.id === context : entry.kind === "machine" && entry.online))
   const selected = picked ? usable.filter((entry) => picked.includes(entry.id)) : fallback ? [fallback] : []
   const ids = selected.map((entry) => entry.id)
   const phones = selected.filter((entry) => entry.kind === "phone")
