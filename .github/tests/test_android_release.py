@@ -41,6 +41,15 @@ class AndroidRelease(unittest.TestCase):
                 self.assertIn(f"{missing} is not set", result.stderr)
                 self.assertFalse(out.exists())
 
+    def test_a_release_is_built_with_the_default_local_access_domain(self):
+        step = next(s for s in self.jobs["android-apk"]["steps"] if s.get("uses", "").endswith("actions/android-apk"))
+        self.assertEqual(step["with"]["local-access-domain"], "${{ needs.release-authority.outputs.local_access_domain }}")
+        for domain in ("", "not a name", "nodots"):
+            result = subprocess.run([TOOL / "build-core.sh"], capture_output=True, text=True, timeout=30,
+                                    env={**os.environ, "PAPERBOAT_RELEASE": "2026.12.22.3", "PAPERBOAT_DEFAULT_LOCAL_ACCESS_DOMAIN": domain})
+            self.assertNotEqual(result.returncode, 0, domain)
+            self.assertIn("PAPERBOAT_DEFAULT_LOCAL_ACCESS_DOMAIN is required", result.stderr)
+
     def test_only_the_signing_job_reads_the_key(self):
         readers = {path.name + ":" + name for path in (ROOT / ".github/workflows").glob("*.yml")
                    for name, job in yaml.safe_load(path.read_text())["jobs"].items() if "PAPERBOAT_ANDROID_KEYSTORE" in str(job)}

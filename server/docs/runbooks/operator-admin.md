@@ -329,7 +329,8 @@ A new domain needs the two DNS records its panel shows, also when the server cou
 domain. Once they are there, computers and phones pick the domain up by themselves; nothing is installed again. Nobody can
 add a domain at or under one of these to a workspace, and one that a workspace has verified cannot be added here.
 
-A phone that signs in to a server of your own uses only the domains under that server's own registrable domain.
+A phone that signs in to a server of your own uses the domains under that server's own registrable domain and the one official
+servers share by default. It says so when the server uses another one.
 
 ## Backups
 
