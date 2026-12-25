@@ -604,10 +604,7 @@ func TestHoldFilesPolicyCountsForPhonesPostgres(t *testing.T) {
 	if may, err := f.service.mayHoldForApp(f.ctx, mate, f.machine); err != nil || !may {
 		t.Fatalf("by default a machine of the team holds = %v, %v", may, err)
 	}
-	if _, err := f.store.SQL().ExecContext(f.ctx, `DELETE FROM paperboat.workspace_policies WHERE team_id=$1`, f.teamOne); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.store.SQL().ExecContext(f.ctx, `INSERT INTO paperboat.workspace_policies(team_id,version,source,digest) VALUES($1,1,$2,'test')`, f.teamOne, `{"hold_files":"own","rules":[]}`); err != nil {
+	if _, err := f.store.SQL().ExecContext(f.ctx, `UPDATE paperboat.workspace_policies SET source=$2 WHERE team_id=$1`, f.teamOne, `{"hold_files":"own","rules":[]}`); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := f.service.PrepareInboxAppDelivery(f.ctx, mate, app, f.machine); !errors.Is(err, teaminbox.ErrHoldRefused) {

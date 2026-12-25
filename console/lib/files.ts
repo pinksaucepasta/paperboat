@@ -378,8 +378,9 @@ export function sendForLater(
   const done = upload.done.then(async (receipts) => {
     const { items } = await steps.list(from.id, workspace)
     for (const [index, file] of files.entries()) {
-      const name = receipts[index] ? inboxBasename(receipts[index]) : file.name
-      const item = items.find((entry) => entry.name === name)
+      // Never by the name it had here: an older file can have that, and would be sent and deleted.
+      const receipt = receipts[index]
+      const item = receipt ? items.find((entry) => entry.name === inboxBasename(receipt)) : undefined
       try {
         if (!item) throw new Error(`${file.name} reached ${from.alias} but isn’t in its Inbox. Send it from there.`)
         await steps.send(from, workspace, item, { ...to, remove: true }, () => undefined).done

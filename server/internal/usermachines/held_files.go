@@ -26,7 +26,7 @@ func (s *Service) PushHeldFiles(ctx context.Context, userID, cliClientSessionID,
 	if s.teamInbox == nil {
 		return AppDeliveryGrant{}, ErrNotFound
 	}
-	leg, err := s.teamInbox.PushHeld(ctx, holder, requestID)
+	leg, err := s.teamInbox.PushHeld(ctx, holder, cliClientSessionID, requestID)
 	if err != nil {
 		return AppDeliveryGrant{}, err
 	}

@@ -656,6 +656,9 @@ func (s *Service) Create(ctx context.Context, in RequestInput) (Request, error) 
 			}
 			in.ExpiresAt = now.Add(storedfiles.Lifetime)
 			if r.holder != "" {
+				if limit := s.transfer.AutomaticMaxBatchBytes; sealedBytes(in.FileCount, in.TotalBytes) > limit {
+					return &HeldTooLargeError{TotalBytes: in.TotalBytes, MaxBytes: limit}
+				}
 				in.ExpiresAt = now.Add(s.transfer.Retention) // as long as a machine keeps files
 			} else if _, err := storedfiles.PartKey(*storedPrefix, in.RequestID, 0); err != nil {
 				return ErrInvalid

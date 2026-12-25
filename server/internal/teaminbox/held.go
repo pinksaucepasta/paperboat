@@ -32,6 +32,13 @@ const holderSignIn = `paperboat.machine_sign_ins i JOIN paperboat.cli_client_ses
  AND (h.owner_team_id IS NULL AND c.user_id=h.user_id
   OR EXISTS(SELECT 1 FROM paperboat.team_members tm WHERE tm.team_id=h.owner_team_id AND tm.account_id=c.user_id AND tm.active))`
 
+// holderKind is whose machine h is for a send by sender in team, an SQL expression in the policy's words (hold_files): own,
+// team, or any for another member's that is shared with the team. Any other machine is ”, which no policy lets hold.
+func holderKind(sender, team string) string {
+	return `CASE WHEN h.user_id=` + sender + ` AND h.owner_team_id IS NULL THEN '` + policy.HoldFilesOwn + `' WHEN h.owner_team_id=` + team + ` THEN '` + policy.HoldFilesTeam + `'
+ WHEN h.owner_team_id IS NULL AND EXISTS(SELECT 1 FROM paperboat.team_resource_bindings hb WHERE hb.team_id=` + team + ` AND hb.resource_kind='machine' AND hb.resource_id=h.id AND hb.active) THEN '` + policy.HoldFilesAny + `' ELSE '' END`
+}
+
 // heldColumns are the machine that keeps request r's files, its name, and why they have not arrived yet: they are still
 // on their way to it (uploading), nobody accepted them (approval), it is offline (holder_offline), nobody who may send
 // files to the computer is signed in to pb on it (holder_signed_out), or the computer is offline (destination_offline).
@@ -67,7 +74,7 @@ func holdersTx(ctx context.Context, tx *db.Tx, sender, destination, team, only s
 	if err != nil {
 		return nil, false, err
 	}
-	rows, err := tx.Query(ctx, `SELECT h.id,h.alias,CASE WHEN h.user_id=$1 AND h.owner_team_id IS NULL THEN '`+policy.HoldFilesOwn+`' WHEN h.owner_team_id=$3 THEN '`+policy.HoldFilesTeam+`' ELSE '`+policy.HoldFilesAny+`' END
+	rows, err := tx.Query(ctx, `SELECT h.id,h.alias,`+holderKind("$1", "$3")+`
  FROM user_machines h WHERE h.id IN (SELECT id FROM user_machines WHERE user_id=$1
   UNION SELECT b.resource_id FROM team_resource_bindings b WHERE b.team_id=$3 AND b.resource_kind='machine' AND b.active)
  AND ($4='' OR h.id=$4) AND h.id<>$2 AND h.deleted_at IS NULL AND h.revoked_at IS NULL AND `+receiving("h")+`
@@ -80,9 +87,11 @@ func holdersTx(ctx context.Context, tx *db.Tx, sender, destination, team, only s
 	for _, h := range all {
 		if mayHold(h.Kind) {
 			found = append(found, h)
+		} else if h.Kind != "" {
+			refused = true
 		}
 	}
-	return found, len(found) == 0 && len(all) > 0, err
+	return found, refused && len(found) == 0, err
 }
 
 // Holders are the machines the sender can choose to keep files for an offline computer. It authorizes like Create.
@@ -137,7 +146,7 @@ func holdTx(ctx context.Context, tx *db.Tx, sender, source, destination, holder 
 	if holder == "" || holder == source {
 		holder = source
 		var kind string
-		err := tx.QueryRow(ctx, `SELECT CASE WHEN h.user_id=$1 AND h.owner_team_id IS NULL THEN '`+policy.HoldFilesOwn+`' WHEN h.owner_team_id=$3 THEN '`+policy.HoldFilesTeam+`' ELSE '`+policy.HoldFilesAny+`' END
+		err := tx.QueryRow(ctx, `SELECT `+holderKind("$1", "$3")+`
  FROM user_machines h WHERE h.id=$2 AND `+receiving("h")+` AND machine_capability_allowed($1,h.id,'files')`, sender, source, team).Scan(&kind)
 		if noRows(err) {
 			return nil // it does not take files itself, so it keeps none
@@ -217,8 +226,8 @@ func (s *Service) UploadHeld(ctx context.Context, sender, id string) (HeldSend, 
 }
 
 // PushHeld is the leg from holder to the computer the files are for, while the send is approved, still allowed and the
-// computer takes files.
-func (s *Service) PushHeld(ctx context.Context, holder, id string) (HeldSend, error) {
+// computer takes files. Only session, the pb sign-in holder has, hands them over.
+func (s *Service) PushHeld(ctx context.Context, holder, session, id string) (HeldSend, error) {
 	states, err := s.HeldRequests(ctx, holder, []string{id})
 	if err != nil {
 		return HeldSend{}, err
@@ -231,7 +240,8 @@ func (s *Service) PushHeld(ctx context.Context, holder, id string) (HeldSend, er
 	}
 	out := HeldSend{SourceMachineID: holder}
 	var raw []byte
-	err = s.db.SQL().QueryRowContext(ctx, `SELECT stored_machine_id,stored_metadata FROM paperboat.team_inbox_requests WHERE request_id=$1 AND held_machine_id=$2 AND stored_machine_id IS NOT NULL AND stored_metadata IS NOT NULL`, id, holder).Scan(&out.MachineID, &raw)
+	err = s.db.SQL().QueryRowContext(ctx, `SELECT stored_machine_id,stored_metadata FROM paperboat.team_inbox_requests WHERE request_id=$1 AND held_machine_id=$2 AND stored_machine_id IS NOT NULL AND stored_metadata IS NOT NULL
+ AND EXISTS(SELECT 1 FROM paperboat.user_machines h WHERE h.id=$2 AND EXISTS(SELECT 1 FROM `+holderSignIn+` AND c.id=$3))`, id, holder, session).Scan(&out.MachineID, &raw)
 	if noRows(err) {
 		return HeldSend{}, ErrNotFound
 	}
@@ -272,7 +282,7 @@ func (s *Service) HeldRequests(ctx context.Context, machine string, ids []string
  r.status IN('pending','approved','consumed') AND r.expires_at>$3 AND (`+storedKept+`) IS TRUE,
  coalesce(r.held_machine_id=$1 AND r.status IN('approved','consumed') AND r.stored_uploaded AND `+storedAuthorized+` AND `+receiving("d")+`,false),
  CASE WHEN r.team_id LIKE 'personal:%' THEN '' ELSE r.team_id END,
- CASE WHEN h.user_id=r.sender_account AND h.owner_team_id IS NULL THEN '`+policy.HoldFilesOwn+`' WHEN h.owner_team_id=r.team_id THEN '`+policy.HoldFilesTeam+`' ELSE '`+policy.HoldFilesAny+`' END
+ `+holderKind("r.sender_account", "r.team_id")+`
  FROM team_inbox_requests r JOIN user_machines h ON h.id=r.held_machine_id LEFT JOIN user_machines d ON d.id=r.stored_machine_id
  WHERE r.request_id=ANY($2) AND $1 IN(r.held_machine_id,r.stored_machine_id)`, machine, ids, s.now())
 		if err != nil {

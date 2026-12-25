@@ -177,6 +177,14 @@ func (s *Service) PutStored(ctx context.Context, sender, id string, in wire.Meta
 	})
 }
 
+// partOverhead is the nonce and tag of a sealed part.
+const partOverhead = 12 + 16
+
+// sealedBytes is the most that total bytes in count files take sealed: each file has at most one part that is not full.
+func sealedBytes(count int, total int64) int64 {
+	return total + partOverhead*(int64(count)+total/(bucket.MaxObjectBytes-partOverhead))
+}
+
 // validateStored checks the parts against the row's file count and total: files 0..count-1 in order, each file's
 // parts contiguous from offset 0, and the plaintext bytes summing to the total. File sizes are sealed.
 func validateStored(count int, total int64, in wire.Metadata, recipients []wire.Recipient) error {
@@ -192,14 +200,14 @@ func validateStored(count int, total int64, in wire.Metadata, recipients []wire.
 	var sum int64
 	last := -1
 	for i, p := range in.Parts {
-		if p.Index != i || p.File < 0 || p.File != last && p.File != last+1 || p.File >= count || p.Offset != offsets[p.File] || p.Bytes < 28 || p.Bytes > bucket.MaxObjectBytes {
+		if p.Index != i || p.File < 0 || p.File != last && p.File != last+1 || p.File >= count || p.Offset != offsets[p.File] || p.Bytes < partOverhead || p.Bytes > bucket.MaxObjectBytes {
 			return ErrInvalid
 		}
 		if (bucket.Segment{Index: i, Bytes: p.Bytes, SHA256: p.SHA256}).Validate() != nil {
 			return ErrInvalid
 		}
-		offsets[p.File] += p.Bytes - 28
-		sum += p.Bytes - 28
+		offsets[p.File] += p.Bytes - partOverhead
+		sum += p.Bytes - partOverhead
 		last = p.File
 	}
 	if last != count-1 || sum != total {

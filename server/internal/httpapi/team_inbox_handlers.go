@@ -14,7 +14,10 @@ import (
 
 func teamInboxError(w http.ResponseWriter, r *http.Request, err error) {
 	var limit *teaminbox.ManifestLimitError
+	var large *teaminbox.HeldTooLargeError
 	switch {
+	case errors.As(err, &large):
+		writeErrorDetails(w, r, http.StatusConflict, "transfer_too_large", large.Error(), map[string]any{"total_bytes": large.TotalBytes, "max_bytes": large.MaxBytes})
 	case errors.As(err, &limit):
 		writeErrorDetails(w, r, http.StatusRequestEntityTooLarge, "file_transfer_limit_exceeded", limit.Error(), map[string]any{"max_batch_files": limit.MaxBatchFiles})
 	case errors.Is(err, teaminbox.ErrInvalid):
