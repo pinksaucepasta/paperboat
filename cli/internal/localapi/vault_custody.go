@@ -18,8 +18,10 @@ import (
 const VaultCustodyLifetime = 15 * time.Minute
 const vaultCustodyLeaseLifetime = 2 * time.Minute
 const vaultCustodyMaximumEntries = 4
-const vaultCustodyMaximumBytes = 64 << 20
 const vaultCustodyMaximumValueBytes = config.PasswordVaultRecordMaximumBytes
+
+// vaultCustodyMaximumBytes is one record at its limit and 64 MiB for the other vaults.
+const vaultCustodyMaximumBytes = vaultCustodyMaximumValueBytes + 64<<20
 const vaultCustodyReferencePrefix = "environment-password-vault-v2-"
 
 var ErrVaultCustodyStale = errors.New("ENV vault memory custody changed; unlock again")
@@ -113,6 +115,12 @@ func (s *VaultCustodyStore) invalidateLeaseLocked(e *vaultCustodyEntry) {
 	e.leaseExpires = time.Time{}
 	close(e.changed)
 	e.changed = make(chan struct{})
+}
+func (s *VaultCustodyStore) extendLeaseLocked(e *vaultCustodyEntry) {
+	e.leaseExpires = time.Now().Add(s.leaseTTL)
+	if !e.expires.IsZero() && e.expires.Before(e.leaseExpires) {
+		e.leaseExpires = e.expires
+	}
 }
 func (s *VaultCustodyStore) lockEntryLocked(e *vaultCustodyEntry) {
 	e.record.Clear()
@@ -310,10 +318,13 @@ func (s *VaultCustodyStore) handleLocked(ctx context.Context, e *vaultCustodyEnt
 		}
 		e.lease = hex.EncodeToString(token[:])
 		clear(token[:])
-		e.leaseExpires = time.Now().Add(s.leaseTTL)
-		if !e.expires.IsZero() && e.expires.Before(e.leaseExpires) {
-			e.leaseExpires = e.expires
+		s.extendLeaseLocked(e)
+		return VaultCustodyResponse{Generation: e.generation, ExpiresAt: e.expires, Lease: e.lease}, nil
+	case "renew":
+		if req.Lease == "" {
+			return VaultCustodyResponse{}, ErrVaultCustodyStale
 		}
+		s.extendLeaseLocked(e)
 		return VaultCustodyResponse{Generation: e.generation, ExpiresAt: e.expires, Lease: e.lease}, nil
 	case "end":
 		if req.Lease == "" {

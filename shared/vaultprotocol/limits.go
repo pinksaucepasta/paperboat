@@ -26,4 +26,24 @@ const (
 	// the recipient's public key, an issuer of 1,024 bytes and seven ids of 128.
 	MaximumDeliveryClaimsBytes = hybridkem.PublicKeySize + 2304
 	MaximumKeyDeliveryBytes    = MaximumDeliveryClaimsBytes + WrappedKeyBytes + 128
+
+	// MaximumScopeEnvelopeBytes is a place's signed document: its ciphertext and 2,048 bytes of claims and signature.
+	MaximumScopeEnvelopeBytes = MaximumScopeBytes + 2048
+
+	// MaximumTeamMembers is the largest team whose key one request replaces.
+	MaximumTeamMembers = 10000
+	// MaximumTeamRotateBytes is TeamRotateBytes of the largest team: 88,436,501 B (~84.3 MiB).
+	MaximumTeamRotateBytes = teamRotateBaseBytes + MaximumTeamMembers*teamRotateMemberBytes
+
+	maximumIdentifierBytes = 128
+	// Every field at its protocol maximum, base64url without padding, plus JSON quoting.
+	teamRotateMemberBytes = (MaximumKeyDeliveryBytes*8+5)/6 + 3 + // grant_envelopes
+		maximumIdentifierBytes + 3 // remove_account_ids
+	teamRotateBaseBytes = (MaximumScopeEnvelopeBytes*8+5)/6 + // scope_envelope
+		(MaximumPasswordVaultBytes*8+5)/6 + // vault_envelope
+		MaximumRecordsBytes + // records
+		4096 // field names, counters, operation id, brackets
 )
+
+// TeamRotateBytes is the largest VaultTeamRotate request, as JSON, of a team with that many members.
+func TeamRotateBytes(members int) int { return teamRotateBaseBytes + members*teamRotateMemberBytes }

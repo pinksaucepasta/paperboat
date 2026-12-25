@@ -585,25 +585,23 @@ func (v PasswordVault) RotateTeam(ctx context.Context, teamID string, remove []s
 		if err != nil {
 			return err
 		}
-		recipients := 0
+		recipients := make([]api.VaultTeamMember, 0, len(team.Members))
 		for _, member := range team.Members {
 			if member.Active && !removed[member.AccountID] && (member.EnvPermission == "read" || member.EnvPermission == "write") {
-				recipients++
+				recipients = append(recipients, member)
 			}
 		}
-		if recipients > MaximumVaultTeamMembers || len(removed) > MaximumVaultTeamMembers {
+		if len(recipients) > vaultprotocol.MaximumTeamMembers || len(removed) > vaultprotocol.MaximumTeamMembers {
 			return ErrVaultTeamTooLarge
 		}
-		grants := make([]string, 0, len(team.Members))
+		sharing, err := readVaultSharing(ctx, c, recipients)
+		if err != nil {
+			return err
+		}
+		grants := make([]string, 0, len(recipients))
 		var ownMembership uint64
-		for _, member := range team.Members {
-			if !member.Active || removed[member.AccountID] || (member.EnvPermission != "read" && member.EnvPermission != "write") {
-				continue
-			}
-			recipient, err := c.GetVaultSharing(ctx, member.AccountID)
-			if err != nil {
-				return err
-			}
+		for i, member := range recipients {
+			recipient := sharing[i]
 			if recipient.AccountID != member.AccountID {
 				return ErrIntegrity
 			}
@@ -652,6 +650,25 @@ func (v PasswordVault) RotateTeam(ctx context.Context, teamID string, remove []s
 		}
 		return v.stageOperation(ctx, local, "team-rotate", "team", teamID, "", api.VaultTeamRotate{Records: records, OperationID: op, ExpectedTeamGeneration: team.Generation, RemoveAccountIDs: append([]string{}, remove...), ScopeEnvelope: vaultEncoded(scope.Raw), GrantEnvelopes: grants, VaultEnvelope: vaultEncoded(local.Pending.Envelope), ConfirmTotalLoss: totalLoss})
 	})
+}
+
+// readVaultSharing reads the members' public keys together: one after another, a large team takes longer than the vault
+// stays unlocked. The first failure ends the rest.
+func readVaultSharing(ctx context.Context, c VaultDataClient, members []api.VaultTeamMember) ([]api.VaultSharingState, error) {
+	reading, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	sharing := make([]api.VaultSharingState, len(members))
+	reads := make([]func(), len(members))
+	for i, member := range members {
+		reads[i] = func() {
+			var err error
+			if sharing[i], err = c.GetVaultSharing(reading, member.AccountID); err != nil {
+				stop(err)
+			}
+		}
+	}
+	together(reads)
+	return sharing, context.Cause(reading)
 }
 
 func vaultTeamActor(team api.VaultTeamState, account, permission string) (api.VaultTeamMember, bool) {

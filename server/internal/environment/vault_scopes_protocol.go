@@ -26,7 +26,7 @@ type VaultScopeDocument = vaultprotocol.VaultScopeDocument
 type VaultPersonalScopeStage = vaultprotocol.VaultPersonalScopeStage
 type VaultRecordReplacement = vaultprotocol.VaultRecordReplacement
 
-const MaximumVaultScopeBytes = vaultprotocol.MaximumScopeBytes + 2048
+const MaximumVaultScopeBytes = vaultprotocol.MaximumScopeEnvelopeBytes
 const MaximumTeamGrantBytes = vaultprotocol.MaximumKeyDeliveryBytes
 
 // MaximumVaultRecordsBodyBytes is the largest body that writes a place's records or stages their new key.
@@ -36,19 +36,6 @@ func MaximumVaultTeamMembers() int { return limits.Teams().VaultMembers }
 
 // maximumVaultGrantsListed bounds the team grants one account lists at once (unchanged by the team size).
 const maximumVaultGrantsListed = 128
-
-// MaximumVaultTeamRotateBodyBytes is the largest POST teams/{id}/rotate body of a team with that many members: every
-// field at its protocol maximum, base64url without padding, plus JSON quoting. 88,436,501 B (~84.3 MiB) for 10,000.
-func MaximumVaultTeamRotateBodyBytes(members int) int {
-	return members*((MaximumTeamGrantBytes*8+5)/6+3) + // grant_envelopes
-		members*(maximumIdentifierBytes+3) + // remove_account_ids
-		(MaximumVaultScopeBytes*8+5)/6 + // scope_envelope
-		(MaximumPasswordVaultBytes*8+5)/6 + // vault_envelope
-		vaultprotocol.MaximumRecordsBytes + // records
-		4096 // field names, counters, operation id, brackets
-}
-
-const maximumIdentifierBytes = 128
 
 type vaultScopeHeader struct {
 	_                     struct{} `cbor:",toarray"`

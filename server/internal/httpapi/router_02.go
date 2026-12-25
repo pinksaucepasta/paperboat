@@ -26,6 +26,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/shared/storedfiles"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 func recoverer(logger *slog.Logger, next http.Handler) http.Handler {
@@ -207,7 +208,7 @@ func admitVaultUpload(w http.ResponseWriter, r *http.Request, account string) (r
 func vaultBodyLimit(path string) int64 {
 	switch {
 	case strings.HasPrefix(path, "/v1/environment/teams/") && strings.HasSuffix(path, "/rotate"):
-		return int64(environment.MaximumVaultTeamRotateBodyBytes(environment.MaximumVaultTeamMembers()))
+		return int64(vaultprotocol.TeamRotateBytes(environment.MaximumVaultTeamMembers()))
 	case strings.HasPrefix(path, "/v1/environment/scopes/") && strings.HasSuffix(path, "/records"), strings.HasPrefix(path, "/v1/environment/rotate-personal/"):
 		return environment.MaximumVaultRecordsBodyBytes
 	}

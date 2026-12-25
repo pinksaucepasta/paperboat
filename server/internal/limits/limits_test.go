@@ -1,11 +1,18 @@
 package limits
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
+)
 
 func TestTeamLimitsExistOnlyOnTheTeamPlan(t *testing.T) {
 	team := ForPlan(Team)
 	if team.TeamMembers != 10000 || team.Invitations != 10000 || team.Seats != (Range{Min: 1, Max: 10000}) {
 		t.Fatalf("team plan = members %d invitations %d seats %+v, want 10000/10000/1..10000", team.TeamMembers, team.Invitations, team.Seats)
+	}
+	if team.TeamMembers > vaultprotocol.MaximumTeamMembers {
+		t.Fatalf("a team of %d is too large to change its ENV key (%d)", team.TeamMembers, vaultprotocol.MaximumTeamMembers)
 	}
 	for _, p := range []Plan{Free, Pro} {
 		l := ForPlan(p)
