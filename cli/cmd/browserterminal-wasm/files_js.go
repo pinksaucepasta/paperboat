@@ -98,6 +98,7 @@ func apiPackFolder(_ js.Value, args []js.Value) any {
 	}
 	request := []byte(args[0].String())
 	return browserPromise(func() any {
+		//paperboat:allow-source-policy sleep owner=browserterminal reason=wasm-event-loop-cooperative-yield
 		layout, headers, err := packFolder(request, func() { time.Sleep(time.Millisecond) })
 		if err != nil {
 			return errorObject("folder_refused", err.Error())
