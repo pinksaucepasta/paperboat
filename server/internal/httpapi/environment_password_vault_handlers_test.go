@@ -86,7 +86,6 @@ func TestWriteEnvironmentErrorMapsOnlyPureExpectedFailures(t *testing.T) {
 		{name: "machine capability", err: environment.ErrMachineEnvironmentUnavailable},
 		{name: "version conflict", err: &environment.VersionConflictError{CurrentVersion: 7}},
 		{name: "vault conflict", err: environment.ErrPasswordVaultConflict},
-		{name: "unconfigured", err: &environment.EnvironmentUnconfiguredError{MachineID: "coordinate-marker", HostPublic: "public-key-marker"}},
 		{name: "operation conflict", err: environment.ErrOperationConflict},
 		{name: "key authorization", err: environment.ErrKeyAuthorizationRequired},
 	}
@@ -94,7 +93,7 @@ func TestWriteEnvironmentErrorMapsOnlyPureExpectedFailures(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			result := httptest.NewRecorder()
 			writeEnvironmentError(result, httptest.NewRequest(http.MethodPost, "/v1/environment", nil), errors.Join(test.err, operational))
-			if result.Code != http.StatusInternalServerError || bytes.Contains(result.Body.Bytes(), []byte(privateCause)) || bytes.Contains(result.Body.Bytes(), []byte("coordinate-marker")) || bytes.Contains(result.Body.Bytes(), []byte("public-key-marker")) {
+			if result.Code != http.StatusInternalServerError || bytes.Contains(result.Body.Bytes(), []byte(privateCause)) {
 				t.Fatalf("mixed failure status=%d body=%s", result.Code, result.Body.String())
 			}
 		})

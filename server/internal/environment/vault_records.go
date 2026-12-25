@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
@@ -179,7 +180,7 @@ func (s *Service) PutVaultRecords(ctx context.Context, account string, c VaultLa
 		if err != nil {
 			return err
 		}
-		if held > connectorprotocol.MaximumSnapshotBytes || live > 128 || bytes > MaximumVaultRecordLiveBytes {
+		if held > connectorprotocol.MaximumSnapshotBytes || live > limits.Teams().Variables || bytes > MaximumVaultRecordLiveBytes {
 			return ErrLimitExceeded
 		}
 		_, err = tx.Exec(ctx, `UPDATE environment_vault_record_heads SET sequence=$5 WHERE workspace_id=$1 AND owner_kind=$2 AND owner_id=$3 AND machine_id=$4`, c.WorkspaceID, c.OwnerKind, c.OwnerID, c.MachineID, sequence)

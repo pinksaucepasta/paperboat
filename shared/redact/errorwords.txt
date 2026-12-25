@@ -77,7 +77,6 @@ account_banned
 account_binding
 account_byte_burst
 account_bytes_per_second
-account_config_generation
 account_deletion_console_only
 account_deletion_jobs
 account_demand
@@ -2377,7 +2376,6 @@ environment_readiness
 environment_state
 environment_sync_failed
 environment_unavailable
-environment_unconfigured
 environment_undeliverable
 environment_vault
 environment_vault_operations

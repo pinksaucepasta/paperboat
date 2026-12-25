@@ -41911,8 +41911,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "$ref": "#/components/responses/Error",
-            "description": "May use code environment_unconfigured only when this authorized account has never published an ENV password vault. Its details contain machine_id, installation_generation, host_key_generation, the request's host_public, and account_config_generation 0. If prior ENV configuration exists but the current vault is absent, the response remains not_found_or_forbidden."
+            "$ref": "#/components/responses/Error"
           },
           "412": {
             "$ref": "#/components/responses/Error"

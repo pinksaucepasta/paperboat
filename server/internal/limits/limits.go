@@ -84,7 +84,7 @@ type Limits struct {
 	PendingInvites    int   `json:"pending_invites"`    // team inbox deliveries waiting for one recipient
 	VaultMembers      int   `json:"vault_members"`      // members one team ENV vault operation carries
 	VaultRotate       int   `json:"vault_rotate"`       // members one team ENV vault rotation re-wraps
-	Variables         int   `json:"variables"`          // ENV names per scope manifest
+	Variables         int   `json:"variables"`          // live ENV variables in one place (personal, one machine, one team)
 	ActiveCredentials int   `json:"active_credentials"` // live inspector access credentials per capture
 
 	// Workspace objects.

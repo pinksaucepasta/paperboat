@@ -26850,7 +26850,6 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
-            /** @description May use code environment_unconfigured only when this authorized account has never published an ENV password vault. Its details contain machine_id, installation_generation, host_key_generation, the request's host_public, and account_config_generation 0. If prior ENV configuration exists but the current vault is absent, the response remains not_found_or_forbidden. */
             409: components["responses"]["Error"];
             412: components["responses"]["Error"];
         };

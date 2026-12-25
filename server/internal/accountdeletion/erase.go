@@ -66,15 +66,6 @@ var eraseSteps = []struct{ name, query string }{
 	{"ENV operations", `DELETE FROM environment_vault_operations WHERE account_id=$1`},
 	{"ENV account configuration", `DELETE FROM environment_vault_account_configurations WHERE account_id=$1`},
 	{"personal password vaults", `DELETE FROM environment_password_vaults WHERE account_id=$1`},
-	{"ENV key bindings", `DELETE FROM environment_key_bindings WHERE account_id=$1`},
-	{"ENV key enrollments", `DELETE FROM environment_key_enrollment_requests WHERE account_id=$1`},
-	{"ENV host bootstraps", `DELETE FROM environment_host_bootstraps WHERE account_id=$1`},
-	{"ENV observations", `DELETE FROM environment_observations WHERE account_id=$1`},
-	{"ENV scopes", `DELETE FROM environment_scopes WHERE account_id=$1`},
-	{"ENV authority transitions", `DELETE FROM environment_authority_transitions WHERE account_id=$1`},
-	{"ENV authority heads", `DELETE FROM environment_authority_heads WHERE account_id=$1`},
-	{"ENV authority roots", `DELETE FROM environment_authority_roots WHERE account_id=$1`},
-	{"ENV authorities", `DELETE FROM environment_authorities WHERE account_id=$1`},
 
 	// A node others use goes to one of them, and they leave the nodes of others.
 	{"their nodes that others use", `SELECT paperboat.selfhost_hand_over_v1(server_id) FROM selfhost_servers WHERE scope_kind='account' AND scope_id=$1`},

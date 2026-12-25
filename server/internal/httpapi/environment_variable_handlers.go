@@ -146,16 +146,6 @@ func writeEnvironmentError(w http.ResponseWriter, r *http.Request, err error) {
 		}
 	case expectedHTTPErrorOnly(err, environment.ErrPasswordVaultConflict):
 		status, code, message = 409, "vault_conflict", "ENV password vault changed; fetch it and retry."
-	case expectedHTTPErrorOnly(err, environment.ErrEnvironmentUnconfigured):
-		status, code, message = 409, "environment_unconfigured", "ENV has not been configured for this account."
-		var unconfigured *environment.EnvironmentUnconfiguredError
-		if errors.As(err, &unconfigured) {
-			details["machine_id"] = unconfigured.MachineID
-			details["installation_generation"] = unconfigured.InstallationGeneration
-			details["host_key_generation"] = unconfigured.HostKeyGeneration
-			details["host_public"] = unconfigured.HostPublic
-			details["account_config_generation"] = uint64(0)
-		}
 	case expectedHTTPErrorOnly(err, environment.ErrOperationConflict):
 		status, code, message = 409, "operation_conflict", "The ENV operation ID is already bound to different bytes."
 	case expectedHTTPErrorOnly(err, environment.ErrKeyAuthorizationRequired):

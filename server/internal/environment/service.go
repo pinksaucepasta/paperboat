@@ -22,7 +22,6 @@ var (
 	ErrVaultTeamTooLarge             = errors.New("team ENV supports at most 10,000 members")
 	ErrVersionConflict               = errors.New("environment scope version conflicts")
 	ErrOperationConflict             = errors.New("environment operation conflicts")
-	ErrEnvironmentUnconfigured       = errors.New("environment has not been configured")
 	ErrPrecondition                  = errors.New("environment precondition failed")
 	ErrNotFound                      = errors.New("environment resource not found")
 	ErrMachineNotFound               = errors.New("environment machine not found")
@@ -32,23 +31,6 @@ var (
 	ErrObservationInvalid            = errors.New("environment observation is invalid")
 	digestExpression                 = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 )
-
-// EnvironmentUnconfiguredError is returned only when the authenticated host
-// account has never published an ENV password vault. It lets a fresh install
-// bootstrap an explicit empty ENV state without treating deleted or revoked
-// vault data as unconfigured.
-type EnvironmentUnconfiguredError struct {
-	MachineID              string
-	InstallationGeneration uint64
-	HostKeyGeneration      uint64
-	HostPublic             string
-}
-
-func (e *EnvironmentUnconfiguredError) Error() string { return ErrEnvironmentUnconfigured.Error() }
-func (e *EnvironmentUnconfiguredError) Is(target error) bool {
-	return target == ErrEnvironmentUnconfigured
-}
-func (e *EnvironmentUnconfiguredError) Unwrap() error { return ErrEnvironmentUnconfigured }
 
 type VersionConflictError struct{ CurrentVersion int64 }
 

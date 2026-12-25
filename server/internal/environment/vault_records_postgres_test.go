@@ -16,6 +16,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 )
 
 func vaultRecordFixture(t *testing.T, c VaultLayerCoordinate, account, id string, revision, epoch uint64, deleted bool, writerGeneration ...uint64) string {
@@ -330,7 +331,7 @@ func assertWorkspaceRecords(ctx context.Context, t *testing.T, store *db.DB, ser
 			t.Error(err)
 		}
 	}()
-	const each = 128 // the most one place holds
+	each := limits.Teams().Variables // the most one place holds
 	for _, machine := range machines {
 		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines (id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state) VALUES ($1,$2,$3,'linux','amd64','/list','offline','released')`, machine, account, "environment_"+machine); err != nil {
 			t.Fatal(err)
@@ -347,6 +348,10 @@ func assertWorkspaceRecords(ctx context.Context, t *testing.T, store *db.DB, ser
 		}
 		if _, err := service.PutVaultRecords(ctx, account, c, in); err != nil {
 			t.Fatal(err)
+		}
+		more := VaultRecordsPut{OperationID: "record_more_" + machine, Records: []VaultRecordMutation{{Envelope: vaultRecordFixture(t, c, account, fmt.Sprintf("%064x", each+1), 1, 1, false)}}}
+		if _, err := service.PutVaultRecords(ctx, account, c, more); !errors.Is(err, ErrLimitExceeded) {
+			t.Fatalf("variable %d of one place: %v, want ErrLimitExceeded", each+1, err)
 		}
 	}
 	seen := map[string]bool{}
