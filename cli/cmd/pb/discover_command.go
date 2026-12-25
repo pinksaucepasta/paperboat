@@ -109,6 +109,14 @@ func printDiscovered(w io.Writer, alias string, found api.Discovered) error {
 // the ports it announced over mDNS when it announced any.
 func publishHint(alias string, n api.Neighbor) string {
 	hint := "pb service publish " + alias + " " + n.IP + " --name " + defaultServiceName(serviceTarget{kind: wire.KindHost, target: n.IP}, n.Names)
+	if ports := announcedPorts(n); ports != "" {
+		hint += " --ports " + ports
+	}
+	return hint
+}
+
+// announcedPorts are the ports a neighbour announced over mDNS, as --ports takes them.
+func announcedPorts(n api.Neighbor) string {
 	var ports []string
 	for _, s := range n.MDNSServices {
 		port := strconv.Itoa(s.Port)
@@ -118,9 +126,9 @@ func publishHint(alias string, n api.Neighbor) string {
 		ports = append(ports, port)
 	}
 	if canonical, err := canonicalPorts(strings.Join(ports, ",")); len(ports) > 0 && err == nil {
-		hint += " --ports " + canonical
+		return canonical
 	}
-	return hint
+	return ""
 }
 
 func wakeCobraCommand() *cobra.Command {
