@@ -564,7 +564,8 @@ sudo nft delete table inet pb_test
 sed 's/challenges dns-01/& http-01/' "$work/ca.conf" >"$work/ca2.conf" && cat "$work/ca2.conf" >"$work/ca.conf" # the mounted file stays the same one
 docker exec pb-test-ca caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || fail "the certificate authority takes no http-01"
 install_line
-pbh_of "$v1" "$work/own" "get.$domain" && sudo install -m 0755 "$work/own" /usr/local/lib/paperboat-selfhost/pbh
+pbh_of "$v1" "$work/own" "get.$domain"
+for installed in /usr/local/lib/paperboat-selfhost/pbh /usr/local/bin/pbh; do sudo install -m 0755 "$work/own" "$installed"; done # the service's and the command
 sudo install -d -m 0755 /etc/paperboat
 openssl genrsa 2048 2>/dev/null | sudo install -m 0600 /dev/stdin /etc/paperboat/github-app.pem
 sudo install -m 0600 /dev/stdin "$settings" <<SETTINGS
