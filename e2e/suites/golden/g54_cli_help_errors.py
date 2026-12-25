@@ -99,4 +99,4 @@ def run(t):
         lifecycle.wait_offline(t, account, name)
     with t.step(f'{label}: text and --json', independent=True):
         judge(t, client, label, args, wants, signed_out, server)
-    t.note('plan_limit', 'not reachable: a throwaway Free account has machine and preview limits of 100 or more')
+    t.note('plan_limit', 'not reachable: a throwaway Free account has machine and temporary tunnel limits of 100 or more')

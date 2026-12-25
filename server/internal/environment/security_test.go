@@ -11,7 +11,7 @@ import (
 // server may validate and route opaque documents, but must not grow a secret
 // decryption or plaintext snapshot path.
 func TestServerEnvironmentSourcesContainNoPlaintextOrDecryptPath(t *testing.T) {
-	files := []string{"protocol.go", "repository.go", "service.go", "../httpapi/environment_variable_handlers.go", "../httpapi/runtime_observation_handlers.go", "../httpapi/router.go"}
+	files := []string{"protocol.go", "service.go", "password_vault.go", "vault_scopes.go", "vault_layers.go", "vault_records.go", "../httpapi/environment_variable_handlers.go", "../httpapi/runtime_observation_handlers.go", "../httpapi/router.go"}
 	forbidden := []string{"environment_snapshot", "content_hash", "value_bytes", "EncryptionKey", "Decrypt(", ".Open(", `PUT /v1/environment-variables`, `DELETE /v1/environment-variables`, `PUT /v1/machines/{machine_id}/environment-variables`, `DELETE /v1/machines/{machine_id}/environment-variables`}
 	for _, name := range files {
 		raw, err := os.ReadFile(filepath.Clean(name))

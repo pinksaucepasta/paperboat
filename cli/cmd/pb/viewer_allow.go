@@ -16,7 +16,7 @@ const viewerAllowFlag = "allow"
 // tunnelViewerAllowStage names the tunnel-create step that saves the --allow list.
 const tunnelViewerAllowStage = "saving its --allow list"
 
-// How long, and how often, saving an allow list is retried while the new route is not visible yet or the server asks.
+// How long, and how often, saving an allow list is retried while the new tunnel is not visible yet or the server asks.
 var (
 	viewerAllowSaveBudget = 20 * time.Second
 	viewerAllowSavePause  = 500 * time.Millisecond
@@ -36,21 +36,21 @@ func viewerAllowList(command *cobra.Command) ([]string, error) {
 	return accessListFlag(command, viewerAllowFlag)
 }
 
-// saveViewerAllowList makes the route's browser audience exactly this list. The resource is already private, so until
+// saveViewerAllowList makes the tunnel's browser audience exactly this list. The resource is already private, so until
 // this succeeds nobody but its owner can open it.
-func saveViewerAllowList(ctx context.Context, client *api.Client, kind, resourceID, routeID string, list []string) error {
+func saveViewerAllowList(ctx context.Context, client *api.Client, tunnelID string, list []string) error {
 	ctx, cancel := context.WithTimeout(ctx, viewerAllowSaveBudget)
 	defer cancel()
 	for {
 		err := func() error {
-			current, err := client.GetViewerPolicy(ctx, kind, resourceID, routeID)
+			current, err := client.GetViewerPolicy(ctx, tunnelID)
 			if err != nil {
 				return err
 			}
 			if current.Configured && sameViewerAllowList(current, list) {
 				return nil // saved already: a resumed create, or an answer lost on the way back
 			}
-			saved, err := client.SetViewerPolicy(ctx, kind, resourceID, routeID, api.ViewerPolicyInput{Audience: api.ViewerAudienceSpecificEmails, AllowedEmails: list, ExpectedGeneration: current.Generation})
+			saved, err := client.SetViewerPolicy(ctx, tunnelID, api.ViewerPolicyInput{Audience: api.ViewerAudienceSpecificEmails, AllowedEmails: list, ExpectedGeneration: current.Generation})
 			if err != nil {
 				return err
 			}
@@ -80,7 +80,7 @@ func sameViewerAllowList(policy api.ViewerPolicy, list []string) bool {
 	return slices.Equal(have, want)
 }
 
-// retryViewerAllowSave reports an answer a moment can change: a route the server does not list yet, a policy saved
+// retryViewerAllowSave reports an answer a moment can change: a tunnel the server does not list yet, a policy saved
 // meanwhile, or an unavailable server. Every other refusal is final.
 func retryViewerAllowSave(err error) bool {
 	var refusal *api.APIError
@@ -90,16 +90,16 @@ func retryViewerAllowSave(err error) bool {
 	return refusal.Code == "not_found" || refusal.Code == "viewer_policy_conflict" || refusal.Code == "viewer_policy_unavailable"
 }
 
-// savePreviewViewerAllowList saves the list on a ready preview's route.
-func savePreviewViewerAllowList(ctx context.Context, client *api.Client, previewID string, list []string) error {
-	lease, err := client.GetPreviewLease(ctx, previewID)
+// saveTemporaryViewerAllowList saves the list of a ready temporary tunnel.
+func saveTemporaryViewerAllowList(ctx context.Context, client *api.Client, tunnelID string, list []string) error {
+	lease, err := client.GetTunnelLease(ctx, tunnelID)
 	if err != nil {
 		return err
 	}
-	if lease.ID != previewID || lease.RouteID == "" || lease.AccessMode != "private" {
-		return errors.New("the server did not return this private preview's route")
+	if lease.ID != tunnelID || lease.AccessMode != "private" {
+		return errors.New("the server did not return this private temporary tunnel")
 	}
-	return saveViewerAllowList(ctx, client, "preview", previewID, lease.RouteID, list)
+	return saveViewerAllowList(ctx, client, tunnelID, list)
 }
 
 // viewerAllowFailureDetail is the short, safe reason a refusal message shows.

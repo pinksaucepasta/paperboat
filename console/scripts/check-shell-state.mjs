@@ -33,35 +33,125 @@ let failing = true
 const world = { hold: null } // a promise every control-plane read waits for while a case runs
 const empty = { items: [], pagination: { limit: 10, offset: 0, total: 0, next_offset: null } }
 // Validated with checkResponse("GET", "machines/m1" | "machines?…" | "workspaces/personal/tags", …).
-const machineFixture = {"ownership": "x", "id": "m1", "environment_id": "x", "alias": "web-1", "platform": "x", "architecture": "x", "workspace_root": "x", "state": "x", "seat_state": "x", "public_identity_key": "x", "can_manage": true, "shared": true, "online": true, "network_approved": true, "permissions": ["x"], "installation_generation": 1, "runtime_versions": {}, "capabilities": {"file_receive": {"configured": true, "observed": true}, "preview_launch": {"configured": true, "observed": true}, "terminal_host": {"configured": true, "observed": true}, "session_host": {"configured": true, "observed": true}, "keep_awake": {"configured": true, "observed": true}, "environment_injection": {"configured": true, "observed": true}}, "availability": {"schema": "x", "desired_mode": "x", "desired_version": 1, "observed_version": 1, "status": "x", "update_rollbacks": 1, "update_health": "x"}, "runtime_diagnostics": {"worker_generation": 1, "worker_service_scope": "x", "connector_state": "x", "connector_generation": 1}, "machine_capabilities": {"schema": "x", "desired": {"terminal": true, "managed_ssh": true, "file_receive": true, "preview_tunnel": true}, "desired_version": 1, "applied": {"terminal": true, "managed_ssh": true, "file_receive": true, "preview_tunnel": true}, "applied_version": 1, "status": "x"}, "owner_account": "u"}
-// A live preview on the fixture machine, so the previews tab renders its list (with search and
-// its Filter) instead of its empty state. Validated with checkResponse("GET", "previews?…""
-// for the counts and page reads; the deadline is an hour out so the lease reads as live.
-const previewFixture = {"access_mode": "x", "account_id": "x", "actor_id": "x", "allocation_state": "x", "domains": [{"schema": "x", "kind": "x", "id": "x", "account_id": "x", "hostname": "x", "match_type": "x", "state": "x", "dns": {"target": "x"}, "certificate": {"state": "x"}, "generation": 1, "etag": "x", "target_kind": "x", "preview_id": "x"}], "edge_state": "up", "endpoint": "https://demo-1.example.test", "endpoint_state": "ready", "id": "pv1", "kind": "x", "lease_deadline": "2026-11-20T03:30:00.000Z", "origin_state": "x", "owner_machine_id": "m1", "owner_session_id": "x", "owner_session_kind": "x", "persistent": "x", "schema": "x", "state": "ready", "target": {"scheme": "x", "address": "x"}, "user_deadline": null}
+const machineFixture = {
+  ownership: "x",
+  id: "m1",
+  environment_id: "x",
+  alias: "web-1",
+  platform: "x",
+  architecture: "x",
+  workspace_root: "x",
+  state: "x",
+  seat_state: "x",
+  public_identity_key: "x",
+  can_manage: true,
+  shared: true,
+  online: true,
+  network_approved: true,
+  permissions: ["x"],
+  installation_generation: 1,
+  runtime_versions: {},
+  capabilities: {
+    file_receive: { configured: true, observed: true },
+    tunnel_host: { configured: true, observed: true },
+    terminal_host: { configured: true, observed: true },
+    session_host: { configured: true, observed: true },
+    keep_awake: { configured: true, observed: true },
+    environment_injection: { configured: true, observed: true },
+  },
+  availability: {
+    schema: "x",
+    desired_mode: "x",
+    desired_version: 1,
+    observed_version: 1,
+    status: "x",
+    update_rollbacks: 1,
+    update_health: "x",
+  },
+  runtime_diagnostics: {
+    worker_generation: 1,
+    worker_service_scope: "x",
+    connector_state: "x",
+    connector_generation: 1,
+  },
+  machine_capabilities: {
+    schema: "x",
+    desired: { terminal: true, managed_ssh: true, file_receive: true, tunnel_manage: true },
+    desired_version: 1,
+    applied: { terminal: true, managed_ssh: true, file_receive: true, tunnel_manage: true },
+    applied_version: 1,
+    status: "x",
+  },
+  owner_account: "u",
+}
+// A live temporary tunnel on the fixture machine, so Tunnels renders its list (with search and
+// its Filter) instead of its empty state. Validated with checkResponse("GET", "tunnels?…"); the deadline is an hour out so the lease reads as live.
+const temporaryFixture = {
+  schema: "x",
+  kind: "x",
+  id: "tunnel_p1",
+  account_id: "x",
+  name: "demo-1",
+  desired_state: "active",
+  access_mode: "private",
+  generation: 1,
+  etag: "x",
+  stable_endpoint_id: "x",
+  stable_endpoint: "https://demo-1.example.test",
+  created_by_host_id: "m1",
+  created_by_actor_id: "x",
+  summary_code: "x",
+  created_at: "2026-11-20T02:30:00.000Z",
+  updated_at: "2026-11-20T02:30:00.000Z",
+  target: { scheme: "x", address: "x" },
+  lease: {
+    owner_session_id: "x",
+    owner_session_kind: "x",
+    deadline: "2026-11-20T03:30:00.000Z",
+    last_renewed_at: "2026-11-20T02:30:00.000Z",
+    state: "ready",
+    endpoint_state: "ready",
+    route_id: "x",
+  },
+  domains: [
+    {
+      schema: "x",
+      kind: "x",
+      id: "x",
+      account_id: "x",
+      tunnel_id: "tunnel_p1",
+      route_id: "x",
+      hostname: "x",
+      match_type: "x",
+      state: "x",
+      dns: { target: "x" },
+      certificate: { state: "x" },
+      generation: 1,
+      etag: "x",
+    },
+  ],
+}
 function route(url) {
   const p = url.pathname
-  if (p === "/v1/me") return { id: "u", email: "owner@example.test", display_name: "Owner", status: "active", role: "user", workos_subject: "wo_u" }
-  if (p === "/v1/workspaces") return { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } }, { id: "team", name: "Team", kind: "team", role: "owner", default_access: { previews: "public", tunnels: "public" } }] }
-  // ---- a page that needs more fixture data: the Network search only shows past one page of servers --
-  const installations = Array.from({ length: 51 }, (_, i) => ({
-    installation_id: `i${i + 1}`,
-    node_id: `n${i + 1}`,
-    endpoint_host: "",
-    name: `relay-${i + 1}`,
-    capability: "relay",
-    ready: true,
-    trust_notice: "",
-    scope_kind: "account",
-    scope_id: "",
-    enrollment_state: "enrolled",
-  }))
-  const installationPage = {
-    installations,
-    pagination: { limit: 50, offset: 0, total: installations.length, next_offset: null },
-    counts: { ready: installations.length, enrolled: installations.length, pending: 0 },
-  }
-  if (p === "/v1/selfhost/installations") return installationPage
-  if (p === "/v1/client-configuration") return { purchase_consent: { version: "2026-11-19", text: "Start the service now." } }
+  if (p === "/v1/auth/csrf") return { csrf_token: "csrf-check" }
+  if (p === "/v1/me")
+    return {
+      id: "u",
+      email: "owner@example.test",
+      display_name: "Owner",
+      status: "active",
+      role: "user",
+      workos_subject: "wo_u",
+    }
+  if (p === "/v1/workspaces")
+    return {
+      items: [
+        { id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" } },
+        { id: "team", name: "Team", kind: "team", role: "owner", default_access: { tunnels: "public" } },
+      ],
+    }
+  if (p === "/v1/client-configuration")
+    return { purchase_consent: { version: "2026-11-19", text: "Start the service now." } }
   // ---- a fixture machine: the machine tab reads it and the workspace's tags, lists show it ----
   // Shapes generated from the documented responses (console/lib/api-sample.ts), so the boundary
   // check (lib/api-validate.ts) accepts them.
@@ -69,7 +159,9 @@ function route(url) {
   if (p === "/v1/machines")
     return { items: [machineFixture], pagination: { limit: 50, offset: 0, total: 1, next_offset: null } }
   if (p.startsWith("/v1/workspaces/") && p.endsWith("/tags")) return { tags: [], can_edit: "x", policy_version: 1 }
-  if (p === "/v1/previews") return { items: [previewFixture], total: 1 }
+  if (p === "/v1/tunnels/subdomain-availability")
+    return { available: true, domain: "tunnel.example.test", subdomain: "x" }
+  if (p === "/v1/tunnels") return { items: [temporaryFixture], total: 1, counts: { live: 1, paused: 0 } }
   return empty
 }
 const fixture = http.createServer(async (req, res) => {
@@ -82,13 +174,20 @@ const fixture = http.createServer(async (req, res) => {
   // Hold every control-plane read while a case runs: whatever the server page suspends on,
   // the shell stays until the case releases it (the server's own fetch timeout bounds the wait).
   if (url.pathname.startsWith("/v1/")) await world.hold
+  // A save sent from the shell is answered once the server page is in its place.
+  if (req.method === "POST") await new Promise((resolve) => setTimeout(resolve, 1500))
   res.writeHead(200, { "content-type": "application/json" })
   res.end(JSON.stringify({ data: route(url) }))
 })
 await new Promise((resolve) => fixture.listen(FIXTURE_PORT, "127.0.0.1", resolve))
 
 const app = spawn("bun", ["x", "next", "start", "-p", String(APP_PORT), "-H", "127.0.0.1"], {
-  env: { ...process.env, PAPERBOAT_SERVER_URL: `http://127.0.0.1:${FIXTURE_PORT}`, WORKOS_REDIRECT_URI: `${ORIGIN}/auth/callback`, NEXT_DIST_DIR: process.env.NEXT_DIST_DIR ?? ".next" },
+  env: {
+    ...process.env,
+    PAPERBOAT_SERVER_URL: `http://127.0.0.1:${FIXTURE_PORT}`,
+    WORKOS_REDIRECT_URI: `${ORIGIN}/auth/callback`,
+    NEXT_DIST_DIR: process.env.NEXT_DIST_DIR ?? ".next",
+  },
   stdio: "ignore",
 })
 async function appUp() {
@@ -117,7 +216,11 @@ const shellDelay = {
 }
 // The field the user was typing in still has focus, with the caret where it was (after the last typed character).
 const focusedIn = (p, placeholder, caret) =>
-  p.evaluate(([text, at]) => document.activeElement?.getAttribute("placeholder") === text && document.activeElement.selectionStart === at, [placeholder, caret])
+  p.evaluate(
+    ([text, at]) =>
+      document.activeElement?.getAttribute("placeholder") === text && document.activeElement.selectionStart === at,
+    [placeholder, caret],
+  )
 const cases = [
   // First: a push to a route visited a few cases earlier reuses its revealed page and shows no shell, so keep the
   // other /logs case at least three routes away.
@@ -128,7 +231,9 @@ const cases = [
       if (await menu(p).count()) return
       await p.locator(".shell-delay").getByRole("button", { name: "Filter" }).click()
       // The popup renders after the click returns: wait, or the retry below would click again and close it.
-      await menu(p).waitFor({ timeout: 2000 }).catch(() => {})
+      await menu(p)
+        .waitFor({ timeout: 2000 })
+        .catch(() => {})
     },
     // One menu, still open once the loaded page is in place.
     async (p) => (await menu(p).count()) === 1 && (await menu(p).isVisible()),
@@ -136,16 +241,22 @@ const cases = [
     async (p) => (await menu(p).count()) === 1,
   ],
   [
-    "Tunnels: search text and the New tunnel dialog with its name",
+    "Tunnels: search text and the New tunnel dialog with its address",
     "/tunnels",
     async (p) => {
       await p.getByPlaceholder("Search tunnels").fill("api")
-      if (!(await p.locator("#tunnel-name").count())) await p.getByRole("button", { name: "New tunnel" }).first().click()
-      if (await p.locator("#tunnel-name").count()) await p.locator("#tunnel-name").fill("my-tunnel")
+      if (!(await p.locator("#tunnel-address").count()))
+        await p.getByRole("button", { name: "New tunnel" }).first().click()
+      if (await p.locator("#tunnel-address").count()) await p.locator("#tunnel-address").fill("my-tunnel")
     },
-    async (p) => (await p.getByPlaceholder("Search tunnels").inputValue()) === "api" && (await p.locator("#tunnel-name").inputValue()) === "my-tunnel",
+    async (p) =>
+      (await p.getByPlaceholder("Search tunnels").inputValue()) === "api" &&
+      (await p.locator("#tunnel-address").inputValue()) === "my-tunnel",
     undefined,
-    async (p) => (await clearSearch(p)) && (await p.locator("#tunnel-name").count()) > 0 && (await p.locator("#tunnel-name").inputValue()) === "my-tunnel",
+    async (p) =>
+      (await clearSearch(p)) &&
+      (await p.locator("#tunnel-address").count()) > 0 &&
+      (await p.locator("#tunnel-address").inputValue()) === "my-tunnel",
   ],
   [
     "Terminals: the Closed view and search text",
@@ -154,11 +265,23 @@ const cases = [
       await checked(p, "Closed").click()
       await p.getByPlaceholder("Search terminals").fill("build")
     },
-    async (p) => (await pressed(p, "Closed")) && (await p.getByPlaceholder("Search terminals").inputValue()) === "build" && (await focusedIn(p, "Search terminals", 5)),
+    async (p) =>
+      (await pressed(p, "Closed")) &&
+      (await p.getByPlaceholder("Search terminals").inputValue()) === "build" &&
+      (await focusedIn(p, "Search terminals", 5)),
     undefined,
     async (p) => (await pressed(p, "Closed")) && (await clearSearch(p)),
   ],
-  ["Config sync: search text", "/config", async (p) => p.getByPlaceholder("Search machines").fill("laptop"), async (p) => (await p.getByPlaceholder("Search machines").inputValue()) === "laptop" && (await focusedIn(p, "Search machines", 6)), undefined, async (p) => clearSearch(p)],
+  [
+    "Config sync: search text",
+    "/config",
+    async (p) => p.getByPlaceholder("Search machines").fill("laptop"),
+    async (p) =>
+      (await p.getByPlaceholder("Search machines").inputValue()) === "laptop" &&
+      (await focusedIn(p, "Search machines", 6)),
+    undefined,
+    async (p) => clearSearch(p),
+  ],
   [
     "Logs: the Streaming view (the filters live in the URL)",
     "/logs",
@@ -168,15 +291,48 @@ const cases = [
     async (p) => pressed(p, "Streaming"),
   ],
   [
+    "Config sync: a dialog saved on the shell closes on the page that replaces it",
+    "/config",
+    async (p) => {
+      if (await p.getByRole("button", { name: "Connecting…" }).count()) return
+      if (!(await p.locator("#repository-url").count()))
+        await p.locator(".shell-delay").getByRole("button", { name: "Connect", exact: true }).click()
+      await p.locator("#repository-url").fill("https://git.example.test/dotfiles.git")
+      await p.getByRole("dialog").getByRole("button", { name: "Connect", exact: true }).click()
+    },
+    async (p) => {
+      if (!(await p.getByRole("dialog").count())) throw new Error("the dialog closed before its save was answered")
+      await p.getByRole("dialog").waitFor({ state: "detached", timeout: 3000 })
+      return p.getByRole("heading", { name: "Repositories" }).first().isVisible()
+    },
+    undefined,
+    async (p) => (await p.getByRole("button", { name: "Connecting…" }).count()) > 0,
+  ],
+  [
     "Command palette: open with its text",
     "/tunnels",
     async (p) => {
-      if (!(await p.getByPlaceholder("Search or run a command").count())) await p.keyboard.press("Control+k")
-      if (await p.getByPlaceholder("Search or run a command").count()) await p.getByPlaceholder("Search or run a command").fill("netw")
+      if (!(await p.getByPlaceholder("Search or run a command").count())) {
+        // Ctrl K does nothing until the header has hydrated: the key's name (Ctrl K) is rendered only then.
+        await p.waitForFunction(
+          () =>
+            /Mac|iPhone|iPad/.test(navigator.platform) ||
+            [...document.querySelectorAll('button[aria-label="Search"] kbd')].some(
+              (key) => key.textContent === "Ctrl K",
+            ),
+        )
+        await p.keyboard.press("Control+k")
+      }
+      if (await p.getByPlaceholder("Search or run a command").count())
+        await p.getByPlaceholder("Search or run a command").fill("netw")
     },
-    async (p) => (await p.getByPlaceholder("Search or run a command").count()) > 0 && (await p.getByPlaceholder("Search or run a command").inputValue()) === "netw",
+    async (p) =>
+      (await p.getByPlaceholder("Search or run a command").count()) > 0 &&
+      (await p.getByPlaceholder("Search or run a command").inputValue()) === "netw",
     undefined,
-    async (p) => (await p.getByPlaceholder("Search or run a command").count()) > 0 && (await p.getByPlaceholder("Search or run a command").inputValue()) === "netw",
+    async (p) =>
+      (await p.getByPlaceholder("Search or run a command").count()) > 0 &&
+      (await p.getByPlaceholder("Search or run a command").inputValue()) === "netw",
   ],
 ]
 
@@ -263,12 +419,14 @@ try {
           await shellReady(20000)
           await enter(page)
         }
-        if (!(await shell.showing(page))) throw new Error("the server page had already replaced the shell: the state was not entered on the shell")
+        if (!(await shell.showing(page)))
+          throw new Error("the server page had already replaced the shell: the state was not entered on the shell")
         release()
         released = true
         await shell.loaded(page)
         await page.waitForTimeout(300)
-        if (!(await survived(page))) throw new Error("the state entered on the shell was lost when the server page replaced it")
+        if (!(await survived(page)))
+          throw new Error("the state entered on the shell was lost when the server page replaced it")
         results.push([true, name])
         break
       } catch (error) {

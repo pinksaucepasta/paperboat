@@ -10,8 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 )
 
-// `pb config unset server` clears only the server URL from the saved config, and any other key is
-// refused without touching the file.
+// pb config unset puts one key back to its default and leaves the others; an unknown key is refused.
 func TestCovR2ConfigUnsetServerClearsOnlyServerURL(t *testing.T) {
 	configPath := filepath.Join(t.TempDir(), "config.json")
 	seed := `{"server_url":"https://api.example.test","diagnostics":{"telemetry":"off"},"status_bar":{"theme":"dark"}}`
@@ -52,18 +51,37 @@ func TestCovR2ConfigUnsetServerClearsOnlyServerURL(t *testing.T) {
 		t.Fatalf("reloaded config = telemetry %q theme %q, want off/dark", reloaded.Diagnostics.Telemetry, reloaded.StatusBar.Theme)
 	}
 
-	_, combined, err = covR2ConfigExecute(t, "--config", configPath, "config", "unset", "telemetry", "--json")
-	if err == nil {
-		t.Fatalf("unset telemetry succeeded output:\n%s", combined)
+	if _, combined, err = covR2ConfigExecute(t, "--config", configPath, "config", "unset", "telemetry", "--json"); err != nil {
+		t.Fatalf("unset telemetry failed: %v\n%s", err, combined)
 	}
-	if !strings.Contains(combined, "usage: pb config unset server") {
-		t.Fatalf("refusal = %q, want the unset usage refusal", combined)
+	if reloaded, err = config.Load(configPath); err != nil || reloaded.Diagnostics.Telemetry != "" || reloaded.StatusBar.Theme != "dark" {
+		t.Fatalf("after unset telemetry: telemetry %q theme %q err=%v", reloaded.Diagnostics.Telemetry, reloaded.StatusBar.Theme, err)
 	}
-	after, err := os.ReadFile(configPath)
+	_, combined, err = covR2ConfigExecute(t, "--config", configPath, "config", "unset", "theme", "--json")
+	if err == nil || !strings.Contains(combined, "the keys are") {
+		t.Fatalf("unset of an unknown key: err=%v output=%q", err, combined)
+	}
+}
+
+// pb config show names every key of set and unset as they do, and marks the lines set elsewhere.
+func TestConfigShowUsesSetNames(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "config.json")
+	stdout, combined, err := covR2ConfigExecute(t, "--config", configPath, "config", "show", "--json")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("show failed: %v\n%s", err, combined)
 	}
-	if string(after) != string(saved) {
-		t.Fatalf("refused unset rewrote the config:\nbefore: %s\nafter:  %s", saved, after)
+	data := covR2ConfigData(t, stdout)
+	for _, key := range []string{"server", "telemetry", "agent-skill", "route"} {
+		if _, ok := data[key]; !ok {
+			t.Errorf("show --json has no %q: %v", key, data)
+		}
+	}
+	if stdout, combined, err = covR2ConfigExecute(t, "--config", configPath, "config", "show"); err != nil {
+		t.Fatalf("show failed: %v\n%s", err, combined)
+	}
+	for _, want := range []string{"server: ", "telemetry: default", "agent-skill: on", "route: default", "(set with pb config status-bar set)"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("show lacks %q:\n%s", want, stdout)
+		}
 	}
 }

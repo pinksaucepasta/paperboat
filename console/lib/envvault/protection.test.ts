@@ -53,13 +53,7 @@ beforeEach(() => {
       if (putFails === "after") return Response.json({ error: { code: "unavailable" } }, { status: 500 })
       return Response.json({ data: stored })
     }
-    if (!stored) {
-      return Response.json(
-        { error: { code: "not_found", message: "none", details: { issuer: fixture.vault.issuer } } },
-        { status: 404 },
-      )
-    }
-    return Response.json({ data: stored })
+    return Response.json({ data: { issuer: fixture.vault.issuer, vault: stored ?? null } })
   }) as typeof fetch
 })
 

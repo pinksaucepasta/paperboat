@@ -32,6 +32,8 @@ type Compiled struct {
 	// Grants is Allows minus Denies: the access the policy gives.
 	Grants             []Grant
 	AllowPrivateAccess bool
+	// ApproveNewMachines and RecordingAdminsOnly are the team's approve_new_machines and recording_start.
+	ApproveNewMachines, RecordingAdminsOnly bool
 	// Scopes holds each scoped API token's scope, keyed by token ID, with Account empty.
 	// A scope entry whose names no longer resolve matches nothing.
 	Scopes map[string][]Grant
@@ -72,6 +74,20 @@ func Compile(d Document, inv Inventory, limits Limits) (Compiled, Errors) {
 	if d.AllowPrivateAccess != nil && !inv.Team {
 		c.add("/allow_private_access", "team_only", "allow_private_access is a team setting; in a personal workspace it is always on")
 	}
+	if d.HoldFiles != "" && !inv.Team {
+		c.add("/hold_files", "team_only", "hold_files is a team setting; in a personal workspace your machines always hold files for each other")
+	}
+	if d.ApproveNewMachines != nil && !inv.Team {
+		c.add("/approve_new_machines", "team_only", "approve_new_machines is a team setting; machines in a personal workspace are yours")
+	}
+	if d.RecordingStart != "" && !inv.Team {
+		c.add("/recording_start", "team_only", "recording_start is a team setting; in a personal workspace only you start recordings")
+	}
+	for i, r := range d.ConfigSync {
+		if r.AllowOtherRepository != nil && !inv.Team {
+			c.add(pointer("/config_sync", i, "allow_other_repository"), "team_only", "allow_other_repository is a team setting; in a personal workspace you choose for your machines")
+		}
+	}
 	allow, deny := newBuilder(), newBuilder()
 	for i, r := range d.Rules {
 		compileRule(c, allow, deny, x, groups, tags, pointer("/rules", i), i, r)
@@ -86,7 +102,8 @@ func Compile(d Document, inv Inventory, limits Limits) (Compiled, Errors) {
 	}
 	sortRows(rows)
 	out := Compiled{Allows: allow.list(), Denies: deny.list(), x: x, tags: tags, groups: groups, rows: rows,
-		AllowPrivateAccess: !inv.Team || (d.AllowPrivateAccess != nil && *d.AllowPrivateAccess)}
+		AllowPrivateAccess: !inv.Team || (d.AllowPrivateAccess != nil && *d.AllowPrivateAccess),
+		ApproveNewMachines: d.ApproveNewMachines == nil || *d.ApproveNewMachines, RecordingAdminsOnly: d.RecordingStart == RecordingStartAdmins}
 	out.Grants = subtract(out.Allows, out.Denies)
 	out.Scopes = map[string][]Grant{}
 	for _, t := range inv.Tokens {

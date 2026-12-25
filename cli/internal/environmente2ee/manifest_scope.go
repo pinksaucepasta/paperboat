@@ -42,7 +42,7 @@ func decodeScope(raw []byte) (map[string][]byte, []string, error) {
 		return nil, nil, ErrInvalid
 	}
 	entries, e := arrayAny(a[2])
-	if e != nil || len(entries) > MaximumVariables {
+	if e != nil {
 		return nil, nil, ErrInvalid
 	}
 	values := make(map[string][]byte, len(entries))

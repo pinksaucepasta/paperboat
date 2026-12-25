@@ -2,9 +2,12 @@ package operator
 
 import (
 	"context"
-	"strconv"
+	"slices"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/ipblocks"
 )
@@ -28,7 +31,7 @@ type AccountIPs struct {
 // maxRecentIPs bounds the addresses one account shows.
 const maxRecentIPs = 25
 
-var loginEvents = []string{"auth.login", "auth.device.completed", "auth.client.approved", "auth.client.api_token", "auth.client.recipe"}
+var loginEvents = []string{"user.signed_in", "device_sign_in.completed", "cli.approved", "api_token.signed_in", "recipe.session_started"}
 
 func readAccountIPs(ctx context.Context, tx *db.Tx, account string) (AccountIPs, error) {
 	out := AccountIPs{AccountID: account, IPs: []RecentIP{}}
@@ -40,23 +43,40 @@ func readAccountIPs(ctx context.Context, tx *db.Tx, account string) (AccountIPs,
 		return out, ErrNotFound
 	}
 	rows, err := tx.Query(ctx, `SELECT client_ip,max(created_at),count(*) FROM audit_events
- WHERE actor_user_id=$1 AND event_type=ANY($2::text[]) AND client_ip IS NOT NULL
- GROUP BY client_ip ORDER BY max(created_at) DESC LIMIT $3`, account, loginEvents, maxRecentIPs)
+ WHERE actor_user_id=$1 AND event_type=ANY($2::text[]) AND client_ip IS NOT NULL GROUP BY client_ip`, account, loginEvents)
 	if err != nil {
 		return out, err
 	}
-	for rows.Next() {
-		var v RecentIP
-		if err = rows.Scan(&v.IP, &v.LastSeen, &v.Count); err != nil {
-			rows.Close()
-			return out, err
-		}
-		out.IPs = append(out.IPs, v)
-	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
+	if out.IPs, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (v RecentIP, err error) {
+		return v, row.Scan(&v.IP, &v.LastSeen, &v.Count)
+	}); err != nil {
 		return out, err
 	}
+	var packed audit.Read
+	packed.Filter(`actor_user_id=?`, account, func(e *audit.Head) bool { return e.ActorUserID == account }, audit.Term(audit.TermActor, account))
+	var logins []int32
+	for _, t := range loginEvents {
+		logins = append(logins, audit.Term(audit.TermType, t))
+	}
+	packed.Filter(`event_type=ANY(?::text[])`, loginEvents, func(e *audit.Head) bool { return slices.Contains(loginEvents, e.EventType) }, logins...)
+	if err = packed.PackedTx(ctx, tx, func(e audit.Row) {
+		if e.IP == "" {
+			return
+		}
+		at := slices.IndexFunc(out.IPs, func(v RecentIP) bool { return v.IP == e.IP })
+		if at < 0 {
+			at = len(out.IPs)
+			out.IPs = append(out.IPs, RecentIP{IP: e.IP, LastSeen: e.CreatedAt})
+		}
+		out.IPs[at].Count++
+		if e.CreatedAt.After(out.IPs[at].LastSeen) {
+			out.IPs[at].LastSeen = e.CreatedAt
+		}
+	}); err != nil {
+		return out, err
+	}
+	slices.SortFunc(out.IPs, func(a, b RecentIP) int { return b.LastSeen.Compare(a.LastSeen) })
+	out.IPs = out.IPs[:min(len(out.IPs), maxRecentIPs)]
 	for i := range out.IPs {
 		err = ipblocks.Check(ctx, tx, out.IPs[i].IP)
 		out.IPs[i].Blocked = err == ipblocks.ErrBlocked
@@ -67,51 +87,63 @@ func readAccountIPs(ctx context.Context, tx *db.Tx, account string) (AccountIPs,
 	return out, nil
 }
 
-// IPBlockPage lists operator IP blocks, newest first.
-type IPBlockPage struct {
-	Counted
-	Blocks    []ipblocks.Block `json:"blocks"`
-	NextAfter string           `json:"next_after,omitempty"`
+// Block is something an operator shut out: a client network (kind ip), or an address of a customer that shows a notice
+// instead of their app (kind address).
+type Block struct {
+	ID     string `json:"id"` // the block's id, or the address itself
+	Kind   string `json:"kind"`
+	Value  string `json:"value"`
+	Reason string `json:"reason"`
+	// Legal: taken down on a legal order.
+	Legal     bool       `json:"legal"`
+	Owner     *Person    `json:"owner,omitempty"`
+	BlockedBy string     `json:"blocked_by,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	Running   bool       `json:"running"`
+	Revision  int64      `json:"revision"` // what unblocking an address must name
 }
 
-// readIPBlocks lists blocks, filter state: running (not lifted, not expired) or ended; empty lists all.
-func readIPBlocks(ctx context.Context, tx *db.Tx, state, after string, limit int) (_ IPBlockPage, resultErr error) {
-	if state != "" && state != "running" && state != "ended" {
-		return IPBlockPage{}, ErrInvalid
-	}
-	cursor := int64(0)
-	if after != "" {
-		n, err := strconv.ParseInt(after, 10, 64)
-		if err != nil || n < 1 {
-			return IPBlockPage{}, ErrInvalid
-		}
-		cursor = n
-	}
-	const running = `(revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now()))`
-	where := ` ip_blocks WHERE ($1='' OR ($1='running')=` + running + `)`
-	p := IPBlockPage{Blocks: make([]ipblocks.Block, 0, limit)}
-	var err error
-	if p.Counted, err = countRows(ctx, tx, where, state); err != nil {
-		return p, err
-	}
-	rows, err := tx.Query(ctx, `SELECT id,cidr::text,reason,created_by,created_at,expires_at,revoked_at,`+running+`,seq FROM`+where+` AND ($2=0 OR seq<$2) ORDER BY seq DESC LIMIT $3`, state, cursor, limit+1)
+// BlockPage lists the blocks, newest first.
+type BlockPage struct {
+	Counted
+	Blocks    []Block `json:"blocks"`
+	NextAfter string  `json:"next_after,omitempty"`
+}
+
+const (
+	ipBlockRows = `SELECT i.id,'ip' AS kind,host(i.cidr)||CASE WHEN masklen(i.cidr)=CASE family(i.cidr) WHEN 4 THEN 32 ELSE 128 END THEN '' ELSE '/'||masklen(i.cidr) END AS value,i.reason,false AS legal,NULL::text AS account_id,
+ i.created_by,i.created_at,i.expires_at,(i.revoked_at IS NULL AND (i.expires_at IS NULL OR i.expires_at>now())) AS running,0::bigint AS revision FROM ip_blocks i`
+	addressBlockRows = `SELECT h.hostname,'address',h.hostname,h.reason,h.legal,h.account_id,NULL::text,h.updated_at,NULL::timestamptz,h.blocked,h.version FROM publication_blocks h`
+)
+
+// readBlocks filters: q (contains), state (running by default, ended). Networks are for admins, as blocking one is.
+func readBlocks(ctx context.Context, tx *db.Tx, role auth.Role, target, after string, limit int) (p BlockPage, err error) {
+	f, err := parseFilter(target, "q", "state")
 	if err != nil {
+		return p, ErrInvalid
+	}
+	from := ipBlockRows + ` UNION ALL ` + addressBlockRows
+	if role != auth.RoleAdmin {
+		from = `SELECT * FROM (` + ipBlockRows + ` WHERE false) none UNION ALL ` + addressBlockRows
+	}
+	rows := rowSet{from: ` (` + from + `) k WHERE true`}
+	if err = stateFilter(&rows, f["state"], map[string]string{"": `k.running`, "ended": `NOT k.running`}); err != nil {
 		return p, err
 	}
-	defer func() { resultErr = closeRowsError(rows, resultErr) }()
-	var lastSeq int64
-	for rows.Next() {
-		var b ipblocks.Block
-		var seq int64
-		if err := rows.Scan(&b.ID, &b.CIDR, &b.Reason, &b.CreatedBy, &b.CreatedAt, &b.ExpiresAt, &b.RevokedAt, &b.Running, &seq); err != nil {
-			return p, err
+	rows.search(f["q"], "k.value", "k.reason")
+	var owners []*Person
+	p.Counted, p.Blocks, p.NextAfter, err = newest(ctx, tx, rows, "k.created_at", "k.id", `k.kind,k.value,k.reason,k.legal,coalesce(u.id,''),coalesce(u.display_name,''),coalesce(u.primary_email,''),
+ coalesce(nullif(a.display_name,''),a.email,''),k.created_at,k.expires_at,k.running,k.revision FROM p JOIN (`+from+`) k ON k.id=p.id LEFT JOIN users u ON u.id=k.account_id LEFT JOIN operator_accounts a ON a.id=k.created_by`, after, limit,
+		func(v *Block) []any {
+			o := new(Person)
+			owners = append(owners, o)
+			return []any{&v.ID, &v.Kind, &v.Value, &v.Reason, &v.Legal, &o.ID, &o.Name, &o.Email, &v.BlockedBy, &v.CreatedAt, &v.ExpiresAt, &v.Running, &v.Revision}
+		})
+	for i := range p.Blocks {
+		if owners[i].ID != "" {
+			p.Blocks[i].Owner = owners[i]
 		}
-		if len(p.Blocks) == limit {
-			p.NextAfter = strconv.FormatInt(lastSeq, 10)
-			break
-		}
-		p.Blocks = append(p.Blocks, b)
-		lastSeq = seq
 	}
-	return p, rows.Err()
+	return p, err
 }

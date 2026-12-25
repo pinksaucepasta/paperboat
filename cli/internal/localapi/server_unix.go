@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/appidentity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/liveconnections"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -14,6 +15,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"reflect"
 	"strconv"
@@ -134,10 +136,11 @@ type ServerConfig struct {
 	// RecordCause keeps the cause text of a failed peer request locally (owner-only, never uploaded): the
 	// diagnostic event carries only the error's type chain. Optional.
 	RecordCause func(operation, supportReference string, err error)
-	// WorkerOpenSSH counts the managed SSH connections a separate worker process bridges. The Windows daemon sets it so
-	// /v1/connections also reports them (an update ends those too); the Unix updater service asks the worker itself. A
-	// worker that cannot answer adds zero. Optional.
+	// WorkerOpenSSH counts the managed SSH connections to this computer, which the worker process bridges, for the busy
+	// answer. A worker that cannot answer adds zero. Optional.
 	WorkerOpenSSH func(context.Context) (int, error)
+	// Whois asks the worker who an open private connection to an app of this machine belongs to (GET /v1/whois). Optional.
+	Whois func(ctx context.Context, network string, address netip.AddrPort) (appidentity.Visitor, error)
 	// RecipeEnroll enrolls this machine from a recipe token (POST /v1/local/recipe/enroll). Only root may call it:
 	// paperboatd on an administrator's recipe bind. Optional.
 	RecipeEnroll func(context.Context, RecipeEnrollRequest) (RecipeEnrollResult, error)
@@ -368,6 +371,10 @@ func (s *Server) handler() http.Handler {
 		}
 		if request.URL.Path == "/v1/connections" {
 			s.openConnections(writer, request, requestID)
+			return
+		}
+		if request.URL.Path == "/v1/whois" {
+			s.whois(writer, request, requestID, peer)
 			return
 		}
 		if request.URL.Path == "/v1/local/busy" {
@@ -757,6 +764,11 @@ func (s *Server) peerStream(writer http.ResponseWriter, request *http.Request, r
 		}
 		var coded interface{ LocalAPICode() string }
 		if errors.As(err, &coded) {
+			if refusal := coded.LocalAPICode(); (value.Consumer == "exec" || value.Consumer == "terminal") && wire.StartRefusal(refusal) {
+				// A refusal to act on, not a failed service: 409.
+				writeError(writer, http.StatusConflict, requestID, refusal, "the machine refused to record; nothing was started")
+				return
+			}
 			switch coded.LocalAPICode() {
 			case "peer_setup_unconfirmed":
 				message = "the connection to the machine did not finish setting up; try again"
@@ -774,10 +786,6 @@ func (s *Server) peerStream(writer http.ResponseWriter, request *http.Request, r
 			case "environment_unavailable":
 				code = "environment_unavailable"
 				message = "Managed environment variables could not be delivered on the target. Check ENV delivery and retry."
-			case wire.ErrorUnavailable, wire.ErrorForbidden:
-				if value.Consumer == "exec" {
-					code, message = coded.LocalAPICode(), "the machine refused to record this run; the command did not run"
-				}
 			case "resource_limit":
 				if value.Consumer == "exec" {
 					code = "exec_limit_reached"
@@ -918,14 +926,6 @@ func (s *Server) openConnections(writer http.ResponseWriter, request *http.Reque
 		return
 	}
 	current := liveconnections.Current()
-	if s.config.WorkerOpenSSH != nil {
-		workerCtx, cancel := context.WithTimeout(request.Context(), WorkerOpenSSHTimeout)
-		worker, err := s.config.WorkerOpenSSH(workerCtx)
-		cancel()
-		if err == nil && worker > 0 {
-			current.SSH += worker
-		}
-	}
 	writer.Header().Set("Content-Type", "application/json")
 	writer.Header().Set("X-Paperboat-Protocol", ProtocolV1)
 	_ = json.NewEncoder(writer).Encode(OpenConnections{Schema: OpenConnectionsSchemaV1, SSH: current.SSH, Forwards: current.Forwards})
@@ -1026,7 +1026,7 @@ const UpdateGateNotReadyCode = "update_gate_not_ready"
 // maxUpdateGateRequest bounds one gate request body (the gate's own frame is far smaller).
 const maxUpdateGateRequest = 8 << 10
 
-// updateGate is POST /v1/local/update-gate: paperboatd (root) only, since it closes file-transfer admission.
+// updateGate is POST /v1/local/update-gate: paperboatd (root) only.
 func (s *Server) updateGate(writer http.ResponseWriter, request *http.Request, requestID string, peer Peer) {
 	if !peerIsRoot(peer) {
 		writeError(writer, http.StatusForbidden, requestID, "permission_denied", "the update gate is for the Paperboat service")
@@ -1276,9 +1276,7 @@ func writeError(writer http.ResponseWriter, status int, requestID, code, message
 // writeErrorReference is writeError for a failure whose error may carry the reference another producer recorded it
 // under (a server's answer, supportref.FromError): pb shows and reports that one instead of its own; "" when none.
 func writeErrorReference(writer http.ResponseWriter, status int, requestID, code, message, reference string) {
-	if len(message) > 512 {
-		message = message[:512]
-	}
+	message = FitText(message)
 	writer.Header().Set("Content-Type", "application/json")
 	writer.Header().Set("X-Paperboat-Protocol", ProtocolV1)
 	writer.WriteHeader(status)

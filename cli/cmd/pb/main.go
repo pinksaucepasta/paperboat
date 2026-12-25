@@ -45,6 +45,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -98,9 +99,11 @@ func mainExit() (exitCode int) {
 		<-signalDone
 	}()
 	dnsfile.Open(localapi.DNSFile())
+	errorreport.UseCommand(os.Args[1:])
 	reporter := errorreport.FromEnvironment()
 	restoreReporter := errorreport.Install(reporter)
 	defer restoreReporter()
+	selector.ReportFailure = reportScreenFailure
 	component := processComponent(os.Args[1:])
 	ctx, closeDiagnostics := openProcessDiagnostics(ctx, os.Args[1:], reporter, os.Stderr)
 	closeDiagnostics = sync.OnceFunc(closeDiagnostics)
@@ -255,6 +258,10 @@ func runWithInput(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		if found, _, findErr := root.Find(resolvedArgs); findErr != nil {
 			err = commandInvocationError(found, findErr)
 		} else {
+			if !slices.Equal(resolvedArgs, args) { // a shortcut can name another server
+				errorreport.UseCommand(resolvedArgs)
+				reporter.ApplyChoice()
+			}
 			root.SetArgs(resolvedArgs)
 			executed, err = root.ExecuteContextC(preferenceContext)
 		}
@@ -277,7 +284,11 @@ func runWithInput(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	}
 	diagnosticReference := ""
 	setupFault := errorreport.Fault{}
-	if failure.kind != commandCanceled && failure.kind != commandInteractiveCanceled {
+	refusedRecording := false // a normal state with its own next step: nothing to report or refer to
+	if remote, ok := failure.owner.(*localapi.RemoteError); ok {
+		refusedRecording = recordingRefusals[remote.Code] != ""
+	}
+	if failure.kind != commandCanceled && failure.kind != commandInteractiveCanceled && !refusedRecording {
 		faultCtx := ctx
 		if supportref.Valid(failure.supportReference) {
 			faultCtx = supportref.WithContext(ctx, failure.supportReference)
@@ -384,13 +395,14 @@ func runWithInput(ctx context.Context, args []string, stdin io.Reader, stdout, s
 
 func newRootCommand() *cobra.Command {
 	root := &cobra.Command{
-		Use:   "pb [environment] [new]",
+		Use:   "pb [machine] [new]",
 		Short: "Your machines, terminals, links and files",
 		Long: `Run pb alone in a terminal to see your machines and running sessions, share a port and send files.
 In scripts, use the commands below with --json: they never open a menu or ask a question.
 
-pb 3000 shares that port. pb COMMAND --help explains a command; add --json for a structured version.
-Shortcuts and command defaults come from your settings (pb config customize); flags you type always win and
+pb 3000 shares that port with a link that ends by itself (short for pb tunnel 3000).
+pb COMMAND --help explains a command; add --json for a structured version.
+Shortcuts and command defaults come from your settings (pb config); flags you type always win and
 --no-customization ignores them.`,
 		Example: "  pb                            open home\n  pb ls                         your machines and whether they are online\n  pb connect studio             a terminal on studio\n  pb 3000                       a link to port 3000 on this computer\n  pb send photo.jpg --to studio\n  pb exec studio -- uptime\n  pb doctor                     what is wrong and how to fix it",
 		Args: commandArgs(func(command *cobra.Command, args []string) error {
@@ -415,7 +427,7 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 					if err != nil {
 						return invocationError(err)
 					}
-					cfg.ServerURL = normalized
+					cfg.SetServer(normalized)
 					if err := cfg.Save(); err != nil {
 						return err
 					}
@@ -438,7 +450,7 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 			if err := validateConnectInvocation(command); err != nil {
 				return err
 			}
-			return actionConnect(actionContext(command, args))
+			return actionConnect(command, actionContext(command, args))
 		},
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -495,13 +507,13 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 		if err := validateConnectInvocation(command); err != nil {
 			return err
 		}
-		return actionConnect(actionContext(command, args))
+		return actionConnect(command, actionContext(command, args))
 	}}
 	addConnectFlags(connect)
 	root.AddCommand(connect)
 	newTerminal := &cobra.Command{
 		Use: "new", Short: "Open a fresh terminal on this machine in the current directory",
-		Long: "Create and attach a fresh durable terminal on this enrolled machine in the current directory. Its runtime must be running and the selected workspace must authorize this machine. Use --name to name the new session; use pb session attach to reconnect later.",
+		Long: "Create and attach a fresh durable terminal on this enrolled machine in the current directory. Its runtime must be running and the selected workspace must authorize this machine. Use --name to name the new session; use pb session attach to reconnect later. --record records it from its first output, or opens nothing.",
 		Args: commandArgs(cobra.NoArgs),
 		RunE: func(command *cobra.Command, args []string) error {
 			if err := validateConnectInvocation(command); err != nil {
@@ -514,7 +526,7 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 			if err != nil {
 				return err
 			}
-			return actionConnectTargetInDirectory(actionContext(command, nil), machineID, cwd)
+			return actionConnectTargetInDirectory(command, actionContext(command, nil), machineID, cwd)
 		},
 	}
 	addConnectFlags(newTerminal)
@@ -528,9 +540,9 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 	execCommand.Flags().Bool("pty", false, "allocate a remote terminal sized like this one")
 	execCommand.Flags().StringArray("env", nil, "set a remote environment variable NAME=value (repeatable; each name once)")
 	execCommand.Flags().Bool("json", false, "emit paperboat.exec-event/v1 JSON Lines")
-	execCommand.Flags().Bool("record", false, "record this run (team recordings; output only, never input)")
+	execCommand.Flags().Bool("record", false, "record this run (output only, never input)")
 	root.AddCommand(execCommand)
-	sshCommand := &cobra.Command{Use: "ssh [user@]<machine> [-- <OpenSSH arguments...>]", Short: "Connect to a machine with OpenSSH", Long: "Connect to a machine with OpenSSH over Paperboat.\n\nForwarding follows the machine's sshd: port and agent forwarding work as it allows; pb never requests X11 and does not strip -X/-Y. Windows machines cannot forward an agent (a Microsoft OpenSSH limitation); port forwarding works there.\n\nOn Windows, Git for Windows' own ssh cannot use the Paperboat agent: to run git over ssh to your machines, point Git at the built-in OpenSSH once with `git config --global core.sshCommand C:/Windows/System32/OpenSSH/ssh.exe`. pb ssh doctor says so when it applies.\n\nOn Windows, `pb ssh <machine> -- <ssh options> ...` run from a PowerShell pipeline or background job can hang after the command finishes (a Win32-OpenSSH issue: ssh.exe waits on an open input pipe). Run it from cmd with `<NUL`, or from an interactive console.", Args: commandArgs(cobra.ArbitraryArgs), RunE: actionSSH}
+	sshCommand := &cobra.Command{Use: "ssh [user@]<machine> [-- <OpenSSH arguments...>]", Short: "Connect to a machine with OpenSSH", Long: "Connect to a machine with OpenSSH over Paperboat.\n\nForwarding follows the machine's sshd: port and agent forwarding work as it allows; pb never requests X11 and does not strip -X/-Y. Windows machines cannot forward an agent (a Microsoft OpenSSH limitation); port forwarding works there.\n\nOn Windows, Git for Windows' own ssh cannot use the Paperboat agent, so pb install points Git at the built-in OpenSSH, unless you chose an ssh program for Git yourself. If you install Git later, run pb install again; pb ssh doctor says when that applies.\n\nOn Windows, `pb ssh <machine> -- <ssh options> ...` run from a PowerShell pipeline or background job can hang after the command finishes (a Win32-OpenSSH issue: ssh.exe waits on an open input pipe). Run it from cmd with `<NUL`, or from an interactive console.", Args: commandArgs(cobra.ArbitraryArgs), RunE: actionSSH}
 	sshCommand.Flags().String("user", "", "remote operating-system user")
 	sshTrustHost := &cobra.Command{Use: "trust-host <machine>", Short: "Approve a changed SSH host identity", Args: commandArgs(cobra.ExactArgs(1)), RunE: actionSSHTrustHost}
 	sshTrustHost.Flags().String("fingerprint", "", "exact pending SHA256 fingerprint to trust (required outside a terminal and with --json)")
@@ -557,8 +569,9 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 	sshKnownHostsCommand.Flags().String("key", "", "")
 	root.AddCommand(sshKnownHostsCommand)
 	root.AddCommand(trayFeedCommand())
+	root.AddCommand(pushHeldFilesCommand())
+	root.AddCommand(joinVersionCommand())
 
-	root.AddCommand(environmentsCobraCommand())
 	root.AddCommand(workspaceSwitchCommand())
 	root.AddCommand(environmentVariablesCobraCommand())
 	root.AddCommand(teamCobraCommand())
@@ -571,6 +584,7 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 	ping.Flags().Duration("timeout", 10*time.Second, "timeout for each sample, the first one including connection setup")
 	ping.Flags().Bool("json", false, "print JSON")
 	root.AddCommand(ping)
+	root.AddCommand(whoisCommand())
 	relay := &cobra.Command{Use: "relay", Short: "List the relays your connections may use"}
 	relayList := &cobra.Command{Use: "list", Short: "List Paperboat relay regions and self-hosted relays", Args: commandArgs(cobra.NoArgs), RunE: actionRelayList}
 	relayList.Flags().Bool("json", false, "print JSON")
@@ -587,7 +601,6 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 	logout.Flags().Bool("json", false, "print JSON")
 	root.AddCommand(logout)
 	root.AddCommand(configCobraCommand())
-	root.AddCommand(previewCobraCommandV1())
 	root.AddCommand(tunnelCobraCommandV1())
 	root.AddCommand(domainCobraCommand())
 	root.AddCommand(portCobraCommand(), discoverCobraCommand(), wakeCobraCommand(), exitCobraCommand())
@@ -610,7 +623,7 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 	root.AddCommand(trustCommand())
 	root.AddCommand(freshEnrollmentResetCommand())
 	root.AddCommand(manualInstallCommand())
-	root.AddCommand(sendCommand())
+	root.AddCommand(sendCommand(), shareCommand())
 	root.AddCommand(mcpCommand())
 	root.AddCommand(statusCommand())
 	root.AddCommand(waitCommand())
@@ -725,7 +738,10 @@ func addSendManagementCommands(root *cobra.Command) {
 	clear.Flags().Bool("json", false, "print JSON")
 	destination.AddCommand(set, clear)
 	destination.PersistentFlags().String("session", "", "terminal session ID for a session-specific destination")
-	status := &cobra.Command{Use: "status <transfer-id>", Short: "Inspect a file transfer", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
+	status := &cobra.Command{Use: "status <id>", Short: "Inspect a waiting send, or with --on a file transfer", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
+		if isWaitingSend(command) {
+			return showWaitingSend(command, args)
+		}
 		client, _, lease, err := transferClientForCommand(command, args)
 		if err != nil {
 			return err
@@ -742,7 +758,10 @@ func addSendManagementCommands(root *cobra.Command) {
 		fmt.Fprintf(command.OutOrStdout(), "%s  %s  %s -> %s\n", manifest.TransferID, manifest.State, manifest.SourceMachineID, manifest.DestinationMachineID)
 		return nil
 	}}
-	cancelTransfer := &cobra.Command{Use: "cancel <transfer-id>", Short: "Cancel a file transfer batch", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
+	cancelTransfer := &cobra.Command{Use: "cancel <id>", Short: "Take back a waiting send, or with --on cancel a file transfer batch", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
+		if isWaitingSend(command) {
+			return cancelWaitingSend(command, args)
+		}
 		client, destination, lease, err := transferClientForCommand(command, args)
 		if err != nil {
 			return err
@@ -758,7 +777,15 @@ func addSendManagementCommands(root *cobra.Command) {
 		fmt.Fprintf(command.OutOrStdout(), "%s: canceled\n", args[0])
 		return nil
 	}}
-	list := &cobra.Command{Use: "list", Short: "List file transfers", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, args []string) error {
+	list := &cobra.Command{Use: "list", Short: "List sends that wait for a machine or phone, or with --on the file transfers to one", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, args []string) error {
+		if isWaitingSend(command) {
+			for _, flag := range []string{"session", "limit", "offset", "q", "state"} {
+				if command.Flags().Changed(flag) {
+					return localArgumentError("--" + flag + " needs --on: name the machine the files were sent to, for example `pb send list --on <machine>`")
+				}
+			}
+			return listWaitingSends(command, args)
+		}
 		client, _, lease, err := transferClientForCommand(command, args)
 		if err != nil {
 			return err
@@ -807,7 +834,7 @@ func addSendManagementCommands(root *cobra.Command) {
 	list.Flags().String("q", "", "filter by file basename or transfer ID")
 	list.Flags().String("state", "", "filter by transfer state")
 	for _, command := range []*cobra.Command{list, status, cancelTransfer} {
-		command.Flags().String("on", "", "machine the files were sent to, by name or ID (required)")
+		command.Flags().String("on", "", "machine the files were sent to, by name or ID; without it, sends that wait for an offline machine or an approval")
 		command.Flags().String("session", "", "terminal session ID for destination context")
 		command.Flags().Bool("json", false, "print JSON")
 	}

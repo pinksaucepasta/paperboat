@@ -4,10 +4,10 @@ and verified, never compiled (from_release). E2E_BUILD_SOURCE=compile builds it 
 (never on the controller) with tools/device-smoke/build_devices.py. G-25's broken candidates are always compiled, in the
 background (start_broken).
 
-E2E_BUILD_HOST (comma list of pbvm2, hermes; unset: none) names own hosts to build on, so a build does not wait for a
+E2E_BUILD_HOST (comma list, only pbvm2; unset: none) names own hosts to build on, so a build does not wait for a
 pool runner. The first one the runner tool lets us take and that has Go and 5 GB free is used, else a pool runner.
 These hosts run live pb installs and other lanes' work, so they are for building only: BuildHost below is not an
-SshHost, is never claimed as golden (platforms/guard.py keeps refusing both names), and only build_on() gets one. All
+SshHost, is never claimed as golden (platforms/guard.py keeps refusing the name), and only build_on() gets one. All
 it creates and removes there is its own ~/e2e-build-<sha>[-sabotage]-<pid> directory; its Go cache,
 ~/.cache/e2e-go-build, stays for the next build."""
 import fcntl
@@ -38,7 +38,7 @@ BUILD_SECONDS = 1500
 BROKEN_WAIT_SECONDS = 3 * BUILD_SECONDS + 600  # the three candidates, built one after the other
 RELEASE_TAG = re.compile(r'20\d\d\.\d\d\.\d\d\.(0|[1-9]\d*)')  # the last component is 0-based: 2026.12.11.0 is a real release
 RELEASE_MAX_BYTES = 512 << 20  # as the installer's --max-filesize
-BUILD_HOSTS = ('pbvm2', 'hermes')  # the only names E2E_BUILD_HOST takes
+BUILD_HOSTS = ('pbvm2',)  # the only names E2E_BUILD_HOST takes
 BUILD_HOST_MINUTES = 40
 BUILD_HOST_FREE_KB = 5 * 1024 * 1024
 def go_ensure(root):
@@ -579,7 +579,7 @@ def info():
     return json.loads(manifest().read_text())
 
 
-TRACKER_DSN = re.compile(rb'https://[0-9a-f]{16,64}@([a-z0-9.-]{1,200})/([0-9]{1,20})')
+TRACKER_DSN = re.compile(rb'https://[0-9a-f]{16,64}@([a-z0-9.-]{1,200}(?::[0-9]{1,5})?)/([0-9]{1,20})')
 
 
 _tracked = {}  # tracker(manifest) -> its answer, by the binary's and manifest's stat: the binary is read once

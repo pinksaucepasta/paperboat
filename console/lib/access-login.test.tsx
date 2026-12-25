@@ -6,12 +6,12 @@ import { ApiError } from "@/lib/api"
 import { reportShownError } from "@/lib/sentry-report"
 
 const sent: Envelope[] = []
-process.env.NEXT_PUBLIC_SENTRY_DSN = "https://publickey@sentry.example.test/1"
 const Sentry = await import("@sentry/browser")
-const { sentryOptions } = await import("@/lib/sentry-options")
+const { buildSentryOptions } = await import("@/lib/sentry-options")
 beforeAll(() => {
   Sentry.init({
-    ...sentryOptions,
+    // Its own options: the page's are one object for all test files, whose errors would use up its events per minute.
+    ...buildSentryOptions("https://publickey@sentry.example.test/1", "test"),
     transport: () => ({
       send: async (envelope: Envelope) => {
         sent.push(envelope)
@@ -31,7 +31,7 @@ afterEach(() => (globalThis.fetch = realFetch))
 const issued = {
   transaction_id: "t",
   handoff: "bah_test",
-  callback_origin: "https://preview.example.test",
+  callback_origin: "https://quiet-river.tunnel.example.test",
   expires_at: "2026-12-15T15:31:00Z",
   denied: false,
 }
@@ -50,7 +50,9 @@ function serve(...statuses: number[]) {
 test("an unanswered handoff request fails as a timeout instead of leaving the spinner up for good", async () => {
   // A server that never answers: the request ends only when its signal aborts.
   globalThis.fetch = ((_input: unknown, init?: RequestInit) =>
-    new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)))) as typeof fetch
+    new Promise((_, reject) =>
+      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)),
+    )) as typeof fetch
   const started = Date.now()
   const error = await issueHandoff("t", 30).catch((e: unknown) => e)
   expect(error).toBeInstanceOf(HandoffFailed)
@@ -85,7 +87,8 @@ test("a network error and a 503 are retried; a 4xx answer and an unreadable answ
 
 test("retry waits never outlast the 30 s budget: a long Retry-After, or an answer read after the budget ran out", async () => {
   let started = Date.now()
-  globalThis.fetch = (async () => new Response("", { status: 429, headers: { "retry-after": "600" } })) as unknown as typeof fetch
+  globalThis.fetch = (async () =>
+    new Response("", { status: 429, headers: { "retry-after": "600" } })) as unknown as typeof fetch
   expect(await issueHandoff("t", 50, [0, 0, 0]).catch((e: unknown) => e)).toBeInstanceOf(HandoffFailed)
   expect(Date.now() - started).toBeLessThan(1000)
 
@@ -123,4 +126,12 @@ test("the page's HTML is the brand screen with a spinner, not a blank page, unti
   const html = renderToStaticMarkup(<AccessLoginFallback />)
   expect(html).toContain("brand-bar")
   expect(html).toContain("animate-spin")
+})
+
+test("a member whose team's SSO sign-in is due is led to it and back to the same tunnel", () => {
+  const page = renderToStaticMarkup(
+    <Problem error={new ApiError(403, "team_sso_required", "Use SSO.")} transaction="t1" />,
+  )
+  expect(page).toContain("Sign in with your company’s SSO")
+  expect(page).toContain("/.paperboat/access/login?switch=1&amp;transaction_id=t1")
 })

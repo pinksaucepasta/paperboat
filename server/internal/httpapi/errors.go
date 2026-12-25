@@ -12,10 +12,10 @@ import (
 
 	"github.com/getsentry/sentry-go"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 )
 
@@ -192,7 +192,7 @@ func pureMachineProofDenials(err error) (rejected bool) {
 		if !typ.Comparable() {
 			return false
 		}
-		if typ == reflect.TypeOf(controlplane.ErrHelperProof) && current == controlplane.ErrHelperProof || typ == reflect.TypeOf(previewattachment.ErrUnauthorized) && current == previewattachment.ErrUnauthorized {
+		if typ == reflect.TypeOf(controlplane.ErrHelperProof) && current == controlplane.ErrHelperProof || typ == reflect.TypeOf(carrierauth.ErrUnauthorized) && current == carrierauth.ErrUnauthorized {
 			matched = true
 			return true
 		}
@@ -202,16 +202,16 @@ func pureMachineProofDenials(err error) (rejected bool) {
 	return rejected
 }
 
-func writePreviewMachineProofFailure(w http.ResponseWriter, r *http.Request, err error) {
+func writeTunnelMachineProofFailure(w http.ResponseWriter, r *http.Request, err error) {
 	if writeClockSkew(w, r, err) {
 		return
 	}
 	if machineProofRejected(err) {
 		logHTTPRejection(r, http.StatusUnauthorized, "machine_identity_invalid", err)
-		writePreviewTunnelError(w, r, http.StatusUnauthorized, "machine_identity_invalid", "The signed host identity could not be verified.", "unchanged", false, "run_on_authorized_host")
+		writeTunnelAPIError(w, r, http.StatusUnauthorized, "machine_identity_invalid", "The signed host identity could not be verified.", "unchanged", false, "run_on_authorized_host")
 		return
 	}
-	writePreviewTunnelError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "Machine authorization is temporarily unavailable.", "unchanged", true, "retry", err)
+	writeTunnelAPIError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "Machine authorization is temporarily unavailable.", "unchanged", true, "retry", err)
 }
 
 func writeErrorDetails(w http.ResponseWriter, r *http.Request, status int, code, message string, details map[string]any, causes ...error) {
@@ -229,6 +229,9 @@ func writeErrorDetails(w http.ResponseWriter, r *http.Request, status int, code,
 	}
 	if refusal := phoneRefusal(r, status, code); refusal != "" {
 		status, code, message = http.StatusConflict, "machine_is_a_phone", refusal
+	}
+	if ssoRefusal(r, status, code, causes...) {
+		status, code, message, causes = http.StatusForbidden, "team_sso_required", ssoRequiredMessage, nil
 	}
 	if busy := saturation(r, causes); status == http.StatusInternalServerError && busy != "" {
 		status, code, message = http.StatusServiceUnavailable, busy, "The service is busy right now. Retry in a few seconds."

@@ -14,8 +14,8 @@ EDGES = ['192.0.2.1', '192.0.2.2']
 
 
 def green_run():
-    steps = [{'step': 'browser_session', 'ok': True}, {'step': 'browser_preview_create', 'ok': True}]
-    for name in ('browser_tunnel_out_', 'browser_tunnel_owner_', 'browser_preview_out_', 'browser_preview_owner_'):
+    steps = [{'step': 'browser_session', 'ok': True}, {'step': 'browser_temporary_create', 'ok': True}]
+    for name in ('browser_tunnel_out_', 'browser_tunnel_owner_', 'browser_temporary_out_', 'browser_temporary_owner_'):
         steps += [{'step': name + edge, 'ok': True, 'scenarios': [{'engine': e} for e in ('chromium', 'webkit')]} for edge in EDGES]
     return {'steps': steps + [{'step': name, 'ok': True} for name in links.STATUS_STEPS]}
 
@@ -42,7 +42,7 @@ class Rows(unittest.TestCase):
             self.assertIn('docker is gone', detail)
         one_edge = green_run()
         one_edge['steps'] = [s for s in one_edge['steps'] if not s['step'].endswith('192.0.2.2')]
-        self.assertFalse(links.row_result('browser-preview-owner', one_edge, EDGES)[0])
+        self.assertFalse(links.row_result('browser-temporary-owner', one_edge, EDGES)[0])
 
     def test_a_broken_fixture_fails_every_requested_row(self):
         fixtures = contextlib.nullcontext(SimpleNamespace(leftovers=[]))  # the real one needs the controller's smoke settings

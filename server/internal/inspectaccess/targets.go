@@ -3,6 +3,7 @@ package inspectaccess
 import (
 	"context"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/inspector"
 )
 
@@ -37,13 +38,17 @@ func (s *Service) Targets(ctx context.Context, account, selector, action string)
 		if len(candidates) > 128 {
 			return ErrCapacity
 		}
+		refused := ErrNotAuthorized
 		for _, candidate := range candidates {
 			a, e := resolveResource(ctx, tx, "tunnel", candidate.ResourceID, candidate.RouteID, s.now())
 			if e != nil {
 				return e
 			}
 			if _, e = resolvePrincipal(ctx, tx, a, account, action); e != nil {
-				if normalizeAuthorizationError(e) == ErrNotAuthorized {
+				if e == teams.ErrSSORequired {
+					refused = e
+				}
+				if IsExactExpectedRejection(e) {
 					continue
 				}
 				return e
@@ -51,7 +56,7 @@ func (s *Service) Targets(ctx context.Context, account, selector, action string)
 			result = append(result, candidate)
 		}
 		if len(result) == 0 {
-			return ErrNotAuthorized
+			return refused
 		}
 		return nil
 	})

@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
@@ -399,6 +400,78 @@ func TestServiceListShowsAMemberOnlyWhatConcernsThemOnPostgres(t *testing.T) {
 	}
 }
 
+// A team's workspace names follow the team as its other settings do: nobody lists or changes them while it is suspended, nor
+// an admin whose SSO sign-in is due.
+func TestServicesNeedAWorkingTeamAndItsSSOSignInOnPostgres(t *testing.T) {
+	f := newServicesFixture(t)
+	f.exec(`UPDATE paperboat.team_members SET role='admin' WHERE team_id=$1 AND account_id=$2`, f.team, f.member)
+	in := wire.ServicePublish{Kind: wire.KindPort, Scope: wire.ScopeAllMachines, Name: "every", Port: 9090}
+	made, e := f.publish(f.member, f.teamScope, in)
+	if e != nil {
+		t.Fatalf("an admin publishes a team name: %v", e)
+	}
+	refused := func(why, actor string, want error) {
+		t.Helper()
+		_, lists := f.s.ListServices(f.ctx, actor, f.teamScope, machineservices.ServiceQuery{Limit: 50})
+		_, publishes := f.publish(actor, f.teamScope, in)
+		_, renames := f.s.ChangeService(f.ctx, actor, f.teamScope, made.ID, wire.ServiceChange{Name: "other"})
+		_, hosts := f.s.SubnetHosts(f.ctx, actor, f.teamScope, made.ID, "", 50, 0)
+		_, addsHost := f.s.AddSubnetHost(f.ctx, actor, f.teamScope, made.ID, "10.0.0.30")
+		for what, e := range map[string]error{"list": lists, "publish": publishes, "rename": renames, "hosts": hosts, "add a host": addsHost,
+			"wake": f.s.WakeService(f.ctx, actor, f.teamScope, made.ID), "unpublish": f.s.UnpublishService(f.ctx, actor, f.teamScope, made.ID)} {
+			if !errors.Is(e, want) {
+				t.Errorf("%s, %s: %v, want %v", why, what, e, want)
+			}
+		}
+	}
+	f.exec(`UPDATE paperboat.teams SET sso_required=true,sso_session_seconds=3600 WHERE team_id=$1`, f.team)
+	refused("SSO sign-in due", f.member, teams.ErrSSORequired)
+	f.exec(`UPDATE paperboat.team_members SET sso_verified_at=now() WHERE team_id=$1 AND account_id=$2`, f.team, f.member)
+	if _, e = f.publish(f.member, f.teamScope, in); e != nil {
+		t.Errorf("after the SSO sign-in: %v", e)
+	}
+	f.exec(`UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by=owner_account WHERE team_id=$1`, f.team)
+	refused("suspended team's owner", f.owner, workspace.ErrForbidden)
+	refused("suspended team's admin", f.member, workspace.ErrForbidden)
+}
+
+// The owner and admins of a suspended team manage nothing on its machines, also when no team is selected.
+func TestASuspendedTeamManagesNoMachineOnPostgres(t *testing.T) {
+	f := newServicesFixture(t)
+	f.exec(`UPDATE paperboat.team_members SET role='admin' WHERE team_id=$1 AND account_id=$2`, f.team, f.member)
+	f.exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, f.machine, f.team)
+	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'machine',$2,$3,true) ON CONFLICT DO NOTHING`, f.team, f.machine, f.owner)
+	app := wire.ServicePublish{Kind: wire.KindPort, Name: "app", Port: 8080, MachineID: f.machine}
+	desk := wire.FrontDesk{Port: 443, Scheme: "https"}
+	works := func(when string) {
+		t.Helper()
+		for _, actor := range []string{f.owner, f.member} {
+			if _, e := f.publish(actor, f.teamScope, app); e != nil {
+				t.Errorf("%s, publish: %v", when, e)
+			}
+			if e := f.s.SetFrontDesk(f.ctx, actor, f.machine, desk); e != nil {
+				t.Errorf("%s, front desk: %v", when, e)
+			}
+		}
+	}
+	works("a working team")
+	f.exec(`UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by=owner_account WHERE team_id=$1`, f.team)
+	added, moved := app, app
+	added.Name, moved.Port = "new", 3000
+	for _, actor := range []string{f.owner, f.member} {
+		for what, in := range map[string]wire.ServicePublish{"a new service": added, "a service's update": moved} {
+			if _, e := f.publish(actor, f.personal, in); !errors.Is(e, machineservices.ErrDenied) {
+				t.Errorf("suspended, %s: %v", what, e)
+			}
+		}
+		if e := f.s.SetFrontDesk(f.ctx, actor, f.machine, desk); !errors.Is(e, machineservices.ErrDenied) {
+			t.Errorf("suspended, front desk: %v", e)
+		}
+	}
+	f.exec(`UPDATE paperboat.teams SET suspended=false,suspended_at=NULL,suspended_by=NULL WHERE team_id=$1`, f.team)
+	works("the team works again")
+}
+
 // A right to a subnet tells nothing of a host in it that is published as its own service, until a rule gives that too.
 func TestSubnetRightDoesNotDescribeAnotherServiceOnPostgres(t *testing.T) {
 	f := newServicesFixture(t)
@@ -580,11 +653,67 @@ func TestDiscoveryAndWakeOnPostgres(t *testing.T) {
 		t.Fatalf("waking twice: %v", e)
 	}
 	requests, e = f.s.LANRequests(f.ctx, f.machine)
-	if e != nil || requests.Discovery != nil || !reflect.DeepEqual(requests.Wakes, []wire.WakeRequest{{ServiceID: cam.ID, MAC: "aa:bb:cc:dd:ee:02", Target: "192.168.1.20"}}) {
+	if e != nil || requests.Discovery != nil || len(requests.Wakes) != 1 {
 		t.Fatalf("wake requests %+v %v", requests, e)
+	}
+	woken := requests.Wakes[0]
+	if woken.ServiceID != cam.ID || woken.MAC != "aa:bb:cc:dd:ee:02" || woken.Target != "192.168.1.20" || !reflect.DeepEqual(woken.Ports, []int{8081}) {
+		t.Fatalf("wake request %+v", woken)
+	}
+	if w := f.get(cam.ID).Wake; w == nil || w.State != wire.WakeWaiting || !w.RequestedAt.Equal(woken.RequestedAt) {
+		t.Fatalf("waking %+v", w)
+	}
+	outcome := wire.WakeReport{ServiceID: cam.ID, RequestedAt: woken.RequestedAt, Answered: true}
+	if e = f.s.RecordWake(f.ctx, f.machine+"-other", outcome); !errors.Is(e, machineservices.ErrNotRequested) {
+		t.Fatalf("wake result from another machine: %v", e)
+	}
+	if e = f.s.RecordWake(f.ctx, f.machine, outcome); e != nil {
+		t.Fatal(e)
+	}
+	if w := f.get(cam.ID).Wake; w == nil || w.State != wire.WakeOn {
+		t.Fatalf("woken %+v", w)
 	}
 	if requests, e = f.s.LANRequests(f.ctx, f.machine); e != nil || len(requests.Wakes) != 0 {
 		t.Fatalf("wake handed over twice: %+v %v", requests, e)
+	}
+	// A host published while its device was off has no MAC: the publishing machine is asked for it, and only its
+	// answer for that target is stored, once. A later scan that sees the address teaches it too.
+	box := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "box", Target: "192.168.1.30", Ports: "22", MachineID: f.machine})
+	tv := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "tv", Target: "192.168.1.31", Ports: "22", MachineID: f.machine})
+	requests, e = f.s.LANRequests(f.ctx, f.machine)
+	if e != nil || len(requests.MACs) != 2 {
+		t.Fatalf("unknown MACs %+v %v", requests, e)
+	}
+	learned := wire.LearnedMAC{ServiceID: box.ID, Target: "192.168.1.30", MAC: "aa:bb:cc:dd:ee:30"}
+	if e = f.s.RecordMAC(f.ctx, f.machine+"-other", learned); !errors.Is(e, machineservices.ErrNotRequested) {
+		t.Fatalf("MAC from another machine: %v", e)
+	}
+	wrong := learned
+	wrong.Target = "192.168.1.31"
+	if e = f.s.RecordMAC(f.ctx, f.machine, wrong); !errors.Is(e, machineservices.ErrNotRequested) {
+		t.Fatalf("MAC for another address: %v", e)
+	}
+	for _, mac := range []string{learned.MAC, "aa:bb:cc:dd:ee:99"} {
+		learned.MAC = mac
+		if e = f.s.RecordMAC(f.ctx, f.machine, learned); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if got := f.get(box.ID).MAC; got != "aa:bb:cc:dd:ee:30" {
+		t.Fatalf("learned MAC %q", got)
+	}
+	f.exec(`UPDATE paperboat.machine_lan_discoveries SET requested_at=now()-interval '1 minute' WHERE machine_id=$1`, f.machine)
+	if e = f.s.RequestDiscovery(f.ctx, f.owner, f.machine, false); e != nil {
+		t.Fatal(e)
+	}
+	requests, _ = f.s.LANRequests(f.ctx, f.machine)
+	if e = f.s.RecordDiscovery(f.ctx, f.machine, wire.DiscoveryReport{RequestedAt: requests.Discovery.RequestedAt, Items: []wire.Neighbor{
+		{IP: "192.168.1.31", MAC: "aa:bb:cc:dd:ee:31", Names: []string{}, Sources: []string{"arp"}, MDNSServices: []wire.MDNSService{}, LastSeen: now},
+	}}); e != nil {
+		t.Fatal(e)
+	}
+	if got := f.get(tv.ID).MAC; got != "aa:bb:cc:dd:ee:31" {
+		t.Fatalf("scanned MAC %q", got)
 	}
 	// A failed scan keeps no neighbours; an offline machine is not asked.
 	f.exec(`UPDATE paperboat.machine_lan_discoveries SET requested_at=now()-interval '1 minute' WHERE machine_id=$1`, f.machine)
@@ -602,6 +731,9 @@ func TestDiscoveryAndWakeOnPostgres(t *testing.T) {
 	f.exec(`UPDATE paperboat.user_machines SET online=false WHERE id=$1`, f.machine)
 	if e = f.s.RequestDiscovery(f.ctx, f.owner, f.machine, false); !errors.Is(e, machineservices.ErrMachineOffline) {
 		t.Fatalf("offline machine: %v", e)
+	}
+	if e = f.s.WakeService(f.ctx, f.owner, f.personal, nas.ID); !errors.Is(e, machineservices.ErrMachineOffline) {
+		t.Fatalf("wake through an offline machine: %v", e)
 	}
 }
 

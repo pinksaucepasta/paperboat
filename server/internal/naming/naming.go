@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -57,6 +59,15 @@ func Session(random io.Reader) (string, error) {
 		words = append(words, list[index.Int64()])
 	}
 	return strings.Join(words, "-"), nil
+}
+
+var shellNumber = regexp.MustCompile(`^shell-[0-9]+$`)
+
+// Automatic reports whether Paperboat gave a terminal this name, on the server (Session) or on its machine.
+func Automatic(name string) bool {
+	words := strings.Split(name, "-")
+	return name == "default" || shellNumber.MatchString(name) ||
+		len(words) == 3 && slices.Contains(qualities[:], words[0]) && slices.Contains(atmospheres[:], words[1]) && slices.Contains(waypoints[:], words[2])
 }
 
 // PublicSlug allocates a three-word candidate with a uniformly random four-digit suffix.

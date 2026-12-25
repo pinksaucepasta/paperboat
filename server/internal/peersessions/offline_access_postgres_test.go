@@ -42,7 +42,7 @@ func TestOfflineSessionRightsEqualTheDescriptorDecisionOnPostgres(t *testing.T) 
 	now := time.Now().UTC().Truncate(time.Second)
 	suffix := fmt.Sprint(time.Now().UnixNano())
 	owner, member, outsider := "offline_owner_"+suffix, "offline_member_"+suffix, "offline_outsider_"+suffix
-	previewMember, shellMember := "offline_preview_"+suffix, "offline_shell_"+suffix
+	tunnelMember, shellMember := "offline_tunnel_"+suffix, "offline_shell_"+suffix
 	revokedMember, suspendedMember := "offline_revoked_"+suffix, "offline_suspended_"+suffix
 	host, team := "offline_host_"+suffix, "offline-team-"+suffix
 	_, signer, err := ed25519.GenerateKey(rand.Reader)
@@ -64,7 +64,7 @@ func TestOfflineSessionRightsEqualTheDescriptorDecisionOnPostgres(t *testing.T) 
 			t.Fatal(err)
 		}
 	}
-	for _, account := range []string{owner, member, outsider, revokedMember, suspendedMember, previewMember, shellMember} {
+	for _, account := range []string{owner, member, outsider, revokedMember, suspendedMember, tunnelMember, shellMember} {
 		exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, account)
 	}
 	exec(`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, "env_"+host, owner)
@@ -72,13 +72,13 @@ func TestOfflineSessionRightsEqualTheDescriptorDecisionOnPostgres(t *testing.T) 
 	exec(`SELECT paperboat.ensure_machine_address_leases((SELECT user_id FROM paperboat.user_machines WHERE id=$1), ARRAY[$1]::text[])`, host)
 	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, owner)
 	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,period_start,period_end) VALUES($1,$2,'active',now()-interval '1 hour',now()+interval '1 hour')`, "billing_"+team, team)
-	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true),($1,$4,1,'member',true),($1,$5,1,'member',true),($1,$6,1,'member',true),($1,$7,1,'member',true)`, team, owner, member, revokedMember, suspendedMember, previewMember, shellMember)
+	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true),($1,$4,1,'member',true),($1,$5,1,'member',true),($1,$6,1,'member',true),($1,$7,1,'member',true)`, team, owner, member, revokedMember, suspendedMember, tunnelMember, shellMember)
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, team, host, owner)
 	for _, account := range []string{member, revokedMember, suspendedMember} {
 		teamstest.SetMachineAccess(t, store, team, host, account, "terminal")
 	}
-	// preview_manage is the machine capability nearest to inspecting; it must not confer the offline inspector right.
-	teamstest.SetMachineAccess(t, store, team, host, previewMember, "preview_manage")
+	// tunnel_manage is the machine capability nearest to inspecting; it must not confer the offline inspector right.
+	teamstest.SetMachineAccess(t, store, team, host, tunnelMember, "tunnel_manage")
 	// exec and managed_ssh are what a shared machine is used for from a CLI (pb exec, pb ssh).
 	teamstest.SetMachineAccess(t, store, team, host, shellMember, "exec", "managed_ssh")
 
@@ -249,8 +249,8 @@ func TestOfflineSessionRightsEqualTheDescriptorDecisionOnPostgres(t *testing.T) 
 	if !slices.Contains(offline["offline_cli_"+owner], "inspector") {
 		t.Errorf("the host's own account lacks the inspector right: %v", offline["offline_cli_"+owner])
 	}
-	if got := offline["offline_cli_"+previewMember]; len(got) != 0 {
-		t.Errorf("a team member granted preview_manage got offline scopes %v, want none (inspect is decided per resource)", got)
+	if got := offline["offline_cli_"+tunnelMember]; len(got) != 0 {
+		t.Errorf("a team member granted tunnel_manage got offline scopes %v, want none (inspect is decided per resource)", got)
 	}
 	if len(offline["offline_cli_"+outsider]) != 0 {
 		t.Errorf("an account without access has offline scopes %v", offline["offline_cli_"+outsider])
@@ -337,6 +337,70 @@ func TestOfflineSessionRightsEqualTheDescriptorDecisionOnPostgres(t *testing.T) 
 			t.Errorf("%s: host peer_network moved=%v, want %v", what, moved, want)
 		}
 	}
+	// What a role allows ends with the role, and so does what an SSO exemption or optional SSO allowed (821): the host is
+	// told at once and its next document lacks the scope.
+	exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
+ SELECT id,900,false,'role','admin','machine',$2,'files','[1,65536)' FROM paperboat.workspace_policies WHERE team_id=$1`, team, host)
+	setMember := func(assignment string, value any) func() {
+		return func() {
+			exec(`UPDATE paperboat.team_members SET `+assignment+` WHERE team_id=$1 AND account_id=$2`, team, shellMember, value)
+		}
+	}
+	setSSO := func(required bool, seconds int) func() {
+		return func() {
+			exec(`UPDATE paperboat.teams SET sso_required=$2,sso_session_seconds=$3,generation=generation+1 WHERE team_id=$1`, team, required, seconds)
+		}
+	}
+	requireSSO := func(required bool) func() { return setSSO(required, 3600) }
+	organization := "org_offline_" + suffix
+	exec(`UPDATE paperboat.teams SET workos_organization_id=$2 WHERE team_id=$1`, team, organization)
+	signIn := func() {
+		exec(`SELECT paperboat.record_team_sso_signin($1,$2,$2||'@example.test')`, organization, shellMember)
+	}
+	granted := []string{"exec", "managed_ssh"}
+	for _, step := range []struct {
+		what   string
+		change func()
+		want   []string
+	}{
+		{"made an admin", setMember("role=$3", "admin"), []string{"exec", "file_transfer", "managed_ssh"}},
+		{"admin demoted", setMember("role=$3", "member"), granted},
+		{"exempted from SSO", setMember("sso_exempt=$3", true), granted},
+		{"SSO required, exempted", requireSSO(true), granted},
+		{"exemption removed", setMember("sso_exempt=$3", false), nil},
+		{"SSO optional again", requireSSO(false), granted},
+		{"SSO required", requireSSO(true), nil},
+		{"signed in with SSO", signIn, granted},
+		{"sign-in is an hour old", func() {
+			setMember("sso_verified_at=$3", now.Add(-time.Hour))()
+			setSSO(true, 7200)()
+		}, granted},
+		{"SSO session made shorter", setSSO(true, 1800), nil},
+		{"signed in again", signIn, granted},
+		{"SSO optional", requireSSO(false), granted},
+	} {
+		moves(step.what, true, step.change)
+		scopes, _ := read(AuthorityUntilRevoked)
+		if got := scopes["offline_cli_"+shellMember]; !slices.Equal(got, step.want) {
+			t.Errorf("%s: the host's document allows %v, want %v", step.what, got, step.want)
+		}
+	}
+	requireSSO(true)()
+	moves("same SSO sign-in again, SSO required", false, signIn)
+	// An SSO session ends by time, with no write: the machine's next document after it lacks the member, stored or not.
+	exec(`UPDATE paperboat.team_members SET sso_verified_at=now()-interval '1 hour'+interval '3 seconds' WHERE team_id=$1 AND account_id=$2`, team, shellMember)
+	requireSSO(true)()
+	if before, _ := read(AuthorityUntilRevoked); !slices.Equal(before["offline_cli_"+shellMember], granted) {
+		t.Errorf("before the SSO session ends: %v, want %v", before["offline_cli_"+shellMember], granted)
+	}
+	time.Sleep(3500 * time.Millisecond)
+	if ended, _ := read(AuthorityUntilRevoked); len(ended["offline_cli_"+shellMember]) != 0 {
+		t.Errorf("after the SSO session ended: %v, want none", ended["offline_cli_"+shellMember])
+	}
+	requireSSO(false)()
+	moves("same role written again", false, setMember("role=$3", "member"))
+	moves("new owner", true, func() { exec(`UPDATE paperboat.teams SET owner_account=$2 WHERE team_id=$1`, team, suspendedMember) })
+	exec(`UPDATE paperboat.teams SET owner_account=$2 WHERE team_id=$1`, team, owner)
 	moves("same status written again", false, func() { exec(`UPDATE paperboat.users SET status=status WHERE id=$1`, member) })
 	moves("same suspension written again", false, func() { exec(`UPDATE paperboat.teams SET suspended=suspended WHERE team_id=$1`, team) })
 	// A disabled account has no offline rights (online, its sessions are refused).

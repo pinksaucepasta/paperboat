@@ -122,8 +122,8 @@ func (s *DeviceService) StartRecipeSession(ctx context.Context, in RecipeSession
 		if _, err := tx.Exec(ctx, `UPDATE recipes SET last_used_at=$2 WHERE id=$1`, out.RecipeID, now.UTC()); err != nil {
 			return err
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: "auth.client.recipe", ResourceType: "client_session", ResourceID: sessionID,
-			IdempotencyKey: "auth.client.recipe:" + sessionID, Metadata: map[string]any{"recipe_id": out.RecipeID, "recipe": out.Name}})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: "recipe.session_started", ResourceType: "client_session", ResourceID: sessionID,
+			IdempotencyKey: "recipe.session_started:" + sessionID, Metadata: map[string]any{"recipe_id": out.RecipeID, "recipe": out.Name}})
 	})
 	if err != nil {
 		return RecipeSession{}, err

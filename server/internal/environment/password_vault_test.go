@@ -6,6 +6,9 @@ import (
 	"crypto/sha256"
 	"errors"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 type vaultFixtureOptions struct {
@@ -45,12 +48,12 @@ func passwordVaultFixtureWith(t *testing.T, issuer, account string, generation u
 	descriptor := func(kind, epoch, profile uint64, salt []byte, recipientByte, signingSeedByte byte) passwordVaultDescriptor {
 		signingPrivate := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{signingSeedByte}, ed25519.SeedSize))
 		signingPublic := signingPrivate.Public().(ed25519.PublicKey)
-		recipient := bytes.Repeat([]byte{recipientByte}, 32)
-		contextBytes, err := EncodeCanonical([]any{"paperboat.environment.vault-credential", uint64(1), issuer, account, kind, epoch, profile, salt})
+		recipient := hybridkemtest.Public(recipientByte)
+		contextBytes, err := EncodeCanonical([]any{"paperboat.environment.vault-credential", uint64(vaultprotocol.FormatVersion), issuer, account, kind, epoch, profile, salt})
 		if err != nil {
 			t.Fatal(err)
 		}
-		message, err := EncodeCanonical([]any{"paperboat.environment.vault-delegation", uint64(1), contextBytes, recipient, signingPublic, writerPublic})
+		message, err := EncodeCanonical([]any{"paperboat.environment.vault-delegation", uint64(vaultprotocol.FormatVersion), contextBytes, recipient, signingPublic, writerPublic})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -62,18 +65,18 @@ func passwordVaultFixtureWith(t *testing.T, issuer, account string, generation u
 	if opts.recovery {
 		value := descriptor(2, opts.recoveryEpoch, 0, []byte{}, opts.recoveryRecipientByte+41, 51)
 		recovery = &value
-		recoveryWrap = bytes.Repeat([]byte{61}, 80)
+		recoveryWrap = bytes.Repeat([]byte{61}, vaultprotocol.WrappedKeyBytes)
 	}
-	header := passwordVaultHeader{Domain: "paperboat.environment.password-vault", Version: 1, Issuer: issuer, AccountID: account, Generation: generation, Previous: previous, WriterPublic: writerPublic, PasswordDescriptor: password, RecoveryEpoch: opts.recoveryEpoch, RecoveryDescriptor: recovery, PayloadNonce: bytes.Repeat([]byte{71}, 12), SharingPublic: bytes.Repeat([]byte{72}, 32)}
+	header := passwordVaultHeader{Domain: "paperboat.environment.password-vault", Version: vaultprotocol.FormatVersion, Issuer: issuer, AccountID: account, Generation: generation, Previous: previous, WriterPublic: writerPublic, PasswordDescriptor: password, RecoveryEpoch: opts.recoveryEpoch, RecoveryDescriptor: recovery, PayloadNonce: bytes.Repeat([]byte{71}, 12), SharingPublic: hybridkemtest.Public(72)}
 	headerRaw, err := EncodeCanonical(header)
 	if err != nil {
 		t.Fatal(err)
 	}
-	bodyRaw, err := EncodeCanonical(passwordVaultBody{Header: headerRaw, PasswordWrap: bytes.Repeat([]byte{81}, 80), RecoveryWrap: recoveryWrap, Ciphertext: bytes.Repeat([]byte{opts.ciphertextByte}, 17)})
+	bodyRaw, err := EncodeCanonical(passwordVaultBody{Header: headerRaw, PasswordWrap: bytes.Repeat([]byte{81}, vaultprotocol.WrappedKeyBytes), RecoveryWrap: recoveryWrap, Ciphertext: bytes.Repeat([]byte{opts.ciphertextByte}, 17)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	signatureMessage, err := EncodeCanonical([]any{"paperboat.environment.vault-signature", uint64(1), bodyRaw})
+	signatureMessage, err := EncodeCanonical([]any{"paperboat.environment.vault-signature", uint64(vaultprotocol.FormatVersion), bodyRaw})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +96,7 @@ func TestParsePasswordVaultAuthenticatesUnifiedEnvelope(t *testing.T) {
 	digest := sha256.Sum256(raw)
 	if metadata.Head.Generation != 1 || metadata.Head.DocumentID != digestText(digest[:]) ||
 		metadata.PasswordEpoch != 1 || metadata.RecoveryEpoch != 1 || !metadata.RecoveryEnabled ||
-		metadata.SharingPublicKey != [32]byte{72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72} ||
+		!bytes.Equal(metadata.SharingPublicKey[:], hybridkemtest.Public(72)) ||
 		!allZeroBytes(metadata.PreviousDigest[:]) {
 		t.Fatalf("unexpected metadata: %+v", metadata)
 	}
@@ -132,7 +135,7 @@ func TestParsePasswordVaultRejectsForgeryAndMalformedDescriptors(t *testing.T) {
 	header.PasswordDescriptor.DelegationSignature[0] ^= 1
 	body.Header, _ = EncodeCanonical(header)
 	envelope.UnsignedBody, _ = EncodeCanonical(body)
-	message, _ := EncodeCanonical([]any{"paperboat.environment.vault-signature", uint64(1), envelope.UnsignedBody})
+	message, _ := EncodeCanonical([]any{"paperboat.environment.vault-signature", uint64(vaultprotocol.FormatVersion), envelope.UnsignedBody})
 	writerPrivate := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{11}, ed25519.SeedSize))
 	envelope.Signature = ed25519.Sign(writerPrivate, message)
 	forged, _ = EncodeCanonical(envelope)
@@ -212,7 +215,7 @@ func TestParsePasswordVaultRejectsBoundsAndRecoveryInconsistency(t *testing.T) {
 	_ = strictDecoding.Unmarshal(raw, &envelope)
 	var body passwordVaultBody
 	_ = strictDecoding.Unmarshal(envelope.UnsignedBody, &body)
-	body.RecoveryWrap = bytes.Repeat([]byte{1}, 80)
+	body.RecoveryWrap = bytes.Repeat([]byte{1}, vaultprotocol.WrappedKeyBytes)
 	envelope.UnsignedBody, _ = EncodeCanonical(body)
 	envelope.Signature = bytes.Repeat([]byte{1}, 64)
 	inconsistent, _ := EncodeCanonical(envelope)

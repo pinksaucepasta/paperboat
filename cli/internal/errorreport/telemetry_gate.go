@@ -24,11 +24,11 @@ func (r *Reporter) ApplyChoice() {
 	}
 	r.choiceMu.Lock()
 	defer r.choiceMu.Unlock()
-	// An unreadable config reads as "no choice" (on in release builds): keep the last applied state instead.
-	if _, err := config.Load(""); err != nil {
+	on, _ := reportingChoice(r.buildDSN)
+	// An unreadable config hides what the person chose: it never turns reports back on.
+	if _, err := config.Load(command.Load().config); err != nil && on {
 		return
 	}
-	on, _ := reportingChoice(r.buildDSN)
 	r.disabled.Store(!on)
 }
 

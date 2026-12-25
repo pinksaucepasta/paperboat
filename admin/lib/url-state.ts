@@ -1,7 +1,8 @@
 "use client"
 
 import { useSearchParams } from "next/navigation"
-import { useCallback } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { replaceParams } from "@/lib/replace-params"
 
 /*
  * Tabs, filters and searches live in the URL, so a reload, Back from a record and a link sent to a colleague
@@ -13,14 +14,40 @@ export function useUrlParam(key: string, initial = ""): [string, (value: string)
   const value = useSearchParams().get(key) ?? initial
   const set = useCallback(
     (next: string) => {
-      const url = new URL(window.location.href)
-      if (next === initial) url.searchParams.delete(key)
-      else url.searchParams.set(key, next)
-      window.history.replaceState(null, "", url)
+      replaceParams((params) => {
+        if (next === initial) params.delete(key)
+        else params.set(key, next)
+        // Another filter is another list: it starts at its first page.
+        params.delete("after")
+      })
     },
     [key, initial],
   )
   return [value, set]
+}
+
+/** A search kept in the URL: what the field shows, its setter, and the value to ask the server for once typing pauses. */
+export function useUrlSearch(key: string): [string, (value: string) => void, string] {
+  const [settled, settle] = useUrlParam(key)
+  const [typed, setTyped] = useState(settled)
+  const [seen, setSeen] = useState(settled)
+  const [sent, setSent] = useState(settled)
+  // The URL changed: by a link, which the field follows, or by the field itself, whose text may be ahead by now.
+  if (settled !== seen) {
+    setSeen(settled)
+    if (settled !== sent) setTyped(settled)
+  }
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const type = (next: string) => {
+    setTyped(next)
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => {
+      setSent(next)
+      settle(next)
+    }, 300)
+  }
+  return [typed, type, settled]
 }
 
 /** A page's tab (`?tab=`); another tab starts without the previous one's filters. */

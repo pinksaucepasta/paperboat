@@ -95,9 +95,9 @@ func FetchOffsetPage[T any](ctx context.Context, request Request, path, field st
 	return *batch, *p.Total, next, nil
 }
 
-func CollectCursorInventory[T any](ctx context.Context, request Request, path string) ([]T, error) {
+func CollectCursorInventory[T, F any](ctx context.Context, request Request, path string) ([]T, []F, error) {
 	const limit = 100
-	items := []T{}
+	items, failed := []T{}, []F{}
 	cursor := ""
 	seen := map[string]bool{"": true}
 	for {
@@ -107,20 +107,21 @@ func CollectCursorInventory[T any](ctx context.Context, request Request, path st
 		}
 		var page struct {
 			Items      []T    `json:"items"`
+			Failed     []F    `json:"failed_accounts"`
 			NextCursor string `json:"next_cursor"`
 		}
 		if err := request.Do(ctx, http.MethodGet, path+"?"+query.Encode(), nil, &page); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if len(page.Items) > limit || len(page.NextCursor) > 4096 || strings.ContainsAny(page.NextCursor, "\x00\r\n") {
-			return nil, errors.New("invalid inventory cursor page")
+			return nil, nil, errors.New("invalid inventory cursor page")
 		}
-		items = append(items, page.Items...)
+		items, failed = append(items, page.Items...), append(failed, page.Failed...)
 		if page.NextCursor == "" {
-			return items, nil
+			return items, failed, nil
 		}
 		if len(page.Items) == 0 || seen[page.NextCursor] {
-			return nil, errors.New("inventory cursor did not advance")
+			return nil, nil, errors.New("inventory cursor did not advance")
 		}
 		seen[page.NextCursor] = true
 		cursor = page.NextCursor

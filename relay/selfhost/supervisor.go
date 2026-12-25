@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -25,20 +26,102 @@ type RuntimeLauncher interface {
 
 // RunWithLauncher lets pbh use its Docker lifecycle without a second supervisor.
 // All components are validated before any is launched; crashes and certificate
-// replacement use the same cancellation, drain and restart path.
-func RunWithLauncher(ctx context.Context, dir string, launcher RuntimeLauncher, output io.Writer, observe func(context.Context, string, error)) error {
+// replacement use the same cancellation, drain and restart path. roles says
+// that SetRoles changed what the installation runs (nil: it never does).
+func RunWithLauncher(ctx context.Context, dir string, launcher RuntimeLauncher, output io.Writer, roles <-chan struct{}, observe func(context.Context, string, error)) error {
 	if launcher == nil {
 		return errors.New("runtime launcher is required")
 	}
 	ticker := time.NewTicker(certificateCheckInterval)
 	defer ticker.Stop()
-	return runWithLauncher(ctx, dir, launcher, output, ticker.C, listenTCP, observe)
+	return runWithLauncher(ctx, dir, launcher, output, ticker.C, roles, listenTCP, observe)
 }
 
-func runWithLauncher(ctx context.Context, dir string, launcher RuntimeLauncher, output io.Writer, renewals <-chan time.Time, listen func(string) (net.Listener, error), observe func(context.Context, string, error)) error {
-	output = &synchronizedWriter{writer: output}
+// children are the running components of one installation, by state directory.
+type children struct {
+	launcher RuntimeLauncher
+	output   io.Writer
+	observe  func(context.Context, string, error)
+	running  map[string]*child
+}
+
+type child struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+	args   string // the runtime arguments and the usage key it was started with
+}
+
+// follow makes the running components the ones the installation runs now. A component whose arguments or usage key changed is restarted,
+// with all of them every one is. What ends has ended before anything starts: the edge and the relay take public 443 over
+// from each other.
+func (c *children) follow(ctx context.Context, dir string, all bool) error {
+	ready, err := RuntimeReady(dir)
+	if err != nil || !ready {
+		return err
+	}
+	dirs, err := ComponentDirectories(dir)
+	if err != nil {
+		return err
+	}
+	want := map[string]string{}
+	for _, componentDir := range dirs {
+		args, err := os.ReadFile(filepath.Join(componentDir, "runtime.args"))
+		if err == nil {
+			var usageKey []byte // the edge reads it once, at its start; a relay has none
+			if usageKey, err = os.ReadFile(filepath.Join(componentDir, "usage.key")); errors.Is(err, os.ErrNotExist) {
+				err = nil
+			}
+			args = append(args, usageKey...)
+		}
+		if err == nil {
+			err = c.launcher.Validate(ctx, filepath.Base(componentDir), componentDir)
+		}
+		if err != nil {
+			return fmt.Errorf("prepare %s runtime: %w", filepath.Base(componentDir), err)
+		}
+		want[componentDir] = string(args)
+	}
+	c.stop(func(componentDir string, running *child) bool {
+		args, wanted := want[componentDir]
+		return all || !wanted || args != running.args
+	})
+	for _, componentDir := range dirs {
+		if c.running[componentDir] != nil {
+			continue
+		}
+		childContext, cancel := context.WithCancel(ctx)
+		started := &child{cancel: cancel, done: make(chan struct{}), args: want[componentDir]}
+		c.running[componentDir] = started
+		go func() {
+			defer safego.Report()
+			defer close(started.done)
+			supervise(childContext, c.launcher, filepath.Base(componentDir), componentDir, c.output, c.observe)
+		}()
+	}
+	return nil
+}
+
+// stop ends the components that ending picks and waits for them.
+func (c *children) stop(ending func(dir string, running *child) bool) {
+	var stopped []*child
+	for dir, running := range c.running {
+		if ending(dir, running) {
+			running.cancel()
+			stopped = append(stopped, running)
+			delete(c.running, dir)
+		}
+	}
+	for _, running := range stopped {
+		<-running.done
+	}
+}
+
+func runWithLauncher(ctx context.Context, dir string, launcher RuntimeLauncher, output io.Writer, renewals <-chan time.Time, roles <-chan struct{}, listen func(string) (net.Listener, error), observe func(context.Context, string, error)) error {
+	components := &children{launcher: launcher, output: &synchronizedWriter{writer: output}, observe: observe, running: map[string]*child{}}
+	output = components.output
+	defer components.stop(func(string, *child) bool { return true })
 	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	defer cancel() // before the wait above
 	wake := make(chan struct{}, 1)
 	notify := func() {
 		select {
@@ -48,41 +131,6 @@ func runWithLauncher(ctx context.Context, dir string, launcher RuntimeLauncher, 
 	}
 	if _, err := RenewCertificate(dir, time.Now()); err != nil {
 		return fmt.Errorf("prepare installation TLS certificate: %w", err)
-	}
-	childContext, stopChildren := context.WithCancel(ctx)
-	defer stopChildren()
-	var wg sync.WaitGroup
-	started := false
-	start := func() error {
-		if started {
-			return nil
-		}
-		ready, err := RuntimeReady(dir)
-		if err != nil {
-			return err
-		}
-		if !ready {
-			return nil
-		}
-		dirs, err := ComponentDirectories(dir)
-		if err != nil {
-			return err
-		}
-		for _, componentDir := range dirs {
-			if err := launcher.Validate(childContext, filepath.Base(componentDir), componentDir); err != nil {
-				return fmt.Errorf("prepare %s runtime: %w", filepath.Base(componentDir), err)
-			}
-		}
-		for _, componentDir := range dirs {
-			wg.Add(1)
-			go func(componentDir string) {
-				defer safego.Report()
-				defer wg.Done()
-				supervise(childContext, launcher, filepath.Base(componentDir), componentDir, output, observe)
-			}(componentDir)
-		}
-		started = true
-		return nil
 	}
 	// renewAll renews the installation's own certificate when due and restarts the components so they load it; a
 	// failed renewal keeps the current certificate and is retried at the next check.
@@ -94,55 +142,32 @@ func runWithLauncher(ctx context.Context, dir string, launcher RuntimeLauncher, 
 			}
 			fmt.Fprintln(output, "Infrastructure certificate renewal unavailable; existing certificate retained; retry scheduled.")
 		}
-		if renewed {
-			fmt.Fprintln(output, "Infrastructure certificate renewed; runtime components restarted with the same TLS identity.")
-		}
 		if !renewed {
 			return nil
 		}
-		stopChildren()
-		wg.Wait()
-		childContext, stopChildren = context.WithCancel(ctx)
-		started = false
-		return start()
+		fmt.Fprintln(output, "Infrastructure certificate renewed; runtime components restarted with the same TLS identity.")
+		return components.follow(ctx, dir, true)
 	}
 	serverDone := make(chan error, 1)
 	go func() { defer safego.Report(); serverDone <- serve(ctx, dir, listen, notify, observe) }()
 	for {
+		var err error
 		select {
 		case err := <-serverDone:
-			cancel()
-			stopChildren()
-			wg.Wait()
 			return err
 		case <-wake:
-			if started {
-				// A claim retry rebuilt the runtime on rotated trust documents: rerun the components on them.
-				stopChildren()
-				wg.Wait()
-				childContext, stopChildren = context.WithCancel(ctx)
-				started = false
-			}
-			if err := start(); err != nil {
-				cancel()
-				stopChildren()
-				<-serverDone
-				wg.Wait()
-				return err
-			}
+			// The claim, or a claim retry that rebuilt the runtime on rotated trust documents: run every component on it.
+			err = components.follow(ctx, dir, true)
+		case <-roles:
+			err = components.follow(ctx, dir, false)
 		case now := <-renewals:
-			if err := renewAll(now); err != nil {
-				cancel()
-				stopChildren()
-				<-serverDone
-				wg.Wait()
-				return err
-			}
+			err = renewAll(now)
 		case <-ctx.Done():
+			return <-serverDone
+		}
+		if err != nil {
 			cancel()
-			stopChildren()
-			err := <-serverDone
-			wg.Wait()
+			<-serverDone
 			return err
 		}
 	}

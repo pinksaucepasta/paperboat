@@ -1,8 +1,10 @@
 package environmente2ee
 
 import (
-	"crypto/ecdh"
 	"crypto/rand"
+
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 // MaximumVaultTeams bounds the key inventory of a single user to 128 teams.
@@ -36,11 +38,11 @@ type VaultKeys struct {
 type vaultKeysWire VaultKeys
 
 func NewVaultKeys() (VaultKeys, error) {
-	sharing, err := ecdh.X25519().GenerateKey(rand.Reader)
+	sharing, err := hybridkem.NewPrivateKey()
 	if err != nil {
 		return VaultKeys{}, err
 	}
-	keys := VaultKeys{Domain: "paperboat.environment.vault-keys", Version: 1, PersonalEpoch: 1, PersonalKey: make([]byte, 32), SharingGeneration: 1, SharingPrivate: sharing.Bytes(), Teams: []VaultTeamKey{}, WriterSeed: make([]byte, 32)}
+	keys := VaultKeys{Domain: "paperboat.environment.vault-keys", Version: vaultprotocol.FormatVersion, PersonalEpoch: 1, PersonalKey: make([]byte, 32), SharingGeneration: 1, SharingPrivate: sharing, Teams: []VaultTeamKey{}, WriterSeed: make([]byte, 32)}
 	if _, err := rand.Read(keys.PersonalKey); err != nil {
 		keys.Clear()
 		return VaultKeys{}, err
@@ -62,10 +64,19 @@ func (k *VaultKeys) Clear() {
 	*k = VaultKeys{}
 }
 
+// SharingPublic is what others seal to for this account.
+func (k VaultKeys) SharingPublic() ([]byte, error) {
+	public, err := hybridkem.PublicKey(k.SharingPrivate)
+	if err != nil {
+		return nil, ErrInvalid
+	}
+	return public, nil
+}
+
 func (k VaultKeys) valid() bool {
-	if k.Domain != "paperboat.environment.vault-keys" || k.Version != 1 ||
+	if k.Domain != "paperboat.environment.vault-keys" || k.Version != vaultprotocol.FormatVersion ||
 		k.PersonalEpoch == 0 || k.PersonalEpoch > MaximumContractInteger || len(k.PersonalKey) != 32 || allZero(k.PersonalKey) ||
-		k.SharingGeneration == 0 || k.SharingGeneration > MaximumContractInteger || len(k.SharingPrivate) != 32 || allZero(k.SharingPrivate) ||
+		k.SharingGeneration == 0 || k.SharingGeneration > MaximumContractInteger || len(k.SharingPrivate) != hybridkem.PrivateKeySize || allZero(k.SharingPrivate) ||
 		len(k.WriterSeed) != 32 || allZero(k.WriterSeed) || k.Teams == nil || len(k.Teams) > MaximumVaultTeams {
 		return false
 	}

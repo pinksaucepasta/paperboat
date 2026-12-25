@@ -33,7 +33,7 @@ func (s forwardSources) Holders(ctx context.Context, page string, limit int) (no
 	return s.client.Holders(ctx, s.nodeID, s.epoch, page, limit)
 }
 
-// forwardHeld is what this node serves: preview and runtime hostnames (the preview registries behind the composite
+// forwardHeld is what this node serves: tunnel and runtime hostnames (the temporary tunnel registries behind the composite
 // matcher), and durable HTTPS and TLS-passthrough tunnel hostnames with a ready replica attached.
 type forwardHeld struct {
 	matcher     *edgehttp.CompositeRouteMatcher

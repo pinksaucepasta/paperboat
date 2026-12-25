@@ -167,83 +167,6 @@ func configApproveRevision(c *command.Context) error {
 	return nil
 }
 
-// requireGitHubTeamDefault explains the server's rule (a team default needs the provider's repository
-// identity, which only GitHub repositories have) instead of letting it surface as "state changed".
-func requireGitHubTeamDefault(repository api.ConfigRepository) error {
-	if repository.Provider == "github" {
-		return nil
-	}
-	return configSyncRefusal("A team default must be a GitHub repository, because each member adopts it with their own GitHub access. Custom Git repositories can be assigned to machines, not set as a team default.")
-}
-
-func configTeamDefaultSet(c *command.Context) error {
-	client, err := backendClient(c)
-	if err != nil {
-		return err
-	}
-	repositories, err := client.ListConfigRepositories(c.Context)
-	if err != nil {
-		return friendlyCommandError(err)
-	}
-	repository, err := resolveConfigRepository(repositories, c.Args().Get(1))
-	if err != nil {
-		return err
-	}
-	if err := requireGitHubTeamDefault(repository); err != nil {
-		return err
-	}
-	version := int64(0)
-	if current, getErr := client.ConfigTeamDefault(c.Context, c.Args().First()); getErr == nil {
-		version = current.Version
-	} else if !api.IsNotFound(getErr) {
-		return friendlyCommandError(getErr)
-	}
-	item, err := client.SetConfigTeamDefault(c.Context, c.Args().First(), repository.ID, version)
-	if err != nil {
-		return friendlyCommandError(err)
-	}
-	if c.Bool("json") {
-		return writeCLIJSON(c.Writer, item)
-	}
-	fmt.Fprintf(c.Writer, "Team %s default pull repository is %s (version %d).\n", item.TeamID, item.DisplayName, item.Version)
-	return nil
-}
-
-func configTeamDefaultAdopt(c *command.Context) error {
-	client, err := backendClient(c)
-	if err != nil {
-		return err
-	}
-	item, err := client.ConfigTeamDefault(c.Context, c.Args().First())
-	if err != nil {
-		return friendlyCommandError(err)
-	}
-	adoption, err := client.AdoptConfigTeamDefault(c.Context, item.TeamID, item.Version)
-	if err != nil {
-		return friendlyCommandError(err)
-	}
-	if c.Bool("json") {
-		return writeCLIJSON(c.Writer, adoption)
-	}
-	fmt.Fprintf(c.Writer, "Adopted %s from team %s at version %d; personal machine assignments still take precedence.\n", adoption.DisplayName, adoption.TeamID, adoption.AdoptedVersion)
-	return nil
-}
-
-func configTeamDefaultUnadopt(c *command.Context) error {
-	client, err := backendClient(c)
-	if err != nil {
-		return err
-	}
-	if err := client.UnadoptConfigTeamDefault(c.Context, c.Args().First()); err != nil {
-		return friendlyCommandError(err)
-	}
-	if c.Bool("json") {
-		return writeCLIJSON(c.Writer, map[string]any{"adopted": false})
-	}
-	fmt.Fprintln(c.Writer, "Stopped inheriting the team configuration default; personal assignments were unchanged.")
-	return nil
-}
-
 // configServiceManager installs or removes this machine's config sync worker; a variable so tests can
 // observe the order configUnassign removes and (on server failure) reinstalls it.
 var configServiceManager = manageConfigService
@@ -326,6 +249,8 @@ func configStatus(c *command.Context) error {
 			fmt.Fprintln(c.Writer, "  Configuration changed; run pb config sync apply on this machine to approve it.")
 		case "configuration_invalid":
 			fmt.Fprintln(c.Writer, "  Fix this machine's config-sync.jsonc file, then run pb config sync validate and pb config sync apply.")
+		case "repository_not_allowed":
+			fmt.Fprintln(c.Writer, "  The team's access policy does not let this machine use this repository. Run pb config sync apply on it.")
 		case "repository_unreachable":
 			fmt.Fprintln(c.Writer, "  The repository is gone, or GitHub no longer gives Paperboat access to it. Reconnect GitHub in the console, or choose another repository with pb config sync apply --repository.")
 		}
@@ -362,7 +287,7 @@ func configConflictLines(item api.ConfigSyncEnvironmentState) []string {
 
 func configConflictCobraCommand() *cobra.Command {
 	root := &cobra.Command{Use: "conflict", Short: "Inspect and resolve configuration conflicts"}
-	list := &cobra.Command{Use: "list [environment]", Short: "List current path conflicts", Args: commandArgs(cobra.MaximumNArgs(1)), RunE: actionRun(configConflictList)}
+	list := &cobra.Command{Use: "list [machine]", Short: "List current path conflicts", Args: commandArgs(cobra.MaximumNArgs(1)), RunE: actionRun(configConflictList)}
 	list.Flags().Bool("json", false, "print JSON")
 	show := &cobra.Command{Use: "show <machine> <path>", Short: "Show a current path conflict", Args: commandArgs(cobra.ExactArgs(2)), RunE: actionRun(configConflictShow)}
 	show.Flags().Bool("json", false, "print JSON")
@@ -600,9 +525,9 @@ func selectConfigEnvironments(items []api.ConfigSyncEnvironmentState, requested 
 		return matches, nil
 	}
 	if len(matches) > 1 {
-		return nil, configSyncRefusal(fmt.Sprintf("Configuration environment %q is ambiguous; use its stable ID from `pb config status`.", requested))
+		return nil, configSyncRefusal(fmt.Sprintf("Configuration machine %q is ambiguous; use its stable ID from `pb config status`.", requested))
 	}
-	return nil, configSyncRefusal(fmt.Sprintf("Configuration environment %q was not found. Run `pb config status` to see the machines with configuration.", requested))
+	return nil, configSyncRefusal(fmt.Sprintf("Configuration machine %q was not found. Run `pb config status` to see the machines with configuration.", requested))
 }
 
 func findConfigConflict(item api.ConfigSyncEnvironmentState, requested string) (api.ConfigSyncPathSummary, error) {

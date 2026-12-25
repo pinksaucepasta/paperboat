@@ -4,12 +4,14 @@ package daemonrpc
 
 import (
 	"context"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
@@ -31,6 +33,8 @@ func TestListenerPreservesLiveSocketAndUnrelatedFile(t *testing.T) {
 	if second, err := Listen(path); err == nil {
 		second.Close()
 		t.Fatal("second daemon acquired live socket")
+	} else if !errors.Is(err, localapi.ErrAlreadyRunning) {
+		t.Fatalf("live socket: err = %v, want ErrAlreadyRunning: an update waits for the previous host child on it", err)
 	}
 	if err := first.Close(); err != nil {
 		t.Fatal(err)

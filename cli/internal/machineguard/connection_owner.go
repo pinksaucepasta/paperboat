@@ -18,7 +18,7 @@ func ConnectionOwnerUID(accepted net.Conn) (uint32, error) {
 	}
 	uid, err := attributeLiveOwner(tuple, platformLookupOwners)
 	if errors.Is(err, errAttributionNotFound) && ownProcessHasSocket(tuple) {
-		return uint32(os.Geteuid()), nil
+		uid, err = uint32(os.Geteuid()), nil
 	}
-	return uid, err
+	return ownerOfOpen(accepted, uid, err)
 }

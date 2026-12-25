@@ -3,10 +3,10 @@ package environmente2ee
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"crypto/ed25519"
-	"crypto/rand"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 )
 
 func TestVaultRecordsIndependentWritesAndScopeIsolation(t *testing.T) {
@@ -110,7 +110,7 @@ func TestVaultScopeKeyGrantDecryptsIndependentRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer keys.Clear()
-	host, err := ecdh.X25519().GenerateKey(rand.Reader)
+	host, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestVaultScopeKeyGrantDecryptsIndependentRecords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	claims := VaultLayerClaims{Issuer: "https://control.example", RecipientAccount: "account_1", MachineID: "machine_1", InstallationGeneration: 1, HostKeyGeneration: 1, HostPublic: host.PublicKey().Bytes(), DeliveryGeneration: 1, Previous: make([]byte, 32), FenceGeneration: 1, Source: VaultLayerSource{WorkspaceID: "personal", OwnerKind: "personal", OwnerID: "account_1", MachineID: "machine_1", KeyEpoch: 1, Revision: 1, Digest: anchor.ID[:]}, WriterAccount: "account_1", WriterVaultGeneration: 1}
+	claims := VaultLayerClaims{Issuer: "https://control.example", RecipientAccount: "account_1", MachineID: "machine_1", InstallationGeneration: 1, HostKeyGeneration: 1, HostPublic: host.Public, DeliveryGeneration: 1, Previous: make([]byte, 32), FenceGeneration: 1, Source: VaultLayerSource{WorkspaceID: "personal", OwnerKind: "personal", OwnerID: "account_1", MachineID: "machine_1", KeyEpoch: 1, Revision: 1, Digest: anchor.ID[:]}, WriterAccount: "account_1", WriterVaultGeneration: 1}
 	grant, err := SealVaultScopeKey(ctx, claims, keys.WriterSeed, key)
 	if err != nil {
 		t.Fatal(err)
@@ -132,7 +132,7 @@ func TestVaultScopeKeyGrantDecryptsIndependentRecords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deviceKey, err := OpenVaultScopeKey(ctx, parsed, parsed.Claims, host.Bytes())
+	deviceKey, err := OpenVaultScopeKey(ctx, parsed, parsed.Claims, host.Private)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,17 +148,17 @@ func TestVaultScopeKeyGrantDecryptsIndependentRecords(t *testing.T) {
 			t.Fatal("unchanged key grant could not decrypt an ordinary edit")
 		}
 	}
-	other, err := ecdh.X25519().GenerateKey(rand.Reader)
+	other, err := hybridkemtest.NewKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if k, err := OpenVaultScopeKey(ctx, parsed, parsed.Claims, other.Bytes()); err == nil {
+	if k, err := OpenVaultScopeKey(ctx, parsed, parsed.Claims, other.Private); err == nil {
 		clear(k)
 		t.Fatal("grant opened by another device")
 	}
 	changed := parsed.Claims
 	changed.InstallationGeneration++
-	if k, err := OpenVaultScopeKey(ctx, parsed, changed, host.Bytes()); err == nil {
+	if k, err := OpenVaultScopeKey(ctx, parsed, changed, host.Private); err == nil {
 		clear(k)
 		t.Fatal("stale installation grant accepted")
 	}

@@ -5,8 +5,9 @@ Give a recipe a new token; its machines keep working
 ### Synopsis
 
 Give a recipe a new token. The old token stops working at once; machines already
-paired from it keep running. Without --confirm, print what changes and the
-confirmation code; run it again with --confirm <code>. The new token is printed once:
+paired from it keep running. In a terminal pb shows what changes and asks. In a
+script it prints a confirmation code; run it again with --confirm <code>, which
+applies exactly the version that was shown. The new token is printed once:
 replace PB_RECIPE everywhere the old one is stored.
 
 JSON output is supported with --json.
@@ -25,7 +26,7 @@ pb recipe rotate <name> [flags]
 ### Options
 
 ```
-      --confirm string   the confirmation code printed without --confirm
+      --confirm string   the confirmation code a script got from the run without --confirm
   -h, --help             help for rotate
       --json             print JSON (the new token included, once)
 ```

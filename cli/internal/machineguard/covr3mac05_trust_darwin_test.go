@@ -136,7 +136,7 @@ func covR3mac05AssertArgs(t *testing.T, got, want []string) {
 // certificate (:39) before it creates or writes any trust state, so both refusals
 // run unelevated and must leave the state directory untouched and never run security.
 func TestCovR3Mac05InstallDarwinLocalTrustRefusesBeforeWriting(t *testing.T) {
-	_, _, rootPEM := renewalFixture(t, 365)
+	rootPEM := localRootPEM(t)
 
 	t.Run("cancelled context", func(t *testing.T) {
 		state := t.TempDir()
@@ -187,7 +187,7 @@ func TestCovR3Mac05InstallDarwinLocalTrustRefusesBeforeWriting(t *testing.T) {
 		state := t.TempDir()
 		runner := &covR3mac05TrustRunner{}
 		err := installDarwinLocalTrust(context.Background(), Config{StateDir: state}, covR3mac05NonCAPEM(t), runner.run)
-		if err == nil || !strings.Contains(err.Error(), "certificate is not the constrained Paperboat local CA") {
+		if err == nil || !strings.Contains(err.Error(), "certificate is not a Paperboat local CA") {
 			t.Fatalf("err = %v, want the not-our-CA refusal", err)
 		}
 		if len(runner.calls) != 0 {
@@ -207,7 +207,7 @@ func TestCovR3Mac05InstallDarwinLocalTrustWritesManifestAndChecksOnly(t *testing
 	if os.Geteuid() != 0 {
 		t.Skip("requires root-owned temporary guard state")
 	}
-	_, _, rootPEM := renewalFixture(t, 365)
+	rootPEM := localRootPEM(t)
 	root, err := parseLocalTrustRoot(rootPEM)
 	if err != nil {
 		t.Fatal(err)
@@ -260,7 +260,7 @@ func TestCovR3Mac05InstallDarwinLocalTrustWritesManifestAndChecksOnly(t *testing
 // the real security runner or of state, so they are assertable unelevated: the
 // temporary state directory stays empty.
 func TestCovR3Mac05RemoveLocalTrustRefusesBeforeTouchingTrust(t *testing.T) {
-	_, _, rootPEM := renewalFixture(t, 365)
+	rootPEM := localRootPEM(t)
 
 	t.Run("cancelled context", func(t *testing.T) {
 		state := t.TempDir()
@@ -296,7 +296,7 @@ func TestCovR3Mac05RemoveLocalTrustRefusesBeforeTouchingTrust(t *testing.T) {
 	t.Run("non-CA PEM", func(t *testing.T) {
 		state := t.TempDir()
 		err := removeLocalTrust(context.Background(), Config{StateDir: state}, covR3mac05NonCAPEM(t))
-		if err == nil || !strings.Contains(err.Error(), "certificate is not the constrained Paperboat local CA") {
+		if err == nil || !strings.Contains(err.Error(), "certificate is not a Paperboat local CA") {
 			t.Fatalf("err = %v, want the not-our-CA refusal", err)
 		}
 		covR3mac05AssertEmptyDir(t, state)
@@ -305,7 +305,7 @@ func TestCovR3Mac05RemoveLocalTrustRefusesBeforeTouchingTrust(t *testing.T) {
 
 // Same refusals through the runner seam: the fake must never be called.
 func TestCovR3Mac05RemoveDarwinLocalTrustRefusesBeforeRunner(t *testing.T) {
-	_, _, rootPEM := renewalFixture(t, 365)
+	rootPEM := localRootPEM(t)
 
 	t.Run("cancelled context", func(t *testing.T) {
 		state := t.TempDir()
@@ -339,7 +339,7 @@ func TestCovR3Mac05RemoveDarwinLocalTrustRefusesBeforeRunner(t *testing.T) {
 		state := t.TempDir()
 		runner := &covR3mac05TrustRunner{}
 		err := removeDarwinLocalTrust(context.Background(), Config{StateDir: state}, covR3mac05NonCAPEM(t), runner.run)
-		if err == nil || !strings.Contains(err.Error(), "certificate is not the constrained Paperboat local CA") {
+		if err == nil || !strings.Contains(err.Error(), "certificate is not a Paperboat local CA") {
 			t.Fatalf("err = %v, want the not-our-CA refusal", err)
 		}
 		if len(runner.calls) != 0 {
@@ -359,7 +359,7 @@ func TestCovR3Mac05RemoveDarwinLocalTrustJournalOnlyRemovesExactRoot(t *testing.
 	if os.Geteuid() != 0 {
 		t.Skip("requires root-owned temporary guard state")
 	}
-	_, _, rootPEM := renewalFixture(t, 365)
+	rootPEM := localRootPEM(t)
 	root, err := parseLocalTrustRoot(rootPEM)
 	if err != nil {
 		t.Fatal(err)
@@ -441,7 +441,7 @@ func TestCovR3Mac05RemoveDarwinLocalTrustJournalOnlyRemovesExactRoot(t *testing.
 // with nothing retired it is a no-op, and an active root absent from protected
 // state is an error rather than a silent cleanup of everything else.
 func TestCovR3Mac05CleanupHistoricalTrustExceptNoRetiredIsNoop(t *testing.T) {
-	_, _, rootPEM := renewalFixture(t, 365)
+	rootPEM := localRootPEM(t)
 
 	t.Run("empty state and nil active is a no-op", func(t *testing.T) {
 		state := t.TempDir()

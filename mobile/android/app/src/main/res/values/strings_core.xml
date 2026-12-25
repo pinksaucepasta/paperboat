@@ -37,6 +37,7 @@
     <string name="notice_lockdown">Android blocks this phone\'s internet until the VPN is on (Block connections without VPN).</string>
     <string name="notice_vpn_settings">VPN settings</string>
     <string name="transfer_a_file">a file</string>
+    <string name="transfer_checking">Checking for files</string>
     <string name="transfer_sending">Sending %1$s</string>
     <string name="transfer_receiving">Receiving %1$s</string>
     <string name="transfer_many">Moving %1$d files</string>
@@ -45,7 +46,14 @@
     <string name="transfer_percent">%1$d%%</string>
     <string name="transfer_sent">Sent %1$s</string>
     <string name="transfer_received">Received %1$s</string>
+    <plurals name="transfer_folder">
+        <item quantity="one">%1$s (%2$d file)</item>
+        <item quantity="other">%1$s (%2$d files)</item>
+    </plurals>
     <string name="transfer_send_failed">Could not send %1$s</string>
+    <string name="transfer_link_ready">The link to %1$s is ready</string>
+    <string name="transfer_share_failed">Could not share %1$s</string>
     <string name="transfer_receive_failed">Could not receive %1$s</string>
-    <string name="transfer_in_inbox">In Paperboat\'s Inbox. Tap to open it.</string>
+    <string name="transfer_saved">Saved to %1$s</string>
+    <string name="transfer_unsaved">Received files are only in Paperboat</string>
 </resources>

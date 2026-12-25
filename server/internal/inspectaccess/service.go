@@ -4,7 +4,7 @@
 // teams membership/binding/grant generations and mirrors the browseraccess
 // machine-credential pattern (opaque token, hashed storage, bounded cleanup,
 // 10-second decisions). Inspector actions are exact-match: login, team
-// membership, preview viewing (use), management (manage) and machine
+// membership, viewing (use), management (manage) and machine
 // connectivity imply neither inspect nor replay, and inspect does not imply
 // replay.
 package inspectaccess
@@ -93,7 +93,7 @@ func NewService(store *db.DB) *Service {
 	return &Service{db: store, now: func() time.Time { return time.Now().UTC() }}
 }
 
-func validKind(kind string) bool     { return kind == "preview" || kind == "tunnel" }
+func validKind(kind string) bool     { return kind == "tunnel" }
 func validAction(action string) bool { return action == "inspect" || action == "replay" }
 func validID(s string) bool {
 	if len(s) == 0 || len(s) > 128 {
@@ -137,6 +137,16 @@ func isExactNoRows(err error) bool {
 	return err == pgx.ErrNoRows || err == sql.ErrNoRows
 }
 
+// authorizeTeamTx is teams.AuthorizeTx for a person who also needs the team's SSO sign-in (teams.ErrSSORequired).
+func authorizeTeamTx(ctx context.Context, tx *db.Tx, account, team, kind, id, action string) (teams.Decision, error) {
+	d, err := teams.AuthorizeTx(ctx, tx, account, team, kind, id, action)
+	if err != nil {
+		return d, normalizeAuthorizationError(err)
+	}
+	_, err = teams.SSOCheckTx(ctx, tx, team, account)
+	return d, err
+}
+
 func normalizeAuthorizationError(err error) error {
 	if err == ErrNotAuthorized || err == teams.ErrForbidden || err == teams.ErrNotFound {
 		return ErrNotAuthorized
@@ -147,7 +157,7 @@ func normalizeAuthorizationError(err error) error {
 // IsExactExpectedRejection reports only direct inspector rejection sentinels;
 // operational errors and joins containing a rejection remain unexpected.
 func IsExactExpectedRejection(err error) bool {
-	return err == ErrNotAuthorized || err == ErrInvalid
+	return err == ErrNotAuthorized || err == ErrInvalid || err == teams.ErrSSORequired
 }
 
 // authority is the currently resolved resource state plus the principal's
@@ -165,38 +175,20 @@ type authority struct {
 	grantGeneration        uint64
 }
 
-// resolveResource returns the current stable authority triple for an exact
-// resource. Previews resolve through the ready carrier attachment (its route
-// generation is the stable authorization generation); tunnels resolve through
-// the active route. Missing, terminal, expired or detached resources fail
-// closed.
+// resolveResource returns the current stable authority triple for an exact tunnel route, or refuses one that is
+// missing, stopped or over. A temporary tunnel is over with its lease.
 func resolveResource(ctx context.Context, tx *db.Tx, kind, id, route string, now time.Time) (authority, error) {
 	var a authority
-	if kind == "preview" {
-		var owner string
-		var routeGen int64
-		var expiry time.Time
-		err := tx.QueryRow(ctx, `SELECT p.account_id,x.route_id,x.route_generation,LEAST(p.lease_deadline,COALESCE(p.user_deadline,p.lease_deadline),x.expires_at) FROM preview_leases p JOIN preview_routes x ON x.preview_id=p.id AND x.account_id=p.account_id WHERE p.id=$1 AND p.terminal_state='active' AND p.lease_deadline>$2 AND x.expires_at>$2`, id, now).Scan(&owner, &a.route, &routeGen, &expiry)
-		if err != nil {
-			return a, mapMissing(err)
-		}
-		if routeGen < 1 || routeGen > maxGeneration {
-			return a, ErrNotAuthorized
-		}
-		a.kind, a.id, a.owner = kind, id, owner
-		a.resourceGeneration = uint64(routeGen)
-		a.routeGeneration = uint64(routeGen)
-		a.targetGeneration = uint64(routeGen)
-		a.expires = expiry
-		return a, nil
-	}
 	if kind != "tunnel" {
 		return a, ErrInvalid
 	}
 	var owner, routeID string
 	var routeGen int64
 	var expiry time.Time
-	err := tx.QueryRow(ctx, `SELECT t.account_id,r.id,r.generation,COALESCE(t.expires_at,$4::timestamptz+interval '100 years') FROM tunnels t JOIN tunnel_routes r ON r.tunnel_id=t.id WHERE t.id=$1 AND r.id=$2 AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>$3) AND r.desired_state='active' AND r.deleted_at IS NULL`, id, route, now, now).Scan(&owner, &routeID, &routeGen, &expiry)
+	err := tx.QueryRow(ctx, `SELECT t.account_id,r.id,r.generation,LEAST(COALESCE(t.expires_at,$3::timestamptz+interval '100 years'),l.lease_deadline)
+ FROM tunnels t JOIN tunnel_routes r ON r.tunnel_id=t.id LEFT JOIN tunnel_leases l ON l.tunnel_id=t.id
+ WHERE t.id=$1 AND r.id=$2 AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>$3)
+ AND (l.tunnel_id IS NULL OR (l.end_reason IS NULL AND l.lease_deadline>$3)) AND r.desired_state='active' AND r.deleted_at IS NULL`, id, route, now).Scan(&owner, &routeID, &routeGen, &expiry)
 	if err != nil {
 		return a, mapMissing(err)
 	}
@@ -204,7 +196,7 @@ func resolveResource(ctx context.Context, tx *db.Tx, kind, id, route string, now
 		return a, ErrNotAuthorized
 	}
 	a.kind, a.id, a.route, a.owner = kind, id, routeID, owner
-	// The route's, as a preview's: the tunnel's moves on a rename, which left every earlier capture unreplayable.
+	// The route's: the tunnel's moves on a rename, which left every earlier capture unreplayable.
 	a.resourceGeneration = uint64(routeGen)
 	a.routeGeneration = uint64(routeGen)
 	a.targetGeneration = uint64(routeGen)
@@ -233,11 +225,12 @@ func resolveTeamPrincipal(ctx context.Context, tx *db.Tx, a authority, account, 
 	if err != nil {
 		return a, err
 	}
+	refused := ErrNotAuthorized
 	for _, id := range ids {
 		if err = teams.Lock(ctx, tx); err != nil {
 			return a, err
 		}
-		d, e := teams.AuthorizeTx(ctx, tx, account, id, a.kind, a.id, action)
+		d, e := authorizeTeamTx(ctx, tx, account, id, a.kind, a.id, action)
 		if e == nil {
 			a.team = id
 			a.teamGeneration = d.TeamGeneration
@@ -246,11 +239,13 @@ func resolveTeamPrincipal(ctx context.Context, tx *db.Tx, a authority, account, 
 			a.grantGeneration = d.GrantGeneration
 			return a, nil
 		}
-		if normalizeAuthorizationError(e) != ErrNotAuthorized {
+		if e == teams.ErrSSORequired {
+			refused = e // another team may let them in
+		} else if e != ErrNotAuthorized {
 			return a, e
 		}
 	}
-	return a, ErrNotAuthorized
+	return a, refused
 }
 
 // holdToPin refuses a resource outside the workspace of the API token or recipe the request is made with.
@@ -270,7 +265,7 @@ func holdToPin(ctx context.Context, tx *db.Tx, a authority, account string) erro
 }
 
 // resolvePrincipal binds a principal to the resource for one exact action:
-// direct ownership, or the first team carrying a current grant for that
+// direct ownership (with the SSO sign-in of the team the tunnel is for), or the first team carrying a current grant for that
 // action. Every other path (login, membership alone, viewing, management,
 // machine connectivity) fails closed here.
 func resolvePrincipal(ctx context.Context, tx *db.Tx, a authority, account, action string) (authority, error) {
@@ -285,7 +280,7 @@ func resolvePrincipal(ctx context.Context, tx *db.Tx, a authority, account, acti
 		return a, err
 	}
 	if account == a.owner {
-		return a, nil
+		return a, teams.SSOCheckTunnelTx(ctx, tx, a.id, account)
 	}
 	return resolveTeamPrincipal(ctx, tx, a, account, action)
 }
@@ -316,18 +311,14 @@ func (s *Service) Issue(ctx context.Context, in IssueRequest) (IssueResult, erro
 		if e != nil {
 			return e
 		}
-		if in.ResourceKind == "preview" && in.RouteID != in.ResourceID {
-			return ErrNotAuthorized
-		}
-		// Daemons address previews by lease ID (the carrier route is an
-		// opaque server hash); the ready attachment only sources the stable
-		// generation triple.
-		if in.ResourceKind == "preview" {
-			a.route = a.id
-		}
 		a, e = resolvePrincipal(ctx, tx, a, in.AccountID, in.Action)
 		if e != nil {
 			return e
+		}
+		if a.team != "" {
+			if e = teams.SSOGuardTx(ctx, tx, a.team, in.AccountID); e != nil {
+				return e
+			}
 		}
 		out.ExpiresAt = minTime(out.ExpiresAt, a.expires)
 		if !out.ExpiresAt.After(now) {
@@ -376,11 +367,6 @@ func (s *Service) Authorize(ctx context.Context, in AuthorizeRequest) (Decision,
 		if e != nil {
 			return e
 		}
-		if in.ResourceKind == "preview" {
-			// Previews are daemon-addressed by lease ID; the ready
-			// attachment only sources the stable generation triple.
-			a.route = a.id
-		}
 		if a.owner != owner || in.MachineAccount != owner {
 			return ErrNotAuthorized
 		}
@@ -394,9 +380,9 @@ func (s *Service) Authorize(ctx context.Context, in AuthorizeRequest) (Decision,
 			if err := teams.Lock(ctx, tx); err != nil {
 				return err
 			}
-			d, e := teams.AuthorizeTx(ctx, tx, account, *team, a.kind, a.id, saction)
+			d, e := authorizeTeamTx(ctx, tx, account, *team, a.kind, a.id, saction)
 			if e != nil {
-				return normalizeAuthorizationError(e)
+				return e
 			}
 			if d.TeamGeneration != uint64(orZero(tg)) || d.MembershipGeneration != uint64(orZero(mg)) || d.BindingGeneration != uint64(orZero(bg)) || d.GrantGeneration != uint64(orZero(gg)) {
 				return ErrNotAuthorized
@@ -471,10 +457,10 @@ func orZero(v *int64) int64 {
 
 // BrowserCredential is the current authority behind one inspector credential
 // presented by its own holder, for a console inspector channel to the machine
-// that serves the preview or tunnel.
+// that serves the tunnel.
 type BrowserCredential struct {
 	Decision
-	// ResourceExpiresAt is when the preview or tunnel itself ends; no credential outlives it.
+	// ResourceExpiresAt is when the tunnel itself ends; no credential outlives it.
 	ResourceExpiresAt time.Time
 	Action            string
 	MachineID         string
@@ -515,9 +501,9 @@ func (s *Service) ResolveBrowserCredential(ctx context.Context, account, credent
 			if err := teams.Lock(ctx, tx); err != nil {
 				return err
 			}
-			d, e := teams.AuthorizeTx(ctx, tx, account, *team, a.kind, a.id, action)
+			d, e := authorizeTeamTx(ctx, tx, account, *team, a.kind, a.id, action)
 			if e != nil {
-				return normalizeAuthorizationError(e)
+				return e
 			}
 			if d.TeamGeneration != uint64(orZero(tg)) || d.MembershipGeneration != uint64(orZero(mg)) || d.BindingGeneration != uint64(orZero(bg)) || d.GrantGeneration != uint64(orZero(gg)) {
 				return ErrNotAuthorized
@@ -525,10 +511,7 @@ func (s *Service) ResolveBrowserCredential(ctx context.Context, account, credent
 		} else if _, e := resolvePrincipal(ctx, tx, a, account, action); e != nil {
 			return normalizeAuthorizationError(e)
 		}
-		machine := `SELECT p.owner_machine_id,coalesce(p.owner_team_id,'personal') FROM preview_leases p JOIN user_machines m ON m.id=p.owner_machine_id AND m.deleted_at IS NULL AND m.revoked_at IS NULL WHERE p.id=$1`
-		if kind == "tunnel" {
-			machine = `SELECT t.created_by_host_id,coalesce(t.owner_team_id,'personal') FROM tunnels t JOIN user_machines m ON m.id=t.created_by_host_id AND m.deleted_at IS NULL AND m.revoked_at IS NULL WHERE t.id=$1`
-		}
+		machine := `SELECT t.created_by_host_id,coalesce(t.owner_team_id,'personal') FROM tunnels t JOIN user_machines m ON m.id=t.created_by_host_id AND m.deleted_at IS NULL AND m.revoked_at IS NULL WHERE t.id=$1`
 		if e := tx.QueryRow(ctx, machine, id).Scan(&out.MachineID, &out.WorkspaceID); e != nil {
 			return mapMissing(e)
 		}

@@ -9,7 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
@@ -91,7 +91,7 @@ func homeMenu(command *cobra.Command, home *homeData, revealEmail bool, selected
 	}
 }
 
-// runHomeSelection runs what a key does with the selected row. Enter does the row's main job: connect to
+// runHomeSelection runs what a key does with the selected row. Enter does the row's main job: open
 // a machine, go back to a session, open a menu.
 func runHomeSelection(command *cobra.Command, home *homeData, selection selector.Result) error {
 	kind, id, _ := strings.Cut(selection.Item.ID, ":")
@@ -119,10 +119,13 @@ func runHomeSelection(command *cobra.Command, home *homeData, selection selector
 		return nil
 	case "login":
 		defer home.reset()
-		return executeInteractiveCommand(command, []string{"auth", "login"})
-	case "setup", "add-machine":
+		return executeInteractiveCommand(command, []string{"login"})
+	case "setup":
 		defer home.expire()
-		return executeInteractiveCommand(command, map[string][]string{"setup": {"setup"}, "add-machine": {"machine", "add"}}[kind])
+		return executeInteractiveCommand(command, []string{"setup"})
+	case "add-machine":
+		defer home.expire()
+		return actionHomeAddMachine(command)
 	case "share":
 		return shareTarget(command, id)
 	case "machine":
@@ -130,7 +133,7 @@ func runHomeSelection(command *cobra.Command, home *homeData, selection selector
 		if !listed {
 			return nil
 		}
-		return openMachine(command, home, machine, selection.Action == "actions")
+		return openMachine(command, home, machine)
 	case "session":
 		session, listed := view.session(id)
 		if !listed {
@@ -153,7 +156,7 @@ func runHomeAction(command *cobra.Command, home *homeData, action string) error 
 	case "settings":
 		defer home.reset()
 		return actionHomeSettings(command)
-	case "previews":
+	case "share":
 		return actionShare(command)
 	case "services":
 		return actionHomeServices(command)

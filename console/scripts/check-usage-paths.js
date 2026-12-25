@@ -13,7 +13,13 @@
   const totals = async (start) => {
     const params = new URLSearchParams({ start, end: new Date().toISOString(), limit: "200", workspace })
     const usage = await get(`usage?${params}`)
-    const by = { direct: 0, relay: 0, edge: 0, unknown: 0, total: usage.totals.upload_bytes + usage.totals.download_bytes }
+    const by = {
+      direct: 0,
+      relay: 0,
+      edge: 0,
+      unknown: 0,
+      total: usage.totals.upload_bytes + usage.totals.download_bytes,
+    }
     for (const p of usage.totals.by_path) by[p.mode] += p.upload_bytes + p.download_bytes
     return by
   }
@@ -33,7 +39,11 @@
   const shares = week.direct + week.relay + week.edge + week.unknown
   check("the paths add up to the total", shares === week.total, `paths ${shares} bytes, total ${week.total} bytes`)
   const unknownCard = [...document.querySelectorAll("main dt")].some((dt) => dt.innerText.trim() === "Unknown")
-  check("traffic without a known path is shown, and only when there is some", unknownCard === week.unknown > 0, `${week.unknown} bytes`)
+  check(
+    "traffic without a known path is shown, and only when there is some",
+    unknownCard === week.unknown > 0,
+    `${week.unknown} bytes`,
+  )
   const billing = await get(
     workspace === "personal" ? "billing/workspaces/personal" : `billing/workspaces/teams/${workspace}`,
   )

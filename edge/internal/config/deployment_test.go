@@ -21,7 +21,7 @@ func TestLoadDeploymentStrictProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if deployment.CarrierTCPListenAddress != "0.0.0.0:7272" || deployment.CarrierQUICListenAddress != "0.0.0.0:7273" || deployment.PreviewBaseDomain != "preview.example.test" || deployment.TunnelBaseDomain != "tunnels.example.test" || deployment.RuntimeBaseDomain != "runtime.example.test" || deployment.MaxBodyBytes != 100<<20 || deployment.MaxHeaderBytes != 32<<10 {
+	if deployment.CarrierTCPListenAddress != "0.0.0.0:7272" || deployment.CarrierQUICListenAddress != "0.0.0.0:7273" || deployment.TunnelBaseDomain != "tunnels.example.test" || deployment.RuntimeBaseDomain != "runtime.example.test" || deployment.MaxBodyBytes != 100<<20 || deployment.MaxHeaderBytes != 32<<10 {
 		t.Fatalf("deployment = %+v", deployment)
 	}
 }
@@ -42,7 +42,7 @@ func TestLoadDeploymentRejectsUnsafeProfiles(t *testing.T) {
 	for _, mutate := range []func(string) string{
 		func(value string) string { return strings.Replace(value, "https://", "http://", 1) },
 		func(value string) string {
-			return strings.Replace(value, `"preview_base_domain":"preview.example.test"`, `"preview_base_domain":"PREVIEW.example.test"`, 1)
+			return strings.Replace(value, `"tunnel_base_domain":"tunnels.example.test"`, `"tunnel_base_domain":"TUNNELS.example.test"`, 1)
 		},
 		func(value string) string {
 			return strings.Replace(value, `"tunnel_base_domain":"tunnels.example.test"`, `"tunnel_base_domain":"example.test"`, 1)
@@ -69,7 +69,7 @@ func TestLoadDeploymentAcceptsCustomGatewayLimits(t *testing.T) {
 }
 
 func validDeploymentJSON() string {
-	return `{"control_url":"https://edge-control.example.test","control_credential_file":"/opt/paperboat-edge/private/control.credential","jwks_file":"/opt/paperboat-edge/private/jwks.json","revocations_file":"/opt/paperboat-edge/private/revocations.json","usage_signing_key_file":"/opt/paperboat-edge/private/usage.key","infrastructure_tls_cert_file":"/opt/paperboat-edge/private/tls.crt","infrastructure_tls_key_file":"/opt/paperboat-edge/private/tls.key","connector_advertise_host":"edge.example.test","carrier_tcp_listen_address":"0.0.0.0:7272","carrier_quic_listen_address":"0.0.0.0:7273","public_https_listen_address":"127.0.0.1:18443","private_https_listen_address":"127.0.0.1:19443","public_http_listen_address":"127.0.0.1:18080","preview_base_domain":"preview.example.test","tunnel_base_domain":"tunnels.example.test","runtime_base_domain":"runtime.example.test","control_interval":5000000000,"control_timeout":5000000000}`
+	return `{"control_url":"https://edge-control.example.test","control_credential_file":"/opt/paperboat-edge/private/control.credential","jwks_file":"/opt/paperboat-edge/private/jwks.json","revocations_file":"/opt/paperboat-edge/private/revocations.json","usage_signing_key_file":"/opt/paperboat-edge/private/usage.key","infrastructure_tls_cert_file":"/opt/paperboat-edge/private/tls.crt","infrastructure_tls_key_file":"/opt/paperboat-edge/private/tls.key","connector_advertise_host":"edge.example.test","carrier_tcp_listen_address":"0.0.0.0:7272","carrier_quic_listen_address":"0.0.0.0:7273","public_https_listen_address":"127.0.0.1:18443","private_https_listen_address":"127.0.0.1:19443","public_http_listen_address":"127.0.0.1:18080","tunnel_base_domain":"tunnels.example.test","runtime_base_domain":"runtime.example.test","control_interval":5000000000,"control_timeout":5000000000}`
 }
 
 func writeDeployment(t *testing.T, value string) string {
@@ -85,7 +85,7 @@ func TestSelfHostedStartsWithoutManagedDomains(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "deployment.json")
 	value := validDeploymentJSON()
-	for _, domain := range []string{"preview.example.test", "tunnels.example.test", "runtime.example.test"} {
+	for _, domain := range []string{"tunnels.example.test", "runtime.example.test"} {
 		value = strings.ReplaceAll(value, domain, "")
 	}
 	value = strings.Replace(value, `{`, `{"self_hosted":true,`, 1)
@@ -114,7 +114,7 @@ func TestLoadDeploymentRetainsFileReadCause(t *testing.T) {
 
 func TestDeploymentAllowsSharedPublicBaseAndRejectsRuntimeOverlap(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "deployment.json")
-	shared := strings.ReplaceAll(validDeploymentJSON(), "preview.example.test", "public.example.test")
+	shared := strings.ReplaceAll(validDeploymentJSON(), "tunnels.example.test", "public.example.test")
 	shared = strings.ReplaceAll(shared, "tunnels.example.test", "public.example.test")
 	if err := os.WriteFile(path, []byte(shared), 0600); err != nil {
 		t.Fatal(err)
@@ -133,22 +133,22 @@ func TestDeploymentAllowsSharedPublicBaseAndRejectsRuntimeOverlap(t *testing.T) 
 	}
 }
 
-func TestPreviewCarrierIntervalDefaultsBelowControlInterval(t *testing.T) {
+func TestTunnelCarrierIntervalDefaultsBelowControlInterval(t *testing.T) {
 	deployment, err := LoadDeployment(writeDeployment(t, validDeploymentJSON()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := deployment.PreviewCarrierPollInterval(); got != DefaultPreviewCarrierInterval || got >= deployment.ControlInterval {
-		t.Fatalf("default preview carrier interval = %s with control interval %s", got, deployment.ControlInterval)
+	if got := deployment.TunnelChangesInterval(); got != DefaultTunnelCarrierInterval || got >= deployment.ControlInterval {
+		t.Fatalf("default tunnel carrier interval = %s with control interval %s", got, deployment.ControlInterval)
 	}
-	explicit := strings.TrimSuffix(validDeploymentJSON(), "}") + `,"preview_carrier_interval":200000000}`
+	explicit := strings.TrimSuffix(validDeploymentJSON(), "}") + `,"tunnel_carrier_interval":200000000}`
 	deployment, err = LoadDeployment(writeDeployment(t, explicit))
-	if err != nil || deployment.PreviewCarrierPollInterval() != 200*time.Millisecond {
-		t.Fatalf("explicit preview carrier interval = %v, %v", deployment.PreviewCarrierPollInterval(), err)
+	if err != nil || deployment.TunnelChangesInterval() != 200*time.Millisecond {
+		t.Fatalf("explicit tunnel carrier interval = %v, %v", deployment.TunnelChangesInterval(), err)
 	}
-	for _, bad := range []string{`,"preview_carrier_interval":-1}`, `,"preview_carrier_interval":1000000}`, `,"preview_carrier_interval":3600000000000}`} {
+	for _, bad := range []string{`,"tunnel_carrier_interval":-1}`, `,"tunnel_carrier_interval":1000000}`, `,"tunnel_carrier_interval":3600000000000}`} {
 		if _, err := LoadDeployment(writeDeployment(t, strings.TrimSuffix(validDeploymentJSON(), "}")+bad)); err == nil {
-			t.Fatalf("accepted preview carrier interval %s", bad)
+			t.Fatalf("accepted tunnel carrier interval %s", bad)
 		}
 	}
 }

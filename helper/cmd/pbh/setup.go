@@ -1,0 +1,847 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/url"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/helper/internal/database"
+	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
+	"github.com/pinksaucepasta/paperboat/helper/internal/steps"
+	"github.com/pinksaucepasta/paperboat/shared/dnsrecords"
+	"github.com/pinksaucepasta/paperboat/shared/dnsrecords/companies"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
+	"github.com/pinksaucepasta/paperboat/shared/prompt"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
+)
+
+// `pbh` without a command asks its questions one at a time and writes the answers into the settings file. With a file in place it
+// starts at the summary, where every line can be changed.
+
+// asker is the terminal; tests answer themselves.
+type asker struct {
+	choose func(title, about, selected string, rows []selector.Item) (string, error) // the row's ID
+	text   func(title, about, initial string, good func(string) error) (string, error)
+	secret func(title, about, wrong string) (string, error) // wrong: what the last answer was refused for
+	tick   func(title string, rows []selector.Item, ticked map[string]bool) error
+	out    io.Writer
+
+	nameServers dnsrecords.NameServers
+	testKey     func(ctx context.Context, company string, fields map[string]string, zone, domain string) error
+	testPlace   func(context.Context, database.Backups) error
+	hostKey     func(ctx context.Context, host string, port int) (key, fingerprint string, err error)
+	tryDatabase func(ctx context.Context, value string) error
+	addresses   func() []string // of this machine
+	answered    *string         // the answers so far, shown above the next question
+	esc         *string         // what Esc does, for the footer
+	refused     *string         // why the last answer has to be given again, shown once by choose and text
+}
+
+func terminalAsker(ctx context.Context, out io.Writer) asker {
+	resolver, answered, esc, refused := net.DefaultResolver, new(string), new("stop"), new(string)
+	return asker{
+		choose: func(title, about, selected string, rows []selector.Item) (string, error) {
+			problem := sentence(*refused)
+			*refused = ""
+			row, err := selector.Choose(selector.Options{Context: ctx, Header: *answered, Title: title, Subtitle: about, Items: rows, Selected: selected, Output: out, Select: "choose", Back: *esc, Problem: problem})
+			return row.ID, err
+		},
+		text: func(title, about, initial string, good func(string) error) (string, error) {
+			problem := sentence(*refused)
+			*refused = ""
+			return prompt.Text(prompt.TextOptions{Context: ctx, Problem: problem, Header: *answered, Back: *esc, Title: title, Description: about, Initial: initial, Output: out, Validate: func(v string) error {
+				if err := good(v); err != nil {
+					return errors.New(sentence(err.Error()))
+				}
+				return nil
+			}})
+		},
+		tick: func(title string, rows []selector.Item, ticked map[string]bool) error {
+			shown := func() []selector.Item {
+				list := slices.Clone(rows)
+				for i, row := range list {
+					list[i].Ticks, list[i].Title = true, map[bool]string{true: "[x] ", false: "[ ] "}[ticked[row.ID]]+row.Title
+				}
+				return list
+			}
+			_, err := selector.Choose(selector.Options{Context: ctx, Header: *answered, Title: title, Subtitle: "Space ticks, Enter goes on.", Items: shown(), Output: out, Select: "go on", Back: *esc,
+				Cycle: func(id string, _ int) []selector.Item { ticked[id] = !ticked[id]; return shown() }})
+			return err
+		},
+		secret: func(title, about, wrong string) (string, error) {
+			value, err := prompt.Secret(prompt.SecretOptions{Context: ctx, Header: *answered, Back: *esc, Problem: sentence(wrong), Title: title, Description: about, Output: out, MaxBytes: containers.MaxServerSecretBytes})
+			return strings.TrimSpace(string(value)), err
+		},
+		out:         out,
+		nameServers: resolver.LookupNS,
+		testKey: func(ctx context.Context, company string, fields map[string]string, zone, domain string) error {
+			account, err := dnsrecords.Open(company, fields, nil)
+			if err != nil {
+				return err
+			}
+			ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+			defer cancel()
+			return account.TestKey(ctx, zone, domain)
+		},
+		testPlace: tryPlace,
+		hostKey:   database.HostKey,
+		tryDatabase: func(ctx context.Context, value string) error {
+			fmt.Fprintln(out, "Checking the database")
+			_, err := reachDatabase(ctx, value, true, func(string, []byte) (string, error) { return "", nil })
+			return err
+		},
+		addresses: ownAddresses,
+		answered:  answered,
+		esc:       esc,
+		refused:   refused,
+	}
+}
+
+// show puts what is answered above the next question, never a secret (question.shown).
+func (a asker) show(asked []question, file *settings.File) {
+	if a.answered == nil {
+		return
+	}
+	var lines []string
+	for _, q := range asked {
+		lines = append(lines, fmt.Sprintf("%-22s%s", q.title, q.shown(file)))
+	}
+	*a.answered = strings.Join(lines, "\n")
+	a.goesBack(len(asked) > 0)
+}
+
+// goesBack says whether Esc goes back to something or stops, and answers what it did before.
+func (a asker) goesBack(back bool) (before bool) {
+	if a.esc != nil {
+		before = *a.esc == "back"
+		*a.esc = map[bool]string{true: "back", false: "stop"}[back]
+	}
+	return before
+}
+
+// sentence makes an error's text one that can stand alone.
+func sentence(text string) string {
+	if text == "" {
+		return ""
+	}
+	return strings.ToUpper(text[:1]) + strings.TrimSuffix(text[1:], ".") + "."
+}
+
+func (a asker) refuse(why string) {
+	if a.refused != nil {
+		*a.refused = why
+	}
+}
+
+func leftWithEsc(err error) bool {
+	return !errors.Is(err, prompt.ErrInterrupted) && (errors.Is(err, prompt.ErrCanceled) || errors.Is(err, selector.ErrCanceled))
+}
+
+const (
+	setUpHere = "here"
+	saveOnly  = "save"
+)
+
+// setupCommand is `pbh setup`, and `pbh` without a command. The installer starts it with the proxy of its shell, which setup takes over.
+func setupCommand(ctx context.Context, args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
+	fs.String("proxy-file", "", "a file with the internet proxy to use (the installer passes the one of its shell)")
+	if done, err := parseFlags(fs, args, out); done {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return usage("unexpected setup arguments")
+	}
+	if !isTerminal(os.Stdin) {
+		return usage("pbh setup asks questions and needs a terminal; without one put the settings into " + settingsPath + " and run pbh apply")
+	}
+	if os.Geteuid() != 0 {
+		return elevated(ctx, append([]string{"setup"}, args...), out)
+	}
+	proxy, err := lineProxy(fs)
+	if err != nil {
+		return err
+	}
+	if proxy != "" {
+		shellProxy = proxy
+	}
+	return setup(ctx, out)
+}
+
+func setup(ctx context.Context, out io.Writer) error {
+	if reportsToPaperboat() {
+		fmt.Fprintln(out, "pbh sends its own errors to Paperboat, without names or addresses. Turn off: pbh setup --no-telemetry")
+	}
+	ask := terminalAsker(ctx, out)
+	file, err := settings.Load(settingsPath)
+	if errors.Is(err, os.ErrNotExist) {
+		what, err := ask.start()
+		if err != nil {
+			return stopped(err)
+		}
+		switch what {
+		case "restore":
+			return restoreCommand(ctx, nil, out)
+		case "pages":
+			fmt.Fprintln(out, "Open Main servers in the admin panel, choose Add machine and run its command here.")
+			return nil
+		case "node":
+			fmt.Fprintln(out, "Open Regions in the admin panel, choose a region, then Add node, and run its command here.")
+			return nil
+		case "account":
+			fmt.Fprintln(out, "Open Network, your region, Add node in the console and run its command here.")
+			return nil
+		}
+		if file, err = newSettings(what == "database"); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return commandError(err.Error())
+	}
+	apply, err := ask.setup(ctx, file)
+	if err != nil {
+		return stopped(err)
+	}
+	if err := errors.Join(keepNoTelemetry(file), file.Save(settingsPath)); err != nil {
+		return withMessage("the settings could not be written to "+settingsPath, err)
+	}
+	if !apply {
+		fmt.Fprintf(out, "Saved in %s. Set it up later: pbh apply\n", settingsPath)
+		return nil
+	}
+	screen := steps.New(out)
+	err = applyCommand(ctx, nil, screen)
+	screen.Close(err != nil)
+	return err
+}
+
+// start asks what an empty machine becomes: "here", "restore", "account", or a part of an installation: "database", "pages", "node".
+func (a asker) start() (string, error) {
+	for {
+		what, err := a.choose("What do you want to do?", "", "", []selector.Item{
+			{ID: setUpHere, Title: "New installation"},
+			{ID: "join", Title: "Join my existing installation", Description: "This machine runs one part of it"},
+			{ID: "restore", Title: "Restore from a backup"},
+			{ID: "account", Title: "Add a node to Paperboat Cloud", Description: "Your own relay and edge for our service"},
+		})
+		if err != nil || what != "join" {
+			return what, err
+		}
+		a.goesBack(true)
+		what, err = a.choose("What should this machine run?", "", "", []selector.Item{
+			{ID: "database", Title: "Database", Description: "Set it up before the server"},
+			{ID: "pages", Title: "Console, admin panel or watcher"},
+			{ID: "node", Title: "Tunnels and relay"},
+		})
+		a.goesBack(false)
+		if !leftWithEsc(err) {
+			return what, err
+		}
+	}
+}
+
+// newSettings is the file of a first setup, with the proxy of the shell: only now, so that one that was taken out stays out.
+func newSettings(onlyDatabase bool) (*settings.File, error) {
+	file, err := settings.Parse("# My Paperboat. After a change by hand run: pbh apply\n")
+	if err == nil && shellProxy != "" {
+		err = setProxy(file, shellProxy)
+	}
+	if err == nil && onlyDatabase {
+		err = file.Set(installation.PartsHere, string(installation.Database))
+	}
+	return file, err
+}
+
+// stopped is a question left with Esc or Ctrl+C: nothing was written.
+func stopped(err error) error {
+	if errors.Is(err, prompt.ErrCanceled) || errors.Is(err, selector.ErrCanceled) || errors.Is(err, selector.ErrInterrupted) {
+		return commandError("Stopped. Nothing was changed.")
+	}
+	return err
+}
+
+// question is one line of the summary: it is asked when a value is missing, and again when the line is chosen.
+type question struct {
+	id, title string
+	here      func(*settings.File) bool // nil: on every machine
+	answered  func(*settings.File) bool
+	shown     func(*settings.File) string
+	ask       func(asker, context.Context, *settings.File) error
+}
+
+var questions = []question{
+	{"proxy", "Internet proxy", func(f *settings.File) bool {
+		return shellProxy+f.Get(installation.HTTPProxy)+f.Get(installation.HTTPSProxy) != ""
+	}, func(*settings.File) bool { return true }, shownProxy, asker.proxy}, // never asked, see setProxy
+	{"parts", "What runs here", func(f *settings.File) bool { return f.Get(installation.ServerAddress) == "" }, has(installation.PartsHere), shownParts, asker.parts},
+	{"domain", "Domain", serverIn, has("PAPERBOAT_DOMAIN"), value("PAPERBOAT_DOMAIN"), asker.domain},
+	{"dns", "DNS", serverIn, has(installation.DNSProvider), shownDNS, asker.dns},
+	{"email", "Email", serverIn, has("PAPERBOAT_OPERATOR_EMAIL"), value("PAPERBOAT_OPERATOR_EMAIL"), asker.email},
+	{"database", "Database", serverIn, func(f *settings.File) bool {
+		return databaseIn(f) || f.Get(databaseSetting)+f.Get(databaseSetting+"_FILE") != ""
+	}, shownDatabase, asker.database},
+	{"storage", "File storage", serverIn, func(f *settings.File) bool {
+		return storageIn(f) || f.Get(installation.StorageToS3Prefix+"ENDPOINT") != ""
+	}, shownStorage, asker.storage},
+	{"address", "Address for the server", databaseAlone, has(installation.Address), value(installation.Address), asker.address},
+	{"clients", "Server's machine", databaseAlone, has(installation.DatabaseClients), value(installation.DatabaseClients), asker.clients},
+	{"backups", "Backups", databaseIn, has(installation.BackupSchedule), shownBackups, asker.backups},
+	{"mail", "Mail server", serverIn, nil, shownMail, asker.mail},
+}
+
+func serverIn(file *settings.File) bool {
+	here, err := partsHere(file)
+	return err == nil && slices.Contains(here, installation.Server)
+}
+
+func has(name string) func(*settings.File) bool {
+	return func(f *settings.File) bool { return f.Get(name) != "" }
+}
+
+func value(name string) func(*settings.File) string {
+	return func(f *settings.File) string { return f.Get(name) }
+}
+
+// setup asks what the file does not say yet, then shows everything. apply is false for "save the file and stop".
+func (a asker) setup(ctx context.Context, file *settings.File) (apply bool, err error) {
+	fresh := file.Get(installation.PartsHere) == ""
+	var asked []question
+	again := "" // the question Esc went back to: it has an answer already
+	for i := 0; i < len(questions); i++ {
+		q := questions[i]
+		if q.id != again && ((q.here != nil && !q.here(file)) || q.answered != nil && q.answered(file) || q.answered == nil && !fresh) {
+			continue
+		}
+		a.show(asked, file)
+		err := q.ask(a, ctx, file)
+		if leftWithEsc(err) && len(asked) > 0 {
+			last := asked[len(asked)-1]
+			asked, again = asked[:len(asked)-1], last.id
+			i = slices.IndexFunc(questions, func(q question) bool { return q.id == last.id }) - 1
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		asked, again = append(asked, q), ""
+	}
+	a.show(nil, file)
+	for {
+		rows := []selector.Item{{ID: setUpHere, Title: "Install now", Action: true}, {ID: saveOnly, Title: "Save and finish later", Action: true}}
+		for _, q := range questions {
+			if q.here == nil || q.here(file) {
+				rows = append(rows, selector.Item{ID: q.id, Title: q.title, Description: q.shown(file), Group: "Change an answer"})
+			}
+		}
+		chosen, err := a.choose("Ready to install", "", setUpHere, rows)
+		if err != nil {
+			return false, err
+		}
+		if chosen == setUpHere || chosen == saveOnly {
+			return chosen == setUpHere, nil
+		}
+		a.goesBack(true) // to the summary
+		for _, q := range questions {
+			// Another answer to where the parts run may need more: whatever is still open is asked too.
+			if q.id == chosen || (q.here == nil || q.here(file)) && q.answered != nil && !q.answered(file) {
+				if err := q.ask(a, ctx, file); err != nil && !leftWithEsc(err) {
+					return false, err // Esc goes back to the summary
+				}
+			}
+		}
+		a.goesBack(false)
+	}
+}
+
+// setProxy is what setup does with the proxy of the shell before the first question, which already needs the internet.
+func setProxy(file *settings.File, proxy string) error {
+	return errors.Join(file.Set(installation.HTTPProxy, proxy), file.Set(installation.HTTPSProxy, proxy), useProxy(proxy))
+}
+
+func (a asker) proxy(_ context.Context, file *settings.File) error {
+	now, about := file.Get(installation.HTTPSProxy), "Leave it empty if it needs none."
+	if now != "" && now == shellProxy {
+		about = "Found in your shell. " + about
+	}
+	answer, err := a.text("Which proxy does this machine need to reach the internet?", about, now, func(v string) error {
+		if v = strings.TrimSpace(v); v != "" && !containers.ValidProxy(v) {
+			return errors.New("write an address such as http://proxy.example.com:3128")
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return setProxy(file, strings.TrimSpace(answer))
+}
+
+func shownProxy(file *settings.File) string {
+	if u, err := url.Parse(file.Get(installation.HTTPSProxy)); err == nil && u.Host != "" {
+		return u.Host // never the password
+	}
+	return "none"
+}
+
+func (a asker) domain(_ context.Context, file *settings.File) error {
+	answer, err := a.text("Which domain should Paperboat use?", "Everything gets a name under it, such as app.boat.example.com. A subdomain is fine.", file.Get("PAPERBOAT_DOMAIN"), func(v string) error {
+		if !containers.ValidDomain(strings.TrimSpace(v)) {
+			return errors.New("write a name such as boat.example.com, in small letters")
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return file.Set("PAPERBOAT_DOMAIN", strings.TrimSpace(answer))
+}
+
+func (a asker) email(_ context.Context, file *settings.File) error {
+	answer, err := a.text("What is your email address?", "For the first admin account and the certificates.", file.Get("PAPERBOAT_OPERATOR_EMAIL"), func(v string) error {
+		if !containers.ValidEmail(strings.TrimSpace(v)) {
+			return errors.New("write an address such as you@example.com")
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return file.Set("PAPERBOAT_OPERATOR_EMAIL", strings.TrimSpace(answer))
+}
+
+// dns asks for the company and its key until the key does what Paperboat needs, or the owner stops.
+func (a asker) dns(ctx context.Context, file *settings.File) error {
+	domain := file.Get("PAPERBOAT_DOMAIN")
+	lookup, cancel := context.WithTimeout(ctx, 20*time.Second)
+	zone, servers, err := dnsrecords.Zone(lookup, a.nameServers, domain)
+	cancel()
+	if err != nil {
+		return withMessage("nobody answers for the DNS of "+domain+": check the name, or register the domain first", err)
+	}
+	about, selected := "We could not tell. Choose your DNS company.", file.Get(installation.DNSProvider)
+	if found, ok := companies.Find(servers); ok {
+		about = "Found: " + found.Label
+		if selected == "" {
+			selected = found.Name
+		}
+	}
+	var rows []selector.Item
+	for _, c := range companies.All() {
+		rows = append(rows, selector.Item{ID: c.Name, Title: c.Label})
+	}
+	typed, typedAt := map[string]string{}, "" // kept while the company stays: one wrong field is not all of them again
+	for {
+		name, err := a.choose("Where is the DNS of "+zone+" managed?", about, selected, rows)
+		if err != nil {
+			return err
+		}
+		company, _ := companies.Lookup(name)
+		if name != typedAt {
+			typed, typedAt = map[string]string{}, name
+		}
+		fields := map[string]string{}
+		for _, field := range company.Fields {
+			if fields[field.Name], err = a.dnsField(company, field, file, typed[field.Name]); err != nil {
+				return err
+			}
+			typed[field.Name] = fields[field.Name]
+			if fields[field.Name] == "" {
+				delete(fields, field.Name)
+			}
+		}
+		fmt.Fprintln(a.out, "Checking the token")
+		if err = a.testKey(ctx, name, fields, zone, domain); err == nil {
+			return keepDNS(file, name, fields)
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		selected = name
+		a.refuse("The token does not work: " + sentence(err.Error()) + " Enter it again or choose another company.")
+	}
+}
+
+func dnsSetting(field string) string { return installation.DNSPrefix + strings.ToUpper(field) }
+
+func (a asker) dnsField(company companies.Company, field companies.Field, file *settings.File, typed string) (string, error) {
+	now, err := file.Value(dnsSetting(field.Name))
+	if err != nil || file.Get(installation.DNSProvider) != company.Name {
+		now = ""
+	}
+	now = cmp.Or(typed, now)
+	title := company.Label + " " + field.Label
+	for {
+		about, answer := "Paperboat creates its DNS records with it.", ""
+		if !field.Required {
+			about = "Leave it empty if you have none."
+		}
+		if field.Secret {
+			if now != "" {
+				about = "Leave it empty to keep the present one."
+			}
+			if answer, err = a.secret(title, about, ""); answer == "" {
+				answer = now
+			}
+		} else {
+			answer, err = a.text(title, about, now, func(v string) error {
+				if field.Required && strings.TrimSpace(v) == "" {
+					return errors.New("this answer is needed")
+				}
+				return nil
+			})
+		}
+		if answer = strings.TrimSpace(answer); err != nil || answer != "" || !field.Required {
+			return answer, err
+		}
+	}
+}
+
+// keepDNS writes the company and its fields, and takes the fields of another company out.
+func keepDNS(file *settings.File, company string, fields map[string]string) error {
+	for _, s := range file.All() {
+		if strings.HasPrefix(s.Name, installation.DNSPrefix) {
+			if err := file.Set(s.Name, ""); err != nil {
+				return err
+			}
+		}
+	}
+	if err := file.Set(installation.DNSProvider, company); err != nil {
+		return err
+	}
+	for name, value := range fields {
+		if err := file.Set(dnsSetting(name), value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func shownDNS(file *settings.File) string {
+	company, _ := companies.Lookup(file.Get(installation.DNSProvider))
+	if on, err := strconv.ParseBool(file.Get("PAPERBOAT_CERTIFICATES_MANAGE_EDGE_WILDCARDS")); err == nil && !on {
+		return company.Label + ", you add the records"
+	}
+	return company.Label
+}
+
+// partRows are the parts "Let me choose" lists.
+var partRows = []selector.Item{{ID: string(installation.Console), Title: "Console"}, {ID: string(installation.Admin), Title: "Admin panel"}, {ID: string(installation.Database), Title: "Database"},
+	{ID: string(installation.Storage), Title: "File storage"}, {ID: string(installation.Node), Title: "Tunnels and relay"},
+	{ID: string(installation.Watcher), Title: "Watcher", Description: "Tells you when your server is down"}}
+
+func (a asker) parts(ctx context.Context, file *settings.File) error {
+	if databaseAlone(file) {
+		return nil // it stays that
+	}
+	where, err := a.choose("What should run on this machine?", "", "", []selector.Item{
+		{ID: "all", Title: "Everything", Description: "Server, console, admin panel, database and files"}, {ID: "some", Title: "Let me choose"}})
+	if err != nil {
+		return err
+	}
+	here := slices.Clone(installation.Parts)
+	if where == "some" {
+		if now, err := partsHere(file); err == nil {
+			here = now
+		}
+		ticked := map[string]bool{}
+		for _, part := range here {
+			ticked[string(part)] = true
+		}
+		before := a.goesBack(true)
+		err := a.tick("Which parts should run next to the server?", partRows, ticked)
+		a.goesBack(before)
+		if leftWithEsc(err) {
+			return a.parts(ctx, file)
+		}
+		if err != nil {
+			return err
+		}
+		ticked[string(installation.Server)] = true
+		here = slices.DeleteFunc(slices.Clone(installation.Parts), func(part installation.Part) bool { return !ticked[string(part)] })
+	}
+	slices.SortFunc(here, inOrder)
+	if slices.Contains(here, installation.Database) {
+		if err := file.Set(databaseSetting, ""); err != nil {
+			return err
+		}
+	} else if err := dropBackups(file); err != nil {
+		return err
+	}
+	if slices.Contains(here, installation.Storage) {
+		if err := dropStorage(file); err != nil {
+			return err
+		}
+	}
+	return file.Set(installation.PartsHere, partNames(here))
+}
+
+func storageIn(file *settings.File) bool {
+	here, err := partsHere(file)
+	return err == nil && slices.Contains(here, installation.Storage)
+}
+
+func dropStorage(file *settings.File) error {
+	return dropSettings(file, func(name string) bool { return strings.HasPrefix(name, installation.StorageToS3Prefix) })
+}
+
+// storage asks for the owner's S3; the storage on this machine needs no answer.
+func (a asker) storage(ctx context.Context, file *settings.File) error {
+	next, err := settings.Parse(file.Text()) // Esc in between changes nothing
+	if err != nil {
+		return err
+	}
+	if storageIn(file) {
+		where, err := a.choose("Where should files be stored?", "", "here", []selector.Item{{ID: "here", Title: "On this machine"}, {ID: "elsewhere", Title: "In my own S3 storage"}})
+		if err != nil || where == "here" {
+			return err
+		}
+		here, err := partsHere(file)
+		if err != nil {
+			return err
+		}
+		here = slices.DeleteFunc(here, func(p installation.Part) bool { return p == installation.Storage })
+		if err := next.Set(installation.PartsHere, partNames(here)); err != nil {
+			return err
+		}
+	}
+	for {
+		for _, field := range []database.PlaceField{
+			{Name: "ENDPOINT", Needed: true, Help: "What is the S3 address?", Hint: "For example s3.eu-central-1.example.com."}, {Name: "REGION", Needed: true, Help: "Which region is the bucket in?"}, {Name: "BUCKET", Needed: true, Help: "What is the bucket called?"},
+			{Name: "ACCESS_KEY", Needed: true, Secret: true, Help: "What is the access key ID?"}, {Name: "SECRET_KEY", Needed: true, Secret: true, Help: "What is the secret access key?"},
+		} {
+			if err := a.field(next, installation.StorageToS3Prefix, field); err != nil {
+				return err
+			}
+		}
+		if err := a.pathStyle(next, installation.StorageToS3Prefix); err != nil {
+			return err
+		}
+		if _, err = containers.OwnStorage(next.Value); err == nil {
+			err = a.tryStorage(ctx, next)
+		}
+		if err == nil {
+			*file = *next
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		a.refuse("The file storage does not work: " + sentence(err.Error()) + " Check the answers.")
+	}
+}
+
+// tryStorage tries the owner's S3 the way a backup place is tried, in a folder of its own that is empty again afterwards.
+func (a asker) tryStorage(ctx context.Context, file *settings.File) error {
+	if file.Get(installation.HTTPSProxy) != "" {
+		return nil // pgBackRest cannot use a proxy, the server can: a good storage would be refused
+	}
+	if !databaseIn(file) {
+		return nil // it would install PostgreSQL on a machine that is to have none; the admin panel checks the storage too
+	}
+	b, err := database.ParseBackups(func(name string) (string, error) {
+		switch field, ours := strings.CutPrefix(name, installation.BackupToPrefix); {
+		case name == installation.BackupSchedule:
+			return "daily", nil
+		case !ours:
+			return "", nil
+		case field == "TYPE":
+			return "s3", nil
+		case field == "PATH":
+			return "/paperboat-check", nil
+		default:
+			return file.Value(installation.StorageToS3Prefix + field)
+		}
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(a.out, "Checking the file storage")
+	return a.testPlace(ctx, b)
+}
+
+func (a asker) pathStyle(file *settings.File, prefix string) error {
+	selected := "no"
+	if file.Get(prefix+"PATH_STYLE") == "true" {
+		selected = "yes"
+	}
+	style, err := a.choose("Does your storage need the bucket name in the path?", "MinIO and Garage do. Most others don't.", selected, yesOrNo("Yes", "No"))
+	if err != nil {
+		return err
+	}
+	return file.Set(prefix+"PATH_STYLE", map[string]string{"yes": "true"}[style])
+}
+
+func shownParts(file *settings.File) string {
+	here, err := partsHere(file)
+	if err == nil && len(here) == len(installation.Parts) {
+		return "everything"
+	}
+	if databaseAlone(file) {
+		return "only the database"
+	}
+	return file.Get(installation.PartsHere)
+}
+
+func shownStorage(file *settings.File) string {
+	if storageIn(file) {
+		return "this machine"
+	}
+	return fmt.Sprintf("S3 bucket %s at %s", file.Get(installation.StorageToS3Prefix+"BUCKET"), file.Get(installation.StorageToS3Prefix+"ENDPOINT"))
+}
+
+func databaseIn(file *settings.File) bool {
+	here, err := partsHere(file)
+	return err == nil && slices.Contains(here, installation.Database)
+}
+
+// database asks how to reach a database elsewhere; the one on this machine needs no answer.
+func (a asker) database(ctx context.Context, file *settings.File) error {
+	if databaseIn(file) {
+		where, err := a.choose("Where is your database?", "", "here", []selector.Item{{ID: "here", Title: "On this machine"}, {ID: "elsewhere", Title: "Somewhere else"}})
+		if err != nil || where == "here" {
+			return err
+		}
+	}
+	wrong := ""
+	for {
+		dsn, err := a.secret(databaseQuestion, databaseForm, wrong)
+		if err != nil {
+			return err
+		}
+		if err = a.tryDatabase(ctx, dsn); err == nil {
+			var here []installation.Part
+			if listed, err := partsHere(file); err == nil {
+				here = slices.DeleteFunc(listed, func(p installation.Part) bool { return p == installation.Database })
+			}
+			return errors.Join(dropBackups(file), file.Set(databaseSetting, dsn), file.Set(installation.PartsHere, partNames(here)))
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		wrong = err.Error()
+	}
+}
+
+const (
+	databaseQuestion = "What is your database's connection string?"
+	databaseForm     = "It looks like postgres://user:password@host:5432/paperboat and needs PostgreSQL 17 or newer. Without sslmode in it, the connection is encrypted only if your database offers it. If pbh set the database up on another machine, paste the connection string it showed there."
+)
+
+func shownDatabase(file *settings.File) string {
+	if databaseIn(file) {
+		return "this machine"
+	}
+	dsn, err := file.Value(databaseSetting)
+	if code, coded, _ := readDatabaseCode(dsn); coded {
+		dsn = code.Connection
+	}
+	if u, parse := url.Parse(dsn); err == nil && parse == nil && u.Host != "" {
+		return "PostgreSQL at " + u.Host // never the password
+	}
+	return "not set"
+}
+
+// ownAddresses are the addresses of this machine that another one may reach.
+func ownAddresses() []string {
+	var own []string
+	all, _ := net.InterfaceAddrs()
+	for _, one := range all {
+		if network, ok := one.(*net.IPNet); ok && network.IP.IsGlobalUnicast() {
+			own = append(own, network.IP.String())
+		}
+	}
+	return own
+}
+
+func (a asker) address(_ context.Context, file *settings.File) error {
+	var rows []selector.Item
+	for _, own := range a.addresses() {
+		rows = append(rows, selector.Item{ID: own, Title: own})
+	}
+	if len(rows) == 0 {
+		return commandError("this machine has no network address the server could reach")
+	}
+	chosen, err := a.choose("Which address should the server use for this machine?", "A private address is best.", file.Get(installation.Address), rows)
+	if err != nil {
+		return err
+	}
+	return file.Set(installation.Address, chosen)
+}
+
+func (a asker) clients(_ context.Context, file *settings.File) error {
+	answer, err := a.text("What is the address of the server's machine?", "The database lets only this address in.", file.Get(installation.DatabaseClients), func(v string) error {
+		for _, one := range strings.Split(v, ",") {
+			if net.ParseIP(strings.TrimSpace(one)) == nil {
+				return errors.New("write an address such as 10.0.0.5")
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return file.Set(installation.DatabaseClients, strings.TrimSpace(answer))
+}
+
+func (a asker) mail(_ context.Context, file *settings.File) error {
+	has, err := a.choose("Do you want to add a mail server?", "For invitations and password resets. Without one, you copy those links yourself.", "", []selector.Item{{ID: "no", Title: "Skip for now"}, {ID: "yes", Title: "Add a mail server"}})
+	if err != nil {
+		return err
+	}
+	names := []string{"PAPERBOAT_SMTP_HOST", "PAPERBOAT_SMTP_PORT", "PAPERBOAT_SMTP_USERNAME", "PAPERBOAT_SMTP_PASSWORD", "PAPERBOAT_MAIL_FROM"}
+	answers := make([]string, len(names))
+	if has == "yes" {
+		for i, q := range []struct {
+			title, about, initial, wrong string
+			good                         func(string) bool
+		}{
+			{"What is your mail server's address?", "For example mail.example.com.", "", "write a name such as mail.example.com", func(v string) bool { return v != "" && !strings.ContainsAny(v, " :/") }},
+			{"Which port does it use?", "587 for most mail servers.", "587", "write a number from 1 to 65535", func(v string) bool { n, err := strconv.Atoi(v); return err == nil && n > 0 && n < 65536 }},
+			{"What is the username?", "Leave it empty if your mail server needs none.", "", "", func(string) bool { return true }},
+			{},
+			{"Which address should emails come from?", "For example paperboat@example.com.", "", "write an address such as you@example.com", func(v string) bool { return containers.ValidEmail(v) }},
+		} {
+			if names[i] == "PAPERBOAT_SMTP_PASSWORD" {
+				if answers[i], err = a.secret("What is the password?", "", ""); err != nil {
+					return err
+				}
+				continue
+			}
+			initial := file.Get(names[i])
+			if initial == "" {
+				initial = q.initial
+			}
+			if answers[i], err = a.text(q.title, q.about, initial, func(v string) error {
+				if !q.good(strings.TrimSpace(v)) {
+					return errors.New(q.wrong)
+				}
+				return nil
+			}); err != nil {
+				return err
+			}
+		}
+	}
+	for i, name := range names { // only now: Esc in between changes nothing
+		if err := file.Set(name, strings.TrimSpace(answers[i])); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func shownMail(file *settings.File) string {
+	if host := file.Get("PAPERBOAT_SMTP_HOST"); host != "" {
+		return host
+	}
+	return "none"
+}

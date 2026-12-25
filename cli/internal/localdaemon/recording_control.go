@@ -16,16 +16,22 @@ var attachedTerminals = &terminalLinks{}
 
 type terminalLinks struct {
 	mu    sync.Mutex
-	links []tunnel.RecordingController
+	links []terminalLink
 }
 
-func (t *terminalLinks) add(link tunnel.RecordingController) (remove func()) {
+type terminalLink struct {
+	tunnel.RecordingController
+	machineID string
+}
+
+func (t *terminalLinks) add(controller tunnel.RecordingController, machineID string) (remove func()) {
+	link := terminalLink{controller, machineID}
 	t.mu.Lock()
 	t.links = append(t.links, link)
 	t.mu.Unlock()
 	return func() {
 		t.mu.Lock()
-		t.links = slices.DeleteFunc(t.links, func(l tunnel.RecordingController) bool { return l == link })
+		t.links = slices.DeleteFunc(t.links, func(l terminalLink) bool { return l == link })
 		t.mu.Unlock()
 	}
 }
@@ -35,7 +41,7 @@ func (t *terminalLinks) add(link tunnel.RecordingController) (remove func()) {
 func (t *terminalLinks) control(ctx context.Context, request localapi.RecordingControlRequest) (localapi.RecordingControlResult, error) {
 	t.mu.Lock()
 	var sessions []string
-	var chosen tunnel.RecordingController
+	var chosen terminalLink
 	for _, link := range t.links {
 		id := link.RecordingSessionID()
 		if id == "" || request.SessionID != "" && id != request.SessionID {
@@ -54,10 +60,7 @@ func (t *terminalLinks) control(ctx context.Context, request localapi.RecordingC
 		return localapi.RecordingControlResult{}, &localapi.RecordingControlError{Code: localapi.RecordingAmbiguousCode, Message: "several sessions are attached; name one: " + strings.Join(sessions, ", ")}
 	}
 	state, err := chosen.RecordingControl(ctx, request.Action)
-	if err != nil {
-		return localapi.RecordingControlResult{}, err
-	}
-	return localapi.RecordingControlResult{SessionID: sessions[0], Recording: state}, nil
+	return localapi.RecordingControlResult{SessionID: sessions[0], MachineID: chosen.machineID, Recording: state}, err
 }
 
 // RecordingControl is the local API's recording start/stop.

@@ -33,7 +33,7 @@ func TestPolicyRefusesAnAddressOverItsLimit(t *testing.T) {
 }
 
 // X-43 saw 12-50% of 250 back-to-back new connections from one address reset: that is this limit (20 TLS handshakes/s,
-// burst 50), not a preview fault. A browser opening 6 connections, even on several reloads, stays inside the burst.
+// burst 50), not a temporary tunnel fault. A browser opening 6 connections, even on several reloads, stays inside the burst.
 func TestHandshakeRateAdmitsABrowserAndStopsAFlood(t *testing.T) {
 	now := time.Unix(1_000_000, 0)
 	l := addrlimit.New(addressHandshakeRate, addrlimit.Rate{}, 0)

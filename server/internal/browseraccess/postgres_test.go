@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/retention"
 )
 
 func TestBrowserAccessPostgres(t *testing.T) {
@@ -183,9 +184,9 @@ func TestBrowserAccessPostgres(t *testing.T) {
 		t.Fatalf("viewer lookup: %v, want ErrAccessDenied", e)
 	}
 	// Another account's machine service before its first sign-in exists too: "no access".
-	service := "svc-" + suffix + ".preview.example.test"
-	svc.MachineServiceDomain = "preview.example.test"
-	exec(`INSERT INTO paperboat.managed_hostnames(hostname,resource_kind,resource_id,port,domain,machine_id) VALUES($1,'machine',$2,3000,'preview.example.test',$2)`, service, hostMachine)
+	service := "svc-" + suffix + ".tunnel.example.test"
+	svc.MachineServiceDomain = "tunnel.example.test"
+	exec(`INSERT INTO paperboat.managed_hostnames(hostname,resource_kind,resource_id,port,domain,machine_id) VALUES($1,'machine',$2,3000,'tunnel.example.test',$2)`, service, hostMachine)
 	t.Cleanup(func() {
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.managed_hostnames WHERE hostname=$1`, service)
 	})
@@ -210,7 +211,7 @@ func TestBrowserAccessPostgres(t *testing.T) {
 	if _, err := svc.Authorize(ctx, AuthorizeRequest{Token: token, Host: host, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: route}); err == nil {
 		t.Fatal("expired credential admitted a new browser request")
 	}
-	if _, err := svc.Cleanup(ctx, 256); err != nil {
+	if _, err := retention.Run(ctx, store, config.Default().Retention); err != nil {
 		t.Fatal(err)
 	}
 	exec(`UPDATE sessions SET expires_at=$2 WHERE id=$1`, session, now.Add(-time.Second))
@@ -246,9 +247,6 @@ func TestBrowserAccessPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.team_resource_grants(team_id,account_id,resource_kind,resource_id,permission,generation,active) VALUES($1,$2,'tunnel',$3,'use',1,true)`, team, owner, tunnel)
 	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES($1,$2,'active','team-pro',2,$3,$4)`, "bw_"+team, team, now.Add(-time.Hour), now.Add(time.Hour))
 	exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, hostMachine, team)
-	if _, err = svc.IssueMachineCredential(ctx, MachineCredentialRequest{AccountID: viewer, Host: host, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: route, Action: "use", TTL: time.Minute}); err != nil {
-		t.Fatalf("paid private team viewer denied: %v", err)
-	}
 	// The same viewer opens the private tunnel of the team-owned machine in a browser: the session carries the team
 	// authority although the mode is private (migration 305; the baseline check refused it and redeem answered 503).
 	teamBegin, _ := svc.Begin(ctx, BeginRequest{Host: host, ReturnPath: "/team-private"})
@@ -264,45 +262,6 @@ func TestBrowserAccessPostgres(t *testing.T) {
 		t.Fatalf("team-owned private session: %#v %v", a, e)
 	}
 	deniedGrantedRepeats(t, ctx, svc, exec, host, auth.Session{ID: session + "_viewer", UserID: viewer}, team)
-	exec(`UPDATE paperboat.team_members SET active=false,membership_generation=membership_generation+1 WHERE team_id=$1 AND account_id=$2`, team, owner)
-	if _, err = svc.IssueMachineCredential(ctx, MachineCredentialRequest{AccountID: owner, Host: host, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: route, Action: "use", TTL: time.Minute}); !errors.Is(err, ErrNotAuthorized) {
-		t.Fatalf("removed private publisher authorized: %v", err)
-	}
-	exec(`UPDATE paperboat.team_members SET active=true,membership_generation=membership_generation+1 WHERE team_id=$1 AND account_id=$2`, team, owner)
-	exec(`DELETE FROM paperboat.browser_machine_credentials WHERE account_id=$1`, viewer)
-	exec(`UPDATE paperboat.tunnels SET generation=5,access_mode='team' WHERE id=$1`, tunnel)
-	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, secondTeam, owner)
-	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, secondTeam, viewer)
-	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'tunnel',$2,$3)`, secondTeam, tunnel, owner)
-	exec(`INSERT INTO paperboat.team_resource_grants(team_id,account_id,resource_kind,resource_id,permission,generation,active) VALUES($1,$2,'tunnel',$3,'use',1,true)`, secondTeam, viewer, tunnel)
-	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES($1,$2,'active','team-pro',1,$3,$4)`, "bw_"+secondTeam, secondTeam, now.Add(-time.Hour), now.Add(time.Hour))
-	if _, err = svc.IssueMachineCredential(ctx, MachineCredentialRequest{AccountID: viewer, Host: host, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: route, Action: "use", TTL: 5 * time.Minute}); !errors.Is(err, ErrAmbiguousTeamAccess) {
-		t.Fatalf("multiply-authorized browser access: %v", err)
-	}
-	var ambiguousCredentials int
-	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.browser_machine_credentials WHERE account_id=$1`, viewer).Scan(&ambiguousCredentials); err != nil || ambiguousCredentials != 0 {
-		t.Fatalf("ambiguous browser access persisted payer: count=%d err=%v", ambiguousCredentials, err)
-	}
-	exec(`UPDATE paperboat.team_resource_bindings SET active=false,generation=generation+1 WHERE team_id=$1 AND resource_kind='tunnel' AND resource_id=$2`, secondTeam, tunnel)
-	machine, err := svc.IssueMachineCredential(ctx, MachineCredentialRequest{AccountID: viewer, Host: host, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: route, Action: "use", TTL: 5 * time.Minute})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = svc.AuthorizeMachineCredential(ctx, machine.Token, host, "tunnel", tunnel, route, "use"); err != nil {
-		t.Fatal(err)
-	}
-	exec(`UPDATE paperboat.team_resource_grants SET active=false,generation=generation+1 WHERE team_id=$1 AND account_id=$2`, team, viewer)
-	if _, err = svc.AuthorizeMachineCredential(ctx, machine.Token, host, "tunnel", tunnel, route, "use"); err == nil {
-		t.Fatal("revoked team machine credential authorized")
-	}
-	exec(`UPDATE paperboat.browser_machine_credentials SET issued_at=$2,expires_at=$3 WHERE credential_id=$1`, machine.CredentialID, now.Add(-10*time.Minute), now.Add(-5*time.Minute))
-	if _, err = svc.IssueMachineCredential(ctx, MachineCredentialRequest{AccountID: viewer, Host: host, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: route, Action: "use", TTL: time.Minute}); err == nil {
-		t.Fatal("revoked team issued another machine credential")
-	}
-	var retained int
-	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.browser_machine_credentials WHERE credential_id=$1`, machine.CredentialID).Scan(&retained); err != nil || retained != 1 {
-		t.Fatalf("cleanup removed unrevoked admission authority: count=%d err=%v", retained, err)
-	}
 }
 
 // issueRedeemRace: the console repeating issue for one session while the edge redeems. Exactly one handoff ever

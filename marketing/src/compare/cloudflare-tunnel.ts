@@ -2,7 +2,8 @@ import type { Product } from "../compare-data"
 import { cells } from "./shared"
 
 const sources = {
-  dockerUpdate: "https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/update-cloudflared/",
+  dockerUpdate:
+    "https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/update-cloudflared/",
   tunnel: "https://developers.cloudflare.com/tunnel/",
   start: "https://developers.cloudflare.com/tunnel/get-started/",
   quick: "https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/",
@@ -11,9 +12,11 @@ const sources = {
   downloads: "https://developers.cloudflare.com/tunnel/downloads/",
   sshInfra:
     "https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/use-cases/ssh/ssh-infrastructure-access/",
-  sshBrowser: "https://developers.cloudflare.com/cloudflare-one/access-controls/applications/non-http/browser-rendering/",
+  sshBrowser:
+    "https://developers.cloudflare.com/cloudflare-one/access-controls/applications/non-http/browser-rendering/",
   sshLogs: "https://developers.cloudflare.com/cloudflare-one/insights/logs/dashboard-logs/ssh-command-logs/",
-  infraApps: "https://developers.cloudflare.com/cloudflare-one/access-controls/applications/non-http/infrastructure-apps/",
+  infraApps:
+    "https://developers.cloudflare.com/cloudflare-one/access-controls/applications/non-http/infrastructure-apps/",
   policies: "https://developers.cloudflare.com/cloudflare-one/access-controls/policies/",
   scim: "https://developers.cloudflare.com/cloudflare-one/team-and-resources/users/scim/",
   seats: "https://developers.cloudflare.com/cloudflare-one/team-and-resources/users/seat-management/",
@@ -21,6 +24,9 @@ const sources = {
   logpush: "https://developers.cloudflare.com/cloudflare-one/insights/logs/logpush/",
   mesh: "https://developers.cloudflare.com/mesh/",
   client: "https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/",
+  cidr: "https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/private-net/cloudflared/connect-cidr/",
+  egress: "https://developers.cloudflare.com/cloudflare-one/traffic-controls/egress-policies/egress-cloudflared/",
+  mcp: "https://developers.cloudflare.com/agents/model-context-protocol/cloudflare/servers-for-cloudflare/",
   token: "https://developers.cloudflare.com/fundamentals/api/get-started/create-token/",
   // The page that states the numbers as text (the HTML pricing page draws them with script).
   pricing: "https://www.cloudflare.com/plans/sase-zero-trust.md",
@@ -32,7 +38,7 @@ export const cloudflare: Product = {
   tagline: "Your own domain with two CNAME records. Your DNS stays where it is.",
   description: "Paperboat vs Cloudflare Tunnel: tunnels on any DNS provider, plus terminals, SSH, files and secrets.",
   verdict:
-    "Cloudflare Tunnel and Cloudflare One publish services and private networks through Cloudflare's network, with policies, logs and filtering for organizations. Paperboat gives developers terminals, SSH, files, secrets, previews and tunnels on their own machines; the two run side by side.",
+    "Cloudflare Tunnel and Cloudflare One publish services and private networks through Cloudflare's network, with policies, logs and filtering for organizations. Paperboat gives developers terminals, SSH, files, secrets and tunnels on their own machines; the two run side by side.",
   pickThem: [
     "You want Cloudflare's CDN, WAF and DDoS protection in front of a public site.",
     "Your domain already uses Cloudflare DNS.",
@@ -43,13 +49,13 @@ export const cloudflare: Product = {
     "Your DNS is at another provider and you want a tunnel on your own domain with two CNAME records.",
     "You want terminals that keep running and replay what you missed, with SSH, files and secrets in the same tool.",
     "You want end-to-end encrypted connections between your machines, direct when possible.",
-    "You want to run your own relay and tunnel servers.",
+    "You want to run the tunnel server yourself.",
   ],
   glance: [
     {
       label: "Public link in one command",
       them: { text: "Quick Tunnels, with no account", source: sources.quick },
-      us: "pb preview 3000, public, just you, or your team.",
+      us: "pb 3000, public, just you, or your team.",
     },
     {
       label: "Permanent addresses",
@@ -67,7 +73,7 @@ export const cloudflare: Product = {
     {
       label: "Protocols",
       them: { text: "HTTP, HTTPS, TCP, SSH, RDP and SMB", source: sources.routing },
-      us: "HTTP/1–3, WebSocket, gRPC, TLS passthrough, raw TCP and UDP.",
+      us: "HTTP/1–3, WebSocket, gRPC, TLS passthrough, TCP and UDP.",
     },
     {
       label: "From a browser",
@@ -92,7 +98,7 @@ export const cloudflare: Product = {
     {
       label: "Run it yourself",
       them: { text: "The open-source cloudflared connector only", source: sources.downloads },
-      us: "Relays and tunnel servers.",
+      us: "Your own region: tunnels and relay.",
     },
     {
       label: "How you pay",
@@ -114,12 +120,12 @@ export const cloudflare: Product = {
       body: "Send files with resume, deliver end-to-end encrypted environment variables, and sync settings from your Git repository.",
     },
     {
-      title: "Previews you can inspect",
-      body: "pb preview shares a port as a public link, or one for just you or your team. Inspect and replay the requests.",
+      title: "Tunnels you can inspect",
+      body: "pb 3000 shares a port as a public link, or one for just you or your team. Inspect and replay the requests.",
     },
     {
-      title: "Your own tunnel server",
-      body: "Run relays and tunnel servers yourself on every plan, so public traffic can reach a box you control.",
+      title: "A region of your own",
+      body: "Run the tunnel server on your own machine, on every plan, so visitors reach a server you control.",
     },
   ],
   theyWin: [
@@ -163,15 +169,17 @@ export const cloudflare: Product = {
     env_secrets: ["No", "tunnel"],
     env_where: ["n/a"],
     config_sync: ["No", "tunnel"],
-    preview_url: ["Yes, Quick Tunnels, no account", "quick"],
-    preview_inspect: ["No", "quick"],
-    preview_private: ["Yes, email one-time PIN on Quick Tunnels", "quick"],
+    tunnel_quick: ["Yes, Quick Tunnels, no account", "quick"],
+    tunnel_inspect: ["No", "quick"],
+    tunnel_private: ["Yes, email one-time PIN on Quick Tunnels", "quick"],
     tunnel_permanent: ["Yes, named tunnels and hostnames", "start"],
     tunnel_domains: ["Yes, on domains added to Cloudflare", "start"],
     tunnel_protocols: ["HTTP, HTTPS, TCP, SSH, RDP, SMB", "routing"],
     tunnel_dns: ["Domain on Cloudflare; CNAME setup needs Business", "partialSetup"],
     private_network: ["Yes, through Cloudflare Mesh", "mesh"],
     private_names: ["Private hostnames through routes", "mesh"],
+    network_subnet: ["Yes, address ranges behind a tunnel", "cidr"],
+    network_exit: ["Per hostname, through your own tunnel", "egress"],
     no_client: ["Client needed, except browser SSH", "sshBrowser"],
     containers: ["Yes for cloudflared, as a non-root user", "dockerUpdate"],
     setup_one_line: ["One install command per server", "start"],
@@ -189,6 +197,7 @@ export const cloudflare: Product = {
     outage: ["Traffic runs through Cloudflare's network", "tunnel"],
     updates: ["n/a"],
     automation: ["Yes, REST API and API tokens", "start"],
+    mcp: ["Yes, to manage your Cloudflare account", "mcp"],
     platforms: ["Linux, macOS, Windows; client also mobile", "infraApps"],
     pricing_model: ["Per user, $7 a month on Pay-as-you-go", "pricing"],
     free_tier: ["Yes, Zero Trust Free, up to 50 users", "pricing"],
@@ -222,8 +231,8 @@ export const cloudflare: Product = {
       a: "For your own machines, yes: a policy file with groups, tags and deny rules decides who reaches which machine and port. It doesn't include Cloudflare's web filtering.",
     },
     {
-      q: "Is a Quick Tunnel the same as pb preview?",
-      a: "Both give a link in one command. A Quick Tunnel is a random trycloudflare.com address with no uptime guarantee; a preview is a named link you can make public, private to you or open to your team.",
+      q: "Is a Quick Tunnel the same as pb 3000?",
+      a: "Both give a link in one command. A Quick Tunnel is a random trycloudflare.com address with no uptime guarantee; pb 3000 gives a link you can open to everyone, yourself or your team, and make permanent.",
     },
     {
       q: "Is traffic end-to-end encrypted?",

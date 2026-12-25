@@ -65,7 +65,7 @@ func TestShellEnvironmentPassesTheServersFinalRefusalThrough(t *testing.T) {
 		{name: "503 server down", status: http.StatusServiceUnavailable, code: "authorization_unavailable", wantCode: envinject.LaunchNoticePending},
 		{name: "500", status: http.StatusInternalServerError, code: "internal_error", wantCode: envinject.LaunchNoticePending},
 		{name: "other 400", status: http.StatusBadRequest, code: "validation_failed", wantCode: envinject.LaunchNoticePending},
-		{name: "pending", status: http.StatusConflict, code: "environment_unconfigured", wantCode: envinject.LaunchNoticePending},
+		{name: "409", status: http.StatusConflict, code: "version_conflict", wantCode: envinject.LaunchNoticePending},
 		{name: "unreachable", unreachable: true, wantCode: envinject.LaunchNoticeOffline},
 		{name: "key 403 forbidden", keyRefusal: `{"error":{"code":"forbidden"}}`, wantCode: envinject.ShellEnvironmentAccessEnded, wantKind: envinject.AccessNoAccess},
 		{name: "key 403 forbidden, oversized body", keyRefusal: `{"error":{"code":"forbidden"},"pad":"` + strings.Repeat("x", 5000) + `"}`, wantCode: envinject.LaunchNoticePending},

@@ -1,4 +1,4 @@
-// Package privateaccess contains the server authority for private preview and
+// Package privateaccess contains the server authority for private tunnel and
 // tunnel requests.  It deliberately returns a short-lived decision, never a
 // reusable bearer or connector credential.
 package privateaccess
@@ -22,8 +22,7 @@ const (
 	Schema = connectorprotocol.PrivateAccessSchema
 	Kind   = connectorprotocol.PrivateAccessGrantKind
 
-	ResourcePreview = "preview"
-	ResourceTunnel  = "tunnel"
+	ResourceTunnel = "tunnel"
 
 	ProtocolHTTP    = "http"
 	ProtocolTCP     = "tcp"
@@ -199,20 +198,16 @@ type Lookup struct {
 }
 
 // Binding is the authoritative resource/carrier state returned by a
-// resolver.  It is not client input.  Preview bindings are derived from
-// previewattachment.Attachment and tunnel bindings from tunnel resource and
+// resolver.  It is not client input.  Temporary tunnel bindings are derived from
+// carrierauth.Attachment and tunnel bindings from tunnel resource and
 // connector-session rows.
 type Binding struct {
 	AccountID        string
 	ResourceKind     string
 	ResourceID       string
 	RouteID          string
-	OperationID      string
 	ConnectorID      string
 	CarrierSessionID string
-
-	OwnerMachineID string
-	OwnerSessionID string
 
 	RouteGeneration      uint64
 	ProcessGeneration    uint64
@@ -230,7 +225,7 @@ type Binding struct {
 }
 
 func (b Binding) Validate(now time.Time) error {
-	if b.ResourceKind != ResourcePreview && b.ResourceKind != ResourceTunnel {
+	if b.ResourceKind != ResourceTunnel {
 		return fmt.Errorf("%w: binding resource kind is invalid", ErrInvalid)
 	}
 	for name, value := range map[string]string{
@@ -241,10 +236,7 @@ func (b Binding) Validate(now time.Time) error {
 			return fmt.Errorf("%w: binding %s is invalid", ErrInvalid, name)
 		}
 	}
-	if b.ResourceKind == ResourcePreview && (!validID(b.OperationID) || !validID(b.OwnerMachineID) || !validID(b.OwnerSessionID)) {
-		return fmt.Errorf("%w: preview binding owner or operation is invalid", ErrInvalid)
-	}
-	if b.ResourceKind == ResourceTunnel && !validID(b.ConnectorID) {
+	if !validID(b.ConnectorID) {
 		return fmt.Errorf("%w: tunnel binding connector is invalid", ErrInvalid)
 	}
 	if b.Protocol != ProtocolHTTP && b.Protocol != ProtocolTCP {
@@ -324,7 +316,6 @@ type AuditRecord struct {
 	ResourceKind     string
 	ResourceID       string
 	RouteID          string
-	OperationID      string
 	ConnectorID      string
 	CarrierSessionID string
 	Protocol         string

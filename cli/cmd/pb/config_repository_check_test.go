@@ -63,7 +63,7 @@ func TestCheckConfigRepositoryAcceptsAnyValidRepositoryAndNamesWhatIsWrong(t *te
 // repository the owner has not connected is connected with the rule's branch.
 func TestConfigSyncRuleChoicePrecedenceAndConnectOnApply(t *testing.T) {
 	var connected map[string]string
-	rule := map[string]any{"matched": true, "team_id": "acme", "target": "tag:prod", "repository": "https://git.example.test/acme/prod.git", "branch": "live", "state": "connect_on_apply"}
+	rule := map[string]any{"matched": true, "team_id": "acme", "target": "tag:prod", "repository": "https://git.example.test/acme/prod.git", "branch": "live", "state": "connect_on_apply", "allow_other_repository": true}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
 		case "GET /v1/machines/m1/config-rule":
@@ -87,7 +87,7 @@ func TestConfigSyncRuleChoicePrecedenceAndConnectOnApply(t *testing.T) {
 		}
 		return id, r
 	}
-	// Machine choices never ask for the rule.
+	// Machine choices beat the rule.
 	if id, r := choose(configsync.SourceConfig{}, "mine", api.ConfigAssignment{}); id != "mine" || r.Matched {
 		t.Fatalf("--repository: %q %+v", id, r)
 	}
@@ -108,7 +108,21 @@ func TestConfigSyncRuleChoicePrecedenceAndConnectOnApply(t *testing.T) {
 	if id, _ := choose(configsync.SourceConfig{}, "", api.ConfigAssignment{ID: "a", ConsentState: "accepted", Source: "tag_rule"}); id != "cfgrepo_live" || connected != nil {
 		t.Fatalf("rule-chosen assignment: %q %v", id, connected)
 	}
-	rule = map[string]any{"matched": false, "state": "none"}
+	// A rule that allows no other repository beats every machine choice.
+	rule["allow_other_repository"] = false
+	if id, r := choose(configsync.SourceConfig{}, "", api.ConfigAssignment{ID: "a", ConsentState: "accepted", Source: "machine"}); id != "cfgrepo_live" || !r.Matched {
+		t.Fatalf("machine-chosen assignment under a fixed rule: %q %+v", id, r)
+	}
+	for _, machine := range []configsync.SourceConfig{{}, {Pull: &configsync.RepositoryTarget{RepositoryID: "file"}}} {
+		requested := "mine"
+		if machine.Pull != nil {
+			requested = ""
+		}
+		if _, _, err := configSyncRuleChoice(ctx, client, "m1", machine, requested, api.ConfigAssignment{}); err == nil || !strings.Contains(err.Error(), "https://git.example.test/acme/prod.git") {
+			t.Fatalf("another repository under a fixed rule: %v", err)
+		}
+	}
+	rule = map[string]any{"matched": false, "state": "none", "allow_other_repository": true}
 	if id, r := choose(configsync.SourceConfig{}, "", api.ConfigAssignment{}); id != "" || r.Matched {
 		t.Fatalf("no rule: %q %+v", id, r)
 	}

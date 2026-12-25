@@ -132,14 +132,14 @@ func (s *Service) step(ctx context.Context) error {
 			if _, err = tx.Exec(ctx, `UPDATE paperboat.breakglass_runs SET state = 'done', finished_at = $2, updated_at = $2, last_error = '' WHERE id = $1`, run.ID, now); err != nil {
 				return err
 			}
-			return s.writeAudit(ctx, tx, run.ID, run.OperatorID, "breakglass.finished", nil)
+			return s.writeAudit(ctx, tx, run.ID, run.OperatorID, "emergency.finished", nil)
 		}
 		stage = &run.Stages[index]
 		if stage.State != stagePending {
 			return nil
 		}
 		stage.State, stage.StartedAt = stageRunning, &now
-		if err = s.writeAudit(ctx, tx, run.ID, run.OperatorID, "breakglass.stage_started", map[string]any{"stage": stage.Name}); err != nil {
+		if err = s.writeAudit(ctx, tx, run.ID, run.OperatorID, "emergency.stage_started", map[string]any{"stage": stage.Name}); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE paperboat.breakglass_runs SET stages = $2, updated_at = $3 WHERE id = $1`, run.ID, jsonValue(run.Stages), now)
@@ -163,7 +163,7 @@ func (s *Service) step(ctx context.Context) error {
 		now := s.now()
 		if done && execErr == nil && state == "running" { // a cancelled run keeps its progress but audits no stage after the cancel
 			stage.State, stage.FinishedAt = stageDone, &now
-			if err := s.writeAudit(ctx, tx, run.ID, run.OperatorID, "breakglass.stage_finished", map[string]any{"stage": stage.Name, "detail": stage.Detail}); err != nil {
+			if err := s.writeAudit(ctx, tx, run.ID, run.OperatorID, "emergency.stage_finished", map[string]any{"stage": stage.Name, "detail": stage.Detail}); err != nil {
 				return err
 			}
 		}

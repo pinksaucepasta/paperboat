@@ -18,10 +18,12 @@ SET ownership_state = $1,
     observed_records = $3::jsonb,
     dns_last_checked_at = $4,
     dns_next_check_at = $5,
+    private_ready = $6,
     verification_attempts = CASE WHEN $1 = 'verified' THEN 0 ELSE verification_attempts + 1 END,
-    verified_at = CASE WHEN $1 = 'verified' THEN coalesce(verified_at, $4) ELSE verified_at END,
+    verified_at = CASE WHEN $1 = 'verified' THEN coalesce(verified_at, $4)
+                       WHEN $1 = 'failed' AND purpose = 'private' THEN NULL ELSE verified_at END,
     updated_at = $4
-WHERE id = $6
+WHERE id = $7
 `
 
 type ApplyWorkspaceDomainDNSObservationParams struct {
@@ -30,9 +32,11 @@ type ApplyWorkspaceDomainDNSObservationParams struct {
 	ObservedRecords []byte
 	Now             sql.NullTime
 	NextCheckAt     time.Time
+	PrivateReady    bool
 	ID              string
 }
 
+// A private domain that failed for good is no longer given to the workspace's computers (workspace.Service.List).
 func (q *Queries) ApplyWorkspaceDomainDNSObservation(ctx context.Context, arg ApplyWorkspaceDomainDNSObservationParams) error {
 	_, err := q.db.Exec(ctx, applyWorkspaceDomainDNSObservation,
 		arg.OwnershipState,
@@ -40,6 +44,7 @@ func (q *Queries) ApplyWorkspaceDomainDNSObservation(ctx context.Context, arg Ap
 		arg.ObservedRecords,
 		arg.Now,
 		arg.NextCheckAt,
+		arg.PrivateReady,
 		arg.ID,
 	)
 	return err
@@ -52,7 +57,7 @@ SET dns_next_check_at = $1, verification_attempts = 0,
     certificate_attempts = CASE WHEN certificate_state = 'failed' THEN 0 ELSE certificate_attempts END,
     updated_at = $1
 WHERE id = $2
-RETURNING id, account_id, owner_team_id, hostname, challenge_reference, ownership_state, dns_failure_code, observed_records, dns_last_checked_at, dns_next_check_at, verification_attempts, verified_at, certificate_state, certificate_failure_code, certificate_attempts, certificate_retry_at, master_key_reference, certificate_ciphertext, private_key_ciphertext, certificate_fingerprint, certificate_expires_at, created_by_actor_id, created_at, updated_at, certificate_renewal_at, certificate_renewal_check_at
+RETURNING id, account_id, owner_team_id, hostname, challenge_reference, ownership_state, dns_failure_code, observed_records, dns_last_checked_at, dns_next_check_at, verification_attempts, verified_at, certificate_state, certificate_failure_code, certificate_attempts, certificate_retry_at, master_key_reference, certificate_ciphertext, private_key_ciphertext, certificate_fingerprint, certificate_expires_at, created_by_actor_id, created_at, updated_at, certificate_renewal_at, certificate_renewal_check_at, purpose, private_ready, is_default
 `
 
 type CheckWorkspaceDomainNowParams struct {
@@ -90,24 +95,28 @@ func (q *Queries) CheckWorkspaceDomainNow(ctx context.Context, arg CheckWorkspac
 		&i.UpdatedAt,
 		&i.CertificateRenewalAt,
 		&i.CertificateRenewalCheckAt,
+		&i.Purpose,
+		&i.PrivateReady,
+		&i.IsDefault,
 	)
 	return i, err
 }
 
 const createWorkspaceDomain = `-- name: CreateWorkspaceDomain :one
-INSERT INTO workspace_domains (id, account_id, owner_team_id, hostname, challenge_reference, created_by_actor_id, created_at, updated_at, dns_next_check_at)
-VALUES ($1, $2, $3, $4, $5,
-        $6, $7, $7, $7)
+INSERT INTO workspace_domains (id, account_id, owner_team_id, hostname, challenge_reference, purpose, created_by_actor_id, created_at, updated_at, dns_next_check_at)
+VALUES ($1, $2, $3, $4, $5, $6,
+        $7, $8, $8, $8)
 ON CONFLICT (hostname) DO NOTHING
-RETURNING id, account_id, owner_team_id, hostname, challenge_reference, ownership_state, dns_failure_code, observed_records, dns_last_checked_at, dns_next_check_at, verification_attempts, verified_at, certificate_state, certificate_failure_code, certificate_attempts, certificate_retry_at, master_key_reference, certificate_ciphertext, private_key_ciphertext, certificate_fingerprint, certificate_expires_at, created_by_actor_id, created_at, updated_at, certificate_renewal_at, certificate_renewal_check_at
+RETURNING id, account_id, owner_team_id, hostname, challenge_reference, ownership_state, dns_failure_code, observed_records, dns_last_checked_at, dns_next_check_at, verification_attempts, verified_at, certificate_state, certificate_failure_code, certificate_attempts, certificate_retry_at, master_key_reference, certificate_ciphertext, private_key_ciphertext, certificate_fingerprint, certificate_expires_at, created_by_actor_id, created_at, updated_at, certificate_renewal_at, certificate_renewal_check_at, purpose, private_ready, is_default
 `
 
 type CreateWorkspaceDomainParams struct {
 	ID                 string
-	AccountID          string
+	AccountID          sql.NullString
 	OwnerTeamID        sql.NullString
 	Hostname           string
 	ChallengeReference string
+	Purpose            string
 	CreatedByActorID   string
 	Now                time.Time
 }
@@ -119,6 +128,7 @@ func (q *Queries) CreateWorkspaceDomain(ctx context.Context, arg CreateWorkspace
 		arg.OwnerTeamID,
 		arg.Hostname,
 		arg.ChallengeReference,
+		arg.Purpose,
 		arg.CreatedByActorID,
 		arg.Now,
 	)
@@ -150,6 +160,9 @@ func (q *Queries) CreateWorkspaceDomain(ctx context.Context, arg CreateWorkspace
 		&i.UpdatedAt,
 		&i.CertificateRenewalAt,
 		&i.CertificateRenewalCheckAt,
+		&i.Purpose,
+		&i.PrivateReady,
+		&i.IsDefault,
 	)
 	return i, err
 }
@@ -167,9 +180,9 @@ func (q *Queries) DeleteWorkspaceDomain(ctx context.Context, id string) (int64, 
 }
 
 const getCoveringWorkspaceDomain = `-- name: GetCoveringWorkspaceDomain :one
-SELECT id, account_id, owner_team_id, hostname, challenge_reference, ownership_state, dns_failure_code, observed_records, dns_last_checked_at, dns_next_check_at, verification_attempts, verified_at, certificate_state, certificate_failure_code, certificate_attempts, certificate_retry_at, master_key_reference, certificate_ciphertext, private_key_ciphertext, certificate_fingerprint, certificate_expires_at, created_by_actor_id, created_at, updated_at, certificate_renewal_at, certificate_renewal_check_at FROM workspace_domains
+SELECT id, account_id, owner_team_id, hostname, challenge_reference, ownership_state, dns_failure_code, observed_records, dns_last_checked_at, dns_next_check_at, verification_attempts, verified_at, certificate_state, certificate_failure_code, certificate_attempts, certificate_retry_at, master_key_reference, certificate_ciphertext, private_key_ciphertext, certificate_fingerprint, certificate_expires_at, created_by_actor_id, created_at, updated_at, certificate_renewal_at, certificate_renewal_check_at, purpose, private_ready, is_default FROM workspace_domains
 WHERE hostname IN ($1::text, $2::text)
-  AND (($3::text IS NULL AND owner_team_id IS NULL AND account_id = $4)
+  AND (($3::text IS NULL AND owner_team_id IS NULL AND account_id = $4::text)
     OR ($3::text IS NOT NULL AND owner_team_id = $3::text))
 ORDER BY length(hostname) DESC
 LIMIT 1
@@ -182,7 +195,7 @@ type GetCoveringWorkspaceDomainParams struct {
 	AccountID string
 }
 
-// The workspace domain a tunnel or preview hostname lives under: the hostname itself, or its parent
+// The workspace domain a tunnel hostname lives under: the hostname itself, or its parent
 // (one label below the domain, which the domain's wildcard certificate covers). The longest match wins.
 func (q *Queries) GetCoveringWorkspaceDomain(ctx context.Context, arg GetCoveringWorkspaceDomainParams) (WorkspaceDomain, error) {
 	row := q.db.QueryRow(ctx, getCoveringWorkspaceDomain,
@@ -219,24 +232,70 @@ func (q *Queries) GetCoveringWorkspaceDomain(ctx context.Context, arg GetCoverin
 		&i.UpdatedAt,
 		&i.CertificateRenewalAt,
 		&i.CertificateRenewalCheckAt,
+		&i.Purpose,
+		&i.PrivateReady,
+		&i.IsDefault,
+	)
+	return i, err
+}
+
+const getPrivateWorkspaceDomain = `-- name: GetPrivateWorkspaceDomain :one
+SELECT id, account_id, owner_team_id, hostname, challenge_reference, ownership_state, dns_failure_code, observed_records, dns_last_checked_at, dns_next_check_at, verification_attempts, verified_at, certificate_state, certificate_failure_code, certificate_attempts, certificate_retry_at, master_key_reference, certificate_ciphertext, private_key_ciphertext, certificate_fingerprint, certificate_expires_at, created_by_actor_id, created_at, updated_at, certificate_renewal_at, certificate_renewal_check_at, purpose, private_ready, is_default FROM workspace_domains WHERE challenge_reference = $1 AND purpose = 'private'
+`
+
+// challenge_reference names the workspace.
+func (q *Queries) GetPrivateWorkspaceDomain(ctx context.Context, challengeReference string) (WorkspaceDomain, error) {
+	row := q.db.QueryRow(ctx, getPrivateWorkspaceDomain, challengeReference)
+	var i WorkspaceDomain
+	err := row.Scan(
+		&i.ID,
+		&i.AccountID,
+		&i.OwnerTeamID,
+		&i.Hostname,
+		&i.ChallengeReference,
+		&i.OwnershipState,
+		&i.DnsFailureCode,
+		&i.ObservedRecords,
+		&i.DnsLastCheckedAt,
+		&i.DnsNextCheckAt,
+		&i.VerificationAttempts,
+		&i.VerifiedAt,
+		&i.CertificateState,
+		&i.CertificateFailureCode,
+		&i.CertificateAttempts,
+		&i.CertificateRetryAt,
+		&i.MasterKeyReference,
+		&i.CertificateCiphertext,
+		&i.PrivateKeyCiphertext,
+		&i.CertificateFingerprint,
+		&i.CertificateExpiresAt,
+		&i.CreatedByActorID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.CertificateRenewalAt,
+		&i.CertificateRenewalCheckAt,
+		&i.Purpose,
+		&i.PrivateReady,
+		&i.IsDefault,
 	)
 	return i, err
 }
 
 const getWorkspaceDomain = `-- name: GetWorkspaceDomain :one
-SELECT id, account_id, owner_team_id, hostname, challenge_reference, ownership_state, dns_failure_code, observed_records, dns_last_checked_at, dns_next_check_at, verification_attempts, verified_at, certificate_state, certificate_failure_code, certificate_attempts, certificate_retry_at, master_key_reference, certificate_ciphertext, private_key_ciphertext, certificate_fingerprint, certificate_expires_at, created_by_actor_id, created_at, updated_at, certificate_renewal_at, certificate_renewal_check_at FROM workspace_domains
+SELECT id, account_id, owner_team_id, hostname, challenge_reference, ownership_state, dns_failure_code, observed_records, dns_last_checked_at, dns_next_check_at, verification_attempts, verified_at, certificate_state, certificate_failure_code, certificate_attempts, certificate_retry_at, master_key_reference, certificate_ciphertext, private_key_ciphertext, certificate_fingerprint, certificate_expires_at, created_by_actor_id, created_at, updated_at, certificate_renewal_at, certificate_renewal_check_at, purpose, private_ready, is_default FROM workspace_domains
 WHERE id = $1
-  AND (($2::text IS NULL AND owner_team_id IS NULL AND account_id = $3)
-    OR ($2::text IS NOT NULL AND owner_team_id = $2::text))
+  AND (($2::text IS NULL AND owner_team_id IS NULL AND account_id = $3::text)
+    OR ($2::text IS NOT NULL AND owner_team_id = $2::text)
+    OR ($2::text IS NULL AND $3::text IS NULL AND account_id IS NULL))
 `
 
 type GetWorkspaceDomainParams struct {
 	ID        string
 	TeamID    sql.NullString
-	AccountID string
+	AccountID sql.NullString
 }
 
-// A workspace is a personal workspace (team NULL, owned by the account) or a team.
+// A domain is a personal workspace's (team NULL, owned by the account), a team's, or without either the installation's.
 func (q *Queries) GetWorkspaceDomain(ctx context.Context, arg GetWorkspaceDomainParams) (WorkspaceDomain, error) {
 	row := q.db.QueryRow(ctx, getWorkspaceDomain, arg.ID, arg.TeamID, arg.AccountID)
 	var i WorkspaceDomain
@@ -267,44 +326,9 @@ func (q *Queries) GetWorkspaceDomain(ctx context.Context, arg GetWorkspaceDomain
 		&i.UpdatedAt,
 		&i.CertificateRenewalAt,
 		&i.CertificateRenewalCheckAt,
-	)
-	return i, err
-}
-
-const getWorkspaceDomainByHostname = `-- name: GetWorkspaceDomainByHostname :one
-SELECT id, account_id, owner_team_id, hostname, challenge_reference, ownership_state, dns_failure_code, observed_records, dns_last_checked_at, dns_next_check_at, verification_attempts, verified_at, certificate_state, certificate_failure_code, certificate_attempts, certificate_retry_at, master_key_reference, certificate_ciphertext, private_key_ciphertext, certificate_fingerprint, certificate_expires_at, created_by_actor_id, created_at, updated_at, certificate_renewal_at, certificate_renewal_check_at FROM workspace_domains WHERE hostname = $1
-`
-
-func (q *Queries) GetWorkspaceDomainByHostname(ctx context.Context, hostname string) (WorkspaceDomain, error) {
-	row := q.db.QueryRow(ctx, getWorkspaceDomainByHostname, hostname)
-	var i WorkspaceDomain
-	err := row.Scan(
-		&i.ID,
-		&i.AccountID,
-		&i.OwnerTeamID,
-		&i.Hostname,
-		&i.ChallengeReference,
-		&i.OwnershipState,
-		&i.DnsFailureCode,
-		&i.ObservedRecords,
-		&i.DnsLastCheckedAt,
-		&i.DnsNextCheckAt,
-		&i.VerificationAttempts,
-		&i.VerifiedAt,
-		&i.CertificateState,
-		&i.CertificateFailureCode,
-		&i.CertificateAttempts,
-		&i.CertificateRetryAt,
-		&i.MasterKeyReference,
-		&i.CertificateCiphertext,
-		&i.PrivateKeyCiphertext,
-		&i.CertificateFingerprint,
-		&i.CertificateExpiresAt,
-		&i.CreatedByActorID,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.CertificateRenewalAt,
-		&i.CertificateRenewalCheckAt,
+		&i.Purpose,
+		&i.PrivateReady,
+		&i.IsDefault,
 	)
 	return i, err
 }
@@ -321,8 +345,8 @@ func (q *Queries) GetWorkspaceDomainCertificateExpiry(ctx context.Context, id st
 }
 
 const listDueWorkspaceDomainCertificates = `-- name: ListDueWorkspaceDomainCertificates :many
-SELECT id, account_id, owner_team_id, hostname, challenge_reference, ownership_state, dns_failure_code, observed_records, dns_last_checked_at, dns_next_check_at, verification_attempts, verified_at, certificate_state, certificate_failure_code, certificate_attempts, certificate_retry_at, master_key_reference, certificate_ciphertext, private_key_ciphertext, certificate_fingerprint, certificate_expires_at, created_by_actor_id, created_at, updated_at, certificate_renewal_at, certificate_renewal_check_at FROM workspace_domains
-WHERE ownership_state = 'verified'
+SELECT id, account_id, owner_team_id, hostname, challenge_reference, ownership_state, dns_failure_code, observed_records, dns_last_checked_at, dns_next_check_at, verification_attempts, verified_at, certificate_state, certificate_failure_code, certificate_attempts, certificate_retry_at, master_key_reference, certificate_ciphertext, private_key_ciphertext, certificate_fingerprint, certificate_expires_at, created_by_actor_id, created_at, updated_at, certificate_renewal_at, certificate_renewal_check_at, purpose, private_ready, is_default FROM workspace_domains
+WHERE ownership_state = 'verified' AND purpose = 'tunnels'
   AND (certificate_retry_at IS NULL OR certificate_retry_at <= $1)
   AND (certificate_expires_at IS NULL OR certificate_renewal_at <= $1)
 ORDER BY certificate_renewal_at NULLS FIRST, id
@@ -370,6 +394,9 @@ func (q *Queries) ListDueWorkspaceDomainCertificates(ctx context.Context, arg Li
 			&i.UpdatedAt,
 			&i.CertificateRenewalAt,
 			&i.CertificateRenewalCheckAt,
+			&i.Purpose,
+			&i.PrivateReady,
+			&i.IsDefault,
 		); err != nil {
 			return nil, err
 		}
@@ -382,7 +409,7 @@ func (q *Queries) ListDueWorkspaceDomainCertificates(ctx context.Context, arg Li
 }
 
 const listDueWorkspaceDomainDNS = `-- name: ListDueWorkspaceDomainDNS :many
-SELECT id, account_id, owner_team_id, hostname, challenge_reference, ownership_state, dns_failure_code, observed_records, dns_last_checked_at, dns_next_check_at, verification_attempts, verified_at, certificate_state, certificate_failure_code, certificate_attempts, certificate_retry_at, master_key_reference, certificate_ciphertext, private_key_ciphertext, certificate_fingerprint, certificate_expires_at, created_by_actor_id, created_at, updated_at, certificate_renewal_at, certificate_renewal_check_at FROM workspace_domains
+SELECT id, account_id, owner_team_id, hostname, challenge_reference, ownership_state, dns_failure_code, observed_records, dns_last_checked_at, dns_next_check_at, verification_attempts, verified_at, certificate_state, certificate_failure_code, certificate_attempts, certificate_retry_at, master_key_reference, certificate_ciphertext, private_key_ciphertext, certificate_fingerprint, certificate_expires_at, created_by_actor_id, created_at, updated_at, certificate_renewal_at, certificate_renewal_check_at, purpose, private_ready, is_default FROM workspace_domains
 WHERE dns_next_check_at <= $1
 ORDER BY dns_next_check_at, id
 LIMIT $2
@@ -429,6 +456,9 @@ func (q *Queries) ListDueWorkspaceDomainDNS(ctx context.Context, arg ListDueWork
 			&i.UpdatedAt,
 			&i.CertificateRenewalAt,
 			&i.CertificateRenewalCheckAt,
+			&i.Purpose,
+			&i.PrivateReady,
+			&i.IsDefault,
 		); err != nil {
 			return nil, err
 		}
@@ -441,7 +471,7 @@ func (q *Queries) ListDueWorkspaceDomainDNS(ctx context.Context, arg ListDueWork
 }
 
 const listVerifiedWorkspaceDomainIDs = `-- name: ListVerifiedWorkspaceDomainIDs :many
-SELECT id FROM workspace_domains WHERE id = ANY($1::text[]) AND ownership_state = 'verified'
+SELECT id FROM workspace_domains WHERE id = ANY($1::text[]) AND ownership_state = 'verified' AND purpose = 'tunnels'
 `
 
 func (q *Queries) ListVerifiedWorkspaceDomainIDs(ctx context.Context, ids []string) ([]string, error) {
@@ -466,14 +496,10 @@ func (q *Queries) ListVerifiedWorkspaceDomainIDs(ctx context.Context, ids []stri
 
 const listWorkspaceDomainUses = `-- name: ListWorkspaceDomainUses :many
 SELECT 'tunnel'::text AS kind, d.workspace_domain_id::text AS workspace_domain_id, d.id AS domain_id, d.hostname,
-       t.id AS resource_id, t.name AS resource_name, d.certificate_state
+       t.id AS resource_id, t.name AS resource_name, d.certificate_state, d.created_at
 FROM tunnel_domains d JOIN tunnels t ON t.id = d.tunnel_id
 WHERE d.workspace_domain_id = ANY($1::text[]) AND d.deleted_at IS NULL AND t.desired_state <> 'deleted'
-UNION ALL
-SELECT 'preview', d.workspace_domain_id::text, d.id, d.hostname, p.id, p.endpoint, d.certificate_state
-FROM preview_domains d JOIN preview_leases p ON p.id = d.preview_id
-WHERE d.workspace_domain_id = ANY($1::text[]) AND d.deleted_at IS NULL AND p.terminal_state = 'active'
-ORDER BY 2, 4, 3
+ORDER BY 2, 4, 8, 3
 `
 
 type ListWorkspaceDomainUsesRow struct {
@@ -484,9 +510,10 @@ type ListWorkspaceDomainUsesRow struct {
 	ResourceID        string
 	ResourceName      string
 	CertificateState  string
+	CreatedAt         time.Time
 }
 
-// The tunnels and previews that use a workspace domain's hostnames.
+// The tunnels that use a workspace domain's hostnames.
 func (q *Queries) ListWorkspaceDomainUses(ctx context.Context, ids []string) ([]ListWorkspaceDomainUsesRow, error) {
 	rows, err := q.db.Query(ctx, listWorkspaceDomainUses, ids)
 	if err != nil {
@@ -504,6 +531,7 @@ func (q *Queries) ListWorkspaceDomainUses(ctx context.Context, ids []string) ([]
 			&i.ResourceID,
 			&i.ResourceName,
 			&i.CertificateState,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -516,9 +544,10 @@ func (q *Queries) ListWorkspaceDomainUses(ctx context.Context, ids []string) ([]
 }
 
 const listWorkspaceDomains = `-- name: ListWorkspaceDomains :many
-SELECT id, account_id, owner_team_id, hostname, challenge_reference, ownership_state, dns_failure_code, observed_records, dns_last_checked_at, dns_next_check_at, verification_attempts, verified_at, certificate_state, certificate_failure_code, certificate_attempts, certificate_retry_at, master_key_reference, certificate_ciphertext, private_key_ciphertext, certificate_fingerprint, certificate_expires_at, created_by_actor_id, created_at, updated_at, certificate_renewal_at, certificate_renewal_check_at FROM workspace_domains
-WHERE (($1::text IS NULL AND owner_team_id IS NULL AND account_id = $2)
-   OR ($1::text IS NOT NULL AND owner_team_id = $1::text))
+SELECT id, account_id, owner_team_id, hostname, challenge_reference, ownership_state, dns_failure_code, observed_records, dns_last_checked_at, dns_next_check_at, verification_attempts, verified_at, certificate_state, certificate_failure_code, certificate_attempts, certificate_retry_at, master_key_reference, certificate_ciphertext, private_key_ciphertext, certificate_fingerprint, certificate_expires_at, created_by_actor_id, created_at, updated_at, certificate_renewal_at, certificate_renewal_check_at, purpose, private_ready, is_default FROM workspace_domains
+WHERE (($1::text IS NULL AND owner_team_id IS NULL AND account_id = $2::text)
+   OR ($1::text IS NOT NULL AND owner_team_id = $1::text)
+   OR ($1::text IS NULL AND $2::text IS NULL AND account_id IS NULL))
   AND strpos(lower(hostname), lower($3::text)) > 0
 ORDER BY hostname
 LIMIT $4
@@ -526,7 +555,7 @@ LIMIT $4
 
 type ListWorkspaceDomainsParams struct {
 	TeamID    sql.NullString
-	AccountID string
+	AccountID sql.NullString
 	Q         string
 	RowLimit  int32
 }
@@ -572,6 +601,121 @@ func (q *Queries) ListWorkspaceDomains(ctx context.Context, arg ListWorkspaceDom
 			&i.UpdatedAt,
 			&i.CertificateRenewalAt,
 			&i.CertificateRenewalCheckAt,
+			&i.Purpose,
+			&i.PrivateReady,
+			&i.IsDefault,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWorkspaceDomainsAround = `-- name: ListWorkspaceDomainsAround :many
+SELECT id, account_id, owner_team_id, hostname, challenge_reference, ownership_state, dns_failure_code, observed_records, dns_last_checked_at, dns_next_check_at, verification_attempts, verified_at, certificate_state, certificate_failure_code, certificate_attempts, certificate_retry_at, master_key_reference, certificate_ciphertext, private_key_ciphertext, certificate_fingerprint, certificate_expires_at, created_by_actor_id, created_at, updated_at, certificate_renewal_at, certificate_renewal_check_at, purpose, private_ready, is_default FROM workspace_domains
+WHERE account_id IS NOT NULL AND (hostname = $1::text
+  OR right(hostname, length($1::text) + 1) = '.' || $1::text
+  OR purpose = 'private' AND right($1::text, length(hostname) + 1) = '.' || hostname)
+`
+
+// What a domain of the installation would take from workspaces: the name itself, every name under it, and a private domain above it.
+func (q *Queries) ListWorkspaceDomainsAround(ctx context.Context, hostname string) ([]WorkspaceDomain, error) {
+	rows, err := q.db.Query(ctx, listWorkspaceDomainsAround, hostname)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WorkspaceDomain
+	for rows.Next() {
+		var i WorkspaceDomain
+		if err := rows.Scan(
+			&i.ID,
+			&i.AccountID,
+			&i.OwnerTeamID,
+			&i.Hostname,
+			&i.ChallengeReference,
+			&i.OwnershipState,
+			&i.DnsFailureCode,
+			&i.ObservedRecords,
+			&i.DnsLastCheckedAt,
+			&i.DnsNextCheckAt,
+			&i.VerificationAttempts,
+			&i.VerifiedAt,
+			&i.CertificateState,
+			&i.CertificateFailureCode,
+			&i.CertificateAttempts,
+			&i.CertificateRetryAt,
+			&i.MasterKeyReference,
+			&i.CertificateCiphertext,
+			&i.PrivateKeyCiphertext,
+			&i.CertificateFingerprint,
+			&i.CertificateExpiresAt,
+			&i.CreatedByActorID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.CertificateRenewalAt,
+			&i.CertificateRenewalCheckAt,
+			&i.Purpose,
+			&i.PrivateReady,
+			&i.IsDefault,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWorkspaceDomainsByHostname = `-- name: ListWorkspaceDomainsByHostname :many
+SELECT id, account_id, owner_team_id, hostname, challenge_reference, ownership_state, dns_failure_code, observed_records, dns_last_checked_at, dns_next_check_at, verification_attempts, verified_at, certificate_state, certificate_failure_code, certificate_attempts, certificate_retry_at, master_key_reference, certificate_ciphertext, private_key_ciphertext, certificate_fingerprint, certificate_expires_at, created_by_actor_id, created_at, updated_at, certificate_renewal_at, certificate_renewal_check_at, purpose, private_ready, is_default FROM workspace_domains WHERE hostname = $1
+`
+
+func (q *Queries) ListWorkspaceDomainsByHostname(ctx context.Context, hostname string) ([]WorkspaceDomain, error) {
+	rows, err := q.db.Query(ctx, listWorkspaceDomainsByHostname, hostname)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WorkspaceDomain
+	for rows.Next() {
+		var i WorkspaceDomain
+		if err := rows.Scan(
+			&i.ID,
+			&i.AccountID,
+			&i.OwnerTeamID,
+			&i.Hostname,
+			&i.ChallengeReference,
+			&i.OwnershipState,
+			&i.DnsFailureCode,
+			&i.ObservedRecords,
+			&i.DnsLastCheckedAt,
+			&i.DnsNextCheckAt,
+			&i.VerificationAttempts,
+			&i.VerifiedAt,
+			&i.CertificateState,
+			&i.CertificateFailureCode,
+			&i.CertificateAttempts,
+			&i.CertificateRetryAt,
+			&i.MasterKeyReference,
+			&i.CertificateCiphertext,
+			&i.PrivateKeyCiphertext,
+			&i.CertificateFingerprint,
+			&i.CertificateExpiresAt,
+			&i.CreatedByActorID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.CertificateRenewalAt,
+			&i.CertificateRenewalCheckAt,
+			&i.Purpose,
+			&i.PrivateReady,
+			&i.IsDefault,
 		); err != nil {
 			return nil, err
 		}
@@ -584,7 +728,7 @@ func (q *Queries) ListWorkspaceDomains(ctx context.Context, arg ListWorkspaceDom
 }
 
 const listWorkspaceDomainsToPlanRenewal = `-- name: ListWorkspaceDomainsToPlanRenewal :many
-SELECT id, account_id, owner_team_id, hostname, challenge_reference, ownership_state, dns_failure_code, observed_records, dns_last_checked_at, dns_next_check_at, verification_attempts, verified_at, certificate_state, certificate_failure_code, certificate_attempts, certificate_retry_at, master_key_reference, certificate_ciphertext, private_key_ciphertext, certificate_fingerprint, certificate_expires_at, created_by_actor_id, created_at, updated_at, certificate_renewal_at, certificate_renewal_check_at FROM workspace_domains
+SELECT id, account_id, owner_team_id, hostname, challenge_reference, ownership_state, dns_failure_code, observed_records, dns_last_checked_at, dns_next_check_at, verification_attempts, verified_at, certificate_state, certificate_failure_code, certificate_attempts, certificate_retry_at, master_key_reference, certificate_ciphertext, private_key_ciphertext, certificate_fingerprint, certificate_expires_at, created_by_actor_id, created_at, updated_at, certificate_renewal_at, certificate_renewal_check_at, purpose, private_ready, is_default FROM workspace_domains
 WHERE ownership_state = 'verified' AND certificate_expires_at IS NOT NULL
   AND (certificate_renewal_check_at IS NULL OR certificate_renewal_check_at <= $1)
 ORDER BY certificate_renewal_check_at NULLS FIRST, id
@@ -632,6 +776,9 @@ func (q *Queries) ListWorkspaceDomainsToPlanRenewal(ctx context.Context, arg Lis
 			&i.UpdatedAt,
 			&i.CertificateRenewalAt,
 			&i.CertificateRenewalCheckAt,
+			&i.Purpose,
+			&i.PrivateReady,
+			&i.IsDefault,
 		); err != nil {
 			return nil, err
 		}
@@ -669,6 +816,21 @@ func (q *Queries) MarkWorkspaceDomainCertificateFailure(ctx context.Context, arg
 	return err
 }
 
+const setDefaultPrivateDomain = `-- name: SetDefaultPrivateDomain :exec
+UPDATE workspace_domains SET is_default = $1, updated_at = $2 WHERE id = $3 AND account_id IS NULL
+`
+
+type SetDefaultPrivateDomainParams struct {
+	IsDefault bool
+	Now       time.Time
+	ID        string
+}
+
+func (q *Queries) SetDefaultPrivateDomain(ctx context.Context, arg SetDefaultPrivateDomainParams) error {
+	_, err := q.db.Exec(ctx, setDefaultPrivateDomain, arg.IsDefault, arg.Now, arg.ID)
+	return err
+}
+
 const setWorkspaceDomainRenewalPlan = `-- name: SetWorkspaceDomainRenewalPlan :exec
 UPDATE workspace_domains
 SET certificate_renewal_at = coalesce($1, certificate_renewal_at), certificate_renewal_check_at = $2
@@ -700,7 +862,7 @@ SET certificate_state = 'ready', certificate_failure_code = NULL, certificate_at
     private_key_ciphertext = $3, certificate_fingerprint = $4,
     certificate_expires_at = $5, certificate_renewal_at = $6,
     certificate_renewal_check_at = NULL, updated_at = $7
-WHERE id = $8 AND ownership_state = 'verified'
+WHERE id = $8 AND ownership_state = 'verified' AND purpose = 'tunnels'
 `
 
 type StoreWorkspaceDomainCertificateParams struct {
@@ -729,4 +891,35 @@ func (q *Queries) StoreWorkspaceDomainCertificate(ctx context.Context, arg Store
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const verifiedPrivateDomainExists = `-- name: VerifiedPrivateDomainExists :one
+SELECT EXISTS (SELECT 1 FROM workspace_domains WHERE hostname = $1 AND purpose = 'private' AND verified_at IS NOT NULL)
+`
+
+func (q *Queries) VerifiedPrivateDomainExists(ctx context.Context, hostname string) (bool, error) {
+	row := q.db.QueryRow(ctx, verifiedPrivateDomainExists, hostname)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const watchWorkspaceDomains = `-- name: WatchWorkspaceDomains :exec
+UPDATE workspace_domains
+SET dns_next_check_at = greatest($1::timestamptz, dns_last_checked_at + make_interval(secs => $2::float8))
+WHERE id = ANY($3::text[]) AND ownership_state = 'verified' AND dns_failure_code IS NULL
+  AND dns_next_check_at > greatest($1::timestamptz, dns_last_checked_at + make_interval(secs => $2::float8))
+`
+
+type WatchWorkspaceDomainsParams struct {
+	Now          time.Time
+	RetrySeconds float64
+	Ids          []string
+}
+
+// Someone looks at domains that lack a record: checked at most every retry_seconds while they do, else at the hourly pace. A domain
+// whose name server did not answer keeps that pace: looking would only wait for it again.
+func (q *Queries) WatchWorkspaceDomains(ctx context.Context, arg WatchWorkspaceDomainsParams) error {
+	_, err := q.db.Exec(ctx, watchWorkspaceDomains, arg.Now, arg.RetrySeconds, arg.Ids)
+	return err
 }

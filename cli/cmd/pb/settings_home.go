@@ -7,7 +7,7 @@ import (
 	"slices"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/spf13/cobra"
 )
 
@@ -177,7 +177,6 @@ func editShortcutsAndKeys(c *cobra.Command, doc *preferences.Document) error {
 		choice, err := chooseHomeAction(c, "Shortcuts & keys", []selector.Item{
 			{ID: "shortcuts", Title: "Shortcuts", Description: fmt.Sprintf("%d shortcuts for connect, SSH, files and more", len(doc.Shortcuts))},
 			{ID: "favorites", Title: "Pinned shortcuts", Description: "Show your shortcuts at the top of Home"},
-			{ID: "ports", Title: "Port shortcut", Description: "pb 3000 → " + doc.PortAction},
 			{ID: "defaults", Title: "Command defaults", Description: fmt.Sprintf("%d commands customized · flags you type always win", len(doc.Defaults))},
 			{ID: "keys", Title: "Keybindings", Description: "Enter, Esc and Ctrl+C always work"},
 		})
@@ -194,11 +193,6 @@ func editShortcutsAndKeys(c *cobra.Command, doc *preferences.Document) error {
 			} else {
 				doc.TUI.Favorites, err = editPreferenceOrder(c, "Pinned shortcuts", names, nil, doc.TUI.Favorites, nil)
 			}
-		case "ports":
-			var value string
-			if value, err = preferencePick(c, "When you type a port number", []string{"preview", "tunnel"}, doc.PortAction); err == nil {
-				doc.PortAction = value
-			}
 		case "defaults":
 			err = editPreferenceDefaults(c, doc)
 		case "keys":
@@ -214,7 +208,7 @@ func editHomeLayout(c *cobra.Command, doc *preferences.Document) error {
 	for {
 		choice, err := chooseHomeAction(c, "Home layout", []selector.Item{
 			{ID: "home", Title: "Home items", Description: "Reorder or hide; Settings always stays"},
-			{ID: "fields", Title: "Columns & panels", Description: "Details shown in lists and preview panels"},
+			{ID: "fields", Title: "Columns & panels", Description: "Details shown in lists and panels"},
 		})
 		if err != nil {
 			return err

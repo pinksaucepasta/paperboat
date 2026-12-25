@@ -3,10 +3,7 @@ package environmente2ee
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"crypto/ed25519"
-	"crypto/hpke"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -14,6 +11,10 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
+	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
 const (
@@ -135,7 +136,7 @@ func decodeTestEnvelope(t *testing.T, raw []byte) (vaultEnvelope, vaultBody, vau
 		t.Fatal(err)
 	}
 	var header vaultHeader
-	if err := decodeCanonical(body.Header, 2048, &header); err != nil {
+	if err := decodeCanonical(body.Header, vaultprotocol.MaximumVaultHeaderBytes, &header); err != nil {
 		t.Fatal(err)
 	}
 	return envelope, body, header
@@ -167,22 +168,13 @@ func expectedHead(raw []byte, head VaultHead) VaultHead {
 func unwrapTestDataKey(t *testing.T, head VaultHead, password, raw []byte) []byte {
 	t.Helper()
 	envelope, body, header := decodeTestEnvelope(t, raw)
-	recipient, signer, err := deriveVaultCredential(context.Background(), head, header.Password, password)
+	private, _, signer, err := deriveVaultCredential(context.Background(), head, header.Password, password)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer clear(signer)
-	recipientBytes, err := recipient.Bytes()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer clear(recipientBytes)
-	wrapped := body.PasswordWrap
-	receiver, err := hpke.NewRecipient(wrapped[:32], recipient, hpke.HKDFSHA256(), hpke.AES256GCM(), vaultWrapInfo(1))
-	if err != nil {
-		t.Fatal(err)
-	}
-	key, err := receiver.Open(body.Header, wrapped[32:])
+	defer clear(private)
+	key, err := hybridkem.Open(private, vaultWrapInfo(1), body.Header, body.PasswordWrap)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -590,12 +582,12 @@ func TestPasswordVaultRejectsSharingKeyMismatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	newSharing, err := ecdh.X25519().GenerateKey(rand.Reader)
+	newSharing, err := hybridkemtest.NewKey()
 	if err != nil {
 		keys.Clear()
 		t.Fatal(err)
 	}
-	keys.SharingPrivate = newSharing.Bytes()
+	keys.SharingPrivate = newSharing.Private
 	forgedPayload, err := keys.MarshalBinary()
 	writer := ed25519.NewKeyFromSeed(keys.WriterSeed)
 	keys.Clear()

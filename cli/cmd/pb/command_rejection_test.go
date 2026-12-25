@@ -365,7 +365,7 @@ func TestENVNotSetUpIsNamedNotAuthentication(t *testing.T) {
 	}
 }
 
-// F21-170: the 129th variable (or the byte after 256 KiB) is a definite refusal that says the scope is full and what to do,
+// F21-170: the byte after 256 KiB is a definite refusal that says the scope is full and what to do,
 // not a publication of unknown outcome.
 func TestENVScopeLimitRefusalIsClear(t *testing.T) {
 	err := safeEnvironmentVariableCommandError(t.Context(), &api.APIError{Status: 409, Code: "record_capacity_exceeded"})
@@ -373,7 +373,7 @@ func TestENVScopeLimitRefusalIsClear(t *testing.T) {
 	result := classifyCLIJSONFailure(err, failure)
 	message := userFacingError(err)
 	if failure.kind != commandRejected || result.Code != "record_capacity_exceeded" || result.OutcomeUncertain || result.Retryable || result.StateChanged != false ||
-		!strings.Contains(message, "128 variables and 256 KiB") || !strings.Contains(message, "Nothing was changed") || strings.Contains(message, "resume") {
+		!strings.Contains(message, "up to 256 KiB of names and values") || !strings.Contains(message, "Nothing was changed") || strings.Contains(message, "resume") {
 		t.Fatalf("kind=%v result=%+v message=%q", failure.kind, result, message)
 	}
 }

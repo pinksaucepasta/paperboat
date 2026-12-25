@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { detailsOf, readTerminalDetails, type Told } from "@/lib/terminal/details"
+import { detailsOf, readTerminalDetails, terminalLabel, type Told } from "@/lib/terminal/details"
 
 const grant = (machine_id: string, session_ids: string[]) => ({
   machine_id,
@@ -22,7 +22,12 @@ test("each machine's answer is passed on as it comes; a silent machine's termina
       if (machine === "m2") throw new Error("gone")
       if (machine === "m3") await new Promise<void>((resolve) => (slow = resolve))
       const session_id = machine === "m1" ? "t1" : "t3"
-      return { sessions: [{ session_id, title: `on ${machine}`, participants: [] }, { session_id: "not_asked", title: "x" }] } as never
+      return {
+        sessions: [
+          { session_id, title: `on ${machine}`, participants: [] },
+          { session_id: "not_asked", title: "x" },
+        ],
+      } as never
     },
   })
   await new Promise((resolve) => setTimeout(resolve, 5))
@@ -50,4 +55,15 @@ test("a program cannot reorder or flood a row with its title", () => {
   const { title, participants } = detailsOf({ title: "a\u202eb\u0007c" + "x".repeat(500), participants: null })
   expect(title).toBe("abc" + "x".repeat(125))
   expect(participants).toBeUndefined()
+})
+
+test("a terminal is called what it shows, unless a person named it", () => {
+  const shows = { title: "Claude Code", folder: "C:\\work\\api\\", foreground_process: "claude" }
+  expect(terminalLabel({ name: "deploy", named: true }, shows)).toBe("deploy")
+  expect(terminalLabel({ name: "calm-amber-harbor" }, shows)).toBe("Claude Code")
+  expect(terminalLabel({ name: "calm-amber-harbor" }, { ...shows, title: "" })).toBe("claude · api")
+  expect(terminalLabel({ name: "calm-amber-harbor" }, { title: "", folder: "/", foreground_process: "zsh" })).toBe(
+    "zsh · /",
+  )
+  expect(terminalLabel({ name: "calm-amber-harbor" }, null)).toBe("calm-amber-harbor")
 })

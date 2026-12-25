@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/spf13/cobra"
+	"github.com/zalando/go-keyring"
 )
 
 func TestEnvironmentVaultUsesSecureCustodyWithFileBackedSession(t *testing.T) {
@@ -32,14 +33,15 @@ func TestEnvironmentVaultUsesSecureCustodyWithFileBackedSession(t *testing.T) {
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusNotFound)
-			_, _ = w.Write([]byte(`{"error":{"code":"not_found"}}`))
+			_, _ = w.Write([]byte(`{"data":{"issuer":"https://control.example.test","vault":null}}`))
 		default:
 			t.Errorf("unexpected request %s", r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
 	defer server.Close()
+	keyring.MockInit() // never the keychain of whoever runs the test
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
 	root := t.TempDir()
 	path := filepath.Join(root, "config.json")
 	store := writeAuthLoginTestProfile(t, root, path, server.URL)

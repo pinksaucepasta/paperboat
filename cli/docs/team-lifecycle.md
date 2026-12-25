@@ -9,8 +9,7 @@ An owner must transfer ownership before leaving. Removing a member withdraws tha
 active team access immediately. Their personal resources remain theirs, while personal
 resources they shared with the team are withdrawn. A machine already transferred into team
 ownership stays with the team when its original enroller leaves. Deleting the team revokes
-team-owned machines instead of converting them into personal machines. Team deletion also
-removes the team's encrypted receipt-SMTP configuration.
+team-owned machines instead of converting them into personal machines.
 
 Pending, approved, or consumed Team Inbox requests are revoked when team membership, the
 machine binding, or the required file capability is removed. Revocation prevents new or
@@ -19,9 +18,7 @@ A surviving team-owned machine keeps its recorded original enroller identity. If
 enroller leaves, Paperboat does not redirect Inbox delivery to a new owner or another member:
 new requests are denied and pending, approved, or consumed authorization is revoked.
 
-Removing a member revokes their adopted team config assignment and deletes that adoption.
-Rejoining the team does not revive it; the member must explicitly adopt the current default
-again. Paperboat membership controls the team default and its adoption. Access granted
+Removing a member stops their machines reading the team's config repositories. Access granted
 directly by a Git provider remains external and is not revoked or represented as revoked by
 Paperboat.
 

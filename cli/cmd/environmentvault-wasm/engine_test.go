@@ -3,10 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/ecdh"
 	"encoding/json"
 	"github.com/pinksaucepasta/paperboat/cli/internal/dotenv"
 	env "github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 	"os"
 	"strconv"
 	"strings"
@@ -415,8 +415,8 @@ func TestBrowserTeamGrantAcceptAndRotation(t *testing.T) {
 	if out, err := bob.run(ctx, request{Action: "record-names", Vault: b, Records: []recordState{teamRecord}}); err != nil || out.(map[string]any)["names"].([]recordName)[0].Name != "" {
 		t.Fatal("team record opened before accepting its grant")
 	}
-	bobPublic, _ := ecdh.X25519().NewPrivateKey(bob.keys.SharingPrivate)
-	sharing := sharingState{Account: b.Account, Generation: b.Generation, Public: encoded(bobPublic.PublicKey().Bytes())}
+	bobPublic, _ := hybridkemtest.KeyOf(bob.keys.SharingPrivate)
+	sharing := sharingState{Account: b.Account, Generation: b.Generation, Public: encoded(bobPublic.Public)}
 	out, err = alice.run(ctx, request{Action: "team-grant", Vault: a, Team: &team, Owner: team.ID, Recipient: b.Account, Operation: "operation-grant", Sharing: []sharingState{sharing}})
 	if err != nil {
 		t.Fatal(err)
@@ -437,14 +437,20 @@ func TestBrowserTeamGrantAcceptAndRotation(t *testing.T) {
 	if name, value, deleted := readRecord(t, bob, b, teamRecord); name != "SHARED_TOKEN" || value != "shared value" || deleted {
 		t.Fatal("accepted grant cannot open team record")
 	}
-	alicePublic, _ := ecdh.X25519().NewPrivateKey(alice.keys.SharingPrivate)
-	out, err = alice.run(ctx, request{Action: "team-rotate", Vault: a, Team: &team, Owner: team.ID, Operation: "operation-rotate", Remove: []string{b.Account}, Sharing: []sharingState{{Account: a.Account, Generation: a.Generation, Public: encoded(alicePublic.PublicKey().Bytes())}}, RecordSequence: 1, Records: []recordState{teamRecord}})
+	alicePublic, _ := hybridkemtest.KeyOf(alice.keys.SharingPrivate)
+	remaining := []sharingState{{Account: a.Account, Generation: a.Generation, Public: encoded(alicePublic.Public)}}
+	for i := range 200 { // more than the 128 the browser once stopped at
+		id := "account-" + strconv.Itoa(i)
+		team.Members = append(team.Members, teamMember{AccountID: id, MembershipGeneration: 1, Role: "member", Active: true, EnvPermission: "read", GrantEpoch: 1})
+		remaining = append(remaining, sharingState{Account: id, Generation: 1, Public: encoded(bobPublic.Public)})
+	}
+	out, err = alice.run(ctx, request{Action: "team-rotate", Vault: a, Team: &team, Owner: team.ID, Operation: "operation-rotate", Remove: []string{b.Account}, Sharing: remaining, RecordSequence: 1, Records: []recordState{teamRecord}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	payload := out.(map[string]any)
-	if len(payload["grant_envelopes"].([]string)) != 1 {
-		t.Fatal("removed member received successor grant")
+	if sealed := len(payload["grant_envelopes"].([]string)); sealed != len(remaining) {
+		t.Fatalf("%d sealed keys for the %d members who stay", sealed, len(remaining))
 	}
 	replacement := payload["records"].(recordReplacement)
 	if replacement.ExpectedSequence != 1 || len(replacement.DocumentIDs) != 1 || replacement.DocumentIDs[0] != teamRecord.DocumentID || len(replacement.Envelopes) != 1 {
@@ -839,12 +845,16 @@ func TestBrowserPersonalRotationHasNoRecordCountCap(t *testing.T) {
 	live := writeRecord(t, e, v, anchor, "TOKEN", "preserved", nil)
 	live.Sequence = 1
 	records := []recordState{live}
-	names := make([]dotenv.Variable, 4096) // with TOKEN: 4097 record IDs, above the former limit
+	names := make([]dotenv.Variable, 4096) // with TOKEN: 4097 record IDs, 1,001 of them live
 	for i := range names {
-		names[i].Name = "GONE_" + strconv.Itoa(i)
+		names[i].Name = "NAME_" + strconv.Itoa(i)
 	}
 	set := writeBatch(t, e, v, anchor, request{Values: names})
-	for _, tombstone := range writeBatch(t, e, v, anchor, request{Records: set, Deleted: true, Values: names}) {
+	for i := range set[:1000] {
+		set[i].Sequence = 1
+	}
+	records = append(records, set[:1000]...)
+	for _, tombstone := range writeBatch(t, e, v, anchor, request{Records: set, Deleted: true, Values: names[1000:]}) {
 		tombstone.Sequence = 1
 		records = append(records, tombstone)
 	}
@@ -855,7 +865,7 @@ func TestBrowserPersonalRotationHasNoRecordCountCap(t *testing.T) {
 	if err != nil {
 		t.Fatal("rotation of a scope with 4097 record IDs refused:", err)
 	}
-	if replacement := out.(map[string]any)["records"].(recordReplacement); len(replacement.DocumentIDs) != 1 || replacement.DocumentIDs[0] != live.DocumentID {
-		t.Fatal("tombstones were carried over or the live record was lost")
+	if replacement := out.(map[string]any)["records"].(recordReplacement); len(replacement.DocumentIDs) != 1001 || len(replacement.Envelopes) != 1001 || replacement.DocumentIDs[0] != live.DocumentID {
+		t.Fatal("tombstones were carried over or a live record was lost")
 	}
 }

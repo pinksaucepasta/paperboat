@@ -27,7 +27,7 @@ func TestWindowsCRLStoreKeepsOneListPerRootAndRemovesOnlyItsOwn(t *testing.T) {
 	}
 	var roots []*x509.Certificate
 	for range 2 {
-		ca, err := splitdns.LoadOrCreateConstrainedCA(t.TempDir(), testBrowserDomain)
+		ca, err := splitdns.LoadOrCreateRoot(t.TempDir())
 		if err != nil {
 			t.Fatal(err)
 		}

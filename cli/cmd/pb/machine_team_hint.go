@@ -106,7 +106,7 @@ func resolveInOtherWorkspaces(ctx context.Context, client *api.Client, requested
 	}
 	found := make([]*match, len(page.items))
 	var asked errgroup.Group
-	asked.SetLimit(8)
+	asked.SetLimit(machinesAtOnce)
 	for i, workspace := range page.items {
 		if workspace.ID == client.Workspace() {
 			continue

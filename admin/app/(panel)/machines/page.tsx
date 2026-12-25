@@ -1,32 +1,58 @@
 "use client"
 
-import { useMemo } from "react"
+import { MachinesList } from "@/components/customers/machines"
 import { ListToolbar } from "@/components/list-toolbar"
-import { MachinesTable } from "@/components/machines-table"
 import { Page } from "@/components/page"
-import type { Data } from "@/lib/api"
-import { useCursorList } from "@/lib/paging"
-import { useUrlParam } from "@/lib/url-state"
+import { useUrlParam, useUrlSearch } from "@/lib/url-state"
 
 export default function MachinesPage() {
-  const [q, setQ] = useUrlParam("q")
+  const [typed, setQ, q] = useUrlSearch("q")
   const [state, setState] = useUrlParam("state")
   const [platform, setPlatform] = useUrlParam("platform")
-  const [stale, setStale] = useUrlParam("stale")
-  const filters = useMemo(() => ({ q, state, platform, stale }), [q, state, platform, stale])
-  const list = useCursorList<Data<"/v1/admin/machines">>("/v1/admin/machines", filters)
+  const [version, setVersion] = useUrlParam("version")
+  const [update, setUpdate] = useUrlParam("update")
+  const filters = { q, state, platform, version, update }
   return (
     <Page title="Machines">
       <div className="flex flex-col gap-3">
         <ListToolbar
-          search={{ label: "Search machines", placeholder: "Id, name or owner", value: q, onChange: setQ }}
+          search={{ value: typed, onChange: setQ, placeholder: "Search by machine or owner" }}
           filters={[
-            { label: "State", value: state, onChange: setState, options: [["online", "Online"], ["offline", "Offline"], ["pending", "Pending"], ["disconnected", "Disconnected"], ["revoked", "Revoked"]] },
-            { label: "Platform", value: platform, onChange: setPlatform, options: [["linux", "Linux"], ["darwin", "macOS"], ["windows", "Windows"]] },
-            { label: "Freshness", value: stale, onChange: setStale, options: [["false", "Recent"], ["true", "Stale"]] },
+            {
+              key: "state",
+              label: "State",
+              value: state || undefined,
+              onChange: (v) => setState(v ?? ""),
+              options: { online: "Online", offline: "Offline", removed: "Removed" },
+            },
+            {
+              key: "platform",
+              label: "System",
+              value: platform || undefined,
+              onChange: (v) => setPlatform(v ?? ""),
+              options: { linux: "Linux", darwin: "macOS", windows: "Windows" },
+            },
+            {
+              key: "update",
+              label: "Update",
+              value: update || undefined,
+              onChange: (v) => setUpdate(v ?? ""),
+              options: { failed: "Did not work" },
+            },
+            // Only offered from the Releases page, which links here with a version.
+            {
+              key: "version",
+              label: "Version",
+              value: version || undefined,
+              onChange: (v) => setVersion(v ?? ""),
+              options: {},
+            },
           ]}
         />
-        <MachinesTable list={list} empty="No machines match." />
+        <MachinesList
+          filters={filters}
+          empty={Object.values(filters).some(Boolean) ? "No machines match." : "No machines yet."}
+        />
       </div>
     </Page>
   )

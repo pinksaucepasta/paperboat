@@ -8,6 +8,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/dotenv"
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
 
@@ -36,6 +37,27 @@ func TestBrowserNamedVaultWrapsForARecipe(t *testing.T) {
 	}
 	if _, err := e.run(context.Background(), request{Action: "named-vault-recipe-wrap", Vault: v, Name: "canary-env", VaultWraps: wraps, RecipePublicKey: []byte{1}, TokenID: token.ID}); err == nil {
 		t.Fatal("a short public key was accepted")
+	}
+}
+
+// A recipe token made on the console's Recipes page, with the vault still locked, is one pb takes, and the public key it
+// answers is the one whose private half pb derives from the token. console/lib/wasm-boundary.test.ts checks the names.
+func TestBrowserMakesARecipeTokenPbAccepts(t *testing.T) {
+	e := &engine{}
+	for _, id := range []string{"", "abcdefghij"} {
+		out, err := e.run(t.Context(), request{Action: "recipe-token", TokenID: id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		made := out.(map[string]any)
+		token, err := recipe.ParseToken(made["token"].(string))
+		if err != nil || token.ID != made["id"] || id != "" && token.ID != id ||
+			!bytes.Equal(token.Auth(), made["auth"].([]byte)) || !hybridkem.IsPair(token.PrivateKey(), made["public_key"].([]byte)) {
+			t.Fatalf("token for id %q: %v", id, err)
+		}
+	}
+	if _, err := e.run(t.Context(), request{Action: "recipe-token", TokenID: "UPPER"}); err == nil {
+		t.Fatal("a bad token id was accepted")
 	}
 }
 

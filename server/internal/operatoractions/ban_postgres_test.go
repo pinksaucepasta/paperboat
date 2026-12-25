@@ -132,8 +132,11 @@ VALUES(sha256(convert_to($1,'UTF8')),$1,'machine_'||$1,'machine',1,1,decode(repe
 	if n := count(`SELECT count(*) FROM paperboat.ip_blocks WHERE reason=$1 AND revoked_at IS NULL AND cidr IN ('203.0.113.0/24','2001:db8:99::/48')`, "ban:"+x); n != 2 {
 		t.Fatalf("%d networks blocked, want 2", n)
 	}
-	if n := count(`SELECT count(*) FROM paperboat.audit_events WHERE event_type='operator.account_ban' AND resource_id=$1 AND metadata->>'subscriptions'='period_end'`, user); n != 1 {
+	if n := count(`SELECT count(*) FROM paperboat.audit_events WHERE event_type='user.banned' AND resource_id=$1 AND metadata->>'subscriptions'='period_end'`, user); n != 1 {
 		t.Fatalf("%d audit events", n)
+	}
+	if n := count(`SELECT count(*) FROM paperboat.audit_events WHERE event_type='team.banned' AND note=$3 AND reason IS NULL AND targets->0->>'id'=$4 AND activity_workspace_id IN ('team:'||$1,'team:'||$2)`, team, solo, "ban:"+x, user); n != 2 {
+		t.Fatalf("%d of the two teams' logs say that they were banned", n)
 	}
 
 	// A team deleted while its owner was banned does not keep a running ban once the owner is unbanned.
@@ -145,6 +148,9 @@ VALUES(sha256(convert_to($1,'UTF8')),$1,'machine_'||$1,'machine',1,1,decode(repe
 	}
 	if n := count(`SELECT count(*) FROM paperboat.bans WHERE subject_id IN ($1,$2,$3) AND lifted_at IS NULL`, user, team, solo); n != 0 {
 		t.Fatalf("%d bans still running", n)
+	}
+	if n := count(`SELECT count(*) FROM paperboat.audit_events WHERE event_type='team.unbanned' AND activity_workspace_id='team:'||$1`, team); n != 1 {
+		t.Fatalf("the team's log says %d times that its ban was lifted", n)
 	}
 	if n := count(`SELECT count(*) FROM paperboat.teams WHERE owner_account=$1 AND suspended AND deleted_at IS NULL`, user); n != 0 {
 		t.Fatalf("%d teams still suspended", n)
@@ -258,7 +264,7 @@ func TestIPBlockThroughReceipts(t *testing.T) {
 		t.Fatalf("lifting a lifted block: %v", err)
 	}
 	var events int
-	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type IN ('operator.ip_block_add','operator.ip_block_remove') AND resource_type='ip_block' AND resource_id IN ($1,$2)`, one.ResourceID, again.ResourceID).Scan(&events); err != nil || events != 3 {
+	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type IN ('ip.blocked','ip.unblocked') AND resource_type='ip_block' AND resource_id IN ($1,$2)`, one.ResourceID, again.ResourceID).Scan(&events); err != nil || events != 3 {
 		t.Fatalf("audit events %d %v", events, err)
 	}
 }

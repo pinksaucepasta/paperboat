@@ -5,9 +5,11 @@ import 'package:material_ui/material_ui.dart';
 import '../core/files_models.dart';
 import '../core/models.dart';
 import '../state/app_models.dart';
+import '../state/errors.dart';
 import '../state/machines_model.dart';
 import '../theme/space.dart';
 import '../widgets/device_icon.dart';
+import '../widgets/reason_card.dart';
 import '../widgets/search_field.dart';
 import '../widgets/sheets.dart';
 import '../widgets/status_dot.dart';
@@ -20,18 +22,51 @@ import 'machine_row.dart';
 /// How many machines it takes before the picker has a search box.
 const _searchAbove = 6;
 
+/// Chooses the machines and phones that get something: tags and the search narrow the list, "Add all" takes what is left
+/// of it, and what was chosen stays in sight above the one Send button. [phones] lists the account's other phones too;
+/// [chosen] is a machine chosen from the start. [from] is the machine that sends files of its own Inbox: it is no
+/// destination, and it takes them to a phone or an offline computer itself. [onSend] gets [keepers] for the chosen
+/// computers that take no files now.
+Future<void> showSendPicker(
+  BuildContext context, {
+  required String title,
+  required bool phones,
+  String? chosen,
+  String? from,
+  required void Function(
+    List<Machine> machines,
+    List<Phone> phones,
+    List<Keeper> keepers,
+  )
+  onSend,
+}) => showListSheet<void>(
+  context,
+  title: title,
+  initialSize: 0.9,
+  builder: (sheet, controller) => _Picker(
+    controller: controller,
+    files: true,
+    phones: phones,
+    selected: chosen,
+    from: from,
+    onSend: (machines, phones, keepers) {
+      Navigator.of(sheet).pop();
+      onSend(machines, phones, keepers);
+    },
+  ),
+);
+
 /// The one way to choose a machine: a sheet with the machines that can do it first ([files]: take files, otherwise open
 /// a terminal). One that cannot is greyed with a word why, and a tap on it says what to do. [onThisDevice] adds this
-/// device as the first row, [onPhone] the account's other phones after the machines; [selected] is the one in use now
-/// ('' = this device).
+/// device as the first row; [selected] is the one in use now ('' = this device). [only] leaves the others out.
 Future<void> showMachinePicker(
   BuildContext context, {
   required String title,
   required bool files,
   required void Function(Machine machine) onChosen,
   VoidCallback? onThisDevice,
-  void Function(Phone phone)? onPhone,
   String? selected,
+  bool Function(Machine machine)? only,
 }) => showListSheet<void>(
   context,
   title: title,
@@ -39,17 +74,12 @@ Future<void> showMachinePicker(
     controller: controller,
     files: files,
     selected: selected,
+    only: only,
     onThisDevice: onThisDevice == null
         ? null
         : () {
             Navigator.of(sheet).pop();
             onThisDevice();
-          },
-    onPhone: onPhone == null
-        ? null
-        : (p) {
-            Navigator.of(sheet).pop();
-            onPhone(p);
           },
     onChosen: (m) {
       Navigator.of(sheet).pop();
@@ -62,18 +92,31 @@ class _Picker extends StatefulWidget {
   const _Picker({
     required this.controller,
     required this.files,
-    required this.onChosen,
+    this.onChosen,
     this.onThisDevice,
-    this.onPhone,
     this.selected,
+    this.phones = false,
+    this.from,
+    this.only,
+    this.onSend,
   });
 
   final ScrollController controller;
   final bool files;
-  final void Function(Machine machine) onChosen;
+  final void Function(Machine machine)? onChosen;
   final VoidCallback? onThisDevice;
-  final void Function(Phone phone)? onPhone;
   final String? selected;
+  final bool phones;
+  final String? from;
+  final bool Function(Machine machine)? only;
+
+  /// Set when several can be chosen; else a tap on one is the choice.
+  final void Function(
+    List<Machine> machines,
+    List<Phone> phones,
+    List<Keeper> keepers,
+  )?
+  onSend;
 
   @override
   State<_Picker> createState() => _PickerState();
@@ -83,10 +126,20 @@ class _PickerState extends State<_Picker> {
   String _q = '';
   final _order = MachineOrder();
 
+  /// The tags that are on, and the ids that were chosen, in that order.
+  final _tags = <String>{};
+  final _chosen = <String>{};
+
+  void _toggle(Set<String> set, String value) => setState(() {
+    if (!set.remove(value)) set.add(value);
+    _asked.removeWhere((id) => !_keepers.containsKey(id)); // a failed question
+  });
+
   @override
   void initState() {
     super.initState();
-    if (widget.onPhone == null) return;
+    if (widget.onSend != null) _chosen.addAll([?widget.selected]);
+    if (!widget.phones) return;
     final files = AppScope.read(context).files;
     // Not while the tree is being built: the page behind the sheet listens too.
     WidgetsBinding.instance.addPostFrameCallback(
@@ -95,6 +148,31 @@ class _PickerState extends State<_Picker> {
   }
 
   bool _ready(Machine m) => widget.files ? m.filesReady : m.terminalReady;
+
+  /// [m] can be chosen: it is ready, or its files can wait for it.
+  bool _can(Machine m, bool canHold) =>
+      _ready(m) || (widget.onSend != null && m.canReceiveLater && canHold);
+
+  /// What keeps files for the chosen computers that take none now, by id; [_asked] are those it was asked for.
+  final _keepers = <String, Keeper>{};
+  final _asked = <String>{};
+  String? _keepersError;
+
+  Future<void> _askKeepers(List<String> ids) async {
+    try {
+      final keepers = await AppScope.read(context).files
+          .keepers(ids, carrierId: widget.from ?? '');
+      if (!mounted) return;
+      setState(() {
+        _keepersError = null;
+        for (final k in keepers) {
+          _keepers[k.id] = k;
+        }
+      });
+    } catch (e) {
+      if (mounted) setState(() => _keepersError = errorText(e));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -106,8 +184,8 @@ class _PickerState extends State<_Picker> {
       builder: (context, _) => _content(
         context,
         machines,
-        widget.onPhone == null ? const [] : models.files.phones,
-        widget.onPhone == null ? null : models.files.phonesError,
+        widget.phones ? models.files.phones : const [],
+        widget.phones ? models.files.phonesError : null,
       ),
     );
   }
@@ -121,28 +199,55 @@ class _PickerState extends State<_Picker> {
     final text = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
     final needle = _q.toLowerCase();
+    final others = [
+      for (final m in model.machines)
+        if (m.id != widget.from && (widget.only?.call(m) ?? true)) m,
+    ];
     final shown = [
-      for (final m in _order.of(model.machines, ready: _ready))
-        if (m.alias.toLowerCase().contains(needle)) m,
+      for (final m in _order.of(
+        others,
+        ready: _ready,
+        // Not whether something can keep the files: that changes meanwhile.
+        can: widget.onSend == null ? null : (m) => m.canReceiveLater,
+      ))
+        if (m.alias.toLowerCase().contains(needle) &&
+            _tags.every(m.tags.contains))
+          m,
     ];
     final shownPhones = [
       for (final p in phones)
-        if (p.name.toLowerCase().contains(needle)) p,
+        // A phone has no tags.
+        if (_tags.isEmpty && p.name.toLowerCase().contains(needle)) p,
     ];
-    // What is sent to a phone waits on one of the person's own machines until the phone collects it.
-    final canHold = model.machines.any((m) => m.filesReady && !m.shared);
+    // What is sent to a phone or an offline computer goes to one of the person's own machines first.
+    final canHold = widget.from != null || model.canHold;
     final note = shown.isNotEmpty || shownPhones.isNotEmpty
         ? null
         : needle.isNotEmpty
         ? 'No machines match “$_q”'
         : model.state == LoadState.loading
         ? 'Loading machines…'
+        : others.isNotEmpty
+        ? 'No machines have all these tags'
+        : widget.from != null
+        ? 'No other machines yet. Add one first.'
         : 'No machines yet. Add one first.';
+    final tags = widget.onSend == null
+        ? const <String>[]
+        : ({for (final m in others) ...m.tags, ..._tags}.toList()..sort());
+    final addable = widget.onSend == null
+        ? const <String>[]
+        : [
+            for (final m in shown)
+              if (_can(m, canHold) && !_chosen.contains(m.id)) m.id,
+            for (final p in shownPhones)
+              if (canHold && !_chosen.contains(p.id)) p.id,
+          ];
     final device = needle.isEmpty ? widget.onThisDevice : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (model.machines.length + phones.length > _searchAbove)
+        if (others.length + phones.length > _searchAbove)
           SearchField(
             hint: 'Search machines',
             onChanged: (v) => setState(() => _q = v.trim()),
@@ -152,6 +257,39 @@ class _PickerState extends State<_Picker> {
             controller: widget.controller,
             padding: Space.list(context),
             children: [
+              if (tags.isNotEmpty)
+                // One line however many there are: the machines stay in sight.
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: Space.x4),
+                  child: Row(
+                    spacing: Space.x2,
+                    children: [
+                      for (final tag in tags)
+                        FilterChip(
+                          label: Text(tag.replaceFirst('tag:', '')),
+                          selected: _tags.contains(tag),
+                          onSelected: (_) => _toggle(_tags, tag),
+                        ),
+                    ],
+                  ),
+                ),
+              if (addable.length > 1)
+                TapRow(
+                  onTap: () => setState(() => _chosen.addAll(addable)),
+                  child: Row(
+                    children: [
+                      Icon(Icons.add, color: cs.primary),
+                      const SizedBox(width: Space.x3),
+                      Expanded(
+                        child: Text(
+                          'Add all ${addable.length}',
+                          style: text.titleMedium?.copyWith(color: cs.primary),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               if (device != null)
                 TapRow(
                   onTap: device,
@@ -166,7 +304,7 @@ class _PickerState extends State<_Picker> {
                     ],
                   ),
                 ),
-              for (final m in shown) _row(context, m),
+              for (final m in shown) _row(context, m, canHold),
               for (final p in shownPhones) _phoneRow(context, p, canHold),
               for (final line in [?note, ?phonesError])
                 Padding(
@@ -181,9 +319,126 @@ class _PickerState extends State<_Picker> {
             ],
           ),
         ),
+        if (widget.onSend case final onSend?)
+          _sendBar(context, others, phones, onSend),
       ],
     );
   }
+
+  /// What was chosen, each to be taken out again, and Send. One that left the lists is not sent to.
+  Widget _sendBar(
+    BuildContext context,
+    List<Machine> machines,
+    List<Phone> phones,
+    void Function(
+      List<Machine> machines,
+      List<Phone> phones,
+      List<Keeper> keepers,
+    )
+    onSend,
+  ) {
+    final to = [for (final id in _chosen) ...machines.where((m) => m.id == id)];
+    final toPhones = [
+      for (final id in _chosen) ...phones.where((p) => p.id == id),
+    ];
+    final later = [
+      for (final m in to)
+        if (!m.filesReady) m,
+    ];
+    final ask = [
+      for (final m in later)
+        if (_asked.add(m.id)) m.id,
+    ];
+    if (ask.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => unawaited(_askKeepers(ask)),
+      );
+    }
+    final keepers = [for (final m in later) ?_keepers[m.id]];
+    final note = laterNote(later, keepers, _keepersError);
+    final ready =
+        keepers.length == later.length && keepers.every((k) => k.keeps);
+    final chosen = {
+      for (final m in to) m.id: m.alias,
+      for (final p in toPhones) p.id: p.name,
+    };
+    return Padding(
+      padding: EdgeInsets.only(
+        top: Space.x2,
+        bottom:
+            Space.x4 +
+            MediaQuery.paddingOf(context).bottom +
+            MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (note != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                Space.x4,
+                0,
+                Space.x4,
+                Space.x2,
+              ),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  note,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+          if (chosen.isNotEmpty)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: Space.x4),
+              child: Row(
+                spacing: Space.x2,
+                children: [
+                  for (final MapEntry(key: id, value: name) in chosen.entries)
+                    InputChip(
+                      label: Text(name),
+                      deleteButtonTooltipMessage: 'Remove $name',
+                      onDeleted: () => _toggle(_chosen, id),
+                    ),
+                ],
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Space.x4, Space.x2, Space.x4, 0),
+            child: FilledButton(
+              onPressed: chosen.isEmpty || !ready
+                  ? null
+                  : () => onSend(to, toPhones, keepers),
+              child: Text(
+                switch (chosen.length) {
+                  0 => 'Choose a machine',
+                  1 => 'Send to ${chosen.values.single}',
+                  final n => 'Send to $n machines',
+                },
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _check(BuildContext context, String id) => _chosen.contains(id)
+      ? Icon(
+          Icons.check_circle,
+          color: Theme.of(context).colorScheme.primary,
+          semanticLabel: 'Chosen',
+        )
+      : Icon(
+          Icons.radio_button_unchecked,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        );
 
   /// A closed phone can be sent files too; without a machine to hold them no phone can.
   Widget _phoneRow(BuildContext context, Phone p, bool canHold) {
@@ -192,11 +447,22 @@ class _PickerState extends State<_Picker> {
     final seen = p.lastSeenAt;
     final detail = !canHold
         ? 'Needs one of your machines online'
-        : p.online
+        : p.online || seen == null
         ? null
-        : 'Closed${seen == null ? '' : ' · last seen ${relativeTime(seen, DateTime.now())}'}';
+        : 'Last seen ${relativeTime(seen, DateTime.now())}';
     return TapRow(
-      onTap: canHold ? () => widget.onPhone!(p) : null,
+      onTap: canHold || _chosen.contains(p.id)
+          ? () => _toggle(_chosen, p.id)
+          : () => showReason(
+              context,
+              ReasonCard(
+                icon: Icons.cloud_off,
+                title: 'None of your machines is online',
+                fix:
+                    'Files for ${p.name} wait on one of your machines. '
+                    'Turn one on, then try again.',
+              ),
+            ),
       child: Row(
         children: [
           DeviceIcon('phone', color: cs.onSurfaceVariant),
@@ -219,7 +485,7 @@ class _PickerState extends State<_Picker> {
                       ),
                       const SizedBox(width: Space.x2),
                       Semantics(
-                        label: p.online ? 'Open' : 'Closed',
+                        label: p.online ? 'Connected' : 'Offline',
                         child: StatusDot(
                           on: p.online,
                           letters: DotLetters.mixed,
@@ -238,18 +504,24 @@ class _PickerState extends State<_Picker> {
               ],
             ),
           ),
+          if (canHold) _check(context, p.id),
         ],
       ),
     );
   }
 
-  Widget _row(BuildContext context, Machine m) {
+  Widget _row(BuildContext context, Machine m, bool canHold) {
     final cs = Theme.of(context).colorScheme;
-    final ready = _ready(m);
+    final can = _can(m, canHold);
     final why = widget.files ? m.filesWhy : m.terminalWhy;
+    final note = _ready(m)
+        ? null
+        : blockedWord(why) ?? machineStatus(m, DateTime.now());
     return TapRow(
-      onTap: ready
-          ? () => widget.onChosen(m)
+      onTap: can || _chosen.contains(m.id)
+          ? () => widget.onSend == null
+                ? widget.onChosen!(m)
+                : _toggle(_chosen, m.id)
           : () => showWhyBlocked(context, m, files: widget.files),
       child: Row(
         children: [
@@ -260,19 +532,20 @@ class _PickerState extends State<_Picker> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Opacity(
-                  opacity: ready ? 1 : 0.6,
+                  opacity: can ? 1 : 0.6,
                   child: MachineName(
                     m,
-                    letters: widget.onPhone == null
-                        ? DotLetters.small
-                        : DotLetters.mixed,
+                    letters: widget.phones
+                        ? DotLetters.mixed
+                        : DotLetters.small,
                   ),
                 ),
-                if (!ready)
+                // The dot after the name already says a bare Offline or Connected.
+                if (note != null && note != 'Offline' && note != 'Connected')
                   Text(
-                    blockedWord(why) ?? machineStatus(m, DateTime.now()),
+                    note,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: why == Blocked.offline
+                      color: why == Blocked.offline || can
                           ? cs.onSurfaceVariant
                           : cs.warning,
                     ),
@@ -280,10 +553,10 @@ class _PickerState extends State<_Picker> {
               ],
             ),
           ),
-          if (widget.selected == m.id)
+          if (widget.onSend == null && widget.selected == m.id)
             const Icon(Icons.check)
-          else if (!ready)
-            Icon(Icons.info_outline, size: 20, color: cs.onSurfaceVariant),
+          else if (widget.onSend != null && (can || _chosen.contains(m.id)))
+            _check(context, m.id),
         ],
       ),
     );

@@ -26,3 +26,13 @@ Future<void> openConsole(BuildContext context, [String path = '/']) async {
     showMessageOn(messenger, errorText(e));
   }
 }
+
+/// [machineId]'s Services page in the console, where services are set up, in the workspace the app shows.
+Future<void> openConsoleServices(BuildContext context, String machineId) {
+  final workspace = AppScope.of(context).workspace.current?.id;
+  return openConsole(
+    context,
+    '/machines/$machineId/services'
+    '${workspace == null ? '' : '?workspace=$workspace'}',
+  );
+}

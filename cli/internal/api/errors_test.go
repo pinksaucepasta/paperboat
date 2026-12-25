@@ -14,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 func TestStructuredAuthFailurePreservesStatusReferenceAndSafeRecovery(t *testing.T) {
@@ -113,7 +114,7 @@ func TestPublicAPICodePreservesKnownMeaningAndDropsUnknownPayload(t *testing.T) 
 }
 
 func TestOperationErrorOwnedProsePreservesRecoveryFields(t *testing.T) {
-	value := &PreviewTunnelAPIError{Code: "machine_offline", Message: "PRIVATE_VALUE", RepairAction: "inspect_operation", Outcome: "unchanged", Retryable: true, RequestID: "request_1", CorrelationID: "correlation_1"}
+	value := &tunnelv1.APIError{Code: "machine_offline", Message: "PRIVATE_VALUE", RepairAction: "inspect_operation", Outcome: "unchanged", Retryable: true, RequestID: "request_1", CorrelationID: "correlation_1"}
 	projectOperationError(value)
 	if value.Message != publicAPIMessages["machine_offline"] || value.RepairAction != "inspect_operation" || !value.Retryable || value.Outcome != "unchanged" || value.Code != "machine_offline" {
 		t.Fatalf("projection=%#v", value)
@@ -155,6 +156,7 @@ func TestUnreachableIsOnlyNoAnswerOrA503(t *testing.T) {
 	}{
 		"no answer":   {fmt.Errorf("descriptor: %w", &url.Error{Op: "Post", URL: "https://api.example.test", Err: errors.New("timeout")}), true},
 		"503":         {&APIError{Status: http.StatusServiceUnavailable}, true},
+		"maintenance": {&APIError{Status: http.StatusServiceUnavailable, Code: "maintenance"}, false},
 		"502":         {&APIError{Status: http.StatusBadGateway}, false},
 		"429":         {&APIError{Status: http.StatusTooManyRequests}, false},
 		"403 refusal": {&APIError{Status: http.StatusForbidden}, false},

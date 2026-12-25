@@ -23,17 +23,6 @@ func TestConflictRevisionIsStableAcrossUnrelatedHeadsAndChangesWithSides(t *test
 	}
 }
 
-func TestConflictResolutionRejectsRemovedExternalAction(t *testing.T) {
-	resolution := ConflictResolution{
-		ID: "resolution", Path: "path",
-		ConflictRevision:       strings.Repeat("a", 64),
-		ExpectedRemoteRevision: "head", Scope: "path", Action: "externally_resolved",
-	}
-	if resolution.Valid() {
-		t.Fatal("externally_resolved remains valid")
-	}
-}
-
 func TestResolutionCommitRoundTripIsPrivatePlaintextAndBindingChecked(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

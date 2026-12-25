@@ -20,7 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/spf13/cobra"
 )
 
@@ -51,7 +51,7 @@ func rowsWithPrefix(items []selector.Item, prefix string) []selector.Item {
 // Home starts with the way back to work: sessions that can be reached, then machines that are online.
 func TestHomeListsSessionsAndMachinesFirst(t *testing.T) {
 	rows := homeRows(t.Context(), testHomeView())
-	want := []string{"session:m_build:s1", "session:m_nas:s2", "machine:m_build", "machine:m_nas", "machine:m_here", "add-machine", "previews", "send"}
+	want := []string{"session:m_build:s1", "session:m_nas:s2", "machine:m_build", "machine:m_nas", "machine:m_here", "add-machine", "share", "send"}
 	if got := itemIDs(rows)[:len(want)]; !slices.Equal(got, want) {
 		t.Fatalf("home starts with %v, want %v", got, want)
 	}
@@ -212,10 +212,9 @@ func TestHomeRowsDoTheirMainJob(t *testing.T) {
 		selection selector.Result
 		want      []string
 	}{
-		{selector.Result{Item: selector.Item{ID: "machine:m_build"}}, []string{"connect m_build new"}},
+		{selector.Result{Item: selector.Item{ID: "machine:m_build"}}, nil}, // its menu opens
 		{selector.Result{Item: selector.Item{ID: "session:m_build:s1"}}, []string{"session attach m_build s1"}},
-		{selector.Result{Item: selector.Item{ID: "machine:m_nas"}}, nil},                      // offline: its menu opens
-		{selector.Result{Item: selector.Item{ID: "machine:m_build"}, Action: "actions"}, nil}, // Tab: its menu opens
+		{selector.Result{Item: selector.Item{ID: "machine:m_nas"}}, nil},
 		{selector.Result{Item: selector.Item{ID: "loading"}}, nil},
 	} {
 		script := &menuScript{t: t}
@@ -229,6 +228,21 @@ func TestHomeRowsDoTheirMainJob(t *testing.T) {
 		if wantMenu := test.want == nil && test.selection.Item.ID != "loading"; wantMenu != (len(script.titles) == 1) {
 			t.Errorf("%+v opened %q", test.selection, script.titles)
 		}
+	}
+}
+
+// The commands stay on the screen until the person leaves it, and Enter copies the one they picked.
+func TestAddMachineCopiesTheCommand(t *testing.T) {
+	script := &menuScript{t: t, steps: []menuStep{{pick: "curl one"}, {pick: "irm two"}}, output: func([]string) (string, error) {
+		return `{"data":{"expires_at":"2026-12-25T10:00:00Z","linux_macos_command":"curl one","windows_command":"irm two"}}`, nil
+	}}
+	command := script.command(t.Context())
+	if err := runHomeSelection(command, &homeData{command: command}, selector.Result{Item: addMachineItem}); !errors.Is(err, selector.ErrCanceled) {
+		t.Fatal(err)
+	}
+	assertRuns(t, script.runs, "machine add --json")
+	if !slices.Equal(script.copied, []string{"curl one", "irm two"}) || len(script.menus) != 3 {
+		t.Fatalf("copied %q in %d screens", script.copied, len(script.menus))
 	}
 }
 

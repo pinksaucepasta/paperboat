@@ -29,12 +29,12 @@ func TestInventoryQueryRejectsAmbiguousAndUnsupportedFilters(t *testing.T) {
 func TestCursorInventoryQueryPreservesCursorAndRejectsOffset(t *testing.T) {
 	for _, query := range []string{"cursor=a&cursor=b", "cursor=a&offset=0"} {
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest("GET", "/v1/previews?"+query, nil)
+		r := httptest.NewRequest("GET", "/v1/tunnels?"+query, nil)
 		if _, ok := readCursorInventoryQuery(w, r, nil); ok || w.Code != 400 {
 			t.Fatal("invalid cursor query accepted")
 		}
 	}
-	r := httptest.NewRequest("GET", "/v1/previews?cursor=signed&state=active", nil)
+	r := httptest.NewRequest("GET", "/v1/tunnels?cursor=signed&state=active", nil)
 	out, ok := readCursorInventoryQuery(httptest.NewRecorder(), r, []string{"active"})
 	if !ok || out.State != "active" || r.URL.Query().Get("cursor") != "signed" {
 		t.Fatal("cursor/filter lost")

@@ -31,6 +31,8 @@ func TestSetupShowsRecipeMachineExistsRefusal(t *testing.T) {
 	stateRoot := filepath.Join(root, "identity")
 	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", stateRoot)
 	t.Setenv("XDG_RUNTIME_DIR", root)
+	t.Setenv("HOME", root) // setup makes ~/Paperboat/Inbox
+	t.Setenv("USERPROFILE", root)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/machines/setup" {

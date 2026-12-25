@@ -1,12 +1,12 @@
 ## pb config customize
 
-Customize local shortcuts, command defaults, and TUI appearance
+Import, check or reset local shortcuts, command defaults and appearance
 
 ### Synopsis
 
-Customize local shortcuts, command defaults, themes, accent colors, keybindings,
-list density, home order and visibility, favorite actions, columns and preview panels.
-Changes stay in a draft until Save changes; leaving a changed draft offers discard.
+Local shortcuts, command defaults, themes, accent colors, keybindings,
+list density, home order and visibility, favorite actions, columns and tunnel panels.
+Edit them with pb config. In the editor, changes stay in a draft until Save changes; leaving a changed draft offers discard.
 Preferences are stored alongside the selected CLI config in a .preferences.json file.
 They are local only and are not synchronized to the account.
 
@@ -17,14 +17,14 @@ reserved. Explicit flags override configured defaults. Use explain to inspect an
 invocation without executing it. Use --no-customization to bypass preferences.
 
 Themes are terminal, dark, light and mono. Arrow keys, Enter, Escape and Ctrl+C stay
-available. Settings cannot be hidden. Preview URL, status, errors
+available. Settings cannot be hidden. Temporary tunnel URL, status, errors
 and controls remain visible even when optional panels are hidden.
 
 The editor validates changes and detects concurrent saves. Invalid preferences can
 be repaired with import or reset; these commands remain available without loading
-the invalid file. --json displays preferences without starting the editor.
+the invalid file.
 
-JSON output is supported with --json.
+With --json, this command group lists its available commands.
 
 ```
 pb config customize [flags]
@@ -33,7 +33,6 @@ pb config customize [flags]
 ### Examples
 
 ```
-  pb config customize
   pb config customize path
   pb config customize show --json
   pb config customize explain -- mac -- uptime
@@ -45,13 +44,13 @@ pb config customize [flags]
 
 ```
   -h, --help   help for customize
-      --json   print local preferences instead of opening the editor
 ```
 
 ### Options inherited from parent commands
 
 ```
       --config string      path to the CLI config file
+      --json               print machine-readable JSON
       --no-customization   ignore local shortcuts, command defaults, and TUI preferences
       --server string      paperboat-server base URL override
       --workspace string   resource workspace selector: personal or a team slug

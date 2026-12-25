@@ -4,19 +4,26 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"math/big"
 	"net"
+	"net/netip"
 	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/helper/internal/database"
+	"github.com/pinksaucepasta/paperboat/helper/internal/report"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
 // doctorDeps are the host and control-plane calls the checks make; tests replace them.
@@ -27,6 +34,15 @@ type doctorDeps struct {
 	listen func(nonce string) (port int, stop func(), err error)
 	// ingress is the control plane's verdict on the endpoint host, with a reason when it is not verified.
 	ingress func(ctx context.Context, host string) (containers.IngressState, error)
+	// ownServer: the control plane runs on this machine, so its probes never pass the provider's firewall.
+	ownServer bool
+}
+
+func (d doctorDeps) open(name string) string {
+	if d.ownServer {
+		return name + " is open on this machine"
+	}
+	return name + " is reachable from the control plane"
 }
 
 func doctor(ctx context.Context, args []string, out io.Writer) error {
@@ -41,11 +57,47 @@ func doctor(ctx context.Context, args []string, out io.Writer) error {
 	if os.Geteuid() != 0 && *dir == defaultState {
 		return elevated(ctx, append([]string{"doctor"}, args...), out)
 	}
+	server, node, db := containers.ServerInstalled(*dir), nodeInstalled(*dir), databaseIsOurs()
+	pages := containers.PagesInstalled(*dir)
+	m, _ := containers.LoadMachine(*dir) // none before this machine joined
+	watcher := slices.Contains(m.Parts, installation.Watcher)
+	if !server && !node && !db && !pages && !watcher {
+		return commandError("nothing of Paperboat is installed in " + *dir + "; run pbh to set this machine up, or paste the install command from the console")
+	}
+	found, err := componentContainers(*dir, "")
+	if err != nil && (server || db || pages) {
+		return err // a node alone with both turned off has no part to check
+	}
+	problems := checkParts(ctx, *dir, found, execCommander, database.Running, out)
+	if watcher && report.CannotTell(*dir) {
+		problems++
+		fmt.Fprintln(out, "FIX  "+report.NoMail)
+	}
+	broken := func() error {
+		if problems == 0 {
+			return nil
+		}
+		return commandError(fmt.Sprintf("%d problem(s) found; fix them and rerun pbh doctor", problems))
+	}
+	if c, err := containers.LoadServerConfig(*dir); server && err == nil {
+		problems += checkNames(ctx, c.Hosts(), pbhSetting(installation.Address), lookupHost, out)
+	}
+	if !node {
+		fmt.Fprintln(out, "This machine runs no relay or edge; public tunnel ports need no host setup.")
+		return broken()
+	}
 	c, err := selfhost.ReadConfig(*dir)
 	if err != nil {
-		return fmt.Errorf("%w: %w", commandError("no pbh installation found in "+*dir+"; run pbh install first"), err)
+		return withMessage("read the node's installation in "+*dir+" failed", err)
 	}
-	return runDoctor(ctx, c, doctorDeps{
+	running, err := selfhost.ComponentDirectories(*dir)
+	if err != nil {
+		return err
+	}
+	c.Components = slices.DeleteFunc(c.Components, func(component selfhost.Component) bool { // turned off in the console
+		return !slices.Contains(running, filepath.Join(*dir, component.Capability))
+	})
+	if err := runDoctor(ctx, c, doctorDeps{
 		run:   execCommander,
 		paths: defaultHostPaths(*dir),
 		probe: func(ctx context.Context, transport string, port int, nonce string) (containers.PortProbe, error) {
@@ -55,7 +107,67 @@ func doctor(ctx context.Context, args []string, out io.Writer) error {
 		ingress: func(ctx context.Context, host string) (containers.IngressState, error) {
 			return containers.CheckIngress(ctx, *dir, host)
 		},
-	}, out)
+		ownServer: server,
+	}, out); err != nil {
+		return err
+	}
+	return broken()
+}
+
+// checkParts says for each part on this machine whether it runs, and returns how many problems it found.
+func checkParts(ctx context.Context, dir string, found map[string]string, run commander, databaseRunning func(context.Context) bool, out io.Writer) (problems int) {
+	for _, name := range everyPart {
+		container, here := found[name]
+		if !here {
+			continue
+		}
+		up := false
+		if name == databasePart {
+			up = databaseRunning(ctx)
+		} else {
+			state, err := run(ctx, "docker", "inspect", "-f", "{{.State.Running}}", container)
+			up = err == nil && strings.TrimSpace(state) == "true"
+		}
+		if up {
+			fmt.Fprintf(out, "ok   the %s is running\n", name)
+			continue
+		}
+		problems++
+		fmt.Fprintf(out, "FIX  the %s is not running; run pbh logs %s, then pbh restart %s\n", name, name, name)
+	}
+	if status, err := containers.ReadServerStatus(dir); err == nil && (status.State == "failed" || status.State == "migrate_failed") {
+		problems++
+		fmt.Fprintf(out, "FIX  the server says %s: %s; run pbh logs server\n", status.State, status.Detail)
+	}
+	return problems
+}
+
+var lookupHost = net.DefaultResolver.LookupHost // tests replace it
+
+// checkNames says for each name of this machine whether its DNS record is there and leads here, and returns how many do not. address is
+// empty or a name when this machine's own is not known.
+func checkNames(ctx context.Context, hosts []string, address string, lookup func(context.Context, string) ([]string, error), out io.Writer) (problems int) {
+	own, ownErr := netip.ParseAddr(address)
+	for _, host := range hosts {
+		found, err := lookup(ctx, host)
+		here := slices.ContainsFunc(found, func(a string) bool {
+			ip, err := netip.ParseAddr(a)
+			return err == nil && ip.Unmap() == own.Unmap()
+		})
+		if missing := (*net.DNSError)(nil); errors.As(err, &missing) && missing.IsNotFound || err == nil && len(found) == 0 {
+			problems++
+			fmt.Fprintf(out, "FIX  %s has no DNS record. Paperboat makes it itself: pbh logs server says what your DNS company answers\n", host)
+		} else if err != nil {
+			problems++
+			fmt.Fprintf(out, "FIX  %s could not be looked up: %v\n", host, err)
+		} else if ownErr == nil && !here {
+			problems++
+			fmt.Fprintf(out, "FIX  %s leads to %s, not to this machine (%s). Paperboat never changes a record it did not make: delete that one at your DNS company\n", host, strings.Join(found, ", "), own)
+		} else {
+			fmt.Fprintf(out, "ok   %s leads to %s\n", host, strings.Join(found, ", "))
+		}
+	}
+	return problems
 }
 
 // runDoctor checks what an edge with public ports needs from its host and names the first thing missing.
@@ -89,11 +201,7 @@ func runDoctor(ctx context.Context, c selfhost.Config, d doctorDeps, out io.Writ
 		report(firewallRulePresent(ctx, d.run, kind, rules), "host firewall ("+kind+") lets "+rulesText(rules)+" in", "the "+kind+" host firewall does not allow "+rulesText(rules)+"; run pbh install as root to add the rule")
 	}
 	report(edgeGuardPresent(ctx, d.run), "per-address connection limits are on (nftables table "+edgeGuardTable+")", "per-address connection limits are off; install nftables and run pbh install as root")
-	nonceBytes := make([]byte, 24)
-	if _, err := rand.Read(nonceBytes); err != nil {
-		return err
-	}
-	nonce := base64.RawURLEncoding.EncodeToString(nonceBytes)
+	nonce := probeNonce()
 	port, stop, err := d.listen(nonce)
 	if err != nil {
 		return fmt.Errorf("%w: %w", commandError("could not open a test port in "+publicRange+" on this host"), err)
@@ -106,7 +214,7 @@ func runDoctor(ctx context.Context, c selfhost.Config, d doctorDeps, out io.Writ
 			report(false, "", "the control plane could not check "+name+" ("+shown(err)+"); check the node is claimed and the service runs, then rerun pbh doctor")
 			continue
 		}
-		report(result.Reachable, name+" is reachable from the control plane", reachabilityAdvice(name, result.Detail, rules))
+		report(result.Reachable, d.open(name), reachabilityAdvice(name, result.Detail, rules))
 	}
 	listeners(ctx, c, d, true, out, report)
 	state, err := d.ingress(ctx, c.EndpointHost)
@@ -114,6 +222,9 @@ func runDoctor(ctx context.Context, c selfhost.Config, d doctorDeps, out io.Writ
 		report(false, "", "could not read the endpoint host status from the control plane ("+shown(err)+"); check the node is claimed and the service runs, then rerun pbh doctor")
 	} else {
 		report(state.Verified, "the control plane verified "+c.EndpointHost+" reaches this node", ingressAdvice(c.EndpointHost, state.Reason))
+	}
+	if d.ownServer {
+		fmt.Fprintln(out, cloudFirewall(c))
 	}
 	if problems > 0 {
 		return commandError(fmt.Sprintf("%d problem(s) found; fix them and rerun pbh doctor", problems))
@@ -139,7 +250,7 @@ func listeners(ctx context.Context, c selfhost.Config, d doctorDeps, canProbe bo
 				report(false, "", "the control plane could not check "+name+" ("+shown(err)+"); check the node is claimed and the service runs, then rerun pbh doctor")
 				continue
 			}
-			report(result.Reachable, name+" is reachable from the control plane", nodePortAdvice(name, p.transport, p.port, component.Capability, result.Detail))
+			report(result.Reachable, d.open(name), nodePortAdvice(name, p.transport, p.port, component.Capability, result.Detail))
 		}
 	}
 }
@@ -218,14 +329,57 @@ func ingressAdvice(host, reason string) string {
 	prefix := "the control plane has not verified " + host + ": "
 	switch reason {
 	case "unresolved":
-		return prefix + "the name does not resolve; add an A/AAAA record for it that points at this server"
+		return prefix + "the name does not resolve; add an A/AAAA record for it that points at this node"
 	case "unreachable":
-		return prefix + "TCP 443 on it cannot be reached; point its DNS record at this server and open TCP 443 (host firewall and cloud security group)"
+		return prefix + "TCP 443 on it cannot be reached; point its DNS record at this node and open TCP 443 (host firewall and cloud security group)"
 	case "identity_mismatch":
-		return prefix + "the address answers, but not as this node; its DNS record points at another server, or a proxy or TLS terminator sits in front of port 443"
+		return prefix + "the address answers, but not as this node; its DNS record points at another machine, or a proxy or TLS terminator sits in front of port 443"
 	default:
 		return prefix + "this host reaches itself there, but the control plane has not checked yet; wait a minute, then rerun pbh doctor"
 	}
+}
+
+func probeNonce() string {
+	nonce := make([]byte, 24)
+	_, _ = rand.Read(nonce) // never fails
+	return base64.RawURLEncoding.EncodeToString(nonce)
+}
+
+// reportPorts does this host's part of the console's port check: what only it can see (its own firewall), and with tunnels a test
+// connection from outside to one free port of the range their ports are taken from.
+func reportPorts(ctx context.Context, dir string, node *containers.UpdateNode, tunnels bool) error {
+	c, err := selfhost.ReadConfig(dir)
+	if err != nil {
+		return err
+	}
+	var report containers.PortReport
+	for _, kind := range detectFirewalls(ctx, execCommander) {
+		if !firewallRulePresent(ctx, execCommander, kind, hostFirewallRules(c)) {
+			report.Firewall = kind
+			break
+		}
+	}
+	if tunnels {
+		nonce := probeNonce()
+		port, stop, err := listenTestPort(nonce)
+		if err != nil {
+			return err
+		}
+		defer stop()
+		for transport, state := range map[string]*string{"tcp": &report.TCPRange, "udp": &report.UDPRange} {
+			seen, err := containers.ProbePort(ctx, dir, transport, port, nonce)
+			switch {
+			case err != nil: // not looked at; the report still carries the rest
+				fmt.Fprintf(os.Stderr, "port check of %s %d failed: %s\n", transport, port, shown(err))
+			case seen.Reachable:
+				*state = "open"
+			case seen.Detail == "not_public": // Paperboat has not found the way in yet: nothing was looked at
+			default:
+				*state = "closed"
+			}
+		}
+	}
+	return node.ReportPorts(ctx, report)
 }
 
 // listenTestPort opens a listener on a free port in the public range over TCP and UDP. It answers

@@ -134,7 +134,7 @@ func TestRevocationRefreshIgnoresUnknownResponseFields(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			answer, err := service.fetch(context.Background(), nil, nil)
+			answer, err := service.fetch(context.Background(), nil, nil, nil)
 			got := answer.JTIs
 			if (err != nil) != test.wantErr || fmt.Sprint(got) != fmt.Sprint(test.want) {
 				t.Fatalf("jtis=%v err=%v, want %v wantErr=%v", got, err, test.want, test.wantErr)

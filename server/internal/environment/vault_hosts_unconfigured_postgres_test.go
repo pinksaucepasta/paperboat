@@ -1,7 +1,6 @@
 package environment
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 )
 
 func TestPostgresFreshHostBootstrapRequiresNeverConfiguredAccount(t *testing.T) {
@@ -52,12 +52,12 @@ func TestPostgresFreshHostBootstrapRequiresNeverConfiguredAccount(t *testing.T) 
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines (id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,configured_capabilities) VALUES ($1,$2,$3,'linux','amd64','/env-test','online','released',ARRAY['environment_injection']),($4,$5,$6,'linux','amd64','/env-test','online','released',ARRAY['environment_injection'])`, freshMachine, freshAccount, "env_"+suffix, markedMachine, markedAccount, "env_marked_"+suffix); err != nil {
 		t.Fatal(err)
 	}
-	service := NewService(store, nil, nil, "https://control.example")
+	service := NewService(store, "https://control.example")
 	request := VaultHostKeyRequest{
 		OperationID:            "fresh_host_" + suffix,
 		InstallationGeneration: 1,
 		HostKeyGeneration:      1,
-		HostPublic:             b64Vault(bytes.Repeat([]byte{19}, 32)),
+		HostPublic:             b64Vault(hybridkemtest.Public(19)),
 	}
 	if binding, err := service.RegisterVaultHostKey(ctx, freshAccount, freshMachine, request); err != nil || binding.HostPublic != request.HostPublic {
 		t.Fatalf("fresh encrypted recipient registration failed: %v", err)
@@ -104,19 +104,19 @@ func TestPostgresFreshHostBootstrapRequiresNeverConfiguredAccount(t *testing.T) 
 	}
 	assertContext(0)
 	recordID := strings.Repeat("1", 64)
-	mutate := func(revision, expected uint64, deleted bool) VaultRecordsPage {
+	mutate := func(revision, expected uint64, deleted bool) {
 		t.Helper()
-		page, err := service.PutVaultRecords(ctx, freshAccount, coordinate, VaultRecordsPut{OperationID: "empty_record_" + suffix + "_" + strings.Repeat("r", int(revision)), Records: []VaultRecordMutation{{ExpectedRevision: expected, Envelope: vaultRecordFixture(t, coordinate, freshAccount, recordID, revision, 1, deleted)}}})
+		_, err := service.PutVaultRecords(ctx, freshAccount, coordinate, VaultRecordsPut{OperationID: "empty_record_" + suffix + "_" + strings.Repeat("r", int(revision)), Records: []VaultRecordMutation{{ExpectedRevision: expected, Envelope: vaultRecordFixture(t, coordinate, freshAccount, recordID, revision, 1, deleted)}}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return page
 	}
 	mutate(1, 0, false)
 	if bundle := assertContext(1); bundle.Layers[0].State != "pending" || bundle.Layers[0].Envelope != "" {
 		t.Fatal("nonempty unpublished scope lost its pending delivery guard")
 	}
-	if page := mutate(2, 1, true); page.Sequence == 0 || len(page.Records) != 1 || !page.Records[0].Deleted {
+	mutate(2, 1, true)
+	if page, err := service.ListVaultRecords(ctx, freshAccount, coordinate, VaultRecordsQuery{Limit: 1}); err != nil || page.Sequence == 0 || len(page.Records) != 1 || !page.Records[0].Deleted {
 		t.Fatal("signed deletion did not retain its nonzero record history")
 	}
 	assertContext(0)
@@ -133,7 +133,7 @@ func TestPostgresFreshHostBootstrapRequiresNeverConfiguredAccount(t *testing.T) 
 		OperationID:            "marked_host_" + suffix,
 		InstallationGeneration: 1,
 		HostKeyGeneration:      1,
-		HostPublic:             b64Vault(bytes.Repeat([]byte{23}, 32)),
+		HostPublic:             b64Vault(hybridkemtest.Public(23)),
 	}
 	if _, err := service.RegisterVaultHostKey(ctx, markedAccount, markedMachine, markedRequest); err != nil {
 		t.Fatal(err)

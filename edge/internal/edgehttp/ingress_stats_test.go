@@ -15,7 +15,7 @@ func TestIngressStatsCountsDistinctRoutesAcrossCarriers(t *testing.T) {
 	defer registry.Close()
 	rule := replicaRule()
 	for _, name := range []string{"a", "b"} {
-		server, client := testEdgePreviewCarrierPair(t, replicaIdentity("host_"+name, "connector_"+name, "session_"+name, 3))
+		server, client := testEdgeLeaseCarrierPair(t, replicaIdentity("host_"+name, "connector_"+name, "session_"+name, 3))
 		defer server.Close()
 		defer client.Close()
 		if err := registry.AttachReplica(server, "key-"+name, "thumb-"+name, replicaState(rule, 3, "assignment_"+name, "zone_"+name, time.Millisecond, 2)); err != nil {

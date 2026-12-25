@@ -26,9 +26,9 @@ Files already delivered stay where they are.`,
   pb inbox set ~/Inbox
   pb inbox set /srv/incoming --json`},
 	"pb inbox reset": {
-		Long: `Restore the default receiving directory, ~/Paperboat/Inbox, for future files. Files already
-delivered stay where they are, and the account's team request policy is unchanged. Use
-pb inbox set to choose another directory.`,
+		Long: `Restore the default receiving directory for future files: Paperboat in your Downloads folder,
+~/Paperboat/Inbox on a Mac. Files already delivered stay where they are, and the account's
+team request policy is unchanged. Use pb inbox set to choose another directory.`,
 		Example: `
   pb inbox reset`},
 	"pb inbox requests": {
@@ -67,6 +67,29 @@ receipt email, leave it out to turn receipt email off.`,
   pb inbox policy
   pb inbox policy automatic
   pb inbox policy manual --receipt-email`},
+	"pb share": {
+		Long: `Make one web link to files and folders. Whoever has the link opens it in a browser, without
+Paperboat. A page, picture, PDF or text opens there and other files download; a folder, or several
+files (at most 100 in one link), shows as a list. A page runs no scripts. To share an app or a website, share its port with pb tunnel.
+
+The files are copied into this computer's Paperboat Inbox, which serves the link, so this computer has
+to stay on. With --on the files go to that machine of yours first and it serves the link, also while
+this computer is off. The link shows the copy: later changes to your files are not in it.
+
+It is public unless your workspace's policy sets another default (default_access). On the Free plan a
+public link is open only to you and the people you add, who sign in. --public, --private (only you)
+and --team (teammates you grant) choose for this one, and --allow adds people by email. The link ends
+after 24 hours, or sooner with --ttl.
+
+A link is a tunnel: pb tunnel list shows yours, pb tunnel delete stops one, and pb tunnel access
+changes who can open it. The files stay in the Inbox when the link ends.`,
+		Example: `
+  pb share report.pdf
+  pb share ./photos --on homelab
+  pb share report.pdf --allow ana@example.com --ttl 2h
+  pb share report.pdf data.csv ./photos --private --json
+  pb tunnel list
+  pb tunnel delete tunnel_abc123`},
 	"pb send": {
 		Long: `Send files or folders to a machine's Paperboat Inbox. Name the machine with --to. Without
 --to the command uses the saved default (pb send destination set) or, inside a terminal
@@ -79,20 +102,41 @@ the receiving OS cannot store is sent under a safe form (CON.txt becomes _CON.tx
 each. The destination must be enrolled, not revoked, and the policy must allow you
 files on it (pb policy explain). Sending to this computer copies into its own Inbox.
 
+Repeat --to to send to several machines. tag:<name> stands for every machine of the workspace with
+that tag, tag:<name>+<name> for the machines that have all of these tags, and all for every machine
+of the workspace; machines that take no files from you, phones and this computer are left out of
+them. Each machine gets the files once, however often it is named, as an ordinary send of its own:
+one that fails does not stop the others, each gets one line, and the command exits with an error
+when any failed. --json then lists every machine. In a terminal, more than 10 machines are only sent
+to after you confirm, or with --yes. A machine that is itself named "all" is reached by its ID.
+
 Your phones receive files too, by name or ID, from any machine of yours. A phone whose app is
 closed gets them when Paperboat is opened on it; the sending machine must be online then.
+
+Files for a computer that is offline, or whose Paperboat is starting, wait on this machine for up
+to 7 days, encrypted so that only that computer can open them, and arrive when it takes files again;
+this machine must be online and signed in to pb then. --hold-on names another machine to keep them. A team's policy file says
+which machines may (hold_files). pb send list shows what waits; pb send cancel takes it back.
+
+In a team that connected storage (pb team bucket), files for a teammate wait there encrypted instead,
+for up to 30 days, when their machine is offline or they have to approve them first; the command ends
+once the files are stored. Files that need no approval go straight to a machine that is online.
 
 Sends between your own machines need no approval. On a team that approves incoming files, the
 command waits for the recipient's decision (--no-wait asks and exits) and exits with an error
 if it is declined. The command succeeds only once the receiver has verified
 and recorded the files. --unlimited lifts the size limit by sending only directly between the
 two machines or through your own relay, and waits while neither is available; without it your
-account's transfer mode applies.`,
+account's transfer mode applies. A self-hosted server has no size limit.`,
 		Example: `
   pb send
   pb send report.pdf --to db
   pb send ./dist --to laptop
+  pb send app.tar --to tag:ci --to tag:web --to laptop
+  pb send app.tar --to tag:ci+web
+  pb send notes.txt --to all
   pb send notes.txt
+  pb send report.pdf --to laptop --hold-on homelab
   pb send big.iso --to db --unlimited`},
 	"pb send destination": {
 		Long: `Show the saved default machine for pb send, or with --session the destination saved for one
@@ -113,25 +157,28 @@ already made and files already received are unaffected; later sends need --to ag
 		Example: `
   pb send destination clear`},
 	"pb send list": {
-		Long: `List outgoing transfers to one machine. --on is required: name the machine the
-files were sent to. Filter with --q (file name or transfer ID), --state and --session; page
+		Long: `List your sends that wait for an offline machine, an approval or a phone that has not collected them, where they are kept and what
+they wait for. With --on, list the outgoing transfers to that machine instead. Filter those with --q (file name or transfer ID), --state and --session; page
 with --limit (default 50) and --offset. Use a listed transfer ID with status or cancel. For
 sends to this computer the history is read from the local Inbox.`,
 		Example: `
+  pb send list
   pb send list --on laptop
   pb send list --on laptop --state failed --json`},
 	"pb send status": {
-		Long: `Show one outgoing transfer: its delivery progress and receipt. --on is required: name the
-machine the files were sent to. Delivered to the receiver is not the same as verified by it;
+		Long: `Show what a waiting send, named by its ID in pb send list, waits for. With --on, the machine the files
+were sent to, show one outgoing transfer: its delivery progress and receipt. Delivered to the receiver is not the same as verified by it;
 only the receiver's verified receipt means done.`,
 		Example: `
+  pb send status request_abc
   pb send status transfer_abc --on laptop
   pb send status transfer_abc --on laptop --json`},
 	"pb send cancel": {
-		Long: `Cancel one outgoing transfer batch by its transfer ID. --on is required: name the machine
-the files were sent to. The command prints the batch's resulting state; files that were already
+		Long: `Take back a waiting send by its ID in pb send list: the kept copy is deleted. With --on, the machine the
+files were sent to, cancel one outgoing transfer batch by its transfer ID. The command prints the batch's resulting state; files that were already
 delivered are not deleted.`,
 		Example: `
+  pb send cancel request_abc
   pb send cancel transfer_abc --on laptop`},
 	"pb recordings": {
 		Long: `List, replay and export terminal recordings, and start or stop recording a session you are
@@ -142,13 +189,16 @@ decrypted on your computer with your unlocked ENV vault (pb env unlock).`,
 		Example: `
   pb recordings list
   pb recordings play rec_abc123 --speed 2
-  pb recordings export rec_abc123 -o session.cast`},
+  pb recordings export rec_abc123 -o session.cast
+  pb recordings share rec_abc123 --allow ana@example.test`},
 	"pb recordings list": {
 		Long: `List recordings you may replay, one per line: ID, machine, start time, length (or
-"recording" while it runs), kind (terminal or exec), trigger and state; a pb exec recording also
-shows the OS user, the exit code and the command line. The command line is sealed to the team
-recording key: it shows when your ENV vault is unlocked and holds that key, else "(locked)"
-(--json adds it as "command"). Team admins see all of a team's recordings;
+"recording" while it runs), kind (terminal or exec), trigger and state (with "shared" while a link
+opens it), then what it is called and
+what ran in it (a command line, or a terminal's title); a pb exec recording also shows the OS user
+and the exit code. Names and command lines are sealed to the recording key: they show when your ENV
+vault is unlocked and holds that key, else "(locked)" (--json adds them as "name" and "command").
+Team admins see all of a team's recordings;
 other members see the ones they may replay. --team defaults to the active workspace (in
 Personal, your own); --machine limits the list to one machine ID. The list stops at --limit
 unless you pass --all.`,
@@ -175,14 +225,36 @@ copy in the team bucket instead of asking the machine.`,
 		Example: `
   pb recordings export rec_abc123 -o session.cast
   pb recordings export rec_abc123 --archive > session.cast`},
+	"pb recordings share": {
+		Long: `Share one finished recording by link. --allow lets the people you name open it after they sign in
+with that email address; --public lets anyone who has the link open it, where the workspace's plan
+and policy (recording_sharing) allow that. The link works for 7 days unless --ttl says otherwise.
+
+Without --public, --allow, --remove or --ttl the command prints the link a shared recording already
+has. With them it changes who can open that link and until when: --allow and --remove add to and
+take from the list, and the link stays the same.
+
+The link opens this recording and nothing else of your account. The part after the # is its key:
+it is made on your computer with your unlocked ENV vault (pb env unlock) and Paperboat never sees
+it, so send the whole link. Viewers see everything shown in the recording and can keep a copy.`,
+		Example: `
+  pb recordings share rec_abc123 --allow ana@example.test
+  pb recordings share rec_abc123 --public --ttl 24h
+  pb recordings share rec_abc123`},
+	"pb recordings share stop": {
+		Long: `Stop sharing a recording. Its link stops opening at once, also for whoever is loading it now;
+sharing it again makes a new link. The recording itself stays, and people who already watched it
+may have kept a copy.`,
+		Example: `
+  pb recordings share stop rec_abc123`},
 	"pb recordings start": {
 		Long: `Start recording the terminal session that a pb connect on this computer is attached to.
 Everyone attached sees a REC mark while it records. The session ID is optional; name it when
 you are attached to more than one session.
 
-Only admins start recordings (on a personal machine, its owner). The machine needs a recording
-key (set up in the console under Terminals > Recordings) and a team also needs the Teams plan;
-a refusal says which condition is missing.`,
+You record your own machines on every plan; a team's machines need the Teams plan, and the team
+may let only its admins start. The first recording sets up its encryption key, and asks for a
+vault password if you have none. A refusal says why and what to do.`,
 		Example: `
   pb recordings start
   pb recordings start S123 --json`},
