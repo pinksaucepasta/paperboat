@@ -26,7 +26,7 @@ func (s *Service) RecordTerminalJoin(ctx context.Context, environment, machine s
 		return ErrTerminalJoinInvalid
 	}
 	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := teams.Lock(ctx, tx); err != nil {
+		if err := teams.LockReads(ctx, tx); err != nil {
 			return err
 		}
 		var actor, team, role string
@@ -53,6 +53,6 @@ AND a.terminal_team_generation=t.generation`, in.AccessSessionID, in.TerminalSes
 		if err != nil {
 			return err
 		}
-		return teams.AuditTx(ctx, tx, actor, team, "terminal_session_joined", in.AccessSessionID+":"+in.AttachmentID, map[string]any{"terminal_session_id": in.TerminalSessionID, "access_session_id": in.AccessSessionID, "attachment_id": in.AttachmentID, "role": role})
+		return teams.AuditTx(ctx, tx, actor, team, "terminal.joined", in.AccessSessionID+":"+in.AttachmentID, map[string]any{"terminal_session_id": in.TerminalSessionID, "access_session_id": in.AccessSessionID, "attachment_id": in.AttachmentID, "role": role})
 	})
 }

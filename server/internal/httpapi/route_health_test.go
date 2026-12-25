@@ -138,7 +138,7 @@ func TestRouteHealthMiddlewareKeysAndStreamExclusion(t *testing.T) {
 		_, _ = w.Write([]byte("ok"))
 	}
 	mux.HandleFunc("GET /v1/machines/{id}", wait)
-	mux.HandleFunc("GET /v1/previews/{preview_id}/events", wait)
+	mux.HandleFunc("GET /v1/tunnels/{tunnel_id}/events", wait)
 	mux.HandleFunc("POST /v1/machine-events/wait", wait)
 	mux.HandleFunc("GET /v1/socket", func(w http.ResponseWriter, _ *http.Request) {
 		conn, _, err := http.NewResponseController(w).Hijack()
@@ -150,7 +150,7 @@ func TestRouteHealthMiddlewareKeysAndStreamExclusion(t *testing.T) {
 		_, _ = conn.Write([]byte("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"))
 		_ = conn.Close()
 	})
-	mux.HandleFunc("/", notFound)
+	mux.HandleFunc("/", NotOnThisServer)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	done := make(chan struct{}, 1)
 	handler := accessLogWithHealth(logger, mux, health, timeout(time.Second, logger, matchedRoute(mux)))
@@ -179,7 +179,7 @@ func TestRouteHealthMiddlewareKeysAndStreamExclusion(t *testing.T) {
 	for i := range 12 {
 		id := string(rune('a' + i))
 		send("GET", "/v1/machines/machine_"+id, "")
-		send("GET", "/v1/previews/preview_"+id+"/events", "text/event-stream")
+		send("GET", "/v1/tunnels/tunnel_"+id+"/events", "text/event-stream")
 		send("POST", "/v1/machine-events/wait", "")
 		send("GET", "/v1/socket", "")
 		send("GET", "/nothing/"+id, "")

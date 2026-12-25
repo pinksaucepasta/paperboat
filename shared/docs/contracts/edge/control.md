@@ -6,7 +6,7 @@ forwarding, and byte counters. Messages are authenticated with the exact credent
 declared by their schema and use a unique operation ID.
 
 Route attachment requires an admitted live connector with matching environment, generation,
-edge node, route revision, and protocol. Preview host ownership is exclusive. Duplicate
+edge node, route revision, and protocol. Temporary tunnel host ownership is exclusive. Duplicate
 attachment is idempotent; another environment receives `route_conflict` without disclosing
 the owner. Stale detach cannot remove a newer route. Draining nodes accept no new assignment
 and retain existing streams until their deadline before explicit termination.
@@ -41,10 +41,10 @@ backpressure; retained billable reports are not silently discarded. Scoped epoch
 also rotate by seven-day window so pruning delivered counters cannot reset an
 existing server absolute-counter identity.
 
-Signed reports older than seven days receive a durable `expired_not_billed`
-receipt with observed bytes and zero billing debit, even if their payer mapping
-has expired. The counter still advances, preventing later cumulative reports
-from charging those bytes again. Exact retries return the original disposition.
+Signed reports older than seven days are answered `expired_not_billed` and
+debit nothing, even if their payer mapping has expired. The counter still
+advances, preventing later cumulative reports from charging those bytes again.
+A retry is not above the counter, so it is acknowledged and counts nothing.
 The producer removes a pending report only after the server acknowledgement;
 reconnection therefore drains expired reports and restores fresh reporting.
 An ordinary accepted report returns `accounted`. Usage never closes a stream: past

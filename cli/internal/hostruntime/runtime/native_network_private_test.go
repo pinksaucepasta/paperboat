@@ -25,18 +25,15 @@ func TestNativeNetworkPrivateAuthorizerUsesVerifiedAccessSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	authorize := nativeNetworkAuthorizer(factory)
-	for _, consumer := range []string{"private_http", "private_tcp"} {
+	for _, consumer := range []string{"private_tcp"} {
 		t.Run(consumer, func(t *testing.T) {
 			protocol, scheme, address := "tcp", "tcp", "127.0.0.1:22"
-			if consumer == "private_http" {
-				protocol, scheme, address = "http", "http", "127.0.0.1:3000"
-			}
-			binding := nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "tunnel", ResourceID: "tunnel_test", ResourceGeneration: 2, RouteID: "route_test", RouteGeneration: 3, TargetGeneration: 4, OwnerEndpointID: "machine_test", Protocol: protocol, TargetScheme: scheme, TargetAddress: address, ExpiresAt: now.Add(time.Minute)}
+			binding := fencedBinding(nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "machine_service", ResourceID: "tunnel_test", ResourceGeneration: 2, RouteID: "route_test", RouteGeneration: 3, TargetGeneration: 4, OwnerEndpointID: "machine_test", Protocol: protocol, TargetScheme: scheme, TargetAddress: address, ExpiresAt: now.Add(time.Minute)})
 			raw, err := json.Marshal(binding)
 			if err != nil {
 				t.Fatal(err)
 			}
-			claims := auth.Claims{Issuer: "https://control.test", Audience: "paperboat-machine", Subject: "user_test", JTI: "jti_test", IssuedAt: now.Add(-time.Minute).Unix(), ExpiresAt: now.Add(2 * time.Minute).Unix(), Scope: []string{"private:native"}, CredentialClass: "native_private", EnvironmentID: "env_test", AccountID: "account_test", MachineID: "machine_test", UserID: "user_test", CLIClientSessionID: "cli_test", AssignmentID: "access_test", OperationID: "operation_test", ResourceKind: binding.ResourceKind, ResourceID: binding.ResourceID, ExpectedGeneration: int64(binding.ResourceGeneration), RouteID: binding.RouteID, RouteGeneration: int64(binding.RouteGeneration), TargetGeneration: int64(binding.TargetGeneration), Protocol: protocol, TargetScheme: scheme, TargetAddress: address}
+			claims := auth.Claims{Issuer: "https://control.test", Audience: "paperboat-machine", Subject: "user_test", JTI: "jti_test", IssuedAt: now.Add(-time.Minute).Unix(), ExpiresAt: now.Add(2 * time.Minute).Unix(), Scope: []string{"private:native"}, CredentialClass: "native_private", EnvironmentID: "env_test", AccountID: "account_test", MachineID: "machine_test", UserID: binding.UserID, CLIClientSessionID: binding.CLIClientSessionID, AssignmentID: binding.AccessSessionID, OperationID: "operation_test", ResourceKind: binding.ResourceKind, ResourceID: binding.ResourceID, InstallationGeneration: binding.InstallationGeneration, BootID: binding.BootID, PolicyGeneration: binding.PolicyGeneration, AnnouncementGeneration: binding.AnnouncementGeneration, ExpectedGeneration: int64(binding.ResourceGeneration), RouteID: binding.RouteID, RouteGeneration: int64(binding.RouteGeneration), TargetGeneration: int64(binding.TargetGeneration), Protocol: protocol, TargetScheme: scheme, TargetAddress: address}
 			header, err := streamauth.NewNativePrivate("operation_test", consumer, "stream_test", signStaticCredential(t, private, "key-1", claims), now.Add(time.Minute), 1024, raw)
 			if err != nil {
 				t.Fatal(err)
@@ -46,7 +43,7 @@ func TestNativeNetworkPrivateAuthorizerUsesVerifiedAccessSession(t *testing.T) {
 			if err != nil || got != "access_test" {
 				t.Fatalf("resource=%q err=%v", got, err)
 			}
-			binding.TargetAddress = "127.0.0.1:9999"
+			binding.TargetAddress = "127.0.0.2:22" // same port, so only the signed claims refuse it
 			raw, _ = json.Marshal(binding)
 			header.Target = string(raw)
 			if got, err = authorize(context.Background(), header); err == nil || got != "" {

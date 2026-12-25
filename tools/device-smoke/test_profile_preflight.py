@@ -192,7 +192,7 @@ class SmokeShell(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             script = Path(directory) / 'smoke.sh'
             for name in ('snapshot_run.py', 'dev_targets.py', 'stage_fixtures.py', 'last_green.py', 'failure_triage.py',
-                         'preview_receipt.py', 'host_sessions.py'):
+                         'temporary_receipt.py', 'host_sessions.py'):
                 shutil.copyfile(HERE / name, Path(directory) / name)
             script.write_text(prefix + r'''
 IFS=, read -r -a TLIST <<<"$TARGETS"

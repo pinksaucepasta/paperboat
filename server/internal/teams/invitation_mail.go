@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/signinlinks"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 )
 
@@ -24,50 +25,76 @@ func (e *RetryAfterError) Error() string {
 
 // enqueueInvitation queues the invitation's mail. explicit is a resend the inviter asked for; a new
 // invitation skips the mail when the same address got one for this team within the dedup window.
-func (s *Service) enqueueInvitation(ctx context.Context, tx *db.Tx, id string, explicit bool) error {
-	if _, err := tx.Exec(ctx, `UPDATE team_invitations SET latest_mail_id=NULL,mail_requested_at=now() WHERE invitation_id=$1`, id); err != nil {
-		return err
+//
+// On a server with its own accounts the invitation is a one-time link; url is that link when no mail carries it.
+func (s *Service) enqueueInvitation(ctx context.Context, tx *db.Tx, id string, explicit bool) (url string, err error) {
+	if _, err = tx.Exec(ctx, `UPDATE team_invitations SET latest_mail_id=NULL,mail_requested_at=now() WHERE invitation_id=$1`, id); err != nil {
+		return "", err
 	}
 	// Keep only the latest confirmed acceptance and any live lease; obsolete
 	// requests must not grow an invitation's private mail history indefinitely.
-	if _, err := tx.Exec(ctx, `DELETE FROM transactional_mail_outbox o WHERE invitation_id=$1 AND (lease_until IS NULL OR lease_until<now()) AND mail_id IS DISTINCT FROM (SELECT mail_id FROM transactional_mail_outbox WHERE invitation_id=$1 AND accepted_at IS NOT NULL ORDER BY accepted_at DESC,mail_id DESC LIMIT 1)`, id); err != nil {
-		return err
+	if _, err = tx.Exec(ctx, `DELETE FROM transactional_mail_outbox o WHERE invitation_id=$1 AND (lease_until IS NULL OR lease_until<now()) AND mail_id IS DISTINCT FROM (SELECT mail_id FROM transactional_mail_outbox WHERE invitation_id=$1 AND accepted_at IS NOT NULL ORDER BY accepted_at DESC,mail_id DESC LIMIT 1)`, id); err != nil {
+		return "", err
 	}
-	if !s.mailEnabled {
-		return nil
+	if !s.mailEnabled && !s.links {
+		return "", nil
 	}
 	var address, name string
 	var expires time.Time
-	err := tx.QueryRow(ctx, `SELECT coalesce(i.recipient_email,CASE WHEN u.email_verified AND u.status='active' THEN u.primary_email END,''),coalesce(t.display_name,t.team_id),i.expires_at FROM team_invitations i JOIN teams t USING(team_id) LEFT JOIN users u ON u.id=i.recipient_account WHERE i.invitation_id=$1`, id).Scan(&address, &name, &expires)
+	err = tx.QueryRow(ctx, `SELECT coalesce(i.recipient_email,CASE WHEN u.email_verified AND u.status='active' THEN u.primary_email END,''),coalesce(t.display_name,t.team_id),i.expires_at FROM team_invitations i JOIN teams t USING(team_id) LEFT JOIN users u ON u.id=i.recipient_account WHERE i.invitation_id=$1`, id).Scan(&address, &name, &expires)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if address == "" {
-		return nil
+		return "", nil
 	}
-	if !explicit && s.mail.InvitationMailDedupSeconds > 0 {
+	if s.mailEnabled && !explicit && s.mail.InvitationMailDedupSeconds > 0 {
 		var recent bool
 		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_invitations p LEFT JOIN users u ON u.id=p.recipient_account
  WHERE p.team_id=(SELECT team_id FROM team_invitations WHERE invitation_id=$1) AND p.invitation_id<>$1 AND p.latest_mail_id IS NOT NULL
  AND p.mail_requested_at>now()-$3*interval '1 second' AND lower(coalesce(p.recipient_email,u.primary_email,''))=lower($2))`, id, address, s.mail.InvitationMailDedupSeconds).Scan(&recent); err != nil {
-			return err
+			return "", err
 		}
 		if recent {
-			return nil
+			return "", nil
 		}
 	}
+	url = strings.TrimRight(s.mail.ConsoleOrigin, "/") + "/team"
+	button := "Sign in to view your team invitation"
+	if s.links {
+		// Somebody whose account has this confirmed address finds the invitation in the console. Anybody else gets a link, which
+		// makes the account or, with its password, opens the one there is.
+		var known bool
+		var inviter string
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE status='active' AND email_verified AND paperboat.canonical_email_address(primary_email)=paperboat.canonical_email_address($2)),
+ (SELECT created_by FROM team_invitations WHERE invitation_id=$1)`, id, address).Scan(&known, &inviter); err != nil {
+			return "", err
+		}
+		if !known {
+			token, err := signinlinks.CreateTx(ctx, tx, signinlinks.Link{Kind: signinlinks.Invitation, Email: address, InvitationID: id, Mailed: s.mailEnabled, CreatedBy: inviter, ExpiresAt: expires})
+			if err != nil {
+				return "", err
+			}
+			url, button = signinlinks.URL(s.mail.ConsoleOrigin, token), "Accept the invitation"
+		}
+	}
+	if !s.mailEnabled {
+		return url, nil
+	}
 	mailID := "mail_" + uuid.NewString()
-	message := invitationMessage(s.mail, address, name, expires)
+	message := invitationMessage(s.mail, address, name, button, url, expires)
 	if err = transactionalmail.EnqueueTx(ctx, tx, mailID, &id, message); err != nil {
-		return err
+		return "", err
 	}
 	_, err = tx.Exec(ctx, `UPDATE team_invitations SET latest_mail_id=$2,mail_requested_at=now() WHERE invitation_id=$1`, id, mailID)
-	return err
+	return "", err
 }
 
 func (s *Service) ResendInvitation(ctx context.Context, account, team, id string, r AcceptRequest) (InvitationSummary, error) {
 	var receipt Invitation
+	var url string
 	err := s.inMembershipTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		url = ""
 		if err := LockTeam(ctx, tx, team); err != nil {
 			return err
 		}
@@ -82,6 +109,9 @@ func (s *Service) ResendInvitation(ctx context.Context, account, team, id string
 		m, ok := currentMember(t, account)
 		if !ok || t.Deleted || !Allowed(m.Role, PermissionMembersManage) {
 			return ErrForbidden
+		}
+		if err := SSOGuardTx(ctx, tx, team, account); err != nil {
+			return err
 		}
 		if t.Suspended {
 			return ErrSuspended
@@ -105,7 +135,7 @@ func (s *Service) ResendInvitation(ctx context.Context, account, team, id string
 		if done {
 			return nil
 		}
-		if wait > 0 {
+		if wait > 0 && (s.mailEnabled || !s.links) {
 			return &RetryAfterError{After: time.Duration(wait * float64(time.Second))}
 		}
 		// Expired invitations consume no seat. Capacity is checked before revival.
@@ -118,13 +148,13 @@ func (s *Service) ResendInvitation(ctx context.Context, account, team, id string
 		if err != nil {
 			return err
 		}
-		if err = s.enqueueInvitation(ctx, tx, id, true); err != nil {
+		if url, err = s.enqueueInvitation(ctx, tx, id, true); err != nil {
 			return err
 		}
 		if err = advance(ctx, tx, team); err != nil {
 			return err
 		}
-		if err = AuditTx(ctx, tx, account, team, "invitation_resent", r.OperationID, nil); err != nil {
+		if err = AuditTx(ctx, tx, account, team, "invitation.resent", r.OperationID, nil); err != nil {
 			return err
 		}
 		receipt = Invitation{InvitationID: id, TeamID: team}
@@ -133,14 +163,16 @@ func (s *Service) ResendInvitation(ctx context.Context, account, team, id string
 	if err != nil {
 		return InvitationSummary{}, err
 	}
-	return s.Invitation(ctx, account, id)
+	out, err := s.Invitation(ctx, account, id)
+	out.URL = url
+	return out, err
 }
 
-func invitationMessage(policy config.TransactionalMail, address, team string, expires time.Time) transactionalmail.Message {
+func invitationMessage(policy config.TransactionalMail, address, team, button, url string, expires time.Time) transactionalmail.Message {
 	return transactionalmail.Compose(policy, address, "Paperboat team invitation", transactionalmail.Content{
 		Heading:    "You are invited to join " + team + " on Paperboat",
 		Paragraphs: []string{"This invitation expires " + transactionalmail.Time(expires) + "."},
-		Button:     &transactionalmail.Button{Label: "Sign in to view your team invitation", URL: strings.TrimRight(policy.ConsoleOrigin, "/") + "/team"},
+		Button:     &transactionalmail.Button{Label: button, URL: url},
 		Why:        "You got this because a team admin invited this address.",
 	})
 }
@@ -164,8 +196,8 @@ func (s *Service) reinviteTx(ctx context.Context, tx *db.Tx, account, inviterRol
 	if err = tx.QueryRow(ctx, `UPDATE team_invitations SET expires_at=now()+$2*interval '1 second' WHERE invitation_id=$1 RETURNING expires_at`, id, s.mail.InvitationLifetimeSeconds).Scan(&out.ExpiresAt); err != nil {
 		return out, err
 	}
-	if send {
-		if err = s.enqueueInvitation(ctx, tx, id, true); err != nil {
+	if send || !s.mailEnabled {
+		if out.URL, err = s.enqueueInvitation(ctx, tx, id, true); err != nil {
 			return out, err
 		}
 	}
@@ -175,5 +207,5 @@ func (s *Service) reinviteTx(ctx context.Context, tx *db.Tx, account, inviterRol
 	if err = tx.QueryRow(ctx, `SELECT generation FROM teams WHERE team_id=$1`, out.TeamID).Scan(&out.Generation); err != nil {
 		return out, err
 	}
-	return out, AuditTx(ctx, tx, account, out.TeamID, "invitation_resent", r.OperationID, map[string]any{"recipient_account": out.AccountID})
+	return out, AuditTx(ctx, tx, account, out.TeamID, "invitation.resent", r.OperationID, map[string]any{"recipient_account": out.AccountID})
 }

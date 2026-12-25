@@ -23,11 +23,11 @@ func TestCarrierStaysOpenWhenItsAdmissionLeavesThePullAndServesAgainWhenItReturn
 	if err != nil {
 		t.Fatal(err)
 	}
-	routes, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: a.Binding.EdgeProcessEpoch})
+	routes, err := edgehttp.NewRuntimeRouteRegistry(edgehttp.RuntimeRouteRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: a.Binding.EdgeProcessEpoch})
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &RuntimeCarrierWorker{Source: source, Expected: expected, Routes: routes, Endpoints: endpointRegistry(t, a.Binding.EdgeProcessEpoch), Interval: 20 * time.Millisecond, Timeout: time.Second}
+	w := &RuntimeCarrierWorker{Source: source, Expected: expected, Routes: routes, Interval: 20 * time.Millisecond, Timeout: time.Second}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	if err = w.Start(ctx); err != nil {

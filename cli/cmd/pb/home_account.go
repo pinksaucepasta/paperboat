@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/prompt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/shared/prompt"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/spf13/cobra"
 )
 
@@ -37,15 +37,15 @@ func actionHomeAccount(command *cobra.Command) error {
 		case "status":
 			err = runHomeResult(command, []string{"auth", "status"})
 		case "login":
-			if err = executeInteractiveCommand(command, []string{"auth", "login"}); err != nil && only {
+			if err = executeInteractiveCommand(command, []string{"login"}); err != nil && only {
 				return err
 			}
 		case "change-account":
-			if err = executeInteractiveCommand(command, []string{"auth", "login", "--change-account"}); err == nil {
+			if err = executeInteractiveCommand(command, []string{"login", "--change-account"}); err == nil {
 				return selector.ErrInterrupted // home reopens for the new account
 			}
 		case "logout":
-			err = executeInteractiveCommand(command, []string{"auth", "logout"})
+			err = executeInteractiveCommand(command, []string{"logout"})
 		}
 		if err != nil && !interactiveCanceled(err) {
 			return err
@@ -85,10 +85,11 @@ func actionHomeConfig(command *cobra.Command) error {
 			if strings.TrimSpace(value) == "" {
 				cfg.ServerURL = ""
 			} else {
-				cfg.ServerURL, loadErr = config.NormalizeServerURL(value)
-				if loadErr != nil {
-					return loadErr
+				server, err := config.NormalizeServerURL(value)
+				if err != nil {
+					return err
 				}
+				cfg.SetServer(server)
 			}
 			if saveErr := cfg.Save(); saveErr != nil {
 				return saveErr

@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// The preferences 2026.11.16.2 wrote (testdata from that release's Save) load after an update.
+// The preferences 2026.11.16.2 wrote (testdata from that release's Save, with the one-tunnel names of 2026.12) load after an update.
 func TestLoadsPreferencesWrittenByPreviousRelease(t *testing.T) {
 	raw, err := os.ReadFile("testdata/2026.11.16.2-preferences.json")
 	if err != nil {

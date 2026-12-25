@@ -13,5 +13,9 @@
 # (+78149), go-github (+64257) and miekg/dns (+86305) bytes, i.e. features added since
 # the checkpoint (teams, billing, browser access, ENV, self-host, support reports,
 # object storage). Updating a size requires this attribution.
-linux	amd64	46678176
-linux	arm64	42205344
+# Reviewed 2026-12-24: the DNS package (shared/dnsrecords) brings the libdns modules of 81 DNS companies, so that a self-hosted
+# server can make its records at any of them; the user asked for all of them. linux/amd64 46678176 -> 84013216. The same server
+# with Cloudflare alone is 45785248 bytes, so the other 83 companies are 38227968 of it. No single one stands out: left out
+# alone, Mittwald saves 3832 KiB and Route 53 2592 KiB. linux/arm64 has the same cause.
+linux	amd64	84013216
+linux	arm64	75962000

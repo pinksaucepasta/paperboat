@@ -24,13 +24,14 @@ import { SendFilesButton, SendFilesDialog } from "@/components/files/file-dialog
 import { DropOverlay, usePageFileDrop } from "@/components/file-drop"
 import { ShareDialog, ShareFileButton } from "@/components/files/share-dialog"
 import { Transfers } from "@/components/files/transfers"
-import { ConfirmAction, ListToolbar, useListScope } from "@/components/list-toolbar"
+import { useListScope } from "@/components/list-scope"
+import { ConfirmAction, ListToolbar } from "@/components/list-toolbar"
 import { ListPager } from "@/components/list-pager"
 import { MachineChooser } from "@/components/machine-chooser"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { Time } from "@/components/time"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { TableRowsSkeleton } from "@/components/skeletons"
@@ -39,6 +40,7 @@ import { SectionHeading } from "@/components/section"
 import { errorToast } from "@/components/error-reference"
 import { usePageParam } from "@/lib/use-page-param"
 import { useShellState } from "@/lib/use-shell-state"
+import { ListHead, ListTable } from "@/components/list-table"
 
 const filesOf = (id: string) => `/files?machine=${encodeURIComponent(id)}`
 
@@ -107,7 +109,10 @@ function MachineInbox({ machineId }: { machineId: string }) {
     (machine && !machine.online) || (inbox.error instanceof ApiError && inbox.error.code === "machine_offline")
   const loading = !machine || (machine.online && inbox.isPending && !offline)
   const owner = { id: machineId, alias: machine?.alias ?? "" }
-  const lastRows = useLastCount(`files:${machineId}`, inbox.data ? Math.min(inbox.data.items?.length ?? 0, cursorPageSize) : undefined)
+  const lastRows = useLastCount(
+    `files:${machineId}`,
+    inbox.data ? Math.min(inbox.data.items?.length ?? 0, cursorPageSize) : undefined,
+  )
   const rows: Row[] = (inbox.data?.items ?? [])
     .filter((file) => !q || file.name.toLowerCase().includes(q))
     .map((file) => ({ file, machine: owner }))
@@ -162,7 +167,9 @@ function MachineInbox({ machineId }: { machineId: string }) {
             <FolderIcon />
           </EmptyMedia>
           <EmptyTitle>{machine?.alias ?? "This machine"} is offline</EmptyTitle>
-          <EmptyDescription>Its files are kept on the machine, so they show again when it’s back online.</EmptyDescription>
+          <EmptyDescription>
+            Its files are kept on the machine, so they show again when it’s back online.
+          </EmptyDescription>
         </EmptyHeader>
       </Empty>
     )
@@ -203,7 +210,7 @@ function MachineInbox({ machineId }: { machineId: string }) {
           </ListToolbar>
 
           {!(inbox.isError && !inbox.data) && (
-            <table className="w-full table-fixed text-sm">
+            <ListTable>
               <colgroup>
                 <col className="w-10" />
                 <col />
@@ -211,22 +218,20 @@ function MachineInbox({ machineId }: { machineId: string }) {
                 <col className="hidden w-[16%] sm:table-column" />
                 <col className="w-12" />
               </colgroup>
-              <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-                <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-                  <th>
-                    <Checkbox
-                      aria-label="Select all"
-                      checked={allSelected}
-                      disabled={!rows.length}
-                      onCheckedChange={(on) => toggle(shown.map(rowKey), on)}
-                    />
-                  </th>
-                  <th>Name</th>
-                  <th className="hidden text-right sm:table-cell">Size</th>
-                  <th className="hidden sm:table-cell">Received</th>
-                  <th className="w-12" aria-label="Actions" />
-                </tr>
-              </thead>
+              <ListHead>
+                <th>
+                  <Checkbox
+                    aria-label="Select all"
+                    checked={allSelected}
+                    disabled={!rows.length}
+                    onCheckedChange={(on) => toggle(shown.map(rowKey), on)}
+                  />
+                </th>
+                <th>Name</th>
+                <th className="hidden text-right sm:table-cell">Size</th>
+                <th className="hidden sm:table-cell">Received</th>
+                <th className="w-12" aria-label="Actions" />
+              </ListHead>
               <tbody className="divide-y divide-divider border-b border-divider">
                 {loading && !rows.length ? (
                   <TableRowsSkeleton
@@ -250,7 +255,7 @@ function MachineInbox({ machineId }: { machineId: string }) {
                   ))
                 )}
               </tbody>
-            </table>
+            </ListTable>
           )}
           <ListPager page={page} size={cursorPageSize} total={rows.length} go={pages.go} />
           {!loading && rows.length === 0 && q && (
@@ -274,7 +279,9 @@ function MachineInbox({ machineId }: { machineId: string }) {
         pending="Deleting…"
         mutation={{
           mutationFn: async () => {
-            await Promise.all(selectedRows.map((row) => deleteInboxFile(row.machine.id, workspace?.id ?? "personal", row.file.id)))
+            await Promise.all(
+              selectedRows.map((row) => deleteInboxFile(row.machine.id, workspace?.id ?? "personal", row.file.id)),
+            )
           },
           onSuccess: async () => {
             setSelected(new Set())
@@ -400,6 +407,7 @@ function Requests({ scope }: { scope?: string | null }) {
 
 function RequestRow({ request }: { request: InboxRequest }) {
   const destination = useMachine(request.destination_machine_id).data?.alias ?? "your machine"
+  const source = useMachine(request.source_machine_id).data?.alias ?? request.source_machine_name ?? "a teammate"
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
   const decide = useMutation({
@@ -415,7 +423,7 @@ function RequestRow({ request }: { request: InboxRequest }) {
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <RequestFileName request={request} />
         <span className="text-xs text-muted-foreground">
-          A teammate wants to send {formatBytes(request.total_bytes)} to {destination} · expires{" "}
+          From {source} to {destination} · {formatBytes(request.total_bytes)} · expires{" "}
           <Time iso={request.expires_at} relative />
         </span>
       </div>

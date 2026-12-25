@@ -2,7 +2,16 @@
 
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query"
 import { traceFrom, type ServerTrace } from "@/lib/error-reference"
-import { ApiError, checked, confirmSession, currentPage, idempotencyKey, send, type Data, type Schemas } from "@/lib/api"
+import {
+  ApiError,
+  checked,
+  confirmSession,
+  currentPage,
+  idempotencyKey,
+  send,
+  type Data,
+  type Schemas,
+} from "@/lib/api"
 import { keepWithinWorkspace, queryKeys } from "@/lib/query-keys"
 
 // Workspace policy and API tokens: types from the OpenAPI document; contract: shared/policy/README.md "HTTP API".
@@ -144,11 +153,9 @@ export const policyVersionsQuery = (workspace: string) =>
     queryKey: ["policy", workspace, "versions"],
     queryFn: async ({ pageParam, signal }) => {
       const query = new URLSearchParams({ limit: "50", ...(pageParam && { cursor: pageParam }) })
-      return call<Schemas["PolicyVersionsPage"]>(
-        "Loading the history",
-        `${ws(workspace)}/policy/versions?${query}`,
-        { signal },
-      )
+      return call<Schemas["PolicyVersionsPage"]>("Loading the history", `${ws(workspace)}/policy/versions?${query}`, {
+        signal,
+      })
     },
     initialPageParam: "",
     getNextPageParam: (page) => page.next_cursor || undefined,
@@ -179,7 +186,15 @@ export function restorePolicy(
 
 export function explainPolicy(
   workspace: string,
-  fields: { policy?: string; src?: string; dst?: string; action?: string; port?: number; api_token?: string; recipe?: string },
+  fields: {
+    policy?: string
+    src?: string
+    dst?: string
+    action?: string
+    port?: number
+    api_token?: string
+    recipe?: string
+  },
 ) {
   return call<Explanation>("Testing access", `${ws(workspace)}/policy/explain`, { method: "POST", json: fields })
 }
@@ -204,7 +219,12 @@ export const reachableMachines = (access: Schemas["PolicyAccess"][]) => [
 export function reachableTargets(access: Schemas["PolicyAccess"][]) {
   const rows = new Map<string, { action: string; ports?: string }[]>()
   for (const { target, action, ports } of access) {
-    const name = target === "env:team" ? "Team ENV" : target.replace(/^machine:/, "").replace(/^(service|preview|tunnel):/, (_, kind) => `${kind} `)
+    const name =
+      target === "env:team"
+        ? "Team ENV"
+        : target
+            .replace(/^machine:/, "")
+            .replace(/^(service|tunnel):/, (_, kind) => (kind === "service" ? "service " : "tunnel "))
     const actions = rows.get(name) ?? []
     if (!actions.some((entry) => entry.action === action)) actions.push({ action, ports })
     rows.set(name, actions)
@@ -220,7 +240,12 @@ export const apiTokensQuery = (workspace: string, state: "active" | "ended", q =
   infiniteQueryOptions({
     queryKey: queryKeys.apiTokens(workspace, state, q),
     queryFn: async ({ pageParam, signal }) => {
-      const query = new URLSearchParams({ limit: "50", state, ...(q && { q }), ...(pageParam && { cursor: pageParam }) })
+      const query = new URLSearchParams({
+        limit: "50",
+        state,
+        ...(q && { q }),
+        ...(pageParam && { cursor: pageParam }),
+      })
       return call<Data<"/v1/workspaces/{ws}/api-tokens">>(
         "Loading API tokens",
         `${ws(workspace)}/api-tokens?${query}`,
@@ -236,7 +261,7 @@ export const apiTokensQuery = (workspace: string, state: "active" | "ended", q =
 
 export function createApiToken(
   workspace: string,
-  fields: { name: string; expires_in_days: number; scope?: ScopeEntry[] },
+  fields: { name: string; expires_in_days: number; scope?: ScopeEntry[]; permissions?: Schemas["ApiTokenPermissions"] },
 ) {
   return call<Data<"/v1/workspaces/{ws}/api-tokens", "post">>("Creating the token", `${ws(workspace)}/api-tokens`, {
     method: "POST",
@@ -245,9 +270,13 @@ export function createApiToken(
 }
 
 export function revokeApiToken(workspace: string, id: string) {
-  return call<Data<"/v1/workspaces/{ws}/api-tokens/{id}", "delete">>("Revoking the token", `${ws(workspace)}/api-tokens/${encodeURIComponent(id)}`, {
-    method: "DELETE",
-  })
+  return call<Data<"/v1/workspaces/{ws}/api-tokens/{id}", "delete">>(
+    "Revoking the token",
+    `${ws(workspace)}/api-tokens/${encodeURIComponent(id)}`,
+    {
+      method: "DELETE",
+    },
+  )
 }
 
 /** Machine actions in the order the console lists them; `*` is all of them. */
@@ -256,7 +285,6 @@ export const machineActions = [
   "exec",
   "managed_ssh",
   "files",
-  "preview_manage",
   "tunnel_manage",
   "private_access",
   "inspect",
@@ -269,7 +297,6 @@ export const actionLabels: Record<string, string> = {
   exec: "Run commands",
   managed_ssh: "SSH, SCP and SFTP",
   files: "Files",
-  preview_manage: "Previews",
   tunnel_manage: "Tunnels",
   private_access: "Private access",
   inspect: "Inspect requests",
@@ -313,12 +340,10 @@ export type PolicyRule = {
   note?: string
 }
 
-export type DefaultAccess = Record<"previews" | "tunnels", "public" | "private" | "team">
-
 export type PolicyFile = {
   allow_private_access?: boolean
-  /** Who can open a new preview or tunnel when nobody chooses; what is unset is public. */
-  default_access?: Partial<DefaultAccess>
+  /** Whom a recording may be shared with by link; unset is anyone. */
+  recording_sharing?: "anyone" | "emails" | "off"
   groups?: Record<string, string[]>
   tags?: Record<string, string[]>
   rules?: PolicyRule[]
@@ -365,56 +390,17 @@ export function parsePolicy(text: string): PolicyFile | undefined {
   }
 }
 
-/** Where the file's top-level object and its `key` value start and end, skipping comments and strings. */
-function topLevel(text: string, key: string) {
-  let depth = 0
-  let object = -1
-  let value: [number, number] | undefined
-  let start = -1
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i]
-    if (c === '"') {
-      const from = i
-      for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === "\\") i++
-      if (depth === 1 && start < 0 && text.slice(from + 1, i) === key) start = from
-    } else if (c === "/" && text[i + 1] === "/") {
-      while (i < text.length && text[i] !== "\n") i++
-    } else if (c === "/" && text[i + 1] === "*") {
-      const end = text.indexOf("*/", i + 2)
-      i = end < 0 ? text.length : end + 1
-    } else if (c === "{" || c === "[") {
-      if (depth++ === 0) object = i
-    } else if (c === "}" || c === "]") {
-      if (--depth === 1 && start >= 0 && !value) value = [start, i + 1]
-    }
-  }
-  return { object, value }
+/** A policy's `user:<e-mail>` as the person's name: their e-mail when they have none, and beside it when two share the name. */
+export function personName({ user_names }: Pick<Policy["names"], "user_names">, user: string) {
+  const email = user.replace(/^user:/, "")
+  const name = user_names[email]
+  if (!name) return email
+  return Object.values(user_names).filter((other) => other === name).length > 1 ? `${name} (${email})` : name
 }
 
-/**
- * The file with this default access for new links, leaving the rest of its text and comments alone. Undefined when the
- * file does not parse, or would not say so afterwards.
- */
-export function setDefaultAccess(text: string, kind: keyof DefaultAccess, mode: DefaultAccess[typeof kind]) {
-  const file = parsePolicy(text)
-  if (!file) return undefined
-  const next = { ...file.default_access, [kind]: mode }
-  const entry = `"default_access": { ${Object.entries(next)
-    .map(([name, value]) => `"${name}": "${value}"`)
-    .join(", ")} }`
-  const { object, value } = topLevel(text, "default_access")
-  const out = value
-    ? text.slice(0, value[0]) + entry + text.slice(value[1])
-    : `${text.slice(0, object + 1)}\n  ${entry}${Object.keys(file).length ? "," : "\n"}${text.slice(object + 1)}`
-  return JSON.stringify(parsePolicy(out)?.default_access) === JSON.stringify(next) ? out : undefined
-}
-
-/** " by <who>" for the policy's last save; empty when the server saved it. */
-export function savedBy(policy: Policy) {
-  if (!policy.updated_by) return ""
-  const who = policy.updated_by.replace(/^user:/, "")
-  return ` by ${who}${policy.updated_with_api_token ? ` with API token ${policy.updated_with_api_token}` : ""}${policy.updated_with_recipe ? ` with recipe ${policy.updated_with_recipe}` : ""}`
-}
+/** Who made something (`user:<e-mail>`): "You" for your own, else their name. */
+export const madeBy = (user: string, name: string, me?: string) =>
+  user.replace(/^user:/, "").toLowerCase() === me?.toLowerCase() ? "You" : name || user.replace(/^user:/, "")
 
 /** Shown wherever the signed-in member may look but not change the policy. */
 export function readOnlyNote(policy: Policy) {

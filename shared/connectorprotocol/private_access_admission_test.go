@@ -17,8 +17,8 @@ func testAdmission(t *testing.T, now time.Time) PrivateAccessAdmission {
 	}
 	return PrivateAccessAdmission{
 		Schema: PrivateAccessSchema, Kind: PrivateAccessAdmissionKind, AccountID: "acct_1", MachineID: "machine_1", InstallationGeneration: 1,
-		AccessorPublicKey: base64.RawURLEncoding.EncodeToString(public), AccessorThumbprint: thumbprint, ResourceKind: "preview", ResourceID: "prv_1",
-		OperationID: "op_1", CarrierSessionID: "carrier_1", RouteID: "route_1", RouteGeneration: 1, SessionGeneration: 1, ProcessGeneration: 1,
+		AccessorPublicKey: base64.RawURLEncoding.EncodeToString(public), AccessorThumbprint: thumbprint, ResourceKind: "tunnel", ResourceID: "tun_1",
+		ConnectorID: "connector_1", TunnelName: "web", RouteName: "default", CarrierSessionID: "carrier_1", RouteID: "rte_1", RouteGeneration: 1, SessionGeneration: 1, ProcessGeneration: 1,
 		ConfigGeneration: 1, AssignmentGeneration: 1, AssignmentID: "assign_1", ConfigContentHash: "sha256:" + strings.Repeat("a", 64),
 		EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_001", Protocol: "http", Hostname: "app.example.test", MatchType: "exact",
 		EdgeEndpoints: []string{"h2://edge.example.test:25001", "h3://edge.example.test:25002"}, ExpiresAt: now.Add(time.Minute), TunnelID: "tun_1",
@@ -58,16 +58,16 @@ func TestPrivateAccessAdmissionValidate(t *testing.T) {
 		"two tunnels": func(a *PrivateAccessAdmission) {
 			a.EdgeEndpoints = append(a.EdgeEndpoints, tunneled.EdgeEndpoints[2], tunneled.EdgeEndpoints[2])
 		},
-		"tls endpoint":         func(a *PrivateAccessAdmission) { a.EdgeEndpoints[0] = "tls://edge.example.test:25001" },
-		"zero port":            func(a *PrivateAccessAdmission) { a.EdgeEndpoints[1] = "h3://edge.example.test:0" },
-		"preview no operation": func(a *PrivateAccessAdmission) { a.OperationID = "" },
-		"thumbprint mismatch":  func(a *PrivateAccessAdmission) { a.AccessorThumbprint = strings.Repeat("A", 43) },
-		"uppercase hash":       func(a *PrivateAccessAdmission) { a.ConfigContentHash = "sha256:" + strings.Repeat("A", 64) },
-		"expired":              func(a *PrivateAccessAdmission) { a.ExpiresAt = now },
-		"unknown match":        func(a *PrivateAccessAdmission) { a.MatchType = "recursive" },
-		"private tcp host":     func(a *PrivateAccessAdmission) { a.Protocol = "private_tcp" },
-		"tunnel no names":      func(a *PrivateAccessAdmission) { a.ResourceKind = "tunnel"; a.OperationID = ""; a.ConnectorID = "c_1" },
-		"unknown kind":         func(a *PrivateAccessAdmission) { a.ResourceKind = "other" },
+		"tls endpoint":        func(a *PrivateAccessAdmission) { a.EdgeEndpoints[0] = "tls://edge.example.test:25001" },
+		"zero port":           func(a *PrivateAccessAdmission) { a.EdgeEndpoints[1] = "h3://edge.example.test:0" },
+		"no connector":        func(a *PrivateAccessAdmission) { a.ConnectorID = "" },
+		"thumbprint mismatch": func(a *PrivateAccessAdmission) { a.AccessorThumbprint = strings.Repeat("A", 43) },
+		"uppercase hash":      func(a *PrivateAccessAdmission) { a.ConfigContentHash = "sha256:" + strings.Repeat("A", 64) },
+		"expired":             func(a *PrivateAccessAdmission) { a.ExpiresAt = now },
+		"unknown match":       func(a *PrivateAccessAdmission) { a.MatchType = "recursive" },
+		"private tcp host":    func(a *PrivateAccessAdmission) { a.Protocol = "private_tcp" },
+		"tunnel no names":     func(a *PrivateAccessAdmission) { a.TunnelName, a.RouteName = "", "" },
+		"unknown kind":        func(a *PrivateAccessAdmission) { a.ResourceKind = "terminal" },
 	} {
 		a := valid
 		a.EdgeEndpoints = append([]string(nil), valid.EdgeEndpoints...)
@@ -80,8 +80,8 @@ func TestPrivateAccessAdmissionValidate(t *testing.T) {
 
 func TestPrivateAccessRequestIdentifierFence(t *testing.T) {
 	r := PrivateAccessRequest{
-		AccountID: "acct_1", ResourceKind: "preview", ResourceID: "prv_1", RouteID: "route_1", Audience: "paperboat-preview-http", MachineID: "machine_1",
-		SessionID: "session_1", InstallationGeneration: 1, ExpiresAt: time.Now().Add(time.Minute), Nonce: "nonce_1", OperationID: "op_1",
+		AccountID: "acct_1", ResourceKind: "tunnel", ResourceID: "tun_1", RouteID: "tun_1", Audience: "paperboat-tunnel-http", MachineID: "machine_1",
+		SessionID: "session_1", InstallationGeneration: 1, ExpiresAt: time.Now().Add(time.Minute), Nonce: "nonce_1", ConnectorID: "connector_1",
 		CarrierSessionID: "carrier_1", RouteGeneration: 1, ProcessGeneration: 1, ConfigGeneration: 1, SessionGeneration: 1, AssignmentGeneration: 1,
 		EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_001", Protocol: "http", Method: "GET", Host: "app.example.test", Path: "/",
 		IdempotencyKey: "idem_1", RequestID: "req_1", CorrelationID: "cor_1",

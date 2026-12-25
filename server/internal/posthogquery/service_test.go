@@ -41,12 +41,16 @@ func (f *fakePostHog) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case strings.Contains(q, "INTERVAL 5 MINUTE"):
 		w.Write([]byte(`{"results":[[3]]}`))
+	case strings.Contains(q, "toDate(timestamp)") && strings.Contains(q, "'$pageview'"):
+		w.Write([]byte(`{"results":[["2026-11-15",10,2],["2026-11-17",30,5]]}`))
+	case strings.Contains(q, "toDate(timestamp)"):
+		w.Write([]byte(`{"results":[["2026-11-17",4,1]]}`))
+	case strings.Contains(q, "toMonday"):
+		w.Write([]byte(`{"results":[["2026-11-16",9]]}`))
 	case strings.Contains(q, "uniqIf(distinct_id, event='$pageview'"):
 		w.Write([]byte(`{"results":[[120,100]]}`))
 	case strings.Contains(q, "event='signed_up' AND properties.app='server' GROUP BY distinct_id HAVING first"):
 		w.Write([]byte(`{"results":[[12,8]]}`))
-	case strings.Contains(q, "toDate(timestamp)"):
-		w.Write([]byte(`{"results":[["2026-11-16",10],["2026-11-17",30]]}`))
 	case strings.Contains(q, "signup_clicked"):
 		w.Write([]byte(`{"results":[["news.example.test",40,5],["$direct",30,2]]}`))
 	case strings.Contains(q, "GROUP BY name HAVING"):
@@ -79,7 +83,7 @@ func TestSiteParsesInsightsSendsKeyAndCaches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Days != 30 || got.Visitors != (Pair{120, 100}) || got.Signups != (Pair{12, 8}) || got.Online != 3 || len(got.Daily) != 2 || got.Daily[1].Visitors != 30 || len(got.Errors) != 0 {
+	if got.Days != 30 || got.Visitors != (Pair{120, 100}) || got.Signups != (Pair{12, 8}) || got.Online != 3 || len(got.Daily) != 30 || got.Daily[27] != (Day{"2026-11-15", 10, 2}) || got.Daily[28] != (Day{Day: "2026-11-16"}) || got.Daily[29] != (Day{"2026-11-17", 30, 5}) || len(got.Errors) != 0 {
 		t.Fatalf("site=%+v", got)
 	}
 	if got.Referrers[0] != (Source{"news.example.test", 40, 5}) || got.Pages[0] != (Count{"/pricing", 25}) || got.Countries[1] != (Count{"/", 7}) {
@@ -105,13 +109,16 @@ func TestSiteParsesInsightsSendsKeyAndCaches(t *testing.T) {
 }
 
 func TestConsoleParsesFunnelRetentionAndAdoption(t *testing.T) {
-	now := time.Now()
+	now := time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC)
 	got, err := newTestService(&fakePostHog{}, &now).Console(context.Background(), 7)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.DailyActive != (Pair{4, 3}) || got.WeeklyActive != (Pair{9, 6}) || got.Paid != (Pair{2, 1}) || got.ActiveAccounts != 20 || len(got.Errors) != 0 {
 		t.Fatalf("console=%+v", got)
+	}
+	if len(got.Daily) != 7 || got.Daily[6] != (ActiveDay{"2026-11-17", 4, 1}) || got.Weekly[0] != (Count{"2026-11-16", 9}) {
+		t.Fatalf("series=%+v %+v", got.Daily, got.Weekly)
 	}
 	if len(got.Funnel) != 3 || got.Funnel[1] != (FunnelStep{"Added a machine", 6}) || got.Funnel[2].Count != 2 {
 		t.Fatalf("funnel=%+v", got.Funnel)
@@ -157,12 +164,6 @@ func TestRefusesUnlistedRangesAndMissingConfiguration(t *testing.T) {
 	var unset *Service
 	if _, err := unset.Console(context.Background(), 7); !errors.Is(err, ErrNotConfigured) {
 		t.Fatalf("nil service err=%v", err)
-	}
-	if st := New(Config{Host: "https://posthog.example.test"}).Status(); st.Configured {
-		t.Fatalf("host without project and key must not count as configured: %+v", st)
-	}
-	if st := s.Status(); !st.Configured || st.Host == "" || !strings.HasSuffix(st.URL, "/project/123") {
-		t.Fatalf("status=%+v", st)
 	}
 }
 

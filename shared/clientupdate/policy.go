@@ -14,4 +14,6 @@ type Policy struct {
 	MinimumVersion string     `json:"minimum_version"`
 	Reason         string     `json:"reason"`
 	EnforceAt      *time.Time `json:"enforce_at,omitempty"`
+	// ServerVersion is the version of pb this server names: its own. Empty when it is no release (a test build).
+	ServerVersion string `json:"server_version,omitempty"`
 }

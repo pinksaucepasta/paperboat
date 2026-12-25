@@ -107,6 +107,7 @@ type Coordinator struct {
 	lastRevision uint64
 	haveSnapshot bool
 	domain       atomic.Pointer[string] // the local access domain, as the machine guard reports it
+	private      privateDomain
 }
 
 // connectTimeout bounds connecting to the protected machine-name service and stopping the coordinator.
@@ -538,8 +539,16 @@ func (c *Coordinator) checkGuard(ctx context.Context) {
 	if client == nil {
 		return // no connection to lose: a failed reconcile is already retrying
 	}
-	_, err := client.Status(ctx) // bounded by the client; a shorter cut would close a connection that only waits its turn
-	if err == nil || ctx.Err() != nil {
+	status, err := client.Status(ctx) // bounded by the client; a shorter cut would close a connection that only waits its turn
+	if ctx.Err() != nil {
+		return
+	}
+	if err == nil {
+		c.mu.Lock()
+		if c.nameClient == client {
+			c.followPrivateDomainLocked(ctx, client, status)
+		}
+		c.mu.Unlock()
 		return
 	}
 	c.snapshotMu.Lock()
@@ -760,8 +769,12 @@ func (c *Coordinator) Stop() error {
 			for _, route := range draining {
 				causes = append(causes, route.close())
 			}
+			// The daemon is going: an open browser request ends now. Waiting for it held the next daemon, and with it
+			// every new private connection, back for the whole budget (5 s of the 7.5 s an update took them away).
+			now, cancelNow := context.WithCancel(shutdownCtx)
+			cancelNow()
 			for _, route := range webRoutes {
-				causes = append(causes, lifecycleCleanup(route.proxy.Stop(shutdownCtx)))
+				causes = append(causes, lifecycleCleanup(route.proxy.Stop(now)))
 			}
 			if server != nil {
 				server.Stop()

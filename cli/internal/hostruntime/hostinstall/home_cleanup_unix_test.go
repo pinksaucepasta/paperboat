@@ -14,23 +14,34 @@ import (
 	"testing"
 	"time"
 
+	"github.com/adrg/xdg"
 	documentation "github.com/pinksaucepasta/paperboat/cli/docs"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/agentskill"
 	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
+// useUserHome makes home the account's own, its Downloads included.
+func useUserHome(t *testing.T, home string) {
+	t.Cleanup(xdg.Reload) // first, so it runs last: after t.Setenv put the process's own HOME back
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	xdg.Reload()
+}
+
 func TestCleanUserHomeRemovesTheHookAndAnEmptyInbox(t *testing.T) {
 	home := shorttemp.Dir(t) // managedssh refuses a home below a group-writable folder (umask 0002 on CI)
-	t.Setenv("HOME", home)
+	useUserHome(t, home)
 	rc := filepath.Join(home, ".bashrc")
 	if err := os.WriteFile(rc, []byte("export KEEP=1\neval \"$(pb env hook bash)\" "+envhook.Marker+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(home, "Paperboat", "Inbox", "from-laptop"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(inbox.DefaultBelow(home), "from-laptop"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if folders, _, err := agentskill.Sync(home, true); err != nil || len(folders) != 1 {
@@ -45,7 +56,7 @@ func TestCleanUserHomeRemovesTheHookAndAnEmptyInbox(t *testing.T) {
 	if data, _ := os.ReadFile(rc); string(data) != "export KEEP=1\n" {
 		t.Fatalf("hook line not removed or other lines touched: %q", data)
 	}
-	if _, err := os.Lstat(filepath.Join(home, "Paperboat")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(inbox.DefaultBelow(home)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("empty Inbox kept: %v", err)
 	}
 }
@@ -124,8 +135,8 @@ func TestCleanUserHomeWithAnOpenSSHDirectory(t *testing.T) {
 
 func TestCleanUserHomeKeepsAnInboxWithFiles(t *testing.T) {
 	home := shorttemp.Dir(t) // managedssh refuses a home below a group-writable folder (umask 0002 on CI)
-	t.Setenv("HOME", home)
-	file := filepath.Join(home, "Paperboat", "Inbox", "report.pdf")
+	useUserHome(t, home)
+	file := filepath.Join(inbox.DefaultBelow(home), "report.pdf")
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		t.Fatal(err)
 	}

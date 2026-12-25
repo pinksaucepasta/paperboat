@@ -80,7 +80,7 @@ func (p *fakePeer) stage(name string) error {
 	return nil
 }
 
-func (p *fakePeer) preview(private bool) error {
+func (p *fakePeer) leased(private bool) error {
 	if p.revoked || private {
 		return errUnauthorized
 	}
@@ -128,11 +128,11 @@ func TestFakePeerVerticalContract(t *testing.T) {
 	if err := peer.stage("../secret.png"); !errors.Is(err, errInvalidPath) {
 		t.Fatalf("path traversal: %v", err)
 	}
-	if err := peer.preview(false); err != nil {
+	if err := peer.leased(false); err != nil {
 		t.Fatal(err)
 	}
-	if err := peer.preview(true); !errors.Is(err, errUnauthorized) {
-		t.Fatalf("private preview: %v", err)
+	if err := peer.leased(true); !errors.Is(err, errUnauthorized) {
+		t.Fatalf("private temporary tunnel: %v", err)
 	}
 	if err := peer.config(true, true, true); err != nil {
 		t.Fatal(err)

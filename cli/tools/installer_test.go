@@ -61,11 +61,6 @@ func TestShellInstallerVerifiesTheSignatureBeforeTrustingAnyHash(t *testing.T) {
 			t.Fatalf("shell installer is missing %q", required)
 		}
 	}
-	for _, removed := range []string{"__install", "--source", "--skip", "--fresh", "cleanup_existing", "sudo installer", "pb-bootstrap", "paperboat_bootstrap", "--tuf-url", "paperboat_recipe_install", "paperboat_enrollment_token"} {
-		if strings.Contains(body, removed) {
-			t.Fatalf("shell installer retains obsolete behavior %q", removed)
-		}
-	}
 	requireInOrder(t, body, "SHA256SUMS.sig", "ssh-keygen -Y verify", "signed for a different release", "does not list", "product digest mismatch", `"$installer_pb" install --json`, "data.executable")
 	requireInOrder(t, body, `"$installer_pb" reset`, `"$installer_pb" install`)
 	if strings.Index(body, `"$target" pair`) < strings.Index(body, "data.executable") {

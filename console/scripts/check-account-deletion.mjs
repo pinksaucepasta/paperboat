@@ -19,7 +19,10 @@ await page.getByText("Delete account…").click()
 await page.waitForURL(/\/account\/delete/)
 await page.waitForTimeout(5000)
 const text = (await page.locator("main main >> visible=true").first().innerText()).replace(/\s+/g, " ")
-pass("the page lists what is deleted", /What is deleted/.test(text) && /Machines/.test(text) && /Subscription/.test(text))
+pass(
+  "the page lists what is deleted",
+  /What is deleted/.test(text) && /Machines/.test(text) && /Subscription/.test(text),
+)
 const button = page.getByRole("button", { name: "Delete my account" })
 pass("the button is disabled until the email is typed", await button.isDisabled())
 await page.fill("#confirm-email", "someone-else@example.test")

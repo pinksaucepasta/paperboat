@@ -19,17 +19,14 @@ const hasAside = Astro.slots.has("aside")
 <section class="head">
   <div class:list={["wrap", "head-inner", { "head-split": hasAside }]}>
     <div class="head-text">
-      {eyebrow && (eyebrowHref ? <a class="eyebrow" href={eyebrowHref}>{eyebrow}</a> : <p class="eyebrow">{eyebrow}</p>)}
+      {eyebrow &&
+        (eyebrowHref ? <a class="eyebrow" href={eyebrowHref}>{eyebrow}</a> : <p class="eyebrow">{eyebrow}</p>)}
       <h1 class="h1">{title}</h1>
       <div class="lede head-lede"><slot /></div>
-      {
-        actions && (
-          <div class="head-actions">
-            <a class="button button-primary" href="#get-started">Get started free</a>
-            <a class="button button-quiet" href="/docs/">Read the docs</a>
-          </div>
-        )
-      }
+      {actions && <div class="head-actions">
+        <a class="button button-primary" href="#get-started">Get started free</a>
+        <a class="button button-quiet" href="/docs/">Read the docs</a>
+      </div>}
       <slot name="actions" />
     </div>
     {hasAside && <div class="head-aside"><slot name="aside" /></div>}

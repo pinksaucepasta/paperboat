@@ -20,6 +20,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 type capturedHelperMessageConnection struct {
@@ -55,6 +56,8 @@ type earlyOutputMessageConnection struct {
 	once          sync.Once
 	attachBinary  [][]byte
 	healthPayload json.RawMessage
+	answers       map[string]string         // by action, instead of the answer below; a "code" is an error
+	asked         map[string]map[string]any // the last request of each action, once answers is set
 }
 
 func newEarlyOutputMessageConnection() *earlyOutputMessageConnection {
@@ -122,6 +125,17 @@ func (c *earlyOutputMessageConnection) WriteMessage(_ context.Context, kind help
 			}{helperBinaryMessage, binaryFrame}
 		}
 		response.Payload = json.RawMessage(`{"result":{"stream_id":7,"attachment_lease":1,"attachment_id":"att_early","session":{"snapshot":{"generation":1}}}}`)
+	}
+	action, _ := payload["action"].(string)
+	if answer, ok := c.answers[action]; ok {
+		if c.asked == nil {
+			c.asked = map[string]map[string]any{}
+		}
+		c.asked[action] = payload
+		response.Payload = json.RawMessage(answer)
+		if strings.HasPrefix(answer, `{"code"`) {
+			response.Type = "error"
+		}
 	}
 	encoded, _ := json.Marshal(response)
 	c.reads <- struct {
@@ -837,9 +851,31 @@ func helperTestInputBody(t *testing.T, data []byte) []byte {
 
 // A newer host may add events a terminal client does not use (participants for browser viewers);
 // the client ignores them instead of ending the terminal with an invalid-event error.
+func TestHelperTerminalTellsWhatTheSessionShows(t *testing.T) {
+	conn := &helperTerminalConn{streamID: 7}
+	said := func(title string) {
+		payload, err := json.Marshal(map[string]any{"event": "participants", "session_id": "ses_1", "title": title, "started_in": "/home/a", "current_directory": "/home/a/api", "foreground_process": "vim"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if conn.handleEvent(helperFrame{Type: "event", Payload: payload}) {
+			t.Fatal("a title ended the terminal")
+		}
+	}
+	said("one\u202e\x07")
+	var heard []terminaldetails.Session
+	conn.ObserveDescription(func(s terminaldetails.Session) { heard = append(heard, s) })
+	said("one") // only the characters a machine may not send changed
+	said("two")
+	want := terminaldetails.Session{Title: "one", StartedIn: "/home/a", CurrentDirectory: "/home/a/api", ForegroundProcess: "vim"}
+	if len(heard) != 2 || heard[0] != want || heard[1].Title != "two" {
+		t.Fatalf("heard %+v", heard)
+	}
+}
+
 func TestHelperTerminalIgnoresEventsItDoesNotUse(t *testing.T) {
 	conn := &helperTerminalConn{streamID: 7}
-	finished := conn.handleEvent(helperFrame{Type: "event", Payload: json.RawMessage(`{"event":"participants","session_id":"ses_1","participants":[]}`)})
+	finished := conn.handleEvent(helperFrame{Type: "event", Payload: json.RawMessage(`{"event":"notice","session_id":"ses_1"}`)})
 	if finished {
 		t.Fatal("an unknown event ended the terminal")
 	}

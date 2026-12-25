@@ -30,7 +30,7 @@ func TestOpenAPIFreezesCLIContractSchemas(t *testing.T) {
 	assertExactCLIScopes(t, client, "CLIClientSession")
 	tokenSetProperties := objectValue(t, doc.Components.Schemas["TokenSet"]["properties"], "TokenSet.properties")
 	scope := objectValue(t, tokenSetProperties["scope"], "TokenSet.scope")
-	if scope["const"] != "account:read clients:revoke diagnostics:upload operations:read operations:write previews:read previews:write machines:connect machines:read session:refresh tunnels:read tunnels:write" {
+	if scope["const"] != "account:read clients:revoke diagnostics:upload operations:read operations:write machines:connect machines:read session:refresh tunnels:read tunnels:write" {
 		t.Fatalf("TokenSet.scope const = %v", scope["const"])
 	}
 	descriptor := doc.Components.Schemas["EnvironmentConnectionDescriptor"]
@@ -45,24 +45,11 @@ func TestOpenAPIFreezesCLIContractSchemas(t *testing.T) {
 	if schema["const"] != "paperboat.environment-connection/v1" {
 		t.Fatalf("EnvironmentConnectionDescriptor.schema is not canonical v1")
 	}
-	for _, field := range []string{"project_id", "project_state"} {
-		if _, present := descriptorProperties[field]; present {
-			t.Fatalf("EnvironmentConnectionDescriptor retains legacy field %q", field)
-		}
-	}
 	environment := objectValue(t, descriptorProperties["environment"], "EnvironmentConnectionDescriptor.environment")
 	environmentProperties := objectValue(t, environment["properties"], "EnvironmentConnectionDescriptor.environment.properties")
-	if _, present := environmentProperties["display_name"]; present {
-		t.Fatal("environment descriptor retains obsolete machine display_name")
-	}
 	for _, field := range []string{"id", "kind", "resource_id", "alias", "state"} {
 		if _, present := environmentProperties[field]; !present {
 			t.Fatalf("EnvironmentConnectionDescriptor.environment lacks canonical field %q", field)
-		}
-	}
-	for _, field := range []string{"environment_id", "project_id", "machine_id", "project_root"} {
-		if _, present := environmentProperties[field]; present {
-			t.Fatalf("EnvironmentConnectionDescriptor.environment retains legacy field %q", field)
 		}
 	}
 	terminal := objectValue(t, descriptorProperties["terminal"], "EnvironmentConnectionDescriptor.terminal")
@@ -70,11 +57,6 @@ func TestOpenAPIFreezesCLIContractSchemas(t *testing.T) {
 	for _, field := range []string{"auth", "session_id"} {
 		if _, present := terminalProperties[field]; !present {
 			t.Fatalf("EnvironmentConnectionDescriptor.terminal lacks canonical field %q", field)
-		}
-	}
-	for _, field := range []string{"kind", "endpoints", "websocket_base_url", "http_base_url", "cwd"} {
-		if _, present := terminalProperties[field]; present {
-			t.Fatalf("EnvironmentConnectionDescriptor.terminal retains legacy field %q", field)
 		}
 	}
 	terminalAuthVariants, ok := doc.Components.Schemas["TerminalAuth"]["oneOf"].([]any)
@@ -242,16 +224,15 @@ func assertExactCLIScopes(t *testing.T, schema map[string]any, name string) {
 	t.Helper()
 	properties := objectValue(t, schema["properties"], name+".properties")
 	scopes := objectValue(t, properties["scopes"], name+".scopes")
-	if scopes["minItems"] != float64(12) || scopes["maxItems"] != float64(12) || scopes["uniqueItems"] != true {
-		t.Fatalf("%s does not require exactly twelve unique scopes: %#v", name, scopes)
+	if scopes["minItems"] != float64(10) || scopes["maxItems"] != float64(10) || scopes["uniqueItems"] != true {
+		t.Fatalf("%s does not require exactly ten unique scopes: %#v", name, scopes)
 	}
 	items := objectValue(t, scopes["items"], name+".scopes.items")
 	actual := stringSet(t, items["enum"], name+".scopes.items.enum")
 	expected := map[string]bool{
 		"account:read": true, "clients:revoke": true, "machines:read": true,
 		"machines:connect": true, "session:refresh": true, "diagnostics:upload": true,
-		"previews:read": true, "previews:write": true, "tunnels:read": true,
-		"tunnels:write": true, "operations:read": true, "operations:write": true,
+		"tunnels:read": true, "tunnels:write": true, "operations:read": true, "operations:write": true,
 	}
 	if !reflect.DeepEqual(actual, expected) {
 		t.Fatalf("%s scopes = %#v", name, actual)

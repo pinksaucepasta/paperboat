@@ -48,28 +48,39 @@ type ScopeError struct{ Errors policy.Errors }
 
 func (e *ScopeError) Error() string { return "invalid api token scope: " + e.Errors.Error() }
 
-// Token is one stored token as the API shows it. CreatedBy is "user:<email>".
-type Token struct {
-	ID         string
-	AccountID  string
-	Workspace  workspace.Scope
-	Name       string
-	CreatedBy  string
-	CreatedAt  time.Time
-	ExpiresAt  time.Time
-	LastUsedAt *time.Time
-	RevokedAt  *time.Time
-	Scope      []policy.ScopeEntry
+// PermissionError is a permission list that failed validation, in words for the person.
+type PermissionError struct{ Reason string }
+
+func (e *PermissionError) Error() string {
+	return "The token permissions are not valid: " + e.Reason + "."
 }
 
-// Principal is an authenticated token: requests act as User in Workspace only. Scope nil
-// means the token is not narrowed.
+// Token is one stored token as the API shows it. CreatedBy is "user:<email>", CreatedByName what they are called.
+type Token struct {
+	ID            string
+	AccountID     string
+	Workspace     workspace.Scope
+	Name          string
+	CreatedBy     string
+	CreatedByName string
+	CreatedAt     time.Time
+	ExpiresAt     time.Time
+	LastUsedAt    *time.Time
+	RevokedAt     *time.Time
+	Scope         []policy.ScopeEntry
+	Permissions   auth.TokenPermissions
+}
+
+// Principal is an authenticated token: requests act as User in Workspace only. A Limited token may do only what its
+// Scope (machine actions) and Permissions (areas of the workspace) list; another may do what its person may.
 type Principal struct {
-	TokenID   string
-	Name      string
-	User      auth.User
-	Workspace workspace.Scope
-	Scope     []policy.ScopeEntry
+	TokenID     string
+	Name        string
+	User        auth.User
+	Workspace   workspace.Scope
+	Limited     bool
+	Scope       []policy.ScopeEntry
+	Permissions auth.TokenPermissions
 }
 
 type CreateInput struct {
@@ -77,6 +88,8 @@ type CreateInput struct {
 	// ExpiresInDays 0 takes the configured default.
 	ExpiresInDays int
 	Scope         json.RawMessage
+	// Permissions is {area: "read"|"change"}. With permissions and no scope the token has no machine actions.
+	Permissions json.RawMessage
 }
 
 type Service struct {
@@ -84,9 +97,13 @@ type Service struct {
 	audit  *audit.Writer
 	limits config.APITokens
 	// key encrypts a created token's secret for its Idempotency-Key retry window.
-	key string
-	now func() time.Time
+	key         string
+	now         func() time.Time
+	ownAccounts bool
 }
+
+// UseOwnAccounts has a token made only from where people may sign in (signinrules).
+func (s *Service) UseOwnAccounts() { s.ownAccounts = true }
 
 func New(store *db.DB, writer *audit.Writer, limits config.APITokens, encryptionKey string) *Service {
 	return &Service{db: store, audit: writer, limits: limits, key: encryptionKey, now: time.Now}

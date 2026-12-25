@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -158,44 +159,121 @@ type zeros struct{}
 
 func (zeros) Read(p []byte) (int, error) { clear(p); return len(p), nil }
 
-func TestSegmentStopsAtItsNextCheckpointWhenAnUpdateBegins(t *testing.T) {
+// An update runs two generations over one spool. A sender that reconnects to the new one while the old one still ends
+// the cut stream waits for it: one writer at a time, and the bytes the old one commits then stay in the file.
+func TestSegmentOfTheNextGenerationWaitsForTheLastOne(t *testing.T) {
 	shortCheckpoints(t)
-	service, durable, _ := newService(t)
+	old, durable, root := newService(t)
+	next, err := New(Config{Root: root, LocalMachineID: "machine_local", Store: durable, Now: old.config.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
 	data := patternData(5000)
-	created, err := service.Create(context.Background(), requestFor(data))
+	created, err := old.Create(context.Background(), requestFor(data))
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := created[0].ID
-	begun := make(chan error, 1)
+	cut := errors.New("connection reset")
+	ended := make(chan error, 1)
+	var wrote atomic.Bool
 	started := false
-	body := &watchedBody{data: data}
-	body.before = func(int) {
-		if started {
+	// 900 bytes arrived and none is committed when the next generation is asked to write from the same offset.
+	_, err = old.AppendSegment(context.Background(), id, 0, &watchedBody{data: data[:900], fail: cut, before: func(left int) {
+		if left != 0 || started {
 			return
 		}
 		started = true
-		go func() { begun <- service.BeginUpdate(context.Background(), "tx") }()
-		for !service.updating() {
-			time.Sleep(time.Millisecond)
+		go func() {
+			_, err := next.AppendSegment(context.Background(), id, 0, &watchedBody{data: data[:100], fail: cut, before: func(int) { wrote.Store(true) }})
+			ended <- err
+		}()
+		select {
+		case err := <-ended:
+			t.Errorf("the next generation did not wait: %v", err)
+			ended <- err
+		case <-time.After(100 * time.Millisecond):
 		}
+	}})
+	if err == nil {
+		t.Fatal("a cut stream succeeded")
 	}
-	if _, err := service.AppendSegment(context.Background(), id, 0, body); !hasCode(err, UpdateInProgress) {
-		t.Fatalf("err=%v", err)
+	if err := <-ended; !hasCode(err, OffsetConflict) || wrote.Load() {
+		t.Fatalf("the next generation: err=%v, wrote=%v; want an offset conflict before it reads", err, wrote.Load())
 	}
-	select {
-	case err := <-begun:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the update was never admitted")
+	offset := committed(t, durable, id)
+	if offset != 900 {
+		t.Fatalf("committed %d, want the 900 bytes the last generation got", offset)
 	}
-	if offset := committed(t, durable, id); offset != 1024 {
-		t.Fatalf("committed %d, want the first checkpoint", offset)
-	}
-	if err := service.EndUpdate("tx"); err != nil {
+	if _, err := next.AppendSegment(context.Background(), id, offset, bytes.NewReader(data[offset:])); err != nil {
 		t.Fatal(err)
+	}
+	if done, err := next.Complete(context.Background(), id); err != nil || done.State != "published" {
+		t.Fatalf("complete=%#v err=%v", done, err)
+	}
+}
+
+// The worker an update replaced still writes a file whose lease ran out: the next worker's cleanup leaves it alone.
+func TestCleanupOfTheNextGenerationLeavesAFileTheLastOneWrites(t *testing.T) {
+	old, durable, root := newService(t)
+	next, err := New(Config{Root: root, LocalMachineID: "machine_local", Store: durable, Now: func() time.Time { return old.config.Now().Add(Retention) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := patternData(500)
+	created, err := old.Create(context.Background(), requestFor(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := created[0].ID
+	cleaned := false
+	_, err = old.AppendSegment(context.Background(), id, 0, io.MultiReader(bytes.NewReader(data[:200]), readerFunc(func([]byte) (int, error) {
+		cleaned = true
+		if err := next.CleanupExpired(context.Background()); err != nil {
+			t.Errorf("cleanup: %v", err)
+		}
+		return 0, io.EOF
+	}), bytes.NewReader(data[200:])))
+	if err != nil || !cleaned {
+		t.Fatalf("append: %v, cleaned %v", err, cleaned)
+	}
+	if done, err := old.Complete(context.Background(), id); err != nil || done.State != "published" {
+		t.Fatalf("complete=%#v err=%v", done, err)
+	}
+}
+
+type readerFunc func([]byte) (int, error)
+
+func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
+
+// A stream that waits for its file holds no slot: with every slot but one waiting, an unrelated transfer still starts.
+func TestAWaitForTheLastGenerationHoldsNoSlot(t *testing.T) {
+	service, _, _ := newService(t)
+	created, err := service.Create(context.Background(), requestFor([]byte("x")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := openSpoolFile(service.partialPath(created[0].ID), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if locked, err := tryLockSpoolFile(file); err != nil || !locked {
+		t.Fatalf("lock: %v %v", locked, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	ended := make(chan error, 1)
+	go func() {
+		_, err := service.Append(ctx, created[0].ID, 0, bytes.NewReader([]byte("x")))
+		ended <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	if active := service.ActiveCount(); active != 0 {
+		t.Errorf("a waiting stream holds %d slot", active)
+	}
+	cancel()
+	if err := <-ended; !errors.Is(err, context.Canceled) {
+		t.Fatalf("append: %v", err)
 	}
 }
 

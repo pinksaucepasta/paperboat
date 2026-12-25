@@ -1,5 +1,5 @@
 [Unit]
-Description=Paperboat browser canary (the canary tunnel and a fresh preview in Chromium and WebKit through every edge)
+Description=Paperboat browser canary (the canary tunnel and a fresh temporary in Chromium and WebKit through every edge)
 
 [Service]
 Type=oneshot

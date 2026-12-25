@@ -22,10 +22,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
 const (
-	transactionTTL = 120 * time.Second
+	transactionTTL = 10 * time.Minute // a company's sign-in with a second factor, or a new account, takes minutes
 	handoffTTL     = 30 * time.Second
 	decisionTTL    = 10 * time.Second
 )
@@ -38,12 +39,11 @@ var (
 	// not open the resource, which exists. A name no resource owns is ErrNotAuthorized instead, so the edge
 	// answers "no access" only for a name that exists (user decision 2026-12-15: a name's existence is no
 	// secret, the console tells anyone who tries to create it) and "not found" only for one that does not.
-	ErrAccessDenied         = errors.New("browser access denied for this account")
-	ErrAlreadyRedeemed      = errors.New("browser access handoff already redeemed")
-	ErrCapacity             = errors.New("browser access capacity reached")
-	ErrAmbiguousTeamAccess  = errors.New("multiple teams authorize browser access; select a team")
-	ErrPolicyEdgeTransition = errors.New("viewer policy requires an edge route transition")
-	ErrPolicyWidening       = errors.New("viewer policy would widen native route access")
+	ErrAccessDenied        = errors.New("browser access denied for this account")
+	ErrAlreadyRedeemed     = errors.New("browser access handoff already redeemed")
+	ErrCapacity            = errors.New("browser access capacity reached")
+	ErrAmbiguousTeamAccess = errors.New("multiple teams authorize browser access; select a team")
+	ErrPolicyWidening      = errors.New("viewer policy would widen native route access")
 	// ErrPlanBrowserPublic refuses a public viewer policy on the Free plan: browser page loads need sign-in there.
 	ErrPlanBrowserPublic = errors.New("on the free plan, browser visitors must sign in")
 )
@@ -114,25 +114,12 @@ type Authorization struct {
 	IssuedAt               time.Time `json:"issued_at"`
 	ExpiresAt              time.Time `json:"expires_at"`
 	SessionExpiresAt       time.Time `json:"session_expires_at"`
-	// NavigationGated is a grant on a public route of the Free plan: it lets a browser page load through the edge's
-	// sign-in gate; the request then rides the route's public ingress decision.
+	// NavigationGated is a grant on a public route that is not open to anyone (the Free plan, or a list of people): it lets
+	// the request through the edge's gate; the request then rides the route's public ingress decision.
 	NavigationGated bool `json:"navigation_gated,omitempty"`
+	// AccessKey is a script's use of an access key: AccountID made the key, and is not the visitor.
+	AccessKey bool `json:"-"`
 }
-type MachineCredentialRequest struct {
-	AccountID    string        `json:"-"`
-	Host         string        `json:"host"`
-	ResourceKind string        `json:"resource_kind"`
-	ResourceID   string        `json:"resource_id"`
-	RouteID      string        `json:"route_id"`
-	Action       string        `json:"action"`
-	TTL          time.Duration `json:"-"`
-}
-type MachineCredentialResult struct {
-	CredentialID string    `json:"credential_id"`
-	Token        string    `json:"token"`
-	ExpiresAt    time.Time `json:"expires_at"`
-}
-
 type Service struct {
 	sessionPolicy        config.BrowserSessions
 	db                   *db.DB
@@ -208,11 +195,6 @@ const pendingBeginsPerResource = 4096
 // least recently used ones (Redeem).
 const maxBrowserSessionsPerAccount = 128
 
-// expiredSessionRetention keeps an expired browser session row this long after it lapsed before Cleanup deletes it:
-// well past decisionTTL, and a connector stream admitted on the session (AuthorizeGrant, which skips expiry) keeps
-// revalidating for this long after the session lapsed; after that its row is gone and the stream closes.
-const expiredSessionRetention = 24 * time.Hour
-
 func (s *Service) Begin(ctx context.Context, in BeginRequest) (BeginResult, error) {
 	host, err := validHost(in.Host)
 	if err != nil || !validReturn(in.ReturnPath) {
@@ -251,7 +233,7 @@ func (s *Service) Begin(ctx context.Context, in BeginRequest) (BeginResult, erro
 		if e := s.makeRoomForBegin(ctx, tx, now); e != nil {
 			return e
 		}
-		// The cap and its lock are per target resource: a sign-in burst at one tunnel or preview never refuses or
+		// The cap and its lock are per target resource: a sign-in burst at one tunnel never refuses or
 		// serializes Begins for any other.
 		if _, e := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('browser_begin:'||$1||':'||$2))`, target.kind, target.id); e != nil {
 			return e
@@ -292,12 +274,12 @@ func (s *Service) makeRoomForBegin(ctx context.Context, tx *db.Tx, now time.Time
 
 type authority struct {
 	kind, id, owner, mode, nativeMode, route string
-	// gated is a public preview or HTTP tunnel route whose page loads sign in: on the Free plan (planGated) or because
+	// gated is a public HTTP tunnel route whose page loads sign in: on the Free plan (planGated) or because
 	// its owner saved a list. Browser grants treat it as private; every other request passes at the edge.
 	gated, planGated            bool
 	machine                     string
 	ownerTeam                   string
-	previewOwnerSession         string
+	leaseOwnerSession           string
 	generation, routeGeneration int64
 	// accessGeneration fences browser sessions on a tunnel: it moves on access changes, not on ordinary edits.
 	accessGeneration           int64
@@ -358,7 +340,7 @@ func (s *Service) Issue(ctx context.Context, in IssueRequest) (IssueResult, erro
 		if kind == "machine_service_pending" {
 			a, err = resolveAuthority(ctx, tx, host, in.Principal.UserID, now, s.MachineServiceDomain)
 		} else {
-			a, err = resolveBrowserBound(ctx, tx, in.Principal.UserID, host, kind, resourceID, routeID, now)
+			a, err = resolveBound(ctx, tx, in.Principal.UserID, host, kind, resourceID, routeID, now)
 		}
 		if err == ErrNotAuthorized { // a joined storage error stays a storage error
 			end := minTime(now.Add(handoffTTL), sessionExpiry)
@@ -387,8 +369,13 @@ func (s *Service) Issue(ctx context.Context, in IssueRequest) (IssueResult, erro
 			// persisted as an authenticated principal's authority.
 			return ErrNotAuthorized
 		}
+		if team := a.ssoTeam(in.Principal.UserID); team != "" {
+			if err := teams.SSOGuardTx(ctx, tx, team, in.Principal.UserID); err != nil {
+				return err
+			}
+		}
 		end := minTime(now.Add(handoffTTL), sessionExpiry, a.expires)
-		result, err := tx.Exec(ctx, `UPDATE browser_access_transactions SET account_id=$2,resource_kind=$3,resource_id=$4,resource_generation=$5,preview_owner_session_id=$6,owner_account_id=$7,access_mode=$8,team_id=$9,team_generation=$10,membership_generation=$11,binding_generation=$12,grant_generation=$13,trusted_session_id=$14,trusted_session_version=$15,trusted_session_expires_at=$16,handoff_hash=$17,handoff_expires_at=$18,viewer_policy_generation=$19,issued_at=$20,route_id=$21,viewer_policy_team_id=$25,viewer_policy_team_generation=$26,viewer_policy_membership_generation=$27,viewer_policy_binding_generation=$28,denied=false WHERE transaction_id=$1 AND (issued_at IS NULL OR (redeemed_at IS NULL AND trusted_session_id=$14)) AND resource_kind=$22 AND resource_id=$23 AND route_id=$24`, in.TransactionID, in.Principal.UserID, a.kind, a.id, a.sessionGeneration(), nullString(a.previewOwnerSession), a.owner, a.mode, nullString(a.team), nullUint(a.td.TeamGeneration), nullUint(a.td.MembershipGeneration), nullUint(a.td.BindingGeneration), nullUint(a.td.GrantGeneration), in.Principal.ID, sessionVersion, sessionExpiry, hh[:], end, a.policyGeneration, now, a.route, kind, resourceID, routeID, nullString(a.policyTeam), nullInt64(a.policyTeamGeneration), nullInt64(a.policyMembershipGeneration), nullInt64(a.policyBindingGeneration))
+		result, err := tx.Exec(ctx, `UPDATE browser_access_transactions SET account_id=$2,resource_kind=$3,resource_id=$4,resource_generation=$5,owner_fingerprint=$6,owner_account_id=$7,access_mode=$8,team_id=$9,team_generation=$10,membership_generation=$11,binding_generation=$12,grant_generation=$13,trusted_session_id=$14,trusted_session_version=$15,trusted_session_expires_at=$16,handoff_hash=$17,handoff_expires_at=$18,viewer_policy_generation=$19,issued_at=$20,route_id=$21,viewer_policy_team_id=$25,viewer_policy_team_generation=$26,viewer_policy_membership_generation=$27,viewer_policy_binding_generation=$28,denied=false WHERE transaction_id=$1 AND (issued_at IS NULL OR (redeemed_at IS NULL AND trusted_session_id=$14)) AND resource_kind=$22 AND resource_id=$23 AND route_id=$24`, in.TransactionID, in.Principal.UserID, a.kind, a.id, a.sessionGeneration(), nullString(a.leaseOwnerSession), a.owner, a.mode, nullString(a.team), nullUint(a.td.TeamGeneration), nullUint(a.td.MembershipGeneration), nullUint(a.td.BindingGeneration), nullUint(a.td.GrantGeneration), in.Principal.ID, sessionVersion, sessionExpiry, hh[:], end, a.policyGeneration, now, a.route, kind, resourceID, routeID, nullString(a.policyTeam), nullInt64(a.policyTeamGeneration), nullInt64(a.policyMembershipGeneration), nullInt64(a.policyBindingGeneration))
 		if err != nil {
 			return err
 		}
@@ -428,7 +415,7 @@ func (s *Service) Redeem(ctx context.Context, in RedeemRequest) (RedeemResult, e
 			return redeemDenied(ctx, tx, in.TransactionID, host, sh, hh, now)
 		}
 		var storedHost, returnPath, account, kind, id, routeID, owner, mode, sessionID string
-		var previewOwner *string
+		var leaseOwner *string
 		var policyTeam *string
 		var gen, sessionVersion int64
 		var policyGeneration *int64
@@ -437,7 +424,7 @@ func (s *Service) Redeem(ctx context.Context, in RedeemRequest) (RedeemResult, e
 		var policyTeamGeneration, policyMembershipGeneration, policyBindingGeneration *int64
 		var txExp, handExp, authExp time.Time
 		var redeemed *time.Time
-		err := tx.QueryRow(ctx, `SELECT state_hash,handoff_hash,hostname,return_path,account_id,resource_kind,resource_id,resource_generation,route_id,viewer_policy_generation,preview_owner_session_id,owner_account_id,access_mode,team_id,team_generation,membership_generation,binding_generation,grant_generation,trusted_session_id,trusted_session_version,trusted_session_expires_at,expires_at,handoff_expires_at,redeemed_at,viewer_policy_team_id,viewer_policy_team_generation,viewer_policy_membership_generation,viewer_policy_binding_generation FROM browser_access_transactions WHERE transaction_id=$1 FOR UPDATE`, in.TransactionID).Scan(&stateRaw, &handoffRaw, &storedHost, &returnPath, &account, &kind, &id, &gen, &routeID, &policyGeneration, &previewOwner, &owner, &mode, &teamID, &tg, &mg, &bg, &gg, &sessionID, &sessionVersion, &authExp, &txExp, &handExp, &redeemed, &policyTeam, &policyTeamGeneration, &policyMembershipGeneration, &policyBindingGeneration)
+		err := tx.QueryRow(ctx, `SELECT state_hash,handoff_hash,hostname,return_path,account_id,resource_kind,resource_id,resource_generation,route_id,viewer_policy_generation,owner_fingerprint,owner_account_id,access_mode,team_id,team_generation,membership_generation,binding_generation,grant_generation,trusted_session_id,trusted_session_version,trusted_session_expires_at,expires_at,handoff_expires_at,redeemed_at,viewer_policy_team_id,viewer_policy_team_generation,viewer_policy_membership_generation,viewer_policy_binding_generation FROM browser_access_transactions WHERE transaction_id=$1 FOR UPDATE`, in.TransactionID).Scan(&stateRaw, &handoffRaw, &storedHost, &returnPath, &account, &kind, &id, &gen, &routeID, &policyGeneration, &leaseOwner, &owner, &mode, &teamID, &tg, &mg, &bg, &gg, &sessionID, &sessionVersion, &authExp, &txExp, &handExp, &redeemed, &policyTeam, &policyTeamGeneration, &policyMembershipGeneration, &policyBindingGeneration)
 		if err != nil {
 			return mapMissing(err)
 		}
@@ -465,7 +452,7 @@ func (s *Service) Redeem(ctx context.Context, in RedeemRequest) (RedeemResult, e
 		if err != nil {
 			return err
 		}
-		if (kind != "preview" && a.sessionGeneration() != gen) || ((kind == "preview" || a.previewOwnerSession != "") && (previewOwner == nil || *previewOwner != a.previewOwnerSession)) || a.owner != owner || a.mode != mode || a.route != routeID || a.policyGeneration != *policyGeneration || !sameViewerPolicyTeam(a, policyTeam, policyTeamGeneration, policyMembershipGeneration, policyBindingGeneration) {
+		if a.sessionGeneration() != gen || (a.leaseOwnerSession != "" && (leaseOwner == nil || *leaseOwner != a.leaseOwnerSession)) || a.owner != owner || a.mode != mode || a.route != routeID || a.policyGeneration != *policyGeneration || !sameViewerPolicyTeam(a, policyTeam, policyTeamGeneration, policyMembershipGeneration, policyBindingGeneration) {
 			return ErrNotAuthorized
 		}
 		absolute := minTime(now.Add(s.sessionPolicy.ResourceAbsoluteLifetime), authExp, a.sessionCap)
@@ -483,7 +470,7 @@ SELECT grant_id FROM browser_access_sessions WHERE account_id=$1 AND revoked_at 
 ORDER BY last_seen_at DESC, issued_at DESC, grant_id DESC OFFSET $3)`, account, now, maxBrowserSessionsPerAccount-1); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO browser_access_sessions(grant_id,token_hash,account_id,hostname,resource_kind,resource_id,resource_generation,route_id,viewer_policy_generation,preview_owner_session_id,owner_account_id,access_mode,team_id,team_generation,membership_generation,binding_generation,grant_generation,trusted_session_id,trusted_session_version,trusted_session_expires_at,issued_at,last_seen_at,absolute_expires_at,expires_at,viewer_policy_team_id,viewer_policy_team_generation,viewer_policy_membership_generation,viewer_policy_binding_generation) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$21,$22,$23,$24,$25,$26,$27)`, grant, th[:], account, host, kind, id, a.sessionGeneration(), a.route, a.policyGeneration, nullString(a.previewOwnerSession), owner, mode, nullString(a.team), nullUint(a.td.TeamGeneration), nullUint(a.td.MembershipGeneration), nullUint(a.td.BindingGeneration), nullUint(a.td.GrantGeneration), sessionID, sessionVersion, authExp, now, absolute, expiry, nullString(a.policyTeam), nullInt64(a.policyTeamGeneration), nullInt64(a.policyMembershipGeneration), nullInt64(a.policyBindingGeneration))
+		_, err = tx.Exec(ctx, `INSERT INTO browser_access_sessions(grant_id,token_hash,account_id,hostname,resource_kind,resource_id,resource_generation,route_id,viewer_policy_generation,owner_fingerprint,owner_account_id,access_mode,team_id,team_generation,membership_generation,binding_generation,grant_generation,trusted_session_id,trusted_session_version,trusted_session_expires_at,issued_at,last_seen_at,absolute_expires_at,expires_at,viewer_policy_team_id,viewer_policy_team_generation,viewer_policy_membership_generation,viewer_policy_binding_generation) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$21,$22,$23,$24,$25,$26,$27)`, grant, th[:], account, host, kind, id, a.sessionGeneration(), a.route, a.policyGeneration, nullString(a.leaseOwnerSession), owner, mode, nullString(a.team), nullUint(a.td.TeamGeneration), nullUint(a.td.MembershipGeneration), nullUint(a.td.BindingGeneration), nullUint(a.td.GrantGeneration), sessionID, sessionVersion, authExp, now, absolute, expiry, nullString(a.policyTeam), nullInt64(a.policyTeamGeneration), nullInt64(a.policyMembershipGeneration), nullInt64(a.policyBindingGeneration))
 		if err != nil {
 			return err
 		}
@@ -501,126 +488,12 @@ func (s *Service) Authorize(ctx context.Context, in AuthorizeRequest) (Authoriza
 	return s.authorize(ctx, in.Host, in.ResourceKind, in.ResourceID, in.RouteID, `token_hash=$1`, h[:], false)
 }
 func (s *Service) AuthorizeGrant(ctx context.Context, grantID, host, kind, id, route string) (Authorization, error) {
-	var machineCredential bool
-	if err := s.db.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM browser_machine_credentials WHERE credential_id=$1)`, grantID).Scan(&machineCredential); err != nil {
-		return Authorization{}, err
-	}
-	if machineCredential {
-		return s.authorizeMachine(ctx, grantID, host, kind, id, route, "use", "credential_id=$1", true)
+	if strings.HasPrefix(grantID, connectorprotocol.AccessKeyGrantPrefix) {
+		return s.authorizeAccessKey(ctx, host, kind, id, route, `id=$1`, grantID)
 	}
 	return s.authorize(ctx, host, kind, id, route, `grant_id=$1`, grantID, true)
 }
 
-// IssueMachineCredential is called only after transport authentication has
-// established AccountID. The returned secret is shown once and is never a
-// browser cookie or login credential. It remains independently valid until its
-// at-most-five-minute expiry even if the issuing browser logs out; every use
-// still rechecks the account and current resource/team authority.
-func (s *Service) IssueMachineCredential(ctx context.Context, in MachineCredentialRequest) (MachineCredentialResult, error) {
-	if in.AccountID == "" || in.ResourceKind == "" || in.ResourceID == "" || in.RouteID == "" || in.Action != "use" || in.TTL <= 0 || in.TTL > 5*time.Minute {
-		return MachineCredentialResult{}, ErrInvalid
-	}
-	host, err := validHost(in.Host)
-	if err != nil {
-		return MachineCredentialResult{}, ErrInvalid
-	}
-	// Machine-only clients may never call Begin, so they must also drive the
-	// bounded expiry cleanup before admission.
-	if _, err = s.Cleanup(ctx, 256); err != nil {
-		return MachineCredentialResult{}, err
-	}
-	token, err := secret("bam_")
-	if err != nil {
-		return MachineCredentialResult{}, err
-	}
-	id, err := recordID("credential")
-	if err != nil {
-		return MachineCredentialResult{}, err
-	}
-	h := digest(token)
-	now := s.now()
-	out := MachineCredentialResult{CredentialID: id, Token: token, ExpiresAt: now.Add(in.TTL)}
-	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		a, e := resolveBound(ctx, tx, in.AccountID, host, in.ResourceKind, in.ResourceID, in.RouteID, now)
-		if e != nil {
-			return e
-		}
-		// A viewer policy narrows machine credentials too, or a Team member it leaves out would pass with one.
-		if e = requireWithinViewerPolicy(ctx, tx, a, in.AccountID); e != nil {
-			return e
-		}
-		out.ExpiresAt = minTime(out.ExpiresAt, a.sessionCap)
-		var active int
-		if e = tx.QueryRow(ctx, `SELECT count(*) FROM browser_machine_credentials WHERE account_id=$1 AND revoked_at IS NULL AND expires_at>$2`, in.AccountID, now).Scan(&active); e != nil {
-			return e
-		}
-		if active >= 128 {
-			return ErrCapacity
-		}
-		_, e = tx.Exec(ctx, `INSERT INTO browser_machine_credentials(credential_id,token_hash,account_id,hostname,resource_kind,resource_id,route_id,action,resource_generation,preview_owner_session_id,owner_account_id,access_mode,team_id,team_generation,membership_generation,binding_generation,grant_generation,issued_at,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`, id, h[:], in.AccountID, host, a.kind, a.id, a.route, in.Action, a.sessionGeneration(), nullString(a.previewOwnerSession), a.owner, a.mode, nullString(a.team), nullUint(a.td.TeamGeneration), nullUint(a.td.MembershipGeneration), nullUint(a.td.BindingGeneration), nullUint(a.td.GrantGeneration), now, out.ExpiresAt)
-		return e
-	})
-	if err != nil {
-		return MachineCredentialResult{}, err
-	}
-	return out, nil
-}
-
-func (s *Service) AuthorizeMachineCredential(ctx context.Context, token, host, kind, id, route, action string) (Authorization, error) {
-	h := digest(token)
-	return s.authorizeMachine(ctx, h[:], host, kind, id, route, action, "token_hash=$1", false)
-}
-func (s *Service) authorizeMachine(ctx context.Context, key any, host, kind, id, route, action, predicate string, admitted bool) (Authorization, error) {
-	if action != "use" {
-		return Authorization{}, ErrInvalid
-	}
-	host, e := validHost(host)
-	if e != nil {
-		return Authorization{}, ErrInvalid
-	}
-	now := s.now()
-	var out Authorization
-	e = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		var credential, account, shost, skind, sid, sroute, saction, owner, mode string
-		var gen int64
-		var previewOwner, team *string
-		var tg, mg, bg, gg *int64
-		var expiry time.Time
-		if e := tx.QueryRow(ctx, `SELECT credential_id,account_id,hostname,resource_kind,resource_id,route_id,action,resource_generation,preview_owner_session_id,owner_account_id,access_mode,team_id,team_generation,membership_generation,binding_generation,grant_generation,expires_at FROM browser_machine_credentials WHERE `+predicate+` AND revoked_at IS NULL FOR UPDATE`, key).Scan(&credential, &account, &shost, &skind, &sid, &sroute, &saction, &gen, &previewOwner, &owner, &mode, &team, &tg, &mg, &bg, &gg, &expiry); e != nil {
-			return mapMissing(e)
-		}
-		kind, id, route, err := storedSelectors(ctx, tx, skind, sid, gen, kind, id, route, now)
-		if err != nil {
-			return err
-		}
-		moved, err := movedToTunnel(ctx, tx, skind, sid, sroute, 0, kind, id)
-		if err != nil {
-			return err
-		}
-		if moved != nil {
-			skind, sid, sroute, gen = kind, id, moved.route, 1
-		}
-		if shost != host || skind != kind || sid != id || sroute != route || saction != action || !admitted && !expiry.After(now) {
-			return ErrNotAuthorized
-		}
-		a, e := resolveBound(ctx, tx, account, host, kind, id, route, now)
-		if e != nil {
-			return e
-		}
-		if e = requireWithinViewerPolicy(ctx, tx, a, account); e != nil {
-			return e
-		}
-		if (kind != "preview" && a.sessionGeneration() != gen) || ((kind == "preview" || a.previewOwnerSession != "") && (previewOwner == nil || *previewOwner != a.previewOwnerSession)) || a.owner != owner || a.mode != mode || !sameTeamAuthority(a, team, tg, mg, bg, gg) {
-			return ErrNotAuthorized
-		}
-		if admitted {
-			expiry = now.Add(decisionTTL)
-		}
-		out = Authorization{AccountID: account, OwnerAccountID: owner, ResourceKind: kind, ResourceID: id, ResourceGeneration: a.generation, RouteID: a.route, RouteGeneration: a.routeGeneration, ViewerPolicyGeneration: effectiveViewerPolicyGeneration(a), Hostname: host, AccessMode: mode, GrantID: credential, TeamID: a.team, TeamGeneration: int64(a.td.TeamGeneration), MembershipGeneration: int64(a.td.MembershipGeneration), BindingGeneration: int64(a.td.BindingGeneration), GrantGeneration: int64(a.td.GrantGeneration), IssuedAt: now, ExpiresAt: minTime(now.Add(decisionTTL), expiry, a.expires), SessionExpiresAt: expiry, NavigationGated: a.gated}
-		return nil
-	})
-	return out, e
-}
 func (s *Service) authorize(ctx context.Context, host, kind, id, route, predicate string, key any, admitted bool) (Authorization, error) {
 	host, err := validHost(host)
 	if err != nil {
@@ -629,7 +502,7 @@ func (s *Service) authorize(ctx context.Context, host, kind, id, route, predicat
 	now := s.now()
 	var out Authorization
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		q := `SELECT grant_id,account_id,hostname,resource_kind,resource_id,resource_generation,route_id,viewer_policy_generation,preview_owner_session_id,owner_account_id,access_mode,team_id,team_generation,membership_generation,binding_generation,grant_generation,trusted_session_id,trusted_session_version,issued_at,expires_at,absolute_expires_at,trusted_session_expires_at,viewer_policy_team_id,viewer_policy_team_generation,viewer_policy_membership_generation,viewer_policy_binding_generation FROM browser_access_sessions WHERE ` + predicate + ` AND revoked_at IS NULL FOR UPDATE`
+		q := `SELECT grant_id,account_id,hostname,resource_kind,resource_id,resource_generation,route_id,viewer_policy_generation,owner_fingerprint,owner_account_id,access_mode,team_id,team_generation,membership_generation,binding_generation,grant_generation,trusted_session_id,trusted_session_version,issued_at,expires_at,absolute_expires_at,trusted_session_expires_at,viewer_policy_team_id,viewer_policy_team_generation,viewer_policy_membership_generation,viewer_policy_binding_generation FROM browser_access_sessions WHERE ` + predicate + ` AND revoked_at IS NULL FOR UPDATE`
 		var grant, account, storedHost, skind, sid, storedRoute, owner, mode, trustedSessionID string
 		var storedTeam *string
 		var storedPolicyTeam *string
@@ -637,23 +510,14 @@ func (s *Service) authorize(ctx context.Context, host, kind, id, route, predicat
 		var storedPolicyTeamGeneration, storedPolicyMembershipGeneration, storedPolicyBindingGeneration *int64
 		var storedPolicyGeneration *int64
 		var storedGen, sessionVersion int64
-		var previewOwner *string
+		var leaseOwner *string
 		var issued, expiry, absolute, authExpiry time.Time
-		if err := tx.QueryRow(ctx, q, key).Scan(&grant, &account, &storedHost, &skind, &sid, &storedGen, &storedRoute, &storedPolicyGeneration, &previewOwner, &owner, &mode, &storedTeam, &storedTG, &storedMG, &storedBG, &storedGG, &trustedSessionID, &sessionVersion, &issued, &expiry, &absolute, &authExpiry, &storedPolicyTeam, &storedPolicyTeamGeneration, &storedPolicyMembershipGeneration, &storedPolicyBindingGeneration); err != nil {
+		if err := tx.QueryRow(ctx, q, key).Scan(&grant, &account, &storedHost, &skind, &sid, &storedGen, &storedRoute, &storedPolicyGeneration, &leaseOwner, &owner, &mode, &storedTeam, &storedTG, &storedMG, &storedBG, &storedGG, &trustedSessionID, &sessionVersion, &issued, &expiry, &absolute, &authExpiry, &storedPolicyTeam, &storedPolicyTeamGeneration, &storedPolicyMembershipGeneration, &storedPolicyBindingGeneration); err != nil {
 			return refusedAuthorize(ctx, mapMissing(err), "session_not_found", kind, id, route, "", "", "")
 		}
 		kind, id, route, selectorErr := storedSelectors(ctx, tx, skind, sid, storedGen, kind, id, route, now)
 		if selectorErr != nil {
 			return selectorErr
-		}
-		if storedPolicyGeneration != nil {
-			moved, err := movedToTunnel(ctx, tx, skind, sid, storedRoute, *storedPolicyGeneration, kind, id)
-			if err != nil {
-				return err
-			}
-			if moved != nil {
-				skind, sid, storedRoute, storedGen, storedPolicyGeneration = kind, id, moved.route, 1, &moved.policyGeneration
-			}
 		}
 		if storedPolicyGeneration == nil || host != storedHost || kind != skind || id != sid || route != storedRoute {
 			return refusedAuthorize(ctx, ErrNotAuthorized, "selector_mismatch", kind, id, route, skind, sid, storedRoute)
@@ -676,7 +540,7 @@ func (s *Service) authorize(ctx context.Context, host, kind, id, route, predicat
 		if err != nil {
 			return refusedAuthorize(ctx, err, "resource", kind, id, route, "", "", "")
 		}
-		if (kind != "preview" && a.sessionGeneration() != storedGen) || ((kind == "preview" || a.previewOwnerSession != "") && (previewOwner == nil || *previewOwner != a.previewOwnerSession)) || a.owner != owner || a.mode != mode || a.route != storedRoute || a.policyGeneration != *storedPolicyGeneration || !sameViewerPolicyTeam(a, storedPolicyTeam, storedPolicyTeamGeneration, storedPolicyMembershipGeneration, storedPolicyBindingGeneration) {
+		if a.sessionGeneration() != storedGen || (a.leaseOwnerSession != "" && (leaseOwner == nil || *leaseOwner != a.leaseOwnerSession)) || a.owner != owner || a.mode != mode || a.route != storedRoute || a.policyGeneration != *storedPolicyGeneration || !sameViewerPolicyTeam(a, storedPolicyTeam, storedPolicyTeamGeneration, storedPolicyMembershipGeneration, storedPolicyBindingGeneration) {
 			return refusedAuthorize(ctx, ErrNotAuthorized, "binding_changed", kind, id, route, fmt.Sprint(storedGen, "/", a.sessionGeneration()), owner+"/"+a.owner, mode+"/"+a.mode)
 		}
 		if !sameTeamAuthority(a, storedTeam, storedTG, storedMG, storedBG, storedGG) {
@@ -695,38 +559,6 @@ func (s *Service) authorize(ctx context.Context, host, kind, id, route, predicat
 		return nil
 	})
 	return out, err
-}
-
-// Cleanup removes revoked authority, long-expired browser sessions and expired, unconsumed login transactions.
-// Expired admission credentials remain available for live revocation checks. Callers may repeat it; a bound
-// keeps maintenance from monopolizing the database.
-func (s *Service) Cleanup(ctx context.Context, limit int) (int64, error) {
-	if limit < 1 || limit > 1000 {
-		return 0, ErrInvalid
-	}
-	now := s.now()
-	// Revoked rows, and rows that lapsed more than expiredSessionRetention ago: no new request is admitted on an
-	// expired session, and without this the rows accumulated for every sign-in.
-	result, err := s.db.Pool().Exec(ctx, `WITH doomed AS (SELECT grant_id FROM browser_access_sessions WHERE (revoked_at IS NOT NULL AND revoked_at<=$1) OR expires_at<=$3 ORDER BY expires_at LIMIT $2) DELETE FROM browser_access_sessions s USING doomed d WHERE s.grant_id=d.grant_id`, now, limit, now.Add(-expiredSessionRetention))
-	if err != nil {
-		return 0, err
-	}
-	removed := result.RowsAffected()
-	if removed < int64(limit) {
-		result, err = s.db.Pool().Exec(ctx, `WITH doomed AS (SELECT credential_id FROM browser_machine_credentials WHERE revoked_at IS NOT NULL AND revoked_at<=$1 ORDER BY expires_at LIMIT $2) DELETE FROM browser_machine_credentials c USING doomed d WHERE c.credential_id=d.credential_id`, now, limit-int(removed))
-		if err != nil {
-			return removed, err
-		}
-		removed += result.RowsAffected()
-	}
-	if removed < int64(limit) {
-		result, err = s.db.Pool().Exec(ctx, `WITH doomed AS (SELECT transaction_id FROM browser_access_transactions WHERE expires_at<=$1 ORDER BY expires_at LIMIT $2) DELETE FROM browser_access_transactions t USING doomed d WHERE t.transaction_id=d.transaction_id`, now, limit-int(removed))
-		if err != nil {
-			return removed, err
-		}
-		removed += result.RowsAffected()
-	}
-	return removed, nil
 }
 
 func sameTeamAuthority(a authority, team *string, tg, mg, bg, gg *int64) bool {
@@ -761,13 +593,8 @@ func resolveAuthority(ctx context.Context, tx *db.Tx, host, account string, now 
 	}
 	if reserved {
 		// A revoked, expired or replaced policy keeps owning its reserved name.
-		// An old lease at that hostname cannot become an explicit preview grant.
+		// The tunnel that serves it cannot become an explicit grant.
 		return authority{}, ErrNotAuthorized
-	}
-	if a, e := resolveResource(ctx, tx, host, "preview", "", "", now); e == nil {
-		return applyPrincipal(ctx, tx, a, account)
-	} else if e != ErrNotAuthorized {
-		return authority{}, e
 	}
 	if a, e := resolveResource(ctx, tx, host, "tunnel", "", "", now); e == nil {
 		return applyPrincipal(ctx, tx, a, account)
@@ -776,13 +603,14 @@ func resolveAuthority(ctx context.Context, tx *db.Tx, host, account string, now 
 	}
 	return authority{}, ErrNotAuthorized
 }
-func resolveBound(ctx context.Context, tx *db.Tx, account, host, kind, id, route string, now time.Time) (authority, error) {
-	a, e := resolveResource(ctx, tx, host, kind, id, route, now)
-	if e != nil {
-		return a, e
-	}
-	return applyPrincipal(ctx, tx, a, account)
-}
+
+// joinLease joins the lease l of a temporary tunnel t (null for a lasting one); leaseServes is true while it runs. A
+// machine's own name belongs to its lazy policy, never to the tunnel that serves it at the moment.
+const (
+	joinLease   = `LEFT JOIN tunnel_leases l ON l.tunnel_id=t.id`
+	leaseServes = `(l.tunnel_id IS NULL OR l.end_reason IS NULL AND l.owner_session_kind<>'lazy_runtime' AND l.lease_deadline>`
+)
+
 func resolveResource(ctx context.Context, tx *db.Tx, host, kind, id, route string, now time.Time) (authority, error) {
 	var a authority
 	if kind == "lazy_policy" {
@@ -794,41 +622,23 @@ func resolveResource(ctx context.Context, tx *db.Tx, host, kind, id, route strin
 		a.kind, a.route, a.routeGeneration, a.sessionCap = kind, a.id, a.generation, a.expires
 		return a, nil
 	}
-	if kind == "preview" {
-		q := `SELECT p.id,p.account_id,p.access_mode,p.generation,x.route_id,x.route_generation,LEAST(p.lease_deadline,COALESCE(p.user_deadline,p.lease_deadline),x.expires_at),COALESCE(p.user_deadline,$4::timestamptz+interval '100 years'),concat_ws(chr(31),p.owner_machine_id,p.owner_session_id,p.target_scheme,p.target_address),p.owner_machine_id,coalesce(p.owner_team_id,'') FROM preview_leases p JOIN preview_routes x ON x.preview_id=p.id AND x.account_id=p.account_id WHERE (p.endpoint=$1 OR EXISTS(SELECT 1 FROM preview_domains d WHERE d.preview_id=p.id AND d.account_id=p.account_id AND d.preview_generation=p.generation AND d.deleted_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear' AND d.certificate_state='ready' AND (d.hostname=substring($1 from 9) OR (d.match_type='one_label_wildcard' AND substring($1 from 9) LIKE '%.'||substring(d.hostname from 3) AND substring(substring($1 from 9) from 1 for length(substring($1 from 9))-length(substring(d.hostname from 3))-1) NOT LIKE '%.%')))) AND ($2='' OR p.id=$2) AND ($3='' OR x.route_id=$3) AND p.terminal_state='active' AND p.lease_deadline>$4 AND x.expires_at>$4 AND NOT EXISTS (SELECT 1 FROM lazy_access_policies lp WHERE 'https://'||lp.hostname=p.endpoint)`
-		err := tx.QueryRow(ctx, q, "https://"+host, id, route, now).Scan(&a.id, &a.owner, &a.mode, &a.generation, &a.route, &a.routeGeneration, &a.expires, &a.sessionCap, &a.previewOwnerSession, &a.machine, &a.ownerTeam)
-		if err != nil {
-			return a, mapMissing(err)
-		}
-		a.kind = "preview"
-		a.nativeMode = a.mode
-		if err = applyNavigationGate(ctx, tx, &a); err != nil {
-			return a, err
-		}
-		// Lease ETag generations advance on heartbeats. The attachment route
-		// generation is the stable target/authorization generation; the stored
-		// owner/target tuple separately fences replacement.
-		a.generation = a.routeGeneration
-		return a, nil
-	}
 	if kind != "tunnel" {
 		return a, ErrInvalid
 	}
-	q := `SELECT t.id,t.account_id,t.access_mode,t.generation,t.access_generation,r.id,r.generation,COALESCE(t.expires_at,$4::timestamptz+interval '100 years'),t.created_by_host_id,coalesce(t.owner_team_id,'') FROM tunnels t JOIN tunnel_routes r ON r.tunnel_id=t.id WHERE ($2='' OR t.id=$2) AND ($3='' OR r.id=$3) AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>$4) AND r.desired_state='active' AND (t.stable_endpoint=$1 OR EXISTS (SELECT 1 FROM tunnel_domains d WHERE d.tunnel_id=t.id AND d.route_id=r.id AND d.deleted_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear' AND ((r.protocol='tls' AND d.certificate_strategy='none' AND d.certificate_state='not_applicable' AND d.match_type='exact') OR (r.protocol<>'tls' AND d.certificate_state='ready')) AND (d.hostname=substring($1 from 9) OR (d.match_type='one_label_wildcard' AND substring($1 from 9) LIKE '%.'||substring(d.hostname from 3) AND substring(substring($1 from 9) from 1 for length(substring($1 from 9))-length(substring(d.hostname from 3))-1) NOT LIKE '%.%')))) ORDER BY r.priority,r.id LIMIT 1`
-	err := tx.QueryRow(ctx, q, "https://"+host, id, route, now).Scan(&a.id, &a.owner, &a.mode, &a.generation, &a.accessGeneration, &a.route, &a.routeGeneration, &a.expires, &a.machine, &a.ownerTeam)
+	q := `SELECT t.id,t.account_id,t.access_mode,t.generation,t.access_generation,r.id,r.generation,COALESCE(LEAST(t.expires_at,l.lease_deadline),$4::timestamptz+interval '100 years'),COALESCE(t.expires_at,$4::timestamptz+interval '100 years'),t.created_by_host_id,coalesce(t.owner_team_id,'') FROM tunnels t JOIN tunnel_routes r ON r.tunnel_id=t.id ` + joinLease + ` WHERE ($2='' OR t.id=$2) AND ($3='' OR r.id=$3) AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>$4) AND ` + leaseServes + `$4) AND r.desired_state='active' AND (t.stable_endpoint=$1 AND r.match_type IN ('managed','catch_all') AND (r.protocol IN ('tcp','udp') OR paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)='managed-only') OR r.match_type='managed' AND EXISTS (SELECT 1 FROM tunnel_address_holds h WHERE h.hostname=substring($1 from 9) AND h.tunnel_id=t.id AND h.kind='incoming') OR EXISTS (SELECT 1 FROM tunnel_domains d WHERE d.tunnel_id=t.id AND (d.route_id=r.id OR d.hostname=r.match_hostname) AND d.deleted_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear' AND ((r.protocol='tls' AND d.certificate_strategy='none' AND d.certificate_state='not_applicable' AND d.match_type='exact') OR (r.protocol<>'tls' AND paperboat.tunnel_domain_certificate_serves(d.certificate_state,d.certificate_reference,d.certificate_expires_at))) AND (d.hostname=substring($1 from 9) OR (d.match_type='one_label_wildcard' AND substring($1 from 9) LIKE '%.'||substring(d.hostname from 3) AND substring(substring($1 from 9) from 1 for length(substring($1 from 9))-length(substring(d.hostname from 3))-1) NOT LIKE '%.%')))) ORDER BY r.priority,r.id LIMIT 1`
+	err := tx.QueryRow(ctx, q, "https://"+host, id, route, now).Scan(&a.id, &a.owner, &a.mode, &a.generation, &a.accessGeneration, &a.route, &a.routeGeneration, &a.expires, &a.sessionCap, &a.machine, &a.ownerTeam)
 	if err != nil {
 		return a, mapMissing(err)
 	}
 	a.kind = "tunnel"
 	a.nativeMode = a.mode
-	a.sessionCap = a.expires
 	if err = applyNavigationGate(ctx, tx, &a); err != nil {
 		return a, err
 	}
 	return a, nil
 }
 
-// navigationGated reports a native public preview, or a public HTTP tunnel route, whose workspace is on the Free plan
+// navigationGated reports a public HTTP tunnel route whose workspace is on the Free plan
 // without the operator's public_browser grant (SQL workspace_navigation_gated).
 func navigationGated(ctx context.Context, tx *db.Tx, kind, id, owner, ownerTeam, route string) (bool, error) {
 	var gated bool
@@ -836,8 +646,7 @@ func navigationGated(ctx context.Context, tx *db.Tx, kind, id, owner, ownerTeam,
 	return gated, err
 }
 
-// applyNavigationGate makes a public route private for browser grants where its page loads sign in: on the Free plan,
-// and where its owner saved a list of people (SQL public_link_limited). The grant admits the owner and that list.
+// applyNavigationGate makes a public route private for grants where it is not open to anyone: on the Free plan, and where its owner saved a list of people (SQL public_link_limited). The grant admits the owner and that list.
 func applyNavigationGate(ctx context.Context, tx *db.Tx, a *authority) error {
 	if a.mode != "public" {
 		return nil
@@ -859,7 +668,7 @@ func applyNavigationGate(ctx context.Context, tx *db.Tx, a *authority) error {
 }
 
 // sessionGeneration is the generation a browser session is bound to: a tunnel's access generation (edits
-// do not sign its viewers out; access changes do), a preview's stable route generation, otherwise the resource's.
+// do not sign its viewers out; access changes do), otherwise the resource's.
 func (a authority) sessionGeneration() int64 {
 	if a.kind == "tunnel" {
 		return a.accessGeneration
@@ -879,7 +688,7 @@ func applyPrincipal(ctx context.Context, tx *db.Tx, a authority, account string)
 		return a, ErrNotAuthorized
 	}
 	if a.ownerTeam != "" {
-		if err := teams.Lock(ctx, tx); err != nil {
+		if err := teams.LockReads(ctx, tx); err != nil {
 			return a, err
 		}
 		d, err := teams.AuthorizeTx(ctx, tx, account, a.ownerTeam, a.kind, a.id, "use")
@@ -903,7 +712,7 @@ func applyPrincipal(ctx context.Context, tx *db.Tx, a authority, account string)
 			}
 			return a, nil
 		}
-		if err := teams.Lock(ctx, tx); err != nil {
+		if err := teams.LockReads(ctx, tx); err != nil {
 			return a, err
 		}
 		d, err := teams.AuthorizeTx(ctx, tx, account, *ownerTeam, a.kind, a.id, "use")
@@ -942,7 +751,7 @@ func applyPrincipal(ctx context.Context, tx *db.Tx, a authority, account string)
 	}
 	var selected *authority
 	for _, id := range ids {
-		if err = teams.Lock(ctx, tx); err != nil {
+		if err = teams.LockReads(ctx, tx); err != nil {
 			return a, err
 		}
 		d, e := teams.AuthorizeTx(ctx, tx, account, id, a.kind, a.id, "use")
@@ -1129,7 +938,9 @@ func (s *Service) Lookup(ctx context.Context, token, host, returnPath string) (a
 			if !service {
 				return ErrNotAuthorized
 			}
-			a, e = resolveAuthority(ctx, tx, host, account, now, s.MachineServiceDomain)
+			if a, e = resolveAuthority(ctx, tx, host, account, now, s.MachineServiceDomain); e == teams.ErrSSORequired {
+				e = ErrExpired
+			}
 		} else {
 			a, e = resolveBrowserBound(ctx, tx, account, host, target.kind, target.id, target.route, now)
 		}
@@ -1141,7 +952,7 @@ func (s *Service) Lookup(ctx context.Context, token, host, returnPath string) (a
 		}
 		// A cookie for an older binding (a replaced policy, a name that changed kind) is refused by authorize and
 		// activate: sign in again for a current one, never "offline" until the cookie expires.
-		if kind != target.kind || id != target.id || route != target.route || (kind != "preview" && generation != a.sessionGeneration()) {
+		if kind != target.kind || id != target.id || route != target.route || generation != a.sessionGeneration() {
 			return ErrExpired
 		}
 		allowed = true

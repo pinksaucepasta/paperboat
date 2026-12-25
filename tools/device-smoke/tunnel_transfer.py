@@ -12,7 +12,7 @@ import urllib.request
 import uuid
 
 from install_lifecycle import registration
-from preview_lifecycle import exposed
+from temporary_lifecycle import exposed
 from tunnel_lifecycle import confirmed, run, wait
 
 SIZE = 16 << 20

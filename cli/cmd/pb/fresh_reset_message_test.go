@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -52,15 +51,11 @@ func TestFailedResetSaysCredentialsWereRetainedOnlyWhenServiceTerminationFailed(
 }
 
 func TestFreshResetNamesAnUncleanEnrollmentTokenFilePath(t *testing.T) {
-	hostname, err := os.Hostname()
-	if err != nil {
-		t.Fatal(err)
-	}
 	clean := freshResetTokenFile(t)
 	unclean := filepath.Dir(clean) + "//" + filepath.Base(clean)
 	command := freshEnrollmentResetCommand()
-	command.SetArgs([]string{"--confirmation", "RESET PAPERBOAT", "--hostname", hostname, "--enrollment-token-file", unclean, "--json"})
-	err = command.Execute()
+	command.SetArgs([]string{"--yes", "--enrollment-token-file", unclean, "--json"})
+	err := command.Execute()
 	if err == nil {
 		t.Fatal("reset accepted a token file path with a repeated slash")
 	}

@@ -12,8 +12,8 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/smtpmail"
 )
 
 func inboxTestStore(t *testing.T) *db.DB {
@@ -40,12 +40,16 @@ type receiptSink struct {
 	mu    sync.Mutex
 	calls []ReceiptMessage
 	fail  int
+	err   error // every answer, when set
 }
 
 func (s *receiptSink) SendReceipt(_ context.Context, message ReceiptMessage) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls = append(s.calls, message)
+	if s.err != nil {
+		return "", s.err
+	}
 	if s.fail > 0 {
 		s.fail--
 		return "", errors.New("test sink unavailable")
@@ -101,51 +105,6 @@ func TestPostgresExactApprovalRevocationAndReceiptDelivery(t *testing.T) {
 	}
 
 	service, _ := New(store, config.Default().Access.FileTransfer)
-	service.ConfigureEncryptionKey("task41-team-smtp-encryption-key")
-	smtpConfig, err := service.TeamSMTP(ctx, recipient, team)
-	if err != nil || smtpConfig.Generation != 1 || smtpConfig.PasswordStored {
-		t.Fatalf("default team SMTP=%+v err=%v", smtpConfig, err)
-	}
-	smtpConfig, err = service.SetTeamSMTP(ctx, recipient, team, SMTPConfig{Host: "smtp.example.test", Port: 587, Username: "team-user", Password: "team-password-secret", FromAddress: "receipts@example.test", TLSMode: "starttls"}, smtpConfig.Generation)
-	if err != nil || !smtpConfig.PasswordStored || smtpConfig.Password != "" {
-		t.Fatalf("set team SMTP=%+v err=%v", smtpConfig, err)
-	}
-	// Without the password again, only what is not the server or its user can change.
-	kept := SMTPConfig{Host: "smtp.example.test", Port: 587, Username: "team-user", FromAddress: "mail@example.test", TLSMode: "starttls"}
-	for name, change := range map[string]func(*SMTPConfig){
-		"host": func(c *SMTPConfig) { c.Host = "smtp.elsewhere.test" }, "port": func(c *SMTPConfig) { c.Port = 465 }, "username": func(c *SMTPConfig) { c.Username = "other" },
-	} {
-		moved := kept
-		change(&moved)
-		if _, err = service.SetTeamSMTP(ctx, recipient, team, moved, smtpConfig.Generation); !errors.Is(err, secrets.ErrAddressChanged) {
-			t.Errorf("the stored password followed a new %s: %v", name, err)
-		}
-	}
-	if smtpConfig, err = service.SetTeamSMTP(ctx, recipient, team, kept, smtpConfig.Generation); err != nil || smtpConfig.FromAddress != kept.FromAddress {
-		t.Fatalf("a new sender address with the stored password=%+v err=%v", smtpConfig, err)
-	}
-	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by=$2 WHERE team_id=$1`, team, recipient); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = service.TeamSMTP(ctx, recipient, team); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("suspended owner read team SMTP err=%v", err)
-	}
-	if _, err = service.SetTeamSMTP(ctx, recipient, team, SMTPConfig{Host: "smtp.changed.test", Port: 587, Username: "team-user", Password: "team-password-secret", FromAddress: "receipts@example.test", TLSMode: "starttls"}, smtpConfig.Generation); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("suspended owner changed team SMTP err=%v", err)
-	}
-	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.teams SET suspended=false,suspended_at=NULL,suspended_by=NULL WHERE team_id=$1`, team); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = service.TeamSMTP(ctx, recipient, team); err != nil {
-		t.Fatalf("resumed owner read team SMTP err=%v", err)
-	}
-	if _, err = service.TeamSMTP(ctx, sender, team); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("member read team SMTP=%v", err)
-	}
-	var encrypted []byte
-	if err = store.SQL().QueryRowContext(ctx, `SELECT password_ciphertext FROM paperboat.team_receipt_smtp WHERE team_id=$1`, team).Scan(&encrypted); err != nil || strings.Contains(string(encrypted), "team-password-secret") {
-		t.Fatalf("SMTP password storage err=%v", err)
-	}
 	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machines SET state='offline',online=false WHERE id=$1`, destination); err != nil {
 		t.Fatal(err)
 	}
@@ -222,12 +181,6 @@ func TestPostgresExactApprovalRevocationAndReceiptDelivery(t *testing.T) {
 		t.Fatalf("completion retry status=%q generation=%d want=%d error=%v", repeatedCompletion.Status, repeatedCompletion.DecisionGeneration, completed.DecisionGeneration, err)
 	}
 	sink := &receiptSink{fail: 1}
-	service.smtpFactory = func(config SMTPConfig) (ReceiptSender, error) {
-		if config.Password != "team-password-secret" || config.Host != "smtp.example.test" {
-			t.Fatalf("decrypted SMTP config=%+v", config)
-		}
-		return sink, nil
-	}
 	worker, _ := NewReceiptWorker(service, sink, time.Millisecond)
 	if err = worker.DeliverOne(ctx); err != nil {
 		t.Fatal(err)
@@ -248,17 +201,73 @@ func TestPostgresExactApprovalRevocationAndReceiptDelivery(t *testing.T) {
 	if err != nil || status.ReceiptNotification != "delivered" {
 		t.Fatalf("receipt status=%+v err=%v", status, err)
 	}
-	if err = service.DeleteTeamSMTP(ctx, recipient, team, smtpConfig.Generation); err != nil {
+	// A final no from the mail server is not asked again.
+	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.team_inbox_receipt_outbox SET status='pending',attempts=0,next_attempt_at=now() WHERE request_id=$1`, request.RequestID); err != nil {
 		t.Fatal(err)
 	}
-	if senderAfterDelete, senderErr := service.teamSMTPSender(ctx, team); senderErr != nil || senderAfterDelete != nil {
-		t.Fatalf("team SMTP removal did not restore fallback: sender=%T err=%v", senderAfterDelete, senderErr)
+	sink.err = receiptDeliveryError{cause: &smtpmail.Error{Step: "recipient", Code: 550, Final: true}}
+	if err = worker.DeliverOne(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var receiptState string
+	var receiptAttempts int
+	if err = store.SQL().QueryRowContext(ctx, `SELECT status,attempts FROM paperboat.team_inbox_receipt_outbox WHERE request_id=$1`, request.RequestID).Scan(&receiptState, &receiptAttempts); err != nil || receiptState != "failed" || receiptAttempts != 5 {
+		t.Fatalf("refused receipt: %s after %d attempts, %v", receiptState, receiptAttempts, err)
+	}
+	// Without any mail server the receipt ends at the first look.
+	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.team_inbox_receipt_outbox SET status='pending',attempts=0,next_attempt_at=now() WHERE request_id=$1`, request.RequestID); err != nil {
+		t.Fatal(err)
+	}
+	mailOff, _ := NewReceiptWorker(service, nil, time.Millisecond)
+	if err = mailOff.DeliverOne(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err = mailOff.DeliverOne(ctx); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a receipt is tried again with mail off: %v", err)
 	}
 
 	declined, err := service.Create(ctx, RequestInput{RequestID: "tir_decline_" + suffix, OperationID: "op_decline_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "fb_decline_" + suffix, SealedManifest: sealedList(), FileCount: 1, TotalBytes: 5, ExpiresAt: time.Now().UTC().Add(time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}
+	// With the team's SSO sign-in due its recipient neither sees nor answers it, and it stays as it was; the sender,
+	// here the team's owner, is not locked out.
+	sso := func(owner string, required bool) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.teams SET owner_account=$2,sso_required=$3,sso_session_seconds=3600 WHERE team_id=$1`, team, owner, required); err != nil {
+			t.Fatal(err)
+		}
+	}
+	listed := func(account string) int {
+		t.Helper()
+		_, total, err := service.Inventory(ctx, account, declined.RequestID, "", "", 10, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return total
+	}
+	sso(sender, true)
+	if got, err := service.Get(ctx, recipient, declined.RequestID); err != teams.ErrSSORequired || got.RequestID != "" {
+		t.Fatalf("read with the SSO sign-in due: %+v, %v", got, err)
+	}
+	for _, decision := range []string{"approved", "declined"} {
+		if _, err := service.Decide(ctx, recipient, declined.RequestID, decision, declined.DecisionGeneration); err != teams.ErrSSORequired {
+			t.Fatalf("%s with the SSO sign-in due: %v", decision, err)
+		}
+	}
+	if listed(recipient) != 0 || listed(sender) != 1 {
+		t.Fatalf("listed with the SSO sign-in due: recipient %d, sender %d", listed(recipient), listed(sender))
+	}
+	if got, err := service.Get(ctx, sender, declined.RequestID); err != nil || got.Status != "pending" {
+		t.Fatalf("sender reads %q, %v", got.Status, err)
+	}
+	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.team_members SET sso_verified_at=now() WHERE team_id=$1 AND account_id=$2`, team, recipient); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Get(ctx, recipient, declined.RequestID); err != nil || listed(recipient) != 1 {
+		t.Fatalf("after the SSO sign-in: %d listed, %v", listed(recipient), err)
+	}
+	sso(recipient, false)
 	if _, err = service.Decide(ctx, recipient, declined.RequestID, "declined", declined.DecisionGeneration); err != nil {
 		t.Fatal(err)
 	}

@@ -47,20 +47,21 @@ func TestActionsStayWithinTheirRequests(t *testing.T) {
 		machine      localapi.MachineStatus
 		answers      map[string]http.HandlerFunc
 		args         []string
+		rounds       []int
 		inRow, total int
 	}{
 		"send to an own machine": {own, map[string]http.HandlerFunc{"POST /v1/sends/prepare": prepared, "POST /v1/file-transfer-sessions/release": released},
-			[]string{"send", file, "--to", own.Alias}, 1, 2},
+			[]string{"send", file, "--to", own.Alias}, nil, 1, 2},
 		"send to an offline machine": {offline, map[string]http.HandlerFunc{"GET /v1/machines": listed(false), "POST /v1/sends/prepare": refused(http.StatusConflict, "machine_offline")},
-			[]string{"send", file, "--to", own.Alias}, 2, 2},
-		"ls":                  {own, map[string]http.HandlerFunc{"GET /v1/machines": listed(true)}, []string{"ls"}, 1, 1},
-		"status":              {own, nil, []string{"status"}, 0, 0},
-		"status of a machine": {own, nil, []string{"status", own.Alias}, 0, 0},
-		"exit use":            {own, nil, []string{"exit", "use", own.Alias}, 1, 2},
-		"exit offer":          {own, nil, []string{"exit", "offer", own.Alias}, 1, 1},
+			[]string{"send", file, "--to", own.Alias}, nil, 2, 2},
+		"ls":                  {own, map[string]http.HandlerFunc{"GET /v1/machines": listed(true)}, []string{"ls"}, nil, 1, 1},
+		"status":              {own, nil, []string{"status"}, nil, 0, 0},
+		"status of a machine": {own, nil, []string{"status", own.Alias}, nil, 0, 0},
+		"exit use":            {own, nil, []string{"exit", "use", own.Alias}, []int{2}, 1, 2},
+		"exit offer":          {own, nil, []string{"exit", "offer", own.Alias}, nil, 1, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
-			names, inRow, all, err := runCountedToTheEnd(t, []localapi.MachineStatus{test.machine}, test.answers, test.args...)
+			names, inRow, all, err := runCountedToTheEnd(t, []localapi.MachineStatus{test.machine}, test.rounds, test.answers, test.args...)
 			if len(all) == 0 && test.total > 0 {
 				t.Fatalf("no request was made: %v", err)
 			}

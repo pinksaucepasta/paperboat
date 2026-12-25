@@ -394,7 +394,7 @@ func TestManagerMacLeavesCompanyPACInPlace(t *testing.T) {
 	if !reflect.DeepEqual(r.services, managed) || r.written["Wi-Fi"] || !r.written["Ethernet"] || !r.written["USB"] {
 		t.Fatalf("services=%+v written=%v", r.services, r.written)
 	}
-	if got := log.String(); got != "private preview system proxy: company PAC left in place on Wi-Fi\n" {
+	if got := log.String(); got != "private temporary tunnel system proxy: company PAC left in place on Wi-Fi\n" {
 		t.Fatalf("log=%q", got)
 	}
 
@@ -458,7 +458,7 @@ func TestManagerMacOwnsOnlyTheExactGuardPAC(t *testing.T) {
 	if !reflect.DeepEqual(r.services, prior) || r.written["A"] || r.written["B"] || r.written["C"] || !r.written["D"] {
 		t.Fatalf("services=%+v written=%v", r.services, r.written)
 	}
-	if got := log.String(); got != "private preview system proxy: company PAC left in place on A, B, C\n" {
+	if got := log.String(); got != "private temporary tunnel system proxy: company PAC left in place on A, B, C\n" {
 		t.Fatalf("log=%q", got)
 	}
 	r.written = nil
@@ -492,7 +492,7 @@ func TestManagerMacInstallsFromTheJournaledSnapshot(t *testing.T) {
 	if !reflect.DeepEqual(r.services, managed) || r.written["Wi-Fi"] || r.written["Thunderbolt"] || !r.written["Ethernet"] {
 		t.Fatalf("services=%+v written=%v", r.services, r.written)
 	}
-	if got := log.String(); got != "private preview system proxy: company PAC left in place on Wi-Fi, Thunderbolt\n" {
+	if got := log.String(); got != "private temporary tunnel system proxy: company PAC left in place on Wi-Fi, Thunderbolt\n" {
 		t.Fatalf("log=%q", got)
 	}
 	r.written = nil

@@ -16,7 +16,7 @@ import (
 )
 
 func publicTCPDecision(now time.Time, port uint16) connectorprotocol.IngressDecision {
-	return connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "environment_tcp", AccountID: "account_replica", TunnelID: "tunnel_replica", Lifecycle: connectorprotocol.TunnelDurable, ResourceGeneration: 1, RouteID: "route_tcp", RouteGeneration: 1, TargetID: "target_tcp", TargetGeneration: 1, HostID: "host_pinned", InstallationGeneration: 1, Audience: "public", ConnectionMethod: "edge", Protocol: "tcp", Hostname: "tcp.customer.test", OriginScheme: "tcp", OriginAddress: "127.0.0.1:9000", TLSVerification: "not_applicable", PublicationID: "publication_tcp", PublicationGeneration: 1, ListenerID: "listener_tcp", PublicPort: port}, DecisionID: "decision_tcp", PolicyGeneration: 1, EdgeNodeID: "edge_01", EdgeProcessEpoch: "epoch_0001", ConnectorID: "connector_pinned", SessionID: "session_pinned", ProcessGeneration: 3, ConfigGeneration: 3, AssignmentGeneration: 1, Action: "view", IssuedAt: now.Add(-time.Second), ExpiresAt: now.Add(9 * time.Second)}
+	return connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "environment_tcp", AccountID: "account_replica", TunnelID: "tunnel_replica", ResourceGeneration: 1, RouteID: "route_tcp", RouteGeneration: 1, TargetID: "target_tcp", TargetGeneration: 1, HostID: "host_pinned", InstallationGeneration: 1, Audience: "public", ConnectionMethod: "edge", Protocol: "tcp", Hostname: "tcp.customer.test", OriginScheme: "tcp", OriginAddress: "127.0.0.1:9000", TLSVerification: "not_applicable", PublicationID: "publication_tcp", PublicationGeneration: 1, ListenerID: "listener_tcp", PublicPort: port}, DecisionID: "decision_tcp", PolicyGeneration: 1, EdgeNodeID: "edge_01", EdgeProcessEpoch: "epoch_0001", ConnectorID: "connector_pinned", SessionID: "session_pinned", ProcessGeneration: 3, ConfigGeneration: 3, AssignmentGeneration: 1, Action: "view", IssuedAt: now.Add(-time.Second), ExpiresAt: now.Add(9 * time.Second)}
 }
 
 func TestForwardPublicTCPValidatesAuthorityAndPreservesHalfClose(t *testing.T) {
@@ -37,13 +37,13 @@ func TestForwardPublicTCPValidatesAuthorityAndPreservesHalfClose(t *testing.T) {
 	}
 
 	identity := replicaIdentity("host_pinned", "connector_pinned", "session_pinned", 3)
-	carrier, connector := testEdgePreviewCarrierPair(t, identity)
+	carrier, connector := testEdgeLeaseCarrierPair(t, identity)
 	registry, err := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	if err := registry.Attach(carrier); err != nil {
+	if err := registry.AttachReplica(carrier, "key", "thumb", replicaState(replicaRule(), carrier.Identity().Generation, "assignment_1", "region_01", time.Millisecond, 8)); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
@@ -117,13 +117,13 @@ func TestForwardPublicTCPRejectsInvalidTargetBeforeOpeningCarrier(t *testing.T) 
 	}
 	defer accepted.Close()
 	identity := replicaIdentity("host_pinned", "connector_pinned", "session_pinned", 3)
-	carrier, connector := testEdgePreviewCarrierPair(t, identity)
+	carrier, connector := testEdgeLeaseCarrierPair(t, identity)
 	registry, err := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	if err := registry.Attach(carrier); err != nil {
+	if err := registry.AttachReplica(carrier, "key", "thumb", replicaState(replicaRule(), carrier.Identity().Generation, "assignment_1", "region_01", time.Millisecond, 8)); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
@@ -300,13 +300,13 @@ func TestForwardPublicTCPOnAnEngineCarrierSendsNoDecisionPreface(t *testing.T) {
 		t.Fatal(err)
 	}
 	identity := replicaIdentity("host_pinned", "connector_pinned", "session_pinned", 3)
-	carrier, connector := testEdgePreviewCarrierPair(t, identity)
+	carrier, connector := testEdgeLeaseCarrierPair(t, identity)
 	registry, err := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	if err := registry.Attach(carrier); err != nil {
+	if err := registry.AttachReplica(carrier, "key", "thumb", replicaState(replicaRule(), carrier.Identity().Generation, "assignment_1", "region_01", time.Millisecond, 8)); err != nil {
 		t.Fatal(err)
 	}
 	registry.mu.Lock()

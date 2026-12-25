@@ -6,7 +6,7 @@ import (
 )
 
 // A drained server says so: draining and drain_deadline come from its node's state, in the list, the inventory, the
-// single read and the drain and resume answers; ready is false meanwhile.
+// single read; ready is false meanwhile.
 func TestInstallationsReportDraining(t *testing.T) {
 	f := newDrainFixture(t)
 	ctx := t.Context()
@@ -52,24 +52,18 @@ func TestInstallationsReportDraining(t *testing.T) {
 			if s.Draining || s.DrainDeadline != nil || !s.Ready {
 				t.Fatalf("%s %s: other server must be untouched and ready: %+v", label, source, s)
 			}
-			if wantDraining && time.Until(*d.DrainDeadline) < 9*time.Minute {
-				t.Fatalf("%s %s: plain drain deadline %v", label, source, d.DrainDeadline)
+			if wantDraining && time.Until(*d.DrainDeadline) > 2*time.Minute {
+				t.Fatalf("%s %s: drain deadline %v", label, source, d.DrainDeadline)
 			}
 		}
 	}
 	check("before", false)
-	item, err := f.service.DrainScoped(ctx, owner, draining.InstallationID, false, false)
-	if err != nil || !item.Draining || item.DrainDeadline == nil || item.Ready {
-		t.Fatalf("drain answer: %+v %v", item, err)
+	if err := f.drain(draining.InstallationID); err != nil {
+		t.Fatal(err)
 	}
 	check("after drain", true)
-	// Drain and move shortens the deadline to about 90 seconds.
-	if item, err = f.service.DrainScoped(ctx, owner, draining.InstallationID, false, true); err != nil || !item.Draining || item.DrainDeadline == nil || time.Until(*item.DrainDeadline) > 2*time.Minute {
-		t.Fatalf("drain and move answer: %+v %v", item, err)
-	}
-	item, err = f.service.ResumeScoped(ctx, owner, draining.InstallationID, false)
-	if err != nil || item.Draining || item.DrainDeadline != nil {
-		t.Fatalf("resume answer: %+v %v", item, err)
+	if err := f.resume(draining.InstallationID); err != nil {
+		t.Fatal(err)
 	}
 	f.exec(`UPDATE paperboat.control_tunnel_nodes SET state='ready',ready=true,last_heartbeat_at=now() WHERE id=$1`, draining.NodeID)
 	check("after resume", false)

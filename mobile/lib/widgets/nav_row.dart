@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/space.dart';
+import 'status_dot.dart';
 import 'tap_row.dart';
 
 /// A settings row that opens another page or another app: icon, title, one line under it, and a trailing mark
@@ -16,12 +17,16 @@ class NavRow extends StatelessWidget {
     this.subtitleColor,
     this.opens = true,
     this.external = false,
+    this.good,
     this.onTap,
   });
 
   final IconData icon;
   final String title;
   final String? subtitle;
+
+  /// A state that is fine: a green dot behind the title, which a screen reader hears as this.
+  final String? good;
   final Color? iconColor;
   final Color? titleColor;
   final Color? subtitleColor;
@@ -47,7 +52,19 @@ class NavRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: text.bodyLarge?.copyWith(color: titleColor)),
+                if (good == null)
+                  Text(
+                    title,
+                    style: text.bodyLarge?.copyWith(color: titleColor),
+                  )
+                else
+                  DotName(
+                    title,
+                    state: good!,
+                    on: true,
+                    letters: DotLetters.capital,
+                    style: text.bodyLarge?.copyWith(color: titleColor),
+                  ),
                 if (subtitle != null)
                   Text(
                     subtitle!,

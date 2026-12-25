@@ -1,0 +1,77 @@
+package signin
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
+)
+
+type mail struct {
+	subject string
+	content transactionalmail.Content
+}
+
+func (s *Service) mailTx(ctx context.Context, tx *db.Tx, to string, m mail) error {
+	return transactionalmail.EnqueueTx(ctx, tx, "mail_"+uuid.NewString(), nil, transactionalmail.Compose(s.Mail, to, m.subject, m.content))
+}
+
+// NoticeTx tells a person that how they sign in changed: by mail, or in the console when there is no mail server or the
+// address is not confirmed.
+func (s *Service) NoticeTx(ctx context.Context, tx *db.Tx, userID, what string, more ...string) error {
+	var email string
+	var confirmed bool
+	if err := tx.QueryRow(ctx, `SELECT primary_email,email_verified FROM users WHERE id=$1`, userID).Scan(&email, &confirmed); err != nil {
+		return err
+	}
+	from := ""
+	if ip := audit.ClientFrom(ctx).IP; ip != "" {
+		from = " from " + ip
+	}
+	when := "This happened on " + transactionalmail.Time(time.Now()) + from + "."
+	if len(more) > 0 {
+		when += " " + strings.Join(more, " ")
+	}
+	const otherwise = "If this was not you, set a new password and sign out everywhere else, or ask the admin of your server."
+	if s.Mail.Enabled() && confirmed {
+		return s.mailTx(ctx, tx, email, mail{what, transactionalmail.Content{Heading: what, Paragraphs: []string{when, otherwise},
+			Button: &transactionalmail.Button{Label: "Open Paperboat", URL: s.ConsoleOrigin}, Why: "You got this because how you sign in to Paperboat changed."}})
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO announcements(id,kind,title,body,severity,audience_kind,audience_value,starts_at,created_by,idempotency_key) VALUES($1,'notice',$2,$3,'warning','user',$4,now(),'system',$1)`,
+		"announcement_"+uuid.NewString(), what, when+" "+otherwise, userID)
+	return err
+}
+
+func accountExistsMail(console string) mail {
+	return mail{"You already have a Paperboat account", transactionalmail.Content{Heading: "You already have an account",
+		Paragraphs: []string{"Somebody, probably you, asked for a new account with this address. It has one already, so nothing was made.",
+			"Sign in with your password. If you forgot it, choose “Forgot password” on the sign-in page."},
+		Button: &transactionalmail.Button{Label: "Sign in", URL: console}, Why: "You got this because somebody entered this address on the sign-up page."}}
+}
+
+func confirmMail(url string) mail {
+	return mail{"Confirm your address for Paperboat", transactionalmail.Content{Heading: "Confirm your address",
+		Paragraphs: []string{"Your account is made when you open this link. It works once, for 24 hours.", "If you did not ask for an account, do nothing."},
+		Button:     &transactionalmail.Button{Label: "Confirm and sign in", URL: url}, Why: "You got this because somebody entered this address on the sign-up page."}}
+}
+
+func resetMail(url string, byAdmin bool) mail {
+	first := "Somebody, probably you, asked for a new password."
+	if byAdmin {
+		first = "An admin of your server made this link so that you can set a new password."
+	}
+	return mail{"Set a new Paperboat password", transactionalmail.Content{Heading: "Set a new password",
+		Paragraphs: []string{first, "The link works once, for 20 minutes. Using it signs you out everywhere and disconnects your AI agents.", "If you did not ask for it, do nothing: your password stays."},
+		Button:     &transactionalmail.Button{Label: "Set a new password", URL: url}, Why: "You got this because this address has a Paperboat account."}}
+}
+
+func serverInvitationMail(url string, expires time.Time) mail {
+	return mail{"Paperboat invitation", transactionalmail.Content{Heading: "You are invited to Paperboat",
+		Paragraphs: []string{"The admin of a Paperboat server invited you. The link makes your account and works once, until " + transactionalmail.Time(expires) + "."},
+		Button:     &transactionalmail.Button{Label: "Accept the invitation", URL: url}, Why: "You got this because the server's admin invited this address."}}
+}

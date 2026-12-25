@@ -40,7 +40,7 @@ T="$CT_DOCKER exec -u $CT_USER -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR $T
 C="$CT_DOCKER exec -u $CT_USER -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR $CLIENT"
 \$T /usr/local/bin/pb inbox policy automatic >/dev/null
 arrived() { # arrived NAME SHA: the target's Inbox holds NAME with SHA
-  \$T bash -c "sha256sum ~/Paperboat/Inbox/\$1 2>/dev/null | cut -d' ' -f1" | grep -qx "\$2"
+  \$T bash -c "sha256sum ~/Downloads/Paperboat/\$1 2>/dev/null | cut -d' ' -f1" | grep -qx "\$2"
 }
 \$C bash -c 'head -c 125829120 /dev/urandom > ~/auto.bin'
 sha=\$(\$C bash -c 'sha256sum ~/auto.bin | cut -d" " -f1')
@@ -52,7 +52,7 @@ fi
 rm -f /tmp/$CLIENT-auto.log
 \$C bash -c 'mkdir ~/batch; for i in 1 2 3 4 5 6; do head -c 104857600 /dev/urandom > ~/batch/b\$i.bin; done; cd ~/batch && sha256sum b*.bin | cut -d" " -f1 | sort > ~/batch.sha'
 if \$C timeout 900 /usr/local/bin/pb send $CT_HOME/batch/b1.bin $CT_HOME/batch/b2.bin $CT_HOME/batch/b3.bin $CT_HOME/batch/b4.bin $CT_HOME/batch/b5.bin $CT_HOME/batch/b6.bin --to $ALIAS > /tmp/$CLIENT-batch.log 2>&1 \
-  && [ "\$(\$T bash -c 'cd ~/Paperboat/Inbox && sha256sum b?.bin | cut -d" " -f1 | sort')" = "\$(\$C cat $CT_HOME/batch.sha)" ]; then
+  && [ "\$(\$T bash -c 'cd ~/Downloads/Paperboat && sha256sum b?.bin | cut -d" " -f1 | sort')" = "\$(\$C cat $CT_HOME/batch.sha)" ]; then
   echo BATCH_OK
 else
   echo BATCH_FAILED; tail -c 400 /tmp/$CLIENT-batch.log
@@ -61,7 +61,7 @@ rm -f /tmp/$CLIENT-batch.log
 \$C truncate -s 2200M $CT_HOME/huge.bin
 if \$C timeout 120 /usr/local/bin/pb send $CT_HOME/huge.bin --to $ALIAS > /tmp/$CLIENT-huge.log 2>&1; then
   echo HUGE_ACCEPTED
-elif grep -q 'Automatic sends up to' /tmp/$CLIENT-huge.log && ! \$T bash -c 'test -e ~/Paperboat/Inbox/huge.bin'; then
+elif grep -q 'Automatic sends up to' /tmp/$CLIENT-huge.log && ! \$T bash -c 'test -e ~/Downloads/Paperboat/huge.bin'; then
   echo HUGE_REFUSED
 else
   echo HUGE_FAILED; tail -c 400 /tmp/$CLIENT-huge.log
@@ -95,7 +95,7 @@ else
   echo UNLIMITED_FAILED; \$C tail -c 400 $CT_HOME/unlimited.log
 fi
 tx() { $CT_DOCKER exec $CLIENT cat /sys/class/net/eth0/statistics/tx_bytes; }
-\$T bash -c 'rm -f ~/Paperboat/Inbox/unlimited.bin'
+\$T bash -c 'rm -f ~/Downloads/Paperboat/unlimited.bin'
 $CT_DOCKER exec -u $CT_USER -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR -d $CLIENT bash -c 'timeout 1500 /usr/local/bin/pb send ~/unlimited.bin --to $ALIAS --unlimited > ~/loss.log 2>&1; echo EXIT=\$? >> ~/loss.log'
 start=\$(tx)
 for i in \$(seq 1 120); do [ \$((\$(tx)-start)) -ge 60000000 ] && break; sleep 1; done

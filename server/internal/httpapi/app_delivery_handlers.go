@@ -81,6 +81,7 @@ func appSendDescriptor(service *usermachines.Service) http.HandlerFunc {
 		if !decodeStrictJSON(w, r, &body) {
 			return
 		}
+		r = withSSONamed(r, p.User.ID, usermachines.SSOSubject{Machine: body.SourceMachineID})
 		grant, err := service.SendToApp(r.Context(), p.User.ID, body.SourceMachineID, r.PathValue("app_id"), p.Client.SessionID, body.BatchID, body.FileCount, usermachines.TransferIntent{Mode: body.TransferMode, DeclaredBytes: body.DeclaredBytes})
 		if writeAppDeliveryError(w, r, err) {
 			return
@@ -121,6 +122,7 @@ func appBrowserDelivery(service *usermachines.Service) http.HandlerFunc {
 		if !decodeStrictJSON(w, r, &body) {
 			return
 		}
+		r = withSSONamed(r, p.User.ID, usermachines.SSOSubject{Session: body.TerminalSessionID})
 		held, err := service.HoldBrowserAppDelivery(r.Context(), p.User.ID, r.PathValue("app_id"), body.TerminalSessionID, body.FileCount, usermachines.TransferIntent{Mode: "automatic", DeclaredBytes: body.DeclaredBytes})
 		if errors.Is(err, usermachines.ErrInvalidTransferIntent) {
 			writeError(w, r, http.StatusBadRequest, "invalid_transfer_intent", "terminal_session_id, a file_count of 1 to 10000 and declared_bytes of at least 1 are required.")

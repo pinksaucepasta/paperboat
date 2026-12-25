@@ -8,22 +8,23 @@
    job come from the victim; afterwards runs of a job are spaced at least half its interval apart, except one
    handover from the victim to its successor, and every job runs again on a survivor after the handover.
    LISTENERS (per-process LISTEN loops) must run on every instance and are exempt from the rest.
+   WOKEN jobs also run whenever something wakes them, so only runs on two instances must keep the distance.
    REQUIRED jobs must all be seen; the others are loops this CI configuration does not enable (Stripe,
-   certificate and DNS providers, WorkOS organizations): TestEveryLeaderWorkerIsRegisteredForIterationCounts
-   covers that they are countable.
+   certificate and DNS providers, WorkOS organizations).
 """
 import collections, datetime, re, sys
 
 work, bound, killed, victim = sys.argv[1], float(sys.argv[2]), float(sys.argv[3]), int(sys.argv[4])
 fail = []
 HANDOVER = 20
-REQUIRED = """worker_machines worker_config_warnings worker_config_revocation worker_preview_leases worker_tunnel_expiry
-worker_workspace_domains worker_team_retention worker_transactional_mail worker_team_entitlements
+REQUIRED = """worker_machines worker_config_warnings worker_config_revocation worker_tunnel_leases worker_tunnel_expiry
+worker_workspace_domains worker_domain_certificates worker_team_retention worker_transactional_mail worker_team_entitlements
 worker_team_inbox worker_edge_sets worker_peer_endpoints worker_selfhost_ingress worker_operational_health
 worker_account_deletion worker_audit_streams""".split()
-# Per-process LISTEN loops, leader or not (app.go processListeners, F21-04): every instance must run them.
+# Per-process loops, leader or not (app.go processListeners, F21-04): every instance must run them.
 LISTENERS = ["worker_mint_withdrawals", "worker_machine_events", "worker_peer_policy", "worker_presence",
-             "worker_node_capacity", "worker_node_load"]
+             "worker_node_capacity", "worker_node_load", "worker_plans", "worker_maintenance"]
+WOKEN = ["worker_installation_updates"]  # server/internal/updates/advance.go Worker: its interval is the longest wait
 
 start = None
 attempts = 0
@@ -82,7 +83,7 @@ for job, items in sorted(runs.items()):
         fail.append(f"{job}: ran on instances {sorted(before)} before the kill (leader was {victim})")
     handovers = 0
     for (t1, n1), (t2, n2) in zip(items, items[1:]):
-        if t2 - t1 >= interval[job] / 2:
+        if t2 - t1 >= interval[job] / 2 or (job in WOKEN and n1 == n2):
             continue
         if n1 == victim != n2 and not handovers:
             handovers = 1

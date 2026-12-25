@@ -15,7 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/tlscertwire"
 )
 
-// The wildcard certificate loadctl distributes must pass the edge's own registry checks and serve a preview name.
+// The wildcard certificate loadctl distributes must pass the edge's own registry checks and serve a tunnel name.
 func TestDistributedWildcardCertificateIsAcceptedByTheEdgeReceiver(t *testing.T) {
 	dir := t.TempDir()
 	if err := initFiles([]string{"-dir", dir}); err != nil {
@@ -26,7 +26,7 @@ func TestDistributedWildcardCertificateIsAcceptedByTheEdgeReceiver(t *testing.T)
 		t.Fatal(err)
 	}
 	c := &controller{dir: dir, credential: string(credential), acked: map[string]bool{}}
-	c.wildcards = []struct{ id, name string }{{"preview", "preview.example.test"}}
+	c.wildcards = []struct{ id, name string }{{"tunnel", "tunnels.example.test"}}
 	c.registration = &control.NodeRegistration{NodeID: "edge_load", ProcessEpoch: "epoch_load_1"}
 	recorder := httptest.NewRecorder()
 	c.distribution(recorder)
@@ -62,7 +62,7 @@ func TestDistributedWildcardCertificateIsAcceptedByTheEdgeReceiver(t *testing.T)
 			t.Fatalf("%s: %v", m.Action, err)
 		}
 	}
-	if _, err := registry.GetCertificate(&tls.ClientHelloInfo{ServerName: "ra0.preview.example.test"}); err != nil {
-		t.Fatalf("no certificate for a preview name: %v", err)
+	if _, err := registry.GetCertificate(&tls.ClientHelloInfo{ServerName: "ra0.tunnels.example.test"}); err != nil {
+		t.Fatalf("no certificate for a tunnel name: %v", err)
 	}
 }

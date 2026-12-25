@@ -29,9 +29,33 @@ func teamMachineCommand() *cobra.Command {
 	for _, action := range []string{"approve", "decline"} {
 		c.AddCommand(teamMachineDecisionCommand(action))
 	}
-	c.AddCommand(teamMachineRequestsCommand(), teamMachineApprovalCommand(), teamMachineGrantCommand())
+	c.AddCommand(teamMachineRequestsCommand(), teamMachineGrantCommand())
 	return c
 }
+
+// confirmTeamMachine asks before a change of ownership; removal cannot be undone, so it asks for the machine's name.
+func confirmTeamMachine(c *cobra.Command, action, team, machine string) error {
+	switch action {
+	case "transfer-to-team":
+		return confirmMutation(c, "", "Make "+team+" the owner of machine "+machine+"?")
+	case "transfer-to-personal":
+		return confirmMutation(c, "", "Return machine "+machine+" from "+team+" to the account that enrolled it?")
+	}
+	return confirmPermanent(c, "Remove machine "+machine+" from "+team+"? Its enrollment is revoked.", func() (string, error) {
+		client, err := backendForCommand(c)
+		if err != nil {
+			return "", err
+		}
+		bindings, err := client.ListTeamMachines(c.Context(), team)
+		for _, binding := range bindings {
+			if binding.MachineID == machine {
+				return firstNonEmpty(binding.Alias, machine), err
+			}
+		}
+		return machine, err
+	})
+}
+
 func teamMachineActionCommand(action string) *cobra.Command {
 	descriptions := map[string]string{"share": "Share your personal machine with a team; grants are separate. A team that approves new machines holds it until an owner or admin accepts it", "unshare": "Withdraw the team's grants while retaining personal ownership", "transfer-to-team": "Explicitly transfer your enrollment to team ownership", "transfer-to-personal": "Return a team-owned machine to the personal account that enrolled it", "remove": "Revoke a team-owned machine without personal takeover"}
 	c := &cobra.Command{Use: action + " <team> <machine-id>", Short: descriptions[action], Args: commandArgs(cobra.ExactArgs(2)), RunE: func(c *cobra.Command, args []string) error {
@@ -40,10 +64,10 @@ func teamMachineActionCommand(action string) *cobra.Command {
 		}
 		confirmation := ""
 		if hasConfirmation(action) {
-			confirmation, _ = c.Flags().GetString("confirm")
-			if confirmation != args[1] {
-				return localArgumentError("ownership transfer or removal requires --confirm with the exact machine identifier")
+			if err := confirmTeamMachine(c, action, args[0], args[1]); err != nil {
+				return err
 			}
+			confirmation = args[1]
 		}
 		client, err := backendForCommand(c)
 		if err != nil {
@@ -70,7 +94,7 @@ func teamMachineActionCommand(action string) *cobra.Command {
 	teamGenerationFlag(c)
 	c.Flags().Bool("json", false, "print canonical JSON")
 	if hasConfirmation(action) {
-		c.Flags().String("confirm", "", "exact machine identifier acknowledging the ownership or revocation effect")
+		addYesFlag(c)
 	}
 	return c
 }
@@ -130,7 +154,7 @@ func teamMachineGrantCommand() *cobra.Command {
 
 // teamMachineCapabilities are the capabilities an owner can grant on a shared machine. The server
 // accepts exactly this set (teams.MachineCapabilities); a test in the server module keeps them equal.
-var teamMachineCapabilities = []string{"terminal", "exec", "managed_ssh", "files", "preview_manage", "tunnel_manage", "private_access"}
+var teamMachineCapabilities = []string{"terminal", "exec", "managed_ssh", "files", "tunnel_manage", "private_access"}
 
 func validateMachineGrantCapabilities(caps []string) error {
 	if len(caps) < 1 || len(caps) > len(teamMachineCapabilities) {
@@ -210,29 +234,5 @@ func teamMachineRequestsCommand() *cobra.Command {
 		return nil
 	}}
 	c.Flags().Bool("json", false, "print JSON")
-	return c
-}
-
-// teamMachineApprovalCommand turns the team's "approve new machines" rule on or off.
-func teamMachineApprovalCommand() *cobra.Command {
-	c := &cobra.Command{Use: "approval <team> <on|off>", Short: "Set whether machines members add wait for an owner or admin", Args: commandArgs(cobra.ExactArgs(2)), RunE: func(c *cobra.Command, args []string) error {
-		if !validTeamCLIIdentifier(args[0]) || (args[1] != "on" && args[1] != "off") {
-			return localArgumentError("use: pb team machine approval <team> <on|off>")
-		}
-		client, err := backendForCommand(c)
-		if err != nil {
-			return err
-		}
-		current, err := client.GetTeam(c.Context(), args[0])
-		if err != nil {
-			return err
-		}
-		on := args[1] == "on"
-		if _, err = client.MutateTeam(c.Context(), args[0], api.TeamMutationRequest{OperationID: newIdempotencyKey(), ExpectedGeneration: current.Generation, Action: "machine_approval", ApproveNewMachines: &on}); err != nil {
-			return err
-		}
-		_, err = fmt.Fprintf(c.OutOrStdout(), "Machines members add to %s now %s.\n", args[0], map[bool]string{true: "wait for an owner or admin", false: "join right away"}[on])
-		return err
-	}}
 	return c
 }

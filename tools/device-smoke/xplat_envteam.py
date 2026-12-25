@@ -99,7 +99,7 @@ def setup(owner, member, devices, member_account):
     if state == 'not_initialized':
         done = owner.pb('env', 'team', 'create', TEAM, '--json', timeout=180)
     else:
-        done = owner.pb('env', 'team', 'reset', TEAM, '--confirm', 'RESET ENV TEAM ' + TEAM, '--json', timeout=180)
+        done = owner.pb('env', 'team', 'reset', TEAM, '--yes', '--json', timeout=180)
     assert done.rc == 0, 'team scope %s: %s' % ('create' if state == 'not_initialized' else 'reset', (done.text + done.errtext)[-200:])
     done = owner.pb(*ARGS, 'env', 'set', NAME, '--team', '--value-stdin', input=VALUE.encode(), timeout=180)
     assert done.rc == 0, 'team set: ' + (done.text + done.errtext)[-200:]
@@ -172,7 +172,7 @@ def main():
             check('team-deliver', '%s>%s' % (a_key, b_key), lambda: t_deliver_owner(actor, target))
         for key, target in devices.items():
             check('team-deliver', 'member>%s' % key, lambda: t_deliver_member(member, target))
-        done = owner.pb('env', 'team', 'revoke', TEAM, '--remove', member_account, '--confirm', 'ROTATE ENV TEAM ' + TEAM, '--json', timeout=180)
+        done = owner.pb('env', 'team', 'revoke', TEAM, '--remove', member_account, '--yes', '--json', timeout=180)
         assert done.rc == 0, 'revoke: ' + (done.text + done.errtext)[-250:]
         member.pb('env', 'grants', 'sync', '--json', timeout=180)
         for key, target in devices.items():
@@ -181,7 +181,7 @@ def main():
         ids = machine_ids(owner)
         for dev in devices.values():
             owner.pb('team', 'machine', 'unshare', TEAM, ids[dev.alias], '--generation', generation(owner), '--json', timeout=180)
-        owner.pb('env', 'team', 'reset', TEAM, '--confirm', 'RESET ENV TEAM ' + TEAM, '--json', timeout=180)
+        owner.pb('env', 'team', 'reset', TEAM, '--yes', '--json', timeout=180)
     stamp = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
     out = results_dir(__file__) / ('xplat-envteam-%s.json' % stamp)
     out.write_text(json.dumps({'check': 'xplat-envteam', 'devices': keys, 'results': [dict(id=k, **v) for k, v in results.items()]}, indent=1))

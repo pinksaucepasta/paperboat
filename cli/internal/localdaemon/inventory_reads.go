@@ -30,7 +30,7 @@ const (
 	ReadAll = ReadMachines | ReadWorkspaces | ReadServices | readCompletions | readInbox
 	// An access change can add or end a membership, a share or a rule on a machine or its services.
 	readAccess = ReadMachines | ReadWorkspaces | ReadServices
-	// The safety net: a machine that went offline moves no topic, and a Team Inbox topic can be missed.
+	// The safety net: a topic can be missed.
 	readFallback = ReadMachines | readInbox | onlyIfChanged
 )
 
@@ -61,8 +61,8 @@ func (i *Inventory) completionAge() time.Duration {
 	return i.clock().Sub(i.completionAt)
 }
 
-// renameCompletions follows a machine list without reading previews and terminals: the names are the list's, and a
-// preview or terminal of a machine that left it goes with it.
+// renameCompletions follows a machine list without reading temporary tunnels and terminals: the names are the list's, and a
+// temporary tunnel or terminal of a machine that left it goes with it.
 func (i *Inventory) renameCompletions(machines []api.UserMachine) {
 	if _, ok := i.source.(CompletionInventorySource); !ok {
 		return
@@ -78,7 +78,7 @@ func (i *Inventory) renameCompletions(machines []api.UserMachine) {
 		return
 	}
 	for _, item := range i.completion.Items {
-		if (item.Kind == "preview" || item.Kind == "session") && (item.EnvironmentID == "" || listed[item.EnvironmentID]) {
+		if (item.Kind == "tunnel" || item.Kind == "session") && (item.EnvironmentID == "" || listed[item.EnvironmentID]) {
 			items = append(items, item)
 		}
 	}

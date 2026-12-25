@@ -205,6 +205,9 @@ func (q *TerminalInputQueue) Reconcile(hostSequence uint64, owner TerminalInputS
 // TerminalInputUnconfirmed is the launch notice code for input a reattach could not confirm.
 const TerminalInputUnconfirmed = "input_unconfirmed"
 
+// TerminalRecordingFromHere is the launch notice code for a --record attach to a terminal that already ran unrecorded.
+const TerminalRecordingFromHere = "recording_from_here"
+
 // ConnectRequest describes what the user asked to connect to.
 type ConnectRequest struct {
 	Machine string
@@ -245,6 +248,8 @@ type TerminalSessionCreate struct {
 	// OfflineSessionID re-opens a session an earlier offline connect made (OfflineTerminalPrefix): only the host holds
 	// it, so Paperboat is not asked and the host's create-or-get returns the running session.
 	OfflineSessionID string
+	// Record: the client starts the shell itself, recorded; the server must not start one first.
+	Record bool
 }
 
 // ConnectInfo is what the resolver hands back to the tunnel + session layers.
@@ -306,6 +311,7 @@ type TerminalTarget struct {
 	EnvironmentID string
 	Auth          AuthTarget
 	SessionID     string
+	SessionName   string // what its person calls the terminal; the host names a recording of it by this
 	CWD           string
 	// Debug requests connection-scoped runtime diagnostics for the local
 	// status bar. It is never sent to the control plane or remote shell.
@@ -322,11 +328,17 @@ type TerminalTarget struct {
 	// RestartIfNotRunning is true only for the initial user-requested attach.
 	// Transport reconnects must observe an exited session and its final status.
 	RestartIfNotRunning bool
+	// Record attaches only to a recorded terminal: the host starts the shell recorded, or records a running one from
+	// here, or refuses. Like RestartIfNotRunning it is for the first attach, never a redial.
+	Record bool
 	// ReplayHistory controls whether an attach should emit retained terminal
 	// history. Reconnects suppress it because the local session already has it.
 	ReplayHistory bool
 	AfterSequence int
 	SequenceSink  func(int)
+	// OutputSink, if set, is told of every read: its length, and the output sequence it ends at (0 when the read is
+	// not the session's output or its end is unknown).
+	OutputSink    func(n int, end uint64)
 	ReplayGapSink func(requested, earliest, latest uint64)
 	// LaunchWarningSink receives launch notices from the target, such as
 	// "environment_pending". The terminal started regardless.

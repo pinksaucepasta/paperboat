@@ -38,7 +38,7 @@ def main():
         if created:
             current = invoke(pb, *prefix, 'team', 'get', team, '--json')
             invoke(pb, *prefix, 'team', 'delete', team, '--generation',
-                   str(current['generation']), '--confirm', team, '--json')
+                   str(current['generation']), '--yes', '--json')
 
     try:
         if not args.team:

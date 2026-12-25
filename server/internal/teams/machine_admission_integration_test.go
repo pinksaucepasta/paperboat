@@ -3,6 +3,7 @@ package teams
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -106,9 +107,11 @@ func TestPostgresMachineAdmission(t *testing.T) {
 	}
 	setApproval := func(on bool) {
 		t.Helper()
-		op++
-		current, _ := s.Get(ctx, owner, team)
-		if _, err := s.Mutate(ctx, owner, team, MutationRequest{OperationID: "setting" + string(rune('a'+op)), ExpectedGeneration: current.Generation, Action: "machine_approval", ApproveNewMachines: &on}); err != nil {
+		current, err := s.Policy(ctx, owner, team, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.SavePolicy(ctx, owner, team, PolicySaveRequest{Policy: fmt.Sprintf(`{"approve_new_machines": %t}`, on), ExpectedVersion: current.Version}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -197,8 +200,8 @@ func TestPostgresMachineAdmission(t *testing.T) {
 	// sessions still takes a new machine (paperboat-smoke-paid refused every share at 128 rows,
 	// 92 of them inactive).
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation) SELECT $1,'terminal_session','ended_'||g,$2,false,1 FROM generate_series(1,$3::int) g`, team, owner, planlimits.TeamCeiling(planlimits.BrowserTerminals))
-	// An ended preview keeps an active binding; it holds no capacity either.
-	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation) SELECT $1,'preview','gone_'||g,$2,true,1 FROM generate_series(1,$3::int) g`, team, owner, planlimits.TeamCeiling(planlimits.Publications))
+	// A deleted tunnel keeps an active binding; it holds no capacity either.
+	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation) SELECT $1,'tunnel','gone_'||g,$2,true,1 FROM generate_series(1,$3::int) g`, team, owner, planlimits.TeamCeiling(planlimits.Publications))
 	m7 := machine("ma_m7", owner)
 	if _, err = act(owner, MachineRequest{MachineID: m7, Action: "share"}); err != nil || !bound(m7) {
 		t.Fatalf("a team full of ended entries refused a machine: %v", err)
@@ -224,7 +227,7 @@ func TestPostgresMachineAdmission(t *testing.T) {
 	if _, err = act(owner, MachineRequest{MachineID: "ma_never_" + suffix, Action: "unshare"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unsharing a machine that never was in the team: %v", err)
 	}
-	exec(`DELETE FROM paperboat.team_resource_bindings WHERE team_id=$1 AND resource_kind='preview'`, team)
+	exec(`DELETE FROM paperboat.team_resource_bindings WHERE team_id=$1 AND resource_kind='tunnel'`, team)
 	// The machine cap is the plan's team machine ceiling (config.PlanLimits), counted over machines only: live shared
 	// terminal sessions take none of it, and at the ceiling the refusal names the count, so pb can say "N of N".
 	ceiling := planlimits.TeamCeiling(planlimits.Machines)

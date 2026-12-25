@@ -19,15 +19,15 @@ pb env team rotate <team> [flags]
 ### Examples
 
 ```
-  pb env team rotate team_abc123 --confirm "ROTATE ENV TEAM team_abc123"
+  pb env team rotate team_abc123 --yes
 ```
 
 ### Options
 
 ```
-      --confirm string   exact confirmation phrase: ROTATE ENV TEAM <team>
-  -h, --help             help for rotate
-      --json             print JSON
+  -h, --help   help for rotate
+      --json   print JSON
+      --yes    do not ask for confirmation
 ```
 
 ### Options inherited from parent commands

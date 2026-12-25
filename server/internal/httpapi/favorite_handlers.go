@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/favorites"
+	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
@@ -36,6 +37,11 @@ func favoriteSet(service *favorites.Service) http.HandlerFunc {
 			return
 		}
 		body.Kind, body.ResourceID = strings.TrimSpace(body.Kind), strings.TrimSpace(body.ResourceID)
+		if body.Kind == "machine" {
+			r = withSSONamed(r, p.User.ID, usermachines.SSOSubject{Machine: body.ResourceID})
+		} else {
+			r = withSSONamed(r, p.User.ID, usermachines.SSOSubject{Session: body.ResourceID})
+		}
 		ctx := personalWorkspaceContext(r.Context())
 		if err := service.Set(ctx, p.User.ID, body.Kind, body.ResourceID, *body.Favorite); err != nil {
 			writeFavoriteSetError(w, r, err)

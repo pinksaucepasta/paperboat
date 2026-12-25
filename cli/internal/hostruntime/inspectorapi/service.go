@@ -14,8 +14,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/shared/safego"
-	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"io"
 	"net"
 	"net/http"
@@ -24,6 +22,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/safego"
+	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inspector"
@@ -630,13 +631,10 @@ func (s *Service) authorizeOp(ctx context.Context, request *http.Request, kind, 
 	if s == nil || s.authorize == nil {
 		return inspector.Credential{}, ErrUpstream
 	}
-	if kind != "preview" && kind != "tunnel" {
+	if kind != "tunnel" {
 		return inspector.Credential{}, ErrInvalid
 	}
 	if !validQueryResource(resource) || !validQueryResource(route) {
-		return inspector.Credential{}, ErrInvalid
-	}
-	if kind == "preview" && route != resource {
 		return inspector.Credential{}, ErrInvalid
 	}
 	token, ok := s.authorized(request)
@@ -866,7 +864,7 @@ func (s *Service) handlePurge(writer http.ResponseWriter, request *http.Request)
 		writeOperationError(requestContext(request), writer, err, "inspector_authorization")
 		return
 	}
-	// The replay target stays registered: it follows the running tunnel or preview, not its captures.
+	// The replay target stays registered: it follows the running tunnel, not its captures.
 	if err := s.store.Forget(credential.ResourceID); err != nil {
 		writeOperationError(requestContext(request), writer, err, "diagnostic")
 		return

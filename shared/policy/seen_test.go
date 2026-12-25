@@ -10,7 +10,7 @@ func seenFixture(t *testing.T, src string) Compiled {
 	t.Helper()
 	inv := Inventory{Team: true, TeamID: "t", Members: []Member{{AccountID: "ana", Email: "ana@example.test", Role: "owner"}, {AccountID: "bo", Email: "bo@example.test", Role: "member"}},
 		Machines:  []Machine{{ID: "m1", Alias: "db"}, {ID: "m2", Alias: "secret"}, {ID: "m3", Alias: "mine", PersonalOwner: "bo"}, {ID: "m4", Alias: "nas"}, {ID: "m5", Alias: "taped"}},
-		Resources: []Resource{{Kind: "tunnel", ID: "t1", Name: "open", MachineID: "m1", Owner: "ana"}, {Kind: "tunnel", ID: "t2", Name: "hidden", MachineID: "m2", Owner: "ana"}},
+		Resources: []Resource{{ID: "t1", Name: "open", MachineID: "m1", Owner: "ana"}, {ID: "t2", Name: "hidden", MachineID: "m2", Owner: "ana"}},
 		Services: []Service{{ID: "s1", Name: "files", MachineID: "m4", Kind: "host", Target: "192.0.2.5", Publisher: "ana"}, {ID: "s2", Name: "vault", MachineID: "m4", Kind: "host", Target: "192.0.2.6", Publisher: "ana"},
 			{ID: "s3", Name: "web", MachineID: "m1", Kind: "port", Port: 3000, Publisher: "ana"}, {ID: "s4", MachineID: "m1", Kind: "port", Port: 22, Gone: true}}}
 	_, c, errs := Validate([]byte(src), inv, Limits{})

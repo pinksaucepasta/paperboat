@@ -51,7 +51,10 @@ func (m *Manager) WriteContext(ctx context.Context, sessionID string, key InputK
 	if attachmentState, _, err := session.fanout.Status(key.AttachmentID); err != nil || attachmentState != Attached {
 		return InputDecision{}, ErrInvalidInput
 	}
-	m.noteWindowActivity(session, key.AttachmentID)
+	byPerson := typed(data)
+	if byPerson {
+		m.noteWindowActivity(session, key.AttachmentID)
+	}
 	key, _ = normalizeInputKey(key)
 	if _, queryErr := session.inputs.Query(key); queryErr == nil {
 		return session.inputs.Write(key, data, contextInputWriter{ctx: ctx, writer: process})
@@ -64,11 +67,11 @@ func (m *Manager) WriteContext(ctx context.Context, sessionID string, key InputK
 	if now := session.interrupt.Load(); now != nil && sameInputCursor(*now, key) && key.InputSequence != 0 && key.InputSequence < now.InputSequence {
 		process = discardedInput{}
 	}
-	decision, err := session.inputs.Write(key, data, contextInputWriter{ctx: ctx, writer: process})
+	decision, err := session.inputs.Write(key, data, session.inputWriter(contextInputWriter{ctx: ctx, writer: process}, byPerson))
 	if err != nil {
 		return decision, err
 	}
-	if decision.Status != InputUncertain && decision.BytesWritten > 0 {
+	if byPerson && decision.Status != InputUncertain && decision.BytesWritten > 0 {
 		session.sizes.noteInput(key.AttachmentID, time.Now().UTC())
 	}
 	if len(data) == 1 && data[0] == 0x03 && decision.Status == InputAccepted {
@@ -207,15 +210,18 @@ func (m *Manager) WriteStreamContext(ctx context.Context, sessionID, attachmentI
 	if !session.fanout.IsAttached(attachmentID) {
 		return ErrInvalidInput
 	}
-	m.noteWindowActivity(session, attachmentID)
-	n, writeErr := (contextInputWriter{ctx: ctx, writer: live.process}).Write(data)
+	byPerson := typed(data)
+	if byPerson {
+		m.noteWindowActivity(session, attachmentID)
+	}
+	n, writeErr := session.inputWriter(contextInputWriter{ctx: ctx, writer: live.process}, byPerson).Write(data)
 	if writeErr != nil {
 		return writeErr
 	}
 	if n != len(data) {
 		return io.ErrShortWrite
 	}
-	if n > 0 {
+	if byPerson && n > 0 {
 		session.sizes.noteInput(attachmentID, time.Now().UTC())
 	}
 	return nil
@@ -237,7 +243,7 @@ func (m *Manager) ResizeParticipantAtGeneration(sessionID, attachmentID, account
 	return m.resize(sessionID, attachmentID, accountID, clientID, expectedGeneration, &dimensions)
 }
 
-// ActivateParticipantAtGeneration records that the attachment's window is in use (it gained focus), which makes it
+// ActivateParticipantAtGeneration records that the attachment's window is in use (it was clicked), which makes it
 // the window that sets the PTY size if it controls. Typing counts the same way, without a call.
 func (m *Manager) ActivateParticipantAtGeneration(sessionID, attachmentID, accountID, clientID string, expectedGeneration uint64) error {
 	return m.resize(sessionID, attachmentID, accountID, clientID, expectedGeneration, nil)
@@ -316,6 +322,7 @@ func (m *Manager) applyWindowSizeLocked(session *managedSession) error {
 	if err != nil {
 		return err
 	}
+	session.archive.append(event.StartSequence, resizeOutput, dimensions, session.modes.Modes())
 	_, _ = session.fanout.PublishOwned(event)
 	m.queueOutputPersistence(session, event)
 	return m.persist(context.Background(), session)
@@ -396,6 +403,7 @@ func (m *Manager) clearOutputLocked(ctx context.Context, session *managedSession
 		// A stopped terminal must not offer its old output to a new attach,
 		// even if durable cleanup failed. Recovery retries durable deletion.
 		session.history.Clear()
+		session.archive.clear()
 		if stopped {
 			session.fanout.Release()
 		}

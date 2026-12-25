@@ -23,14 +23,16 @@ func TestSchemaAgreesWithTheServer(t *testing.T) {
 	valid := []string{
 		`{}`,
 		`{"$schema": "https://example.test/policy.schema.json", "allow_private_access": true}`,
-		`{"default_access": {"previews": "private", "tunnels": "team"}}`,
+		`{"default_access": {"tunnels": "team"}}`,
 		`{"default_access": {}}`,
+		`{"recording_sharing": "emails"}`,
+		`{"approve_new_machines": false, "recording_start": "admins"}`,
 		`{"groups": {"group:ops": ["user:ana@example.test"]}, "tags": {"tag:db": ["machine:db1"]},
 		  "rules": [{"src": ["group:ops", "role:admin"], "dst": ["tag:db"], "allow": ["terminal", "exec"], "note": "x"},
 		            {"src": ["*"], "dst": ["machine:db1"], "allow": ["private_access"], "ports": [5432, "8000-8100"]},
 		            {"src": ["user:bo@example.test"], "dst": ["machine:*"], "deny": ["files"]}], // comment
 		  "tests": [{"src": "user:ana@example.test", "dst": "machine:db1", "allow": ["exec"], "deny": ["files"]}],
-		  "config_sync": [{"dst": ["tag:db", "machine:*"], "repository": "https://git.example.test/c.git", "branch": "main"}]}`,
+		  "config_sync": [{"dst": ["tag:db", "machine:*"], "repository": "https://git.example.test/c.git", "branch": "main", "allow_other_repository": false}]}`,
 		`{"tags": {"tag:db": ["machine:db1"]}, "rules": [{"src": ["*"], "dst": ["service:db1/nas", "service:web1/*", "service:*"], "allow": ["private_access"]},
 		            {"src": ["role:member"], "dst": ["machine:*"], "deny": ["publish_service"]},
 		            {"src": ["role:admin"], "dst": ["tag:db"], "allow": ["exit_node"]}],
@@ -52,8 +54,11 @@ func TestSchemaAgreesWithTheServer(t *testing.T) {
 		{`{"rules": [{"src": ["*"], "dst": ["machine:*"], "allow": ["private_access"], "ports": [70000]}]}`, "invalid_port"},
 		{`{"rules": [{"src": ["*"], "dst": ["machine:*"], "allow": ["private_access"], "ports": ["9-x"]}]}`, "invalid_port"},
 		{`{"groups": {"ops": []}}`, "invalid_name"},
-		{`{"default_access": {"previews": "everyone"}}`, "unknown_access"},
+		{`{"default_access": {"tunnels": "everyone"}}`, "unknown_access"},
 		{`{"default_access": {"machines": "private"}}`, "unknown_field"},
+		{`{"recording_sharing": "everyone"}`, "unknown_access"},
+		{`{"recording_start": "members"}`, "unknown_access"},
+		{`{"approve_new_machines": "yes"}`, "wrong_type"},
 		{`{"tags": {"tag:db": ["machine:*"]}}`, "not_allowed_in_tag"},
 		{`{"tests": [{"src": "user:ana@example.test", "dst": "machine:db1"}]}`, "required"},
 		{`{"config_sync": [{"dst": ["tag:db"]}]}`, "required"},
@@ -108,7 +113,7 @@ func TestReadmeDocumentsEveryErrorCode(t *testing.T) {
 			}
 		}
 	}
-	found["unknown_preview"], found["unknown_tunnel"] = true, true
+	found["unknown_tunnel"] = true
 	for code := range found {
 		if !strings.Contains(string(readme), "`"+code+"`") {
 			t.Errorf("README.md does not document error code %q", code)

@@ -37,6 +37,9 @@ var (
 	// ErrRepositoryUnreachable: the server says the repository is gone or the owner's GitHub authorization no longer
 	// reaches it (409 repository_unreachable). Final until the owner reconnects GitHub or picks another repository.
 	ErrRepositoryUnreachable = errors.New("the config repository is gone or GitHub no longer gives access to it; reconnect GitHub in the console or choose another repository")
+	// ErrRepositoryNotAllowed: the access policy does not let this machine use its repository (409
+	// repository_not_allowed). Final like ErrRepositoryUnreachable, which it also is.
+	ErrRepositoryNotAllowed error = repositoryNotAllowed{}
 )
 
 const maxControlResponseBytes = 64 << 10
@@ -312,8 +315,13 @@ func (c *ControlClient) repositoryAccess(ctx context.Context, direction string) 
 			c.InvalidateCredential()
 			return RepositoryAccess{}, controlHTTPFailure(response, ErrAuthorization, nil)
 		}
-		if response.StatusCode == http.StatusConflict && controlErrorCode(response.Body) == "repository_unreachable" {
-			return RepositoryAccess{}, controlHTTPFailure(response, ErrRepositoryUnreachable, nil)
+		if response.StatusCode == http.StatusConflict {
+			switch controlErrorCode(response.Body) {
+			case "repository_unreachable":
+				return RepositoryAccess{}, controlHTTPFailure(response, ErrRepositoryUnreachable, nil)
+			case "repository_not_allowed":
+				return RepositoryAccess{}, controlHTTPFailure(response, ErrRepositoryNotAllowed, nil)
+			}
 		}
 		return RepositoryAccess{}, controlHTTPFailure(response, ErrControlClientInvalid, nil)
 	}
@@ -782,7 +790,7 @@ func (e *controlRequestFailure) Unwrap() error {
 }
 
 func (e *controlRequestFailure) Is(target error) bool {
-	return e != nil && e.classification != nil && target == e.classification
+	return e != nil && e.classification != nil && errors.Is(e.classification, target)
 }
 
 func (*controlRequestFailure) DiagnosticStage() string { return "control_request" }
@@ -829,9 +837,16 @@ func controlErrorCode(body io.Reader) string {
 	return envelope.Error.Code
 }
 
+type repositoryNotAllowed struct{}
+
+func (repositoryNotAllowed) Error() string {
+	return "the access policy does not let this machine use its config repository; run pb config sync apply on it"
+}
+func (repositoryNotAllowed) Unwrap() error { return ErrRepositoryUnreachable }
+
 func controlFailureClassification(err error) error {
 	for _, candidate := range []error{
-		ErrAuthorization, ErrLeaseBusy, ErrLeaseLost, ErrOperationConflict, ErrWritesDisabled, ErrNotAssigned, ErrRepositoryUnreachable, ErrControlClientInvalid,
+		ErrAuthorization, ErrLeaseBusy, ErrLeaseLost, ErrOperationConflict, ErrWritesDisabled, ErrNotAssigned, ErrRepositoryNotAllowed, ErrRepositoryUnreachable, ErrControlClientInvalid,
 	} {
 		if errors.Is(err, candidate) {
 			return candidate

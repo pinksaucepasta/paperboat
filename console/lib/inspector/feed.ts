@@ -59,12 +59,14 @@ type Channel = ReturnType<typeof useInspectorChannel>
 
 const MAX_KEPT = 500
 
+const kind = "tunnel" // the only kind of resource the inspector has
+
 /**
  * The live request list. Polls the daemon every second while the tab is visible and not paused,
  * from the last record seen (the daemon lists oldest first and the cursor is a record id), and
  * keys records by id, so reconnects and overlapping polls never duplicate a row.
  */
-export function useCaptureFeed(channel: Channel, { kind, resource, route }: InspectorScope, paused: boolean) {
+export function useCaptureFeed(channel: Channel, { resource, route }: InspectorScope, paused: boolean) {
   const [records, setRecords] = useState<Map<string, Capture>>(() => new Map())
   const [capture, setCapture] = useState<CaptureState>("unknown")
   const [bodies, setBodies] = useState(false)
@@ -84,7 +86,7 @@ export function useCaptureFeed(channel: Channel, { kind, resource, route }: Insp
     setRecords((current) => {
       const next = new Map(current)
       for (const record of page) next.set(record.id, record)
-      // Bounded: the machine keeps 500 per preview or route; drop the oldest beyond that here too.
+      // Bounded: the machine keeps 500 per route; drop the oldest beyond that here too.
       while (next.size > MAX_KEPT) next.delete(next.keys().next().value!)
       return next
     })
@@ -123,7 +125,7 @@ export function useCaptureFeed(channel: Channel, { kind, resource, route }: Insp
     } finally {
       busy.current = false
     }
-  }, [kind, merge, request, resource, route])
+  }, [merge, request, resource, route])
 
   useEffect(() => {
     if (phase !== "ready" || paused) return
@@ -151,7 +153,7 @@ export function useCaptureFeed(channel: Channel, { kind, resource, route }: Insp
       setRecords((current) => (current.has(id) ? new Map(current).set(id, record) : current))
       return record
     },
-    [kind, request, resource, route],
+    [request, resource, route],
   )
 
   const setPolicy = useCallback(
@@ -170,7 +172,7 @@ export function useCaptureFeed(channel: Channel, { kind, resource, route }: Insp
       setBodies(withBodies)
       if (enabled) void poll()
     },
-    [kind, poll, request, resource, route],
+    [poll, request, resource, route],
   )
 
   /** Purging drops the daemon's policy with the captures; capture that was on stays on. */
@@ -179,7 +181,7 @@ export function useCaptureFeed(channel: Channel, { kind, resource, route }: Insp
     cursor.current = ""
     setRecords(new Map())
     if (capture === "on") await setPolicy(true, bodies)
-  }, [bodies, capture, kind, request, resource, route, setPolicy])
+  }, [bodies, capture, request, resource, route, setPolicy])
 
   const replay = useCallback(
     async (captureId: string, edit?: ReplayEdit) => {
@@ -203,7 +205,7 @@ export function useCaptureFeed(channel: Channel, { kind, resource, route }: Insp
         )
       return result
     },
-    [kind, merge, request, resource, route],
+    [merge, request, resource, route],
   )
 
   const list = [...records.values()].reverse()

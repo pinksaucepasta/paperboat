@@ -101,7 +101,7 @@ func Parse(args []string) (Config, error) {
 }
 
 // NodeName is the name a visitor and support see for this node. A Paperboat global node is installed with its server
-// name, <region>-<label>.<domain> (server/internal/selfhost NodeName), as connector_advertise_host, so the name is that
+// name, <ID>.<domain> (server/internal/selfhost NodeName), as connector_advertise_host, so the name is that
 // host's first label, for example europe-helsinki-1. A self-hosted node has no such name (its host is the operator's
 // own), so it is the name the operator gave the installation (-relay-name). -node-id is an internal id, never shown.
 func NodeName(cfg Config, d Deployment) string {

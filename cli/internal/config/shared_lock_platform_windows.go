@@ -344,10 +344,7 @@ func writeSharedLockOwner(path string, data []byte) (resultErr error) {
 		if _, err := file.Write(data); err != nil {
 			return errors.Join(err, file.Close())
 		}
-		if err := file.Sync(); err != nil {
-			return errors.Join(err, file.Close())
-		}
-		return file.Close()
+		return file.Close() // not synced: see the Unix writeSharedLockOwner
 	})
 	runtime.KeepAlive(descriptor)
 	if handle != 0 {

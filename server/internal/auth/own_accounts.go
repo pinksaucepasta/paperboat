@@ -1,0 +1,216 @@
+package auth
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/ipblocks"
+	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
+)
+
+// Browser sessions of a server with its own accounts. Package signin proves who somebody is; the session is made here, and
+// every request checks it as it checks one a provider stands behind.
+
+// UseOwnAccounts makes sign-ins last as long as the sign-in rules say, counted from the sign-in.
+func (s *Service) UseOwnAccounts() { s.ownAccounts = true }
+
+// CreateOwnSessionTx signs userID in on this browser.
+func (s *Service) CreateOwnSessionTx(ctx context.Context, tx *db.Tx, userID, method string) (Session, error) {
+	rules, err := signinrules.Read(ctx, tx)
+	if err != nil {
+		return Session{}, err
+	}
+	now := s.now()
+	session := Session{ID: newID("session"), UserID: userID, Token: newToken(), CSRFToken: newToken(), ExpiresAt: now.Add(rules.Lifetime()), SignedInAt: now}
+	hash := tokenHash(session.Token)
+	if err = tx.Queries().CreateBrowserSession(ctx, dbsqlc.CreateBrowserSessionParams{ID: session.ID, UserID: userID, SessionHash: hash, CsrfHash: tokenHash(session.CSRFToken), ExpiresAt: session.ExpiresAt}); err != nil {
+		return Session{}, err
+	}
+	client := audit.ClientFrom(ctx)
+	if _, err = tx.Exec(ctx, `UPDATE sessions SET client=$2,address=$3,last_seen_at=now() WHERE id=$1`, session.ID, browserName(client.UserAgent), client.IP); err != nil {
+		return Session{}, err
+	}
+	return session, s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user.signed_in", ResourceType: "user", ResourceID: userID,
+		IdempotencyKey: "user.signed_in:" + userID + ":" + hash, Metadata: map[string]any{"provider": method}})
+}
+
+// MaySignInTx refuses a person who proved who they are but may not sign in: from here, or at all.
+func (s *Service) MaySignInTx(ctx context.Context, tx *db.Tx, userID string) error {
+	if err := signinrules.CheckAddress(ctx, tx); err != nil {
+		return err
+	}
+	if err := ipblocks.Check(ctx, tx, audit.ClientFrom(ctx).IP); err != nil {
+		return mapIPBlocked(err)
+	}
+	var status, canonical string
+	if err := tx.QueryRow(ctx, `SELECT status,paperboat.canonical_email_address(primary_email) FROM users WHERE id=$1`, userID).Scan(&status, &canonical); err != nil {
+		return err
+	}
+	if status != "active" {
+		return ErrAccountBanned
+	}
+	return checkNotBanned(ctx, tx, userID, canonical, userID)
+}
+
+// MapIPBlocked is mapIPBlocked for package signin.
+func MapIPBlocked(err error) error { return mapIPBlocked(err) }
+
+// SetSignUpCookie marks the browser that asked for an account: the mailed link needs no password there.
+func (s *Service) SetSignUpCookie(w http.ResponseWriter, value string) {
+	http.SetCookie(w, &http.Cookie{Name: s.oauthStateCookieName(), Value: value, Path: "/", HttpOnly: true, Secure: s.cookieSecure, SameSite: http.SameSiteLaxMode, MaxAge: 3600})
+}
+
+// SessionCookie is the secret of the browser's sign-in, finished or not; "" without one.
+func (s *Service) SessionCookie(r *http.Request) string {
+	cookie, err := singleCookie(r, s.sessionCookieName())
+	if err != nil {
+		return ""
+	}
+	return cookie.Value
+}
+
+// ProviderCookie binds a trip to a provider to the browser that started it.
+func (s *Service) ProviderCookie(r *http.Request) string {
+	cookie, err := singleCookie(r, s.oauthStateCookieName())
+	if err != nil {
+		return ""
+	}
+	return cookie.Value
+}
+
+// browserName is a browser and its system in words; "" when the header says neither.
+func browserName(agent string) string {
+	find := func(names ...string) string {
+		for i := 0; i < len(names); i += 2 {
+			if strings.Contains(agent, names[i]) {
+				return names[i+1]
+			}
+		}
+		return ""
+	}
+	// Order matters: Edge and Opera also say Chrome, Chrome also says Safari, Android also says Linux.
+	browser := find("Edg", "Edge", "OPR/", "Opera", "Firefox/", "Firefox", "FxiOS/", "Firefox", "CriOS/", "Chrome", "Chrome/", "Chrome", "Safari/", "Safari")
+	system := find("iPhone", "iPhone", "iPad", "iPad", "Android", "Android", "Windows", "Windows", "Mac OS X", "macOS", "Linux", "Linux")
+	switch {
+	case browser == "" || system == "":
+		return browser + system
+	}
+	return browser + " on " + system
+}
+
+// SignIn is one place where a person is signed in: a browser, pb or the phone app.
+type SignIn struct {
+	ID        string     `json:"session_id"`
+	Current   bool       `json:"current"`
+	Client    string     `json:"client"`
+	Address   string     `json:"address,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+	LastSeen  *time.Time `json:"last_seen_at,omitempty"`
+	ExpiresAt time.Time  `json:"expires_at"`
+}
+
+const maxSignIns = 200
+
+// SignIns lists where the person is signed in, the newest first. A computer's own login belongs to the computer and ends
+// with it, so it is not here.
+func (s *Service) SignIns(ctx context.Context, userID, current string) ([]SignIn, error) {
+	rows, err := s.db.Pool().Query(ctx, `SELECT id,client,address,created_at,last_seen_at,expires_at FROM (
+ SELECT id,client,address,created_at,last_seen_at,expires_at FROM paperboat.sessions WHERE user_id=$1 AND revoked_at IS NULL AND expires_at>now()
+ UNION ALL SELECT c.id,c.client_label,'',c.created_at,c.last_used_at,max(t.expires_at) FROM paperboat.cli_client_sessions c JOIN paperboat.cli_refresh_tokens t ON t.cli_client_session_id=c.id AND t.state='active' AND t.expires_at>now()
+  WHERE c.user_id=$1 AND c.state='active' AND c.user_machine_id IS NULL AND c.api_token_id IS NULL AND c.recipe_id IS NULL GROUP BY c.id
+) s ORDER BY created_at DESC,id LIMIT $2`, userID, maxSignIns)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SignIn{}
+	for rows.Next() {
+		var i SignIn
+		if err = rows.Scan(&i.ID, &i.Client, &i.Address, &i.CreatedAt, &i.LastSeen, &i.ExpiresAt); err != nil {
+			return nil, err
+		}
+		i.Current = i.ID == current
+		out = append(out, i)
+	}
+	return out, rows.Err()
+}
+
+// EndSignInTx ends one of the person's sign-ins; false: there is no such one.
+func (s *DeviceService) EndSignInTx(ctx context.Context, tx *db.Tx, userID, id string) (bool, error) {
+	tag, err := tx.Exec(ctx, `UPDATE sessions SET revoked_at=now(),updated_at=now(),version=version+1 WHERE id=$2 AND user_id=$1 AND revoked_at IS NULL`, userID, id)
+	if err != nil || tag.RowsAffected() == 1 {
+		return err == nil, err
+	}
+	var mine bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cli_client_sessions WHERE id=$2 AND user_id=$1 AND state='active' AND user_machine_id IS NULL AND api_token_id IS NULL AND recipe_id IS NULL)`, userID, id).Scan(&mine); err != nil || !mine {
+		return false, err
+	}
+	return true, s.revokeTx(ctx, tx, id, "user_revoked")
+}
+
+// EndSignInsTx ends every sign-in of the person but the browser keep: other browsers with the links they opened, pb, the
+// phone app, and what could still become a sign-in: unfinished ones, open links, trips to a provider. Joined computers, API tokens and agents stay; they are
+// listed and ended on their own pages.
+func (s *DeviceService) EndSignInsTx(ctx context.Context, tx *db.Tx, userID, keep string) error {
+	if _, err := tx.Exec(ctx, `UPDATE sessions SET revoked_at=now(),updated_at=now(),version=version+1 WHERE user_id=$1 AND id<>$2 AND revoked_at IS NULL`, userID, keep); err != nil {
+		return err
+	}
+	for _, query := range []string{
+		`DELETE FROM pending_sign_ins WHERE user_id=$1`,
+		`DELETE FROM sign_in_links WHERE user_id=$1`,
+		`DELETE FROM sign_in_provider_trips WHERE user_id=$1`,
+		`UPDATE device_grants SET state='denied',denied_at=now(),version=version+1 WHERE user_id=$1 AND state='approved'`,
+	} {
+		if _, err := tx.Exec(ctx, query, userID); err != nil {
+			return err
+		}
+	}
+	ids, err := tx.Queries().ListOtherSignedInClientSessions(ctx, dbsqlc.ListOtherSignedInClientSessionsParams{UserID: userID})
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err = s.revokeTx(ctx, tx, id, "user_revoked_others"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// UseOwnAccounts keeps pb and the phone app signed in as long as the sign-in rules say, counted from their sign-in.
+func (s *DeviceService) UseOwnAccounts() { s.ownAccounts = true }
+
+// signInOverTx ends a session of pb or the phone app that is older than a sign-in may be. The login of a joined computer
+// stays: computers stay connected.
+func (s *DeviceService) signInOverTx(ctx context.Context, tx *db.Tx, sessionID string) (bool, error) {
+	if !s.ownAccounts {
+		return false, nil
+	}
+	rules, err := signinrules.Read(ctx, tx)
+	if err != nil {
+		return false, err
+	}
+	var over bool
+	if err = tx.QueryRow(ctx, `SELECT user_machine_id IS NULL AND api_token_id IS NULL AND recipe_id IS NULL AND created_at<=$2 FROM cli_client_sessions WHERE id=$1`, sessionID, s.now().Add(-rules.Lifetime())).Scan(&over); err != nil || !over {
+		return false, err
+	}
+	return true, s.revokeTx(ctx, tx, sessionID, "sign_in_expired")
+}
+
+// checkSignInAddress refuses pb and the phone app where people may not sign in from.
+func (s *DeviceService) checkSignInAddress(ctx context.Context, tx *db.Tx) error {
+	if !s.ownAccounts {
+		return nil
+	}
+	err := signinrules.CheckAddress(ctx, tx)
+	if errors.Is(err, signinrules.ErrAddress) {
+		return &DeviceError{Code: "address_not_allowed"}
+	}
+	return err
+}

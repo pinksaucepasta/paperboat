@@ -938,7 +938,7 @@ type ResolveMachineSSHHostKeyAuthorityForUpdateRow struct {
 }
 
 // NO KEY UPDATE / SHARE: neither blocks the foreign-key checks (KEY SHARE) of rows that name the machine or its owner
-// (an audit row, a preview lease), which deadlocked with this lock held (prod 2026-11-20 05:55 and 06:07 IST).
+// (an audit row, a tunnel lease), which deadlocked with this lock held (prod 2026-11-20 05:55 and 06:07 IST).
 func (q *Queries) ResolveMachineSSHHostKeyAuthorityForUpdate(ctx context.Context, arg ResolveMachineSSHHostKeyAuthorityForUpdateParams) (ResolveMachineSSHHostKeyAuthorityForUpdateRow, error) {
 	row := q.db.QueryRow(ctx, resolveMachineSSHHostKeyAuthorityForUpdate, arg.UserMachineID, arg.UserID, arg.MachineGeneration)
 	var i ResolveMachineSSHHostKeyAuthorityForUpdateRow

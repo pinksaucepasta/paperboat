@@ -35,6 +35,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localwait"
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
@@ -64,7 +65,7 @@ func writeStatus(output io.Writer, snapshot localapi.Snapshot, sshChecked bool) 
 		}
 		fmt.Fprintf(output, "\n%s (%s)\n", machine.Alias, machine.ID)
 		fmt.Fprintf(output, "  Runtime: %s  Eligible: %t  Generation: %d  Last observed: %s\n", machine.RuntimeState, machine.Eligible, machine.Generation, observed)
-		fmt.Fprintf(output, "  Path: %s  Consumers: %d  Transfer: %s  Preview: %s  SSH: %s\n", path, machine.ActiveConsumers, machine.TransferReadiness, machine.PreviewReadiness, ssh)
+		fmt.Fprintf(output, "  Path: %s  Consumers: %d  Transfer: %s  Temporary tunnel: %s  SSH: %s\n", path, machine.ActiveConsumers, machine.TransferReadiness, machine.LeaseReadiness, ssh)
 		if len(machine.Tags) > 0 {
 			fmt.Fprintf(output, "  Tags: %s\n", strings.Join(machine.Tags, ", "))
 		}
@@ -366,7 +367,8 @@ func doctorProbes(command *cobra.Command, snapshot localapi.Snapshot, machine *l
 		{Code: "machine_guard_version", Run: func(ctx context.Context) doctorpkg.Check { return probeDoctorGuardVersion(ctx) }},
 		{Code: "machine_credentials", Run: func(ctx context.Context) doctorpkg.Check { return probeDoctorCredentials(ctx) }},
 		{Code: "local_names", Run: func(ctx context.Context) doctorpkg.Check {
-			return doctorLocalNamesCheck(ctx, localAccessDomain(ctx), lookupLocalName)
+			status, _ := installDependenciesOf(ctx).guardStatus(ctx) // without an answer no domain is set up
+			return doctorDomainsCheck(ctx, status, lookupLocalName)
 		}},
 		{Code: "exit_node", Run: probeDoctorLAN},
 		{Code: "udp_ipv4", Run: func(ctx context.Context) doctorpkg.Check {
@@ -668,7 +670,7 @@ func probeDoctorLocalState(ctx context.Context) doctorpkg.Check {
 		check.Summary = "This computer is not set up as a Paperboat machine."
 	}
 	check.Recovery = sentence(action)
-	for _, command := range []string{"pb setup", "pb pair", "pb inbox set <absolute-path>"} {
+	for _, command := range []string{"pb setup", "pb inbox set <absolute-path>"} {
 		if strings.Contains(action, "run "+command) {
 			check.Fix = command
 		}
@@ -893,6 +895,26 @@ func lookupLocalName(ctx context.Context, name string) ([]string, error) {
 	return net.DefaultResolver.LookupHost(ctx, name)
 }
 
+// doctorDomainsCheck checks the names under the local access domain and under the workspace's own.
+func doctorDomainsCheck(ctx context.Context, status machineguard.RuntimeStatus, lookup func(context.Context, string) ([]string, error)) doctorpkg.Check {
+	check := doctorLocalNamesCheck(ctx, status.BrowserDomain, lookup)
+	for domain, state := range status.PrivateDomains {
+		if check.Status != doctorpkg.StatusPass {
+			break
+		}
+		if state == machineguard.PrivateDomainReady {
+			check = doctorLocalNamesCheck(ctx, domain, lookup)
+			continue
+		}
+		check.Summary = domain + ": " + privateDomainStates[state] + ". Names under " + status.BrowserDomain + " work."
+		if state != machineguard.PrivateDomainChecking {
+			check.Status, check.Fix = doctorpkg.StatusWarning, "pb domain show "+domain
+			check.Recovery = "Check the domain's DNS records with `pb domain show " + domain + "`; this computer tries again by itself."
+		}
+	}
+	return check
+}
+
 // doctorLocalNamesCheck: the names of local browser access (<machine>.<domain>) are a public wildcard that answers the
 // loopback gateway, so they fail offline and behind DNS-rebinding filters that drop private answers (F21-50). The check
 // resolves one such name and says what to do when it does not come back as the gateway.
@@ -1083,7 +1105,7 @@ func collectLocalDoctor(ctx context.Context) (report localDoctorReport) {
 	} else if registration.MachineID != "" {
 		report.failure = errors.Join(report.failure, err)
 		report.CredentialState = "invalid_or_expired"
-		report.RecoveryActions = append(report.RecoveryActions, "run pb pair to renew host authority")
+		report.RecoveryActions = append(report.RecoveryActions, "run pb setup to renew host authority")
 	}
 	report.ConfigService = configSyncState(ctx, registration.MachineID != "")
 	if report.ConfigService == "invalid" {

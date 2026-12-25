@@ -437,8 +437,9 @@ def received_hash(pb, target, name):
             "$p=Join-Path %s '%s';if(Test-Path -LiteralPath $p){$h=(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLower()}"
             "else{$h='missing'};[Console]::Out.Write('PB_DROP '+$h)" % (windows_target.INBOX, name))
     else:
-        argv = ['python3', '-c', "import hashlib\nfrom pathlib import Path\np=Path.home()/'Paperboat/Inbox'/%r\n"
-                "print('PB_DROP '+(hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else 'missing'))" % name]
+        argv = ['python3', '-c', "import hashlib\nfrom pathlib import Path\np=%s/%r\n"
+                "print('PB_DROP '+(hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else 'missing'))"
+                % (windows_target.UNIX_INBOX, name)]
     found = re.search(rb'PB_DROP ([0-9a-f]{64}|missing)', run_pb_exec(pb, 'exec', target, '--', *argv)[0])
     if not found:
         raise RuntimeError('the target did not answer the Inbox query')
@@ -449,7 +450,7 @@ def remove_received(pb, target, name):
     if windows_target.is_windows(pb, target):
         argv = windows_target.ps_argv(windows_target.inbox_cleanup_script(name, [name]))
     else:
-        argv = ['python3', '-c', "from pathlib import Path\n(Path.home()/'Paperboat/Inbox'/%r).unlink(missing_ok=True)" % name]
+        argv = ['python3', '-c', "from pathlib import Path\n(%s/%r).unlink(missing_ok=True)" % (windows_target.UNIX_INBOX, name)]
     run_pb_exec(pb, 'exec', target, '--', *argv)
 
 
@@ -491,7 +492,7 @@ def pasted_local_path(output, name):
     required: a Windows ConPTY redraws the screen over it."""
     text = re.sub(rb'\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\s', b'', bytes(output))
     text = re.sub(rb'\^\[\[200~.*?\^\[\[201~', b'', text)
-    return (b'paperboat-smoke-drop-' in text and name[-4:].encode() in text and b'Inbox' not in text
+    return (b'paperboat-smoke-drop-' in text and name[-4:].encode() in text and not re.search(rb'Inbox|Downloads[\\/]+Paperboat', text)
             and b'fileuploadfailed' not in text and b'fileuploaded,but' not in text)  # nothing may even try to upload
 
 

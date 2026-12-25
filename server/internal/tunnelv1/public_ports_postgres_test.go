@@ -13,7 +13,7 @@ import (
 )
 
 // A public port number has one owner for TCP and UDP: the second protocol gets the same number, nobody else ever gets
-// the free half, and the number is free again only when both are gone.
+// the free half, and the number is free again only a day after both are gone.
 func TestPublicPortHasOneOwnerForBothProtocolsOnPostgres(t *testing.T) {
 	f := newTRK07PostgresFixture(t)
 	ctx := context.Background()
@@ -76,8 +76,14 @@ func TestPublicPortHasOneOwnerForBothProtocolsOnPostgres(t *testing.T) {
 	tcp = mustAdd(owner, "tcp", port+1)
 	remove(udp)
 	remove(tcp)
+	refused("released a moment ago", "udp")
+	tcp = mustAdd(owner, "tcp", port) // its last owner takes it back at once
+	remove(tcp)
+	if _, err := f.database.SQL().ExecContext(ctx, `UPDATE paperboat.tunnel_public_ports SET released_at=now()-interval '25 hours' WHERE tunnel_id=$1`, tunnels[owner]); err != nil {
+		t.Fatal(err)
+	}
 	if result, err := add(other, "udp", "127.0.0.1:19132", port); err != nil || result.Route.PublicTcpPort.Int32 != port {
-		t.Fatalf("the number is not free after both routes are gone: %v", err)
+		t.Fatalf("the number is not free a day after both routes are gone: %v", err)
 	}
 }
 
@@ -127,8 +133,11 @@ func TestPublicPortRaceOfTwoAccountsOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	var claims int
-	if err := f.database.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.tunnel_public_ports WHERE tunnel_id=ANY($1)`, tunnels).Scan(&claims); err != nil || claims != 0 {
+	if err := f.database.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.tunnel_public_ports WHERE tunnel_id=ANY($1) AND released_at IS NULL`, tunnels).Scan(&claims); err != nil || claims != 0 {
 		t.Fatalf("%d ports still claimed after their routes are gone (%v)", claims, err)
+	}
+	if _, err := f.database.SQL().ExecContext(ctx, `DELETE FROM paperboat.tunnel_public_ports WHERE tunnel_id=ANY($1)`, tunnels); err != nil {
+		t.Fatal(err)
 	}
 	for round := range rounds {
 		if err := insert(round, 0); err != nil {
@@ -153,7 +162,7 @@ func TestPublicPortRaceOfTwoAccountsOnPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := f.database.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.tunnel_public_ports WHERE tunnel_id=$1`, tunnels[0]).Scan(&claims); err != nil || claims != rounds {
+	if err := f.database.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.tunnel_public_ports WHERE tunnel_id=$1 AND released_at IS NULL`, tunnels[0]).Scan(&claims); err != nil || claims != rounds {
 		t.Fatalf("%d of %d ports are claimed after one protocol replaced the other (%v)", claims, rounds, err)
 	}
 }

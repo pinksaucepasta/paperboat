@@ -118,13 +118,13 @@ def transfers(me, peer, phase):
                 raise AssertionError('%s: a file send %s did not complete within %d s: %s'
                                      % (phase, direction, SEND_SECONDS, error)) from None
     # best effort: the received copies are this check's own files
-    p.command_result(PB, 'exec', peer, '--', 'sh', '-c', 'rm -f "$HOME/Paperboat/Inbox/$0"', name, timeout=30)
+    p.command_result(PB, 'exec', peer, '--', 'sh', '-c', 'rm -f "$(pb inbox path)/$0"', name, timeout=30)
     device = winhost.device()
     if device:
         device.ps('remove received file', "Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path %s %s)"
                   % (windows_target.INBOX, winhost.ps_quote(name)))
     else:
-        pathlib.Path.home().joinpath('Paperboat', 'Inbox', name).unlink(missing_ok=True)
+        (pathlib.Path(p.command_result(PB, 'inbox', 'path', timeout=30).stdout.strip()) / name).unlink(missing_ok=True)
 
 
 def activation_pending():

@@ -53,7 +53,7 @@ func TestOriginHealthReportsAStoppedAndRestartedApp(t *testing.T) {
 	prober := &switchableProber{}
 	reporter := &recordingReporter{reports: make(chan OriginHealthReport, 8)}
 	routes := []hoststate.TunnelConfigRoute{{ID: "route_1", DesiredState: "active"}, {ID: "route_off", DesiredState: "paused"}}
-	stop := StartOriginHealth(t.Context(), "tun_1", routes, prober, reporter, 10*time.Millisecond)
+	stop := StartOriginHealth(t.Context(), "tun_1", routes, prober, reporter, 10*time.Millisecond, false)
 	defer stop()
 
 	time.Sleep(60 * time.Millisecond)
@@ -118,5 +118,27 @@ func TestOriginHealthCodeNamesTheFailure(t *testing.T) {
 		if !slices.Contains(producerCodes, got) {
 			t.Errorf("%v: code %q is not a connectorprotocol origin-failure code", tc.err, got)
 		}
+	}
+}
+
+// With checkNow (temporary tunnels) an app that is dead at the start is reported before a second probe is due, and its
+// return at the first success.
+func TestOriginHealthChecksAtOnceWhenAsked(t *testing.T) {
+	prober := &switchableProber{}
+	prober.set(&originProbeError{syscall.ECONNREFUSED})
+	reporter := &recordingReporter{reports: make(chan OriginHealthReport, 8)}
+	stop := StartOriginHealth(t.Context(), "tun_1", []hoststate.TunnelConfigRoute{{ID: "route_1", DesiredState: "active"}}, prober, reporter, time.Second, true)
+	defer stop()
+	select {
+	case report := <-reporter.reports:
+		if report.Routes[0].State != "unreachable" || report.Routes[0].Code != "refused" {
+			t.Fatalf("down report %+v", report)
+		}
+	case <-time.After(700 * time.Millisecond):
+		t.Fatal("a dead app was not reported at once")
+	}
+	prober.set(nil)
+	if up := nextReport(t, reporter); up.Routes[0].State != "reachable" {
+		t.Fatalf("recovery report %+v", up)
 	}
 }

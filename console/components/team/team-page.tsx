@@ -1,11 +1,12 @@
 "use client"
 
-import { CircleNotchIcon, EnvelopeSimpleIcon, MinusIcon, PlusIcon, UsersThreeIcon } from "@phosphor-icons/react"
+import { EnvelopeSimpleIcon, MinusIcon, PlusIcon, UsersThreeIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
+import { useFeature } from "@/lib/features"
 import { idempotencyKey, meQuery, needsSso, useApiQuery, useWorkspace, workspacesQuery } from "@/lib/api"
-import { billingLive, notLiveTitle } from "@/lib/billing"
+import { billingLive, billingProductsQuery, notLiveTitle, yearlySaving } from "@/lib/billing"
 import {
   answerInvitation,
   createPaidTeam,
@@ -18,15 +19,18 @@ import { setWorkspace } from "@/lib/workspace"
 import { TeamManage } from "@/components/team/team-members"
 import { Time } from "@/components/time"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
+import { confirmFor, PaymentConfirming, PaymentLate } from "@/components/billing/payment-pending"
 import { PurchaseTerms, usePurchaseTerms } from "@/components/billing/purchase-terms"
+import { YearlyLabel } from "@/components/billing/yearly-label"
 import { Skeleton } from "@/components/ui/skeleton"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { SectionHeading } from "@/components/section"
 import { ErrorMessage } from "@/components/error-reference"
+import { ListToolbar } from "@/components/list-toolbar"
 import { useShellState } from "@/lib/use-shell-state"
 
 export function TeamPage() {
@@ -50,7 +54,7 @@ export function TeamPage() {
 /**
  * Back from Checkout (`?created=<team>`): the team exists once the payment webhook lands, a moment
  * after the redirect. Refreshes the workspace list until it shows up, then opens the team.
- * Returns the team being confirmed, or undefined.
+ * Returns the team being confirmed (`late` once the page stopped asking by itself), or undefined.
  */
 function useConfirmedTeam(workspaceIds: string[] | undefined) {
   const queryClient = useQueryClient()
@@ -59,7 +63,7 @@ function useConfirmedTeam(workspaceIds: string[] | undefined) {
     () => new URLSearchParams(window.location.search).get("created"),
     () => null,
   )
-  const [gaveUp, setGaveUp] = useState(false)
+  const [late, setLate] = useState(false)
   const arrived = Boolean(created && workspaceIds?.includes(created))
   useEffect(() => {
     if (!created) return
@@ -69,14 +73,18 @@ function useConfirmedTeam(workspaceIds: string[] | undefined) {
       return
     }
     const timer = setInterval(() => queryClient.invalidateQueries({ queryKey: workspacesQuery.queryKey }), 2000)
-    // Stop waiting after a minute; the team still appears in the list once it exists.
-    const stop = setTimeout(() => setGaveUp(true), 60_000)
+    // Stop asking after a while and say so; the team still appears in the list once it exists.
+    const stop = setTimeout(() => {
+      clearInterval(timer)
+      setLate(true)
+    }, confirmFor)
     return () => {
       clearInterval(timer)
       clearTimeout(stop)
     }
   }, [created, arrived, queryClient])
-  return created && !arrived && !gaveUp ? created : undefined
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: workspacesQuery.queryKey })
+  return created && !arrived ? { team: created, late, refresh } : undefined
 }
 
 /** In Personal: the teams you belong to, invitations waiting for you, and creating a team. */
@@ -99,7 +107,10 @@ function Teams() {
     if (createRequested) router.replace("/team", { scroll: false })
   }, [createRequested, router])
   const teams = workspaces.data?.filter((workspace) => workspace.kind === "team") ?? []
+  const [search, setSearch] = useShellState("team/team-page.tsx:search", "")
+  const found = teams.filter((team) => team.name.toLowerCase().includes(search.trim().toLowerCase()))
   const me = useApiQuery(meQuery).data
+  const sells = useFeature("billing")
   // The list also holds invitations you sent; only those addressed to you belong here.
   const pending =
     invitations.data?.filter(
@@ -137,11 +148,14 @@ function Teams() {
         </section>
       )}
 
-      {confirming && (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <CircleNotchIcon className="size-4 animate-spin" /> Confirming payment for {confirming}…
-        </p>
-      )}
+      {confirming &&
+        (confirming.late ? (
+          <PaymentLate team={confirming.team} onRefresh={confirming.refresh} />
+        ) : (
+          <div className="text-sm">
+            <PaymentConfirming team={confirming.team} />
+          </div>
+        ))}
 
       <section className="flex flex-col gap-3">
         <SectionHeading title="Your teams" />
@@ -152,38 +166,43 @@ function Teams() {
             <UsersThreeIcon className="size-8 text-muted-foreground" />
             <p className="font-medium">Work on machines together</p>
             <p className="max-w-sm text-sm text-muted-foreground">
-              Share machines, ENV and config with your team, with roles and seats billed together.
+              Share machines, ENV and config with your team{sells && ", with roles and seats billed together"}.
             </p>
             <Button size="lg" onClick={() => setCreating(true)}>
               Create team
             </Button>
           </div>
         ) : (
-          <div className="flex flex-col divide-y divide-divider border-y border-divider">
-            {teams.map((team) => (
-              <button
-                key={team.id}
-                type="button"
-                onClick={() => setWorkspace(team.id)}
-                className="flex h-16 items-center gap-3 px-3 text-left text-sm hover:bg-surface"
-              >
-                <Avatar className="size-9 rounded-md">
-                  <AvatarFallback className="rounded-md bg-primary/12 font-semibold text-primary dark:text-foreground">
-                    {team.name.slice(0, 1).toUpperCase()}
-                  </AvatarFallback>
-                </Avatar>
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate font-medium">{team.name}</span>
-                  <span className="truncate text-xs text-muted-foreground">
-                    {needsSso(team)
-                      ? "Sign in with your work email to open this team"
-                      : `${roleLabels[team.role]}${team.name !== team.id ? ` · ${team.id}` : ""}`}
+          <>
+            <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search teams" }} />
+            {/* An account can be in a hundred teams: the list scrolls, the page stays. */}
+            <div className="flex max-h-96 flex-col divide-y divide-divider overflow-y-auto border-y border-divider">
+              {found.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No teams match</p>}
+              {found.map((team) => (
+                <button
+                  key={team.id}
+                  type="button"
+                  onClick={() => setWorkspace(team.id)}
+                  className="flex h-16 shrink-0 items-center gap-3 px-3 text-left text-sm hover:bg-surface"
+                >
+                  <Avatar className="size-9 rounded-md">
+                    <AvatarFallback className="rounded-md bg-primary/12 font-semibold text-primary dark:text-foreground">
+                      {team.name.slice(0, 1).toUpperCase()}
+                    </AvatarFallback>
+                  </Avatar>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate font-medium">{team.name}</span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      {needsSso(team)
+                        ? "Sign in with your work email to open this team"
+                        : `${roleLabels[team.role]}${team.name !== team.id ? ` · ${team.id}` : ""}`}
+                    </span>
                   </span>
-                </span>
-                <span className="text-muted-foreground">Open</span>
-              </button>
-            ))}
-          </div>
+                  <span className="text-muted-foreground">Open</span>
+                </button>
+              ))}
+            </div>
+          </>
         )}
       </section>
 
@@ -242,14 +261,17 @@ function CreateTeamDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
   )
 }
 
-/** Creating a team is paying first (NOTES.md "Teams"); until that endpoint is live it is free. */
+/** Creating a team is paying first (NOTES.md "Teams"); on a server that sells no plans it takes just its ID. */
 function CreateTeamForm() {
   const queryClient = useQueryClient()
   const [id, setId] = useShellState("team/team-page.tsx:id", "")
   const [seats, setSeats] = useShellState("team/team-page.tsx:seats", 1)
   const [period, setPeriod] = useShellState<"month" | "year">("team/team-page.tsx:period", "month")
   const terms = usePurchaseTerms()
-  const paid = billingLive.paidTeamCreate
+  const sells = useFeature("billing")
+  const paid = sells && billingLive.paidTeamCreate
+  const workspace = useWorkspace()
+  const products = useApiQuery({ ...billingProductsQuery(workspace), enabled: paid && Boolean(workspace) })
   // One operation per distinct order: changing the team, seats or interval is a new order.
   const key = useMemo(() => idempotencyKey(), [id, seats, period, terms]) // eslint-disable-line react-hooks/exhaustive-deps
   const valid = teamIdPattern.test(id)
@@ -284,46 +306,50 @@ function CreateTeamForm() {
           Lowercase letters, numbers and dashes. It can&apos;t change later.
         </span>
       </Field>
-      <Field className="gap-1.5" title={paid ? undefined : notLiveTitle}>
-        <FieldLabel>Seats</FieldLabel>
-        <span className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="icon-sm"
-            aria-label="Fewer seats"
-            disabled={!paid || seats <= 1}
-            onClick={() => setSeats(seats - 1)}
-          >
-            <MinusIcon />
-          </Button>
-          <span className="w-6 text-center tabular-nums">{seats}</span>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon-sm"
-            aria-label="More seats"
+      {sells && (
+        <Field className="gap-1.5" title={paid ? undefined : notLiveTitle}>
+          <FieldLabel>Seats</FieldLabel>
+          <span className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-lg"
+              aria-label="Fewer seats"
+              disabled={!paid || seats <= 1}
+              onClick={() => setSeats(seats - 1)}
+            >
+              <MinusIcon />
+            </Button>
+            <span className="w-6 text-center tabular-nums">{seats}</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-lg"
+              aria-label="More seats"
+              disabled={!paid}
+              onClick={() => setSeats(seats + 1)}
+            >
+              <PlusIcon />
+            </Button>
+          </span>
+          <ToggleGroup
+            value={[period]}
+            onValueChange={(next) => next[0] && setPeriod(next[0] as "month" | "year")}
+            variant="segmented"
             disabled={!paid}
-            onClick={() => setSeats(seats + 1)}
           >
-            <PlusIcon />
-          </Button>
-        </span>
-        <ToggleGroup
-          value={[period]}
-          onValueChange={(next) => next[0] && setPeriod(next[0] as "month" | "year")}
-          variant="segmented"
-          disabled={!paid}
-        >
-          <ToggleGroupItem value="month">Monthly</ToggleGroupItem>
-          <ToggleGroupItem value="year">Yearly</ToggleGroupItem>
-        </ToggleGroup>
-        <span className="text-xs text-muted-foreground">
-          {paid
-            ? "You take one seat. Add more any time; new seats are charged for the rest of the period."
-            : `${notLiveTitle}: teams are created free for now.`}
-        </span>
-      </Field>
+            <ToggleGroupItem value="month">Monthly</ToggleGroupItem>
+            <ToggleGroupItem value="year">
+              <YearlyLabel off={yearlySaving(products.data, "team_subscription")} />
+            </ToggleGroupItem>
+          </ToggleGroup>
+          <span className="text-xs text-muted-foreground">
+            {paid
+              ? "You take one seat. Add more any time; new seats are charged for the rest of the period."
+              : `${notLiveTitle}: teams are created free for now.`}
+          </span>
+        </Field>
+      )}
       {paid && <PurchaseTerms>Renews until you cancel.</PurchaseTerms>}
       {create.isError && (
         <p className="text-sm text-destructive">

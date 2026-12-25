@@ -125,3 +125,61 @@ func TestUnpublishedServiceNameSaysSoInsteadOfATLSError(t *testing.T) {
 		}
 	}
 }
+
+// The workspace's own domain is a second ending of the routed names while it is served: the service, the certificate and the
+// page keep the name the browser asked for.
+func TestProxyAnswersUnderTheOwnDomainWhileItIsServed(t *testing.T) {
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, r.Host) }))
+	defer origin.Close()
+	ca, err := testcert.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const own = "home.example.org"
+	served, issued := own, []string(nil)
+	base := "homelab." + testBrowserDomain
+	p, err := NewProxy(ProxyConfig{Domain: testBrowserDomain, OwnDomain: func() string { return served },
+		Routes: map[string]BrowserRoute{"8080." + base: {Address: netip.MustParseAddr("127.0.0.1"), Port: 8080, MachineID: "m"}},
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "tcp", origin.Listener.Addr().String())
+		}, IssueCertificate: func(_ context.Context, name string) (tls.Certificate, error) {
+			issued = append(issued, name)
+			return ca.TLS(name)
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.transport.CloseIdleConnections()
+	get := func(name, sni string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", "https://"+name+"/", nil)
+		r.TLS = &tls.ConnectionState{ServerName: sni}
+		w := httptest.NewRecorder()
+		p.ServeHTTP(w, r)
+		return w
+	}
+	app := "8080.homelab." + own
+	if w := get(app, app); w.Code != http.StatusOK || w.Body.String() != app {
+		t.Fatalf("service: %d %s", w.Code, w.Body.String())
+	}
+	if w := get(app, "8080."+base); w.Code != http.StatusMisdirectedRequest {
+		t.Fatalf("a connection for the other ending: %d", w.Code)
+	}
+	if _, err := p.GetCertificate(&tls.ClientHelloInfo{ServerName: app}); err != nil || !slices.Equal(issued, []string{app}) {
+		t.Fatalf("certificates asked for %q: %v", issued, err)
+	}
+	if page := get("homelab."+own, "homelab."+own); page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "https://"+app) || strings.Contains(page.Body.String(), base) {
+		t.Fatalf("machine page: %d %s", page.Code, page.Body.String())
+	}
+	for _, name := range []string{own, "www." + own, "8080.other." + own} { // the domain itself and its other names are not Paperboat's
+		if _, err := p.GetCertificate(&tls.ClientHelloInfo{ServerName: name}); err == nil {
+			t.Errorf("certificate for %s", name)
+		}
+	}
+	served = ""
+	if _, err := p.GetCertificate(&tls.ClientHelloInfo{ServerName: app}); err == nil {
+		t.Error("certificate after the domain was removed")
+	}
+	if w := get(app, app); w.Code != http.StatusMisdirectedRequest {
+		t.Errorf("service after the domain was removed: %d", w.Code)
+	}
+}

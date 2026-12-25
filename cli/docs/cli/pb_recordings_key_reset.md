@@ -19,10 +19,10 @@ pb recordings key reset [flags]
 ### Options
 
 ```
-      --confirm string   the team id, typed to confirm
-  -h, --help             help for reset
-      --json             print JSON
-      --team string      team whose key to reset; defaults to the active workspace
+  -h, --help          help for reset
+      --json          print JSON
+      --team string   team whose key to reset; defaults to the active workspace
+      --yes           do not ask for confirmation
 ```
 
 ### Options inherited from parent commands

@@ -15,9 +15,11 @@ import { features } from "../features"
 import { products } from "../compare-data"
 
 const description =
-  "Persistent terminals, keyless SSH, public previews and encrypted secrets for all your machines. Free for personal use."
+  "Persistent terminals, keyless SSH, public tunnels and encrypted secrets for all your machines. Free for personal use."
 
-const versus = ["tailscale", "ngrok", "cloudflare-tunnel", "teleport", "netbird"].map((slug) => products.find((product) => product.slug === slug)!)
+const versus = ["tailscale", "ngrok", "cloudflare-tunnel", "teleport", "netbird"].map((slug) =>
+  products.find((product) => product.slug === slug)!,
+)
 ---
 
 <Page
@@ -29,10 +31,17 @@ const versus = ["tailscale", "ngrok", "cloudflare-tunnel", "teleport", "netbird"
   <div class="home">
     <section class="hero">
       <div class="hero-inner">
-        <a class="announce" href="/blog/recipes/"><span class="announce-tag">New</span><span>Recipes: set up <span class="announce-long">a hundred </span>machines<span class="announce-tail"> in one command</span></span><Icon name="arrow-right" class="link-arrow" /></a>
+        <a class="announce" href="/blog/recipes/"
+          ><span class="announce-tag">New</span
+          ><span
+            >Recipes: set up <span class="announce-long">a hundred </span
+            >machines<span class="announce-tail"> in one command</span></span
+          ><Icon name="arrow-right" class="link-arrow"
+        /></a>
         <h1 class="hero-title">Use every machine like it's right in front of you</h1>
         <p class="hero-lede">
-          Paperboat connects your computers so you can run terminals, share files, create tunnels, and sync secrets and config across them.
+          Paperboat connects your computers so you can run terminals, share files, create tunnels, and sync secrets and
+          config across them.
         </p>
         <div id="install" class="glass">
           <Install tone="light" />
@@ -68,7 +77,9 @@ const versus = ["tailscale", "ngrok", "cloudflare-tunnel", "teleport", "netbird"
       <div class="d-head price-head">
         <div>
           <h2 class="d-title price-title" id="price-title">Free for personal use</h2>
-          <p class="price-lede">Nothing is ever cut off. Pay for more bandwidth, public links open to everyone, or a team.</p>
+          <p class="price-lede">
+            Nothing is ever cut off. Pay for more bandwidth, public links open to everyone, or a team.
+          </p>
         </div>
       </div>
       <Plans />

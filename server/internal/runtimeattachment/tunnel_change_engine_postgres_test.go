@@ -8,8 +8,8 @@ import (
 	"github.com/google/uuid"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 )
 
@@ -26,10 +26,10 @@ func engineTunnelOnBothEdges(t *testing.T) (f *agentFixture, tunnel string, assi
 	f.exec(t, `INSERT INTO tunnel_config_generations(tunnel_id,generation,content_hash,snapshot,activation_state,created_by_actor_id,retained_until)
 VALUES($1,1,sha256(convert_to($1::text,'UTF8')),convert_to(json_build_object('routes',json_build_array(json_build_object('id',$2::text)))::text,'UTF8'),'pending',$3,now()+interval '1 day')`, tunnel, route, f.account)
 	both := []string{runtimewire.CapabilityEndpoints, runtimewire.CapabilityTunnelEndpoints}
-	if _, err := f.service.Pull(f.ctx, f.edge, both); err != nil {
+	if _, err := pull(f.service, f.ctx, f.edge, both); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.service.Pull(f.ctx, f.backupEdge, both); err != nil {
+	if _, err := pull(f.service, f.ctx, f.backupEdge, both); err != nil {
 		t.Fatal(err)
 	}
 	request := f.request
@@ -52,6 +52,15 @@ VALUES($1,1,sha256(convert_to($1::text,'UTF8')),convert_to(json_build_object('ro
 		t.Fatal(err)
 	}
 	return f, tunnel, assignments, repo
+}
+
+// controlSession makes the machine a live one: it has a current control session, and its environment is its own workspace.
+// The edge gets the public authority of no other machine's routes.
+func (f *agentFixture) controlSession(t *testing.T) {
+	t.Helper()
+	f.exec(t, `UPDATE control_environments SET workspace_id=$2 WHERE id=$1`, f.env, f.machine)
+	f.exec(t, `INSERT INTO machine_control_renewals(operation_id,machine_id,installation_generation,credential_jti,issued_at,expires_at,session_generation) VALUES($1,$2,1,$1,now()-interval '1 minute',now()+interval '1 hour',1)`, "renew_"+f.prefix, f.machine)
+	f.exec(t, `INSERT INTO machine_control_sessions(machine_id,installation_generation,session_generation,operation_id,credential_jti,issued_at,expires_at) SELECT machine_id,installation_generation,session_generation,operation_id,credential_jti,issued_at,expires_at FROM machine_control_renewals WHERE operation_id=$1`, "renew_"+f.prefix)
 }
 
 // Pausing and resuming an engine tunnel reaches the engine in the request's own transaction: the
@@ -93,7 +102,7 @@ func TestTunnelPauseCompletesOnlyAfterEveryLiveEdgeFetchedTheSnapshotOnPostgres(
 			t.Fatalf("pause operation = %q, %v; want %q", got, err, want)
 		}
 	}
-	fetch := func(node string, edge previewattachment.PreviewEdgeIdentity) {
+	fetch := func(node string, edge carrierauth.LeaseEdgeIdentity) {
 		t.Helper()
 		if _, err := control.CanonicalRouteSnapshot(f.ctx, node, edge.ProcessEpoch); err != nil {
 			t.Fatal(err)

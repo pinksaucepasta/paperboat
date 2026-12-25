@@ -13,11 +13,13 @@ import (
 )
 
 // An update replaces the daemon and ends the streams it carries, so the daemon reports the open
-// SSH-family streams: they count while open and stop counting when either side closes.
+// SSH-family streams: they count while open and stop counting when either side closes. Streams to this computer, which
+// the worker carries through an update, are not among them.
 func TestLocalAPIReportsOpenSSHStreams(t *testing.T) {
 	socket := filepath.Join(localAPITestDir(t), "connections.sock")
 	server, err := NewServer(ServerConfig{SocketPath: socket, OwnerUID: os.Geteuid(), OwnerGID: os.Getegid(),
-		Source: snapshotSourceFunc(func(context.Context) (Snapshot, error) { return validSnapshot(), nil }),
+		Source:        snapshotSourceFunc(func(context.Context) (Snapshot, error) { return validSnapshot(), nil }),
+		WorkerOpenSSH: func(context.Context) (int, error) { return 1000, nil },
 		PeerStreams: peerStreamBrokerFunc(func(context.Context, Peer, PeerStreamRequest) (net.Conn, error) {
 			local, remote := net.Pipe()
 			go func() { defer remote.Close(); _, _ = remote.Read(make([]byte, 1)) }()
@@ -37,6 +39,9 @@ func TestLocalAPIReportsOpenSSHStreams(t *testing.T) {
 	baseline, err := client.OpenConnections(ctx)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if baseline.SSH >= 1000 {
+		t.Fatalf("streams to this computer were counted: %+v", baseline)
 	}
 	ssh := func(consumer string) net.Conn {
 		request, err := NewPeerStreamRequest("machine_1", "environment_1", 2, consumer, "operation_1", "credential", time.Now().Add(time.Minute), 1024, nil)

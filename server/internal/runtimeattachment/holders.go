@@ -9,7 +9,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	"github.com/pinksaucepasta/paperboat/shared/strictjson"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
+	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 )
 
 // holderNodes are the managed edge nodes a holder answer may name: the same population the peer directory lists
@@ -20,14 +21,13 @@ const holderNodes = `nodes AS MATERIALIZED (
  JOIN operator_regions region ON region.id=m.region_id AND region.enabled
  WHERE n.roles @> ARRAY['edge']::text[] AND n.state IN ('ready','draining'))`
 
-// liveEndpoint is endpoints.liveEndpoint (server/internal/endpoints/endpoints.go): an endpoint that should be served now.
-const liveEndpoint = `e.desired_state='active' AND (e.kind<>'preview' OR EXISTS(SELECT 1 FROM preview_leases p
-WHERE p.id=e.preview_lease_id AND p.terminal_state='active' AND p.lease_deadline>now()))
-AND (e.kind<>'tunnel' OR EXISTS(SELECT 1 FROM tunnels t WHERE t.id=e.tunnel_id AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now())))`
+// liveEndpoint is an endpoint that should be served now: endpoints.liveEndpoint, without a temporary tunnel whose lease ended
+// or ran out and which is not deleted yet.
+const liveEndpoint = `e.desired_state='active' AND EXISTS(SELECT 1 FROM tunnels t WHERE t.id=e.tunnel_id AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now()) AND ` + endpoints.UnlapsedTunnel + `)`
 
 // heldKeys are (holder key, node id) pairs over the managed edge nodes, from the rows Service.Pull (the runtime route of each
-// carrier: its hostname) and PullEndpoints (the preview and tunnel routes riding on carriers) read for one node, here for
-// all of them (a tunnel route's custom domains too). A key is a hostname, nodemesh.TCPKey(port) for a public raw TCP tunnel
+// carrier: its hostname) and the edge route snapshot (the tunnel routes riding on carriers) read for one node, here for
+// all of them (a tunnel route's custom domains too). A key is a hostname, nodemesh.TCPKey for a public raw TCP tunnel
 // route, or nodemesh.WildcardKey(suffix) for a one-label wildcard route or domain; a private TCP route has none. strict adds what those pulls apply short of carrier validity (the carrier, the
 // assignment observed ready, the endpoint live) and the carrier's identity as route and epoch columns, for the caller to check
 // runtime_carrier_valid once per carrier; without it the pairs are the cheap superset the key page is cut from.
@@ -36,37 +36,33 @@ func heldKeys(strict bool) string {
 	if strict {
 		runtimeCols, endpointCols = ", a.route_id AS route, a.edge_process_epoch AS epoch", ", a.route_id, a.edge_process_epoch"
 		carrier = `JOIN runtime_carrier_attachments a ON a.machine_id=e.agent_machine_id AND a.edge_node_id=x.edge_node_id
- AND a.edge_process_epoch=x.edge_process_epoch AND a.session_id=x.carrier_session_id`
-		endpointLive = ` AND x.observed_ready AND ` + liveEndpoint + ` AND (e.kind<>'preview' OR a.agent_capabilities @> ARRAY['endpoints']::text[])`
+ AND a.edge_process_epoch=x.edge_process_epoch AND a.session_id=x.carrier_session_id AND a.drain_until IS NULL`
+		endpointLive = ` AND x.observed_ready AND ` + liveEndpoint
 	}
 	return `SELECT lower(a.admission->>'hostname') COLLATE "C" AS key, a.edge_node_id AS node` + runtimeCols + `
  FROM runtime_carrier_attachments a JOIN nodes n ON n.id=a.edge_node_id AND n.process_epoch=a.edge_process_epoch
- WHERE a.admission->>'hostname' IS NOT NULL
+ WHERE a.admission->>'hostname' IS NOT NULL AND a.drain_until IS NULL
 UNION ALL
 SELECT names.key COLLATE "C", x.edge_node_id` + endpointCols + `
  FROM endpoint_edge_assignments x JOIN nodes n ON n.id=x.edge_node_id AND n.process_epoch=x.edge_process_epoch
  JOIN endpoint_routes r ON r.id=x.route_id JOIN endpoints e ON e.id=x.endpoint_id
  LEFT JOIN tunnel_routes tr ON tr.id=r.tunnel_route_id ` + carrier + `
  CROSS JOIN LATERAL (
-  SELECT CASE WHEN r.protocol IN ('tcp','udp') THEN r.protocol||':'||tr.public_tcp_port::text ELSE r.hostname END AS key
+  SELECT CASE WHEN r.protocol IN ('tcp','udp') THEN r.protocol||':'||(SELECT t.entry_region FROM tunnels t WHERE t.id=tr.tunnel_id)||':'||tr.public_tcp_port::text ELSE r.hostname END AS key
   UNION ALL
   -- a one-label wildcard route is held under its wildcard key (wildcard_suffix holds the suffix without "*.")
   SELECT '*.'||tr.wildcard_suffix WHERE tr.match_type='one_label_wildcard' AND r.protocol NOT IN ('tcp','udp')
+   AND EXISTS(SELECT 1 FROM paperboat.tunnel_has_name(tr.tunnel_id,'*.'||tr.wildcard_suffix))
   UNION ALL
   -- the custom domains the route is also served under (ingressprojection engineTunnelIngressSQL's second publication);
   -- a wildcard domain's hostname is already its "*.suffix" key; a TLS-passthrough route serves exact domains only
   -- (control_plane.sql's domain_bindings), so a wildcard domain on one is not a name this node holds
   SELECT d.hostname FROM tunnel_domains d WHERE tr.protocol IN ('http','tls') AND d.route_id=tr.id AND d.tunnel_id=tr.tunnel_id
    AND d.deleted_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear' AND (d.match_type='exact' OR tr.protocol='http' AND d.match_type='one_label_wildcard')
-   AND (tr.protocol='http' OR (d.certificate_strategy='none' AND d.certificate_state='not_applicable'))
-  UNION ALL
-  -- the preview's ready custom-domain aliases (previewdomain ReadyAliases): served on the preview's carrier like its own
-  -- hostname; a wildcard alias's hostname is already its "*.suffix" key
-  SELECT pd.hostname FROM preview_domains pd JOIN preview_leases pl ON pl.id=pd.preview_id AND pl.account_id=pd.account_id
-   AND pl.generation=pd.preview_generation WHERE e.kind='preview' AND pd.preview_id=e.preview_lease_id AND pd.deleted_at IS NULL
-   AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=pd.workspace_domain_id AND wd.ownership_state='verified') AND pd.conflict_state='clear' AND pd.certificate_state='ready' AND pd.certificate_reference IS NOT NULL
-   AND (pl.user_deadline IS NULL OR pl.user_deadline>now())) names
- WHERE x.desired='active' AND r.protocol<>'private_tcp' AND (r.protocol NOT IN ('tcp','udp') OR tr.public_tcp_port IS NOT NULL)` + endpointLive
+   AND (tr.protocol='http' OR (d.certificate_strategy='none' AND d.certificate_state='not_applicable'))) names
+ WHERE x.desired='active' AND r.protocol<>'private_tcp' AND (r.protocol NOT IN ('tcp','udp')
+  -- a tunnel on its workspace's own edges is not held here: it has no number in one of Paperboat's regions
+  OR EXISTS(SELECT 1 FROM tunnel_public_ports claim WHERE claim.port=tr.public_tcp_port AND claim.pool=(SELECT t.entry_region FROM tunnels t WHERE t.id=tr.tunnel_id) AND claim.released_at IS NULL AND claim.tunnel_id=tr.tunnel_id))` + endpointLive
 }
 
 // keyPage is the next limit+1 distinct keys after $1 of the superset: the page's keys, and whether more follow.
@@ -145,9 +141,9 @@ func (h *Handler) serveHolders(w http.ResponseWriter, r *http.Request, raw []byt
 	if len(verified.Header.Values("X-Paperboat-Edge-Process-Epoch")) == 0 {
 		verified.Header.Set("X-Paperboat-Edge-Process-Epoch", request.ProcessEpoch)
 	}
-	edge, err := h.Edge.VerifyPreviewEdgeRequest(r.Context(), verified, raw)
+	edge, err := h.Edge.VerifyLeaseEdgeRequest(r.Context(), verified, raw)
 	if err != nil {
-		if err == previewattachment.ErrUnauthorized {
+		if err == carrierauth.ErrUnauthorized {
 			writeError(w, r, 401, "edge_identity_invalid")
 		} else {
 			serviceError(w, r, err)

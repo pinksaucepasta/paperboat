@@ -61,7 +61,7 @@ func TestLocalServerEndLineKeepsItsLabels(t *testing.T) {
 	}
 }
 
-// What `pb serve` and `pb preview` serve from: the server's end lines and net/http's own complaints go to the local
+// What `pb serve` and `pb tunnel <port>` serve from: the server's end lines and net/http's own complaints go to the local
 // diagnostics record, and nothing reaches the terminal the user is serving from.
 func TestLocalServeLogsToDiagnosticsNeverTheTerminal(t *testing.T) {
 	recorder := diagnostics.NewMemoryRecorder()

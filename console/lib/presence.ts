@@ -62,7 +62,8 @@ function machinesIn(data: unknown): Seen[] {
   return items ?? [data as Seen]
 }
 
-const states = (data: unknown) => JSON.stringify(machinesIn(data).map(({ id, online, update }) => [id, online, update?.state]))
+const states = (data: unknown) =>
+  JSON.stringify(machinesIn(data).map(({ id, online, update }) => [id, online, update?.state]))
 
 const isList = (query: Query) => Boolean((query.state.data as { items?: unknown } | undefined)?.items)
 const active = () => client?.getQueryCache().findAll({ queryKey: ["machines"], type: "active" }) ?? []
@@ -72,7 +73,10 @@ function listed({ queryKey, state }: Answered): boolean {
   const id = queryKey[1] === "one" && (state.data as Seen | undefined)?.id
   return (
     Boolean(id) &&
-    active().some((other) => isList(other) && polled(other).length > 0 && machinesIn(other.state.data).some((machine) => machine.id === id))
+    active().some(
+      (other) =>
+        isList(other) && polled(other).length > 0 && machinesIn(other.state.data).some((machine) => machine.id === id),
+    )
   )
 }
 
@@ -118,7 +122,10 @@ export function presenceRead<T>(queryClient: QueryClient, queryKey: readonly unk
   if (before && states(before) !== states(answer)) {
     presenceMatters()
     // A change the server told of re-reads them itself (`readPresence`).
-    if (!live) void queryClient.invalidateQueries({ predicate: ({ queryKey: key }) => key[0] === "machines" && key[2] === "summary" })
+    if (!live)
+      void queryClient.invalidateQueries({
+        predicate: ({ queryKey: key }) => key[0] === "machines" && key[2] === "summary",
+      })
   }
   if ((answer as { items?: unknown }).items)
     for (const machine of machinesIn(answer))
